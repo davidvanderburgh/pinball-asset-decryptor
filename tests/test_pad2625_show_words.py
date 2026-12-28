@@ -119,8 +119,9 @@ def test_another_makers_text_names_its_own_rows():
     assert got["blades"] == [] and got["speakers"][0]["ms"] == 5000
 
 
-def test_the_patterns_do_what_the_text_says(tmp_path):
+def test_the_patterns_do_what_the_text_says(tmp_path, monkeypatch):
     """The claims an AI places its steps by, against the page's arithmetic (the runtime's)."""
+    monkeypatch.delenv("FORCE_COLOR", raising=False)            # Node would colour the words it prints
     src = open(JS, encoding="utf-8").read().replace("export ", "")
     js = "\n".join([src,
         "const N = 1000, A = 0xff0000, B = 0x0000ff, U = [...Array(N).keys()];",

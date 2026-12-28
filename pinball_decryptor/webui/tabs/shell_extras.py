@@ -43,6 +43,7 @@ from ..shellx_machines import MachinesMixin
 from ..shellx_get import GetMixin
 from ..shellx_netlook import NetLookMixin
 from ..shellx_donations import DonationsMixin
+from ..shellx_agent import AgentMixin
 from ..shellx_games import GamesMixin
 from ..shellx_getting_started import GettingStartedMixin
 from ..shellx_show_me import ShowMeMixin
@@ -142,7 +143,7 @@ def _visuals():
 
 
 class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
-                  DonationsMixin, ReportMixin, GettingStartedMixin, ShowMeMixin, GamesMixin, TabService):
+                  DonationsMixin, ReportMixin, GettingStartedMixin, ShowMeMixin, AgentMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
     label = ""
@@ -497,8 +498,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
              "checked": bool(self.agent_access_var.get()),
              "title": AGENT_ACCESS_TIP},
             {"id": "agent_setup", "icon": "link", "label": "Connect an agent…",
-             "disabled": not self.agent_access_var.get(),
-             "title": "The lines to add to an AI agent's MCP servers."}]})
+             "title": "Sets up an AI agent on this PC to use PAD for you, step by step."}]})
         if sys.platform == "win32":
             from .. import open_image
             installed = open_image.install_dir() is not None
@@ -859,10 +859,14 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
         return True
 
     def _toggle_agent_access(self):
-        """⚙ → Let AI agents control PAD (PAD-844): publish or take away the
-        link an MCP server reaches the app by, and say how to use it."""
-        from .. import agent_link
+        """⚙ → Let AI agents control PAD (PAD-844).  Switched on, the window that connects an agent opens."""
         on = not bool(self.agent_access_var.get())
+        self._set_agent_access(on)
+        return self._show_agent_setup() if on else True
+
+    def _set_agent_access(self, on):
+        """Publish or take away the link an MCP server reaches the app by."""
+        from .. import agent_link
         self.agent_access_var.set(on)
         fn = self.window.cb.get("on_agent_access_change")
         if fn is not None:
@@ -871,26 +875,16 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
         path = agent_link.set_enabled(self.ctx, on, __version__)
         if not on:
             self.log("AI agents can no longer control PAD.", "info")
-            return True
-        if path is None:
+        elif path is None:
             self.log("AI agents: the link file could not be written; see "
                      "the log history.", "warning")
-            return True
-        self.log("AI agents can control PAD while it is open (link: %s)."
-                 % path, "info")
-        return self._show_agent_setup()
+        else:
+            self.log("AI agents can control PAD while it is open (link: %s)."
+                     % path, "info")
 
     def _show_agent_setup(self):
-        """⚙ → AI agents → Connect an agent…: the MCP server lines to paste."""
-        from .. import agent_link
-        compat.messagebox.showinfo(
-            "Let AI agents control PAD",
-            "An AI agent that supports MCP (Claude Desktop, Claude Code, "
-            "Cursor, VS Code and others) can now use PAD while it is open: "
-            "every button and field, through the same checks as a click. "
-            "Add this to the agent's MCP servers:",
-            detail=agent_link.mcp_config_snippet())
-        return True
+        """⚙ → AI agents → Connect an agent… (PAD-2625, ``shellx_agent.py``)."""
+        return self._open_dialog("agent_setup")
 
     def _toggle_scenes_own_colours(self):
         on = not bool(self.scenes_own_colours_var.get())

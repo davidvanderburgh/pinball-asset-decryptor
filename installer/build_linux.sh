@@ -471,6 +471,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.cab_stock" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_auto" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_words" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2.lanes" \
     --hidden-import "pinball_decryptor.plugins.stern.dds" \
     --hidden-import "pinball_decryptor.plugins.stern.spine" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2" \

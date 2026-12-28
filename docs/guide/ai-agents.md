@@ -9,32 +9,52 @@ replacement", "build the card". It works the open window the way clicks do,
 through the same checks, so whatever it changes shows in the window and in
 your project like your own edits.
 
-## Turning it on
+## Setting it up
 
-1. In the app: **Settings** (the gear) > **AI agents** > **Let AI agents
-   control PAD**.
-2. The app shows the lines to add to your agent's MCP servers. For a
-   Windows install they look like this:
+**Settings** (the gear) > **AI agents** > **Connect an agent…** walks you
+through it. You don't need to know what MCP is.
+
+1. Tick **Let AI agents control PAD**.
+2. Pick your agent and press **Add PAD to…**. The app adds itself to that
+   agent's MCP servers and leaves the others there alone. It can do this for
+   Claude Desktop, Claude Code, Cursor, VS Code (Copilot) and Codex.
+3. Restart the agent, as the window says. Keep the app open. The window
+   shows **Connected** and the agent's name once it is there.
+4. Ask it for something.
+
+The first time the app changes an agent's settings file it keeps the old one
+beside it, ending in `.before-pad`. **Remove** takes the app out again.
+
+An AI chat in a web browser can't connect. It has to be an app on this PC.
+
+### By hand, or another agent
+
+**Do it by hand instead** shows the lines or the command to copy. For any
+other agent, pick **Another agent**. For a Windows install the lines look
+like this:
 
 ```json
 {
   "mcpServers": {
     "pinball-asset-decryptor": {
       "command": "C:\\Program Files\\Pinball Asset Decryptor\\python\\python.exe",
-      "args": ["-m", "pinball_decryptor.mcp"],
-      "cwd": "C:\\Program Files\\Pinball Asset Decryptor"
+      "args": ["-m", "pinball_decryptor.mcp"]
     }
   }
 }
 ```
 
-   On macOS and Linux the command is the app itself with `--mcp`. Copy the
-   lines the app shows: they name your install's own paths.
-3. Restart the agent so it picks up the new server, and keep the app open
-   while it works.
+On macOS and Linux the command is the app itself with `--mcp`. Copy the
+lines the app shows, because they name your install's own paths.
 
-**AI agents** > **Connect an agent…** shows those lines again. Untick
-the setting to stop it: agents can no longer reach the app.
+Untick **Let AI agents control PAD** to stop it: agents can no longer reach
+the app.
+
+## A light show from an agent
+
+**Write with AI…** on the Expression lights tab has **Copy the request for
+the agent** once an agent is connected. Give it to the agent and it writes
+the show in the app itself. There is nothing to paste back.
 
 ## What the agent gets
 

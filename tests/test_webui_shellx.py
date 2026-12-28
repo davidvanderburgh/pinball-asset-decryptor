@@ -179,7 +179,7 @@ def test_gear_menu_groups_and_no_top_level_checks(tmp_path):
         agents = cascade(w, "AI agents")["submenu"]
         assert [it["id"] for it in agents] == ["toggle_agent_access",
                                                "agent_setup"]
-        assert agents[1]["disabled"]            # nothing to connect while off
+        assert not agents[1].get("disabled")    # setting one up starts with it off (PAD-2625)
         assert cascade(w, "Voice recognition quality") is None
         assert item(w, "voice_quality") is None
         assert item(w, "clear_voice_models")["needs_idle"]

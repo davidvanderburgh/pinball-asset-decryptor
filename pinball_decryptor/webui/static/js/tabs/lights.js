@@ -17,10 +17,11 @@
 // says what is on his - speaker lights, blade pixels a side - and they are this cabinet's lights: the game itself
 // lights them, with the shows made here (the card's addcab.cfg).
 
-import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, SearchSelect, Check, Chip, Note, Empty, Spinner, Modal,
+import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, SearchSelect, Check, Chip, Note, Empty, Spinner, Modal, Icon,
          tip, cx, call, openMenu, mediaUrl } from "../core/ui.js";
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { openDialog } from "../core/dialogs.js";
 import { compileStep, showColours, gameColour, recColour, CX_REC, srcOf } from "./cabfx.js";
 
 const FIND_SONG = { search: "Search the songs", none: "No song matches" };
@@ -62,6 +63,8 @@ const TIP = {
   ai: "Describe the show in your own words and let an AI chat write it, such as ChatGPT, Claude or Gemini. You copy a text from here to the AI and paste its answer back.",
   aiCopy: "Copies your request together with this show, the song's timing and this game's lights. Paste it into any AI chat.",
   aiSave: "Saves the same text as a file, to attach to an AI chat.",
+  aiAgent: "Copies a short request. Give it to the agent and it makes this show in PAD.",
+  aiSetUp: "Sets up an AI agent on this PC to use PAD for you, step by step.",
   aiOpen: "Reads the AI's answer from a file.",
   aiReplace: "Puts the AI's steps in this show. Its name and song stay. Bring back the old steps puts them back.",
   back: "Puts back the steps this show had before they were replaced.",
@@ -375,8 +378,17 @@ function WriteWithAi({ s, si, show, onDone, onClose }) {
   const [probs, setProbs] = useState([]);
   const [busy, setBusy] = useState(false);
   const ai = s.ai || {};
+  const [agent, setAgent] = useState({ on: false, connected: [] });
+  const [given, setGiven] = useState("");
   useEffect(() => { call("lights.ai_start", si); }, []);
-  const type = (v) => { aiWish[key] = v; setWish(v); setCopied(""); };
+  useEffect(() => {                                    // an agent connects or goes while the window is open
+    let live = true;
+    const look = () => call("shellx.agent_status").then((r) => { if (live && r) setAgent(r); }, () => {});
+    look();
+    const t = setInterval(look, 3000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  const type = (v) => { aiWish[key] = v; setWish(v); setCopied(""); setGiven(""); };
   const put = async (text) => {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* the older way below */ }
     const t = document.createElement("textarea");
@@ -390,6 +402,11 @@ function WriteWithAi({ s, si, show, onDone, onClose }) {
     const text = await call("lights.ai_brief", si, wish);
     setCopied(text && await put(text) ? "Copied. Paste it into an AI chat." : "It could not be copied. Save it as a file instead.");
   };
+  const copyAgent = async () => {
+    const text = await call("lights.ai_agent", si, wish);
+    setGiven(text && await put(text) ? "Copied. Give it to the agent. The show changes here when it is done." : "It could not be copied.");
+  };
+  const who = agent.connected || [];
   const apply = async (how) => {
     setBusy(true);
     try {
@@ -413,6 +430,18 @@ function WriteWithAi({ s, si, show, onDone, onClose }) {
       <${Button} size="sm" disabled=${ai.busy} title=${TIP.aiSave} onClick=${() => call("lights.ai_save", si, wish)}>Save as a file…<//>
       ${ai.busy ? html`<${Spinner} />` : null}
       <span class=${cx("small muted", !ai.busy && "xl-ai-ready")} role="status">${copied || ai.note}</span>
+    </div>
+    <div class="xl-ai-agent">
+      <${Icon} name="robot" />
+      <div class="xl-ai-agent-t">
+        ${who.length ? html`<div><b>${who.join(", ")}</b> <span>is connected to PAD and can make the show here itself. There is nothing to paste back.</span></div>`
+          : html`<div>An AI agent on this PC, such as Claude Desktop, Claude Code or Cursor, can make the show here itself. There is nothing to paste back.</div>`}
+        <div class="row xl-inl">
+          ${who.length ? html`<${Button} size="sm" title=${TIP.aiAgent} onClick=${copyAgent}>Copy the request for the agent<//>
+              <span class="small muted" role="status">${given}</span>`
+            : html`<${Button} size="sm" title=${TIP.aiSetUp} onClick=${() => openDialog("agent_setup")}>Help me set it up…<//>`}
+        </div>
+      </div>
     </div>
     <div class="row xl-inl xl-ai-hd"><label class="h3" for="xl-ai-answer">3. Paste the AI's answer</label>
       <${Button} size="sm" kind="ghost" title=${TIP.aiOpen}

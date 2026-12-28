@@ -981,6 +981,26 @@ class LightsTab(TabService):
         return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx)
 
     @rpc
+    def ai_agent(self, i, wish=""):
+        """The request to give an AI agent connected to PAD (MCP), which then makes show *i* here itself."""
+        show = self._ai_show(i)[0]
+        if show is None:
+            return ""
+        wish = str(wish or "").strip() or "Ask me what the show should do before you start."
+        return ("Use the pinball-asset-decryptor tools (PAD, open on this PC) to write a light show for me.\n\n"
+                "The show: \"%s\", number %d in the list on the Expression lights tab (i = %d in the calls below).\n\n"
+                "What I want:\n%s\n\n"
+                "How:\n"
+                "1. pad_call lights.ai_start with args [%d]. Read pad_state namespace \"lights\" keys [\"ai\"] until "
+                "busy is false.\n"
+                "2. pad_call lights.ai_brief with args [%d, what I want]. The text it returns lists the lights and the "
+                "patterns, and the JSON to write.\n"
+                "3. Write the show and pad_call lights.ai_apply with args [%d, the JSON as text, \"replace\"]. If ok is "
+                "false, correct the problems it lists and call it again.\n"
+                "4. Tell me in a few sentences what the show does.\n"
+                % (show["name"], int(i) + 1, int(i), wish, int(i), int(i), int(i)))
+
+    @rpc
     def ai_save(self, i, wish=""):
         """The same text, to a file."""
         text = self.ai_brief(i, wish)

@@ -220,6 +220,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
                 st["code"] = self._jjp_code_state()
                 st["api"] = CM.api_header()
                 st["title_cfg"] = dict(CM.read_title(self._jjp_label))
+                st["field_shots"] = SP.placed(port, st["title_cfg"].get("shot_lamp", ""))   # PAD-2593: picked on the playfield
                 st["music_modes"] = MSND.names_on_form(self)          # PAD-2492: sound_by_mode
                 st["film"] = self._jjp_film_state()
                 st["folder"] = CM.title_dir(self._jjp_label)

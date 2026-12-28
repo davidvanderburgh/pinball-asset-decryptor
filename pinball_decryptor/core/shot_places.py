@@ -1,8 +1,10 @@
-"""PAD-2574: which lights are a shot's on the Modes tab's playfield, and which flipper makes it, for every maker but Stern.
+"""PAD-2574: which lights are a shot's on the Modes tab's playfield, and which flipper makes it, on every platform but Spike 2.
 
-A shot of these makers is a switch. Its lights are the lamps ``tools/mode_ties`` ties it to (PAD-2493, and the title's own
-``shot_lamp`` lines), at the places the game's port has for them. A shot with no light placed is shown where its switch is.
-Those switches and the flippers are in ``tools/mode_ties/places``, one file a game (``mkplaces.py``).
+A shot there is a switch. Its lights are the lamps ``tools/mode_ties`` ties it to (PAD-2493, and the title's own
+``shot_lamp`` lines), at the places its places file has for them, or the game's port. A shot with no light
+placed is shown where its switch is. Those switches, the flippers and some games' lights are in ``tools/mode_ties/places``, one
+file a game (``mkplaces.py``), read from the game's own files, its manual or a VPX table. A game none of those place anything
+for (Pulp Fiction, WWE, Transformers The Pin, most Spooky and Jersey Jack games) keeps the list: nothing is guessed.
 """
 import functools
 import importlib.util
@@ -14,11 +16,12 @@ TIES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
 
 #: In the cabinet, or nothing a ball meets: never on the playfield
 _OFF_FIELD = re.compile(r"button|coin|tilt|start|door|launch|action|service|volume|interlock|unused|not_used|power|cabinet"
-                        r"|knocker|trough|jam$|_eos(?:_|$)|flipper_(?:lo|hi)|_home$|^switch_?\d+$|^cswitch\d*$|^(?:enter|exit|up|down|menu|select|back|plus|minus)$",
+                        r"|knocker|trough|jam$|always_closed|_eos(?:_|$)|^eos[lr]$|eos(?:back|front|[lr])$|^flipper(?:lw|mw|up)[lr]$|^(?:menu|credit)\d$|^dollar$"
+                        r"|flipper_(?:lo|hi)|_home$|^switch_?\d+$|^cswitch\d*$|^(?:enter|exit|up|down|menu|select|back|plus|minus)$",
                         re.I)
 #: On the playfield, and no flipper aims at them: the ball rolls or bounces there by itself
 _NOT_AIMED = re.compile(r"return_?lane|out_?lane|in_?lane|sling|drain|shooter|outhole|plunger"
-                        r"|autolaunch|under_flipper", re.I)
+                        r"|autolaunch|under_flipper|_return$|return_[lr]$", re.I)
 #: On a playfield of its own above the main one, which the bottom flippers don't reach
 _UPPER_FIELD = re.compile(r"(?:^|_)(?:upf|up_?pf|upper_?pf|mini_?pf|upper_playfield)(?:_|$)", re.I)
 
@@ -70,9 +73,12 @@ def field(port, own=""):
     for sw, lamps in _ties().load(port, own).items():
         for lamp in lamps:
             shots.setdefault(token(lamp).lower(), []).append(names.get(sw, sw))
-    xy = port.get("lamp_xy") or {}
+    # a places file's own lamps win: a port's lamp_xy may be stretched to 300 x 600, off the flippers and switches here
+    lamps = {token(n).lower(): n for n in port.get("lamps") or ()}
+    xy = {lamps[token(n).lower()]: p for n, p in (data.get("lamps") or {}).items() if token(n).lower() in lamps} \
+        or port.get("lamp_xy") or {}
     inserts = [{"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": sorted(shots.get(token(n).lower(), ()))}
-               for n, p in sorted(xy.items())]
+               for n, at in sorted(xy.items()) for p in (at if isinstance(at[0], (list, tuple)) else [at])]
     lit = {s for i in inserts for s in i["shots"]}
     for sw, p in (data.get("switches") or {}).items():
         name = names.get(token(sw).lower())
@@ -111,24 +117,32 @@ def placed(port, own=""):
     return bool(port) and field(port, own)["placed"] > 0
 
 
-#: Each maker's ports, under tools/
-_PORTS = {"jjp": ("jjp_emu", "modes", "ports"), "pb": ("pb_modes", "ports"), "spooky": ("spooky_emu", "modes", "ports"),
-          "bof": ("bof_emu", "modes", "ports")}
+#: Where each platform's ports are, under tools/
+_PORTS = {"jjp": [("jjp_emu", "modes", "ports")], "pb": [("pb_modes", "ports")], "spooky": [("spooky_emu", "modes", "ports")],
+          "bof": [("bof_emu", "modes", "ports")], "ap": [("proc_modes", "ports")],
+          "dp": [("proc_modes", "ports"), ("dp_emu", "modes", "ports")], "cgc": [("cgc_emu", "modes", "ports")],
+          "pedretti": [("pedretti_emu", "modes", "ports")], "spike1": [("padvm", "s1", "ports")]}
+
+
+def ports(platform):
+    """Every port of *platform*, a key of ``_PORTS``. American Pinball's and Dutch Pinball's share a folder."""
+    for parts in _PORTS.get(platform, ()):
+        folder = os.path.join(os.path.dirname(TIES_DIR), *parts)
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            if name.endswith(".json"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    port = json.load(f)
+                if parts[0] != "proc_modes" or port.get("maker") == platform:
+                    yield port
 
 
 def offered(mfr):
-    """Whether a shot picked in this maker's Blocks modes shows on the playfield, for at least one of its games."""
+    """Whether a shot picked in this maker's modes shows on the playfield, for at least one of its games."""
     key = getattr(mfr, "key", "")
-    # parity: Spike 1's modes are forms with no playfield view, and older Sterns have no modes
+    # parity: dispatch, Spike 2 and Spike 3 have playfield data of their own, and older Sterns have no modes
     if key == "stern":
-        return getattr(mfr, "_era", "") in ("spike2", "spike3")
-    # parity: CGC, Pedretti, American Pinball and Dutch Pinball modes are forms, so there is no playfield view to pick on
-    if key not in _PORTS:
-        return False
-    folder = os.path.join(os.path.dirname(TIES_DIR), *_PORTS[key])
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
-        if name.endswith(".json"):
-            with open(os.path.join(folder, name), encoding="utf-8") as f:
-                if placed(json.load(f)):
-                    return True
-    return False
+        era = getattr(mfr, "_era", "")
+        if era in ("spike2", "spike3"):
+            return True
+        key = era
+    return any(placed(port) for port in ports(key))

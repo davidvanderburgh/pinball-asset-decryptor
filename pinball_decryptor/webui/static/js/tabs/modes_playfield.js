@@ -21,7 +21,7 @@ const PACE = { blink: "pf-blink", hurry: "pf-blink fast", pulse: "pf-pulse", cha
 const LIT_WORDS = { solid: "lit solid", blink: "lit blinking", pulse: "lit pulsing", chase: "lit chasing",
   hurry: "lit blinking faster", off: "held dark" };
 const LIT_TIPS = { solid: "The mode lights it solid", blink: "The mode lights it blinking", pulse: "The mode lights it pulsing",
-  chase: "The mode lights it chasing", hurry: "The mode lights it blinking faster", off: "The mode holds it dark" };
+  chase: "The mode lights it chasing", picked: "Picked", hurry: "The mode lights it blinking faster", off: "The mode holds it dark" };
 const PICK_SHOWN_MS = 1300;     // PAD-2564: the picker after a pick: the ball's roll and the light's first pulse (modes.css)
 const TIP = {
   noArt: "The game's own playfield picture could not be read from the card, so the inserts are drawn on an outline.",
@@ -34,8 +34,10 @@ const TIP = {
   lampOff: "Not one of the game's shots, and not a light a block can light on this card.",
   lampJjp: "Not one of the game's shots. A Light block can light it by name.",
   picker: "Pick it on the playfield: the game's own picture, with the mode's lit shots on it.",
+  pickerList: "Pick them on the playfield, with the picked ones lit.",
   pickerPlain: "Pick it on the playfield, with the mode's lit shots on it.",
   pickHint: "Press an insert to pick its shot.",
+  pickList: "Press a shot to add it. Press it again to take it out.",
   pickLamp: "Press an insert to pick its shot, or a light that is no shot's to light it alone.",
 };
 
@@ -46,7 +48,8 @@ const fieldCache = new Map();
 // PAD-2036: rpc, the call that reads it (a Pinball Brothers game's: its lamps' places, no picture)
 export function loadPlayfield(slug, fresh = false, rpc = "modes.blocks_playfield") {
   const key = rpc + "|" + slug;
-  if (fresh || !fieldCache.has(key)) {
+  // a maker's own is only places, quick to read, and two of its games can each have a mode of the same name
+  if (fresh || rpc !== "modes.blocks_playfield" || !fieldCache.has(key)) {
     fieldCache.set(key, Promise.resolve(call(rpc)).then((r) => r || {}, () => ({})));
   }
   return fieldCache.get(key);
@@ -90,7 +93,7 @@ function PickedPath({ pf, pick, colorOf }) {
       style=${l && l.color ? { color: l.color } : null} aria-hidden="true">
     ${d ? html`<path class="pf-path-edge" d=${d} pathLength="1" /><path class="pf-path" d=${d} pathLength="1" />
       <path class="pf-ball" d=${d} pathLength="1" />` : null}
-    ${lamps.map((i) => html`<circle key=${i.name + i.x} class="pf-ring" cx=${i.x} cy=${i.y} r="8" />`)}
+    ${lamps.map((i) => html`<circle key=${`${i.name} ${i.x} ${i.y}`} class="pf-ring" cx=${i.x} cy=${i.y} r="8" />`)}
   </g>`;
 }
 
@@ -119,7 +122,7 @@ function Field({ pf, lit, pick, onPick, used, cls }) {
       const l = colorOf(i);
       const words = [i.name, i.sw ? TIP.mark : i.shots.length ? "Shot: " + i.shots.join(", ") : "Not a shot's light",
         l ? LIT_TIPS[l.color ? l.pattern || "solid" : "off"] : ""].filter(Boolean);
-      return html`<circle key=${i.name + i.x} class=${cx("pf-ins", i.sw && "sw", l && l.color && "lit", l && l.color && PACE[l.pattern], sel(i) && "sel")}
+      return html`<circle key=${`${i.name} ${i.x} ${i.y}`} class=${cx("pf-ins", i.sw && "sw", l && l.color && "lit", l && l.color && PACE[l.pattern], sel(i) && "sel")}
         cx=${i.x} cy=${i.y} r=${sel(i) ? 8 : 6} style=${l && l.color ? { fill: l.color, color: l.color } : null}
         onClick=${(e) => onPick(i, e)} ...${tip({ head: words[0], lines: words.slice(1) })} />`;
     })}
@@ -222,12 +225,46 @@ export function PlayfieldView({ c, pg }) {
 // PAD-614: the Playfield as a shot picker, beside a shot's list in any view's blocks. `lamps`: the prefix a light
 // that is no shot's is picked with (a Light block's), else only shots are picked.
 export function PickOnField({ value, ed, lamps, onPick }) {
+  const shut = useRef(0);               // PAD-2564: the wait while a pick's ball rolls
+  const { at, setAt, box, btn, close, toggle } = usePop(() => clearTimeout(shut.current));
+  useEffect(() => () => clearTimeout(shut.current), []);
+  // the pick counts at once; the picture stays up just long enough to show it
+  const choose = (v) => {
+    onPick(v);
+    if (still()) { close(); return; }
+    clearTimeout(shut.current);
+    shut.current = setTimeout(close, PICK_SHOWN_MS);
+    setAt((a) => a && { ...a, n: (a.n || 0) + 1 });
+  };
+  if (isJjp(ed.ch) && !ed.ch.field_shots) return null;        // PAD-2574: another maker's game with no shot placed
+  const picked = lamps && String(value || "").startsWith(lamps) ? { kind: "lamp", name: value.slice(lamps.length) }
+    : { kind: "shot", name: value || "" };
+  return html`<button type="button" ref=${btn} class=${cx("pf-pickbtn", at && "on")} aria-label="Pick it on the playfield"
+      ...${tip(isJjp(ed.ch) ? TIP.pickerPlain : TIP.picker)} onClick=${toggle}>◎</button>
+    ${at ? html`<${FieldPop} at=${at} box=${box} ed=${ed} lamps=${lamps} pick=${{ ...picked, n: at && at.n }} onClose=${close} onChoose=${choose} />` : null}`;
+}
+
+// PAD-2593: the same picture beside a form's list of shots: the picked ones lit, and a press adds a shot or takes it out.
+// It stays up, for a list is several presses. `shots`: the names the list takes; `rpc`: the call that reads the field.
+export function PickShots({ value, shots, rpc, onPick }) {
+  const { at, box, btn, close, toggle } = usePop();
+  const [last, setLast] = useState({ name: "", n: 0 });
+  const choose = (v) => {
+    setLast({ name: value.includes(v) ? "" : v, n: last.n + 1 });
+    onPick(v);
+  };
+  const ed = { ch: { kit: "jjp", shots, playfield_rpc: rpc }, slug: "" };
+  return html`<button type="button" ref=${btn} class=${cx("pf-pickbtn", at && "on")} aria-label="Pick them on the playfield"
+      ...${tip(TIP.pickerList)} onClick=${toggle}>◎</button>
+    ${at ? html`<${FieldPop} at=${at} box=${box} ed=${ed} list=${value} pick=${{ kind: "shot", ...last }} onClose=${close} onChoose=${choose} />` : null}`;
+}
+
+// The picker's button and the picture over the page: shut by the button, a press outside it, or Escape
+function usePop(onShut) {
   const [at, setAt] = useState(null);
   const box = useRef(null);
   const btn = useRef(null);
-  const shut = useRef(0);               // PAD-2564: the wait while a pick's ball rolls
-  const close = () => { clearTimeout(shut.current); setAt(null); };
-  useEffect(() => () => clearTimeout(shut.current), []);
+  const close = () => { if (onShut) onShut(); setAt(null); };
   useEffect(() => {
     if (!at) return undefined;
     const onDown = (e) => {
@@ -246,37 +283,25 @@ export function PickOnField({ value, ed, lamps, onPick }) {
     const h = Math.min(620, window.innerHeight - 24);
     setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 360)), top: Math.max(12, Math.min(r.bottom + 4, window.innerHeight - h - 12)), h });
   };
-  // the pick counts at once; the picture stays up just long enough to show it
-  const choose = (v) => {
-    onPick(v);
-    if (still()) { close(); return; }
-    clearTimeout(shut.current);
-    shut.current = setTimeout(close, PICK_SHOWN_MS);
-    setAt((a) => a && { ...a, n: (a.n || 0) + 1 });
-  };
-  if (isJjp(ed.ch) && !ed.ch.field_shots) return null;        // PAD-2574: another maker's game with no shot placed
-  const picked = lamps && String(value || "").startsWith(lamps) ? { kind: "lamp", name: value.slice(lamps.length) }
-    : { kind: "shot", name: value || "" };
-  return html`<button type="button" ref=${btn} class=${cx("pf-pickbtn", at && "on")} aria-label="Pick it on the playfield"
-      ...${tip(isJjp(ed.ch) ? TIP.pickerPlain : TIP.picker)} onClick=${toggle}>◎</button>
-    ${at ? html`<${FieldPop} at=${at} box=${box} ed=${ed} lamps=${lamps} pick=${{ ...picked, n: at && at.n }} onClose=${close} onChoose=${choose} />` : null}`;
+  return { at, setAt, box, btn, close, toggle };
 }
 
-function FieldPop({ at, box, ed, lamps, pick, onClose, onChoose }) {
+// `list`: the shots a form's list has already, each lit; without one, the mode's program says what is lit
+function FieldPop({ at, box, ed, lamps, list, pick, onClose, onChoose }) {
   const pf = usePlayfield(ed.slug, false, ed.ch.playfield_rpc);
-  const lit = lights(ed.prog);
-  const used = usedShots(ed.prog);
+  const lit = list ? { lamps: {}, shots: Object.fromEntries(list.map((n) => [n, { color: "var(--accent)", pattern: "picked" }])) } : lights(ed.prog);
+  const used = list ? new Set(list) : usedShots(ed.prog);
   const onInsert = (i, e) => {
     const shots = i.shots.filter((n) => (ed.ch.shots || []).includes(n));
     const lamp = lamps && (ed.ch.inserts || (isJjp(ed.ch) && ed.ch.lamps) || []).includes(i.name);
     if (!shots.length) { if (lamp) onChoose(lamps + i.name); return; }
     if (shots.length === 1 && !lamp) { onChoose(shots[0]); return; }
-    openMenu(e.currentTarget, [{ header: i.name }, ...shots.map((n) => ({ label: n, onClick: () => onChoose(n) })),
+    openMenu(e.currentTarget, [{ header: i.name }, ...shots.map((n) => ({ label: list && list.includes(n) ? "✓ " + n : n, onClick: () => onChoose(n) })),
       ...(lamp ? [{ sep: true }, { label: `The light ${i.name} alone`, onClick: () => onChoose(lamps + i.name) }] : [])]);
   };
   return html`<div class="pf-pop" ref=${box} style=${{ left: at.left + "px", top: at.top + "px", height: at.h + "px" }}
       role="dialog" aria-label="Pick on the playfield" onClick=${(e) => e.stopPropagation()}>
-    <div class="pf-pop-hd row"><span class="small muted grow">${lamps ? TIP.pickLamp : TIP.pickHint}</span>
+    <div class="pf-pop-hd row"><span class="small muted grow">${list ? TIP.pickList : lamps ? TIP.pickLamp : TIP.pickHint}</span>
       <button type="button" class="bk-x pf-pop-x" aria-label="Close" onClick=${onClose}>×</button></div>
     ${pf == null ? html`<div class="small muted pf-reading">${READING(ed.ch)}</div>`
       : (pf.inserts || []).length ? html`<${Field} pf=${pf} lit=${lit} pick=${pick} onPick=${onInsert} used=${used} cls="pf-svg-pop" />`

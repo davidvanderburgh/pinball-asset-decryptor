@@ -132,6 +132,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             st["video_place"] = PV.place(self._pb_label)
             st["video"] = self._pb_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(PM.read_title(self._pb_label))
+            st["field_shots"] = SP.placed(port, st["title_cfg"].get("shot_lamp", ""))   # PAD-2593: picked on the playfield
             st["music_modes"] = MSND.names_on_form(self)          # PAD-2492: sound_by_mode
             st["film"] = self._pb_film_state()
             st["folder"] = PM.title_dir(self._pb_label)

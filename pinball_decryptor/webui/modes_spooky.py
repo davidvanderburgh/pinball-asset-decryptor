@@ -141,6 +141,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
                 st["video_place"] = SV.place(self._spk_label)
                 st["video"] = self._spk_video_state() if st["kind"] == "video" else None
                 st["title_cfg"] = dict(SM.read_title(self._spk_label))
+                st["field_shots"] = SP.placed(port, st["title_cfg"].get("shot_lamp", ""))   # PAD-2593: picked on the playfield
                 st["music_modes"] = MSND.names_on_form(self)          # PAD-2492: sound_by_mode
                 st["film"] = self._spk_film_state()
                 st["folder"] = SM.title_dir(self._spk_label)
@@ -338,10 +339,9 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
 
     @rpc
     def spk_blocks_playfield(self):
-        """PAD-2041: the Playfield page's field. PAD-2574: the shots at their switches, where PAD has their places."""
+        """PAD-2041: the Playfield page's field. PAD-2574: the shots at their lights or switches,
+        where PAD has their places (core/shot_places.py says which games have none, and why)."""
         label = getattr(self, "_spk_label", "")
-        # parity: only Halloween's and Ultraman's manual shows where the switches are. The other Spooky games have no
-        # places anywhere, in their files or in PAD's.
         return MV.shot_playfield(SM.load_port(label) if label else None, SM.read_title(label).get("shot_lamp", "") if label else "",
                                  "PAD doesn't know where this game's lights and switches sit, so pick its shots from the list.")
 

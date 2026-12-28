@@ -57,8 +57,9 @@ import struct
 from dataclasses import dataclass, field
 
 #: bumped when what :func:`analyse` reads changes (a cached :class:`.clip_modes.CardClips` is
-#: read again; 6: the sounds each mode's own code asks for, :attr:`SoundReading.modes`, PAD-1064)
-READ_REV = 6
+#: read again; 6: the sounds each mode's own code asks for, :attr:`SoundReading.modes`, PAD-1064;
+#: 7: a table that numbers its clips and lists their sounds before the name, PAD-2661)
+READ_REV = 7
 #: the port sites that play a sound by request, its id in r0 (MODE_API.md)
 SOUND_SITES = ("sound_worker", "sound_play", "sound_nth", "callout", "callout_nth")
 #: how many wrappers deep the entries are followed past the seeds: a port names the game's own
@@ -86,6 +87,8 @@ NAME_MIN = 6
 #: the most sounds it may name
 PART_MIN = 11
 PART_MAX = 3
+#: a table's numbers are taken for its records' own numbering only from this many records on
+SERIAL_MIN = 5
 #: how many vtable slots either side of a clip's name getter are tried for its sound's
 GETTER_SLOTS = 4
 HOWS = ("record", "next", "name", "function", "names", "part")
@@ -606,6 +609,50 @@ def getters(prog, raw, refs, count):
     return out
 
 
+def _serial(values):
+    """Whether *values* (a column's, one per record) only NUMBER the records: all different,
+    starting at 0-2 with next to no holes. Dungeons and Dragons Pro 1.11's scene table numbers
+    its 122 scenes 0-121, in no order; Deadpool Pro 1.16's jukebox its loops 1-7. A build's
+    first few requests are its test tones, so sounds never look like this."""
+    vals = set(values)
+    return (len(values) >= SERIAL_MIN and len(vals) == len(values) and min(vals) <= 2
+            and 5 * len(vals) >= 4 * (max(vals) - min(vals) + 1))
+
+
+def _scene_lists(prog, run, count, off):
+    """``[(clip, [(request, VA), ...])]`` of a table numbered by :func:`_serial`'s column, in the
+    order the game plays them, or ``[]``. Its record is ``{number; u16 request[]; name}`` (Dungeons
+    and Dragons Pro 1.11 0x6392a0, four requests each, 0 = none; the code at 0x6f3ec loads all
+    four into the scene), so the number after a name is the NEXT record's and the sounds are
+    before the name. *run* is ``[(name VA, clip)]``."""
+    if len(run) < 2:
+        return []
+    size = min(b[0] - a[0] for a, b in zip(run, run[1:]))
+    if size <= off + 4:                             # a number and a name: no room for sounds
+        return []
+    if not _serial([(prog.word(at - size + off) or 0) for at, _c in run]):
+        return []
+    out, bad = [], 0
+    for at, clip in run:
+        got = []
+        for va in range(at - size + off + 4, at, 2):
+            w = prog.word(va & ~3)
+            v = ((w or 0) >> (8 * (va & 2))) & 0xFFFF
+            if not v:
+                continue
+            if v >= count:
+                bad += 1
+                break
+            if v not in [r for r, _va in got]:
+                got.append((v, va))
+        else:
+            if got:
+                out.append((clip, got))
+    if bad * 10 > len(run) or 2 * len(out) < len(run):
+        return []
+    return out
+
+
 def records(prog, refs, count, off=REC_OFF):
     """``{clip: [(request, record VA)]}``: the data records that hold a clip's name and, at
     :data:`REC_OFF`, the request the code plays with it (Godzilla LE 1.16 0x1260d0:
@@ -614,7 +661,9 @@ def records(prog, refs, count, off=REC_OFF):
     half a request id. A table (clip pointers no more than :data:`REC_GAP` bytes apart, each gap
     a multiple of the first: Deadpool's Megakrakolodonus table skips a record) is a column of
     sounds only where most of its records hold one and :func:`_column` takes it
-    (``ATTRACT_LOOP_IC`` and ``_BW`` both hold 1: a flag)."""
+    (``ATTRACT_LOOP_IC`` and ``_BW`` both hold 1: a flag). A column that numbers the records
+    (:func:`_serial`) is no sounds either: such a table's are read by :func:`_scene_lists`, each
+    ``(request, VA, its place in the scene's list)``."""
     from . import progreloc
     rows = sorted((r.at, clip) for clip, rs in refs.items() for r in rs
                   if r.kind not in (progreloc.KIND_A32, progreloc.KIND_T32)
@@ -633,7 +682,12 @@ def records(prog, refs, count, off=REC_OFF):
             if w is None or prog.is_address(w) or not 0 < (w & 0xFFFF) < count:
                 continue
             got.append((at, clip, w & 0xFFFF))
-        if 2 * len(got) >= j - i and _column([(c, v) for _a, c, v in got]):
+        nums = [v for _a, _c, v in got]
+        if _serial(nums) or _serial(nums[:-1]):     # the word after the last record is not the table's
+            for clip, lst in _scene_lists(prog, rows[i:j], count, off):
+                have = out.setdefault(clip, [])
+                have.extend((v, va, k) for k, (v, va) in enumerate(lst))
+        elif 2 * len(got) >= j - i and _column([(c, v) for _a, c, v in got]):
             for at, clip, v in got:
                 if (v, at) not in out.get(clip, ()):
                     out.setdefault(clip, []).append((v, at))
@@ -713,7 +767,7 @@ def _norm(s):
 
 def pair(prog, refs, calls, count=0, raw=None, extra=None, maybes=None):
     """``{clip name: [[request, how, gap, VA], ...]}``, best first (:data:`HOWS`; *gap* in
-    instructions, -1 where there is none; VA = the call's, the record's or the getter's, 0 for
+    instructions, for a scene's list of sounds the place in it, -1 where there is none; VA = the call's, the record's or the getter's, 0 for
     ``name``). *refs* is :func:`.clip_modes.clip_refs`' reading, *calls* :func:`sound_calls`';
     *count* (the build's requests) adds ``record``: the clip's data records (:func:`records`)
     and, with the program's bytes *raw*, its class's sound getter (:func:`getters`); *extra*
@@ -761,8 +815,8 @@ def pair(prog, refs, calls, count=0, raw=None, extra=None, maybes=None):
             if cur is None or key < (_RANK[cur[1]], cur[2] if cur[2] >= 0 else 1 << 30):
                 got[req] = [req, how, gap, at]
 
-        for req, at in recs.get(clip, ()):
-            keep(req, "record", -1, at)
+        for req, at, *place in recs.get(clip, ()):
+            keep(req, "record", place[0] if place else -1, at)
         for fn, va in places.get(clip, ()):
             for c in by_fn.get(fn, ()):
                 keep(c.request, "next" if nearest.get(c.at) == clip else "function",

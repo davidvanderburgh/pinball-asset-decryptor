@@ -205,7 +205,10 @@ def remote_image():
 #: this the same way (``_stage_project_file`` copies partclone_to_raw.py
 #: into the cache rather than mounting the bundle).
 _RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu", "ap_emu",
-         "pbio_emu", "spike1_emu", "cgc_emu", "padvm")
+         "pbio_emu", "spike1_emu", "cgc_emu", "padvm",
+         # PAD-2672: what the rigs' own mode builders load from beside them
+         # (mkjjpmodes.py and mkspkmodes.py, mkdpmulti.py, codemodes.py)
+         "mode_ties", "proc_modes", "pb_modes")
 
 #: ...and the package's leaf modules a rig imports from a bare python3 (see
 #: plugins/__init__.py): mkbofmulti.py reads both programs' Godot pack

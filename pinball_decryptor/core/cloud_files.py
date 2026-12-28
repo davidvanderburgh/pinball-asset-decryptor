@@ -7,13 +7,16 @@ program that opens the same file simply gets it downloaded.  So:
 
 * :func:`ensure_local` has the Mac fetch a file before a container reads it;
 * :class:`Spill` takes what the container could not write into the project and
-  moves it there from the Mac's side.
+  moves it there from the Mac's side;
+* :func:`read_bytes` reads a file that macOS says is not ready yet (PAD-2672).
 """
 
+import errno
 import os
 import shutil
 import stat
 import sys
+import time
 
 #: ``st_flags`` bit of a file whose content is not on the disk
 SF_DATALESS = 0x40000000
@@ -23,6 +26,11 @@ SF_DATALESS = 0x40000000
 REFUSED_TEXT = "Resource deadlock"
 
 _CHUNK = 1024 * 1024
+
+#: What reading a file gives while its content is still on its way from a cloud
+#: drive or a network share, and how long to wait before each next try.
+_NOT_YET = {errno.ETIMEDOUT, errno.EDEADLK, errno.EAGAIN}
+_WAITS = (2, 4, 8, 15, 30)
 
 
 class CloudFileError(Exception):
@@ -68,6 +76,44 @@ def ensure_local(path, log=None, cancelled=None):
         raise CloudFileError(
             f"{name} is in your cloud drive and could not be downloaded. "
             f"Download it in Finder, then try again.\n({e})") from e
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _pause(seconds, cancelled):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not (cancelled and cancelled()):
+        time.sleep(0.2)
+
+
+def read_bytes(path, log=None, cancelled=None):
+    """The content of *path*, waiting about a minute for one that is not ready.
+
+    Raises :class:`CloudFileError` naming the file when it can't be read, and
+    soon after *cancelled()* goes true."""
+    name = os.path.basename(path)
+    for wait in _WAITS + (None,):
+        try:
+            return _read(path)
+        except OSError as e:
+            if e.errno not in _NOT_YET:
+                raise CloudFileError(
+                    f"{name} could not be read.\n({e})") from e
+            if wait is None or (cancelled and cancelled()):
+                raise CloudFileError(
+                    f"{name} could not be read. The computer kept answering "
+                    f"that the file is not ready.\n{path}\n"
+                    "This can happen when the project folder is kept in "
+                    "iCloud, another cloud drive or on a network. Download "
+                    "the project folder in full, or move it to a folder that "
+                    f"is not synced, then try again.\n({e})") from e
+            if log and wait == _WAITS[0]:
+                log(f"Waiting for {name}: the computer can't read it yet...",
+                    "info")
+            _pause(wait, cancelled)
 
 
 def remove_file(path):

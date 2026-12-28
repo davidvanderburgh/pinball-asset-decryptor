@@ -57,6 +57,7 @@ def _modify(assets, rel):
 
 def _run_scan(assets):
     fake = types.SimpleNamespace(
+        _project_bytes=None, _hold_changed_files=lambda: None,  # PAD-2672
         assets_folder=str(assets),
         cancelled=False,
         log=lambda *a, **k: None,

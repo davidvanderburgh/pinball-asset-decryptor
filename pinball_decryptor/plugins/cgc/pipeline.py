@@ -16,7 +16,7 @@ partition's uBoot binaries.  We only patch the bytes inside the existing
 ext4 partitions, preserving everything else byte-for-byte.
 
 All ext4-aware work happens in the executor (WSL on Windows, native on
-Linux, Docker on macOS) since Python has no in-tree ext4 writer.
+Linux and macOS) since Python has no in-tree ext4 writer.
 """
 
 import hashlib
@@ -3665,7 +3665,9 @@ def _repack_modified_cc_assets(assets_dir, log=None):
             # ships stock, so the user's edits are NOT on the card.
             if log:
                 log(f"  Could not rebuild the sound ROMs from {DCS_SUBDIR}/ "
-                    f"({e}); its sounds stay as they were.", "warning")
+                    f"({str(e).rstrip('.')}); its sounds stay as they were. "
+                    f"The remake plays its sounds from {NEW_AUDIO_SUBDIR}/, "
+                    f"so change them there.", "warning")
 
     # new_audio WAVs -> usb.so (re-encrypt).  Each sound keeps its own
     # length (PAD-919); Write fits them back if the card has no room

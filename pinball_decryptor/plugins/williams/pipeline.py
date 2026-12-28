@@ -149,7 +149,8 @@ class ExtractPipeline(BasePipeline):
             # say so instead of quietly extracting no sounds (PAD-1391).
             self._log("  Sound-ROM audio skipped (DCS games, 1993-1998): "
                       + dcs_decode.tool_problem(),
-                      "warning" if sys.platform == "win32" else "info")
+                      # parity: PAD supplies the tool on Windows and the Mac only
+                      "info" if sys.platform.startswith("linux") else "warning")
 
         # ---- Cleanup / checksums ----
         self._set_phase(cleanup_phase)
@@ -194,7 +195,7 @@ class ExtractPipeline(BasePipeline):
 
         DCS games (1993-1998) store music, speech, and SFX as
         compressed digital audio; :mod:`.dcs_decode` extracts every
-        track via the DCSExplorer decoder (downloaded on first use).  Pre-DCS games use
+        track via the DCSExplorer decoder (see :mod:`.dcs_decode`).  Pre-DCS games use
         the older YM2151 sound board, which can't be decoded
         statically — those are reported and skipped, no error.
 

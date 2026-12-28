@@ -14,6 +14,9 @@ tools/spike3_emu/proofs/** text eol=lf
 Dockerfile text eol=lf
 **/Dockerfile text eol=lf
 
+# The macOS DCSExplorer build's headers (PAD-2648): LF like the script that uses them
+tools/dcsexplorer_macos/** text eol=lf
+
 # The pinned Mode SDK runtime the app ships (item 127): never line-ending converted.
 # The rule that takes effect is in tools/spike2_emu/.gitattributes (a deeper file
 # wins, and that one says `* text eol=lf`); this line alone did nothing.

@@ -15,8 +15,10 @@ every unmodified track/stream verbatim and swaps in the edits), producing a new
 ``s2..s7.rom`` set.  Verified round-trip: silencing one stream re-extracts as
 silent while every other stream is preserved.
 
-Both tools come from mjrgh's DCSExplorer project (BSD), fetched on
-first use by :mod:`..williams.dcs_decode` (PAD-1606).  The ROM zip handed to them MUST be named ``cc_<digit>*``
+Both tools come from mjrgh's DCSExplorer project (BSD), found by
+:mod:`..williams.dcs_decode`: downloaded on first use on Windows (PAD-1606);
+the macOS app carries DCSExplorer only, so a Mac extracts but cannot repack
+(PAD-2648).  The ROM zip handed to them MUST be named ``cc_<digit>*``
 (``_ZIP_NAME``) — see :mod:`pinball_decryptor.plugins.williams.dcs_decode` and
 ``docs/CC_REVISITED_RE.md`` for the Cactus-Canyon U7-mislabel special case.
 """
@@ -45,6 +47,15 @@ _ROM_RE = re.compile(r"^s\d+\.rom$", re.IGNORECASE)
 _ADDR_RE = re.compile(r"_([0-9A-Fa-f]{4,8})\.wav$")
 _EXTRACT_TIMEOUT = 600
 _ENCODE_TIMEOUT = 900
+
+
+def _need(tool, exe):
+    """*exe*, or a :class:`DcsRepackError` saying why *tool* is not there."""
+    if exe is None:
+        problem = _dcs_decode._tool_problem
+        raise DcsRepackError(problem if problem and tool in problem
+                             else missing_tool_message(tool))
+    return exe
 
 
 class DcsRepackError(Exception):
@@ -125,16 +136,9 @@ def repack(rom_dir: str, streams_dir: str, out_rom_dir: str,
         return {"modified_count": 0, "total": 0}
     # Fetched on first use (PAD-1606), so only once there is work to do.
     say = (lambda m: log_cb(m, "info")) if log_cb else None
-    explorer = find_dcs_explorer(log=say)
-    encoder = find_dcs_encoder(log=say)
     # WAVs to write but no tool to write them with: refuse out loud, or
     # the user's sound edits never reach the card (PAD-919, PAD-1391).
-    for tool, exe in (("DCSExplorer", explorer), ("DCSEncoder", encoder)):
-        if exe is None:
-            problem = _dcs_decode._tool_problem
-            raise DcsRepackError(
-                problem if problem and tool in problem
-                else missing_tool_message(tool))
+    explorer = _need("DCSExplorer", find_dcs_explorer(log=say))
 
     with tempfile.TemporaryDirectory(prefix="cc_dcs_rp_") as td:
         zp = os.path.join(td, _ZIP_NAME)
@@ -169,6 +173,9 @@ def repack(rom_dir: str, streams_dir: str, out_rom_dir: str,
         if not replacements:
             return {"modified_count": 0, "total": total}
 
+        # Asked for only now that a sound did change: a Mac has no DCSEncoder,
+        # and must not warn on every write of an untouched folder (PAD-2648).
+        encoder = _need("DCSEncoder", find_dcs_encoder(log=say))
         script = os.path.join(td, "patch.dcsprog")
         with open(script, "w", encoding="utf-8") as f:
             for i, (addr, wav) in enumerate(replacements):

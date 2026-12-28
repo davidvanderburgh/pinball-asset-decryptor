@@ -449,6 +449,25 @@ class NativeExecutor(CommandExecutor):
         return out
 
 
+def bundled_tool_dir(folder, tool, override):
+    """The *folder* the macOS app ships *tool* in, or None when this run has
+    none.  The environment variable *override* names such a folder outside a
+    bundle: the macOS CI run tests the built tools through it."""
+    d = os.environ.get(override)
+    if d:
+        return d if os.path.isfile(os.path.join(d, tool)) else None
+    if not getattr(sys, "frozen", False):
+        return None
+    contents = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
+    for base in (getattr(sys, "_MEIPASS", ""),
+                 os.path.join(contents, "Frameworks"),
+                 os.path.join(contents, "Resources")):
+        d = os.path.join(base, folder)
+        if base and os.path.isfile(os.path.join(d, tool)):
+            return d
+    return None
+
+
 def bundled_e2fsprogs_dir():
     """The folder of e2fsprogs tools (debugfs, e2fsck, dumpe2fs, mke2fs) the
     macOS app ships inside itself, or None when this run has none.
@@ -457,21 +476,8 @@ def bundled_e2fsprogs_dir():
     Homebrew at the same "Missing tool: debugfs" pop-up after PAD-571 taught
     the app where Homebrew keeps it (PAD-573).  installer/build_mac_e2fsprogs.sh
     builds them and build_macos.sh puts them in the bundle's ``e2fsprogs``
-    folder.  ``PAD_E2FSPROGS_DIR`` names such a folder outside a bundle: the
-    macOS CI run tests the built tools through it, with no Homebrew copy."""
-    d = os.environ.get("PAD_E2FSPROGS_DIR")
-    if d:
-        return d if os.path.isfile(os.path.join(d, "debugfs")) else None
-    if not getattr(sys, "frozen", False):
-        return None
-    contents = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    for base in (getattr(sys, "_MEIPASS", ""),
-                 os.path.join(contents, "Frameworks"),
-                 os.path.join(contents, "Resources")):
-        d = os.path.join(base, "e2fsprogs")
-        if base and os.path.isfile(os.path.join(d, "debugfs")):
-            return d
-    return None
+    folder."""
+    return bundled_tool_dir("e2fsprogs", "debugfs", "PAD_E2FSPROGS_DIR")
 
 
 def _dq(s):

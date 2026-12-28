@@ -415,7 +415,8 @@ existing `cgc` plugin (reusing the nested dd/debugfs chain), not a separate plug
 **Still to do:** (a) friendly-name tracks (faster-whisper transcribe already works; or cross-ref
 `dcsrom.c`); (b) DCS **repack** via `DCSEncoder.exe` + a Write path that injects edited ROMs back
 into the nested image; (c) the other surfaces below (art `*.bin`, encrypted `cgc.so`/`usb.so`).
-Bundling note: DCSExplorer/Encoder are Win32 binaries; Linux/mac build from source.
+Bundling note: upstream releases DCSExplorer/Encoder for Windows only. The macOS app carries a
+DCSExplorer built from source (`installer/build_mac_dcsexplorer.sh`); there is no Mac DCSEncoder.
 
 ## Open questions / next sessions
 

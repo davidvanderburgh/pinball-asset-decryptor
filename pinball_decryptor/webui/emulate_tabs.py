@@ -57,6 +57,20 @@ def place(maker, era, path):
     return tab[0], era
 
 
+def tab_of(mfr):
+    """The Emulate tab of *mfr* on its current era, or ""."""
+    return TABS[(mfr.key, era_of(mfr.key, getattr(mfr, "current_era", "")))][0] if mfr is not None and offered(mfr) else ""
+
+
+def extract_card(window):
+    """The file on the Extract tab when the current maker's emulator runs it, else "" (PAD-2673: a tab whose own
+    box is empty takes it, so a card already picked is not asked for again)."""
+    mfr = getattr(window, "current_mfr", None)
+    var = getattr(window, "extract_input_var", None)
+    path = ((var.get() if var is not None else "") or "").strip().strip('"')
+    return path if mfr is not None and place(mfr.key, getattr(mfr, "current_era", ""), path) else ""
+
+
 def pick(window, maker, era, path):
     """Put *path* in the file field of its Emulate tab.  The maker and era are already on screen."""
     ns, var, _takes = TABS[(maker, era_of(maker, era))]

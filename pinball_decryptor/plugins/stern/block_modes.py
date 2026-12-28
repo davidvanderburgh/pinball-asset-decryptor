@@ -669,7 +669,8 @@ MAX_CLIPS = 32                   # pad_mode_assets.h PA_CLIPS_MAX (PAD-1030: was
 MAX_SOUNDS = 96                  # pad_mode_assets.h PA_CALLS_MAX
 MAX_BEDS = 64                    # PAD-658: pad_mode_assets.h PA_BEDS_MAX (PAD-2078: 64)
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".gif")   # PAD-693: an animated GIF too
-VAR_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _]{0,23}$")
+VAR_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _]{0,%d}$" % (BV.NAME_MAX - 1))   # PAD-2622: a variable's or a timer's name
+PICK_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _]{0,23}$")                      # a menu's or a combo's name
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 DEVICE_RE = re.compile(r"^[A-Za-z0-9_.]{1,39}$")   # PAD-1406: a ball device's name ("LEFT_SCOOP", "T.Rex_Head")
 HOLD_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")   # a held coil's name in the port (`text held_coils`)
@@ -1465,7 +1466,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     for v, n in zip(program["vars"], names):
         if not VAR_RE.match(n):
             out.append("A variable's name %r is not one: start with a letter, then letters, "
-                       "digits, spaces or _ (24 at most)." % n)
+                       "digits, spaces or _ (%d at most)." % (n, BV.NAME_MAX))
         elif n.lower() in seen or (v.get("shared") and shared_ident(n) in seen):
             out.append("Two variables are called %s." % n)
         seen.add(n.lower())
@@ -1483,7 +1484,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     for n in timers:
         if not VAR_RE.match(n):
             out.append("A timer's name %r is not one: start with a letter, then letters, "
-                       "digits, spaces or _ (24 at most)." % n)
+                       "digits, spaces or _ (%d at most)." % (n, BV.NAME_MAX))
         elif n.lower() in tseen:
             out.append("Two timers are called %s." % n)
         tseen.add(n.lower())
@@ -1492,7 +1493,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     mseen = set()                                                                    # PAD-1404: its menus
     for m in program.get("menus") or []:
         n = m["name"]
-        if not VAR_RE.match(n):
+        if not PICK_RE.match(n):
             out.append("A menu's name %r is not one: start with a letter, then letters, digits, spaces or _ "
                        "(24 at most)." % n)
         elif n.lower() in mseen:
@@ -2078,7 +2079,7 @@ def _check_combo(hat, where, ctx):
     if secs is None or not COMBO_SECONDS_MIN <= secs <= COMBO_SECONDS_MAX:
         ctx["out"].append("%s's combo window must be %g to %d seconds." % (where, COMBO_SECONDS_MIN, COMBO_SECONDS_MAX))
     name = hat.get("name")
-    if name not in (None, "") and not VAR_RE.match(str(name)):
+    if name not in (None, "") and not PICK_RE.match(str(name)):
         ctx["out"].append("%s's combo name %r is not one: start with a letter, then letters, digits, spaces or _ "
                           "(24 at most)." % (where, name))
 
@@ -2719,7 +2720,7 @@ class _Gen:
         self.fades = fade_layers(program)       # PAD-1405: FADE <n> per colour and look
         self.menus = {}                         # PAD-1404: lower name -> index (menu[<index>], PadMode_<slug>_Menu<n>)
         for m in (program.get("menus") or [])[:MENUS_MAX]:
-            if VAR_RE.match(m["name"]) and m["name"].lower() not in self.menus:
+            if PICK_RE.match(m["name"]) and m["name"].lower() not in self.menus:
                 self.menus[m["name"].lower()] = len(self.menus)
         self.videos = []                # PAD-1668: the video modes it plays or reads, in document order
         _walk_videos(program, self.video)
@@ -3351,9 +3352,8 @@ def uses_saved(program):
 
 def saved_key(slug, name, shared=False):
     """PAD-1402: a saved variable's key in the card's store: ``<slug>:<name>``, or ``shared:<name>`` for a shared one
-    (every mode naming it keeps the same value); letters, digits and _ only, 47 at most (the runtime's SAVED_KEY_MAX)."""
-    clean = lambda s: re.sub(r"[^a-z0-9]", "_", str(s or "").lower())          # noqa: E731
-    return ("shared:%s" % clean(name) if shared else "%s:%s" % (clean(slug)[:22], clean(name)))[:47]
+    (every mode naming it keeps the same value); letters, digits and _ only, 47 at most (the runtime's SAVED_KEY_MAX; block_vars.saved_key)."""
+    return BV.saved_key("shared" if shared else var_ident(slug)[:22], name)
 
 
 def saved_vars(g):

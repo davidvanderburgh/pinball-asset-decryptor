@@ -2612,7 +2612,7 @@
               },
               "name": {
                 "type": "string",
-                "maxLength": 40
+                "maxLength": 48
               },
               "of": {
                 "$ref": "#/$defs/id"

@@ -1929,6 +1929,7 @@ export function Variables({ prog, ed }) {
 // the last column takes what is left. "Also in" names the other modes with a variable of the same name.
 // A column's title sorts the table by it (kept for every mode too). The program keeps its variables in the order they
 // were added, and rows stay put while one is edited: a title clicked, or the mode opened again, sorts anew.
+const NAME_MAX = 48;   // PAD-2622: a variable's or a timer's name (block_vars.NAME_MAX)
 const VAR_COLS = "pad.modes.varcols";
 const VAR_SORT = "pad.modes.varsort";
 const readKept = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
@@ -2030,7 +2031,7 @@ function VarTable({ vars, jjp, ed }) {
     ${order.map((i) => {
       const v = vars[i], uses = usesOf(v), refs = refsOf(v), also = alsoOf(v), all = inAll(v), open = listed === i && all > 0;
       return html`<div class="bk-vt-item" key=${i}><div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
-        <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
+        <${Field} sm width="100%" value=${v.name} maxLength=${NAME_MAX} onChange=${(t) => ed.renameVar(i, t)} title=${v.name || "Its name"} />
         ${watching ? html`<${VarNow} name=${v.name} />` : null}
         <${Select} sm width="100%" value=${resetOf(v)} options=${resets(v).map(([value, label]) => ({ value, label }))}
           onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
@@ -2101,7 +2102,7 @@ export function Timers({ prog, ed }) {
   return html`<div class="bk-vars">
     <span class="lbl" ...${tip(TIP.timers)}>Timers</span>
     ${timers.map((t, i) => html`<span class="bk-varbox timer" key=${i}>
-      <${Field} sm width=${210} value=${t.name} maxLength=${24} onChange=${(name) => ed.renameTimer(i, name)} title="Its name" />
+      <${Field} sm width=${320} value=${t.name} maxLength=${NAME_MAX} onChange=${(name) => ed.renameTimer(i, name)} title=${t.name || "Its name"} />
       <${TimerNow} name=${t.name} />
       <${X} title="Take this timer out" onClick=${() => ed.edit((d) => { d.timers.splice(i, 1); })} />
     </span>`)}

@@ -98,6 +98,8 @@ static int pf_up(void) { uint32_t n = pf_get(PF_UP); return n < (uint32_t)pf_pla
 
 /* ------------------------------------------------------------------ outputs the rules own -- */
 
+#include "padrules_votes.h"               /* PAD-2580: what the chat's vote can have done */
+__attribute__((visibility("default"))) struct pad_votes pad_votes;
 static int8_t cgr_lamp_own[PF_NLAMP];    /* -1 the game's, 0 off, 1 on */
 static struct { uint8_t held, game[3], ours[3]; } pf_lamp[PF_NLAMP];
 static const uint8_t pf_part[3] = {0, 3, 6};
@@ -108,7 +110,7 @@ static void cgr_lamps(void)
     int n, k;
     for (n = 0; n < PF_NLAMP; n++) {
         volatile uint8_t *rec = (volatile uint8_t *)(uintptr_t)(PF_LAMPS + 12u * (uint32_t)n);
-        int own = cgr_lamp_own[n];
+        int own = pad_votes.dark ? 0 : cgr_lamp_own[n];
         if (own < 0 && !pf_lamp[n].held) continue;
         for (k = 0; k < 3; k++) {
             uint8_t v = rec[pf_part[k]];
@@ -177,6 +179,16 @@ static void prh_quiet_edge(int on) { (void)on; }              /* pf_sent and the
 #include "padquiet_sdl.h"
 #include "padrules_data.h"
 
+static void pv_unpay(uint64_t points)
+{
+    uint8_t *g = pf_game();
+    uint32_t v = pf_get(PF_SCORE);
+    if (g) *(volatile uint32_t *)(g + PF_SCORE) = v > points ? v - (uint32_t)points : 0;
+}
+#define PV_HOST
+#define PV_SAVE
+#include "padrules_votes.h"
+
 /* ------------------------------------------------------------------ one tick on the game's thread -- */
 
 static uint8_t cgr_sw_was[PF_NSW];
@@ -200,6 +212,7 @@ static void cgr_tick(void)
         memset(cgr_lamp_own, -1, sizeof cgr_lamp_own);
         cgr_seed();
         pr_init(&PR_DATA);
+        pv_init();
         PR_SAY("%d custom modes ready in the game program (" CGR_MAKER ")", PR_DATA.count);
     }
     last = t;
@@ -236,6 +249,7 @@ static void cgr_tick(void)
     }
     pq_tick();
     pr_tick();
+    pv_tick();
     cgr_lamps();
 }
 

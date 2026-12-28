@@ -128,6 +128,8 @@ static void cgr_pay(uint64_t points, int player)
 
 /* ------------------------------------------------------------------ outputs the rules own -- */
 
+#include "padrules_votes.h"               /* PAD-2580: what the chat's vote can have done */
+__attribute__((visibility("default"))) struct pad_votes pad_votes;
 static int8_t cgr_lamp_own[90];          /* -1 the ROM's, 0 off, 1 on */
 static uint32_t cgr_coil_until[CGR_NSOL + 1];
 static uint8_t cgr_coil_held[CGR_NSOL + 1], cgr_coil_was[CGR_NSOL + 1];
@@ -142,7 +144,8 @@ static void cgr_outputs(uint32_t now)
 {
     int n;
     for (n = 11; n <= 88; n++)
-        if (cgr_lamp_own[n] >= 0 && n % 10 >= 1 && n % 10 <= 8) cgr_bit(n / 10, n % 10 - 1, cgr_lamp_own[n]);
+        if ((cgr_lamp_own[n] >= 0 || pad_votes.dark) && n % 10 >= 1 && n % 10 <= 8)
+            cgr_bit(n / 10, n % 10 - 1, !pad_votes.dark && cgr_lamp_own[n]);
     for (n = 1; n <= CGR_NSOL; n++) {
         int on = cgr_coil_held[n] || (int32_t)(cgr_coil_until[n] - now) > 0;
         if (on) cgr_bit(9 + ((n - 1) >> 3), (n - 1) & 7, 1);
@@ -271,6 +274,18 @@ int Mix_OpenAudio(int freq, uint16_t format, int ch, int chunk)
 }
 #include "padrules_data.h"
 
+/* taken off the ROM's own BCD score */
+static void pv_unpay(uint64_t points)
+{
+    int player = cgr_up_raw() - 1, i;
+    volatile uint8_t *s = cgr_ram + CGR_RAM_SCORE + player * CGR_SCORE_STRIDE;
+    uint64_t v = cgr_score_of(player);
+    v = v > points ? v - points : 0;
+    for (i = CGR_SCORE_BYTES - 1; i >= 0; i--, v /= 100) s[i] = (uint8_t)((v / 10 % 10) << 4 | v % 10);
+}
+#define PV_HOST
+#include "padrules_votes.h"
+
 /* ------------------------------------------------------------------ the settings page -- */
 
 static int cgr_flipper(int id) { return cgr_sys_sw && cgr_sys_sw(id >> 3, id & 7) != 0; }
@@ -322,6 +337,7 @@ static void cgr_tick(void)
             cgr_log(CGR_SLUG ": settings page: off, this version of the game is not one PAD knows the buttons of");
         pg_init();
         pr_init(&PR_DATA);
+        pv_init();
         PR_SAY("%d custom modes ready in the game program (Chicago Gaming)", PR_DATA.count);
     }
     /* The ROM's RAM is kept by a battery: a machine switched off in the middle of a game still has that game's players in
@@ -356,6 +372,7 @@ static void cgr_tick(void)
     cgp_tick(cgr_in_game);
     pq_tick();
     pr_tick();
+    pv_tick();
     cgr_outputs(now);
 }
 

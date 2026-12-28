@@ -225,6 +225,11 @@ static int64_t cgr_score_of(int player)
 
 /* ------------------------------------------------------------------ outputs the rules own -- */
 
+#ifndef __aarch64__                       /* parity: Pedretti (the 64-bit games) has no Score feed for a vote to come in by */
+#include "padrules_votes.h"               /* PAD-2580: what the chat's vote can have done */
+__attribute__((visibility("default"))) struct pad_votes pad_votes;
+#endif
+
 static int8_t cgr_lamp_own[90];          /* by WPC number: -1 the game's, 0 off, 1 on */
 static uint32_t cgr_lamp_rgb[90];         /* the mode's own colour, 0 the lamp's (colour lamps only) */
 static uint32_t cgr_coil_until[CGR_NSOL + 1];
@@ -274,9 +279,9 @@ static void cgr_lamps(int ours)
     int n;
     if (!ours) return;
     for (n = 11; n <= 88; n++)
-        if (cgr_lamp_own[n] >= 0 && n % 10 >= 1 && n % 10 <= 8) {
+        if ((cgr_lamp_own[n] >= 0 || pad_votes.dark) && n % 10 >= 1 && n % 10 <= 8) {
             int i = z5_lpmap[cgr_lin(n)];
-            if (i >= 0) z5_lamp_override(i, cgr_lamp_own[n]);
+            if (i >= 0) z5_lamp_override(i, !pad_votes.dark && cgr_lamp_own[n]);
         }
 }
 #endif
@@ -541,6 +546,19 @@ static void cgr_ball_over(void)
     if (cgr_live) { pr_ball_end(); cgr_live = 0; }
 }
 
+#ifndef __aarch64__                       /* parity: as at the first padrules_votes.h */
+static void pv_unpay(uint64_t points)
+{
+    uint8_t *s = z5_scores();
+    int64_t v = cgr_score_of(cgr_up_raw() - 1);
+    if (!s) return;
+    v = v > (int64_t)points ? v - (int64_t)points : 0;
+    memcpy(s + 16 * (cgr_up_raw() - 1), &v, 8);
+}
+#define PV_HOST
+#include "padrules_votes.h"
+#endif
+
 static void cgr_tick(void)
 {
     static uint32_t last;
@@ -559,6 +577,9 @@ static void cgr_tick(void)
         cgr_seed();
         pg_init();
         pr_init(&CGR_DATA);
+#ifndef __aarch64__                       /* parity: as at the first padrules_votes.h */
+        pv_init();
+#endif
         PR_SAY("%d custom modes ready in the game program (" CGR_MAKER ")", CGR_DATA.count);
     }
     last = t;
@@ -603,6 +624,9 @@ static void cgr_tick(void)
         cgr_sw_was[lin] = (uint8_t)c;
     }
     pr_tick();
+#ifndef __aarch64__                       /* parity: as at the first padrules_votes.h */
+    pv_tick();
+#endif
     cgr_outputs(1);
 }
 

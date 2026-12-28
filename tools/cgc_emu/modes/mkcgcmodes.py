@@ -40,6 +40,7 @@ EXAMPLES = os.path.join(HERE, "examples")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_cgc.c")
 HOST_Z5_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c")
 HOST_PF_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_pf.c")
+VOTES_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_votes.h")    # the chat's vote (PAD-2580)
 HOST_PAGE_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_page.h")
 MAKER = "cgm"
 LIB = "pad_rules.so"
@@ -466,8 +467,8 @@ def runtime_files(port):
     if (port or {}).get("rom") in LEFT_OUT:
         raise Refused(LEFT_OUT[port["rom"]])
     if is_pf(port):
-        return rules().CORE_H, HOST_PF_C, rules().QUIET_SDL_H                    # no settings page: PF_NOT_HERE
-    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, rules().QUIET_SDL_H, HOST_PAGE_H) + rules().PAGE_FILES
+        return rules().CORE_H, HOST_PF_C, rules().QUIET_SDL_H, VOTES_H                 # no settings page: PF_NOT_HERE
+    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, rules().QUIET_SDL_H, HOST_PAGE_H, VOTES_H) + rules().PAGE_FILES
 
 
 # ============================================================================ check and build

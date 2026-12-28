@@ -12,6 +12,9 @@
 #define CN_BUFS   8
 #define CN_W      640                     /* the box, on the 1280 x 768 screen */
 #define CN_H      168
+#define CV_W      1200                    /* the vote's: the display is above y = 480 on all five */
+#define CV_H      264
+#define CN_ROW    1280
 #define CN_HOLD_S 45                      /* the game's loudness: half forgotten after this long */
 
 /* ---- the voices ------------------------------------------------------------------------------------------------- */
@@ -152,15 +155,22 @@ static const uint8_t CN_FONT[95][5] = {
 static struct cn_buf {
     uint32_t id, handle, pitch, w, h;
     uint8_t *p;
-    int tried, on;                        /* our box is on it */
-    uint16_t *under, *ours;               /* what it covers, and what was put there */
+    int tried;
+    struct cn_over {
+        int on;                           /* our box is on it, this many 256ths of it there */
+        unsigned n;                       /* frames it has been */
+        uint16_t *under, *ours;           /* what it covers, and what was put there */
+    } over[2];
 } cn_buf[CN_BUFS];
 static uint16_t cn_box[CN_W * CN_H];      /* the banner as it is when it is all there */
+static uint16_t cv_box[CV_W * CV_H];      /* and the vote (cgc_chat.h) */
+enum { CN_NAMES, CN_VOTE };
+static const struct { int w, h; uint16_t *box; } cn_area[2] = {{CN_W, CN_H, cn_box}, {CV_W, CV_H, cv_box}};
 
-/* s in dots of `cell` px, its middle at x = CN_W / 2 and its top at y */
-static void cn_words(const char *s, int y, int cell, uint16_t col)
+/* s in dots of `cell` px on a w x h box, its left at x and its top at y */
+static void cn_dots(uint16_t *box, int w, int h, const char *s, int x, int y, int cell, uint16_t col)
 {
-    int len = (int)strlen(s), x = (CN_W - (len * 6 - 1) * cell) / 2, r2 = cell * cell;
+    int r2 = cell * cell;
     for (; *s; s++, x += 6 * cell) {
         const uint8_t *g = CN_FONT[*s >= ' ' && *s <= '~' ? *s - ' ' : '?' - ' '];
         for (int c = 0; c < 5; c++)
@@ -169,10 +179,16 @@ static void cn_words(const char *s, int y, int cell, uint16_t col)
                 for (int j = 0; j < cell; j++)
                     for (int i = 0; i < cell; i++) {
                         int dx = 2 * i + 1 - cell, dy = 2 * j + 1 - cell, px = x + c * cell + i, py = y + r * cell + j;
-                        if (dx * dx + dy * dy <= r2 && px >= 0 && px < CN_W && py < CN_H) cn_box[py * CN_W + px] = col;
+                        if (dx * dx + dy * dy <= r2 && px >= 0 && px < w && py < h) box[py * w + px] = col;
                     }
             }
     }
+}
+
+/* the same in the middle of the banner */
+static void cn_words(const char *s, int y, int cell, uint16_t col)
+{
+    cn_dots(cn_box, CN_W, CN_H, s, (CN_W - ((int)strlen(s) * 6 - 1) * cell) / 2, y, cell, col);
 }
 
 static void cn_make(int player, const char *name)
@@ -198,24 +214,42 @@ static uint8_t *cn_pixels(int fd, struct cn_buf *b)
     if (!io || io(fd, 0xc01064b3ul, &map)) { lg("names: no way into frame buffer %u (errno %d)", b->id, errno); return NULL; }
     p = mmap(NULL, (size_t)b->pitch * b->h, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)map.offset);
     if (p == MAP_FAILED) { lg("names: frame buffer %u does not map (errno %d)", b->id, errno); return NULL; }
-    b->under = malloc(CN_W * CN_H * 2);
-    b->ours = malloc(CN_W * CN_H * 2);
-    if (!b->under || !b->ours) return NULL;
+    for (int k = 0; k < 2; k++) {
+        b->over[k].under = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
+        b->over[k].ours = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
+        if (!b->over[k].under || !b->over[k].ours) return NULL;
+    }
     return b->p = p;
 }
 
-/* the box on *b*, a256 / 256 of it there; 0 takes it off.  A pixel still as we left it covers what it covered before; any
- * other is the program's new one. */
-static void cn_put(struct cn_buf *b, int a256)
+/* where box k goes on *b*; 0 when there is no room for it */
+static int cn_at(const struct cn_buf *b, int k, int *x, int *y)
 {
-    uint16_t row[CN_W];
-    int x = (int)(b->w - CN_W) / 2, y = (int)b->h * 64 / 100;
-    for (int j = 0; j < CN_H; j++) {
-        uint16_t *fb = (uint16_t *)(b->p + (size_t)(y + j) * b->pitch) + x, *u = b->under + j * CN_W, *o = b->ours + j * CN_W;
-        const uint16_t *n = cn_box + j * CN_W;
-        memcpy(row, fb, sizeof row);                              /* the frame buffer is slow to read pixel by pixel */
-        for (int i = 0; i < CN_W; i++) {
-            if (!b->on || row[i] != o[i]) u[i] = row[i];
+    int w = cn_area[k].w, h = cn_area[k].h;
+    if ((int)b->w < w || w > CN_ROW || (int)b->h < h * 2) return 0;
+    *x = ((int)b->w - w) / 2;
+    *y = k == CN_NAMES ? (int)b->h * 64 / 100 : (int)b->h - h - 12;
+    return *y + h <= (int)b->h;
+}
+
+/* box k on *b*, a256 / 256 of it there; 0 takes it off.  A pixel still as we left it covers what it covered before; any
+ * other is the program's new one.  The frame buffer is slow to read: a line that is to stay as we left it is only looked
+ * at every 16th frame. */
+static void cn_put(struct cn_buf *b, int k, int a256)
+{
+    uint16_t row[CN_ROW];
+    struct cn_over *v = &b->over[k];
+    int x, y, w0 = cn_area[k].w;
+    size_t len = (size_t)w0 * 2;
+    if (!cn_at(b, k, &x, &y)) return;
+    v->n++;
+    for (int j = 0; j < cn_area[k].h; j++) {
+        uint16_t *fb = (uint16_t *)(b->p + (size_t)(y + j) * b->pitch) + x, *u = v->under + j * w0, *o = v->ours + j * w0;
+        const uint16_t *n = cn_area[k].box + j * w0;
+        if (a256 >= 256 && v->on >= 256 && ((unsigned)j + v->n) % 16 && !memcmp(o, n, len)) continue;
+        memcpy(row, fb, len);
+        for (int i = 0; i < w0; i++) {
+            if (!v->on || row[i] != o[i]) u[i] = row[i];
             if (a256 >= 256) row[i] = n[i];
             else {
                 int g = u[i], t = n[i], w = 256 - a256;
@@ -224,11 +258,13 @@ static void cn_put(struct cn_buf *b, int a256)
                                     | ((g & 31) * w + (t & 31) * a256) >> 8);
             }
         }
-        memcpy(fb, row, sizeof row);
-        memcpy(o, row, sizeof row);
+        memcpy(fb, row, len);
+        memcpy(o, row, len);
     }
-    b->on = a256 > 0;
+    v->on = a256;
 }
+
+static int cv_frame(void);                /* cgc_chat.h: draws the vote; how much of it is there, in 256ths */
 
 __attribute__((visibility("default")))
 int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp, uint32_t pitch, uint32_t bo, uint32_t *id)
@@ -237,9 +273,9 @@ int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp, uin
     int rc;
     if (!real) *(void **)&real = dlsym(RTLD_NEXT, "drmModeAddFB");
     rc = real ? real(fd, w, h, depth, bpp, pitch, bo, id) : -1;
-    if (rc || !id || !names.ask) return rc;
+    if (rc || !id || !(names.ask || feed.live)) return rc;
     if (bpp != 16 || w < CN_W || h * 64 / 100 + CN_H > h) {
-        lg("names: the screen is %ux%u at %d bits: names are not shown here", w, h, bpp);
+        lg("names: the screen is %ux%u at %d bits: names and votes are not shown here", w, h, bpp);
         return rc;
     }
     for (int i = 0; i < CN_BUFS; i++)
@@ -255,7 +291,7 @@ static void cn_frame(int fd, uint32_t fb)
     static int player, made;
     static char name[NM_NAME_MAX];
     struct names_do d;
-    int a;
+    int a[2];
     names_step(0, &d);
     if (d.speak) {
         pthread_mutex_lock(&cn.mu);
@@ -268,9 +304,15 @@ static void cn_frame(int fd, uint32_t fb)
         cn_make(player, name);
         made = 1;
     }
-    a = d.player ? (int)(d.a * 256) : 0;
-    for (int i = 0; i < CN_BUFS; i++)
-        if (cn_buf[i].id == fb && fb && (a > 0 || cn_buf[i].on) && cn_pixels(fd, &cn_buf[i])) cn_put(&cn_buf[i], a);
+    a[CN_NAMES] = d.player ? (int)(d.a * 256) : 0;
+    a[CN_VOTE] = cv_frame();
+    if (a[CN_NAMES] > 0) a[CN_VOTE] = 0;                          /* they share the room under the display */
+    for (int i = 0; i < CN_BUFS; i++) {
+        struct cn_buf *b = &cn_buf[i];
+        if (b->id != fb || !fb || !(a[0] > 0 || a[1] > 0 || b->over[0].on || b->over[1].on) || !cn_pixels(fd, b)) continue;
+        for (int k = 0; k < 2; k++) if (a[k] <= 0 && b->over[k].on) cn_put(b, k, 0);        /* off first, then on */
+        for (int k = 0; k < 2; k++) if (a[k] > 0) cn_put(b, k, a[k]);
+    }
 }
 
 __attribute__((visibility("default")))
@@ -278,6 +320,6 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
 {
     static int (*real)(int, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *, int, void *);
     if (!real) *(void **)&real = dlsym(RTLD_NEXT, "drmModeSetCrtc");
-    if (names.ask) cn_frame(fd, fb);
+    if (names.ask || chat_wanted()) cn_frame(fd, fb);
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }

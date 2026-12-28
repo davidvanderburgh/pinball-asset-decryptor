@@ -908,6 +908,7 @@ def parse_port(text):
 _GENERATED = re.compile(r"^(?:site block_start_\d+|data block_obj_\d+|text block_name_\d+|text block_default|"
                         r"rule \d+|"   # PAD-699: every mode's vtable pointer, from the build's own program
                         r"value block_default|value block_ret_\d+|"
+                        r"data lamp_base(?:_blink)?|"   # PAD-2609: the lights under the layers (lampbase.py)
                         r"site block_rule_\d+|text block_rule_name_\d+|value block_rule_(?:lo|hi|gate)_\d+|"   # PAD-398 (PAD-1026: gate)
                         r"site challenge_go_\d+|value challenge_flag_\d+|text challenge_name_\d+|"   # PAD-615:
                         r"value challenge_on_flag|site challenge_menu(?:_pick)?|value challenge_menu_\w+|value challenge_name_msg_\d+|"
@@ -1823,6 +1824,9 @@ def apply_recipe(recipe, port_text, target, game=None, version=None, port_name=N
         else:
             out.append("%s %s" % (key, rest))
     _score_pair(out, placed, tgt, hows)
+    if ("data", "lamp_layers") in placed:       # PAD-2609: the base lights under those layers, off the target's own code
+        from . import lampbase
+        out += [""] + lampbase.lines(tgt, placed[("data", "lamp_layers")], placed.get(("data", "light_count")))
     cab = cabinet_draft(tgt)            # PAD-1040: the cabinet's expression lights, off the target's own tables
     if cab:
         out += [""] + cab

@@ -12583,7 +12583,20 @@ static void stock_file_poll(void)
     stock_say("stock: %u counts_as / instead_of row(s) live (%u from C); an empty table plays every rule stock", stock_live->n, n_stock_c_rows);
 }
 
-/* PAD-699: the game's own level of one light now: the top layer of the game's (none of ours) holding it */
+/* PAD-2609: the light's level in the game's BASE slots, which it shows under every layer: one slot per light, not in the
+ * layer list, and what a light no layer holds shows. A slot with +0x21
+ * set blinks, with all such slots together, by the one flag (a port of an early build has no flag: the slot reads lit). */
+static int stock_base_level(unsigned light)
+{
+    pm_addr at = data("lamp_base"), blink = data("lamp_base_blink");
+    unsigned char *sl = at ? lamp_slot((unsigned char *)(unsigned long)at, light) : 0;
+    if (!sl) return 0;
+    if (blink && sl[pm_port_value("lamp_slot_blink", 0x21)] && !*(volatile unsigned *)(unsigned long)blink) return 0;
+    return sl[pm_port_value("lamp_slot_level", 2)];
+}
+
+/* PAD-699: the game's own level of one light now: the top layer of the game's (none of ours) holding it, else its base
+ * slot */
 static int stock_game_level(unsigned light)
 {
     unsigned char *g, *sl, *top = 0;
@@ -12595,7 +12608,7 @@ static int stock_game_level(unsigned light)
         sl = lamp_slot(g, light);
         if (sl && sl[alpha]) top = sl;                 /* bottom to top: the last one holding it is on top */
     }
-    return top ? top[level] : 0;
+    return top ? top[level] : stock_base_level(light);
 }
 
 /* PAD-699: what the game shows on insert k now, as one rgb (a one-light insert: its level in `mono_rgb`) */

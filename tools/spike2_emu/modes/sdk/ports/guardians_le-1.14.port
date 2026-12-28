@@ -207,6 +207,8 @@ event game_over      0x42
 data lamp_layers            0x0066ddec
 #   light_count: the lamp pool's slot count (the light table's, item 165; not the device table's)
 data light_count            0x005bc1b4
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x006435d0
 #   the slot layout and fade: Godzilla's, checked in the emulator (item 164)
 value lamp_slot_size       40
 value lamp_slot_level      2

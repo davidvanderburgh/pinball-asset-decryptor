@@ -157,6 +157,9 @@ data layered_displays       0x0063c064
 data lamp_layers            0x06ffca48
 #   light_count: derived from 2 places, e.g. 0x148d60+0x4
 data light_count            0x070040a4
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x07002e8c
+data lamp_base_blink        0x070035a4
 #   score_mult: derived from 2 places, e.g. 0x8a804+0x94
 data score_mult             0x06f608c8
 #   switch_records: derived from 2 places, e.g. 0x2c4c64+0x1c

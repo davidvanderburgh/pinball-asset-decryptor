@@ -224,6 +224,9 @@ data sound_request_count    0x004b4550
 data lamp_layers            0x005a8b24
 #   light_count: derived from 2 places, e.g. 0x1e1974+0x18 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29]
 data light_count            0x005fadd8
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x005b08ec
+data lamp_base_blink        0x005b1000
 # data ebirah_stage_awards    NOT PLACED: no code that loads it could be lined up
 # data ebirah_lamp_table      NOT PLACED: no code that loads it could be lined up
 # data tank_path              NOT PLACED: no code that loads it could be lined up

@@ -243,6 +243,9 @@ data layered_displays       0x00700c2c
 data lamp_layers            0x007e2f2c
 #   light_count: derived from 2 places, e.g. 0x1f7e8+0x54 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29]
 data light_count            0x007e16e8
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x007e40f0
+data lamp_base_blink        0x007e4808
 #   ebirah_stage_awards: derived from 1 places, e.g. 0x816e8+0x22c; ONE place is enough here: the rule's constructor copies the rodata table in ONE place; the runtime reads it only through a rule whose vtable words matched [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]
 data ebirah_stage_awards    0x0062ca28
 #   ebirah_lamp_table: derived from 1 places, e.g. 0x8465c+0x54; ONE place is enough here: the rule's lamp fiber loads the rodata table from ONE literal; the runtime reads it only through a rule whose vtable words matched [Godzilla Premium/LE 1.16, Godzilla Pro 1.15]

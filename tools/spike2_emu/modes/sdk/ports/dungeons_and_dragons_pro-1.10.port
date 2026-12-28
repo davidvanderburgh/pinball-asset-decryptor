@@ -130,6 +130,9 @@ data sound_request_count    0x0061ed70
 data display_effects        0x00857c28
 data lamp_layers            0x008559a8
 data light_count            0x007e13dc
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x007d8cdc
+data lamp_base_blink        0x007d93f0
 data score_mult             0x00710df0
 data switch_records         0x007e1d34
 data switch_count           0x0082fb44

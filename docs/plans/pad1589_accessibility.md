@@ -69,8 +69,9 @@ and `job4.sh` (rigbatch, x1, muted, hidden); RESULTS.txt there has the detail.
   held in attract said both players' last scores; every sentence played word for word (`judge.py`: each word a sound
   worker play of request 1251 whose record lookup took that word's record). SPOKEN SCORES Off: the hold says nothing.
 - Found on the way and fixed: a tilted ball reaches the ball's end twice (tilt, then drain); the flipper hold ignored
-  the row. Godzilla's Action button light is driven outside the light layers the runtime paints over: it keeps the
-  game's colors (it is no shot's light).
+  the row. Godzilla's Action button is recolored like any insert (measured in PAD-2609: 25 s
+  of attract at normal speed, a flash every 132 ms, never sent out in the game's own color). A light no layer holds shows
+  the game's base slot for it (port `lamp_base`), which the runtime reads since PAD-2609.
 
 ## Spike 3 (PAD-1607)
 

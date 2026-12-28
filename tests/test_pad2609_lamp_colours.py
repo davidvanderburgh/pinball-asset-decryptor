@@ -105,6 +105,79 @@ def test_an_insert_without_a_blue_light_keeps_the_games_colors():
     assert "own ? own_can(k) ? own_remap(rgb) : rgb" in c and "own_can(from) && own_can(to)" in c
 
 
+@pytest.mark.skipif(not (shutil.which("gcc") or shutil.which("cc")), reason="no C compiler")
+def test_a_light_no_layer_holds_shows_its_base_slot(tmp_path):
+    """A light lit only from the slots under the layers, which the runtime once read as dark."""
+    rt = _read(RUNTIME)
+    src = ("#include <stdio.h>\n#include <string.h>\ntypedef unsigned long pm_addr;\n#define PM_PTR sizeof(pm_addr)\n"
+           "static struct { unsigned char *group; } lamp_layer[2]; static int n_lamp_layers;\n"
+           "static pm_addr heads[2], count = 8, blink; static pm_addr base[2];\n"
+           "static unsigned char bs[8*40], ls[8*40], g[64];\n"
+           "static pm_addr data(const char *n){return !strcmp(n,\"lamp_layers\")?(pm_addr)heads:!strcmp(n,\"light_count\")?"
+           "(pm_addr)&count:!strcmp(n,\"lamp_base\")?(pm_addr)base:!strcmp(n,\"lamp_base_blink\")?(pm_addr)&blink:0;}\n"
+           "static long pm_port_value(const char *n,long f){(void)n;return f;}\n"
+           + "\n".join(_lift(rt, h) for h in (
+               "static unsigned char *lamp_slot(unsigned char *group, unsigned light)",
+               "static unsigned char *lamp_first_layer(void)", "static unsigned char *lamp_next_layer(unsigned char *g)",
+               "static int stock_base_level(unsigned light)", "static int stock_game_level(unsigned light)"))
+           + "\nint main(void){base[0]=(pm_addr)bs;*(pm_addr*)g=(pm_addr)ls;heads[1]=(pm_addr)g;"
+             "bs[3*40+2]=200;printf(\"%d \",stock_game_level(3));"                     # no layer holds it: the base
+             "ls[3*40+2]=90;printf(\"%d \",stock_game_level(3));"                      # a layer's level, alpha 0: still
+             "ls[3*40+3]=255;printf(\"%d \",stock_game_level(3));"                     # the layer holds it
+             "ls[3*40+2]=0;printf(\"%d \",stock_game_level(3));"                       # held dark: dark, not the base
+             "ls[3*40+3]=0;bs[3*40+0x21]=1;printf(\"%d \",stock_game_level(3));"       # blinking, off
+             "blink=1;printf(\"%d\",stock_game_level(3));return 0;}\n")
+    c = tmp_path / "base.c"
+    c.write_text(src, encoding="utf-8")
+    exe = tmp_path / "base"
+    subprocess.run([shutil.which("gcc") or shutil.which("cc"), "-O1", "-o", str(exe), str(c)], check=True)
+    assert subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout.split() == [
+        "200", "200", "90", "0", "0", "200"]
+
+
+def test_every_port_with_lamp_layers_names_its_base_lights():
+    from pinball_decryptor.plugins.stern import mode_project as MP, portgen
+    seen = blinks = 0
+    for f in sorted(os.listdir(MP.PORTS_DIR)):
+        if not f.endswith(".port"):
+            continue
+        d = MP.read_port(os.path.join(MP.PORTS_DIR, f))["data"]
+        if "lamp_layers" not in d or "light_count" not in d:
+            assert f == "turtles_pro-1.58.port", f
+            continue
+        seen += 1
+        assert d["lamp_base"] not in (d["lamp_layers"], d["light_count"]), f       # Godzilla LE 1.17: side by side
+        if "lamp_base_blink" in d:
+            blinks += 1
+            assert d["lamp_base_blink"] - d["lamp_base"] in (0x710, 0x714, 0x718), f
+    assert seen >= 80 and blinks >= 71
+    assert portgen.generated("data", "lamp_base 0x0078d3ac") and portgen.generated("data", "lamp_base_blink 0x1")
+
+
+def test_the_base_lights_are_found_in_a_builds_own_code():
+    """A program with only the shape lampbase follows, the light count right before the record as on Godzilla LE 1.17."""
+    from pinball_decryptor.plugins.stern import lampbase
+    movw = lambda r, v: 0xE3000000 | (v >> 12 & 15) << 16 | r << 12 | v & 0xFFF
+    movt = lambda r, v: movw(r, v >> 16) | 0x00400000
+    bl = lambda at, to: 0xEB000000 | (to - at - 2) & 0xFFFFFF
+    heads, count, rec = 0x7BE7AC, 0x7C55B8, 0x7C55BC
+    w = [movw(3, heads), movt(3, heads), 0xE5930004, 0xE12FFF1E,                    # the getter
+         0xE92D4FF0, movw(4, rec), movt(4, rec), movw(5, count), movt(5, count),    # push; the two addresses
+         0xE594E000, 0xE08EE006, 0xE5943008, 0xE5953000,                            # [rec]; + slot; [rec+8]; [count]
+         0xE5DE3021, 0xE3530000, 0x1A000001, bl(16, 0), 0xE8BD8FF0,                 # slot +0x21; bne; the getter; pop
+         0xE5943714]                                                                # the flag
+    w[15] = 0x1A000000 | (18 - 15 - 2)
+
+    class Program:
+        words = w
+        _refs = {(heads, 400): [("movw", 0, 1)]}
+        va = staticmethod(lambda i: 0x8000 + 4 * i)
+        bl_index = staticmethod(lambda: {0x8000: [16]})
+    assert lampbase.find(Program, heads, count) == (rec, rec + 0x714)
+    assert lampbase.lines(Program, heads, count)[1:] == ["data lamp_base              0x007c55bc",
+                                                         "data lamp_base_blink        0x007c5cd0"]
+
+
 def test_what_a_map_may_hold():
     assert LC.clean({"red": "#FF0000", "blue": "#ABCDEF", "teal": "#000000", "green": "red", "white": 5}) == {"blue": "#abcdef"}
     assert LC.clean(None) == LC.clean([1]) == {}

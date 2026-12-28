@@ -129,6 +129,9 @@ data stock_mode_manager     0x0b645ce0
 data layered_displays       0x005cdb74
 data lamp_layers            0x0b653cfc
 data light_count            0x0b654838
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x0b654880
+data lamp_base_blink        0x0b654f94
 data score_mult             0x0b5ec8cc
 data switch_records         0x0b65570c
 data switch_count           0x0b6602b4

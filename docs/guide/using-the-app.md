@@ -808,8 +808,7 @@ see every insert in it.
   insert shows a dim version of its color.
 - An insert that can't show every color stays as it is. Some have one fixed
   color, and a few, like the building fire on Godzilla, have no blue light.
-- The colors in your own modes stay as you made them, and so does the light in
-  Godzilla's Action button.
+- The colors in your own modes stay as you made them.
 - With **Color-blind insert colors** on the card too, the machine shows the
   color-blind colors while COLOR BLIND is on in the service menu, and yours
   while it is off.

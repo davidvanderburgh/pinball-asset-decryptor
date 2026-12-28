@@ -180,6 +180,9 @@ text example_start_shot     Lil Deadpool target
 data lamp_layers            0x006598d4
 #   light_count: the light table accessor's bound
 data light_count            0x0065a8ac
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x006a8e20
+data lamp_base_blink        0x006a9534
 #   the slot layout and fade: Godzilla's, checked in the emulator (item 164)
 value lamp_slot_size       40
 value lamp_slot_level      2

@@ -566,6 +566,12 @@ static long pm_port_value(const char *n, long f)
 }
 #define say(...) (printf(__VA_ARGS__), putchar('\n'))
 static int yes(unsigned s) { (void)s; return 1; }
+/* PAD-2604: no challenge of the week here */
+static int week_hides(int k) { (void)k; return 0; }
+static const char *week_menu_name(int k) { return own_challenge[k].name; }
+static int week_menu_is(int k, pm_addr name) { (void)k; (void)name; return 0; }
+static int week_slot_waits(unsigned n) { (void)n; return 0; }
+static const char *week_slot_name(unsigned n) { return challenge_title[n]; }
 """
 
 MENU_MAIN = r"""

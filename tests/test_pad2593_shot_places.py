@@ -76,7 +76,10 @@ def test_cabinet_parts_are_never_on_the_playfield():
 
 @pytest.mark.parametrize("key, game", [("ap", "legends_of_valhalla"), ("dp", "AAIW"), ("dp", "big_lebowski"), ("cgc", "AFM"),
                                        ("pedretti", "FH2"), ("spike1", "GOT_LE")])
-def test_the_page_of_each_maker_answers(key, game):
+def test_the_page_of_each_maker_answers(key, game, monkeypatch, tmp_path):
+    from pinball_decryptor.core import config
+    # the page puts the title's example modes in the settings folder, where a later test's Write would find them
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     from pinball_decryptor.webui import modes_proc as MP
     ns, cls = _mixin(MP, key)
     tab = cls.__new__(cls)

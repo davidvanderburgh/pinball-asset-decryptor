@@ -16,6 +16,23 @@ url_problem = _SF.url_problem
 LIVE_NOTE, LIVE_LABEL, LIVE_TIP, OVERLAY_TIP = _SF.LIVE_NOTE, _SF.LIVE_LABEL, _SF.LIVE_TIP, _SF.OVERLAY_TIP
 PLACEHOLDER = _SF.PLACEHOLDER
 
+
+def initials_on(project):
+    """PAD-2645: the "Ask players for their initials" tick."""
+    return _SF._tick(project, "initials")
+
+
+def save_initials(project, on):
+    """PAD-2645: tick (or untick) it; returns how it was."""
+    return _SF._save_tick(project, "initials", on)
+
+
+INITIALS_LABEL = "Ask players for their initials"
+INITIALS_TIP = ("After each game the display asks \"Send scores?\". On Yes, each player types three initials with the "
+                "flipper buttons and Start, and they are sent with their score. On No, nothing is sent. The operator "
+                "menu's feature adjustments get a Yes / No row for it, SCORE FEED INITIALS (Yes by default). No: every "
+                "game's scores are sent without asking.")
+
 #: the Network tab shows the relay's button and no "Also during the game" tick
 SERIAL = True
 
@@ -78,7 +95,7 @@ FIELDS = (
     ("source", "string", 'always "PAD score feed"'),
     ("game", "string", "the game and its code version"),
     ("port", "string", "the card's own short name and version"),
-    ("game_number", "integer", "games sent since the machine was switched on: 1, 2, 3..."),
+    ("game_number", "integer", "games finished since the machine was switched on: 1, 2, 3..."),
     ("game_type", "null", "always null on Spike 1"),
     ("challenge", "null", "always null on Spike 1"),
     ("time", "integer or null", "the machine's clock in Unix seconds; null when the clock was never set"),
@@ -90,12 +107,32 @@ ANSWER = ("Answer with any 2xx status (200 or 204); the body is not read. The re
           "tries every 10 s until your server takes them. The game never waits for the relay or your server.")
 
 
-def contract(url=""):
-    """The Network tab's API contract, in Spike 2's shape (:func:`.score_feed.contract`), with no live events."""
+#: PAD-2645, with the players asked: the game's own report has their initials, and one report a player goes before it
+NAMES = ["JIM", "BEA"]
+NAMES_FIELD = ("names", "array of strings", "each player's initials, player 1 first, \"\" for a player who typed none. "
+               "Left out when nobody typed any")
+PLAYER_SAMPLE = dict(SAMPLE, event="player_score", player=1, score=SAMPLE["scores"][0], initials=NAMES[0])
+PLAYER_FIELDS = (
+    ("event", "string", 'always "player_score": the game\'s own report has no event'),
+    ("player", "integer", "which player, 1 to 4"),
+    ("score", "integer", "that player's final score"),
+    ("initials", "string", 'up to three letters, digits or spaces, "" when they typed none'),
+    ("(the rest)", "", "the same as in the game's own report"),
+)
+PLAYER_EVENTS = (("player_score", "Each player finished their initials, player 1 first. The game's own report follows the "
+                                  "last one."),)
+
+
+def contract(url="", initials=False):
+    """The Network tab's API contract, in Spike 2's shape (:func:`.score_feed.contract`), with no live events; with
+    *initials* the report of each player beside it."""
     import json
     from .. import mode_feed
-    out = mode_feed.contract(url, SAMPLE, FIELDS, {}, (), (), "")
-    return dict(out, body=json.dumps(SAMPLE, indent=2), answer=ANSWER, live=None)
+    game = dict(SAMPLE, names=NAMES) if initials else SAMPLE
+    fields = FIELDS + (NAMES_FIELD,) if initials else FIELDS
+    out = mode_feed.contract(url, game, fields, PLAYER_SAMPLE, PLAYER_FIELDS, PLAYER_EVENTS, ANSWER)
+    live = dict(out["live"], title="Before it: one post per player") if initials else None
+    return dict(out, body=json.dumps(game, indent=2), answer=ANSWER, live=live)
 
 
 # ---- the relay program ------------------------------------------------------------------------------------------------

@@ -17426,5 +17426,17 @@
 "Restart WSL so that Windows shows the game's window again?\n\nIt closes EVERYTHING running in WSL (other terminals too) and takes about 15 seconds. Your files and settings are untouched. Press Start afterwards.": "Redémarrer WSL pour que Windows affiche à nouveau la fenêtre du jeu ?\n\nCela ferme TOUT ce qui tourne dans WSL (les autres terminaux aussi) et prend environ 15 secondes. Vos fichiers et réglages ne sont pas touchés. Appuyez ensuite sur Démarrer.",
 "Closes everything running in WSL and starts it fresh. Your files and settings are untouched.": "Ferme tout ce qui tourne dans WSL et le redémarre. Vos fichiers et réglages ne sont pas touchés.",
 "Not showing": "Non affichée",
-"On the desktop": "Sur le bureau"
+"On the desktop": "Sur le bureau",
+"Ask players for their initials": "Demander leurs initiales aux joueurs",
+"After each game the display asks \"Send scores?\". On Yes, each player types three initials with the flipper buttons and Start, and they are sent with their score. On No, nothing is sent. The operator menu's feature adjustments get a Yes / No row for it, SCORE FEED INITIALS (Yes by default). No: every game's scores are sent without asking.": "Après chaque partie, l'écran demande \"Send scores?\". Avec Yes, chaque joueur saisit trois initiales avec les boutons des flippers et Start, et elles sont envoyées avec son score. Avec No, rien n'est envoyé. Les feature adjustments du menu opérateur ont une ligne Yes / No pour cela, SCORE FEED INITIALS (Yes par défaut). No : les scores de chaque partie sont envoyés sans demander.",
+"**Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three initials the same way. On No, nothing is sent. To stop it asking, set **SCORE FEED INITIALS** to No in the operator menu's feature adjustments.": "**Initiales :** cochez **Demander leurs initiales aux joueurs** et l'écran demande **Send scores?** après chaque partie. Les boutons des flippers choisissent Yes ou No, et Start confirme. Avec Yes, chaque joueur saisit trois initiales de la même façon. Avec No, rien n'est envoyé. Pour qu'il ne demande plus, mettez **SCORE FEED INITIALS** sur No dans les feature adjustments du menu opérateur.",
+"Before it: one post per player": "Avant : un POST par joueur",
+"each player's initials, player 1 first, \"\" for a player who typed none. Left out when nobody typed any": "les initiales de chaque joueur, le joueur 1 d'abord, \"\" pour un joueur qui n'en a pas saisi. Absent si personne n'en a saisi",
+"Each player finished their initials, player 1 first. The game's own report follows the last one.": "Chaque joueur a fini ses initiales, le joueur 1 d'abord. Le rapport de la partie suit le dernier.",
+"always \"player_score\": the game's own report has no event": "toujours \"player_score\" : le rapport de la partie n'a pas d'event",
+"which player, 1 to 4": "quel joueur, de 1 à 4",
+"that player's final score": "le score final de ce joueur",
+"up to three letters, digits or spaces, \"\" when they typed none": "jusqu'à trois lettres, chiffres ou espaces, \"\" sans saisie",
+"the same as in the game's own report": "la même chose que dans le rapport de la partie",
+"games finished since the machine was switched on: 1, 2, 3...": "parties terminées depuis la mise sous tension de la machine : 1, 2, 3..."
 }

@@ -17426,5 +17426,17 @@
 "Restart WSL so that Windows shows the game's window again?\n\nIt closes EVERYTHING running in WSL (other terminals too) and takes about 15 seconds. Your files and settings are untouched. Press Start afterwards.": "WSL neu starten, damit Windows das Spielfenster wieder anzeigt?\n\nDabei wird ALLES geschlossen, was in WSL läuft (auch andere Terminals); es dauert etwa 15 Sekunden. Ihre Dateien und Einstellungen bleiben unverändert. Klicken Sie danach auf Start.",
 "Closes everything running in WSL and starts it fresh. Your files and settings are untouched.": "Schließt alles, was in WSL läuft, und startet es neu. Ihre Dateien und Einstellungen bleiben unverändert.",
 "Not showing": "Nicht zu sehen",
-"On the desktop": "Auf dem Desktop"
+"On the desktop": "Auf dem Desktop",
+"Ask players for their initials": "Spieler nach ihren Initialen fragen",
+"After each game the display asks \"Send scores?\". On Yes, each player types three initials with the flipper buttons and Start, and they are sent with their score. On No, nothing is sent. The operator menu's feature adjustments get a Yes / No row for it, SCORE FEED INITIALS (Yes by default). No: every game's scores are sent without asking.": "Nach jedem Spiel fragt das Display \"Send scores?\". Bei Yes gibt jeder Spieler mit den Flipperknöpfen und Start drei Initialen ein, und sie werden mit seiner Punktzahl gesendet. Bei No wird nichts gesendet. In den Feature Adjustments des Betreibermenüs kommt dafür eine Zeile Yes / No dazu, SCORE FEED INITIALS (standardmäßig Yes). No: die Punkte jedes Spiels werden ohne Frage gesendet.",
+"**Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three initials the same way. On No, nothing is sent. To stop it asking, set **SCORE FEED INITIALS** to No in the operator menu's feature adjustments.": "**Initialen:** Haken Sie **Spieler nach ihren Initialen fragen** an, und das Display fragt nach jedem Spiel **Send scores?**. Die Flipperknöpfe wählen Yes oder No, Start bestätigt. Bei Yes gibt jeder Spieler auf dieselbe Weise drei Initialen ein. Bei No wird nichts gesendet. Damit es nicht mehr fragt, stellen Sie **SCORE FEED INITIALS** in den Feature Adjustments des Betreibermenüs auf No.",
+"Before it: one post per player": "Davor: ein POST pro Spieler",
+"each player's initials, player 1 first, \"\" for a player who typed none. Left out when nobody typed any": "die Initialen jedes Spielers, Spieler 1 zuerst, \"\" für einen Spieler, der keine eingegeben hat. Fehlt, wenn niemand welche eingegeben hat",
+"Each player finished their initials, player 1 first. The game's own report follows the last one.": "Jeder Spieler hat seine Initialen fertig eingegeben, Spieler 1 zuerst. Der Bericht des Spiels folgt nach dem letzten.",
+"always \"player_score\": the game's own report has no event": "immer \"player_score\": der Bericht des Spiels selbst hat kein event",
+"which player, 1 to 4": "welcher Spieler, 1 bis 4",
+"that player's final score": "die Endpunktzahl dieses Spielers",
+"up to three letters, digits or spaces, \"\" when they typed none": "bis zu drei Buchstaben, Ziffern oder Leerzeichen, \"\" ohne Eingabe",
+"the same as in the game's own report": "dasselbe wie im Bericht des Spiels",
+"games finished since the machine was switched on: 1, 2, 3...": "beendete Spiele seit dem Einschalten des Geräts: 1, 2, 3..."
 }

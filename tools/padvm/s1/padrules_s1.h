@@ -164,6 +164,9 @@ static void prh_timers(void)                    /* 640 ms at a time, asked for a
 }
 #endif
 #define PR_PAGE_KEYS 11         /* PAD-2489: the settings page has the captions' two rows */
+#ifndef ASKING
+#define ASKING 0
+#endif
 #include "padrules.h"
 #include "padrules_data.h"
 #ifndef S1_CAPTIONS
@@ -291,7 +294,7 @@ static int s1r_page(uint8_t *sh)
         rq_fl_out = rq_fl_out + 1;
         pg_button(v >> 1, v & 1);
     }
-    pg_tick(in_game || playing);
+    pg_tick(in_game || playing || ASKING);          /* PAD-2645: nor while the players are asked for initials */
     return pg_draw(sh);
 }
 

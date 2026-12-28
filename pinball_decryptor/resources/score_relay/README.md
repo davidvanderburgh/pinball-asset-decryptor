@@ -60,6 +60,10 @@ Follow the ESP32 steps, with these differences:
 One HTTP POST per game with the JSON the machine sent. Answer with any 2xx status. The relay keeps the last 20 reports
 and tries every 10 seconds until your server takes them. A game ended by holding the Start button is not sent.
 
+With **Ask players for their initials** ticked in the app, a game sends one POST per player, then the one for the whole
+game. A player's has `"event": "player_score"`, `player`, `score` and `initials`. The whole game's has no `event`, and
+its `names` lists everyone's initials. When the players pick No, nothing is sent.
+
 ## If no scores arrive
 
 The relay prints what it does. On an ESP32, Thonny shows it. An ESP8266 shows it with its blue light.

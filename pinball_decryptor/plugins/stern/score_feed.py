@@ -119,6 +119,16 @@ def save(project, on, url=None):
 
 def live_on(project):
     """PAD-1575: the "Also during the game" tick of the project's own score feed."""
+    return _tick(project, "live")
+
+
+def save_live(project, on):
+    """PAD-1575: tick (or untick) "Also during the game"; returns how it was. Kept beside the address, so it stays
+    ticked while the feed itself is off."""
+    return _save_tick(project, "live", on)
+
+
+def _tick(project, key):
     if not project:
         return False
     from ...core import staged_changes
@@ -126,17 +136,15 @@ def live_on(project):
         raw = staged_changes.load(project).get(STAGED_KEY)
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: off
         return False
-    return isinstance(raw, dict) and bool(raw.get("live"))
+    return isinstance(raw, dict) and bool(raw.get(key))
 
 
-def save_live(project, on):
-    """PAD-1575: tick (or untick) "Also during the game"; returns how it was. Kept beside the address, so it stays
-    ticked while the feed itself is off."""
+def _save_tick(project, key, on):
     from ...core import staged_changes
     data = staged_changes.load(project)
     raw = data.get(STAGED_KEY) if isinstance(data.get(STAGED_KEY), dict) else {}
-    was = bool(raw.get("live"))
-    raw = dict(raw, live=bool(on))
+    was = bool(raw.get(key))
+    raw = dict(raw, **{key: bool(on)})
     raw.setdefault("on", False)
     raw.setdefault("url", "")
     data[STAGED_KEY] = raw

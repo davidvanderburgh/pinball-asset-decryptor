@@ -504,7 +504,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
-                 feed_overlay_tip="", feed_serial=False, feed_relay_tip="")     # PAD-2575
+                 feed_overlay_tip="", feed_serial=False, feed_relay_tip="",     # PAD-2575
+                 feed_initials=False, feed_initials_label="", feed_initials_tip="")     # PAD-2645
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
                  mode_groups=[],                                                                  # PAD-2264
@@ -2218,11 +2219,16 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             else:
                 note = _SF.NOTE
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
+        asks = hasattr(_SF, "initials_on")                              # PAD-2645: Spike 1 asks for initials
+        initials = asks and bool(project) and _SF.initials_on(project)
         self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url,
                  feed_url_tip=getattr(_SF, "URL_TIP", self.FEED_URL_TIP),
                  feed_serial=getattr(_SF, "SERIAL", False), feed_relay_tip=getattr(_SF, "RELAY_TIP", ""),   # PAD-2575
                  feed_note=note, feed_note_kind=kind,
-                 feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
+                 feed_initials=initials, feed_initials_label=getattr(_SF, "INITIALS_LABEL", ""),
+                 feed_initials_tip=getattr(_SF, "INITIALS_TIP", ""),
+                 feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
+                 feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
@@ -2432,6 +2438,21 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             self._say("score feed: the relay program could not be saved in %s: %s" % (dest, e))
             return False
         self._say("score feed: the relay program is in %s. README.md there has the parts, the wiring and the steps." % dest)
+        return True
+
+    @rpc
+    def set_score_feed_initials(self, on):
+        """PAD-2645: tick or untick "Ask players for their initials" (Spike 1)."""
+        from ...core import history_log
+        _SF, project = self._project_feed(), self.project()
+        if not project or not hasattr(_SF, "save_initials"):
+            return False
+        was = _SF.save_initials(project, bool(on))
+        history_log.record(project, [h for h in (history_log.diff_scalar(
+            "modes  score feed asks for initials", "on" if was else "off", "on" if on else "off"),) if h])
+        self._say("score feed: %s" % ("players are asked for their initials after each game, from the next Write" if on
+                                      else "scores are sent without asking, from the next Write"))
+        self._publish_feed(project)
         return True
 
     @rpc

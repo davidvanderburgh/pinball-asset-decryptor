@@ -589,7 +589,7 @@ class Night:
             return "", None
         game, scores = _words(doc.get("game")), _scores(doc.get("scores"))
         event = doc.get("event")
-        if event == "high_score":                           # PAD-2466: for the photo, says nothing about a match
+        if event in ("high_score", "player_score"):         # PAD-2466, PAD-2645: the game is over, its own report counts
             return "", None
         if event is None and scores is None:
             return "", None

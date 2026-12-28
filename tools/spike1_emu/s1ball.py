@@ -30,6 +30,7 @@ Usage (inside WSL, root — it writes the game chroot's CPU-SPI file):
   python3 s1ball.py svc select|plus|minus|back [SECS]   # service buttons
   python3 s1ball.py door [open|closed|toggle]           # coin door
   python3 s1ball.py press NODE:IDX [SECS]
+  python3 s1ball.py tap NODE:IDX SECS         (as press, but never held longer than SECS)
 
 The daemon publishes its state (trough count, ball position, door) as JSON in
 s1ball.state for the switch window's ball/door widgets.
@@ -518,6 +519,10 @@ class Keeper:
             node, idx = parts[1].split(":")
             secs = float(parts[2]) if len(parts) > 2 else 0.35
             self.pulse((int(node), int(idx)), secs)
+        elif parts[0] == "tap" and len(parts) > 2:       # held just that long, however slow the game (PAD-2645)
+            node, idx = parts[1].split(":")
+            self.pulses[(int(node), int(idx))] = time.monotonic() + float(parts[2])
+            self.write_state()
 
     def poll_viewer_start(self):
         """Arm on a START press made in the switch window (the viewer's own

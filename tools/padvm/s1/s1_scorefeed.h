@@ -14,6 +14,10 @@
  * it could hold the thread up while they drain, so a port that takes nothing is flushed first. No adapter, or one pulled
  * out halfway: FEED_TRIES tries, the whole line again each time, then the report is dropped and the log says so.
  *
+ * With S1_FEED_INITIALS (PAD-2645) the scores are kept at the game's end and wait for the players' answer
+ * (s1_initials.h): then one line for each player, `event` player_score with their score and initials, and the whole
+ * game's line last, with `names`.
+ *
  * Included by padvm_s1.c after now_ms and SAY. s1_data.h gives S1_FEED_GAME and S1_FEED_PORT, JSON-safe strings. */
 
 extern unsigned char g_feed_players(void) __asm__("_Z28sys_player_get_total_playersv");
@@ -31,7 +35,11 @@ extern int g_feed_ioctl(int fd, unsigned long req, ...) __asm__("ioctl");
 #ifndef S1_FEED_TTY
 #define S1_FEED_TTY "/dev/ttyUSB0"
 #endif
+#if S1_FEED_INITIALS
+#define FEED_QUEUE 12                    /* a four-player game is five lines */
+#else
 #define FEED_QUEUE 8
+#endif
 #define FEED_LINE 640
 #define FEED_TRIES 3
 #define FEED_RETRY_MS 5000
@@ -51,15 +59,41 @@ static int feed_fd = -1, feed_tries;
 static unsigned feed_sent;
 static int64_t feed_next, feed_stall, feed_shut;
 
+#if S1_FEED_INITIALS
+static struct { unsigned n; long when; unsigned long long score[5]; char ini[5][4]; } feed_g;      /* players from 1 */
+
+/* the game's thread, as its end-of-game step starts: the scores kept, 0 when there is nothing to keep */
+static int feed_keep(void)
+{
+    unsigned i;
+    memset(&feed_g, 0, sizeof feed_g);
+    feed_g.n = g_feed_players();
+    feed_g.when = g_feed_time(0);
+    if (feed_g.n < 1 || feed_g.n > 4) { SAY("%s: score feed: no report, the game says %u players", S1_SLUG, feed_g.n); return 0; }
+    for (i = 1; i <= feed_g.n; i++) feed_g.score[i] = (unsigned long long)g_feed_score((unsigned char)i);
+    feed_games++;
+    return 1;
+}
+#define FEED_SCORE(i) feed_g.score[i]
+/* the kept game's line for one player, or for the whole game (0) */
+static void feed_line(unsigned player)
+{
+    unsigned n = feed_g.n, i, at;
+    long when = feed_g.when;
+#else
+#define FEED_SCORE(i) (unsigned long long)g_feed_score((unsigned char)i)
 /* the game's thread, as its end-of-game step starts */
 static void feed_game_end(void)
 {
     unsigned n = g_feed_players(), i, at;
     long when = g_feed_time(0);
+#endif
     char *s;
     int m;
+#if !S1_FEED_INITIALS
     if (n < 1 || n > 4) { SAY("%s: score feed: no report, the game says %u players", S1_SLUG, n); return; }
     feed_games++;
+#endif
     if (feed_w - feed_r >= FEED_QUEUE) { SAY("%s: score feed: game %u dropped, too many are waiting", S1_SLUG, feed_games); return; }
     at = feed_w % FEED_QUEUE;
     s = feed_q[at].s;
@@ -70,11 +104,22 @@ static void feed_game_end(void)
     else m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "\"time\":null,");      /* the clock was never set */
     m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "\"players\":%u,\"scores\":[", n);
     for (i = 1; i <= n; i++)
-        m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "%s%llu", i > 1 ? "," : "",
-                        (unsigned long long)g_feed_score((unsigned char)i));
+        m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "%s%llu", i > 1 ? "," : "", FEED_SCORE(i));
     m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "],\"insider\":[");
     for (i = 1; i <= n; i++) m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "%snull", i > 1 ? "," : "");
+#if S1_FEED_INITIALS
+    if (player) m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "],\"event\":\"player_score\",\"player\":%u,\"score\":%llu,"
+                                "\"initials\":\"%s\"}\n", player, FEED_SCORE(player), feed_g.ini[player]);
+    else {
+        int any = 0;
+        for (i = 1; i <= n; i++) any |= feed_g.ini[i][0];
+        for (i = 1; any && i <= n; i++)
+            m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "%s\"%s\"", i > 1 ? "," : "],\"names\":[", feed_g.ini[i]);
+        m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "]}\n");
+    }
+#else
     m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "]}\n");
+#endif
     feed_q[at].n = (unsigned)m;
     feed_q[at].number = feed_games;
     __asm__ volatile("" ::: "memory");           /* one core: the line is whole before the count says so */

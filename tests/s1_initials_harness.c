@@ -1,0 +1,189 @@
+/* PAD-2645: drives tools/padvm/s1/s1_initials.h and s1_scorefeed.h on Linux, with the game's calls, its buttons and the
+ * clock in our hands and a pseudo terminal for the adapter. INI_FILE (the operator menu's row) is in the current folder.
+ *
+ * Usage: harness word word ...
+ *   s=1,2,3    the players' scores      hs=2:ABC   player 2 types ABC at the game's own high scores
+ *   k=llrs-    the buttons from the asking on: l left, r right, s start, R right held 1 s, - a second of nothing, b a right that bounces
+ *   over       the game's end, to the end of its high scores             read      what came out of the adapter
+ *   early      Start is down already when the asking comes up            die       the game stops the asking after 1 s
+ *   menu       the operator menu opened on the feature adjustments       set=0     its new row set
+ */
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <pty.h>
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <termios.h>
+#include <unistd.h>
+#include "vm_dots.h"
+#include "vm_total.h"
+
+#define S1_SLUG "test"
+#define S1_SCORE32 0
+#define S1_FEED_GAME "Test Game LE 1.00"
+#define S1_FEED_PORT "test_le 1.00"
+#define S1_FEED_INITIALS 1
+#define S1_FEED_ROW_TYPE 9
+#define INI_FILE "row.cfg"
+#define INI_FIND find
+static char tty_path[64] = "/dev/no-adapter-here";
+#define S1_FEED_TTY tty_path
+#define g_open open
+#define g_read read
+#define g_write write
+#define g_close close
+#define g_snprintf snprintf
+#define SAY(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
+static int64_t fake_now = 1000;
+static int64_t now_ms(void) { return fake_now; }
+typedef struct { int node, idx; } sw_t;
+static unsigned char nodes[16][8], nodes_seen[16];
+static int closed(sw_t s) { return s.node >= 0 && nodes_seen[s.node] && !(nodes[s.node][s.idx >> 3] & (1u << (s.idx & 7))); }
+static void find(void);
+#include "s1_scorefeed.h"
+#include "s1_initials.h"
+
+static int no_buttons;
+static void find(void)
+{
+    if (no_buttons) return;
+    ini_sw[0] = (sw_t){8, 2}; ini_sw[1] = (sw_t){8, 3}; ini_sw[2] = (sw_t){1, 11};
+}
+static unsigned long long scores[8];
+static unsigned players = 1;
+unsigned char g_feed_players(void) { return (unsigned char)players; }
+unsigned long long g_feed_score(unsigned char p) { return p >= 1 && p <= players ? scores[p - 1] : 999999999ull; }
+
+unsigned short g_snd_left = 1, g_snd_right = 2, g_snd_enter = 3;
+int g_ini_sound(unsigned short n) { (void)n; return 0; }
+const unsigned g_adj_count = 100;
+struct ini_table { int x; };
+const struct ini_table g_adj_table = {0};
+static int stock[128];
+int g_adj_get(unsigned short n) { return stock[n]; }
+int g_adj_default(unsigned short n) { return n; }
+int g_adj_set(unsigned short n, int v) { if (n >= 100) { printf("GAME ASKED FOR ROW %u\n", n); exit(4); } return stock[n] = v; }
+const void *g_table_entry(const struct ini_table *t, unsigned n) { (void)t; return (const char *)stock + n; }
+void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short last, unsigned short first2,
+                unsigned short last2, unsigned short title)
+{
+    const unsigned short *type = &((const __typeof__(INI_ROW) *)pad_adj_entry(&g_adj_table, first2))->type;
+    (void)list;
+    printf("MENU %u-%u and %u-%u title %u value %d default %d type %d stock 5 %d\n", first, last, first2, last2, title,
+           pad_adj_get(first2), pad_adj_default(first2), *type,
+           pad_adj_entry(&g_adj_table, 5) == (const void *)((const char *)stock + 5));
+}
+
+static const char *keys = "", *hs = "";
+static int bounce, leaks, early, die, was_up;
+static int64_t key_until, next_key, died;
+static unsigned char want_down[3];
+static uint8_t sh[VMD_W * VMD_H];
+static jmp_buf dead;
+
+/* one update of every node board, as pad_update_inputs takes it, then the display's own turn */
+static void boards(void)
+{
+    static const int at[3][2] = {{8, 2}, {8, 3}, {1, 11}};
+    unsigned char b[2][8], copy[8];
+    memset(b, 255, sizeof b);
+    for (int k = 0; k < 3; k++) if (want_down[k]) b[at[k][0] == 1][at[k][1] >> 3] &= (unsigned char)~(1 << (at[k][1] & 7));
+    for (int i = 0; i < 2; i++) {
+        int node = i ? 1 : 8, kept = ini_keeps(node, nodes[node], b[i], nodes_seen[node], copy);
+        const unsigned char *game = kept ? copy : b[i];
+        memcpy(nodes[node], b[i], 8);
+        nodes_seen[node] = 1;
+        for (int j = 0; j < 8; j++) if (ini_up && game[j] != 255) leaks++;
+        if (!ini_up && was_up && i && !(game[1] & 8)) printf("THE GAME SEES START\n");
+    }
+    if (ini_up) was_up = 1;
+}
+int g_sleep(unsigned ticks)
+{
+    fake_now += 16 * ticks;
+    if (die && ini_up && !died) died = fake_now + 1000;
+    if (died && fake_now >= died) longjmp(dead, 1);
+    if (ini_up && fake_now >= key_until) {
+        memset(want_down, 0, sizeof want_down);
+        if (!key_until) next_key = fake_now + 300;
+        key_until = fake_now;
+        if (fake_now >= next_key && *keys) {
+            int c = *keys++, hold = 90;
+            if (c == 'l') want_down[0] = 1;
+            if (c == 'r') want_down[1] = 1;
+            if (c == 'R') { want_down[1] = 1; hold = 1000; }
+            if (c == 's') want_down[2] = 1;
+            if (c == '-') hold = 1000;
+            if (c == 'b') { bounce = 6; hold = 120; }
+            key_until = fake_now + hold;
+            next_key = key_until + 90;
+        }
+    }
+    if (bounce) want_down[1] = bounce-- & 1 ? 0 : 1;
+    boards();
+    if (!ini_page(sh) && ini_up) printf("NO PAGE\n");
+    feed_tick();
+    return 0;
+}
+int g_hstd(void)
+{
+    if (*hs) pad_hstd_insert(0, 0, 0, (unsigned char)(*hs - '0'), hs + 2);
+    hs = "";
+    return 0;
+}
+int g_hstd_insert(const void *tab, unsigned idx, const void *entry, unsigned char player, const char *initials)
+{
+    (void)tab; (void)idx; (void)entry;
+    printf("HIGH SCORE player %u %.3s\n", player, initials);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    int i, m = -1, s = -1;
+    char buf[16384];
+    struct termios t;
+    if (openpty(&m, &s, tty_path, 0, 0)) return 3;
+    tcgetattr(s, &t);
+    cfmakeraw(&t);
+    tcsetattr(s, TCSANOW, &t);
+    fcntl(m, F_SETFL, O_NONBLOCK);
+    memset(nodes, 255, sizeof nodes);
+    for (i = 1; i < argc; i++) {
+        char *a = argv[i];
+        if (!strncmp(a, "s=", 2)) {
+            char *p = a + 2;
+            for (players = 0; *p; p += *p == ',') scores[players++] = strtoull(p, &p, 10);
+        } else if (!strncmp(a, "k=", 2)) keys = a + 2;
+        else if (!strncmp(a, "hs=", 3)) hs = a + 3;
+        else if (!strcmp(a, "early")) early = 1;
+        else if (!strcmp(a, "die")) die = 1;
+        else if (!strcmp(a, "nobuttons")) no_buttons = 1;
+        else if (!strcmp(a, "menu")) pad_adj_menu(0, 10, 50, 0, 0, 7);
+        else if (!strncmp(a, "set=", 4)) printf("SET %d\n", pad_adj_set(100, atoi(a + 4)));
+        else if (!strcmp(a, "over")) {
+            int64_t from = fake_now;
+            was_up = 0;
+            if (!ini_game_end() && feed_keep()) feed_line(0);
+            if (early) { want_down[2] = 1; boards(); key_until = fake_now + 400; next_key = key_until + 200; }
+            if (!setjmp(dead)) pad_hstd();
+            else { died = die = 0; for (int j = 0; j < 400; j++) { fake_now += 16; boards(); ini_page(sh); feed_tick(); } }
+            printf("TOOK %d s\n", (int)((fake_now - from) / 1000));
+            for (int j = 0; j < 60; j++) { if (j == 30) memset(want_down, 0, 3); fake_now += 16; boards(); feed_tick(); }
+            if (ini_page(sh)) printf("PAGE STILL UP\n");
+            want_down[2] = 1; boards();                 /* the asking is over: Start is the game's again */
+            want_down[2] = 0; boards();
+            key_until = 0;
+        } else if (!strcmp(a, "read")) {
+            int n = (int)read(m, buf, sizeof buf - 1);
+            printf("OUT ");
+            if (n > 0) fwrite(buf, 1, (size_t)n, stdout);
+            printf("<\n");
+        } else return 2;
+    }
+    printf("LEAKS %d\n", leaks);
+    return 0;
+}

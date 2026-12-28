@@ -28,8 +28,18 @@ on_linux = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil
 # ---- the machine's code ----------------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def harness(tmp_path_factory):
-    exe = str(tmp_path_factory.mktemp("initials") / "harness")
-    subprocess.run(["gcc", "-O1", "-w", "-std=gnu11", "-rdynamic", "-I" + ENGINE, "-o", exe,
+    return _build(tmp_path_factory.mktemp("initials"))
+
+
+@pytest.fixture(scope="module")
+def stock_harness(tmp_path_factory):
+    """The same, on a title with the game's own high score list."""
+    return _build(tmp_path_factory.mktemp("stock"), "-DH_STOCK")
+
+
+def _build(folder, *more):
+    exe = str(folder / "harness")
+    subprocess.run(["gcc", *more, "-O1", "-w", "-std=gnu11", "-rdynamic", "-I" + ENGINE, "-o", exe,
                     os.path.join(ROOT, "tests", "jjp_initials_harness.c"), os.path.join(ENGINE, "vm_engine.c"),
                     "-ldl", "-lpthread", "-lm"], check=True)
     return exe
@@ -37,6 +47,15 @@ def harness(tmp_path_factory):
 
 @pytest.fixture
 def play(harness, tmp_path):
+    yield from _player(harness, tmp_path)
+
+
+@pytest.fixture
+def stock(stock_harness, tmp_path):
+    yield from _player(stock_harness, tmp_path)
+
+
+def _player(harness, tmp_path):
     """play(script, cfg lines, title.cfg) -> (the posts, the log)."""
     bodies = []
 
@@ -143,6 +162,60 @@ def test_nobody_is_asked_with_the_tick_or_the_row_off_or_in_a_campaign(play, mor
     got, log = play(ONE + "press; wait 300", more, title)
     assert len(got) == 1 and got[0]["scores"] == [1234567] and "event" not in got[0] and "names" not in got[0]
     assert "SCREEN" not in log and "the game got Start" in log
+
+
+# ---- a title with the game's own high score list: its own name page takes every name, once ----
+END2 = "start; players 2; score 1 5000; score 2 7000; gameend %s; wait 400; "
+
+
+@on_linux
+def test_every_player_enters_one_name_on_the_games_own_page(stock):
+    got, log = stock(END2 % "JIM BEAM,+SLASH" + "press; ended; wait 200; attract; wait 700")
+    assert [(g.get("player"), g.get("score"), g.get("initials")) for g in got] == [
+        (1, 5000, "JIM BEAM"), (2, 7000, "SLASH"), (None, None, None)]
+    assert got[-1]["names"] == ["JIM BEAM", "SLASH"]
+    assert "PAGE 1 YOUR SCORE 5000" in log and "PAGE 1 GRAND" not in log
+    assert log.index("PAGE 2 GRAND CHAMPION") < log.index("PAGE 2 YOUR SCORE 7000") < log.index("NAME 2")
+    assert log.count("NAME 1") == log.count("NAME 2") == 1              # nobody enters a name twice
+    assert log.count("SCREEN ask") == 1 and "SCREEN type" not in log    # and not on a screen of ours
+    assert log.index("SCREEN ask") < log.index("PAGE 1")
+    assert "the game got Start" not in log
+
+
+@on_linux
+@pytest.mark.parametrize("answer,says", [("right; press", "said No"), ("wait 1600", "nobody answered"),
+                                         ("diag", "the service menu opened")])
+def test_no_leaves_the_games_end_as_it_was(stock, answer, says):
+    got, log = stock(END2 % "JIM,+SLASH" + answer + "; ended; attract; wait 800; press")
+    assert got == [] and says in log
+    assert "YOUR SCORE" not in log and "NAME 1" not in log and "NAME 2" in log       # a high score's own page stays
+    assert log.count("SCREEN ask") == 1 and "the game got Start" in log
+
+
+@on_linux
+def test_a_blank_name_is_not_asked_for_again(stock):
+    got, log = stock(END2 % " ,BEA" + "press; ended; attract; wait 800")
+    assert [g.get("initials") for g in got] == ["", "BEA", None] and "SCREEN type" not in log
+
+
+@on_linux
+def test_each_game_is_asked_about_anew(stock):
+    got, log = stock(END2 % "JIM,BEA" + "press; ended; attract; wait 600; start; score 1 99; gameend ,; wait 400; press; ended; "
+                     "attract; wait 700")
+    assert [g.get("initials") for g in got] == ["JIM", "BEA", None, "", None] and log.count("SCREEN ask") == 2
+
+
+@on_linux
+def test_a_game_whose_end_never_reached_the_list_is_asked_in_attract(stock):
+    got, log = stock(ONE + "press; press; press; press; wait 400")
+    assert [g.get("initials") for g in got] == ["AAA", None] and "SCREEN type 1" in log
+
+
+@on_linux
+@pytest.mark.parametrize("more,title", [("", ""), ("initials\n", "stock_setting = scoreini | Off\n")])
+def test_the_games_end_is_untouched_with_the_tick_or_the_row_off(stock, more, title):
+    got, log = stock("start; score 1 5000; gameend JIM; ended; attract; wait 700", more, title)
+    assert len(got) == 1 and "names" not in got[0] and "SCREEN" not in log and "PAGE" not in log
 
 
 @on_linux

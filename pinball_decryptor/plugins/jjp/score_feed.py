@@ -28,8 +28,8 @@ LIVE_TIP = ("While a game is played, the machine also posts each thing that happ
             "screen shows the game live. The machine never waits for your server: what it does not take straight "
             "away is dropped. Off by default.")
 INITIALS_LABEL = "Ask players for their initials"          # PAD-2645
-INITIALS_TIP = ("After each game the screen asks \"Send scores?\". On Yes, each player types three initials with the "
-                "flipper buttons and Start, and they are sent with their score. On No, or with no answer in 20 seconds, "
+INITIALS_TIP = ("After each game the screen asks \"Send scores?\". On Yes, each player enters a name on the game's own "
+                "name page, and it is sent with their score. On No, or with no answer in 20 seconds, "
                 "the game's scores are not sent. The CUSTOM CODE page of the service menu gets an Off / On row for it, "
                 "Score Feed Initials (On by default). Off: every game's scores are sent without asking.")
 #: the live events a JJP game sends (jjp_feed.c), in Stern's names
@@ -122,11 +122,11 @@ PLAYER_FIELDS = (
     ("event", "string", 'always "player_score": the game\'s own report has no event'),
     ("player", "integer", "which player, 1 to 4"),
     ("score", "integer", "that player's final score"),
-    ("initials", "string", 'up to three letters, digits or spaces, or the name they typed for a high score; "" when '
+    ("initials", "string", 'the name they entered on the game\'s own name page, 11 characters at most; "" when '
      "they typed none"),
     ("(the rest)", "", "the same as in the game's own report"),
 )
-PLAYER_EVENTS = (("player_score", "Each player finished their initials, player 1 first. The game's own report follows the "
+PLAYER_EVENTS = (("player_score", "The game is over and the players said Yes: one per player, player 1 first. The game's own report follows the "
                                   "last one."),)
 
 

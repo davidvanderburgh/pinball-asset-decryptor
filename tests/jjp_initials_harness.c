@@ -6,6 +6,8 @@
  *   score <p> <v>    a player's score            typed <p> <X>  the game's own high score entry took X
  *   attract          the game is over            entering <0|1> the game's own high score entry is up
  *   diag             the service menu            wait <ms>
+ *   gameend <a,b..>  (H_STOCK) the game's HighScoreToDate::game_end, a player's name each for its own name page;
+ *                    a player with + before the name also has a high score of the game's
  *
  * The posts go to the listener in <folder>/scorefeed.cfg. The two waits are short, to test what no answer does. */
 #define INI_ASK_MS  1500L
@@ -28,6 +30,43 @@ static int f_up(void) { return 1; }
 static void b_start(unsigned a) { (void)a; lg("the game got Start"); }
 static void b_action(unsigned a) { (void)a; lg("the game got Action"); }
 struct sw { void *a, *b; void (*fire)(unsigned); } dswitch_start = { 0, 0, b_start }, dswitch_action_button = { 0, 0, b_action };
+
+#ifdef H_STOCK                          /* a title with the game's own high score list */
+hs_node *h_list __asm__("_ZN15HighScoreToDate9hstd_listE");
+void h_sleep(unsigned t) __asm__("_Z10proc_sleepj");
+void h_sleep(unsigned t) { usleep(t * 8000); }
+static char h_names[100];
+static volatile int h_ending;
+static int h_high;                      /* the players with a high score of the game's: a bit each */
+typedef struct { void **vt; } h_tab;
+#define VT(n, i, type) ((type)((*(void ***)(n)->obj)[i]))
+static void *h_end(void *x)             /* what the game does, read from Guns N' Roses 03.03 */
+{
+    char *name[5] = { 0 }, *at = h_names;
+    for (int p = 1; p <= 4 && at; p++) name[p] = strsep(&at, ",");
+    for (hs_node *n = h_list; n; n = n->next)
+        if (VT(n, 3, unsigned char (*)(void *))(n->obj)) VT(n, 4, void (*)(void *, const char *))(n->obj, "JJP");
+    for (int p = 1; p <= h_players; p++) {
+        int wins = h_high >> p & 1;
+        if (wins) lg("PAGE %d GRAND CHAMPION", p);
+        for (hs_node *n = h_list; n; n = n->next) {
+            int i = VT(n, 3, unsigned char (*)(void *))(n->obj) ? VT(n, 5, int (*)(void *, int))(n->obj, p) : -1;
+            if (i < 0) continue;
+            wins++;
+            lg("PAGE %d %s %llu", p, VT(n, 10, const char *(*)(void *, int))(n->obj, i), VT(n, 11, unsigned long long (*)(void *, int))(n->obj, i));
+        }
+        if (!wins) continue;
+        lg("NAME %d", p);
+        for (hs_node *n = h_list; n; n = n->next)
+            if (VT(n, 5, int (*)(void *, int))(n->obj, p) >= 0) VT(n, 6, void (*)(void *, int, const char *))(n->obj, p, name[p] ? name[p] : "");
+    }
+    lg("the game's end is over");
+    h_ending = 0;
+    return x;
+}
+int h_game_end(void) __asm__("_ZN15HighScoreToDate8game_endEv");
+int h_game_end(void) { return 0; }
+#endif
 
 static void *h_frames(void *x)
 {
@@ -75,6 +114,16 @@ int main(int argc, char **argv)
         else if (!strcmp(w, "entering")) h_entering = a;
         else if (!strcmp(w, "state")) h_state = a;
         else if (!strcmp(w, "diag")) feed_hk_diag(NULL);
+#ifdef H_STOCK
+        else if (!strcmp(w, "gameend")) {
+            char *q = line + 8, *o = h_names; int p = 1;
+            h_high = 0;
+            for (; *q && *q != '\n'; q++) { if (*q == '+') h_high |= 1 << p; else { if (*q == ',') p++; *o++ = *q; } }
+            *o = 0; h_ending = 1;
+            pthread_create(&t, NULL, h_end, NULL);
+        }
+        else if (!strcmp(w, "ended")) { for (int i = 0; h_ending && i < 1000; i++) usleep(8000); }
+#endif
         else if (!strcmp(w, "attract")) { h_state = 2; feed_hk_attract(NULL); }
     }
     usleep(300000);                     /* the last posts */

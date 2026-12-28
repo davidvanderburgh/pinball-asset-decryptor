@@ -1,11 +1,14 @@
 /* jjp_initials.c - PAD-2645: the score feed asks the players for their initials, on a Jersey Jack game.  jjpmodes.c
  * includes it after jjp_photos.c; the rules are Spike 1's (tools/padvm/s1/s1_initials.h).
  *
- * scorefeed.cfg `initials`: after a game, once it is back in attract (the game's own high scores are done), the screen
- * asks SEND SCORES?  The flippers pick, Start (or Action) takes it.  No, or 20 s with no press, sends nothing.  On Yes
- * each player types three initials; each player's score goes out with theirs as they finish, the whole game's report
- * last with everyone's.  A player who typed a name for one of the game's high scores is not asked again: that name is
- * sent.  30 s with no press takes the initials as they are.
+ * scorefeed.cfg `initials`: at the end of a game, before the game's own high score entry, the screen asks SEND SCORES?
+ * The flippers pick, Start (or Action) takes it.  No, or 20 s with no press, sends nothing.  On Yes every player enters a
+ * name on the game's OWN name page, once: the feed is one more table in the game's high score list (hs_vt's way,
+ * PAD-1992), the last, and every player makes it (ini_t_*).  A player who made a high score of the game's gets the one
+ * page for both.  The reports go once the game is back in attract: each player's own, then the whole game's.
+ *
+ * A game whose end never came to the list (a slam tilt, a title without one) is asked in attract instead, and the three
+ * initials are typed on a screen of ours.  30 s with no press takes them as they are.
  *
  * jjp_feed.c hands the finished report over (ini_wait, its feed_mu held); the render thread asks (ini_frame, mu held)
  * and queues the posts.  ini_mu is a leaf: nothing else is taken with it held but the queue's own lock.
@@ -46,6 +49,11 @@ static struct {                         /* what is on the screen (the render thr
 static char ini_hs[FEED_PLAYERS + 1][INI_NAME];         /* the names typed for the game's own high scores */
 static unsigned ini_hs_game[FEED_PLAYERS + 1];
 static int ini_ready;
+static struct {                         /* the asking at the game's end, and its answer (ini_mu) */
+    int on, yes, no, players;           /* on: the game's own proc waits for it */
+    unsigned number;                    /* the game (feed.games) all this is about */
+    long long scores[FEED_PLAYERS + 1];
+} ini_t;
 static volatile int ini_picks;
 static volatile long ini_opened, ini_btn_until;
 static struct { void *obj; swd_t orig; } ini_btn[2];    /* Start, Action */
@@ -63,6 +71,7 @@ static int ini_wanted(void)
     return !found || v == 1;            /* no menu of ours: the tick asked for it, so On */
 }
 
+static void ini_send(int p);
 /* the game's thread, feed_mu held: the game is over, its report ready */
 static void ini_wait(const char *body, unsigned number, int players, const long long *sc)
 {
@@ -71,6 +80,19 @@ static void ini_wait(const char *body, unsigned number, int players, const long 
     memcpy(ini_game.scores, sc, sizeof ini_game.scores);
     snprintf(ini_game.body, sizeof ini_game.body, "%s", body);
     ini_gone = NULL;
+    if (ini_t.number == number && (ini_t.yes || ini_t.no)) {     /* answered at the game's end, the names on its own page */
+        if (ini_t.yes) {
+            for (int p = 1; p <= players; p++) {
+                snprintf(ini.name[p], INI_NAME, "%s", ini_hs_game[p] == number ? ini_hs[p] : "");
+                lg("score feed: player %d is \"%s\", from the game's own name page", p, ini.name[p]);
+                ini_send(p);
+            }
+            ini_send(0);
+        }
+        ini_game.on = 0;
+        pthread_mutex_unlock(&ini_mu);
+        return;
+    }
     pthread_mutex_unlock(&ini_mu);
     ini_opened = now_ms();
     __atomic_store_n(&ini_open, 1, __ATOMIC_SEQ_CST);        /* Start is ours from here: the question is on its way */
@@ -80,7 +102,7 @@ static void ini_wait(const char *body, unsigned number, int players, const long 
 static void ini_cancel(const char *why)
 {
     pthread_mutex_lock(&ini_mu);
-    if (ini_game.on) ini_gone = why;
+    if (ini_game.on || ini_t.on) ini_gone = why;
     pthread_mutex_unlock(&ini_mu);
 }
 
@@ -115,6 +137,117 @@ static void ini_press(int k, unsigned a)
 static void ini_w_start(unsigned a) { ini_press(0, a); }
 static void ini_w_action(unsigned a) { ini_press(1, a); }
 
+/* ---- the picture behind the question: the name page's own, where the title has one (a movie on Guns N' Roses and
+ * Godfather, a still on Wonka), played as that page plays it: reset on the game's proc, a frame a flip ---- */
+static struct { void *movie, *still; void (*reset)(void *, int), (*advance)(void *, int), (*render)(void *), (*end)(void *); } ini_bg;
+static void ini_bg_find(void)
+{
+    ini_bg.reset = (void (*)(void *, int))sym("_ZN9JJPEMovie11reset_movieEb");
+    ini_bg.advance = (void (*)(void *, int))sym("_ZN9JJPEMovie13advance_frameEb");
+    ini_bg.render = (void (*)(void *))sym("_ZN9JJPEMovie6renderEv");
+    ini_bg.end = (void (*)(void *))sym("_ZN9JJPEMovie9end_movieEv");
+    if (ini_bg.reset && ini_bg.advance && ini_bg.render && ini_bg.end) ini_bg.movie = sym("jm_hstd_bg");
+    if (ini_bg.movie) return;
+    ini_bg.reset = (void (*)(void *, int))sym("_ZN10JJPESprite12setup_bitmapEv");       /* takes the sprite alone */
+    ini_bg.render = (void (*)(void *))sym("_ZN10JJPESprite6renderEv");
+    ini_bg.end = (void (*)(void *))sym("_ZN10JJPESprite14cleanup_bitmapEv");
+    if (ini_bg.reset && ini_bg.render && ini_bg.end) ini_bg.still = sym("sp_hstd_bg");
+}
+static void ini_bg_up(int up)           /* the game's proc */
+{
+    void *o = ini_bg.movie ? ini_bg.movie : ini_bg.still;
+    if (!o) return;
+    if (up) ini_bg.reset(o, 0); else ini_bg.end(o);
+}
+static int ini_bg_draw(void)            /* the render thread, while the proc waits */
+{
+    if (ini_bg.movie) { ini_bg.advance(ini_bg.movie, 1); ini_bg.render(ini_bg.movie); return 1; }
+    if (ini_bg.still) { ini_bg.render(ini_bg.still); return 1; }
+    return 0;
+}
+
+/* ---- the score feed as one of the game's high score tables (the game's end, on a proc of the game's) ----
+ * HighScoreToDate::game_end asks each enabled table to check for winners, then has every player with a place enter one
+ * name for all of theirs, then stores it in each. */
+static unsigned char ini_t_enabled(void *o) { (void)o; return feed.in_game && ini_wanted(); }
+static void ini_t_check(void *o, const char *fallback)
+{
+    char type[32] = "", chal[64] = "";
+    (void)o; (void)fallback;
+    if (!ini_t_enabled(o)) return;
+    pthread_mutex_lock(&feed_mu);
+    feed_read();
+    feed_game_type(type, sizeof type, chal, sizeof chal);
+    unsigned number = feed.games;
+    int players = feed.players < 1 ? 1 : feed.players;
+    pthread_mutex_lock(&ini_mu);
+    int again = ini_t.number == number;
+    if (!again) {
+        memset(&ini_t, 0, sizeof ini_t);
+        ini_t.number = number; ini_t.players = players;
+        memcpy(ini_t.scores, feed.scores, sizeof ini_t.scores);
+        ini_t.on = strcmp(type, "practice") != 0;              /* a practice game is not reported: nothing to ask */
+        ini_gone = NULL;
+    }
+    int ask = !again && ini_t.on;
+    pthread_mutex_unlock(&ini_mu);
+    pthread_mutex_unlock(&feed_mu);
+    if (!ask) return;
+    ini_bg_up(1);
+    ini_opened = now_ms();
+    __atomic_store_n(&ini_open, 1, __ATOMIC_SEQ_CST);
+    /* the render thread asks and answers.  No lock is held here: the game may end this proc in its sleep */
+    for (long t0 = now_ms(), top = t0; __atomic_load_n(&ini_t.on, __ATOMIC_SEQ_CST); p_sleep(1)) {
+        if (__atomic_load_n(&ini.up, __ATOMIC_SEQ_CST) != INI_SHUT) top = now_ms();      /* on the screen: it ends by itself */
+        if (now_ms() - top < 5000) continue;
+        pthread_mutex_lock(&ini_mu);
+        ini_t.on = 0; ini_t.no = 1;
+        pthread_mutex_unlock(&ini_mu);
+        __atomic_store_n(&ini_open, 0, __ATOMIC_SEQ_CST);
+        lg("score feed: game %u: the question never came on the screen - not sent", number);
+    }
+    pthread_mutex_lock(&mu);            /* its last frame is drawn */
+    pthread_mutex_unlock(&mu);
+    if (!ini_t.yes) ini_bg_up(0);       /* the name page that comes next resets it itself */
+}
+static int ini_t_winner(void *o, int p)
+{
+    (void)o;
+    return ini_t.yes && ini_t.number == feed.games && p >= 1 && p <= ini_t.players ? p - 1 : -1;
+}
+static void ini_t_store(void *o, int p, const char *name) { (void)o; ini_typed(p, name); }
+static int ini_t_entries(void *o) { (void)o; return FEED_PLAYERS; }
+static long ini_t_credits(void *o, int i) { (void)o; (void)i; return 0; }
+static const char *ini_t_title(void *o, int i) { (void)o; (void)i; return "YOUR SCORE"; }
+static unsigned long long ini_t_score(void *o, int i)
+{
+    (void)o;
+    return i >= 0 && i < FEED_PLAYERS && ini_t.scores[i + 1] > 0 ? (unsigned long long)ini_t.scores[i + 1] : 0;
+}
+static const char *ini_t_initials(void *o, int i) { (void)o; return i >= 0 && i < FEED_PLAYERS ? ini_hs[i + 1] : ""; }
+static void ini_t_reset(void *o, int all) { (void)o; (void)all; }
+static const void *const ini_t_vt[2 + 16] = {                  /* hs_vt's order */
+    0, 0,
+    (void *)hs_nothing, (void *)hs_nothing, (void *)ini_t_reset, (void *)ini_t_enabled, (void *)ini_t_check,
+    (void *)ini_t_winner, (void *)ini_t_store, (void *)ini_t_entries, (void *)hs_zero, (void *)ini_t_credits,
+    (void *)ini_t_title, (void *)ini_t_score, (void *)ini_t_initials, (void *)hs_zero, (void *)hs_zero, (void *)hs_zero,
+};
+
+static int ini_t_install(void)
+{
+    static struct { const void *vt; char room[256]; } obj;     /* room: a field of the game's class, if any is read */
+    static hs_node node;
+    hs_node **tail = sym("_ZN15HighScoreToDate9hstd_listE");
+    if (!p_sleep) p_sleep = (void (*)(unsigned))sym("_Z10proc_sleepj");
+    ini_bg_find();
+    if (!tail || !p_sleep || !sym("_ZN15HighScoreToDate8game_endEv")) return 0;
+    while (*tail) tail = &(*tail)->next;
+    obj.vt = ini_t_vt + 2;
+    node.order = 9000; node.obj = &obj; node.name = "score feed";
+    __atomic_store_n(tail, &node, __ATOMIC_SEQ_CST);
+    return 1;
+}
+
 /* after the switches are wrapped, with modes or without */
 static void ini_install(void)
 {
@@ -138,7 +271,8 @@ static void ini_install(void)
     if (!phj_nt) phj_tables();
     ini_ready = state_get && btn_l && btn_r && (got & 1);
     if (ini_ready) lg("score feed: the players are asked for their initials after each game (the flippers and Start%s; %d high "
-                      "score table(s) read)", got & 2 ? " or Action" : "", phj_nt);
+                      "score table(s) read; names on %s)", got & 2 ? " or Action" : "", phj_nt,
+                      ini_t_install() ? "the game's own page" : "a screen of ours: this title has no list to join");
     else lg("score feed: this game's buttons were not found, so nobody is asked and the scores go as they are");
 }
 
@@ -186,6 +320,7 @@ static void ini_shut(void)
     long t = now_ms();
     ini.up = INI_SHUT;
     ini_game.on = 0; ini_gone = NULL;
+    if (ini_t.on) { if (!ini_t.yes) ini_t.no = 1; __atomic_store_n(&ini_t.on, 0, __ATOMIC_SEQ_CST); }
     if (ini_btn_until < t + 150) ini_btn_until = t + 150;
     __atomic_store_n(&ini_open, 0, __ATOMIC_SEQ_CST);
 }
@@ -228,7 +363,7 @@ static void ini_abandon(const char *why)
         lg("score feed: game %u: %s while the players typed - sent with the initials there are", ini_game.number, why);
         for (; ini.player <= ini_game.players; ini.player++) ini_send(ini.player);
         ini_send(0);
-    } else if (ini.up != INI_SENT) lg("score feed: game %u: %s before anyone answered - not sent", ini_game.number, why);
+    } else if (ini.up != INI_SENT) lg("score feed: game %u: %s before anyone answered - not sent", ini_t.on ? ini_t.number : ini_game.number, why);
     ini_shut();
 }
 
@@ -248,12 +383,13 @@ static int ini_flip(long t)
 static void ini_step(long t)
 {
     const char *gone = ini_gone;
+    unsigned number = ini_t.on ? ini_t.number : ini_game.number;
     if (gone) { ini_abandon(gone); return; }
     int st = state_get(), own = ini_active && (ini_active() & 0xff), flip = ini_flip(t);
     if (ini.up == INI_SHUT) {           /* the game's attract hook ran: its state half a second on is attract (co_frame) */
         __atomic_store_n(&ini_picks, 0, __ATOMIC_SEQ_CST);
-        if (t - ini_game.at < 500) return;
-        if (own || gt_open) {
+        if (!ini_t.on && t - ini_game.at < 500) return;
+        if (!ini_t.on && (own || gt_open)) {
             if (t - ini_game.at < INI_WAIT_MS) return;
             lg("score feed: game %u: there was no moment to ask - sent as it is", ini_game.number);
             feed_push(ini_game.body, 1, ini_game.number);
@@ -264,20 +400,21 @@ static void ini_step(long t)
         ini.was[0] = ini.was[1] = 1;    /* a button already down is no press */
         ini.up = INI_ASK; ini.yes = 1; ini.state = st; ini.last = t;
         ini_opened = t;
-        lg("score feed: asking whether to send game %u", ini_game.number);
+        lg("score feed: asking whether to send game %u", number);
         return;
     }
     if (ini.up == INI_SENT) { if (t - ini.last > 1500) ini_shut(); return; }
-    if (st != ini.state) { ini_abandon("the game left attract"); return; }
+    if (!ini_t.on && st != ini.state) { ini_abandon("the game left attract"); return; }
     int pick = 0;
     if (__atomic_load_n(&ini_picks, __ATOMIC_SEQ_CST) > 0) { __atomic_sub_fetch(&ini_picks, 1, __ATOMIC_SEQ_CST); pick = 1; }
     if (flip || pick) ini.last = t;
     if (ini.up == INI_ASK) {
         if (flip) ini.yes = flip < 0;
-        if (t - ini.last >= INI_ASK_MS) { lg("score feed: game %u: nobody answered - not sent", ini_game.number); ini_shut(); return; }
+        if (t - ini.last >= INI_ASK_MS) { lg("score feed: game %u: nobody answered - not sent", number); ini_shut(); return; }
         if (!pick) return;
-        if (!ini.yes) { lg("score feed: game %u: the players said No - not sent", ini_game.number); ini_shut(); return; }
-        lg("score feed: game %u: the players said Yes", ini_game.number);
+        if (!ini.yes) { lg("score feed: game %u: the players said No - not sent", number); ini_shut(); return; }
+        lg("score feed: game %u: the players said Yes", number);
+        if (ini_t.on) { ini_t.yes = 1; ini_shut(); return; }       /* the game's own name page is next */
         ini_next();
         return;
     }
@@ -301,7 +438,7 @@ static int ini_frame(void)
 {
     if (!ini_ready || !__atomic_load_n(&ini_open, __ATOMIC_SEQ_CST)) return 0;
     pthread_mutex_lock(&ini_mu);
-    if (ini_game.on) ini_step(now_ms());
+    if (ini_game.on || ini_t.on) ini_step(now_ms());
     pthread_mutex_unlock(&ini_mu);
     return ini.up != INI_SHUT;
 }
@@ -313,32 +450,54 @@ static void ini_score_text(char *o, size_t cap, long long v)      /* 1,234,567 *
     o[k] = 0;
 }
 
+/* the lettering of the game's own name page where the title has it, else the attract menu's */
+static void *ini_font(const char *const *names, void *other)
+{
+    void *f = NULL;
+    for (; *names && !f; names++) f = sym(*names);
+    if (!f) f = other;
+    return f && jfont ? jfont(f) : NULL;
+}
+
 static void ini_draw(void)
 {
-    if (ini.up == INI_SHUT || !gx_begin()) return;
-    float W = gx.W, H = gx.H, x0 = W * 0.22f, x1 = W * 0.78f, y0 = H * 0.24f, y1 = H * 0.76f, w = x1 - x0, in = w * 0.05f;
-    void *ft = gtl.font_title && jfont ? jfont(gtl.font_title) : NULL;
-    void *fi = gtl.font_item && jfont ? jfont(gtl.font_item) : NULL;
-    void *fh = gtl.font_hint && jfont ? jfont(gtl.font_hint) : NULL;
-    unsigned panel = (gtl.panel & 0xffffff00) | 0xf0, on_bar = gtl.pick_bar & 0xff ? gtl.pick_bar : 0xffffff38;
+    static const char *const big[] = { "FontEnterInitialsTitle", "font_hstd_award_letters_big", NULL };
+    static const char *const text[] = { "FontEnterInitialsText", "font_high_scores_scores", NULL };
+    if (ini.up == INI_SHUT) return;
+    int stock = __atomic_load_n(&ini_t.on, __ATOMIC_SEQ_CST) && ini.up == INI_ASK && ini_bg_draw();
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H, x0 = W * 0.15f, x1 = W * 0.85f, y0 = H * 0.24f, w = x1 - x0, in = w * 0.05f;
+    void *ft = ini_font(big, gtl.font_title), *fi = ini_font(text, gtl.font_item), *fh = ini_font(text, gtl.font_hint);
+    unsigned on_bar = gtl.pick_bar & 0xff ? gtl.pick_bar : 0xffffff38;
     char s[80];
-    gx.fill_rect(x0, y0, x1, y1, col(panel));            /* nearly solid: attract moves behind it */
-    if (gtl.bar & 0xff) {
-        gx.fill_rect(x0, y0, x1, y0 + H * 0.006f, col(gtl.bar));
-        gx.fill_rect(x0, y1 - H * 0.006f, x1, y1, col(gtl.bar));
-    }
-#define INI_LINE(f, rgba, at, high, text) gx_text_box(f, rgba, x0 + in, y0 + H * (at), w - 2 * in, H * (high), text)
-    long wait = ini.up == INI_ASK ? INI_ASK_MS : INI_TYPE_MS, left = wait - (now_ms() - ini.last);
-    if (ini.up == INI_SENT) {
-        INI_LINE(ft, gtl.title, 0.20f, 0.09f, "SCORES SENT");
-    } else if (ini.up == INI_ASK) {
-        INI_LINE(ft, gtl.title, 0.06f, 0.09f, "SEND SCORES?");
+    if (!stock) gx.fill_rect(0, 0, W, H, col(0x000000ec));   /* the whole screen, as the game's own pages take it */
+    if (ini.up == INI_ASK) {            /* laid out as the game's name page: heading, the pick, how to */
+        const unsigned lit = 0xffd800ff, dim = 0xb8b0a0ff;
+        long left = INI_ASK_MS - (now_ms() - ini.last);
+        gx_text_box(ft, lit, W * 0.1f, H * 0.19f, W * 0.8f, H * 0.12f, "SEND SCORES?");
         for (int k = 0; k < 2; k++) {
             int on = k == !ini.yes;
-            float bw = w * 0.32f, bx = x0 + w * (k ? 0.56f : 0.12f), by = y0 + H * 0.22f, bh = H * 0.13f;
-            if (on) gx.fill_rect(bx, by, bx + bw, by + bh, col(on_bar));
-            gx_text_box(fi, on ? gtl.pick : gtl.item, bx, by + bh * 0.2f, bw, bh * 0.6f, k ? "NO" : "YES");
+            float bw = W * 0.22f, bh = H * 0.17f, bx = W * (k ? 0.54f : 0.24f), by = H * 0.56f, e = H * 0.006f;
+            if (on) {                   /* the yellow frame round the letter being picked */
+                gx.fill_rect(bx, by, bx + bw, by + bh, col(0x00000070));
+                gx.fill_rect(bx, by, bx + bw, by + e, col(lit)); gx.fill_rect(bx, by + bh - e, bx + bw, by + bh, col(lit));
+                gx.fill_rect(bx, by, bx + e, by + bh, col(lit)); gx.fill_rect(bx + bw - e, by, bx + bw, by + bh, col(lit));
+            }
+            gx_text_box(fi, on ? 0xffffffff : dim, bx, by + bh * 0.2f, bw, bh * 0.6f, k ? "NO" : "YES");
         }
+        gx_text_box(fh, 0xffffffff, W * 0.1f, H * 0.80f, W * 0.8f, H * 0.058f, "USE FLIPPER BUTTONS TO SELECT.");
+        gx_text_box(fh, 0xffffffff, W * 0.1f, H * 0.875f, W * 0.8f, H * 0.058f, "USE START BUTTON TO CONFIRM.");
+        if (left <= INI_COUNT_MS && left > 0) {
+            snprintf(s, sizeof s, "%ld", left / 1000 + 1);
+            gx_text_box(fi, lit, W * 0.45f, H * 0.36f, W * 0.1f, H * 0.08f, s);
+        }
+        gx_end();
+        return;
+    }
+#define INI_LINE(f, rgba, at, high, text) gx_text_box(f, rgba, x0 + in, y0 + H * (at), w - 2 * in, H * (high), text)
+    long left = INI_TYPE_MS - (now_ms() - ini.last);
+    if (ini.up == INI_SENT) {
+        INI_LINE(ft, gtl.title, 0.20f, 0.09f, "SCORES SENT");
     } else {
         if (ini_game.players > 1) snprintf(s, sizeof s, "PLAYER %d - ENTER YOUR INITIALS", ini.player);
         else snprintf(s, sizeof s, "ENTER YOUR INITIALS");

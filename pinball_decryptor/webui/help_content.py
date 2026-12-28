@@ -6558,6 +6558,18 @@ _BOX_SAVES = (
     "- **Save now** and **Load** are on the tab.\n"
     "- The processor draws a game started this way, so 3D graphics run slower. "
     "Untick it for full speed.")
+_BOX_WARM = (
+    "With **Allow save states** ticked, the first start keeps its boot and later "
+    "starts skip it.\n"
+    "- Changed pictures, videos and sounds usually load without a boot.\n"
+    "- A changed game program, settings or anything the game reads while it "
+    "boots needs a full boot. The log says why.\n"
+    "- The kept boot takes up to 6 GB. Each new one replaces the last.")
+_BOX_WARM_PEDRETTI = (
+    "With **Allow save states** ticked, the first start keeps its boot and later "
+    "starts skip it.\n"
+    "- Changed sounds load without a boot when each keeps its length.\n"
+    "- Any other change needs a full boot. The log says why.")
 _BOX_SAVES_NOTES = {
     "Emulate DP": "- On by default.",
     "Emulate AP": "- On by default.",
@@ -6572,3 +6584,7 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
                 if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
     HELP_CONTENT[_key].insert(_at, ("Save states", [_BOX_SAVES, _note]))
+    _warm = [_BOX_WARM_PEDRETTI if _key == "Emulate Pedretti" else _BOX_WARM]
+    if _key == "Emulate PB":
+        _warm.append("- Predator always boots. That is quicker for it.")
+    HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))

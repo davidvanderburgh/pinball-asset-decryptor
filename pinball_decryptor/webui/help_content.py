@@ -1979,6 +1979,10 @@ HELP_CONTENT = {
             "asks you first.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
+            "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
+            "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
+            "first. A schedule can't ask, so it goes ahead then. PAD has to be open for a schedule to work.",
             "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
             "score, or when a machine has a problem. They work away from home, while PAD is open on this computer. Turn them "
             "on under Phone page. The phone needs the free ntfy app.",

@@ -3847,6 +3847,14 @@ class App:
         fresh image's changes to the machine at *address* (chained from :meth:`_on_done`)."""
         self._start_write(chain_send=address)
 
+    def _machine_going_off(self, address):
+        """PAD-2601: the machine's smart plug is being switched off right now: nothing is sent to it."""
+        power = getattr(self.window.service("shellx"), "power", None)
+        name = power.going_off(address) if power is not None else ""
+        if name:
+            messagebox.showwarning("Switching off", "%s is being switched off. Switch it on first." % name)
+        return bool(name)
+
     def _start_send(self, image_path, address, replace_menu_card=False, grow_first=False):
         """PAD-1397: send *image_path* to the machine at *address* over remote access (core/remote_send.py), as a
         run of its own: the log, the progress bar and the Write tab's Cancel.  *replace_menu_card*: a test card may
@@ -3854,6 +3862,8 @@ class App:
         *grow_first* (PAD-1915): the machine's game partition is grown into its SD card's unused room first."""
         from .core import remote_send
         if self.window._running:
+            return
+        if self._machine_going_off(address):
             return
         self._save_settings()
         self._active_mode = "write"
@@ -3879,6 +3889,8 @@ class App:
         (core/testcard_grow.py), as a run of its own like a Send: the log, the progress bar, the footer's chips."""
         from .core import testcard_grow
         if self.window._running:
+            return
+        if self._machine_going_off(address):
             return
         self._save_settings()
         self._active_mode = "write"
@@ -8141,6 +8153,7 @@ class App:
         # PAD-1397: a Send's own end - nothing of a build's completion applies
         if getattr(self, "_send_active", False):
             self._send_active = False
+            self._last_send = (getattr(self.pipeline, "address", ""), time.monotonic())    # PAD-2601
             self._sends_ended = getattr(self, "_sends_ended", 0) + 1     # PAD-2443: My machines reads builds again
             self.window.set_running(False, mode="write")
             if getattr(self, "_send_kind", "") == "grow":

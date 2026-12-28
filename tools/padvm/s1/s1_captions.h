@@ -6,7 +6,8 @@
  * The game's sound scripts start a recording by asking where it is in the flash (sys_flash_memory_decode_location_pdi,
  * called from sscr_execute_op_play); s1grow turns that one call into pad_decode_pdi. The second argument points into
  * the sound channel, and the byte after it is 1 while the recording plays. The words go on the picture as it is sent to
- * the panel, two lines at a time on black, and never into the game's own buffers.
+ * the panel, two lines at a time on black, and never into the game's own buffers. With `due`, when each word is said (ms;
+ * 0: not known), a word shows as it is said and the lines turn as the first word of the next two is (PAD-2578).
  */
 #ifndef S1_CAPTIONS_H
 #define S1_CAPTIONS_H
@@ -23,7 +24,7 @@ static volatile int cap_ask;                             /* the sound thread's: 
 static const volatile uint8_t *volatile cap_chan;
 static volatile unsigned cap_seq;
 static unsigned cap_done;                                /* the display thread's */
-static int cap_now = -1, cap_begun, cap_nlines;
+static int cap_now = -1, cap_begun, cap_nlines, cap_shown;       /* cap_shown: the letters of the words to show */
 static int64_t cap_t0, cap_heard;
 static struct { uint16_t at, len; } cap_ln[CAP_LINES];
 
@@ -66,6 +67,18 @@ static void cap_wrap(const char *s)
     }
 }
 
+/* the letters its words said `gone` ms in end at */
+static int cap_said(const char *s, const uint16_t *due, uint32_t gone)
+{
+    int at = 0, end = 0;
+    for (; s[at] && *due <= gone; due++) {
+        while (s[at] && s[at] != ' ') at++;
+        end = at;
+        while (s[at] == ' ') at++;
+    }
+    return end;
+}
+
 /* the first line of the page to show now, -1 = no words */
 static int cap_tick(void)
 {
@@ -86,6 +99,13 @@ static int cap_tick(void)
     ms = S1_CAP[cap_now].ms;
     gone = (uint32_t)(now - cap_t0);
     if (now - cap_heard > (cap_begun ? CAP_QUIET : CAP_WAIT) || (ms && gone > ms + CAP_WAIT)) { cap_now = -1; return -1; }
+    cap_shown = 1 << 20;
+    if (S1_CAP[cap_now].due) {
+        int i = 0;
+        cap_shown = cap_said(S1_CAP[cap_now].words, S1_CAP[cap_now].due, gone);
+        while (i + 2 < cap_nlines && cap_shown > cap_ln[i + 2].at) i += 2;
+        return cap_shown ? i : -1;                       /* nothing said yet: no empty box */
+    }
     for (int i = 0; i < cap_nlines; i++) all += cap_ln[i].len;
     if (!ms) ms = all * CAP_LETTER;
     for (int i = 0; i < cap_nlines; i += 2) {
@@ -106,11 +126,14 @@ static int s1r_caption(const void *buf, uint8_t *out, unsigned n)
     y0 = PG.cap_top ? 0 : VMD_H - 8 * rows - 1;
     r_box(sh, y0, y0 + 8 * rows + 1, 0);
     for (int r = 0; r < rows; r++) {
-        int len = cap_ln[at + r].len;
+        int len = cap_ln[at + r].len, x, show = cap_shown - cap_ln[at + r].at;
         if (len > (int)sizeof t - 1) len = sizeof t - 1;
         memcpy(t, S1_CAP[cap_now].words + cap_ln[at + r].at, (unsigned)len);
         t[len] = 0;
-        r_words(sh, t, (VMD_W - r_width(t, 1)) / 2, y0 + 1 + 8 * r, 1, 15);
+        x = (VMD_W - r_width(t, 1)) / 2;                 /* the whole line's place, so no word moves as others come */
+        if (show <= 0) break;
+        if (show < len) t[show] = 0;
+        r_words(sh, t, x, y0 + 1 + 8 * r, 1, 15);
     }
     memcpy(out, buf, n);
     for (int i = y0 * VMD_W; i < (y0 + 8 * rows + 1) * VMD_W; i++)

@@ -1506,7 +1506,7 @@ def join(game, mode_dir=None):
     load_comp(title)                                     # PAD-2131: after the rows its save writes back
     load_idle(title)                                     # PAD-2164
     load_quiet(title)                                    # PAD-2488
-    load_captions(title, mode_dir or MODE_DIR, ("place", "color") if unity_client(game) is not None else None)
+    load_captions(title, mode_dir or MODE_DIR, ("words", "place", "color") if unity_client(game) is not None else None)
     load_practice(title)                                 # PAD-2132
     load_types(title, modes, mode_dir or MODE_DIR)       # PAD-2367
     try:
@@ -2866,7 +2866,7 @@ class CcLayer(object):
         k = self.size[1] / 768.0
         return [max(8, int(round(v * k))) for v in CC.SIZES[look["size"]]]
 
-    def show(self, lines, look):
+    def show(self, lines, look, said=None):
         W, H = self.size
         size, step = self.letters(look)
         wide = [self.measure(t, size) for t in lines]
@@ -2875,7 +2875,7 @@ class CcLayer(object):
         f = self.dmd.Frame(w, h)
         if CC.ALPHA[look["back"]]:
             f.fill_rect(0, 0, w, h, (0, 0, 0, CC.ALPHA[look["back"]]))
-        for i, t in enumerate(lines):
+        for i, t in enumerate(lines if said is None else said):     # each where its whole line goes: no word moves
             x, y = int((w - wide[i][0]) / 2), int(size * 0.2 + step * i + (step - wide[i][1]) / 2)
             if not look["back"]:                         # no box: the letters get an edge
                 e = max(1, size // 16)
@@ -2910,21 +2910,32 @@ class CcUnity(object):
     def fits(self, _look):
         return lambda t: len(t) * self.SIZE * UNITY_CHAR * 0.8 <= UNITY_W * CC.WIDTH
 
-    def show(self, lines, look):
+    @staticmethod
+    def left(text):
+        """Where a centered line starts, by how wide its letters are in a plain sans font (the player does not say)."""
+        w = sum(1.6 if c in u"ijlI.,'!|:; " else 2.4 if c in u"frt-()\"" else 4.8 if c in u"mwMW" else
+                3.7 if c.isupper() else 3.05 for c in text)
+        return int(UNITY_W // 2 - w * CcUnity.SIZE * 0.8 / 2)
+
+    def show(self, lines, look, said=None):
         self.off()
-        self.up = (lines, look)
+        self.up = (lines, look, said)
         step = int(self.SIZE * UNITY_LINE * 1.15)
         y = 26 if look["place"] else UNITY_H - 18 - step * (len(lines) - 1)
-        for i, t in enumerate(lines):
+        for i, t in enumerate(lines if said is None else said):
+            if not t:
+                continue
+            # by word a line starts at its left, or its words would move as others come; whole it is centered
+            x, just = (UNITY_W // 2, "center") if said is None or said is lines else (self.left(lines[i]), "left")
             # the message is a quoted dict
             t = t.replace(u"'", u"\u2019").replace(u"\\", u"").replace(u"|", u"").replace(u"#", u"").encode("utf-8")
             t = t if sys.version_info[0] < 3 else t.decode("utf-8")
             cap, (cr, cg, cb) = "pad_cap%d" % i, [c / 255.0 for c in CC.RGB[look["color"]]]
             for n, (dx, dy) in enumerate(self.EDGE):
-                self.tcp.append_text("%s_b%d" % (cap, n), UNITY_W // 2 + dx, y + step * i + dy, UNITY_DEPTH - 49, t,
-                                     self.SIZE, 0, 0, 0, justify="center", layer=UNITY_LAYER)
-            self.tcp.append_text(cap, UNITY_W // 2, y + step * i, UNITY_DEPTH - 50, t, self.SIZE, cr, cg, cb,
-                                 justify="center", layer=UNITY_LAYER)
+                self.tcp.append_text("%s_b%d" % (cap, n), x + dx, y + step * i + dy, UNITY_DEPTH - 49, t,
+                                     self.SIZE, 0, 0, 0, justify=just, layer=UNITY_LAYER)
+            self.tcp.append_text(cap, x, y + step * i, UNITY_DEPTH - 50, t, self.SIZE, cr, cg, cb,
+                                 justify=just, layer=UNITY_LAYER)
 
     def off(self):
         if self.up:
@@ -2967,12 +2978,17 @@ def _captions_class(base):
                         self.shown = None
                         self.screen.off()
                     return
-                lines = CC.C.page(n, self.screen.fits(CC.C.look), now)
-                if self.shown is None or self.shown[0] is not n or self.shown[1] is not lines:
+                part = CC.C.page(n, self.screen.fits(CC.C.look), now)
+                if part is None:                         # nothing said yet: no empty box, nor the last one's words
+                    if self.shown is not None:
+                        self.shown = None
+                        self.screen.off()
+                    return
+                if self.shown is None or self.shown[0] is not n or self.shown[1] is not part:
                     if self.shown is None or self.shown[0] is not n:
                         log("captions: %s" % n["words"].encode("ascii", "replace").decode("ascii"))
-                    self.shown = (n, lines)
-                    self.screen.show(lines, CC.C.look)
+                    self.shown = (n, part)
+                    self.screen.show(part[0], CC.C.look, part[1])
             except Exception:
                 log("captions: off: %s" % traceback.format_exc())
                 self.failed = True

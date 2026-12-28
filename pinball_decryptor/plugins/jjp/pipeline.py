@@ -7041,7 +7041,9 @@ class StandaloneModPipeline(ModPipeline):
         if not staged_modes.anything(CM, label):
             return
         try:
-            mode_access.sync(CM.title_dir(label, seed=False), log=self.log, project=self.assets_folder, title=(CM, label))
+            mode_access.sync(CM.title_dir(label, seed=False), log=self.log, project=self.assets_folder, title=(CM, label),
+                             progress=lambda n, of: self.on_progress(n, of, "Timing the captions' words…"),
+                             cancel=lambda: self.cancelled)
         except Exception as e:                              # noqa: BLE001 - the rest still goes
             self.log("The words for spoken scores and captions could not be made (%s)." % e, "warning")
         self._title_label = label
@@ -7102,7 +7104,7 @@ class StandaloneModPipeline(ModPipeline):
 
         try:
             mine = CM.title_dir(label, seed=False)
-            folder = staged_modes.pack_folder(CM, label, scratch, project=self.assets_folder)
+            folder = staged_modes.pack_folder(CM, label, scratch, project=self.assets_folder, cancel=lambda: self.cancelled)
             if docker and os.path.normpath(folder) == os.path.normpath(mine):
                 folder = os.path.join(scratch, label)
                 shutil.copytree(mine, folder)
@@ -12197,12 +12199,9 @@ def check_prerequisites(executor, standalone=False):
         # the same way — twenty minutes and 15 GB of scratch to reach an
         # error that was knowable up front (PAD-45).  Probe what the mount
         # actually needs, the same string the Stern write path uses (PAD-13).
-        try:
-            executor.run("echo ok", timeout=15)
-            reachable, why = True, ""
-        except Exception as e:
-            reachable, why = False, e
-        if not reachable:
+        from ...core.executor import wsl_start_error
+        why = wsl_start_error(executor)
+        if why is not None:
             # Nothing ran, so nothing below can be asked: every tool row
             # would come back "Not installed. Run: apt install ..." for a
             # Linux that never started (PAD-1564 got three of them over a

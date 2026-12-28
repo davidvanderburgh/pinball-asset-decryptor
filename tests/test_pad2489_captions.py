@@ -59,8 +59,8 @@ def test_the_line():
 
 def test_the_rows():
     rows = MJ.caption_rows({"captions": "on large top"})
-    assert [r["key"] for r in rows] == ["captions", "capsize", "capplace", "capcolor", "capback"]
-    assert [r["default"] for r in rows] == ["Off", "Large", "Top", "White", "See-through"]
+    assert [r["key"] for r in rows] == ["captions", "capwords", "capsize", "capplace", "capcolor", "capback"]
+    assert [r["default"] for r in rows] == ["Off", "On", "Large", "Top", "White", "See-through"]
     assert all(len(r["help"]) <= 63 and len(r["label"]) <= 32 and r["default"] in r["values"] for r in rows)
     assert [r["key"] for r in MJ.caption_rows({"captions": "on"}, ("place",))] == ["captions", "capplace"]
     assert MJ.caption_rows({}) == MJ.caption_rows({"captions": "off"}) == MJ.caption_rows({"captions": "on huge"}) == []
@@ -145,16 +145,16 @@ def test_proc_reads_the_line_as_the_app_does():
 
 def test_proc_find(tmp_path):
     c = cap(tmp_path)
-    assert c.find("/home/pinball/game/Assets/Voice/A.wav") == (2.0, "Hello there")
-    assert c.find(b"C:\\x\\voice\\b.wav") == (1.0, "Go")
+    assert c.find("/home/pinball/game/Assets/Voice/A.wav") == (2.0, "Hello there", ())
+    assert c.find(b"C:\\x\\voice\\b.wav") == (1.0, "Go", ())
     assert c.find("othervoice/a.wav") is None and c.find("a.wav") is None
 
 
 def test_proc_row(tmp_path):
     c = cap(tmp_path, "on top green")
-    assert [r[0] for r in c.rows()] == ["Captions", "Caption Size", "Caption Place", "Caption Color", "Caption Background"]
-    c.rows()[1][3](3)
-    assert "captions = on\ncapsize = extra_large\ncapplace = top\ncapcolor = green\n" in c.text()
+    assert [r[0] for r in c.rows()] == ["Captions", "Caption Word by Word", "Caption Size", "Caption Place", "Caption Color", "Caption Background"]
+    c.rows()[2][3](3)
+    assert "captions = on\ncapwords = by_word\ncapsize = extra_large\ncapplace = top\ncapcolor = green\n" in c.text()
     d = PC.Captions()
     d.load("on", str(tmp_path), ("place", "color"))
     d.saved({})

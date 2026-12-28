@@ -157,7 +157,7 @@ class AliceWritePipeline(BasePipeline):
         check_project(self.assets_dir)
         scratch = pad_temp.mkdtemp(prefix="pad_alice_modes_")
         try:
-            folder = staged_modes.pack_folder(mod, mk.LABEL, scratch, log=self._log, project=self.assets_dir)
+            folder = staged_modes.pack_folder(mod, mk.LABEL, scratch, log=self._log, project=self.assets_dir, **staged_modes.word_timing(self))
             if not mk.has_modes(folder) and not captions.on_folder(folder):
                 self._log("This game takes its other mode options only together with a custom mode, so they were left "
                           "out.", "warning")

@@ -134,7 +134,7 @@ def caption_look(MJ, value, parts):
     ``[{part, name, choices: [{value, name}], at, stock}]``; the defaults for a value that is off."""
     look = MJ.parse_captions(value)[1] or MJ.parse_captions("on")[1]
     return [{"part": p, "name": row[1], "choices": [{"value": w, "name": n} for w, n in zip(row[4], row[3])],
-             "at": look[p], "stock": row[5]} for p, row in MJ.CAPTION_PARTS.items() if p in parts]
+             "at": look[p], "stock": row[5]} for p, row in MJ.CAPTION_PARTS.items() if p in parts or p + "_built" in parts]
 
 
 def offered(MJ, form, title_cfg, page=True, engine="", volume=None, zoned=False, captions=None):
@@ -170,7 +170,7 @@ def offered(MJ, form, title_cfg, page=True, engine="", volume=None, zoned=False,
         if k == "captions":                                 # the parts of the look this game draws
             look = out[-1]["look"] = caption_look(MJ, v, captions)
             if page and look:
-                out[-1]["rows"] = ", ".join([o["rows"]] + [x["name"] for x in look])
+                out[-1]["rows"] = ", ".join([o["rows"]] + [x["name"] for x in look if x["part"] in captions])
     return out
 
 

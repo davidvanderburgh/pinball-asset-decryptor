@@ -347,7 +347,7 @@ class AttractTab(TabService):
             why, pages, prof = "", [], None
             try:
                 prof = CV.project_title(folder, probe=True)
-                why = AI.title_refusal(prof)
+                why = AI.title_refusal(prof) if prof is not None else AI.no_title(folder)
                 if not why:
                     pages = AI.project_pages(folder, prof)
                     why = AI.project_refusal(folder, prof) if pages else ""

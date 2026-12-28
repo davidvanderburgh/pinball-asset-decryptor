@@ -359,6 +359,10 @@ class Spike3ExtractPipeline(BasePipeline):
         try:
             bundle = self._restore_start()
             summary = self._extract_card()
+            # PAD-2587: the music modes and sounds in turn a card this app wrote says it has, as a Spike 2 extract
+            from .pipeline import _read_back
+            _read_back(self.input_path, self.output_dir,
+                       {"do_audio": self._want("audio"), "do_video": self._want("video")}, self._log)
             if bundle:
                 summary += self._restore_finish(bundle)
             self._done(True, summary)

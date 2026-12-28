@@ -1338,6 +1338,8 @@ CAPTIONS_ROW = ("captions", "Captions", "Shows the words of each callout.")
 #: the look: part -> the row's key, label and help, the values as the machine shows them, the words title.cfg has for
 #: them, and which one a plain `on` means (core/accessibility.py CAPTION_LOOK: the same choices in the same order)
 CAPTION_PARTS = collections.OrderedDict([
+    ("words", ("capwords", "Caption Word by Word", "Off: the whole line at once.",      # PAD-2565, PAD-2578
+               ("Off", "On"), ("whole", "by_word"), 1)),
     ("size", ("capsize", "Caption Size", "How big the words are.",
               ("Small", "Medium", "Large", "Extra Large"), ("small", "medium", "large", "extra_large"), 1)),
     ("place", ("capplace", "Caption Place", "Where the words show.",
@@ -1354,7 +1356,7 @@ def parse_captions(v):
     w = (v or "").strip().lower().replace("-", "_").split()
     if not w or w in (["off"], ["no"]):
         return None, None
-    bad = "must be off, or on and then a size, place, color or background"
+    bad = "must be off, or on and then whole or by_word, a size, place, color or background"
     if w[0] not in ("on", "yes"):
         return bad, None
     look = {}
@@ -1396,9 +1398,12 @@ def caption_rows(title_cfg, parts=tuple(CAPTION_PARTS)):
 
 
 #: the one rules engine host that shows captions: the callouts' words go by on its dots, in one size and color
-CAPTION_DOTS = ("place",)
+CAPTION_DOTS = ("words_built", "place")
 #: Alice Cooper's screen program writes our words in its own font, with nothing behind them
-CAPTION_TEXT = ("place", "color")
+CAPTION_TEXT = ("words", "place", "color")
+#: one look, and word by word or not is settled when the modes are built: without it the build leaves the words' times out,
+#: and the machine has no row for it
+CAPTION_BUILT = ("words_built",)
 
 
 def caption_parts(port):
@@ -1414,9 +1419,9 @@ def caption_parts(port):
             # parity: Transformers has no dot display, so there is nothing to write the words on
             return None if port.get("no_page") else CAPTION_DOTS
         # parity: PAD's code draws nothing on a Chicago Gaming or Pedretti game's display
-        return () if port.get("host") == "aaiw" else None
+        return CAPTION_BUILT if port.get("host") == "aaiw" else None
     if eng == "pinheck":
-        return ()
+        return CAPTION_BUILT
     if port.get("screen") == "unity_player":
         return CAPTION_TEXT
     return tuple(CAPTION_PARTS)

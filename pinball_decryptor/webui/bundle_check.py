@@ -91,8 +91,31 @@ def voice_problems():
     return out
 
 
+def _draws_text():
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("L", (200, 40))
+    ImageDraw.Draw(im).text((2, 2), "PLAY TIMES", 255, ImageFont.load_default(24))
+    if not im.getbbox():
+        raise ValueError("the text came out blank")
+
+
+def library_problems():
+    """Pillow's and PyAV's compiled parts that do not load. Both bring libraries of their own, and a Mac app once had
+    one's copy where the other needed its own: every Write that draws text stopped (PAD-2589)."""
+    checks = [("Pillow's text", _draws_text)]
+    checks += [(mod, lambda mod=mod: importlib.import_module(mod)) for mod in
+               ("PIL._imaging", "PIL._webp", "PIL._avif", "PIL._imagingcms", "av") if mod == "av" or _have(mod)]
+    out = []
+    for name, check in checks:
+        try:
+            check()
+        except Exception as e:                              # noqa: BLE001 - its reason is the report
+            out.append("Libraries: %s: %s: %s" % (name, type(e).__name__, e))
+    return out
+
+
 def problems():
-    out = tab_problems() + (voice_problems() if getattr(sys, "frozen", False) else [])
+    out = tab_problems() + (voice_problems() + library_problems() if getattr(sys, "frozen", False) else [])
     try:
         found = makers()
     except Exception as e:                                  # noqa: BLE001

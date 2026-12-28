@@ -369,8 +369,11 @@ def remember_profile(p):
 # ---- every ported title: profiles from the SDK's port files (item 148) ---------------
 #: One port per game build (tools/spike2_emu/modes/sdk/MODE_SDK.md, "Ports"). A port file
 #: added here shows up in the Modes tab by itself.
+#: PAD-2588: symlinks followed, as mode_runtime.sdk_dir() follows them. In the Mac app the code is reached through
+#: Contents/Frameworks, a link to Contents/Resources: spelled two ways, no shipped port matched :func:`_listed_ports`
+#: and nearly every game was "cannot tell which game this project is for".
 PORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))), "tools", "spike2_emu", "modes", "sdk", "ports")
+    os.path.realpath(__file__))))), "tools", "spike2_emu", "modes", "sdk", "ports")
 
 #: The parts of a mode a title may be unable to do. The tab greys each one it cannot,
 #: with :meth:`TitleProfile.why_not`, and :func:`runtime_cfg` leaves its lines out.

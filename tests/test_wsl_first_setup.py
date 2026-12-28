@@ -727,12 +727,29 @@ def test_wsl_status_with_no_answer_still_checks_the_start(monkeypatch):
     assert fake._install_route_win()[0] == R.ROUTE_RESTART
 
 
-def test_the_users_own_linux_failing_is_not_a_restart(monkeypatch):
-    """Only a stuck WSL, or the app's own Linux failing, is restarted: the
-    user's own distro erroring goes the old way."""
-    _stuck_machine(monkeypatch, ["broken"], ours=False)
+def test_the_users_own_linux_failing_is_a_restart_too(monkeypatch):
+    """PAD-2594: a PC on its own distro gets the restart as well, unless
+    there is no Linux to start: that goes to the installer."""
+    _stuck_machine(monkeypatch, ["broken", "broken"], ours=False)
     fake = _fake_app(missing=("Docker",))
+    monkeypatch.setattr(wsl_rescue, "restart_can_help", lambda err="": True)
+    assert fake._install_route_win()[0] == R.ROUTE_RESTART
+    monkeypatch.setattr(wsl_rescue, "restart_can_help", lambda err="": False)
     assert fake._install_route_win()[0] == R.ROUTE_SCRIPT
+
+
+def test_restart_question_for_the_users_own_linux_offers_no_reinstall():
+    text = R.restart_text(["WSL2"], False, None, "Wsl/E_FAIL")
+    assert text.startswith("This PC's own Linux in WSL did not start (Wsl/E_FAIL).")
+    assert "this app installed" not in text and "reinstall" not in text
+
+
+def test_the_question_in_a_run_says_what_each_answer_does():
+    write = R.run_restart_text(False, None, "Wsl/E_FAIL")
+    assert "Everything running in WSL stops, including the emulators" in write
+    assert "this Write carries on" in write and "off the card" in write
+    ours = R.run_restart_text(False, "PAD-Runtime", "x", extract=True)
+    assert "the Extract cannot finish" in ours and "reinstall" not in ours
 
 
 def test_restart_question_never_says_reinstall_when_stuck():
@@ -759,7 +776,7 @@ def _restart_run(monkeypatch, kinds, restarted=True, answer=True):
                         lambda t, m: asked.append(m) or answer)
     restarts = []
     monkeypatch.setattr(wsl_rescue, "restart_wsl",
-                        lambda say: restarts.append(1) or restarted)
+                        lambda say, who="": restarts.append(1) or restarted)
     monkeypatch.setattr(runtime, "invalidate", lambda: None)
     repairs = []
     fake._install_runtime_from_prereqs = lambda repair=False: repairs.append(

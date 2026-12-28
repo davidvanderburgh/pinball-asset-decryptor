@@ -45,6 +45,6 @@ export default function TitleOptions() {
         : "The operator can change these at the machine. A value saved there stays, even if you change where it starts here."
       : "This game has no settings page for them, so they stay as you set them here until you update the machine again."}<//>
     <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} page=${s.has_page} error=${s.error} words=${s.words || {}} onWords=${() => setChecking(true)} />`)}</div>
-    ${checking ? html`<${CaptionWordsDialog} ns="titleopts" onClose=${() => setChecking(false)} />` : null}
+    ${checking ? html`<${CaptionWordsDialog} ns="titleopts" looks=${s.cap_looks} look=${s.cap_look} onClose=${() => setChecking(false)} />` : null}
   </div>`;
 }

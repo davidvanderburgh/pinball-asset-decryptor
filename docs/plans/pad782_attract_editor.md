@@ -179,3 +179,12 @@ every cycle, PHOTO 1, 2, 3 on the glass, segv 0 fatal 0. Item 2 of NEXT RUN is d
   Things Pro: the card's bank cannot be added to (refused when the page reads the card). Older shipped ports (e.g.
   aerosmith_le-1.15, godzilla_pro-1.15) carry no attract lines: their programs are in the archival folder; a user's
   older card gets the lines through port_derive.
+
+## PAD-2588 (2026-12-27): Jurassic Park LE/Pro and Avengers LE/Pro take items
+
+Run 4 blamed scene 4a3b5738. The real cause: these games load the video bank on demand, so the resource manager has no
+player under its id. The clip played on the surface, but `ait_play` had no player to show and the last page stayed
+frozen on the glass. The runtime now asks the game's own getter (`site video_player`) when the lookup finds nothing.
+Rig, stock cards JP LE/Pro 1.16 and Avengers LE/Pro 1.12: a marker item filled the glass for its whole 10 s and a game
+started afterwards on all four. `attract_items.ON_DEMAND` still refuses a build of these games with no `video_player`. The flipper code
+with its set, the game's own screens taken off and Start pressed during an item were run on all four as well.

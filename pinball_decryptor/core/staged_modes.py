@@ -152,7 +152,13 @@ def anything(mod, label):
         or bool(title_extras(mod, label))
 
 
-def pack_folder(mod, label, scratch, log=None, project=""):
+def word_timing(pipe):
+    """What a build's word timing (PAD-2578) tells and asks its pipeline *pipe*: how far it is, whether to stop."""
+    return {"progress": lambda n, of: pipe._progress(n, of, "Timing the captions' words…"),
+            "cancel": lambda: getattr(pipe, "_cancelled", False)}
+
+
+def pack_folder(mod, label, scratch, log=None, project="", progress=None, cancel=None):
     """The folder a Write packs for *label*. The title's own, or - when it holds no mode of the person's, only a
     random clip or a sound - a copy of it in *scratch* without the untouched example modes, so staging one clip does
     not put the examples on the machine. PAD-2370: the spoken scores' words are made here too, as the Modes tab's own
@@ -160,7 +166,7 @@ def pack_folder(mod, label, scratch, log=None, project=""):
     captions' words, from *project*."""
     from ..plugins import mode_access
     folder = mod.title_dir(label, seed=False)
-    mode_access.sync(folder, log=log, project=project, title=(mod, label))
+    mode_access.sync(folder, log=log, project=project, title=(mod, label), progress=progress, cancel=cancel)
     if staged(mod, label):
         return folder
     names = [n for n in os.listdir(folder) if n.endswith(_MODE_EXTS)]

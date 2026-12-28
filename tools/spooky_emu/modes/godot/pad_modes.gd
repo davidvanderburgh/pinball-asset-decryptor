@@ -2440,12 +2440,13 @@ func cp_ball(ball: int) -> void:
 		plog("competition: ball %d - our modes' random draws reseeded (seed %d); the game's own are not evened" % [ball, s])
 
 
-# ---- PAD-2489: captions. title.cfg captions = on [<size>] [<place>] [<color>] [<background>] puts a Captions row (Off,
+# ---- PAD-2489: captions. title.cfg captions = on [<whole or by_word>] [<size>] [<place>] [<color>] [<background>] puts a Captions row (Off,
 # On; Off by default) and the rows of its look on the page (mkjjpmodes.py CAPTIONS_ROW, CAPTION_PARTS). captions.cfg has a
-# line a recording, "<path>\t<ms>\t<words>", the path in lower case. On, the words of what the game's voice channel plays
+# line a recording, "<path>\t<ms>[,<when each word is said, ms>...]\t<words>", the path in lower case. On, the words of what the game's voice channel plays
 # are on the screen while it plays; two lines at a time, longer words a page after the other.
-const CC_ID := -93      # the page's row ids: this, and the four below it for the look
+const CC_ID := -93      # the page's row ids: this, and the five below it for the look
 const CC_PARTS := [      # key, label, the values shown, title.cfg's words for them, the one a plain "on" means
+	["capwords", "Caption Word by Word", ["Off", "On"], ["whole", "by_word"], 1],
 	["capsize", "Caption Size", ["Small", "Medium", "Large", "Extra Large"], ["small", "medium", "large", "extra_large"], 1],
 	["capplace", "Caption Place", ["Bottom", "Top"], ["bottom", "top"], 0],
 	["capcolor", "Caption Color", ["White", "Yellow", "Cyan", "Green"], ["white", "yellow", "cyan", "green"], 0],
@@ -2456,15 +2457,15 @@ const CC_ALPHA := [0.0, 0.72, 1.0]
 const CC_QUIET := 150      # ms the voice has stopped for: its words go
 var cc_on := false
 var cc := 0
-var cc_look := [1, 0, 0, 1]
-var cc_lines := {}      # path -> [ms, words]
-var cc_now := {}        # {stream, words, ms, t0, seen, pages, look}
+var cc_look := [1, 1, 0, 0, 1]      # word by word, size, place, color, background
+var cc_lines := {}      # path -> [ms, words, when each word is said]
+var cc_now := {}        # {stream, words, ms, due, t0, seen, pages, look}
 var cc_last := [null, 0.0]      # the voice channel's stream and how far in it was
 var cc_layer: CanvasLayer = null
 var cc_label: Label = null
 
 
-# title.cfg's value -> [size, place, color, background] as indices, or [] when it asks for none
+# title.cfg's value -> [word by word, size, place, color, background] as indices, or [] when it asks for none
 static func cc_parse(v: String) -> Array:
 	var w := v.strip_edges().to_lower().replace("\t", " ").split(" ", false)
 	if w.is_empty() or not w[0] in ["on", "yes"]:
@@ -2485,12 +2486,25 @@ static func cc_parse(v: String) -> Array:
 	return out
 
 
+# PAD-2578: when each of *words* is said, in ms, from "<ms>,<t>,<t>..."; [] when that is not known: they show whole
+static func cc_times(field: String, words: String) -> Array:
+	var w := field.split(",")
+	if w.size() - 1 != words.split(" ", false).size():
+		return []
+	var out := []
+	for t in w.slice(1):
+		if not t.is_valid_int() or t.to_int() < 0 or (not out.is_empty() and t.to_int() < out[-1]):
+			return []
+		out.append(t.to_int())
+	return out
+
+
 static func cc_read(text: String) -> Dictionary:
 	var out := {}
 	for l in text.split("\n", false):
 		var w := l.trim_suffix("\r").split("\t")
-		if w.size() == 3 and w[0] != "" and w[1].is_valid_int() and w[2].strip_edges() != "":
-			out[w[0]] = [w[1].to_int(), w[2].strip_edges()]
+		if w.size() == 3 and w[0] != "" and w[1].get_slice(",", 0).is_valid_int() and w[2].strip_edges() != "":
+			out[w[0]] = [w[1].get_slice(",", 0).to_int(), w[2].strip_edges(), cc_times(w[1], w[2])]
 	return out
 
 
@@ -2546,7 +2560,7 @@ func cc_put(part: int, i: int) -> void:
 		cc_look[part - 1] = i
 
 
-# [ms, words] of the game's sound at *path* (res://...), or []: the end of the path is a line's; a project that keeps the
+# [ms, words, times] of the game's sound at *path* (res://...), or []: the end of the path is a line's; a project that keeps the
 # game's imported files (Looney Tunes) names one <file>-<md5 of its path>
 func cc_find(path: String) -> Array:
 	var p := path.trim_prefix("res://").to_lower()
@@ -2562,8 +2576,9 @@ func cc_find(path: String) -> Array:
 	return []
 
 
-# *words* on lines no wider than *wide*, two a page: [[text, the ms it is over]], a page's time its share of the letters
-static func cc_pages(words: String, ms: int, f: Font, size: int, wide: float) -> Array:
+# *words* on lines no wider than *wide*, two a page: [[text, the ms it is over, its words]]: over as the next page's
+# first word is said, or with no times (*due*) at its share of the letters
+static func cc_pages(words: String, ms: int, f: Font, size: int, wide: float, due: Array = []) -> Array:
 	var lines := PackedStringArray()
 	var cur := ""
 	for w in words.split(" ", false):
@@ -2579,12 +2594,31 @@ static func cc_pages(words: String, ms: int, f: Font, size: int, wide: float) ->
 		total += l.length()
 	var out := []
 	var done := 0
+	var said := 0
 	for i in range(0, lines.size(), 2):
 		var pg := lines.slice(i, i + 2)
+		var n := 0
 		for l in pg:
 			done += l.length()
-		out.append(["\n".join(pg), ms * done / maxi(1, total)])
+			n += l.split(" ", false).size()
+		said += n
+		var end: int = ms * done / maxi(1, total)
+		if not due.is_empty():
+			end = due[said] if said < due.size() else ms
+		out.append(["\n".join(pg), end, n])
 	return out
+
+
+# how many of *text*'s letters its first *n* words are
+static func cc_cut(text: String, n: int) -> int:
+	if n <= 0:
+		return 0
+	for i in text.length():
+		if text[i] in [" ", "\n"]:
+			n -= 1
+			if n == 0:
+				return i
+	return -1
 
 
 func cc_tick() -> void:
@@ -2599,7 +2633,7 @@ func cc_tick() -> void:
 			var got := cc_find(vp.stream.resource_path)
 			cc_now = {}
 			if not got.is_empty():
-				cc_now = {"words": got[1], "ms": got[0], "t0": now, "seen": now, "pages": [], "look": []}
+				cc_now = {"words": got[1], "ms": got[0], "due": got[2], "t0": now, "seen": now, "pages": [], "look": []}
 				plog("captions: %s" % got[1])
 		cc_last = [vp.stream, pos]
 		if not cc_now.is_empty():
@@ -2623,6 +2657,7 @@ func cc_draw(now: int) -> void:
 		cc_label = Label.new()
 		cc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cc_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cc_label.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING      # the words to come keep their place
 		cc_layer.add_child(cc_label)
 		get_tree().root.add_child(cc_layer)
 	var view := get_viewport().get_visible_rect().size
@@ -2632,36 +2667,47 @@ func cc_draw(now: int) -> void:
 		view.x = view.y * 16.0 / 9.0
 	var f: Font = ThemeDB.fallback_font
 	var scale := view.y / 768.0
-	var size := maxi(8, int(CC_SIZES[cc_look[0]][0] * scale))
+	var size := maxi(8, int(CC_SIZES[cc_look[1]][0] * scale))
 	if cc_now["look"] != cc_look + [view]:
 		cc_now["look"] = cc_look + [view]
-		cc_now["pages"] = cc_pages(cc_now["words"], cc_now["ms"], f, size, view.x * 0.86)
+		cc_now["pages"] = cc_pages(cc_now["words"], cc_now["ms"], f, size, view.x * 0.86, cc_now["due"])
 		cc_label.add_theme_font_override("font", f)
 		cc_label.add_theme_font_size_override("font_size", size)
-		cc_label.add_theme_constant_override("line_spacing", int(CC_SIZES[cc_look[0]][1] * scale - f.get_height(size)))
-		cc_label.add_theme_color_override("font_color", Color.html(CC_RGB[cc_look[2]]))
+		cc_label.add_theme_constant_override("line_spacing", int(CC_SIZES[cc_look[1]][1] * scale - f.get_height(size)))
+		cc_label.add_theme_color_override("font_color", Color.html(CC_RGB[cc_look[3]]))
 		cc_label.add_theme_color_override("font_outline_color", Color.BLACK)
-		cc_label.add_theme_constant_override("outline_size", maxi(2, size / 5) if cc_look[3] == 0 else 0)
+		cc_label.add_theme_constant_override("outline_size", maxi(2, size / 5) if cc_look[4] == 0 else 0)
 		var back := StyleBoxFlat.new()
-		back.bg_color = Color(0, 0, 0, CC_ALPHA[cc_look[3]])
+		back.bg_color = Color(0, 0, 0, CC_ALPHA[cc_look[4]])
 		back.set_corner_radius_all(int(8 * scale))
 		cc_label.add_theme_stylebox_override("normal", back)
 		cc_label.text = ""
-	var text: String = cc_now["pages"][-1][0]
+	var at: int = now - cc_now["t0"]
+	var text := ""
+	var before := 0      # the words of the pages gone by
 	for p in cc_now["pages"]:
-		if now - cc_now["t0"] < p[1]:
-			text = p[0]
+		text = p[0]
+		if at < p[1] or p == cc_now["pages"][-1]:
 			break
+		before += p[2]
+	var said := 0
+	for t in cc_now["due"]:
+		if t <= at:
+			said += 1
 	if text != cc_label.text:
 		cc_label.text = text
 		var wide := 0.0
 		var lines := text.split("\n")
 		for l in lines:
 			wide = maxf(wide, f.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
-		cc_label.size = Vector2(wide + 36 * scale, lines.size() * CC_SIZES[cc_look[0]][1] * scale + 16 * scale)
-		var y := 24 * scale if cc_look[1] == 1 else view.y - cc_label.size.y - 24 * scale
+		cc_label.size = Vector2(wide + 36 * scale, lines.size() * CC_SIZES[cc_look[1]][1] * scale + 16 * scale)
+		var y := 24 * scale if cc_look[2] == 1 else view.y - cc_label.size.y - 24 * scale
 		cc_label.position = Vector2((view.x - cc_label.size.x) / 2.0, y)
-	cc_layer.visible = true
+	if cc_now["due"].is_empty():
+		cc_label.visible_characters = -1
+	else:      # PAD-2578: nothing before the first word, not even the box; then what is said of the page, or all of it
+		cc_label.visible_characters = cc_cut(text, said - before) if cc_look[0] == 1 else -1
+	cc_layer.visible = cc_now["due"].is_empty() or said > 0
 
 
 # ---- PAD-2488: quiet hours. title.cfg quiet_hours = on | <start> <end> [<volume>] puts a Quiet Hours row (Off, On; Off
@@ -2991,7 +3037,7 @@ func page_put(row: Array, i: int) -> void:
 		ip = i
 	elif row[3] == QH_ID:      # PAD-2488: likewise
 		qh = i
-	elif row[3] <= CC_ID and row[3] > CC_ID - 5:      # PAD-2489: likewise
+	elif row[3] <= CC_ID and row[3] > CC_ID - 6:      # PAD-2489: likewise
 		cc_put(CC_ID - row[3], i)
 	elif row[3] == TH_ID:      # PAD-2497: likewise
 		th_put(i + 1)

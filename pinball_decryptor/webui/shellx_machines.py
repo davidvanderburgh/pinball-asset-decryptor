@@ -774,6 +774,9 @@ class MachinesMixin:
         # parity: Spike 3 multi-boot games sit on an encrypted partition only Stern uses
         if row["newer"] and mfr == "stern" and not row["multi"] and not row["card_missing"]:
             row["multi"] = _multi_s3(card)
+        # PAD-2578: a multi-boot Update can't swap a new version into: a project's build would take its place
+        row["multi_fixed"] = bool(row["newer"] and not row["multi"] and not row["card_missing"]
+                                  and multi_games.fixed(mfr, card))
         return row
 
     @staticmethod
@@ -1273,7 +1276,7 @@ class MachinesMixin:
             return False
         if on and not os.path.isdir(settings.get(DIR_KEY) or ""):
             folder = compat.filedialog.askdirectory(
-                title="Pick a folder for the downloads (each needs the room of a whole SD card)")
+                title="Pick a folder for the downloads (a Stern one needs the room of a whole SD card)")
             if not folder or not os.path.isdir(folder):
                 self._machines_set()
                 return False
@@ -1318,7 +1321,7 @@ class MachinesMixin:
         more = "\n  - and %d more" % (len(left) - 40) if len(left) > 40 else ""
         compat.messagebox.showinfo(
             "Left out of %s" % ready["words"],
-            "These changes of yours have no place in %s, so the new card is built without them:\n\n%s%s" % (
+            "These could not go into %s, so it is built without them:\n\n%s%s" % (
                 ready["words"], "\n".join("  - " + s for s in left[:40]), more))
         return True
 
@@ -1370,6 +1373,14 @@ class MachinesMixin:
             panel = getattr(self.window, "_multiboot_panel", None)
             if panel is not None:
                 panel.load_card(build)
+            if r.get("shared_move"):
+                compat.messagebox.showinfo(
+                    "Multi-boot updated",
+                    "%s now has the updated copy of its multi-boot. The old file is still there. The new one is:\n    %s\n\n"
+                    "Put it on the machine the way you installed the last one. Each game keeps its settings and high "
+                    "scores.%s" % (r["name"] or "The machine", build,
+                                   "\n\n" + ready["note"] if ready.get("note") else ""))
+                return True
             compat.messagebox.showinfo(
                 "Card updated",
                 "%s now has the updated copy of its card. The old card's file is still there. The new one is:\n    %s\n\n"
@@ -1836,6 +1847,9 @@ def update_why(r):
     if r.get("card_mismatch"):
         return ("The machine runs a multi-boot card, but this row has a single-game card image. Pick the "
                 "multi-boot card image with Change card in the row's More menu, then Update to can run.")
+    if r.get("multi_fixed"):
+        return ("PAD can't swap a new version into this multi-boot card. Build its games for the new version, then make "
+                "a new card on the Multi-boot tab.")
     if not r.get("multi") and (not r.get("project") or r.get("project_missing")):
         return ("PAD has no project of this card yet, so it has no changes to carry onto %s. Extract the card "
                 "or open its project first." % r["newer"])

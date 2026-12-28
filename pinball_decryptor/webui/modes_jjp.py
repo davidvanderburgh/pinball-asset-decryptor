@@ -55,6 +55,7 @@ from ..plugins.jjp import mode_packs as MP
 from ..core import screen_layout as SL
 from . import emulate_jjp_core as jjpc
 from ..plugins import mode_sounds as MSND, title_store
+from ..plugins import mode_access as _MA
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_own import own   # PAD-2494
@@ -132,12 +133,12 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
             self.log("JJP modes: %d default setting(s) and name(s) go with the modes." % n, "info")
         return n
 
-    def _jjp_access_words(self, label):
+    def _jjp_access_words(self, label, log=None):
         """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
         (plugins/mode_access.py), so the build carries them."""
         from ..plugins import mode_access as MA
         try:
-            return MA.sync(CM.title_dir(label), log=self.log, project=self.project(), title=(CM, label))
+            return MA.sync(CM.title_dir(label), log=log or self.log, project=self.project(), title=(CM, label))
         except Exception as e:                              # noqa: BLE001
             self.log("JJP modes: the words for spoken scores and captions could not be made (%s)." % e, "warning")
             return 0
@@ -1156,7 +1157,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
             raise ValueError("Say where the new ISO goes first")
         if os.path.normcase(os.path.abspath(iso)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new ISO cannot replace the stock one")
-        self._jjp_access_words(label)
+        self._jjp_access_words(label, _MA.said_later)
         self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
@@ -1175,6 +1176,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         ok, msg = False, ""
         try:
             lines = self._jjp_build_lines
+            self._jjp_access_words(label, lambda t, *_a, **_k: lines.append(t))   # with when each word is said, which takes a while (PAD-2578)
             with self._jjp_toolbox([iso, out, CM.modes_root()], [iso], lines, self._jjp_build_tick):
                 rc = self._jjp_stream(argv, lines, self._jjp_build_tick)
             refused = [ln for ln in lines if ln.startswith("refused:")]
@@ -1351,7 +1353,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
                              "or delete its hotfix folder first" % path)
         rt_argv, rt = None, ""
         if action == "install":
-            self._jjp_access_words(label)
+            self._jjp_access_words(label, _MA.said_later)
             seeded = self._jjp_seed_defaults(label)
             modes, problems = CM.check(label)
             if problems:
@@ -1383,6 +1385,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         ok, msg = False, ""
         lines = self._jjp_stick_lines
         try:
+            if action == "install":
+                self._jjp_access_words(label, lambda t, *_a, **_k: lines.append(t))   # with when each word is said, which takes a while (PAD-2578)
             if rt_argv is not None:
                 os.makedirs(os.path.dirname(rt), exist_ok=True)
                 with self._jjp_toolbox([iso, CM.modes_root()], [iso], lines, self._jjp_stick_tick):

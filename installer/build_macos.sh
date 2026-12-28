@@ -36,6 +36,10 @@ cd "$ROOT_DIR"
 # install must abort the build, not silently ship a broken bundle.
 pip3 install -r "$ROOT_DIR/requirements/requirements.txt" -r "$ROOT_DIR/requirements/requirements-build.txt" -r "$ROOT_DIR/requirements/requirements-ui.txt"
 
+# Two packages that ship a library under one file name would share one copy in
+# the app, and one of them would not load: no Mac could draw text (PAD-2589).
+python3 "$SCRIPT_DIR/mac_unclash_libs.py"
+
 WHISPER_METAL_ARGS=()
 if [ "$(python3 -c 'import platform; print(platform.machine())')" = "arm64" ]; then
     # The native extension loads its Metal libraries from pywhispercpp/.dylibs.

@@ -5,7 +5,7 @@
 set -u
 CARD=$1; GROWN=$2; OUT=$3
 R=$(cd "$(dirname "$0")/.." && pwd); T=$R/tools/spike1_emu
-export S1_WORK=${S1_WORK:-/var/tmp/PAD-2489-s1} PAD_HIDDEN=1 PAD_LABEL=PAD-2489 PAD_AUDIO=0
+export S1_WORK=${S1_WORK:-/var/tmp/${PROOF_WHO:-PAD-2489}-s1} PAD_HIDDEN=1 PAD_LABEL=${PROOF_WHO:-PAD-2489} PAD_AUDIO=0
 G=$S1_WORK/game; LOG=$G/padvm/padvm.log; mkdir -p "$OUT"; V=PASS
 say() { echo "[$(date +%T)] $*"; }
 check() { if [ "$2" = 1 ]; then say "  ok: $1"; else say "  FAIL: $1"; V=FAIL; fi; }
@@ -52,6 +52,17 @@ press $L 1; sleep 0.3; press $L 0; sleep 0.4; frame page-place
 press $L 1; press $RR 1; sleep 0.3; press $L 0; press $RR 0; sleep 1
 grep "settings page" "$LOG" | tail -3
 check "the page saved Captions On" "$(grep -q 'settings page: captions 1' "$LOG" && echo 1)"
+[ -n "${REC:-}" ] && { mkdir -p "$OUT/film"; rm -f "$OUT"/film/*; python3 - "$S1_WORK/spi0.cap" "$OUT/film" <<'PY' &
+import os, sys, time                                  # PAD-2578: the display ten times a second, named by the clock
+end = time.time() + 45
+while time.time() < end:
+    t = time.time()
+    with open(sys.argv[1], "rb") as f:
+        f.seek(max(0, os.fstat(f.fileno()).st_size - 2048)); b = f.read()
+    open("%s/%.2f.dmd" % (sys.argv[2], t), "wb").write(b)
+    time.sleep(max(0, 0.1 - (time.time() - t)))
+PY
+}
 play on; check "words shown" "$([ "$(said)" -gt 0 ] && echo 1)"
 grep "captions: [A-Z]" "$LOG" | tail -10
 check "the game still runs" "$(pgrep -f qemu-arm >/dev/null && echo 1)"

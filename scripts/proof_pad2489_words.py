@@ -44,7 +44,17 @@ for g in sys.argv[2:]:
                 w = " ".join(re.sub(r"([a-z])([A-Z])", r"\1 \2", os.path.splitext(fn)[0]).replace("_", " ").split())
                 w = "%s, recording number %s" % (rel.split("/")[-2], w) if w.isdigit() else w
                 out["/".join(rel.lower().split("/")[-3:])] = (int(secs(os.path.join(r, fn)) * 1000), w)
+TIMED = os.environ.get("TIMED")     # PAD-2578: a time for each word too, spread over the callout, in a longer line
+
+
+def timed(ms, words):
+    words += ": every word shows up as it is said and the line never jumps"
+    n = len(words.split(" "))
+    ms = max(ms, 3000)
+    return "%d%s\t%s" % (ms, "".join(",%d" % (ms * (0.05 + 0.8 * i / n)) for i in range(n)), words)
+
+
 with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
     for k in sorted(out):
-        f.write("%s\t%d\t%s\n" % (k, out[k][0], out[k][1]))
+        f.write("%s\t%s\n" % (k, timed(*out[k]) if TIMED else "%d\t%s" % out[k]))
 print("%d callouts" % len(out))

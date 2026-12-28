@@ -40,9 +40,13 @@ def _key(version):
 
 
 def read_build(card, reader=None):
-    """``(game, version)`` of the Stern Spike 2 or Spike 3 card image *card* (its game program's and index's own
-    words)."""
+    """``(game, version)`` of the Stern card image *card* (its game program's and index's own words)."""
     if reader is None:
+        from ..plugins.stern import spike1_video_modes
+        s1 = spike1_video_modes.card_build(card)
+        # parity: dispatch, a Spike 1 card's folders are the same on every game: its index says which it is (PAD-2578)
+        if s1:
+            return s1
         from ..plugins.stern import title_reader
         reader = title_reader.game_program
     game, version = reader(card)[:2]

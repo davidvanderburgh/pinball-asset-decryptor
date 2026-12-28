@@ -2528,6 +2528,12 @@ HELP_CONTENT = {
             "as the game always read it.\n"
             "- It changes no score: on its own it keeps the card on Insider Connected.",
         ]),
+        ("Lamp colors", [
+            "**Lamp colors** changes the colors of the playfield inserts on Stern Spike 2 games. Pick a color "
+            "for each of the game's nine, then Write. The playfield picture shows the result first.\n\n"
+            "- A color between two of the game's is blended from your two picks.\n"
+            "- An insert that can't show every color stays as it is, and so do the colors in your own modes.",
+        ]),
     ],
     "Attract": [
         ("Play",

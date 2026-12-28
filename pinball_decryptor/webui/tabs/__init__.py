@@ -103,6 +103,8 @@ TABS = (
     ("shell_extras", "shellx", "", "", "", ""),
     # Not a tab either: the image sets picker the Images, Video and Scenes tabs share (Simon, 2026-11-18)
     ("image_sets", "imgsets", "", "", "", ""),
+    # Nor this: the chat with the user's own AI agent beside the tabs (PAD-2632)
+    ("agent_panel", "agentpanel", "", "", "", ""),
 )
 
 

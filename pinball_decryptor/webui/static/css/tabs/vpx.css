@@ -74,10 +74,8 @@
 .vpx-mine a:hover { text-decoration: underline; }
 /* narrower windows drop the author (still in the name's tip); From stays:
    it is where an unpatched table is downloaded from */
-@media (max-width: 1400px) {
-  .vpx-table { grid-template-columns: 40px minmax(0, 3fr) minmax(0, 1fr) 92px 56px minmax(0, 2fr) 104px 74px 128px 76px; }
-  .vpx-table > .vpx-by { display: none; }
-}
+html.bp-1400 .vpx-table { grid-template-columns: 40px minmax(0, 3fr) minmax(0, 1fr) 92px 56px minmax(0, 2fr) 104px 74px 128px 76px; }
+html.bp-1400 .vpx-table > .vpx-by { display: none; }
 /* PAD-941: the checklist sheet, in the app's own tables */
 .vpx-sheet h3 { margin: 10px 0 4px; font-size: 15px; display: flex; gap: 10px; align-items: baseline; }
 .vpx-sheet-sum { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

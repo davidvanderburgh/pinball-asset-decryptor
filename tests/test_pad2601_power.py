@@ -496,3 +496,21 @@ def test_on_and_off_from_the_phone_and_not_in_a_game(app, fake):       # noqa: F
         assert press(on=False, sure=True) == {"ok": False, "reason": PW.PLAYING % "Old Bally", "ask": False} and f.on == [True]
         assert press(id="own:nothing", on=True)["reason"] == PW.GONE
         assert TOKEN not in json.dumps(state())
+
+
+@pytest.mark.parametrize("kind", ["ha", "tasmota"])
+def test_a_saved_secret_goes_to_no_other_address(tmp_path, fake, kind):
+    """PAD-2632: whoever makes the call, an agent too."""
+    f, thief = fake(kind, password=PASSWORD), fake(kind, password=PASSWORD)
+    with web_app(tmp_path) as w:
+        key = _own(w, f)
+        form = w.call("shellx.power_form", key)
+        assert w.call("shellx.power_test", form)["ok"]                      # left alone, it is still used
+        form["ha_address" if kind == "ha" else "address"] = thief.address
+        got = w.call("shellx.power_test", form)
+        assert not got["ok"] and "The address changed" in got["text"]
+        assert "The address changed" in w.call("shellx.power_save", form)
+        if kind == "ha":
+            assert "The address changed" in w.call("shellx.power_switches", form)["why"]
+        form.update({"token": TOKEN} if kind == "ha" else {"password": PASSWORD})
+        assert w.call("shellx.power_test", form)["ok"]                      # typed again, it may go there

@@ -406,7 +406,13 @@ function WriteWithAi({ s, si, show, onDone, onClose }) {
     const text = await call("lights.ai_agent", si, wish);
     setGiven(text && await put(text) ? "Copied. Give it to the agent. The show changes here when it is done." : "It could not be copied.");
   };
-  const who = agent.connected || [];
+  const who = agent.connected || [], panel = useNs("agentpanel");
+  const askPanel = async () => {                 // PAD-2632: the agent in the panel beside the tabs
+    const text = await call("lights.ai_agent", si, wish);
+    if (!text || !await call("agentpanel.send", text)) return;
+    call("agentpanel.show", true);
+    setGiven("Asked. The show changes here when the agent is done.");
+  };
   const apply = async (how) => {
     setBusy(true);
     try {
@@ -437,7 +443,8 @@ function WriteWithAi({ s, si, show, onDone, onClose }) {
         ${who.length ? html`<div><b>${who.join(", ")}</b> <span>is connected to PAD and can make the show here itself. There is nothing to paste back.</span></div>`
           : html`<div>An AI agent on this PC, such as Claude Desktop, Claude Code or Cursor, can make the show here itself. There is nothing to paste back.</div>`}
         <div class="row xl-inl">
-          ${who.length ? html`<${Button} size="sm" title=${TIP.aiAgent} onClick=${copyAgent}>Copy the request for the agent<//>
+          ${panel.enabled && panel.agent ? html`<${Button} size="sm" kind="primary" title="Sends the request to the agent panel and opens it." onClick=${askPanel}>Ask in the agent panel<//>
+              <span class="small muted" role="status">${given}</span>` : who.length ? html`<${Button} size="sm" title=${TIP.aiAgent} onClick=${copyAgent}>Copy the request for the agent<//>
               <span class="small muted" role="status">${given}</span>`
             : html`<${Button} size="sm" title=${TIP.aiSetUp} onClick=${() => openDialog("agent_setup")}>Help me set it up…<//>`}
         </div>

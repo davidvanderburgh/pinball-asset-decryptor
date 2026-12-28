@@ -17,6 +17,7 @@
 // of which PAD can hand over inside the app (the image is Stern's signed
 // firmware and is never redistributed). No key value appears here or in the repo.
 import { html, useState, Button, Icon, Modal, call } from "./ui.js";
+import { askAgent, useAgentAsk } from "./ask_agent.js";
 
 // A single "How to get the OTP key" button that opens the guide.
 export function Spike3KeyGuide({ disabled }) {
@@ -28,7 +29,9 @@ export function Spike3KeyGuide({ disabled }) {
 }
 
 function Spike3KeyGuideModal({ onClose }) {
+  const canAsk = useAgentAsk();
   const footer = html`
+    ${canAsk ? html`<${Button} kind="" icon="robot" onClick=${() => { onClose(); askAgent("How do I get the OTP key of my Spike 3 machine with PAD?"); }}>Ask your agent<//>` : null}
     <${Button} kind="" icon="discord" onClick=${() => call("shellx.open_discord")}>Ask on Discord<//>
     <${Button} kind="primary" onClick=${onClose}>Got it<//>`;
   return html`<${Modal} title="How to get your Spike 3 OTP key" icon="unlock"

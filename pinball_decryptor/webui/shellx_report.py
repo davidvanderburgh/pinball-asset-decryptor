@@ -213,6 +213,25 @@ class ReportMixin:
                     facts.append(["History", h])
         return facts
 
+    def discord_facts(self):
+        """``(facts, paths)`` for a question taken to Discord from the agent panel (PAD-2632): the version, the system,
+        the game and the tab, and the paths the post leaves out."""
+        system = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
+        facts = [("PAD", "v%s" % __version__), ("System", "%s %s" % (system, platform.release()))]
+        mfr = getattr(self.window, "current_mfr", None)
+        if mfr is not None:
+            era = getattr(mfr, "current_era", "") or ""
+            facts.append(("Manufacturer", mfr.display + (" (%s)" % era if era else "")))
+        var = self._var_or_none("extract_input_var")
+        card = (var.get() or "").strip() if var is not None else ""
+        if card:
+            facts.append(("Card", os.path.basename(card.replace("\\", "/"))))
+        try:
+            facts.append(("Tab", self.window.current_tab_key()))
+        except Exception:                               # noqa: BLE001
+            pass
+        return facts, self._report_paths()
+
     def _report_paths(self):
         """The card's and the projects' paths as typed, which the record
         hides whole when asked: a regex cannot tell where a path with a

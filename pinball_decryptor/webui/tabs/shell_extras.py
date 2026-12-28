@@ -28,6 +28,7 @@ import logging
 import os
 import sys
 import threading
+import time
 import types
 
 from ... import __version__
@@ -94,6 +95,10 @@ CUSTOM_CODE_CHANNEL_ID = "1568320788673863851"
 GITHUB_URL = "https://github.com/davidvanderburgh/pinball-asset-decryptor"
 
 #: ⚙ → Let AI agents control PAD (PAD-844)
+AGENT_PANEL_TIP = (
+    "Adds a chat with your own AI agent (Claude Code, Codex, Gemini CLI and "
+    "others) to the right of the tabs, and its robot button to the top bar. "
+    "On by default. No agent starts until you pick one and write to it.")
 AGENT_ACCESS_TIP = (
     "Lets an AI agent on this PC (one that supports MCP servers, such as "
     "Claude or Cursor) use PAD for you while PAD is open: find and change "
@@ -291,6 +296,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
             "toggle_log_history": self._toggle_log_history,
             "toggle_scenes_own_colours": self._toggle_scenes_own_colours,
             "toggle_agent_access": self._toggle_agent_access,
+            "toggle_agent_panel": self._toggle_agent_panel,
             "toggle_card_images": self._toggle_card_images,
             "card_tip_on": self._card_tip_on,
             "card_tip_off": self._card_tip_off,
@@ -497,6 +503,8 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
              "label": "Let AI agents control PAD",
              "checked": bool(self.agent_access_var.get()),
              "title": AGENT_ACCESS_TIP},
+            {"id": "toggle_agent_panel", "icon": "robot", "label": "Agent panel",
+             "checked": self._agent_panel_on(), "title": AGENT_PANEL_TIP},
             {"id": "agent_setup", "icon": "link", "label": "Connect an agent…",
              "title": "Sets up an AI agent on this PC to use PAD for you, step by step."}]})
         if sys.platform == "win32":
@@ -864,6 +872,19 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
         self._set_agent_access(on)
         return self._show_agent_setup() if on else True
 
+    def _agent_panel_on(self):
+        panel = self.window.service("agentpanel")
+        return bool(panel is not None and panel.get("enabled"))
+
+    def _toggle_agent_panel(self):
+        """⚙ → AI agents → Agent panel (PAD-2632, ``agent_panel.py``)."""
+        panel = self.window.service("agentpanel")
+        if panel is None:
+            return False
+        panel.set_enabled(not self._agent_panel_on())
+        self.publish_settings_items()
+        return True
+
     def _set_agent_access(self, on):
         """Publish or take away the link an MCP server reaches the app by."""
         from .. import agent_link
@@ -873,6 +894,9 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
             fn(on)
         self.publish_settings_items()
         path = agent_link.set_enabled(self.ctx, on, __version__)
+        panel = self.window.service("agentpanel")
+        if panel is not None:
+            panel.access_changed(on)
         if not on:
             self.log("AI agents can no longer control PAD.", "info")
         elif path is None:
@@ -1311,6 +1335,82 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
                 "sections": [list(s) for s in sections],
                 "general": [list(s) for s in general],
                 "tabs": tabs}
+
+    # -- searching the help (PAD-2632): the Tips window, Find anything, and an agent's pad_help
+    def _help_sections(self):
+        """What the help search looks through: the tips of the tabs on screen, the general ones, the guide pages."""
+        from ..i18n import translator
+        from ...core import help_search
+        from ..help_content import GENERAL_CONTENT, sections_for
+        from ..tips_render import plain, render, slug
+        lang = self.ctx.store.get("shell", "lang") or "en"
+        mfr = getattr(self.window, "current_mfr", None)
+        tabs = []
+        for svc in self.window.tabs:
+            if getattr(svc, "_visible", False) and svc.key and svc.key not in [k for k, _l in tabs]:
+                tabs.append((svc.key, svc.label))
+        now = (lang, getattr(mfr, "key", ""), getattr(mfr, "current_era", ""), tuple(tabs))
+        kept = getattr(self, "_help_kept", None)
+        if kept and kept[0] == now and time.monotonic() - kept[1] < 120:
+            return kept[2]
+        tr = translator(lang)
+        out = []
+        for key, label, sections in [(k, lb, sections_for(k, mfr)) for k, lb in tabs] + [("", "General", GENERAL_CONTENT)]:
+            for title, body in sections:
+                text = plain(render(body))
+                row = {"key": "tip:%s:%s" % (key, slug(title)), "kind": "tip", "title": title, "place": label, "text": text,
+                       "tab": key, "anchor": slug(title), "shown": tr(title), "beside": tr(label)}
+                if lang != "en":            # found by the words on screen too
+                    row["local"] = plain(render(body, tr=tr))
+                    row["text"] = "\n".join([text, tr(title), row["local"]])
+                    row["english"] = text
+                out.append(row)
+        out += help_search.guide_sections()
+        self._help_kept = (now, time.monotonic(), out)
+        return out
+
+    @rpc(loop=False)
+    def help_search(self, query, limit=8):
+        """The parts of PAD's help that answer *query*, best first. Needs no AI and no network."""
+        from ...core import help_search
+        query = str(query or "")[:300]
+        out = []
+        for s in help_search.search(self._help_sections(), query, max(1, min(int(limit or 8), 30))):
+            out.append({"key": s["key"], "kind": s["kind"], "title": s.get("shown") or s["title"],
+                        "place": s.get("beside") or s["place"], "tab": s.get("tab", ""), "anchor": s.get("anchor", ""),
+                        "text": help_search.snippet(s.get("local") or s["text"], query)})
+        return out
+
+    @rpc(loop=False)
+    def help_read(self, key):
+        """One section of the guide, for the Tips window to show."""
+        from ...core import help_search
+        from ..getting_started import docs_url
+        from ..tips_render import render
+        s = next((s for s in help_search.guide_sections() if s["key"] == key), None)
+        if s is None:
+            return None
+        return {"key": key, "title": s["title"], "place": s["place"], "blocks": render(s["text"]),
+                "url": docs_url(key.partition(":")[2])}
+
+    def help_for_agent(self, query, limit=5):
+        """pad_help: the same search, with each part's words and where the user finds it."""
+        from ...core import help_search
+        from ..getting_started import docs_url
+        query = str(query or "")[:300]
+        out = []
+        for s in help_search.search(self._help_sections(), query, max(1, min(int(limit or 5), 10))):
+            row = {"heading": s["title"], "text": help_search.excerpt(s.get("english") or s["text"], query)}
+            if s["kind"] == "guide":
+                row.update(where="PAD's guide, page \"%s\"" % s["place"], link=docs_url(s["key"].partition(":")[2]))
+            else:
+                row["where"] = "Tips in PAD (the ? in the top bar), %s" % (
+                    "tab \"%s\"" % s["place"] if s["tab"] else "under General")
+            out.append(row)
+        if out:
+            return {"covered": True, "results": out}
+        return {"covered": False, "results": [], "next": "The help has nothing on this. Try once more with other words "
+                "for the same thing. If that finds nothing either, tell the user PAD's help does not cover it."}
 
     # ------------------------------------------------------------------
     # the disclaimer (webui/disclaimer_text.py)

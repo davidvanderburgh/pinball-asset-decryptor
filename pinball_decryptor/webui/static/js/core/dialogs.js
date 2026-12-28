@@ -9,6 +9,7 @@
 
 import { html, useEffect, useRef, useState, Modal, Button, Icon, Twist, Field, Check, Select, fmtBytes, cx, isTopScrim } from "./ui.js";
 import { useNs, useEvent } from "./store.js";
+import { askAgent, useAgentAsk } from "./ask_agent.js";
 import { call, reply } from "./rpc.js";
 import { DmdReveal } from "./dmd.js";
 
@@ -27,7 +28,15 @@ function reportWords(spec) {
     + "\n\nWhat I was doing: ";
 }
 
+// PAD-2632: the same words as a question for the user's own AI agent
+function askWords(spec) {
+  const head = spec.title && spec.title !== "Pinball Asset Decryptor" ? spec.title + ": " : "";
+  return "PAD showed me this error. Why did it happen, and what can I do about it?\n\n"
+    + (head + (spec.message || "") + (spec.detail ? "\n" + spec.detail : "")).trim();
+}
+
 function MessageModal({ spec }) {
+  const canAsk = useAgentAsk();
   const [icon, iconCls] = ICON[spec.icon] || ICON.info;
   const [never, setNever] = useState(false);
   const answer = (id) => reply(spec.id, never ? id + "|remember" : id);
@@ -51,7 +60,9 @@ function MessageModal({ spec }) {
         spec.remember ? html`<${Check} cls="dlg-never" checked=${never} label=${spec.remember} onChange=${setNever} />` : null}</div>
       <div class="ft">${spec.icon === "error" && spec.report !== false ? html`<${Button} kind="ghost" size="sm" icon="flag" cls="dlg-report"
           title="Send the developer what happened, with the log and the card's details"
-          onClick=${() => { answer(buttons.length === 1 ? buttons[0].id : cancelId); openDialog("report", { prefill: reportWords(spec) }); }}>Report a problem…<//><span class="grow"></span>` : null}
+          onClick=${() => { answer(buttons.length === 1 ? buttons[0].id : cancelId); openDialog("report", { prefill: reportWords(spec) }); }}>Report a problem…<//>
+          ${canAsk ? html`<${Button} kind="ghost" size="sm" icon="robot" cls="dlg-report" title="Opens the agent panel and asks your own AI agent why this happened"
+            onClick=${() => { answer(buttons.length === 1 ? buttons[0].id : cancelId); askAgent(askWords(spec)); }}>Ask why<//>` : null}<span class="grow"></span>` : null}
         ${buttons.map((b) => html`<${Button} kind=${b.id === deflt ? (spec.icon === "warning" && b.id === "yes" ? "primary" : "primary") : ""}
         autoFocus=${b.id === deflt} onClick=${() => answer(b.id)}>${b.label}<//>`)}</div>
     </div></div>`;

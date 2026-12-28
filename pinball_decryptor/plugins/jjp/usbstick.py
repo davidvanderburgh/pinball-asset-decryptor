@@ -453,13 +453,17 @@ def _win_format_script(n):
     fails the same way (the same stick, later that day).
     ``format_stick_windows`` treats any failure of this script as a cue to
     redo the job with :func:`_win_diskpart_script`.
+
+    Clear-Disk refuses a disk with no partition table (a new stick, or one the card test left blank, PAD-2605), and
+    there is nothing on it to clear.
     """
     return (
         "$ErrorActionPreference = 'Stop'\n"
         "$disk = Get-Disk -Number %(n)d\n"
         "if ($disk.IsBoot -or $disk.IsSystem) "
         "{ throw 'Refusing to format the boot/system disk.' }\n"
-        "Clear-Disk -Number %(n)d -RemoveData -RemoveOEM -Confirm:$false\n"
+        "if ($disk.PartitionStyle -ne 'RAW') "
+        "{ Clear-Disk -Number %(n)d -RemoveData -RemoveOEM -Confirm:$false }\n"
         "$part = $null\n"
         "for ($try = 1; $try -le 6; $try++) {\n"
         "  try {\n"

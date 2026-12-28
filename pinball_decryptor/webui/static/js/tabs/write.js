@@ -112,12 +112,12 @@ function ModifiedFiles({ s }) {
 function PrimaryButton({ s }) {
   if (!s.write_cap) return null;
   if (s.cancel) {
-    return html`<${Button} kind="danger solid" size="big" icon="stop" title=${T.cancelTip}
+    return html`<${Button} kind="danger solid" size="big" icon="stop" guide="write-primary" title=${T.cancelTip}
       onClick=${() => call("write.primary")}>Cancel<//>`;
   }
   const flash = s.flash && !s.direct_mode;
   const label = s.primary_label || (flash ? s.flash_label : "Build update");
-  return html`<${Button} kind="primary" size="big" icon=${flash ? "sd" : "write"}
+  return html`<${Button} kind="primary" size="big" guide="write-primary" icon=${flash ? "sd" : "write"}
     disabled=${!!s.primary_disabled}
     title=${s.running ? T.busyTip : flash ? s.flash_tip : undefined}
     onClick=${() => call("write.primary")}>${label}<//>`;

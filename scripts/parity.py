@@ -430,6 +430,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
@@ -465,6 +466,7 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
+    ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
@@ -663,6 +665,9 @@ CANT = [
      "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
     ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},
      "these games update from a USB stick, so there is no card to flash (PAD-2504)"),
+    ("Test a card before flashing it", {"AP", "BoF", "DP", "PB", "Pedretti"},
+     "these games update from a USB stick that keeps its other files, so nothing is erased and there is no card to test "
+     "(PAD-2605)"),
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),

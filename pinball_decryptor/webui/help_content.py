@@ -672,6 +672,17 @@ HELP_CONTENT = {
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
         ]),
+        ("Record a clip", [
+            "**Record a clip…** films a replacement with your webcam, or records the screen. "
+            "Right-click a video and pick it, or press **Record…** above the replacement.",
+            "- Pick **Webcam** or **Screen**. The outline on the picture is the slot's shape.\n"
+            "- **Record** counts down from 3, then records for up to 2 minutes. **Stop** ends it.\n"
+            "- To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.\n"
+            "- Pick a **Microphone** to record sound too. It is off by default.\n"
+            "- After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.\n"
+            "- The recording you use is saved in the project's **Recorded clips** folder. One you do not use is deleted. "
+            "Recordings stay on this computer.",
+        ]),
         ("Bring a picture to life", [
             "Choose a picture instead of a video, or drop one on a row, and PAD makes a moving clip from it. "
             "The clip is as long and as large as the one it replaces.",
@@ -2788,6 +2799,8 @@ HELP_CONTENT = {
             "- The dialog remembers your last ticks per manufacturer.",
             "- Writing a card again skips the parts it has checked before and that "
             "have not changed. Tick **Check the whole card** to read all of it.",
+            "**Test this card**, in the flash window, checks that a new card holds what "
+            "it says and how fast it writes. It erases the card, so run it before you flash.",
             {"note": "Flashing **erases the whole card**.", "kind": "warn"},
         ]),
         ("Code mods (CGC)", [

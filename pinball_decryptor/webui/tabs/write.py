@@ -2829,7 +2829,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
             handed_in=handed_in, fresh_image=bool(handed_in and fresh),
             opened_file=bool(opened_file and initial_image),
             flashed_fn=self._image_was_flashed, image_titles=image_titles,
-            publish=self._publish_flash,
+            publish=self._publish_flash, window=self.window,
             ask_open=self.window.ask_open, ask_save=self._ask_save)
         self._flash.publish()
         return True
@@ -2933,6 +2933,17 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         if done and self._flash is dlg:
             self._flash = None
         return done
+
+    @rpc
+    def flash_test(self):
+        """Test this card (PAD-2605): asks first, for it erases the card."""
+        return self._flash.test_card() if self._flash is not None else False
+
+    @rpc
+    def flash_test_stop(self):
+        if self._flash is not None:
+            self._flash.stop_test()
+        return True
 
     @rpc
     def flash_close(self):

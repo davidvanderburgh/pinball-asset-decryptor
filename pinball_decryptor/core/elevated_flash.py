@@ -220,6 +220,36 @@ def read_device_with_privileges(device_path, image_path, *, log=None,
         _rmtree_quiet(ipc)
 
 
+def test_card_with_privileges(device_path, *, log=None, progress=None, cancel=None):
+    """Test the card at *device_path* (PAD-2605, :func:`core.card_test.test_card`: it ERASES it), elevating only the
+    test.  Same result and exceptions."""
+    from . import card_test
+    from .rawdevice import system_disk_refusal
+    refused = system_disk_refusal(device_path)
+    if refused:
+        raise FlashError(refused)
+    if is_admin() or not is_device_path(device_path):
+        return card_test.test_card(device_path, log=log, progress=progress, cancel=cancel)
+    if log is not None:
+        log("Testing the card needs administrator access — approve the prompt to continue (the app itself keeps "
+            "running normally).", "info")
+    ipc = _ipc_dir("pad_test_")
+    try:
+        with open(os.path.join(ipc, _JOB), "w", encoding="utf-8") as f:
+            json.dump({"mode": "test", "device": device_path}, f)
+        run = _spawn_elevated_helper(ipc)
+        if run is None:
+            raise FlashError("Could not request administrator access on this system. "
+                             "Re-launch the app as administrator and test the card again.")
+        return _relay_until_done(run, ipc, log=log, progress=progress, cancel=cancel, on_verify_start=None,
+                                 mode="test")
+    finally:
+        _rmtree_quiet(ipc)
+
+
+test_card_with_privileges.__test__ = False      # not a pytest case, whatever its name starts with
+
+
 def _ipc_dir(prefix):
     """The per-job IPC directory the elevated child writes into.
 
@@ -320,6 +350,8 @@ def _relay_until_done(run, ipc, *, log, progress, cancel, on_verify_start,
 
     result_path = os.path.join(ipc, _RESULT)
     result = _read_json(result_path)
+    if mode == "test":
+        return _test_result(run, result)
     if result is None and os.path.exists(result_path):
         # the helper DID report; this process cannot read what it wrote (an ACL the
         # grant in _ipc_dir did not take) - say that, never "the card may not have been
@@ -369,6 +401,22 @@ def _relay_until_done(run, ipc, *, log, progress, cancel, on_verify_start,
         progress(written, written, "Read complete" if reading
                  else "Flash complete")
     return written
+
+
+def _test_result(run, result):
+    """What the elevated card test reported (PAD-2605), or its exception."""
+    if result is None:
+        if run.declined:
+            raise FlashError("Administrator access was declined, so the card was not tested. "
+                             "Nothing was changed on the card.")
+        detail = (run.stderr or "").strip()
+        raise FlashError("The card test ended without a result (code %s). What was on the card may be erased.%s"
+                         % (run.exit_code, ("\n\n" + detail) if detail else ""))
+    if result.get("cancelled"):
+        raise FlashCancelled(result.get("error") or "The test was stopped.")
+    if not result.get("ok"):
+        raise FlashError(result.get("error") or "The card test failed.")
+    return result["written"]
 
 
 def _relay_log(log_path, seen, log):
@@ -720,6 +768,8 @@ def run_helper_main(argv):
         # PAD-2232: a whole Direct-SD read or write, its pipeline re-created here (core/elevated_pipeline.py)
         from .elevated_pipeline import run_in_helper
         return run_in_helper(job, ipc)
+    if mode == "test":
+        return _test_helper(device, _log, _progress, _cancel, result_path)
     if mode == "remote_access":
         # PAD-1427: remote access put on a plugged-in card (core/remote_setup.py)
         return _remote_access_helper(job, _log, _progress, _cancel, result_path)
@@ -757,6 +807,21 @@ def run_helper_main(argv):
                      % ("read" if reading else "flash",
                         traceback.format_exc()),
             "exc": repr(e)})
+    return 0
+
+
+def _test_helper(device, log, progress, cancel, result_path):
+    from . import card_test
+    try:
+        result = card_test.test_card(device, log=log, progress=progress, cancel=cancel)
+        _write_json_atomic(result_path, {"ok": True, "written": result})
+    except FlashCancelled as e:
+        _write_json_atomic(result_path, {"ok": False, "cancelled": True, "error": str(e)})
+    except FlashError as e:
+        _write_json_atomic(result_path, {"ok": False, "error": str(e)})
+    except BaseException as e:                      # noqa: BLE001 - report all
+        _write_json_atomic(result_path, {"ok": False, "error": "The card test hit an unexpected error: %s"
+                                         % (str(e) or repr(e))})
     return 0
 
 

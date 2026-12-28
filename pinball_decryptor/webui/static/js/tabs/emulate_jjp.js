@@ -79,7 +79,7 @@ export default function EmulateJJP() {
   // only greys Start and spins on Fix stuck state
   const goKind = s.go_busy ? "" : up ? "danger" : "primary";
   const footer = html`
-    <${Button} kind=${goKind} size="big" icon=${up ? "stop" : "play"} busy=${s.go_busy}
+    <${Button} kind=${goKind} guide="emu-start" size="big" icon=${up ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call("emulate_jjp.toggle")}>${s.go_label || "Start"}<//>
     ${up && !s.busy ? html`<${Button} size="big" cls="emu-restart" icon="refresh" title=${s.restart_tip}
       onClick=${() => call("emulate_jjp.restart")}>Restart game<//>` : null}
@@ -93,7 +93,7 @@ export default function EmulateJJP() {
       <div class="stack emu-col">
         <${Card} title="Game ISO" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
-          <${PathField} ns="emulate_jjp" k="iso" value=${s.iso} title=${s.iso_tip} history=${hist}
+          <${PathField} guide="emu-card" ns="emulate_jjp" k="iso" value=${s.iso} title=${s.iso_tip} history=${hist}
             placeholder="A JJP release ISO (Clonezilla image)" onBrowse=${() => call("emulate_jjp.browse")} />
           <span class="small muted">${s.iso_tip}</span>
           <div class="row" style="gap:8px;align-items:center" title=${s.model_tip}>

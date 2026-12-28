@@ -191,6 +191,7 @@ def test_the_page_server_plays_the_live_frames_as_one_changing_picture():
                 return Svc() if ns == 'network' else None
 
     class Handler:
+        _frames, _moving = server._Handler._frames, server._Handler._moving
         app, wfile, said, close_connection = App, io.BytesIO(), [], False
 
         def send_response(self, code):

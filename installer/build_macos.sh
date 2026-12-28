@@ -633,7 +633,11 @@ env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/chromaprint/fpcalc" -ve
 # --- What macOS shows when the app first asks for the microphone ---------
 # Without this line macOS ends the app instead of asking (PAD-2284). Before signing: the signature covers Info.plist.
 plutil -replace NSMicrophoneUsageDescription \
-    -string "The Voice studio records your callouts from the microphone." \
+    -string "Records your callouts, and the sound of the clips you film, from the microphone." \
+    "$APP_PATH/Contents/Info.plist"
+# The same for the camera: Record a clip on the Video tab (PAD-2602).
+plutil -replace NSCameraUsageDescription \
+    -string "Records clips from the camera to use as videos on your machine." \
     "$APP_PATH/Contents/Info.plist"
 
 # --- Ad-hoc code signing so macOS doesn't flag the app as "damaged" ------

@@ -545,6 +545,10 @@ class ExtractTab(TabService):
         self._schedule_stats()
 
     def _on_output_changed(self):
+        # PAD-2606: the Extract button first. Opening the project on every other tab takes a moment, and until then the
+        # button said "Choose an output folder first." beside the folder just picked.
+        if self.mfr is not None:
+            self.set(block_reason=self._block_reason())
         # the shared assets folder every other tab reads follows this box
         self._mirror("write_assets_var", self.extract_output_var.get())
         self._refresh_gate()

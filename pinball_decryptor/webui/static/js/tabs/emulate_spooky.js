@@ -31,7 +31,7 @@ export default function EmulateSpooky() {
   const stopish = up || !!s.starting;
   const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
   const footer = html`
-    <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
+    <${Button} kind=${goKind} guide="emu-start" size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call("emulate_spooky.toggle")}>${s.go_label || "Start"}<//>
     ${up && !s.pinheck ? html`<${Button} icon="external" title=${s.switches_tip}
       onClick=${() => call("emulate_spooky.switches")}>Playfield window<//>` : null}
@@ -44,7 +44,7 @@ export default function EmulateSpooky() {
         <${Card} title="Game" cls="emu-src"
           extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
           <label class="small">Update file</label>
-          <${PathField} ns="emulate_spooky" k="file" value=${s.file} title=${s.file_tip} history=${hist}
+          <${PathField} guide="emu-card" ns="emulate_spooky" k="file" value=${s.file} title=${s.file_tip} history=${hist}
             placeholder="v2026.09.15.11.beetlejuice, code_UM.pkg, Jetsons_Code.zip… - or a build from Write" onBrowse=${() => call("emulate_spooky.browse")}
             extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call("emulate_spooky.open_cache")}
               title="Shows and manages what the emulator keeps in the app's Linux: each game unpacked from its update file. Deleting frees the space now; it is unpacked again on the next Start.">Cache…<//>`} />

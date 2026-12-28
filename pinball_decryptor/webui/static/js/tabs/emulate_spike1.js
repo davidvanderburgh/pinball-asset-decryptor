@@ -363,11 +363,11 @@ export default function EmulateSpike1() {
       <div class="stack emu-col">
         <${Card} title="Card image (extracted once, then kept)" cls="emu-src"
           footer=${html`
-            <${Button} kind=${goKind} size="big" icon=${up ? "stop" : "play"} busy=${s.go_busy}
+            <${Button} kind=${goKind} guide="emu-start" size="big" icon=${up ? "stop" : "play"} busy=${s.go_busy}
               disabled=${!s.go_enabled} onClick=${() => c("toggle")}>${s.go_label || "Start emulator"}<//>
             <span class="emu-sp"></span>
             <${VolumeControl} ns=${NS} s=${s} />`}>
-          <${PathField} ns=${NS} k="card" value=${s.card} title=${tips.card} history=${hist}
+          <${PathField} guide="emu-card" ns=${NS} k="card" value=${s.card} title=${tips.card} history=${hist}
             placeholder="A Spike 1 game card image (.img/.raw/.vhd/.iso)"
             onBrowse=${() => c("browse")}
             extra=${html`<${Button} kind="ghost" onClick=${() => c("cache_open")}>Cache…<//>`} />

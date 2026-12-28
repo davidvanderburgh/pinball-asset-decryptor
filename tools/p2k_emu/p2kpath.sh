@@ -30,6 +30,7 @@ p2k_title() {           # <rfm|swe1>
         *) echo "Pinball 2000" ;;
     esac
 }
+p2k_has_flash() { ls "$1"/*/28f800.rom >/dev/null 2>&1; }      # <build>
 p2k_game_pid() { cat "$P2K_RIG/game.pid" 2>/dev/null; }
 p2k_game_alive() {
     local p; p=$(p2k_game_pid)

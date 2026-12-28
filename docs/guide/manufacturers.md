@@ -756,6 +756,9 @@ U100 to U107, U109, U110 and the 28F800. The zip Write made works too.
   [Encore](https://github.com/ThomazPom/Encore-Pinball2000) (about 3 MB) from
   its own page. PAD does not include it.
 - **Playing:** the keys are listed on the tab. A game controller works too.
+- **No sound:** the game plays in silence when the zip has no 28F800. Some
+  shared chip sets leave it out. Add the chip's 1 MB file, or the file ending
+  in `_sf.rom` from a game update.
 - **Dump size:** U100 to U107 hold 8 MB each. A 4 MB dump is only the first
   half: read the chip again as a 64 Mbit chip.
 - **Game version:** the emulator plays the game that is in the chips. To play a

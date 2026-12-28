@@ -28,6 +28,10 @@ NOT_THIS_RIG = 4
 NOT_WHOLE = ("The emulator needs the whole machine's chips in one zip: U100 and "
              "U101 (the game), and U109 and U110 (the sounds). This file does "
              "not have them all.")
+NO_FLASH = ("This game plays without sound: its zip has no copy of the sound "
+            "board's 28F800 chip. Add the chip's 1 MB file to the zip to hear "
+            "the game. The file ending in _sf.rom from a game update works "
+            "too.")
 #: watch.sh's exit codes that mean something a user can act on.
 EXIT_TEXT = {
     3: "There is not enough free space in the app's Linux for this game (it "
@@ -85,6 +89,26 @@ def nearly(path):
 
 def note_for(_name):
     return ""
+
+
+_flash_seen = {}
+
+
+def flash_note(path, info=None):
+    """The note for a machine without its sound flash: the running game's, by
+    its status, else the picked file's.  The tab asks every few seconds, so a
+    file is read once."""
+    if (info or {}).get("running") == "1":
+        return NO_FLASH if info.get("flash") == "0" else ""
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return ""
+    key = (path, st.st_size, st.st_mtime_ns)
+    if key not in _flash_seen:
+        _flash_seen.clear()
+        _flash_seen[key] = os.path.isfile(path) and machine.no_flash(path)
+    return NO_FLASH if _flash_seen[key] else ""
 
 
 def exit_text(rc):

@@ -29,6 +29,8 @@ bash "$HERE/prepare.sh" "$SRC" | tee "$PREP"; rc=${PIPESTATUS[0]}
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 5
 
+p2k_has_flash "$BUILD" || echo "note: no sound flash (28F800) with these chips - the game plays without sound"
+
 echo "== Game =="
 ARGS=()
 [ "$(rigboard_visible)" = 1 ] && ARGS+=(--visible)

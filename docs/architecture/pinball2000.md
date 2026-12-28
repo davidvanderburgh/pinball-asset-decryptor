@@ -52,6 +52,8 @@ A damaged pair of Revenge From Mars dumps (CRC32 `a20b2abb`, `095abec9`) goes ar
 
 A game update is a set of files named `pin2000_<50069 or 50070>_<version>_<part>.rom`. `chips.game_update` finds the newest whole one (`bootdata`, `im_flsh0`, `game`, `symbols`). Its `sf` part is a sound flash, used instead of an older one in the same zip.
 
+The sound board's DSP boots from the flash. Without it the game runs and is silent, and the emulator only writes a warning. The set the Nucore emulator used (`swe1_14f`) has no flash: its `swe1_14f.cpu` is an update's four program parts, without `sf`. `machine.no_flash` spots such a set, and the tab says so.
+
 `machine.cut_text` names game chips (U100 to U107) that were read as half their size.
 
 `tools/p2k_emu` runs a whole machine from its chip dumps in the app's Linux. Its [README](../../tools/p2k_emu/README.md) says how. The Emulate tab is `webui/tabs/emulate_pinball2000.py`.

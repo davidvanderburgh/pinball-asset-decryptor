@@ -833,6 +833,11 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         else:
             self._footer_now("idle")
 
+    def _title_note(self, name, info):
+        """What to know about the running game, else about the picked one."""
+        return self.core.note_for(name if info.get("running") == "1"
+                                  else self.core.title_of(self.file_path()))
+
     def _apply(self, info):
         self._info = info
         was_up = self._last_up
@@ -883,8 +888,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                   note="" if self.core.can_run() else self.get("note"),
                   up=up, ready=ready, game=name if up else "",
                   slots_enabled=self._slots_ok(),
-                  title_note=self.core.note_for(
-                      name if up else self.core.title_of(self.file_path())))
+                  title_note=self._title_note(name, info))
         if self.core.can_run() and not kw["slots_enabled"]:
             kw["slots_sum"] = NO_STATES_MAC if self.core.in_box() else NO_STATES_PF
         if not self._busy:

@@ -62,7 +62,7 @@ The last row is how much of what could apply each platform has.
 | Remote buttons | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Shots light up on the playfield |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
+| Shots light up on the playfield | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Room lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Room on the card checked before a build starts | · |  | · |  | · |  |  | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Machine health | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -185,7 +185,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 91% | 27% | 75% | 14% | 92% | 92% | 60% | 92% | 14% | 92% | 99% | 100% | 67% | 97% | 14% | 72% | 33% |
+| **Share of what applies** | 92% | 91% | 27% | 75% | 14% | 92% | 92% | 61% | 92% | 14% | 92% | 99% | 100% | 68% | 97% | 14% | 72% | 33% |
 
 Why a cell is · (can't apply there):
 

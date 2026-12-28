@@ -187,6 +187,12 @@ def test_predator_always_boots():
     assert off < box.index("warm open")
 
 
+def test_what_a_godot_game_loads_in_its_box_is_the_boxs_own_copy():
+    """LD_PRELOAD splits at spaces: the app's own folder may have some, the box never does."""
+    lib = _text("tools", "xbox_emu", "boxlib.sh")
+    assert "PACK_PRE=$PAD_BOX/pad/tools/xbox_emu/boxgodot.so:" in lib
+
+
 def test_the_scripts_have_linux_line_ends():
     for name in ("box.sh", "boxload.sh", "boxsave.sh", "boxinit.sh", "boxlib.sh", "boxwarm.py"):
         with open(os.path.join(REPO, "tools", "xbox_emu", name), "rb") as f:
@@ -239,4 +245,6 @@ def test_the_help_and_the_tooltip_say_it():
     for tab in ("AP", "BoF", "DP", "PB", "Pedretti", "Spooky"):
         heads = [s[0] for s in help_content.HELP_CONTENT["Emulate " + tab]]
         assert heads[heads.index("Save states") + 1] == "Faster starts after an edit"
+    pb = dict((h, b) for h, b, *_ in help_content.HELP_CONTENT["Emulate PB"])["Faster starts after an edit"]
+    assert "Predator always boots" in " ".join(pb)
     assert not re.search(r"\bcriu\b|PAD_WARM", SAVES_TIP + help_content._BOX_WARM)

@@ -6584,5 +6584,7 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
                 if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
     HELP_CONTENT[_key].insert(_at, ("Save states", [_BOX_SAVES, _note]))
-    HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", [
-        _BOX_WARM_PEDRETTI if _key == "Emulate Pedretti" else _BOX_WARM]))
+    _warm = [_BOX_WARM_PEDRETTI if _key == "Emulate Pedretti" else _BOX_WARM]
+    if _key == "Emulate PB":
+        _warm.append("- Predator always boots. That is quicker for it.")
+    HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))

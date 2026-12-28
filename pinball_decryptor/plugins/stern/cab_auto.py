@@ -67,6 +67,14 @@ def _samples(path, max_seconds=900):
     return a, int(round(n * 1000.0 / rate)), rate / step
 
 
+def _peak_top(y0, y1, y2):
+    """How far the top of the parabola through three neighbours is from the middle one, half a step at most. Only a real
+    peak has one: on a slope (the highest value at a window's edge) it is anywhere, beats away (PAD-2625: Led Zeppelin's
+    Rock and Roll had a beat 13 s after the next one)."""
+    den = y0 - 2 * y1 + y2
+    return 0.5 * (y0 - y2) / den if den and y1 >= y0 and y1 >= y2 else 0.0
+
+
 def analyse(path):
     """``{bpm, beat_ms, beats: [ms], bars: [ms], level: [0..1 per bar], sections: [{start, end, kind, drop}],
     length_ms}`` of the song in *path*."""
@@ -100,9 +108,7 @@ def analyse(path):
     # refine to a fraction of a frame (the parabola through the peak)
     i = lag
     if 1 <= i < len(ac) - 1:
-        a0, a1, a2 = ac[i - 1], ac[i], ac[i + 1]
-        den = a0 - 2 * a1 + a2
-        lagf = i + (0.5 * (a0 - a2) / den if den else 0.0)
+        lagf = i + _peak_top(ac[i - 1], ac[i], ac[i + 1])
     else:
         lagf = float(i)
     period = float(lagf)                         # frames a beat
@@ -114,9 +120,7 @@ def analyse(path):
             break
         j = c - w + int(np.argmax(ac[c - w:c + w + 1]))
         if 1 <= j < len(ac) - 1:
-            a0, a1, a2 = ac[j - 1], ac[j], ac[j + 1]
-            den = a0 - 2 * a1 + a2
-            jf = j + (0.5 * (a0 - a2) / den if den else 0.0)
+            jf = j + _peak_top(ac[j - 1], ac[j], ac[j + 1])
         else:
             jf = float(j)
         period = jf / mult
@@ -141,9 +145,7 @@ def analyse(path):
                 continue
             j = a + int(np.argmax(onset[a:b]))
             if 1 <= j < n - 1:                          # its sub-frame peak
-                y0, y1, y2 = onset[j - 1], onset[j], onset[j + 1]
-                den = y0 - 2 * y1 + y2
-                jf = j + (0.5 * (y0 - y2) / den if den else 0.0)
+                jf = j + _peak_top(onset[j - 1], onset[j], onset[j + 1])
             else:
                 jf = float(j)
             out.append((jf, float(onset[j])))

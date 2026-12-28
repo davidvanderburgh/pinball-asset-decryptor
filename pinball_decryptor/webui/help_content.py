@@ -5451,6 +5451,18 @@ PREVIEW_HELP = {
              "- Click a folder to fold its modes away. Its **...** button renames it, changes "
              "its modes or removes it. Removing a folder keeps its modes.\n"
              "- Folders only sort the list. The order the modes go on the card does not change."),
+            ("A mode from a sentence", [
+                "In **New mode > Blocks**, type what the mode should do and press **Write it**. You get a normal "
+                "Blocks mode, ready to change by hand.\n\n"
+                "- Say what starts it, what scores, how much and for how long: \"a 30 second hurry-up on the left "
+                "ramp worth 5 million\". English only.\n"
+                "- It can do points, hurry-ups, shots in order, ball saves, extra time, multiballs, words on screen, "
+                "light shows and the shaker, where the game has them.\n"
+                "- If a part cannot be done, it says which part and makes nothing. Change the sentence and try "
+                "again.\n"
+                "- Read the blocks before you put the mode on a card, and play it with **Try it**.\n"
+                "- The first time, it downloads the writer (about 4 GB, once). After that it works without the "
+                "internet, and your words never leave this PC. It needs 8 GB of memory."]),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "
                 "shots, built from blocks instead of the form or C.",

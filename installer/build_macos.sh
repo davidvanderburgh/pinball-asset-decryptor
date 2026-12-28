@@ -395,6 +395,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.cgc.video_modes" \
     --hidden-import "pinball_decryptor.core.video_mode.dots" \
     --hidden-import "pinball_decryptor.plugins.stern.blocks_sim" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_from_words" \
     --hidden-import "pinball_decryptor.plugins.stern.rules_sheet" \
     --hidden-import "pinball_decryptor.core.pdf_sheet" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_assets" \

@@ -11,7 +11,7 @@
 // its second step. Python makes the mode (modes.new / example / new_blocks_mode /
 // new_code_mode / blocks_example); this only asks.
 
-import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, Seg, tip, cx, call, mediaUrl } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, Progress, Seg, tip, cx, call, mediaUrl } from "../core/ui.js";
 
 // The three ways, in the order they are offered. level: how much it asks of a person (1-3).
 export const KINDS = [
@@ -155,9 +155,40 @@ function BlocksExamples({ s, onExample }) {
   </div>`;
 }
 
+// PAD-2607: say what the mode should do, and the app writes it in blocks (modes.words_start). It makes a mode only
+// when it could do all of the sentence; otherwise it says what is missing and the sentence stays for changing.
+function WordsBox({ w, name }) {
+  const [text, setText] = useState("");
+  if (!w || !w.offered) return null;
+  const busy = w.state === "work";
+  const go = () => { if (text.trim() && !busy) call("modes.words_start", text, name.trim()); };
+  return html`<div class="stack nmw-words">
+    <label class="nmw-sub" for="nmw-words">Or say what it should do</label>
+    ${w.blocked ? html`<${Note} kind="warn">${w.blocked}<//>` : html`
+      <textarea id="nmw-words" class="nmw-brief" rows="2" value=${text} disabled=${busy}
+        placeholder="A 30 second hurry-up on the left ramp worth 5 million"
+        onInput=${(e) => setText(e.currentTarget.value)}
+        onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); go(); } }}></textarea>
+      <div class="nmw-words-row">
+        ${busy ? html`<${Button} onClick=${() => call("modes.words_cancel")}>Stop<//><span class="small muted">${w.said}</span>`
+          : html`<${Button} icon="edit" disabled=${!text.trim()} onClick=${go}
+                ...${tip("Makes a blocks mode that does what you wrote. If it can't do part of it, it makes nothing and says which part.")}>Write it<//>
+              <span class="small muted">${w.size ? "The first time, this downloads a " + w.size + " language model (Qwen3-4B, Apache 2.0). It runs on this PC."
+                : "Name the shots, points and seconds. It runs on this PC and takes up to a minute."}</span>`}
+      </div>
+      ${busy && w.pct ? html`<${Progress} pct=${w.pct} />` : null}
+      ${busy && w.lines ? html`<pre class="nmw-lines">${w.lines}</pre>` : null}
+      ${w.state === "missing" ? html`<div class="nmw-missing"><${Note} kind="warn">
+          <div>No mode was made.</div>${w.missing.map((m) => html`<div>${m}</div>`)}<//></div>` : null}
+      ${w.state === "made" ? html`<div class="nmw-made"><${Note} kind="ok">
+          <div>${w.name} is made.</div>${w.notes.map((m) => html`<div>${m}</div>`)}<//></div>` : null}`}
+  </div>`;
+}
+
 function BlocksStep({ s, name, setName, onExample }) {
   return html`<div class="nmw-step">
     <${NameField} id="nmw-blocks-name" name=${name} setName=${setName} />
+    <${WordsBox} w=${s.words} name=${name} />
     <div class="nmw-how">
       <div class="nmw-how-row"><span class="nmw-num">1</span><span>It starts as a small working mode on this card's shots: a shot starts it, every shot scores.</span></div>
       <div class="nmw-how-row"><span class="nmw-num">2</span><span>Drag blocks from the left into its rules: when something happens, do this.</span></div>
@@ -308,7 +339,8 @@ function FormStep({ s, onBlank, onExample }) {
 }
 
 // The wizard. start: a way's key to open at its second step, or "" for the tiles.
-export function NewModeWizard({ s, start = "", onClose }) {
+export function NewModeWizard({ s, start = "", onClose: close }) {
+  const onClose = () => { if ((s.words || {}).state === "work") call("modes.words_cancel"); close(); };
   const [kind, setKind] = useState(start || "");
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
@@ -320,8 +352,11 @@ export function NewModeWizard({ s, start = "", onClose }) {
   const starterTitle = (starters.find((x) => x.id === pickedStarter) || {}).title || "";
   const [look, setLook] = useStarterLook(starters);
   const k = KIND[kind];
+  const words = (kind === "blocks" && s.words) || {};
+  useEffect(() => { if (kind === "blocks") call("modes.words_open"); }, [kind]);
   const named = !!name.trim() || (kind === "video" && !!starterTitle);
   const make = async (agent) => {
+    if (words.state === "work" || words.state === "made") return;
     if (kind === "blocks" && named) { call("modes.new_blocks_mode", name.trim()); onClose(); return; }
     if (kind === "video" && named) { call("modes.new_video_mode", name.trim() || starterTitle, pickedStarter || null, look); onClose(); return; }
     if (kind !== "c" || !named) return;
@@ -332,12 +367,13 @@ export function NewModeWizard({ s, start = "", onClose }) {
     }
     onClose();
   };
-  const back = html`<${Button} kind="ghost" icon="left" onClick=${() => { setKind(""); setCopied(""); }}>Back<//>`;
+  const back = html`<${Button} kind="ghost" icon="left" onClick=${() => { if (words.state === "work") call("modes.words_cancel"); setKind(""); setCopied(""); }}>Back<//>`;
   const limits = html`<button type="button" class="modes-doc-link small" ...${tip("Opens the Tips for this tab")}
       onClick=${() => call("modes.open_limits_doc")}>What a mode can and can't do</button>`;
   const footer = !k ? html`${limits}<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
+    : words.state === "made" ? html`<span class="grow"></span><${Button} kind="primary" icon="blocks" onClick=${onClose}>Show its blocks<//>`
     : kind === "blocks" ? html`${back}<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>
-        <${Button} kind="primary" icon="blocks" disabled=${!named} onClick=${() => make(false)}>Make it<//>`
+        <${Button} kind="primary" icon="blocks" disabled=${!named || words.state === "work"} onClick=${() => make(false)}>Make it<//>`
     : kind === "video" ? html`${back}<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>
         <${Button} kind="primary" icon="play" disabled=${!named} onClick=${() => make(false)}>Make it<//>`
     : kind === "c" ? html`${back}<span class="grow"></span>${copied ? html`<span class="small warn-ink">${copied}</span>` : null}

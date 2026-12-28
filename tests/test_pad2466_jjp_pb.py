@@ -44,8 +44,8 @@ def test_the_list_reader_is_the_spike_runtimes_own():
 
 def test_every_build_knows_the_new_files():
     from pinball_decryptor.plugins.jjp import custom_modes
-    src = _text(custom_modes.__file__)
-    assert '"pad_photos.h"' in src and '"jjp_photos.c"' in src
+    names = {os.path.basename(p) for p in custom_modes.runtime_sources()}
+    assert {"pad_photos.h", "jjp_photos.c"} <= names
     build = _text(os.path.join(ROOT, "tools", "padvm", "build.py"))
     assert "pad_photos.h" in build and "pb_photos.h" in build
 
@@ -437,6 +437,7 @@ static unsigned phj_told[FEED_PLAYERS + 1];
 static struct { unsigned games; long long scores[FEED_PLAYERS + 1]; } feed = { 3, { 0, 1000, 2000, 0, 0 } };
 static long long (*feed_score_get)(int);
 static void ph_high(int p, const char *n, long long s, unsigned g) { printf("%%d %%s %%lld %%u;", p, n, s, g); }
+static void ini_typed(int p, const char *n) { (void)p; (void)n; }       /* PAD-2645 */
 %s
 static int here;
 static unsigned long long place[2] = { 2000, 77 };

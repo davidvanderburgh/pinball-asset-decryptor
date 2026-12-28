@@ -27,6 +27,11 @@ LIVE_TIP = ("While a game is played, the machine also posts each thing that happ
             "the game's end. Each carries every score, who is up and their ball, so a stream overlay or a second "
             "screen shows the game live. The machine never waits for your server: what it does not take straight "
             "away is dropped. Off by default.")
+INITIALS_LABEL = "Ask players for their initials"          # PAD-2645
+INITIALS_TIP = ("After each game the screen asks \"Send scores?\". On Yes, each player types three initials with the "
+                "flipper buttons and Start, and they are sent with their score. On No, or with no answer in 20 seconds, "
+                "the game's scores are not sent. The CUSTOM CODE page of the service menu gets an Off / On row for it, "
+                "Score Feed Initials (On by default). Off: every game's scores are sent without asking.")
 #: the live events a JJP game sends (jjp_feed.c), in Stern's names
 LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "ball_end", "game_end")
 
@@ -43,6 +48,7 @@ def _version(label, port):
 _F = _MF.ModeFolderFeed(_mk, _version)
 cfg_path, _read, load, live_on, wanted = _F.cfg_path, _F.read, _F.load, _F.live_on, _F.wanted
 cfg_text, _write, save, save_live = _F.cfg_text, _F.write, _F.save, _F.save_live
+initials_on, save_initials = _F.initials_on, _F.save_initials          # PAD-2645
 online_load, online_save, online_wanted, online_counts = (_F.online_load, _F.online_save, _F.online_wanted,
                                                           _F.online_counts)   # PAD-2137
 
@@ -107,6 +113,30 @@ LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tr
                "holds the game; seq shows the gap. A post without \"event\" is the game's report.")
 
 
-def contract(url=""):
-    """The Network tab's API contract for a JJP game's feed (Stern's shape, :func:`..stern.score_feed.contract`)."""
-    return _MF.contract(url, SAMPLE, FIELDS, LIVE_SAMPLE, LIVE_FIELDS, LIVE_EVENTS_TEXT, LIVE_ANSWER)
+#: PAD-2645, with the players asked: one report a player goes before the game's own, which has their initials
+NAMES_FIELD = ("names", "array of strings", "each player's initials, player 1 first, \"\" for a player who typed none. "
+               "Left out when nobody typed any")
+PLAYER_SAMPLE = dict(SAMPLE, event="player_score", player=1, score=SAMPLE["scores"][0], initials="JIM")
+PLAYER_SAMPLE.pop("names")
+PLAYER_FIELDS = (
+    ("event", "string", 'always "player_score": the game\'s own report has no event'),
+    ("player", "integer", "which player, 1 to 4"),
+    ("score", "integer", "that player's final score"),
+    ("initials", "string", 'up to three letters, digits or spaces, or the name they typed for a high score; "" when '
+     "they typed none"),
+    ("(the rest)", "", "the same as in the game's own report"),
+)
+PLAYER_EVENTS = (("player_score", "Each player finished their initials, player 1 first. The game's own report follows the "
+                                  "last one."),)
+
+
+def contract(url="", initials=False):
+    """The Network tab's API contract for a JJP game's feed (Stern's shape, :func:`..stern.score_feed.contract`); with
+    *initials* the report of each player beside it (``players``)."""
+    if not initials:
+        return _MF.contract(url, SAMPLE, FIELDS, LIVE_SAMPLE, LIVE_FIELDS, LIVE_EVENTS_TEXT, LIVE_ANSWER)
+    game = dict(SAMPLE, names=["JIM", "BEA"])
+    fields = tuple(NAMES_FIELD if f[0] == "names" else f for f in FIELDS)
+    each = _MF.contract(url, game, fields, PLAYER_SAMPLE, PLAYER_FIELDS, PLAYER_EVENTS, ANSWER)["live"]
+    return dict(_MF.contract(url, game, fields, LIVE_SAMPLE, LIVE_FIELDS, LIVE_EVENTS_TEXT, LIVE_ANSWER),
+                players=dict(each, title="Before it: one post per player"))

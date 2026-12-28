@@ -38,6 +38,7 @@ function FeedContract({ c }) {
           <td class="muted">${f.type}</td><td>${f.what}</td></tr>`)}</tbody></table>
       <div class="lbl">Your server's answer</div>
       <p class="small">${c.answer}</p>
+      ${c.players ? html`<${LiveContract} c=${c.players} />` : null}
       ${c.live ? html`<${LiveContract} c=${c.live} />` : null}
     </div>` : null}
   </div>`;
@@ -104,9 +105,10 @@ function ScoreFeed({ s, n }) {
     <${Said} text=${s.feed_note} kind=${s.feed_note_kind} />
     ${s.feed_on && s.feed_serial ? html`<div class="row"><${Button} work title=${s.feed_relay_tip}
       disabled=${s.feed_note_kind === "err"} onClick=${() => call("modes.save_score_relay")}>Save the relay program…<//>
-      <span class="small muted">For the board or computer beside the machine, with the wiring in its README</span></div>
-      <${Check} checked=${s.feed_initials} wrap label=${s.feed_initials_label} title=${s.feed_initials_tip}
-        onChange=${(v) => call("modes.set_score_feed_initials", v)} />` : null}
+      <span class="small muted">For the board or computer beside the machine, with the wiring in its README</span></div>` : null}
+    ${s.feed_on && s.feed_initials_label ? html`<${Check} checked=${s.feed_initials} wrap
+      label=${s.feed_initials_label} title=${s.feed_initials_tip}
+      onChange=${(v) => call("modes.set_score_feed_initials", v)} />` : null}
     ${s.feed_on && !s.feed_serial ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />

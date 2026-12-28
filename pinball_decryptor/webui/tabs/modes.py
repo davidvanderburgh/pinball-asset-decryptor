@@ -2351,9 +2351,13 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             says = getattr(JF, "note", None)                # Barrels of Fun: each title has its own way there
             note, kind = (bad, "err") if bad else (says(label) if says else JF.NOTE, "")
         live = JF.live_on(label)
+        asks = hasattr(JF, "initials_on")                   # PAD-2645: Jersey Jack's runtime can ask the players
+        initials = asks and JF.initials_on(label)
         self.set(feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
-                 feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url),
+                 feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url, True) if initials else JF.contract(url),
+                 feed_initials=initials, feed_initials_label=JF.INITIALS_LABEL if asks else "",
+                 feed_initials_tip=JF.INITIALS_TIP if asks else "",
                  feed_live=live, feed_live_label=JF.LIVE_LABEL, feed_live_tip=JF.LIVE_TIP,
                  feed_live_note=JF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=JF.OVERLAY_TIP)
@@ -2442,8 +2446,18 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     @rpc
     def set_score_feed_initials(self, on):
-        """PAD-2645: tick or untick "Ask players for their initials" (Spike 1)."""
+        """PAD-2645: tick or untick "Ask players for their initials" (Spike 1 and Jersey Jack)."""
         from ...core import history_log
+        tf = self._title_feed()                              # a JJP game's, kept with its modes
+        if tf:
+            _JF, label = tf
+            if not hasattr(_JF, "save_initials") or _JF.title_refusal(label):
+                return False
+            _JF.save_initials(label, bool(on))
+            self._say("score feed: %s" % ("players are asked for their initials after each game" if on
+                                          else "scores are sent without asking"))
+            self._title_feed_changed(label)
+            return True
         _SF, project = self._project_feed(), self.project()
         if not project or not hasattr(_SF, "save_initials"):
             return False

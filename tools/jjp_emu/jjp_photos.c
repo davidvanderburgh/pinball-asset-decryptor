@@ -28,6 +28,7 @@ static void phj_store(void *o, int p, const char *ini)
         int at = p >= 1 && p <= FEED_PLAYERS ? phj_t[i].winner(o, p) : -1;
         snprintf(name, sizeof name, "%s", ini ? ini : "");
         phj_t[i].store(o, p, ini);
+        ini_typed(p, name);                              /* PAD-2645: not asked for initials again */
         if (at < 0 || at > 63) return;
         long long sc = (long long)phj_t[i].score(o, at);
         if (sc <= 0 || phj_told[p] == feed.games || !feed.games) return;
@@ -97,7 +98,7 @@ static void phj_install(void)
     if (!ini_active) ini_active = (int (*)(void))sym("_Z26jjpe_enter_initials_activev");
     if (!btn_l) btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
     if (!btn_r) btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
-    int n = phj_tables();
+    int n = phj_nt ? phj_nt : phj_tables();              /* PAD-2645: read already when the players are asked */
     if (phj_st == -1) phj_st = feed.in_game ? -2 : state_get();
     hook_add("HookAttractModeStart_", (void *)phj_hk_attract, "pad photos attract");
     hook_add("HookDiagStart_", (void *)phj_hk_diag, "pad photos diag");
@@ -114,7 +115,7 @@ static int phj_attract(long t)
 {
     int st = state_get();
     if (phj_hook_at && phj_st == -1 && t - phj_hook_at >= 500) phj_st = st;
-    return !feed.in_game && !gt_open && phj_st >= 0 && st == phj_st && (phj_hook_at || !(ball_flag && ball_flag()))
+    return !feed.in_game && !gt_open && !ini_open && phj_st >= 0 && st == phj_st && (phj_hook_at || !(ball_flag && ball_flag()))
            && !(ini_active && (ini_active() & 0xff));
 }
 

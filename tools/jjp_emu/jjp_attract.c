@@ -78,7 +78,7 @@ static void at_style(const pm_t *base) { at_font = base->font_title; at_rgba = b
 /* the game's attract, as the game type menu and the score table read it; not its initials entry */
 static int at_attract(void)
 {
-    if (!state_get || attract_st < 0) return 0;
+    if (!state_get || attract_st < 0 || ini_open) return 0;     /* PAD-2645: the players are asked for their initials */
     return state_get() == attract_st && (attract_hooked || !(ball_flag && ball_flag()))
            && !(ini_active && (ini_active() & 0xff));
 }

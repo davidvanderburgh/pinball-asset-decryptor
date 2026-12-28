@@ -66,7 +66,8 @@ def test_the_show_engine_and_the_editor_agree_on_their_numbers():
     got = [w.lower() for w in re.findall(r"\bBS_([A-Z_]+)", h[h.index("enum"):h.index("}", h.index("enum"))])]
     long = {"chase_ring": "chase", "fade_out": "fade"}               # the C names of two of them
     assert [long.get(w, w) for w in got] == list(J.FX_ORDER) + ["count"]
-    assert "blkshow.h" in _read("pinball_decryptor", "plugins", "jjp", "custom_modes.py")
+    from pinball_decryptor.plugins.jjp import custom_modes as JC
+    assert "blkshow.h" in [os.path.basename(p) for p in JC.runtime_sources()]
 
 
 def test_lamp_places_are_the_ones_on_the_playfield():

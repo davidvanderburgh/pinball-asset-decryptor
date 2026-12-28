@@ -2063,6 +2063,18 @@ HELP_CONTENT = {
             "turn on the **TV and stream** page.",
         ]),
         # PAD-2575
+        ("Initials with each score on Jersey Jack", [
+            "Tick **Ask players for their initials** under **Score feed** to let players decide what is sent. After each "
+            "game the screen asks **Send scores?**.\n\n"
+            "- **To answer:** the flipper buttons pick Yes or No, and Start confirms.\n"
+            "- **Yes:** each player types three initials the same way, player 1 first. A name typed for the game's own "
+            "high score is used again.\n"
+            "- **No, or no answer in 20 seconds:** the game's scores are not sent.\n"
+            "- **To stop it asking:** set **Score Feed Initials** to Off on the **CUSTOM CODE** page of the service menu. "
+            "Every game's scores are then sent.\n\n"
+            "With **Also during the game** ticked, the live scores are sent while the game is played, whatever the players "
+            "answer. In an online co-op campaign, scores are sent without asking.",
+        ]),
         ("Score feed on Stern Spike 1", [
             "A Spike 1 machine has no networking, so a Wi-Fi stick or a network adapter does not work in it. The score "
             "feed goes out of a USB serial adapter instead. A small board or a computer beside the machine posts the "

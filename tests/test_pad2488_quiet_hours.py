@@ -390,5 +390,5 @@ def test_labyrinth_has_its_own_volume_scale():
 
 
 def test_a_changed_quiet_hours_file_rebuilds_the_jjp_runtime():
-    with open(os.path.join(ROOT, "pinball_decryptor", "plugins", "jjp", "custom_modes.py"), encoding="utf-8") as f:
-        assert '"jjp_quiet.c"' in f.read()
+    from pinball_decryptor.plugins.jjp import custom_modes
+    assert "jjp_quiet.c" in [os.path.basename(p) for p in custom_modes.runtime_sources()]

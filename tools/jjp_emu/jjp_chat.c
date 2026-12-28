@@ -199,7 +199,7 @@ static void jct_frame(void)
     if (!jct_wants_lamps()) return;
     if (jct.dark && !any_ours_running()) jct_paint();        /* the game lights lamps of its own in between */
     chat_look(&jct.look);
-    if ((!jct.look.up && cg.a <= 0) || gt_open || !gx_begin()) return;
+    if ((!jct.look.up && cg.a <= 0) || gt_open || ini_open || !gx_begin()) return;
     jct_sx = gx.W / 1360.0f; jct_sy = gx.H / 768.0f;
     chat_panel(&jct.look, &jct_pen);
     gx_end();

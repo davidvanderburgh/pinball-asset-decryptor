@@ -485,6 +485,7 @@ static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const cha
 /* PAD-2136: the owner's photos, clips and text cards in attract (jjp_attract.c) */
 static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
 static int at_champions, at_cur;
+static int ini_open; static int ini_frame(void); static void ini_draw(void), ini_install(void), ini_rows(void), ini_typed(int p, const char *name);   /* PAD-2645: jjp_initials.c */
 static int phj_up; static int phj_frame(void); static void phj_draw(void), phj_install(void);   /* PAD-2466: jjp_photos.c */
 static int hc_player(void);                                    /* PAD-2130: the player up, getter looked up */
 static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
@@ -7521,7 +7522,7 @@ static void menu_frame(void)
     /* game_flow_get_ball_in_play is the ball number, and the game leaves its last one there after a game
      * (Godfather 02.03, PAD-1992): it says "no ball" only before the first game.  The state the game's own
      * attract hook ran in is attract; the ball number is only the guard until that hook has run */
-    int attract = attract_st >= 0 && st == attract_st && (attract_hooked || !(ball_flag && ball_flag()));
+    int attract = attract_st >= 0 && st == attract_st && (attract_hooked || !(ball_flag && ball_flag())) && !ini_open;   /* PAD-2645 */
     long t = now_ms();
     int l = btn_l() & 0xff, r = btn_r() & 0xff;
     if (!attract) {
@@ -8040,7 +8041,8 @@ static void ts_frame(void)
     long t = now_ms();
     int st = state_get();
     int attract = attract_st >= 0 && st == attract_st && (attract_hooked || !(ball_flag && ball_flag()))
-               && !(ini_active && (ini_active() & 0xff));       /* the game's own entry goes first */
+               && !(ini_active && (ini_active() & 0xff))       /* the game's own entry goes first */
+               && !ini_open;                                   /* PAD-2645: and the score feed's asking */
     if (!attract && attract_st >= 0 && st == attract_st && ch_game_ended) {
         static long why_at;                  /* attract by its state, but not yet ours: say why, now and then */
         if (t - why_at > 10000) {
@@ -10350,6 +10352,7 @@ void al_flip_display(void)
         vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
         stock_frame();
+        int asks = ini_frame();                   /* PAD-2645: the score feed asks for initials */
         menu_frame();
         phj_frame();                              /* PAD-2466: a photo beside a high score, in attract */
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
@@ -10374,7 +10377,8 @@ void al_flip_display(void)
         hud_in_flip = 0;
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;
-        if (sel_open) sel_draw();                /* PAD-2493 */
+        if (asks) ini_draw();                    /* PAD-2645 */
+        else if (sel_open) sel_draw();           /* PAD-2493 */
         else if (gt_open) draw_menu();
         else if (phj_up) phj_draw();             /* PAD-2466 */
         else if (at_up) at_draw();
@@ -10394,9 +10398,11 @@ void al_flip_display(void)
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
         per_frame();
+        int asks = ini_frame();                  /* PAD-2645 */
         phj_frame();                             /* PAD-2466 */
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
         phj_draw();
+        if (asks) ini_draw();                    /* PAD-2645 */
         nmj_frame();                             /* PAD-2467 */
         if (!our_lb && jct_wants_lamps()) build_lamp_buffer();
         jct_frame();                             /* PAD-2580 */
@@ -10478,6 +10484,7 @@ static void watch_only(void)
         if (pthread_create(&mt, NULL, media_loader, NULL) == 0) pthread_detach(mt);
     }
     at_install();                        /* PAD-2136 */
+    ini_install();                       /* PAD-2645 */
     phj_install();                       /* PAD-2466 */
     jct_install();                       /* PAD-2580 */
 }
@@ -11268,7 +11275,8 @@ static void co_frame(void)
     if (co_hook_at && co_att_st < 0 && t - co_hook_at >= 500) co_att_st = st;
     int att = co_att_st >= 0 ? co_att_st : attract_st;
     int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || co_hook_at || !(ball_flag && ball_flag()))
-               && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
+               && !(ini_active && (ini_active() & 0xff))      /* the game's own initials go first */
+               && !ini_open;                                  /* PAD-2645: and the score feed's */
     if (!attract) { if (co_show) aw_drop(); co_show = 0; return; }
     if (phj_up) return;                        /* PAD-2466: a photo is up: after it */
     if (co_pending) {
@@ -11751,6 +11759,7 @@ static void cc_stock(void)
     ps_rows();                                 /* PAD-2134 */
     sv_rows();                                 /* PAD-2133 */
     ac_rows();                                 /* PAD-2138 */
+    ini_rows();                                /* PAD-2645 */
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
@@ -11878,6 +11887,7 @@ static int feed_hook_ready(const char *hook)
     void **list = hook_list(hook);
     return list && *(int *)((char *)list + 8) == 0x45;
 }
+#define FEED_ASKS                         /* PAD-2645: jjp_initials.c */
 #include "jjp_feed.c"                     /* PAD-2101: the score feed */
 
 /* PAD-2529: a voice of the game's starting: is it one of the sounds that say a jackpot?  The se_ are found once, when
@@ -11900,6 +11910,7 @@ static void jl_voice(void *v)
         if (se_is_loaded((void *)se[i]) && ps_data(*(void **)(se[i] + (uintptr_t)se_sample_off)) == pcm) { jl_jackpot(); return; }
 }
 #include "jjp_photos.c"                   /* PAD-2466: a photo beside a high score, between games */
+#include "jjp_initials.c"                 /* PAD-2645: the score feed asks for the players' initials */
 
 /* ---- PAD-2467: the players' names --------------------------------------------------------------------------
  * pad_names.h says when; here is how a Jersey Jack game shows and speaks one: a strip that slides in from the top of
@@ -12148,6 +12159,7 @@ static void *installer(void *arg)
     at_install();                        /* PAD-2136 */
     ps_attract_install();                /* PAD-2134 */
     ac_install();                      /* PAD-2138 */
+    ini_install();                       /* PAD-2645: after the wrapping, and hs_install's tables */
     phj_install();                       /* PAD-2466: after hs_install's tables */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);

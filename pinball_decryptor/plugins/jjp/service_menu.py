@@ -53,6 +53,7 @@ COMP_HEADING = "COMPETITION"                     # PAD-2131: the Prolonged Compe
 QUIET_HEADING = "QUIET HOURS"                    # PAD-2488: the Quiet Hours row
 #: PAD-2489: the captions' rows, title.cfg captions
 CAPTION_HEADING = "CAPTIONS"
+INITIALS_HEADING = "SCORE FEED"                    # PAD-2645: the Score Feed Initials row
 IDLE_HEADING = "TIMERS"                          # PAD-2164: the Inactivity Pauses Timers row
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
@@ -294,6 +295,16 @@ def music_rows(label):
     return rows
 
 
+def initials_rows(label):
+    """PAD-2645: [the Score Feed Initials row] when the title's score feed asks the players for their initials."""
+    from . import score_feed as JF
+    try:
+        with open(JF.cfg_path(label), encoding="utf-8") as f:
+            return mk().initials_rows(f.read())
+    except OSError:
+        return []
+
+
 def page(label):
     """The CUSTOM CODE page and the editing state of every row: {title, where, sections, modes, max_rows}.
     Each section is {heading, file, rows} (the page's rows, as the machine draws them); *modes* is every mode with
@@ -349,6 +360,10 @@ def page(label):
     if saved:
         sections.append({"heading": SAVED_HEADING, "file": "", "rows": saved})
         total += len(saved)
+    asks = [dict(r, source="level") for r in initials_rows(label)]           # PAD-2645: the Network tab's Score feed
+    if asks:
+        sections.append({"heading": INITIALS_HEADING, "file": "", "rows": asks})
+        total += len(asks)
     for fn in CM.mode_files(label):
         vals = CM.read_mode(label, fn)
         rows, shown = mode_rows(label, fn, vals)

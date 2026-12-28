@@ -32,8 +32,10 @@ def test_the_reader_is_the_spike_runtimes_own():
 
 
 def test_every_build_knows_the_header():
-    for rel in ("tools/cgc_emu/build_feed.py", "tools/padvm/build.py", "pinball_decryptor/plugins/jjp/custom_modes.py"):
+    from pinball_decryptor.plugins.jjp import custom_modes
+    for rel in ("tools/cgc_emu/build_feed.py", "tools/padvm/build.py"):
         assert "pad_names.h" in open(os.path.join(ROOT, rel), encoding="utf-8").read(), rel
+    assert "pad_names.h" in [os.path.basename(p) for p in custom_modes.runtime_sources()]
 
 
 @pytest.fixture(scope="module")

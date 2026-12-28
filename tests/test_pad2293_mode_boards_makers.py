@@ -187,7 +187,7 @@ def test_the_runtimes_note_each_run_and_rebuild_with_the_header():
     jm, pb = _src("tools", "jjp_emu", "jjpmodes.c"), _src("tools", "padvm", "pbmodes.h")
     assert "feed_board_result(m->name, sizeof m->name, m->run_player, m->total, won" in jm and "m->run_player = player_now()" in jm
     assert "feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won" in pb and "m->run_up = up" in pb
-    assert '"mode_board.h"' in _src("pinball_decryptor", "plugins", "jjp", "custom_modes.py") and JC
+    assert "mode_board.h" in [os.path.basename(p) for p in JC.runtime_sources()]
     sys.path.insert(0, os.path.join(ROOT, "tools", "padvm"))
     try:
         import build

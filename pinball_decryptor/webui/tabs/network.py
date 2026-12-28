@@ -24,7 +24,7 @@ from .network_boards import BoardsCard
 from .network_lights import LightsPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
+from ...core import card_extras, live_pages, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -85,7 +85,7 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
-        ('league', 'League night', 'trophy'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
+        ('league', 'League night', 'trophy'), ('live', 'TV and stream', 'tv'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
 #: PAD-2443: what a Send of Stern's own card image does to a machine with changes on it
@@ -437,6 +437,10 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 if not wifi_card.offered(self.mfr):
                     continue
                 row['on'] = bool(self.get('wifi_enabled'))
+            elif key == 'live':                             # PAD-2608: Spike 1 has it too, its relay posts the scores
+                if not live_pages.offered(self.mfr):
+                    continue
+                row.update(on=bool((self.get('live') or {}).get('on')), note='')
             elif not ssh_card.offered(self.mfr):
                 continue
             elif key == 'remote':
@@ -489,7 +493,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         if key != self.get('sub'):
             self._leave_sub()
             self.set(sub=key)
-            if key in ('phone', 'league', 'twitch'):
+            if key in ('phone', 'league', 'live', 'twitch'):
                 self.phone.shown()
         return True
 
@@ -2562,6 +2566,12 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
     def league_do(self, what, *args):
         """One of league_host.DOES: a change to the night, or to the page that shows it."""
         return self.phone.league.do(what, *args)
+
+    # ------------------------------------------------------------------ PAD-2608: TV and stream (webui/live_host.py)
+    @rpc
+    def live_do(self, what, *args):
+        """One of live_host.DOES."""
+        return self.phone.live.do(what, *args)
 
     @rpc
     def configure(self, enabled, public_keys, project):

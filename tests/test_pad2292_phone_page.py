@@ -196,6 +196,12 @@ class Hub:
     def league_on(self):
         return False
 
+    def live_on(self):
+        return False
+
+    def chat_on(self):
+        return False
+
     def score_posted(self, address, doc):
         pass
 

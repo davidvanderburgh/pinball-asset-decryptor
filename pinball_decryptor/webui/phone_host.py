@@ -1,11 +1,11 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
 asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
-the same server, the phone alerts (alerts_host.py) hear the scores from it and the chat votes (twitch_host.py) reach the
-machine through it; it runs while any of the four is on.
+the same server and so are the TV and stream pages (live_host.py), the phone alerts (alerts_host.py) hear the scores from
+it and the chat votes (twitch_host.py) reach the machine through it; it runs while any of the five is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
 :meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
-:meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped` and the ``league_`` ones; everything else runs on the UI loop."""
+:meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped`, the ``league_`` and the ``live_`` ones; everything else runs on the UI loop."""
 
 import base64
 import json
@@ -17,6 +17,7 @@ import time
 from . import compat
 from .alerts_host import AlertsHost
 from .league_host import LeagueHost
+from .live_host import LiveHost
 from .twitch_host import TwitchHost
 from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
@@ -71,7 +72,7 @@ class PhoneHost:
         self.addresses = []
         self.why = ""
         self.firewall, self.can_open, self.opening = "", False, False
-        self._phones = self._screens = 0
+        self._phones = self._screens = self._live_screens = 0
         self._looked = {"address": float("-inf"), "firewall": float("-inf")}
         self._looking = set()
         self._live, self._live_why = None, ""               # the live view the phones are watching
@@ -82,6 +83,7 @@ class PhoneHost:
         self.offers = champion_photos.Offers(self.photos)
         self._thumbs = {}
         self.league = LeagueHost(net, self)
+        self.live = LiveHost(net, self)
         self.alerts = AlertsHost(net, self)
         self.twitch = TwitchHost(net, self)
         self.publish_photos()
@@ -98,7 +100,7 @@ class PhoneHost:
             self.net.log("The Phone page's setting could not be saved: %s" % e, "error")
 
     def serving(self):
-        return self.kept["on"] or self.league.on or self.alerts.on or self.twitch.on
+        return self.kept["on"] or self.league.on or self.live.on or self.alerts.on or self.twitch.on
 
     def turn(self, on):
         self.kept["on"] = bool(on)
@@ -110,7 +112,7 @@ class PhoneHost:
         self.on_or_off()
 
     def on_or_off(self):
-        """One of the two pages, the alerts or the chat votes were turned on or off."""
+        """One of the pages, the alerts or the chat votes were turned on or off."""
         if self.serving():
             self._start()
         else:
@@ -135,7 +137,7 @@ class PhoneHost:
     def close(self):
         server, self.server = self.server, None
         self.end_watching("")
-        self._phones = self._screens = 0
+        self._phones = self._screens = self._live_screens = 0
         self.firewall, self.can_open, self.why = "", False, ""
         if server is not None:
             server.close()
@@ -172,7 +174,7 @@ class PhoneHost:
         return self._drawn[1]
 
     def trouble(self):
-        """Why neither page can be opened and no scores arrive, or ''."""
+        """Why no page can be opened and no scores arrive, or ''."""
         if self.why or not self.server or self.address() or "address" in self._looking:
             return self.why
         return NO_NETWORK
@@ -186,6 +188,7 @@ class PhoneHost:
             parts=self._snap.get("parts") or {}, why=self.trouble(),
             firewall=self.firewall, can_open=self.can_open, opening=self.opening))
         self.league.publish()
+        self.live.publish()
         self.alerts.publish()
         self.twitch.publish()
         if menu:
@@ -214,14 +217,18 @@ class PhoneHost:
             self.addresses = got
         elif what == "firewall" and got is not None and self.server is not None:
             # a phone or a TV that has a page open got through, whatever the rules say
-            self.firewall, self.can_open = got if not self._phones + self._screens else ("", False)
+            self.firewall, self.can_open = got if not self._open_now() else ("", False)
         self.publish()
 
     def shown(self):
-        """The Phone page, League night or Twitch chat in the app opened."""
+        """The Phone page, League night, TV and stream or Twitch chat in the app opened."""
         self._look("address")
-        if self.server is not None and not self._phones + self._screens:
+        if self.server is not None and not self._open_now():
             self._look("firewall")
+
+    def _open_now(self):
+        """How many phones and other screens have one of the pages open."""
+        return self._phones + self._screens + self._live_screens
 
     def let_phones_in(self):
         if self.opening or self.server is None:
@@ -241,23 +248,24 @@ class PhoneHost:
         threading.Thread(target=work, daemon=True, name="pad-phone-firewall").start()
         return True
 
-    def _tick(self, phones, screens):
+    def _tick(self, phones, screens, live_screens=0):
         """Once a second while the server runs."""
         if self.server is None:
             return
         now = time.monotonic()
         self.league.tick()
+        self.live.tick()
         self.alerts.tick()
         self.twitch.tick()
-        if (phones, screens) != (self._phones, self._screens):
-            self._phones, self._screens = phones, screens
-            if phones + screens:
+        if (phones, screens, live_screens) != (self._phones, self._screens, self._live_screens):
+            self._phones, self._screens, self._live_screens = phones, screens, live_screens
+            if self._open_now():
                 self.firewall, self.can_open = "", False
             self.publish()
-        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league", "twitch")
+        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league", "live", "twitch")
         if now - self._looked["address"] > ADDRESS_EVERY:
             self._look("address")
-        if looking_at_it and not phones + screens and now - self._looked["firewall"] > FIREWALL_EVERY:
+        if looking_at_it and not self._open_now() and now - self._looked["firewall"] > FIREWALL_EVERY:
             self._look("firewall")
 
     # -------------------------------------------------------------------------------- what the phones are told
@@ -281,7 +289,7 @@ class PhoneHost:
         self.alerts.ticked()
         self.twitch.ticked()
         if server is not None:
-            self.net.ctx.loop.post(self._tick, server.phones(), server.screens())
+            self.net.ctx.loop.post(self._tick, server.phones(), server.screens(), server.screens("live"))
 
     def phone_on(self):
         return self.kept["on"]
@@ -304,11 +312,22 @@ class PhoneHost:
     def league_text(self):
         return self._words(phone_page.NIGHT_TEXT)
 
+    def live_on(self):
+        return self.live.on
+
+    def live_state(self, machines):
+        return self.live.shown(machines)
+
+    def live_text(self):
+        return self._words(phone_page.LIVE_TEXT)
+
     def score_posted(self, address, doc):
         server = self.server
+        names = server.board.players(address) if server is not None else ()
+        self.live.heard(address, doc, names)
         if self.kept["on"] and server is not None:
-            self.offers.heard(address, doc, server.board.players(address))
-        self.alerts.heard(address, doc, server.board.players(address) if server is not None else ())
+            self.offers.heard(address, doc, names)
+        self.alerts.heard(address, doc, names)
         self.net.ctx.loop.post(self.league.take, address, doc)
 
     def key(self):
@@ -509,7 +528,7 @@ class PhoneHost:
             return False
         if not modes.set_score_feed(True, to):
             return False
-        if not modes.get("feed_live"):
+        if not modes.get("feed_live") and not modes.get("feed_serial"):     # Spike 1 sends a finished game only
             modes.set_score_feed_live(True)
         return True
 

@@ -23011,8 +23011,8 @@ _AUDIO_ENCODER_REV = 1
 #: :func:`_audio_encoder_fingerprint` (``spike2.*`` and ``bank_build``).
 _AUDIO_ENCODER_MODULES = (
     "spike2/__init__.py", "spike2/batch.py", "spike2/category.py",
-    "spike2/codec.py", "spike2/elf.py", "spike2/emulator.py", "spike2/locate.py",
-    "spike2/masterdir.py", "spike2/parallel.py", "spike2/rbtree.py",
+    "spike2/codec.py", "spike2/elf.py", "spike2/emulator.py", "spike2/lanes.py",
+    "spike2/locate.py", "spike2/masterdir.py", "spike2/parallel.py", "spike2/rbtree.py",
     "spike2/soundbank.py", "bank_build.py")
 
 #: The functions of THIS module that make what the audio caches keep; every
@@ -23446,6 +23446,19 @@ _ENCODER_KEY_CARRIED = {
             "spike2/emulator.py": "0aa755fb209934b36e8689ae1b7d1393d0fc37c0",
             "spike2/parallel.py": "674e1948084e7fd1a2721d0b3ea4aa63b7c0107a",
             "spike2/batch.py": None}},
+    # PAD-2598: this release to v2.161.2, 3.12 then 3.14.  A long sound decodes with
+    # its blocks side by side and the program is scanned with numpy: the same bytes
+    # of both.  spike2/lanes.py is new here.
+    "c9cd743902e45e5be8724f06f43b111a0e13bcac":
+        {"files": {
+            "spike2/category.py": "b347d46da4552ba0a4916a214ad89881cfb11275",
+            "spike2/emulator.py": "1684f672f5c48171b2bd1caa0ef2c2db88c14be7",
+            "spike2/lanes.py": None}},
+    "f4183b1c36b2837de0f87bf82ce8c685ada92fde":
+        {"files": {
+            "spike2/category.py": "d7aa7c40ee28379ce4e02e9e0ec658e914ee2341",
+            "spike2/emulator.py": "8d4cf8e6c268492ed015dd940fc7672cb21a2595",
+            "spike2/lanes.py": None}},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -23550,6 +23563,17 @@ _CHAIN_KEY_CARRIED = {
             "spike2/emulator.py": "e77d4a8b3e9b354534fb045285eb7a3fefb97991",
             "spike2/parallel.py": "98e794b1df3e00686d63eec4c313059d88044c2e",
             "spike2/batch.py": None}},
+    # PAD-2598: this release to v2.161.2 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "62fa817fa8170c8f5d3589c7e8c53c2e8a9d478d":
+        {"files": {
+            "spike2/category.py": "d7983685f0a8f34130757aff2023faa7115dc481",
+            "spike2/emulator.py": "679f623f514fda68f4edaed274f874ba966e9908",
+            "spike2/lanes.py": None}},
+    "7b52fce496920cb4d0df078cebb3db119965567f":
+        {"files": {
+            "spike2/category.py": "5b1eb1dbbb3558a88af7121e268cf64d0fdc07e1",
+            "spike2/emulator.py": "140b4a825f5eb265c166dec9b3dbfda39c5ee913",
+            "spike2/lanes.py": None}},
 }
 
 

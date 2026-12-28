@@ -39,6 +39,7 @@ from unicorn.arm_const import (UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC,
 
 from . import rbtree as RB
 from .batch import BATCH, BATCH_MIN, BatchError, BlockBatch
+from .lanes import LANES_MIN, LanesError, decode_blocks
 from .window import StalledRun, WindowUc
 from .elf import parse_elf
 from .netbridge import BoardFirmwareError  # noqa: F401  (the engine's)
@@ -482,6 +483,39 @@ _STATIC_KEEP = 4
 _STATIC_LOCK = threading.Lock()
 
 
+def _scan_words(raw, off, size):
+    """The offsets from *off* of the words of ``raw[off:off + size]`` that are an
+    LDREX/STREX (as :func:`_atomic_kind` has it) and of those that are a
+    ``ldr pc, [ip, #imm]!``, both in order.  A game program can be 190 MB (its
+    data is inside), and word by word in Python that was 11 s of every emulator
+    made of it (PAD-2598)."""
+    import numpy as np
+    exclusive, jumps = [], []
+    step = 1 << 20
+    for at in range(0, size, step):
+        w = np.frombuffer(raw, "<u4", min(step, size - at) // 4, off + at)
+        # all eight forms of _ATOMIC, unconditional
+        hit = np.flatnonzero((w & np.uint32(0xFF8000F0)) == np.uint32(0xE1800090))
+        exclusive += (at + 4 * hit).tolist()
+        hit = np.flatnonzero((w & np.uint32(0xFFFFF000)) == np.uint32(0xE5BCF000))
+        jumps += (at + 4 * hit).tolist()
+    return exclusive, jumps
+
+
+def kept_static():
+    """What :func:`_static_analysis` has worked out in this process, to hand to
+    another one (:func:`share_static`)."""
+    with _STATIC_LOCK:
+        return dict(_STATIC)
+
+
+def share_static(kept):
+    """Start this process with another's :func:`kept_static`.  It is kept by the
+    program's digest, so it can only answer for the same program."""
+    with _STATIC_LOCK:
+        _STATIC.update(kept)
+
+
 def _static_analysis(raw, segs):
     """The firmware's addresses (:func:`.locate.locate_all` on a generic build),
     every LDREX/STREX and every PLT thunk entry of *raw*, worked out once per
@@ -519,16 +553,13 @@ def _static_analysis(raw, segs):
             # index every LDREX/STREX so the global hook can emulate them
             # inline (the firmware's C++ runtime uses atomics heavily; the boot
             # runs under the global hook, which steps past each one itself).
-            for i in range(0, filesz & ~3, 4):
+            exclusive, jumps = _scan_words(raw, off, filesz & ~3)
+            atomic.update(vaddr + i for i in exclusive)
+            for i in jumps:
                 w = _u32(raw, off + i)
-                if _atomic_kind(w):
-                    atomic.add(vaddr + i)
-                    continue
                 # `ldr pc, [ip, #imm]!` terminating a thunk: walk the preceding
                 # `add ip, ip` chain back to the `add ip, pc` entry and fold the
                 # (constant) immediates into the absolute GOT address.
-                if (w & 0xFFFFF000) != 0xE5BCF000:
-                    continue
                 j = i - 4
                 while j >= 0 and (_u32(raw, off + j) & 0xFFFFF000) == 0xE28CC000:
                     j -= 4
@@ -2343,11 +2374,25 @@ class Spike2Emu:
         end = min(nmax, -(-(span - 0x2000 + Roff) // Rmul))
         total = max(0, -(-(end - 200) // 200))
         batch = None; batched = max_secs is None and total >= BATCH_MIN
+        # PAD-2598: a long sound's blocks run side by side in numpy
+        side_by_side = max_secs is None and total >= LANES_MIN
         while cur < nmax and (Rmul * cur - Roff) < span - 0x2000:
             if cancel is not None and cancel():
                 if batch is not None:
                     batch.close()
                 return None
+            if side_by_side and cur > 200:
+                side_by_side = False
+                try:
+                    got = decode_blocks(self, p, entry, total,
+                                        np.stack((Ls[0], Rs[0]), 1), cancel, progress)
+                except LanesError:
+                    continue            # the emulator decodes it, as below
+                if got is None:
+                    return None
+                got = got.astype(np.int64)
+                Ls = [got[:, 0]]; Rs = [got[:, 1]]
+                break
             if batched and cur > 200:
                 k = cur // 200 - 1
                 try:

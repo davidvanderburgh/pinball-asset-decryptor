@@ -30,6 +30,7 @@ import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
 import { CardPicture } from "./core/cardpicture.js";
 import { CardTip, showsTip } from "./core/cardtip.js";
+import { AgentPanel, AgentBtn, agentSpace } from "./agent_panel.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
@@ -64,7 +65,8 @@ function setRailPref(p) {
   applyBreakpoints();
 }
 export function applyBreakpoints() {
-  const w = window.innerWidth / currentZoom, h = window.innerHeight / currentZoom;
+  const win = window.innerWidth / currentZoom, h = window.innerHeight / currentZoom;
+  const w = win - agentSpace(win);        // PAD-2632: the tabs are laid out in what the agent panel leaves
   const cl = document.documentElement.classList;
   const folds = cl.contains("w-rail") !== (railPref ? !!railPref.min : w < 1180);
   const nav = folds && zoomed ? document.querySelector("nav.rail") : null, was = nav && places(nav);
@@ -78,7 +80,7 @@ export function applyBreakpoints() {
   cl.toggle("w-stack", w < 1020);
   cl.toggle("h-short", h < 700);
   // the tab stylesheets' breakpoints (css/tabs/*.css "html.bp-N ...")
-  for (const n of [640, 700, 720, 760, 860, 900, 1020, 1100, 1180, 1280]) cl.toggle("bp-" + n, w < n);
+  for (const n of [640, 700, 720, 760, 860, 900, 1020, 1100, 1180, 1240, 1250, 1280, 1400, 1500]) cl.toggle("bp-" + n, w < n);
   for (const n of [700, 760, 900]) cl.toggle("bph-" + n, h < n);   // PAD-2065: 900, a laptop at 125%
   if (ms) foldRail(nav, was, ms);
 }
@@ -610,6 +612,7 @@ function TopBar({ shell, onFind }) {
         tipText="Join the PAD Discord server: ask questions, share what you made and hear about new releases." />
     ${sx.donations ? html`<${Fold} icon="paw" side="start" cls="sx-don-btn" text="Donate" label="Donate to an animal shelter" onClick=${() => openDialog("donations")} tipText=${sx.donations.tip} />` : null}
     <span class="sep sx-end-sep" aria-hidden="true"></span>
+    <${AgentBtn} />
     <${IconBtn} icon="search" label="Find anything" cls="sx-find" onClick=${onFind}
       title=${{ head: "Find anything", lines: ["Finds any sound, video, picture, line of text, setting or action, and goes to it.", [MOD + "+K", "open it from any tab"]] }} />
     ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
@@ -2076,6 +2079,7 @@ export function Shell() {
   return html`<div class="app">
     <${TopBar} shell=${shell} onFind=${openFind} />
     <${Banners} shell=${shell} />
+    <div class="withpanel"><div class="rest">
     ${gsOpen ? html`<${GettingStarted} shell=${shell} />` : cgOpen ? html`<${CustomGames} useSheetClose=${useSheetClose} />` : shell.view === "picker" ? html`<${Picker} shell=${shell} />` : html`
       <${Prereqs} shell=${shell} />
       <div class="body">
@@ -2090,6 +2094,7 @@ export function Shell() {
           <${LogDrawer} open=${logOpen} height=${logH} setHeight=${setLogH} />
         </main>
       </div>`}
+    </div><${AgentPanel} onSize=${applyBreakpoints} /></div>
     ${machOpen && !gsOpen ? html`<${MyMachines} shell=${shell} />` : null}
     <${Toasts} shell=${shell} />
     <${ShellxOverlays} />

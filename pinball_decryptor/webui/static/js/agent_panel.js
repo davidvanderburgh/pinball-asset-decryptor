@@ -1,0 +1,282 @@
+// The agent panel (PAD-2632): a chat with the user's own AI agent, to the right of the tabs on every screen.
+// The Python half is webui/tabs/agent_panel.py.  Everything an agent or a person wrote is drawn as text (never as
+// HTML) and marked notr, so that the page's translation leaves it alone.
+
+import { html, cx, tip, copyText, pageZoom, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Note, Spinner } from "./core/ui.js";
+import { useNs, state } from "./core/store.js";
+import { call } from "./core/rpc.js";
+import { loadCss } from "./core/loadcss.js";
+import { openDialog } from "./core/dialogs.js";
+
+loadCss("/static/css/tabs/agentpanel.css");
+
+function IconBtn({ icon, label, title, cls, disabled, onClick }) {
+  return html`<button type="button" class=${cx("btn ghost sm icon", cls)} disabled=${!!disabled} onClick=${onClick} ...${tip(title || label)} aria-label=${label}><${Icon} name=${icon} /></button>`;
+}
+
+// ------------------------------------------------------------------ its width
+const KEY = "pad.agent.w", W = 380, W_MIN = 300, W_MAX = 720;
+const REST_MIN = 700;                   // with less than this left for the tabs, the panel lies over them instead
+let width = (() => { try { return Number(localStorage.getItem(KEY)) || W; } catch (e) { return W; } })();
+let resized = () => {};
+const clamp = (w) => Math.round(Math.max(W_MIN, Math.min(W_MAX, w)));
+function setWidth(w) {
+  width = clamp(w);
+  try { localStorage.setItem(KEY, String(width)); } catch (e) { /* private mode */ }
+  resized();
+}
+
+// What the panel takes from a window *win* wide (applyBreakpoints in shell.js lays the tabs out in the rest).
+export function agentSpace(win) {
+  const a = state.agentpanel || {}, cl = document.documentElement.classList;
+  const on = !!(a.enabled && a.open), w = Math.min(width, Math.max(W_MIN, win - 60)), over = on && win - w < REST_MIN;
+  cl.toggle("ap-open", on);
+  cl.toggle("ap-over", over);
+  document.documentElement.style.setProperty("--agent-w", w + "px");
+  return on && !over ? w : 0;
+}
+
+function Split() {
+  const drag = (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = width, cl = document.documentElement.classList;
+    const move = (ev) => setWidth(w0 - (ev.clientX - x0) / pageZoom());
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); cl.remove("dragging-rail"); };
+    cl.add("dragging-rail");
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
+  const key = (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setWidth(width + (e.key === "ArrowLeft" ? 24 : -24));
+  };
+  return html`<div class="railsplit ap-split" role="separator" aria-orientation="vertical" aria-label="Agent panel size" tabindex="0"
+    ...${tip("Drag to make the agent panel wider or narrower. Double-click for its usual width.")}
+    onPointerDown=${drag} onDblClick=${() => setWidth(W)} onKeyDown=${key}><span class="knob"></span></div>`;
+}
+
+// ------------------------------------------------------------------ an agent's text: a little Markdown
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]+[^\s<>)\].,;:!?'"])/g;
+function inline(s) {
+  const out = [];
+  let at = 0;
+  for (const m of s.matchAll(INLINE)) {
+    if (m.index > at) out.push(s.slice(at, m.index));
+    if (m[1]) out.push(html`<code>${m[1].slice(1, -1)}</code>`);
+    else if (m[2]) out.push(html`<b>${m[2].slice(2, -2)}</b>`);
+    else { const u = m[4] || m[5]; out.push(html`<a href=${u} target="_blank" rel="noopener noreferrer" ...${tip(u)}>${m[3] || u}</a>`); }
+    at = m.index + m[0].length;
+  }
+  if (at < s.length) out.push(s.slice(at));
+  return out;
+}
+const BULLET = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/;
+const isRow = (l) => /^\s*\|.*\|\s*$/.test(l || "");
+const cells = (l) => l.trim().slice(1, -1).split("|").map((c) => c.trim());
+function Said({ text }) {
+  const out = [], lines = String(text || "").split("\n");
+  for (let i = 0; i < lines.length;) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      i++;
+      out.push(html`<pre>${code.join("\n")}</pre>`);
+    } else if (isRow(l) && /^[\s|:-]+$/.test(lines[i + 1] || "") && isRow(lines[i + 1])) {
+      const head = cells(l), rows = [];
+      for (i += 2; isRow(lines[i]); i++) rows.push(cells(lines[i]));
+      out.push(html`<div class="ap-table"><table><thead><tr>${head.map((c) => html`<th>${inline(c)}</th>`)}</tr></thead>
+        <tbody>${rows.map((r) => html`<tr>${r.map((c) => html`<td>${inline(c)}</td>`)}</tr>`)}</tbody></table></div>`);
+    } else if (BULLET.test(l)) {
+      const items = [], num = BULLET.exec(l)[1];
+      for (let m; i < lines.length && (m = BULLET.exec(lines[i])); i++) items.push(html`<li>${inline(m[2])}</li>`);
+      out.push(num ? html`<ol start=${num}>${items}</ol>` : html`<ul>${items}</ul>`);
+    } else if (!l.trim()) i++;
+    else if (/^#{1,6}\s/.test(l)) { out.push(html`<p><b>${inline(l.replace(/^#+\s*/, ""))}</b></p>`); i++; }
+    else {
+      const p = [];
+      for (; i < lines.length && lines[i].trim() && !/^\s*```|^#{1,6}\s/.test(lines[i]) && !BULLET.test(lines[i]) && !(p.length && isRow(lines[i])); i++) {
+        if (p.length) p.push(html`<br />`);
+        p.push(...inline(lines[i]));
+      }
+      out.push(html`<p>${p}</p>`);
+    }
+  }
+  return html`<div class="ap-said notr">${out}</div>`;
+}
+
+// ------------------------------------------------------------------ one row of the chat
+const arg = (it) => html`<span class="notr">${it.arg}</span>`;
+const PAD_TOOLS = {
+  pad_status: () => "Looked at what is open in PAD",
+  pad_find_calls: () => "Looked up what PAD can do",
+  pad_call: (it) => (it.arg ? html`Used PAD: ${arg(it)}` : "Tried to use PAD"),
+  pad_answer: () => "Answered a question PAD asked",
+  pad_result: () => "Waited for PAD to finish",
+  pad_state: (it) => (it.arg ? html`Looked at PAD's page: ${arg(it)}` : "Looked at PAD's pages"),
+  pad_search: (it) => (it.arg ? html`Searched PAD for: ${arg(it)}` : "Searched PAD"),
+  pad_use_files: () => "Gave PAD files to use",
+  pad_log: () => "Read PAD's log",
+};
+const TOOL_END = { err: "This did not work", gone: "This was not finished" };
+
+function Tool({ it }) {
+  const words = it.pad && PAD_TOOLS[it.tool];
+  return html`<div class=${cx("ap-tool", it.state)}>
+    ${it.state === "run" ? html`<${Spinner} />` : html`<${Icon} name=${it.state === "ok" ? "check" : "x"} title=${TOOL_END[it.state]} />`}
+    <span class="ap-tool-t">${words ? words(it) : html`<span class="notr">${it.tool}${it.arg ? html` <code>${it.arg}</code>` : null}</span>`}</span></div>`;
+}
+
+const ANSWERED = { yes: "Allowed", no: "Not allowed", gone: "No longer needed" };
+function Ask({ it }) {
+  const [busy, setBusy] = useState(false);
+  const say = (id) => { setBusy(true); call("agentpanel.answer", it.id, id).finally(() => setBusy(false)); };
+  if (it.state !== "open") {
+    return html`<div class=${cx("ap-tool", it.state === "yes" ? "ok" : "gone")}><${Icon} name=${it.state === "yes" ? "check" : "x"} />
+      <span class="ap-tool-t">${ANSWERED[it.state] || ANSWERED.gone}: <span class="notr">${it.title}</span></span></div>`;
+  }
+  return html`<div class="ap-ask" role="group" aria-label="The agent asks for permission">
+    <b>The agent asks for permission</b>
+    <div class="notr">${it.title}</div>
+    ${it.detail ? html`<pre class="notr">${it.detail}</pre>` : null}
+    <div class="row wrap">${(it.options || []).map((o) => html`<${Button} key=${o.id} size="sm" kind=${o.id === "allow" ? "primary" : ""} disabled=${busy}
+      onClick=${() => say(o.id)}>${o.name}<//>`)}</div></div>`;
+}
+
+function Row({ it }) {
+  if (it.k === "user") return html`<div class="ap-you notr">${it.text}</div>`;
+  if (it.k === "tool") return html`<${Tool} it=${it} />`;
+  if (it.k === "ask") return html`<${Ask} it=${it} />`;
+  if (it.k === "note") return html`<${Note} kind="warn"><span class="notr">${it.text}</span><//>`;
+  return it.text ? html`<${Said} text=${it.text} />` : null;
+}
+
+// ------------------------------------------------------------------ first use: which agent
+function Pick({ a }) {
+  const found = (a.agents || []).filter((x) => x.found), rest = (a.agents || []).filter((x) => !x.found && x.key !== "other");
+  const [pick, setPick] = useState(""), [cmd, setCmd] = useState(a.command || "");
+  const [looking, setLooking] = useState(false);
+  const look = () => { setLooking(true); call("agentpanel.look").finally(() => setLooking(false)); };
+  useEffect(look, []);
+  const on = pick || (found[0] || {}).key || "";
+  const start = () => call("agentpanel.choose", on, cmd);
+  const choice = (x) => html`<label class=${cx("ap-choice", on === x.key && "on")} key=${x.key}>
+    <input type="radio" name="ap-agent" checked=${on === x.key} onChange=${() => setPick(x.key)} /><span class=${x.key === "other" ? "" : "notr"}>${x.label}</span></label>`;
+  return html`<div class="ap-pick">
+    <p>Chat with your own AI agent here. It can see what is open in PAD and make changes for you while you watch.</p>
+    ${!(a.agents || []).length ? html`<${Spinner} />` : html`
+      <div class="h3">${found.length ? "Agents on this PC" : "No agent was found on this PC"}</div>
+      <div class="stack ap-choices" role="radiogroup" aria-label="Agent">${found.map(choice)}${choice({ key: "other", label: "Another agent" })}</div>
+      ${on === "other" ? html`<div class="stack ap-other"><label class="small" for="ap-cmd">The command that starts it. The agent has to support the Agent Client Protocol (ACP).</label>
+        <div class="field mono"><input id="ap-cmd" type="text" spellcheck="false" autocomplete="off" placeholder="myagent --acp" value=${cmd} onInput=${(e) => setCmd(e.target.value)} /></div></div>` : null}
+      <div class="row wrap"><${Button} kind="primary" disabled=${!on || (on === "other" && !cmd.trim())} onClick=${start}>Start chatting<//>
+        <${Button} kind="ghost" size="sm" disabled=${looking} onClick=${look}>Look again<//></div>
+      <p class="small muted">You use your own account with the agent, and its maker's prices and terms apply. PAD never sees your password or keys.
+        What you write, and what the agent looks up in PAD, goes to that maker.</p>
+      <p class="small muted">Starting lets AI agents control PAD. The agent uses PAD without asking each time. For anything else on this PC it follows your own settings for that agent, and its questions show here.</p>
+      ${rest.length ? html`<div class="h3">Others you can install</div>
+        <ul class="ap-rest small">${rest.map((x) => html`<li key=${x.key}><a class="notr" href=${x.url} target="_blank" rel="noopener">${x.label}</a></li>`)}</ul>` : null}`}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ the chat
+const IDEAS = ["What is open in PAD, and what can I do with it?", "Which sounds and videos did I change in this project?", "Make a light show: a slow blue wave across the playfield"];
+
+function useElapsed(since, on) {
+  const [, tick] = useState(0);
+  useEffect(() => { if (!on) return undefined; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [on]);
+  const s = on && since ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : 0;
+  return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
+}
+
+function SignIn({ a }) {
+  const s = a.signin || {};
+  const again = () => call("agentpanel.retry");
+  return html`<${Note} kind="warn">
+    <b><span class="notr">${s.label}</span> needs you to sign in</b>
+    ${s.command ? html`<div>Open a terminal, run this command and sign in there. Then press Try again.</div>
+      <div class="row ap-cmd"><code class="notr">${s.command}</code><${IconBtn} icon="copy" label="Copy the command" onClick=${() => copyText(s.command)} /></div>`
+      : html`<div>Sign in to it the way its maker describes. Then press Try again.</div>`}
+    ${s.said ? html`<div class="small muted notr">${s.said}</div>` : null}
+    <div class="row"><${Button} size="sm" kind="primary" onClick=${again}>Try again<//></div><//>`;
+}
+
+let draft = "";                        // kept while the panel is closed
+function Compose({ a, access }) {
+  const [text, setText] = useState(draft), box = useRef(null);
+  const busy = ["starting", "working", "stopping"].includes(a.status);
+  const keep = (t) => { draft = t; setText(t); };
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el) { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight + 2, 180) + "px"; }
+  }, [text]);
+  useEffect(() => { if (box.current) box.current.focus({ preventScroll: true }); }, []);
+  const send = async () => {
+    const t = text.trim();
+    if (!t || !access) return;
+    keep("");
+    if (!await call("agentpanel.send", t)) keep(t);          // not taken (a toast says why)
+  };
+  const back = async (m) => { const t = await call("agentpanel.unsend", m.id); if (t) keep(text ? text + "\n" + t : t); if (box.current) box.current.focus(); };
+  return html`<div class="ap-compose">
+    ${(a.queue || []).map((m) => html`<div class="ap-wait" key=${m.id}><span class="small muted">Next:</span><span class="ap-wait-t notr">${m.text}</span>
+      <${IconBtn} icon="edit" label="Take this message back and change it" onClick=${() => back(m)} /></div>`)}
+    <div class="ap-box"><textarea ref=${box} rows="1" aria-label="Message to the agent" value=${text} disabled=${!access}
+        placeholder=${busy ? "Write the next message" : "Ask, or say what to change"} onInput=${(e) => keep(e.target.value)}
+        onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
+      ${busy ? html`<${IconBtn} icon="stop" cls="ap-stop" label="Stop the agent" disabled=${a.status === "stopping"} onClick=${() => call("agentpanel.stop")} />` : null}
+      <${IconBtn} icon="right" cls="ap-send" label="Send" disabled=${!text.trim() || !access} onClick=${send} /></div>
+  </div>`;
+}
+
+function Chat({ a, access }) {
+  const items = a.items || [], log = useRef(null), stick = useRef(true);
+  const last = items[items.length - 1] || {};
+  const live = a.status === "starting" || a.status === "working" || a.status === "stopping";
+  const asks = items.some((x) => x.k === "ask" && x.state === "open");
+  const took = useElapsed(a.since, live);
+  useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight; });
+  useEffect(() => { stick.current = true; }, [items.length && last.k === "user" ? last.id : ""]);
+  const onScroll = () => { const el = log.current; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+  return html`
+    <div class="ap-log" ref=${log} onScroll=${onScroll} role="log" aria-label="Chat with the agent" tabindex="0">
+      ${!items.length ? html`<div class="ap-empty"><p>Say what you want to know or change. For example:</p>
+        ${IDEAS.map((t) => html`<button type="button" class="ap-idea" key=${t} disabled=${!access || live} onClick=${(e) => call("agentpanel.send", e.currentTarget.textContent)}>${t}</button>`)}</div>` : null}
+      ${items.map((it) => html`<${Row} key=${it.id} it=${it} />`)}
+      ${a.status === "signin" ? html`<${SignIn} a=${a} />` : null}
+      ${a.status === "error" ? html`<${Note} kind="err"><b>The agent stopped</b>${a.error ? html`<pre class="notr">${a.error}</pre>` : null}
+        <div class="row"><${Button} size="sm" onClick=${() => call("agentpanel.retry")}>Start it again<//></div><//>` : null}
+      ${!access ? html`<${Note} kind="warn">AI agents are not allowed to control PAD at the moment.
+        <div class="row"><${Button} size="sm" kind="primary" onClick=${() => call("agentpanel.let_in")}>Allow AI agents<//></div><//>` : null}
+    </div>
+    ${live ? html`<div class="ap-live small muted">${asks ? html`<${Icon} name="warn" /><span role="status">Waiting for your answer above</span>`
+      : html`<${Spinner} /><span role="status">${a.status === "starting" ? "Starting the agent" : a.status === "stopping" ? "Stopping" : "Working"}</span><span class="notr">${took}</span>`}</div>` : null}
+    <${Compose} a=${a} access=${access} />`;
+}
+
+export function AgentPanel({ onSize }) {
+  const a = useNs("agentpanel"), sx = useNs("shellx");
+  const on = !!(a.enabled && a.open);
+  resized = onSize;
+  useLayoutEffect(() => { onSize(); }, [on]);
+  if (!on) return null;
+  const who = (a.names || {})[a.agent];
+  return html`<${Split} /><aside class="ap" aria-label="Agent panel">
+    <div class="ap-head"><${Icon} name="robot" /><b class=${who ? "notr" : ""}>${who || (a.agent ? "Another agent" : "Agent panel")}</b><span class="grow"></span>
+      ${a.agent ? html`<${IconBtn} icon="plus" label="New chat" onClick=${() => call("agentpanel.new_chat")} disabled=${!(a.items || []).length} />
+        <${IconBtn} icon="gear" label="Use another agent" onClick=${() => call("agentpanel.leave")} />` : null}
+      <${IconBtn} icon="x" label="Close the agent panel" title="Closes the panel. The agent goes on with what it is doing." onClick=${() => call("agentpanel.show", false)} /></div>
+    ${a.agent ? html`<${Chat} a=${a} access=${!!sx.agent_access} />` : html`<${Pick} a=${a} />`}
+  </aside>`;
+}
+
+// The top bar's button, there while the panel is switched on. A dot: the agent waits for an answer.
+export function AgentBtn() {
+  const a = useNs("agentpanel");
+  if (!a.enabled) return null;
+  const asks = !a.open && (a.status === "signin" || (a.items || []).some((x) => x.k === "ask" && x.state === "open"));
+  return html`<button type="button" class=${cx("btn ghost sm icon ap-btn", a.open && "on")} aria-pressed=${a.open ? "true" : "false"}
+    aria-label="Agent panel" ...${tip(asks ? "The agent is waiting for your answer." : "Opens or closes the chat with your AI agent.")}
+    onClick=${() => call("agentpanel.show", !a.open)}><${Icon} name="robot" />${asks ? html`<span class="ap-dot"></span>` : null}</button>`;
+}

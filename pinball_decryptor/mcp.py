@@ -91,6 +91,9 @@ class AppNotReachable(Exception):
 
 
 def link_path():
+    # set by the agent panel, for the PAD the panel is in (PAD-2632)
+    if os.environ.get("PAD_AGENT_LINK"):
+        return os.environ["PAD_AGENT_LINK"]
     from .core import config
     return os.path.join(os.path.dirname(config.SETTINGS_FILE), "agent.json")
 
@@ -340,6 +343,9 @@ class Server:
             method = str(a.get("method") or "")
             if not method:
                 raise CallFailed("method is required")
+            if method.strip().startswith("agentpanel."):
+                raise CallFailed("The agent panel's own calls are for the "
+                                 "person using PAD, not for an agent.")
             before = link.call("agent.modals", timeout=10) or []
             cid = self.pending.start(link, method, a.get("args") or [],
                                      a.get("kwargs") or {})

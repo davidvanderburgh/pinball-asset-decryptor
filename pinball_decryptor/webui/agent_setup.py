@@ -15,6 +15,7 @@ own Edit Config opens the ordinary one (anthropics/claude-code issue 26073), so 
 import glob
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -294,4 +295,94 @@ def agents():
     out.sort(key=lambda x: not x["found"])
     out.append({"key": "other", "label": "Another agent", "url": "", "found": True, "auto": False,
                 "after": "Restart the agent.", "hand": by_hand("other")})
+    return out
+
+
+# ------------------------------------------------------------------ the agent panel (PAD-2632)
+#: the agents the panel can talk to: ``driver`` in core/agent_drivers, ``program`` and the ``args`` that make it listen
+#: on its standard input, ``signin`` what its user runs to sign in
+PANEL_AGENTS = {
+    "claude_code": {"label": "Claude Code", "driver": "claude", "program": "claude", "args": [],
+                    "url": "https://code.claude.com/docs", "signin": "claude auth login"},
+    "codex": {"label": "Codex (ChatGPT)", "driver": "codex", "program": "codex", "args": [],
+              "url": "https://learn.chatgpt.com", "signin": "codex login"},
+    "gemini": {"label": "Gemini CLI", "driver": "acp", "program": "gemini", "args": ["--acp"],
+               "url": "https://geminicli.com", "signin": "gemini"},
+    "copilot": {"label": "GitHub Copilot CLI", "driver": "acp", "program": "copilot", "args": ["--acp", "--stdio"],
+                "url": "https://github.com/features/copilot/cli", "signin": "copilot"},
+    "opencode": {"label": "OpenCode", "driver": "acp", "program": "opencode", "args": ["acp"],
+                 "url": "https://opencode.ai", "signin": "opencode auth login"},
+    "goose": {"label": "Goose", "driver": "acp", "program": "goose", "args": ["acp"],
+              "url": "https://goose-docs.ai", "signin": "goose configure"},
+    "qwen": {"label": "Qwen Code", "driver": "acp", "program": "qwen", "args": ["--acp"],
+             "url": "https://qwenlm.github.io/qwen-code-docs", "signin": "qwen"},
+    "cursor": {"label": "Cursor CLI", "driver": "acp", "program": "cursor-agent", "args": ["acp"],
+               "url": "https://cursor.com/cli", "signin": "cursor-agent login"},
+    "other": {"label": "Another agent", "driver": "acp", "program": "", "args": [],
+              "url": "https://agentclientprotocol.com", "signin": ""},
+}
+
+
+def _panel_path():
+    """Where the panel looks for agents: the PATH, and where their installers put them.  An app started from the Dock
+    has a short PATH, and one that was open while the agent was installed an old one."""
+    have = [d for d in (os.environ.get("PATH") or "").split(os.pathsep) if d]
+    if os.name == "nt":
+        more = [_roaming("npm"), os.path.join(_home(), ".local", "bin")]
+    else:
+        more = ["/opt/homebrew/bin", "/usr/local/bin", os.path.join(_home(), ".local", "bin"),
+                os.path.join(_home(), ".npm-global", "bin"), os.path.join(_home(), ".opencode", "bin")]
+    # VS Code's copilot-shim only offers to install the real program
+    return os.pathsep.join(d for d in have + [m for m in more if m not in have]
+                           if os.path.basename(os.path.normpath(d)).lower() != "copilot-shim")
+
+
+def panel_env():
+    """What an agent of the panel is started with: this PATH too, since many of them need Node beside them."""
+    return dict(os.environ, PATH=_panel_path())
+
+
+def split_command(text):
+    """A typed command line as a list, its program found."""
+    try:
+        if os.name == "nt":                         # a backslash is part of a path there
+            parts = [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p
+                     for p in shlex.split(text or "", posix=False)]
+        else:
+            parts = shlex.split(text or "")
+    except ValueError:
+        raise SetupError("A quote in that command is never closed.")
+    if not parts:
+        raise SetupError("Type the command that starts your agent, for example: myagent --acp")
+    exe = shutil.which(os.path.expanduser(parts[0]), path=_panel_path())
+    if not exe:
+        raise SetupError("%s was not found on this PC." % parts[0])
+    return [exe] + parts[1:]
+
+
+def panel_command(key, command=""):
+    """``(driver, argv)`` that starts agent *key*."""
+    a = PANEL_AGENTS.get(key)
+    if a is None:
+        raise SetupError("PAD does not know that agent.")
+    if key == "other":
+        return a["driver"], split_command(command)
+    exe = shutil.which(a["program"], path=_panel_path())
+    if not exe:
+        raise SetupError("%s was not found on this PC." % a["label"])
+    return a["driver"], [exe] + a["args"]
+
+
+def panel_signin(key):
+    a = PANEL_AGENTS.get(key) or {}
+    return {"label": a.get("label") or "The agent", "command": a.get("signin") or ""}
+
+
+def panel_agents():
+    """The agents for the panel's list, the ones on this PC first."""
+    path = _panel_path()
+    out = [{"key": k, "label": a["label"], "url": a["url"], "command": a["signin"],
+            "found": bool(a["program"] and shutil.which(a["program"], path=path))}
+           for k, a in PANEL_AGENTS.items()]
+    out.sort(key=lambda x: (x["key"] == "other", not x["found"]))
     return out

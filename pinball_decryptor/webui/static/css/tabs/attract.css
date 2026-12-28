@@ -60,7 +60,5 @@
 .at-play-row { flex-wrap: nowrap; }
 .at-lasts { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 .at-row.lit { border-color: var(--accent); border-style: solid; background: var(--accent-soft); color: var(--ink); }
-@media (min-width: 1240px) {
-  .at-both:has(> .at-play) { grid-template-columns: clamp(360px, 34vw, 560px) minmax(0, 1fr); }
-  .at-both > .at-play { position: sticky; top: 0; }
-}
+html:not(.bp-1240) .at-both:has(> .at-play) { grid-template-columns: clamp(360px, 34vw, 560px) minmax(0, 1fr); }
+html:not(.bp-1240) .at-both > .at-play { position: sticky; top: 0; }

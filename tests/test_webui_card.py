@@ -279,7 +279,7 @@ def test_the_card_tile_is_capped_and_the_right_tile_takes_the_slack():
         encoding="utf-8")
     assert ".c-page .x-cols > .x-col:first-child > .card { max-width:" in css
     # the right-hand tile grows into what the cap leaves over
-    assert "@media (min-width: 1500px)" in css
+    assert "html:not(.bp-1500) .c-page .x-cols" in css
     assert "grid-template-columns: minmax(0, 900px) minmax(0, 1fr)" in css
     # ...and the glass stops growing taller on a short window
     assert ".c-page .c-glass { max-height: max(300px, calc(100vh - 700px)); }" \

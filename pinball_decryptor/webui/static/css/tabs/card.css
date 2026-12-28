@@ -53,9 +53,7 @@
      rather than crops. MEASURED at 1920x1080 with the log pane open (a 4K
      screen at 200%): details top 796 against a pane ending at 845. */
 .c-page .x-cols > .x-col:first-child > .card { max-width: 900px; }
-@media (min-width: 1500px) {
-  .c-page .x-cols { grid-template-columns: minmax(0, 900px) minmax(0, 1fr); }
-}
+html:not(.bp-1500) .c-page .x-cols { grid-template-columns: minmax(0, 900px) minmax(0, 1fr); }
 .c-page .c-glass { max-height: max(300px, calc(100vh - 700px)); }
 
 /* the card details (the Image Info report, in place) */

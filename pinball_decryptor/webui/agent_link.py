@@ -97,9 +97,11 @@ def connected():
         return sorted({n for n, _at in _seen.values()})
 
 
-def write_link(ctx, port, version=""):
-    """Publish the link file (atomically: an agent never reads half)."""
-    path = link_path()
+def write_link(ctx, port, version="", path=None):
+    """Publish the link file (atomically: an agent never reads half).
+    *path*: the agent panel's own, so that its agent reaches this PAD and not
+    another one that is open (PAD-2632)."""
+    path = path or link_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     body = {"port": int(port), "token": ctx.token, "pid": os.getpid(),
             "version": version, "written": time.time()}
@@ -158,6 +160,11 @@ def _first_paragraph(fn):
     return doc.split("\n\n", 1)[0].replace("\n", " ").strip()
 
 
+#: The agent panel's calls are for the person at the PC: an agent that could
+#: make them would allow its own requests (PAD-2632).  mcp.py refuses them too.
+NOT_FOR_AGENTS = "agentpanel."
+
+
 def describe_calls(registry, query="", ns=""):
     """The registry's calls as ``[{name, params, doc}]``, filtered to those
     whose name or help holds every word of *query* (any case) and, with
@@ -166,6 +173,8 @@ def describe_calls(registry, query="", ns=""):
     out = []
     for name in registry.names():
         if ns and not name.startswith(ns + "."):
+            continue
+        if name.startswith(NOT_FOR_AGENTS):
             continue
         fn = registry._methods[name][0]
         doc = _first_paragraph(fn)

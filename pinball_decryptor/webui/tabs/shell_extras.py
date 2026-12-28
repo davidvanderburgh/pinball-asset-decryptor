@@ -94,6 +94,9 @@ CUSTOM_CODE_CHANNEL_ID = "1568320788673863851"
 GITHUB_URL = "https://github.com/davidvanderburgh/pinball-asset-decryptor"
 
 #: ⚙ → Let AI agents control PAD (PAD-844)
+AGENT_PANEL_TIP = (
+    "Adds a chat with your own AI agent (Claude Code, Codex, Gemini CLI and "
+    "others) to the right of the tabs. Off by default.")
 AGENT_ACCESS_TIP = (
     "Lets an AI agent on this PC (one that supports MCP servers, such as "
     "Claude or Cursor) use PAD for you while PAD is open: find and change "
@@ -291,6 +294,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
             "toggle_log_history": self._toggle_log_history,
             "toggle_scenes_own_colours": self._toggle_scenes_own_colours,
             "toggle_agent_access": self._toggle_agent_access,
+            "toggle_agent_panel": self._toggle_agent_panel,
             "toggle_card_images": self._toggle_card_images,
             "card_tip_on": self._card_tip_on,
             "card_tip_off": self._card_tip_off,
@@ -497,6 +501,8 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
              "label": "Let AI agents control PAD",
              "checked": bool(self.agent_access_var.get()),
              "title": AGENT_ACCESS_TIP},
+            {"id": "toggle_agent_panel", "icon": "robot", "label": "Agent panel",
+             "checked": self._agent_panel_on(), "title": AGENT_PANEL_TIP},
             {"id": "agent_setup", "icon": "link", "label": "Connect an agent…",
              "title": "Sets up an AI agent on this PC to use PAD for you, step by step."}]})
         if sys.platform == "win32":
@@ -864,6 +870,19 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
         self._set_agent_access(on)
         return self._show_agent_setup() if on else True
 
+    def _agent_panel_on(self):
+        panel = self.window.service("agentpanel")
+        return bool(panel is not None and panel.get("enabled"))
+
+    def _toggle_agent_panel(self):
+        """⚙ → AI agents → Agent panel (PAD-2632, ``agent_panel.py``)."""
+        panel = self.window.service("agentpanel")
+        if panel is None:
+            return False
+        panel.set_enabled(not self._agent_panel_on())
+        self.publish_settings_items()
+        return True
+
     def _set_agent_access(self, on):
         """Publish or take away the link an MCP server reaches the app by."""
         from .. import agent_link
@@ -873,6 +892,9 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, AuditsM
             fn(on)
         self.publish_settings_items()
         path = agent_link.set_enabled(self.ctx, on, __version__)
+        panel = self.window.service("agentpanel")
+        if panel is not None:
+            panel.access_changed(on)
         if not on:
             self.log("AI agents can no longer control PAD.", "info")
         elif path is None:

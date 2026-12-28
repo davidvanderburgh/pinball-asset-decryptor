@@ -385,7 +385,7 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 /* Simon (2026-12-18: "similar grid format to scenes and other areas"): the menu's settings as three panels side by
    side (the Scenes side panel's tree-panel), each holding equal-width labelled boxes */
 .pm-grid3 { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(230px, .7fr) minmax(380px, 1.5fr); gap: 12px; align-items: start; }
-@media (max-width: 1250px) { .pm-grid3 { grid-template-columns: minmax(0, 1fr); } }
+html.bp-1250 .pm-grid3 { grid-template-columns: minmax(0, 1fr); }
 .pm-gp { gap: 8px; }
 .pm-gp-off .pm-gbox, .pm-gp-off .pm-gcols > :not(.pm-gcol-on) { opacity: .55; }   /* (the hold bar's colors stay: 2026-12-19) */
 .pm-gbox { display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 8px; background: var(--panel); min-width: 0; }

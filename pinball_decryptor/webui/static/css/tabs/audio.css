@@ -106,6 +106,7 @@
 /* was @media (max-width: 1020px) */
 html.bp-1020 .aud-panes { flex-direction: column; gap: 14px; }
 html.bp-1020 .aud-vsep { display: none; }
+html.bp-1280 .aud-card { min-height: 540px; }   /* the filters take two rows: room for the list above the players */
 html.bp-1020 .aud-card { min-height: 584px; }
 /* was @media (max-width: 760px) */
 html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }

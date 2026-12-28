@@ -31,10 +31,13 @@ import sys
 import threading
 import time
 
+from ..plugins.stern import live_sounds as LS
 from ..plugins.stern import mode_assets as MA
 from ..plugins.stern import mode_project as MP
 from ..plugins.stern import mode_runtime as MR
+from ..plugins.stern import mode_sounds as MS
 from ..plugins.stern import mode_tryit as MT
+from ..plugins.stern import mode_write as MW
 from . import emulate_rig
 from .tabs import emulate as _emulate_tab
 
@@ -112,6 +115,13 @@ def run_spike3_project(window, project, walk_setup=False):
         return False
 
 
+#: What ``livesound.sh`` says while the game has not opened its sound bank, and how long a changed
+#: sound waits for it (a start takes about 40 s).
+NO_GAME_YET = "no running game has"
+SOUND_WAIT_S = 120
+SOUND_RETRY_S = 3
+
+
 class TryItMixin:
     """Try it, Start mode now, End mode, the live push after an autosave, code modes and
     the SDK. Mixed into :class:`.tabs.modes.ModesTab`."""
@@ -121,8 +131,9 @@ class TryItMixin:
         "clips and own sounds, from the card itself) and starts the card in the Emulate tab "
         "with them. Then start a game: a "
         "mode starts on its shots, or at once with Start mode now. Edits you make while the "
-        "game runs reach it within a second. A mode's own sound costs about a minute "
-        "the first time it changes and is reused after that.")
+        "game runs reach it within a second. Change a mode's sound file while the game "
+        "runs and the game plays the new one a few seconds later. A longer sound needs "
+        "Try it again.")
 
     #: The states of one Try it, in order (the Tk tab's). ``idle`` before the first press;
     #: ``preflight`` from the press until the Emulate tab's worker picks the preparation up;
@@ -459,6 +470,7 @@ class TryItMixin:
         elif st == "live" and up:
             self._down_ticks = 0
             self._tryit_check_armed()
+            self._tryit_sounds_check()
         elif st == "live" and not up:
             self._down_ticks += 1
             if self._down_ticks >= 3:
@@ -586,6 +598,8 @@ class TryItMixin:
                 self._tryit_note("the emulator is starting or stopping; wait for it.")
                 return False
             if state.get("up"):
+                if self._tryit_sounds_check(now=True):
+                    return False                # PAD-2597: a changed sound goes into this game
                 self._tryit_note("the emulator is already running: stop it on the Emulate "
                                  "tab first, then press Try it.")
                 return False
@@ -769,6 +783,8 @@ class TryItMixin:
             "codes": self._tryit_code_triggers(codes),
             "codes_unreached": self._tryit_code_unreached(codes),
             "own": dict(getattr(ts, "own_sounds", None) or {}),
+            "set": ts.set_dir,
+            "live_sounds": LS.load(ts.set_dir),
             "watch": watch,
             "record_port": self._port_to_record(ts.game_dir, ts.version, ts.port),
         }
@@ -1078,18 +1094,17 @@ class TryItMixin:
         sig = MT.asset_signature(spec)
         waits = sig != live["signatures"].get(slug)
         sounds = live.setdefault("sounds", {})
-        if MT.sound_signature(spec) != sounds.get(slug, MT.sound_signature(spec)):
+        before = sounds.get(slug, MT.sound_signature(spec))
+        if MT.sound_signature(spec) != before:
             sounds[slug] = MT.sound_signature(spec)
-            self._tryit_note("%s: a change to its own sounds reaches the game at the next "
-                             "Try it." % spec.name)
-        own = (live.get("own") or {}).get(slug) or {}
-        try:
-            text = MP.runtime_cfg(spec, slug, own_sounds=own.get("requests") or None,
-                                  own_sound_ms=own.get("ms") or None)
-        except MP.ModeProjectError:
+            keys = {s["key"] for s in (live.get("live_sounds") or {}).get("sounds") or ()
+                    if s["slug"] == slug}
+            if MT.sounds_waiting(before, spec, keys):
+                self._tryit_note("%s: a change to its own sounds reaches the game at the next "
+                                 "Try it." % spec.name)
+        text = self._tryit_mode_text(live, slug, spec)
+        if text is None:
             return None
-        # PAD-493: the game has the screen Try it built, and only that one, until the next Try it
-        text = MT.keep_built_screen(text, self._tryit_built(live, slot))
         said = live.setdefault("assets_said", {})
         if text == self._tryit_game_has(live, slug, slot):
             if waits and said.get(slug) != sig:
@@ -1099,12 +1114,7 @@ class TryItMixin:
             return None
         if waits:
             said[slug] = sig
-        folder = os.path.join(live["stage"], "push")
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, MA.mode_file_name(slot))
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        cmd = self.push_cmd(path, slot)
+        cmd = self._tryit_mode_cmd(live, slot, text)
         note = ("%s updated in the running game." % spec.name
                 + (" Its screen or clip changes at the next Try it." if waits else ""))
 
@@ -1114,6 +1124,133 @@ class TryItMixin:
             self._tryit_note(note if ok else "could not update the running game: %s" % out[-300:])
         self._in_background(cmd, pushed)
         return cmd
+
+    def _tryit_mode_text(self, live, slug, spec):
+        """The mode file the running game should have for *spec* (None: it does not make one)."""
+        own = (live.get("own") or {}).get(slug) or {}
+        try:
+            text = MP.runtime_cfg(spec, slug, own_sounds=own.get("requests") or None,
+                                  own_sound_ms=own.get("ms") or None)
+        except MP.ModeProjectError:
+            return None
+        # PAD-493: the game has the screen Try it built, and only that one, until the next Try it
+        return MT.keep_built_screen(text, self._tryit_built(live, live["slots"][slug]))
+
+    @staticmethod
+    def _tryit_push_dir(live):
+        folder = os.path.join(live["stage"], "push")
+        os.makedirs(folder, exist_ok=True)
+        return folder
+
+    def _tryit_mode_cmd(self, live, slot, text):
+        path = os.path.join(self._tryit_push_dir(live), MA.mode_file_name(slot))
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        return self.push_cmd(path, slot)
+
+    # ---- a changed sound into the running game (PAD-2597) ---------------------------------
+    def _tryit_sounds_check(self, now=False):
+        """Each tick of a live run: a mode's WAV that changed goes into the game, once the file has
+        stood still for a tick (*now*: at once, the Try it button). True when one is on its way."""
+        live = self._tryit_live_now()
+        sounds = ((live or {}).get("live_sounds") or {}).get("sounds")
+        if not sounds:
+            return False
+        if live.get("sounds_busy"):
+            return True
+        files, seen = MT.sound_files(live["project"], sounds), {}
+        for k, path in files.items():
+            try:
+                st = os.stat(path)
+                seen[k] = (path, st.st_size, st.st_mtime_ns)
+            except OSError:
+                pass
+        still = now or seen == live.get("sounds_seen")
+        live["sounds_seen"] = seen
+        if not still or seen == live.get("sounds_sent"):
+            return False
+        # what the build had is no change, whatever its file's date says
+        have = live.setdefault("sounds_have", {(s["slug"], s["key"]): s["stamp"] for s in sounds})
+        changed = []
+        for s in sounds:
+            k = (s["slug"], s["key"])
+            try:
+                stamp = LS.stamp(files[k]) if k in seen else have[k]
+            except OSError:
+                continue
+            if stamp != have[k]:
+                changed.append((s, files[k], stamp))
+        live["sounds_sent"] = seen
+        if not changed:
+            return False
+        live["sounds_busy"] = True
+        threading.Thread(target=self._tryit_sounds_push, args=(live, changed), daemon=True,
+                         name="modes-sounds").start()
+        return True
+
+    def _tryit_sounds_push(self, live, changed):
+        try:
+            for s, path, stamp in changed:
+                live["sounds_have"][(s["slug"], s["key"])] = stamp
+                self._tryit_sound_push(live, s, path)
+        finally:
+            live["sounds_busy"] = False
+
+    def _tryit_sound_push(self, live, s, path):
+        """One changed sound, packed and written into the running game. On a worker thread."""
+        slug, key = s["slug"], s["key"]
+        words = MW.sound_words(key)
+        self._tryit_note("%s: putting the new %s in the running game..." % (s["name"], words))
+        form = slug in live["slots"]
+        try:
+            # a code mode's calls stop where its build said; a form mode's file is pushed again
+            card, parts = LS.encode(live["live_sounds"], s, path, live["set"],
+                                    most_ms=0 if form else s["ms"])
+        except LS.TooLong as e:
+            return self._tryit_note("%s: %s. Stop the run and press Try it to hear it."
+                                    % (s["name"], e))
+        except Exception as e:                              # noqa: BLE001 - said, never raised in a thread
+            return self._tryit_note("%s: the new %s reaches the game at the next Try it: %s."
+                                    % (s["name"], words, str(e).rstrip(".")))
+        args = []
+        for n, (off, skip, played, body) in enumerate(parts):
+            part = os.path.join(self._tryit_push_dir(live), "sound%d.bin" % n)
+            with open(part, "wb") as f:
+                f.write(body)
+            args += [str(off), str(skip), str(played), self._linux_path(part)]
+        cmd = self._rig_cmd_root if self._as_root() else self._rig_cmd
+        cmd = cmd("livesound.sh", card, *args)
+        ok, out = self._run(cmd, timeout=60)
+        until = time.monotonic() + SOUND_WAIT_S
+        while (not ok and NO_GAME_YET in out and time.monotonic() < until
+               and self._tryit_live_now() is live):
+            time.sleep(SOUND_RETRY_S)                       # still starting: it has no sound bank yet
+            ok, out = self._run(cmd, timeout=60)
+        if ok and form and not s["music"]:
+            ok, out = self._tryit_sound_length(live, slug, key, path)
+        self._tryit_note("%s: the new %s is in the running game." % (s["name"], words) if ok else
+                         "%s: the new %s could not be put in the running game (%s). Stop the run "
+                         "and press Try it to hear it." % (s["name"], words, out.strip()[-300:]))
+
+    def _tryit_sound_length(self, live, slug, key, path):
+        """The mode file says when a call ends: tell the game the new one's length."""
+        ms = ((live.get("own") or {}).get(slug) or {}).get("ms") or {}
+        new = MS.sound_ms(path)
+        if key not in ms or not new or new == ms[key]:
+            return True, ""
+        ms[key] = new
+        slot = live["slots"][slug]
+        try:
+            text = self._tryit_mode_text(
+                live, slug, MP.load(os.path.join(MP.mode_folder(live["project"], slug), MP.MODE_FILE)))
+        except (OSError, ValueError) as e:
+            return False, str(e)
+        if text is None or text == self._tryit_game_has(live, slug, slot):
+            return True, ""
+        ok, out = self._run(self._tryit_mode_cmd(live, slot, text), timeout=60)
+        if ok:
+            live.setdefault("texts", {})[slug] = text
+        return ok, out
 
     @classmethod
     def _tryit_game_has(cls, live, slug, slot):

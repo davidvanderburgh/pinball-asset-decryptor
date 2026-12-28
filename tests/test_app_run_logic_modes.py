@@ -1547,7 +1547,7 @@ def test_modes_tab_on_a_tmnt_pro_project_lists_its_shots_and_greys_what_it_canno
         assert not st["dis"]["lit_shots"] and "lit_shots" not in st["reasons"]
         # item 163: TMNT Pro 1.59 carries a mode's own start sound, shot sound and music now
         assert not st["dis"]["own_extra"] and "own_extra" not in st["reasons"]
-        assert st["own_extra_ok"] is True
+        assert st["own_any_ok"] is True
 
         spec = MP.load(str(project / "modes" / slug / "mode.json"))
         assert spec.title == "turtles_pro_1_59" and spec.start_shot == "Center loop"
@@ -3136,7 +3136,7 @@ def test_modes_help_names_every_port_and_the_tab_as_it_is(tmp_path):
     assert sorted(r[0] for r in rows if "never run" in r[-1]) == sorted(drafted)
     assert "Making a port for another game or version" in which["after"]
     assert callable(dict(HD.PREVIEW_HELP["modes"]["Modes"])["Which games"])   # read at render
-    assert "about a minute" in bodies["Try it"] and "Cancel" in bodies["Try it"]
+    assert "sound file reaches it in a few seconds" in bodies["Try it"] and "Cancel" in bodies["Try it"]
     assert "used as it is" in bodies["Try it"] and "Start mode now" in bodies["Try it"]
     code = bodies["Modes written in C"]
     assert "New mode > C" in code and "assets.json" in code and "MODE_SDK.md" in code

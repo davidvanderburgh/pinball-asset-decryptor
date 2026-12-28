@@ -517,7 +517,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                         "value": "", "row_on": False},
                  film=None, about=self.ABOUT_TIP, n_form=0, n_code=0, n_blocks=0, ready=False,
                  fix_pages=[], spin=dict(self.SPINBOXES), sdk_doc=self.sdk_doc(), mpf_doc=self.mpf_doc(),
-                 no_port_details="", ex_tip="", own_extra_ok=True, write_waits=False,
+                 no_port_details="", ex_tip="", own_any_ok=True, write_waits=False,
                  check_offer=False, check_wanted=False, check_done=None,
                  check_tip=self.CHECK_TIP, insider_note="", sheet=None)
         self._show_starts_words()
@@ -4523,7 +4523,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                      "text": checked.summary(profile.label)}))
         self.set(title_text=text, title_note=note, no_port=no_port, title_origin=origin,
                  no_port_details=details,
-                 own_extra_ok=bool(profile is not None and not self._own_extra_why(profile)),
+                 # a title with no spare sounds can still take a mode's end sound
+                 own_any_ok=bool(profile is not None and not (
+                     profile.why_not("own_sound") and self._own_extra_why(profile))),
                  card_label=(MP.title_label(card.game_dir, card.version)
                              if card is not None and card.game_dir else ""),
                  write_waits=bool(profile is not None and MW.derived_not_run(profile)),

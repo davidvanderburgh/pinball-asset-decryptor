@@ -212,6 +212,11 @@ cat > "$PBIO_RIG/inner.sh" <<EOF
 set -u
 python3 -c "import socket,fcntl,struct; fcntl.ioctl(socket.socket(), 0x8914, struct.pack('16sh', b'lo', 0x41))"
 mount -t overlay overlay -o lowerdir=$LOWER,upperdir=$U,workdir=$PBIO_RIG/work $R || exit 1
+# (boxwarm.py notes what the game opens on it: wait until it does)
+if [ -f "${PAD_BOX:-/nonexistent}/watching" ]; then
+    touch ${PAD_BOX:-}/overlay
+    for i in \$(seq 1 100); do [ -f ${PAD_BOX:-}/overlay.ok ] && break; sleep 0.05; done
+fi
 mount -t proc proc $R/proc
 mount -t tmpfs tmpfs $R/tmp
 mount -t tmpfs tmpfs $R/run

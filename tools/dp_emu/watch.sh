@@ -65,6 +65,7 @@ bash "$HERE/run_game.sh" "$BUILD" "${ARGS[@]}" || exit 6
 # attract.  It is "ready" once it has stayed up through that.
 for _ in $(seq 1 20); do
     dp_game_alive || { echo "watch.sh: the game exited during start-up:" >&2; tail -15 "$DP_RIG/game.out" >&2; exit 8; }
+    box_warm && break       # (a boxed game with its boot behind it: xbox_emu)
     sleep 1
 done
 echo "== Ready =="

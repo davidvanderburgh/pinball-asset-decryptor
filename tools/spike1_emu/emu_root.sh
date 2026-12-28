@@ -56,6 +56,11 @@ BF=/proc/sys/fs/binfmt_misc
 # through the patched qemu EXPLICITLY (the strace/gdb launch lines below do
 # that anyway), so a boot for a trace cannot disturb a Spike 2 run on the same
 # machine — whose next child exec would otherwise pick up our interpreter.
+# S1_QEMU_SELF=1 (the Mac container, PAD-2592): the same, and the ARM shell and
+# whatever the game starts run through it too (patch_qemu_exec.py), because the
+# engine's Linux may have no ARM handler at all.
+: "${S1_QEMU_SELF:=0}"
+[ "$S1_QEMU_SELF" != 1 ] || S1_NO_BINFMT=1
 if [ "${S1_NO_BINFMT:-0}" != "1" ]; then
 [ -e "$BF/qemu-arm" ] && echo 0 > "$BF/qemu-arm" 2>/dev/null || true
 if [ ! -e "$BF/qemu-arm-pad" ]; then
@@ -187,9 +192,9 @@ s1_mounts() {
   for d in null zero full random urandom tty; do
     t="$R/dev/$d"; [ -e "$t" ] || : > "$t"; mount --bind "/dev/$d" "$t" 2>/dev/null || true
   done
-  # CUSE-backed Stern devices
+  # CUSE-backed Stern devices (S1_DEV: where their nodes appear, /dev but in a container)
   bind_dev() { local host="$1" path="$2"; local t="$R/dev/$path"
-    [ -e "$t" ] || : > "$t"; mount --bind "/dev/$host" "$t" 2>/dev/null || true; }
+    [ -e "$t" ] || : > "$t"; mount --bind "${S1_DEV:-/dev}/$host" "$t" 2>/dev/null || true; }
   bind_dev s1i2c0 i2c-0
   bind_dev s1dmd  dmd
   bind_dev s1i2s  i2s
@@ -220,7 +225,8 @@ s1_mounts() {
   cp "$S1_QEMU" "$R/usr/bin/qemu-arm-pad" 2>/dev/null || true
 }
 export -f s1_mounts
-export R G GAME_NAME GAME_DIR PADBOOT GAME_PATH GAME_EXE S1_CPUINFO S1_QEMU S1_STRACE S1_NO_BINFMT S1_PCM_PACE S1_EE_FILE S1_RUNS S1_I2C_LOG S1_GDB S1_TTYS4_CAP S1_TTYUSB0 S1_PIVOT PIVOTROOT
+S1_DEV=${S1_DEV:-/dev}
+export R G GAME_NAME GAME_DIR PADBOOT GAME_PATH GAME_EXE S1_DEV S1_QEMU_SELF S1_CPUINFO S1_QEMU S1_STRACE S1_NO_BINFMT S1_PCM_PACE S1_EE_FILE S1_RUNS S1_I2C_LOG S1_GDB S1_TTYS4_CAP S1_TTYUSB0 S1_PIVOT PIVOTROOT
 
 if [ "$S1_PIVOT" = "1" ]; then
   # Checkpointable boot.  The game_monitor-style restart loop moves OUTSIDE
@@ -310,7 +316,12 @@ else
       # ... as a copy named game, so comm stays game (status.sh, s1own.sh
       # and the tab all identify the guest by comm, as the pivot path does).
       mkdir -p "$R/.padqemu" && cp -f "$R/usr/bin/qemu-arm-pad" "$R/.padqemu/game"
-      chroot "$R" /bin/sh -c "cd $GAME_PATH && exec /.padqemu/game ./$GAME_EXE"
+      if [ "$S1_QEMU_SELF" = 1 ]; then
+        cp -f "$R/.padqemu/game" "$R/.padqemu/arm"
+        chroot "$R" /.padqemu/arm /bin/sh -c "cd $GAME_PATH && exec ./$GAME_EXE"
+      else
+        chroot "$R" /bin/sh -c "cd $GAME_PATH && exec /.padqemu/game ./$GAME_EXE"
+      fi
     else
       chroot "$R" /bin/sh -c "cd $GAME_PATH && exec ./$GAME_EXE"
     fi

@@ -1,6 +1,5 @@
-"""PAD-2501: the American Pinball, Barrels of Fun, Chicago Gaming, Dutch
-Pinball and Pinball Brothers emulators on a Mac run in a container, through
-tools/rigbox/rigbox.sh.
+"""PAD-2501, PAD-2592: every maker's emulator but Stern Spike 2 / 3's and
+Spooky's runs in a container on a Mac, through tools/rigbox/rigbox.sh.
 
 These run the real rigbox.sh against a `docker` stand-in that prints what it
 was asked, as test_spkbox.py does for Spooky's box.
@@ -23,7 +22,14 @@ needs_bash = pytest.mark.skipif(not (os.path.isfile(BOX) and HAS_BASH),
 #: rig -> its maker (one container per maker) and whether its games are Intel
 RIGS = {"ap": ("ap", True), "bof": ("bof", True), "cgc": ("cgc", False),
         "cgcpf": ("cgc", False), "dp": ("dp", True), "pb": ("pb", True),
-        "pbio": ("pb", True)}
+        "pbio": ("pb", True), "pedretti": ("pedretti", False),
+        "p2k": ("p2k", True), "spike1": ("spike1", False)}
+
+
+def _start(rig):
+    """The script that starts a rig's game."""
+    return "start.sh" if rig == "spike1" else "watch.sh"
+
 
 _FAKE = r"""
 W=$(mktemp -d)
@@ -31,17 +37,20 @@ mkdir -p "$W/bin" "$W/home/games" "$W/home/more" "$W/ctl" "$W/try"
 for a in "$W/apps/app" "$W/home/dev/app"; do
     t=$a/tools; p=$a/pinball_decryptor
     for r in ap_emu bof_emu cgc_emu cgcpf_emu dp_emu pb_emu pbio_emu proc_emu \
+             p2k_emu pedretti_emu spike1_emu \
              spooky_emu jjp_emu padvm proc_modes replay rigbox; do
-        mkdir -p "$t/$r"; echo x > "$t/$r/watch.sh"
+        mkdir -p "$t/$r"; echo x > "$t/$r/watch.sh"; echo x > "$t/$r/start.sh"
     done
     mkdir -p "$t/spike2_emu/docker" "$t/spike2_emu/pfpage" "$t/spike2_emu/codeselect" \
-             "$p/core/video_mode/engine" "$p/plugins/ap" "$p/plugins/bof" "$p/plugins/cgc"
+             "$p/core/video_mode/engine" "$p/plugins/ap" "$p/plugins/bof" "$p/plugins/cgc" \
+             "$p/plugins/stern" "$p/plugins/pinball2000"
     for f in pfweb.py gpupick.py copylock.sh ensurebuild.sh playfield.py docker/boxctl.py docker/binfmt.sh; do
         echo x > "$t/spike2_emu/$f"
     done
     echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"; echo x > "$t/modebot_core.py"
     for f in __init__.py core/__init__.py plugins/__init__.py plugins/ap/games.py \
-             plugins/bof/pck.py plugins/cgc/mods.py; do echo x > "$p/$f"; done
+             plugins/bof/pck.py plugins/cgc/mods.py plugins/stern/spike1.py \
+             plugins/pinball2000/chips.py; do echo x > "$p/$f"; done
     echo FROM > "$t/rigbox/Dockerfile"; echo x > "$t/rigbox/entrypoint.sh"
 done
 echo g > "$W/home/games/game one.bin"; echo u > "$W/home/more/update.zip"
@@ -59,6 +68,7 @@ case "$1" in
             *"test -f"*) [ -f "$W/hidden" ] && exit 1 ;;
             *pgrep*) [ -f "$W/window" ] || exit 1 ;;
             *"tar --no-same-owner"*) tar -tf - | sed 's/^/COPIED /' >> "$W/log" ;;
+            *cuse.sh*) [ ! -f "$W/nocuse" ] || exit 3 ;;
             *watch.sh*) echo "KEYS-IN-ENV=${BOF_KEYS:-}" >> "$W/log"; exit "${FAKE_RC:-0}" ;;
             *status.sh*) echo "wsl=1"; echo "running=1" ;;
         esac
@@ -109,7 +119,7 @@ GAME = '"$W/home/games/game one.bin"'
 @pytest.mark.parametrize("rig", sorted(RIGS))
 def test_a_start_runs_the_makers_idle_box_then_watch_sh_inside_it(rig):
     maker, intel = RIGS[rig]
-    rc, said, log = _box("%s watch.sh %s" % (rig, GAME), env="PAD_SLOT=0")
+    rc, said, log = _box("%s %s %s" % (rig, _start(rig), GAME), env="PAD_SLOT=0")
     assert rc == 0, said
     (run,) = _calls(log, "DOCKER run ", " -d ")
     assert "--name pad-rig-%s " % maker in run and "--privileged" in run
@@ -120,10 +130,10 @@ def test_a_start_runs_the_makers_idle_box_then_watch_sh_inside_it(rig):
     assert "-v pad-rig-%s-var:/var/tmp" % maker in run
     # the screen the app opens is the one this box publishes, on loopback
     assert "-p 127.0.0.1:%d:5900" % macbox.VNC_PORTS[maker] in run
-    (watch,) = _calls(log, "DOCKER exec ", "watch.sh")
+    (watch,) = _calls(log, "DOCKER exec ", "/" + _start(rig))
     assert "-u 0" in watch and "-e PAD_SLOT" in watch
-    assert ("bash /pad/app/tools/%s_emu/watch.sh /pad/files/0/game one.bin"
-            % rig) in watch
+    assert ("bash /pad/app/tools/%s_emu/%s /pad/files/0/game one.bin"
+            % (rig, _start(rig))) in watch
     # a game that came up keeps its box
     assert not _calls(log[log.index(watch):], "DOCKER rm ")
 
@@ -137,9 +147,70 @@ def test_every_maker_has_its_own_ports():
     assert {m: int(p) for m, p, _ in found} == macbox.VNC_PORTS
     vnc = [int(p) for _, p, _ in found]
     audio = [int(a) for _, _, a in found]
-    assert len(set(vnc)) == len(set(audio)) == 5
+    assert len(set(vnc)) == len(set(audio)) == 8
     assert not {5900, 5901, 5902} & set(vnc)
     assert "UNSEEN=%d " % macbox.UNSEEN in body
+    assert "NOCUSE=%d\n" % macbox.NOCUSE in body
+
+
+@needs_bash
+def test_spike1_runs_on_what_the_image_carries():
+    """Its emulator is in the image, and the engine's own ARM handler (one for
+    every container there is) is never touched."""
+    rc, said, log = _box("spike1 start.sh %s" % GAME)
+    assert rc == 0, said
+    (start,) = _calls(log, "/start.sh")
+    for v in ("S1_BOX=1", "S1_QEMU_SELF=1", "S1_PIVOT=0", "S1_DEV=/run/devtmpfs",
+              "S1_QEMU=/opt/spike1/qemu-arm"):
+        assert "-e %s " % v in start
+    # its devices are there before the game is
+    (cuse,) = _calls(log, "cuse.sh")
+    assert log.index(cuse) < log.index(start)
+    assert not _calls(log, "modprobe")
+
+
+@needs_bash
+def test_an_engine_with_no_cuse_is_said_and_leaves_no_box():
+    rc, said, log = _box("spike1 start.sh %s" % GAME, setup='touch "$W/nocuse"')
+    assert rc == macbox.NOCUSE and "no CUSE" in said
+    assert len(_calls(log, "modprobe cuse")) == 1
+    assert not _calls(log, "/start.sh")
+    assert _calls(log)[-1].startswith("DOCKER rm -f pad-rig-spike1")
+
+
+@needs_bash
+def test_spike1_s_idle_answer_and_its_files():
+    rc, said, _log = _box("spike1 status.sh")
+    assert rc == 0 and {"wsl=1", "running=0", "distro=box", "qemu_built=1"} <= set(said.split())
+    rc, _said, log = _box("spike1 s1io.py")
+    assert rc == 1 and not _calls(log, "s1io.py")            # no box, no files
+    rc, _said, log = _box("spike1 s1io.py", setup='echo pad-rig-spike1 > "$W/up"')
+    assert rc == 0 and _calls(log, "exec -i -u 0", "python3 -u /pad/app/tools/spike1_emu/s1io.py")
+
+
+@needs_bash
+@pytest.mark.parametrize("rig", ["p2k", "spike1"])
+def test_a_rig_with_no_playfield_window_opens_none(rig):
+    rc, said, log = _box("%s playfield" % rig, setup='echo pad-rig-%s > "$W/up"' % rig)
+    assert rc == 0, said
+    assert not _calls(log, "python3")
+    rc, said, _log = _box("%s playfield" % rig)
+    assert rc == 1 and "not running" in said
+
+
+def test_the_ready_made_image_is_built_from_the_same_files():
+    """scripts/toolbox_image.py tags the published image, rigbox.sh asks for it."""
+    from scripts import toolbox_image
+    with open(BOX, encoding="utf-8") as fh:
+        body = fh.read()
+    src = re.search(r"^BOX_SRC=\((.*?)\)$", body, re.S | re.M).group(1)
+    names = [os.path.basename(p) for p in re.findall(r'"([^"]+)"', src)]
+    mine = toolbox_image.sources("pad-rigs-emu")
+    assert [os.path.basename(p) for p in mine] == names
+    with open(os.path.join(ROOT, "tools", "rigbox", "Dockerfile"), encoding="utf-8") as fh:
+        docker = fh.read()
+    for n in names[1:]:
+        assert n in docker, n
 
 
 @needs_bash
@@ -198,7 +269,9 @@ def test_an_installed_app_is_copied_under_home():
     staged = "\n".join(log)
     for f in ("tools/cgc_emu/watch.sh", "tools/rigboard.sh",
               "tools/spike2_emu/docker/boxctl.py", "tools/spike2_emu/pfweb.py",
-              "plugins/ap/games.py", "plugins/bof/pck.py", "plugins/cgc/mods.py"):
+              "plugins/ap/games.py", "plugins/bof/pck.py", "plugins/cgc/mods.py",
+              "tools/spike1_emu/start.sh", "plugins/stern/spike1.py",
+              "plugins/pinball2000/chips.py"):
         assert stage + "/" in staged and f in staged, f
 
 
@@ -242,7 +315,7 @@ def test_stop_runs_the_rigs_stop_then_removes_the_box():
     ("ap", "ap_emu/appf.py"), ("bof", "bof_emu/bofpf.py"),
     ("cgc", "cgc_emu/cgcpf.py"), ("cgcpf", "cgc_emu/cgcpf.py"),
     ("dp", "dp_emu/dppf.py"), ("pb", "pb_emu/pbpf.py"),
-    ("pbio", "pb_emu/pbpf.py")])
+    ("pbio", "pb_emu/pbpf.py"), ("pedretti", "cgc_emu/cgcpf.py")])
 def test_the_playfield_opens_once_on_the_boxs_screen(rig, script):
     assert os.path.isfile(os.path.join(ROOT, "tools", *script.split("/")))
     up = 'echo pad-rig-%s > "$W/up"; ' % RIGS[rig][0]

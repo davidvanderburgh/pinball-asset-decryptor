@@ -8,6 +8,8 @@ Exports ``pinball2000_emulate_file_var`` (the run logic persists it per project)
 """
 
 from .. import emulate_pinball2000_core as core
+from .. import macbox
+from ...core import rigslot
 from ...plugins.pinball2000.boot_steps import Pinball2000Boot
 from .emulate_cgc import CELLS, EmulateCGCTab
 
@@ -31,7 +33,8 @@ class EmulatePinball2000Tab(EmulateCGCTab):
                 "28F800. It is only read, never changed.")
     VOLUME_TIP = ("The game's sound on this PC. Volume and Mute work while the game "
                   "plays.")
-    NOT_HERE = "The Pinball 2000 emulator runs on Windows only."
+    NOT_HERE = ("The Pinball 2000 emulator runs on Windows and on a Mac. "
+                "It does not run on a Linux computer.")
     MISSING = ("The Pinball 2000 emulator is missing from tools/p2k_emu - "
                "this install looks incomplete.")
     PICK_FIRST = "Pick a zip with all the machine's chips first."
@@ -50,10 +53,21 @@ class EmulatePinball2000Tab(EmulateCGCTab):
     def __init__(self, window):
         super().__init__(window)
         self.set(keys=core.keys_for(""))
+        if core.in_box():
+            self.set(playfield=True, switches_label="Game window",
+                     switches_tip="Shows the running game in Screen Sharing.")
 
     def _open_switches(self, info=None):
-        """The game's own window is all there is."""
-        return False
+        """The game's own window is all there is.  On a Mac it is on the
+        container's screen, which Screen Sharing shows."""
+        if rigslot.hidden() or not self.core.in_box():
+            return False
+        if info is None or not int(info.get("running") or 0):
+            info = self._read_status()
+        up = int((info or {}).get("running") or 0)
+        return macbox.open_screen(
+            self._log, "Pinball 2000", self.BOX,
+            self.core.rig_cmd("playfield") if up else None, shows="the game")
 
     def _apply(self, info):
         super()._apply(info)

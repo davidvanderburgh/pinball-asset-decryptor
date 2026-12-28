@@ -17145,5 +17145,10 @@
 "What is on the screen": "Was auf dem Bildschirm ist",
 "What the webcam sees": "Was die Webcam sieht",
 "Get ready…": "Gleich geht's los…",
-"This recording has no sound. {}": "Diese Aufnahme hat keinen Ton. {}"
+"This recording has no sound. {}": "Diese Aufnahme hat keinen Ton. {}",
+"Search the songs": "Songs durchsuchen",
+"No song matches": "Kein Song passt",
+"Search the recordings": "Aufnahmen durchsuchen",
+"No recording matches": "Keine Aufnahme passt",
+"(pick a song)": "(Song wählen)"
 }

@@ -493,6 +493,17 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 :is(.menu, .menu-out) .msep { height: 1px; background: var(--line); margin: 5px 4px; }
 :is(.menu, .menu-out) .mh { padding: 6px 10px 2px; }
 .menu > .mh:first-child { position: sticky; top: -6px; z-index: 1; background: var(--panel); }   /* a long list scrolls under it */
+/* a drop-down with a search box over its list (ui.js SearchSelect) */
+.field.sm.pick { min-height: 32px; cursor: pointer; text-align: left; }
+.pick:focus-visible { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft); outline: none; }
+.pick-pop { display: flex; flex-direction: column; gap: 6px; max-width: min(560px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 80px)); overflow: hidden; }
+.pick-pop > .field { flex: none; }
+.pick-pop .pick-rows { flex: 0 1 auto; min-height: 0; overflow: auto; }
+:is(.menu, .menu-out) .pick-rows .mi { padding: 5px 8px; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+:is(.menu, .menu-out) .pick-rows .mi:hover { background: transparent; }
+:is(.menu, .menu-out) .pick-rows .mi.at { background: var(--panel-2); }
+.pick-tick { flex: 0 0 12px; }
+.pick-none { padding: 4px 8px; }
 .toasts { position: fixed; right: 18px; bottom: 50px; display: flex; flex-direction: column; z-index: 70; max-width: min(440px, calc(100vw - 36px)); }
 .toast { position: relative; overflow: hidden; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
 .toast .body-text { flex: 1 1 auto; white-space: pre-line; }

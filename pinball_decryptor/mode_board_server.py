@@ -29,8 +29,18 @@ The board file::
     {"source": "PAD mode board", "id": "9f2c4e6a8b0d1f35", "title": "Kaiju Rush", "mode": "KAIJU RUSH",
      "rules": ["4b1d..."], "url": "http://192.168.1.60:8091/", "max_points": null,
      "machines": [{"name": "Shop Godzilla", "key": "<64 hex digits>"}]}
+
+A CHALLENGE OF THE WEEK (PAD-2604) is a board with a ``weekly`` part: ``{"from": <the week it began, core/weekly.py's
+number>, "modes": [{"mode": "KAIJU RUSH", "rules": ["4b1d..."]}, ...]}``. Its modes take turns, a week each, and every week
+has scores of its own. A post to it says its ``week``; one for a week that is not on is refused (422), and so is one with
+the rules of another week's mode (409). ``GET /board/<id>/week.txt`` is what its machines read: the week and the time here,
+and the best run of the weeks around this one::
+
+    PADWEEK1 <week number>|<seconds since 1970>
+    top <week number>|<points>|<machine>|<mode>
 """
 import argparse
+import datetime
 import hashlib
 import hmac
 import html
@@ -41,6 +51,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .core import weekly
 from .online_coop_server import POINTS_MAX, _n, discord_post
 
 SOURCE = "PAD mode board"
@@ -51,6 +62,9 @@ RATE_MAX, RATE_SECONDS = 60, 60.0           # posts one address may send in that
 ADDRESSES_MAX = 4096
 PLAYERS_MAX = 8
 NAME_MAX = 31
+WEEK_MODES_MIN, WEEK_MODES_MAX = 2, 12      # the modes of a challenge of the week (mode_board.h's MB_WEEK_MODES)
+WEEKS_KEPT = 104                            # the weeks whose scores are kept
+WEEK_SLACK = 86400.0                        # a post counts for its week this long either side of it: time zones, late posts
 #: one answer for an unknown board, an unknown machine and a wrong signature: it must not say which it was
 NOT_KNOWN = "this board does not know that machine, or its key is wrong"
 #: compared against for a machine that is not on the board, so the answer takes as long
@@ -66,6 +80,37 @@ class BoardError(ValueError):
 
 def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def check_weekly(raw, where="the board file"):
+    """The ``weekly`` part of a board or an invite as a clean one, or :class:`BoardError`. None is None: no such part."""
+    if raw is None:
+        return None
+    rows = raw.get("modes") if isinstance(raw, dict) else None
+    first = raw.get("from") if isinstance(raw, dict) else None
+    if not _is_int(first) or not 0 < first < 100000 or not isinstance(rows, list):
+        raise BoardError("%s does not say which modes take turns" % where)
+    if not WEEK_MODES_MIN <= len(rows) <= WEEK_MODES_MAX:
+        raise BoardError("%s: a challenge of the week has %d to %d modes" % (where, WEEK_MODES_MIN, WEEK_MODES_MAX))
+    out, names = [], set()
+    for m in rows:
+        name = m.get("mode") if isinstance(m, dict) else None
+        rules = m.get("rules") if isinstance(m, dict) else None
+        if (not isinstance(name, str) or not name.strip() or len(name.encode("utf-8", "replace")) > 63 or "|" in name
+                or any(ord(c) < 32 for c in name) or not isinstance(rules, list) or not rules
+                or not all(isinstance(r, str) and _HEX16.match(r) for r in rules)):
+            raise BoardError("%s has a weekly mode with no name or no rules" % where)
+        if name.lower() in names:
+            raise BoardError("%s has the mode %s twice" % (where, name))
+        names.add(name.lower())
+        out.append({"mode": name, "rules": list(rules)})
+    return {"from": first, "modes": out}
+
+
+def week_mode(board, week):
+    """The ``{"mode", "rules"}`` a weekly *board* has on in week number *week*."""
+    w = board["weekly"]
+    return w["modes"][weekly.turn(week, w["from"], len(w["modes"]))]
 
 
 def check_board(raw, where="the board file"):
@@ -96,9 +141,13 @@ def check_board(raw, where="the board file"):
     for name, at in (raw.get("cleared") or {}).items() if isinstance(raw.get("cleared"), dict) else ():
         if isinstance(at, (int, float)) and not isinstance(at, bool):
             cleared[str(name)] = at
-    return {"source": SOURCE, "id": raw["id"], "title": str(raw.get("title") or raw.get("mode") or "Mode board")[:63],
-            "mode": str(raw.get("mode") or "")[:63], "rules": list(rules), "url": str(raw.get("url") or ""),
-            "max_points": top, "machines": machines, "cleared": cleared}
+    out = {"source": SOURCE, "id": raw["id"], "title": str(raw.get("title") or raw.get("mode") or "Mode board")[:63],
+           "mode": str(raw.get("mode") or "")[:63], "rules": list(rules), "url": str(raw.get("url") or ""),
+           "max_points": top, "machines": machines, "cleared": cleared}
+    turns = check_weekly(raw.get("weekly"), where)
+    if turns:
+        out["weekly"] = turns
+    return out
 
 
 def load_board(path):
@@ -200,10 +249,11 @@ class Boards:
         for b in self.boards.values():
             kept = self.s["boards"].setdefault(b["id"], {"entries": {}, "seen": {}})
             names = {m["name"] for m in b["machines"]}
-            for name in list(kept["entries"]):
-                if name not in names or kept["entries"][name]["when"] <= b["cleared"].get(name, 0):
-                    del kept["entries"][name]
-                    dirty = True
+            for entries in [kept["entries"]] + [w["entries"] for w in kept.get("weeks", {}).values()]:
+                for name in list(entries):
+                    if name not in names or entries[name]["when"] <= b["cleared"].get(name, 0):
+                        del entries[name]
+                        dirty = True
         if dirty:
             self._save()
 
@@ -253,8 +303,17 @@ class Boards:
     def _count(self, board, machine, r):
         if r.get("v") != VERSION:
             return 400, "this server is older than the machine's modes: update the app that runs it", ""
-        if r.get("rules") not in board["rules"]:
-            return 409, "this copy of the mode has different rules from the board's", ""
+        week, rules, now = None, board["rules"], self.clock()
+        if board.get("weekly"):
+            week = r.get("week")
+            if not _is_int(week):
+                return 400, "this board has a different mode each week, and the post does not say its week", ""
+            if week not in {weekly.week_at(now + d) for d in (-WEEK_SLACK, 0, WEEK_SLACK)}:
+                return 422, "the week it was played in is not on now", ""
+            rules = week_mode(board, week)["rules"]
+        if r.get("rules") not in rules:
+            return 409, ("this copy of the mode has different rules from the board's" if week is None else
+                         "it is not that week's mode, or its rules are different"), ""
         kind = str(r.get("game_type") or "")
         if kind in ("cooperation", "team"):
             return 422, "co-op and team games do not count", ""
@@ -285,23 +344,45 @@ class Boards:
         if run in seen:
             return 202, "game already counted (a resend)", ""
         kept["seen"][machine] = (seen + [run])[-SEEN_MAX:]
+        if week is not None:
+            weeks = kept.setdefault("weeks", {})
+            kept = weeks.setdefault(str(week), {"entries": {}})
+            for gone in sorted(weeks, key=int)[:-WEEKS_KEPT]:
+                del weeks[gone]
         old = kept["entries"].get(machine)
         if old and old["points"] >= best["points"]:
             self._save()
             return 202, "%s: not over its best of %s" % (_n(best["points"]), _n(old["points"])), ""
         leader = self._ranked(kept)[:1]
-        kept["entries"][machine] = dict(best, game=str(r.get("game") or "")[:63], when=self.clock())
+        kept["entries"][machine] = dict(best, game=str(r.get("game") or "")[:63], when=now)
         self._save()
         rank = [m for m, _e in self._ranked(kept)].index(machine) + 1
         news = ""
         if rank == 1 and not (leader and leader[0][0] == machine):
             news = "%s leads %s with %s" % (machine, board["title"], _n(best["points"]))
+            if week is not None:
+                news = "%s leads this week's %s, %s, with %s" % (machine, board["title"], week_mode(board, week)["mode"],
+                                                                 _n(best["points"]))
+                if week < weekly.week_at(now):          # last week's, in late: nobody leads that any more
+                    news = ""
+                elif not leader:
+                    last = self._winner(board, week - 1)
+                    if last:
+                        news = "%s won last week's, %s, with %s. %s" % (last["machine"], last["mode"],
+                                                                        _n(last["points"]), news)
         return 200, "%s is number %d with %s" % (machine, rank, _n(best["points"])), news
 
     @staticmethod
     def _ranked(kept):
         """The most points first; the same points, who had them first."""
         return sorted(kept["entries"].items(), key=lambda kv: (-kv[1]["points"], kv[1]["when"], kv[0]))
+
+    def _winner(self, board, week):
+        """The best run of week number *week* on a weekly board, or None."""
+        kept = self.s["boards"][board["id"]].get("weeks", {}).get(str(week))
+        best = self._ranked(kept)[:1] if kept else None
+        return {"week": week, "from": weekly.monday(week).isoformat(), "mode": week_mode(board, week)["mode"],
+                "machine": best[0][0], "player": best[0][1]["player"], "points": best[0][1]["points"]} if best else None
 
     # ---- what is shown -------------------------------------------------------------------------------------------
     def public(self, board_id=None):
@@ -314,12 +395,37 @@ class Boards:
                 if board_id is not None and b["id"] != board_id:
                     continue
                 kept = self.s["boards"][b["id"]]
-                out.append({"id": b["id"], "title": b["title"], "mode": b["mode"], "machines": len(b["machines"]),
+                more, mode = {}, b["mode"]
+                if b.get("weekly"):
+                    week = weekly.week_at(self.clock())
+                    mode = week_mode(b, week)["mode"]
+                    past = [self._winner(b, w) for w in sorted(map(int, kept.get("weeks", {})), reverse=True) if w < week]
+                    more = {"week": {
+                        "number": week, "from": weekly.monday(week).isoformat(),
+                        "to": (weekly.monday(week + 1) - datetime.timedelta(days=1)).isoformat(),
+                        "next": week_mode(b, week + 1)["mode"], "last": self._winner(b, week - 1),
+                        "winners": [w for w in past if w]}}
+                    kept = kept.get("weeks", {}).get(str(week), {"entries": {}})
+                out.append({"id": b["id"], "title": b["title"], "mode": mode, "machines": len(b["machines"]), **more,
                             "entries": [{"rank": i, "machine": m, "player": e["player"], "points": e["points"],
                                          "won": e["won"], "seconds": e["seconds"], "game": e["game"],
                                          "when": int(e["when"])}
                                         for i, (m, e) in enumerate(self._ranked(kept), 1)]})
             return out if board_id is None else (out[0] if out else None)
+
+    def week_text(self, board_id):
+        """What a weekly board's machines read (the module's docstring), or None."""
+        self.refresh()
+        with self.lock:
+            b = next((b for b in self.boards.values() if b["id"] == board_id and b.get("weekly")), None)
+            if b is None:
+                return None
+            now = self.clock()
+            week = weekly.week_at(now)
+            tops = [self._winner(b, w) for w in range(week - 2, week + 2)]      # a machine's week may be a day off
+            return "PADWEEK1 %d|%d\n" % (week, now) + "".join(
+                "top %d|%d|%s|%s\n" % (t["week"], t["points"], " ".join(t["machine"].split()).replace("|", "/"),
+                                       t["mode"]) for t in tops if t)
 
 
 # ---- the page --------------------------------------------------------------------------------------------------------
@@ -330,8 +436,30 @@ main{max-width:980px;margin:0 auto;padding:24px 18px}section{margin:0 0 36px}h1{
 p{margin:0 0 14px;color:#9aa0a6}.w{overflow-x:auto}table{border-collapse:collapse;width:100%%}
 th{color:#9aa0a6;font-weight:600;font-size:13px;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid #2a2e35}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tr.top td{color:#ffd166;font-weight:700}
-td.s{color:#9aa0a6;white-space:nowrap}</style></head><body><main>%(boards)s</main></body></html>
+td.s{color:#9aa0a6;white-space:nowrap}h2{font-size:20px;margin:14px 0 2px}.won{color:#e8eaed}.won b{color:#ffd166}
+.w+h2{margin-top:28px}</style></head><body><main>%(boards)s</main></body></html>
 """
+
+
+def _day(iso):
+    d = datetime.date.fromisoformat(iso)
+    return "%s %d" % (d.strftime("%B"), d.day)
+
+
+def _week_page(b):
+    """What a weekly board's section has above its table, and below it."""
+    e, w = html.escape, b["week"]
+    head = '<h2>This week: %s</h2><p>%s to %s. Next week: %s.</p>' % (
+        e(b["mode"]), _day(w["from"]), _day(w["to"]), e(w["next"]))
+    if w["last"]:
+        head += '<p class="won">Last week\'s winner: <b>%s</b> with %s on %s</p>' % (
+            e(w["last"]["machine"]), _n(w["last"]["points"]), e(w["last"]["mode"]))
+    if not w["winners"]:
+        return head, ""
+    return head, ('<h2>Past winners</h2><div class="w"><table><thead><tr><th>Week of</th><th>Mode</th><th>Machine</th>'
+                  '<th class="n">Player</th><th class="n">Points</th></tr></thead><tbody>%s</tbody></table></div>' % "".join(
+                      '<tr><td class="s">%s</td><td>%s</td><td>%s</td><td class="n">%d</td><td class="n">%s</td></tr>' % (
+                          x["from"], e(x["mode"]), e(x["machine"]), x["player"], _n(x["points"])) for x in w["winners"]))
 
 
 def page(boards):
@@ -350,9 +478,10 @@ def page(boards):
                     "</table></div>" % rows)
         else:
             body = "<p>No scores yet. Play the mode on a machine that joined this board.</p>"
-        out.append("<section><h1>%s</h1><p>%s</p>%s</section>" % (
-            e(b["title"]), "The best run of each machine. %d of %d machines have a score." % (
-                len(b["entries"]), b["machines"]), body))
+        head, tail = _week_page(b) if b.get("week") else ("", "")
+        out.append("<section><h1>%s</h1>%s<p>%s</p>%s</section>" % (
+            e(b["title"]), head, "The best run of each machine. %d of %d machines have a score." % (
+                len(b["entries"]), b["machines"]), body + tail))
     return _PAGE % {"title": e(boards[0]["title"] if len(boards) == 1 else "Mode boards"), "boards": "".join(out)}
 
 
@@ -402,6 +531,10 @@ def make_handler(boards, notify=lambda news: None):
             b = boards.public(m.group(1)) if m else None
             if b:
                 return self._send(200, json.dumps(b, indent=1).encode(), "application/json")
+            m = re.match(r"/board/([0-9a-f]{16})/week\.txt\Z", path)
+            text = boards.week_text(m.group(1)) if m else None
+            if text:
+                return self._send(200, text.encode("utf-8"))
             return self._send(404, b"not here\n")
     return Handler
 

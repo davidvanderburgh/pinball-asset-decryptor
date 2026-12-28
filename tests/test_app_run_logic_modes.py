@@ -1547,7 +1547,7 @@ def test_modes_tab_on_a_tmnt_pro_project_lists_its_shots_and_greys_what_it_canno
         assert not st["dis"]["lit_shots"] and "lit_shots" not in st["reasons"]
         # item 163: TMNT Pro 1.59 carries a mode's own start sound, shot sound and music now
         assert not st["dis"]["own_extra"] and "own_extra" not in st["reasons"]
-        assert st["own_extra_ok"] is True
+        assert st["own_any_ok"] is True
 
         spec = MP.load(str(project / "modes" / slug / "mode.json"))
         assert spec.title == "turtles_pro_1_59" and spec.start_shot == "Center loop"

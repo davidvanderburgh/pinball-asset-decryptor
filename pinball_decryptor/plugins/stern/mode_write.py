@@ -3604,8 +3604,8 @@ def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900,
 # stage item 127's ``tools/spike2_emu/modes/tryit.sh install`` takes as it is.
 #
 # The price of that fidelity is time: a set with an own end sound stages and re-encodes the
-# sound bank (about 3 minutes on Godzilla Pro 1.15, most of it the grow and the firmware
-# integrity check); without one it is the scenes, the clips and the manifest.
+# sound bank (about half a minute on Godzilla Pro 1.17; a sound changed while the game runs
+# goes straight into it instead, live_sounds); without one it is the scenes, the clips and the manifest.
 
 #: Inside Try it's work folder, the set (the stage is beside it, ``set-modes``).
 TRYIT_SET = "set"

@@ -1436,10 +1436,10 @@ function Elapsed({ started }) {
 function idleWords(s) {
   const n = s.n_form || 0, c = s.n_code || 0;
   const what = `${n} mode${n === 1 ? "" : "s"}${c ? ` and ${c} in C` : ""}`;
-  return `${what}, built as Write puts them on a card.${s.own_extra_ok === false ? "" : T.ownSoundCost}`;
+  return `${what}, built as Write puts them on a card.${s.own_any_ok === false ? "" : T.ownSoundCost}`;
 }
 
-const tryTip = (s) => T.tryit + (s.own_extra_ok === false ? "" : T.ownSoundCost);
+const tryTip = (s) => T.tryit + (s.own_any_ok === false ? "" : T.ownSoundCost);
 
 // A long card path shows its END (the image's file name, which says which card) unless it is
 // being edited: the Emulate tab's own card box does the same.

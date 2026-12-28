@@ -465,6 +465,25 @@ def _part_base(part):
     return part.base if hasattr(part, "find_spike_assets") else part[0]
 
 
+def _card_paths(reader):
+    """``{file's extent block (i_block): path}`` of every file on *reader*'s partition,
+    listed once per reader (nothing writes under one).
+
+    PAD-2595: a build asks right after it opens the card.  Its last step needs the list
+    too, and walking a stock card on a hard disk while the background copy reads the same
+    disk took 7 to 11 s."""
+    got = getattr(reader, "_paths_by_block", None)
+    if got is None:
+        got = {bytes(node["i_block"]): path.lstrip("/")
+               for path, _ino, node in reader.iter_regular_files(
+                   min_size=1, max_depth=20)}
+        try:
+            reader._paths_by_block = got
+        except AttributeError:
+            pass
+    return got
+
+
 def _locate(disk_f, partitions):
     """Find the Spike 2 game directory (the one holding ``image.bin``) and its
     firmware ELF across the card's ext partitions (largest first).  Returns
@@ -8608,9 +8627,7 @@ def _compute_sidx_writes(reader, disk_f, img_node, audio_patches, music_patches,
 
     # Map each file's unique extent block (i_block) -> manifest path so we can
     # resolve modified inodes to their records.
-    ipath = {bytes(node["i_block"]): path.lstrip("/")
-             for path, _ino, node in reader.iter_regular_files(
-                 min_size=1, max_depth=20)}
+    ipath = _card_paths(reader)
 
     modified = {}   # manifest path -> (hmac, md5) of the patched file
     resized = {}    # manifest path -> new byte length (non-size-neutral writes)
@@ -10435,6 +10452,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             _step("image_bin")
             gr_path, img_path, reader, fw_node, img_node = _extract_inputs_kept(
                 disk_f, parts, work, log, _read_prog)
+            _card_paths(reader)         # (before the card copy has the disk)
             try:
                 # PAD-1715: a table an earlier Write moved to image.bin's end goes back home
                 # first: this build appends records and rewrites the directory there
@@ -11548,6 +11566,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # The firmware inode is kept: a longer program-text edit grows
             # the game ELF on a text-only write too.
             reader, fw_node, _img_node = _locate(disk_f, parts)
+            _card_paths(reader)         # (as above)
 
         # Radium edits patch the scene.radium inode in place; collect per-inode
         # file-relative overlays alongside the flat disk writes so the .sidx
@@ -12429,9 +12448,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         pad_left_writes = _drop_writes_in(pad_left_writes, reader, _node)
                         log("%s: this project's own edits of %s go on in the scene they are built "
                             "into." % (_who_hud, _rel), "info")
-                _ipath = {bytes(n["i_block"]): p.lstrip("/")
-                          for p, _i, n in reader.iter_regular_files(
-                              min_size=1, max_depth=20)}
+                _ipath = _card_paths(reader)
                 _touched = [_ipath.get(ib) for ib in radium_overlays]
                 _touched += [r for r, _s in radium_grow_jobs]
                 _bad = _MW.conflicts(mode_plan, [t for t in _touched if t])

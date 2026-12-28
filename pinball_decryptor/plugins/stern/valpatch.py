@@ -548,11 +548,8 @@ def log_status(log, mode):
 
 def _game_manifest_path(reader, fw_node):
     """The ``.sidx`` manifest path for the game ELF (match by extent block)."""
-    want = bytes(fw_node["i_block"])
-    for path, _ino, node in reader.iter_regular_files(min_size=0x10000, max_depth=20):
-        if bytes(node["i_block"]) == want:
-            return path.lstrip("/")
-    return None
+    from .engine import _card_paths         # (the listing the build already has: PAD-2595)
+    return _card_paths(reader).get(bytes(fw_node["i_block"]))
 
 
 def bypass_overlay(elf_bytes):

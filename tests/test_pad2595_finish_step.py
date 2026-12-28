@@ -213,3 +213,14 @@ def test_folder_inode_reads_down_the_path():
     r._iter_dir = lambda node: ((n, c, 0) for n, c in tree[node["ino"]].items())
     assert r.folder_inode("/spk/index") == 13
     assert r.folder_inode("/spk/none") is None and r.folder_inode("/file") is None
+
+
+def test_a_build_lists_the_card_once():
+    card = _Card({"/games": ["image.bin"], "/spk/index": ["g-1_0_0.sidx"]})
+    walk = card.iter_regular_files
+    card.iter_regular_files = lambda **kw: (
+        (p, i, {"i_block": p.encode()}) for p, i, _n in walk(**kw))
+    first = E._card_paths(card)
+    assert first == {b"/games/image.bin": "games/image.bin",
+                     b"/spk/index/g-1_0_0.sidx": "spk/index/g-1_0_0.sidx"}
+    assert E._card_paths(card) is first and len(card.walks) == 1

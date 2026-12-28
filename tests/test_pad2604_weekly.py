@@ -142,6 +142,7 @@ HARNESS = r'''
 #define FEED_HOST_MAX 96
 #define FEED_PATH_MAX 160
 #define WK_TOPS 4
+#define WK_BIG_NAME 12
 static int str_starts(const char *s, const char *p) { return !strncmp(s, p, strlen(p)); }
 @PARSE@
 #define MB_FMT snprintf
@@ -195,6 +196,12 @@ int main(int argc, char **argv)
     wk_title(t, sizeof t, "SCOOP DASH", 27); printf("title %s", t);
     wk_title(t, sizeof t, "THE LONG RAMP RUSH", 27); printf(";%s", t);
     wk_title(t, sizeof t, "THE LONG RAMP RUSH OF DOOM", 27); printf(";%s\n", t);
+    printf("big");
+    for (n = 0; n < 6; n++) {
+        static const char *const who[] = { "MICK'S BASEMENT ARCA", "SHOP", "DAVES ARCADE", "DAVES ARCADE BAR", "THELONGESTNAMEOFALL", "A LONGESTNAMEOF" };
+        wk_big_name(t, who[n]); printf(" [%s]", t);
+    }
+    printf("\n");
     return 0;
 }
 '''
@@ -213,7 +220,7 @@ def test_the_machine_has_the_same_weeks_and_reads_the_server(kept, tmp_path):
     with open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8") as f:
         src = f.read()
     (tmp_path / "h.c").write_text(HARNESS.replace("@PARSE@", _lift(src, "feed_parse_url")).replace("@LIFTED@", "\n".join(
-        _lift(src, n) for n in ("wk_words", "wk_number", "wk_top_read", "wk_read", "wk_title"))), encoding="utf-8")
+        _lift(src, n) for n in ("wk_words", "wk_number", "wk_top_read", "wk_read", "wk_title", "wk_big_name"))), encoding="utf-8")
     subprocess.run([cc, "-Wall", "-Werror", "-Wno-unused-function", "-fsanitize=address,undefined", "-I", SDK,
                     "-o", str(tmp_path / "h"), str(tmp_path / "h.c")], check=True)
     day, last = datetime.date(2024, 1, 1), datetime.date(2045, 1, 1)
@@ -243,6 +250,8 @@ def test_the_machine_has_the_same_weeks_and_reads_the_server(kept, tmp_path):
     assert out[9] == "read %d [%d 1234567 SHOP/SCOOP DASH] [%d 5 DAVE'S  CAF OF MANY/M]" % (clock.now, w, w + 1)
     assert out[10] == "bad 0 0"
     assert out[11] == "title THIS WEEK: SCOOP DASH;WEEKLY: THE LONG RAMP RUSH;WEEKLY: THE LONG RAMP RUSH"
+    # Bond's page draws a name as big as initials: 12 letters, cut at a word where there is one
+    assert out[12] == "big [MICK'S] [SHOP] [DAVES ARCADE] [DAVES ARCADE] [THELONGESTNA] [A LONGESTNAM]"
 
 
 def test_the_machines_limit_is_the_servers():

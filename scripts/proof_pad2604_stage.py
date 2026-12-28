@@ -41,7 +41,9 @@ write(out, "invites.json", json.dumps(invites))
 settings = MB.join(None, MB.entry(invites["Shop floor"]))
 lines = MB.cfg_lines(settings, rows, weekly=True)
 write(stage, "scorefeed.cfg", "title %s\n" % key + "".join(ln + "\n" for ln in lines).replace(LAN % web, "http://127.0.0.1:%s/" % web))
+with io.open(port, encoding="utf-8") as f:                  # a menu that takes no new ones: in the place of the game's
+    own = re.search(r"^site\s+challenge_menu", f.read(), re.M)
 for i, m in enumerate(rows):
     write(stage, "mode%s.cfg" % (i or ""), "name %s\ntrigger 0x08000000 9\nseconds 20\nshots 0xffffffff\naward 250000\n"
-          "challenge new\n" % m["name"])
+          "challenge %s\n" % (m["name"], "new" if own else i))
 print("ok: %d lines" % len(lines))

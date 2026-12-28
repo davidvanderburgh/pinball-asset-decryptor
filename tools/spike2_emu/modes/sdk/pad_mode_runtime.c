@@ -16573,6 +16573,8 @@ static unsigned char own_base[N_OWN_CHALLENGE];
 static int week_hides(int k);                   /* PAD-2604, below: a challenge of the week waiting for its week */
 static const char *week_menu_name(int k);       /* ... and the name the start menu's list shows for entry k */
 static int week_menu_is(int k, pm_addr name);
+static int week_slot_waits(unsigned n);         /* ... one in the place of the game's challenge n waiting for its week */
+static const char *week_slot_name(unsigned n);
 static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
 static void msel_picked(int k);          /* PAD-2004: a stock mode picked: the game's own start of it as the ball starts */
 static void own_timed_pick(int k);       /* Simon (2026-12-20): a mode's own challenge picked with a timer (below) */
@@ -17029,7 +17031,28 @@ int pm_challenge_title(unsigned slot, const char *words)
     /* PAD-619: a menu drawn from message ids (Godzilla's game-mode table): the challenge's name message says ours */
     pm_snprintf(key, sizeof key, "challenge_name_msg_%u", slot);
     msg = pm_port_value(key, 0);
-    return msg > 0 && pm_message_set((unsigned)msg, challenge_title[slot]);
+    if (msg > 0 && week_slot_waits(slot)) return 1;                        /* PAD-2604: the game's own, until its week */
+    return msg > 0 && pm_message_set((unsigned)msg, week_slot_name(slot));
+}
+
+/* PAD-2604: the week turned: each taken challenge the start menu draws by a message is ours in its week, the game's own
+ * in the others' */
+static void week_slots(void)
+{
+    char key[28];
+    unsigned n;
+    long msg;
+    if (pm_challenge_menu() && !site("challenge_menu_frame")) return;      /* a list: its entries are written as it opens */
+    for (n = 0; n < N_CHALLENGE; n++) {
+        if (!challenge_fn[n] || !challenge_title[n][0]) continue;
+        pm_snprintf(key, sizeof key, "challenge_name_msg_%u", n);
+        if ((msg = pm_port_value(key, 0)) <= 0) continue;
+        pm_message_restore((unsigned)msg);
+        if (week_slot_waits(n)) say("weekly challenge: challenge %u is the game's own this week", n);
+        else if (pm_message_set((unsigned)msg, week_slot_name(n))) say("weekly challenge: challenge %u is %s", n, week_slot_name(n));
+        else say("weekly challenge: challenge %u plays %s under the game's name for it - this build's names cannot be changed", n,
+                 challenge_title[n]);
+    }
 }
 
 int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot))
@@ -17200,6 +17223,7 @@ static int challenge_veto(pm_reg *r, unsigned n)
         }
     }
     if (n >= N_CHALLENGE || !challenge_fn[n]) return 0;          /* nobody holds it: the game's own runs */
+    if (week_slot_waits(n)) return 0;                            /* PAD-2604: nor in another mode's week */
     if (!challenge_takes(1, on, picked)) {                        /* not a challenge game, or another pick */
         if (on == 1) say("challenge %u (%s): a challenge game, another pick - the game's own runs", n, pm_challenge_name(n));
         return 0;
@@ -19355,8 +19379,8 @@ static void challenge_menu_built(pm_reg *r)
         if (kind >= first && kind < first + (unsigned)challenges_n) {
             if (!pm_port_value("challenge_menu_caption", 0))     /* PAD-619: the port's CHALLENGE, else the game's */
                 caption = *(unsigned short *)(list + es * i + cat);  /* own caption for a challenge */
-            if (challenge_fn[kind - first] && challenge_title[kind - first][0])
-                *(pm_addr *)(list + es * i + nat) = (pm_addr)(unsigned long)challenge_title[kind - first];   /* the game's pointer */
+            if (challenge_fn[kind - first] && challenge_title[kind - first][0] && !week_slot_waits(kind - first))
+                *(pm_addr *)(list + es * i + nat) = (pm_addr)(unsigned long)week_slot_name(kind - first);   /* the game's pointer */
         }
     }
     if (mine) return;                                      /* PAD-619: an every-frame site - already appended */
@@ -21681,7 +21705,7 @@ static void challenge_ball_start(void)
     }
     for (n = 0; n < (unsigned)challenges_n; n++) {
         int picked;
-        if (challenge_site[n] || !challenge_fn[n]) continue;
+        if (challenge_site[n] || !challenge_fn[n] || week_slot_waits(n)) continue;
         picked = (int)n == again ? 1 : challenge_picked(n);
         if (!challenge_ball_takes(on, -3, 1, picked)) continue;
         challenge_unpick(n);                                        /* the game's own sees no pick */
@@ -56576,7 +56600,7 @@ static struct {
     unsigned long ms;
     char req[420], head[2048];
     /* the start menu's words where the game has no champion page of ours */
-    char menu[N_OWN_CHALLENGE][40];
+    char menu[N_OWN_CHALLENGE][40], slot[N_CHALLENGE][40];
 } wk = { .fd = -1 };
 
 /* what a champion page can letter: capitals, digits and the plain signs (tests lift it verbatim) */
@@ -56740,6 +56764,7 @@ static void wk_look(unsigned long now)
             mb.w[b].n, mb.b[b].host, mb.b[b].port, mb.b[b].machine);
         if (won) say("weekly challenge: last week's winner is %s with %lld", won->who, won->points);
     }
+    week_slots();
 }
 
 static void wk_close(void)
@@ -56780,6 +56805,7 @@ static void wk_heard(const char *body, unsigned len, unsigned long now)
         if (top[k].week) say("weekly challenge: week %d's best is %s with %lld, %s", top[k].week, top[k].who, top[k].points,
                              top[k].mode);
     wk_keep();
+    week_slots();                                       /* the winner a start menu names */
 }
 
 /* one step of asking a board's server: never waits (as ph_step) */
@@ -56913,23 +56939,40 @@ static int week_menu_is(int k, pm_addr name) { return wk.on && name == (pm_addr)
 /* Entry k's words on the game's list menu: its name, and on a build with no champion page of ours last week's winner after
  * it, cut to what a start menu's line has room for (Bond's shows 28 letters across four fifths of the screen). */
 #define WK_MENU_MAX 34
-static const char *week_menu_name(int k)
+#define WK_SLOT_MAX 28      /* the game's own challenge's name is a heading, in larger letters (Venom Pro 1.07) */
+static const char *week_named(char *out, unsigned cap, int most, const char *name, const char *key)
 {
-    const char *name = own_challenge[k].name;
     const struct wk_top *won;
     unsigned b;
     if (!wk.on || !wk.week || wk_has_pages()) return name;
     for (b = 0; b < mb.n; b++)
-        if (mb.w[b].n && mb.b[b].mode[0] && mb_same_name(mb.b[b].mode, own_key_of(k)) && (won = wk_top_of(b, wk.week - 1))) {
-            int n = pm_snprintf(wk.menu[k], sizeof wk.menu[k], "%s - LAST WEEK ", name), at = n;
+        if (mb.w[b].n && mb.b[b].mode[0] && mb_same_name(mb.b[b].mode, key) && (won = wk_top_of(b, wk.week - 1))) {
+            int n = pm_snprintf(out, cap, "%s - LAST WEEK ", name), at = n;
             const char *c = won->who;
-            if (n <= 0 || n > WK_MENU_MAX - 4) return name;                  /* no room for a name one could tell */
-            while (n < WK_MENU_MAX && *c) wk.menu[k][n++] = *c++;
-            while (n > at && wk.menu[k][n - 1] == ' ') n--;
-            wk.menu[k][n] = 0;
-            return wk.menu[k];
+            if (n <= 0 || n > most - 4) return name;                  /* no room for a name one could tell */
+            while (n < most && *c) out[n++] = *c++;
+            while (n > at && (out[n - 1] == ' ' || out[n - 1] == '\'')) n--;   /* MICK'S cut to MICK' */
+            out[n] = 0;
+            return out;
         }
     return name;
+}
+
+static const char *week_menu_name(int k)
+{
+    return week_named(wk.menu[k], sizeof wk.menu[k], WK_MENU_MAX, own_challenge[k].name, own_key_of(k));
+}
+
+/* a mode in the place of the game's challenge n, the only way in on a menu that takes no new ones (Venom, Jaws, John
+ * Wick, Metallica): the place is the game's own again while another mode has the week */
+static int week_slot_waits(unsigned n)
+{
+    return wk.on && wk.week && n < N_CHALLENGE && challenge_fn[n] && mb_week_waits(challenge_title[n]);
+}
+
+static const char *week_slot_name(unsigned n)
+{
+    return week_named(wk.slot[n], sizeof wk.slot[n], WK_SLOT_MAX, challenge_title[n], challenge_title[n]);
 }
 
 /* the attract mode's pages: two a board ("\004" and a letter), this week's leader and last week's winner */
@@ -56963,8 +57006,25 @@ static void wk_title(char *out, unsigned cap, const char *mode, unsigned most)
 }
 
 /* one of those pages: its record and title; 0 for any other name, -1 for one there is nothing to show on */
+/* a machine's name for the one-page kind (site challenge_page), which draws it as big as three initials: 12 letters
+ * fit Bond's screen, so a longer name stops at its last whole word (or at 12). Tests lift it verbatim. */
+#define WK_BIG_NAME 12
+static void wk_big_name(char *out, const char *who)
+{
+    unsigned n, cut = 0;
+    for (n = 0; n < WK_BIG_NAME && who[n]; n++) {
+        out[n] = who[n];
+        if (who[n] == ' ' && n >= 3) cut = n;
+    }
+    if (who[n] && who[n] != ' ' && cut) n = cut;
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+}
+
 static int wk_page(const char *name, unsigned char *rec, char *title, unsigned cap)
 {
+    int big = rec == chg_page_rec;                               /* its page says CHAMPION under any heading */
+    char who[WK_BIG_NAME + 1];
     unsigned b, k;
     unsigned long long v;
     unsigned short c;
@@ -56977,14 +57037,16 @@ static int wk_page(const char *name, unsigned char *rec, char *title, unsigned c
     if (b >= mb.n || !wk.week) return -1;
     t = wk_top_of(b, wk.week - w);
     if (w && !t) return -1;
-    if (w) str_copy(title, cap, chg_title_max >= 18 ? "LAST WEEK'S WINNER" : "LAST WINNER", 19);
+    if (w && big) str_copy(title, cap, "LAST WEEK'S", 11);
+    else if (w) str_copy(title, cap, chg_title_max >= 18 ? "LAST WEEK'S WINNER" : "LAST WINNER", 19);
     else {
         if (mb.b[b].mode[0]) wk_words(mode, sizeof mode, mb.b[b].mode, mb.b[b].mode + sizeof mb.b[b].mode);
         else if (t) str_copy(mode, sizeof mode, t->mode, sizeof t->mode);
         else return -1;
         wk_title(title, cap, mode, chg_title_max);
     }
-    chg_rec_fresh(rec, t ? t->who : "NO SCORE YET");
+    if (big && t) wk_big_name(who, t->who);
+    chg_rec_fresh(rec, !t ? "NO SCORE YET" : big ? who : t->who);
     for (v = t ? (unsigned long long)t->points : 0, k = 0; k < chg_rec_score_size; k++, v >>= 8)
         rec[chg_rec_score_at + k] = (unsigned char)v;
     c = chg_rec_check(rec);

@@ -82,5 +82,11 @@ A week is the number of whole weeks since Monday 1969-12-29; it begins on Monday
   the rules of another week's mode.
 - **`GET /board/<id>/week.txt`:** `PADWEEK1 <week>|<time>`, then `top <week>|<points>|<machine>|<mode>`. Machines read it
   at boot, as the week turns, after their own post and every 10 minutes, and keep the last one in `/dump/pad_weekly`.
-- **Shown:** the week's leader and last week's winner, on the attract mode's champion pages. Eleven older builds have no
-  such page here: the winner's name follows the mode's on the start menu when it fits.
+- **Shown:** the week's leader and last week's winner, on the attract mode's champion pages. The builds that draw one page
+  for a champion (Bond) print a name as big as initials, so it is cut to 12 letters there.
+- **No such page:** eleven older builds, and the TMNT and Venom builds whose champions share one list. That list has fixed
+  headings and would call the winner GRAND CHAMPION, so it is left alone. The winner's name follows the mode's on the start
+  menu instead, when it fits.
+- **A mode that takes the place of a game's own challenge** has it only in its week. In the others the challenge is the
+  game's own again. Venom LE 1.07, John Wick LE 1.01 and Metallica 1.03 cannot rename a challenge: the mode plays in its
+  week under the game's name for it.

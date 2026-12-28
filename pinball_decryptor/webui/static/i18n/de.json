@@ -293,6 +293,7 @@
 "This clip cannot be shown here.": "Dieser Clip kann hier nicht gezeigt werden.",
 "This file could not be read.": "Diese Datei konnte nicht gelesen werden.",
 "This file is too short to draft from. Pick a movie, or a longer clip.": "Diese Datei ist zu kurz für einen Entwurf. Wähle einen Film oder einen längeren Clip.",
+"This game plays without sound: its zip has no copy of the sound board's {}F{} chip. Add the chip's {} MB file to the zip to hear the game. The file ending in _sf.rom from a game update works too.": "Dieses Spiel läuft ohne Ton: In seinem Zip fehlt eine Kopie des {}F{}-Chips der Soundplatine. Legen Sie die {} MB große Datei des Chips ins Zip, um das Spiel zu hören. Die Datei mit der Endung _sf.rom aus einem Spiel-Update geht auch.",
 "This game's sounds cannot be replaced here.": "Die Sounds dieses Spiels können hier nicht ersetzt werden.",
 "This part could not be cut.": "Dieser Teil konnte nicht geschnitten werden.",
 "This part of the movie could not be read.{}": "Dieser Teil des Films konnte nicht gelesen werden.{}",

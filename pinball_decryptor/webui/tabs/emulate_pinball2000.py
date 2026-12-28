@@ -77,6 +77,9 @@ class EmulatePinball2000Tab(EmulateCGCTab):
             self._log, "Pinball 2000", self.BOX,
             self.core.rig_cmd("playfield") if up else None, shows="the game")
 
+    def _title_note(self, _name, info):
+        return self.core.flash_note(self.file_path(), info)
+
     def _apply(self, info):
         super()._apply(info)
         title = (info.get("title_name") if self._last_up

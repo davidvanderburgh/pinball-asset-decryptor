@@ -115,6 +115,18 @@ def whole(path):
         GAME_CHIP in sizes for sizes in there.values())
 
 
+def no_flash(path):
+    """Is *path* a whole machine without the sound board's flash?  The sound
+    program is in there: the game runs without it, silent, though the sounds
+    of U109 and U110 are fine."""
+    try:
+        return whole(path) and not any(
+            chips.identify(name, load()) for name, size, load
+            in chips._files(path) if size == chips.SIZES[chips.FLASH])
+    except (OSError, zipfile.BadZipFile, zlib.error, RuntimeError):
+        return False
+
+
 def named_game(path):
     """The game the names of *path* and of the files in it say it is ("" when
     they say none, or both)."""

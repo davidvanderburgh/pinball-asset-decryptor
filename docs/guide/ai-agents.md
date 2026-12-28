@@ -63,11 +63,11 @@ and write to it. Don't want it? **Hide the robot button** takes it away, and
    that supports the Agent Client Protocol (ACP).
 2. Press **Start chatting**. This also ticks **Let AI agents control PAD**.
    You don't need **Connect an agent…** for the panel.
-3. Write what you want. Enter sends, Shift+Enter starts a new line. A message
-   you send while the agent works waits its turn. The square button stops the
-   agent.
-4. Got a screenshot or a photo? Copy it and paste it in the message box
-   (Ctrl+V, or Cmd+V on a Mac). It shows above the box until you send it, up
+3. Write what you want. Enter sends, Shift+Enter starts a new line.
+   While the agent works, a new message waits its turn and the square button
+   stops the agent.
+4. To show it a screenshot or a photo, copy it and paste it in the message
+   box (Ctrl+V, or Cmd+V on a Mac). It shows above the box until you send it, up
    to 8 to a message. An agent that can't take pictures gets your words only,
    and the chat says so.
 
@@ -86,8 +86,9 @@ project and the log, which a guide can't.
 - **Ask why** on an error message asks about that error.
 - Not solved? **Take this to Discord**, below the chat, makes a short post:
   your question, the PAD version, the game, the last error and what the agent
-  tried. File paths, your account name and private links are left out. Read
-  it, change what you like, and paste it yourself. PAD posts nothing.
+  tried. File paths, your account name and private links are left out.
+- The Discord post is yours to send: read it, change what you like, and paste
+  it yourself. PAD posts nothing.
 
 No agent? The search box in the Tips window finds the same help without one.
 **Find anything** (Ctrl+K) lists it too.

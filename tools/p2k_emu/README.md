@@ -28,6 +28,8 @@ memory of its own, `<game>-<version>`: the emulator keeps an installed update in
 
 ## Traps
 
+- No sound at all: `status.sh` says `flash=0` when the chips came without the sound flash (28F800), which holds the sound
+  board's program. `speakers=dropped` means the relay can't reach the PC's speakers. Attract mode is silent anyway.
 - A program that connects to the game's console (`uart`) and doesn't read it freezes the whole emulator.
 - Star Wars Episode I ignores Start while it says TESTING, so Ready comes a few seconds after attract mode begins.
 - The emulator saves the settings when it is ended with SIGTERM, not with SIGKILL.

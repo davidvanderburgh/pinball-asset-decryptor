@@ -167,7 +167,8 @@ def test_press_release_and_combo_either_order(tmp_path):
 def test_the_runtime_counts_only_presses_in_a_game_and_their_releases():
     src = RUNTIME.read_text(encoding="utf-8")
     edge = _lift(src, "static void btn_edge(unsigned id, unsigned level, unsigned polarity)\n{")
-    assert "pm_in_game()" in edge and "btn_down[id]" in edge
+    assert "in_hears()" in edge and "btn_down[id]" in edge
+    assert "pm_in_game() != 0 ||" in _lift(src, "static int in_hears(void)")    # PAD-2078: or a held last ball's end
     assert src.count("if (n_btn || n_in) btn_edge(id, level, pol);") == 2   # both drain hooks (PAD-1656: pm_input too)
     assert "    switches_deliver();\n    btn_tick();" in src and "    switches_arm();" in src and "    buttons_arm();" in src
     assert '"/usr/local/padmode/buttons.cfg", "/dump/buttons.cfg"' in src

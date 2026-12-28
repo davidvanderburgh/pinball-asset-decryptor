@@ -2463,8 +2463,8 @@ def stage_modes(mj, raw, so_path, mode_dir, manifest):
 
 
 class _UnpackMeter:
-    """PAD-1375: the first use of an ISO restores its game partition (2.5 GB compressed, about
-    20 minutes reading from a Windows drive); a line every 2% so the app's status line moves."""
+    """PAD-1375: the first use of an ISO restores its game partition (2.5 to 8 GB compressed:
+    about 25 to 95 s off a healthy drive, longer off a slow one, PAD-2599); a line every 2% so the app's status line moves."""
 
     def __init__(self, mj, info, iso):
         self.total = max(1, info.piece_bytes(mj.ROOT_PART))

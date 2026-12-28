@@ -941,7 +941,7 @@ function StickCard({ j }) {
     : "";
   const busy = k.busy;
   const note = install && k.iso && !k.runtime_ready
-    ? "The first stick for this ISO builds the mode runtime in the app's Linux as administrator: seconds, or about 20 minutes if this ISO's game partition has not been unpacked before (once per ISO)."
+    ? "The first stick for this ISO builds the mode runtime in the app's Linux as administrator. If this ISO's game has not been unpacked before, that takes a few minutes, or longer if the ISO is on a slow drive. Later sticks take seconds."
     : "";
   return html`<section class="card jjpm-stick">
     <div class="hd"><span class="h2">Write to USB stick</span><span class="muted small">no reinstall: the game's own Update USB hot fix installs the modes, scores and settings kept</span></div>

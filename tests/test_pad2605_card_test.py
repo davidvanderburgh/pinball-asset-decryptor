@@ -406,7 +406,20 @@ def test_a_card_that_failed_is_called_out_when_it_is_flashed_anyway(dialog):
     assert t["kind"] == "err" and t["text"].startswith("Don't use this SD card.")
     asked.clear()
     w.call("write.flash_start")
-    assert any("NOT TO TRUST THIS SD CARD" in m for _t, m in asked)
+    assert any("NOT TO TRUST IT" in m for _t, m in asked)
+
+
+def test_an_image_must_fit_the_real_size_of_a_fake(dialog, monkeypatch):
+    w, box, asked, tested, go, flashes = dialog
+    from pinball_decryptor.webui import compat, write_dialogs
+    monkeypatch.setattr(write_dialogs.FlashDialog, "_image_bytes", lambda self, path: 15 * 10 ** 9)
+    errors = []
+    monkeypatch.setattr(compat.messagebox, "showerror", lambda title, text, **k: errors.append((title, text)))
+    box["result"] = dict(GOOD, verdict="fake", real=79 * 10 ** 8)
+    w.call("write.flash_test")
+    _finish(w, go)
+    assert w.call("write.flash_start") is False and not flashes
+    assert errors[0][0] == "Image too big" and "7.90 GB" in errors[0][1]
 
 
 def test_the_result_goes_when_the_drive_does(dialog):

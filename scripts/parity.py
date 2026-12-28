@@ -425,6 +425,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
@@ -649,6 +650,9 @@ CANT = [
      "a build there is an update file that can be any size, so there is no card for it to outgrow (PAD-2515)"),
     ("Flash", {"AP", "BoF", "DP", "PB", "Pedretti"},
      "these games update from a USB stick, so there is no card to flash (PAD-2504)"),
+    ("Test a card before flashing it", {"AP", "BoF", "DP", "PB", "Pedretti"},
+     "these games update from a USB stick that keeps its other files, so nothing is erased and there is no card to test "
+     "(PAD-2605)"),
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),

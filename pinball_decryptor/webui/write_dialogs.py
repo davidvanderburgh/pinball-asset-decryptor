@@ -202,7 +202,7 @@ class FlashDialog:
         self._test_pct = 0.0
         self._test_step = ""
         self._test_text = self._test_kind = self._test_blank = ""
-        self._tested = None         # (device path, verdict) of the drive just tested
+        self._tested = None         # (device path, verdict, real size if it is a fake) of the drive just tested
         #: (image path, its size, the card's size) -> what else the user can
         #: do when an image already built won't fit the card ("" for
         #: nothing), or None (Stern Spike 2: build it for the smaller 16 GB
@@ -394,6 +394,12 @@ class FlashDialog:
         self._test_text = self._test_kind = self._test_blank = ""
         self._tested = None
 
+    def _card_bytes(self, card):
+        """The size of *card*: what the test found when the size it states is false, else what it states."""
+        if self._tested and self._tested[0] == card.device_path and self._tested[2]:
+            return self._tested[2]
+        return card.size_bytes
+
     def test_state(self):
         noun = self._test_noun()
         return {"label": "Test this %s" % (noun if noun in ("disk", "USB stick") else "card"),
@@ -407,7 +413,7 @@ class FlashDialog:
         """``(what is on *card*, the warning when it is no pinball card)`` for a question that erases it."""
         if self._tested and self._tested[0] == card.device_path:
             return "nothing: you just tested it", (
-                "\n\n\u26a0 THE TEST SAYS NOT TO TRUST THIS %s. Use another one." % self._test_noun().upper()
+                "\n\n\u26a0 THE TEST SAYS NOT TO TRUST IT. Use another one."
                 if self._tested[1] in ("fake", "bad") else "")
         # PAD-305: say what is ON the drive, and shout when it is not
         # a pinball card, so a wrong pick is caught at the last step
@@ -475,11 +481,12 @@ class FlashDialog:
             if self._window is not None:
                 self._host.post(self._window.append_log, text, level)
 
-        verdict, blank = "", False
+        verdict, blank, real = "", False, None
         try:
             result = test_card_with_privileges(card.device_path, log=_log, progress=_progress,
                                                cancel=self._test_stop.is_set)
             verdict, blank = result["verdict"], bool(result.get("blank"))
+            real = result.get("real") if verdict == "fake" else None
             text = card_test.result_text(result, noun)
             kind = {"good": "ok", "slow": "warn"}.get(verdict, "err")
         except FlashCancelled as e:
@@ -491,7 +498,7 @@ class FlashDialog:
         if not verdict:
             _log(text, "warning" if kind == "warn" else "error")
         self._host.post(self._test_done, card, verdict, text, kind,
-                        "The %s is now blank." % noun if blank else "")
+                        "The %s is now blank." % noun if blank else "", real)
 
     def _test_tick(self, pct, step):
         if not self.testing:
@@ -501,11 +508,11 @@ class FlashDialog:
             self._window.set_progress(pct, 100)
         self.publish()
 
-    def _test_done(self, card, verdict, text, kind, blank):
+    def _test_done(self, card, verdict, text, kind, blank, real=None):
         self.testing = False
         self._test_text, self._test_kind, self._test_blank = text, kind, blank
         if verdict:
-            self._tested = (card.device_path, verdict)
+            self._tested = (card.device_path, verdict, real)
             # what the drive list said was on it is gone
             fresh = dataclasses.replace(card, mount_label="")
             self.drives = [fresh if d is card else d for d in self.drives]
@@ -640,7 +647,7 @@ class FlashDialog:
         if building and self._build_size:
             img_size = self._build_size
         card = self.selected
-        card_size = card.size_bytes if card else None
+        card_size = self._card_bytes(card) if card else None
         if building and img_size is None:
             if self._original_size and self.words["size_class"]:
                 if card_size and self._original_size > card_size:
@@ -1103,30 +1110,31 @@ class FlashDialog:
                         "you built earlier.\n\nFlash anyway?",
                         icon="warning"):
                     return False
-            if (not building and card.size_bytes and not self.to_disk()
-                    and self._image_bytes(img) > card.size_bytes):
+            card_size = self._card_bytes(card)
+            if (not building and card_size and not self.to_disk()
+                    and self._image_bytes(img) > card_size):
                 hint = self._image_hint(img, self._image_bytes(img),
-                                        card.size_bytes)
+                                        card_size)
                 mb.showerror(
                     "Image too big",
                     "The image (%s) is larger than the %s (%s). Use a "
                     "larger %s%s." % (_fmt_size(self._image_bytes(img)), noun,
-                                      _fmt_size(card.size_bytes), noun,
+                                      _fmt_size(card_size), noun,
                                       (", " + hint) if hint else ""))
                 return False
             # the same check for a build, when its size is known up front:
             # refused now, not after the build when the chained write is
-            if (building and self._build_size and card.size_bytes
+            if (building and self._build_size and card_size
                     and not self.to_disk()
-                    and self._build_size > card.size_bytes):
+                    and self._build_size > card_size):
                 mb.showerror(
                     "Image too big",
                     "The build will be %s, larger than the %s (%s). Use a "
                     "larger %s%s." % (_fmt_size(self._build_size), noun,
-                                      _fmt_size(card.size_bytes), noun,
+                                      _fmt_size(card_size), noun,
                                       (", " + self._build_hint(
-                                          card.size_bytes))
-                                      if self._build_hint(card.size_bytes)
+                                          card_size))
+                                      if self._build_hint(card_size)
                                       else ""))
                 return False
             flash_what = (os.path.basename(build_path)

@@ -875,6 +875,18 @@ export function copyText(text) {
   }
 }
 
+// Under its anchor's box *r*, or over it when there is no room below, inside the window
+function placeMenu(el, r, align) {
+  const z = pageZoom();
+  const R = { left: r.left / z, right: r.right / z, top: r.top / z, bottom: r.bottom / z };
+  const vw = window.innerWidth / z, vh = window.innerHeight / z;
+  let x = align === "right" ? R.right - el.offsetWidth : R.left;
+  let y = R.bottom + 4;
+  x = Math.max(8, Math.min(vw - el.offsetWidth - 8, x));
+  if (y + el.offsetHeight > vh - 8) y = Math.max(8, R.top - el.offsetHeight - 4);
+  el.style.left = x + "px"; el.style.top = y + "px";
+}
+
 export function openMenu(anchor, items, { align = "left" } = {}) {
   shutMenu(false);
   dropLeavingMenus();
@@ -891,14 +903,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
     useLayoutEffect(() => {
       const el = ref.current;
       if (!el) return;
-      const z = pageZoom();
-      const R = { left: r.left / z, right: r.right / z, top: r.top / z, bottom: r.bottom / z };
-      const vw = window.innerWidth / z, vh = window.innerHeight / z;
-      let x = align === "right" ? R.right - el.offsetWidth : R.left;
-      let y = R.bottom + 4;
-      x = Math.max(8, Math.min(vw - el.offsetWidth - 8, x));
-      if (y + el.offsetHeight > vh - 8) y = Math.max(8, R.top - el.offsetHeight - 4);
-      el.style.left = x + "px"; el.style.top = y + "px";
+      placeMenu(el, r, align);
       const first = el.querySelector("button:not(:disabled)");
       if (first) first.focus();
     }, []);
@@ -964,6 +969,89 @@ function shutMenu(fade) {
   menuHost.remove();
   menuHost = null;
   leaveMenu(picture, boxClass);
+}
+
+// PAD-2624: a drop-down with a search box over its list, for a list too long to read through (a game's songs). Every
+// word typed has to be in the row, in any order. The arrow keys walk the rows, Enter picks and Escape closes; typing on
+// the closed field starts a search. An option with an empty value ("(pick a song)") is not part of a search.
+const plainText = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export function searchRows(rows, q) {
+  const words = plainText(q).split(/\s+/).filter(Boolean);
+  return words.length ? rows.filter((o) => { const t = plainText(o.label); return String(o.value) !== "" && words.every((w) => t.includes(w)); }) : rows;
+}
+
+function PickPop({ r, options, value, onPick, close, start, search, none }) {
+  const [q, setQ] = useState(start || "");
+  const rows = searchRows(options, q);
+  const [at, setAt] = useState(start ? 0 : Math.max(0, options.findIndex((o) => String(o.value) === value)));
+  const box = useRef(null), input = useRef(null), list = useRef(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    el.style.minWidth = r.width / pageZoom() + "px";
+    // it keeps the whole list's size while a search shortens it, so the search box stays put
+    el.style.width = el.offsetWidth + "px"; el.style.height = el.offsetHeight + "px";
+    placeMenu(el, r, "left");
+    input.current.focus();
+  }, []);
+  useLayoutEffect(() => {
+    const row = list.current.children[at];
+    if (row) row.scrollIntoView({ block: "nearest" });
+  }, [at, q]);
+  const onKey = (e) => {
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 8, PageUp: at - 8 }[e.key];
+    if (to != null) { e.preventDefault(); setAt(Math.max(0, Math.min(rows.length - 1, to))); }
+    else if (e.key === "Enter") { e.preventDefault(); if (rows[at]) onPick(rows[at].value); }
+    else if (e.key === "Tab") { e.preventDefault(); close(); }
+  };
+  return html`<div class="menu pick-pop" ref=${box} style="left:-9999px;top:0" onKeyDown=${onKey}>
+    <div class="field sm"><${Icon} name="search" /><input ref=${input} type="text" value=${q} placeholder=${search} aria-label=${search}
+      role="combobox" aria-expanded="true" aria-controls="pick-rows" aria-activedescendant=${rows[at] ? "pick-row-" + at : undefined}
+      autocomplete="off" spellcheck="false" onInput=${(e) => { setQ(e.target.value); setAt(0); }} /></div>
+    <div class="pick-rows" id="pick-rows" role="listbox" ref=${list}>
+      ${rows.map((o, i) => html`<div key=${o.value} id=${"pick-row-" + i} role="option" aria-selected=${String(o.value) === value}
+        class=${cx("mi", i === at && "at")} onMouseMove=${() => { if (i !== at) setAt(i); }} onClick=${() => onPick(o.value)}>
+        <span class="pick-tick">${String(o.value) === value ? "✓" : ""}</span><span>${o.label}</span></div>`)}
+    </div>
+    ${rows.length ? null : html`<div class="pick-none small muted">${none}</div>`}
+  </div>`;
+}
+
+export function SearchSelect({ value, options, onChange, disabled, width, title, label, search, none }) {
+  const field = useRef(null), mine = useRef(null);
+  const [open, setOpen] = useState(false);
+  const val = String(value ?? "");
+  const now = options.find((o) => String(o.value) === val);
+  // the field gone from the page takes its list along
+  useEffect(() => () => { if (mine.current && mine.current === menuHost) closeMenu(); }, []);
+  const show = (start) => {
+    if (disabled) return;
+    const el = field.current, r = el.getBoundingClientRect();
+    shutMenu(false);
+    dropLeavingMenus();
+    const host = menuHost = mine.current = document.createElement("div");
+    document.body.appendChild(host);
+    const onDoc = (e) => { if (!host.contains(e.target) && !el.contains(e.target)) closeMenu(); };
+    const back = () => { closeMenu(); el.focus(); };
+    const onEsc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); } };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onEsc, true);
+    host._cleanup = () => {
+      document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onEsc, true); setOpen(false);
+    };
+    setOpen(true);
+    render(html`<${PickPop} r=${r} options=${options} value=${val} start=${start} search=${search} none=${none} close=${back}
+      onPick=${(v) => { back(); if (String(v) !== val) onChange(v); }} />`, host);
+  };
+  const onKey = (e) => {
+    if (open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); show(""); }
+    else if (e.key.length === 1 && e.key !== " ") { e.preventDefault(); e.stopPropagation(); show(e.key); }
+  };
+  return html`<button type="button" ref=${field} class=${cx("field sm pick", disabled && "disabled")} disabled=${!!disabled}
+      style=${width ? `width:${width}px` : undefined} aria-haspopup="listbox" aria-expanded=${open} aria-label=${label && now ? label + ": " + now.label : label}
+      onClick=${() => (open ? closeMenu() : show(""))} onKeyDown=${onKey} ...${tip(title)}>
+    <span class="ellip">${now ? now.label : ""}</span><span class="caret">▾</span>
+  </button>`;
 }
 
 // A pane whose content is switched in place (the pages inside a mode): give the ref to the pane and it comes in the way

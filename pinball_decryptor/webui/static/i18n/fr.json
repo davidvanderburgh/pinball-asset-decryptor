@@ -16759,5 +16759,10 @@
 "Chat can only vote on a card that has at least one of your custom modes.": "Le chat ne peut voter que si la carte contient au moins un de vos modes personnalisés.",
 "Close the other PAD window": "Fermez l'autre fenêtre PAD",
 "PAD can't update while another PAD window is open.": "PAD ne peut pas se mettre à jour tant qu'une autre fenêtre PAD est ouverte.",
-"Save your work there and close it, then press Retry.": "Enregistrez-y votre travail, fermez-la, puis appuyez sur Réessayer."
+"Save your work there and close it, then press Retry.": "Enregistrez-y votre travail, fermez-la, puis appuyez sur Réessayer.",
+"Search the songs": "Rechercher dans les morceaux",
+"No song matches": "Aucun morceau ne correspond",
+"Search the recordings": "Rechercher dans les enregistrements",
+"No recording matches": "Aucun enregistrement ne correspond",
+"(pick a song)": "(choisir un morceau)"
 }

@@ -2579,7 +2579,7 @@ HELP_CONTENT = {
          "instead of the old song's.\n\n"
          "- **New show**: blank, or from a ready-made one (rock pulse, rainbow, fire, level meter, sweeps, slow "
          "fade).\n"
-         "- **Plays with**: the song. A song you replaced on the Audio page plays here as you replaced it.\n"
+         "- **Plays with**: the song. Type in the box at the top of the list to search it. A song you replaced on the Audio page plays here as you replaced it.\n"
          "- The middle of the page is this game's cabinet, read off its card, playing the show with its song: "
          "**Play**, **Stop**, and the slider to go to any moment.\n"
          "- Two lanes of steps, the blades and the speaker lights, over the song's waveform. Press a step to set "

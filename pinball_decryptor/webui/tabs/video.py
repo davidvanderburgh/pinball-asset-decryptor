@@ -4630,8 +4630,8 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
                         "\"Use my files as-is\" to convert them all."
                         % refused)}
                 elif mode == vh.CONV_ASIS_NOISY:
-                    # parity: PAD-2661 measured a Spike 2 machine's player (no sound output); others are not measured
-                    if self._mfr_key() == "stern" and getattr(self.mfr, "_era", "") == "spike2":
+                    # parity: PAD-2661 checked the Spike 2 and Spike 3 players (no sound path for a clip); others are not checked
+                    if self._mfr_key() == "stern" and getattr(self.mfr, "_era", "") in ("spike2", "spike3"):
                         note = {"kind": "info", "text": (
                             "%s has a sound of its own. The machine plays the "
                             "game's sound with a clip, not the one inside "

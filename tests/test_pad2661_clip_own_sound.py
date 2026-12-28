@@ -103,6 +103,8 @@ def test_a_clip_whose_sound_cannot_be_read_says_so(tmp_path):
 def test_silence_is_as_long_as_the_sound_it_replaces(tmp_path):
     path = CT.make_silence(str(tmp_path), 1.25)
     assert CT.wav_seconds(path) == pytest.approx(1.25) and not any(_samples(path)[0])
+    # never longer than the sound, or the sound bank grows for a silence
+    assert CT.wav_seconds(CT.make_silence(str(tmp_path), 1.5498)) == pytest.approx(1.54)
     assert CT.is_ours(path, str(tmp_path)) and not CT.is_ours(str(tmp_path / "a.wav"), str(tmp_path))
 
 

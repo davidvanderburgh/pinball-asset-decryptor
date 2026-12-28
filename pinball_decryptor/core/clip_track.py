@@ -170,7 +170,8 @@ def wav_seconds(path):
 
 def make_silence(project, seconds):
     """A silent WAV of *seconds* in *project*'s folder: its path."""
-    seconds = round(min(max(seconds or 1.0, 0.1), SILENCE_MAX), 2)
+    # rounded down: a silence a few samples longer than the sound would make the sound bank grow for it
+    seconds = int(min(max(seconds or 1.0, 0.1), SILENCE_MAX) * 100 + 1e-6) / 100
     out = silence_path(project, seconds)
     if os.path.isfile(out):
         return out

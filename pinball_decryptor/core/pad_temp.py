@@ -190,6 +190,7 @@ NAMES = (
     _n("pad_project_", SHARED, "the project a card or update carries, while it is made or read"),
     _n("pad_bundle_", SHARED, "the project for the card, a file at a time"),
     _n("pad_project_", STERN, "the project put on the card"),
+    _n("pad_livesound_", STERN, "a sound being made ready to play on a running game"),
     _n("pad_restore_", STERN, "the project read off a card"),
     _n("pad-game-", APP, "game file export"),
     _n("pad-game-code-", APP, "game file code staging"),

@@ -38,3 +38,24 @@ with.
 
 Not here: **JJP**. Its game traces itself, so nothing else can attach to it, and
 it holds a live licence session with the key.
+
+## Starting from the last boot (PAD-2591)
+
+With `PAD_WARM=1` next to `PAD_SAVES=1`, a start keeps its boot in
+`<rig root>/saves/.boot<slot>/` once the game has settled and nobody has
+pressed anything. The next start of the same game loads it when the edit
+allows it. `boxwarm.py` does the work, `core/box_warm.py` and
+`core/warm_start.py` hold the rules:
+
+- **Media the boot never opened** (pictures, sounds, videos) may differ. The
+  new files are linked in; a Godot pack's new entries are written into the
+  saved memory's file table.
+- **Tales of the Arabian Nights' sound bank** may differ in sounds that keep
+  their length (`core/criu_swap.py`).
+- **Anything else that differs boots:** the program, a file the boot read, a
+  setting, an option, these scripts. Audit counters don't count.
+- **The start log says which:** `Starting from the saved boot: ...` or
+  `Booting: ...`.
+- **Predator is left out.** It boots quicker than its save loads.
+
+A load that fails falls back to a normal boot.

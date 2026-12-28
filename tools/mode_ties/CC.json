@@ -1,0 +1,135 @@
+{
+ "title": "Cactus Canyon",
+ "ties": {
+  "c_ramp_enter": [
+   "c_ramp_jackpot",
+   "c_ramp_combo",
+   "c_ramp_save_polly",
+   "c_ramp_stop_train",
+   "c_rmp_catch_train"
+  ],
+  "c_ramp_make": [
+   "c_ramp_jackpot",
+   "c_ramp_combo",
+   "c_ramp_save_polly",
+   "c_ramp_stop_train",
+   "c_rmp_catch_train"
+  ],
+  "drop_1_l": [
+   "l_drop_badguy_1"
+  ],
+  "drop_2_lc": [
+   "lc_drop_badguy_2"
+  ],
+  "drop_3_rc": [
+   "rc_drop_badguy_3"
+  ],
+  "drop_4_r": [
+   "r_drop_badguy_4"
+  ],
+  "l_bonus_x_lane": [
+   "l_bonus_x_lane"
+  ],
+  "l_loop_bottom": [
+   "l_loop_jackpot",
+   "l_loop_combo",
+   "l_loop_b_bronco",
+   "l_loop_ride_em",
+   "l_loop_wild_ride"
+  ],
+  "l_ramp_enter": [
+   "l_ramp_jackpot",
+   "l_ramp_combo",
+   "l_ramp_save_polly",
+   "l_rmp_water_fall",
+   "l_rmp_white_water"
+  ],
+  "l_ramp_make": [
+   "l_ramp_jackpot",
+   "l_ramp_combo",
+   "l_ramp_save_polly",
+   "l_rmp_water_fall",
+   "l_rmp_white_water"
+  ],
+  "l_return": [
+   "l_ret_quick_draw"
+  ],
+  "l_standup_bot": [
+   "l_standup"
+  ],
+  "l_standup_top": [
+   "l_standup"
+  ],
+  "left_loop_top": [
+   "l_loop_jackpot",
+   "l_loop_combo",
+   "l_loop_b_bronco",
+   "l_loop_ride_em",
+   "l_loop_wild_ride"
+  ],
+  "left_outlane": [
+   "l_out_gun_fight"
+  ],
+  "mine_entrance": [
+   "mine_lock"
+  ],
+  "mine_popper": [
+   "mine_lock"
+  ],
+  "r_bonus_x_lane": [
+   "r_bonus_x_lane"
+  ],
+  "r_ramp_enter": [
+   "r_ramp_jackpot",
+   "r_ramp_combo",
+   "r_ramp_save_polly",
+   "r_ramp_shoot_out",
+   "r_ramp_snd_alarm"
+  ],
+  "r_ramp_make": [
+   "r_ramp_jackpot",
+   "r_ramp_combo",
+   "r_ramp_save_polly",
+   "r_ramp_shoot_out",
+   "r_ramp_snd_alarm"
+  ],
+  "r_return": [
+   "r_ret_quick_draw"
+  ],
+  "r_standup_bot": [
+   "r_standup_bot"
+  ],
+  "r_standup_top": [
+   "r_standup_top"
+  ],
+  "right_loop_top": [
+   "r_loop_jackpot",
+   "r_loop_combo",
+   "r_loop_good_shot",
+   "r_loop_gunslinger",
+   "r_loop_marksman"
+  ],
+  "right_outlane": [
+   "r_out_special"
+  ],
+  "rt_loop_bottom": [
+   "r_loop_jackpot",
+   "r_loop_combo",
+   "r_loop_good_shot",
+   "r_loop_gunslinger",
+   "r_loop_marksman"
+  ],
+  "saloon_bart_toy": [
+   "saloon_arrow",
+   "bounty_saloon"
+  ],
+  "saloon_gate": [
+   "saloon_arrow",
+   "bounty_saloon"
+  ],
+  "saloon_popper": [
+   "saloon_arrow",
+   "bounty_saloon"
+  ]
+ }
+}

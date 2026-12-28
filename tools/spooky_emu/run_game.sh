@@ -310,6 +310,7 @@ fi
 
 # PAD-2376: a machine game's replay runs the game on its own clock (speed, pause, jump)
 replay_clock "$SPK_RIG" "$(basename "${RUN%% *}")"
+[ "$ENGINE" != godot ] || box_godot
 
 cat > "$SPK_RIG/ns.sh" <<EOF
 hostname pad-rig-$SPK_SLOT
@@ -326,7 +327,7 @@ cd /game/code/uptest || exit 1
 exec runuser -u $SPK_USER -- env -i PATH=$SPK_RIG/bin:/usr/local/bin:/usr/bin:/bin \\
     HOME=$NV/home USER=$SPK_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV \\
     SPK_MARK=$SPK_RIG LP_NUM_THREADS=${SPK_LP_THREADS:-4} $GL_ENV \\
-    SPK_WARDEN=$TTY LD_PRELOAD=$CLOCK_PRE$MENU_PRE$LAUNCH_PRE$SPK_RIG/spkshim.so $MENU_ENV $PADMODES_ENV $CLOCK_ENV $LIBS \\
+    SPK_WARDEN=$TTY LD_PRELOAD=${PACK_PRE:-}$CLOCK_PRE$MENU_PRE$LAUNCH_PRE$SPK_RIG/spkshim.so ${PACK_ENV:-} $MENU_ENV $PADMODES_ENV $CLOCK_ENV $LIBS \\
     $RUN
 EOF
 # Detached whole (setsid -f, stdin closed): a child of runuser dies with the

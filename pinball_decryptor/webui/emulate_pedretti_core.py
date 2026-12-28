@@ -9,7 +9,6 @@ and sound), so what those share comes from ``emulate_cgc_core``.
 import os
 import pathlib
 import re
-import sys
 
 from pinball_decryptor.webui import rig as _rig
 from . import macbox
@@ -40,7 +39,7 @@ EXIT_TEXT = {
     5: "The game could not be unpacked. The file may be cut short or damaged: "
        "try downloading or copying it again.",
     6: "The game did not reach attract mode.",
-    7: "The app's Linux on this PC can't run ARM games. Install the app's own "
+    7: "The app's Linux can't run ARM games. Install the app's own "
        "Linux with Set up emulator, then press Start again.",
     9: "These modes were made for a different version of the game than this "
        "update. Pick the update your project came from, then press Try it "
@@ -50,9 +49,8 @@ EXIT_TEXT = {
 
 
 def platform_ok():
-    """Windows only so far: the Mac's container (tools/rigbox) has no Pedretti
-    rig in it yet."""
-    return sys.platform == "win32"
+    """Windows, and a Mac in its container (``webui/macbox.py``, PAD-2592)."""
+    return macbox.platform_ok()
 
 
 def supported_names():

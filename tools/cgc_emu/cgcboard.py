@@ -81,6 +81,17 @@ def outer_pid(box, inner):
     raise ValueError("not running")
 
 
+def note_press():
+    """A boxed game's boot is kept only when nobody has played yet
+    (tools/xbox_emu/boxwarm.py): the rig's own start does not count."""
+    box = os.environ.get("PAD_BOX")
+    if box and not os.environ.get("PAD_BOX_BOOT"):
+        try:
+            open(os.path.join(box, "pressed"), "w").close()
+        except OSError:
+            pass
+
+
 class Board:
     """What both rigs share: the request line, pause, rip."""
 
@@ -174,6 +185,7 @@ class Board:
             n = int(p[1])
             if not self.valid(n):
                 return {"err": "no switch %d" % n}
+            note_press()
             on = len(p) < 3 or p[2] not in ("0", "off")
             if p[0] == "sw":
                 self.set(n, on)

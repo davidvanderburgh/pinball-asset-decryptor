@@ -975,6 +975,8 @@ card image with every change since the extract, from every session.
 - **Build / flash SD card…** (Stern Spike 2, CGC) builds a fresh image,
   flashes one onto an SD card, or both in one go. It remembers your last
   ticks. Flashing erases the whole card.
+- **Test this card** (in the flash window, every maker with Flash) checks that the card holds as much as it says and how fast it
+  writes, and tells you whether to use it. It erases the card, so run it on a new one before you flash.
 - **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
 - **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.

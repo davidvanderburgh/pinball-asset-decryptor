@@ -2404,11 +2404,13 @@ HELP_CONTENT = {
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),
         ("The real menu", [
-            "**Show the real menu from the emulator** boots the game in the emulator - hidden and muted, with this "
-            "project's edits, as the Emulate tab runs it - walks its service menu to the page and row picked above, "
-            "and shows the picture the game itself draws. It takes a minute or more (longer the first time a card is "
-            "used) and needs the emulator stopped, so it is off until ticked. **Read the real menu** reads it again "
-            "after a change.",
+            "**Show the real menu from the emulator** shows the page and row picked above as the game itself draws "
+            "them, with this project's edits. The game runs in the emulator, hidden and muted.",
+            "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
+            "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
+            "the emulator. An edit to the project makes the next read start the game again.",
+            "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
+            "again.",
         ]),
     ],
     "Play Options": [

@@ -51,7 +51,7 @@ def test_the_walk_reaches_each_machine_settings_page_by_its_place():
 
 def test_the_real_menu_is_read_by_a_rig_script_of_the_emulates():
     sh = open(os.path.join(ROOT, "tools", "spike2_emu", "menushot.sh"), encoding="utf-8").read()
-    assert '. "$RIG/rigjob.sh"' in sh and "glshot.sh" in sh and "job_wait_attract" in sh
+    assert '. "$RIG/rigjob.sh"' in sh and "menuwalk.py" in sh and "job_wait_attract" in sh
     from pinball_decryptor.webui.tabs import emulate
     assert hasattr(emulate.EmulateTab, "menu_shot")
 

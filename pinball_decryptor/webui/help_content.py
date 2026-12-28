@@ -834,8 +834,8 @@ HELP_CONTENT = {
             "command with only the flags that must match: add your own bitrate and "
             "preset.",
             "### Sound in a video\n"
-            "Most game clips are silent and the game plays its own sound. A replacement "
-            "with audio plays it on top. Converting matches the slot (silent stays "
+            "Most game clips are silent and the game plays its own sound. The machine never "
+            "plays the sound inside a clip: tick **Use my clips' own sound** to use it. Converting matches the slot (silent stays "
             "silent); a file copied as-is shows **As-is ⚠ audio**. Slots with their own "
             "audio keep it.",
         ]),

@@ -4629,7 +4629,7 @@
 "More": "Más",
 "More: Export CSV, Clear replacements…, Save / load settings": "Más: Exportar CSV, Borrar reemplazos…, Guardar / cargar ajustes",
 "Most fonts have white letters the scene colors, so the profile goes into the color the line is drawn in.": "La mayoría de las fuentes tienen letras blancas del color de la escena, así que el perfil entra en el color con que se dibuja la línea.",
-"Most game clips are silent and the game plays its own sound. A replacement with audio plays it on top. Converting matches the slot (silent stays silent); a file copied as-is shows **As-is ⚠ audio**. Slots with their own audio keep it.": "La mayoría de los clips del juego son mudos y el juego reproduce su propio sonido. Un reemplazo con audio suena encima. Convertir ajusta a la ranura (mudo sigue mudo); un archivo copiado tal cual muestra **Tal cual ⚠ audio**. Las ranuras con audio propio lo conservan.",
+"Most game clips are silent and the game plays its own sound. The machine never plays the sound inside a clip: tick **Use my clips' own sound** to use it. Converting matches the slot (silent stays silent); a file copied as-is shows **As-is ⚠ audio**. Slots with their own audio keep it.": "La mayoría de los clips del juego son mudos y el juego reproduce su propio sonido. La máquina nunca reproduce el sonido de dentro de un clip: marca **Usar el sonido propio de mis clips** para usarlo. Convertir ajusta a la ranura (mudo sigue mudo); un archivo copiado tal cual muestra **Tal cual ⚠ audio**. Las ranuras con audio propio lo conservan.",
 "Most games": "La mayoría de los juegos",
 "Mount": "Montar",
 "Mounted at:": "Montada en:",

@@ -16835,8 +16835,6 @@
 "Keep this ticked.": "Laissez cette case cochée.",
 "Build to is where the new image is saved.": "Le champ en dessous dit où la nouvelle image est enregistrée.",
 "Write it to an SD card too?": "L'écrire aussi sur une carte SD ?",
-"Tick this to flash the card in one go, then pick the card.": "Cochez pour flasher la carte dans la foulée, puis choisissez la carte.",
-"Leave it off to only make the image.": "Laissez décoché pour créer seulement l'image.",
 "Check that the right card is picked.": "Vérifiez que la bonne carte est choisie.",
 "It makes the image.": "Cela crée l'image.",
 "No card is touched.": "Aucune carte n'est touchée.",
@@ -16902,6 +16900,9 @@
 "Go to {}": "Aller à {}",
 "Skip the tour": "Passer la visite",
 "Show me": "Montrez-moi",
+"Read the message on the screen, then press OK.": "Lisez le message à l'écran, puis appuyez sur OK.",
+"This takes a moment. Then the walk goes on.": "Cela prend un instant. Ensuite, la visite continue.",
+"This one has a file already. Press Choose… for another, or Next to keep it.": "Un fichier est déjà choisi ici. Appuyez sur Choisir… pour un autre, ou sur Suivant pour le garder.",
 "Answer the question on the screen, then the walk goes on.": "Répondez à la question à l'écran, puis la visite continue.",
 "This step is on another tab.": "Cette étape est dans un autre onglet.",
 "Lights each control in turn and waits for you to use it.": "Éclaire chaque commande tour à tour et attend que vous l'utilisiez.",
@@ -16913,5 +16914,9 @@
 "You picked something during this walk.": "Vous avez choisi quelque chose pendant la visite.",
 "Put it back, and it is as it was before.": "Remettez-le, et tout est comme avant.",
 "There is no card image to flash for {} games.": "Il n'y a pas d'image de carte à flasher pour les jeux {}.",
-"Build and flash your card shows how to put your changes on the machine.": "Générer et flasher votre carte montre comment mettre vos modifications sur la machine."
+"Build and flash your card shows how to put your changes on the machine.": "Générer et flasher votre carte montre comment mettre vos modifications sur la machine.",
+"One question first": "D'abord une question",
+"With this ticked, it flashes the card in one go.": "Si cette case est cochée, la carte est flashée dans la foulée.",
+"Pick the card here.": "Choisissez la carte ici.",
+"Take the tick off to only make the image.": "Décochez pour créer seulement l'image."
 }

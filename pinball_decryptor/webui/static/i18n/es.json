@@ -16835,8 +16835,6 @@
 "Keep this ticked.": "Déjalo marcado.",
 "Build to is where the new image is saved.": "El campo de debajo dice dónde se guarda la imagen nueva.",
 "Write it to an SD card too?": "¿Escribirla también en una tarjeta SD?",
-"Tick this to flash the card in one go, then pick the card.": "Márcalo para grabar la tarjeta de una vez, y elige la tarjeta.",
-"Leave it off to only make the image.": "Déjalo sin marcar para crear solo la imagen.",
 "Check that the right card is picked.": "Comprueba que está elegida la tarjeta correcta.",
 "It makes the image.": "Crea la imagen.",
 "No card is touched.": "No se toca ninguna tarjeta.",
@@ -16902,6 +16900,9 @@
 "Go to {}": "Ir a {}",
 "Skip the tour": "Saltar la visita",
 "Show me": "Enséñame",
+"Read the message on the screen, then press OK.": "Lee el mensaje en pantalla y pulsa OK.",
+"This takes a moment. Then the walk goes on.": "Tarda un momento. Luego seguimos.",
+"This one has a file already. Press Choose… for another, or Next to keep it.": "Este ya tiene un archivo. Pulsa Elegir… para otro, o Siguiente para dejarlo.",
 "Answer the question on the screen, then the walk goes on.": "Responde a la pregunta en pantalla y seguimos.",
 "This step is on another tab.": "Este paso está en otra pestaña.",
 "Lights each control in turn and waits for you to use it.": "Ilumina cada control por turno y espera a que lo uses.",
@@ -16913,5 +16914,9 @@
 "You picked something during this walk.": "Has elegido algo durante el recorrido.",
 "Put it back, and it is as it was before.": "Deshazlo y todo queda como antes.",
 "There is no card image to flash for {} games.": "Para los juegos de {} no hay imagen de tarjeta que grabar.",
-"Build and flash your card shows how to put your changes on the machine.": "Compilar y grabar tu tarjeta muestra cómo llevar tus cambios a la máquina."
+"Build and flash your card shows how to put your changes on the machine.": "Compilar y grabar tu tarjeta muestra cómo llevar tus cambios a la máquina.",
+"One question first": "Antes, una pregunta",
+"With this ticked, it flashes the card in one go.": "Con esto marcado, graba la tarjeta de una vez.",
+"Pick the card here.": "Elige la tarjeta aquí.",
+"Take the tick off to only make the image.": "Quita la marca para crear solo la imagen."
 }

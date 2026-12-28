@@ -8,7 +8,7 @@ import { html, useEffect, useLayoutEffect, useRef, useState, Icon, cx, pageZoom 
 import { state, useNs } from "./store.js";
 import { call } from "./rpc.js";
 import { still } from "./motion.js";
-import { Runner, nextTask, placeCard, stepsFor, viewOf } from "./walk_steps.js";
+import { Runner, nextTask, placeCard, stepsFor, topKind, TOP_SAYS, viewOf } from "./walk_steps.js";
 
 const PAD = 8, W = 340;
 
@@ -97,6 +97,7 @@ function askingBox(target) {
   return top && !(target && top.contains(target)) ? top.querySelector(".modal") || top : null;
 }
 
+const BUSY = "[role=progressbar], .prog, .spin";
 const TICK = 200, PICK_EVERY = 800, LOST_MS = 3000;
 const PICKING = ["audio", "video", "images", "text"];
 
@@ -111,7 +112,7 @@ export function ShowMe() {
   const start = async (task) => {
     if (!task) return;
     await call("shellx.show_me_begin");
-    Object.assign(live, { picked: {}, polled: 0, step: "", found: 0, card: null });
+    Object.assign(live, { picked: {}, polled: 0, step: "", pos: null, came: 0 });
     setLeaving(false);
     setRun({ task, runner: new Runner(stepsFor(task.id), look(), Date.now()) });
   };
@@ -140,13 +141,16 @@ export function ShowMe() {
       runner.tick(S, now, !!live.asking || leaving);
       if (runner.over) { over(); return; }
       if (live.step !== runner.step) {                    // a new step: its tab, and its control into view
-        Object.assign(live, { step: runner.step, found: 0, since: now, shown: false });
+        Object.assign(live, { step: runner.step, since: now, shown: false, came: now });
         const tab = viewOf(runner.step, S).tab;
         if (tab && (S.shell || {}).view === "mfr" && S.shell.tab !== tab) call("ui.select_tab", tab);
       }
       const at = findFirst(viewOf(runner.step, S).at);
       if (at) live.since = now;
-      if (at && !live.shown) { live.shown = true; at.scrollIntoView({ block: "nearest", inline: "nearest", behavior: still() ? "auto" : "smooth" }); }
+      if (at && !live.shown) {
+        live.shown = true;
+        if (at.getBoundingClientRect().height < window.innerHeight * 0.6) at.scrollIntoView({ block: "nearest", inline: "nearest", behavior: still() ? "auto" : "smooth" });
+      }
       live.lost = now - live.since > LOST_MS;
       if (!gone) draw((n) => n + 1);
     };
@@ -176,13 +180,17 @@ export function ShowMe() {
   if (!run || run.runner.over) return null;
 
   const S = look(), v = viewOf(step, S), { runner } = run, shell = S.shell || {};
-  const ask = live.asking && !leaving, ok = runner.ok;
+  const ok = runner.ok, ask = live.asking && !leaving && !ok;
+  const onTop = ask ? topKind(((S.modals || {}).open || []).slice(-1)[0], !!live.asking.querySelector(BUSY)) : "";
   const away = !ask && !leaving && v.tab && shell.view === "mfr" && shell.tab !== v.tab && !ok;
   const there = away ? (shell.tabs || []).find((t) => t.ns === v.tab) : null;
-  const lit = !ask && !leaving && !away ? box : null;
+  const lit = !live.asking && !leaving && !away ? box : null;
   const { vw, vh } = windowSize();
   const w = Math.min(W, vw - 24);
-  const pos = placeCard(ask || lit ? box : null, w, h, vw, vh, { aside: !leaving });
+  // a step's control often goes as it is used (a menu, the maker's page): the card stays where it was
+  // for the tick, and until the next one is there
+  const pos = !lit && !ask && !leaving && live.pos && (ok || Date.now() - live.came < 900) ? live.pos : placeCard(ask || lit ? box : null, w, h, vw, vh, { aside: !leaving });
+  live.pos = pos;
   const { i, n } = runner.count(S);
   const then = v.end ? nextTask(step, S, ((S.shellx || {}).getting_started || {}).tasks) : null;
   const next = v.next || (live.lost && !v.wait && !v.end && !ask);
@@ -195,16 +203,15 @@ export function ShowMe() {
           <${Btn} onClick=${() => leave(true)}>Put it back<//><${Btn} kind="primary" onClick=${() => leave(false)}>Keep it<//></div>`
       : html`<div class="walk-head"><span class=${cx("walk-ic", (ok || v.end) && !ask && "ok")}>${v.wait && !ok ? html`<span class="spin"></span>`
             : html`<${Icon} name=${(ok || v.end) && !ask ? "check" : "play"} />`}</span>
-          <b>${v.head}</b><span class="mono small muted">${i + " / " + n}</span></div>
+          <b>${ask && TOP_SAYS[onTop].head || v.head}</b><span class="mono small muted">${i + " / " + n}</span></div>
         ${runner.note && !ask ? html`<div class="walk-note" aria-live="polite">${runner.note}</div>` : null}
-        <div class="walk-say" aria-live="polite">${ask ? "Answer the question on the screen, then the walk goes on."
-          : away ? "This step is on another tab." : v.say}</div>
+        <div class="walk-say" aria-live="polite">${ask ? TOP_SAYS[onTop].say || v.say : away ? "This step is on another tab." : v.say}</div>
         <${Dots} i=${i - 1} n=${n} />
         <div class="walk-foot">
-          ${v.end ? null : html`<${Btn} kind="ghost" onClick=${askLeave}>Leave<//>`}
+          ${v.end || ask ? null : html`<${Btn} kind="ghost" onClick=${askLeave}>Leave<//>`}
           <span class="sp"></span>
           ${there ? html`<${Btn} kind="primary" onClick=${() => call("ui.select_tab", v.tab)}>${`Go to ${there.label}`}<//>`
-            : v.end ? html`${then ? html`<${Btn} onClick=${() => over(then)}>${then.title}<//>` : null}
+            : v.end && !ask ? html`${then ? html`<${Btn} onClick=${() => over(then)}>${then.title}<//>` : null}
                 <${Btn} kind="primary" onClick=${() => over()}>Done<//>`
             : next && !ok && !ask ? html`<${Btn} kind=${v.nextEnds ? "" : "primary"} onClick=${() => {
                 if (v.nextEnds) over(); else { runner.go(look(), Date.now()); draw((x) => x + 1); if (runner.over) over(); }

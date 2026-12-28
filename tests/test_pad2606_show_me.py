@@ -93,14 +93,15 @@ console.log(JSON.stringify(out));""")
 def test_a_swap_waits_for_the_users_own_click_and_file(tmp_path):
     got = _node(tmp_path, FAKE + """
 S.shell.view = "mfr"; S.shell.tabs = rail("card", "extract", "video", "write"); S.shell.project_state = { extracted: true };
-S.video = { scanning: true, sel: [] };
-const r = run("video");
+S.video = { scanning: true };
+const r = run("video"); S.shell.tab = "video";
 out.push(pass(r));
-S.video = { sel: ["first"] }; out.push(pass(r));               // the tab's own pick once its list is in
-S.video = { sel: ["mine"] }; out.push(pass(r));
+S.video = { preview: { rel: "first" } }; out.push(pass(r));               // the tab's own pick once its list is in
+S.video = { preview: { rel: "mine" } }; out.push(pass(r)); out.push(!!W.viewOf(r.step, S).next);
+S.video.preview.has_pick = true; out.push(pass(r)); out.push(!!W.viewOf(r.step, S).next);       // it had a file before the walk
 S.picked = { video: 1 }; out.push(pass(r));
 console.log(JSON.stringify(out));""")
-    assert got == ["row", "row", "choose", "look"]
+    assert got == ["row", "row", "choose", False, "choose", True, "look"]
 
 
 @node
@@ -331,3 +332,49 @@ def test_open_opens_every_makers_own_emulate_tab(tmp_path):
         w.call("shellx.getting_started_open")
         assert w.call("shellx.getting_started_go", "emulate") == "emulate_spooky"
         assert w.state("shell")["tab"] == "emulate_spooky"
+
+
+@node
+def test_a_window_on_top_is_called_what_it_is(tmp_path):
+    """The Write Complete message, a file window, a progress box and a real question each get their own words: only a
+    question is called one."""
+    got = _node(tmp_path, """
+const btn = (...ids) => ids.map((id) => ({ id }));
+console.log(JSON.stringify([
+  W.topKind({ kind: "file" }, false), W.topKind({ kind: "message", buttons: btn("ok") }, false), W.topKind({ kind: "message" }, false),
+  W.topKind({ kind: "message", buttons: btn("yes", "no", "cancel") }, false), W.topKind({ kind: "prompt" }, false),
+  W.topKind({ kind: "pick", buttons: [] }, true), W.topKind(undefined, true), W.topKind(null, false), Object.keys(W.TOP_SAYS)]));""")
+    assert got == ["file", "message", "message", "question", "question", "question", "busy", "question",
+                   ["file", "message", "busy", "question"]]
+
+
+@node
+def test_the_row_a_tab_picks_as_it_opens_is_not_a_click(tmp_path):
+    """Opened again, the Video tab goes back to its first clip a moment later; the walk still waits for a click."""
+    got = _node(tmp_path, FAKE + """
+Object.assign(S.shell, { view: "mfr", mfr: { key: "stern", era: "spike2" }, tab: "getting", tabs: rail("extract", "video", "write"),
+  project_state: { extracted: true } });
+S.video.preview = { rel: "b.mov" };
+const r = run("video");
+out.push(pass(r, 400));
+S.shell.tab = "video"; out.push(pass(r, 200));
+S.video.preview = { rel: "a.mov" }; out.push(pass(r, 2000));
+S.video.preview = { rel: "b.mov" }; out.push(pass(r, 2000));
+console.log(JSON.stringify(out));""")
+    assert got == ["row", "row", "row", "choose"]
+
+
+def test_the_extract_button_is_on_before_the_other_tabs_open_the_folder(tmp_path):
+    """Opening the project on every tab takes a moment: the button must not ask for a folder meanwhile."""
+    img, new, seen = tmp_path / "a.raw", tmp_path / "newproj", []
+    img.write_bytes(b"\0" * 1024)
+    new.mkdir()
+    with web_app(tmp_path) as w:
+        w.call("ui.pick_manufacturer", "stern")
+        w.call("extract.use_recent", "input", str(img))
+        w.drain()
+        assert w.state("extract")["block_reason"] == "Choose an output folder first."
+        w.window.write_assets_var.trace_add("write", lambda *_a: seen.append(w.window.ctx.store.get("extract", "block_reason")))
+        w.call("extract.use_recent", "output", str(new))
+        w.drain()
+    assert seen and "Choose an output folder first." not in seen

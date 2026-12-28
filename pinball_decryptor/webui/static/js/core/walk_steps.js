@@ -8,6 +8,7 @@
 //          the button that opened it
 //   head, say   the card's words
 //   skip   true = nothing to do here, go on without showing it
+//   count  whether it is one still to come, where `skip` can't say yet
 //   done   true = the user did it, go on by itself. `base` is what `mark` said when the step began
 //   mark   what to remember as the step begins
 //   hold   true = still being listed: `mark` is taken again, so what the tab picks by itself is not the user's click
@@ -114,19 +115,24 @@ const KIND = {
     choose: "Press Choose… and pick your clip. Any size works: it is converted when you build.",
     look: "Your clip is in", lookSay: "Play both panes to compare. Nothing is on a card yet: Write puts it there.",
     tbl: ".vid-tbl", pane: [".vid-panes", ".vid-panehead"],
-    cur: (S) => JSON.stringify(ns(S, "video").sel || []) + ((ns(S, "video").preview || {}).rel || ""),
-    has: (S) => (ns(S, "video").sel || []).length > 0 },
+    cur: (S) => (ns(S, "video").preview || {}).rel || "", has: (S) => !!(ns(S, "video").preview || {}).rel,
+    set: (S) => !!(ns(S, "video").preview || {}).has_pick },
   images: { row: "Click the picture you want to replace", rowSay: "It shows in the Original pane.",
     choose: "Press Choose… and pick your png or jpg.",
     look: "Your picture is in", lookSay: "Compare it with the original. Nothing is on a card yet: Write puts it there.",
     tbl: ".img-tbl", pane: [".img-rh"],
-    cur: (S) => (ns(S, "images").preview || {}).rel || "", has: (S) => !!(ns(S, "images").preview || {}).rel },
+    cur: (S) => (ns(S, "images").preview || {}).rel || "", has: (S) => !!(ns(S, "images").preview || {}).rel,
+    set: (S) => !!(ns(S, "images").preview || {}).has_pick },
   audio: { row: "Click the sound you want to replace", rowSay: "For a song, set Type to Music and sort by Length: songs are the long ones.",
     choose: "Press Choose… and pick your mp3, wav or flac.",
     look: "Your sound is in", lookSay: "Play Original and Replacement to compare. Nothing is on a card yet: Write puts it there.",
     tbl: ".aud-tbl", pane: [".aud-panes"],
-    cur: (S) => (ns(S, "audio").cur || {}).rel || "", has: (S) => !!(ns(S, "audio").cur || {}).rel },
+    cur: (S) => (ns(S, "audio").cur || {}).rel || "", has: (S) => !!(ns(S, "audio").cur || {}).rel,
+    set: (S) => !!(ns(S, "audio").cur || {}).assigned },
 };
+
+// A tab picks its first row by itself just after it opens: that is not the user's click.
+const settling = (S, kind) => !!ns(S, kind).scanning || ns(S, "shell").tab !== kind;
 
 function swap(kind) {
   const k = KIND[kind];
@@ -134,9 +140,10 @@ function swap(kind) {
     { id: "row", tab: kind, at: [k.tbl], head: k.row, mark: k.cur,
       say: (S) => (ns(S, kind).scanning ? "PAD is still listing them. Wait a moment, then pick one."
         : k.has(S) ? "One is picked already. Click another, or press Next." : k.rowSay),
-      hold: (S) => !!ns(S, kind).scanning, done: (S, base) => k.has(S) && k.cur(S) !== base, next: k.has },
+      hold: (S) => settling(S, kind), done: (S, base) => k.has(S) && k.cur(S) !== base, next: k.has },
     { id: "choose", tab: kind, at: ['.menu [data-guide="menu-choose"]', `[data-guide="${kind}-choose"]`],
-      head: "Choose your file", say: k.choose, mark: (S) => picked(S, kind), done: (S, base) => picked(S, kind) > base,
+      head: "Choose your file", next: k.set,
+      say: (S) => (k.set(S) ? "This one has a file already. Press Choose… for another, or Next to keep it." : k.choose), mark: (S) => picked(S, kind), done: (S, base) => picked(S, kind) > base,
       back: (S) => (k.has(S) ? null : { id: "row", note: "" }) },
     { id: "look", tab: kind, at: k.pane, head: k.look, say: k.lookSay, end: true, then: ["build"] },
   ];
@@ -145,7 +152,7 @@ function swap(kind) {
 const changeText = [
   { id: "line", tab: "text", at: [".text-table"], head: "Click the line you want to change", mark: (S) => String(ns(S, "text").sel ?? ""),
     say: (S) => (ns(S, "text").scanning ? "PAD is still listing them. Wait a moment, then pick one." : "Search for the words to find it."),
-    hold: (S) => !!ns(S, "text").scanning, done: (S, base) => !!ns(S, "text").can_edit && String(ns(S, "text").sel ?? "") !== base, next: (S) => !!ns(S, "text").can_edit },
+    hold: (S) => settling(S, "text"), done: (S, base) => !!ns(S, "text").can_edit && String(ns(S, "text").sel ?? "") !== base, next: (S) => !!ns(S, "text").can_edit },
   { id: "words", tab: "text", at: ["#text-new"], head: "Type the new words", mark: (S) => ns(S, "text").new || "",
     say: (S) => (ns(S, "text").locked ? "The game writes this line itself, so it cannot be changed. Click another line."
       : "Max is how long the line can be. Press Next when it reads right."),
@@ -158,13 +165,14 @@ const changeText = [
 
 // ------------------------------------------------------------- build and flash
 const dlg = (S) => ns(S, "write").flash_dlg || null;
+const hasDlg = (S) => !!ns(S, "write").flash;        // its steps count before the window is open
 const busyWrite = (S) => running(S, "write");
 const ERASES = "Flashing erases the whole SD card.";
 
 const notDone = (S) => (!busyWrite(S) && !(lastRun(S).ok) ? { id: "press", note: "That did not finish. The log says why." } : null);
 const gone = (S) => (!dlg(S) && !busyWrite(S) ? { id: "press", note: "" } : null);
 const startStep = (say) => ({ id: "start", tab: "write", at: ['[data-guide="flash-start"]'], head: "Start it", say, mark: (S) => lastRun(S).n,
-  skip: (S) => !dlg(S), done: (S, base) => busyWrite(S) || lastRun(S).n !== base,
+  skip: (S) => !dlg(S), count: hasDlg, done: (S, base) => busyWrite(S) || lastRun(S).n !== base,
   next: "Not now", nextEnds: true, back: gone });
 const building = { id: "building", tab: "write", at: [".statusbar"], head: "Working on it", wait: true,
   say: "The bar shows how far it is. You can keep using the app.",
@@ -179,10 +187,10 @@ const build = [
     mark: (S) => lastRun(S).n, done: (S, base) => !!dlg(S) || busyWrite(S) || lastRun(S).n !== base,
     next: "Not now", nextEnds: true },
   { id: "what", tab: "write", at: ['[data-guide="flash-build"]'], head: "Build an image",
-    say: "Keep this ticked. Build to is where the new image is saved.", skip: (S) => !dlg(S), next: true, back: gone },
+    say: "Keep this ticked. Build to is where the new image is saved.", skip: (S) => !dlg(S), count: hasDlg, next: true, back: gone },
   { id: "sdcard", tab: "write", at: ['[data-guide="flash-write"]'], head: "Write it to an SD card too?",
-    say: "Tick this to flash the card in one go, then pick the card. " + ERASES + " Leave it off to only make the image.",
-    skip: (S) => !dlg(S), next: true, back: gone },
+    say: "With this ticked, it flashes the card in one go. Pick the card here. " + ERASES + " Take the tick off to only make the image.",
+    skip: (S) => !dlg(S), count: hasDlg, next: true, back: gone },
   startStep((S) => (dlg(S) && dlg(S).write ? ERASES + " Check that the right card is picked."
     : "It makes the image. No card is touched.")),
   building,
@@ -196,14 +204,14 @@ const flash = [
     say: (S) => `There is no card image to flash for ${makerOf(ns(S, "shell"))} games. Build and flash your card shows how to put your changes on the machine.`,
     skip: (S) => !!ns(S, "write").flash },
   { ...build[0], say: "It opens a window that asks what to do. Nothing starts yet." },
-  { id: "write", tab: "write", at: ['[data-guide="flash-write"]'], head: "Tick writing a card", skip: (S) => !dlg(S), back: gone,
+  { id: "write", tab: "write", at: ['[data-guide="flash-write"]'], head: "Tick writing a card", skip: (S) => !dlg(S), count: hasDlg, back: gone,
     say: (S) => (dlg(S) && dlg(S).build ? "Tick this one, and take the tick off building a fresh image." : "Tick this one."),
     done: (S) => !!dlg(S) && !!dlg(S).write && !dlg(S).build },
-  { id: "image", tab: "write", at: ['[data-guide="flash-image"]'], head: "Pick the image", skip: (S) => !dlg(S), back: gone,
+  { id: "image", tab: "write", at: ['[data-guide="flash-image"]'], head: "Pick the image", skip: (S) => !dlg(S), count: hasDlg, back: gone,
     say: (S) => (dlg(S) && dlg(S).image_path ? "One is picked already. Press Next to use it, or Browse… for another." : "Press Browse… and pick the card image."),
     mark: (S) => (dlg(S) || {}).image_path || "", next: (S) => !!(dlg(S) && dlg(S).image_path),
     done: (S, base) => !!(dlg(S) && dlg(S).image_path) && dlg(S).image_path !== base },
-  { id: "drive", tab: "write", at: ['[data-guide="flash-drive"]'], head: "Pick the SD card", skip: (S) => !dlg(S), back: gone,
+  { id: "drive", tab: "write", at: ['[data-guide="flash-drive"]'], head: "Pick the SD card", skip: (S) => !dlg(S), count: hasDlg, back: gone,
     say: "Put the card in the reader and pick it here. Refresh looks again. " + ERASES, next: true },
   startStep(ERASES + " Check that the right card is picked."),
   building,
@@ -225,7 +233,7 @@ const multiboot = [
   { id: "press", tab: "multiboot", at: ['[data-guide="mb-build"]'], head: "Build the card", mark: (S) => lastRun(S).n,
     say: "It opens a window that asks what to do. Nothing starts yet.", next: "Not now", nextEnds: true,
     done: (S, base) => mb(S).dlg === "build" || running(S) || lastRun(S).n !== base },
-  { id: "start", tab: "multiboot", at: ['[data-guide="mb-start"]'], head: "Start it", skip: (S) => mb(S).dlg !== "build",
+  { id: "start", tab: "multiboot", at: ['[data-guide="mb-start"]'], head: "Start it", skip: (S) => mb(S).dlg !== "build", count: () => true,
     say: "Tick what to do, then press Start. " + ERASES, next: "Not now", nextEnds: true, mark: (S) => mb(S).build_mode,
     done: (S) => mb(S).dlg !== "build" && (mb(S).build_mode || "build") !== "build",
     back: (S) => (mb(S).dlg !== "build" && (mb(S).build_mode || "build") === "build" ? { id: "press", note: "" } : null) },
@@ -321,7 +329,7 @@ export function stepsLeft(steps, id, S) {
   const at = steps.findIndex((s) => s.id === id);
   let n = 0;
   for (const s of steps.slice(at + 1)) {
-    if (s.skip && s.skip(S)) continue;
+    if (s.count ? !s.count(S) : s.skip && s.skip(S)) continue;
     n += 1;
     if (s.end) break;
   }
@@ -385,6 +393,21 @@ export class Runner {
   count(S) { return { i: this.seen.length, n: this.seen.length + (this.step.end ? 0 : stepsLeft(this.steps, this.step.id, S)) }; }
 }
 
+// ------------------------------------------------------------- a window on top of the page
+// What it is, from the app's own open message (none for a window the page draws itself) and whether it shows progress:
+// a file window (the step's own words fit it), a message to close, a box that only shows how far it is, or a question.
+const ASKS = ["details", "conflicts", "pick", "prompt"];
+export function topKind(m, busy) {
+  if (m) return m.kind === "file" ? "file" : !ASKS.includes(m.kind) && (m.buttons || []).length < 2 ? "message" : "question";
+  return busy ? "busy" : "question";
+}
+export const TOP_SAYS = {
+  file: {},
+  message: { say: "Read the message on the screen, then press OK." },
+  busy: { head: "Working on it", say: "This takes a moment. Then the walk goes on." },
+  question: { head: "One question first", say: "Answer the question on the screen, then the walk goes on." },
+};
+
 // ------------------------------------------------------------- where the card goes
 // Beside the place where there is room (right, left, below, above), else the corner that covers least of it. No place
 // to light: the middle, or with `aside` the bottom right corner, out of the way of what is being done.
@@ -397,6 +420,7 @@ export function placeCard(box, w, h, vw, vh, { pad = 8, gap = 16, edge = 12, asi
   if (box.t + box.h + off + h < vh) return { left: inX(box.l), top: box.t + box.h + off };
   if (box.t - off - h > 0) return { left: inX(box.l), top: box.t - off - h };
   if (!aside) return { left: inX((vw - w) / 2), top: inY((vh - h) / 2) };
+  if (box.w > vw * 0.6 && box.h > vh * 0.6) return { left: inX(vw), top: inY(vh - 40) };      // most of the window: no corner is clear of it
   let best = null;
   for (const left of [inX(vw), inX(0)]) for (const top of [inY(vh - 40), inY(0)]) {
     const over = Math.max(0, Math.min(left + w, box.l + box.w) - Math.max(left, box.l))

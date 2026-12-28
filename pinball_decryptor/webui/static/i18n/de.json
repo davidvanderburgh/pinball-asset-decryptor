@@ -16835,8 +16835,6 @@
 "Keep this ticked.": "Lassen Sie das angekreuzt.",
 "Build to is where the new image is saved.": "Das Feld darunter sagt, wo das neue Abbild gespeichert wird.",
 "Write it to an SD card too?": "Auch auf eine SD-Karte schreiben?",
-"Tick this to flash the card in one go, then pick the card.": "Kreuzen Sie das an, um die Karte gleich mitzuflashen, und wählen Sie dann die Karte.",
-"Leave it off to only make the image.": "Lassen Sie es aus, um nur das Abbild zu erstellen.",
 "Check that the right card is picked.": "Prüfen Sie, ob die richtige Karte gewählt ist.",
 "It makes the image.": "Es erstellt das Abbild.",
 "No card is touched.": "Keine Karte wird angefasst.",
@@ -16902,6 +16900,9 @@
 "Go to {}": "Zu {}",
 "Skip the tour": "Tour überspringen",
 "Show me": "Zeig es mir",
+"Read the message on the screen, then press OK.": "Lesen Sie die Meldung auf dem Bildschirm und drücken Sie dann OK.",
+"This takes a moment. Then the walk goes on.": "Das dauert einen Moment. Dann geht es weiter.",
+"This one has a file already. Press Choose… for another, or Next to keep it.": "Hier ist schon eine Datei gewählt. Drücken Sie Wählen … für eine andere oder Weiter, um sie zu behalten.",
 "Answer the question on the screen, then the walk goes on.": "Beantworten Sie die Frage auf dem Bildschirm, dann geht es weiter.",
 "This step is on another tab.": "Dieser Schritt ist auf einem anderen Tab.",
 "Lights each control in turn and waits for you to use it.": "Hebt ein Bedienelement nach dem anderen hervor und wartet, bis Sie es benutzen.",
@@ -16913,5 +16914,9 @@
 "You picked something during this walk.": "Sie haben unterwegs etwas gewählt.",
 "Put it back, and it is as it was before.": "Zurücksetzen, und alles ist wie vorher.",
 "There is no card image to flash for {} games.": "Für Spiele von {} gibt es kein Kartenabbild zum Flashen.",
-"Build and flash your card shows how to put your changes on the machine.": "Ihre Karte erstellen und flashen zeigt, wie Ihre Änderungen auf die Maschine kommen."
+"Build and flash your card shows how to put your changes on the machine.": "Ihre Karte erstellen und flashen zeigt, wie Ihre Änderungen auf die Maschine kommen.",
+"One question first": "Erst eine Frage",
+"With this ticked, it flashes the card in one go.": "Ist das angekreuzt, wird die Karte gleich mitgeflasht.",
+"Pick the card here.": "Wählen Sie die Karte hier.",
+"Take the tick off to only make the image.": "Nehmen Sie das Kreuz weg, um nur das Abbild zu erstellen."
 }

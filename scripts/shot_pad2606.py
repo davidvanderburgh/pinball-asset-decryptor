@@ -22,7 +22,7 @@ def main():
     zoom = next((int(a) for a in more if a.isdigit()), 125 if screen == "editor-tour-zoom" else 100)
     M.REPO = os.path.abspath(repo)
     work = tempfile.mkdtemp(prefix="PAD-2606-shot-")
-    settings = {"theme": "light" if "light" in more else "dark", "language": "de" if "de" in more else "en"}
+    settings = {"theme": "light" if "light" in more else "dark", "ui_language": "de" if "de" in more else "en"}
     with sync_playwright() as pw:
         app = M.App(pw, work, settings)
         try:

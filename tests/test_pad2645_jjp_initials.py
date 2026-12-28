@@ -180,6 +180,11 @@ def test_the_tick_is_kept_in_scorefeed_cfg(folder):
     assert path.read_text(encoding="utf-8") == before
 
 
+def test_the_machine_puts_the_row_under_the_apps_heading():
+    src = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
+    assert '"scoreini") ? "%s"' % SM.INITIALS_HEADING in src
+
+
 def test_the_service_menu_page_shows_the_row_while_it_asks(folder):
     JF.save(LABEL, True, URL)
     assert SM.initials_rows(LABEL) == []

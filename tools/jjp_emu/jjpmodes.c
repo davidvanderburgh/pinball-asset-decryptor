@@ -11815,6 +11815,7 @@ static void *cc_thread(void *arg)
                         : !strcmp(r->key, "theme") ? "THEMES"                                    /* PAD-2497 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "colorblind") || !strcmp(r->key, "spoken") ? "ACCESSIBILITY"   /* PAD-2138 */
+                        : !strcmp(r->key, "scoreini") ? "SCORE FEED"                             /* PAD-2645 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
                         : !strcmp(r->key, "practice") || !strcmp(r->key, "prsave") || !strcmp(r->key, "prquit")
                         ? "PRACTICE"                                                             /* PAD-2132 */

@@ -20,7 +20,9 @@ from .executor import (CommandError, create_executor, find_usbipd,
                        _CREATE_FLAGS as _exec_create_flags)
 from ...core import cloud_files, runtime, space_keeper
 from ...core.card_map import CardMap
-from ...core.checksums import NON_ASSET_DIRS, TRACKING_SIDECARS
+from ...core import hashcache
+from ...core.checksums import (NON_ASSET_DIRS, TRACKING_SIDECARS,
+                               modified_files, _stat_and_md5)
 from ...core.ext4_grow import loop_unavailable_reason
 from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
 from ...core.keep_awake import KeepAwake as _PreventSystemSleep
@@ -2123,11 +2125,17 @@ class DecryptionPipeline(HasFeed):
         again.  ``.checksums.md5`` is (re)written fresh and last, so its mtime
         stays newest for the revert fast-path in ``core.checksums``.
         """
-        import hashlib
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
         # every file is there now, so every tab can open (PAD-2280)
-        (active_feed(out_dir) or NO_FEED).all_listed()
+        feed = active_feed(out_dir) or NO_FEED
+        feed.all_listed()
+        # PAD-2647: each file's size and time as it landed go into the hash
+        # cache, so the first Write doesn't read the whole extract again.
+        # Never a stat taken here for a file hashed earlier: an edit made
+        # while the extract ran would pass for the original.
+        cache = {rel: [ent[0], ent[1], ent[2]]
+                 for rel, ent in (feed.known() or {}).items()}
         checksum_file = os.path.join(out_dir, ".checksums.md5")
         partial = os.path.join(out_dir, ".checksums.edata.md5")
 
@@ -2178,11 +2186,7 @@ class DecryptionPipeline(HasFeed):
         def _md5(item):
             rel, ap = item
             try:
-                h = hashlib.md5()
-                with open(ap, "rb") as f:
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
-                        h.update(chunk)
-                return rel, h.hexdigest()
+                return rel, _stat_and_md5(ap)
             except OSError:
                 return rel, None  # unreadable -> skip (match md5sum tolerance)
 
@@ -2196,9 +2200,10 @@ class DecryptionPipeline(HasFeed):
                 with ThreadPoolExecutor(max_workers=n_workers) as ex:
                     futs = [ex.submit(_md5, it) for it in to_hash]
                     for fut in as_completed(futs):
-                        rel, md5 = fut.result()
-                        if md5 is not None:
-                            out.write("{}  ./{}\n".format(md5, rel))
+                        rel, got = fut.result()
+                        if got is not None:
+                            out.write("{}  ./{}\n".format(got[2], rel))
+                            cache[rel] = list(got)
                         done += 1
                         if done % 200 == 0 or done == total:
                             self.on_progress(done, total,
@@ -2209,6 +2214,8 @@ class DecryptionPipeline(HasFeed):
                                 raise PipelineError(
                                     "Canceled", "Operation canceled by user.")
         os.replace(checksum_file + ".part", checksum_file)
+        if cache:
+            hashcache.save(out_dir, cache)
         self.on_progress(total, total, "Checksums complete")
 
         # Consume the per-run sidecar so a later run can't merge a stale one.
@@ -5210,7 +5217,6 @@ class ModPipeline(DecryptionPipeline):
 
     def _phase_scan(self):
         """Compare assets folder against saved checksums to find modified files."""
-        import hashlib
         import os
 
         self.log("Scanning for modified files...", "info")
@@ -5274,28 +5280,27 @@ class ModPipeline(DecryptionPipeline):
 
         total = len(all_files)
         self.on_progress(0, total, "Scanning...")
-        self.log(f"Checking {total} files for changes...", "info")
+
+        def _progress(done, to_read, changed):
+            if done % 100 == 0 or done == to_read:
+                self.on_progress(done, to_read, f"{changed} changed so far")
+
+        # PAD-2647: only what moved since the last look is read again
+        full_paths = dict(all_files)
+        modified = modified_files(
+            self.assets_folder, {rel: saved[rel] for rel in full_paths},
+            plan=lambda to_read, n: self.log(_scan_plan(to_read, n), "info"),
+            progress=_progress, cancel=lambda: self.cancelled)
+        if self.cancelled:
+            raise PipelineError("Scan", "Canceled by user.")
+        self.on_progress(total, total, f"{len(modified)} changed")
 
         self.changed_files = []
-        for i, (rel_path, full_path) in enumerate(all_files):
-            if self.cancelled:
-                raise PipelineError("Scan", "Canceled by user.")
-
-            h = hashlib.md5()
-            with open(full_path, 'rb') as fh:
-                for chunk in iter(lambda: fh.read(65536), b''):
-                    h.update(chunk)
-            new_hash = h.hexdigest()
-
-            if saved[rel_path] != new_hash:
-                self.changed_files.append((rel_path, full_path))
-                self.log(f"  Modified: {rel_path}", "info")
-                if hasattr(self, '_file_tree_cb'):
-                    self._file_tree_cb(rel_path, "Modified")
-
-            if (i + 1) % 500 == 0 or i + 1 == total:
-                self.on_progress(i + 1, total,
-                    f"{len(self.changed_files)} changed so far")
+        for rel_path in modified:
+            self.changed_files.append((rel_path, full_paths[rel_path]))
+            self.log(f"  Modified: {rel_path}", "info")
+            if hasattr(self, '_file_tree_cb'):
+                self._file_tree_cb(rel_path, "Modified")
 
         if self.changed_files:
             self.log(
@@ -12031,6 +12036,15 @@ class RestoreToSSDPipeline:
             return
         self.log(line, "info")
 
+def _scan_plan(to_read, total):
+    """The change scan's log line: how many of the *total* files it reads."""
+    if to_read == total:
+        return f"Checking {total} files for changes..."
+    return (f"{total - to_read} of {total} files are untouched since the last "
+            f"check. Checking the other {to_read}..." if to_read else
+            f"All {total} files are untouched since the last check.")
+
+
 def export_mod_pack(assets_folder, output_zip, log_cb=None, progress_cb=None):
     """Scan assets folder for modified files and package them into a zip.
 
@@ -12041,7 +12055,6 @@ def export_mod_pack(assets_folder, output_zip, log_cb=None, progress_cb=None):
 
     Returns (num_changed, zip_path) on success, raises PipelineError on failure.
     """
-    import hashlib
     import os
     import re
     import zipfile
@@ -12090,19 +12103,14 @@ def export_mod_pack(assets_folder, output_zip, log_cb=None, progress_cb=None):
                 all_files.append((rel_path, full_path))
 
     total = len(all_files)
-    log(f"Checking {total} files for changes...", "info")
-
-    changed = []
-    for i, (rel_path, full_path) in enumerate(all_files):
-        h = hashlib.md5()
-        with open(full_path, 'rb') as fh:
-            for chunk in iter(lambda: fh.read(65536), b''):
-                h.update(chunk)
-        if saved[rel_path] != h.hexdigest():
-            changed.append((rel_path, full_path))
-            log(f"  Modified: {rel_path}", "info")
-        if progress_cb and ((i + 1) % 500 == 0 or i + 1 == total):
-            progress_cb(i + 1, total, f"{len(changed)} changed so far")
+    full_paths = dict(all_files)
+    changed = [(rel, full_paths[rel]) for rel in modified_files(
+        assets_folder, {rel: saved[rel] for rel in full_paths},
+        plan=lambda to_read, n: log(_scan_plan(to_read, n), "info"))]
+    for rel_path, _full_path in changed:
+        log(f"  Modified: {rel_path}", "info")
+    if progress_cb:
+        progress_cb(total, total, f"{len(changed)} changed")
 
     if not changed:
         raise PipelineError("Export",

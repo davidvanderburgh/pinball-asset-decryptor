@@ -23,7 +23,7 @@ import zlib
 
 from ...core import default_settings as DS
 from ...core import pad_temp
-from ...core.checksums import generate_checksums, md5_file, read_checksums
+from ...core.checksums import generate_checksums, modified_files, read_checksums
 from ...core.image_videos import extract_tar_videos
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size, safe_member, truncation_hint
@@ -227,12 +227,8 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Scan",
                 f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
                 f"Run the Extract tab first to create them.")
-        changed = {}
-        for rel, md5 in baseline.items():
-            path = os.path.join(self.assets_dir, rel)
-            if os.path.isfile(path) and md5_file(path) != md5:
-                changed[rel.replace("\\", "/")] = path
-        return changed
+        return {rel.replace("\\", "/"): os.path.join(self.assets_dir, rel)
+                for rel in modified_files(self.assets_dir, baseline)}
 
     def _modes(self):
         """The project's custom modes: ``(maker module, folder, port)``, or

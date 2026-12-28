@@ -7,7 +7,7 @@ Done, re-zipping the modified asset tree and re-encrypting with the same key.
 
 import os
 
-from ...core.checksums import NON_ASSET_DIRS, generate_checksums, md5_file, read_checksums
+from ...core.checksums import NON_ASSET_DIRS, generate_checksums, modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size
 from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
@@ -187,11 +187,8 @@ class WritePipeline(BasePipeline):
                 f"No baseline checksums found in:\n  {self.assets_dir}\n\n"
                 f"Run the Extract tab first to create them.")
 
-        changed = {}
-        for rel, orig_md5 in baseline.items():
-            abs_path = os.path.join(self.assets_dir, rel)
-            if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
-                changed[rel] = abs_path
+        changed = {rel: os.path.join(self.assets_dir, rel)
+                   for rel in modified_files(self.assets_dir, baseline)}
 
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")

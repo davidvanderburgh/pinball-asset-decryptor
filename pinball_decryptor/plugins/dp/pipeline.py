@@ -9,7 +9,7 @@ import time
 import zipfile
 import zlib
 
-from ...core.checksums import (generate_checksums, md5_file,
+from ...core.checksums import (generate_checksums, modified_files,
                                note_extract_files, read_checksums)
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
@@ -347,11 +347,8 @@ class DpDirectSsdWritePipeline(BasePipeline):
             raise PipelineError("Scan",
                 f"No baseline checksums in:\n  {self.assets_dir}\n\n"
                 f"Run \"Extract from SSD\" first to create them.")
-        changed = []
-        for rel, orig_md5 in baseline.items():
-            abs_path = os.path.join(self.assets_dir, rel)
-            if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
-                changed.append((rel, abs_path))
+        changed = [(rel, os.path.join(self.assets_dir, rel))
+                   for rel in modified_files(self.assets_dir, baseline)]
         if not changed:
             self._done(True,
                 "No modified files — the SSD already matches your assets "
@@ -477,11 +474,8 @@ class TblWritePipeline(BasePipeline):
             raise PipelineError("Scan",
                 f"No baseline checksums in:\n  {self.assets_dir}\n\n"
                 f"Run Extract first to create them.")
-        changed = {}
-        for rel, orig_md5 in baseline.items():
-            abs_path = os.path.join(self.assets_dir, rel)
-            if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
-                changed[rel] = abs_path
+        changed = {rel: os.path.join(self.assets_dir, rel)
+                   for rel in modified_files(self.assets_dir, baseline)}
         self._baked = self._bake_defaults()
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")

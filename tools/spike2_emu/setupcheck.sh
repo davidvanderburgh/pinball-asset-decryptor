@@ -317,6 +317,8 @@ fi
 pad_runtime_own_arm 2>/dev/null
 echo "armreg=${PAD_ARM_REGISTERED:-0}"
 echo "armboot=${PAD_ARM_BOOT:-0}"
+# interopreg=1: it also put back WSL's own handler for Windows programs.
+echo "interopreg=${PAD_INTEROP_REGISTERED:-0}"
 entry=$(_pad_binfmt_arm)
 if [ -z "$entry" ]; then
     echo "binfmt=0"
@@ -391,13 +393,9 @@ echo "user=$(id -un 2>/dev/null)"
 # kernel registration rather than by running something: it is the mechanism
 # itself, it costs nothing, and it is equally true for `[interop] enabled=false`
 # in /etc/wsl.conf and for a systemd that flushed the entry at boot.
+# pad_runtime_own_arm above has already put a dropped entry back in PAD-Runtime.
 _interop=0
-for _e in /proc/sys/fs/binfmt_misc/WSLInterop-late \
-          /proc/sys/fs/binfmt_misc/WSLInterop; do
-    [ -e "$_e" ] || continue
-    [ "$(head -1 "$_e" 2>/dev/null)" = enabled ] && { _interop=1; break; }
-done
-pad_is_wsl || _interop=1        # not WSL: there is no boundary to cross
+pad_interop_on && _interop=1
 echo "interop=$_interop"
 
 # IS THERE A DISPLAY TO PUT THE WINDOW ON. watch.sh already refuses a run over

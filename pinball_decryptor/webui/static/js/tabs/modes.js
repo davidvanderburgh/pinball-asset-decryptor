@@ -95,7 +95,7 @@ const T = {
   callouts: "One of the game's own callouts, by number, when that many seconds are left. Pick names the ones measured to play on this game; the countdown under Sound adds its own.",
   restore: "How long the mode's own screen (Screen, above) shows its total after the mode ends. With no screen of its own this does nothing.",
   tryit: "Try it builds this project's modes as Write puts them on a card (their screens, clips and own sounds, from the card itself) and starts the card in the Emulate tab with them. Then start a game: a mode starts on its shots, or at once with Start mode now. Edits you make while the game runs reach it within a second.",
-  ownSoundCost: " A mode's own sound costs about a minute the first time it changes and is reused after that.",
+  ownSoundCost: " Change a mode's sound file while the game runs and the game plays the new one a few seconds later. A longer sound needs Try it again.",
   startNow: "Start the mode open on the left in the running game, without its starting shots. A game must be in play.",
   endNow: "End whichever of this project's modes is running.",
   codeMode: "A mode written in C, for what the form cannot do: a copy of the Mode SDK's template in this project's modes folder. Try it builds it in with the others.",
@@ -1436,10 +1436,10 @@ function Elapsed({ started }) {
 function idleWords(s) {
   const n = s.n_form || 0, c = s.n_code || 0;
   const what = `${n} mode${n === 1 ? "" : "s"}${c ? ` and ${c} in C` : ""}`;
-  return `${what}, built as Write puts them on a card.${s.own_extra_ok === false ? "" : T.ownSoundCost}`;
+  return `${what}, built as Write puts them on a card.${s.own_any_ok === false ? "" : T.ownSoundCost}`;
 }
 
-const tryTip = (s) => T.tryit + (s.own_extra_ok === false ? "" : T.ownSoundCost);
+const tryTip = (s) => T.tryit + (s.own_any_ok === false ? "" : T.ownSoundCost);
 
 // A long card path shows its END (the image's file name, which says which card) unless it is
 // being edited: the Emulate tab's own card box does the same.

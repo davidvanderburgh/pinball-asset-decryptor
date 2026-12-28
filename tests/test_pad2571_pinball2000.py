@@ -258,3 +258,107 @@ def test_the_maker_is_registered_and_claims_only_its_own(zipped):
     assert makers["pinball2000"].detect(zipped).key == "rfm"
     for key in ("williams", "data_east", "sega", "capcom", "cgc"):
         assert makers[key].detect(zipped) is None, key
+
+
+# ------------------------------------------- a sound that ends too soon
+def _said_longer(data, at, more):
+    out = bytearray(data)
+    frames = dcs95.frames_of(out, at) + more
+    out[at:at + 2] = frames.to_bytes(2, "big")
+    return bytes(out)
+
+
+@pytest.mark.parametrize("more", [1, 2, 5, 60])
+@pytest.mark.parametrize("behind", [b"", b"\0" * 400, b"\xff" * 400])
+def test_a_sound_with_too_little_data_keeps_what_is_there(more, behind):
+    whole = dcs95.encode(_tone(440, 40), 40, 2400)
+    pcm, good = dcs95.decode_part(_said_longer(whole, 0, more) + behind)
+    assert 40 <= good < 40 + more or (good == 40 + more and behind)
+    assert len(pcm) == (40 + more) * dcs95.FRAME
+    same = 40 * dcs95.FRAME
+    assert np.array_equal(pcm[:same], dcs95.decode(whole)[:same])
+    if good == 40:
+        assert dcs95.size_of(_said_longer(whole, 0, more)) == len(whole)
+        assert not pcm[same + 16:].any()
+
+
+def test_a_sound_damaged_from_its_start_is_an_error():
+    whole = dcs95.encode(_tone(440, 40), 40, 2400)
+    with pytest.raises(dcs95.DcsError, match="damaged"):
+        dcs95.decode(whole[:dcs95.HEADER + 3])
+
+
+@pytest.fixture
+def long_sounds(tmp_path, made):
+    """Two sounds with a wrong length: one just, one by far."""
+    end = FLASH_SOUND + dcs95.size_of(made["flash"], FLASH_SOUND)
+    flash = _flash([0x400100, 0x400000 + PLAYED, FLASH_SOUND, end])
+    _put(flash, FLASH_SOUND, 900, 25)
+    _put(flash, end, 600, 10)               # the next sound, right behind it
+    flash = _said_longer(flash, FLASH_SOUND, 5)
+    u109 = bytearray(_said_longer(made["u109"], 0x9000, 100))
+    end = 0x9000 + dcs95.size_of(made["u109"], 0x9000)
+    u109[end:end + 4000] = np.random.default_rng(1).bytes(4000)
+    u109 = bytes(u109)
+    chips.KNOWN["rfm", "u109"] = {0x100: 40, 0x9000: 120}
+    path = str(tmp_path / "long.zip")
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("28f800.rom", chips.swapped(flash))
+        z.writestr("u109.rom", chips.swapped(u109))
+        z.writestr("u110.rom", chips.swapped(made["u110"]))
+    return path, {"flash": flash, "u109": u109}
+
+
+def test_extract_and_write_with_sounds_that_end_early(tmp_path, long_sounds):
+    path, data = long_sounds
+    proj, out = str(tmp_path / "proj"), str(tmp_path / "out.zip")
+    ok, text, log = _run(pipeline.ExtractPipeline, path, proj)
+    assert ok and "6 sounds" in text and "could not" not in text
+    assert "can't be decoded" not in log
+    assert "1 sound ends just before the length the chip gives" in log
+    assert "audio/u109_009000.wav: only the first 0." in log
+    assert "of its 0.9 seconds" in log
+
+    wav = os.path.join(proj, "audio", "flash_020000.wav")
+    with wave.open(wav) as w:
+        assert w.getnframes() == 30 * dcs95.FRAME
+    _wav(wav, _tone(1200, 30))
+    assert _run(pipeline.WritePipeline, path, proj, out)[0]
+    new, room = chips.read(out).chips["flash"].data, \
+        dcs95.size_of(data["flash"], FLASH_SOUND)
+    pcm, good = dcs95.decode_part(new, FLASH_SOUND)
+    assert good == 30 and abs(_hz(pcm.astype(float)) - 1200) < 10
+    assert new[:FLASH_SOUND] == data["flash"][:FLASH_SOUND]
+    assert new[FLASH_SOUND + room:] == data["flash"][FLASH_SOUND + room:]
+    assert chips.sums(new) == chips.sums(data["flash"])
+
+    # and back: the same WAV Extract made
+    rels = ["audio/flash_020000.wav", "audio/u109_009000.wav"]
+    assert "Restored 2" in _run(pipeline.RevertPipeline, path, proj, rels)[1]
+    assert pipeline.changed_wavs(proj, print) == {}
+
+
+# ------------------------------------------------------ a game update
+def _with_updates(path, made, flashes, parts=chips.UPDATE_PARTS, number="50070"):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("28f800.rom", chips.swapped(made["flash"]))
+        z.writestr("u109.rom", chips.swapped(made["u109"]))
+        for version, flash in flashes.items():
+            for part in parts:
+                z.writestr("up/pin2000_%s_%s_%s.rom" % (number, version, part),
+                           version + part)
+            z.writestr("up/pin2000_%s_%s_sf.rom" % (number, version),
+                       chips.swapped(flash))
+    return str(path)
+
+
+def test_the_flash_of_the_newest_whole_update_is_used(tmp_path, made):
+    old, new = (_said_longer(made["flash"], FLASH_SOUND, n) for n in (1, 2))
+    path = _with_updates(tmp_path / "u.zip", made, {"0150": old, "0160": new})
+    assert chips.game_update(path, "rfm")[0] == "0160"
+    assert chips.game_update(path, "swe1") is None
+    assert chips.read(path).chips["flash"].name.endswith("_0160_sf.rom")
+    path = _with_updates(tmp_path / "part.zip", made, {"0160": new},
+                         parts=("game", "symbols"))
+    assert chips.game_update(path, "rfm") is None
+    assert chips.read(path).chips["flash"].name == "28f800.rom"

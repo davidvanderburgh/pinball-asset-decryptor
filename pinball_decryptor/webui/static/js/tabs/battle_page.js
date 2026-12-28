@@ -108,8 +108,18 @@ function FightCard({ b, pre = "" }) {
       <span class="k">Round card</span><span><${NumField} value=${c.card} path=${pre + "card"} min=${b.card_min || 2} max=${b.card_max || 15}
         title="How long each round's objectives stay on screen before the round starts: its time, its bonus shots and its balls. 5 seconds by default." />
         <span class="small muted"> seconds</span></span>
-      <span class="k">Victory screen</span><span><${NumField} value=${c.victory} path=${pre + "victory"} min=${b.victory_min || 3} max=${b.victory_max || 30}
-        title="How long the victory screen stays up before the game ends and goes to the match. The players can still skip it with Action or both flippers. 8 seconds by default." />
+    </div>
+    <h4 class="bt-h">Victory sequence</h4>
+    <p class="small muted">When the battle is over the flippers go dead, the playfield turns red and the balls drain. Then the winner glows and shakes, and the victory screen plays.</p>
+    <div class="po-kvs bt-kvs">
+      <span class="k">Winner glows for</span><span><${NumField} value=${c.win_wait} path=${pre + "win_wait"} min=${b.win_wait_min ?? 0} max=${b.win_wait_max || 10}
+        title="How long the winner glows and shakes after the last ball drains, before the victory screen. 0 goes straight to it. 2 seconds by default." />
+        <span class="small muted"> seconds</span></span>
+      <span class="k">Building push speed</span><span><${NumField} value=${c.win_speed} path=${pre + "win_speed"} min=${b.win_speed_min || 25} max=${b.win_speed_max || 200}
+        title="How fast the winner knocks the loser through the building. 50 plays it at half speed, 200 at double. 100 by default. A slow push keeps the victory screen up until it has finished." />
+        <span class="small muted"> %</span></span>
+      <span class="k">Countdown to the match</span><span><${NumField} value=${c.victory} path=${pre + "victory"} min=${b.victory_min || 3} max=${b.victory_max || 30}
+        title="How long the victory screen stays up before the game goes on to the match and the start menu. Pressing both flippers or Action skips the wait. 8 seconds by default." />
         <span class="small muted"> seconds</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>

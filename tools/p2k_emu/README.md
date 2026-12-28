@@ -23,7 +23,8 @@ checks its SHA-256. `P2K_ENCORE_FILE` names a local copy instead.
 | `noslirp.c` | A stand-in for libslirp (`prebuilt/libslirp.so.0`), which the emulator wants loaded and never needs. Build: the line at its top. |
 
 Settings, high scores and the update flash are kept per slot in `/var/tmp/pad_p2k/nv<slot>/<game>`. `P2K_FRESH=1` starts
-without them. The game is the one in the chips: a game update isn't loaded on top.
+without them. A game update among the chips is installed on top of them (the `update=` of `-M pinball2000`), and has a
+memory of its own, `<game>-<version>`: the emulator keeps an installed update in there.
 
 ## Traps
 

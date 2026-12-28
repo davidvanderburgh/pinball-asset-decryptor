@@ -50,6 +50,7 @@ from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_bot import BotMixin   # PAD-2554
+from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
 from .. import modes_s3_layout as S3L
 from ..modes_s3_layout import S3LayoutMixin   # PAD-2507: a Spike 3 mode's screen laid out
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
@@ -270,7 +271,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -518,7 +519,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                         "value": "", "row_on": False},
                  film=None, about=self.ABOUT_TIP, n_form=0, n_code=0, n_blocks=0, ready=False,
                  fix_pages=[], spin=dict(self.SPINBOXES), sdk_doc=self.sdk_doc(), mpf_doc=self.mpf_doc(),
-                 no_port_details="", ex_tip="", own_extra_ok=True, write_waits=False,
+                 no_port_details="", ex_tip="", own_any_ok=True, write_waits=False,
                  check_offer=False, check_wanted=False, check_done=None,
                  check_tip=self.CHECK_TIP, insider_note="", sheet=None)
         self._show_starts_words()
@@ -776,6 +777,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             self._on_project_changed()
 
     def on_close(self):
+        self.words_cancel()
         self.caption_close()
         self._ticker_on = False
         self._bot_close()
@@ -4579,7 +4581,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                      "text": checked.summary(profile.label)}))
         self.set(title_text=text, title_note=note, no_port=no_port, title_origin=origin,
                  no_port_details=details,
-                 own_extra_ok=bool(profile is not None and not self._own_extra_why(profile)),
+                 # a title with no spare sounds can still take a mode's end sound
+                 own_any_ok=bool(profile is not None and not (
+                     profile.why_not("own_sound") and self._own_extra_why(profile))),
                  card_label=(MP.title_label(card.game_dir, card.version)
                              if card is not None and card.game_dir else ""),
                  write_waits=bool(profile is not None and MW.derived_not_run(profile)),
@@ -5833,6 +5837,10 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         if why:
             self._tryit_note(why)
             return None
+        return self._make_blocks_mode(name, shots)
+
+    def _make_blocks_mode(self, name, shots=None, program=None):
+        """The mode made and opened: *program*, or the starter on *shots*. Its slug, or None."""
         self._save_if_edited()
         p = self._shown or self._profile
         if shots is None:
@@ -5840,7 +5848,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             taken = MP.start_shots_taken(self.project())    # PAD-666: start on a shot no other mode starts on
             shots = [n for n in shots if n not in taken] + [n for n in shots if n in taken]
         try:
-            slug, _path = BM.new_blocks_mode(self.project(), str(name).strip(), shots=shots)
+            slug, _path = BM.new_blocks_mode(self.project(), str(name).strip(), shots=shots, program=program)
         except (MT.TryItError, OSError) as e:
             self._tryit_note(str(e))
             return None

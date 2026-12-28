@@ -81,7 +81,7 @@ def test_the_battle_ends_the_game_and_holds_its_cover():
     assert "b.phase = P_IDLE;" in _lift(src, "static void begin_fight(")
     tick = _lift(src, "static void on_tick(void)")
     # the cover stays up through the ball's end until the game is over, not when pm_in_game dips between players
-    assert "if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish(\"the game ended\"); return; }" in tick
+    assert "if (!pm_in_game() && !b.wait_ball && !pm_ball_end_holding() && !more_balls()) { finish(\"the game ended\"); return; }" in tick
     assert "if (pm_in_game()) gap_t0 = 0;" in tick
     assert "if (!b.ended || pm_players() || !pm_player()) return 0;" in _lift(src, "static int more_balls(void)")
 
@@ -89,7 +89,7 @@ def test_the_battle_ends_the_game_and_holds_its_cover():
 def test_the_next_battles_pictures_are_read_ahead_again():
     # the read-ahead is used up by the first battle; without it the third game's start menu read 96 MB in the tick
     src = _read("battle_mode.c")
-    assert "reread_at = now_ms() | 1ul;" in _lift(src, "static void finish(")
+    assert "reread_at = now_set();" in _lift(src, "static void finish(")
     tick = _lift(src, "static void on_tick(void)")
     at = tick.index("if (reread_at && now_ms() - reread_at > 3000u)")
     assert "pm_gfx_preload(cfg.gfx)" in tick[at:at + 400]

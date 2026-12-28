@@ -2007,6 +2007,10 @@ HELP_CONTENT = {
             "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
             "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
             "too, or you type the balls in.",
+            "- **TV and stream** gives you two pages with your machines' live scores, each with a link to copy. The scoreboard "
+            "is for a TV: the games being played, today's best scores and the champions. The overlay is for a stream: add its "
+            "link to OBS as a Browser source, and the scores, the player up, the ball and the running modes show over "
+            "your picture. A champion is the best score a game has sent to this computer.\n"
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
@@ -2050,13 +2054,13 @@ HELP_CONTENT = {
             "and what your server should answer.\n\n"
             "**Also during the game** (under the address, off to start with) has the machine post each thing that "
             "happens while a game is played as well: the game's start, each ball's start and end, a change of "
-            "player, the scores once a second while they change, multiballs, bonus and modes starting and ending, "
+            "player, the scores within a second as they change, multiballs, bonus and modes starting and ending, "
             "a tilt, and the game's end. Each message carries every score, the player up and their ball, so a "
             "stream overlay or a second screen can show the game live. The machine never waits for your server: "
             "a message it does not take straight away is dropped, and the game plays on.\n\n"
-            "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
-            "player up, the ball and the modes running: run the server on the computer at your address, then add "
-            "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+            "**Save the sample overlay...** is for people who write their own server. It saves a small server and a page "
+            "to start from, and its README says how to run them. For a ready scoreboard and stream overlay, "
+            "turn on the **TV and stream** page.",
         ]),
         # PAD-2575
         ("Score feed on Stern Spike 1", [
@@ -2065,8 +2069,8 @@ HELP_CONTENT = {
             "scores to your server.\n\n"
             "- **Adapter:** one with an **FT232R** chip, set to 3.3 V, in one of the machine's USB ports. A CP2102, "
             "CH340, PL2303 or FT231X does not work.\n"
-            "- **Relay:** an ESP32, a Raspberry Pi or a PC. Two wires go to it from the adapter: TX to its RX, and GND to "
-            "GND.\n"
+            "- **Relay:** an ESP32, an ESP8266, a Raspberry Pi or a PC. Two wires go to it from the adapter: "
+            "TX to its RX, and GND to GND.\n"
             "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
             "relay program...** and follow the README in the folder.\n\n"
             "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
@@ -2637,6 +2641,21 @@ HELP_CONTENT = {
          "quiet one opens with a white flash, and the lights fade up at the start and out at the end. Pick a "
          "style: **Punchy (rock)**, **Smooth** or **Colorful (party)**. It replaces the show's steps; change "
          "any of them after."),
+        ("Write a show with an AI",
+         "**Write with AI…** lets an AI chat, such as ChatGPT, Claude or Gemini, write the show from a request in "
+         "your own words. The app itself sends nothing: you copy a text to the AI and paste its answer back.\n\n"
+         "- Write what the show should do. Example: \"From 0:45 to 1:10, the chorus: red and pink, and turn the "
+         "speaker lights in a circle.\"\n"
+         "- **Copy for the AI** copies your request with the show as it is now, the song's name, beat and loud "
+         "parts, this game's lights and what each pattern does. Paste it into the AI chat.\n"
+         "- An AI agent on this PC, such as Claude Desktop, Claude Code or Cursor, can make the show in the app "
+         "itself. **Help me set it up…** connects one, step by step. Then **Copy the request for the agent** and "
+         "give it to the agent. There is nothing to paste back.\n"
+         "- Paste the AI's whole answer into the last box. **Replace this show** puts its steps in this show. **Add "
+         "as a new show** keeps this one and makes another for the same song.\n"
+         "- The app can't tell which part of a song is the chorus. Write its times for the best result.\n"
+         "- If the answer has a mistake, the app lists it. **Copy the problems** gives you a text to paste back to "
+         "the AI."),
         ("Insider Connected",
          "The shows change only the cabinet's lights, not the game or its scores: a card that carries only "
          "these shows stays on Insider Connected."),
@@ -5391,17 +5410,18 @@ PREVIEW_HELP = {
                      "text": "a mode starts on its shots, or at once with Start mode now"}]},
                 "- The button reads **Cancel** while it works, and the line under it "
                 "says what is happening. Cancel, here or on the Emulate tab, stops the build.\n"
-                "- A mode's own sound is the slow part: about a minute the first time "
-                "it changes, reused after that. A set nothing changed since the last "
-                "Try it is used as it is.\n"
+                "- Building takes longer after a mode's own sound changes. A set nothing "
+                "changed since the last Try it is used as it is.\n"
                 "- While the game runs, a mode made of blocks lights each block as it runs and "
                 "shows its variables and timers in the **Now** column.\n"
                 "- **Pause** freezes the whole game, **Step** runs to the mode's next block and "
                 "freezes again, and **Resume** carries on.\n"
                 "- **End mode** ends whichever of this project's modes is running. The "
                 "run is the Emulate tab's, and its Stop stops it.\n"
-                "- An edit made while the game runs reaches it within a second; a screen "
-                "turned on or off, a new sound or a new clip reaches it at the next Try it.\n"
+                "- An edit made while the game runs reaches it within a second. A changed "
+                "sound file reaches it in a few seconds. For a longer sound, a sound added or "
+                "taken away, a new clip, or a screen turned on or off, stop the run and press "
+                "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished.",
@@ -5436,6 +5456,18 @@ PREVIEW_HELP = {
              "- Click a folder to fold its modes away. Its **...** button renames it, changes "
              "its modes or removes it. Removing a folder keeps its modes.\n"
              "- Folders only sort the list. The order the modes go on the card does not change."),
+            ("A mode from a sentence", [
+                "In **New mode > Blocks**, type what the mode should do and press **Write it**. You get a normal "
+                "Blocks mode, ready to change by hand.\n\n"
+                "- Say what starts it, what scores, how much and for how long: \"a 30 second hurry-up on the left "
+                "ramp worth 5 million\". English only.\n"
+                "- It can do points, hurry-ups, shots in order, ball saves, extra time, multiballs, words on screen, "
+                "light shows and the shaker, where the game has them.\n"
+                "- If a part cannot be done, it says which part and makes nothing. Change the sentence and try "
+                "again.\n"
+                "- Read the blocks before you put the mode on a card, and play it with **Try it**.\n"
+                "- The first time, it downloads the writer (about 4 GB, once). After that it works without the "
+                "internet, and your words never leave this PC. It needs 8 GB of memory."]),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "
                 "shots, built from blocks instead of the form or C.",
@@ -6440,8 +6472,8 @@ GENERAL_CONTENT = [
      "Write file name), which otherwise waits until PAD closes\n"
      "- **Logs**: the log history, this project's log, and whether the log "
      "shows previous sessions\n"
-     "- **AI agents**: let an AI agent (one that supports MCP) use PAD for you, "
-     "and the lines to connect it\n"
+     "- **AI agents**: let an AI agent on this PC use PAD for you. **Connect an agent…** sets it up step by "
+     "step\n"
      "- disk-space management, and clearing the downloaded voice models\n"
      "- the prerequisite tools: status, re-check, install\n"
      "- **View disclaimer…**, the first-launch disclaimer again"),

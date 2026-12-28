@@ -36,6 +36,7 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
 import { ShellxOverlays } from "./shellx_dialogs.js";
 import "./shellx_history.js";
+import "./shellx_agent.js";     // the gear > AI agents > Connect an agent
 import { CustomGames } from "./custom_games.js";
 import { PowerButton, PowerLine, OwnMachines, addByName, powerMenu } from "./power.js";    // PAD-2601
 import "./shellx_compare.js";   // Project > Compare projects

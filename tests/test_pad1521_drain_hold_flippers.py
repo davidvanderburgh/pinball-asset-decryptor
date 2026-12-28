@@ -65,6 +65,7 @@ static unsigned long fn(const char *n)
     if (!__builtin_strcmp(n, "flipper_query_call")) return 0x3ca39cul;
     return 0;
 }
+static int og_has_it(void) { return 0; }              /* PAD-2078 round 21: not the whole-game mode */
 """
 
 MAIN = r"""

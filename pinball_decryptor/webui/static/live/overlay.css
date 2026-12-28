@@ -1,0 +1,27 @@
+/* PAD-2608: made for 1280 x 300 in OBS; the letters follow the width, so other sizes work too. Nothing but the panels has
+   a background. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: transparent; overflow: hidden; }
+body { height: 100vh; padding: 1.2vw; color: #fff; font: min(2.1vw, 9vh)/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#game { display: flex; flex-direction: column; gap: .5em; animation: come .35s ease-out; }
+#bar { display: flex; align-items: center; gap: .8em; align-self: flex-start; max-width: 100%; padding: .3em .9em; border-radius: .5em;
+  background: rgba(16, 18, 21, .88); }
+#title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 4em; }
+#ball { flex: none; color: #e8a33d; font-weight: 600; }
+#modes { display: flex; gap: .5em; min-width: 0; overflow: hidden; }
+#modes:empty { display: none; }
+#modes i { font-style: normal; font-weight: 650; font-size: .8em; white-space: nowrap; padding: .12em .7em; border-radius: 1em;
+  background: #e8a33d; color: #17130a; animation: come .35s ease-out; }
+#players { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5em; }
+#players > div { min-width: 0; padding: .4em .8em .5em; border-radius: .5em; background: rgba(16, 18, 21, .88);
+  border-bottom: .2em solid transparent; transition: border-color .3s, background-color .3s; }
+#players .up { border-color: #e8a33d; background: rgba(52, 39, 17, .94); }
+.who, .score { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who { font-size: .85em; color: #d5d8d6; }
+.score { font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1.25em; }
+.up .score { color: #ffc266; }
+#players.many > div { padding: .1em .7em .15em; }
+.many .score { font-size: 1.1em; }
+@keyframes come { from { opacity: 0; transform: translateY(.4em); } }
+@media (prefers-reduced-motion: reduce) { #game, #modes i { animation: none; } #players > div { transition: none; } }

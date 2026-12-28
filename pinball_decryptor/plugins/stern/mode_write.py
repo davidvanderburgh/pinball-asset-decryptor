@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from . import kept_staging
+from . import live_sounds as LS
 from . import mode_project as MP
 from . import mode_runtime as MR
 from . import sidx, sidx_append
@@ -3610,8 +3611,8 @@ def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900,
 # stage item 127's ``tools/spike2_emu/modes/tryit.sh install`` takes as it is.
 #
 # The price of that fidelity is time: a set with an own end sound stages and re-encodes the
-# sound bank (about 3 minutes on Godzilla Pro 1.15, most of it the grow and the firmware
-# integrity check); without one it is the scenes, the clips and the manifest.
+# sound bank (about half a minute on Godzilla Pro 1.17; a sound changed while the game runs
+# goes straight into it instead, live_sounds); without one it is the scenes, the clips and the manifest.
 
 #: Inside Try it's work folder, the set (the stage is beside it, ``set-modes``).
 TRYIT_SET = "set"
@@ -4049,7 +4050,7 @@ def build_tryit_set(project, card, base, log=None, progress=None, cancel=None, l
 
     try:
         # pressed again and again on one card: keep its firmware + sound bank between builds
-        with E.keep_card_extracts():
+        with E.keep_card_extracts(), LS.recording(set_dir):
             got = E.write_overrides(base_card, project, set_dir, log=elog, progress=progress,
                                     cancel=cancel, label=label, run_card=card,
                                     sound_ok=sound_ok)
@@ -4122,16 +4123,14 @@ def _tryit_set_from_manifest(project, modes, code, set_dir, listed, counts, E, r
 
 def own_sounds_by_slug(used):
     """A build record's ``own_sounds`` list (``[{"slug", "key", "request", "ms", ...}]``) as
-    ``{slug: {"requests": {key: request}, "ms": {key: ms}}}`` - what ``runtime_cfg`` takes."""
+    ``{slug: {"requests": {key: request}, "ms": {key: ms}}}`` - what ``runtime_cfg`` takes, by
+    the build's own :func:`own_cfg_args`: a push into the running game has to name the swaps and
+    the music beds too, or the mode goes back to the game's own calls (PAD-2597)."""
+    used = [u for u in used or () if u.get("slug") and u.get("key")]
     out = {}
-    for u in used or ():
-        slug, key = u.get("slug"), u.get("key")
-        if not slug or not key:
-            continue
-        got = out.setdefault(slug, {"requests": {}, "ms": {}})
-        got["requests"][key] = int(u.get("request"))
-        if u.get("ms"):
-            got["ms"][key] = int(u["ms"])
+    for slug in dict.fromkeys(u["slug"] for u in used):
+        requests, ms = own_cfg_args(None, slug, None, used)
+        out[slug] = {"requests": requests, "ms": ms or {}}
     return out
 
 

@@ -48,6 +48,10 @@ class DcsError(Exception):
     pass
 
 
+class _Damaged(Exception):
+    """A frame that can't be: the data ended before it."""
+
+
 # -- tables -----------------------------------------------------------------
 
 #: How many values each band holds (the first value of a frame, always zero,
@@ -152,7 +156,10 @@ _CHANGES = _tree_codes()
 # -- reading ----------------------------------------------------------------
 
 def _unpack(data, at):
-    """``(frequency values [frames, 256], bytes used)`` of the sound at *at*."""
+    """``(frequency values [frames, 256], bytes used, good frames)`` of the
+    sound at *at*.  Some sounds name more frames than they have data for: what
+    is behind the last good frame stays silent, and *bytes used* ends with it.
+    """
     frames = frames_of(data, at)
     header = data[at + 2:at + HEADER]
     if not frames or len(header) < 16:
@@ -181,58 +188,64 @@ def _unpack(data, at):
     end = (len(peek) - 5) * 8
     out = array("f", bytes(4 * _WINDOW * frames))
     types, tree, pos, base = [0] * 16, _TREE, 0, 0
+    frames_read = frames
     values, bitses, longest = _VALUES, _BITS, _LONGEST
     for f in range(frames):
-        extras = (carry[types[0]], carry[types[1]], carry[types[2]])
-        for b in range(len(bands)):
-            node = 0
-            while tree[node] < 0x8000:
-                if peek[pos >> 3] >> (31 - (pos & 7)) & 1:
-                    node += tree[node]
-                else:
-                    node += 1
-                pos += 1
-            t = types[b] + (tree[node] & 0xff) - 0x2e
-            if not 0 <= t < 16:
-                raise DcsError("the sound at %#x is damaged (frame %d)"
-                               % (at, f))
-            types[b] = t
-        for b, i, n, gap, kinds in bands:
-            t = types[b]
-            if not t:
-                continue
-            width, step = kinds[extras[b] if b < 3 else 0][t]
-            i += base
-            stop = i + n * gap
-            if width <= 6:
-                val, bits, look = values[width], bitses[width], longest[width]
-                shift, mask = 32 - look, (1 << look) - 1
-                while i < stop:
-                    k = peek[pos >> 3] >> (shift - (pos & 7)) & mask
-                    pos += bits[k]
-                    v = val[k]
-                    if v == _PAIR:
-                        i += 2 * gap
+        start = pos
+        try:
+            extras = (carry[types[0]], carry[types[1]], carry[types[2]])
+            for b in range(len(bands)):
+                node = 0
+                while tree[node] < 0x8000:
+                    if peek[pos >> 3] >> (31 - (pos & 7)) & 1:
+                        node += tree[node]
                     else:
-                        if v:
-                            out[i] = v * step
+                        node += 1
+                    pos += 1
+                t = types[b] + (tree[node] & 0xff) - 0x2e
+                if not 0 <= t < 16:
+                    raise _Damaged
+                types[b] = t
+            for b, i, n, gap, kinds in bands:
+                t = types[b]
+                if not t:
+                    continue
+                width, step = kinds[extras[b] if b < 3 else 0][t]
+                i += base
+                stop = i + n * gap
+                if width <= 6:
+                    val, bits, look = values[width], bitses[width], longest[width]
+                    shift, mask = 32 - look, (1 << look) - 1
+                    while i < stop:
+                        k = peek[pos >> 3] >> (shift - (pos & 7)) & mask
+                        pos += bits[k]
+                        v = val[k]
+                        if v == _PAIR:
+                            i += 2 * gap
+                        else:
+                            if v:
+                                out[i] = v * step
+                            i += gap
+                    if i > stop:
+                        raise _Damaged
+                else:
+                    shift, half = 32 - width, 1 << (width - 1)
+                    while i < stop:
+                        v = peek[pos >> 3] >> (shift - (pos & 7)) & (2 * half - 1)
+                        out[i] = (v - 2 * half if v & half else v) * step
+                        pos += width
                         i += gap
-                if i > stop:
-                    raise DcsError("the sound at %#x is damaged (frame %d)"
-                                   % (at, f))
-            else:
-                shift, half = 32 - width, 1 << (width - 1)
-                while i < stop:
-                    v = peek[pos >> 3] >> (shift - (pos & 7)) & (2 * half - 1)
-                    out[i] = (v - 2 * half if v & half else v) * step
-                    pos += width
-                    i += gap
-            if pos > end:
-                raise DcsError("the sound at %#x runs off the end of the chip"
-                               % at)
+                if pos > end:
+                    raise _Damaged
+        except (_Damaged, IndexError):
+            if not f:
+                raise DcsError("the sound at %#x is damaged" % at) from None
+            out[base:base + _WINDOW] = array("f", bytes(4 * _WINDOW))
+            pos, frames_read = start, f
+            break
         base += _WINDOW
     return (np.frombuffer(out, dtype=np.float32).reshape(frames, _WINDOW),
-            HEADER + (pos + 7 >> 3))
+            HEADER + (pos + 7 >> 3), frames_read)
 
 
 def size_of(data, at=0):
@@ -261,20 +274,26 @@ def _to_freq(blocks):
     return out
 
 
-def decode_float(data, at=0):
-    """``(samples, bytes used)`` of the sound at *at*, not yet rounded."""
-    freq, used = _unpack(data, at)
+def _samples(freq):
+    """The sound the frames of frequency values join up to."""
     time = _to_time(freq) * _GAIN
     out = time[:, :FRAME].copy()
     out[:, :_LAP] *= _JOIN
     out[1:, :_LAP] += time[:-1, FRAME:] * _JOIN[::-1]
-    return out.reshape(-1), used
+    return out.reshape(-1)
+
+
+def decode_part(data, at=0):
+    """``(int16 PCM, good frames)`` of the sound at *at*.  The PCM always has
+    the length the sound says; behind the good frames it is silence."""
+    freq, _used, good = _unpack(data, at)
+    return (np.clip(np.rint(_samples(freq)), -32768, 32767).astype(np.int16),
+            good)
 
 
 def decode(data, at=0):
     """The sound at *at* as int16 PCM."""
-    pcm, _used = decode_float(data, at)
-    return np.clip(np.rint(pcm), -32768, 32767).astype(np.int16)
+    return decode_part(data, at)[0]
 
 
 # -- writing ----------------------------------------------------------------

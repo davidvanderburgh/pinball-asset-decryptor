@@ -91,7 +91,15 @@ def _pooled(work, items, job, check):
 
 
 def _decode(data):
-    return dcs95.decode(data).tobytes()
+    pcm, good = dcs95.decode_part(data)
+    return pcm.tobytes(), good
+
+
+def _ends_early(sound, good):
+    """Is what *sound* has no data for (all but its *good* frames) only a
+    moment at its end?"""
+    lost = (sound.frames - good) * dcs95.FRAME / dcs95.RATE
+    return lost <= max(0.25, 0.1 * sound.seconds)
 
 
 def _encode(data, sound, wav_path, build_db, extra_db, how):
@@ -178,21 +186,36 @@ class ExtractPipeline(_Pipeline):
         self.feed.begin()
         self.feed.expect("audio", [(rel, s.seconds, 0)
                                    for rel, s in by_rel.items()])
-        bad, seconds = 0, 0.0
-        for n, (rel, pcm) in enumerate(_pooled(
+        bad, short, seconds = 0, 0, 0.0
+        for n, (rel, result) in enumerate(_pooled(
                 _decode, self.feed.in_order(list(by_rel), lambda rel: rel),
                 lambda rel: (_tail(found, by_rel[rel], ends),),
                 self._check_cancel), 1):
-            if isinstance(pcm, Exception):
+            sound = by_rel[rel]
+            if isinstance(result, Exception):
                 bad += 1
-                self._log("%s can't be decoded (%s)" % (rel, pcm), "warning")
+                self._log("%s can't be decoded (%s)" % (rel, result),
+                          "warning")
                 continue
+            pcm, good = result
+            if not _ends_early(sound, good):
+                self._log("%s: only the first %.1f of its %.1f seconds can be "
+                          "read. The rest is silence." % (
+                              rel, good * dcs95.FRAME / dcs95.RATE,
+                              sound.seconds), "warning")
+            elif good < sound.frames:
+                short += 1
             _write_wav(os.path.join(self.output_dir, *rel.split("/")), pcm)
-            seconds += by_rel[rel].seconds
+            seconds += sound.seconds
             self.feed.landed(rel, final=True)
             if n % 16 == 1 or n == total:
                 self._progress(n, total, "Decoding audio (%d/%d)" % (n, total))
         self._check_cancel()
+        if short:
+            self._log("%s before the length the chip gives. The missing "
+                      "moment is silence." % (
+                          "1 sound ends just" if short == 1
+                          else "%d sounds end just" % short), "info")
 
         self._set_phase(2)
         discard_snapshots(self.output_dir)
@@ -358,7 +381,9 @@ class RevertPipeline(_Pipeline):
     def _run(self):
         self._set_phase(0)
         found = self._read(self.source, "Read source")
-        by_key = {(s.kind, s.offset): s for s in found.sounds()}
+        sounds = found.sounds()
+        ends = _ends(sounds)
+        by_key = {(s.kind, s.offset): s for s in sounds}
         self._set_phase(1)
         done = 0
         for n, rel in enumerate(self.rels, 1):
@@ -368,8 +393,7 @@ class RevertPipeline(_Pipeline):
                 self._log("%s is not in the source file." % rel, "warning")
                 continue
             _write_wav(os.path.join(self.assets_dir, *rel.replace(
-                "\\", "/").split("/")), dcs95.decode(
-                    found.chips[sound.kind].data, sound.offset).tobytes())
+                "\\", "/").split("/")), _decode(_tail(found, sound, ends))[0])
             done += 1
             self._progress(n, len(self.rels), "Restoring")
         text = "Restored %d original sound(s)." % done

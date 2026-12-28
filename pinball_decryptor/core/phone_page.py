@@ -18,9 +18,11 @@ computer only. This one answers other devices, so it has these routes and nothin
     GET  /champions/<id>/<W>x<H>.<kind>    one of them, drawn for its screen         (no key: the same)
     GET  /night, /night/night.js, /night/listmove.js, /night/night.css, /night/state
                                            League night's standings (static/night)   (no key: typed in on a TV)
+    GET  /tv, /overlay, /live/<file>       the scoreboard for a TV and the one for a stream (static/live)   (no key: the same)
+    GET  /live/state?after=N               what those two show, at once when it is not state N any more
 
 Each page answers only while it is turned on in the app: with the phone page off, no key opens anything under /p. The
-league page shows names, scores and machines, and has no way to change or press anything. With phone alerts on
+league page and the two live pages show names, scores and machines, and have no way to change or press anything. With phone alerts on
 (core/phone_alerts.py) and both pages off, only /scores and an empty /champions answer: a machine tells its high scores
 only to an app that answers there.
 
@@ -31,7 +33,7 @@ comes back in a header, so it is in no address, log or history of a router.
 
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
-``league_state()``, ``league_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
+``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
 ``names_for(address, game)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
 ``champion_picture(id, w, h, kind)``, ``photo_taken(offer, jpeg, initials)``, ``photo_skipped(offer)``."""
 
@@ -70,8 +72,12 @@ PHONE_SEEN = 10.0
 FRAME_WAIT = 4.0
 #: a game not heard from for this long is not shown as being played any more (the machine was switched off)
 GAME_SILENT = 20 * 60.0
+#: how long a live page's request waits for a post, and how many wait at once: the rest of MOST_CONNECTIONS stays free
+#: for the machines. One more is answered at once, and asks again in a second
+LIVE_WAIT, MOST_WAITING = 4.0, 24
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "webui", "static", "phone")
 NIGHT = os.path.join(os.path.dirname(STATIC), "night")
+LIVE = os.path.join(os.path.dirname(STATIC), "live")
 
 #: what static/js/core/moment.js says, on both pages
 MOMENT_TEXT = ("Round {} winner", "Round {} winners", "Winner of the night", "Winners of the night")
@@ -104,6 +110,15 @@ NIGHT_TEXT = (
     "Balls", "Targets", "Machines", "Target {}", "1 ball", "{} balls", "Missed",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
 ) + MOMENT_TEXT
+#: everything static/live says
+LIVE_TEXT = (
+    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores",
+    "No scores yet. They show here once a machine sends its first game to this computer.",
+    "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
+)
+LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html"}
+_CSS = "text/css; charset=utf-8"
+LIVE_FILES = {"live.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS}
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "
@@ -229,13 +244,15 @@ class ScoreBoard:
                     del self._games[min(self._games, key=lambda a: self._games[a]["at"])]
                 self._games[source] = dict(game="", number=None, playing=False, players=0, player=0, ball=0,
                                            scores=[], modes=[], last=[], at=0.0, names=[], last_names=[], takes=False,
-                                           live=False)
+                                           ended=None, live=False)
             g = self._games[source]
             g["takes"] = g["takes"] or asked
             who = _names(doc.get("names")) or list(names)
             g["at"] = self._clock()
             g["game"] = _words(doc.get("game")) or g["game"]
             if event is None:
+                if g["playing"] or g["ended"] is None or doc.get("game_number") != g["ended"][0]:
+                    g["ended"] = doc.get("game_number"), g["at"]
                 g.update(last=scores, last_names=who)
                 # the report follows the game's end; without the events it is all there is
                 if g["number"] is None or doc.get("game_number") == g["number"]:
@@ -258,7 +275,7 @@ class ScoreBoard:
             elif event == "mode_end" and mode in g["modes"]:
                 g["modes"].remove(mode)
             elif event == "game_end":
-                g.update(last=g["scores"], last_names=who, modes=[], player=0, ball=0)
+                g.update(last=g["scores"], last_names=who, modes=[], player=0, ball=0, ended=(number, g["at"]))
         return True
 
     def playing(self, source):
@@ -284,16 +301,54 @@ class ScoreBoard:
         with self._lock:
             if not self._games:
                 return None
-            source = prefer if prefer in self._games else max(self._games, key=lambda a: self._games[a]["at"])
-            g = self._games[source]
-            silent = self._clock() - g["at"]
-            playing = g["playing"] and silent < GAME_SILENT
-            return {"game": g["game"], "playing": playing, "player": g["player"] if playing else 0,
-                    "ball": g["ball"] if playing else 0,
-                    "scores": [str(v) for v in (g["scores"][:g["players"] or 8] if playing else [])],
-                    "modes": list(g["modes"]) if playing else [], "last": [str(v) for v in g["last"]],
-                    "names": list(g["names"] if playing else g["last_names"]), "source": source, "takes": g["takes"],
-                    "silent": int(silent)}
+            return self._shown(prefer if prefer in self._games else max(self._games, key=lambda a: self._games[a]["at"]))
+
+    def all(self):
+        """Every machine that posted, as :meth:`view` has one, in the order they were first heard. *ended* is how many
+        seconds ago its last game was over, None before that."""
+        with self._lock:
+            now = self._clock()
+            return [dict(self._shown(source), ended=int(now - g["ended"][1]) if g["ended"] else None)
+                    for source, g in self._games.items()]
+
+    def _shown(self, source):
+        g = self._games[source]
+        silent = self._clock() - g["at"]
+        playing = g["playing"] and silent < GAME_SILENT
+        return {"game": g["game"], "playing": playing, "player": g["player"] if playing else 0,
+                "ball": g["ball"] if playing else 0,
+                "scores": [str(v) for v in (g["scores"][:g["players"] or 8] if playing else [])],
+                "modes": list(g["modes"]) if playing else [], "last": [str(v) for v in g["last"]],
+                "names": list(g["names"] if playing else g["last_names"]), "source": source, "takes": g["takes"],
+                "silent": int(silent)}
+
+
+class News:
+    """Wakes the requests that wait for a machine's next post."""
+
+    def __init__(self):
+        self._cond, self._rev, self._waiting, self._over = threading.Condition(), 1, 0, False
+
+    def tell(self):
+        with self._cond:
+            self._rev += 1
+            self._cond.notify_all()
+
+    def wait(self, after, timeout):
+        """The number of the last post, as soon as it is not *after* or when *timeout* is over."""
+        with self._cond:
+            if self._rev == after and not self._over and self._waiting < MOST_WAITING:
+                self._waiting += 1
+                try:
+                    self._cond.wait(timeout)
+                finally:
+                    self._waiting -= 1
+            return self._rev
+
+    def close(self):
+        with self._cond:
+            self._over = True
+            self._cond.notify_all()
 
 
 # ------------------------------------------------------------------------------------------------ who is watching
@@ -369,10 +424,11 @@ class PhoneServer(ThreadingHTTPServer):
         self.hub = hub
         self.home = home or _Home()
         self.board = ScoreBoard()
+        self.news = News()
         self.viewers = Viewers(hub.watch, hub.unwatch)
         self._room = threading.BoundedSemaphore(MOST_CONNECTIONS)
         self._phones, self._phones_lock = {}, threading.Lock()
-        self._screens = {}                                  # who has the league page open
+        self._screens = {}                                  # (page, address) -> when it asked last
         self._ticked = 0.0
         self._thread = None
         try:
@@ -399,6 +455,7 @@ class PhoneServer(ThreadingHTTPServer):
 
     def close(self):
         self.viewers.clear()
+        self.news.close()
         if self._thread is not None:
             self.shutdown()
             self._thread = None
@@ -415,18 +472,18 @@ class PhoneServer(ThreadingHTTPServer):
             self._phones = {a: at for a, at in self._phones.items() if now - at <= PHONE_SEEN}
             return len(self._phones)
 
-    def screen_seen(self, address):
+    def screen_seen(self, address, page="league"):
         # this computer looking at its own page says nothing about who gets in from outside
         if not ipaddress.IPv4Address(address).is_loopback and address not in self.home.networks():
             with self._phones_lock:
-                self._screens[address] = time.monotonic()
+                self._screens[page, address] = time.monotonic()
 
-    def screens(self):
-        """How many TVs and phones have the league page open now."""
+    def screens(self, page="league"):
+        """How many other screens have the *page* ("league" or "live") open now."""
         with self._phones_lock:
             now = time.monotonic()
             self._screens = {a: at for a, at in self._screens.items() if now - at <= PHONE_SEEN}
-            return len(self._screens)
+            return sum(1 for shown, _address in self._screens if shown == page)
 
     def forget_phones(self):
         """The key changed: nobody who had the old one counts, or goes on watching."""
@@ -570,13 +627,15 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(403)
         url = urlsplit(self.path)
         hub = self.server.hub
-        phone, league = hub.phone_on(), hub.league_on()
+        phone, league, live = hub.phone_on(), hub.league_on(), hub.live_on()
         if url.path.startswith(player_names.VOICE_PATH):
             return self._voice(url.path)
         if url.path.startswith(champion_photos.PATH):
             return self._champions(url) if phone or url.path == champion_photos.PATH and hub.alerts_on() else self._answer(404)
-        if url.path == "/" and (phone or league):
-            return self._answer(302, extra=[("Location", "/p" if phone else "/night")])
+        if url.path == "/" and (phone or league or live):
+            return self._answer(302, extra=[("Location", "/p" if phone else "/night" if league else "/tv")])
+        if url.path in LIVE_PAGES or url.path.startswith("/live/"):
+            return self._live(url) if live else self._answer(404)
         if url.path.startswith("/night"):
             return self._night(url.path) if league else self._answer(404)
         if not phone:
@@ -617,6 +676,24 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.screen_seen(self.client_address[0])
             return self._json(hub.league_state())
         return self._answer(404)
+
+    def _live(self, url):
+        hub, name = self.server.hub, url.path[len("/live/"):]
+        if url.path in LIVE_PAGES:
+            return self._answer(200, page(hub.live_text(), LIVE_PAGES[url.path], LIVE), "text/html; charset=utf-8")
+        if name in LIVE_FILES:
+            return self._answer(200, _file(name, LIVE), LIVE_FILES[name])
+        if name in SHARED:
+            return self._shared(name)
+        if name != "state":
+            return self._answer(404)
+        self.server.screen_seen(self.client_address[0], "live")
+        after = (parse_qs(url.query).get("after") or ["0"])[0]
+        rev = self.server.news.wait(int(after) if re.fullmatch(r"[0-9]{1,15}", after) else 0, LIVE_WAIT)
+        if not hub.live_on():                               # turned off while this one waited
+            return self._answer(404)
+        self.server.screen_seen(self.client_address[0], "live")
+        return self._json(dict(hub.live_state(self.server.board.all()), rev=rev))
 
     def _voice(self, path):
         got = re.fullmatch(r"([0-9]{1,10})/([1-4])", path[len(player_names.VOICE_PATH):])
@@ -664,6 +741,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None):
                 return self._answer(400)
             self.server.hub.score_posted(source, doc)
+            self.server.news.tell()
             told = told if wants is not None else None
             if self.headers.get(CHAT_HEADER) and self.server.hub.chat_on():
                 told = dict(told or {}, chat=1)             # PAD-2555: this machine may ask /chat for the vote

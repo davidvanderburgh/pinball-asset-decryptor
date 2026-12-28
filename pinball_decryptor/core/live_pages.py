@@ -1,0 +1,150 @@
+"""The live pages' memory (PAD-2608): the best score each game has sent this app, and today's best three.
+
+The pages themselves are static/live, served by core/phone_page.py's server: /tv is a scoreboard for a TV in the room,
+/overlay a see-through one for a stream. What is being played comes from that server's ScoreBoard. A machine's score feed
+carries no high score table, so champions are the best of the games this app heard, not the machine's own list.
+
+A game counts by its report (the post without ``event``): every maker's feed sends one for every game, and only it says
+for certain what kind of game it was. A ``high_score`` post puts initials on it, whichever of the two comes first."""
+
+import datetime
+import threading
+
+from . import phone_page
+from .champion_photos import clean_initials
+from .league import base_game, title_of
+from .phone_alerts import COUNTED
+from .phone_page import _names, _scores, _whole, _words
+
+#: how many of today's scores a game shows
+TOP = 3
+#: how many games the TV page gets of each list: the ones played last
+MOST_TODAY, MOST_CHAMPIONS = 6, 12
+
+
+def offered(mfr):
+    """Every maker with a score feed: those with the phone page, and Spike 1, whose relay posts over the network."""
+    return phone_page.offered(mfr) or bool(getattr(getattr(mfr, "capabilities", None), "spike1_modes", False))
+
+
+def _today():
+    return datetime.date.today().isoformat()
+
+
+def _entry(value):
+    """One kept score, or None when the file has something else there."""
+    if not isinstance(value, dict):
+        return None
+    score, player = _whole(value.get("score"), 2 ** 64), _whole(value.get("player"), 8)
+    if not score or not player:
+        return None
+    try:
+        day = datetime.date.fromisoformat(value.get("day")).isoformat()
+    except (TypeError, ValueError):
+        return None
+    return {"score": score, "who": _words(value.get("who"), 24), "day": day, "game": _words(value.get("game")), "player": player}
+
+
+def _same(a, b):
+    """One player's score in one game. A machine that was restarted counts its games from 1 again, with other scores."""
+    return (a["game"], a["player"], a["score"]) == (b["game"], b["player"], b["score"])
+
+
+class Records:
+    """Safe to use from any thread. *today()* is the local date as ``2026-12-28``."""
+
+    MOST_TITLES = 60
+    MOST_GAMES = 64
+
+    def __init__(self, known=None, today=_today):
+        self._today, self._lock = today, threading.Lock()
+        self._ended = {}                                    # (address, game number) -> the game, for its initials
+        self._titles = {}                                   # title -> its champion and today's best; the last played is last
+        for key, t in (known.items() if isinstance(known, dict) else ()):
+            if not isinstance(key, str) or not isinstance(t, dict) or not isinstance(t.get("today"), list):
+                continue
+            best, today = _entry(t.get("best")), [e for e in map(_entry, t["today"]) if e]
+            if best and _words(t.get("title")):
+                self._titles[key] = {"title": _words(t["title"]), "best": best, "today": today[:TOP]}
+
+    def keep(self):
+        with self._lock:
+            return {key: {"title": t["title"], "best": dict(t["best"]), "today": [dict(e) for e in t["today"]]}
+                    for key, t in self._titles.items()}
+
+    def clear(self):
+        with self._lock:
+            self._titles, self._ended = {}, {}
+
+    def any(self):
+        with self._lock:
+            return bool(self._titles)
+
+    def heard(self, address, doc, names=()):
+        """A machine posted *doc* (the server checked it is a score feed's); *names* were typed for the game it played.
+        True when a list changed."""
+        title, number, event = _words(doc.get("game")), _whole(doc.get("game_number"), 2 ** 63), doc.get("event")
+        if not title or event not in (None, "", "high_score"):
+            return False
+        at = address, number
+        with self._lock:
+            g = self._ended.pop(at, None) or {"scores": None, "names": [], "initials": {}, "day": ""}
+            self._ended[at] = g                             # the latest last
+            while len(self._ended) > self.MOST_GAMES:
+                del self._ended[next(iter(self._ended))]
+            if event == "high_score":
+                player, score = _whole(doc.get("player"), 8), _whole(doc.get("score"), 2 ** 64)
+                initials = clean_initials(doc.get("initials"))
+                if not player or not score or not initials:
+                    return False
+                g["initials"][player] = initials, score
+                if g["scores"] is None or player > len(g["scores"]) or g["scores"][player - 1] != score:
+                    return False                            # its report is still to come
+            else:
+                scores = _scores(doc.get("scores"))
+                if not scores or doc.get("game_type") not in COUNTED or doc.get("challenge"):
+                    return False
+                if g["scores"] != scores:                   # not the same game sent again
+                    g["day"] = self._today()
+                own = _names(doc.get("names"))
+                g["scores"], g["names"] = scores, own if any(own) else [_words(n, 24) for n in names]
+            return self._count(title, "%s/%s" % at, g)
+
+    def _count(self, title, game, g):
+        changed = False
+        for i, score in enumerate(g["scores"] or ()):
+            if not score:
+                continue
+            initials, of = g["initials"].get(i + 1, ("", 0))
+            who = initials if of == score else ""
+            changed = self._put(title, {"score": score, "who": who or (g["names"][i] if i < len(g["names"]) else ""),
+                                        "day": g["day"], "game": game, "player": i + 1}) or changed
+        return changed
+
+    def _put(self, title, entry):
+        key, title = title_of(title), base_game(title)
+        t = self._titles.pop(key, None)
+        before = t and (t["title"], t["best"], t["today"])
+        t = t or {"title": title, "best": entry, "today": []}
+        self._titles[key] = t
+        while len(self._titles) > self.MOST_TITLES:
+            del self._titles[next(iter(self._titles))]
+        t["title"] = title
+        if _same(entry, t["best"]):
+            t["best"] = dict(entry, day=t["best"]["day"])   # the machine sent it again: it keeps its date
+        elif entry["score"] > t["best"]["score"]:
+            t["best"] = entry
+        day = self._today()
+        here = [e for e in t["today"] if not _same(e, entry)] + [entry]
+        t["today"] = sorted((e for e in here if e["day"] == day), key=lambda e: -e["score"])[:TOP]
+        return before != (t["title"], t["best"], t["today"])
+
+    def view(self):
+        """What the TV page draws, the game played last first. Scores are text, as in ScoreBoard."""
+        def shown(e):
+            return {"who": e["who"], "score": str(e["score"]), "day": e["day"]}
+        with self._lock:
+            day, last_first = self._today(), list(self._titles.values())[::-1]
+            today = [(t["title"], [shown(e) for e in t["today"] if e["day"] == day]) for t in last_first]
+            return {"today": [{"game": title, "top": top} for title, top in today if top][:MOST_TODAY],
+                    "champions": [dict(shown(t["best"]), game=t["title"]) for t in last_first][:MOST_CHAMPIONS]}

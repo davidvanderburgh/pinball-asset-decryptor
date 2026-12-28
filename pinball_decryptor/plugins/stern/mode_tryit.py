@@ -24,7 +24,8 @@ manifest composed with the modes in it, a mode's own sounds in a grown ``image.b
 the count patch and the validator bypass in the game program, and the modes matched to the
 project's card (item 148). The set carries the project's other edits too, as the card
 would. A set already there is patched, not rebuilt (``write_overrides``' own update path);
-a set with a sound of a mode's own takes about a minute, most of it the sound bank.
+a changed sound of a mode's own rebuilds the sound bank (half a minute on Godzilla), unless
+the game is running: then it goes straight into the game (:mod:`.live_sounds`, PAD-2597).
 """
 from __future__ import annotations
 
@@ -289,6 +290,28 @@ def build_set(project, card, base=None, ffmpeg=None, log=None, progress=None, ca
                   own_sounds=dict(getattr(ws, "own_sounds", None) or {}),
                   codes=list(getattr(ws, "codes", None) or ()),
                   code_object=bool(getattr(ws, "code_object", False)))
+
+
+def feed_into_stage(project, card, stage):
+    """PAD-2608: the project's score feed (and room lights) in *stage* for a run of code modes alone, whose set no Write
+    makes: ``scorefeed.cfg`` as Write's own step writes it. Returns the lines to say; never stops the run."""
+    from . import mode_write as MW
+    from . import room_lights as RL
+    from . import score_feed as SF
+    from .title_reader import game_program, TitleReadError
+    on, url = SF.load(project)
+    lights = RL.wanted(project)
+    if on and SF.url_problem(url):
+        on = False
+    if not on and not lights:
+        return []
+    try:
+        elf = game_program(card)[2]
+        plan = MW.feed_plan(project, elf, SF.project_title(project, probe=True))
+        MW.feed_into(plan, elf, stage, url if on else "", only=False, lights=lights)
+    except (MW.ModeWriteError, TitleReadError, OSError, ValueError, LookupError) as e:
+        return ["the score feed is left out of this run: %s" % str(e).rstrip(".")]
+    return list(plan.lines)
 
 
 def code_modes_with_assets(project):
@@ -651,6 +674,48 @@ def own_sound_modes(specs):
 def sound_signature(spec):
     """The fields of a mode that name its own sounds: an edit to one reaches no Try it run."""
     return json.dumps({k: getattr(spec, k, None) for k in OWN_SOUND_FIELDS}, sort_keys=True)
+
+
+def sounds_waiting(before, spec, live_keys):
+    """Whether the mode's own sounds moved, since the signature *before*, in a way the running game
+    cannot take: one added or removed. Another file for a sound in *live_keys* (those the run can be
+    handed, PAD-2597) is not one, nor is how often the shot sound plays (the mode file says it)."""
+    was = json.loads(before)
+    for field in OWN_SOUND_FIELDS:
+        a, b = was.get(field), getattr(spec, field, None)
+        key = "sound_end" if field == "end_sound" else field
+        if a != b and field != "sound_shot_every" and not (a and b and key in live_keys):
+            return True
+    return False
+
+
+def sound_files(project, sounds):
+    """``{(slug, key): path}``: the WAV each of a build's *sounds* (:mod:`.live_sounds`) has in the
+    project now."""
+    from . import code_modes as CM
+    from . import mode_write as MW
+    out, names = {}, {}
+    for s in sounds:
+        slug, key = s["slug"], s["key"]
+        folder = MP.mode_folder(project, slug)
+        if slug not in names:
+            try:
+                form = os.path.join(folder, MP.MODE_FILE)
+                if os.path.isfile(form):
+                    spec = MP.load(form)
+                    names[slug] = lambda k, spec=spec: MW._wav_name(spec, k)
+                else:
+                    spec = CM.load(project, slug)
+                    calls = {CM.call_key(c): w for c, w, _p in spec.call_list()}
+                    names[slug] = lambda k, spec=spec, calls=calls: (
+                        spec.music if k == "music" else calls.get(k, ""))
+            except (OSError, ValueError, AttributeError, TypeError):
+                names[slug] = lambda _k: ""
+        name = names[slug](key)
+        path = os.path.join(folder, name) if name else s["wav"]
+        if os.path.isfile(path):
+            out[(slug, key)] = path
+    return out
 
 
 def sounds_left_out(ts):

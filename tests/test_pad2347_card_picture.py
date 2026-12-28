@@ -307,7 +307,9 @@ def test_the_helper_pipeline_relays_it(tmp_path, monkeypatch):
 
 def _window():
     foot = {}
-    w = types.SimpleNamespace(_running=True, _footer=lambda: dict(foot), _set_footer=lambda **k: foot.update(k))
+    store = types.SimpleNamespace(get=lambda *a: None, set=lambda *a, **k: None)      # how the run ended (PAD-2606)
+    w = types.SimpleNamespace(_running=True, _footer=lambda: dict(foot), _set_footer=lambda **k: foot.update(k),
+                              ctx=types.SimpleNamespace(store=store), _run_mode="flash")
     return w, foot
 
 

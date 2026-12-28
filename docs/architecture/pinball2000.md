@@ -37,6 +37,8 @@ Mono, 31250 Hz, frames of 240 samples. A stream is a 16-bit frame count, a heade
 
 `dcs95.encode(pcm, frames, room)` packs any audio into at most `room` bytes and exactly `frames` frames. It sets the noise of each band by what can be heard under the sound, then finds the one price per bit for which the whole sound fits. The room is the size of the sound being replaced.
 
+Some sounds of later game updates name more frames than they have data for. `decode_part` stops at the first frame that can't be, leaves the rest silent and says how many frames were good. The sound's place ends with its last good frame, so a replacement never reaches into the next sound.
+
 ## Write
 
 1. The WAVs whose MD5 differs from the extract's are the changed ones.
@@ -47,6 +49,10 @@ Mono, 31250 Hz, frames of 240 samples. A stream is a 16-bit frame count, a heade
 A damaged pair of Revenge From Mars dumps (CRC32 `a20b2abb`, `095abec9`) goes around; it is refused by name.
 
 ## The emulator
+
+A game update is a set of files named `pin2000_<50069 or 50070>_<version>_<part>.rom`. `chips.game_update` finds the newest whole one (`bootdata`, `im_flsh0`, `game`, `symbols`). Its `sf` part is a sound flash, used instead of an older one in the same zip.
+
+`machine.cut_text` names game chips (U100 to U107) that were read as half their size.
 
 `tools/p2k_emu` runs a whole machine from its chip dumps in the app's Linux. Its [README](../../tools/p2k_emu/README.md) says how. The Emulate tab is `webui/tabs/emulate_pinball2000.py`.
 

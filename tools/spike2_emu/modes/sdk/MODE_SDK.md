@@ -5427,7 +5427,7 @@ static void on_ball_end(void)
 
 - Once every mode's `.ball_end` has run, the runtime - inside the game's end-of-ball dispatch, on the game's own
   thread - sleeps a tick at a time (`site proc_sleep`, as the scoop's hold) for the longest time any mode asked
-  (10000 ms at most), then returns and the game's end of ball goes on exactly as before. The mode's tick runs
+  (10000 ms at most; 45000 ms for the mode that has the whole game), then returns and the game's end of ball goes on exactly as before. The mode's tick runs
   meanwhile on its own thread (Bond LE: dispatch thread 1, ticks another), so what it shows is drawn: the emulator
   shows the TOTAL under the bar and the mode's clip still playing through the hold.
 - `pm_ball_end_release()` (from a tick) lets it go early; `pm_ball_end_holding()` is 1 from the ask until the end
@@ -6740,6 +6740,11 @@ switch as the switch drain has it), 0 when none does, -1 where the port knows ne
 ball is served enters on the first step it reads 1: some games launch a served ball by themselves about half a second
 later (Rush, Godzilla), and from the enter on that launch is held.
 
+`pm_drain_all()` drains every ball and brings none back: the flippers go dead, the ball save ends, and the last
+ball's drain ends the ball. Use it when a mode is over with the ball. Its `.ball_end` can then hold the game's end of
+ball (`pm_ball_end_hold`) while it draws its ending. Don't use `pm_trough_hold` for that: with the last ball kept in the
+trough the game waits for a drain that has already been (Godzilla LE 1.17 waited 38 s before its match).
+
 `pm_trough_hold(1)` keeps drained balls in the trough, for the mode that has the whole game (`pm_own_game`). The
 game's drain is answered as handled, so a drain serves no ball and ends no ball, and a drain to one arms no ball save.
 A ball save already running still serves. The next serve the mode asks for (`pm_ball_save`, `pm_multiball_start`)
@@ -7989,7 +7994,7 @@ each thing that happens while a game is played, to the same address:
 | `game_start` | the bus's game_start |
 | `ball_start` | the bus's ball_start (after a `player_change` when the player up changed) |
 | `player_change` | the player-up byte changed in a game |
-| `score` | a score changed: at most once a second (LIVE_SCORE_MS), while scores change |
+| `score` | a score changed: at most twice a second (LIVE_SCORE_MS), while scores change; and at once as a player joins |
 | `mode_start` / `mode_end` | with `mode` (its name) and `kind`: `card` a mode of the card's own (the base and its layers, looked at ten times a second), `game` one of the game's own modes where the runtime follows their starts (`block_name_<n>`: a card with modes), `multiball` / `bonus` the port's events of those names, on the bus or a site (Godzilla's `mball_start`: through the runtime's event counters, events_arm, armed for this on a card of only the feed) |
 | `tilt` | the port's tilt event |
 | `ball_end` | the bus's ball_end |
@@ -8033,7 +8038,9 @@ the names are only spoken. mode.log's lines begin `names:`. Tests: `tests/test_p
 
 The sample overlay (`examples/score_feed_overlay/`: `overlay_server.py`, standard-library Python, takes the posts and
 serves `overlay.html`, a transparent page for an OBS Browser source that reads its `/state` four times a second) is
-what the Network tab's **Save the sample overlay...** copies out. Tests: `tests/test_pad1575_live_feed.py`.
+what the Network tab's **Save the sample overlay...** copies out. Tests: `tests/test_pad1575_live_feed.py`. It is for a
+server of your own: the app's **TV and stream** page (PAD-2608, `core/live_pages.py`) serves a ready scoreboard and
+overlay from the same posts.
 
 **Proof** (emulator, Godzilla LE 1.16, real speed, hidden and muted; the stub server is the sample overlay server on
 127.0.0.1): a card of the runtime with two rig instruments (a mode of ours started by a trigger file, the game's own

@@ -114,7 +114,7 @@ def rig_distro():
 #: it would look at a different machine's worth of state than the others.
 def _work_env(kw):
     d = rig_distro()
-    ready = bool(d) and rigdata.exists()
+    ready = bool(d) and rigdata.ready()
     return list(kw.pop("env", ())) + rigdata.rig_env("spike1", ready)
 
 
@@ -348,9 +348,18 @@ class _RunDirIO:
     """Reads/writes the emulator run-dir files over the WSL UNC path.  The
     five file methods are all ``_BoxDirIO`` replaces."""
 
+    #: called once, the first time a press cannot be written (PAD-2642)
+    on_refused = None
+
     def __init__(self, run_dir_wsl, distro):
         self.run_dir_wsl = run_dir_wsl
         self.distro = distro
+
+    def _sent(self, ok):
+        if not ok and self.on_refused is not None:
+            say, self.on_refused = self.on_refused, None
+            say()
+        return ok
 
     def _unc(self, name):
         return wsl_unc(self.distro, self.run_dir_wsl.rstrip("/") + "/" + name)
@@ -429,13 +438,15 @@ class _RunDirIO:
         return self.read_json("s1pad.json")
 
     def write_injected(self, closed_slots, seq):
-        self.write("s1sw.input", SwitchInput.pack(closed_slots, seq))
+        return self._sent(
+            self.write("s1sw.input", SwitchInput.pack(closed_slots, seq)))
 
     def append_ball_cmd(self, line):
         """Queue a one-shot for the s1ball.py ball-keeper daemon (coin / start /
         drain…): append a line to s1ball.cmd in the run dir.  Best-effort — if
         the daemon is not running the line is simply never consumed."""
-        return self.append("s1ball.cmd", (line + "\n").encode("ascii"))
+        return self._sent(
+            self.append("s1ball.cmd", (line + "\n").encode("ascii")))
 
     def read_switch_names(self):
         """The title's ``{(node, index): name}`` switch map (s1switches.json —

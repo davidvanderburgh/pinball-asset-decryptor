@@ -184,7 +184,7 @@ def attach(d):
     elif kind == "cards":
         rigdata.attach_cards(distro)
     elif kind == "cache":
-        rigdata.attach_cache_disk()
+        rigdata.attach_cache_disk(distro=distro)
 
 
 def trim_script(mounts):

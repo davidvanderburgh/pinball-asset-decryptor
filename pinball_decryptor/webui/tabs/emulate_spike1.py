@@ -945,6 +945,10 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         if io is None or (io.run_dir_wsl, io.distro) != (work, distro):
             self._close_viewers()
             io = self._io = s1.run_dir_io(work, distro)
+            io.on_refused = lambda: self._log(
+                "Spike 1: your key and button presses are not reaching the "
+                "game. The app could not write to %s. Press Stop, then "
+                "Start." % work)
             decode, alpha = self._load_decoders()
             self._feed = DisplayFeed(io, decode, alpha) if decode else None
             self._model = SwitchModel(

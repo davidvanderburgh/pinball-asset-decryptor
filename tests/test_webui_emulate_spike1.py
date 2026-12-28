@@ -60,6 +60,9 @@ def rig(monkeypatch):
 @pytest.fixture
 def no_procs(monkeypatch):
     import subprocess
+    # the app's own look at ffmpeg as it opens is not the rig's business
+    from pinball_decryptor.core import audio
+    monkeypatch.setattr(audio, "_writes_ogg", lambda exe: True)
     monkeypatch.setattr(subprocess, "Popen", _boom)
     monkeypatch.setattr(subprocess, "run", _boom)
 
@@ -933,3 +936,17 @@ def test_a_window_that_will_not_open_hands_over_to_the_cards(
         # the display window that did open does not stay up alone
         assert _wait(lambda: bool(fake_webview) and
                      fake_webview[0].calls[-1:] == ["destroy"])
+
+
+def test_a_press_that_cannot_be_written_is_said_once(tmp_path):
+    """PAD-2642: the run folder was root's, and every key vanished silently."""
+    from pinball_decryptor.webui import emulate_spike1_core as s1
+    said = []
+    io = s1._RunDirIO("/work", "PAD-Runtime")
+    io._unc = lambda name: str(tmp_path / "not there" / name)
+    io.on_refused = lambda: said.append(1)
+    assert io.append_ball_cmd("start") is False
+    assert io.write_injected([1], 1) is False
+    assert said == [1]
+    io._unc = lambda name: str(tmp_path / name)
+    assert io.append_ball_cmd("start") is True

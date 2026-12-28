@@ -1943,7 +1943,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             rigdata.attach(d)
         except Exception as exc:                         # noqa: BLE001
             self._log("[emulate] could not re-attach the work disk (%s). The "
-                      "run will stop rather than write into memory." % exc)
+                      "emulator will keep its work inside the Linux instead."
+                      % exc)
 
     def _reattach_card_store(self, d):
         # the shared card cache (PAD-651): without it a run copies its card

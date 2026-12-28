@@ -514,6 +514,7 @@ CORE_ROWS = [
     ("Fast multi-boot build and update", _quick_multi_boot),
     ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
+    ("Power on and off (smart plug)", _core("machine_power")),                  # PAD-2601 every machine with a power cord
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483
     ("Multi-boot updated from My machines", _multi_boot_update),                # PAD-2500

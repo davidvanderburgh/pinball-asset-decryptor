@@ -34,6 +34,7 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn
 import { ShellxOverlays } from "./shellx_dialogs.js";
 import "./shellx_history.js";
 import { CustomGames } from "./custom_games.js";
+import { PowerButton, PowerLine, OwnMachines, addByName, powerMenu } from "./power.js";    // PAD-2601
 import "./shellx_compare.js";   // Project > Compare projects
 import "./shellx_reel.js";      // Retheme map > Share reel
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
@@ -1569,7 +1570,7 @@ function GetLine({ g, running }) {
   </section>`;
 }
 
-function MachineRow({ r, on, remote, view, card, getting }) {
+function MachineRow({ r, on, remote, view, card, getting, power }) {
   const stern = r.mfr === "stern";
   const updateMenu = (e) => openShellMenu(e.currentTarget, [
     { label: "Download " + r.newer + " from " + r.maker + "…", icon: "download", disabled: getting, onClick: () => call("shellx.machines_get", r.id, "card", "update") },
@@ -1609,6 +1610,8 @@ function MachineRow({ r, on, remote, view, card, getting }) {
         submenu: (r.backups || []).map((b) => ({ label: b.taken + " (" + (MACH.why[b.why] || "backup") + ")" + (r.backup_machines.length > 1 ? " at " + b.address : ""),
           onClick: () => call("shellx.machines_restore", r.id, b.path) })) }] : []),
     { sep: true },
+    ...powerMenu(r.id),
+    { sep: true },
     { label: "Remove from My machines", icon: "trash", onClick: () => call("shellx.machines_remove", r.id) },
   ]);
   return html`<div class=${cx("mach-item", open && "open")} data-addr=${r.address || ""}>
@@ -1637,8 +1640,10 @@ function MachineRow({ r, on, remote, view, card, getting }) {
         ${(r.backup_machines || []).length ? html` · ${r.backup_last ? html`<span class="mach-bk" ...${tip(MACH.last(r))}>settings backed up ${r.backup_last}</span>`
           : html`<span class="mach-bk" ...${tip(MACH.none)}>no settings backup yet</span>`}` : null}
       </div>
+      <${PowerLine} v=${power} />
     </div>
     <div class="row mach-acts">
+      <${PowerButton} v=${power} />
       ${r.address ? html`<${RemoteButton} address=${r.address} name=${r.name || "the machine"} on=${on} open=${open} view=${view} mfr=${r.mfr} />` : null}
       ${proj ? html`<${Button} size="sm" icon="folder" onClick=${() => call("shellx.machines_open_project", r.id)}>Open project<//>`
         : picks.length ? html`<${Button} size="sm" icon="folder" iconRight="down" title=${MACH.pickProject(r)} onClick=${pickProject}>Open project<//>`
@@ -1706,6 +1711,7 @@ function MyMachines({ shell }) {
   const rows = m.rows || [];
   const net = m.network || [];
   const online = m.online || {};
+  const plugs = (sx.power && sx.power.machines) || {};
   const getting = !!sx.maker_get && GETTING.includes(sx.maker_get.step);
   // PAD-2475: a row slides in when its machine was found while the page was up, not when the page loads its rows
   const loaded = useRef(false), arrive = loaded.current;
@@ -1742,9 +1748,11 @@ function MyMachines({ shell }) {
         ${n.newer ? html`<button type="button" class="mach-newer" ...${tip(MACH.netNewer(n))} onClick=${() => call("shellx.machines_open_page", n.address)}><${Icon} name="star" />${n.newer} is out<${Icon} name="external" /></button>` : null}
       </div>
       <span class="muted small" ...${tip(MACH.online(n, online[n.address]))}><${Light} on=${online[n.address]} /><span class="mono">${n.address}</span>${online[n.address] === true ? " · online" : online[n.address] === false ? " · not answering" : ""}${n.announces === true ? html` · <span ...${tip(MACH.says)}>says where it is</span>` : ""}</span>
+      <${PowerLine} v=${plugs["net:" + n.address]} />
       ${cards[n.address] ? html`<${CardLine} v=${cards[n.address]} />` : null}
       ${n.known === false ? html`<span class="muted small">${MACH.unknownText(n)}</span>` : null}
     </div>
+    <${PowerButton} v=${plugs["net:" + n.address]} />
     ${n.known === false ? html`<${Button} size="sm" icon="trash" onClick=${() => call("shellx.machines_forget_network", n.address)}>Forget<//>`
       : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} mfr="stern" />`}
     ${n.known !== false && n.announces === false && online[n.address] === true ? html`<${Button} size="sm" icon="globe" cls="sx-mach-announce" disabled=${running} title=${MACH.announce(n)} onClick=${() => call("shellx.machines_announce_on", n.address)}>Find it by itself…<//>` : null}
@@ -1758,6 +1766,7 @@ function MyMachines({ shell }) {
       { sep: true },
       { label: "Remote access on the Network tab", icon: "globe", onClick: () => goMachine("network", n.address) },
       { label: "Machine health", icon: "wave", onClick: () => goMachine("health", n.address) },
+      ...powerMenu("net:" + n.address),
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}
@@ -1808,11 +1817,13 @@ function MyMachines({ shell }) {
     <div class="mach-byhand">
       <span class="mach-byhand-ic" aria-hidden="true"><${Icon} name="sd" /></span>
       <div class="grow"><b>${MACH.wayCard}</b> <span class="dim small">${MACH.wayCardText}</span></div>
-      ${add}
+      <div class="mach-byhand-btns">${add}
+        <${Button} icon="plus" title="Adds any machine by its name alone, to switch it on and off with a smart plug." onClick=${addByName}>Add by name…<//></div>
     </div>
+    <${OwnMachines} power=${sx.power} />
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
+      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} power=${plugs[r.id]} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         ${overnight}

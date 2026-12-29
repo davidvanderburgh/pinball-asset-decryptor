@@ -87,16 +87,19 @@ def trace():
 
 def fires(since):
     """{(node, coil): times} the game fired after `since` characters of the trace (`t n<node> 40 <coil> ..`)."""
-    out = {}
-    for node, rest in re.findall(r"n(\d+)\s+((?:[0-9a-f]{2} ?)+)", trace()[since:]):
-        b = [int(x, 16) for x in re.findall("..", rest.replace(" ", ""))]
-        if len(b) > 2 and b[0] == 0x40:
-            out[(int(node), b[1])] = out.get((int(node), b[1]), 0) + 1
+    out, sel = {}, {}
+    for m in re.finditer(r"n(\d+)\s+((?:[0-9a-f]{2} ?)+)", trace()):
+        b = m[2].split()
+        if b[0] == "c0":                    # where a shared coil's pulse goes ("DEMUX SOURCE" on The Walking Dead)
+            sel[m[1]] = "".join(b[4:6])
+        elif b[0] == "40" and len(b) > 2 and m.start() >= since:
+            k = (int(m[1]), int(b[1], 16)) + ((sel[m[1]],) if b[1] == "01" and m[1] in sel else ())
+            out[k] = out.get(k, 0) + 1
     return out
 
 
 def shown(f):
-    return ", ".join("node %d coil %d x%d" % (n, c, k) for (n, c), k in sorted(f.items())) or "nothing"
+    return ", ".join("node %d coil %d%s x%d" % (k[0], k[1], " to " + k[2] if k[2:] else "", n) for k, n in sorted(f.items())) or "nothing"
 
 
 def ask(i):
@@ -151,7 +154,7 @@ try:
     t = len(trace())
     time.sleep(14)
     busy = set(fires(t))
-    say("busy by themselves: " + (", ".join("node %d coil %d" % b for b in sorted(busy)) or "none"))
+    say("busy by themselves: " + (", ".join("node %d coil %d" % b[:2] for b in sorted(busy)) or "none"))
     table = json.loads(text(SD + "/switches.json"))
     rows = table.items() if isinstance(table, dict) else [(x[0], x[1:]) for x in table]
     first = re.compile("drop|crumb|bank|inline", re.I), re.compile("opto|target|tgt", re.I)

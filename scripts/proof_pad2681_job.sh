@@ -23,29 +23,43 @@ job_boot 40
 job_wait_attract 600 || job_fail "$JOB_WHY"
 hold() { python3 "$RIG/swhold.py" "$1" "$2" > /dev/null 2>&1 < /dev/null; }
 note() { echo "$1 $2: $3" >> "$R"; job_say "$1 $2: $3"; [ "$1" = ok ] || bad=$((bad + 1)); }
-# move <mode number>: started; SAID = the runtime's line, COIL = the coils the game fired in the 2 game seconds after it
+# move <mode number>: started; SAID = the runtime's line, COIL = the coils the game fired within 200 ms of the request
 move() {
     local g l
     g=$(grep -ac "" "$GZ"); l=$(grep -ac "" "$ML")
     bash "$RIG/modes/tryit.sh" start-code "drop$1" > /dev/null 2>&1 < /dev/null
     job_sleep "${2:-2}"
     SAID=$(tail -n +$((l + 1)) "$ML" | grep -a "drop targets: .* asked" | sed 's/.*drop targets: //' | tr '\n' ';' | cut -c1-200)
-    COIL=$(tail -n +$((g + 1)) "$GZ" | grep -a '\[coildrive\]' | grep -aEo 'node [0-9]+ coil [0-9]+: (pulse|fired)[^,]*' | sort | uniq -c | tr -s ' ' | grep -vE "${BUSY:-^none$}" | head -6 | tr '\n' ';')
+    COIL=$(python3 - "$ML" "$GZ" "$l" "$g" <<'PY'
+import re, sys
+def rest(p, n):
+    return open(p, "rb").read().decode("latin-1").split("\n")[int(n):]
+asked = [int(m[1]) for m in (re.match(r"\s*(\d+) .*drop targets: \S+ asked the game", x) for x in rest(sys.argv[1], sys.argv[3])) if m]
+fired = [(int(m[1]), m[2], m[3]) for m in (re.search(r"\[coildrive\] (\d+) ms (node \d+ coil \d+: )(\S+ \S+ for \d+ ms)", x) for x in rest(sys.argv[2], sys.argv[4])) if m]
+out = {}
+for t, c, p in fired:                  # the game's answer comes within 200 ms of the request: its light show's flashers are not it
+    for a in asked:
+        if 0 <= t - a <= 200:
+            out.setdefault(c, "%s%s at +%d ms;" % (c, p, t - a))
+print("".join(out.values()), end="")
+PY
+)
 }
 job_start_game || job_fail "$JOB_WHY"
 job_sleep 6
 grep -a "drop targets:" "$ML" | tail -8 > "$JOB_OUT/found.txt"
 mapfile -t CAND < <(awk '/^[0-9]/ { n = $0; sub(/^([0-9-]+[ \t]+)+/, "", n); if (tolower(n) ~ /drop|bashpool|bash pool|instrument|trex|t-rex|crumb|inline|dance/) print $1 "|" n }' "$LIST")
 job_say "switches: ${CAND[*]}"
-# the drivers the game works by itself (flashers, a motor), over 12 game seconds: never counted as an answer
-g=$(grep -ac "" "$GZ"); job_sleep 12
-BUSY=$(tail -n +$((g + 1)) "$GZ" | grep -a '\[coildrive\]' | grep -aEo 'node [0-9]+ coil [0-9]+:' | sort -u | tr '\n' '|' | sed 's/|$//')
-job_say "busy by themselves: ${BUSY:-none}"
+declare -A UPC UPI; HELD= KNOCK=
 n=0
 while read -r i bank to; do
     case "$to" in twice) TWICE=$i; continue ;; tilt) TILT=$i; continue ;; esac
     [ "$bank" = "*" ] && { ALL=$i; continue; }
-    move "$i"; IDLE=$COIL
+    # the game takes no request while its own process for the bank still runs: time for a raise before to end
+    for t in 1 2 3; do
+        [ "$to" = down ] && job_sleep 8
+        move "$i"; IDLE=$COIL; [ "$to" = down ] && [ -z "$IDLE" ] || break
+    done
     if [ "$to" = up ]; then
         found=
         mapfile -t ORDER < <({ printf '%s\n' "${CAND[@]}" | grep -iE "${bank/_/ }"; printf '%s\n' "${CAND[@]}" | grep -viE "${bank/_/ }"; })
@@ -53,26 +67,34 @@ while read -r i bank to; do
             [ -n "$c" ] || continue
             hold "${c%%|*}" 1; job_sleep 1.2
             move "$i"; hold "${c%%|*}" 0; job_sleep 1.5
-            if [ -n "$COIL" ] && [ "$(sed "s/^ *[0-9]* //" <<< "$COIL")" != "$(sed "s/^ *[0-9]* //" <<< "$IDLE")" ]; then found="$c"; break; fi
+            if [ -n "$COIL" ] && [ "$(sed 's/ at .*//' <<< "$COIL")" != "$(sed 's/ at .*//' <<< "$IDLE")" ]; then found="$c"; break; fi
         done
-        [ -n "$found" ] && { note ok "$bank up" "$found held down -> $COIL (none down: ${IDLE:-nothing}) | $SAID"; HELD=${found%%|*}; HI=$i; } \
-            || note BAD "$bank up" "no coil for any of ${#ORDER[@]} switches | $SAID"
+        [ -n "$found" ] && { note ok "$bank up" "$found held down -> $COIL (none down: ${IDLE:-nothing}) | $SAID"; HELD=${found%%|*}; UPC[$bank]=$(grep -aEo 'node [0-9]+ coil [0-9]+:' <<< "$COIL" | head -1); } \
+            || { grep -q " $bank down" "$D/moves.txt" && UPI[$bank]=$i; }   # some games keep their own up / down state: asked again after a knock-down
+        [ -n "$found" ] || [ -n "${UPI[$bank]}" ] || note BAD "$bank up" "no coil for any of ${#ORDER[@]} switches | $SAID"
     else
         # and again with the targets falling as the coil fires: what the game does next is its own rules
-        job_sleep 3; g=$(grep -ac "" "$GZ"); l=$(grep -ac "" "$ML")
+        job_sleep 8; g=$(grep -ac "" "$GZ"); l=$(grep -ac "" "$ML")
         bash "$RIG/modes/tryit.sh" start-code "drop$i" > /dev/null 2>&1 < /dev/null
-        for n in $(seq 1 60); do tail -n +$((g + 1)) "$GZ" | grep -aq '\[coildrive\]' && break; sleep 0.05; done
+        # the knock-down is the coil that is not the bank's reset one: the game may raise the bank before it knocks it down
+        K=$(tr ';' '\n' <<< "$IDLE" | grep -aEo 'node [0-9]+ coil [0-9]+:' | grep -vxF "${UPC[$bank]:-none}" | head -1)
+        for n in $(seq 1 100); do tail -n +$((g + 1)) "$GZ" | grep -a '\[coildrive\]' | grep -aqF "${K:-coildrive}" && break; sleep 0.03; done
         DOWN=$(printf '%s\n' "${CAND[@]}" | grep -viE "reset" | grep -iE "$(sed 's/bashpool/lil/; s/_/ /' <<< "$bank")|^[0-9]+[|](drop|[^|]*drop target[^|]*)$" | cut -d'|' -f1 | head -4)
         for c in $DOWN; do hold "$c" 1; done
-        job_sleep 4; FELL=$(tail -n +$((g + 1)) "$GZ" | grep -a '\[coildrive\]' | grep -aEo '[0-9]+ ms node [0-9]+ coil [0-9]+: (pulse|fired)[^,]*' | head -8 | tr '\n' ';')
+        job_sleep 4; FELL="${K:-no coil} then "$(tail -n +$((g + 1)) "$GZ" | grep -a '\[coildrive\]' | grep -aEo '[0-9]+ ms node [0-9]+ coil [0-9]+: (pulse|fired)[^,]*' | head -14 | tr '\n' ';')
         for c in $DOWN; do hold "$c" 0; done
         job_say "$bank down with switches" $DOWN "closing: $FELL"; echo "fell $bank: $FELL" >> "$R"
         [ -n "$IDLE" ] && note ok "$bank down" "$IDLE | $SAID" || note BAD "$bank down" "no coil | $SAID"
+        if [ -n "${UPI[$bank]}" ]; then
+            job_sleep 8; move "${UPI[$bank]}"; KNOCK=$i
+            [ -n "$COIL" ] && note ok "$bank up" "after a knock-down -> $COIL | $SAID" || note BAD "$bank up" "no coil after a knock-down | $SAID"
+        fi
     fi
 done < "$D/moves.txt"
 job_sleep 1.5
-if [ -n "$HELD" ]; then
-    hold "$HELD" 1; job_sleep 1.2; move "$ALL"; hold "$HELD" 0
+if [ -n "$HELD$KNOCK" ]; then
+    if [ -n "$HELD" ]; then hold "$HELD" 1; job_sleep 1.2; else job_sleep 8; move "$KNOCK"; job_sleep 8; fi
+    move "$ALL"; [ -n "$HELD" ] && hold "$HELD" 0
     [ -n "$COIL" ] && note ok "all up" "$COIL | $SAID" || note BAD "all up" "no coil | $SAID"
     job_sleep 2; move "$TWICE" 2
     grep -q "too soon" <<< "$SAID" && note ok "twice at once" "$SAID" || note BAD "twice at once" "$SAID"
@@ -82,7 +104,7 @@ if [ -n "$T" ]; then
     move "$TILT" 1; l=$(grep -ac "" "$ML")
     for n in 1 2 3 4; do job_press "$T" 150; job_sleep 1.5; done
     SAID=$(tail -n +$((l + 1)) "$ML" | grep -a "drop targets: .* asked" | sed 's/.*drop targets: //' | tr '\n' ';' | cut -c1-200)
-    grep -q "tilted" <<< "$SAID" && note ok "on a tilt" "$SAID" || note BAD "on a tilt" "$SAID"
+    grep -qE "refused .(tilted|no game in play)" <<< "$SAID" && note ok "on a tilt" "$SAID" || note BAD "on a tilt" "$SAID"
 fi
 job_dead && job_fail "the game died: $(job_died_why)"
 [ "$bad" = 0 ] || job_fail "$bad not proven: $(grep '^BAD' "$R" | tr '\n' ';' | cut -c1-300)"

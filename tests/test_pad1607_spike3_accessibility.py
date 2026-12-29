@@ -254,12 +254,12 @@ def test_access_wanted_follows_the_project_and_the_title(monkeypatch):
     monkeypatch.setattr(AC, "load_spoken", lambda p: True)
     monkeypatch.setattr(AC, "load_captions", lambda p: False)
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: profs["star_wars_elg_1_10_spike3"])
-    assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": True, "captions": False},
+    assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": True, "captions": False, "colors": {}},
                                                        profs["star_wars_elg_1_10_spike3"])
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: profs["pokemon_le_0_87_spike3"])
-    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": True, "captions": False}     # PAD-1727
+    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": True, "captions": False, "colors": {}}     # PAD-1727
     monkeypatch.delitem(AC.SPEAK_CARRIERS_A64, "pokemon_le_0_87_spike3")       # a build with no carriers yet
-    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": False, "captions": False}
+    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": False, "captions": False, "colors": {}}
     monkeypatch.setattr(AC, "load_cvd", lambda p: "")
     assert S3M.access_wanted("p", real_card=False) is None
 

@@ -24,6 +24,7 @@ MOST_TODAY, MOST_CHAMPIONS = 6, 12
 
 def offered(mfr):
     """Every maker with a score feed: those with the phone page, and Spike 1, whose relay posts over the network."""
+    # parity: the pages show what a Score feed posts, and Pedretti's games have none
     return phone_page.offered(mfr) or bool(getattr(getattr(mfr, "capabilities", None), "spike1_modes", False))
 
 
@@ -60,6 +61,7 @@ class Records:
         self._today, self._lock = today, threading.Lock()
         self._ended = {}                                    # (address, game number) -> the game, for its initials
         self._titles = {}                                   # title -> its champion and today's best; the last played is last
+        self._crowned = {}                                  # title -> the game that beat its champion, while it is the last one
         for key, t in (known.items() if isinstance(known, dict) else ()):
             if not isinstance(key, str) or not isinstance(t, dict) or not isinstance(t.get("today"), list):
                 continue
@@ -74,7 +76,7 @@ class Records:
 
     def clear(self):
         with self._lock:
-            self._titles, self._ended = {}, {}
+            self._titles, self._ended, self._crowned = {}, {}, {}
 
     def any(self):
         with self._lock:
@@ -128,23 +130,33 @@ class Records:
         t = t or {"title": title, "best": entry, "today": []}
         self._titles[key] = t
         while len(self._titles) > self.MOST_TITLES:
-            del self._titles[next(iter(self._titles))]
+            gone = next(iter(self._titles))
+            del self._titles[gone]
+            self._crowned.pop(gone, None)
         t["title"] = title
         if _same(entry, t["best"]):
             t["best"] = dict(entry, day=t["best"]["day"])   # the machine sent it again: it keeps its date
         elif entry["score"] > t["best"]["score"]:
+            if t["best"]["game"] != entry["game"]:          # else two players of one game, each better than the last
+                self._crowned[key] = entry["game"]
             t["best"] = entry
+        elif self._crowned.get(key) != entry["game"]:
+            self._crowned.pop(key, None)
         day = self._today()
         here = [e for e in t["today"] if not _same(e, entry)] + [entry]
         t["today"] = sorted((e for e in here if e["day"] == day), key=lambda e: -e["score"])[:TOP]
         return before != (t["title"], t["best"], t["today"])
 
     def view(self):
-        """What the TV page draws, the game played last first. Scores are text, as in ScoreBoard."""
+        """What the TV page draws, the game played last first. Scores are text, as in ScoreBoard. For the pages' moments
+        (static/live/moments.js) a score has an ``id`` that stays when it gets its initials, ``from`` is the machine's id
+        and ``new`` a champion who beat another one in the title's last game."""
         def shown(e):
-            return {"who": e["who"], "score": str(e["score"]), "day": e["day"]}
+            return {"who": e["who"], "score": str(e["score"]), "day": e["day"], "player": e["player"],
+                    "id": "%s/%d/%d" % (e["game"], e["player"], e["score"]), "from": e["game"].rpartition("/")[0]}
         with self._lock:
-            day, last_first = self._today(), list(self._titles.values())[::-1]
-            today = [(t["title"], [shown(e) for e in t["today"] if e["day"] == day]) for t in last_first]
-            return {"today": [{"game": title, "top": top} for title, top in today if top][:MOST_TODAY],
-                    "champions": [dict(shown(t["best"]), game=t["title"]) for t in last_first][:MOST_CHAMPIONS]}
+            day, last_first = self._today(), list(self._titles.items())[::-1]
+            today = [(key, t["title"], [shown(e) for e in t["today"] if e["day"] == day]) for key, t in last_first]
+            return {"today": [{"key": key, "game": title, "top": top} for key, title, top in today if top][:MOST_TODAY],
+                    "champions": [dict(shown(t["best"]), key=key, game=t["title"], new=self._crowned.get(key) == t["best"]["game"])
+                                  for key, t in last_first][:MOST_CHAMPIONS]}

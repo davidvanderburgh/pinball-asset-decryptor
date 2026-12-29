@@ -114,7 +114,7 @@ the kernel's ARM handler.  The full read of the era is in
 
 Clicks, play keys and the ball keeper all resolve through
 `$S1_WORK/s1switches.json`. `start.sh` installs the curated
-`switchmaps/<CARD>.json` when there is one for the card; otherwise it starts
+`switchmaps/<TITLE>.json` when there is one for the title; otherwise it starts
 the **live registry walk** with the game:
 
 ```bash
@@ -124,10 +124,16 @@ python3 s1swmap.py --work ~/s1emu --out ~/s1emu/s1switches.json --wait 600
 
 The walk needs the game booted far enough to have registered its switches, so
 the map appears a minute or two in; the switch window and the keeper both pick
-it up while they run. A curated map is still better — it is sweep-verified and
-carries `_trough_coils`, so the keeper serves a ball on the eject coil instead
-of only on a plunge. To promote a walked map, drop it in `switchmaps/` under
-the card's filename stem and add the eject coils (press START and watch the
+it up while they run. The walk also writes `_trough_coils`, the coil the game's
+own tables call the trough's, which the keeper puts a ball in the lane on. Some
+games' tables name the wrong coil (Whoa Nellie, Can Crusher, Primus), so the
+keeper also learns it: after START, with every ball home and the lane empty,
+the coil the game fires over and over is the trough's.
+
+The curated map is picked by the title folder on the card (`.game_name` in the
+extraction), not by the image's file name, so `GOT_LE-1_37-modified.iso` gets
+Game of Thrones LE's. To promote a walked map, drop it in `switchmaps/` as
+`<that folder>.json` and check its trough coil (press START and watch the
 retrying `0x40` coil frames in `ttyS4.cap`).
 
 The static decode (`s1elf.py --switches`) names switches correctly but places

@@ -5,7 +5,7 @@
 # The stage dir is proof_pad2529_stage.py's.  BoF needs BOF_KEYS in the environment.
 set -u
 KIND=$1; ST=$2; O=$3; PORT=$4; JP=$5; MB=$6
-W=$(cd "$(dirname "$0")/.." && pwd); L=$W/tools/spike2_emu/riglock.sh; WHO=PAD-2529
+W=$(cd "$(dirname "$0")/.." && pwd); L=$W/tools/spike2_emu/riglock.sh; WHO=${PAD_LABEL:-PAD-2529}
 IM="/mnt/e/D-drive backup 2026-12-23/Pinball/images"; NSF=
 mkdir -p "$O"; rm -f "$O/light.jsonl" "$O/clocked.log"; exec > >(tee "$O/run.txt") 2>&1
 S=
@@ -24,7 +24,7 @@ case $KIND in
          export PADMODES_DIR=$ST/modes
          # only its size and date are read: the cached copy is what runs, and without one this stops
          IMG="/mnt/e/D-drive backup 2026-12-23/Pinball/TBL/justin_img/TBL_justin_113_v10.img"
-         [ "$(cat "$DP_CACHE/TBL_justin_113_v10/source")" = "$IMG $(stat -c '%s %Y' "$IMG")" ] || { echo "the image is not cached"; exit 4; } ;;
+         [ "$(cat "$DP_CACHE/TBL_justin_113_v10/source")" = "$IMG $(stat -c '%s %Y' "$IMG")" ] || [ -n "${DP_PREP:-}" ] || { echo "the image is not cached"; exit 4; } ;;
     bof) T=$W/tools/bof_emu; . "$T/bofpath.sh"; LOG=$BOF_RIG/pad/pad_modes.log; BT=${BT:-dune}; UPD="$IM/BoF/$BT.fun"
          BP=$(ls "$T/modes/ports/$BT"-*.json | tail -1); export BOF_TITLE=$BT BOF_PAD_OVERLAY=$ST/pad ;;
 esac
@@ -74,6 +74,8 @@ for i in $(seq 500); do
 done
 if [ -n "$NSF" ]; then nsenter -t "$(cat "$NSF")" -n python3 "$W/tests/wled_stand_in.py" --port "$PORT" --log "$O/light.jsonl" & KIDS="$KIDS $!"; fi
 python3 -u "$W/scripts/proof_pad2529_clock.py" "$LOG" > "$O/clocked.log" & KIDS="$KIDS $!"
+RD=$T; [ $KIND = rm ] && RD=$T/proc
+python3 "$W/scripts/proof_pad2616_follow.py" "$O/room.txt" bash "$RD/roomwatch.sh" follow & KIDS="$KIDS $!"      # PAD-2616: the app's drawn room
 sleep 2; grep -a "room lights" "$LOG" || { say "the lights were not armed"; exit 4; }
 say "runtime joined"; sleep 15
 for k in $(seq 24); do sw coin; sleep 1.5; sw start; until_has "light 1 shows its playing" 8 && break; done

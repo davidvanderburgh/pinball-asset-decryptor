@@ -20,10 +20,19 @@ arithmetic as Stern's ``pad_mode_runtime.c`` "CAB FX"), the same page. What diff
     light <lane 0|1> <side -1|0|1> <u 0..999> <lamp name>
     show <loop 0|1> <name>
     song <song key>                       (or no line: the show has no song yet and never plays)
+    added <ver> <the owner's file name>   (PAD-2639: only with that file, added to the song in the Audio tab)
+    play <music mode> <file in sounds/>   (the same file as the machine has it; mode 0: any)
     <blades|speakers> <fx> <ms> <rrggbb> <rrggbb> <rate> <blend>
 
 ``blades`` is lane 0 (the cabinet's lights), ``speakers`` lane 1 (the backbox's): Stern's lane words, kept so a show
 copies between makers whole.
+
+PAD-2639: a show with ``added`` is for one of the files the owner added to its song (*ver* is
+:func:`.stern.sound_modes.eq_key`: ``2`` music mode 2's file, ``t3`` the song's file 3 in turn, ``m2t3`` mode 2's file 3
+in turn). The machine knows that file as ``sounds/sNNN.ext``, a number the Write gives out, so the Write notes in
+``sounds.cfg`` which is which (:func:`placed_line`) and ``play`` says it to the player. A show with ``added`` and no
+``play`` never plays: its file is not on the machine. A song's plain show plays with the game's own recording and with
+every added file that has no show of its own.
 """
 
 import os
@@ -33,8 +42,8 @@ import zlib
 from .stern import cab_shows as CS
 
 FILE = "lights.show"
-#: the most shows a maker's player reads (tools/jjp_emu/lightshow.h LS_SHOWS); a Stern card takes more
-SHOWS_MAX = 32
+#: the most shows a maker's player reads (tools/jjp_emu/lightshow.h LS_SHOWS), as many as a Stern card takes
+SHOWS_MAX = 128
 #: the most lights a title's shows paint (Elton John: 920)
 LIGHTS_MAX = 1024
 #: a row needs at least this many lamps to be a strip of cabinet lights (the single spots and flashers are not)
@@ -60,8 +69,10 @@ MAKERS = {
 }
 MAKER_NAMES = {"jjp": "JJP", "spooky": "Spooky", "pb": "Pinball Brothers", "bof": "Barrels of Fun"}
 #: PAD-2139: what the maker calls these lights, the page's name on its games (Stern's "Expression lights" is
-#: Stern's own; JJP calls its cabinet strips "Hot Rails")
-PAGE_NAMES = {"jjp": "Hot rails"}
+#: Stern's own; JJP calls its cabinet strips "Hot Rails"). The other three have no brand name for them (PAD-2639), so
+#: theirs is what the games' own lamp names and the makers' sites say: BACKBOARD and backpanel lamps on Spooky,
+#: SPEAKER_LEFT / SPEAKER_RIGHT on Barrels of Fun ("Light-up speakers"), BACKBOX on Pinball Brothers
+PAGE_NAMES = {"jjp": "Hot rails", "spooky": "Backboard lights", "bof": "Speaker lights", "pb": "Backbox lights"}
 PAGE_NAME = "Expression lights"
 
 
@@ -70,8 +81,27 @@ def page_name(maker):
     return PAGE_NAMES.get(maker or "", PAGE_NAME)
 
 
-#: the lane words on the page, per maker
+#: the lane words on the page; :func:`lane_words` has a maker's own
 LANE_WORDS = ("Cabinet", "Backbox")
+_UPPER_LANE = {"spooky": "Backboard", "bof": "Speakers"}
+#: where those lights are, for the page's intro and the lane's tooltip
+_WHERE = {"spooky": "on the game's backboard", "bof": "around the game's speakers"}
+
+
+def lane_words(maker):
+    """The page's two lane names on *maker*'s games."""
+    return (LANE_WORDS[0], _UPPER_LANE.get(maker, LANE_WORDS[1]))
+
+
+def lane_lights(maker, lane):
+    """The lights of *lane* in a sentence: "backboard lights"."""
+    return "%s lights" % (lane_words(maker)[lane].lower() if lane == 0 or maker != "bof" else "speaker")
+
+
+def where(maker, lights):
+    """Where the lights above the playfield are: "around the game's speakers and on its topper"."""
+    topper = any("topper" in words(l["name"]) for l in lights or [])
+    return _WHERE.get(maker, "on the game's backbox") + (" and on its topper" if topper else "")
 
 NO_CARD = "Pick the game's card on Select card first: the shows are kept with that game's modes."
 NO_PORT = "The app does not know %s's lamps yet, so it cannot make light shows for it."
@@ -235,9 +265,57 @@ def _hex6(c):
     return str(c or "#000000").lstrip("#").lower()[:6] or "000000"
 
 
-def text(lights, shows):
+def _base(p):
+    """A file's own name, on one line."""
+    return re.sub(r"[\t\r\n]", " ", os.path.basename(str(p or "").replace("\\", "/")))
+
+
+def song_files(project, at=None):
+    """:func:`.stern.cab_shows.song_files` by these makers' song numbers (*at*: a project path -> the end of the game's
+    own path, where they differ: mode_extras.game_path)."""
+    def slot_of(rel):
+        key = song_key(at(rel) if at else rel)
+        return song_slot(key) if key else None
+    return CS.song_files(project, slot_of)
+
+
+#: what starts the lines of sounds.cfg that say which file each added song became (a comment to every player)
+PLACED = "# added"
+
+
+def placed_line(ver, path, name, src):
+    """sounds.cfg's note that the file *src*, added as *ver* to the game's sound at *path*, is ``sounds/<name>``."""
+    return "\t".join([PLACED, ver, path, name, _base(src)])
+
+
+def placed(folder):
+    """``{slot: {ver: (the owner's file name, its name in sounds/)}}`` of *folder*'s ``sounds.cfg``: what the last
+    Write put on the machine."""
+    from .mode_sounds import cfg_path
+    out = {}
+    try:
+        with open(cfg_path(folder), encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if p[0] == PLACED and len(p) == 5 and song_key(p[2]):
+                    out.setdefault(song_slot(song_key(p[2])), {})[p[1]] = (p[4], p[3])
+    except (OSError, UnicodeDecodeError):
+        pass
+    return out
+
+
+def _play(show, have):
+    """``(music mode, file in sounds/)`` of an added song's *show*, or None when its file is not on the machine."""
+    ver = CS.ver_now(show, {slot: {v: src for v, (src, _n) in by.items()} for slot, by in have.items()})
+    if not ver:
+        return None
+    mode = ver.lstrip("m").partition("t")[0]
+    return int(mode or 0), have[show["slot"]][ver][1]
+
+
+def text(lights, shows, have=None):
     """``lights.show`` for *lights* (:func:`layout`'s) and *shows* (cab_shows' shows, each with ``song``: a
-    :func:`song_key` or "")."""
+    :func:`song_key` or ""). *have*: :func:`placed`."""
     out = ["# PAD-2139 light shows: the cabinet lights a show paints, then the shows (pad-triage's Expression lights "
            "tab writes this file; the title's mode runtime reads it)"]
     for l in lights[:LIGHTS_MAX]:
@@ -246,6 +324,11 @@ def text(lights, shows):
         out.append("show %d %s" % (1 if s.get("loop") else 0, s["name"]))
         if s.get("song"):
             out.append("song %s" % s["song"])
+            if s.get("ver"):
+                out.append(("added %s %s" % (s["ver"], _base(s.get("file")))).rstrip())
+                at = _play(s, have or {})
+                if at:
+                    out.append("play %d %s" % at)
         for lane in CS.LANES:
             if CS.RIGHT[lane] in CS.lanes_of(s):         # PAD-2675: its right side plays the _r steps
                 out.append("split %s" % lane)
@@ -283,6 +366,8 @@ def parse(raw):
         elif head == "song" and cur is not None:
             cur["song"] = song_key(rest)
             cur["slot"] = song_slot(cur["song"]) if cur["song"] else None
+        elif head == "added" and cur is not None:       # its ``play`` is worked out again from sounds.cfg
+            cur["ver"], _, cur["file"] = rest.strip().partition(" ")
         elif head == "split" and rest.strip() in CS.LANES and cur is not None:
             cur.setdefault(CS.RIGHT[rest.strip()], [])
         elif cur is not None and head in CS.lanes_of(cur):
@@ -327,19 +412,43 @@ def save(folder, lights, shows):
     os.makedirs(folder, exist_ok=True)
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text(lights, shows))
+        f.write(text(lights, shows, placed(folder)))
     os.replace(tmp, p)
+
+
+def resolve(folder, log=None):
+    """After a Write put the project's sounds in *folder* (or took them out): each added song's show told which file
+    its song is now. Does nothing to a folder without light shows."""
+    try:
+        with open(path(folder), encoding="utf-8") as f:
+            raw = f.read()
+    except OSError:
+        return
+    lights, shows = parse(raw)
+    if not any(s.get("ver") for s in shows):
+        return
+    have = placed(folder)
+    for s in shows:
+        if s.get("ver") and not _play(s, have) and log:
+            log("Light shows: \"%s\" stays off - its song%s is not one of the added songs going onto the machine"
+                % (s["name"], " (%s)" % s["file"] if s.get("file") else ""), "warning")
+    if text(lights, shows, have) != raw:
+        save(folder, lights, shows)
 
 
 def norm_show(show, songs_by_slot):
     """A show from the page, normalized, its ``song`` from its slot (*songs_by_slot*: ``{slot: key}``); the steps
     only of the patterns these runtimes paint."""
     s = CS.norm_show(show)
+    CS.join_tiers(s)                                    # PAD-2677: only Spike 3's speaker panel has a top and a bottom
     for lane in CS.lanes_of(s):
         s[lane] = [st for st in s[lane] if st["fx"] in FX_KEYS]
     s["song"] = songs_by_slot.get(s["slot"], show.get("song") or "") if s["slot"] is not None else ""
     if s["song"] and s["slot"] is None:
         s["slot"] = song_slot(s["song"])
+    if not s["song"]:                                   # no song by name: no file of it either
+        s.pop("ver", None)
+        s.pop("file", None)
     return s
 
 

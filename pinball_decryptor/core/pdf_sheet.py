@@ -137,6 +137,16 @@ def _joined(line):
 class _Page:
     def __init__(self):
         self.ops = []
+        self.size = None                                # the page's own (width, height), else the document's
+        self.images = []                                # [(JPEG bytes, width, height)], drawn as /Im0, /Im1, ...
+
+    def image(self, jpeg, x, y, w, h):
+        """An RGB JPEG ``(bytes, pixel width, pixel height)`` at *x*, *y*, *w* x *h* points."""
+        self.ops.append("q %.4f 0 0 %.4f %.4f %.4f cm /Im%d Do Q" % (w, h, x, y, len(self.images)))
+        self.images.append(jpeg)
+
+    def line(self, x0, y0, x1, y1, grey=0.0, lw=0.35):
+        self.ops.append("%.3f G %.2f w %.4f %.4f m %.4f %.4f l S" % (grey, lw, x0, y0, x1, y1))
 
     def rect(self, x, y, w, h, grey):
         self.ops.append("%.3f g %.2f %.2f %.2f %.2f re f" % (grey, x, y, w, h))
@@ -251,7 +261,8 @@ def _line_w(line, size):
     return x + width(s.rstrip(" "), size * (0.82 if style == "tag" else 1), style in ("bold", "tag"))
 
 
-def _document(pages, pw, ph, title):
+def _document(pages, pw, ph, title, exact=False):
+    """*exact*: viewers are asked to print at 100%, not fitted to the paper."""
     objs = []                                           # bodies, numbered from 1
 
     def add(body):
@@ -266,10 +277,16 @@ def _document(pages, pw, ph, title):
     for pg in pages:
         data = zlib.compress("\n".join(pg.ops).encode("latin-1"))
         content = add(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(data) + data + b"\nendstream")
+        pics = "".join(" /Im%d %d 0 R" % (i, add(
+            b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+            b"/Filter /DCTDecode /Length %d >>\nstream\n" % (iw, ih, len(jpeg)) + jpeg + b"\nendstream"))
+            for i, (jpeg, iw, ih) in enumerate(pg.images))
         kids.append(add(("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.2f %.2f] /Contents %d 0 R "
-                         "/Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> >> >>"
-                         % (pages_id, pw, ph, content, f1, f2)).encode("latin-1")))
-    objs[cat - 1] = ("<< /Type /Catalog /Pages %d 0 R >>" % pages_id).encode("latin-1")
+                         "/Resources << /Font << /F1 %d 0 R /F2 %d 0 R >>%s >> >>"
+                         % (pages_id, *(pg.size or (pw, ph)), content, f1, f2,
+                            " /XObject <<%s >>" % pics if pics else "")).encode("latin-1")))
+    objs[cat - 1] = ("<< /Type /Catalog /Pages %d 0 R%s >>" % (
+        pages_id, " /ViewerPreferences << /PrintScaling /None >>" if exact else "")).encode("latin-1")
     objs[pages_id - 1] = ("<< /Type /Pages /Kids [%s] /Count %d >>"
                           % (" ".join("%d 0 R" % k for k in kids), len(kids))).encode("latin-1")
     info = add(("<< /Title %s /Producer (Pinball Asset Decryptor) >>" % _pdf_text(clean(title))).encode("latin-1"))

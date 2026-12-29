@@ -120,6 +120,9 @@ class TitleProfile:
     #                                  (pm_drop_raise), and knock down where knock is True (the game has that coil)
     pulse_coils: tuple = ()          # PAD-1406: ((name, label), ...) the game's own one-shot devices (pm_coil_pulse), the
     #                                  whole game's mode's alone, proven
+    pop_bumpers: tuple = ()          # PAD-2682: the names of the pop bumpers a mode may make softer or harder (pm_pop_power):
+    #                                  `text pop_bumpers`
+    no_pops: bool = False            # PAD-2682: the game has no pop bumpers (`value pop_rows 0`)
     coil_caps: tuple = ()            # PAD-420: ((name, ms), ...) a held coil's longest hold where the game's own
     #                                  longest command on it is shorter than COIL_MAX_MS (its `_drive` line's last word);
     #                                  PAD-621: or longer, where the port names the game's own longest hold there
@@ -2488,6 +2491,15 @@ def _drop_targets(port):
     return tuple((n, b["label"], b["targets"], b["knock"]) for n, b in banks if b)
 
 
+def _pop_bumpers(port):
+    """PAD-2682: ``(names, none)``: the port's pop bumpers by name, and whether the game is known to have none. A port
+    with the names alone (an older build's) counts: Write reads the two calls from the card's own program."""
+    from . import portpops
+    names = tuple(n for _m, n in portpops.parse_names((port or {}).get("text", {}).get("pop_bumpers", "")))
+    rows = (port or {}).get("value", {}).get("pop_rows")
+    return names, not names and rows is not None and int(rows) == 0
+
+
 def _pulse_coils(port, key):
     """PAD-1406: ``((name, label), ...)``: the port's `text pulse_coils` with their `site <name>_fire`, proven ones only."""
     if not port:
@@ -3720,6 +3732,7 @@ def profile_from_port(path):
         insider_gate=all(n in sites for n in INSIDER_GATE_SITES),
         own_game=own_game_sites(sites) and bool(held),                         # PAD-1400
         flippers=all(n in sites for n in FLIPPER_SITES),                       # PAD-1406
+        pop_bumpers=_pop_bumpers(port)[0], no_pops=_pop_bumpers(port)[1],      # PAD-2682
         # item 147's events, as pad_mode_runtime.c's events_arm would arm them: a bus event
         # needs hook_dispatch, a site event its site. What each run measured is in the port.
         events=events,
@@ -4182,6 +4195,7 @@ try:
         GODZILLA_PRO_1_15, game_modes=_game_modes(_port_115), game_rules=_game_rules(_port_115),
         own_game=own_game_sites(_port_115["site"]) and bool(_game_modes(_port_115)),   # PAD-1400
         flippers=all(n in _port_115["site"] for n in FLIPPER_SITES),                  # PAD-1406
+        pop_bumpers=_pop_bumpers(_port_115)[0], no_pops=_pop_bumpers(_port_115)[1],   # PAD-2682
         magnet_shot=_magnet_shot_name(_port_115),
         held_coils=tuple((n, lab) for n, lab in _held_coils(_port_115) if (_key_115, n) in HELD_COILS_PROVEN),
         game_shows=_game_shows(_port_115),

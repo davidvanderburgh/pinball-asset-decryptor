@@ -873,6 +873,7 @@ function PhonePage({ n, s }) {
     <//>
     <${PhoneNeeds} n=${n} s=${s} p=${p} />
     <${PhoneAlerts} n=${n} s=${s} p=${p} />
+    <${Players} n=${n} on=${!!(p.on && p.parts && p.parts.scores)} />
     <${ChampionPhotos} n=${n} on=${!!(p.on && p.parts && p.parts.photos)} />`;
 }
 
@@ -943,6 +944,62 @@ function ChampionPhotos({ n, on }) {
         older PAD has to be written again first.</span>`}
       <span class="small muted">Photos stay on this computer and your home network. The machine keeps none when it is
         switched off.</span>
+    <//>`;
+}
+
+// PAD-2655: the people who play here and the handicap that goes to the machine with each name (core/players.py)
+const signed = (level) => (level > 0 ? "+" + level : "\u2212" + -level);
+
+function Players({ n, on }) {
+  const list = n.players || [];
+  const [draft, setDraft] = useState("");
+  const [said, setSaid] = useState("");
+  const [naming, setNaming] = useState(null);                // {id, name} while a name is being changed
+  const enter = (then) => (e) => { if (e.key === "Enter") then(); };
+  if (!on && !list.length) return null;
+  const add = async () => {
+    if (!draft.trim()) return;
+    const why = await call("network.player_add", draft);
+    setSaid(why);
+    if (!why) setDraft("");
+  };
+  const rename = async () => {
+    const why = await call("network.player_rename", naming.id, naming.name);
+    setSaid(why);
+    if (!why) setNaming(null);
+  };
+  return html`<${Card} cls="net-opt goto-net-players" title="Players">
+      <p class="net-does">${n.players_levels
+        ? "The people who play here. Each one's handicap goes to the machine with their name, so they don't have to pick it. The machine needs Handicap per player on its card."
+        : "The people who play here. Pick them on the phone page before a game, and the machine shows their names."}</p>
+      ${list.length ? html`<ul class="champ-list pl-list">${list.map((one) => html`<li key=${one.id}>
+        ${one.thumb ? html`<img src=${one.thumb} alt="" width="56" height="56" />` : html`<span class="champ-none pl-face">${[...one.name][0].toUpperCase()}</span>`}
+        <div class="champ-text">${naming && naming.id === one.id
+          ? html`<div onKeyDown=${enter(rename)}><${Field} value=${one.name} autoFocus selectAll maxLength=${24}
+              onChange=${(name) => setNaming({ id: one.id, name })} /></div>`
+          : html`<b>${one.name}</b>`}
+        </div>
+        ${n.players_levels ? html`<div class="pl-level">
+          <${Button} title="Makes the game harder for this player." disabled=${one.level <= -3}
+            onClick=${() => call("network.player_level", one.id, one.level - 1)}>−<//>
+          <span class="pl-now"><b>${one.level ? signed(one.level) : "0"}</b><span class="small muted">${one.level > 0 ? "Easier" : one.level < 0 ? "Harder" : "No handicap"}</span></span>
+          <${Button} title="Makes the game easier for this player." disabled=${one.level >= 3}
+            onClick=${() => call("network.player_level", one.id, one.level + 1)}>+<//></div>` : null}
+        <div class="pl-more">
+          ${n.players_levels && one.suggested != null ? html`<span class="pl-suggest"><span class="small">Suggested: ${one.suggested ? signed(one.suggested) : "0"}</span>
+            <${Button} title="Worked out from their scores and ball times in Play statistics, next to the others who play the same machine."
+              onClick=${() => call("network.player_level", one.id, one.suggested)}>Use it<//></span>` : null}
+          ${naming && naming.id === one.id ? html`<${Button} kind="primary" onClick=${rename}>Save<//>`
+            : html`<${Button} onClick=${() => setNaming({ id: one.id, name: one.name })}>Rename<//>`}
+          <${Button} title="Takes this player off the list. Their photo and their games in Play statistics stay."
+            onClick=${() => call("network.player_remove", one.id)}>Remove<//>
+        </div>
+      </li>`)}</ul>` : html`<span class="small muted">No players yet. Names typed on the phone page are kept here.</span>`}
+      <div class="row pl-add">
+        <div onKeyDown=${enter(add)}><${Field} value=${draft} placeholder="Name" maxLength=${24} onChange=${setDraft} /></div>
+        <${Button} title="Adds this name to the list with no handicap." onClick=${add}>Add player<//>
+      </div>
+      <${Said} text=${said} kind="err" />
     <//>`;
 }
 
@@ -1037,6 +1094,22 @@ function Overview({ n, s }) {
     ${group(n.spike1 ? "On your screens" : "Remote access", n.spike1 ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
 }
 
+// PAD-2600: two machines of one game race each other (plugins/stern/duel.py). The tick is the Service menu tab's DUEL row.
+function Duel({ n }) {
+  const d = n.duel;
+  if (!d) return null;
+  return html`<${Card} cls="net-opt goto-net-duel" title="Duel">
+    <p class="net-does">Two machines of the same game on your network race each other. Both screens show who is ahead
+      during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
+    <${Check} checked=${d.on} wrap label="Put Duel on the card" onChange=${(v) => call("network.duel_on", v)} />
+    ${d.on ? html`<div class="net-field"><span class="lbl">This machine's name</span>
+      <${Field} value=${d.name} maxLength=${d.max} placeholder="GARAGE" title="What the other machine's screen calls this one."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_name", v)} /></div>
+    <p class="small muted">On both machines, set Duel to On in the operator menu. Then start a game on one, and a game on
+      the other while the first is still on ball 1.</p>` : null}
+  <//>`;
+}
+
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
@@ -1047,7 +1120,7 @@ function FeedPage({ n, s }) {
     <//>` : null;
   }
   if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
-  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }
 

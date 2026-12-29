@@ -23,6 +23,7 @@ import { html, render, useEffect, useLayoutEffect, useRef, useState, Button, Fie
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { still, OVERLAYS } from "../core/motion.js";
 import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
+import { changedPaths, markChanged, useUndoMark } from "../core/undomark.js";   // PAD-2618
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
@@ -49,6 +50,7 @@ const TRUTHS = [["true", "is true"], ["false", "is false"]];   // PAD-2267: afte
 const SCOOP_WHICH = [["next", "the next ball"], ["every", "every ball"]];   // PAD-395
 const HOLD_CLOCK = [["", "its clock runs"], ["wait", "its clock waits until it lets go"]];   // PAD-621 (block_modes.HOLD_CLOCK)
 const DEVICE_KEEP = [["hold", "keeps every ball that lands"], ["let_go", "lets its balls go"]];   // PAD-1406
+const POP_TO = [["set", "to"], ["normal", "back to normal"]];   // PAD-2682
 const FLIPPERS_TO = [["off", "off"], ["on", "back on"]];   // PAD-1406
 const GI_HOLD = [["dark", "dark until the mode ends"], ["game", "the game's again"]];   // PAD-767
 const SHIELD_WHERE = [["toward", "toward the player"], ["away", "away"], ["leave", "where they are"]];   // PAD-392
@@ -194,6 +196,7 @@ const TIP = {
   kickback: "Only in a mode that is the whole game (The game's own modes: are off). Switches every kickback the game has on or off, through the game's own switch for them (its board then fires each from its own switch, at the game's power). Each is put back as the game had it when the mode ends.",   // PAD-1406
   device: "Only in a mode that is the whole game (The game's own modes: are off). A lock, scoop or eject of the game's: keeps every ball that lands in it, or lets them go - kicked out the game's own way, at its own power, with its own retries (the call the game's own lock rules make). The game keeps what it kept before when the mode ends.",   // PAD-1406
   pulse: "Only in a mode that is the whole game (The game's own modes: are off). Fires one of the game's own devices once, through the game's own code for it, at the power and time the operator set for it (X-Men: the Sentinel's kicking target). At most once a second.",   // PAD-1406
+  popPower: "Makes the pop bumpers kick softer or harder while this mode runs. 100 is the machine's normal strength, 25 the softest and 150 the hardest. They go back to normal when the mode or the ball ends.",
   flippers: "Only in a mode that is the whole game (The game's own modes: are off). Off: the flippers go dead for the rest of the ball (the flippers alone: slingshots, pop bumpers and the ball devices play on), through the game's own switch for them. Back on: only flippers a mode switched off; a tilt stays the game's. They come back by themselves when the mode ends and at the next ball.",   // PAD-1406
   gi: "Puts the playfield's general illumination out and keeps it out while the mode runs, so only the mode's own lights and light shows light the playfield; a light show's own GI steps still play. The game's again: back on now. It comes back by itself when the mode ends.",   // PAD-767
   shield: "Turns the platform the shield targets sit on (about a second) and keeps it there while the mode runs: the game's ball search swings it, and it is turned back after. Where they are: stop keeping them. Only while the mode runs, never while one of the game's own modes runs, 1.5 s between moves, 12 a minute at most; the mode ending, the ball draining or a tilt turns them back where they were. They stay turned only while the game's modes cannot start and its own shield feature does not keep counting.",
@@ -405,6 +408,7 @@ export function stmtTemplates(ch, vars, prog = {}) {
       { op: "flippers", to: "off" }, { op: "flippers", to: "on" },   // PAD-1406
       ...((ch.drops || []).length ? [{ op: "drop", what: ch.drops.length > 1 ? "*" : ch.drops[0].name, to: "up" }] : []),   // PAD-2681
       ...(ch.drops || []).filter((m) => m.knock).slice(0, 1).map((m) => ({ op: "drop", what: m.name, to: "down" })),   // PAD-2681
+      { op: "pop_power", which: "all", to: "set", percent: num(150) }, { op: "pop_power", which: "all", to: "normal" },   // PAD-2682
       ...((ch.pulses || []).length ? [{ op: "pulse", what: ch.pulses[0].name }] : []),   // PAD-1406: the game's one-shot devices
       ...((ch.toys || []).length ? ch.toys[0].actions.map((a) => ({ op: "toy", what: ch.toys[0].name, action: a })) : []),   // PAD-1406
       ...(ch.kickbacks ? [{ op: "kickback", to: "on" }, { op: "kickback", to: "off" }] : []),   // PAD-1406: Guardians
@@ -478,7 +482,7 @@ export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: 
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
-  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
+  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
@@ -512,8 +516,8 @@ function undoKeyOf(e) {
 let dragging = null;
 
 // ------------------------------------------------------------------ small inline controls
-function Num({ value, onChange, width = 58, title, placeholder }) {
-  return html`<${Field} sm mono width=${width} value=${value == null ? "" : String(value)} title=${title} placeholder=${placeholder}
+function Num({ value, onChange, width = 58, title, placeholder, cls = "" }) {
+  return html`<${Field} sm mono cls=${cls} width=${width} value=${value == null ? "" : String(value)} title=${title} placeholder=${placeholder}
     onChange=${(t) => { const n = Number(String(t).replace(/,/g, "")); onChange(t.trim() !== "" && Number.isInteger(n) ? n : t); }} />`;
 }
 
@@ -976,6 +980,10 @@ function StmtBody({ b, path, ed }) {
       <${Pick} value=${b.keep || "hold"} options=${DEVICE_KEEP} onChange=${(v) => set("keep", v)} />`;   // PAD-1406
     case "pulse": return html`<span class="bk-w" ...${tip(TIP.pulse)}>Fire the</span><${Pick} value=${b.what}
         options=${az(ed.ch.pulses, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />`;   // PAD-1406
+    case "pop_power": return html`<span class="bk-w" ...${tip(TIP.popPower)}>Set</span><${Pick} value=${b.which || "all"}
+        options=${[["all", "all pop bumpers"], ...(ed.ch.pops || []).map((n) => [n, n])]} missing="(not on this game)" onChange=${(v) => set("which", v)} />
+      <${Pick} value=${b.to || "set"} options=${POP_TO} onChange=${(v) => set("to", v)} />
+      ${b.to === "normal" ? null : html`<${Slot} kind="num" value=${b.percent} path=${[...path, "percent"]} ed=${ed} /><span class="bk-w">% power</span>`}`;   // PAD-2682
     case "flippers": return html`<span class="bk-w" ...${tip(TIP.flippers)}>Flippers</span><${Pick} value=${b.to || "off"} options=${FLIPPERS_TO} onChange=${(v) => set("to", v)} />`;   // PAD-1406
     case "gi": return html`<span class="bk-w" ...${tip(TIP.gi)}>Turn the GI</span><${Pick} value=${b.gi || "dark"} options=${GI_HOLD} onChange=${(v) => set("gi", v)} />`;   // PAD-767
     case "shield": return html`<span class="bk-w" ...${tip(TIP.shield)}>Turn the shield targets</span><${Pick} value=${b.where || "toward"} options=${SHIELD_WHERE} onChange=${(v) => set("where", v)} />`;
@@ -1010,12 +1018,9 @@ function RowWarn({ list }) {
     onClick=${(e) => e.stopPropagation()}><${Icon} name=${bad ? "error" : "warn"} /></span>`;
 }
 // Scroll to a warning's first row and flash it.
-export function showRow(paths, block = "center") {
+export function showRow(paths) {
   const el = (paths || []).map((p) => document.querySelector(`[data-bk-path="${p.join("/")}"]`)).find(Boolean);
-  if (!el) return;
-  el.scrollIntoView({ block, behavior: "smooth" });
-  el.classList.remove("bk-flash"); void el.offsetWidth; el.classList.add("bk-flash");
-  setTimeout(() => el.classList.remove("bk-flash"), 1600);
+  if (el) markChanged(el);
 }
 // A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into;
 // extra: another button after it (PAD-2304: Hide, Show again).
@@ -1394,7 +1399,7 @@ export function Workspace({ pg, ed, sections, notes, children }) {
     <${FoldAll} onAll=${all} openTip="Opens every section and script" shutTip="Folds every section and script down to one line" />
     ${list.map(([name, body, extra]) => {
       const open = folds.isOpen(name);
-      return html`<div class=${cx("bk-sec", !open && "shut")} key=${name}>
+      return html`<div class=${cx("bk-sec", !open && "shut")} key=${name} data-bk-sec=${name}>
         <button type="button" class="bk-sec-h" aria-expanded=${open ? "true" : "false"} aria-label=${name}
           ...${tip(open ? "Fold this section away" : "Open this section")}
           onClick=${(e) => { e.stopPropagation(); folds.set([name], !open); }}><${Twist} open=${open} />${open ? null
@@ -1741,7 +1746,7 @@ export function stmtLabel(b) {
     hud_text: "Show on the HUD", hud_counter: "Set a counter", hud_gauge: "Fill the gauge", hud_award: "Award line",
     hud_progress: "Progress panel number", roster_progress: "Selection screen count",
     timer_start: "Start a timer", timer_stop: "Stop a timer",
-    hold: "Hold a mechanism", scoop_hold: "Hold a ball in the scoop", let_go: "Let go", shield: "Turn the shield targets", flippers: b.to === "on" ? "Flippers back on" : "Flippers off", drop: b.to === "down" ? "Knock down drop targets" : "Reset drop targets", pulse: "Fire a device", device: b.keep === "let_go" ? "Let go of the balls in" : "Hold the balls in", kickback: b.to === "off" ? "Kickbacks off" : "Kickbacks on", toy: "Move a toy", building: "Move the building to",
+    hold: "Hold a mechanism", scoop_hold: "Hold a ball in the scoop", let_go: "Let go", shield: "Turn the shield targets", flippers: b.to === "on" ? "Flippers back on" : "Flippers off", drop: b.to === "down" ? "Knock down drop targets" : "Reset drop targets", pop_power: b.to === "normal" ? "Pop bumpers back to normal" : "Set pop bumper power", pulse: "Fire a device", device: b.keep === "let_go" ? "Let go of the balls in" : "Hold the balls in", kickback: b.to === "off" ? "Kickbacks off" : "Kickbacks on", toy: "Move a toy", building: "Move the building to",
     online_add: "Add to an online count",
     shake: "Shake the cabinet for", shake_game: "Shake it the game's way", game_wizard: "The game's mini-wizard",
     spare_drive: "Drive a spare output", menu_open: "Open the menu", menu_close: "Close the menu",
@@ -1775,6 +1780,7 @@ function whyOff(t, ch) {
   if (t.op === "let_go") return ch.mechs_off && ch.scoop_off ? ch.mechs_off : "";
   if (t.op === "shield") return ch.shield_off || "";
   if (t.op === "flippers") return ch.flippers_off || "";   // PAD-1406
+  if (t.op === "pop_power") return ch.pops_off || "";   // PAD-2682
   if (t.op === "building") return ch.building_off || "";   // PAD-589
   if (t.op === "shake" || t.op === "shake_game") return ch.shaker_off || "";   // PAD-414
   if (t.op === "game_show") return ch.game_shows_off || "";   // PAD-418
@@ -1822,18 +1828,18 @@ function Hud({ prog, ed }) {
       <span class="bk-w">${prog.name || "its name"}, and under it</span>
       <${Text} value=${h.line} max=${40} width=${340} title=${TIP.hudLine} onChange=${(v) => ed.set(at_("line"), v)} placeholder="what to shoot" />
       ${can ? null : html`<span class="bk-w small" ...${tip(TIP.hudOff)}>(not on this card's game)</span>`}</div>
-    ${counters.map((c, k) => html`<div class="bk-line" key=${k}>
+    ${counters.map((c, k) => html`<div class="bk-line" key=${k} data-bk-at=${"hud/counters/" + k}>
       <span class="bk-w" ...${tip(TIP.counter)}>Counter ${k + 1}</span>
       <${Text} value=${c.label} max=${16} width=${120} onChange=${(v) => ed.set(at_("counters", k, "label"), v)} placeholder="its label" />
       <span class="bk-w">shows</span><${Slot} kind="num" value=${c.value} path=${at_("counters", k, "value")} ed=${ed} empty="(set by a block)" />
       <span class="bk-w">over</span><${Text} value=${c.sub} max=${16} width=${120} onChange=${(v) => ed.set(at_("counters", k, "sub"), v)} placeholder="a smaller line" />
     </div>`)}
-    <div class="bk-line">
+    <div class="bk-line" data-bk-at="hud/timer">
       <${Check} checked=${timer.on !== false} label="timer badge" title=${TIP.timer} onChange=${(v) => ed.set(at_("timer", "on"), v)} />
       ${timer.on !== false ? html`<${Text} value=${timer.label} max=${12} width=${110} onChange=${(v) => ed.set(at_("timer", "label"), v)} placeholder=${(prog.name || "").slice(0, 12) || "its label"} />
         <${Pick} value=${timer.icon} options=${icons} onChange=${(v) => ed.set(at_("timer", "icon"), v)} title="Its icon" />` : null}
     </div>
-    <div class="bk-line">
+    <div class="bk-line" data-bk-at="hud/gauge">
       <${Check} checked=${!!gauge.on} label="gauge" title=${TIP.gauge} onChange=${(v) => ed.set(at_("gauge", "on"), v)} />
       ${gauge.on ? html`<${Text} value=${gauge.label} max=${16} width=${110} onChange=${(v) => ed.set(at_("gauge", "label"), v)} placeholder="its label" />
         <span class="bk-w">of</span><${Num} value=${gauge.count} width=${40} onChange=${(v) => ed.set(at_("gauge", "count"), v)} />
@@ -1865,7 +1871,7 @@ function Meters({ prog, ed }) {
   return html`<div class="bk bk-hud bk-hudset">
     <div class="bk-line"><span class="bk-w b" ...${tip(TIP.meters)}>Meters</span>
       ${ed.ch.info_line === false ? html`<span class="bk-w small" ...${tip(TIP.metersOff)}>(not on this card's game)</span>` : null}</div>
-    ${ms.map((m, i) => html`<div class="bk-line" key=${i}>
+    ${ms.map((m, i) => html`<div class="bk-line" key=${i} data-bk-at=${"meters/" + i}>
       <${Text} value=${m.label} max=${24} width=${120} onChange=${(v) => ed.set(["meters", i, "label"], v)} placeholder="ENERGY" />
       <input type="color" class="bk-color" value=${m.color || "#e02020"} onInput=${(e) => ed.set(["meters", i, "color"], e.target.value)} ...${tip("Its color")} />
       <span class="bk-w">filled with</span><${Slot} kind="num" value=${m.value} path=${["meters", i, "value"]} ed=${ed} />
@@ -2037,7 +2043,7 @@ function VarTable({ vars, jjp, ed }) {
     </div>
     ${order.map((i) => {
       const v = vars[i], uses = usesOf(v), refs = refsOf(v), also = alsoOf(v), all = inAll(v), open = listed === i && all > 0;
-      return html`<div class="bk-vt-item" key=${i}><div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
+      return html`<div class="bk-vt-item" key=${i} data-bk-at=${"vars/" + i}><div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
         <${Field} sm width="100%" value=${v.name} maxLength=${NAME_MAX} onChange=${(t) => ed.renameVar(i, t)} title=${v.name || "Its name"} />
         ${watching ? html`<${VarNow} name=${v.name} />` : null}
         <${Select} sm width="100%" value=${resetOf(v)} options=${resets(v).map(([value, label]) => ({ value, label }))}
@@ -2072,7 +2078,7 @@ export function Menus({ prog, ed }) {
   return html`<div class="bk-vars bk-menus">
     <span class="lbl" ...${tip(isJjp(ed.ch) ? JTIP.menus : TIP.menus)}>Menus</span>
     ${ed.ch.info_line === false && ms.length ? html`<span class="bk-w small" ...${tip(TIP.menusOff)}>(not shown on this card's game)</span>` : null}
-    ${ms.map((m, i) => html`<div class="bk bk-hud bk-hudset" key=${i}>
+    ${ms.map((m, i) => html`<div class="bk bk-hud bk-hudset" key=${i} data-bk-at=${"menus/" + i}>
       <div class="bk-line">
         <${Field} sm width=${110} value=${m.name} maxLength=${24} onChange=${(name) => ed.renameMenu(i, name)} title="Its name: the blocks pick it by this" />
         <${Text} value=${m.title} max=${32} width=${220} onChange=${(v) => ed.set(["menus", i, "title"], v)} placeholder="CHOOSE YOUR EPISODE" title="Its title, over the list" />
@@ -2108,7 +2114,7 @@ export function Timers({ prog, ed }) {
   };
   return html`<div class="bk-vars">
     <span class="lbl" ...${tip(TIP.timers)}>Timers</span>
-    ${timers.map((t, i) => html`<span class="bk-varbox timer" key=${i}>
+    ${timers.map((t, i) => html`<span class="bk-varbox timer" key=${i} data-bk-at=${"timers/" + i}>
       <${Field} sm width=${320} value=${t.name} maxLength=${NAME_MAX} onChange=${(name) => ed.renameTimer(i, name)} title=${t.name || "Its name"} />
       <${TimerNow} name=${t.name} />
       <${X} title="Take this timer out" onClick=${() => ed.edit((d) => { d.timers.splice(i, 1); })} />
@@ -2225,12 +2231,12 @@ function OwnMedia({ prog, ed, s, folder }) {
   const file = (f) => html`<span class="small dim ellip bk-file" ...${tip(pathOf(f))}>${f}</span>`;
   return html`<div class="bk-vars bk-media">
     <span class="lbl" ...${tip(TIP.own)}>Its own clips and sounds</span>
-    ${clips.map((x, i) => html`<span class="bk-varbox bk-ownbox" key=${"c" + i}>
+    ${clips.map((x, i) => html`<span class="bk-varbox bk-ownbox" key=${"c" + i} data-bk-at=${"clips/" + i}>
       <span class="small muted">clip</span>${name("clips", i, x)}${file(x.file)}
       ${s._showClip ? html`<${Button} size="xs" kind="ghost" icon="play" onClick=${() => s._showClip(pathOf(x.file), x.name)}>Play<//>` : null}
       <${X} title="Take this clip out (its file stays in the folder)" onClick=${() => ed.edit((d) => { d.clips.splice(i, 1); })} />
     </span>`)}
-    ${sounds.map((x, i) => html`<span class="bk-varbox bk-ownbox" key=${"s" + i}>
+    ${sounds.map((x, i) => html`<span class="bk-varbox bk-ownbox" key=${"s" + i} data-bk-at=${"sounds/" + i}>
       <span class="small muted">sound</span>${name("sounds", i, x)}${file(x.file)}
       <${Select} sm value=${String(x.priority || 4)} options=${PRIORITIES.map(([value, label]) => ({ value, label }))} title=${TIP.priority}
         onChange=${(v) => ed.set(["sounds", i, "priority"], Number(v))} />
@@ -2241,7 +2247,7 @@ function OwnMedia({ prog, ed, s, folder }) {
       <span class="small muted">music</span>${file(prog.music)}<${PlayButton} path=${pathOf(prog.music)} />
       <${X} title="No music of its own (the game's plays on)" onClick=${() => ed.set(["music"], "")} />
     </span>` : null}
-    ${beds.map((x, i) => html`<span class="bk-varbox bk-ownbox" key=${"b" + i} ...${tip(TIP.bed)}>
+    ${beds.map((x, i) => html`<span class="bk-varbox bk-ownbox" key=${"b" + i} data-bk-at=${"beds/" + i} ...${tip(TIP.bed)}>
       <span class="small muted">music bed</span>${name("beds", i, x)}${file(x.file)}<${PlayButton} path=${pathOf(x.file)} />
       <${X} title="Take this music bed out (its file stays in the folder)" onClick=${() => ed.edit((d) => { d.beds.splice(i, 1); })} />
     </span>`)}
@@ -2266,6 +2272,7 @@ export function useModeProgram(c, place = "") {
   // the steps back and forward; key + when: the last change's box, to fold typing into one step
   const hist = useRef({ past: [], future: [], key: null, when: 0 });
   // PAD-2268: the scripts folded away. By an id that follows a script through edits, moves and undo; never in the program
+  const [mark, setMark] = useState({ seq: 0, keys: [] });   // PAD-2618
   const ids = useRef(new WeakMap());
   const idsOf = (p) => { if (!ids.current.has(p)) ids.current.set(p, newIds(p)); return ids.current.get(p); };
   const kept = (p) => foldIds(p, idsOf(p), foldsOf(place, c.slug));
@@ -2331,9 +2338,15 @@ export function useModeProgram(c, place = "") {
     const h = hist.current;
     const [from, to] = redo ? [h.future, h.past] : [h.past, h.future];
     if (!from.length) return;
-    to.push(progRef.current);
+    const was = progRef.current;
+    to.push(was);
     h.key = null;
     show(from.pop());
+    // PAD-2618: what it changed, in view and marked. The scripts it is in are opened; the page finds the rows (useBlockMarks)
+    const paths = changedPaths(was, progRef.current);
+    const opened = [...new Set(paths.filter((p) => p[0] === "scripts" && p.length > 2 && p[2] !== "hat").map((p) => p[1]))];
+    opened.forEach((si) => folds.set(si, true));
+    setMark((m) => ({ seq: m.seq + 1, keys: paths }));
   };
   const undoRef = useRef(undo);
   undoRef.current = undo;
@@ -2349,7 +2362,7 @@ export function useModeProgram(c, place = "") {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return { prog, edit, undo, saving, folds, reveal, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
+  return { prog, edit, undo, mark, saving, folds, reveal, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
 }
 
 // PAD-2570: a mode's editor over the whole window. The section holding it takes the class bk-full, so nothing in it is
@@ -2377,11 +2390,30 @@ export function FullButton({ full, onFull }) {
     onClick=${onFull}>${full ? "Leave full screen" : "Full screen"}<//>`;
 }
 
+// PAD-2618: what an Undo or Redo changed, as it is on the page: the block, else the smallest thing around it that is drawn
+// (the block it was in, its script's first line, its section).  On a view that doesn't draw it, nothing.
+const SECTION = { vars: "Variables", timers: "Timers", menus: "Menus", hud: "Its HUD", info: "Under its name", bar: "The bar", meters: "Meters",
+  clips: "Its own clips and sounds", sounds: "Its own clips and sounds", beds: "Its own clips and sounds", music: "Its own clips and sounds",
+  game_modes: "The game's modes", block_modes: "The game's modes", keep_rules: "The game's modes", layer: "My other modes",
+  inside: "My other modes", layer_priority: "My other modes", layer_pause: "My other modes", layer_takes_shots: "My other modes" };
+export function drawnAt(path, root = document) {
+  const one = (sel) => [...root.querySelectorAll(sel)].find((el) => el.getClientRects().length);
+  for (let n = path.length; n > 0; n--) {
+    const at = path.slice(0, n).join("/");
+    const el = one(`[data-bk-path="${at}"]`) || (n > 1 && one(`[data-bk-slot="${at}"]`)) || one(`[data-bk-at="${at}"]`)
+      || (n === 2 && path[0] === "scripts" && one(`[data-bk-path="${at}/hat"]`));
+    if (el) return el;
+  }
+  return (path[0] !== "scripts" && (one(`.bk-at-${path[0]}`) || one(`[data-bk-sec="${SECTION[path[0]] || "Settings"}"]`)))
+    || one('[data-bk-sec="Settings"]');
+}
+
 // Undo, Redo and the saved line: one for the mode, above whichever view is open. PAD-2570: with `c` its script goes to a
 // text file (`name` the file's), with `onFull` the editor takes the whole window.
 export function ProgramBar({ pg, saved = "Saved · Try it builds it in", c = null, name = "", full = false, onFull = null }) {
   const saveText = () => Promise.resolve(call(c.script_rpc || "modes.blocks_script", pg.prog))
     .then((r) => (r && r.text != null ? call("modes.blocks_save_text", r.text, name) : null));
+  useUndoMark(pg.mark, (paths) => paths.map((p) => drawnAt(p)).filter(Boolean));
   return html`<div class="bk-progbar row">
     <${Button} size="sm" kind="ghost" icon="undo" disabled=${!pg.canUndo} title=${TIP.undo} onClick=${() => pg.undo()}>Undo<//>
     <${Button} size="sm" kind="ghost" icon="redo" disabled=${!pg.canRedo} title=${TIP.redo} onClick=${() => pg.undo(true)}>Redo<//>
@@ -2391,7 +2423,7 @@ export function ProgramBar({ pg, saved = "Saved · Try it builds it in", c = nul
   </div>`;
 }
 
-const flash = (path) => setTimeout(() => showRow([path], "nearest"), 50);   // once the copy is drawn
+const flash = (path) => setTimeout(() => showRow([path]), 50);   // once the copy is drawn
 
 // What a view's blocks edit through: the program's paths, and the view's own pick (the stack a pressed palette
 // block goes to) and drop line. Every view that shows blocks makes its own.
@@ -2435,7 +2467,7 @@ export function useEd(pg, ch) {
         const el = document.querySelector(`[data-bk-path="scripts/${n}/hat"]`);
         if (el) el.closest(".bk-script").scrollIntoView({ block: "nearest", behavior: "smooth" });
       };
-      setTimeout(() => { showRow([["scripts", n, "hat"]], "nearest"); whole(); }, 50);   // once it is drawn
+      setTimeout(() => { showRow([["scripts", n, "hat"]]); whole(); }, 50);   // once it is drawn
       setTimeout(whole, 800);                                        // and once checked: a note at the top pushes it down
     },
     addToTarget: (blk) => { edit((d) => {
@@ -2551,33 +2583,33 @@ export function BlocksEditor({ s, c, pg }) {
   const n = (list) => (list || []).length || "";
   const settings = html`<div class="bk-settings row wrap">
         <label class="lbl" for="bk-name">Name</label>
-        <${Field} id="bk-name" sm width=${180} value=${prog.name || ""} maxLength=${40} onChange=${(t) => ed.set(["name"], t)} />
+        <${Field} id="bk-name" cls="bk-at-name" sm width=${180} value=${prog.name || ""} maxLength=${40} onChange=${(t) => ed.set(["name"], t)} />
         <span class="lbl" ...${tip(TIP.seconds)}>Runs for</span>
-        <${Num} value=${prog.seconds} width=${56} title=${TIP.seconds} onChange=${(v) => ed.set(["seconds"], v)} /><span class="small muted">seconds</span>
-        <${Check} checked=${prog.ends_on_drain !== false} label="ends when the ball drains" title=${TIP.drain} onChange=${(v) => ed.set(["ends_on_drain"], v)} />
-        <${Check} checked=${!!prog.screen} label="its own screen" title=${TIP.screen} onChange=${(v) => ed.set(["screen"], v)} />
-        ${prog.screen ? html`<${Select} sm value=${prog.screen_style || "panel"} title=${TIP.screenStyle} onChange=${(v) => ed.set(["screen_style"], v)}
+        <${Num} cls="bk-at-seconds" value=${prog.seconds} width=${56} title=${TIP.seconds} onChange=${(v) => ed.set(["seconds"], v)} /><span class="small muted">seconds</span>
+        <${Check} cls="bk-at-ends_on_drain" checked=${prog.ends_on_drain !== false} label="ends when the ball drains" title=${TIP.drain} onChange=${(v) => ed.set(["ends_on_drain"], v)} />
+        <${Check} cls="bk-at-screen" checked=${!!prog.screen} label="its own screen" title=${TIP.screen} onChange=${(v) => ed.set(["screen"], v)} />
+        ${prog.screen ? html`<${Select} cls="bk-at-screen_style" sm value=${prog.screen_style || "panel"} title=${TIP.screenStyle} onChange=${(v) => ed.set(["screen_style"], v)}
           options=${[{ value: "panel", label: "as a panel" }, { value: "words", label: "as words over the video" }]} />` : null}
         ${prog.screen && prog.screen_style === "words" && ed.ch.info_line !== false ? html`<${Button} size="xs" kind="ghost" title=${TIP.wordsPlace}
           onClick=${() => call("modes.lay_out_screen", c.slug)}>Place on the screen…<//>` : null}
-        <${Check} checked=${!!prog.wait_multiball} label="waits out a multiball" title=${TIP.wait} onChange=${(v) => ed.set(["wait_multiball"], v)} />
+        <${Check} cls="bk-at-wait_multiball" checked=${!!prog.wait_multiball} label="waits out a multiball" title=${TIP.wait} onChange=${(v) => ed.set(["wait_multiball"], v)} />
         <span class="lbl" ...${tip(TIP.displayPriority)}>Display priority</span>
-        <${Select} sm value=${String(prog.priority || 0)} title=${TIP.displayPriority} onChange=${(v) => ed.set(["priority"], Number(v))}
+        <${Select} cls="bk-at-priority" sm value=${String(prog.priority || 0)} title=${TIP.displayPriority} onChange=${(v) => ed.set(["priority"], Number(v))}
           options=${[...DISPLAY_PRIORITIES, ...(DISPLAY_PRIORITIES.some(([n]) => n === (prog.priority || 0)) ? [] : [[prog.priority, String(prog.priority)]])]
             .map(([value, label]) => ({ value: String(value),
               // PAD-375: a HUD keeps a priority of its own, so its words wait under the game's displays
               label: value === 0 && (prog.hud || {}).on ? "the HUD's (180)" : label }))} />
-        <${Check} checked=${!!(prog.hud || {}).on} label="its HUD" title=${TIP.hud} onChange=${(v) => ed.set(["hud", "on"], v)} />
-        ${ed.ch.status_bar || (prog.bar || {}).on ? html`<${Check} checked=${!!(prog.bar || {}).on} label="its name in the game's bar"
+        <${Check} cls="bk-at-hud" checked=${!!(prog.hud || {}).on} label="its HUD" title=${TIP.hud} onChange=${(v) => ed.set(["hud", "on"], v)} />
+        ${ed.ch.status_bar || (prog.bar || {}).on ? html`<${Check} cls="bk-at-bar" checked=${!!(prog.bar || {}).on} label="its name in the game's bar"
           title=${ed.ch.status_bar ? TIP.bar : TIP.barOff} onChange=${(v) => ed.set(["bar", "on"], v)} />
           ${(prog.bar || {}).on ? html`<input type="color" class="bk-color" value=${(prog.bar || {}).color || "#00c040"}
             onInput=${(e) => ed.set(["bar", "color"], e.target.value)} ...${tip("The bar's color")} />
             <${Select} sm value=${(prog.bar || {}).fill === "value" ? "value" : "clock"} title=${TIP.barFill}
               onChange=${(v) => ed.edit((d) => { d.bar = barFill(d.bar, v, d.scripts); })}
               options=${[{ value: "clock", label: "its clock along it" }, { value: "value", label: "filling as shots are made" }]} />` : null}` : null}
-        <${Check} checked=${!!(prog.info || {}).on} label="a line under its name" title=${ed.ch.info_line === false ? TIP.infoOff : TIP.info}
+        <${Check} cls="bk-at-info" checked=${!!(prog.info || {}).on} label="a line under its name" title=${ed.ch.info_line === false ? TIP.infoOff : TIP.info}
           onChange=${(v) => ed.set(["info", "on"], v)} />
-        <${Check} checked=${(prog.meters || []).length > 0} label="meters" title=${ed.ch.info_line === false ? TIP.metersOff : TIP.meters}
+        <${Check} cls="bk-at-meters" checked=${(prog.meters || []).length > 0} label="meters" title=${ed.ch.info_line === false ? TIP.metersOff : TIP.meters}
           onChange=${(v) => ed.edit((d) => { d.meters = v ? [{ label: "ENERGY", color: "#20b0ff", value: null, max: { k: "num", v: 100 }, numbers: false }] : []; })} />
       </div>`;
   const sections = [

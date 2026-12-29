@@ -185,8 +185,9 @@ def test_the_presets_move_the_games_timers_and_leave_the_system_ones(monkeypatch
                   "AD_PLANET_X_HURRY_UP_TIMER"):
             assert got[n] == ("x", pct)
     assert HC.DIFF_TIMER_PCT[0] > 100 > HC.DIFF_TIMER_PCT[4]           # Very Easy longer, Extra Hard shorter
-    # the handicap levels are as they were: no timers
-    assert not any(n.endswith("_TIMER") for lv in HC.levels_from(fx).values() for n, *_r in lv)
+    # PAD-2655: a handicap level moves the same timers by its own percentage, and never on top of the preset's
+    for level, changes in HC.levels_from(fx).items():
+        assert {n for _name, _i, op, n, _lo, _hi in changes if op == "x" and _name.endswith("_TIMER")} == {100 + 10 * level}
     # the dialog steps a wide row by the game's own step
     row = next(r for r in HC.diff_grid(fx) if r["name"] == "AD_KING_OF_THE_MONSTERS_TIME_ATTACK_TIMER")
     assert row["step"] == 15 and row["cells"][0]["default"] == "x1.25"
@@ -222,3 +223,17 @@ def test_the_runtime_holds_as_many_changes_as_the_app_writes():
     src = _src()
     assert int(re.search(r"#define HAND_CHANGES (\d+)", src).group(1)) == HC.MAX_CHANGES
     assert int(re.search(r"static char raw\[(\d+)\];\s+/\* six levels", src).group(1)) >= 10 * HC.MAX_CHANGES * 24
+
+
+def test_no_coil_or_magnet_time_is_a_play_timer():
+    """PAD-2655: a level or a game difficulty never changes how long a coil or a magnet is powered."""
+    from pinball_decryptor.plugins.stern import handicap as HC
+    for name, lo, hi in (("AD_LEFT_RAMP_DIVERTER_DRAW_TIME", 32, 200), ("AD_CENTER_DROP_BANK_RESET_TIME", 32, 128),
+                         ("AD_MAGNET_GRAB_DRAW_TIME", 10, 400), ("AD_GODZILLA_MAGNET_RELEASE_EXTRA_HOLD_TIME", 0, 5000),
+                         ("AD_JEDI_MAGNET_PULSE_TIME", 8, 128), ("AD_DROP_TARGET_TRIP_TIME", 32, 128),
+                         ("AD_RIGHT_EJECT_KICK_TIME", 8, 64), ("AD_WELL_WALKER_COIL_DRAW_TIME", 16, 128),
+                         ("AD_RAMP_MAGNET_DIVERTER_HOLD_TIME", 500, 2000), ("AD_PRISON_DOORS_DRAW_TIME", 16, 128)):
+        assert not HC.is_timer(name, lo, hi), name
+    for name in ("AD_LEFT_EJECT_BALL_SAVE_TIMER", "AD_BATTLE_VS_GIGAN_TIMER", "AD_ELECTRIC_MAGIC_BALL_SAVE_TIME",
+                 "AD_PLAYFIELD_X_TIME", "AD_FLIP_LOCK_TIMER"):
+        assert HC.is_timer(name, 0, 60), name

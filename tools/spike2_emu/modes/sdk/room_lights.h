@@ -20,6 +20,9 @@
  * NEVER HOLDS THE GAME: one non-blocking socket per light, one step a tick, no name lookups, no threads.
  * A jackpot during a jackpot's flash is part of it, so a light never flashes more than twice a second.
  *
+ * room, a line by itself (PAD-2616; the app adds it for a game in the emulator, never on a card): say each moment in the
+ * log as "room: <moment>", with lights or none, so the app's drawn room follows the very decisions the lights do.
+ *
  * The host defines RL_FMT (an snprintf), RL_SAY (a log line) and RL_ERRNO(), and has socket, connect, send, read, close
  * and feed_parse_url, feed_ipv4, feed_status, str_starts, number before it. No libc of its own. */
 #ifndef PAD_ROOM_LIGHTS_H
@@ -66,11 +69,14 @@ struct rl_light {
 
 static struct {
     unsigned n;
+    int room;                                   /* PAD-2616: the moments are said in the log */
     int playing, mb, shot;
     unsigned shot_seq;
     unsigned long shot_ms, base_ms;
     struct rl_light l[RL_LIGHTS];
 } rl;
+#define RL_ANY (rl.n || rl.room)                /* somebody wants the moments */
+#define RL_ROOM(what) do { if (rl.room) RL_SAY("room: " what); } while (0)
 
 /* ---- reading a light's JSON ---- */
 /* past one JSON value, or 0 when it is cut short */
@@ -225,6 +231,13 @@ static unsigned rl_body(const struct rl_light *l, const char *b, char *out, unsi
 }
 
 /* ---- scorefeed.cfg ---- */
+/* the room line: 1 when this is it */
+static int rl_room_line(const char *p)
+{
+    if (!str_starts(p, "room") || (p[4] && p[4] != '\n' && p[4] != '\r')) return 0;
+    return rl.room = 1;
+}
+
 /* a `light ` or `look ` line (raw: the line's start, cut at its end here; it stays where it is): 0, or what is wrong */
 static const char *rl_line(char *raw)
 {
@@ -278,6 +291,7 @@ static void rl_game(unsigned long now)                  /* a game starts (or one
     rl.playing = 1;
     rl.mb = rl.shot = 0;
     rl.base_ms = now;
+    RL_ROOM("playing");
     for (i = 0; i < RL_LIGHTS; i++) {
         struct rl_light *l = &rl.l[i];
         if (!l->used || l->touched) continue;           /* still as the last game left it: what was kept holds */
@@ -293,6 +307,7 @@ static void rl_over(unsigned long now)
     if (!rl.playing) return;
     rl.playing = rl.mb = rl.shot = 0;
     rl.base_ms = now;
+    RL_ROOM("over");
     for (i = 0; i < RL_LIGHTS; i++) {
         struct rl_light *l = &rl.l[i];
         l->over_ms = now;
@@ -309,6 +324,8 @@ static void rl_multiball(int on, unsigned long now)
     if (!rl.playing || rl.mb == on) return;
     rl.mb = on;
     rl.base_ms = now;
+    if (on) RL_ROOM("multiball on");
+    else RL_ROOM("multiball off");
 }
 
 static void rl_shot(int look, unsigned long now)        /* RL_JP or RL_TILT */
@@ -317,6 +334,8 @@ static void rl_shot(int look, unsigned long now)        /* RL_JP or RL_TILT */
     rl.shot = look;
     rl.shot_seq++;
     rl.shot_ms = now;
+    if (look == RL_JP) RL_ROOM("jackpot");
+    else RL_ROOM("tilt");
 }
 
 /* what the light should show now */

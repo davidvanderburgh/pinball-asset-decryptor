@@ -53,7 +53,7 @@ and [Multi-boot cards](multi-boot.md).
   Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
   Attract, Video Modes, Network, Play Statistics, Service Menu, Play
-  Options, Start Menu, Expression Lights, Visual Pinball
+  Options, Start Menu, Speaker lights, Visual Pinball
 - **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
@@ -268,7 +268,7 @@ per scene.
   Profile, Themes, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
   Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
-  Expression Lights, Visual Pinball
+  Hot rails, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
@@ -394,7 +394,7 @@ write the update again, or install the official update.
   Text, Color Profile, Themes, Retheme Map, Write, Mod Pack, Partition
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
-  Menu, Expression Lights, Visual Pinball
+  Menu, Backbox lights, Visual Pinball
 - **Inside the tabs:** Apply Delta, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
@@ -424,7 +424,7 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
   Attract, Video Modes, Network, Play Statistics, Service Menu, Play
-  Options, Start Menu, Expression Lights, Visual Pinball
+  Options, Start Menu, Backboard lights, Visual Pinball
 - **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
@@ -461,8 +461,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Test
   Card, Modes, Attract, Video Modes, Play Options, Network, Play Statistics,
   Plugins, Service Menu, Start Menu, Expression Lights, Visual Pinball
-- **Inside the tabs:** Direct SD, Flash, Save card as image,
-  Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image, Save machine
+  logs, Auto-transcribe, Music ID
 
 Stern publishes Spike 2 and Spike 3 updates under the same `.spk.zip` name;
 the app tells them apart by what is inside. A Spike 2 package is not
@@ -580,7 +580,7 @@ then work much as they do on Spike 2.
   Emulate, Multi-boot, Modes, Video Modes, Network, Service Menu, Play
   Options, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
-  Auto-transcribe, Music ID
+  Save machine logs, Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card
   decodes in seconds, one WAV per sound. An unlisted title still extracts.

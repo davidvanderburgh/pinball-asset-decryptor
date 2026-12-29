@@ -834,3 +834,8 @@ text show_lit            170 175 176 181 182
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks dance_floor
 text drop_dance_floor 1 32/29/aee0cc33 33/29/ade8539d 20DanceFloorDropTarget dance floor drop target
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 1
+text pop_bumpers 0x2=Pop bumper

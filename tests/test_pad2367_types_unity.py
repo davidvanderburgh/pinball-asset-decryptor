@@ -36,6 +36,7 @@ public static class Files { public static int[] Box(string s) { return s.Split('
     public static void Board(PadRuntime r, CMode m, List<KeyValuePair<string, int[]>> p) { Console.WriteLine("PICTURE " + (p == null ? "off" : p[0].Key)); } }
 public static class PadVideo { public static bool Any() { return false; } }
 public static class Coop { public static bool Up = false; }
+public static class Boards { public static string Hold(string mode) { return null; } }      // PAD-2629: no weekly challenge
 public static class PadAttract { public static bool Up = false; public static void Drop(string why) { } }
 public static class PadLevels { public static bool PrOn; public static int PrEn = 1, PrSave = 5, PrQuit = 10;
     public static string SettingsPath(string d) { return Path.Combine(d, "settings.txt"); } }

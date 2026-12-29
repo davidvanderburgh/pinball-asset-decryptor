@@ -833,7 +833,7 @@ public static class Glue {
     }
     static void AcSend(byte[] cmd) {
         byte[] c = cmd;
-        if (PadAccess.Cvd != 0 && cmd != null && cmd.Length >= 7 && cmd[0] == 0x3C) {
+        if (PadAccess.On && cmd != null && cmd.Length >= 7 && cmd[0] == 0x3C) {
             int k = cmd[1];
             if (k == 0x3E && cmd[2] == 0xFB) {
                 for (int i = 4, led = cmd[3] * 20; i + 2 < cmd.Length; i += 3, led++) c = AcAt(cmd, c, i, led);

@@ -85,7 +85,22 @@ def remap_to(rgb, to):
     return out
 
 
+# ---- the makers with a title.cfg (PAD-2635): ``lamp_colours = red ff8800, blue 00ff40`` ------------------------------
+
+def title_text(on, picks):
+    """title.cfg's ``lamp_colours`` value: the changed colours; ``on`` for a tick with none yet, ``off, ...`` keeps the
+    picks of an unticked one, "" is none of it."""
+    got = ", ".join("%s %s" % (k, v[1:]) for k, v in clean(picks).items())
+    return got or "on" if on else "off, " + got if got else ""
+
+
+def title_map(MJ, value):
+    """``(on, picks)`` of title.cfg's ``lamp_colours`` *value*, read by the makers' own reader *MJ*."""
+    bad, on, got = MJ.parse_lamp_colours(value)
+    return (False, {}) if bad else (on, clean({k: "#%06x" % c for k, c in got.items()}))
+
+
 def offered(mfr):
-    """Whether *mfr*'s current platform can show the project's own lamp colours."""
-    # parity: Spike 2 first; the other makers with recolourable inserts follow in the parity ticket of PAD-2609
-    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2"
+    """Whether *mfr*'s current platform can show the project's own lamp colours: where it recolours for color blind."""
+    from . import accessibility
+    return accessibility.offered(mfr)

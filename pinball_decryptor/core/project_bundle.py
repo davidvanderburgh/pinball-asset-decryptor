@@ -512,7 +512,7 @@ def privacy_problems(bundle_dir, words=None):
 SETTINGS_CARRY = frozenset({
     "service_menu", "coop_play", "handicap", "difficulty", "colour_blind", "lamp_colours", "spoken_scores", "captions", "caption_look", "prolonged_comp", "game_history", "quiet_hours",
     "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
-    "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
+    "online_coop", "score_feed", "duel", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
     "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written",
     # Simon (2026-12-21, the save audit: "Standard missing settings"): the features added since 5 Dec
     "mode_select", "practice_save", "practice_idle", "battle", "battle_idle", "insider", "own_clips",
@@ -535,7 +535,7 @@ _READ_BACK = "an Extract reads it back off the card itself"
 SETTINGS_LEFT = {
     **dict.fromkeys((
         "audio", "video", "image", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "audio_cut",
-        "audio_cut_rels", "audio_trim", "grow_keep_whole", "video_trim", "video_no_conversion", "video_best_quality",
+        "audio_cut_rels", "audio_unused", "audio_trim", "grow_keep_whole", "video_trim", "video_no_conversion", "video_best_quality",
         "video_own_sound", "video_own_sound_slots", "video_sound_links", "video_own_sound_done",
         "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "image_keep_size", "image_place_own",
         "image_sharpen", "video_sharpen",

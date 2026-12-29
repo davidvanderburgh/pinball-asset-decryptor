@@ -44,6 +44,9 @@
 #ifndef S1_SCOREFEED     /* PAD-2575: 1 when each game's scores go out of a USB serial adapter (s1_scorefeed.h) */
 #define S1_SCOREFEED 0
 #endif
+#ifndef S1_REC           /* PAD-2689: 1 when the program has what the card recorder needs (s1_rec.h) */
+#define S1_REC 0
+#endif
 #ifndef S1_FEED_INITIALS /* PAD-2645: 1 when the players are asked for their initials first (s1_initials.h) */
 #define S1_FEED_INITIALS 0
 #endif
@@ -96,8 +99,12 @@ void __aeabi_memclr8(void *d, unsigned n) { memset(d, 0, n); }
 #define DIR "padvm/"
 
 /* ---- the log ---- */
+#include "s1_rec.h"              /* PAD-2689: where it goes on a real card */
 static void say(const char *s)
 {
+#if S1_REC
+    if (s1_where() > 0) { rec_say(s); if (!rec_watching) rec_flush(1); return; }
+#endif
     int fd = g_open(DIR "padvm.log", O_WRONLY | O_CREAT | O_APPEND, 0666), n = 0;
     while (s[n]) n++;
     if (fd >= 0) { g_write(fd, s, (unsigned)n); g_write(fd, "\n", 1); g_close(fd); }
@@ -467,6 +474,9 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
 int pad_panel_write(int fd, const void *buf, unsigned n)
 {
     static uint8_t sh[VMD_W * VMD_H], out[4096];
+#if S1_REC
+    rec_panel(buf, n);
+#endif
     if (n < 2048 || n > sizeof out) return g_write(fd, buf, n);
     int page = s1r_page(sh);
 #if S1_FEED_INITIALS
@@ -491,6 +501,9 @@ static void hand_on(unsigned char node, const unsigned char *b, const unsigned c
 void pad_update_inputs(unsigned char node, const unsigned char *b)
 {
     unsigned char copy[8];
+#if S1_REC
+    rec_reads++;
+#endif
     if (node < 16) {
         for (int k = 0; k < 3; k++)
             if (SW_BTN[k].node == node) {
@@ -535,7 +548,7 @@ void pad_game_start(void)
 {
     in_game = 1;
     s1h_starts++;
-    SAY("%s: a game starts", S1_SLUG);
+    NOW("%s: a game starts", S1_SLUG);
     s1r_event(EV_GAME_START);                            /* before the game's own: it starts ball 1 inside */
     g_game_start();
 }
@@ -543,7 +556,10 @@ void pad_game_start(void)
 void pad_game_end(void)
 {
     in_game = 0;
-    SAY("%s: the game is over", S1_SLUG);
+#if S1_REC
+    rec_beats(120000);
+#endif
+    NOW("%s: the game is over", S1_SLUG);
     if (playing) end_why = 3;
     s1r_event(EV_GAME_END);
 #if S1_SCOREFEED
@@ -554,8 +570,30 @@ void pad_game_end(void)
     feed_game_end();
 #endif
 #endif
+    NOW("%s: the game's own end of game starts", S1_SLUG);
     g_game_end();
 }
+
+#if S1_REC && S1_TEST_MENU
+/* the operator's menu opening and closing (PAD-2689): marked, and what the panel shows meanwhile is in the beats. The
+ * newer programs hand the opening a menu entry, the older ones nothing: passed on as it came */
+#if S1_TEST_MENU == 2
+extern unsigned g_test_start(unsigned entry) __asm__("_Z24sys_test_start_test_modet");
+#else
+extern unsigned g_test_start(unsigned entry) __asm__("_Z24sys_test_start_test_modev");
+#endif
+extern unsigned g_test_finish(void) __asm__("_Z25sys_test_finish_test_modev");
+unsigned pad_test_start(unsigned entry)
+{
+    unsigned r;
+    NOW("the service menu is asked for");
+    r = g_test_start(entry);
+    rec_beats(60000);
+    NOW("the service menu's start is done");
+    return r;
+}
+unsigned pad_test_finish(void) { NOW("the service menu closes"); return g_test_finish(); }
+#endif
 
 /* the game's auto-plunger deciding to launch the ball in the lane: kept back while a play is asked for or runs, handed
  * back to the game when it ends */

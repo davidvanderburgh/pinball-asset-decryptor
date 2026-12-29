@@ -10,9 +10,12 @@ computer only. This one answers other devices, so it has these routes and nothin
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
     POST /p/power                          a machine's smart plug on or off           (key)
     POST /p/names                          who plays: up to four names                (key)
+    GET  /p/players                        the Players list, read when /p/state's number for it changes (key)
+    POST /p/player                         {id, level | name | remove}: change one    (key)
     POST /p/photo                          a player's photo for a high score         (key)
     POST /p/photo/skip                     no photo for that one                     (key)
     POST /scores                           where a machine's score feed posts        (no key: it can't send one)
+    GET  /names?game=<title>               who plays next, for a machine between games      (no key: the same)
     GET  /names/voice/<rev>/<player>       a player's spoken name, for the machine    (no key: the same)
     GET  /champions?game=..&scores=..      the photos a machine shows in attract     (no key: the same)
     GET  /champions/<id>/<W>x<H>.<kind>    one of them, drawn for its screen         (no key: the same)
@@ -34,7 +37,7 @@ comes back in a header, so it is in no address, log or history of a router.
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
-``names_for(address, game)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
+``names_for(address, game, plain, levels)``, ``players_list()``, ``change_player(id, what, value)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
 ``champion_picture(id, w, h, kind)``, ``photo_taken(offer, jpeg, initials)``, ``photo_skipped(offer)``."""
 
 import hmac
@@ -97,7 +100,10 @@ PAGE_TEXT = (
     "Power", "On", "Off", "Plug not answering", "Switching on…", "Switching off…", "Goes on {}", "Goes off {}",
     "Goes off when the game is over", "It could not be switched.",
     "Player names", "Save the names", "Clear", "Saved.", "The names could not be saved.",
-    "The machine shows and says each name when that player's turn starts.",
+    "The machine shows and says each name when that player's turn starts.", "Tap a saved name to add it.",
+    "Players", "Each player's handicap goes to the machine with their name. + makes it easier, - makes it harder.",
+    "New names are kept here.", "No handicap", "{} easier", "{} harder", "Easier", "Harder", "Rename", "Remove", "New name",
+    "Remove {} from the list?", "The player could not be changed.",
     "New high score", "Take a photo", "Take another", "Use this photo", "No photo", "Your initials", "Sending the photo…",
     "Sent. The machine shows it between games.", "The photo could not be sent.", "That photo could not be opened.",
     "The machine shows your photo beside your score between games. It stays on your home network.",
@@ -112,13 +118,13 @@ NIGHT_TEXT = (
 ) + MOMENT_TEXT
 #: everything static/live says
 LIVE_TEXT = (
-    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores",
+    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores", "New champion",
     "No scores yet. They show here once a machine sends its first game to this computer.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
 )
 LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html"}
 _CSS = "text/css; charset=utf-8"
-LIVE_FILES = {"live.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS}
+LIVE_FILES = {"live.js": _JS, "moments.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS}
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "
@@ -228,9 +234,9 @@ class ScoreBoard:
         self._lock = threading.Lock()
         self._games = {}                                    # the machine's address -> its game
 
-    def take(self, source, doc, names=(), asked=False):
+    def take(self, source, doc, names=(), asked=False, levels=False):
         """One post from the machine at *source*. False when it is not a score feed's. *names*: who plays there now, for
-        a machine that does not send them itself; *asked*: it takes names."""
+        a machine that does not send them itself; *asked*: it takes names, and with *levels* the handicaps that come with them."""
         if not isinstance(doc, dict) or doc.get("source") != "PAD score feed":
             return False
         scores, event = _scores(doc.get("scores")), doc.get("event")
@@ -243,10 +249,12 @@ class ScoreBoard:
                 while len(self._games) >= self.MOST_MACHINES:
                     del self._games[min(self._games, key=lambda a: self._games[a]["at"])]
                 self._games[source] = dict(game="", number=None, playing=False, players=0, player=0, ball=0,
-                                           scores=[], modes=[], last=[], at=0.0, names=[], last_names=[], takes=False,
+                                           scores=[], modes=[], last=[], at=0.0, names=[], last_names=[], takes=False, levels=False,
                                            ended=None, live=False)
             g = self._games[source]
             g["takes"] = g["takes"] or asked
+            if asked:
+                g["levels"] = levels
             who = _names(doc.get("names")) or list(names)
             g["at"] = self._clock()
             g["game"] = _words(doc.get("game")) or g["game"]
@@ -319,7 +327,7 @@ class ScoreBoard:
                 "ball": g["ball"] if playing else 0,
                 "scores": [str(v) for v in (g["scores"][:g["players"] or 8] if playing else [])],
                 "modes": list(g["modes"]) if playing else [], "last": [str(v) for v in g["last"]],
-                "names": list(g["names"] if playing else g["last_names"]), "source": source, "takes": g["takes"],
+                "names": list(g["names"] if playing else g["last_names"]), "source": source, "takes": g["takes"], "levels": g["levels"],
                 "silent": int(silent)}
 
 
@@ -630,6 +638,8 @@ class _Handler(BaseHTTPRequestHandler):
         phone, league, live = hub.phone_on(), hub.league_on(), hub.live_on()
         if url.path.startswith(player_names.VOICE_PATH):
             return self._voice(url.path)
+        if url.path == player_names.PATH:
+            return self._names(url)
         if url.path.startswith(champion_photos.PATH):
             return self._champions(url) if phone or url.path == champion_photos.PATH and hub.alerts_on() else self._answer(404)
         if url.path == "/" and (phone or league or live):
@@ -648,13 +658,15 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(200, _file("phone.css"), "text/css; charset=utf-8")
         if url.path.startswith("/p/") and url.path[len("/p/"):] in SHARED:
             return self._shared(url.path[len("/p/"):])
-        if url.path not in ("/p/state", "/p/screen"):
+        if url.path not in ("/p/state", "/p/players", "/p/screen"):
             return self._answer(404)
         if not self._keyed():
             return self._answer(403)
         self.server.phone_seen(self.client_address[0])
         if url.path == "/p/state":
             return self._json(hub.state())
+        if url.path == "/p/players":
+            return self._json(hub.players_list())
         return self._frame(parse_qs(url.query))
 
     do_HEAD = do_GET
@@ -728,6 +740,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(204)
         return self._answer(200, jpeg, "image/jpeg", [("X-Frame", str(seq))])
 
+    def _names(self, url):
+        """Who plays next, for a machine between games (PAD-2655): the names and handicaps its game start would be told."""
+        game = _words((parse_qs(url.query).get("game") or [""])[0])
+        told = self.server.hub.names_for(self.client_address[0], game, self.headers.get(player_names.HEADER) == player_names.PLAIN,
+                                         self.headers.get(player_names.LEVELS_HEADER) is not None)
+        return self._json(told) if told else self._answer(204)
+
     def do_POST(self):                                      # noqa: N802
         if not self._allowed():
             return self._answer(403)
@@ -737,8 +756,9 @@ class _Handler(BaseHTTPRequestHandler):
             if doc is None:
                 return None
             source, wants = self.client_address[0], self.headers.get(player_names.HEADER)
-            told = self.server.hub.names_for(source, _words(doc.get("game")), wants == player_names.PLAIN)
-            if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None):
+            levels = self.headers.get(player_names.LEVELS_HEADER) is not None
+            told = self.server.hub.names_for(source, _words(doc.get("game")), wants == player_names.PLAIN, levels)
+            if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None, levels):
                 return self._answer(400)
             self.server.hub.score_posted(source, doc)
             self.server.news.tell()
@@ -752,7 +772,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return None
             told = self.server.hub.chat_asked(self.client_address[0], doc) if self.server.hub.chat_on() else {"id": 0, "state": "off"}
             return self._json(told) if told is not None else self._answer(400)
-        if path not in ("/p/names", "/p/power", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
+        if path not in ("/p/names", "/p/player", "/p/power", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
             return self._refuse(404)
         if not self._keyed():
             return self._refuse(403)
@@ -780,6 +800,13 @@ class _Handler(BaseHTTPRequestHandler):
                     isinstance(n, str) for n in names):
                 return self._answer(400)
             return self._json({"ok": True, "names": self.server.hub.type_names(names)})
+        if path == "/p/player":
+            what = [k for k in ("level", "name", "remove") if k in doc]
+            if not isinstance(doc.get("id"), str) or len(what) != 1 or type(doc[what[0]]) is not {
+                    "level": int, "name": str, "remove": bool}[what[0]] or doc[what[0]] is False:
+                return self._answer(400)
+            reason = self.server.hub.change_player(doc["id"], what[0], doc[what[0]])
+            return self._json({"ok": not reason, "reason": reason})
         if path == "/p/photo/skip":
             self.server.hub.photo_skipped(str(doc.get("offer") or ""))
             return self._json({"ok": True})

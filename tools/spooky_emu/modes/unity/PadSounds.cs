@@ -70,7 +70,10 @@ public static class PadSounds {
     static readonly List<string> recent = new List<string>();
     static readonly HashSet<string> said = new HashSet<string>();
     static readonly HashSet<AudioClip> ours = new HashSet<AudioClip>();
-    class Seen { public AudioClip Clip; public bool Playing, Changed; public float Time, OrigVol, SetVol; }
+    class Seen {
+        public AudioClip Clip, Ours; public bool Playing, Changed; public float Time, OrigVol, SetVol;
+        public string Name = "", File = ""; public int In = 1;        // PAD-2639: Ours plays for this clip of the game's
+    }
     static readonly Dictionary<AudioSource, Seen> seen = new Dictionary<AudioSource, Seen>();
     static List<AudioSource> sources = new List<AudioSource>();
     static float scanAt = -1f, attractAt = -100f;
@@ -264,7 +267,7 @@ public static class PadSounds {
             if (said.Add(Mode + "\t" + key)) Loader.Log("sounds: " + key + " plays the game's own (music mode " + Mode + ")");
             return;
         }
-        int db = loud ? Loud[Mode] : 0;
+        int db = loud ? Loud[Mode] : 0, mode = Mode;
         Files.Clip(rt, FileOf(file), got => {
             if (got == null) return;
             ours.Add(got);
@@ -280,9 +283,20 @@ public static class PadSounds {
                 src.volume = s.SetVol; s.Changed = true;
             }
             s.Clip = got; s.Playing = true; s.Time = 0f;
+            s.Ours = got; s.Name = name; s.File = file; s.In = mode;
             Loader.Log("sounds: " + key + " -> " + file + " (music mode " + Mode + ")" + (song ? " jukebox song" : "") +
                 (db != 0 ? " at " + Db(db) : ""));
         });
+    }
+
+    // PAD-2639: what the light shows go by: the game's clip whose place one of ours has on src (null: src plays the
+    // game's own), our file's name and the music mode it was picked in
+    public static string StandsFor(AudioSource src, out string file, out int mode) {
+        Seen s;
+        file = ""; mode = 1;
+        if (!Any || !seen.TryGetValue(src, out s) || s.Ours == null || src.clip != s.Ours) return null;
+        file = s.File; mode = s.In;
+        return s.Name;
     }
 
     // what the game sound plays now: null = its own.  Music mode m's own lines first, then the jukebox, then turns.

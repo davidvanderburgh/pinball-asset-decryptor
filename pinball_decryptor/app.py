@@ -3906,32 +3906,40 @@ class App:
         self.pipeline = testcard_grow.GrowPipeline(address, log_cb, phase_cb, progress_cb, done_cb)
         threading.Thread(target=self.pipeline.run, daemon=True, name="pad-grow").start()
 
-    def _start_read_card(self, device_path, image_path):
+    def _start_read_card(self, device_path, image_path, logs=False):
         """Save a whole card into a raw image file (the inverse of a flash).
 
         The card + destination were collected and checked by the read-card
         dialog (``webui/tabs/extract.py``); this runs the read
         through the normal status area.  It reports as an *extract*: it reads
         a card into a file, so the Extract button is the run's Cancel and the
-        Extract phase row carries its steps."""
+        Extract phase row carries its steps.
+
+        *logs* (PAD-2689): only the machine's own logs, into the zip
+        *image_path*."""
+        from .core.pipeline_base import CardLogsPipeline
         mfr = self._current_mfr
-        if mfr is None or not mfr.capabilities.read_card_image:
+        if mfr is None or not (mfr.capabilities.card_logs if logs
+                               else mfr.capabilities.read_card_image):
             return
 
         self._save_settings()
         self._active_mode = "extract"
         self._read_card_active = True
+        self._read_card_logs = logs
         # A raw-device read — the same proof that macOS Full Disk Access works
         # as a Direct-SD run, so a success dismisses that banner too.
         self._current_run_is_direct_ssd = True
         self._cancel_requested = False
         self.window.show_chained_phases(
-            getattr(mfr, "read_card_phases", ()))
+            CardLogsPipeline.PHASES if logs
+            else getattr(mfr, "read_card_phases", ()))
         self.window.set_running(True, mode="extract")
         self.window.reset_steps(mode="extract")
 
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
-        self.pipeline = mfr.make_read_card_pipeline(
+        make = CardLogsPipeline if logs else mfr.make_read_card_pipeline
+        self.pipeline = make(
             device_path, image_path, log_cb, phase_cb, progress_cb, done_cb)
         self._wire_pipeline(self.pipeline)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
@@ -8275,7 +8283,8 @@ class App:
                     time.strftime("Completed at %I:%M %p").replace(" 0", " "))
                 self.window.set_progress(1, 1, mode="extract")
                 self.window.append_log(summary, "success")
-                messagebox.showinfo("Card image saved", summary)
+                messagebox.showinfo("Machine logs saved" if self._read_card_logs
+                                    else "Card image saved", summary)
             else:
                 self.window.set_status("Failed")
                 messagebox.showerror("Card Read Failed", summary)
@@ -9066,7 +9075,19 @@ class App:
             try:
                 if staged_update_ok(dest, installer):
                     reused = True
-                else:
+                elif (installer.get("kind") in ("appimage", "macos-dmg")
+                        and installer.get("delta")):
+                    # PAD-2652: the same on a Mac and Linux
+                    ok, staged, note = self._make_update_from_changes(
+                        bg, _post)
+                    if ok:
+                        _post(self._background_update_ready, bg, False,
+                              staged, None, note)
+                        return
+                    if bg["cancel"].is_set():
+                        return
+                    _post(self._background_update_downloading, bg, note)
+                if not reused:
                     download_installer(
                         installer["url"], dest,
                         expected_sha256=installer.get("sha256"),
@@ -9240,6 +9261,68 @@ class App:
             time.time() - started)
         return stage_dir, note
 
+    def _make_update_from_changes(self, bg, post):
+        """Worker thread (PAD-2652): make *bg*'s version from the copy that
+        is running plus the parts that changed.  Linux: the new AppImage,
+        where the whole download would have put it.  Mac: the new app beside
+        this one, ready for the swap.  Returns ``(True, staged app or None,
+        what it took)`` or ``(False, None, why not)``; the caller then
+        downloads it whole."""
+        from . import __version__
+        from .core import update_delta_bundle as udb
+        from .core import updater
+        version, installer = bg["version"], bg["installer"]
+        cancel = bg["cancel"].is_set
+        whole = int(installer.get("size") or 0)
+        started = time.time()
+        last = [-5]
+
+        def _progress(done, total):
+            pct = min(100, int(done * 100 / total)) if total else 0
+            if pct >= last[0] + 5:         # the banner redraws every 5 %
+                last[0] = pct
+                post(self._background_update_progress, bg, pct)
+        try:
+            if installer["kind"] == "appimage":
+                current = os.environ.get("APPIMAGE")
+                if not current:
+                    return False, None, "this copy is not an AppImage"
+                new, old, lists = udb.fetch_lists(
+                    installer, version, __version__, udb.APPIMAGE)
+                staged = None
+                took = udb.build_appimage(
+                    new, old, current, installer["url"], bg["path"],
+                    sha256=installer.get("sha256"), cancel_cb=cancel,
+                    progress_cb=_progress)
+            else:
+                bundle = updater.macos_app_bundle()
+                if not bundle:
+                    return False, None, "this copy is not an installed app"
+                parent = os.path.dirname(bundle)
+                if not os.access(parent, os.W_OK):
+                    return False, None, "%s is not writable by you" % parent
+                new, old, lists = udb.fetch_lists(
+                    installer, version, __version__, udb.APP)
+                staged = updater.macos_staged_path(bundle)
+                took = udb.build_app(new, old, bundle, staged,
+                                     whole_size=whole, cancel_cb=cancel,
+                                     progress_cb=_progress)
+                err = updater.macos_signature_error(staged, bundle)
+                if err:
+                    shutil.rmtree(staged, ignore_errors=True)
+                    return False, None, "its signature is not valid: " + err
+        except InterruptedError:
+            raise
+        except udb.DeltaUnavailable as e:
+            return False, None, str(e)
+        except Exception as e:                              # noqa: BLE001
+            return False, None, f"{type(e).__name__}: {e}"
+        note = "%.1f MB fetched%s, ready in %.0f s" % (
+            (took["fetched_bytes"] + lists) / 1e6,
+            " instead of %.0f MB" % (whole / 1e6) if whole else "",
+            time.time() - started)
+        return True, staged, note
+
     def _background_update_downloading(self, bg, why):
         """The changed-files route gave up (PAD-1519), possibly after its
         banner had moved on to Installing: say why, and show the installer's
@@ -9247,9 +9330,11 @@ class App:
         if getattr(self, "_bg_update", None) is not bg:
             return
         bg["stage"], bg["pct"] = "downloading", None
+        what = ("its installer" if bg["how"] == "windows"
+                else "the whole app")
         self.window.append_log(
             f"v{bg['version']} can't be made from the changed files alone "
-            f"({why}) - downloading its installer instead.", "info")
+            f"({why}) - downloading {what} instead.", "info")
         self._show_background_update(bg)
 
     def _background_update_installing(self, bg):

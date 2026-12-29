@@ -66,11 +66,15 @@ DESC_READ = 0x400
 IMAGE_REV = 1
 
 Layout = collections.namedtuple(
-    "Layout", "moves offsets region region_at region_len md_off size saved gone")
+    "Layout", "moves offsets region region_at region_len md_off size saved gone windows",
+    defaults=({},))
 """A planned compaction.  ``moves`` ``[(src, dst, n)]`` copy the kept bytes in order;
 ``offsets`` ``{record: new body offset}`` for every record; ``region`` ``[(dst, src, n)]``
 the windows of the records that came out (``gone``); ``md_off`` where the directory goes,
-``size`` the new file's length with it, ``saved`` how much shorter that is."""
+``size`` the new file's length with it, ``saved`` how much shorter that is.  ``windows``
+``{record: [(rel, n)]}`` are the ones the region holds: with it a layout can be handed to a
+later compaction of the same file as its *already* (PAD-2685), which cannot read them off a
+file whose dropped records lie over the ones that stay."""
 
 
 class CompactError(RuntimeError):
@@ -113,7 +117,8 @@ def _up(x, phase):
     return x + ((phase - x) % ALIGN)
 
 
-def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), cut=None):
+def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), cut=None,
+                already=None):
     """The :class:`Layout` that drops the bodies of *dead* records.
 
     *records* ``{record: (body offset, body bytes)}`` is every record of the directory at
@@ -123,7 +128,9 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), 
     *pinned* offsets (the play tables' descriptors) moves by a multiple of
     :data:`DESC_ALIGN`.  PAD-1890: *cut*, when given, is where a fragment table moved to the
     file's end starts (:func:`moved_table`): it and all after it are left out, to go back on
-    after the new end (:func:`moved_table_writes`)."""
+    after the new end (:func:`moved_table_writes`).  PAD-2685: *already* is the
+    :class:`Layout` an earlier compaction of this same build made: the records it took out
+    have only their windows, in its region, which this one's region takes over."""
     pinned = sorted(int(o) for o in pinned)
 
     def holds(a, b):
@@ -138,9 +145,15 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), 
         gone[r] = (off, size)
     if not gone:
         raise CompactError("no record's body can come out")
-    drops = _merge([(off + MARGIN, off + size - MARGIN) for off, size in gone.values()]
+    came_out = dict(gone)
+    if already is not None:
+        windows = {**windows, **already.windows}
+        gone.update((r, records[r]) for r in already.windows)
+    drops = _merge([(off + MARGIN, off + size - MARGIN) for off, size in came_out.values()]
                    + [(md_off, md_off + tail_len)]
-                   + ([(int(cut), file_size)] if cut is not None else []))
+                   + ([(int(cut), file_size)] if cut is not None else [])
+                   + ([(already.region_at, already.region_at + already.region_len)]
+                      if already is not None else []))
     keeps, at = [], 0
     for a, b in drops:
         if a > at:
@@ -170,17 +183,25 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), 
     placed, offsets, region = [], {}, []
     starts = []
 
-    def free(a, b):
+    def past(a, b):
+        """How far *a* has to move to clear a placed window in the way of [a, b): 0, free."""
         i = bisect.bisect_right(starts, a)
         if i and placed[i - 1][1] + WINDOW_GAP > a:
-            return False
-        return not (i < len(placed) and placed[i][0] < b + WINDOW_GAP)
+            return placed[i - 1][1] + WINDOW_GAP - a
+        if i < len(placed) and placed[i][0] < b + WINDOW_GAP:
+            return placed[i][1] + WINDOW_GAP - a
+        return 0
 
     for r in sorted(gone, key=lambda r: -(max(rel + n for rel, n in windows[r]) - first[r])):
         off, _size = gone[r]
         p = _up(region_at - first[r], off % ALIGN)
-        while not all(free(p + rel, p + rel + n) for rel, n in windows[r]):
-            p += ALIGN
+        # (every offset short of clearing the window in the way runs into it too, so this
+        # finds the offset a search in steps of ALIGN does, with hundreds of records fast)
+        while True:
+            step = max(past(p + rel, p + rel + n) for rel, n in windows[r])
+            if not step:
+                break
+            p += -(-step // ALIGN) * ALIGN
         offsets[r] = p
         for rel, n in windows[r]:
             i = bisect.bisect_left(starts, p + rel)
@@ -192,11 +213,14 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), 
     moves = moves[:break_at] + [(a, d + shift, n) for a, d, n in moves[break_at:]]
     data_end = max([d + n for _a, d, n in moves] + [region_at + region_len])
 
+    srcs = [a for a, _d, _n in moves]
+
     def new_of(off):
-        for a, d, n in moves:
-            if a <= off < a + n:
-                return d + (off - a)
-        return None
+        i = bisect.bisect_right(srcs, off) - 1
+        if i < 0:
+            return None
+        a, d, n = moves[i]
+        return d + (off - a) if off < a + n else None
 
     for r, (off, _size) in records.items():
         if r in offsets:
@@ -209,7 +233,7 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), 
     md = _up(max(data_end, body_end - tail_len), 0)
     size = md + tail_len
     return Layout(moves, offsets, sorted(region), region_at, region_len, md, size,
-                  file_size - size, frozenset(gone))
+                  file_size - size, frozenset(gone), {r: list(windows[r]) for r in gone})
 
 
 def moved_table(path, head):
@@ -301,7 +325,7 @@ def write_layout(src_path, dst_path, layout, tail_writes, chunk=8 << 20):
 
 
 #: What may differ between a record's derived row before and after: where its body is.
-_MOVES = ("body_off", "_rawobj")
+MOVES = ("body_off", "_rawobj")
 
 
 def rows_differ(before, after, layout):
@@ -315,7 +339,7 @@ def rows_differ(before, after, layout):
     for i, r in sorted(b.items()):
         q = a[i]
         for k in set(r) | set(q):
-            if k in _MOVES:
+            if k in MOVES:
                 continue
             if r.get(k) != q.get(k):
                 bad.append((i, k, r.get(k), q.get(k)))
@@ -335,7 +359,7 @@ def _side_workers():
 
 
 def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8,
-            written=None, known=None):
+            written=None, known=None, already=None, rows_out=None):
     """Compact *src_path* (a finished ``image.bin``) into *dst_path* without the bodies of
     the *dead* records, and check it.  Returns ``(layout, firmware)``.
 
@@ -356,7 +380,11 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
     the input: its rows (:func:`known_rows`) and the file offsets the derive reads.  The
     output is then laid out and written from it while the input is derived, and kept only
     when that derive says the same of every body and every check holds; otherwise all of it
-    is done again from the input's own derive.  Every check is made either way."""
+    is done again from the input's own derive.  Every check is made either way.
+
+    PAD-2685: *already* is the :class:`Layout` this build's earlier compaction of the same
+    file made (:func:`plan_layout`), and *rows_out* a list to put the output's derived rows
+    in."""
     from concurrent.futures import ThreadPoolExecutor
 
     from .spike2 import masterdir as MD
@@ -373,7 +401,7 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
                 # (leaving the block waits for what is still running, so no file is left
                 # open)
                 return _compact(fw_path, src_path, dst_path, dead, log, firmware_for,
-                                samples, written, pool, head, k)
+                                samples, written, pool, head, k, already, rows_out)
         except Exception as e:                                  # noqa: BLE001
             if k is None:
                 raise
@@ -403,31 +431,33 @@ def _sorted_offsets(reads):
     return np.sort(reads)
 
 
-def _bodies(by, d, dead, md_off, file_size):
+def _bodies(by, d, dead, md_off, file_size, already=()):
     """``(records, dead)``: ``{record: (body offset, body bytes)}`` of directory *d* with the
-    derive's rows *by*, and the numbers of the *dead* records whose body is their own."""
+    derive's rows *by*, and the numbers of the *dead* records whose body is their own.  The records of *already*
+    have no body any more (PAD-2685): they lie over the others, and are none of them."""
     from .spike2.emulator import frame_bytes
     if any(isinstance(k, bytes) for k in dead):
         dead = {i for i, r in by.items() if bytes(r.get("findkey") or b"") in dead}
-    ends = sorted(int(d.body_off(i)) for i in range(d.count)) + [md_off]
+    ends = sorted(int(d.body_off(i)) for i in range(d.count) if i not in already) + [md_off]
     records = {}
     for i in range(d.count):
         off = int(d.body_off(i))
         size = frame_bytes(by[i]) * int(by[i]["length"])
         nxt = ends[bisect.bisect_right(ends, off)] if off < ends[-1] else file_size
-        if off < md_off:
+        if off < md_off and i not in already:
             size = min(size, nxt - off)
         records[i] = (off, size)
-    spans = sorted(records.values())
+    spans = sorted(v for i, v in records.items() if i not in already)
     for (a, n), (b, _m) in zip(spans, spans[1:]):
         if a + n > b and (a, n) != (b, _m):
             raise CompactError(
                 "two records' bodies overlap (offsets %d and %d): this image.bin "
                 "was laid out by an earlier build" % (a, b))
     # (a body another record shares stays: PAD-880 drops only a body of its own)
-    dead = {r for r in dead if r in records and not any(
-        j != r and records[j][0] < records[r][0] + records[r][1]
-        and records[r][0] < records[j][0] + records[j][1] for j in records)}
+    # (and two that overlap are the same span: the check above)
+    holders = collections.Counter(spans)
+    dead = {r for r in dead if r in records and r not in already
+            and (holders[records[r]] == 1 or not records[r][1])}
     return records, dead
 
 
@@ -442,7 +472,7 @@ def _picked(by, records, dead, gone, samples):
 
 
 def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, written, pool,
-             head, known):
+             head, known, already=None, rows_out=None):
     """One try of :func:`compact`.  (A job of *pool* waits only for jobs handed in before
     it, so one worker is enough.)"""
     import numpy as np
@@ -453,6 +483,7 @@ def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, writ
 
     md_off, count = MD.header_geometry(head)
     file_size = os.path.getsize(src_path)
+    gone_before = frozenset(already.windows) if already is not None else frozenset()
     opened = []             # every emulator that outlives its job
 
     def booted():
@@ -497,7 +528,7 @@ def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, writ
             if int(d.body_off(i)) != int(by[i]["body_off"]):
                 raise CompactError("record %d: the directory says %d, the derive %d"
                                    % (i, d.body_off(i), by[i]["body_off"]))
-        return (by,) + _bodies(by, d, dead, md_off, file_size)
+        return (by,) + _bodies(by, d, dead, md_off, file_size, gone_before)
 
     try:
         keys, d, slots, vf2 = opening.result()
@@ -506,7 +537,7 @@ def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, writ
             reads = deriving.result()[2]
         else:
             by, reads = known
-            records, gone = _bodies(by, d, dead, md_off, file_size)
+            records, gone = _bodies(by, d, dead, md_off, file_size, gone_before)
         if not gone:
             raise CompactError("every body that could come out shares its bytes")
         reads = _sorted_offsets(reads)
@@ -516,7 +547,7 @@ def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, writ
         moved = moved_table(src_path, head)
         layout = plan_layout(file_size, md_off, MD.tail_len(count), records, gone,
                              windows, pinned=set(slots.values()),
-                             cut=moved[0] if moved else None)
+                             cut=moved[0] if moved else None, already=already)
         pick = _picked(by, records, gone, layout.gone, samples)
         recs = bytearray(d.records)
         for i, off in layout.offsets.items():
@@ -575,6 +606,8 @@ def _compact(fw_path, src_path, dst_path, dead, log, firmware_for, samples, writ
         for emu in opened:
             emu.close()
     seqs = check_sequences(src_path, dst_path, layout, fields, tables, fw_out)
+    if rows_out is not None:
+        rows_out[:] = rows2
     log("image.bin without the bodies nothing plays: %d record(s) checked by a full derive, "
         "%d sound(s) decoded the same, %d sound id(s) resolved to the same descriptor and "
         "%d song sequence table(s) found where they moved."

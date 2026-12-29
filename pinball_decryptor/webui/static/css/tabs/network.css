@@ -385,20 +385,80 @@ html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rl-back, .rl-none { grid-column: 2 / -1; }
 html.bp-760 .rl-look { grid-template-columns: 1fr 7.6rem 34px 4rem; padding: 8px 0; }
 html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
+/* PAD-2616: the drawn room, a dark display in both themes */
+.rl-room { display: flex; flex-direction: column; gap: 6px; }
+.rl-room-view { background: #08070a; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); max-width: 880px; }
+.rl-room-view canvas { display: block; width: 100%; }
+.rl-room-cap { min-height: 1.4em; }
+.rl-room-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rl-room-says { margin: 0; }
+.rl-see { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 3px; }
+.rl-see:hover, .rl-see:focus-visible { color: var(--accent); }
 
 /* PAD-2466: the photos of the high scores */
 .champ-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow-y: auto; }
 .champ-list li { display: flex; align-items: center; gap: 12px; }
 .champ-list img, .champ-none { width: 56px; height: 56px; border-radius: 6px; flex: none; background: var(--line); }
 .champ-text { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.pl-face { display: grid; place-items: center; font-size: 20px; font-weight: 700; color: var(--ink-2); }
+.pl-level { display: flex; align-items: center; gap: 6px; }
+.pl-now { display: grid; justify-items: center; width: 76px; font-variant-numeric: tabular-nums; }
+.pl-list li { display: grid; grid-template-columns: 56px 1fr auto; gap: 6px 12px; padding-bottom: 8px; }
+.pl-list li + li { border-top: 1px solid var(--line); padding-top: 8px; }
+.pl-list img, .pl-list .pl-face { grid-row: span 2; }
+.pl-more { grid-column: 2 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.pl-suggest { flex: 1; display: flex; align-items: center; gap: 8px; }
+.pl-add .field { width: 220px; }
 .champ-points { font-variant-numeric: tabular-nums; }
 
 /* PAD-2555: Twitch chat: the vote going on, the ticks for what chat can pick */
-.tw-head { display: flex; align-items: baseline; gap: 12px; font-size: 16px; }
-.tw-left { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tw-head { display: flex; align-items: center; gap: 12px; font-size: 16px; min-height: 52px; }
+.tw-head b { min-width: 0; overflow-wrap: anywhere; }
+/* PAD-2619: the time left */
+.tw-ring { position: relative; flex: none; width: 52px; height: 52px; display: grid; place-items: center; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.tw-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.tw-ring circle { fill: none; stroke: var(--line); stroke-width: 5; }
+.tw-ring .arc { stroke: var(--accent); stroke-dasharray: 100 100; transition: stroke var(--dur-slow) var(--ease-out); }
+.tw-ring.soon { color: var(--err); }
+.tw-ring.soon .arc { stroke: var(--err); }
 .tw-opts, .tw-last { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.tw-opts li { display: grid; grid-template-columns: 1.6em minmax(8rem, 1.2fr) 1fr 3em; align-items: center; gap: 10px; }
+.tw-opts { gap: 2px; }
+.tw-opts li { display: grid; grid-template-columns: 1.2em minmax(7rem, 1.4fr) minmax(2.5rem, 1fr) 2.2em 4.8rem; align-items: center; gap: 10px;
+  padding: 5px 8px; border-radius: 6px; border: 1px solid transparent; }
 .tw-opts li.win { font-weight: 700; }
+/* PAD-2619: who leads: a box that slides to the row; level choices have a broken line each; the draw's light */
+.tw-board { position: relative; }
+.tw-opts { position: static; }
+.tw-opts li > * { position: relative; }
+.tw-mark { position: absolute; left: 0; right: 0; top: 0; box-sizing: border-box; border-radius: 6px; background: var(--accent-soft);
+  border: 1px solid var(--accent-line); opacity: 0;
+  transition: transform var(--dur-slow) var(--ease-out), height var(--dur-slow) var(--ease-out), opacity var(--dur) var(--ease-out); }
+.tw-mark.on { opacity: 1; }
+.tw-opts li.level { border: 1px dashed var(--accent-line); }
+.tw-opts li.hop { background: var(--accent); border: 1px solid var(--accent); color: var(--accent-ink); }
+.tw-opts li.hop .tw-bar i { background: var(--accent-ink); }
+.tw-say { font-size: 12px; font-weight: 600; color: var(--accent); }
+.tw-opts li.hop .tw-say { color: inherit; }
+/* PAD-2619: the winner's moment, over the page; what is under it can still be clicked */
+.tw-moment-at { position: absolute; width: 0; height: 0; }
+.tw-moment { position: fixed; z-index: 40; display: grid; place-items: center; pointer-events: none; overflow: hidden;
+  background: color-mix(in srgb, var(--bg) 78%, transparent); animation: tw-in var(--dur-slow) var(--ease-out) backwards;
+  transition: opacity var(--dur-slow) var(--ease-in); }
+.tw-moment.out { opacity: 0; }
+.tw-moment-in { box-sizing: border-box; width: min(94%, 880px); max-height: 100%; padding: 18px 20px; border-radius: 12px; background: var(--panel);
+  border: 1px solid var(--accent-line); box-shadow: var(--shadow); display: grid; justify-items: center; gap: 10px; text-align: center;
+  animation: tw-up var(--dur-slow) var(--ease-out) backwards; }
+.tw-moment-in .btn { pointer-events: auto; margin-top: 6px; }
+.tw-moment-in p { margin: 0; }
+.tw-moment-top { font-size: 20px; font-weight: 600; }
+.tw-dmd { width: 100%; height: 112px; border-radius: 8px; }
+.tw-moment-name { font-size: 30px; overflow-wrap: anywhere; }
+.tw-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tw-moment-n { font-size: 18px; font-weight: 600; }
+@keyframes tw-in { from { opacity: 0; } }
+@keyframes tw-up { from { opacity: 0; transform: scale(.92); } }
 .tw-no { font-weight: 700; }
 .tw-n { text-align: right; font-variant-numeric: tabular-nums; }
 .tw-bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }

@@ -1427,3 +1427,9 @@ value start_menu_secs_at     500   # its seconds, sp+336+164 at the menu's frame
 site  start_menu_signal        0x004bd16c 0xe92d4070 0xe24dd008
 value start_menu_signal_id     50
 data  start_menu_signal_arg    0x006dc860
+
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x002ed374 0xe92d4038 0xe1a05001
+site pop_set              0x002ed3a8 0xe92d4038 0xe1a04001
+value pop_rows 1
+text pop_bumpers 0x2=Pop bumper

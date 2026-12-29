@@ -97,6 +97,13 @@ HELP_CONTENT = {
          "- Back a stock card up before modding it.\n"
          "- Save a card before and after a change on the machine, then diff the two on "
          "the Compare tab."),
+        ("Save machine logs",
+         "**Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine keeps "
+         "on its SD card into one small zip. It is on the **Select card** tab, under "
+         "**From SD card**. Nothing on the card is changed.\n\n"
+         "- Use it when a machine freezes or restarts, and attach the zip to a problem "
+         "report.\n"
+         "- Do it before you flash the card again. Flashing erases the logs."),
         ("Multi-boot cards",
          "On a card with a boot menu, Extract and Build work on the **first** game. A "
          "notice says so and lists the games; a Build copies the others and the menu "
@@ -423,6 +430,18 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds sounds by what "
+         "they are: type *explosion*, *bell* or *electric guitar*. Sounds whose "
+         "name or comment matches come first, then the clearest matches.\n\n"
+         "The first time, PAD downloads a search model (about 160 MB) and listens "
+         "to every sound once. That takes a few minutes, and you can keep working. "
+         "What it learned is kept in the project folder, so next time it is ready "
+         "at once and only new sounds are listened to. Everything stays on your "
+         "computer. It searches the sounds the game came with, not your "
+         "replacements.\n\n"
+         "Right-click a sound and pick **Find sounds like this one** to list the "
+         "50 nearest to it. **Clear** shows every sound again."),
         ("See it in the game",
          "Right-click a sound > **See it in the game** starts the emulator and plays it "
          "in a running game. No card is built.\n\n"
@@ -440,6 +459,9 @@ HELP_CONTENT = {
          "original** puts the card's own sound back in a slot already changed.\n"
          "- **Clear replacements…** (the ⋯ More menu at the top) drops every pick "
          "on this tab. Sort by the Replacement column to see your picks together.\n"
+         "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+         "or repeat your last changes: picks, clears, and a sound's loudness, EQ and "
+         "length. The list scrolls to the sound that changed and marks it.\n"
          "- A cleared slot that a build or Emulate Start already wrote gets the "
          "card's own file back too, so list, build and emulator agree. Your own "
          "files are never touched.\n"
@@ -593,6 +615,10 @@ HELP_CONTENT = {
          "log names each one and the SD card size that would keep them whole.\n\n"
          "> SD card size on the Write tab (Windows and Linux) builds for a bigger "
          "card and gives the games partition more room."),
+        ("Leaving sounds out of the game",
+         "To make room for your own audio (Stern Spike 2), right-click a stock "
+         "sound and pick **Leave out of the game**. The game plays nothing in its "
+         "place, and your project folder keeps the sound."),
         ("How much audio fits", [
             "The limits for longer sounds, music modes and sounds in turn or at random "
             "(Stern Spike 2).",
@@ -700,15 +726,19 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
+            "piece of music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
             "- On the keyboard, K keeps, D drops and A shows another.\n"
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
+            "lists every line with a word you type.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
-            "them all back.\n"
-            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "the clips back. The window has a button that takes back the songs and lines.\n"
+            "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
+            "- A whole movie takes 10 to 20 minutes for the clips, and about 7 for the callouts. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",
@@ -766,7 +796,8 @@ HELP_CONTENT = {
          "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back, "
          "or make again, your last changes one at a time: a pick, a clear, Replace from "
          "folder, a clip's own conversion, length, colors or random clips, and the boxes "
-         "over the list. They last until the app closes or another project opens.\n"
+         "over the list. The list scrolls to the clip that changed and marks it. They last "
+         "until the app closes or another project opens.\n"
          "- Sort by **Replacement** to put every pick together.\n"
          "- A slot a build, or Start on the Emulate tab, already wrote gets the card's "
          "own file put back, so the list, the next build and the emulator agree. Your "
@@ -1436,6 +1467,9 @@ HELP_CONTENT = {
             "(a file saved again counts), color correction on or not. It says how "
             "many before it clears.\n"
             "- **One animation:** its scene group's right-click menu.\n"
+            "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+            "or repeat your last changes: picks, clears, Keep size and the color switches. "
+            "The list scrolls to the picture that changed and marks it.\n"
             "- **One slot:** right-click it to drop a pick not built yet, or revert a "
             "file already changed.\n\n"
             "A slot a build (or Emulate's Start) already wrote gets the card's own "
@@ -1658,6 +1692,10 @@ HELP_CONTENT = {
          "yet.\n"
          "- **Scene:** the game program or one scene file, each with its line count.\n"
          "- Both are remembered with the project, so you come back to the same view."),
+        ("Undo and redo",
+         "**Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back or "
+         "repeat your last changes to the words. The list scrolls to the line that "
+         "changed and marks it."),
         ("Naming a scene",
          "Spike 2 scene folders have meaningless hash names. Right-click a row, then "
          "**Name this scene…** to give it your own. It shows in the Name column, the "
@@ -1995,6 +2033,10 @@ HELP_CONTENT = {
             "click the drawn buttons too.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
+            "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
+            "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
+            "decide. The levels need a Stern Spike 2 or Spike 3 card written with **Handicap per player** ticked.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2019,7 +2061,8 @@ HELP_CONTENT = {
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
-            "**Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and "
+            "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
+            "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "and Pedretti machines can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -2111,7 +2154,8 @@ HELP_CONTENT = {
             "- The start menu offers only the week's mode. It changes on Monday, by the machine's clock.\n"
             "- Each week has its own scores. The attract screens show the week's leader and last week's winner. "
             "Some games have no screen for that. They show last week's winner on the start menu, when the name fits.\n"
-            "- It works on Stern Spike 2 games.",
+            "- It does not work on AC/DC Remastered, Alice Cooper or Spooky's older games (Domino's, Jetsons, "
+            "Rob Zombie).",
             "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
@@ -2450,6 +2494,17 @@ HELP_CONTENT = {
             "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
+        ("Duel: two machines race the same game (Stern Spike 2)", [
+            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
+            "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
+            "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
+            "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
+            "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
+            "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
+            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "network must let its devices talk to each other: many guest networks do not.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),
@@ -2459,6 +2514,7 @@ HELP_CONTENT = {
             "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
             "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
             "the emulator. An edit to the project makes the next read start the game again.",
+            "A Spike 3 game hides some rows until they are needed. The app says so when you pick one of those.",
             "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
             "again.",
         ]),
@@ -2478,8 +2534,8 @@ HELP_CONTENT = {
             "the game ends.\n\n"
             "- **0** is the game's own settings, as the operator set them.\n"
             "- A level reads the game's own settings easier or harder for that player only: a longer or "
-            "shorter ball save, and the game's difficulty settings (how hard its modes and multiballs "
-            "are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
+            "shorter ball save, more or less time in its modes, and the game's difficulty settings (how hard "
+            "its modes and multiballs are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
             "easier with a longer ball save, +2 adds an easier heat ray and Building Multiball, +3 easier "
             "tanks, bridge, powerline and jets as well; -1 to -3 the same the other way, and -3 has no "
             "ball save.\n"
@@ -2492,7 +2548,8 @@ HELP_CONTENT = {
             "are up.\n"
             "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Special Settings, "
             "or at the end of Standard Adjustments), Off to start with: set it to **On** to play with "
-            "handicaps. Off: no player is asked and the game plays as it always has. When a card has more "
+            "handicaps picked on the machine. Off: no player is asked. Names from the phone page's Players list "
+            "bring their own level either way. When a card has more "
             "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
             "**MORE SETTINGS** and the row under it becomes HANDICAP (the card keeps each one's value). A "
             "game that cannot give even those has handicaps always on.\n"
@@ -2643,6 +2700,9 @@ HELP_CONTENT = {
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
          "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
+         "- **Top and bottom apart** (Spike 3 games) gives the small top speakers and the big bottom ones steps of "
+         "their own. With **Left and right apart** ticked too, all four speakers have their own row. The bottom starts "
+         "with a copy of the top's steps.\n"
          "- A lane with no steps leaves those lights to the game. After the last step the game's own lights "
          "come back, unless **Start again when its steps are over** is ticked.\n"
          "- **Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into "
@@ -2671,6 +2731,26 @@ HELP_CONTENT = {
          "them at their full brightness, like its other patterns.\n"
          "- The other games keep no shows of their own the app can read: their cabinet lights are lit by the "
          "game as it goes."),
+        ("Change single lights",                                    # PAD-2683
+         "A pattern is a list of frames with a color for every light: each light down the blades and each light "
+         "around the speakers. Stern Spike 2 and Spike 3.\n\n"
+         "- **Edit its lights**, on one of the game's own shows, makes a copy that is yours and opens it light by "
+         "light. The game's own show stays as it is.\n"
+         "- **Turn into frames**, on a step of your show, does the same for that step.\n"
+         "- **New show**, **Blank pattern, light by light** starts with every light off.\n"
+         "- Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set "
+         "color** paints them and **Make dark** turns them off.\n"
+         "- **Copy** and **Paste** put a stretch at another time or on other lights. **Insert time** and **Remove "
+         "time** move everything after them.\n"
+         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom.\n"
+         "- **Save** keeps your changes. A pattern several shows play changes in all of them."),
+        ("Use a part of a show again",
+         "**Save this part as a pattern**, on one of the game's own shows or on a recording, keeps the part between "
+         "two times. It goes under **Patterns** in the list.\n\n"
+         "- Any show can play it: set a step's pattern to **A pattern of yours or a recording** and pick it.\n"
+         "- **Repeat until the step ends** plays a short pattern over and over. Off by default.\n"
+         "- **Save to file…** saves a pattern for another project. On another game it plays on that cabinet's "
+         "lights."),
         ("Make it from the song",
          "**Make it from the song** listens to the song and makes the show for you: it finds the beat and the "
          "bars, and the song's quiet, building and loud parts. Every step starts on a bar line, every pattern "
@@ -2690,6 +2770,8 @@ HELP_CONTENT = {
          "give it to the agent. There is nothing to paste back.\n"
          "- Paste the AI's whole answer into the last box. **Replace this show** puts its steps in this show. **Add "
          "as a new show** keeps this one and makes another for the same song.\n"
+         "- The AI can also set the color of single lights. Example: \"In the intro, light the left blade one light "
+         "at a time from the bottom up.\" The app keeps those as patterns you can edit.\n"
          "- The app can't tell which part of a song is the chorus. Write its times for the best result.\n"
          "- If the answer has a mistake, the app lists it. **Copy the problems** gives you a text to paste back to "
          "the AI."),
@@ -2702,8 +2784,13 @@ HELP_CONTENT = {
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
         ("Jersey Jack, Spooky, Pinball Brothers and Barrels of Fun",
-         "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
-         "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
+         "The page makes shows for these games' cabinet and backbox lights too, under each maker's own words "
+         "for them:\n\n"
+         "- **Hot rails** on Jersey Jack games.\n"
+         "- **Backboard lights** on Spooky games.\n"
+         "- **Speaker lights** on Barrels of Fun games.\n"
+         "- **Backbox lights** on Pinball Brothers games.\n\n"
+         "The shows are kept with the "
          "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
     ],
     "Write": [
@@ -5933,7 +6020,7 @@ def _lamp_colors_help():
     """Play Options' Lamp colors: it names the modes only while the mode maker is on, as the intro does."""
     from ..core import preview
     return [
-        "**Lamp colors** changes the colors of the playfield inserts on Stern Spike 2 games. Pick a color "
+        "**Lamp colors** changes the colors of the playfield inserts. Pick a color "
         "for each of the game's nine, then Write. The playfield picture shows the result first.\n\n"
         "- A color between two of the game's is blended from your two picks.\n"
         "- An insert that can't show every color stays as it is%s."
@@ -5977,6 +6064,27 @@ def _own_modes_help(points="", more="", jjp=False):
     out.append("Each changed mode is a **.stock** file in the mode folder. Try it and Build take them along, with or "
                "without modes of your own.")
     return ("Changing the game's own modes", out)
+
+
+def _sentence_help(blocks=True, form=False, does="multiballs, words on screen and light shows"):
+    """PAD-2630: New mode's box that takes a sentence, on the makers' own Modes tabs."""
+    out = ["In **New mode%s**, type what the mode should do and press **Write it**. You get a normal mode, ready to "
+           "change by hand." % (" > Blocks" if blocks and not form else "")]
+    say = ["- Say what starts it, what scores, how much and for how long: \"%s\". English only."
+           % ("a 30 second hurry-up on the left ramp worth 5 million" if blocks
+              else "30 seconds, the left ramp scores 5 million")]
+    if blocks:
+        say.append("- %s can do points, hurry-ups, shots in order, ball saves, extra time, %s, where the game has them."
+                   % ("A Blocks mode" if form else "It", does))
+    if form:
+        say.append("- %s can do points for each shot, points that grow, a number of hits that ends it with a bonus, and "
+                   "a ball save where the game has one. It can't do hurry-ups, shots in order or multiballs."
+                   % ("A mode made with the form" if blocks else "It"))
+    say += ["- If a part cannot be done, it says which part and makes nothing. Change the sentence and try again.",
+            "- Check the mode before you build it.",
+            "- The first time, it downloads the writer (about 4 GB, once). After that it works without the internet, and "
+            "your words never leave this PC. It needs 8 GB of memory."]
+    return ("A mode from a sentence", out + ["\n".join(say)])
 
 
 #: PAD-2495: a mode written in the game's own language (webui/modes_code.py)
@@ -6030,6 +6138,7 @@ JJP_MODES_HELP = [
         "**Every mode of this game** holds defaults for all of them (the fonts, the "
         "colours, where the panel sits).",
     ]),
+    _sentence_help(),
     _own_modes_help(jjp=True),
     ("Hearing the sounds", [
         "Extract the game once (the Extract tab) and point **Hear sounds from** at "
@@ -6143,6 +6252,7 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The player gets that number: the game does not multiply it again. Awards come out in whole tens."),
     MODES_MORE_HELP,
     ("Trying and building", [
@@ -6206,6 +6316,7 @@ def _proc_modes_help(key):
             "is no panel: the mode plays and scores without one.",
             "**Check** runs after every change and lists anything the game would not take.",
         ]),
+        _sentence_help(form=key == "dp"),
         _own_modes_help(),
         ("Difficulty and handicap", [
             "A `difficulty =` line in the folder's **title.cfg** makes every mode's time longer or shorter. The "
@@ -6260,6 +6371,7 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The game's own multipliers still apply."),
     MODES_MORE_HELP,
     ("Trying and installing", [
@@ -6304,6 +6416,7 @@ SPOOKY_MODES_HELP = [
         "points, as for its own awards.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The game's own multipliers still apply. Domino's pays a fixed number as it is.",
                     more="Domino's, Rob Zombie and Jetsons can change the points only."),
     ("Starts, lamps, balls, coils and your own files", [
@@ -6382,6 +6495,7 @@ S1_MODES_HELP = [
         "out, and **Check** says why when a mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Trying and installing", [
         "**Try it** starts the card in the Emulate Spike 1 tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
@@ -6416,6 +6530,7 @@ CGC_MODES_HELP = [
         "mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Trying them", [
         "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
         "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
@@ -6453,6 +6568,7 @@ PEDRETTI_MODES_HELP = [
         "**Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Putting them on the machine", [
         "The Write tab puts your modes into the update it builds. Install that update from a USB drive.",
         "**Try it** runs Tales of the Arabian Nights in the emulator. The emulator can't run Funhouse 2.0.",
@@ -6597,6 +6713,18 @@ GENERAL_CONTENT = [
      "game's official card image in **Original clips from** and they are read from "
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
+    ("Print the apron cards",
+     "**Project menu > Apron cards…** makes the two printed cards beside the flippers.\n\n"
+     "- **Left card**: the rules. Your custom modes are filled in, each with how to start it. Add lines of your own, "
+     "and untick a mode to leave it off.\n"
+     "- **Right card**: free play or your price, and the scores to beat. **Fill in starting scores** reads the "
+     "scores the game starts with.\n"
+     "- **Background**: a picture from the project, a file, one from **Make a picture…**, or a plain color.\n"
+     "- **Card size**: filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure "
+     "a card from your machine and type its size.\n\n"
+     "Text that does not fit is made smaller. If it still does not fit, the window names what was left out.\n\n"
+     "**Save as PDF…** puts both cards on one sheet with cut marks. Print it at 100% (actual size), then measure the "
+     "ruler on the sheet: it should be 50 mm. The cards are saved with the project and go into its mod pack."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game: "
      "pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"

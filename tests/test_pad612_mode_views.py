@@ -183,7 +183,7 @@ def test_every_view_edits_one_program_with_one_history(tmp_path):
                                               encoding="utf-8")
     shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "colsort.js"),
                 tmp_path / "core" / "colsort.js")         # PAD-2269
-    for name in ("blockmotion.js", "motion.js", "shotpath.js"):               # PAD-2349
+    for name in ("blockmotion.js", "motion.js", "shotpath.js", "undomark.js"):               # PAD-2349
         shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", name), tmp_path / "core" / name)
     (tmp_path / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")

@@ -1703,6 +1703,13 @@ the framework's own set(index, on) for each, which the node board's kickback rul
 the game's power; each is put back as the game had it when the mode ends. Sword of Rage's "kickback" is its own rule's,
 not the framework's, and stays the game's.
 
+**Pop bumpers (PAD-2682).** The node board fires a pop bumper from its own switch, so a mode cannot change one hit; it
+changes the rule the board fires by. `pm_pop_power("all", 150)` or `pm_pop_power("Left pop bumper", 50)` sets the
+strength in percent of the machine's own (25 to 150), `pm_pop_normal(...)` puts it back (the blocks: Mechanisms, *Set
+pop bumper power* / *Pop bumpers back to normal*). The coil's power is already at its most, so what changes is how long
+the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
+bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
+
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.
 
@@ -7707,12 +7714,21 @@ card's own program):
     level +1 adj:94+2:0:15,adj:173-1:0:2
 
 A change is `adj:<id>=<v>`, `adj:<id>+<n>:<lo>:<hi>`, `adj:<id>-<n>:<lo>:<hi>` or `adj:<id>x<pct>:<lo>:<hi>` (the
-operator's value set, raised, lowered or scaled, held to the adjustment's own range); up to 24 a level.
+operator's value set, raised, lowered or scaled, held to the adjustment's own range); up to 96 a level.
+
+**A saved player's level (PAD-2655).** The app's Players list keeps a level for each name, and the names answer
+("The players' names" below) carries it: `"levels":[2,-2]`. The player it belongs to starts at that level with the
+HANDICAP row Off or On, with no pick to make. A pick on the flipper buttons wins for the rest of that game. A name put
+right mid-game changes the level at once. Challenge, competition and tournament games take none. With no levels in the
+answer nothing here runs. A game reads its ball save and mode times as Start is pressed (Godzilla
+LE 1.17 some of them 4 ms before its own game_start), so between games a card with handicaps asks every 3 s who plays
+next: `GET /names?game=<title>` with the headers `X-PAD-Names: 1` and `X-PAD-Levels: 1`, answered as the live events are
+(204: nobody). Those levels hold until the answer to the game's start confirms or corrects them. `/dump/handlog.on` on the emulator logs every adjustment a level changes as the game reads it.
 
 **The levels.** Godzilla's follow the reporter's list (+1 battles and a longer ball save, +2 the heat ray and
 Building Multiball too, +3 tanks, the bridge, the powerline, the jets and Mechagodzilla too; the harder ones the same
 way round, -3 with no ball save). Any other game's are worked out of its program: the ball save 2 s a level (none at
--3), and every adjustment it names `..._DIFFICULTY` with at most 10 steps (each game's menu has the easiest lowest)
+-3), every mode and hurry-up time it names, and every adjustment it names `..._DIFFICULTY` with at most 10 steps (each game's menu has the easiest lowest)
 in by thirds - level 1 the first third a step, level 2 two thirds two steps, level 3 all of them three steps.
 
 **The pick.** At each player's first ball (the ball byte is 1, the player's pick not yet shown this game) the game's
@@ -8037,6 +8053,10 @@ them, and nothing changes. The answer is one line of JSON, headers and all under
 
     {"rev":7,"names":["Ann","Zoë"],"show":["Ann","Zoë"],"voice":"/names/voice/7/"}
 
+A card with Handicap per player also sends `X-PAD-Levels: 1`, and the answer then has `"levels":[2,-2]`, one per name
+from -3 to 3, but only when some level isn't 0 (PAD-2655). `rev` covers the levels then. In every other case the answer
+is the same bytes as before.
+
 `rev` changes whenever a name does. `show` is each name in the letters the card's font has ("" when it has none of
 them: the banner then says only PLAYER 2). `voice` comes once the computer has spoken the names: `GET` that path with
 the player's number after it answers a WAV (16-bit mono, 22,050 Hz, 3 s at most), or 404 for a player without one.
@@ -8265,6 +8285,9 @@ the inserts (from index 256, up to 160): `pm_lamp_count` and every insert call s
     speakers <fx> <ms> <a> <b> <rate> <blend>  a step of the speaker lights' lane
     split <blades|speakers>                    this lane's right side has steps of its own (PAD-2675)
     blades_r / speakers_r <the same>           a step of the right side of a split lane (blades / speakers is then the left's)
+    tiers speakers                             a Spike 3 cabinet's bottom speakers have steps of their own (PAD-2677)
+    speakers_b / speakers_rb <the same>        a step of the bottom speakers, and with a split lane of the right bottom one
+                                               (speakers / speakers_r is then the top ones')
     songs <table> <rows> <pixels>              PAD-1063: the game's own song shows (below)
     songreq <r,r,...>                          PAD-2643: the song request of each row of songs, for a table whose
                                                rows do not name theirs (Fallout; one show a song, 184 pixels a frame)

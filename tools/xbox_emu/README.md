@@ -36,8 +36,12 @@ copied. A save loads only on the rig slot it was made on, with the same
 unpacked game, and only while PAD's Linux programs are the ones it was made
 with.
 
-Not here: **JJP**. Its game traces itself, so nothing else can attach to it, and
-it holds a live licence session with the key.
+Not here: **JJP**. Its game's copy protection traces the game from a child
+process, and Linux allows one tracer, so criu can't attach. Tried on a running
+Guns N' Roses 3.03 (PAD-2626): `criu dump` stops at its first step with
+"Unable to interrupt task: Operation not permitted", 23 of the game's 24
+threads already have a tracer, and the game plays on. That rules out starting
+from the last boot (below) too.
 
 ## Starting from the last boot (PAD-2591)
 

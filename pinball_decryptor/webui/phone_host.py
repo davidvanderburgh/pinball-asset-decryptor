@@ -4,7 +4,7 @@ the same server and so are the TV and stream pages (live_host.py), the phone ale
 it and the chat votes (twitch_host.py) reach the machine through it; it runs while any of the five is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`power`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
-:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice`, :meth:`champions`,
+:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`players_list`, :meth:`change_player`, :meth:`voice`, :meth:`champions`,
 :meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped`, the ``league_`` and the ``live_`` ones; everything else runs on the UI loop."""
 
 import base64
@@ -19,7 +19,7 @@ from .alerts_host import AlertsHost
 from .league_host import LeagueHost
 from .live_host import LiveHost
 from .twitch_host import TwitchHost
-from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
+from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, players, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
 
 BUSY = "The app is working on your card or machine. Try again when it is done."
@@ -32,17 +32,25 @@ NOT_HEARD = "No machine has sent anything to the app yet. The names show on the 
 NOT_TAKEN = ("This machine can't show names yet. In the app, choose Send scores here on the Phone page, then write the card "
              "or send the modes again.")
 LEAGUE_NAMES = "League night filled in the names for this match."
+NO_HANDICAP = ("This machine gives no handicaps yet. In the app, tick Handicap per player on the Service menu tab, then write the "
+               "card again.")
 NOT_SPOKEN = "This computer has no voice for these names, so the machine only shows them."
 NO_NETWORK = "This computer is not on a home network right now, so no phone can open the page."
 PORT_TAKEN = ("The page can't start: another program on this computer uses its port (%d). If PAD is open twice, close "
               "one of them, then turn the page off and on.")
 #: how often the computer's address is read again, and the firewall while it is in the way
 ADDRESS_EVERY, FIREWALL_EVERY = 60.0, 20.0
+#: how often the games are counted again for the suggested handicaps, while the Phone page in the app is open
+GAMES_EVERY = 300.0
 
 
 def settings_path():
     """A file of its own, not settings.json: it holds the key to the page."""
     return os.path.join(os.path.dirname(config.SETTINGS_FILE), "phone_page.json")
+
+
+def players_path():
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), "players.json")
 
 
 def photos_path():
@@ -62,6 +70,13 @@ def _load():
             "key": key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", key) else ""}
 
 
+def _played():
+    """Every recorded game of every machine this computer knows (core/play_stats.py `played`)."""
+    from ..core import play_stats
+    from .tabs.play_stats import machines
+    return [game for m in machines() for game in play_stats.played(m["id"])]
+
+
 class PhoneHost:
     port, bind = phone_page.PORT, "0.0.0.0"                 # the tests' own
 
@@ -73,11 +88,13 @@ class PhoneHost:
         self.why = ""
         self.firewall, self.can_open, self.opening = "", False, False
         self._phones = self._screens = self._live_screens = 0
-        self._looked = {"address": float("-inf"), "firewall": float("-inf")}
+        self._looked = {"address": float("-inf"), "firewall": float("-inf"), "games": float("-inf")}
         self._looking = set()
         self._live, self._live_why = None, ""               # the live view the phones are watching
         self._snap, self._drawn = {}, ("", None)
         self.book = player_names.Book(self.kept["names"])
+        self.players = players.Players(players_path(), self.kept["names"])
+        self._games, self._listed = [], (int(time.time()), [])             # what the suggestions come from; what the phones get
         self._over = frozenset()                            # the league's matches the phone's names were typed over
         self.photos = champion_photos.Store(photos_path())
         self.offers = champion_photos.Offers(self.photos)
@@ -205,7 +222,7 @@ class PhoneHost:
         def work():
             try:
                 got = ([str(a) for a in machine_scan.local_addresses()] if what == "address"
-                       else phone_firewall.check())
+                       else _played() if what == "games" else phone_firewall.check())
             except Exception:                               # noqa: BLE001 - what was known stays
                 got = None
             self.net.ctx.loop.post(self._found, what, got)
@@ -218,11 +235,17 @@ class PhoneHost:
         elif what == "firewall" and got is not None and self.server is not None:
             # a phone or a TV that has a page open got through, whatever the rules say
             self.firewall, self.can_open = got if not self._open_now() else ("", False)
+        elif what == "games":
+            if got is not None:
+                self._games = got
+                self.publish_players()
+            return
         self.publish()
 
     def shown(self):
         """The Phone page, League night, TV and stream or Twitch chat in the app opened."""
         self._look("address")
+        self._look("games")
         if self.server is not None and not self._open_now():
             self._look("firewall")
 
@@ -265,6 +288,8 @@ class PhoneHost:
         looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league", "live", "twitch")
         if now - self._looked["address"] > ADDRESS_EVERY:
             self._look("address")
+        if looking_at_it and now - self._looked["games"] > GAMES_EVERY:
+            self._look("games")
         if looking_at_it and not self._open_now() and now - self._looked["firewall"] > FIREWALL_EVERY:
             self._look("firewall")
 
@@ -276,7 +301,9 @@ class PhoneHost:
         host = address.rsplit("@", 1)[-1].split(":", 1)[0]
         labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
         self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
-                          machine=net.get("machine_game") or "")
+                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr))
+        if net.get("players_levels") != self._snap["levels"]:
+            net.set(players_levels=self._snap["levels"])
         live = self._live
         if live is not None:
             if self._snap["running"]:
@@ -354,15 +381,17 @@ class PhoneHost:
             return names, True
         return (self.book.typed if self.kept["on"] else []), False
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
+        """*levels*: this machine gives a player the handicap that comes with their name."""
         names = self._players(address, game)[0]
-        return self.book.answer(names, plain) if names else None
+        return self.book.answer(names, plain, self.players.levels(names) if levels else ()) if names else None
 
     def voice(self, rev, player):
         return self.book.wav(rev, player)
 
     def type_names(self, names):
         names = self.book.type(names)
+        self.players.keep(names)
         self._over = self.league.match_ids() if names else frozenset()
         self.net.ctx.loop.post(self._keep_names)
         return names
@@ -371,6 +400,49 @@ class PhoneHost:
         self.kept["names"] = self.book.typed
         self._save()
         self.league.publish()
+        self.publish_players()
+
+    # ---- the Players list (PAD-2655)
+    def publish_players(self):
+        """The list for the app and the phones. Like the photos it changes rarely, so it is not part of :meth:`publish`."""
+        everyone = self.players.all()
+        known, faces = players.known_as(everyone), {}
+        for e in self.photos.all():
+            for who in (e["name"], e["initials"]):
+                if who and who.casefold() in known:
+                    faces.setdefault(known[who.casefold()], self._thumbs.get(e["id"]) or "")
+        better = players.suggest(everyone, self._games)
+        out = [dict(id=e["id"], name=e["name"], level=e["level"], thumb=faces.get(e["id"], ""), suggested=better.get(e["id"]))
+               for e in everyone]
+        if out != self._listed[1]:
+            self._listed = self._listed[0] + 1, out
+        self.net.set(players=out)
+
+    def players_list(self):
+        rev, everyone = self._listed
+        return {"rev": rev, "players": [{k: e[k] for k in ("id", "name", "level", "thumb")} for e in everyone]}
+
+    def add_player(self, name):
+        why = self.players.add(name)
+        self.publish_players()
+        return why
+
+    def change_player(self, one, what, value=None):
+        """*what*: ``level``, ``name`` or ``remove``. '' when it is done, else why not."""
+        why = ""
+        if what == "level":
+            self.players.set_level(one, value)
+        elif what == "remove":
+            self.players.remove(one)
+        else:
+            was, why = self.players.rename(one, value)
+            names = self.book.typed
+            if was and was.casefold() in [n.casefold() for n in names]:
+                over = self._over                           # who plays is as it was, only spelled another way
+                self.type_names([value if n.casefold() == was.casefold() else n for n in names])
+                self._over = over
+        self.net.ctx.loop.post(self.publish_players)
+        return self._translate()(why) if why else ""
 
     # ---- the photos of the high scores
     def champions(self, address, game, mode):
@@ -406,6 +478,7 @@ class PhoneHost:
                             thumb=thumb))
         self._thumbs = thumbs
         self.net.set(champions=out)
+        self.publish_players()
 
     def remove_photo(self, one):
         gone = self.photos.remove(one)
@@ -414,8 +487,9 @@ class PhoneHost:
 
     def _names_state(self, game, say):
         names, league = self._players(game["source"], game["game"]) if game else (self.book.typed, False)
-        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else LEAGUE_NAMES if league else
-                NOT_SPOKEN if names and self.book.said(names) is False else "")
+        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else NO_HANDICAP if self._snap.get("levels") and not game["levels"]
+                and any(self.players.levels(names)) else
+                LEAGUE_NAMES if league else NOT_SPOKEN if names and self.book.said(names) is False else "")
         return {"names": names, "note": say(note) if note else ""}
 
     def state(self):
@@ -425,13 +499,13 @@ class PhoneHost:
         if game:
             if game["playing"]:
                 game["names"] = who["names"]
-            del game["source"], game["takes"]
+            del game["source"], game["takes"], game["levels"]
         night = self.league.shown_state if self.league_on() else None       # replaced whole, so one look at it is enough
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
                 "power": self._power_state(),
-                "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in snap["labels"]],
+                "scores": game, "names": who, "players": self._listed[0], "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
                 "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
                 "night": night and {k: night[k] for k in ("state", "won", "winners")}}

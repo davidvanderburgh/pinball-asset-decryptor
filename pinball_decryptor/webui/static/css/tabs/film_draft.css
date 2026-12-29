@@ -43,6 +43,10 @@
 .fd-line { height: 4px; border-radius: 2px; background: var(--panel-3); margin-top: 6px; overflow: hidden; }
 .fd-line i { display: block; height: 100%; background: var(--accent); }
 .fd-songset { gap: 10px; }
+.fd-want { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.fd-words { margin-top: 4px; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fd-two { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.fd-find.wide { width: 320px; }
 .fd-left { flex: none; }
 .fd-more { display: flex; gap: 6px; align-items: center; border: 0; background: none; color: var(--ink-2); font: inherit; padding: 2px 0; cursor: pointer; }
 .fd-more:hover { color: var(--ink); }

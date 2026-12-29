@@ -841,3 +841,9 @@ text drop_banks left center right
 text drop_left 3 32/29/b8cb9aeb - 18LeftDropTargetBank left drop targets
 text drop_center 4 32/29/b8cb9aeb - 20CenterDropTargetBank center drop targets
 text drop_right 4 32/29/b8cb9aeb - 19RightDropTargetBank right drop targets
+
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00170a84 0xe92d4038 0xe1a05001
+site pop_set              0x00170ab8 0xe92d4038 0xe1a04001
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper

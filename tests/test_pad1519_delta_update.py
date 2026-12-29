@@ -503,10 +503,10 @@ def test_the_file_list_is_only_used_with_its_published_digest(two):
         "delta"] is None
     assert updater._pick_installer_asset(rows[:1], platform="win32")[
         "delta"] is None
-    # the other platforms' picks are as they were
-    assert "delta" not in (updater._pick_installer_asset(
+    # the other platforms look for a list of their own (PAD-2652)
+    assert updater._pick_installer_asset(
         [{"name": "x_Linux_x86_64.AppImage", "browser_download_url": "u"}],
-        platform="linux", machine="x86_64"))
+        platform="linux", machine="x86_64")["delta"] is None
 
 
 def test_compile_args_are_the_installers_plus_the_changed_library_sources(

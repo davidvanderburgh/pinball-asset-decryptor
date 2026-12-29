@@ -1483,19 +1483,21 @@ def saved_lines(modes):
 
 def access_lines(modes, port, title=None):
     """PAD-2138: title.cfg's colour_blind and spoken_scores (every mode carries the title's keys): ``access <cvd>
-    <spoken> <lamps>``. cvd is the Color Blind row's starting preset (1 Red-Green, 2 Blue-Yellow, 0 no row), spoken 1
+    <spoken> <lamps>``, and its lamp_colours (PAD-2635) as written: ``lampcolors red ff8800``. cvd is the Color Blind row's starting preset (1 Red-Green, 2 Blue-Yellow, 0 no row), spoken 1
     the Spoken Scores row, lamps how many of the game's lamp colours to remap. Nothing when both are off."""
     MJ = ms().MJ
     t = dict(modes[0]) if modes else {}
-    t.update({k: v for k, v in (title or {}).items() if k in ("colour_blind", "spoken_scores")})
+    t.update({k: v for k, v in (title or {}).items() if k in ("colour_blind", "spoken_scores", "lamp_colours")})
     bad, cvd = MJ.parse_colour_blind(t.get("colour_blind", ""))
     bad2, spk = MJ.parse_spoken(t.get("spoken_scores", ""))
     cvd = 0 if bad else cvd
     spk = 0 if bad2 else int(bool(spk))
-    if not (cvd or spk):
+    own = MJ.lamp_colours_on(t)
+    if not (cvd or spk or own):
         return []
     ids = [int(v) for v in (port.get("lamp_ids") or {}).values() if str(v).lstrip("-").isdigit()]
-    return ["access %d %d %d" % (cvd, spk, min(max(ids) + 1, 256) if ids else 0)]
+    return ["access %d %d %d" % (cvd, spk, min(max(ids) + 1, 256) if ids else 0)] + (
+        ["lampcolors %s" % t["lamp_colours"].strip()] if own else [])
 
 
 def practice_lines(modes, port, title=None):
@@ -1575,10 +1577,10 @@ def attract_items(title, port):
     return out
 
 
-def attract_lines(title, port):
+def attract_lines(title, port, week=False):
     """PAD-2136: padmodes.cfg's attract lines (pbmodes.h pa_cfg): the items, their round, look and buttons."""
     items = attract_items(title, port)
-    if not items:
+    if not items and not week:                  # PAD-2629: a challenge of the week shows a card of its own
         return []
     MJ = ms().MJ
     every = (title.get("attract_every") or "").strip()
@@ -2045,7 +2047,18 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134
         f.write("".join(ln + "\n" for ln in stock_lines(mode_dir, port)))                 # PAD-2368
         f.write("".join(ln + "\n" for ln in vote_lines(mode_dir, port, modes)))           # PAD-2580
+        if weekly(mode_dir) and not attract_items(title or {}, port):                     # PAD-2629
+            f.write("".join(ln + "\n" for ln in attract_lines(title or {}, port, True)))
     return p, modes
+
+
+def weekly(mode_dir):
+    """PAD-2629: whether the folder's score feed has a challenge of the week, which shows a card in attract."""
+    feed = os.path.join(mode_dir, FEED_CFG)
+    if not os.path.isfile(feed):
+        return False
+    with open(feed, encoding="utf-8") as f:
+        return any(ln.startswith("weekly ") for ln in f)
 
 
 def vote_lines(mode_dir, port, modes):

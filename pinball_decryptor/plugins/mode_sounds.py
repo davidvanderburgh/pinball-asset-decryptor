@@ -419,9 +419,16 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None,
     and does nothing else (turns, shots, flippers and the jukebox stay out); *player*: the program that plays them, for
     the runtime.  Returns the number of files the machine gets."""
     log = log or (lambda *a, **k: None)
-    at = at or (lambda rel: rel)
     if not project or not mode_dir:
         return 0
+    n = _sync(project, mode_dir, log, cancel, can, rule, at or (lambda rel: rel), modes_only, player)
+    from . import maker_lights
+    maker_lights.resolve(mode_dir, log=log)             # PAD-2639: the light shows of the added songs, to their files
+    return n
+
+
+def _sync(project, mode_dir, log, cancel, can, rule, at, modes_only, player):
+    from .maker_lights import placed_line
     modes, box, marks = plan(project)
     if modes_only:
         if modes.turns or modes.mode_turns or modes.attract or modes.shots or (box.songs and marks):
@@ -429,7 +436,7 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None,
                 "warning")
         modes = type(modes)(names=modes.names, slots=modes.slots, levels=modes.levels, eqs=modes.eqs)
         marks = []
-    lines, keep = [], {}
+    lines, keep, noted = [], {}, []
     made = {"n": 0}
 
     def ok(rel):
@@ -454,6 +461,13 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None,
         keep[got] = name
         return name
 
+    def song(ver, rel, src, *a, **k):
+        """:func:`add`, and a note for the light shows of which added file it is (PAD-2639)."""
+        n = add(rel, src, *a, **k)
+        if n:
+            noted.append(placed_line(ver, at(rel), n, src))
+        return n
+
     def level(rel, key):
         return ((modes.levels or {}).get(rel) or {}).get(key) or 0
 
@@ -471,13 +485,13 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None,
             if not ok(rel):
                 continue
             for m, f in sorted(files.items()):
-                n = add(rel, f, level(rel, m), eq(rel, str(m)), what="mode %d's sound for %s" % (m, rel))
+                n = song(str(int(m)), rel, f, level(rel, m), eq(rel, str(m)), what="mode %d's sound for %s" % (m, rel))
                 if n:
                     lines.append("set\t%d\t%s\t%s" % (m, at(rel), n))
         for rel, files in sorted(modes.turns.items()):
             if not ok(rel):
                 continue
-            got = [add(rel, f, turn_level(rel, k), eq(rel, "t%d" % k), what="a sound in turn for %s" % rel)
+            got = [song("t%d" % k, rel, f, turn_level(rel, k), eq(rel, "t%d" % k), what="a sound in turn for %s" % rel)
                    for k, f in enumerate(files, 2)]
             got = [g for g in got if g]
             if got:
@@ -489,7 +503,7 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None,
                 continue
             for m, files in sorted(by_mode.items()):
                 lv = ((modes.mode_turn_levels or {}).get(rel) or {}).get(m) or {}
-                got = [add(rel, f, lv.get(k) or 0, eq(rel, "m%dt%d" % (m, k)),
+                got = [song("m%dt%d" % (m, k), rel, f, lv.get(k) or 0, eq(rel, "m%dt%d" % (m, k)),
                            what="mode %d's sound in turn for %s" % (m, rel)) for k, f in enumerate(files, 2)]
                 got = [g for g in got if g]
                 if got:
@@ -549,6 +563,7 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None,
         f.write("\n".join(lines) + "\n")
         if player:
             f.write("player\t%s\n" % player)
+        f.write("".join(l + "\n" for l in noted))
     log("Sounds: %d file(s) for music modes and sound options go with this game's modes" % len(keep), "success")
     return len(keep)
 

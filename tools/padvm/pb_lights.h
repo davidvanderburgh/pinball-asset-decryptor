@@ -20,6 +20,9 @@ static int pbl_cur = -1, pbl_said;
 static long pbl_t0, pbl_last, pbl_quiet;
 static volatile int pbl_new;                      /* the music wrap saw a song start (pbl_song) */
 static char pbl_song[LS_NAME];
+static const char *volatile pbl_file;             /* the added file it plays (its name in sounds/), NULL the game's own */
+static int pbl_mode;                              /* and the music mode it was picked in */
+static const char *pbl_with;                      /* the file the show on now started with */
 static int pbl_heard;
 #define PBL_MUS 512
 static struct { void *m; char key[LS_NAME]; } pbl_mus[PBL_MUS];
@@ -95,6 +98,7 @@ HOOK int Mix_PlayMusic(void *m, int loops)
         const char *k = "";
         for (int i = 0; i < pbl_nmus; i++) if (pbl_mus[i].m == m) { k = pbl_mus[i].key; break; }
         snprintf(pbl_song, sizeof pbl_song, "%s", k);
+        pbl_file = pbs_mus_file(&pbl_mode);                       /* PAD-2639: the file in its place */
         pbl_new = 1;
     }
     return rc;
@@ -104,7 +108,7 @@ static void pbl_give(int k)
 {
     int l = pbl_lamp[k];
     if (!pbl_ours[k] || l < 0) return;
-    PM.lamp_colors[l] = pbl_sc[k];
+    ac_put(0, l, pbl_sc[k]);
     PM.lamp_set((unsigned)l, (unsigned)pbl_sm[k]);
     pbl_ours[k] = 0;
 }
@@ -124,12 +128,15 @@ static void pbl_tick(void)
     long now = now_ms();
     if (pbl_new) {
         pbl_new = 0;
-        int w = ls_find(pbl, pbl_song);
+        const char *file = pbl_file;
+        int w = ls_find(pbl, pbl_song, pbl_mode, file);
         if (pbl_heard < 12 && w < 0) { pbl_heard++; say("light shows: the game plays %s, a song no show has", pbl_song[0] ? pbl_song : "(a song not loaded by name)"); }
-        if (pbl_cur >= 0 && w != pbl_cur) pbl_stop("another song began");
+        if (pbl_cur >= 0 && (w != pbl_cur || file != pbl_with))
+            pbl_stop(w != pbl_cur ? "another song began" : "its song plays as another file");
         if (w >= 0 && w != pbl_cur) {
+            pbl_with = file;
             pbl_cur = w; pbl_t0 = now; pbl_said = 0; pbl_quiet = 0; pbl_last = 0;
-            say("light show \"%s\" on: its song started (%s)", pbl->S[w].name, pbl_song);
+            say("light show \"%s\" on: its song started (%s%s%s)", pbl->S[w].name, pbl_song, file ? " as " : "", file ? file : "");
         }
     }
     if (pbl_cur < 0) return;
@@ -147,8 +154,8 @@ static void pbl_tick(void)
         if (l < 0) continue;
         unsigned c = ls_colour(pbl, pbl_cur, k, el);
         if (c == LS_GAME) { pbl_give(k); continue; }
-        if (!pbl_ours[k]) { pbl_sm[k] = PM.lamp_modes[l]; pbl_sc[k] = PM.lamp_colors[l]; pbl_ours[k] = 1; }
-        PM.lamp_colors[l] = c;
+        if (!pbl_ours[k]) { pbl_sm[k] = PM.lamp_modes[l]; pbl_sc[k] = ac_orig(0, l); pbl_ours[k] = 1; }
+        ac_set(0, l, c, 1);
         if (PM.lamp_modes[l] != PBL_ON) PM.lamp_set((unsigned)l, PBL_ON);
         if (c) lit++;
         if (k0 < 0) k0 = k;

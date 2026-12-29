@@ -14,7 +14,7 @@ IN_PROJECT = ("cgm", "pgm")
 NONE_PROJECT = "Open this game's project first. These options are kept with that game's custom modes."
 NONE_TITLE = "The app can't add custom modes to this game yet, and these options go on the machine with them."
 #: the options that go on the machine with no custom mode (core/staged_modes.title_extras)
-ALONE = ("colour_blind", "spoken_scores", "quiet_hours", "captions")
+ALONE = ("colour_blind", "lamp_colours", "spoken_scores", "quiet_hours", "captions")
 #: the makers whose build carries the runtime only with a custom mode in it (tools/padvm/padrules.h), so only captions go alone
 WITH_MODES = ("s1m", "cgm", "pgm")
 NEED_COOP = "Only co-op and team games have this. Tick Co-op play too."

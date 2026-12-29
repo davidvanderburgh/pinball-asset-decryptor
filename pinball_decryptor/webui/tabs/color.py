@@ -114,6 +114,35 @@ _CARD_CACHE = []
 BROWSE_KEY = "colour_profile"
 
 
+#: PAD-2618: what the page's controls are named after (data-cp in color.js)
+CONTROLS = ("name", "gamma", "gain", "brightness", "contrast", "saturation", "lift", "ranges", "curves")
+
+
+def moved_controls(was, now):
+    """The controls whose value differs between two profiles as published: "brightness", "gamma.0" (red),
+    "ranges.1.3" (the second color range's hue shift), "ranges.2" (a range that came), "ranges" (one that went),
+    "curves.r"."""
+    out = []
+    for key in CONTROLS:
+        a, b = was.get(key), now.get(key)
+        if a == b:
+            continue
+        if key in ("gamma", "gain") and a and b:
+            out += ["%s.%d" % (key, i) for i in range(len(b)) if i >= len(a) or a[i] != b[i]]
+        elif key == "curves":
+            a, b = a or {}, b or {}
+            out += ["curves.%s" % ch for ch in ("rgb", "r", "g", "b") if a.get(ch) != b.get(ch)]
+        elif key == "ranges":
+            a, b = a or [], b or []
+            if len(a) == len(b):
+                out += ["ranges.%d.%d" % (i, j) for i in range(len(b)) for j in range(len(b[i])) if a[i][j] != b[i][j]]
+            else:
+                out += ["ranges.%d" % i for i in range(len(b)) if b[i] not in a] or ["ranges"]
+        else:
+            out.append(key)
+    return out
+
+
 def default_profiles_dir():
     """PAD's own Color profiles folder: where Save a copy goes the first
     time, and always listed (PAD-360)."""
@@ -385,6 +414,8 @@ class ColorTab(TabService):
         self._sample = "card"
         self._project = ""
         self._unread = False         # PAD-1546: a change waits for a tab that shows it
+        self._mark_seq = 0           # PAD-2618: what the last Undo or Redo moved (core/undomark.js)
+        self.set(undo_mark={"seq": 0, "keys": []})
         self._undo = {}              # PAD-354: {stored key: [what it was, ...]}
         self._redo = {}
         self._last_move = {}         # {stored key: (slider, time)}: one drag = one step
@@ -904,9 +935,13 @@ class ColorTab(TabService):
             switches = self._put_switches(where.split("\n", 1)[1], switches)
         (self._undo if redo else self._redo).setdefault(key, []).append(
             now if where == key else (where, now, switches))
+        was = {k: self.get(k) for k in CONTROLS}
         self._load()
         self._changed(display=key in (cp.KEY, cp.SCREEN_KEY))
         self._tell_tabs()
+        self._mark_seq += 1
+        self.set(undo_mark={"seq": self._mark_seq,
+                            "keys": moved_controls(was, {k: self.get(k) for k in CONTROLS}) or ["profile"], "redo": bool(redo)})
         return True
 
     def _store(self, prof, rev=False, follow=False, group=None):

@@ -8,6 +8,9 @@ A pipeline reports progress through four callbacks:
 """
 
 
+from .progress_plan import PlannedRun
+
+
 class PipelineError(Exception):
     def __init__(self, phase, message):
         self.phase = phase
@@ -15,7 +18,7 @@ class PipelineError(Exception):
         super().__init__(message)
 
 
-class BasePipeline:
+class BasePipeline(PlannedRun):
     #: PAD-2482: the project a Write carries for PAD (core/project_carrier.Carrier), None for none
     carry = None
 
@@ -29,15 +32,7 @@ class BasePipeline:
         # progress).  None until the App wires it via ``set_log_line_cb``; the
         # ``_log_line`` helper falls back to a plain append when unset.
         self._log_line_cb = None
-        # DragonRR (2026-12-07, PLAN-progress-bar.md): "step N of M" and the step's own name for the line under the
-        # bar (core/progress_plan.py).  None until the App wires it via ``set_step_cb``.
-        self._step_cb = None
         self._card_cb = None
-        self._phase_plan = None
-        # PR #74 review: False for a pipeline another one runs inside itself (the flash's "keep my network settings"
-        # Write calls ``_run`` directly, so its ``_done`` never stops a plan's watchdog on a failure, and its step
-        # times would be kept as a whole Write's): it then reports plain progress, as before plans
-        self.plan_progress = True
         # PAD-2280: tells the Replace tabs which files are planned and which have landed while an Extract runs
         # (core/extract_feed.py).  A do-nothing stand-in until the App wires one via ``set_feed``.
         from .extract_feed import NO_FEED
@@ -71,16 +66,10 @@ class BasePipeline:
 
     def _set_phase(self, index):
         self._phase_cb(index)
-        if self._phase_plan is not None:
-            self._phase_plan.phase(index)
 
     def set_log_line_cb(self, cb):
         """Wire the in-place keyed-log-line callback (``cb(key, text, level)``)."""
         self._log_line_cb = cb
-
-    def set_step_cb(self, cb):
-        """Wire the step callback (``cb(step_no, step_of, label, step_pct)``) a :meth:`progress_plan` reports to."""
-        self._step_cb = cb
 
     def set_card_cb(self, cb):
         """Wire the picture of the card a flash or a card save fills in (``cb(snapshot)``, :mod:`core.card_map`)."""
@@ -89,69 +78,6 @@ class BasePipeline:
     def set_feed(self, feed):
         """Wire the run's :class:`core.extract_feed.ExtractFeed`."""
         self.feed = feed
-
-    def progress_plan(self, kind, steps, times="default"):
-        """A :class:`core.progress_plan.ProgressPlan` for this run: one bar for the whole run that never goes
-        backwards, "step N of M" under it, and each step's time kept for the next run's estimate.  *steps* is
-        ``[(key, label, share), ...]``."""
-        from .progress_plan import ProgressPlan
-        step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
-        return ProgressPlan(kind, steps, self._progress, step_cb=step_cb, times=times)
-
-    def plan_phases(self, kind, steps, times="default", watch=True):
-        """Put this run's step chips and plain progress calls on one plan (:class:`core.progress_plan.PhaseAdapter`):
-        the bar covers the whole run and never goes back, "step N of M" shows under it, a step that goes quiet keeps
-        moving, and each step's time is kept for the next run.  *steps* is ``[(chip label, share), ...]`` in chip
-        order, or ``(chip label, share, (lo, hi))`` for a chip whose code counts a slice of one old 0-100 bar.  Call it
-        first thing in ``_run``: it takes over ``self._progress``, :meth:`_set_phase` and the end.  None, and nothing
-        taken over, when :attr:`plan_progress` is off."""
-        if not self.plan_progress:
-            return None
-        from .progress_plan import PhaseAdapter
-        plan = self.progress_plan(kind, [(str(i), s[0], s[1]) for i, s in enumerate(steps)], times=times)
-        ranges = {i: s[2] for i, s in enumerate(steps) if len(s) > 2 and s[2]}
-        adapter = PhaseAdapter(plan, watch=watch, ranges=ranges)
-        self._phase_plan = adapter
-        self._progress = adapter.progress
-        done = self._done
-
-        def _done(success, summary):
-            adapter.stop()
-            if success and not self._cancelled:
-                plan.finish(record=True)
-            done(success, summary)
-        self._done = _done
-        return adapter
-
-    def use_plan(self, kind, steps, times="default"):
-        """A run that names its own steps (PLAN-progress-bar.md PR 2): a watched
-        :class:`core.progress_plan.ProgressPlan` of *steps* ``[(key, label, share), ...]`` in run order.  The step
-        chips stay as they are (:meth:`_set_phase`); ``self._progress`` becomes the plan's ``progress`` (a count on the
-        step running, or a creep), and the end of the run finishes the plan (its times kept when it went well).
-        Steps not run this time are passed over.  Returns the plan; the run calls ``plan.step(key)``.  With
-        :attr:`plan_progress` off (a run that is part of another run's bar) the plan does nothing and the progress
-        and end are left as they are, as :meth:`plan_phases` does."""
-        from .progress_plan import ProgressPlan, QuietPlan
-        if not self.plan_progress:
-            self.plan = QuietPlan()
-            return self.plan
-        step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
-        # a run started again gets a new plan over the same callbacks (the first ones, not the last plan's)
-        raw_progress = getattr(self, "_plan_raw", None) or (self._progress, self._done)
-        self._plan_raw = raw_progress
-        plan = ProgressPlan(kind, steps, raw_progress[0], step_cb=step_cb, times=times, watch=True)
-        self.plan = plan
-        self._progress = plan.progress
-        done = raw_progress[1]
-
-        def _done(success, summary):
-            if success and not self._cancelled:
-                plan.finish(record=True)
-            else:
-                plan.close()
-            done(success, summary)
-        self._done = _done
-        return plan
 
     def _log_line(self, key, text, level="info"):
         """Create/update a keyed log line in place when a callback is wired,
@@ -162,6 +88,7 @@ class BasePipeline:
             self._log(text, level)
 
     def run(self):
+        self.begin_plan()
         try:
             self._run()
         except PipelineError as e:
@@ -247,3 +174,33 @@ class ReadCardPipeline(BasePipeline):
         self._set_phase(2)  # Save image
         self._done(True, "Saved %s from the card to %s."
                    % (format_size(read), self.image_path))
+
+
+class CardLogsPipeline(BasePipeline):
+    """The machine's own logs off a card in a reader into one small zip (PAD-2689, :mod:`core.card_logs`), run and shown
+    as the read of a whole card is."""
+
+    PHASES = ("Check card", "Read card", "Save logs")
+
+    def __init__(self, device_path, zip_path, log_cb, phase_cb, progress_cb, done_cb):
+        super().__init__(log_cb, phase_cb, progress_cb, done_cb)
+        self.device_path = device_path
+        self.zip_path = zip_path
+
+    def _run(self):
+        from .elevated_flash import save_card_logs_with_privileges
+        from .rawdevice import FlashCancelled, FlashError
+        self._set_phase(0)
+        self._check_cancel()
+        self._set_phase(1)
+        try:
+            n = save_card_logs_with_privileges(self.device_path, self.zip_path, log=self._log,
+                                               progress=self._progress, cancel=lambda: self._cancelled)
+        except FlashCancelled:
+            self._check_cancel()
+            return
+        except FlashError as e:
+            raise PipelineError("Read card", str(e))
+        self._check_cancel()
+        self._set_phase(2)
+        self._done(True, "Saved %d machine log file%s to %s." % (n, "" if n == 1 else "s", self.zip_path))

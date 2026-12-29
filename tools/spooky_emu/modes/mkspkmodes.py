@@ -235,7 +235,7 @@ PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2138: engines whose runtime recolours inserts and says scores (title.cfg's colour_blind, spoken_scores). pinHeck's
 #: lamps are one colour each, and its game plays only its own sounds (it has no settings page for the rows either)
 ACCESS_ENGINES = ("proc", "freewpc", "unity", "godot")
-ACCESS_KEYS = ("colour_blind", "spoken_scores")
+ACCESS_KEYS = ("colour_blind", "spoken_scores", "lamp_colours")            # PAD-2635: lamp_colours
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
 #: titles' start calls (spkblocks.place_ok); pinHeck's runtime only sees a game mode once it runs
@@ -289,6 +289,7 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("shot_lamp", "shot_lamp
                                       ("practice_title", "practice_text"), ("practice_normal", "practice_text"),
                                       ("colour_blind", "colour_blind"),                     # PAD-2138
                                       ("spoken_scores", "spoken_scores"),                   # PAD-2138
+                                      ("lamp_colours", "lamp_colours"),                     # PAD-2635
                                       # PAD-2136: the owner's pictures, clips and text cards in attract
                                       ("attract_item", "attract_item"), ("attract_every", "attract_every"),
                                       ("attract_champions", ("on", "off")),
@@ -497,8 +498,8 @@ def keys_not_here(port):
         out.update(LEVEL_KEYS)                   # PAD-2130
     if port is not None and engine(port) not in COOP_ENGINES:
         out.add("coop")                          # PAD-2137
-    if port is not None and engine(port) == "padrules":     # parity: _PR_WHY says why for each
-        out.update(COOP_EXTRA_KEYS if port.get("host") != "aaiw" else CHARACTER_KEYS)     # PAD-2496
+    if port is not None and engine(port) == "padrules" and port.get("host") != "aaiw":    # parity: _PR_WHY says why for each
+        out.update(COOP_EXTRA_KEYS)              # PAD-2496; Alice in Wonderland has them all (PAD-2621)
     if port is not None and engine(port) not in COMP_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
         out.add("competition")                   # PAD-2131
     if port is not None and engine(port) not in IDLE_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
@@ -515,7 +516,7 @@ def keys_not_here(port):
     if port is not None and engine(port) not in ACCESS_ENGINES:  # parity: pinHeck's lamps are mono and it plays only its own sounds
         out.update(ACCESS_KEYS)                  # PAD-2138
         if engine(port) == "padrules" and port.get("rgb_lamps"):   # parity: only a game with color inserts has any to recolor
-            out.discard("colour_blind")          # PAD-2513
+            out.difference_update(("colour_blind", "lamp_colours"))     # PAD-2513, PAD-2635
     if port is not None and engine(port) not in ONLINE_ENGINES:
         out.add("online")
     if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
@@ -579,7 +580,7 @@ _PR_WHY = (
     (("practice",) + PRACTICE_MENU_KEYS,
      "a mode there starts only during a game a player started, so there is no game of one mode to pick"),
     (("saved_progress",), "a mode there keeps its progress for one game only, with no place to save it on the machine"),
-    (("colour_blind",), "its inserts are one color each"),
+    (("colour_blind", "lamp_colours"), "its inserts are one color each"),
     (("captions",), "PAD cannot write words on that game's display"),          # PAD-2489
     (("online", "attract_item", "attract_every", "attract_champions"),
      "its game has no network connection or attract of PAD's"),
@@ -632,7 +633,7 @@ def _not_here(k, port, v=""):
         return ("practice is not on %s: its game has no menu of the app's to pick a mode on and no settings page "
                 "for the practice rows" % port.get("title", "this game"))
     if k in ACCESS_KEYS:                          # PAD-2138
-        if (v or "").strip().lower() in ("off", "no", ""):
+        if (v or "").split(",")[0].strip().lower() in ("off", "no", ""):
             return None
         if engine(port) == "padrules":            # PAD-2513
             return _pr_not_here(k, port.get("title", "this game"))

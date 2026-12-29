@@ -359,7 +359,7 @@ def _variants(side, rel):
 #: what a slot of these tabs has besides its file
 _VIDEO_SET = ("video_own_sound_slots", "video_sound_links", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
               "video_sharpen")
-_AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels")
+_AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels", "audio_unused")
 #: the ticks one video or sound has, by the tabs' own words (a file that is the same in both projects can still be
 #: ticked another way)
 _VIDEO_TICKS = (("video_asis_slots", "Always use my file as-is"), ("video_length_slots", "This clip's length"),
@@ -367,7 +367,7 @@ _VIDEO_TICKS = (("video_asis_slots", "Always use my file as-is"), ("video_length
                 (video_sizes.KEEP_KEY, "Keep original size"), ("video_full_frame_slots", "Full frame"),
                 ("video_sharpen", "Sharpen with AI"))
 _AUDIO_TICKS = (("audio_loop", "Loop"), ("audio_keep", "Full"), ("grow_keep_whole", "Keep this song whole"),
-                ("audio_cut_rels", "Cut to the original's length"))
+                ("audio_cut_rels", "Cut to the original's length"), ("audio_unused", "Left out of the game"))
 #: a tick that is more than on or off, in the tabs' words
 _TICK_WORDS = {video_sizes.KEEP_BEST: "its best size", "stock": "match the stock clip", "full": "keep the full length",
                "loop": "loop to the stock clip's length", "stretch": "speed to the stock clip's length"}
@@ -892,7 +892,7 @@ OPTIONS = {
     "game_history": "Game history", "boot_show": "Boot menu", "boot_timer": "Boot menu timer",
     "boot_flip": "Boot menu flipper", "editions": "Editions", "audio_profiles": "Audio profiles",
     "picture_settings": "Picture settings", "attract_items": "Attract screens", "online_coop": "Online co-op",
-    "score_feed": "Score feed", "room_lights": "Room lights", "idle_pause": "Idle pause", "mode_records": "Mode records",
+    "score_feed": "Score feed", "room_lights": "Room lights", "duel": "Duel name", "idle_pause": "Idle pause", "mode_records": "Mode records",
     "cab_shows": "Cabinet light shows", "settings": "Default settings", "high_scores": "Default high scores",
     "setting_ranges": "Setting ranges", "menu_expose_through": "Settings shown to the operator",
     "score_colors": "Score colors", "mode_select": "Practice Mode", "practice_save": "Practice ball save",

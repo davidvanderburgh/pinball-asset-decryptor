@@ -429,6 +429,10 @@ class Capabilities:
     # agnostic (see core.pipeline_base.ReadCardPipeline); raw device reads need
     # Administrator/root, elevated per-run exactly like the flash.
     read_card_image: bool = False
+    # PAD-2689: "Save machine logs…" beside it: the machine's own logs off its
+    # card into one small zip (core.card_logs).  For cards whose /dump
+    # partition can be read as it is: Stern Spike 1 and Spike 2.
+    card_logs: bool = False
     # Identify-the-card path: the plugin can say WHICH GAME a directly-connected
     # card is without copying it anywhere (PAD-191 — "i have several SD Cards on
     # my desk and like to simply check, what game it belongs to").  Surfaces the
@@ -1271,6 +1275,20 @@ class Manufacturer(ABC):
         ``audio_cut`` / ``audio_cut_rels`` keys in ``.staged_changes.json``,
         read with :mod:`core.audio_cut`).  Default False."""
         return False
+
+    def audio_unused(self, assets_dir=None) -> bool:
+        """PAD-2685: whether a stock sound of this project can be left out of
+        the game (``.staged_changes.json``'s ``audio_unused``, a list of rel
+        paths): the build takes its audio out of the card's sound file, so
+        other sounds can use the room, and the game plays nothing for it.
+        Default False."""
+        return False
+
+    def audio_unused_info(self, slots):
+        """PAD-2685: what the marked *slots* ``[(rel, seconds, channels)]``
+        free on the card, in bytes, and which of a project's sounds can be
+        marked: ``(bytes, can_mark)`` with ``can_mark(rel)`` a function."""
+        return 0, lambda _rel: False
 
     def video_slot_dirs(self, assets_dir):
         """Subdirectories of *assets_dir* that hold replaceable video slots.

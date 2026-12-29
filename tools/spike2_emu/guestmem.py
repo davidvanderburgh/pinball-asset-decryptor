@@ -43,17 +43,30 @@ import sys
 LO, HI = 0x5F8000, 0x6E8000
 
 
+def _cwd(pid):
+    try:
+        return os.readlink(f"/proc/{pid}/cwd") + "/"
+    except OSError:
+        return ""
+
+
 def guest_pid():
     """The qemu-user process running the game. Same patterns as padpath.sh's
-    pad_guest_up, so this agrees with the rest of the rig about what is up."""
+    pad_guest_up, so this agrees with the rest of the rig about what is up. On a
+    rig slot (PAD_SLOT and PAD_ROOT set, as padpath.sh does) only that slot's own
+    game: another slot's would be somebody else's run (PAD-2655)."""
+    root = os.environ.get("PAD_ROOT", "").rstrip("/")
+    slot = root and os.environ.get("PAD_SLOT", "") not in ("", "0")
     for cmd in (["pgrep", "-x", "game"], ["pgrep", "-f", "^[^ ]*(arm-binfmt|qemu-arm)[^ /]*( |$)"]):
         try:
             out = subprocess.run(cmd, capture_output=True, text=True).stdout.split()
         except OSError:
             continue
-        for p in out:
-            if p.isdigit() and os.path.exists(f"/proc/{p}/mem"):
-                return int(p)
+        pids = [int(p) for p in out if p.isdigit() and os.path.exists(f"/proc/{p}/mem")]
+        if slot:
+            pids = [p for p in pids if _cwd(p).startswith(root + "/")]
+        if pids:
+            return pids[0]
     return None
 
 

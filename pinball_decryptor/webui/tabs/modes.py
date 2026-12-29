@@ -5660,6 +5660,11 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "flippers_off": ("" if p is None or getattr(p, "flippers", False) else
                                  "Not on this game yet: the app has not found where %s switches its flippers off "
                                  "and on." % p.label),
+                # PAD-2682: the Pop bumpers block: the game's own pop bumpers, by name
+                "pops": list(getattr(p, "pop_bumpers", ()) or ()) if p is not None else [],
+                "pops_off": ("" if p is None or getattr(p, "pop_bumpers", ()) else
+                             "This game has no pop bumpers." if getattr(p, "no_pops", False) else
+                             "Not on this game yet: the app has not found how %s fires its pop bumpers." % p.label),
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),

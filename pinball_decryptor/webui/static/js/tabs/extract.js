@@ -43,6 +43,13 @@ function SaveCardButton({ s }) {
   return html`<${Button} onClick=${() => call("extract.open_read_card")} title=${saveCardText(s)}>Save card as image…<//>`;
 }
 
+const CARD_LOGS_TIP = "Saves the logs a machine keeps on its SD card into one small zip file. "
+  + "Useful when a machine freezes or restarts: attach the zip to a problem report. "
+  + "Nothing on the card changes. Do it before you flash the card again, because flashing erases the logs.";
+function CardLogsButton() {
+  return html`<${Button} onClick=${() => call("extract.open_read_card", true)} title=${CARD_LOGS_TIP}>Save machine logs…<//>`;
+}
+
 export const article = (noun) => (/^\.?[aeiou]/i.test(noun || "") ? "an" : "a");
 // "a card image", "an .iso file", "a ROM zip", "a file"
 export function inputPhrase(label) {
@@ -138,6 +145,7 @@ export function SourceBody({ s, hist }) {
           <div class="row x-drvbtns">
             <${Button} icon="refresh" onClick=${() => call("extract.refresh_drives")}>Refresh<//>
             ${s.read_card ? html`<${SaveCardButton} s=${s} />` : null}
+            ${s.card_logs ? html`<${CardLogsButton} />` : null}
           </div>
         </div>
         ${s.drives_state === "detecting" ? html`<div class="row small muted"><${Spinner} />Detecting drives…</div>` : null}
@@ -661,10 +669,10 @@ function ReadCard({ s }) {
   const opts = (rc.drives || []).length ? rc.drives.map((d) => ({ value: d, label: d }))
     : [{ value: rc.drive || "", label: rc.drive || "" }];
   const cancel = () => call("extract.rc_cancel");
-  return html`<${Modal} title=${"Save " + noun + " to an image file"} icon="sd" wide onClose=${cancel}
+  return html`<${Modal} title=${rc.logs ? "Save machine logs" : "Save " + noun + " to an image file"} icon="sd" wide onClose=${cancel}
       footer=${html`<${Button} kind="danger" onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => call("extract.rc_start")}>Start<//>`}>
-    <div class="h2">Save the ${noun} to one ${s.image_ext || ".raw"} file</div>
-    <div class="small dim">${saveCardText(s)}</div>
+    <div class="h2">${rc.logs ? `Save the machine's logs from its ${noun}` : `Save the ${noun} to one ${s.image_ext || ".raw"} file`}</div>
+    <div class="small dim">${rc.logs ? CARD_LOGS_TIP : saveCardText(s)}</div>
     <div class="x-rcgrid">
       <label class="lbl" for="x-rc-drive">Read from:</label>
       <div class="row"><${Select} id="x-rc-drive" cls="grow" value=${rc.drive} options=${opts} disabled=${rc.detecting || !(rc.drives || []).length}
@@ -676,7 +684,7 @@ function ReadCard({ s }) {
     </div>
     ${rc.detecting ? html`<div class="row small muted"><${Spinner} />Detecting drives…</div>` : null}
     ${rc.readout ? html`<div class=${cx("small x-readout", rc.readout_kind === "err" && "err-ink", rc.readout_kind === "ok" && "ok-ink", !rc.readout_kind && "dim")}>${rc.readout}</div>` : null}
-    <div class="small muted">An image is the size of the WHOLE card, empty space included — an 8 GB card makes an 8 GB file, however little is on it.</div>
+    ${rc.logs ? null : html`<div class="small muted">An image is the size of the WHOLE card, empty space included — an 8 GB card makes an 8 GB file, however little is on it.</div>`}
     ${rc.admin_note ? html`<div class="small muted">${rc.admin_note}</div>` : null}
   <//>`;
 }

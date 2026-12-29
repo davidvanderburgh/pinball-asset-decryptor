@@ -326,6 +326,16 @@ class Spike3ExtractPipeline(BasePipeline):
     """Decrypt a Spike 3 SD image and extract it as a Spike 2-shaped project
     (videos, images, scenes and their text, sounds, the checksum baseline)."""
 
+    PLAN_KIND = "stern-spike3-extract"
+    PLAN_PHASES = (
+        ("Detecting the card", 5),
+        ("Unlocking the card", 10),
+        ("Extracting videos", 60),
+        ("Extracting pictures", 60),
+        ("Extracting scenes", 60),
+        ("Extracting sounds", 60),
+    )
+
     PHASES = PHASES
     #: categories the GUI can toggle (all on by default)
     CATEGORIES = CATEGORIES
@@ -503,6 +513,7 @@ class Spike3ExtractPipeline(BasePipeline):
                 log("%s failed (%s); continuing." % (what, e), "warning")
                 return None
 
+        self.plan_skip(*(i for i, cat in enumerate(("video", "images", "scenes", "audio"), 2) if not self._want(cat)))
         counts = {"video": 0, "images": 0, "scenes": 0, "audio": 0}
         if self._want("audio"):
             self._progress(0, 1, "Reading the card's sound list")

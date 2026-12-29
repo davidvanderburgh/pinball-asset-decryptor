@@ -43,6 +43,7 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
 #undef lg
 
 static int pbf_balls(void) { return *PM.live_balls; }
+static int pbf_menu(void) { return PR.open || PL.open; }
 static int pbf_player_up(void) { return *PM.player_up; }
 static long long pbf_score(int p) { return p >= 1 && p <= 4 ? (long long)pm_player_score(p) : 0; }
 
@@ -67,6 +68,10 @@ static void pb_feed_arm(const char *dir)
     if (pthread_create(&th, NULL, feed_thread, NULL) != 0) { say("score feed: FAIL - no thread to post from"); return; }
     pthread_detach(th);
     feed.armed = 1;
+    snprintf(wk_file, sizeof wk_file, "%s/pad_weekly.txt", PM.dir);   /* PAD-2629: beside the score tables (pbtypes.h) */
+    wk_menu_open = pbf_menu;
+    wk_arm();
+    PA.week = wk.on;
     jl_arm(PM.live_balls ? pbf_balls : NULL, 1);                  /* PAD-2529: room lights */
     if (!feed.post) { if (mb.n) say("mode boards: armed (no score feed)"); return; }   /* PAD-2293 */
     say("score feed: armed - each game's final scores are posted to %s%s (game end: in_game back to 0 after the last "

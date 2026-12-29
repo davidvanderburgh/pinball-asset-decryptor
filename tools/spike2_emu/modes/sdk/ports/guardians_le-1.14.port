@@ -458,3 +458,8 @@ text show_hangs          229
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks center
 text drop_center 1 22/39/adcaf2eb 21/38/d64c6d19 16CenterDropTarget center drop target
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper

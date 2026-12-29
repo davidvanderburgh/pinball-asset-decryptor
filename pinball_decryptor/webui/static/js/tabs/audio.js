@@ -10,6 +10,8 @@ import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } fr
 import { fonts, headWidth, rowMin, widest } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
+import { UndoButtons } from "../core/undobuttons.js";
+import { useBoxMark } from "../core/undomark.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { still } from "../core/motion.js";
 import { letGo } from "../core/letgo.js";
@@ -18,6 +20,7 @@ import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
 import { SayModal, VoiceTools } from "./voices.js";
 import { TranslateButton, TranslateModal } from "./translate.js";
+import { ContentSearch } from "../core/content_search.js";
 import { testCol } from "../core/testtick.js";
 import { compareCells, nextSort } from "../core/colsort.js";
 
@@ -73,7 +76,9 @@ const T = {
   adv: "Fine-tune how replacements are encoded: experimental head/tail block handling and the anti-pop codec seed — plus machine-render preview WAVs on Build.\n\nThese are levers for chasing clicks heard on the real machine. Defaults match the standard behavior.\n\nA * on the button means at least one option is currently OFF its default (they persist between sessions) — open the dialog to see which, or to set everything back.",
   profile: "Measures every sound in the project: its level, how fast it starts and stops, and how bright it is. Flags replacements that stand out from the sounds they replace. Saves the numbers as audio_profile.csv in the project folder.",
   loop: "Loop this replacement in-game.\n\nThese music stems normally play once — there's no built-in loop — so a replacement that's shorter than the original goes silent partway through its mode. Ticking Loop bakes a forward-loop flag into the rebuilt audio (the same loop_mode flag Godot's importer would set), so the engine repeats your clip to fill the mode; the game stops or fades it on the next song change.\n\nDefaults ON for tracks with \"LOOP\" in the name (the mode music). Leave it OFF for one-shot sound effects and callouts.",
+  leftOut: "The game plays nothing where it asks for this sound, and your own sounds can use its space on the card. Right-click the row and untick Leave out of the game to put it back.",
   cutOne: "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.",
+  undoNone: "Nothing to undo yet. Choosing or clearing a replacement, and a sound's loudness, EQ and length settings, can all be undone.",
   cut: "Cut every replacement that runs longer than the sound it replaces to that sound's length when you Write, instead of playing it whole.\n\nMusic mode files are cut to their sound's length the same way, and so are files in turn or at random. A song the game plays in parts is cut to the whole song's length.\n\nA shorter replacement still ends at its own length.\n\nTo cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.",
   keep: "Keep this replacement's full length.\n\nBy default every track is trimmed (or padded) to its original slot length on Write. Tick Full to skip that for this one slot, so a longer replacement plays at its full length.\n\nThe file validates and boots at any length (the game's checksums are re-forged regardless of size). Whether it actually plays to the end is up to the game: best for a cue nothing plays over — e.g. the end-of-game track before attract — since the show may still cut it short. Test on the machine.",
   level: "How loud THIS replacement lands, in dB.\n\nEvery replacement is normally gained to the loudness of the sound it replaces, so it sits with its neighbours instead of jumping out — and that ignores the level you mixed your own file at, so exporting the same track louder changes nothing. This is the way to overrule it for one clip.\n\nIt stacks on the build-wide \"Replacement loudness\" offset in Advanced Audio Options: that one moves every replacement together, this one moves this clip relative to the rest. 0 dB = whatever the rest of the build does.\n\nHandy for music, which most games mix as a bed under the callouts. Boosts are soft-limited, never hard-clipped, and the build log lists every clip you leveled by hand.\n\nA music mode's sound has a loudness of its own: play it from the row's Music modes menu and this box becomes \"Mode N's loudness\", for that file only. A sound's own offset never reaches its mode files, and on a sound with no replacement it leaves the stock sound as it is.\n\nThe Replacement preview redraws and plays at this offset, so you can see and hear it. What the preview can't show is the automatic match to the stock sound's own level: that happens when the card is built.",
@@ -120,6 +125,7 @@ const T = {
 };
 const TYPES = ["All types", "Music", "Sound FX", "Callouts", "Other"];
 const SHOWS = ["All", "Changed", "Unchanged"];
+const SHOWS_OUT = [...SHOWS, "Left out"];        // PAD-2685
 
 // ---------------------------------------------------------------- players
 // One <audio> per pane, kept outside Preact so a play command can act on it
@@ -1157,6 +1163,7 @@ function ShotsModal({ data, onClose }) {
 
 export default function AudioTab() {
   const s = useNs("audio");
+  useBoxMark(s.undo_mark, ".aud-page .aud-box-");
   const shell = useNs("shell");
   const rows = s.rows || NO_ROWS;
   const fitW = useFit(rows, !!s.scanning);
@@ -1337,6 +1344,10 @@ export default function AudioTab() {
     } else if (e.key === "F2") {
       e.preventDefault();
       openProps();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a"
+        && !(e.target.closest && e.target.closest("input, textarea, select"))) {
+      e.preventDefault();                       // PAD-2685: every sound the list shows
+      select(rows.filter((r) => !r.g).map((r) => r.k));
     }
   };
   const playPane = (side) => {
@@ -1375,10 +1386,10 @@ export default function AudioTab() {
     ...(s.voices && s.voices.have ? [{ key: "voice", label: "Voice", sort: "voice", width: fitPx("voice"), titleOf: (r) => r.vo,
       title: "Who says it. Right-click a line to name its voice or move it to another.",
       render: (r) => r.vo ? html`<span class=${cx("ellip", r.vn && "dim")}>${r.vo}</span>` : "" }] : []),
-    { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
+    { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => (r.t === "out" ? undefined : r.rep),
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
-        : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
-            ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
+        : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", (!r.t || r.t === "out") && "choose", r.t === "out" && "out")}
+            ...${r.mt ? tip(r.mt) : r.t === "out" ? tip({ head: r.rep, lines: [T.leftOut] }) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
           ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip, ...(r.md_paths || [])] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
           : null}${r.tn
           ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip, ...(r.tn_paths || [])] })}><${Icon} name="shuffle" />${r.tn}</span>`
@@ -1436,6 +1447,8 @@ export default function AudioTab() {
       ${s.arrived ? html`<${Chip} title="Files from this Extract that are ready so far."><${Roll}>${s.arrived}<//><//>` : null}
       ${s.status && !(s.arrived && s.status.startsWith("0 of ")) ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//><//>` : null}
+      ${s.left_out ? html`<${Chip} title=${{ head: "Left out of the game", lines: s.left_out.lines }}><${Roll}>${s.left_out.text}<//><//>` : null}
+      <${UndoButtons} ns="audio" s=${s} disabled=${s.running || s.scanning} none=${T.undoNone} cls="aud" />
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} drop icon="folder" disabled=${s.running} title=${T.fromFolder} onClick=${() => call("audio.replace_from_folder")}>Replace from folder…<//>
       <${Button} icon="search" disabled=${s.running} title=${T.originals} onClick=${() => call("audio.originals_open")}>Find originals…<//>
@@ -1495,30 +1508,37 @@ export default function AudioTab() {
           extra=${s.level_cap ? html`<${Loudness} s=${s} selRel=${selRel} onBalance=${openBal} />` : null} />
       </div>`}>
       <${PickBar} ns="audio" s=${s} />
+      ${s.like ? html`<div class="pick-bar">
+        <span>Sounds like</span> <b class="notr" ...${tip(s.like.rel)}>${s.like.name}</b>
+        <span class="muted">nearest first</span>
+        <span class="grow"></span>
+        <${Button} kind="ghost" icon="x" title="Shows every sound again." onClick=${() => call("audio.clear_like")}>Clear<//>
+      </div>` : null}
       <div class="toolbar aud-tools">
         <${Field} cls="search" ns="audio" k="search" value=${s.search} placeholder="Search" prefix=${html`<${Icon} name="search" />`} />
+        <${ContentSearch} ns="audio" content=${s.content} />
         ${s.type_useful ? html`<span class="row aud-seg" ...${tip(T.type)}><span class="lbl">Type</span>
           <${Seg} value=${s.type} options=${TYPES} onChange=${(v) => call("audio.set_type", v)} /></span>` : null}
         <${VoiceTools} s=${s} onSay=${setSay} />
         ${s.dups_cap ? html`<${Check} checked=${s.group_dups} label="Group duplicates" title=${T.dups}
           onChange=${(v) => call("audio.set_group_dups", v)} />` : null}
         <span class="row aud-seg" ...${tip(T.show)}><span class="lbl">Show</span>
-          <${Seg} value=${s.show} options=${SHOWS} onChange=${(v) => call("audio.set_show", v)} /></span>
+          <${Seg} value=${s.leave_out || s.show !== "Left out" ? s.show : "All"} options=${s.leave_out ? SHOWS_OUT : SHOWS} onChange=${(v) => call("audio.set_show", v)} /></span>
         ${s.req_cap ? html`<${Check} checked=${!s.hide_unused} label="Show unused" title=${T.unused}
           onChange=${(v) => call("audio.set_hide_unused", !v)} />` : null}
         <${Check} checked=${!!s.comments} label="Show comments" title=${T.comments}
           onChange=${(v) => call("audio.set_show_comments", v)} />
         <span class="sp"></span>
-        ${s.trim_visible ? html`<${Check} cls="small" checked=${s.trim} label="Trim / pad replacements to the original slot length" title=${s.trim_tip}
+        ${s.trim_visible ? html`<${Check} cls="small aud-box-trim" checked=${s.trim} label="Trim / pad replacements to the original slot length" title=${s.trim_tip}
           onChange=${(v) => call("audio.set_trim", v)} />` : null}
-        ${s.cut_visible ? html`<${Check} cls="small" checked=${!!s.cut} label="Cut to the original's length" title=${T.cut}
+        ${s.cut_visible ? html`<${Check} cls="small aud-box-cut" checked=${!!s.cut} label="Cut to the original's length" title=${T.cut}
           onChange=${(v) => call("audio.set_cut", v)} />` : null}
         <${Check} cls="small" ns="audio" k="play_through" checked=${s.play_through} label="Play sequentially" title=${T.seq} />
         <${Check} cls="small" checked=${s.play_subst} label="Play replacements" title=${T.subst}
           onChange=${(v) => call("audio.set_play_subst", v)} />
       </div>
       <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture}>
-        <${Table} cls="aud-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
+        <${Table} cls="aud-tbl" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable keepOthers widths=${tblWidths} onResize=${(w) => call("audio.save_widths", w)}

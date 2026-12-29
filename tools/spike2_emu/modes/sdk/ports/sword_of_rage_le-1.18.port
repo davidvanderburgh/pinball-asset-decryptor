@@ -606,3 +606,8 @@ event mystery_award   site audit_add arg 147
 text drop_banks right inline
 text drop_right 3 32/29/b8cb9aeb - 19RightDropTargetBank right drop targets
 text drop_inline 1 32/29/b8cb9aeb - 20InlineDropTargetBank inline drop target
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper

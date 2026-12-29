@@ -30,7 +30,7 @@ SECTIONS = {
                # Simon (2026-11-20): the themes are made on this tab, so its settings file carries them
                "scene_variants"),
     "audio": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq",
-              "grow_keep_whole", "audio_trim", "audio_cut", "audio_cut_rels",
+              "grow_keep_whole", "audio_trim", "audio_cut", "audio_cut_rels", "audio_unused",
               "audio_profiles"),  # PAD-1908
     "video": ("video", "video_own_sound", "video_own_sound_slots", "video_sound_links", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots",
               "video_sharpen",

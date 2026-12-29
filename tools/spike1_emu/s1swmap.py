@@ -48,10 +48,11 @@ identical, and NO position disagreed — the 5 were hand-edited names), so it is
 the general answer, and start.sh now runs it on any title without a curated
 map.
 
-The output is the ``switchmaps/<TITLE>.json`` shape MINUS ``_trough_coils``:
-the eject coils are observed live (press START and watch the retrying 0x40
-coil frames in ttyS4.cap), not walked.  The keeper handles a map without them
-(it holds the trough full and serves on plunge instead of on the eject coil).
+The output is the ``switchmaps/<TITLE>.json`` shape, ``_trough_coils`` too
+(PAD-2684): the coil the game's own tables call the trough's, so the keeper
+puts a ball in the lane when the game kicks one.  A game whose tables name no
+such coil gets a map without it, and Whoa Nellie's framework names the wrong
+one; the keeper then learns the coil from the game asking for its ball.
 """
 import argparse
 import json
@@ -62,7 +63,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from s1elf import _Elf  # noqa: E402  same dir: minimal ELF reader, no binutils
+from s1elf import _Elf, extract_coil_map  # noqa: E402  same dir: minimal ELF reader, no binutils
 
 GUEST_BASE = 0x10000
 ANCHOR = "sys_node_board_device_switch_update_inputs"
@@ -280,8 +281,14 @@ def walk(g, base, syms, count=None):
     return out
 
 
+def trough_coils(elf_path):
+    """``[[node, index]]`` of the coil that kicks a ball out of the trough, by its name in the game's own tables."""
+    return sorted([node, pos] for (node, pos), name in extract_coil_map(elf_path).items()
+                  if "TROUGH" in name.upper())
+
+
 def build_map(work):
-    """``{"node,index": name}`` walked out of the running game.
+    """``{"node,index": name}`` walked out of the running game, with its ``_trough_coils`` when it names them.
 
     Raises :class:`NotReady` while the rig is not up / not booted far enough."""
     elf_path = os.path.realpath(os.path.join(work, "game", "game"))
@@ -291,12 +298,17 @@ def build_map(work):
     base, count = find_registry(g, lit)
     print("[swmap] elf %s  registry 0x%x (%d nodes)" % (elf_path, base, count),
           file=sys.stderr)
-    return walk(g, base, syms, count)
+    m = walk(g, base, syms, count)
+    coils = trough_coils(elf_path)
+    if coils and m:
+        m["_trough_coils"] = coils
+    return m
 
 
 def write_map(m, out):
     blob = json.dumps(dict(sorted(
-        m.items(), key=lambda kv: tuple(map(int, kv[0].split(","))))), indent=1)
+        m.items(), key=lambda kv: (1,) if kv[0].startswith("_") else
+        (0,) + tuple(map(int, kv[0].split(","))))), indent=1)
     if out == "-":
         print(blob)
         return
@@ -328,8 +340,9 @@ def main():
             time.sleep(args.every)
             continue
         break
-    print("[swmap] %d switches on %d nodes" % (
-        len(m), len({k.split(",")[0] for k in m})), file=sys.stderr)
+    slots = [k for k in m if not k.startswith("_")]
+    print("[swmap] %d switches on %d nodes, trough coil %s" % (
+        len(slots), len({k.split(",")[0] for k in slots}), m.get("_trough_coils")), file=sys.stderr)
     write_map(m, args.out)
     return 0
 

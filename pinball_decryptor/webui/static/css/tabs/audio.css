@@ -55,6 +55,7 @@
 .aud-modes { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 9px; background: var(--info-soft); color: var(--info); font-size: 12px; line-height: 18px; cursor: default; }
 .aud-modes .i { width: 13px; height: 13px; }
 .aud-rep:hover { text-decoration: underline; }
+.aud-rep.out { font-style: italic; }
 .aud-rep.choose:hover { color: var(--accent); }
 .aud-rep:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .aud-flagc { display: flex; align-items: center; justify-content: center; }

@@ -535,7 +535,7 @@ _READ_BACK = "an Extract reads it back off the card itself"
 SETTINGS_LEFT = {
     **dict.fromkeys((
         "audio", "video", "image", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "audio_cut",
-        "audio_cut_rels", "audio_trim", "grow_keep_whole", "video_trim", "video_no_conversion", "video_best_quality",
+        "audio_cut_rels", "audio_unused", "audio_trim", "grow_keep_whole", "video_trim", "video_no_conversion", "video_best_quality",
         "video_own_sound", "video_own_sound_slots", "video_sound_links", "video_own_sound_done",
         "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "image_keep_size", "image_place_own",
         "image_sharpen", "video_sharpen",

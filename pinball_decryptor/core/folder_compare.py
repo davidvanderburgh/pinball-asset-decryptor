@@ -330,6 +330,7 @@ SETTING_LABELS = {
     "audio_trim": "Audio: Trim box",
     "audio_cut": "Audio: Cut to the original's length",
     "audio_cut_rels": "Audio: this replacement cut to the original's length",
+    "audio_unused": "Audio: this sound left out of the game",
     "video_asis_slots": "Video: this clip's conversion",
     "video_length_slots": "Video: this clip's length",
     "video_own_sound": "Video: Use my clips' own sound box",

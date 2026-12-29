@@ -23,7 +23,7 @@ from . import asset_marks, checksums, staged_changes, staged_originals
 #: the staged changes' sections that are ``{sound: value}``
 MAP_KEYS = ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "replacement_names")
 #: and those that are lists of sounds
-LIST_KEYS = ("audio_cut_rels", "grow_keep_whole", "jukebox_music")
+LIST_KEYS = ("audio_cut_rels", "audio_unused", "grow_keep_whole", "jukebox_music")
 #: the parts of ``sound_modes`` keyed by sound ("random" is a list of them)
 MODE_PARTS = ("slots", "levels", "turns", "turn_levels", "mode_turns", "mode_random",
               "mode_turn_levels", "eqs")

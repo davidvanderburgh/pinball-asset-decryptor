@@ -1272,6 +1272,20 @@ class Manufacturer(ABC):
         read with :mod:`core.audio_cut`).  Default False."""
         return False
 
+    def audio_unused(self, assets_dir=None) -> bool:
+        """PAD-2685: whether a stock sound of this project can be left out of
+        the game (``.staged_changes.json``'s ``audio_unused``, a list of rel
+        paths): the build takes its audio out of the card's sound file, so
+        other sounds can use the room, and the game plays nothing for it.
+        Default False."""
+        return False
+
+    def audio_unused_info(self, slots):
+        """PAD-2685: what the marked *slots* ``[(rel, seconds, channels)]``
+        free on the card, in bytes, and which of a project's sounds can be
+        marked: ``(bytes, can_mark)`` with ``can_mark(rel)`` a function."""
+        return 0, lambda _rel: False
+
     def video_slot_dirs(self, assets_dir):
         """Subdirectories of *assets_dir* that hold replaceable video slots.
 

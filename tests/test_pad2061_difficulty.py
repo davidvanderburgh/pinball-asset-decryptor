@@ -185,8 +185,9 @@ def test_the_presets_move_the_games_timers_and_leave_the_system_ones(monkeypatch
                   "AD_PLANET_X_HURRY_UP_TIMER"):
             assert got[n] == ("x", pct)
     assert HC.DIFF_TIMER_PCT[0] > 100 > HC.DIFF_TIMER_PCT[4]           # Very Easy longer, Extra Hard shorter
-    # the handicap levels are as they were: no timers
-    assert not any(n.endswith("_TIMER") for lv in HC.levels_from(fx).values() for n, *_r in lv)
+    # PAD-2655: a handicap level moves the same timers by its own percentage, and never on top of the preset's
+    for level, changes in HC.levels_from(fx).items():
+        assert {n for _name, _i, op, n, _lo, _hi in changes if op == "x" and _name.endswith("_TIMER")} == {100 + 10 * level}
     # the dialog steps a wide row by the game's own step
     row = next(r for r in HC.diff_grid(fx) if r["name"] == "AD_KING_OF_THE_MONSTERS_TIME_ATTACK_TIMER")
     assert row["step"] == 15 and row["cells"][0]["default"] == "x1.25"

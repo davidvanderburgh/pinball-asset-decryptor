@@ -209,13 +209,13 @@ const boxes = [1, 2, 3, 4].map((n) => {
   const label = node("label", "", t("Player {}", n)), box = node("input");
   Object.assign(box, { type: "text", maxLength: 24, spellcheck: false, autocomplete: "off", enterKeyHint: n < 4 ? "next" : "done" });
   box.setAttribute("autocapitalize", "words");
-  box.addEventListener("input", () => { typing = true; $("names-note").textContent = namesNote; });
+  box.addEventListener("input", () => { typing = true; $("names-note").textContent = namesNote; markPicks(); });
   box.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing || n === 4) return;
     e.preventDefault();
     boxes[n].focus();
   });
-  label.append(box);
+  label.append(box, node("span", "level"));
   $("names-boxes").append(label);
   return box;
 });
@@ -229,6 +229,7 @@ function drawNames(names) {
   }
   // what is being typed here stays; else the boxes follow what another phone saved
   if (!typing && !saving) boxes.forEach((box, i) => { if (box.value !== (names.names[i] || "")) box.value = names.names[i] || ""; });
+  markPicks();
 }
 
 async function saveNames() {
@@ -247,6 +248,119 @@ async function saveNames() {
   } catch { /* said below */ }
   saving = false;
   $("names-note").textContent = text;
+  markPicks();
+}
+
+// ---------------------------------------------------------------- the Players list (PAD-2655)
+let people = [], peopleRev = null, peopleAsked = false, levels = false, changing = false, opened = "";
+const plain = (name) => name.trim().replace(/\s+/g, " ").toLowerCase();
+const signed = (level) => (level > 0 ? "+" + level : level < 0 ? "\u2212" + -level : "");
+
+// each box shows the handicap that goes with its name; a saved name that is in a box is lit
+function markPicks() {
+  $("names-boxes").className = levels ? "levels" : "";
+  const typed = boxes.map((box) => plain(box.value));
+  boxes.forEach((box, i) => {
+    const who = levels && typed[i] && people.find((p) => plain(p.name) === typed[i]), at = box.nextElementSibling;
+    const text = who ? signed(who.level) : "";
+    if (at.textContent !== text) at.textContent = text;
+  });
+  for (const pick of $("names-picks").children) {
+    const now = typed.includes(plain(pick.dataset.name));
+    pick.className = now ? "in" : "";
+    pick.setAttribute("aria-pressed", String(now));
+  }
+}
+
+function pickName(name) {
+  const at = boxes.findIndex((box) => plain(box.value) === plain(name));
+  if (at >= 0) {                             // tapped again: they don't play, and the ones after move up
+    const left = boxes.map((box) => box.value).filter((_, i) => i !== at);
+    boxes.forEach((box, i) => { box.value = left[i] || ""; });
+  } else {
+    const free = boxes.find((box) => !box.value.trim());
+    if (!free) return;
+    free.value = name;
+  }
+  typing = true;
+  markPicks();
+}
+
+async function change(one, what) {
+  if (changing) return;
+  changing = true;
+  let text = t("The player could not be changed.");
+  try {
+    const got = await (await ask("/p/player", { id: one.id, ...what })).json();
+    text = got.ok ? "" : got.reason || text;
+  } catch { /* said below */ }
+  changing = false;
+  playersNote(text);
+}
+
+function playersNote(text) {
+  $("players-note").textContent = text || (levels
+    ? t("Each player's handicap goes to the machine with their name. + makes it easier, - makes it harder.") + " " : "") + t("New names are kept here.");
+}
+
+function person(one) {
+  const row = node("div", "person"), name = node("button", "name", one.name);
+  const face = one.thumb ? node("img") : node("span", "face", [...one.name][0].toUpperCase());
+  if (one.thumb) Object.assign(face, { src: one.thumb, alt: "" });
+  name.type = "button";
+  name.setAttribute("aria-expanded", String(opened === one.id));
+  name.addEventListener("click", () => { opened = opened === one.id ? "" : one.id; drawPeople(); });
+  row.append(face, name);
+  if (levels) {
+    name.append(node("small", "", !one.level ? t("No handicap") : one.level > 0 ? t("{} easier", signed(one.level)) : t("{} harder", signed(one.level))));
+    for (const [by, sign, label] of [[-1, "\u2212", t("Harder")], [1, "+", t("Easier")]]) {
+      const button = node("button", "step", sign);
+      button.type = "button";
+      button.disabled = Math.abs(one.level + by) > 3;
+      button.setAttribute("aria-label", one.name + ": " + label);
+      button.addEventListener("click", () => change(one, { level: one.level + by }));
+      row.append(button);
+    }
+  }
+  if (opened === one.id) {
+    const more = node("div", "more"), rename = node("button", "", t("Rename")), remove = node("button", "", t("Remove"));
+    rename.type = remove.type = "button";
+    rename.addEventListener("click", () => {
+      const to = prompt(t("New name"), one.name);
+      if (to && to.trim() && to.trim() !== one.name) change(one, { name: to });
+    });
+    remove.addEventListener("click", () => { if (confirm(t("Remove {} from the list?", one.name))) change(one, { remove: true }); });
+    more.append(rename, remove);
+    row.append(more);
+  }
+  return row;
+}
+
+function drawPeople() {
+  $("players").hidden = $("names").hidden || !people.length;
+  $("names-saved").hidden = !people.length;
+  $("players-rows").replaceChildren(...people.map(person));
+  $("names-picks").replaceChildren(...people.map((one) => {
+    const button = node("button", "", one.name + (levels && one.level ? " " + signed(one.level) : ""));
+    button.type = "button";
+    button.dataset.name = one.name;
+    button.addEventListener("click", () => pickName(one.name));
+    return button;
+  }));
+  markPicks();
+}
+
+// the list has photos in it, so it is read only when the number for it in /p/state is another one
+async function drawPlayers(rev, on) {
+  if (on !== levels) { levels = on; drawPeople(); playersNote(""); }
+  if (rev === peopleRev || peopleAsked) return;
+  peopleAsked = true;
+  try {
+    const got = await (await ask("/p/players")).json();
+    [people, peopleRev] = [got.players, got.rev];
+    drawPeople();
+  } catch { /* asked again in a second */ }
+  peopleAsked = false;
 }
 
 // ---------------------------------------------------------------- machines on a smart plug (PAD-2601)
@@ -390,6 +504,7 @@ function draw(state) {
   drawChamps(state.offers);
   league(state.night);
   drawNames(state.names);
+  drawPlayers(state.players, state.levels);
   drawPower(state.power);
   if (state.buttons_words.join() !== words) {
     words = state.buttons_words.join();
@@ -437,6 +552,9 @@ $("names-save").textContent = t("Save the names");
 $("names-clear").textContent = t("Clear");
 $("names-form").addEventListener("submit", (e) => { e.preventDefault(); document.activeElement.blur(); saveNames(); });
 $("names-clear").addEventListener("click", () => { boxes.forEach((box) => { box.value = ""; }); saveNames(); });
+$("names-tap").textContent = t("Tap a saved name to add it.");
+$("players-title").textContent = t("Players");
+playersNote("");
 $("power-title").textContent = t("Power");
 $("screen-title").textContent = t("Machine screen");
 $("screen-button").textContent = t("Show the screen");

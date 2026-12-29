@@ -11,6 +11,8 @@ The answer to a post that asked for names (header :data:`HEADER`)::
 - ``names``: by player, at most four; "" for a player nobody named. This is what the game's record keeps.
 - ``show``: the same with only letters the machine's font has. "" when it has none of them.
 - ``rev``: one number for one set of names, the same after the app starts again.
+- ``levels``: by player, the handicap each name has in the Players list (core/players.py), -3 to 3. Only for a machine that
+  asked for them (header :data:`LEVELS_HEADER`), and only when one of them is not 0; ``rev`` then goes by them too.
 - ``voice``: there once the names are spoken: player N's is at this address with N after it, a 16-bit mono WAV."""
 
 import array
@@ -28,6 +30,8 @@ import zlib
 from . import accessibility
 
 HEADER = "X-PAD-Names"
+#: PAD-2655: "1" from a machine that gives each player the handicap that comes with their name
+LEVELS_HEADER = "X-PAD-Levels"
 #: the header's value from a machine whose font has only the plain letters
 PLAIN = "plain"
 MOST_PLAYERS = 4
@@ -71,8 +75,10 @@ def shown(name, plain=False):
     return " ".join("".join(out).split())[:MOST_NAME + 8]
 
 
-def rev_of(names):
-    return (zlib.crc32(json.dumps(names).encode()) & 0x7fffffff) or 1
+def rev_of(names, levels=()):
+    """*levels*: the names' handicaps; with none that is not 0 the number is the names' own."""
+    what = [names, list(levels)] if any(levels) else names
+    return (zlib.crc32(json.dumps(what).encode()) & 0x7fffffff) or 1
 
 
 def as_voice(path):
@@ -160,10 +166,10 @@ class Book:
         self._want(names)
         return names
 
-    def _want(self, names):
+    def _want(self, names, levels=()):
         """Have *names* spoken, on a worker."""
         with self._lock:
-            rev = rev_of(names)
+            rev = rev_of(names, levels)
             self._sets[rev] = list(names)
             self._sets.move_to_end(rev)
             while len(self._sets) > MOST_SETS:
@@ -198,11 +204,13 @@ class Book:
                 for n in [n for n in self._voices if n not in used][:max(0, len(self._voices) - MOST_VOICES)]:
                     del self._voices[n]
 
-    def answer(self, names, plain=False):
-        """What a machine is told about *names* (cleaned, not empty)."""
-        self._want(names)
-        rev = rev_of(names)
+    def answer(self, names, plain=False, levels=()):
+        """What a machine is told about *names* (cleaned, not empty). *levels*: their handicaps, for one that takes them."""
+        self._want(names, levels)
+        rev = rev_of(names, levels)
         out = {"rev": rev, "names": names, "show": [shown(n, plain) for n in names]}
+        if any(levels):
+            out["levels"] = list(levels)
         if self.said(names):
             out["voice"] = "%s%d/" % (VOICE_PATH, rev)
         return out

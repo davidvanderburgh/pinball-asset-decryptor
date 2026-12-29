@@ -391,6 +391,15 @@ html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
 .champ-list li { display: flex; align-items: center; gap: 12px; }
 .champ-list img, .champ-none { width: 56px; height: 56px; border-radius: 6px; flex: none; background: var(--line); }
 .champ-text { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.pl-face { display: grid; place-items: center; font-size: 20px; font-weight: 700; color: var(--ink-2); }
+.pl-level { display: flex; align-items: center; gap: 6px; }
+.pl-now { display: grid; justify-items: center; width: 76px; font-variant-numeric: tabular-nums; }
+.pl-list li { display: grid; grid-template-columns: 56px 1fr auto; gap: 6px 12px; padding-bottom: 8px; }
+.pl-list li + li { border-top: 1px solid var(--line); padding-top: 8px; }
+.pl-list img, .pl-list .pl-face { grid-row: span 2; }
+.pl-more { grid-column: 2 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.pl-suggest { flex: 1; display: flex; align-items: center; gap: 8px; }
+.pl-add .field { width: 220px; }
 .champ-points { font-variant-numeric: tabular-nums; }
 
 /* PAD-2555: Twitch chat: the vote going on, the ticks for what chat can pick */

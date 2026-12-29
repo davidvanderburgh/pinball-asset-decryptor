@@ -175,6 +175,7 @@ def run(tmp_path_factory):
         "static const char *nm_str(const char *p, const char *end, char *out, unsigned cap)",
         "static const char *nm_skip(const char *p, const char *end)",
         "static const char *nm_list(const char *p, const char *end, char out[4][NM_NAME_MAX])",
+        "static const char *nm_levels(const char *p, const char *end, signed char out[4])\n{",
         "static int nm_read(const char *body, unsigned len, struct nm_set *o)",
         "static unsigned nm_body(const char *resp, unsigned len, unsigned *want)",
         "static int nm_whole(const char *resp, unsigned len, unsigned cap)",

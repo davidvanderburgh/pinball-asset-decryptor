@@ -205,7 +205,7 @@ class Hub:
     def score_posted(self, address, doc):
         pass
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
         return None
 
     def type_names(self, names):

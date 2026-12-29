@@ -318,13 +318,13 @@ static void ini_run(void)
         feed_line(0);
         return;
     }
-    SAY("%s: score feed: asking whether to send game %u", S1_SLUG, feed_games);
+    NOW("%s: score feed: asking whether to send game %u", S1_SLUG, feed_games);
     ini_beat = (uint32_t)now_ms();
     for (int k = 0; k < 3; k++) ini_hide[k] = 1;
-    if (!ini_ask()) { ini_shut(); SAY("%s: score feed: game %u is not to be sent", S1_SLUG, feed_games); return; }
+    if (!ini_ask()) { ini_shut(); NOW("%s: score feed: game %u is not to be sent", S1_SLUG, feed_games); return; }
     for (p = 1; p <= feed_g.n; p++) {
         if (!feed_g.ini[p][0]) ini_type(p, feed_g.ini[p]);
-        SAY("%s: score feed: player %u is \"%s\"", S1_SLUG, p, feed_g.ini[p]);
+        NOW("%s: score feed: player %u is \"%s\"", S1_SLUG, p, feed_g.ini[p]);
         feed_line(p);
     }
     feed_line(0);

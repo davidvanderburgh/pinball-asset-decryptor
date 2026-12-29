@@ -461,8 +461,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Test
   Card, Modes, Attract, Video Modes, Play Options, Network, Play Statistics,
   Plugins, Service Menu, Start Menu, Expression Lights, Visual Pinball
-- **Inside the tabs:** Direct SD, Flash, Save card as image,
-  Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image, Save machine
+  logs, Auto-transcribe, Music ID
 
 Stern publishes Spike 2 and Spike 3 updates under the same `.spk.zip` name;
 the app tells them apart by what is inside. A Spike 2 package is not
@@ -580,7 +580,7 @@ then work much as they do on Spike 2.
   Emulate, Multi-boot, Modes, Video Modes, Network, Service Menu, Play
   Options, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
-  Auto-transcribe, Music ID
+  Save machine logs, Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card
   decodes in seconds, one WAV per sound. An unlisted title still extracts.

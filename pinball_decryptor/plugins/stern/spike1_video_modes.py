@@ -66,6 +66,13 @@ ASK_NAMES = ("_Z14sys_proc_sleepj", "_Z24sys_sound_effect_requestt", "hook_hstd_
 PANEL_HOOK = "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write"
 #: the end-of-game step it waits in, a high score going in, and the operator menu's feature adjustments with one more row
 _ADJ_MENU = "_Z39sys_test_adj_menu_de_child_proc_genericPtttttt"
+#: PAD-2689: what the recorder on a real card is linked to (s1_rec.h)
+REC_NAMES = ("mkdir", "lseek", "rename", "nanosleep", "read", "getpid", "pthread_mutex_lock", "pthread_mutex_trylock",
+             "pthread_mutex_unlock", "pthread_attr_init", "pthread_attr_setinheritsched", "pthread_attr_setschedpolicy",
+             "pthread_attr_setschedparam", "pthread_create", "_Z46sys_line_status_get_power_loss_in_progress_pdiv")
+#: the operator's menu opening (by the program's age) and closing, marked in that record
+TEST_START = ("_Z24sys_test_start_test_modev", "_Z24sys_test_start_test_modet")
+TEST_FINISH = "_Z25sys_test_finish_test_modev"
 ASK_HOOKS = ("_Z27sys_hstd_do_hstd_processingv=pad_hstd",
              "_Z26sys_hstd_insert_high_scorePK10hs_table_sjPK11hse_table_shPKc=pad_hstd_insert",
              "_Z30adj_menu_de_child_proc_featurev:%s=pad_adj_menu" % _ADJ_MENU,
@@ -155,6 +162,9 @@ def variant(game_elf):
             "quiet": all(h.split("=")[0] in names for h in QUIET_HOOKS),
             "feed": all(n in names for n in FEED_NAMES) and FEED_PORT_TAKEN not in raw,
             "ask": _ask_row_type(raw, s1grow),
+            "rec": all(n in names for n in REC_NAMES),
+            "panel": all(n in names for n in PANEL_HOOK.split("=")[0].split(":")),
+            "test_menu": next((i for i, n in enumerate(TEST_START, 1) if n in names and TEST_FINISH in names), 0),
             "shaker": next((i for i, n in enumerate(SHAKERS, 1) if n in names), 0)}
 
 
@@ -211,6 +221,8 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_QUIET %d" % int(bool((var or {}).get("quiet"))),
              "#define S1_SHAKER %d" % int((var or {}).get("shaker") or 0),
              "#define S1_SCOREFEED %d" % int(bool(feed)),
+             "#define S1_REC %d" % int(bool((var or {}).get("rec"))),
+             "#define S1_TEST_MENU %d" % int((var or {}).get("test_menu") or 0),
              "#define S1_FEED_INITIALS %d" % int(bool((feed or {}).get("initials"))),
              "#define S1_FEED_ROW_TYPE %d" % int((var or {}).get("ask") or 0),
              '#define S1_FEED_GAME "%s"' % _c_json((feed or {}).get("game")),
@@ -361,8 +373,10 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
                 hooks.append(SHAKERS[var["shaker"] - 1] + "=pad_shaker")
     if asks:
         hooks.extend(ASK_HOOKS)
-        if PANEL_HOOK not in hooks:
-            hooks.append(PANEL_HOOK)
+    if (asks or (var["rec"] and var["panel"])) and PANEL_HOOK not in hooks:
+        hooks.append(PANEL_HOOK)
+    if var["rec"] and var["test_menu"]:
+        hooks += [TEST_START[var["test_menu"] - 1] + "=pad_test_start", TEST_FINISH + "=pad_test_finish"]
     try:                                                    # s1grow says what it cannot do by SystemExit
         s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf, run=chain.ld,
                     gnu=chain.kind == "gcc", x=chain.x)

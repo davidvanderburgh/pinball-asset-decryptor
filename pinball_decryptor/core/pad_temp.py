@@ -179,6 +179,7 @@ NAMES = (
     _n("pad_iso_", SHARED, "ISO mount"),
     _n("pad_flash_", SHARED, "card write hand-over"),
     _n("pad_read_", SHARED, "card read hand-over"),
+    _n("pad_logs_", SHARED, "machine logs hand-over"),
     _n("pad_remote_", SHARED, "remote set-up hand-over"),
     _n("pad-remote-", SHARED, "remote set-up staging"),
     _n("pad-share-", SHARED, "shared build staging"),

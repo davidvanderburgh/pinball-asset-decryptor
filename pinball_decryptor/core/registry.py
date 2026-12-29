@@ -429,6 +429,10 @@ class Capabilities:
     # agnostic (see core.pipeline_base.ReadCardPipeline); raw device reads need
     # Administrator/root, elevated per-run exactly like the flash.
     read_card_image: bool = False
+    # PAD-2689: "Save machine logs…" beside it: the machine's own logs off its
+    # card into one small zip (core.card_logs).  For cards whose /dump
+    # partition can be read as it is: Stern Spike 1 and Spike 2.
+    card_logs: bool = False
     # Identify-the-card path: the plugin can say WHICH GAME a directly-connected
     # card is without copying it anywhere (PAD-191 — "i have several SD Cards on
     # my desk and like to simply check, what game it belongs to").  Surfaces the

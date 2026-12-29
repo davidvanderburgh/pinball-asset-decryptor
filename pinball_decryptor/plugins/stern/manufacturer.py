@@ -270,6 +270,7 @@ _SPIKE3_CAPS = Capabilities(
     direct_ssd=True,
     identify_card=True,
     read_card_image=True,
+    # parity: no card_logs, a Spike 3 card's partitions are encrypted (its machine is on the network anyway)
     # PAD-1998: Build / flash writes a finished Spike 3 image onto an SD card.
     # The flash is a plain sector copy with no Spike card check
     # (SternFlashImagePipeline); the Spike 2 options (keep the card's data,
@@ -382,6 +383,7 @@ _SPIKE1_CAPS = Capabilities(
     direct_ssd=True,
     identify_card=True,
     read_card_image=True,
+    card_logs=True,                 # PAD-2689
     transcribe=True,
     music_id=True,
     audio_duration_names=True,
@@ -592,6 +594,7 @@ class SternManufacturer(Manufacturer):
         # card can be diffed on the Compare tab (a tester wanted to see where
         # the machine stores a setting he changed on the machine itself).
         read_card_image=True,
+        card_logs=True,             # PAD-2689
         # …and, on the same row, tell the user WHICH GAME the card he just
         # plugged in is, without copying anything (PAD-191).  Spike 2 keeps
         # every asset under a folder named for the model, so the card names

@@ -335,6 +335,7 @@ def norm_show(show, songs_by_slot):
     """A show from the page, normalized, its ``song`` from its slot (*songs_by_slot*: ``{slot: key}``); the steps
     only of the patterns these runtimes paint."""
     s = CS.norm_show(show)
+    CS.join_tiers(s)                                    # PAD-2677: only Spike 3's speaker panel has a top and a bottom
     for lane in CS.lanes_of(s):
         s[lane] = [st for st in s[lane] if st["fx"] in FX_KEYS]
     s["song"] = songs_by_slot.get(s["slot"], show.get("song") or "") if s["slot"] is not None else ""

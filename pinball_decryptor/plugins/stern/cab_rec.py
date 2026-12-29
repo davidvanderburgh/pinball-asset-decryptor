@@ -170,7 +170,13 @@ def _dist(a, b, ring):
 def source_map(places, lights):
     """Each of *lights* (the cabinet's, in the runtime's order: {lane, side, u}) -> the recorded light it plays (an
     index into *places*), -1 for none. A light takes the recorded light of its own lane nearest its place u (round
-    the ring for a speaker), on its own side when the recording has that side, else on either."""
+    the ring for a speaker), on its own side when the recording has that side, else on either. PAD-2677: a light of a
+    side's top or bottom ring takes the recorded one of the same ring; a cabinet with one ring a side takes the bottom
+    ring's, the big speaker. A recorded light's place on such a ring is by its name (recordings made before the two were
+    told apart have it along both)."""
+    from . import lampmap as LM
+    tiers = [LM.speaker_tier(p.get("name")) for p in places]
+    us = [LM.tier_u(p.get("name")) if t else p.get("u", 0) for p, t in zip(places, tiers)]
     out = []
     for L in lights:
         lane = L.get("lane")
@@ -178,10 +184,12 @@ def source_map(places, lights):
         side = L.get("side") or 0
         same = [i for i in cand if (places[i].get("side") or 0) == side]
         pool = same or cand
+        want = {1: "T", -1: "B"}.get(L.get("tier") or 0, "B")
+        pool = [i for i in pool if tiers[i] == want] or pool
         if not pool:
             out.append(-1)
             continue
-        out.append(min(pool, key=lambda i: (_dist(places[i].get("u", 0), L.get("u", 0), lane == 1), i)))
+        out.append(min(pool, key=lambda i: (_dist(us[i], L.get("u", 0), lane == 1), i)))
     return out
 
 

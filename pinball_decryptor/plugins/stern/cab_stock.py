@@ -503,8 +503,8 @@ def _read_listed_a64(prog):
 WIDE_PX = 184
 CAB_PX = 144
 REQ_STEP = 0x20
-#: the frame pixel of each speaker light, L 1..L 20 then R 1..R 20: a ring's outer twelve (1..12), then its inner
-#: eight (13..20), each run the other way round than the lights are numbered. Measured on the emulator (LE 0.83, the
+#: the frame pixel of each speaker light, L 1..L 20 then R 1..R 20: a side's bottom ring (1..12), then its top
+#: one (13..20), each run the other way round than the lights are numbered. Measured on the emulator (LE 0.83, the
 #: game's own painting; the song of request 0x67 lights every one apart).
 _WIDE_SPK = [144 + (9 - k) % 12 for k in range(12)] + [168 + (6 - k) % 8 for k in range(8)] + \
             [156 + (9 - k) % 12 for k in range(12)] + [176 + (6 - k) % 8 for k in range(8)]

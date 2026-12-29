@@ -133,6 +133,7 @@ try:
         sys.exit("the run ended: " + text(OUT + "/run.log")[-400:])
     say("game up")
     time.sleep(60)
+    press("gamesetup")     # Star Wars ELG's first boot: a held Start leaves its GAME SETUP screen
     playing = False
     for _ in range(4):
         press("coin", 4)

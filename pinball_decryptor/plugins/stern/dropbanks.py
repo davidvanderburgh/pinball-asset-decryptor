@@ -108,7 +108,7 @@ RAISE = frozenset((
     (29, 0x2666001f),   # king_kong_le, king_kong_pro
     (65, 0x1a0c32ad),   # ac_dc_remastered, walking_dead_remastered_le
     (63, 0xf269e11c),   # star_wars_2025_le, star_wars_2025_pro, walking_dead_remastered_le
-    (96, 0xade598f8),   # star_wars_elg
+    (74, 0xe640db29),   # star_wars_elg (Spike 3)
     (92, 0x3a7b4ac6),   # transformers_mtmte_le
 ))
 KNOCK = frozenset((

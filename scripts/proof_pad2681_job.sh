@@ -48,7 +48,9 @@ PY
 job_start_game || job_fail "$JOB_WHY"
 job_sleep 6
 grep -a "drop targets:" "$ML" | tail -8 > "$JOB_OUT/found.txt"
-mapfile -t CAND < <(awk '/^[0-9]/ { n = $0; sub(/^([0-9-]+[ \t]+)+/, "", n); if (tolower(n) ~ /drop|bashpool|bash pool|instrument|trex|t-rex|crumb|inline|dance/) print $1 "|" n }' "$LIST")
+mapfile -t CAND < <(awk '/^[0-9]/ { n = $0; sub(/^([0-9-]+[ \t]+)+/, "", n); if (tolower(n) ~ /drop|[0-9]-? ?bank|bashpool|bash pool|instrument|trex|t-rex|crumb|inline|dance/) print $1 "|" n }' "$LIST")
+# a game whose switch list names none of them (Led Zeppelin Pro shows "?"): the unnamed ones
+[ ${#CAND[@]} -gt 0 ] || mapfile -t CAND < <(awk '/^[0-9]/ && $NF == "?" { print $1 "|node " $3 " switch " $4 }' "$LIST")
 job_say "switches: ${CAND[*]}"
 declare -A UPC UPI; HELD= KNOCK=
 n=0

@@ -586,4 +586,4 @@ text show_hangs             13 77
 
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks bank
-text drop_bank 3 33/96/ade598f8 - 18GameDropTargetBank drop targets
+text drop_bank 3 32/74/e640db29 - 18GameDropTargetBank drop targets

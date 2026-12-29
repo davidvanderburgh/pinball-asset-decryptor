@@ -598,7 +598,7 @@ def _no_bar_ever_goes_back(monkeypatch):
                 finally:
                     if not self.PLAN_ENDS_LATE:
                         runs.append(Bar())      # run again, it starts from the left again
-            self._plan_raw = (phase, _progress, _done)
+            self._plan_raw = (phase, progress and _progress, _done)
         return self._plan_raw
     monkeypatch.setattr(progress_plan.PlannedRun, "_raw_callbacks", watched)
     yield

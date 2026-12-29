@@ -260,14 +260,14 @@ def test_other_factories_are_never_wrapped(tmp_path, monkeypatch):
 
 def test_the_app_side_counts_the_conversions_and_the_helper_the_card_work(tmp_path, monkeypatch):
     # PAD-2610: the checks and conversions before the card work are the bar's first steps, counted on this side; from
-    # `run` on the helper's own plan is the only one, and its bar never shows less than where this side got to
+    # `run` on the helper's own plan is the only one, and its bar and step numbers go on from where this side got to
     monkeypatch.setattr(ep, "needs_elevated_job", lambda: True)
     monkeypatch.setattr(ef, "_spawn_elevated_helper", lambda ipc: None)
     calls = _Calls()
     p = _make(calls, tmp_path)
 
     class Plan:
-        fraction = 0.4
+        fraction, number = 0.4, 2
 
     class Adapter:
         over, plan = False, Plan()
@@ -283,8 +283,13 @@ def test_the_app_side_counts_the_conversions_and_the_helper_the_card_work(tmp_pa
     assert staging.over, "its watchdog would creep the bar against the helper's"
     del calls.progress[:]
     p._dispatch({"cb": "progress", "a": [10, 100, "a"]})
-    p._dispatch({"cb": "progress", "a": [60, 100, "b"]})
-    assert [c[0] for c in calls.progress] == [40, 60]
+    p._dispatch({"cb": "progress", "a": [50, 100, "b"]})
+    p._dispatch({"cb": "progress", "a": [100, 100, "c"]})
+    assert [c[0] for c in calls.progress] == [46, 70, 100]
+    steps = []
+    p.set_step_cb(lambda *a: steps.append(a))
+    p._dispatch({"cb": "step", "a": [1, 4, "Checking the card", 0]})
+    assert steps == [(3, 6, "Checking the card", 0)]
 
 
 def test_arguments_cross_as_json():

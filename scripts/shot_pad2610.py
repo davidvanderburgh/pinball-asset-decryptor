@@ -70,6 +70,10 @@ def wire(ctx, server, app):
     def go():
         w = app.window
         post = lambda f, *a, **k: app.root.after(0, lambda: f(*a, **k))
+        if WHAT == "spike3":
+            from pinball_decryptor.plugins.stern.spike3_write import PHASES
+            w.set_write_phases(PHASES)
+        w.show_phase_row(mode)
         w.set_running(True, mode=mode)
         p, run = globals()[WHAT]((lambda *a, **k: None,
                                   lambda i: post(w.set_phase, i, mode=mode),
@@ -131,7 +135,7 @@ def main():
             if not still and t > secs * 0.72:
                 page.screenshot(path=os.path.join(out, prefix + ".png"))
                 still = True
-            frames.append((time.time(), page.screenshot(clip={"x": 0, "y": 640, "width": 1300, "height": 160})))
+            frames.append((time.time(), page.screenshot(clip={"x": 0, "y": 545, "width": 1300, "height": 110})))
             time.sleep(0.08)
         print(len(frames), "frames", (webui_shot.state(url).get("shell") or {}).get("footer"))
     ims = [Image.open(io.BytesIO(b)).convert("RGB").quantize(64) for _t, b in frames]

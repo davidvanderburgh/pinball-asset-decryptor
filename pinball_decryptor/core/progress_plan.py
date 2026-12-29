@@ -203,6 +203,11 @@ class ProgressPlan:
     def index(self):
         return self._index
 
+    @property
+    def number(self):
+        """The running step's number among the steps this run has ("step N"); 0 before the first one."""
+        return self._index + 1 - sum(1 for i in self._skipped if i < self._index)
+
     def expected(self, key):
         """Seconds step *key* took last time (the median kept), or None."""
         return self._learned.get(key)
@@ -460,9 +465,8 @@ class ProgressPlan:
         if self._step_cb is not None and self._index >= 0:
             label = self.steps[self._index][1]
             gone = self._skipped - {self._index}
-            no = self._index + 1 - sum(1 for i in gone if i < self._index)
             try:
-                self._step_cb(no, len(self.steps) - len(gone), label, int(round(self._step_frac * 100)))
+                self._step_cb(self.number, len(self.steps) - len(gone), label, int(round(self._step_frac * 100)))
             except Exception:                               # noqa: BLE001 - the footer is never worth a failed run
                 log.exception("step callback")
 
@@ -574,6 +578,9 @@ class PhaseAdapter:
                 self._quiet_since = self.plan._clock()
                 return
             self._close_step()
+            # steps passed over have no part in this run (nothing to convert before a Write): their share goes to the
+            # ones that do, or the bar would open a third of the way along
+            self.plan.skip(*(s[0] for s in self.plan.steps[self.plan.index + 1:i]))
             # PR #74 review: a new step starts with its own name for words, so a quiet start never shows the last
             # step's line with a clock running ("Reading image.bin · 0:02" under "Extract video")
             self.plan.step(key, words or label)

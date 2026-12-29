@@ -233,3 +233,14 @@ def test_the_check_bites_without_the_plan(tmp_path):
     p.run()
     with pytest.raises(AssertionError, match="the bar went back"):
         bar.check("old")
+
+
+@pytest.mark.parametrize("cls", [c for c in PLANNED if c.PLAN_BEFORE], ids=lambda c: c.__name__)
+def test_a_write_with_nothing_to_convert_starts_at_the_left(cls):
+    bar = Bar()
+    p = _bare(cls, bar)
+    p.begin_plan()
+    getattr(p, cls.PLAN_CALLBACKS[0])(0)
+    assert bar.bar[0][0] == 0.0
+    assert bar.steps[0][:2] == (1, len(p.PLAN_PHASES) + len(cls.PLAN_AFTER))
+    p.end_plan(False)

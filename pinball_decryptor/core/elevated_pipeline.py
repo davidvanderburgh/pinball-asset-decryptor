@@ -50,7 +50,7 @@ _PROGRESS_MIN_INTERVAL = 0.1
 
 #: the app side's own attributes; everything else is read off the pipeline it built
 _OWN = frozenset(("_shadow", "_job", "_cbs", "_cancelled", "_cancel_path", "_ended", "_attrs",
-                  "_feed", "_ipc", "_staging", "_floor"))
+                  "_feed", "_ipc", "_staging", "_floor", "_steps_done"))
 #: names the stand-in never lends from the pipeline it built: a plan started on that one would never see the run
 #: (:meth:`ElevatedPipeline.begin_plan` is its own, for the checks and conversions before the card work)
 _NOT_LENT = frozenset(("use_plan", "plan_phases", "progress_plan", "end_plan", "plan_step", "plan_skip"))
@@ -132,6 +132,7 @@ class ElevatedPipeline:
         self._ipc = None
         self._staging = None
         self._floor = 0.0
+        self._steps_done = 0
 
     def __setattr__(self, name, value):
         # the app sets a few things on a pipeline after making it (restore_project): the helper's copy gets them too
@@ -163,13 +164,13 @@ class ElevatedPipeline:
         return self._staging
 
     def _end_staging(self):
-        """The app side's plan stops (its watchdog would creep the bar against the helper's); the bar never goes back
-        behind where it got to, should the helper's shares differ (another user's step times under UAC)."""
+        """The app side's plan stops (its watchdog would creep the bar against the helper's).  The helper's plan has
+        only the card work: its bar fills what is left of this one, and its steps are numbered on from these."""
         adapter, self._staging = self._staging, None
         if adapter is None or adapter.over:
             return
         adapter.close()
-        self._floor = adapter.plan.fraction
+        self._floor, self._steps_done = adapter.plan.fraction, adapter.plan.number
 
     def set_card_cb(self, cb):
         self._cbs["card"] = cb
@@ -210,7 +211,10 @@ class ElevatedPipeline:
                 self._feed.heard(*args)
             return
         if name == "progress" and self._floor and len(args) >= 2 and args[1] and args[1] > 0:
-            args = [max(args[0], min(math.ceil(self._floor * args[1]), args[1])), args[1]] + args[2:]
+            at = self._floor + (1.0 - self._floor) * min(max(args[0] / args[1], 0.0), 1.0)
+            args = [min(math.ceil(at * args[1]), args[1]), args[1]] + args[2:]
+        if name == "step" and self._steps_done and len(args) >= 2:
+            args = [args[0] + self._steps_done, args[1] + self._steps_done] + args[2:]
         cb = self._cbs.get(name)
         if cb is None and name == "log_line" and len(args) >= 2:
             self._cbs["log"](args[1], args[2] if len(args) > 2 else "info")

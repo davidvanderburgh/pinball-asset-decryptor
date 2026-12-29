@@ -41,7 +41,12 @@ def test_a_player_that_connects_hears_the_game(tmp_path):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     fifo = str(tmp_path / "audio.fifo")
-    env = dict(os.environ, PAD_AUDIO_SINK=_tab_sink(), PAD_AUDIO_FMT_FIXED="1",
+    # playaudio.sh wants an ffmpeg before it picks a sink; this one never runs it, and CI's Linux has none
+    ffmpeg = tmp_path / "bin" / "ffmpeg"
+    ffmpeg.parent.mkdir()
+    ffmpeg.write_text("#!/bin/sh\nexit 1\n")
+    ffmpeg.chmod(0o755)
+    env = dict(os.environ, PATH="%s:%s" % (ffmpeg.parent, os.environ["PATH"]), PAD_AUDIO_SINK=_tab_sink(), PAD_AUDIO_FMT_FIXED="1",
                PAD_AUDIO_PORT=str(port))
     with open(tmp_path / "log", "w") as log:
         p = subprocess.Popen(

@@ -205,8 +205,10 @@ it is found. It works whichever window is in front, and on every maker's **Emula
 | D-pad up | Pop bumper |
 | D-pad down | Drain the ball |
 
-**Change buttons…** opens the list. Pick what each button does, from every shot the running title has. A button's row
-lights while you hold it. **Reset buttons** puts them all back.
+The card draws your controller and lights each button you press. Click a button on the drawing to change what it does.
+
+**Change buttons…** opens the whole list. Pick what each button does, from every shot the running title has. A button's
+row lights while you hold it. **Reset buttons** puts them all back.
 
 An action the running game does not have says "(not on this game)" in the list.
 

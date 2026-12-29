@@ -253,6 +253,7 @@ from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
 from ..list_pick import ListPickMixin
+from ..picture_index import ContentSearchMixin, SoundIndex
 from ..voice_studio import VoiceStudioMixin
 from ..translate import TranslateCalloutsMixin
 from ..voices import VoicesMixin
@@ -468,7 +469,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
+class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
                TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -493,6 +494,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     def __init__(self, window):
         super().__init__(window)
+        self._ci_init()                 # PAD-2653: Search by content
         # Tk variables (same names and defaults as MainWindow's)
         self.audio_trim_var = self.var("trim", "bool", False)
         # PAD-1741: where every replacement plays at its own length (Stern
@@ -518,7 +520,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             "write", lambda *a: self._remember_pref(
                 "audio_play_subst", bool(self.audio_play_subst_var.get())))
         self.audio_search_var.trace_add("write",
-                                        lambda *a: self._refresh_list())
+                                        lambda *a: self._on_search())
         self.audio_change_filter_var.trace_add(
             "write", lambda *a: self._refresh_list())
         self.audio_hide_unused_var.trace_add(
@@ -736,6 +738,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._tr_offer(mfr)
         self._vg_forget()
         self.cut_close()
+        self._ci.forget()
+        self._like = None
         self._watch_assets()
         # the Tk apply_manufacturer's clean slate
         self._slots = []
@@ -812,8 +816,94 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def on_running(self, running, mode):
         self.set(running=bool(running))
         self._update_clear_all()
+        self._ci.set_running(running)
+
+    # PAD-2653: Search by content (picture_index.py), and "Find sounds like
+    # this one"
+    _CI = SoundIndex
+    _LIKE_MOST = 50                     # the sounds "like" one, itself included
+    _like = None                        # the sound the list is "like"
+
+    def _ci_project(self):
+        return self._scan_dir if self._slots else ""
+
+    def _ci_files(self):
+        # the sound the game came with, also once a Write has replaced it
+        from ...core import staged_originals
+        return [(s.rel_path, staged_originals.snapshot_path(
+                    self._scan_dir, s.rel_path) or s.abs_path, "audio")
+                for s in self._slots]
+
+    def _ci_relist(self):
+        if self._like or (self.audio_search_var.get() or "").strip():
+            self._refresh_list()
+
+    def _ci_query(self):
+        """What the list is searched by, for :meth:`_ci_click`."""
+        return "like\n" + self._like if self._like \
+            else (self.audio_search_var.get() or "").strip().lower()
+
+    def _on_search(self):
+        if (self.audio_search_var.get() or "").strip():
+            self._like = None           # typed words take the list over
+        self._refresh_list()
+
+    def _like_start(self, rel):
+        """List the sounds nearest to *rel*, turning the tick on if need be."""
+        if rel not in self._by_rel or not self.get("content")["offered"] \
+                or self.get("content")["why"]:
+            return False
+        self._like = None
+        self.audio_search_var.set("")
+        self._like = rel
+        self._sort = ("#0", False)
+        self._ci_sorted = None
+        if not self._ci.on or self._ci.stopped:
+            self._ci.turn(True, self)
+        self._refresh_list()
+        return True
+
+    @rpc
+    def clear_like(self):
+        """Every sound again."""
+        self._like = None
+        self._refresh_list()
+        return True
+
+    def _like_order(self, slots):
+        """The nearest of *slots* to the picked sound, and their sort key."""
+        near = self._ci.like(self._like, self._ci_project())
+        slots = sorted((s for s in slots if s.rel_path in near),
+                       key=lambda s: -near[s.rel_path])[:self._LIKE_MOST]
+        self._ci_ranked = self._sort == ("#0", False) \
+            and self._ci_sorted != self._ci_query()
+        return slots, (lambda s: (-near[s.rel_path], s.rel_path.lower())) \
+            if self._ci_ranked else None
+
+    def _like_hint(self):
+        """Why a "Sounds like" list is empty."""
+        ci = self._ci
+        if ci.heard(self._like, self._ci_project()):
+            return ("No sound like this one matches the Show / Type filters."
+                    if ci.like(self._like, self._ci_project()) else
+                    "PAD hears nothing in this sound, so there is nothing to "
+                    "compare.")
+        if ci.running:
+            return "The list fills once Extract or Write has finished."
+        if ci.error:
+            return ci.error
+        if not ci.on:
+            return "Tick Search by content to list the sounds like this one."
+        if ci.stopped:
+            return ("PAD has not listened to this sound yet. Press Continue "
+                    "to go on.")
+        if ci.job:
+            return ("PAD is listening to the sounds. The list fills once it "
+                    "gets to this one.")
+        return "This sound could not be read."
 
     def on_close(self):
+        self._ci.close()
         self._split_quit()
         self.stop_all_preview_playback()
         self.voice_close()
@@ -1308,6 +1398,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._keep_whole = [r for r in keep_whole if r in self._by_rel]
         cut_rels = self._cut_rels if saved_cut_rels is None else saved_cut_rels
         self._cut_rels = [r for r in cut_rels if r in self._by_rel]
+        if self._like not in self._by_rel or scan_dir != self._scan_dir_prev \
+                and scan_dir != self._scan_dir:
+            self._like = None
         self._scan_dir = scan_dir
         self._apply_trim_lock(self.mfr, scan_dir,
                               persisted_trim=persisted_trim)
@@ -1327,6 +1420,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if self.audio_group_dups_var.get():
             self._ensure_dup_groups(quiet=True)
         self._refresh_list()
+        self._ci.kick(self)
         rel, self._reveal_rel = self._reveal_rel, None
         if rel not in self._by_rel or not self._reveal_now(rel):
             if not (quiet and self._sel and self._sel[0] in self._row_index):
@@ -1544,6 +1638,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._pick_reveal(rel)
         if rel not in (self._visible_rels or ()) or self.audio_group_dups_var.get():
             self._vg_pick = None
+            self._like = None
             self.audio_search_var.set("")
             self.audio_type_var.set("All types")
             self.audio_change_filter_var.set("All")
@@ -2115,9 +2210,6 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         def _passes(s):
             if not self._pick_ok(s.rel_path):
                 return False
-            if query and query not in s.rel_path.lower() and query not in (
-                    comments.get(s.rel_path) or "").lower():
-                return False
             if change_ok is not None and not change_ok(s.rel_path):
                 return False
             if not self._vg_ok(s.rel_path):
@@ -2128,7 +2220,17 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 return True
             return _cat_key(s) == type_key
 
+        def _named(s):
+            return query in s.rel_path.lower() or query in (
+                comments.get(s.rel_path) or "").lower()
+
         slots = [s for s in self._slots if _passes(s)]
+        hits = {}
+        if self._like:
+            slots, rank = self._like_order(slots)
+        else:
+            slots, hits, rank = self._ci_order(query, slots, _named)
+        listed = {s.rel_path for s in slots}
         col, desc = self._sort
         changed = self._changed
         self._origins()
@@ -2170,14 +2272,15 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return (s.rel_path.lower(),)
 
         rows, visible = [], []
-        grouped = (bool(self.audio_group_dups_var.get())
+        # best first is an order of its own: a group would pull copies out
+        grouped = (rank is None and bool(self.audio_group_dups_var.get())
                    and self._dup_groups is not None
                    and self._dup_scan_dir == self._scan_dir)
         if grouped:
             in_groups = set()
             for gidx, (label, dur_str, rels) in enumerate(self._dup_groups):
                 members = [self._by_rel[r] for r in rels if r in self._by_rel]
-                shown = [m for m in members if _passes(m)]
+                shown = [m for m in members if m.rel_path in listed]
                 if len(members) < 2 or not shown:
                     continue
                 in_groups.update(m.rel_path for m in shown)
@@ -2207,7 +2310,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 visible.append(s.rel_path)
                 rows.append(self._row(s, _cat_disp(s)))
         else:
-            slots.sort(key=_key, reverse=desc)
+            slots.sort(key=rank or _key, reverse=desc)
             for s in slots:
                 visible.append(s.rel_path)
                 rows.append(self._row(s, _cat_disp(s)))
@@ -2220,14 +2323,17 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             status = ""
             hint = self._idle_hint()
         else:
-            extra = "  (%d shown)" % shown_n if shown_n != total else ""
+            extra = self._ci_shown(slots, hits) if hits else \
+                "  (%d shown)" % shown_n if shown_n != total else ""
             status = "%d of %d slots changed%s" % (changed_total, total,
                                                    extra)
             hint = ""
             if shown_n == 0:
                 hint = ("Nothing matches the Search / Show / Type filters%s."
                         % (" or Show unused" if uses_map else ""))
-                if self._vg_pick is not None:
+                if self._like:
+                    hint = self._like_hint()
+                elif self._vg_pick is not None:
                     hint = "No line of this voice matches the other filters."
                 elif not query and type_key == "callouts":
                     hint = ("No call-outs identified in this folder yet.\n"
@@ -2269,6 +2375,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if shown is None:
             shown = bool(comments)
         self.set(rows=rows, empty=hint, sel=list(self._sel),
+                 like=self._like and {
+                     "rel": self._like,
+                     "name": os.path.basename(self._like)},
                  sort={"key": col, "desc": desc}, comments=shown,
                  dup_scanning=self._dup_scanning, attract=self._attract_state(),
                  jukebox=self._jukebox_state(), shots=self._shots_state())
@@ -2416,6 +2525,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if col not in _SORT_DEFAULT_DESC:
             return False
         cur = self._sort
+        if self._ci_click(col, self._ci_query()):
+            cur = None
         if cur and cur[0] == col:
             self._sort = (col, not cur[1])
         else:
@@ -4775,6 +4886,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             items.append({"label": "Comment…", "action": "props",
                           "kbd": "F2", "icon": "edit"})
         items += [m for m in (self._type_menu([rel]), self._voice_menu([rel])) if m]
+        why = self.get("content")["why"]
+        items.append({"label": "Find sounds like this one", "action": "like",
+                      "icon": "search", "disabled": bool(why),
+                      "title": why or "Lists the sounds nearest to this one."})
         has_assignment = bool(self._assign.get(rel))
         is_built = rel in self._changed
         if has_assignment:
@@ -4847,6 +4962,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def menu_action(self, action, rel, sel=None):
         if action == "clear_selection":
             return self._clear_selected(list(sel or self._sel))
+        if action == "like":                        # PAD-2653
+            return self._like_start(rel)
         if action == "cut_one":
             # PAD-1741: the whole selection when the click was inside it
             sel = [r for r in (sel or []) if r in self._by_rel]

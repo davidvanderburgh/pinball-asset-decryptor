@@ -1,4 +1,5 @@
-"""Search by content on the Images and Video tabs (PAD-2285).
+"""Search by content on the Images and Video tabs (PAD-2285), and on the Audio
+tab (PAD-2653: :class:`SoundIndex`).
 
 One :class:`PictureIndex` per window looks at the open project's pictures and
 clips, once, in the background, and answers both tabs' searches; the tabs mix
@@ -10,6 +11,7 @@ import threading
 import time
 
 from ..core import picture_search as ps
+from ..core import sound_search as ss
 from .rpc import rpc
 
 PREF = "search_by_content"
@@ -22,12 +24,22 @@ class PictureIndex:
     IDLE_MS = 60000         # the helper that reads the words ends after this
     TYPING_MS = 250
 
+    engine = ps
+    ATTR = "_picture_index"             # where the window keeps it
+    PREF = PREF
+    LOOKING = "Looking at pictures and clips: %d of %d"
+
     @classmethod
     def of(cls, window):
-        got = getattr(window, "_picture_index", None)
+        got = getattr(window, cls.ATTR, None)
         if got is None:
-            got = window._picture_index = cls(window)
+            got = cls(window)
+            setattr(window, cls.ATTR, got)
         return got
+
+    @staticmethod
+    def _see(helper, pics):
+        return helper.pictures(pics)
 
     def __init__(self, window):
         self.loop = window.ctx.loop
@@ -54,15 +66,15 @@ class PictureIndex:
 
     def join(self, tab):
         self.tabs.append(tab)
-        self.on = bool(tab._pref(PREF, bool))
+        self.on = bool(tab._pref(self.PREF, bool))
 
     # ---- what the page shows ------------------------------------------
     def publish(self):
-        why = ps.problem()
-        size = 0 if why else ps.download_size()
+        why = self.engine.problem()
+        size = 0 if why else self.engine.download_size()
         for tab in self.tabs:
             tab.set(content={
-                "offered": ps.offered(tab.mfr), "on": self.on and not why,
+                "offered": self.engine.offered(tab.mfr), "on": self.on and not why,
                 "why": why, "mb": round(size / 1e6), "busy": bool(self.job),
                 "text": self.text, "stopped": self.stopped and self.on,
                 "waits": self.on and self.running and not why
@@ -78,7 +90,7 @@ class PictureIndex:
     # ---- the job ------------------------------------------------------
     def turn(self, on, tab):
         self.on = bool(on)
-        tab._remember_pref(PREF, self.on)
+        tab._remember_pref(self.PREF, self.on)
         self.stopped = False
         self.error = ""
         self.vectors = {k: v for k, v in self.vectors.items()
@@ -123,7 +135,7 @@ class PictureIndex:
         if tab is not None:
             self.project = tab._ci_project()
         if not self.on or self.running or self.stopped or self.closed \
-                or ps.problem():
+                or self.engine.problem():
             return
         project = self.project
         files = [f for t in self.tabs if t._ci_project() == project
@@ -168,23 +180,23 @@ class PictureIndex:
                      % (done // 1000000, total // 1000000))
 
         def _looking(done, total):
-            _say("Looking at pictures and clips: %d of %d" % (done, total))
+            _say(self.LOOKING % (done, total))
 
         def _embed(pics):
             if stop():
-                raise ps.Cancelled()
+                raise self.engine.Cancelled()
             if not helper:
-                helper.append(ps.Helper(model))
-            return helper[0].pictures(pics)
+                helper.append(self.engine.Helper(model))
+            return self._see(helper[0], pics)
         try:
             if index is None:
-                index = ps.Index(job["project"]).load()
-            model = ps.ensure(_loading, stop)
+                index = self.engine.Index(job["project"]).load()
+            model = self.engine.ensure(_loading, stop)
             self._post(self._usable, job, index, model)
-            ps.update(index, files, _embed, _looking, stop)
-        except ps.Cancelled:
+            self.engine.update(index, files, _embed, _looking, stop)
+        except self.engine.Cancelled:
             pass
-        except ps.SearchError as e:
+        except self.engine.SearchError as e:
             error = str(e)
         except Exception as e:                              # noqa: BLE001
             error = "Searching by content failed: %s" % e
@@ -230,9 +242,9 @@ class PictureIndex:
         """``{rel_path: how clearly}`` for *query*; {} until it is known (the
         tabs list again then)."""
         if not self.on or self.index is None or self.model is None \
-                or self.index.project != project or not ps.searchable(query):
+                or self.index.project != project or not self.engine.searchable(query):
             return {}
-        key = ps.phrase(query)
+        key = self.engine.phrase(query)
         if key not in self.vectors:
             self._ask(key)
             return {}
@@ -271,12 +283,12 @@ class PictureIndex:
                 if self.closed:
                     return
                 if self._reader is None:
-                    self._reader = ps.Helper(model)
+                    self._reader = self.engine.Helper(model)
                 reader = self._reader
-            everyday = ps.everyday_vectors(reader) \
+            everyday = self.engine.everyday_vectors(reader) \
                 if self.everyday is None else self.everyday
-            vector = reader.words([key])[0]
-        except ps.SearchError as e:
+            vector = self.engine.word_vector(reader, key)
+        except self.engine.SearchError as e:
             error = str(e)
             self._drop_reader()
         except Exception as e:                              # noqa: BLE001
@@ -317,12 +329,45 @@ class PictureIndex:
             job["thread"].join(5)
 
 
+class SoundIndex(PictureIndex):
+    """The same for the Audio tab's sounds.  It has a tick of its own: its
+    model is another download, and listening another few minutes."""
+
+    engine = ss
+    ATTR = "_sound_index"
+    PREF = "search_sounds_by_content"
+    LOOKING = "Listening to the sounds: %d of %d"
+
+    @staticmethod
+    def _see(helper, sounds):
+        return helper.look(sounds)
+
+    def __init__(self, window):
+        super().__init__(window)
+        self._near = (None, None, {})
+
+    def like(self, rel, project):
+        """``{rel_path: how near}`` of the sounds to *rel*; {} until it was
+        listened to, and when there is nothing to hear in it."""
+        if not self.on or self.index is None or self.index.project != project:
+            return {}
+        if self._near[:2] != (rel, self._changes):
+            self._near = (rel, self._changes, self.index.like(rel))
+        return self._near[2]
+
+    def heard(self, rel, project):
+        return self.index is not None and self.index.project == project \
+            and self.index.heard(rel)
+
+
 class ContentSearchMixin:
     """The tab's part.  A tab says where its files are (``_ci_project``,
     ``_ci_files``) and how to list again (``_ci_relist``)."""
 
+    _CI = PictureIndex
+
     def _ci_init(self):
-        self._ci = PictureIndex.of(self.window)
+        self._ci = self._CI.of(self.window)
         self._ci_sorted = None          # the search a column was clicked in
         self._ci_ranked = False
         self.set(content=dict(EMPTY))

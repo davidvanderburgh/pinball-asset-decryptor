@@ -462,6 +462,29 @@ for _key, _file, _path, _sha, _size, _what in (
         version="SigLIP base patch16 224 (Google, Apache-2.0)",
         what=_what, dest="", url=_SIGLIP + _path))
 
+# The same for sounds (PAD-2653): CLAP turns a sound and a few words into
+# numbers that can be compared.
+_CLAP = ("https://huggingface.co/Xenova/clap-htsat-unfused/resolve/"
+         "c28f2883575e590e04d3146ff0713c2448d691ba/")
+for _key, _file, _path, _sha, _size, _what in (
+        ("sound-model", "clap_audio_quantized.onnx",
+         "onnx/audio_model_quantized.onnx",
+         "3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f",
+         34301667, "tells what a sound is"),
+        ("sound-words", "clap_text_quantized.onnx",
+         "onnx/text_model_quantized.onnx",
+         "1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5",
+         126603263, "reads the words a sound is searched by"),
+        ("sound-tokenizer", "clap_tokenizer.json", "tokenizer.json",
+         "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+         2108774, "cuts the words a sound is searched by into pieces")):
+    register_host(Payload(
+        key=_key, filename=_file,
+        release_tag="Xenova/clap-htsat-unfused c28f2883",
+        sha256=_sha, size=_size,
+        version="CLAP HTSAT unfused (LAION, Apache-2.0)",
+        what=_what, dest="", url=_CLAP + _path))
+
 # Cut out a subject (core.cutout, PAD-2462).  The full-precision model: the
 # half-size fp16 one gives the same mask and takes three times as long on a
 # processor.

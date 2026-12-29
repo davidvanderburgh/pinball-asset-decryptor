@@ -16828,6 +16828,7 @@
 "other screens have a page open": "autres écrans ont une page ouverte",
 "{} other screen has a page open": "{} autre écran a une page ouverte",
 "{} other screens have a page open": "{} autres écrans ont une page ouverte",
+"New champion": "Nouveau champion",
 "Champions": "Champions",
 "**On a Mac** the game runs in a container (Docker or similar). **Game window** shows it in Screen Sharing. The password is `pinball`.": "**Sur un Mac**, le jeu tourne dans un conteneur (Docker ou équivalent). **Fenêtre du jeu** l'affiche dans Partage d'écran. Le mot de passe est `pinball`.",
 "Checks that Docker answers and whether a game is running. The answer goes to the log.": "Vérifie que Docker répond et si un jeu est en cours. La réponse va dans le journal.",

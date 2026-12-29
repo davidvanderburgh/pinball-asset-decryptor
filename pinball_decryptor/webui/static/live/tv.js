@@ -1,5 +1,13 @@
 // PAD-2608: the scoreboard for a TV: the games being played, today's best and the champions.
 import { $, t, say, node, digits, countScore, nameOf, follow, LANG } from "./live.js";
+import { places, glide } from "./listmove.js";
+import { FLIGHT, champion, crowning, fly, ranked, watcher } from "./moments.js";
+
+// PAD-2657: a browser that asks for less motion gets every change at once
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+const SLIDE = { ms: 600, easing: "cubic-bezier(.3, 0, .2, 1)" };
+let slides = [];                          // [box, where its rows were]: they glide once the letters have their size
+const sliding = (box) => slides.push([box, places(box)]);
 
 // ---------------------------------------------------------------- the machines: a card and its lines stay, so a score can count up
 const cards = new Map();
@@ -16,25 +24,43 @@ function cardOf(id) {
 }
 
 function drawCard(m) {
-  const c = cardOf(m.id), scores = m.playing ? m.scores : m.last;
+  const c = cardOf(m.id), scores = m.playing ? m.scores : m.last, order = ranked(scores);
   c.el.className = m.playing ? "playing" : "idle";
   say(c.title, m.game);
   say(c.state, !m.playing ? t("Last game") : m.ball ? t("Ball {}", m.ball) : t("Playing now"));
-  while (c.lines.children.length > scores.length) c.lines.lastChild.remove();
+  // a line belongs to a player and stands where the score is: the leader first
+  const had = new Map([...c.lines.children].map((el) => [Number(el.dataset.player), el]));
+  for (const [i, el] of had) if (i >= scores.length) { el.remove(); had.delete(i); }
+  const before = [...had.keys()], now = order.filter((i) => had.has(i));
+  const same = before.every((i, n) => i === now[n]), goesOn = c.scores && scores.every((s, i) => i >= c.scores.length || BigInt(s) >= BigInt(c.scores[i]));
+  c.scores = scores;
+  if (!same && goesOn && !STILL.matches) {
+    sliding(c.lines);
+    for (const i of now) rise(had.get(i), now.indexOf(i) < before.indexOf(i));
+  }
   scores.forEach((score, i) => {
-    let line = c.lines.children[i];
+    let line = had.get(i);
     const fresh = !line;
     if (fresh) {
       line = node("div", "line");
+      line.dataset.player = i;
       line.append(node("span", "who"), node("span", "score"));
-      c.lines.append(line);
+      had.set(i, line);
     }
     line.classList.toggle("up", m.playing && m.player === i + 1);
     say(line.firstChild, nameOf(m.names, i));
     countScore(`${m.id} ${i}`, line.lastChild, BigInt(score), digits(score), fresh);
   });
+  if (order.some((i, n) => c.lines.children[n] !== had.get(i))) c.lines.append(...order.map((i) => had.get(i)));
   say(c.modes, m.modes.join("  ·  "));
   return c.el;
+}
+
+// the one who takes the lead passes in front
+function rise(line, up) {
+  line.classList.toggle("rise", up);
+  clearTimeout(line.rising);
+  if (up) line.rising = setTimeout(() => line.classList.remove("rise"), SLIDE.ms);
 }
 
 function drawCards(machines) {
@@ -51,32 +77,122 @@ function drawCards(machines) {
 
 // ---------------------------------------------------------------- the two lists
 let told = "";
+const news = watcher(), held = new Map(), games = new Map(), kings = new Map();      // a title's key -> what the page has of it
 
 const dayText = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(LANG, { day: "numeric", month: "short", year: "numeric" });
 
-function best(place, who, score) {
-  const line = node("div", place === 1 ? "line first" : "line");
-  line.append(node("span", "place", String(place)), node("span", "who", who || "–"), node("span", "score", digits(score)));
-  return line;
+// box gets these children in this order; the ones that are there already stay, so they can move
+function order(box, els) {
+  for (const el of [...box.children]) if (!els.includes(el)) el.remove();
+  if (els.some((el, i) => box.children[i] !== el)) box.append(...els);
 }
 
+function keyed(map, items, make) {
+  const here = new Set(items.map((x) => x.key));
+  for (const key of map.keys()) if (!here.has(key)) map.delete(key);
+  return items.map((x) => {
+    if (!map.has(x.key)) map.set(x.key, make());
+    return map.get(x.key);
+  });
+}
+
+function drawToday(today) {
+  $("today").hidden = !today.length;
+  order($("today-list"), keyed(games, today, () => {
+    const el = node("article"), title = node("b"), rows = node("div", "rows");
+    el.append(title, rows);
+    return { el, title, rows, lines: new Map() };
+  }).map((x, n) => {
+    const g = today[n];
+    say(x.title, g.game);
+    order(x.rows, keyed(x.lines, g.top.map((p) => ({ key: p.id })), () => {
+      const line = node("div", "line");
+      line.append(node("span", "place"), node("span", "who"), node("span", "score"));
+      return line;
+    }).map((line, i) => {
+      const [place, who, score] = line.children;
+      line.classList.toggle("first", i === 0);
+      say(place, String(i + 1));
+      say(who, g.top[i].who || "–");
+      say(score, digits(g.top[i].score));
+      return line;
+    }));
+    return x.el;
+  }));
+}
+
+function drawChampions(champions) {
+  $("champions").hidden = !champions.length;
+  order($("champions-list"), keyed(kings, champions, () => {
+    const el = node("article"), title = node("b"), day = node("span", "day"), line = node("div", "line first");
+    line.append(node("span", "who"), node("span", "score"));
+    el.append(title, day, line);
+    return { el, title, day, line };
+  }).map((x, n) => {
+    const c = champions[n];
+    say(x.title, c.game);
+    say(x.day, dayText(c.day));
+    say(x.line.firstChild, c.who || "–");
+    say(x.line.lastChild, digits(c.score));
+    return x.el;
+  }));
+}
+
+// a title keeps its old champion until the new one's moment is over
+const crowns = crowning({
+  play: (c) => champion({ head: t("New champion"), game: c.game, who: c.who || t("Player {}", c.player), score: digits(c.score) },
+    () => settle(c)),
+});
+
 function drawLists(today, champions) {
-  const now = JSON.stringify([today, champions]);
+  const shown = champions.map((c) => (crowns.has(c.key) ? held.get(c.key) : c)).filter(Boolean), now = JSON.stringify([today, shown]);
   if (now === told) return;
   told = now;
-  $("today").hidden = !today.length;
-  $("today-list").replaceChildren(...today.map((g) => {
-    const el = node("article");
-    el.append(node("b", "", g.game), ...g.top.map((p, i) => best(i + 1, p.who, p.score)));
-    return el;
-  }));
-  $("champions").hidden = !champions.length;
-  $("champions-list").replaceChildren(...champions.map((c) => {
-    const el = node("article"), line = node("div", "line first");
-    line.append(node("span", "who", c.who || "–"), node("span", "score", digits(c.score)));
-    el.append(node("b", "", c.game), node("span", "day", dayText(c.day)), line);
-    return el;
-  }));
+  drawToday(today);
+  drawChampions(shown);
+}
+
+const onScreen = (r) => r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1;
+
+// The new champion takes its place in the list, unseen: the dots go there.
+function settle(c) {
+  held.set(c.key, last.champions.find((x) => x.id === c.id) || c);
+  crowns.done(c);
+  draw(last);
+  const line = kings.get(c.key)?.line, rects = line && [...line.children].map((el) => el.getBoundingClientRect());
+  if (!rects || !rects.every(onScreen)) return null;
+  line.style.visibility = "hidden";
+  return { who: rects[0], score: rects[1], show: () => { line.style.visibility = ""; } };
+}
+
+// ---------------------------------------------------------------- a score goes from its game's card to Today's best
+function cardScore(p) {
+  const line = [...(cards.get(p.from)?.lines.children || [])].find((el) => Number(el.dataset.player) === p.player - 1);
+  return line && line.lastChild.textContent === digits(p.score) ? line.lastChild.getBoundingClientRect() : null;
+}
+
+function leaves(row) {                    // the one that is out of the best three
+  const r = row.getBoundingClientRect(), el = row.cloneNode(true);
+  if (!onScreen(r)) return;
+  const over = node("div", "gone");
+  over.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;font-size:${getComputedStyle(row).fontSize}`;
+  over.append(el);
+  document.body.append(over);
+  over.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${r.height}px)` }], { duration: 450, fill: "forwards", easing: "ease-in" });
+  setTimeout(() => over.remove(), 460);
+}
+
+function land(p, from, n) {
+  const row = games.get(p.key)?.lines.get(p.id), to = row && row.lastChild.getBoundingClientRect();
+  if (!to || !from || !onScreen(to) || !onScreen(from)) return;
+  row.style.visibility = "hidden";
+  const text = digits(p.score), delay = n * 160;
+  fly(text, from, to, delay);
+  setTimeout(() => {
+    row.style.visibility = "";
+    row.classList.add("glow");
+    setTimeout(() => row.classList.remove("glow"), 1300);
+  }, delay + FLIGHT - 20);
 }
 
 // ---------------------------------------------------------------- a TV shows all of it: the biggest letters that fit
@@ -153,9 +269,28 @@ function fitSide() {
 let last = null;
 
 function draw(state) {
+  const fresh = state === last ? { landed: [], crowned: [] } : news(state, performance.now()), was = last;
   last = state;
   say($("note"), "");
   $("main").classList.remove("away");
+  slides = [];
+  let coming = [];
+  if (STILL.matches) {
+    crowns.drop();
+  } else {
+    const rows = state.today.flatMap((g) => g.top.map((p) => ({ ...p, key: g.key })));
+    coming = rows.filter((p) => fresh.landed.includes(p.id)).map((p) => [p, cardScore(p)]);
+    for (const c of fresh.crowned) if (!crowns.has(c.key)) held.set(c.key, was.champions.find((x) => x.key === c.key));
+    crowns.take(fresh.crowned, state.champions);
+    if (coming.length) {
+      for (const box of [$("side"), $("today-list"), $("champions-list")]) sliding(box);
+      for (const [key, x] of games) {
+        sliding(x.rows);
+        const top = state.today.find((g) => g.key === key)?.top;
+        if (top) for (const [id, row] of x.lines) if (!top.some((p) => p.id === id)) leaves(row);
+      }
+    }
+  }
   const list = drawCards(state.machines), any = state.today.length + state.champions.length;
   drawLists(state.today, state.champions);
   $("games").hidden = !list.length;
@@ -164,6 +299,8 @@ function draw(state) {
   $("main").className = list.length && any ? "" : "alone";
   say($("empty"), $("main").hidden ? t("No scores yet. They show here once a machine sends its first game to this computer.") : "");
   if (!$("main").hidden) fit(list);
+  coming.forEach(([p, from], n) => land(p, from || cardScore(p), n));        // measured before anything glides
+  for (const [box, from] of slides) glide(from, box, SLIDE);
 }
 
 function lost(seconds) {

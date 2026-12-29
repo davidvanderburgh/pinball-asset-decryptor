@@ -81,7 +81,8 @@ def test_jjp_next_write_still_finds_an_older_change(tmp_path, reads):
     reads.clear()
     p = _scan(tmp_path)
     assert reads == ["s07.ogg"]
-    assert [rel for rel, _ in p.changed_files] == ["edata/s03.ogg", "edata/s07.ogg"]
+    # listed in the order the folder is walked, which Linux does not sort
+    assert sorted(rel for rel, _ in p.changed_files) == ["edata/s03.ogg", "edata/s07.ogg"]
 
 
 def test_jjp_older_extract_is_read_in_full_once(tmp_path, reads):

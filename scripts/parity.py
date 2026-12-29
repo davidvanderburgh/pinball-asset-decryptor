@@ -454,7 +454,7 @@ CORE_ROWS = [
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
-    ("Challenge of the week", lambda mfr: _on(mfr, "spike2")),      # PAD-2604
+    ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515

@@ -90,7 +90,8 @@ def test_the_runtime_shows_the_round_and_takes_an_item_down():
                                                     "gt_ask", "nm_a", "ch_serial", "ch_a", "ch_ok",
                                                     "ch_got", "cc_look[4]", "cc_serial",
                                                     "cc_t0", "cc_timed",   # PAD-2578: when each word is said
-                                                    "cc_due[200]", "vote_up"]      # PAD-2367, PAD-2467, PAD-2466, PAD-2489, PAD-2580: grew at the end
+                                                    "cc_due[200]", "vote_up",      # PAD-2367, PAD-2467, PAD-2466, PAD-2489, PAD-2580: grew at the end
+                                                    "wk_lines[WK_CARDS]"]     # PAD-2629
     for marker in ("#define PA_MAX 16", "#define PA_LINES 6", "#define PA_AWAY 600", "#define PA_SLOT (PM_MAX + 1)",
                    '"attract_item"', '"attract_every"', '"attract_font"', '"attract_rgb"', '"abuttons"', '"aservice"',
                    "int at_up = pa_frame();", "if (at_up) pa_draw(r, W, H);",

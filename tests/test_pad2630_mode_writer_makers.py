@@ -1,6 +1,10 @@
 """PAD-2630: a mode from a sentence on every maker with a Modes tab, not Stern's Spike 2 and 3 alone. The model's answers
 are typed in here; tests/test_pad2607_mode_writer.py has the sentences themselves."""
+import os
 import re
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -112,3 +116,208 @@ def test_every_rule_makes_a_mode_the_games_own_check_takes(key, label):
         assert (made["program"] is not None) == card.blocks
         card.mod.delete_mode(label, fn)
     assert card.mod.mode_files(label) == before
+
+
+# ---- the New mode window's side ------------------------------------------------------------------------------------
+#: maker and era in the app -> its page's prefix, and what of its titles has a box
+PAGES = [("jjp", None, "jjp"), ("spooky", None, "spk"), ("bof", None, "bof"), ("pb", None, "pb"), ("ap", None, "apm"),
+         ("dp", None, "dpm"), ("stern", "spike1", "s1m"), ("cgc", None, "cgm"), ("pedretti", None, "pgm")]
+
+
+def _open_title(w, monkeypatch, key, tmp_path, n=0):
+    """The page of the *n*-th title that has shots, its label."""
+    labels = [t["label"] for t in MODS[key].titles() if t.get("can_run", True)
+              and _shots(MW.Card(key, MODS[key], t["label"]))]
+    label, svc = labels[n % len(labels)], w.window.service("modes")
+    image = tmp_path / "card.img"
+    image.write_bytes(b"")
+    monkeypatch.setattr(MODS[key], "label_for_card", lambda _p, *_a, **_k: label)
+    monkeypatch.setattr(svc, "_%s_card" % key, lambda: str(image))
+    w.run(getattr(svc, key + "_refresh"))
+    return svc, label
+
+
+def _answer(monkeypatch, lines, gate=None):
+    monkeypatch.setattr(mode_writer, "problem", lambda: "")
+    monkeypatch.setattr(mode_writer, "download_size", lambda: 0)
+    monkeypatch.setattr(mode_writer, "ensure", lambda *_a: "")
+    real = MW.Card.write
+
+    def write(self, text, on_text=None, cancel=None, run=None):
+        if gate:
+            gate.wait(20)
+        return real(self, text, on_text, cancel, lambda *_a: lines)
+    monkeypatch.setattr(MW.Card, "write", write)
+
+
+def _finish(w, svc):
+    job = svc._mw_job
+    if job:
+        job["thread"].join(30)
+    w.drain()
+    return w.state("modes")["words"]
+
+
+@pytest.fixture(autouse=True)
+def _any_machine(monkeypatch):
+    monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.platform_ok", lambda: True)
+
+
+@pytest.mark.parametrize("mfr, era, key", PAGES)
+def test_the_box_makes_a_mode_on_every_makers_page(mfr, era, key, tmp_path, monkeypatch):
+    from tests.webui_harness import web_app
+    built = []
+    with web_app(tmp_path, mfr=mfr, era=era) as w:
+        assert mode_writer.offered(w.window.current_mfr)
+        svc, label = _open_title(w, monkeypatch, key, tmp_path)
+        monkeypatch.setattr(svc, "jjp_build_code", lambda *_a: built.append(1), raising=False)
+        card = MW.Card(key, MODS[key], label)
+        a = _shots(card)[0]
+        _answer(monkeypatch, "NAME Quick Shot\nTIME 30\nSTART %s x1\nON %s: score 5000000" % (card.start_shot(card.taken()), a))
+        assert w.call("modes.words_open") is True
+        box = w.state("modes")["words"]
+        assert box["offered"] and box["form"] == (not card.blocks) and box["example"]
+        before = set(card.mod.mode_files(label))
+        assert w.call("modes.words_start", "30 seconds, the %s scores 5 million" % a.lower(), "") is True
+        done = _finish(w, svc)
+        assert done["state"] == "made", done
+        fn, = set(card.mod.mode_files(label)) - before
+        page = w.state("modes")[key]
+        assert page["open"] == fn and done["name"] == card.mod.read_mode(label, fn)["name"]
+        assert card.mod.read_mode(label, fn)["seconds"] == "30"
+        assert bool(built) == (key == "jjp")
+
+
+def test_a_part_it_cannot_do_makes_no_mode(tmp_path, monkeypatch):
+    from tests.webui_harness import web_app
+    with web_app(tmp_path, mfr="stern", era="spike1") as w:
+        svc, label = _open_title(w, monkeypatch, "s1m", tmp_path)
+        card = MW.Card("s1m", MODS["s1m"], label)
+        a = _shots(card)[0]
+        _answer(monkeypatch, "NAME Hurry\nTIME 30\nSTART %s x1\nON %s: score 5000000 falling" % (card.start_shot(card.taken()), a))
+        before = card.mod.mode_files(label)
+        w.call("modes.words_open")
+        w.call("modes.words_start", "a 30 second hurry-up on the %s worth 5 million" % a.lower(), "")
+        done = _finish(w, svc)
+        assert done["state"] == "missing" and done["missing"] == ["A mode on this game can't count points down."]
+        assert card.mod.mode_files(label) == before
+
+
+def test_a_shake_the_game_has_not_is_said_as_that():
+    key, label = next((k, lb) for k, lb in TITLES if k == "jjp" and _shots(MW.Card(k, MODS[k], lb)))
+    card = MW.Card(key, MODS[key], label)
+    said = "NAME Frenzy\nTIME 35\nON every shot: score 100000"
+    made, missing, _notes = card.write("every shot scores 100k and shakes the machine", run=lambda *_a: said)
+    assert made is None and missing == ["A mode on this game can't shake the cabinet."]
+
+
+def test_another_game_picked_meanwhile_gets_no_mode(tmp_path, monkeypatch):
+    import threading
+    from tests.webui_harness import web_app
+    with web_app(tmp_path, mfr="pb") as w:
+        svc, label = _open_title(w, monkeypatch, "pb", tmp_path)
+        card, gate = MW.Card("pb", MODS["pb"], label), threading.Event()
+        a = _shots(card)[0]
+        _answer(monkeypatch, "NAME Quick\nTIME 30\nSTART %s x1\nON %s: score 5000000" % (card.start_shot(card.taken()), a), gate)
+        w.call("modes.words_open")
+        w.call("modes.words_start", "30 seconds, the %s scores 5 million" % a.lower(), "")
+        _svc, other = _open_title(w, monkeypatch, "pb", tmp_path, 1)
+        assert other != label
+        before = card.mod.mode_files(label), card.mod.mode_files(other)
+        gate.set()
+        done = _finish(w, svc)
+        assert done["state"] == "missing" and "Write it again" in done["missing"][0]
+        assert (card.mod.mode_files(label), card.mod.mode_files(other)) == before
+
+
+def test_no_title_no_box(tmp_path):
+    from tests.webui_harness import web_app
+    with web_app(tmp_path, mfr="spooky") as w:
+        assert w.call("modes.words_open") is False and w.state("modes")["words"] is None
+
+
+# ---- played by what the games run ----------------------------------------------------------------------------------
+needs_gcc = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"), reason="needs gcc on Linux")
+
+
+def _made(key, label, said, lines):
+    """A mode of the sentence with {a} {b} {c} filled in, saved -> (card, its file, the switches of the shots)."""
+    card = MW.Card(key, MODS[key], label)
+    names = _shots(card)
+    at = dict(zip("abc", (n.lower() for n in names)), **dict(zip("ABC", names)))
+    made, missing, _notes = card.write(said.format(**at), run=lambda *_a: lines.format(**at))
+    assert made, missing
+    return card, card.save("Played", made), [card.shots[W.Shots(list(card.shots)).real[n]] for n in names]
+
+
+@needs_gcc
+@pytest.mark.parametrize("key, label", [(k, lb) for k, lb in TITLES if k in ("s1m", "cgm", "pgm")])
+def test_a_form_mode_pays_what_the_sentence_says(key, label, tmp_path):
+    """The rules core of Spike 1, Chicago Gaming and Pedretti (tools/padvm/padrules.h) plays the form."""
+    from pinball_decryptor.core import padrules
+    if not _shots(MW.Card(key, MODS[key], label)):
+        return
+    card, fn, (a, b, c) = _made(key, label, "hit the {a} twice to start, 45 seconds, the {b} scores 500,000 and the {c} 1 million",
+                                "NAME Played\nTIME 45\nSTART {A} x2\nON {B}: score 500000\nON {C}: score 1000000")
+    folder, port = card.mod.title_dir(label), card.port
+    for other in card.mod.mode_files(label):
+        if other != fn:
+            card.mod.delete_mode(label, other)
+    modes, problems = padrules.check(folder, port)
+    assert not problems, problems
+    port = padrules.checked_port(port)
+    ids = port["switch_ids"]
+    from tests.test_pad2162_padrules import _run
+    out = _run(tmp_path, padrules.data_h(modes, port),
+               "gs\nbs\nt 1000\nsw {b}\nt 2000\nsw {a}\nt 3000\nsw {a}\nt 4000\nsw {b}\nt 5000\nsw {c}\nt 6000\n"
+               "sw {b}\nt 60000\nsw {c}\nt 61000\n".format(a=ids[a], b=ids[b], c=ids[c]))
+    assert [ln for ln in out if ln.startswith("award")] == ["award 500000", "award 1000000", "award 500000"], out
+
+
+PROC = [(k, lb) for k, lb in TITLES if k in ("spk", "apm", "dpm") and (MODS[k].load_port(lb) or {}).get("engine") == "proc"
+        and MW.Card(k, MODS[k], lb).blocks]
+
+
+@pytest.mark.parametrize("key, label", PROC)
+def test_a_blocks_mode_plays_in_the_proc_games_player(key, label):
+    """Spooky's, American Pinball's and Dutch Pinball's block player (tools/spooky_emu/modes/proc/padblocks_proc.py):
+    the first shot pays each time, the second only on its third hit, and that one ends the mode."""
+    from tests import test_pad2369_blocks_everywhere as B
+    card, fn, (a, b, _c) = _made(key, label, "25 second mode, the {a} scores 1 million, the third {b} ends it with 3 million",
+                                 "NAME Played\nTIME 25\nSTART {A} x1\nON {A}: score 1000000\nON {B} #3: score 3000000, end mode")
+    ended = []
+
+    class Host(B.StandIn):
+        def award(self, n):
+            self.calls.append(("award", n))
+            return n
+
+        def end(self, m, *a):
+            ended.append(m["name"])
+            m["running"] = 0
+
+    m = {"name": "T", "running": 0, "seconds": 25, "left": 25, "total": 0, "file": fn,
+         "blocks": B.PBK.Program("\n".join(B.SB.blk_lines(card.mod.read_blocks(label, fn), card.port)))}
+    host = Host()
+    player = B.PBK.Player(host, [m])
+    B._run(player, m)
+    for shot in (a, b, a, b, b):
+        assert not ended
+        player.switch(shot, {fn: True})
+    assert [c[1] for c in host.calls if c[0] == "award"] == [1000000, 1000000, 3000000]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("g++"), reason="needs g++ on Linux")
+def test_every_rule_builds_as_a_jersey_jack_mode(tmp_path):
+    from pinball_decryptor.plugins.jjp import block_modes as JB
+    inc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "jjp_emu", "modes", "sdk")
+    label = next(lb for k, lb in TITLES if k == "jjp" and _shots(MW.Card(k, MODS[k], lb)))
+    card = MW.Card("jjp", MODS["jjp"], label)
+    for i, rule in enumerate(RULES):
+        made, _missing, _notes, _need = _write(card, rule)
+        if made:
+            src = tmp_path / ("r%d.cpp" % i)
+            src.write_text(JB.to_cpp(made["program"], "R%d" % i, "r%d" % i), encoding="utf-8")
+            r = subprocess.run(["g++", "-std=c++11", "-fsyntax-only", "-I", inc, str(src)],
+                               capture_output=True, text=True)
+            assert r.returncode == 0, (rule, r.stderr[:2000])

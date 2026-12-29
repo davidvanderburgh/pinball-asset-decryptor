@@ -161,6 +161,17 @@ def test_start_needs_and_the_hold_coil(tmp_path):
 
 
 @needs_gcc
+def test_an_end_shot_that_scores_pays_first(tmp_path):
+    """PAD-2630, as MODES.md says: a scoring shot in end_shots pays and then ends the mode; another only ends it."""
+    h = _compile(tmp_path, TITLE + "coil_holds = on\n", orbit=ORBIT.replace("start_needs = Rush\n", "").replace("end_shots = target_a",
+                                                                                   "end_shots = target_a orbit"))
+    out = _run(tmp_path, h, "gs\nbs\nt 1000\nsw 12\nt 1500\nsw 12\nt 2000\npanel\n")
+    assert out.count("award 100000") == 1 and out[-1].startswith("panel 0"), out
+    out = _run(tmp_path, h, "gs\nbs\nt 1000\nsw 12\nt 1500\nsw 300\nt 2000\npanel\n")
+    assert "award 100000" not in out and out[-1].startswith("panel 0"), out
+
+
+@needs_gcc
 def test_busy_game_blocks_a_start(tmp_path):
     out = _run(tmp_path, _compile(tmp_path, rush=RUSH), "gs\nbs\nbusy 1\nt 1000\nsw 20\nsw 21\n")
     assert "sound 101" not in out

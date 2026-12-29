@@ -856,13 +856,18 @@ _NEEDS = (("multiball", "multiball", "It could not work out when the multiball s
           ("say", "say", "It could not work out what words to show."))
 
 
+#: what a mode can't do on a game without it
+_CAN = {"multiball": "start a multiball", "save": "save the ball", "shake": "shake the cabinet",
+        "show": "play a light show", "say": "show words on the screen", "light": "light a shot"}
+
+
 def _check_asks(s, plan, out, can):
     for concept, kind, text in _NEEDS:
         have = _actions(plan, kind)
         if s.has(concept) and not have:
             if concept == "say" and re.search(r"\bshows?\b", s.low) and not s.quotes:
                 continue                                    # "the ramp shows ..." is left to the words check
-            out.miss(text)
+            out.miss(text if can is None or kind in can else "A mode on this game can't %s." % _CAN[kind])
         elif have and not s.has(concept):
             for r in plan["rules"]:
                 r["do"] = [a for a in r["do"] if a["do"] != kind]
@@ -890,11 +895,9 @@ def _check_asks(s, plan, out, can):
         out.miss("It could not work out what happens at the start.")
     if s.has("finish") and not _actions(plan, "end") and not s.has("at_end"):
         out.miss("It could not work out what ends the mode.")
-    names = {"multiball": "start a multiball", "save": "save the ball", "shake": "shake the cabinet",
-             "show": "play a light show", "say": "show words on the screen", "light": "light a shot"}
-    for r, a in _actions(plan, *names):
+    for r, a in _actions(plan, *_CAN):
         if can is not None and a["do"] not in can:
-            out.miss("A mode on this game can't %s." % names[a["do"]])
+            out.miss("A mode on this game can't %s." % _CAN[a["do"]])
 
 
 def _check_conditions(s, out):
@@ -946,7 +949,7 @@ def _check_words(s, plan, cannot, out):
         for t in color:
             t.used = True
     screen = {"screen", "display", "words", "word", "message", "text"} if texts else set()
-    machine = {"machine", "cabinet"} if _actions(plan, "shake") else set()
+    machine = {"machine", "cabinet"} if _actions(plan, "shake") or s.has("shake") else set()
     clock = {"left", "remaining", "final", "few"} if s.said("left") else set()
     add = {"more", "extra", "clock", "additional"} if s.said("add") or s.has("growing") else set()
     order = {"order", "followed", "sequence", "row"} if any(r["when"]["on"] == "order" for r in plan["rules"]) else set()

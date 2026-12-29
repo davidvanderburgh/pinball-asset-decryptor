@@ -406,18 +406,22 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
-### A mode from a sentence (Stern Spike 2 and Spike 3)
+### A mode from a sentence
 
 Type what a mode should do, such as "a 30 second hurry-up on the left ramp
-worth 5 million", and get a normal Blocks mode you can change by hand.
+worth 5 million", and get a normal mode you can change by hand. It works on every
+game PAD makes modes for.
 
 - **Where:** **Modes > New mode > Blocks**, then **Write it**.
+- **Games with no Blocks** (Spike 1, Chicago Gaming, Pedretti, Alice's
+  Adventures in Wonderland): **Modes > New mode**. It fills in the mode's
+  settings. These modes can't do hurry-ups, shots in order or multiballs.
 - **What to say:** what starts it, what scores, how much and for how long.
   English only.
-- **When it can't:** if the game has no such shot, or the blocks can't do a
+- **When it can't:** if the game has no such shot, or its modes can't do a
   part, it says which part and makes nothing.
-- **Check it:** read the blocks and play it with **Try it** before you put it
-  on a card.
+- **Check it:** read the mode through and play it with **Try it**, where the
+  game has it, before you put it on a machine.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs
   on this PC's processor, needs 8 GB of memory, and your words never leave
   the PC.

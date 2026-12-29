@@ -83,7 +83,7 @@ The last row is how much of what could apply each platform has.
 | Place a mode's screen where you want it | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Save and load modes as a file | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Copy a mode to another game | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Write a mode from a sentence |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
+| Write a mode from a sentence | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Practice mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Inactivity pauses timers | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | · | · | · |
@@ -194,7 +194,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 90% | 89% | 33% | 73% | 21% | 90% | 90% | 60% | 90% | 21% | 90% | 97% | 100% | 66% | 97% | 21% | 77% | 40% |
+| **Share of what applies** | 90% | 89% | 33% | 74% | 21% | 91% | 91% | 61% | 91% | 21% | 91% | 97% | 100% | 67% | 97% | 21% | 77% | 40% |
 
 Why a cell is · (can't apply there):
 

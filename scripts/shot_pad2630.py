@@ -19,7 +19,6 @@ from shot_pad2268 import ready, start  # noqa: E402
 
 IMAGES = os.environ.get("PAD2630_IMAGES", "E:/D-drive backup 2026-12-23/Pinball/images")
 HURRY = "a 30 second hurry-up on the %s worth 5 million"
-PLAIN = "30 seconds, the %s scores 5 million and the third hit ends it"
 #: name -> (manufacturer, its input, the kind of mode, a sentence)
 CASES = {"jjp": ("jjp", "JJP/Godfather-v02.03.iso", "blocks", HURRY % "left ramp"),
          "pb": ("pb", "Pinball Brothers/pbap411.upd", "blocks", HURRY % "left ramp"),
@@ -56,7 +55,8 @@ def one(repo, name, out, prefix, page, write, image):
         g.click()
     page.get_by_role("button", name=re.compile(r"^\s*New( mode)?…?\s*$")).first.click()
     time.sleep(1)
-    page.locator('.nmw-tile[data-kind="%s"]' % kind).first.click()
+    if page.locator(".nmw-tile").count():                   # one way to make a mode: its step comes at once
+        page.locator('.nmw-tile[data-kind="%s"]' % kind).first.click()
     time.sleep(1.5)
     shot("new-mode")
     if not write:

@@ -18,7 +18,7 @@ import { BotButton } from "./modes_bot.js";   // PAD-2579
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
 import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, CoopExtra, ColourBlind, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
-import { KindTiles, EnterKey, NameField } from "./modes_new.js";
+import { KindTiles, EnterKey, NameField, WordsBox } from "./modes_new.js";
 import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView, EXT_LANG } from "./modes_script.js";
@@ -494,13 +494,21 @@ function AgentButton() {
 const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
                     video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
-function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
-  const [kind, setKind] = useState("");
+// PAD-2630: the box that takes a sentence is on the Blocks step, or on the form's where a game has no blocks
+function NewJjpMode({ s, j, onClose: close, kinds = JJP_KINDS }) {
+  const only = kinds.length === 1 ? kinds[0].key : "";                 // nothing to choose from: straight to its step
+  const [kind, setKind] = useState(only);
   const [name, setName] = useState("");
   const k = kinds.find((x) => x.key === kind);
   const named = !!name.trim();
+  const boxed = kind === (kinds.some((x) => x.key === "blocks") ? "blocks" : "form");
+  const words = (boxed && s.words) || {};
+  useEffect(() => { if (boxed) call("modes.words_open"); }, [boxed]);
+  const stop = () => { if (words.state === "work") call("modes.words_cancel"); };
+  const onClose = () => { stop(); close(); };
+  const busy = words.state === "work" || words.state === "made";
   const make = () => {
-    if (!k || !named) return;
+    if (!k || !named || busy) return;
     if (kind === "video") call(R("new_video_mode"), name.trim());     // PAD-1674: opens on the Video modes tab
     else call(R("new"), name.trim(), kind);
     onClose();
@@ -527,10 +535,11 @@ function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
             "Its third button is this cabinet's " + ({ START: "Start button (there is no Action button)", LAUNCH: "Launch button" }[(j.video_place || {}).button] || "Action button") + ", and its prompts say so."],
   }[kind] || [];
   const footer = !k ? html`<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
-    : html`<${Button} kind="ghost" icon="left" onClick=${() => setKind("")}>Back<//><span class="grow"></span>
+    : words.state === "made" ? html`<span class="grow"></span><${Button} kind="primary" icon=${k.icon} onClick=${onClose}>${words.form ? "Show the mode" : "Show its blocks"}<//>`
+    : html`${only ? null : html`<${Button} kind="ghost" icon="left" onClick=${() => { stop(); setKind(""); }}>Back<//>`}<span class="grow"></span>
         <${Button} onClick=${onClose}>Cancel<//>
-        <${Button} kind="primary" icon=${k.icon} disabled=${!named} onClick=${make}>Make it<//>`;
-  return html`<${Modal} title=${k ? "New mode: " + k.title : "New mode"} icon=${k ? k.icon : "plus"} xwide=${!k} wide=${!!k}
+        <${Button} kind="primary" icon=${k.icon} disabled=${!named || busy} onClick=${make}>Make it<//>`;
+  return html`<${Modal} title=${only ? "New mode" : k ? "New mode: " + k.title : "New mode"} icon=${k ? k.icon : "plus"} xwide=${!k} wide=${!!k}
       cls="nmw jjpm-new" onClose=${onClose} footer=${footer}>
     ${!k ? html`<div class="nmw-intro">
         <div class="nmw-lead">How do you want to build it?</div>
@@ -541,6 +550,7 @@ function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
         <span class="nmw-pitch">${k.pitch}</span></div>
       <div class="nmw-step">
         <${NameField} id="jjpm-new-name" name=${name} setName=${setName} />
+        ${boxed ? html`<${WordsBox} w=${s.words} name=${name} />` : null}
         <div class="nmw-how">${how.map((t, i) => html`<div class="nmw-how-row" key=${i}><span class="nmw-num">${i + 1}</span><span>${t}</span></div>`)}</div>
         ${kind === "cpp" ? html`<button type="button" class="modes-doc-link small" ...${tip(j.api || "")} onClick=${() => call(R("open_api"))}>
           <${Icon} name="file" /> Open jjp_mode.h, the C++ API</button>` : null}
@@ -1020,7 +1030,7 @@ export function JjpModes({ s }) {
           <${BuildCard} j=${j} />
         </div>
       </div>` : null}
-    ${newMode ? html`<${NewJjpMode} j=${j} onClose=${() => setNewMode(false)} />` : null}
+    ${newMode ? html`<${NewJjpMode} s=${s} j=${j} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
     <${ShareDialogs} s=${s} ns=${NS} />
   </div>`;
@@ -1135,7 +1145,7 @@ function MakerModes({ s, ns }) {
       ${ns === "pgm" ? null : html`<${SoundsRow} j=${j} />`}
       <div class="jjpm-body">
         <div class="jjpm-side">
-          <${ModeList} j=${j} own=${own} onNew=${() => (ns === "pb" || (spkLike(ns) && (j.blocks_ok || j.code_lang)) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
+          <${ModeList} j=${j} own=${own} onNew=${() => setNewMode(true)} />
           <${OwnModes} j=${j} own=${own} />
         </div>
         <div class="jjpm-main">
@@ -1146,7 +1156,7 @@ function MakerModes({ s, ns }) {
           <${SpookyBuildCard} j=${j} />
         </div>
       </div>` : null}
-    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${makerKinds(ns, j)} onClose=${() => setNewMode(false)} />` : null}
+    ${newMode ? html`<${NewJjpMode} s=${s} j=${j} kinds=${makerKinds(ns, j)} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
     <${ShareDialogs} s=${s} ns=${NS} />
   </div>`;

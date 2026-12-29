@@ -155,9 +155,10 @@ function BlocksExamples({ s, onExample }) {
   </div>`;
 }
 
-// PAD-2607: say what the mode should do, and the app writes it in blocks (modes.words_start). It makes a mode only
+// PAD-2607: say what the mode should do, and the app writes it (modes.words_start): in blocks, or in the form on a game
+// whose modes are only that (w.form, PAD-2630). It makes a mode only
 // when it could do all of the sentence; otherwise it says what is missing and the sentence stays for changing.
-function WordsBox({ w, name }) {
+export function WordsBox({ w, name }) {
   const [text, setText] = useState("");
   if (!w || !w.offered) return null;
   const busy = w.state === "work";
@@ -166,13 +167,14 @@ function WordsBox({ w, name }) {
     <label class="nmw-sub" for="nmw-words">Or say what it should do</label>
     ${w.blocked ? html`<${Note} kind="warn">${w.blocked}<//>` : html`
       <textarea id="nmw-words" class="nmw-brief" rows="2" value=${text} disabled=${busy}
-        placeholder="A 30 second hurry-up on the left ramp worth 5 million"
+        placeholder=${w.example}
         onInput=${(e) => setText(e.currentTarget.value)}
         onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); go(); } }}></textarea>
       <div class="nmw-words-row">
         ${busy ? html`<${Button} onClick=${() => call("modes.words_cancel")}>Stop<//><span class="small muted">${w.said}</span>`
           : html`<${Button} icon="edit" disabled=${!text.trim()} onClick=${go}
-                ...${tip("Makes a blocks mode that does what you wrote. If it can't do part of it, it makes nothing and says which part.")}>Write it<//>
+                ...${tip(w.form ? "Fills in a mode's boxes with what you wrote. If a mode here can't do part of it, it makes nothing and says which part."
+                  : "Makes a blocks mode that does what you wrote. If it can't do part of it, it makes nothing and says which part.")}>Write it<//>
               <span class="small muted">${w.size ? "The first time, this downloads a " + w.size + " language model (Qwen3-4B, Apache 2.0). It runs on this PC."
                 : "Name the shots, points and seconds. It runs on this PC and takes up to a minute."}</span>`}
       </div>

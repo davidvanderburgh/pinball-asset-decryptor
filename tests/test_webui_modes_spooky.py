@@ -220,10 +220,12 @@ def test_the_spooky_page_calls_only_rpcs_the_spooky_tab_has():
                encoding="utf-8").read()
     bodies = dict(re.findall(r"\nfunction (\w+)\((.*?)(?=\n(?:export )?function |\Z)", src, re.S))
     spk = src[src.index("// ------------------------------------------------------------------ Spooky (PAD-1417)"):]
-    shared = ("Hear", "NamePick", "Colour", "Row", "ModeList", "FormGroups", "TitleSettings", "CheckCard", "SoundsRow")
+    shared = ("Hear", "NamePick", "Colour", "Row", "ModeList", "FormGroups", "TitleSettings", "CheckCard", "SoundsRow",
+              "NewJjpMode")
     names = set(re.findall(r'\bR\("([a-z_]+)"\)', spk))
     for f in shared:
         names |= set(re.findall(r'\bR\("([a-z_]+)"\)', bodies[f]))
+    names.add("new")                      # NewJjpMode, the New mode window
     names.add("set")                      # the module's set(): R("set")
     assert {"try", "build", "new", "set", "sound_path"} <= names
     for n in names:

@@ -90,7 +90,7 @@ def test_build_lets_the_copy_lock_go_once_the_partitions_are_read():
     src = _read("tools", "spike3_emu", "s3store.py")
     body = src[src.index("def cmd_build(a):"):src.index("def fit_store(")]
     assert body.index("cfd = _copy_lock(") < body.index("lockfd = _lock(store)")
-    assert body.index("meter.total = meter.done") < body.index("cfd = _copy_unlock(cfd)") < body.index("manifest.json")
+    assert body.index("meter.total = objs.meter.done") < body.index("cfd = _copy_unlock(cfd)") < body.index("manifest.json")
     assert "_copy_unlock(cfd)\n    # PAD-2088" in body.replace("\r\n", "\n")
 
 

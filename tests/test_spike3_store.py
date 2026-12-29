@@ -8,6 +8,7 @@ and the de-duplicating tree copy. The decrypt itself (losetup + cryptsetup +
 mount) was proven on the six real cards; see docs/plans/spike3_emulation.md.
 """
 
+import errno
 import json
 import os
 import struct
@@ -166,8 +167,7 @@ def test_gc_drops_only_unreferenced_objects(tmp_path):
 
 
 def test_the_store_loads_the_apps_own_spike3_readers():
-    """PAD-1090: with no dm-crypt (a stock WSL kernel) the store decrypts with
-    the app's own LUKS2/AES-XTS + ext4 code, loaded by path as a bare package
+    """PAD-1090: the store decrypts with the app's own LUKS2/AES-XTS + ext4 code, loaded by path as a bare package
     (no other app import) - and spike3.py finds luks_otp.py beside the app."""
     sp = s3store._app_stern()
     assert hasattr(sp, "open_partition_ext4") and hasattr(sp, "DecryptingSegmentReader")
@@ -176,18 +176,18 @@ def test_the_store_loads_the_apps_own_spike3_readers():
 
 
 class _FakeFs:
-    """The slice of Ext4Reader copy_tree_reader uses. Owned by whoever runs
-    the test: the store gives every file its card owner, and only root may
-    give one away (the real build runs as root; CI's runner does not)."""
+    """The slice of Ext4Reader link_tree uses. Owned by whoever runs the
+    test: the store gives every file its card owner, and only root may give
+    one away (the real build runs as root; CI's runner does not)."""
     def __init__(self):
         D, F, L = 0o040755, 0o100644, 0o120777
         u, g = os.getuid(), os.getgid()
         self.nodes = {
             2: dict(mode=D, uid=u, gid=g, atime=1, mtime=2),
             3: dict(mode=D, uid=u, gid=g, atime=1, mtime=2),
-            4: dict(mode=F, uid=u, gid=g, atime=1, mtime=2, data=b"same bytes"),
-            5: dict(mode=F, uid=u, gid=g, atime=1, mtime=2, data=b"same bytes"),
-            6: dict(mode=0o100755, uid=u, gid=g, atime=1, mtime=2, data=b"\0" * 70000 + b"x"),
+            4: dict(mode=F, uid=u, gid=g, atime=1, mtime=2, size=10),
+            5: dict(mode=F, uid=u, gid=g, atime=1, mtime=3, size=10),
+            6: dict(mode=0o100755, uid=u, gid=g, atime=1, mtime=2, size=4),
             7: dict(mode=L, uid=u, gid=g, atime=1, mtime=2, target="sub/a"),
         }
         self.tree = [("sub", "dir", 3), ("sub/a", "file", 4), ("sub/b", "file", 5),
@@ -200,26 +200,46 @@ class _FakeFs:
         for rel, kind, ino in self.tree:
             yield rel, kind, ino, self.nodes[ino]
 
-    def read_file_chunks(self, inode, chunk):
-        d = inode["data"]
-        for off in range(0, len(d), chunk):
-            yield off, d[off:off + chunk]
-
     def read_symlink(self, inode):
         return inode["target"]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="hardlinks + chown: runs under WSL")
-def test_copy_tree_reader_rebuilds_the_tree_and_shares_objects(tmp_path):
+def test_link_tree_rebuilds_the_tree_from_the_objects(tmp_path):
+    """The files are in the store already (s3read.py, PAD-2663): the tree is
+    links to them, a new one with the date of the first name it gets, one
+    that was there before with its own."""
     objs = s3store.Objects(str(tmp_path / "store"))
-    files, nbytes = s3store.copy_tree_reader(_FakeFs(), str(tmp_path / "t"), objs)
-    t = tmp_path / "t"
-    assert files == 3 and nbytes == 2 * 10 + 70001
+    keys = {4: "aa-new", 5: "aa-new", 6: "bb-old"}
+    for k, data in (("aa-new", b"same bytes"), ("bb-old", b"tool")):
+        p = tmp_path / "store" / "objects" / k[:2] / k
+        p.parent.mkdir()
+        p.write_bytes(data)
+        os.utime(p, (9, 9))
+        os.chmod(p, 0o755 if k == "bb-old" else 0o644)
+    objs.fresh = {"aa-new"}
+    fs, t = _FakeFs(), tmp_path / "t"
+    assert s3store.link_tree(fs, list(fs.iter_tree()), str(t), objs, keys.get) == (3, 24)
     assert (t / "sub" / "a").read_bytes() == b"same bytes"
     assert os.stat(t / "sub" / "a").st_ino == os.stat(t / "sub" / "b").st_ino
+    assert os.stat(t / "sub" / "a").st_mtime == 2 and os.stat(t / "tool").st_mtime == 9
     assert oct(os.stat(t / "tool").st_mode & 0o777) == "0o755"
-    assert os.readlink(t / "link") == "sub/a"
-    assert objs.new_files == 2 and objs.shared_files == 1
+    assert os.readlink(t / "link") == "sub/a" and os.stat(t / "sub").st_mtime == 2
+    assert (objs.new_files, objs.new_bytes, objs.shared_files, objs.shared_bytes) == (1, 10, 2, 14)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="hardlinks: runs under WSL")
+def test_a_file_with_all_the_links_it_can_have_is_copied(tmp_path, monkeypatch):
+    def full(_a, _b):
+        raise OSError(errno.EMLINK, "Too many links")
+    src = tmp_path / "a"
+    src.write_bytes(b"abc")
+    os.chmod(src, 0o4755)
+    os.utime(src, (5, 6))
+    monkeypatch.setattr(s3store.os, "link", full)
+    s3store._link(str(src), str(tmp_path / "b"))
+    st = os.stat(tmp_path / "b")
+    assert (tmp_path / "b").read_bytes() == b"abc" and st.st_mode & 0o7777 == 0o4755 and st.st_mtime == 6
 
 
 def test_the_meter_counts_every_byte_read_and_says_how_long_is_left():
@@ -240,39 +260,22 @@ def test_the_meter_counts_every_byte_read_and_says_how_long_is_left():
 
 
 @pytest.mark.skipif(os.name != "posix", reason="hardlinks + chown: runs under WSL")
-def test_objects_feed_the_meter_the_bytes_they_read(tmp_path):
+def test_the_total_is_the_bytes_the_copy_reads_not_the_blocks_in_use(tmp_path):
+    """PAD-1238: Fallout's rootfs has 240 MB of blocks and 636 MB of files
+    (holes): the meter's total is the files, and the copy counts to it."""
     seen = []
 
     class _M:
         def add(self, n):
             seen.append(n)
-    objs = s3store.Objects(str(tmp_path / "store"), _M())
-    fs = _FakeFs()
-    for n in fs.nodes.values():
-        if "data" in n:
-            n["size"] = len(n["data"])
-    entries, total = s3store.reader_walk(fs)
-    s3store.copy_tree_reader(fs, str(tmp_path / "t"), objs, entries=entries)
-    assert sum(seen) == total == 2 * 10 + 70001
-
-
-@pytest.mark.skipif(os.name != "posix", reason="_FakeFs owns its files by uid: runs under WSL")
-def test_the_total_is_the_bytes_the_copy_reads_not_the_blocks_in_use(tmp_path):
-    """PAD-1238: Fallout's rootfs has 240 MB of blocks and 636 MB of files
-    (hardlinks, holes): the meter's total is the files, read once per name."""
-    fs = _FakeFs()
-    for n in fs.nodes.values():
-        if "data" in n:
-            n["size"] = len(n["data"])
-    entries, nb = s3store.reader_walk(fs)
-    assert nb == 2 * 10 + 70001 and len(entries) == 5
     src = tmp_path / "src"
     (src / "lost+found").mkdir(parents=True)
     (src / "lost+found" / "junk").write_bytes(b"x" * 99)
     (src / "a").write_bytes(b"12345")
     (src / "d").mkdir()
     (src / "d" / "b").write_bytes(b"123")
-    assert s3store.file_bytes(str(src)) == 8
+    s3store.copy_tree(str(src), str(tmp_path / "t"), s3store.Objects(str(tmp_path / "store"), _M()))
+    assert s3store.file_bytes(str(src)) == 8 == sum(seen)
 
 
 def test_path_takes_a_stored_cards_own_folder(tmp_path, capsys, monkeypatch):

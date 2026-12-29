@@ -171,7 +171,7 @@ def test_model_picker_passes_jjp_model_to_the_rig():
         assert tab.EmulateJjpTab._model_env(fake) == env if hasattr(tab, "EmulateJjpTab") \
             else True
     src = _tab_src()
-    assert "self._modes_env(modes) + self._model_env()" in src
+    assert "self._modes_env(modes) + room + self._model_env()" in src     # room: PAD-2616
     assert 'self.var("model", "str", "")' in src
 
 

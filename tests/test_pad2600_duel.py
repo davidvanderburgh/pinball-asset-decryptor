@@ -136,8 +136,9 @@ def built(tmp_path_factory):
         pytest.skip("needs a C compiler")
     folder = tmp_path_factory.mktemp("duel")
     (folder / "t.c").write_text(HARNESS, encoding="utf-8")
-    subprocess.run([cc, "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-address", "-fsanitize=undefined",
-                    "-fno-sanitize-recover=all", "-shared", "-fPIC", "-I", SDK, "-o", str(folder / "t.so"),
+    # clang (a Mac) warns that duel.h's weak marks come after the bodies above; here they mean nothing
+    subprocess.run([cc, "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-address", "-Wno-ignored-attributes",
+                    "-fsanitize=undefined", "-fno-sanitize-recover=all", "-shared", "-fPIC", "-I", SDK, "-o", str(folder / "t.so"),
                     str(folder / "t.c")], check=True)
     so = ctypes.CDLL(str(folder / "t.so"))
     for n in ("t_rival", "t_theirs", "t_last"):

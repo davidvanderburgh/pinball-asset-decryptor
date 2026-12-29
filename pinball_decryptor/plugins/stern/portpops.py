@@ -23,7 +23,9 @@ Read-only (bytes in, lines out).
 import re
 import struct
 
-import numpy as np
+from ...core.lazy_import import lazy_module
+
+np = lazy_module("numpy")          # loaded on first use: the Modes tab imports this file at startup (PAD-797)
 
 GET, SET, ROWS, NAMES = "pop_get", "pop_set", "pop_rows", "pop_bumpers"
 

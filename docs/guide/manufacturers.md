@@ -244,8 +244,8 @@ per scene.
   newer, so the machine's USB update accepts it.
 - **Its colour-DMD video** (`.cdmd`) decodes to MP4/PNG with its sound,
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
-- **Alice:** the game disk is rebuilt from the Clonezilla image, with no
-  WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Alice:** the game's files are read straight from the Clonezilla image,
+  with no WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
 - **Alice's updates:** Write builds a USB update with your changed files
   and custom modes. To replace a video, extract without the MP4 option.
 - **Auto-name call-outs** writes what each callout says in its comment on

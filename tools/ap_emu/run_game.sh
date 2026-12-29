@@ -47,7 +47,7 @@ bash "$AP_TOOLS/killgame.sh" >/dev/null 2>&1
 AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
 
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$AP_TOOLS/../rig_room.sh"
+[ -f "$AP_TOOLS/../spike2_emu/rig_room.sh" ] && . "$AP_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$AP_RIG"
 rm -rf "$AP_RIG"
 G=$AP_RIG/game

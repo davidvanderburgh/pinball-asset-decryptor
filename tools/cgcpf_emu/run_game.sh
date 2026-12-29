@@ -82,7 +82,7 @@ done
 [ -f "${PAD_FEED_DIR:-/nonexistent}/scorefeed.cfg" ] && cp "$PAD_FEED_DIR/scorefeed.cfg" "$CGCPF_RIG/io/" && NONET=
 # PAD-2616: the app's drawn room follows a run that has PAD's code
 # (modes, or PAD_ROOM=1: the room's own Start); the feed's library says the moments, with the network still shut.
-. "$CGCPF_TOOLS/../rig_room.sh"
+[ -f "$CGCPF_TOOLS/../spike2_emu/rig_room.sh" ] && . "$CGCPF_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$CGCPF_RIG"
 if [ "${PAD_ROOM:-0}" = 1 ] || [ -n "$MODS" ]; then
     [ -f "$CGCPF_RIG/io/cgc_feed.so" ] || { cp "$CGC/cgc_feed.so" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/cgc_feed.so"; }

@@ -54,7 +54,7 @@ ATTRACT=$(tget attract)
 [ -n "$ATTRACT" ] || { echo "run_game.sh: unknown title $TITLE" >&2; exit 2; }
 
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$PB_TOOLS/../rig_room.sh"
+[ -f "$PB_TOOLS/../spike2_emu/rig_room.sh" ] && . "$PB_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$PB_RIG"
 bash "$PB_TOOLS/killgame.sh" >/dev/null 2>&1
 

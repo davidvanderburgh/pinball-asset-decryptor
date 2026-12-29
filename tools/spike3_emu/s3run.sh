@@ -858,7 +858,7 @@ MF=$R/connectivity/dump/.pad_staged
 done
 rm -f "$MF"
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$(dirname "${BASH_SOURCE[0]}")/../rig_room.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../spike2_emu/rig_room.sh"
 room_clear "$SD"
 if [ -n "${PAD_S3_MODE_SO:-}" ]; then
     [ -f "$PAD_S3_MODE_SO" ] || { echo "[s3run] PAD_S3_MODE_SO $PAD_S3_MODE_SO: no such file" >&2; exit 1; }

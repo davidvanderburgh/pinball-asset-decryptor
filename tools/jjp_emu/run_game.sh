@@ -81,6 +81,10 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
         [ -d "$JJP_MODS_DIR" ] || { echo "run_game.sh: JJP_MODS_DIR=$JJP_MODS_DIR is not a folder" >&2; exit 5; }
         # its folders too (sounds/, clips/), as the install disc carries them (mkjjpmodes.py, PAD-2134)
         cp -rf "$JJP_MODS_DIR"/. "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
+        # PAD-2616: how the app's drawn room knows this title's jackpots, when the folder's own lines do not say
+        if [ -f "${JJP_MODS_ROOM:-}" ] && ! grep -q '^jackpot ' "$JJP_JAIL/tmp/padmodes/modes/scorefeed.cfg" 2>/dev/null; then
+            { echo; cat "$JJP_MODS_ROOM"; } >> "$JJP_JAIL/tmp/padmodes/modes/scorefeed.cfg"
+        fi
     fi
     MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
     # PAD-2392: the Modes tab watches the Blocks modes run (blkwatch.sh): its own builds of them play for this
@@ -132,7 +136,7 @@ if [ -n "${JJP_MODEL:-}" ]; then
     echo "[rig] model: JJP_MODEL=$JJP_MODEL"
 fi
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$HERE/../rig_room.sh"
+[ -f "$HERE/../spike2_emu/rig_room.sh" ] && . "$HERE/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$JJP_JAIL"
 if [ -f "$JJP_JAIL/tmp/padmodes/jjpmodes.so" ] && [ -n "$MODS_ENV" ] && [[ "$MODS_ENV" == *padmodes/modes* ]]; then
     room_stage "$JJP_JAIL" "$JJP_JAIL/tmp/padmodes/modes" "$JJP_JAIL/jjpe/temp/jjpmodes.log"

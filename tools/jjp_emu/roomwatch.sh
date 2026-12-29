@@ -1,4 +1,4 @@
 #!/bin/bash
-# roomwatch.sh - PAD-2616: what this rig's game says about its moments, for the app's drawn room (../rig_room.sh).
+# roomwatch.sh - PAD-2616: what this rig's game says about its moments, for the app's drawn room (../spike2_emu/rig_room.sh).
 . "$(dirname "$0")/padpath.sh"
-exec python3 "$(dirname "$0")/../room_follow.py" "$JJP_JAIL"
+exec python3 "$(dirname "$0")/../spike2_emu/room_follow.py" "$JJP_JAIL"

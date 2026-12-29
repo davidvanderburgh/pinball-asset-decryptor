@@ -150,7 +150,7 @@ card_mods "$G" "$CGC_RIG/mods"
 # PAD-2616: the app's drawn room follows a run that has PAD's code
 # (its modes, its score feed, or PAD_ROOM=1: the room's own Start); the feed's library says the moments.
 # Its folder is this rig's own, so the card's lights are not told what an emulator does unless PAD_FEED_DIR asks.
-. "$CGC_TOOLS/../rig_room.sh"
+[ -f "$CGC_TOOLS/../spike2_emu/rig_room.sh" ] && . "$CGC_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$CGC_RIG"
 ROOM_ENV=
 if [ "${PAD_ROOM:-0}" = 1 ] || compgen -G "$CGC_RIG/mods/*.so" >/dev/null; then

@@ -60,7 +60,7 @@ DIR=$(tget dir)
 bash "$PBIO_TOOLS/killgame.sh" >/dev/null 2>&1
 # a previous run's mounts live in its own namespace; only files are left
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$PBIO_TOOLS/../rig_room.sh"
+[ -f "$PBIO_TOOLS/../spike2_emu/rig_room.sh" ] && . "$PBIO_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$PBIO_RIG"
 rm -rf "$PBIO_RIG"
 mkdir -p "$PBIO_RIG"/{upper,work,root}

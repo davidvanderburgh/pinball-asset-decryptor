@@ -57,7 +57,7 @@ if [ ! -f "$DP_SHIM" ] || [ "$DP_TOOLS/dpinput.c" -nt "$DP_SHIM" ]; then
 fi
 
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$DP_TOOLS/../rig_room.sh"
+[ -f "$DP_TOOLS/../spike2_emu/rig_room.sh" ] && . "$DP_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$DP_RIG"
 bash "$DP_TOOLS/killgame.sh" >/dev/null 2>&1
 

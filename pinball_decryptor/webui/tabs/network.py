@@ -22,6 +22,7 @@ from ...core.one_look import one_look
 from .base import TabService, rpc
 from .network_boards import BoardsCard
 from .network_lights import LightsPage
+from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
 from ...core import card_extras, live_pages, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
@@ -267,7 +268,7 @@ def _careful_note(count):
             "more slowly, at the %d addresses that didn't answer (%s)..." % (count, when))
 
 
-class NetworkTab(BoardsCard, LightsPage, TabService):
+class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
     ns = 'network'
     key = 'Network'
     label = 'Network'
@@ -285,7 +286,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                  cards=[], cards_state='', card='', setup_busy=False, setup_note='', setup_kind='', setup_pct=0,
                  scanning=False, scan_pct=0, scan_note='', scan_kind='', found=[],
                  machine_game=_game_name(pad_ssh_key.machine()['game']), machines=_machines_state())
-        self.set(lights=None, lights_busy='')                   # PAD-2465
+        self.set(lights=None, lights_busy='', room=None)        # PAD-2465, PAD-2616
         self._card_seq = 0
         self._scan_cancel = False
         self._found = {}
@@ -495,6 +496,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             self.set(sub=key)
             if key in ('phone', 'league', 'live', 'twitch'):
                 self.phone.shown()
+        self._room_sync()               # PAD-2616
         return True
 
     def _publish_feed(self):
@@ -2481,11 +2483,13 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
 
     def on_show(self):
         self.publish()
+        self._room_sync()               # PAD-2616
         self._show_machine()
         if not self.get('cards_state') and _maker(self.mfr) not in BY_INSTALL:   # no SD card there
             self.refresh_cards()
 
     def on_hide(self):
+        self._room_sync(False)      # PAD-2616
         self.stop_live()            # PAD-1467: a live view nobody is looking at stops loading the machine
         self.close_health()         # PAD-1791: and so does the Machine health page
         self._follow = None

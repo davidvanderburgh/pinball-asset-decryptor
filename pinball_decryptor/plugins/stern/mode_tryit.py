@@ -314,6 +314,36 @@ def feed_into_stage(project, card, stage):
     return list(plan.lines)
 
 
+def room_into_stage(project, card, stage, only=False):
+    """PAD-2616: Try it's set in *stage* told how this game's jackpots and tilts are known, for the app's drawn room, when
+    its ``scorefeed.cfg`` does not say so already (room lights that are on bring those lines themselves). *only*: the run
+    has no modes. Never on a Write, and never a light: the lines name none. Returns the lines to say."""
+    from . import mode_write as MW
+    from . import room_lights as RL
+    from . import score_feed as SF
+    from .title_reader import game_program, TitleReadError
+    path = os.path.join(stage, SF.CFG_NAME)
+    try:
+        text = ""
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        if any(ln.startswith(("jackpot ", "tilt ")) for ln in text.splitlines()):
+            return []
+        elf = game_program(card)[2]
+        prof = SF.project_title(project, probe=True)
+        plan = MW.feed_plan(project, elf, prof)
+        text = text or SF.cfg_text("", getattr(prof, "label", ""), elf, only)
+        lines = RL.card_lines(dict(RL.load(project), on=False), elf, port=plan.port)
+        tmp = path + ".new"                     # never into the file there is: it may be a link into the kept sets
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text + ("" if text.endswith("\n") else "\n") + "".join(ln + "\n" for ln in lines))
+        os.replace(tmp, path)
+    except (MW.ModeWriteError, SF.ScoreFeedError, TitleReadError, OSError, ValueError, LookupError, TypeError) as e:
+        return ["the drawn room will not see this run's jackpots: %s" % str(e).rstrip(".")]
+    return []
+
+
 def code_modes_with_assets(project):
     """``[(slug, CodeAssets)]`` of the project's CODE modes that carry assets of their own (a
     clip, a screen, music or calls, :mod:`.code_modes`): those go through Write's set like a form

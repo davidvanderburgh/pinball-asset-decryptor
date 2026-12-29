@@ -528,7 +528,7 @@ _soundlog_so=$(bash "$S/modes/soundlog.sh" | tail -1)
 [ -n "$_soundlog_so" ] && export PAD_MODE_SO="$_soundlog_so"
 unset _soundlog_so
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$S/../rig_room.sh"
+[ -f "$S/rig_room.sh" ] && . "$S/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$R"
 [ -z "${PAD_MODE_SO:-}" ] || room_stage "$R" "$R/dump" "$R/dump/mode.log"
 
@@ -1108,7 +1108,7 @@ if [ -n "$SEL_DIRS" ]; then
         _soundlog_so=$(bash "$S/modes/soundlog.sh" | tail -1)    # PAD-1071: and the sound log's
         [ -n "$_soundlog_so" ] && PAD_MODE_SO="$_soundlog_so"
         export PAD_MODE_SO
-        . "$S/../rig_room.sh"
+        [ -f "$S/rig_room.sh" ] && . "$S/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
         room_clear "$R"
         [ -z "${PAD_MODE_SO:-}" ] || room_stage "$R" "$R/dump" "$R/dump/mode.log"
     fi

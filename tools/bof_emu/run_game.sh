@@ -47,7 +47,7 @@ AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
 TITLE=$(basename "$PROFILE" .json)
 HOMEDIR=${BOF_HOME_DIR:-$BOF_HOMES/$TITLE}      # a replay has a home of its own (replayrig.sh, PAD-2376)
 # PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$BOF_TOOLS/../rig_room.sh"
+[ -f "$BOF_TOOLS/../spike2_emu/rig_room.sh" ] && . "$BOF_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
 room_clear "$BOF_RIG"
 rm -rf "$BOF_RIG"
 mkdir -p "$BOF_RIG/bin" "$BOF_RIG/hw" "$HOMEDIR"

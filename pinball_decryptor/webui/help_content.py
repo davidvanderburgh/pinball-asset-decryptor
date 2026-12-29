@@ -2632,6 +2632,8 @@ HELP_CONTENT = {
          "- Two lanes of steps, the blades and the speaker lights, over the song's waveform. Press a step to set "
          "its pattern, how long it lasts, its two colors, its pace and how it blends in. **+** adds a step; "
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
+         "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
+         "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
          "- A lane with no steps leaves those lights to the game. After the last step the game's own lights "
          "come back, unless **Start again when its steps are over** is ticked.\n"
          "- **Run in emulator** starts the emulator with this project's changes: play a game and watch the "

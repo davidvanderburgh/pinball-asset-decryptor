@@ -49,6 +49,8 @@ const TIP = {
   scrub: "Where in the show and the song you are: drag, or press the timeline.",
   lane: { 0: "The blades down the cabinet's sides: their steps, one bar each, as wide as the step is long.",
           1: "The backbox speaker lights: their steps. A lane with no steps leaves those lights to the game." },
+  side: ["These steps play on the left side only.", "These steps play on the right side only."],
+  apart: "Gives the left and right sides steps of their own, so they can turn opposite ways or use other colors. Off: both sides play the same steps. Turning it off keeps the left side's steps.",
   addStep: "A new step at the end of this lane (a copy of its last).",
   split: "Cut the step under the playhead in two at the playhead: the way to start a new step on a beat.",
   fx: "The pattern this step paints over the lane's lights.",
@@ -82,13 +84,20 @@ const TIP = {
 const SET_WORD = { original: "Original", remix: "Remix" };
 const SWATCHES = ["#ffffff", "#ffd000", "#ffb000", "#ff7800", "#ff3000", "#ff0000", "#ff40a0", "#a040ff", "#4000a0",
   "#0050ff", "#00a0ff", "#00e0ff", "#00c040", "#00ff60", "#000000"];
-const LANES = ["blades", "speakers"];
+// PAD-2675: a lane split into its two sides keeps the right side's steps in 2 or 3; without one both sides play the same
+const LANES = ["blades", "speakers", "blades_r", "speakers_r"];
+const RIGHT = 2;
+const isSplit = (show, lane) => Array.isArray(show && show[LANES[lane % RIGHT + RIGHT]]);
 const LANE_WORD = ["Blades", "Speaker lights"];
 // PAD-2139: a JJP, Spooky or Pinball Brothers game's two lanes are its cabinet's lights and its backbox's
-const laneWord = (s, lane) => (s && s.maker ? s.maker.lanes[lane] : LANE_WORD[lane]);
+const laneWord = (s, lane, show) => (s && s.maker ? s.maker.lanes[lane % RIGHT] : LANE_WORD[lane % RIGHT])
+  + (isSplit(show, lane) ? (lane < RIGHT ? ": left" : ": right") : "");
 // PAD-2358: only the rows the game has lights for (Barrels of Fun: its backbox alone)
-const lanesOf = (s) => LANES.map((k, lane) => [k, lane]).filter(([, lane]) => !s.maker || !(s.lights || []).length
-  || s.lights.some((l) => l.lane === lane));
+const lanesOf = (s, show) => [0, 1].filter((lane) => !s.maker || !(s.lights || []).length || s.lights.some((l) => l.lane === lane))
+  .flatMap((lane) => (isSplit(show, lane) ? [lane, lane + RIGHT] : [lane])).map((lane) => [LANES[lane], lane]);
+// the lanes with lights on both sides, and any already split
+const sidesOf = (s, show) => [0, 1].filter((lane) => isSplit(show, lane)
+  || [-1, 1].every((side) => (s.lights || []).some((l) => l.lane === lane && l.side === side)));
 const MAKER_TIP = {
   lane: { 0: "The lights down the cabinet's sides and rails: their steps, one bar each, as wide as the step is long.",
           1: "The lights on the backbox and topper: their steps. A lane with no steps leaves those lights to the game." },
@@ -185,7 +194,7 @@ function useClock(total, audioRef, src) {
 
 // ------------------------------------------------------------------ the cabinet, playing the show
 function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
-  const lanes = LANES.map((k) => (show[k] || []).map(compileStep));
+  const lanes = LANES.map((k, i) => (show[k] || i < RIGHT ? (show[k] || []).map(compileStep) : null));
   const nLeft = lights.filter((l) => /^SPEAKER L /.test(l.name || "")).length;   // PAD-2150
   const game = (st, L, at, k) => (st.fx === CX_REC
     ? recColour(st, k, at, (recs || []).find((r) => r.name === st.rec), recFrames ? recFrames(st.rec) : null)
@@ -229,7 +238,7 @@ function Wave({ peaks }) {
   return html`<svg class="xl-wave" viewBox=${`0 0 ${n} 64`} preserveAspectRatio="none" aria-hidden="true"><path d=${d} /></svg>`;
 }
 
-function Lane({ s, lane, steps, total, sel, onSel, onSeek, t }) {
+function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
   const ref = useRef(null);
   const seekAt = (e) => {
     if (!ref.current || e.target.closest(".xl-bar")) return;
@@ -237,7 +246,7 @@ function Lane({ s, lane, steps, total, sel, onSel, onSeek, t }) {
     onSeek(((e.clientX - r.left) / r.width) * total);
   };
   let at = 0;
-  return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip((s && s.maker ? MAKER_TIP : TIP).lane[lane])}>
+  return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip({ lines: [isSplit(show, lane) ? TIP.side[lane < RIGHT ? 0 : 1] : "", (s && s.maker ? MAKER_TIP : TIP).lane[lane % RIGHT]] })}>
     ${steps.map((st, i) => {
       const left = (at / total) * 100, w = ((Number(st.ms) || 0) / total) * 100;
       at += Number(st.ms) || 0;
@@ -333,7 +342,7 @@ function StepCard({ s, show, sel, edit }) {
   const move = (dir) => edit((d) => { const l = d[LANES[sel.lane]]; const [x] = l.splice(sel.i, 1); l.splice(sel.i + dir, 0, x); }, { lane: sel.lane, i: sel.i + dir });
   return html`<div class="xl-step">
     <div class="row xl-step-hd">
-      <span class="h3">${laneWord(s, sel.lane)}: step ${sel.i + 1} of ${n}</span><span class="sp"></span>
+      <span class="h3">${laneWord(s, sel.lane, show)}: step ${sel.i + 1} of ${n}</span><span class="sp"></span>
       <button type="button" class="bk-x" disabled=${sel.i === 0} aria-label=${TIP.stepUp} ...${tip(TIP.stepUp)} onClick=${() => move(-1)}>↑</button>
       <button type="button" class="bk-x" disabled=${sel.i === n - 1} aria-label=${TIP.stepDown} ...${tip(TIP.stepDown)} onClick=${() => move(1)}>↓</button>
       <button type="button" class="bk-x" disabled=${n >= lim.steps} aria-label=${TIP.stepDup} ...${tip(TIP.stepDup)}
@@ -508,7 +517,7 @@ export default function LightsTab() {
   const song = show && songOf(s, show);
   useEffect(() => { if (song) call("lights.song_peaks", songId(song)); }, [songId(song), song && song.path]);
   const songMs = song ? Math.round(song.seconds * 1000) : 0;
-  const total = Math.max(1000, songMs, show ? Math.max(laneLen(show.blades), laneLen(show.speakers)) : 0);
+  const total = Math.max(1000, songMs, show ? Math.max(...LANES.map((k) => laneLen(show[k]))) : 0);
   const src = song ? mediaUrl(song.path) : "";
   const missingWhy = show && show.slot != null ? (s.song_missing || {})[String(show.slot)] || "" : "";   // PAD-1068
   const clock = useClock(total, audioRef, src);
@@ -525,6 +534,11 @@ export default function LightsTab() {
     const l = d[LANES[lane]];
     l.push(l.length ? clone(l[l.length - 1]) : { fx: "solid", ms: 2000, a: "#ff3000", b: "#000000", rate: 0, blend: 0 });
   }, { lane, i: (show[LANES[lane]] || []).length });
+  // PAD-2675: the right side starts as the left's steps, so nothing changes until one of them is
+  const apart = (lane, on) => edit((d) => {
+    if (on) d[LANES[lane + RIGHT]] = clone(d[LANES[lane]] || []);
+    else delete d[LANES[lane + RIGHT]];
+  }, !on && sel && sel.lane === lane + RIGHT ? null : undefined);
   const split = () => {
     if (!sel) return;
     const l = show[LANES[sel.lane]] || [];
@@ -700,13 +714,17 @@ export default function LightsTab() {
           onClick=${() => { clearTimeout(timer.current); setDraft(null); setSel(null); setAiNotes([]); call("lights.bring_back", si); }}>Bring back the old steps<//></div>` : null}
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} /></div>
-          ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
-            <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
-            <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${sel} t=${clock.t}
+          ${lanesOf(s, show).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
+            <span class="xl-tl-lbl small">${laneWord(s, lane, show)}</span>
+            <${Lane} s=${s} show=${show} lane=${lane} steps=${show[k] || []} total=${total} sel=${sel} t=${clock.t}
               onSel=${(x) => { setSel(x); }} onSeek=${clock.seek} />
             <${Button} size="xs" kind="ghost" icon="plus" title=${TIP.addStep}
               disabled=${(show[k] || []).length >= (s.limits || {}).steps} onClick=${() => addStep(lane)} />
           </div>`)}
+          ${sidesOf(s, show).length ? html`<div class="row xl-tl-sides">
+            ${sidesOf(s, show).map((lane) => html`<${Check} key=${lane} checked=${isSplit(show, lane)} title=${TIP.apart}
+              label=${`${laneWord(s, lane)}: left and right apart`} onChange=${(v) => apart(lane, !!v)} />`)}
+          </div>` : null}
           <div class="row xl-tl-acts">
             <${Button} size="sm" icon="edit" disabled=${!sel} title=${TIP.split} onClick=${split}>Split at the playhead<//>
             <span class="small muted">${song ? `${song.name}: ${secs(songMs)}` : ""}</span>

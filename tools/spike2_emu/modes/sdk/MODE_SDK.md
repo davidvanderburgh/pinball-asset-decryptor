@@ -8253,6 +8253,8 @@ the inserts (from index 256, up to 160): `pm_lamp_count` and every insert call s
                                                whose sound list names one of the ids (0: by name only)
     blades <fx> <ms> <a> <b> <rate> <blend>    a step of the blades' lane (colours 0xRRGGBB)
     speakers <fx> <ms> <a> <b> <rate> <blend>  a step of the speaker lights' lane
+    split <blades|speakers>                    this lane's right side has steps of its own (PAD-2675)
+    blades_r / speakers_r <the same>           a step of the right side of a split lane (blades / speakers is then the left's)
     songs <table> <rows> <pixels>              PAD-1063: the game's own song shows (below)
     songreq <r,r,...>                          PAD-2643: the song request of each row of songs, for a table whose
                                                rows do not name theirs (Fallout; one show a song, 184 pixels a frame)

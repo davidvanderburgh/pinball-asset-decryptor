@@ -12295,7 +12295,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof, scenes_prof, acc_prof, _menu_prof,
                     wqr_prof, icn_prof))                        # PAD-1894: a Wi-Fi QR card alone names its game too
                 # PAD-1040: each show's song, as the sound ids that start it on this card
-                _cabs_sids = (_cab_sids_for_build(disk_f, parts, grow_work, log, gr_path, img_path, cabs_shows)
+                _cabs_sids = (_cab_sids_for_build(disk_f, parts, grow_work, log, gr_path, img_path, cabs_shows,
+                                                  params=params)
                               if _cabs_on else {})
                 _mnodes = {"": None}
                 from . import coop_play as _CPS          # PAD-1031: the co-op pick's screens go in the HUD
@@ -14346,9 +14347,12 @@ def _cabs_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof, shows
 
 
-def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows):
+def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows, params=None):
     """PAD-1040: ``{slot: [sound id, ...]}`` - the game's sound ids that start each show's song on this card, off its
-    play tables (read here when this build read no sound: a card whose only change is its light shows)."""
+    play tables (read here when this build read no sound: a card whose only change is its light shows). *params*: the
+    build's finished sound table, when it changes sounds. PAD-2675: the card's own program does not say where a longer
+    song's new record is (read again off it, idx 303 of Led Zeppelin LE 1.22 got a key no descriptor names, and its show
+    was left out)."""
     from . import cab_shows as _CS
     from . import sound_modes as _SMo
     slots = sorted({s["slot"] for s in shows if s.get("slot") is not None})
@@ -14359,7 +14363,8 @@ def _cab_sids_for_build(disk_f, parts, work, log, gr_path, img_path, shows):
         if gr_path is None or img_path is None:
             os.makedirs(cwork, exist_ok=True)
             gr_path, img_path, _r, _fw, _img = _extract_inputs_kept(disk_f, parts, cwork, log)
-        params = _params_for(gr_path, img_path, log, None)
+            params = None
+        params = params or _params_for(gr_path, img_path, log, None)
         sites = _card_descriptor_sites(gr_path, img_path, log, card_key=_card_sites_key(disk_f, gr_path, img_path))
         mask = _desc_key_mask(params, sites)
         plays = _sound_id_plays(params, sites, mask)

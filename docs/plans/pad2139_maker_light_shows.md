@@ -13,7 +13,8 @@ same look on every runtime.
   game code.
 - **The file.** `lights.show` holds plain lines: `light <lane> <side> <u> <name>`, `show <loop> <name>`,
   `song <key>`, and the steps (`blades|speakers <fx> <ms> <a> <b> <rate> <blend>`). A song key is the file's stem in
-  lower case, without `se_`.
+  lower case, without `se_`. A lane whose two sides run apart (PAD-2675) has a `split blades|speakers` line, and its right side's
+  steps are `blades_r` / `speakers_r` lines.
 - **The patterns.** `tools/jjp_emu/lightshow.h` holds Stern's CAB FX arithmetic in C. `lightshow.py` (Spooky P-ROC)
   and `LsCore` in `PadLights.cs` (Spooky Unity) port it, and `tests/test_pad2139_maker_lights.py` checks that all
   three give the same colour for every light at every moment.

@@ -27,7 +27,8 @@ public static class LsCore {
     public class Show {
         public string Name = "Show", Song = "";
         public bool Loop;
-        public List<Step>[] St = { new List<Step>(), new List<Step>() };
+        public List<Step>[] St = { new List<Step>(), new List<Step>(), new List<Step>(), new List<Step>() };
+        public bool[] Split = { false, false };      // PAD-2675: this lane's right side plays St[lane + 2]
     }
 
     static uint Mix(uint a, uint b, int f256) {
@@ -152,6 +153,8 @@ public static class LsCore {
 
     static int Fx(string w) { return Array.IndexOf(Names, w); }
 
+    static readonly string[] Lanes = { "blades", "speakers", "blades_r", "speakers_r" };
+
     public static void Parse(string text, List<Light> lights, List<Show> shows) {
         Show cur = null;
         foreach (var raw in text.Split('\n')) {
@@ -178,8 +181,11 @@ public static class LsCore {
                 }
             } else if (w == "song" && cur != null) {
                 cur.Song = Key(rest);
-            } else if ((w == "blades" || w == "speakers") && cur != null && f.Length >= 6) {
-                int lane = w[0] == 's' ? 1 : 0;
+            } else if (w == "split" && cur != null && f.Length >= 1) {
+                int lane = Array.IndexOf(Lanes, f[0]);
+                if (lane >= 0 && lane < 2) cur.Split[lane] = true;
+            } else if (Array.IndexOf(Lanes, w) >= 0 && cur != null && f.Length >= 6) {
+                int lane = Array.IndexOf(Lanes, w);
                 uint ms, ca, cb, rate, blend;
                 if (Fx(f[0]) >= 0 && uint.TryParse(f[1], out ms)
                     && uint.TryParse(f[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ca)
@@ -223,14 +229,16 @@ public static class LsCore {
     public static uint ShowColour(List<Light> lights, Show s, int k, ulong el) {
         var l = lights[k];
         uint t; bool over;
-        int i = LaneAt(s, l.Lane, el, out t, out over);
+        int lane = l.Side > 0 && s.Split[l.Lane] ? l.Lane + 2 : l.Lane;
+        int i = LaneAt(s, lane, el, out t, out over);
         if (i < 0 || over) return GAME;
-        return Blend(s.St[l.Lane][i], i > 0 ? s.St[l.Lane][i - 1] : null, l.Side, l.U, (uint)k, t);
+        return Blend(s.St[lane][i], i > 0 ? s.St[lane][i - 1] : null, l.Side, l.U, (uint)k, t);
     }
 
     public static bool Done(Show s, ulong el) {
-        for (int lane = 0; lane < 2; lane++) {
+        for (int lane = 0; lane < 4; lane++) {
             uint t; bool over;
+            if (lane > 1 && !s.Split[lane - 2]) continue;
             if (LaneAt(s, lane, el, out t, out over) >= 0 && !over) return false;
         }
         return true;

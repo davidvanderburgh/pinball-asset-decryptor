@@ -423,6 +423,18 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds sounds by what "
+         "they are: type *explosion*, *bell* or *electric guitar*. Sounds whose "
+         "name or comment matches come first, then the clearest matches.\n\n"
+         "The first time, PAD downloads a search model (about 160 MB) and listens "
+         "to every sound once. That takes a few minutes, and you can keep working. "
+         "What it learned is kept in the project folder, so next time it is ready "
+         "at once and only new sounds are listened to. Everything stays on your "
+         "computer. It searches the sounds the game came with, not your "
+         "replacements.\n\n"
+         "Right-click a sound and pick **Find sounds like this one** to list the "
+         "50 nearest to it. **Clear** shows every sound again."),
         ("See it in the game",
          "Right-click a sound > **See it in the game** starts the emulator and plays it "
          "in a running game. No card is built.\n\n"
@@ -703,15 +715,19 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
+            "piece of music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
             "- On the keyboard, K keeps, D drops and A shows another.\n"
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
+            "lists every line with a word you type.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
-            "them all back.\n"
-            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "the clips back. The window has a button that takes back the songs and lines.\n"
+            "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
+            "- A whole movie takes 10 to 20 minutes for the clips, and about 7 for the callouts. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",
@@ -6654,6 +6670,18 @@ GENERAL_CONTENT = [
      "game's official card image in **Original clips from** and they are read from "
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
+    ("Print the apron cards",
+     "**Project menu > Apron cards…** makes the two printed cards beside the flippers.\n\n"
+     "- **Left card**: the rules. Your custom modes are filled in, each with how to start it. Add lines of your own, "
+     "and untick a mode to leave it off.\n"
+     "- **Right card**: free play or your price, and the scores to beat. **Fill in starting scores** reads the "
+     "scores the game starts with.\n"
+     "- **Background**: a picture from the project, a file, one from **Make a picture…**, or a plain color.\n"
+     "- **Card size**: filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure "
+     "a card from your machine and type its size.\n\n"
+     "Text that does not fit is made smaller. If it still does not fit, the window names what was left out.\n\n"
+     "**Save as PDF…** puts both cards on one sheet with cut marks. Print it at 100% (actual size), then measure the "
+     "ruler on the sheet: it should be 50 mm. The cards are saved with the project and go into its mod pack."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game: "
      "pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"

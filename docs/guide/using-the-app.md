@@ -485,7 +485,7 @@ original has it.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
   - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
   - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
-- **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
+- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -630,6 +630,10 @@ tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
+- **Search by content (Audio):** tick it, then type what a sound is, like *explosion*, *bell* or *electric guitar*. PAD listens to the sounds the game came with, once, on your computer, and keeps what it learned in the project folder.
+- **How long it takes:** 3 minutes for the 2,534 sounds of a Godzilla card, on a PC with 16 processor threads.
+- **The sound model:** LAION CLAP, licensed Apache-2.0. PAD downloads it the first time (about 160 MB).
+- **Find sounds like this one (Audio):** right-click a sound to list the 50 nearest to it. **Clear** shows every sound again.
 - **Animations on Images:** a picture that is one frame of an animation says which one. **Play animation** shows the original beside yours. Stern, Barrels of Fun, Looney Tunes and American Pinball games have this.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
@@ -785,22 +789,47 @@ of free memory while it works. The subject finder is
 
 On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
 or both, then press **Make the draft**. PAD proposes a part of the movie for
-every clip and a part of a song for every piece of music.
+every clip, a spoken line for every callout and a part of a song for every piece
+of music. Untick **Clips** or **Callouts** to leave those out.
 
 - Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
 - The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
 - The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
 - **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
-- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs and the callouts' lines.
 - Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
 
-A whole movie takes 10 to 20 minutes, and you can close the window while it
+**Callouts from the movie's own lines**
+
+PAD listens to the movie once, cuts what is said into lines and tells the
+speakers apart by their voices. The **Callouts** list then shows, for each
+callout, a line of about the same length.
+
+- What the game says and what your movie says are side by side, and both play.
+- **Match** is Good when the line says much the same as the callout in about the same time, Fair when only the words or only the length fit, and Weak when no line fits well.
+- **Another** shows the next best line. **Find a line in the movie…** lists every line that has a word you type, or every line of one speaker. **Use this one** puts a line beside the callout.
+- While you choose, you hear the movie as it is. When you press **Use the lines I kept**, PAD takes the movie's music out from under each line and makes it as loud as its callout. A line up to a tenth too long is said a little faster to fit.
+- **Take the lines back** puts back what was in the slots before.
+- PAD understands English only. A movie with several sound tracks is heard in English, and commentary tracks are left out.
+- Callouts with no words in them, and sounds that hold several takes in one file, get no proposal.
+
+Listening to a 94-minute movie took 2 minutes 40 seconds on an 8-core desktop
+processor (Ryzen 7 9800X3D), and the 1,955 callouts of a Turtles card took
+4 minutes 15 seconds more. A slower computer, or a big movie on a slow drive, takes longer. PAD remembers what
+it heard, so a second draft does not listen again. The first
+time, it downloads a speech model (about 500 MB), a voices model (26 MB) and,
+when you use the lines, the song splitter (166 MB).
+
+**Time and privacy**
+
+A whole movie takes 10 to 20 minutes for the clips, and you can close the window while it
 works. The draft is kept with the project, so you can go on another day. HDR
 movies work too. Movies with copy protection, such as a disc you have not
 ripped, cannot be read.
 
 It all happens on your computer, on the processor, and nothing is uploaded. It
-uses the same picture model as **Search by content**, which downloads once.
+uses the same picture model as **Search by content**, which downloads once, and
+the speech model of **Auto-transcribe**.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 
@@ -1276,6 +1305,18 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 - **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.
 - **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
+
+## Print the apron cards
+
+**Project ▾ > Apron cards…** makes the two printed cards beside the flippers and saves them as a PDF.
+
+- **Left card:** the rules. Your custom modes are filled in, each with how to start it. Add your own lines, and untick a mode to leave it off.
+- **Right card:** free play or your price, and the scores to beat. **Fill in starting scores** reads the scores the game starts with from its card image or game file.
+- **Background:** a picture from the project, a file, one from **Make a picture…**, or a plain color.
+- **Card size:** filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure a card from your machine and type its size.
+- **Long text** is made smaller to fit. If it still does not fit, the window names what was left out.
+- **Printing:** both cards are on one Letter or A4 sheet with cut marks. Print it at 100% (actual size), then measure the ruler on the sheet: it should be 50 mm.
+- The cards are saved with the project and go into its mod pack.
 
 ## Compare two projects
 

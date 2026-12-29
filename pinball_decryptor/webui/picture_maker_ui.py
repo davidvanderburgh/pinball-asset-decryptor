@@ -2,7 +2,9 @@
 
 One go runs at a time.  It belongs to the project and the slot it was started
 on, not to the window: closing the window leaves it running, and the button
-opens it again with what it made.  :mod:`core.picture_maker` does the work."""
+opens it again with what it made.  Another window can ask for a picture of its
+own (:meth:`PictureMakerMixin.mp_open_for`, the Apron cards window, PAD-2656).
+:mod:`core.picture_maker` does the work."""
 
 import os
 import random
@@ -32,7 +34,9 @@ class PictureMakerMixin:
     painted as it is after its latest step."""
 
     _mp_job = None              # {"stop", "thread"} while one runs
-    _mp_now = None              # what the window is for: {"rel", "project", "size", "orig", "pics"}
+    # what the window is for: {"rel", "name", "project", "size", "orig", "pics"}, and
+    # with "use" the function another window takes the picked picture with (rel is None)
+    _mp_now = None
     _mp_dir = None              # where the offered pictures are
 
     def _mp_set(self, **kw):
@@ -47,7 +51,7 @@ class PictureMakerMixin:
         return not slot.probed or bool(slot.info and slot.info.width)
 
     def _mp_same(self, now, rel):
-        return bool(now) and now["rel"] == rel \
+        return bool(now) and now["rel"] is not None and now["rel"] == rel \
             and self._norm_dir(now["project"]) == self._norm_dir(self._scan_dir)
 
     @staticmethod
@@ -59,6 +63,8 @@ class PictureMakerMixin:
         from ..core import picture_maker
         from ..core.image import open_picture
         now = self._mp_now
+        if self._mp_busy_for(None):
+            return False
         if self._mp_job or self._mp_same(now, rel):
             if not self._mp_job:
                 self._mp_set(**self._mp_engine())
@@ -83,16 +89,55 @@ class PictureMakerMixin:
             return False
         self._mp_clear()
         cut = picture_maker.see_through(orig)
-        self._mp_now = {"rel": rel, "project": self._scan_dir, "size": size,
+        self._mp_now = {"rel": rel, "name": os.path.basename(rel),
+                        "project": self._scan_dir, "size": size,
                         "orig": orig if cut else None, "pics": []}
-        why = picture_maker.problem()
+        self._mp_ask(cut)
+        return True
+
+    def _mp_ask(self, cut, target=""):
+        """The window on what :attr:`_mp_now` is for, with nothing made yet."""
+        from ..core import picture_maker
+        now, why = self._mp_now, picture_maker.problem()
         self.set(mkpic={
             "open": True, "state": "error" if why else "ask", "error": why,
-            "blocked": bool(why), "name": os.path.basename(rel),
-            "w": size[0], "h": size[1], "cut": cut, "text": "",
+            "blocked": bool(why), "name": now["name"], "target": target,
+            "w": now["size"][0], "h": now["size"][1], "cut": cut, "text": "",
             **self._mp_engine(),
             "said": "", "left": "", "pct": 0, "stopping": False, "pics": [],
             "coming": 0, "forming": None})
+
+    def _mp_busy_for(self, target):
+        """Whether pictures are being made for something else than *target* (None: a slot); says so."""
+        now = self._mp_now
+        if not self._mp_job or now.get("target") == target:
+            return False
+        compat.messagebox.showinfo(
+            TITLE, "Pictures are being made for %s. Wait until they are done, or stop them there first."
+            % ("the apron cards" if now.get("target") else now["name"]))
+        return True
+
+    def mp_open_for(self, target, name, project, size, use):
+        """The window for something that is not a slot: the page shows it where *target* says.  ``use(path)`` gets the
+        picked picture, kept in *project*; it returns False when it could not take it."""
+        now = self._mp_now
+        if self._mp_busy_for(target):
+            return False
+        if now and now.get("target") == target and now["project"] == project \
+                and (self._mp_job or now["size"] == size):
+            now["use"], now["name"] = use, name
+            if not self._mp_job:
+                self._mp_set(**self._mp_engine())
+            self._mp_set(open=True, name=name)
+            return True
+        if self._mp_job:                    # the same window's, for another project
+            compat.messagebox.showinfo(
+                TITLE, "Pictures are still being made for another project's cards. Wait until they are done.")
+            return False
+        self._mp_clear()
+        self._mp_now = {"rel": None, "name": name, "project": project, "size": size,
+                        "orig": None, "pics": [], "target": target, "use": use}
+        self._mp_ask(False, target)
         return True
 
     @classmethod
@@ -135,7 +180,7 @@ class PictureMakerMixin:
             self._mp_set(state="error", error=why, text=text)
             return False
         job = self._mp_job = {"stop": threading.Event(), "had": len(now["pics"])}
-        name = os.path.basename(now["rel"])
+        name = now["name"]
         job["count"] = maker.engine().count
         self._mp_set(state="work", error="", text=text, pct=0, left="",
                      stopping=False, said="Getting ready…",
@@ -216,7 +261,7 @@ class PictureMakerMixin:
         if self._mp_job is not job:
             return
         self._mp_job = None
-        name = os.path.basename(now["rel"])
+        name = now["name"]
         made = len(now["pics"]) - job["had"]
         self._mp_set(state="error" if err else "ask", error=err or "",
                      coming=0, forming=None, stopping=False, pct=0, said="",
@@ -255,6 +300,16 @@ class PictureMakerMixin:
                 or not 0 <= index < len(now["pics"]):
             return False
         rel, pic = now["rel"], now["pics"][index]
+        if now.get("use"):
+            try:
+                path = picture_maker.keep(pic["path"], now["project"], pic["text"])
+            except OSError as e:
+                compat.messagebox.showerror(TITLE, "The picture could not be saved: %s" % e)
+                return False
+            if now["use"](path) is False:
+                return False
+            self._mp_set(open=False)
+            return True
         if not self._mp_same(now, rel) or rel not in self._by_rel:
             compat.messagebox.showinfo(
                 TITLE, "The project this picture was made for is no longer "

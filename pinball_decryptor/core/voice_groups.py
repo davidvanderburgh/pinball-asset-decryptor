@@ -231,15 +231,17 @@ def _linked(prints, cut):
     return [root(i) for i in range(n)]
 
 
-def group(prints):
-    """``[[index, ...], ...]``: the voices among *prints*, biggest first.  An index in none of them is unsorted."""
+def group(prints, cut=None, join=None):
+    """``[[index, ...], ...]``: the voices among *prints*, biggest first.  An index in none of them is unsorted.
+    *cut* and *join*: other numbers than :data:`CUT` and :data:`JOIN`, for sounds less clean than callouts."""
     import numpy as np
+    cut, join = CUT if cut is None else cut, JOIN if join is None else join
     if len(prints) < SMALLEST:
         return []
     e = np.array(prints, "f8")
     e /= np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-12)
     byroot = {}
-    for i, r in enumerate(_linked(e, CUT)):
+    for i, r in enumerate(_linked(e, cut)):
         byroot.setdefault(r, []).append(i)
     voices = [m for m in byroot.values() if len(m) >= SMALLEST]
     if not voices:
@@ -250,7 +252,7 @@ def group(prints):
         if len(m) < SMALLEST:
             for i in m:
                 like = centres @ e[i]
-                if like.max() >= JOIN:
+                if like.max() >= join:
                     voices[int(like.argmax())].append(i)
     return sorted((sorted(m) for m in voices), key=lambda m: (-len(m), m[0]))
 

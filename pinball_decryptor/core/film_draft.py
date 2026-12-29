@@ -62,7 +62,7 @@ def cache_dir(*more):
 def trim_cache():
     """Drop the kept previews and film numbers that were not used for a month, then the longest unused beyond the
     limit."""
-    for ext in (".mp4", ".webm", ".npz", ".wav", ".jpg"):
+    for ext in (".mp4", ".webm", ".npz", ".wav", ".jpg", ".json"):
         thumb_cache.trim(CACHE_BYTES, CACHE_AGE, cache_dir(), ext)
 
 

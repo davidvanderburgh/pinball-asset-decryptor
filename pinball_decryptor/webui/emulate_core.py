@@ -1745,6 +1745,11 @@ def spike3_watch_cmd(slot):
     return _s3_argv("--watch", int(slot))
 
 
+def spike3_room_cmd(slot):
+    """The helper that says the moments of the game on rig slot *slot*, for the drawn room (PAD-2616)."""
+    return _s3_argv("--room", int(slot))
+
+
 def spike3_bot_cmd(slot):
     """The helper that plays a Blocks mode on rig slot *slot* for the Modes tab's bot (PAD-2579)."""
     return _s3_argv("--bot", int(slot))

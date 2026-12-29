@@ -44,7 +44,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
     mkdir -p "$t/spike2_emu/docker" "$t/spike2_emu/pfpage" "$t/spike2_emu/codeselect" \
              "$p/core/video_mode/engine" "$p/plugins/ap" "$p/plugins/bof" "$p/plugins/cgc" \
              "$p/plugins/stern" "$p/plugins/pinball2000"
-    for f in pfweb.py gpupick.py copylock.sh ensurebuild.sh playfield.py docker/boxctl.py docker/binfmt.sh; do
+    for f in pfweb.py rig_room.sh room_follow.py gpupick.py copylock.sh ensurebuild.sh playfield.py docker/boxctl.py docker/binfmt.sh; do
         echo x > "$t/spike2_emu/$f"
     done
     echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"; echo x > "$t/modebot_core.py"

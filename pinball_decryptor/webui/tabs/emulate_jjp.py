@@ -618,8 +618,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     #: PAD-1605: (runtime .so, mode folder) for the start being handed over
     #: by the Modes tab's Try it; read by _start_async, then cleared
     _try_modes = None
+    _try_room = ""
 
-    def launch_iso(self, path, modes=None):
+    def launch_iso(self, path, modes=None, room=""):
         """Start the rig on *path* - the Multi-boot tab's 'Run in emulator'
         (item 118), handed a multi-boot install ISO it just built.  Exactly
         the Start button's launch: the rig itself shows the boot menu when the
@@ -631,7 +632,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         folder, preloaded into the game the way an ISO PAD built carries them
         (run_game.sh's JJP_MODS_SO / JJP_MODS_DIR).  For this start only: the
         Start button afterwards runs the stock game.  A game already running is
-        stopped first, so a changed mode is tried at once."""
+        stopped first, so a changed mode is tried at once.  *room* (PAD-2616)
+        is a file of lines added to this run's copy of scorefeed.cfg, for the
+        Room lights page's drawn room."""
         path = (path or "").strip()
         if not path:
             return False
@@ -643,11 +646,11 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                       "then start %s." % os.path.basename(path))
             return False
         self.jjp_emulate_iso_var.set(path)
-        self._try_modes = tuple(modes) if modes else None
+        self._try_modes, self._try_room = tuple(modes) if modes else None, room
         try:
             self._start_async()             # reads it before any worker starts
         finally:
-            self._try_modes = None          # a refused start leaves nothing for the next one
+            self._try_modes, self._try_room = None, ""      # a refused start leaves nothing for the next one
         return True
 
     @staticmethod
@@ -699,6 +702,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             self._log("JJP: security key not visible in WSL yet — attaching.")
 
         modes = self._try_modes
+        room = ["JJP_MODS_ROOM=" + _rig.wsl_path(self._try_room)] if self._try_room else []
         stop_first = bool(modes) and self._last_up
         self._busy = True
         self._see_rig_starting()         # PAD-2289: whose run this is
@@ -739,7 +743,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         # PAD_AUDIO=1: a rig is silent unless asked (PAD-253)
                         env=["PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=" + self._audio_ctl_file()]
-                        + self._modes_env(modes) + self._model_env()
+                        + self._modes_env(modes) + room + self._model_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc == 0 and not saw_wrong_key

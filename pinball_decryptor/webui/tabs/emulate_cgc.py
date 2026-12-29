@@ -144,6 +144,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         self._init_slots()
         #: Try it's folder of mode libraries, for the next start only
         self._mods_dir = ""
+        self._room = False              # PAD-2616: the drawn room's start, for the next one only
         #: the virtual playfield (cgcpf.py), when this app opened one
         self._sw_proc = None
         #: the Cache window: open?, its entries by name, the selection
@@ -299,14 +300,15 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                          name=self.THREAD + "-switches").start()
         return True
 
-    def launch_file(self, path, mods_dir=None):
+    def launch_file(self, path, mods_dir=None, room=False):
         """Start the rig on *path*, exactly as the Start button; *mods_dir*
         (the Modes tab's Try it) is a folder of mode libraries the game loads
-        (``PAD_MODS``), for this start only."""
+        (``PAD_MODS``), for this start only. *room* (PAD-2616): the game says its
+        moments for the Room lights page's drawn room, modes or none."""
         path = (path or "").strip()
         if not path or self._busy:
             return False
-        self._mods_dir = mods_dir or ""
+        self._mods_dir, self._room = mods_dir or "", bool(room)
         self.file_var.set(path)
         self._start_async()
         return True
@@ -691,6 +693,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
     def _start_async(self):
         # for this start only, also when it is refused below
         mods, self._mods_dir = self._mods_dir, ""
+        room, self._room = self._room, False
         path = self.file_path()
         if not path:
             compat.messagebox.showinfo(
@@ -724,6 +727,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         env += self._saves_env()
         if mods and os.path.isdir(mods):                # the Modes tab's Try it
             env.append("PAD_MODS=%s" % _rig.wsl_path(mods))
+        if room:
+            env.append("PAD_ROOM=1")
 
         def work():
             try:

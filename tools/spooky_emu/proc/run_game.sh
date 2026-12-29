@@ -123,6 +123,10 @@ if [ -n "${SPK_GAME_SETTINGS:-}" ] && [ -d "$SPK_GAME_SETTINGS" ] && [ -z "${SPP
 fi
 # a modes build's old log (a hard link into the cache): this run writes its own
 [ -z "${SPP_MACHINE_GAME:-}" ] && [ -d "$G/pad" ] && rm -f "$G/pad/padmodes.log"
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+[ -f "$SPP_TOOLS/../../spike2_emu/rig_room.sh" ] && . "$SPP_TOOLS/../../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
+room_clear "$SPP_RIG"
+[ -z "${SPP_MACHINE_GAME:-}" ] && [ -f "$G/pad/padmodes_proc.py" ] && room_stage "$SPP_RIG" "$G/pad/modes" "$G/pad/padmodes.log"
 SPP_PADMODES_PORT=
 [ "${SPK_PADMODES_PORT:-0}" = 1 ] && SPP_PADMODES_PORT=$SPP_RIG/padmodes_port.json
 echo "$BUILD" > "$SPP_RIG/build"

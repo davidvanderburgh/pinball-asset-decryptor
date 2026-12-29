@@ -80,6 +80,14 @@ for f in "${PAD_MODS:-/nonexistent}"/*.so; do
     [ -f "$f" ] && cp "$f" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/$(basename "$f")"
 done
 [ -f "${PAD_FEED_DIR:-/nonexistent}/scorefeed.cfg" ] && cp "$PAD_FEED_DIR/scorefeed.cfg" "$CGCPF_RIG/io/" && NONET=
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+# (modes, or PAD_ROOM=1: the room's own Start); the feed's library says the moments, with the network still shut.
+[ -f "$CGCPF_TOOLS/../spike2_emu/rig_room.sh" ] && . "$CGCPF_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
+room_clear "$CGCPF_RIG"
+if [ "${PAD_ROOM:-0}" = 1 ] || [ -n "$MODS" ]; then
+    [ -f "$CGCPF_RIG/io/cgc_feed.so" ] || { cp "$CGC/cgc_feed.so" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/cgc_feed.so"; }
+    room_stage "$CGCPF_RIG" "$CGCPF_RIG/io" "$CGCPF_RIG/io/feed.log"
+fi
 chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 

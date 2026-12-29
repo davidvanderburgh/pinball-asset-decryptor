@@ -90,7 +90,7 @@ box_hook() {
         [ -f "$BOX/starting" ] && kill -0 "$(cat "$BOX/starting" 2>/dev/null)" 2>/dev/null || box_forget
         return 0
     fi
-    case "$me" in status.sh|shot.sh|ctl.sh|sw.sh|blkwatch.sh|modebot.sh) ;; *) return 0 ;; esac
+    case "$me" in status.sh|shot.sh|ctl.sh|sw.sh|blkwatch.sh|modebot.sh|roomwatch.sh) ;; *) return 0 ;; esac
     if [ "$(id -u)" != 0 ]; then
         echo "$me: this game can be saved, so it runs in a container: run as root" >&2
         exit 2

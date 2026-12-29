@@ -208,14 +208,14 @@ static int feed_load(const char *dir)
     jl_load(dir);                                     /* PAD-2529: before the feed says it has no address */
     feed.post = feed_load_address();
     if (!feed.post) { feed.live = 0; *feed.campaign = 0; }
-    return rl.n || feed.post || mb.n;
+    return RL_ANY || feed.post || mb.n;
 }
 
 /* 1 when the feed itself is on and can be posted to */
 static int feed_load_address(void)
 {
     if (feed.off) { lg("score feed: off (%s says so)", FEED_CFG); return 0; }
-    if (!*feed.url && rl.n) return 0;                 /* PAD-2529: the lights alone */
+    if (!*feed.url && RL_ANY) return 0;                 /* PAD-2529: the lights alone */
     if (!*feed.url) { lg("score feed: off - %s names no address", FEED_CFG); return 0; }
     if (!feed_parse_url(feed.url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)
         || inet_pton(AF_INET, feed.host, &feed.ip) != 1) {
@@ -924,7 +924,7 @@ static void feed_install(const char *dir)
     {                                                            /* PAD-2529 */
         int (*balls)(void) = (int (*)(void))sym("_Z28mb_get_logical_balls_in_playv");
         if (!balls) balls = (int (*)(void))sym("_Z20mb_get_balls_in_playv");
-        jl_arm(balls, rl.n && hook_add("HookTilt_", (void *)jl_hk_tilt, "pad room lights tilt"));
+        jl_arm(balls, RL_ANY && hook_add("HookTilt_", (void *)jl_hk_tilt, "pad room lights tilt"));
     }
     if (!feed.post) { if (mb.n) lg("mode boards: armed (no score feed)"); return; }
     lg("score feed: armed - each game's final scores are posted to %s%s (game end: %s; players %s)", feed.url,

@@ -587,7 +587,8 @@ static void pr_shot(int sw)
             scores = 1;
             break;
         }
-    if (pr_in(&m->end_shots, sw)) {
+    int ends = pr_in(&m->end_shots, sw);
+    if (ends && !scores) {
         pr_stop("end shot");
         return;
     }
@@ -620,7 +621,8 @@ static void pr_shot(int sw)
         pr_pulse(i, 2);
         PR_SAY("[pad] %s complete: +%lu", m->name, (unsigned long)m->complete_points);
         pr_stop("complete");
-    }
+    } else if (ends)                            /* PAD-2630: it pays, then it ends the mode */
+        pr_stop("end shot");
 }
 
 /* ------------------------------------------------------------------ the host's calls */

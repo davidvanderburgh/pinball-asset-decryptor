@@ -386,7 +386,7 @@ static void room_look(int playing)
 {
     static struct room was = { -1, -1, -1 };
     struct room a, b;
-    if (!rl.n || !room_read) return;
+    if (!RL_ANY || !room_read) return;
     memset(&a, 0, sizeof a);
     memset(&b, 0, sizeof b);
     room_read(&a);
@@ -403,7 +403,7 @@ static void room_look(int playing)
 static void room_arm(void)
 {
     struct room r = { -1, -1, -1 }, now;
-    if (!rl.n) return;
+    if (!RL_ANY) return;
     for (int i = 0; room_read && i < 25; i++, usleep(20000)) {      /* a look can meet one being written */
         room_read(&now);
         if (now.balls > r.balls) r.balls = now.balls;
@@ -532,6 +532,7 @@ __attribute__((constructor)) static void cgc_feed_init(void)
     if (!name) return;
     if (feed.post) lg("score feed: %s, posting to %s%s", name, feed.url, feed.live ? ", also during the game" : "");
     else lg("room lights: %s", name);
+    RL_ROOM("ready");                   /* PAD-2616 */
     feed_score_get = cf_score;
     feed_player_up = cf_player_up;
     feed_num_players = cf_players;

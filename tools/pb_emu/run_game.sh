@@ -53,6 +53,9 @@ tget() { python3 "$PB_TOOLS/pbtitles.py" get "$TITLE" "$1"; }
 ATTRACT=$(tget attract)
 [ -n "$ATTRACT" ] || { echo "run_game.sh: unknown title $TITLE" >&2; exit 2; }
 
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+[ -f "$PB_TOOLS/../spike2_emu/rig_room.sh" ] && . "$PB_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
+room_clear "$PB_RIG"
 bash "$PB_TOOLS/killgame.sh" >/dev/null 2>&1
 
 rm -rf "$PB_RIG"
@@ -152,6 +155,8 @@ VM_ENV=""
 rm -rf "$PB_RIG/blk"
 if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$PB_RIG/vm"; cp -r "$PADVM_DIR" "$PB_RIG/vm"; chmod -R a+rwX "$PB_RIG/vm"
+    rm -f "$PB_RIG/vm/padvm.log"
+    room_stage "$PB_RIG" "$PB_RIG/vm" "$PB_RIG/vm/padvm.log"
     cp -f "${PADVM_SO:-$(dirname "$0")/../padvm/padvm_pbio.so}" "$PB_RIG/padvm_pbio.so"; chmod 755 "$PB_RIG/padvm_pbio.so"
     VM_PRE="$PB_RIG/padvm_pbio.so:"
     VM_ENV="PADVM_DIR=$PB_RIG/vm "

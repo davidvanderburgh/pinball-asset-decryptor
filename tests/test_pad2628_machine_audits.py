@@ -80,6 +80,8 @@ def _pb(title, counts, features=(), cents=25):
     s = counts.get('seconds', 0)
     struct.pack_into('<HBB', d, PB._BLOCK + PB._SYSTEM + 0x98, s // 3600, s % 3600 // 60, s % 60)
     struct.pack_into('<I', d, PB._BLOCK + PB._SYSTEM + PB._KEPT_UNITS, counts.get('kept units', 0))
+    for name, at in PB._GROUPS:
+        struct.pack_into('<I', d, PB._BLOCK + PB._SYSTEM + at, counts.get(name, 0))
     d[PB._UNITS:PB._UNITS + 4], d[PB._CENTS] = bytes([1, 4, 1, 1]), cents
     for name, at in PB._features(title):
         struct.pack_into('<I', d, PB._BLOCK + at, dict(features).get(name, 0))
@@ -90,7 +92,7 @@ def _pb(title, counts, features=(), cents=25):
 def _ap(games, minutes, balls, earned):
     return {'local_config/game_user_data.yaml': (
         'Audits:\n  Total Games Played: %d\n  Total Balls Played: %d\n  Total Minutes: %s\n  Total Earnings: \'%s\'\n'
-        '  Coin Slot 1: 4\n  Tilts: 2\nSettings:\n  Balls Per Game: 3\n' % (games, balls, minutes, earned)).encode()}
+        '  Coin Slot 1: 4\n  Avg Score: 104\n  Lower Catapult Accuracy: 100%%\n  Avg Ball Time: 00:30\n  Tilts: 2\nSettings:\n  Balls Per Game: 3\n' % (games, balls, minutes, earned)).encode()}
 
 
 def _dp(tmp_path, games, coins=0):
@@ -141,9 +143,10 @@ def test_the_godot_games(reader, folder, title):
 
 def test_pinball_brothers():
     save = _pb('queen', {'COIN 1': 10, 'COIN 2': 2, 'TOTAL PLAYS': 4, 'balls': 12, 'seconds': 600, 'TILTS': 1,
-                         'MINUTES ON': 61}, {'MAGIC LIT': 5})
+                         'MINUTES ON': 61, 'kept units': 8, '120-150 SEC.': 3, 'ABOVE 500 MIL.': 1}, {'MAGIC LIT': 5})
     got = _says(PB, save)
-    _has(got['queen'], **{'TOTAL EARNINGS': '4.50', 'TOTAL PLAYS': '4', 'AVG. BALL TIME': '0:50', 'TILTS': '1',
+    _has(got['queen'], **{'TOTAL EARNINGS': '6.50', 'RECENT EARNINGS': '4.50', '120-150 SEC.': '3',
+                          'ABOVE 500 MIL.': '1', '0-10 MIL.': '0', 'TOTAL PLAYS': '4', 'AVG. BALL TIME': '0:50', 'TILTS': '1',
                           'TIME PER CREDIT': '2:30', 'TILTS (% of games)': '25%', 'MINUTES ON': '1 h 1 min',
                           'MAGIC LIT': '5'})
     bad = bytearray(save['nvram/queen.nvr'])
@@ -154,13 +157,15 @@ def test_pinball_brothers():
 def test_american_pinball():
     got = _says(AP, _ap(4, 10.5, 12, '1,234.50'), 'houdini')
     _has(got['houdini'], **{'Total Games Played': '4', 'Average Game Time': '2:37', 'Average Ball Time': '0:52',
-                            'Total Earnings': '1,234.50', 'Coin Slot 1': '4', 'Tilts': '2'})
+                            'Total Earnings': '1,234.50', 'Coin Slot 1': '4', 'Tilts': '2',
+                            'Avg Score': '104', 'Lower Catapult Accuracy (%)': '100'})
     assert 'Balls Per Game' not in got['houdini'] and AP.read_tar(_tar({'local_config/game_user_data.yaml': b'\0'})) == {}
 
 
 def test_dutch_pinball(tmp_path):
     got = _says(DP, _dp(tmp_path, [(1_500_000, 3, 300, 1, 1), (9_000_000, 3, 500, 2, 0)], coins=6), 'tbl')
-    _has(got['tbl'], **{'Total Games': '2', 'Total Coins': '6', 'Average Game Time': '6:40', 'Average Ball Time': '2:13',
+    _has(got['tbl'], **{'Total Games': '2', 'Total Coins': '6', 'Average Game Time': '6:40', 'Average Score': '1,500,000',
+                        'Average Ball Time': '2:13',
                         '0M - 2M Scores': '1', '8M - 10M Scores': '1', 'Unfinished Games': '1', '2 Player Games': '1'})
 
 
@@ -186,11 +191,11 @@ def test_spooky_the_others():
     got = _says(SPOOKY, {'game/code/config/settings.json': json.dumps(
         {'games_played': [3, 1, 0, 0, 1], 'cooperative_games_played': 1, 'total_on_time_minutes': 120}).encode()})
     _has(got['scooby_doo'], **{'TOTAL GAMES PLAYED': '5', '1 PLAYER GAMES PLAYED': '3', 'TOTAL ON TIME': '2 h 0 min'})
-    audits = b'Audits:\n  Avg Ball Time: \'0:50\'\n  Avg Game Time: \'2:30\'\n  Balls Played: 12\n  Games Played: 4\n' \
+    audits = b'Audits:\n  Avg Ball Time: \'0:50\'\n  Avg Score: 3600\n  Avg Game Time: \'2:30\'\n  Balls Played: 12\n  Games Played: 4\n' \
              b'Coin Op Audits:\n  Total Coin Count: 6\n'
     got = _says(SPOOKY, {'game/RickAndMorty/config/game_user_data.yaml': audits})
     _has(got['rick_and_morty'], **{'Games Played': '4', 'Avg Ball Time': '0:50', 'Avg Game Time': '2:30',
-                                   'Total Coin Count': '6'})
+                                   'Total Coin Count': '6', 'Avg Score': '3,600'})
     # a settings file of the same path that is no list of counts, or is damaged, gives nothing
     for path in ('game/code/config/settings.json', 'game/_game_audits.json', 'game/code/config/game_user_data.yaml'):
         assert SPOOKY.read_tar(_tar({path: b'{"volume": 3}'})) == {} == SPOOKY.read_tar(_tar({path: b'{"cut sho'}))

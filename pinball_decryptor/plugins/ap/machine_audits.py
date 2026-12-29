@@ -1,7 +1,7 @@
 """What an American Pinball machine has counted: its audits, as its service menu shows them (PAD-2628).
 
 They are the ``Audits:`` block of ``local_config/game_user_data.yaml`` (the file holds the high scores too), a count to a
-line under the name the menu gives it.  Its averages and shares are texts made from the totals beside them, so they are
+line under the name the menu gives it.  Its average times are texts made from the totals beside them, so they are
 worked out here from those totals.  "Clear Audits" on the machine starts the block again.
 """
 import re
@@ -22,6 +22,8 @@ _FIRST = [
     [_MINUTES, "Total Game Time", A.HOURS],
     [_EARNED, _EARNED, A.CENTS], ["Total Paid Credits", "Total Paid Credits", A.COUNT],
     *[["Coin Slot %d" % n, "Coin Slot %d" % n, A.COUNT] for n in (1, 2, 3, 4, 5, 6)], ["DBA", "Bill Acceptor", A.COUNT]]
+#: no total is kept behind these: they are shown as they stand
+_AS_IT_IS = ("Avg Score", "Accuracy")
 _BUCKETS = ["Game Time %s" % t for t in ("0 to 1", "1 to 2", "2 to 3", "3 to 4", "4 to 5", "5 to 6", "6 to 8", "8 to 10",
                                          "10 to 15", "Over 15")]
 
@@ -40,9 +42,11 @@ def _figures(data):
                 n = A.number(float(text) * 60)
             elif key == _EARNED:                        # "0.50", kept as hundredths
                 n = A.number(round(float(text.replace(",", "")) * 100))
+            elif key.endswith(_AS_IT_IS):               # "104", "0%"
+                n = A.number(round(float(text.replace(",", "").rstrip("%"))))
             else:
                 n = int(text) if re.fullmatch(r"\d{1,18}", text) and not re.match(r"(?i)avg |avg_", key) \
-                    and not key.endswith((" Date", "Percentage", "Accuracy")) else None
+                    and not key.endswith((" Date", "Percentage")) else None
         except ValueError:
             n = None
         if n is not None:
@@ -70,7 +74,9 @@ def tar_tables(raw, game=""):
     rows = [r for r in _FIRST if r[0] in got]
     have = {r[0] for r in rows}
     rest = [k for k in _BUCKETS if k in got] + [k for k in got if k not in _BUCKETS]
-    return {_title(game): rows + [[k, k, A.COUNT] for k in rest if k not in have]}
+    return {_title(game): rows + [
+        [k, k + " (%)" if k.endswith("Accuracy") else k, A.LAST if k.endswith(_AS_IT_IS) else A.COUNT]
+        for k in rest if k not in have]}
 
 
 def label(title):

@@ -26,8 +26,19 @@ _COINS = [0x00, 0x04, 0x08, 0x0C]
 _KEPT_UNITS = 0x124
 _BALLS = "balls played"                             # counted, and on no page of the menu
 _EARNED = derived("TOTAL EARNINGS", "coin units")
+_RECENT = derived("RECENT EARNINGS", "recent units")
 _TIMES = {"TOTAL GAME TIME": 0x98, "BURNIN TIME": 0x114}
 
+
+
+def _groups(at, limits, unit):
+    names = ["%d-%d %s" % (lo, hi, unit) for lo, hi in zip(limits, limits[1:])] + ["ABOVE %d %s" % (limits[-1], unit)]
+    return [(name, at + 4 * i) for i, name in enumerate(names)]
+
+
+#: the games played by how long they took and by their score: the same groups in all three titles' programs
+_GROUPS = (_groups(0xD0, [0, 60, 90, 120, 150, 180, 210, 240, 300, 360, 480, 600, 900], "SEC.")
+           + _groups(0x9C, [0, 10, 20, 30, 40, 50, 75, 100, 150, 200, 300, 400, 500], "MIL."))
 #: ``(name, place)`` of every title's counts, in the menu's order
 _COMMON = [("COIN 1", 0x00), ("COIN 2", 0x04), ("COIN 3", 0x08), ("COIN 4", 0x0C), ("PAID CREDITS", 0x10),
            ("SERVICE CREDITS", 0x14), ("GAMES STARTED", 0x18), ("TOTAL PLAYS", 0x1C), ("MINUTES ON", 0x40),
@@ -129,12 +140,14 @@ def _figures(d, title):
         h, m, s = struct.unpack_from("<HBB", d, _BLOCK + at)
         return h * 3600 + m * 60 + s
 
-    out = {name: count(_SYSTEM + at) for name, at in _COMMON}
+    out = {name: count(_SYSTEM + at) for name, at in _COMMON + _GROUPS}
     out["MINUTES ON"] *= 60                         # kept as seconds
     out[_BALLS] = count(_SYSTEM + 0x44)
     out.update({name: seconds(_SYSTEM + at) for name, at in _TIMES.items()})
-    units = count(_SYSTEM + _KEPT_UNITS) + sum(count(_SYSTEM + at) * d[_UNITS + i] for i, at in enumerate(_COINS))
-    out["coin units"] = units
+    recent = sum(count(_SYSTEM + at) * d[_UNITS + i] for i, at in enumerate(_COINS))
+    units = recent + count(_SYSTEM + _KEPT_UNITS)
+    out["coin units"], out["recent units"] = units, recent
+    out[_RECENT] = recent * d[_CENTS]
     out[_EARNED] = units * d[_CENTS]
     out.update({"game: " + name: count(at) for name, at in _features(title)})
     return out
@@ -152,7 +165,7 @@ def read_tar(raw, game=""):
 
 
 def _table(title):
-    rows = [("", [_EARNED, "TOTAL EARNINGS", A.CENTS])]
+    rows = [("", [_EARNED, "TOTAL EARNINGS", A.CENTS]), ("", [_RECENT, "RECENT EARNINGS", A.CENTS])]
     for name, _at in _COMMON:
         if title == "alien" and name == "MATCH AWARDS":     # its menu has none
             continue
@@ -162,6 +175,7 @@ def _table(title):
     rows += [("System", r) for r in (
         ["TOTAL GAME TIME", "TOTAL GAME TIME", A.HOURS], ["TOTAL GAME TIME", "AVG. BALL TIME", A.CLOCK, _BALLS],
         ["TOTAL GAME TIME", "TIME PER CREDIT", A.CLOCK, "TOTAL PLAYS"], ["BURNIN TIME", "BURNIN TIME", A.HOURS])]
+    rows += [("System", [name, name, A.COUNT]) for name, _at in _GROUPS]
     return A.unique(rows + [("Game", ["game: " + name, name, A.COUNT]) for name, _at in _features(title)])
 
 

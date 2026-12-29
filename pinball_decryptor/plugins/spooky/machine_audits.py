@@ -142,8 +142,7 @@ def _scooby_table(_data, _title):
 _BLOCKS = ("Audits", "Coin Op Audits", "Adventure Audits")
 #: never written by the game, not a count, or money and credits in the machine now
 _YAML_NOT = {
-    "rick_and_morty": ("Extra Ball Percent", "Rounds Started", "Balls Escaped", "Total Game Time", "Total Game Score",
-                       "Avg Score"),
+    "rick_and_morty": ("Extra Ball Percent", "Rounds Started", "Balls Escaped", "Total Game Time", "Total Game Score"),
     "alice_cooper": ("Jackpot Total", "Game Updated", "Current Credits", "Current Coins", "Total Game Score", "Avg Score",
                      "Crypt Ball Lock Miss Percent")}
 
@@ -191,7 +190,7 @@ def _yaml_table(data, title):
         elif k == "Total Game Time":
             rows.append([k, name, A.HOURS])
         else:
-            rows.append([k, name, A.LAST if k.endswith(("Average Score", "Streak")) else A.COUNT])
+            rows.append([k, name, A.LAST if k.endswith(("Average Score", "Avg Score", "Streak")) else A.COUNT])
     return A.unique([("", r) for r in rows])
 
 

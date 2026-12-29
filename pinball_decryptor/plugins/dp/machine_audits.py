@@ -29,6 +29,7 @@ _MAIN = {
     "Unfinished Games": "SELECT COUNT(id) FROM game_player WHERE NOT finished",
     **{"%d Player Games" % n: "SELECT COUNT(id) FROM game_player WHERE player_nr = %d" % n for n in (1, 2, 3, 4)},
     _TIME: "SELECT TOTAL(game_time) FROM game_player",
+    "Average Score": "SELECT ROUND(AVG(score)) FROM game_player WHERE finished",
     "Active Operation Days": "SELECT COUNT(DISTINCT DATE(created)) FROM game",
 }
 
@@ -63,6 +64,7 @@ _TABLE = [
     *[["%d Player Games" % n, "%d Player Games" % n, A.COUNT] for n in (1, 2, 3, 4)],
     [_TIME, _TIME, A.HOURS], [_TIME, "Average Game Time", A.CLOCK, _GAMES],
     [_TIME, "Average Ball Time", A.CLOCK, _BALLS],
+    ["Average Score", "Average Score", A.LAST],
     *[[_key(n), n, A.COUNT] for n in _scores()],
     ["Active Operation Days", "Active Operation Days", A.COUNT],
     *[["audit %d" % i, _NAMES[i], A.COUNT] for i in _COUNTERS]]

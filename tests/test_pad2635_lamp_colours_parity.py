@@ -185,7 +185,7 @@ def test_proc_the_games_own_light_calls_still_work():
 
 def test_pb_a_colour_over_full_keeps_its_brightness(tmp_path):
     """15 is full on these boards and the games go over it: Predator's white is 121212."""
-    from test_pad2138_accessibility import _lift, _run_c, _src, _stern_remap
+    _lift, _run_c, _src, _stern_remap = A._lift, A._run_c, A._src, A._stern_remap
     body = ("static struct { int cvd_on, cvd; } AC;\n" + _stern_remap() + "\n" + _src("tools", "padvm", "lamp_map.h")
             + _lift(_src("tools", "padvm", "pbmodes.h"), "static uint32_t ac_pb(uint32_t rgb)"))
     calls = "".join('    printf("%%06x\\n", (unsigned)ac_pb(%s));\n' % v for v in ("0x121212", "0x1e0000", "0x0f0f0f", "0x070000"))

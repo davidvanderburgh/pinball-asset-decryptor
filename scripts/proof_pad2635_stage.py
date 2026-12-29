@@ -24,7 +24,7 @@ def run(title, out, extra):
             for sw in keep["shots"].split(" = ")[1].split():
                 lamps += [x for x in low.get(sw.lower(), ()) if x not in lamps]
             text = "\n".join(["name = ALPHA", "start = " + keep["start"].split(" = ")[1].split()[0], keep["shots"], "points = 1000",
-                              "seconds = 15", "lamps = " + " ".join(lamps[:2]), "lamp_color = ff2000", "lamp_blink = 0"]) + "\n"
+                              "seconds = 15", "lamps = " + ("arrow3 arrow5" if title == "tbl" else " ".join(lamps[:2])), "lamp_color = ff2000", "lamp_blink = 0"]) + "\n"
         elif name.endswith(".mode"):
             return
         write(path, text)

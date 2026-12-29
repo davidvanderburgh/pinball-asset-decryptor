@@ -2455,6 +2455,87 @@ def _lc_hold(ctl):
             setattr(ctl, nm, wrap(fn, on))
 
 
+class _OwnLeds(object):
+    """PAD-2635: the LED controller of a game that has none (The Big Lebowski), for our lights alone: the game's own
+    colours for a light we hold are kept, not shown, and the last one goes back when we let go. The same calls as
+    procgame's LEDs, so pad_lamp_group does not know which it has."""
+
+    def __init__(self, game):
+        self.game, self.held, self.writing = game, {}, False     # {name: {led, script, at, due, last}}
+        for cls in set(type(x) for x in _items(getattr(game, "leds", None))):
+            for nm in ("color", "fade_to_color", "color_with_fade"):
+                fn = getattr(cls, nm, None)
+                if fn is not None:
+                    setattr(cls, nm, self.wrap(getattr(fn, "__func__", fn)))
+        _lc_hold(self)
+        log("lamps: this game has no LED controller, so its lights are held here while a mode has them")
+
+    def wrap(self, fn):
+        def run(led, *a, **k):
+            h = None if self.writing else self.held.get(getattr(led, "name", None))
+            if h is None:
+                return fn(led, *a, **k)
+            h["last"] = (fn, a, k)
+        return run
+
+    def write(self, h, color, ms=0):
+        v = int(color, 16)
+        led, c = h["led"], [v >> 16 & 255, v >> 8 & 255, v & 255]
+        n = len(getattr(led, "addrs", None) or c)
+        if n != 3:
+            c = [max(c)] * n                         # a one-colour light: how bright
+        self.writing = True
+        try:
+            if ms and hasattr(led, "color_with_fade"):
+                led.color_with_fade(c, ms)
+            else:
+                led.color(c)
+        finally:
+            self.writing = False
+
+    def run_script(self, name, script, priority=0, repeat=True, blend=False):
+        led = _item(getattr(self.game, "leds", None), name)
+        h = self.held.setdefault(led.name, {"led": led, "last": None})
+        h.update(script=script, at=0, due=0.0)
+        self.tick(time.time())
+
+    def enable(self, name, priority=0, color="ffffff"):
+        self.run_script(name, [{"color": color, "time": 0, "fade": False}])
+
+    def stop_script(self, name, priority=0):
+        if name in self.held:
+            self.held[name]["script"] = None
+
+    def disable(self, name, priority=0):
+        h = self.held.pop(name, None)
+        if h is not None and h["last"]:
+            fn, a, k = h["last"]
+            fn(h["led"], *a, **k)
+        elif h is not None:
+            self.write(h, "000000")
+
+    def tick(self, now):
+        for h in list(self.held.values()):
+            if h["script"] and now >= h["due"]:
+                step = h["script"][h["at"] % len(h["script"])]
+                h["at"] += 1
+                h["due"] = now + step["time"] / 1000.0 if len(h["script"]) > 1 else float("inf")
+                self.write(h, step["color"], step["time"] if step["fade"] else 0)
+
+
+OWN_LEDS = {"ctl": None}
+
+
+def led_controller(game):
+    """The game's LED controller, or ours for a game without one."""
+    ctl = getattr(game, "LEDs", None)
+    if ctl is None and getattr(game, "leds", None) is not None:
+        if OWN_LEDS["ctl"] is None or OWN_LEDS["ctl"].game is not game:
+            OWN_LEDS["ctl"] = _OwnLeds(game)
+        ctl = OWN_LEDS["ctl"]
+    return ctl
+
+
 def _ac_tdiv(a, b):
     q = abs(a) // abs(b)
     return q if (a >= 0) == (b > 0) else -q
@@ -6399,6 +6480,8 @@ def _runtime_class(base):
                     self.pad_start(m)
 
         def mode_tick(self):
+            if OWN_LEDS["ctl"] is not None:
+                OWN_LEDS["ctl"].tick(time.time())
             try:
                 now = time.time()
                 dt = 0.0 if self.last_tick is None else min(1.0, now - self.last_tick)
@@ -6512,7 +6595,7 @@ def _runtime_class(base):
             if not names:
                 return
             g = self.game
-            ctl = getattr(g, "LEDs", None)
+            ctl = led_controller(g)
             done = []
             for n in names:
                 try:

@@ -183,6 +183,46 @@ def test_proc_the_games_own_light_calls_still_work():
     assert P.LC["ours"] == set()
 
 
+def test_a_modes_lamps_light_on_a_game_without_an_led_controller():
+    """The Big Lebowski has lights but no game.LEDs, so a mode's lamps stayed dark there."""
+    P, wrote = A._proc(), []
+
+    class Led(object):
+        def __init__(self, name):
+            self.name, self.addrs = name, (1, 2, 3)
+
+        def color(self, c):
+            wrote.append((self.name, "".join("%02x" % x for x in c)))
+
+        def color_with_fade(self, c, ms):
+            wrote.append((self.name, "".join("%02x" % x for x in c), ms))
+
+    class Game(object):
+        leds = [Led("a"), Led("b")]
+    g = Game()
+    a, b = g.leds
+    P.LC["to"] = P.lc_parse("red 00ff00") if hasattr(P, "lc_parse") else None
+    ctl = P.led_controller(g)
+    assert P.led_controller(g) is ctl
+    ctl.enable("a", priority=P.PRIORITY, color="ff2000")
+    a.color([0, 0, 255])                            # the game's: kept back while the mode has the light
+    b.color([0, 255, 0])
+    assert wrote == [("a", "ff2000"), ("b", "00ff00")] and "a" in P.LC["ours"]
+    ctl.stop_script("a", priority=P.PRIORITY)
+    ctl.disable("a", priority=P.PRIORITY)
+    assert wrote[2:] == [("a", "0000ff")] and "a" not in P.LC["ours"]
+    ctl.run_script("b", [{"color": "ff0000", "time": 100, "fade": True}, {"color": "000000", "time": 100, "fade": False}],
+                   priority=P.PRIORITY, repeat=True, blend=False)
+    due = ctl.held["b"]["due"]
+    ctl.tick(due - 0.05)
+    ctl.tick(due)
+    assert wrote[3:] == [("b", "ff0000", 100), ("b", "000000")]
+    ctl.disable("b", priority=P.PRIORITY)
+    assert wrote[5:] == [("b", "000000")]
+    a.color([1, 2, 3])
+    assert wrote[-1] == ("a", "010203")
+
+
 def test_pb_a_colour_over_full_keeps_its_brightness(tmp_path):
     """15 is full on these boards and the games go over it: Predator's white is 121212."""
     _lift, _run_c, _src, _stern_remap = A._lift, A._run_c, A._src, A._stern_remap

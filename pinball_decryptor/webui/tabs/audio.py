@@ -1941,6 +1941,9 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
             self._note_foreign_slots(assets_path, self._foreign, self._twins)
             self._refresh_list()
             self._publish_cur()
+            announce = getattr(self.window, "audio_compared", None)
+            if announce is not None:
+                announce(self._scan_dir)
 
         self._after(0, lambda: threading.Thread(
             target=_work, daemon=True, name="pad-audio-diff").start())

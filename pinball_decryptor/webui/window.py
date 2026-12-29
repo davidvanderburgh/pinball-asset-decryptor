@@ -1288,6 +1288,10 @@ class WebWindow:
         """PAD-1068: the Audio tab's scan of *folder* is in (tabs that list its sounds read them again)."""
         self._fan("on_audio_scanned", folder)
 
+    def audio_compared(self, folder):
+        """PAD-2693: the Audio tab has found which of *folder*'s sounds were changed on disk."""
+        self._fan("on_audio_compared", folder)
+
     def emulate_shutdown(self):
         self._fan("emulate_shutdown")
 

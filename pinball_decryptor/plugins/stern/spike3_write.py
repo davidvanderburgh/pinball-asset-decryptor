@@ -143,25 +143,28 @@ def _wav_index(stem, name_stem):
 def _changed_wavs(assets_dir, folder, baseline, stem=None):
     """``{idx: path}`` of the WAVs in *folder* whose bytes differ from the
     Extract baseline (``idxNNNN.wav``, or a renamed ``idxNNNN - name.wav``;
-    with *stem* a music bank's ``music_catNN_NNNN[ - name].wav``)."""
+    with *stem* a music bank's ``music_catNN_NNNN[ - name].wav``).  PAD-2693:
+    with two files for one sound, the edited one (:func:`.engine._edited_twin`)."""
     from . import engine
     base = os.path.join(assets_dir, folder)
     if not os.path.isdir(base):
         return {}
-    out = {}
+    by_idx, known = {}, {}
     for fn in sorted(os.listdir(base)):
         if not fn.lower().endswith(".wav"):
             continue
         idx = _wav_index(stem, os.path.splitext(fn)[0])
-        if idx is None:
-            continue
-        path = os.path.join(base, fn)
-        rel = os.path.relpath(path, assets_dir).replace(os.sep, "/")
-        want = baseline.get(rel)
-        if want is not None and engine._scan_md5(assets_dir, path) == want:
-            continue
-        out[idx] = path
-    return out
+        if idx is not None:
+            by_idx.setdefault(idx, []).append(os.path.join(base, fn))
+    lead = os.path.relpath(base, assets_dir).replace(os.sep, "/") + "/"
+    for rel, md5 in baseline.items():
+        if rel.startswith(lead) and "/" not in rel[len(lead):] and rel.lower().endswith(".wav"):
+            idx = _wav_index(stem, os.path.splitext(rel[len(lead):])[0])
+            if idx is not None:
+                known.setdefault(idx, set()).add(md5)
+    out = {idx: engine._edited_twin(assets_dir, paths, baseline, known.get(idx, ()))
+           for idx, paths in by_idx.items()}
+    return {idx: path for idx, path in out.items() if path}
 
 
 def _pcm(path, rec, np):

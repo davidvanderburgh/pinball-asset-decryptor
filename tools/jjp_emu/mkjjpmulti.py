@@ -3088,8 +3088,12 @@ def _extract_one(ed, info, build, rec, i, path, work, overhead, used0):
     try:
         PROGRESS.step("write game %d" % (i + 1), overhead + size)
         tally = Tally(PROGRESS)
-        xorriso_build(ed.path, half, [p for p in (PAD_INSTALLER, ISO_PAD_DIR)
-                                      if any(f == p or f.startswith(p + "/") for f in ed.files())],
+        ours = [p for p in (PAD_INSTALLER, ISO_PAD_DIR) if any(f == p or f.startswith(p + "/") for f in ed.files())]
+        top = os.path.dirname(PAD_INSTALLER)
+        if ours and all(f == PAD_INSTALLER or f.startswith(ISO_PAD_DIR + "/")
+                        for f in ed.files() if f.startswith(top + "/")):
+            ours = [top]                # the folder came with the menu: the stock ISO has none
+        xorriso_build(ed.path, half, ours,
                       [(PARTIMAG, ROOT_PIECE + ".gz.*"), (PARTIMAG, ROOTB_PIECE + ".gz.*")], [], [],
                       tally.part("the rest"), overhead)
         with isoedit.IsoEdit(half) as eo:
@@ -4483,6 +4487,13 @@ def _selftest_extract(work, multi, sources, media_files, expect):
     expect("extract: game 1's ISO is its own outside the game",
            {p: h for p, h in got.items() if not p.startswith(root)} == {p: h for p, h in src.items() if not p.startswith(root)})
     expect("extract: game 1's files are its own, one by one", root_tree(outs[0]) == root_tree(sources[0]))
+
+    def folders(iso):
+        out = subprocess.run(["xorriso", "-indev", iso, "-find", "/", "-type", "d"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+        return sorted(ln.strip() for ln in out.splitlines() if ln.strip())
+    expect("extract: the recovered ISOs have their own folders and no others",
+           all(folders(o) == folders(s_) and folders(o) for o, s_ in zip(outs, sources)), repr(folders(outs[0])))
     expect("extract: the recovered ISOs keep long names for Windows", all(iso_has_joliet(p) for p in outs))
     run(image=[1])
     expect("extract: a file already there is kept, the new one gets a name of its own",

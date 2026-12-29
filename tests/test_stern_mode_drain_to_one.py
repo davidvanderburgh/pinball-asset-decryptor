@@ -69,6 +69,8 @@ static uint64_t pm_shot(const char *n) { return n[0] == 'T' ? 0x8000000000000000
 static long dto_shooter_id(void) { return 62; }           /* PAD-1406: the runtime's switch by name, stubbed */
 static int dto_trough_level(void) { return -1; }
 static int sw_level(long id) { return -1; }
+static void th_done(const char *why) { }                  /* PAD-2078: gives the trough hold back, and none is on */
+static int pm_ball_in_shooter_lane(void) { return 0; }    /* PAD-2078: only a drain of them all asks */
 static const struct pm_mode ftq_owner;                     /* FLIPPER TECHNIQUES, never on here */
 static int ftq_live;
 static void g_off(void) { printf("FLIPPERS OFF\n"); }

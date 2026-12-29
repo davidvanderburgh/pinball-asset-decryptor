@@ -240,6 +240,20 @@ def player(program, plays=20, skill="average", **kw):
                            ([v["name"] for v in program["vars"]], []), seed=5), rep
 
 
+@pytest.fixture(autouse=True)
+def helpers_end(monkeypatch):
+    """Every fake helper is over when its test is: the thread reading one polled on for the rest of the run (PAD-2674)."""
+    made, init = [], FakeHelper.__init__
+
+    def start(self, *a, **kw):
+        made.append(self)
+        init(self, *a, **kw)
+    monkeypatch.setattr(FakeHelper, "__init__", start)
+    yield
+    for h in made:
+        h.over = True
+
+
 @pytest.fixture
 def quick(monkeypatch):
     monkeypatch.setattr(MR, "SEEN_S", 0.0)

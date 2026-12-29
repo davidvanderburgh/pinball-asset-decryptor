@@ -326,7 +326,9 @@ def runtime(tmp_path_factory):
                 "\nstatic unsigned acc_remap(unsigned rgb, int preset) { return rgb & 0xffffffu; }\n"
                 # PAD-2609: the project's own lamp colours, never on here either
                 "static unsigned own_remap(unsigned rgb) { return rgb & 0xffffffu; }\n"
-                "static int own_can(int k) { return k >= 0; }\n")
+                "static int own_can(int k) { return k >= 0; }\n"
+                # PAD-2078: a last ball's end held by a mode keeps its lamps; none is held here
+                "int pm_ball_end_holding(void) { return 0; }\n")
     # PAD-1282 / PAD-1283: the runtime's PM_PTR and lamp_group_fn, which the section uses but sit outside it
     types = "\n".join(ln for ln in src.splitlines()
                       if ln.startswith(("#define PM_PTR ", "typedef pm_addr (*lamp_group_fn)")))

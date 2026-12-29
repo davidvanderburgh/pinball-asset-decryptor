@@ -24,6 +24,7 @@ import re
 import threading
 
 from .base import TabService, rpc
+from .lights_patterns import PatternCalls
 
 INTRO = ("Light shows of your own for the cabinet's expression lights - the blades down its sides and the speaker "
          "lights - each played with the song it goes with, so a song you replaced gets lights that follow it.")
@@ -228,7 +229,7 @@ def _auto_styles():
 AI_FILE_MAX = 2000000
 
 
-class LightsTab(TabService):
+class LightsTab(PatternCalls, TabService):
     ns = "lights"
     key = "Expression Lights"
     label = "Expression lights"
@@ -553,17 +554,19 @@ class LightsTab(TabService):
         if self._maker():
             return out
         for r in CR.listing(self._project):
-            out.append({"name": r["name"], "source": r["source"], "seconds": r["seconds"], "period": r["period"],
+            ver = self._rec_ver(r["file"])
+            out.append({"name": r["name"], "kind": r["kind"], "ver": ver, "shows": self._played_by(r["name"]),
+                        "source": r["source"], "seconds": r["seconds"], "period": r["period"],
                         "frames": r["frames"], "lights": r["lights"], "file": r["file"],
                         "speakers": sum(1 for p in r["places"] if p.get("lane") == 1),
                         "blades": sum(1 for p in r["places"] if p.get("lane") == 0),
-                        "map": CR.source_map(r["places"], lights)})
+                        "map": self._rec_map(r, ver, lights)})
         return out
 
     def _rec_problems(self, show):
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
-        return ["It plays the recording \"%s\", which this project no longer has." % n
+        return ["It plays \"%s\", a pattern or recording this project no longer has." % n
                 for n in CS.recs_of(show) if CR.find(self._project, n) is None]
 
     @rpc
@@ -687,7 +690,7 @@ class LightsTab(TabService):
         s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
         _ = cur
         self._shows.append(s)
-        self._save("show \"%s\" added from the recording" % s["name"])
+        self._save("show \"%s\" added from the %s" % (s["name"], r["kind"] or "recording"))
         return len(self._shows) - 1
 
     @rpc
@@ -695,10 +698,11 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_rec as CR
         if self._maker():                           # PAD-2139: Stern's only
             return False
-        if not self._project or CR.find(self._project, str(name)) is None:
+        r = CR.find(self._project, str(name)) if self._project else None
+        if r is None:
             return False
         CR.remove(self._project, str(name))
-        self.log("Expression lights: recording \"%s\" deleted." % name, "info")
+        self.log("Expression lights: %s \"%s\" deleted." % (r["kind"] or "recording", name), "info")
         self._paint()
         return True
 
@@ -896,12 +900,12 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_shows as CS
         mk = self._maker()
         left = []
-        if mk:                                          # its player has no recordings and no shows of a game's program
+        if mk:                                          # its player has no recordings or patterns and no shows of a game's program
             from ...plugins import maker_lights as ML
             fit, songs = [], {}
             for s in shows:
                 if CS.recs_of(s):
-                    left.append((s["name"], "it plays a recording, which only Stern games can"))
+                    left.append((s["name"], "it plays a pattern or a recording light by light, which only Stern games can"))
                 elif same and CS.uses_game(s):
                     left.append((s["name"], CS.GAME_ONLY % label))
                 else:                                   # its song goes by name: the slot is made from it
@@ -985,7 +989,7 @@ class LightsTab(TabService):
                     gone.append(n)
                     continue
                 with open(r["file"], "rb") as f:
-                    recs[n] = (r["source"], r["places"], f.read())
+                    recs[n] = (r["source"], r["places"], f.read(), r["kind"])
         name = shows[0]["name"] if which is not None and len(shows) == 1 else "%s light shows" % (
             game["label"] if self._maker() else os.path.basename(os.path.normpath(self._project)))
         try:
@@ -1040,13 +1044,15 @@ class LightsTab(TabService):
                 pass
             bad.append(name)
             return ""
+        if not got["shows"]:                            # PAD-2683: patterns saved on their own
+            return self._patterns_in(got, bring, bad, src, title)
         first, left = self._take_in(got["shows"], same, game["label"] or "its game", bring,
                                     "%%d show(s) loaded from %s" % src.replace("%", "%%"))
         stayed = {name for name, _why in left}
         for name, why in left:
             self.log("%s: \"%s\" in %s was not loaded: %s." % (self._page(), name, src, why), "warning")
         for name in bad:
-            self.log("%s: %s has no usable copy of the recording \"%s\"." % (self._page(), src, name), "warning")
+            self.log("%s: %s has no usable copy of \"%s\"." % (self._page(), src, name), "warning")
         if not same:
             for s in got["shows"]:
                 if s["song_name"] and s["name"] not in stayed:
@@ -1058,7 +1064,7 @@ class LightsTab(TabService):
             lines += ["\"%s\" was left out: %s." % x for x in left[:8]]
             if len(left) > 8:
                 lines.append("%d more were left out. The log lists them all." % (len(left) - 8))
-            lines += ["The recording \"%s\" is missing from the file or damaged." % x for x in bad[:8]]
+            lines += ["The pattern or recording \"%s\" is missing from the file or damaged." % x for x in bad[:8]]
             compat.messagebox.showinfo(title, "\n\n".join(lines))
         else:
             self.toast("Loaded %d show%s%s" % (n, "" if n == 1 else "s",
@@ -1282,7 +1288,8 @@ class LightsTab(TabService):
         if self._maker():
             from ...plugins import maker_lights as ML
             fx = ML.FX_KEYS
-        return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx)
+        return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx,
+                        [r["name"] for r in self.get("recs") or []], {} if self._maker() else self._pattern_texts(show))
 
     @rpc
     def ai_agent(self, i, wish=""):
@@ -1363,11 +1370,18 @@ class LightsTab(TabService):
             if self.get("stock") or self.get("stock_why"):
                 reqs = {x["req"] for x in self.get("stock") or []}
             recs = {x["name"] for x in self.get("recs") or []}
+        made = {}
         try:
             show, notes = CW.read(text, base, int(round(((song or {}).get("seconds") or 0) * 1000)), self._ai_lanes(),
-                                  words, fx, reqs, recs, self._ai_sides(), CS.has_tiers(self.get("lights") or []))
+                                  words, fx, reqs, recs, self._ai_sides(), CS.has_tiers(self.get("lights") or []),
+                                  None if mk else self.get("lights") or [], made)
         except CW.WordsError as e:
             return no(*e.problems)
+        if made:
+            try:
+                self._made_patterns(show, made)
+            except (OSError, ValueError) as e:
+                return no("The patterns could not be saved: %s" % e)
         if how != "new":
             show["name"] = base["name"]
         show = self._maker_norm(show) if mk else CS.norm_show(show)

@@ -93,8 +93,9 @@ FX = {
     "meter": ("Level meter", "Color", "abr"),
     # PAD-1063: the game's own show of one of its songs (cab_stock): req, set and from, no colours
     "game": ("The game's own show", "The game's", ""),
-    # PAD-1516: a recording of a game's own cabinet lights (cab_rec): rec (its name) and from, no colours
-    "rec": ("A recording of a game's lights", "The game's", ""),
+    # PAD-1516: a recording of a game's own cabinet lights (cab_rec), or PAD-2683 a pattern the owner made: rec (its
+    # name), from, and again (it starts over when it runs out), no colours
+    "rec": ("A pattern of yours or a recording", "The game's", ""),
 }
 GAME = "game"
 REC = "rec"
@@ -163,7 +164,8 @@ def norm_step(st):
                    **{"from": _int(st.get("from"), 0, FROM_MAX, 0)})
     if fx == REC:                                       # PAD-1516: which recording, and from where in it
         name = str(st.get("rec") or "")
-        out.update(rec=name if REC_NAME_RE.match(name) else "", **{"from": _int(st.get("from"), 0, FROM_MAX, 0)})
+        out.update(rec=name if REC_NAME_RE.match(name) else "", again=bool(st.get("again")),
+                   **{"from": _int(st.get("from"), 0, FROM_MAX, 0)})
     return out
 
 
@@ -397,7 +399,7 @@ def added_cfg_text(port, added):
 
 
 #: PAD-1516: the recordings a card carries at most (pad_mode_runtime.c CAB_RECS)
-REC_FILES_MAX = 8
+REC_FILES_MAX = 64
 
 #: PAD-1516: why a show of another project's stays behind when its game is another
 GAME_ONLY = "it plays %s's own show from its program, which another game does not have"
@@ -542,8 +544,8 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
                                                              else 0, st["from"], st["blend"]))
                     continue
                 if st["fx"] == REC:
-                    lines.append("%s rec %d %d 0 %d %d" % (lane, st["ms"], rec_ix[st["rec"]], st["from"],
-                                                          st["blend"]))
+                    lines.append("%s rec %d %d %d %d %d" % (lane, st["ms"], rec_ix[st["rec"]],
+                                                           1 if st.get("again") else 0, st["from"], st["blend"]))
                     continue
                 lines.append("%s %s %d %s %s %d %d" % (lane, st["fx"], st["ms"], _hex(st["a"]), _hex(st["b"]),
                                                        st["rate"], st["blend"]))

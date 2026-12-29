@@ -24,10 +24,11 @@ VERSION = 1
 FILE_TYPES = [("PAD light shows", "*.json"), ("All files", "*.*")]
 #: the biggest file written or read, and the biggest recording unpacked from one
 FILE_MAX = 64 << 20
-REC_MAX = 4 * CR.BYTES_MAX
+REC_MAX = 2 * CR.BYTES_MAX
 
 NOT_OURS = "%s is not a file of light shows saved by PAD."
 NEWER = "%s was saved by a newer version of PAD. Update PAD, then load it again."
+NONE_IN = "%s has no light shows in it."
 TOO_BIG = "These shows and their recordings are too big for one file. Save the shows one at a time."
 
 
@@ -38,13 +39,14 @@ class ShowFileError(ValueError):
 # ---- writing -----------------------------------------------------------------------------------------------------
 def dump(shows, game, recs):
     """The file's text. *shows*: the project's, each with ``song_name`` added; *game* ``{maker, key, label}``; *recs*:
-    ``{name: (source, places, bytes)}``, of which only those the shows play go in."""
+    ``{name: (source, places, bytes, kind)}``, of which only those the shows play go in. PAD-2683: with no shows, all of
+    them do (a pattern saved on its own)."""
     used = {n for s in shows for n in CS.recs_of(s)}
     out = {"format": FORMAT, "version": VERSION, "game": {k: str(game.get(k) or "") for k in ("maker", "key", "label")},
            "shows": list(shows)}
-    kept = {n: {"source": src, "places": places,
-                "data": base64.b64encode(zlib.compress(data, 9)).decode("ascii")}
-            for n, (src, places, data) in sorted(recs.items()) if n in used}
+    kept = {n: dict({"source": src, "places": places,
+                     "data": base64.b64encode(zlib.compress(data, 9)).decode("ascii")}, **({"kind": kind} if kind else {}))
+            for n, (src, places, data, kind) in sorted(recs.items()) if n in used or not shows}
     if kept:
         out["recordings"] = kept
     text = json.dumps(out, indent=1, ensure_ascii=False) + "\n"
@@ -107,10 +109,10 @@ def read(path):
         raise ShowFileError(NEWER % name)
     shows = d.get("shows")
     shows = [_show(s) for s in shows[:CS.SHOWS_MAX] if isinstance(s, dict)] if isinstance(shows, list) else []
-    if not shows:
-        raise ShowFileError("%s has no light shows in it." % name)
-    game = d.get("game") if isinstance(d.get("game"), dict) else {}
     recs = d.get("recordings")
+    if not shows and not (isinstance(recs, dict) and recs):
+        raise ShowFileError(NONE_IN % name)
+    game = d.get("game") if isinstance(d.get("game"), dict) else {}
     return {"game": {k: _text(game.get(k)) for k in ("maker", "key", "label")}, "shows": shows,
             "recordings": recs if isinstance(recs, dict) else {}}
 
@@ -121,7 +123,8 @@ def _place(p):
 
 
 def recording(opened, name):
-    """Recording *name* of an opened file: ``(source, places, bytes)``, or None when it is missing or damaged."""
+    """Recording *name* of an opened file: ``(source, places, bytes, kind)``, or None when it is missing or
+    damaged."""
     r = opened["recordings"].get(name)
     if not isinstance(r, dict) or not isinstance(r.get("data"), str) or not isinstance(r.get("places"), list):
         return None
@@ -133,4 +136,5 @@ def recording(opened, name):
     head = CR.unpack_head(data)
     if not un.eof or head is None or head[2] != len(r["places"]) or not all(isinstance(p, dict) for p in r["places"]):
         return None
-    return _text(r.get("source")), [_place(p) for p in r["places"]], data
+    return _text(r.get("source")), [_place(p) for p in r["places"]], data, \
+        CR.PATTERN if r.get("kind") == CR.PATTERN else ""

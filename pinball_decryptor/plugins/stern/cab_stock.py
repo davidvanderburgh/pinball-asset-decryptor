@@ -741,6 +741,35 @@ def pixel_of(name, pixels=0):
     return ("speaker", num - 1)
 
 
+def bake(data, pixels, speakers, lights):
+    """PAD-2683: a show's frames (*data*, :func:`frames`) as this cabinet's lights show them: a list of one bytes object a
+    frame, R, G, B for each of *lights* ({name}) in their order. The same colors as the runtime's cab_game_colour and the
+    page's gameColour give; a light the show does not reach is dark."""
+    size = pixels * 3
+    n = len(data) // size if size else 0
+    data = bytes(data[:n * size])
+    row = len(lights) * 3
+    out = bytearray(n * row)
+    for k, light in enumerate(lights):
+        at = pixel_of(light.get("name"), pixels)
+        if at is None:
+            continue
+        kind, i = at
+        if kind == "blade":
+            if not 0 <= i < pixels:
+                continue
+            for c in range(3):
+                out[k * 3 + c::row] = data[i * 3 + c::size]
+            continue
+        group = speakers[i] if 0 <= i < len(speakers or ()) else ()
+        if not group:
+            continue
+        for c in range(3):
+            cols = [data[p * 3 + c::size] for p in group]
+            out[k * 3 + c::row] = cols[0] if len(cols) == 1 else bytes(sum(v) // len(cols) for v in zip(*cols))
+    return [bytes(out[f * row:(f + 1) * row]) for f in range(n)]
+
+
 #: PAD-2150: AC/DC Remastered's speaker lights in its frames: the left ring's 20 (SPEAKER L 1..20), then the right's
 #: (the runtime counts the port's SPEAKER L lights for the same)
 SPIKE3_LEFT_SPEAKERS = 20

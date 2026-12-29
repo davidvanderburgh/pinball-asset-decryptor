@@ -3882,6 +3882,7 @@ class App:
         self.pipeline = remote_send.SendPipeline(image_path, address, log_cb, phase_cb, progress_cb, done_cb,
                                                  backup_keep=keep, replace_menu_card=replace_menu_card,
                                                  grow_first=grow_first)
+        self._wire_pipeline(self.pipeline)              # PAD-2612: the machine that fills beside the bar
         threading.Thread(target=self.pipeline.run, daemon=True, name="pad-send").start()
 
     def _start_grow(self, address):

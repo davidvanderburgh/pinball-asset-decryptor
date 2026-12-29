@@ -50,10 +50,11 @@ def _lengths(size, n, piece):
 
 class PiecePlan:
     """What :func:`plan` decided: ``copies`` (in order: ``(src, soff, dst, doff, nbytes)``), ``sends``
-    (``{dst: [(off, nbytes)]}``) and the bytes each way goes: ``kept`` (already in place), ``copied``, ``sent``."""
+    (``{dst: [(off, nbytes)]}``) and the bytes each way goes: ``kept`` (already in place), ``copied``, ``sent``.
+    ``keeps`` (``{dst: [(off, nbytes)]}``) is where the kept ones are."""
 
     def __init__(self):
-        self.copies, self.sends = [], {}
+        self.copies, self.sends, self.keeps = [], {}, {}
         self.kept = self.copied = self.sent = 0
         self.broken = 0                     # runs a cycle turned into sends
 
@@ -96,6 +97,11 @@ def plan(index, files, piece=None):
         for i, key in enumerate(pieces):
             if old is not None and (dst, i) not in rewritten:
                 p.kept += key[1]
+                spans = p.keeps.setdefault(dst, [])
+                if spans and sum(spans[-1]) == i * piece:
+                    spans[-1] = (spans[-1][0], spans[-1][1] + key[1])
+                else:
+                    spans.append((i * piece, key[1]))
                 run = None
                 continue
             src = None

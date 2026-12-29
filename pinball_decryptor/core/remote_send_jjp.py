@@ -28,6 +28,7 @@ import posixpath
 import time
 
 from .send_arrivals import Arrivals
+from .send_map import picture_of
 from .remote_send import PIDS_FN, SendError, NotThisCard, _q, _human, screen_text
 
 SET_SUFFIX = '.pad-send'
@@ -345,6 +346,8 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
         raise SendError("The machine's game could not be held for the Send (its game loop did not stop); nothing "
                         'was changed. Send again; if it says this again, restart the machine first.')
     total = sum(f.get('size', 0) for f in puts) or 1
+    picture = picture_of(machine)
+    picture.plan([(f['path'], f.get('size', 0)) for f in puts])
     done = 0
     changed = False
     temps = []
@@ -397,13 +400,15 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
             coming = arrivals.expect(path, tmp, size, f['sha1'], '%s did not arrive on the machine as built; nothing '
                                      'was changed. Send again.', digests=lambda: _digests(built))
 
-            def sent(n, _t, b=base):
+            def sent(n, _t, b=base, path=path):
+                picture.upto(path, n)
                 progress(b + n, total, 'Uploading %s' % posixpath.basename(path))
                 arrivals.check()
             temps.append(tmp)
             with open(built, 'rb') as fh:
                 fh.arrived, fh.rewind = coming, lambda: fh.seek(0)
                 machine.upload(tmp, fh, size, mode, uid, gid, callback=sent)
+            picture.upto(path, size)
             coming.done()
             done += size
             moves.append((tmp, path))

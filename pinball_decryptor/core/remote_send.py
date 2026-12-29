@@ -47,6 +47,7 @@ import time
 from pathlib import Path
 
 from .send_arrivals import Arrivals
+from .send_map import SendMap, picture_of
 
 GAMES = "/games"
 ROOT = "/"
@@ -3258,6 +3259,7 @@ def _put_right(machine, tree, ops, cancel, progress, log):
     programs, running = game_programs(machine, tree, ops, has)
     sizes = machine_sizes(machine, sorted(programs))
     total, sent, done = sum(op.size for op in ops) or 1, 0, 0
+    picture_of(machine).plan([(op.path, op.size) for op in ops])
     for op in ops:
         if cancel():
             raise SendError("Send canceled.")
@@ -3490,6 +3492,11 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             data = [op for op in here if op.path not in programs]
             job = pieces_prepare(machine, plan.trees[GAMES][0], GAMES, data, {op.path for op in data}, progress,
                                  log, known)
+        first = job.paths if job is not None else ()
+        picture = picture_of(machine)
+        picture.plan([(op.path, op.size) for op in
+                      sorted(puts, key=lambda o: 2 if o in one_by_one else o.path not in first)])
+        if tight:
             if job is not None and job.ops:
                 if not changed:
                     machine.screen_changing()
@@ -3519,7 +3526,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             log("Uploading %s (%s)..." % (op.path, _human(op.size)), "info")
             base = sent
 
-            def cb(done, _total, base=base):
+            def cb(done, _total, base=base, path=op.path):
+                picture.upto(path, done)
                 progress(base + done, total, "Uploading")
                 arrivals.check()
                 if cancel():
@@ -3529,6 +3537,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                                      "%s didn't arrive whole on the machine (its check failed); nothing was changed. "
                                      "Send again.", digests=lambda: out_t.digests(op.node))
             machine.upload(tmp, _ChunkFile(out_t, op.node, coming), op.size, op.mode, op.uid, op.gid, cb)
+            picture.upto(op.path, op.size)
             coming.done()
             sent += op.size
             arrivals.settle()
@@ -3766,15 +3775,25 @@ def delta_put(machine, tree, op, cancel=None, at=None, progress=None, known=None
     bs = PIECE if known is not None else DELTA_BLOCK
     size, theirs = known if known is not None else machine.block_hashes(path)
     sent, batch, batch_b = 0, [], 0
+    picture, kept = picture_of(machine), []
+
+    def show():
+        for o, b in batch:
+            picture.landed(op.path, o, len(b))
+        for o, n in kept:
+            picture.held(op.path, o, n)
+        kept.clear()
     for off, block in _blocks(tree, op.node, bs):
         i = off // bs
         if i < len(theirs) and theirs[i] == hashlib.sha1(block).hexdigest():
+            kept.append((off, len(block)))
             continue
         batch.append((off, block))
         sent += len(block)
         batch_b += len(block)
         if batch_b >= DELTA_BATCH * DELTA_BLOCK:
             machine.write_ranges(path, batch)
+            show()
             batch, batch_b = [], 0
             if progress is not None:
                 progress(min(off + len(block), op.size))
@@ -3782,6 +3801,7 @@ def delta_put(machine, tree, op, cancel=None, at=None, progress=None, known=None
             raise SendError("Send canceled.")
     if batch:
         machine.write_ranges(path, batch)
+    show()
     if size > op.size:
         machine.truncate(path, op.size)
     machine.set_attrs(path, op.mode, op.uid, op.gid)
@@ -3936,6 +3956,10 @@ def pieces_run(machine, tree, job, cancel, progress, base, total, temps, free=No
                                            "." + posixpath.basename(op.path) + TMP_TAG)
             temps.append(dest[op.path])
     done = plan.kept
+    picture = picture_of(machine)
+    for path, spans in plan.keeps.items():
+        for off, n in spans:
+            picture.held(path, off, n)
     progress(base + done, total, "Updating")
     batch, reads, batch_b = [], set(), 0
 
@@ -3944,6 +3968,8 @@ def pieces_run(machine, tree, job, cancel, progress, base, total, temps, free=No
         if batch:
             machine.copy_pieces([(s, so, dest.get(d, d), do, n) for s, so, d, do, n in batch])
             done += batch_b
+            for _s, _so, d, do, n in batch:
+                picture.held(d, do, n)
             progress(base + done, total, "Updating")
             if cancel is not None and cancel():
                 raise SendError("Send canceled.")
@@ -3996,6 +4022,8 @@ def _pieces_file(machine, tree, job, op, path, arrivals, cancel, done, progress)
         got = sum(len(b) for _o, b in data)
         job.net += got
         done += got
+        for off, b in data:
+            picture_of(machine).landed(op.path, off, len(b))
         progress(done)
     machine.truncate(path, op.size)
     machine.set_attrs(path, op.mode, op.uid, op.gid)
@@ -4056,11 +4084,13 @@ def _upload_beside(machine, tree, op, cancel, temps, progress=None):
     temps.append(tmp)
 
     def cb(done, _total):
+        picture_of(machine).upto(op.path, done)
         if progress is not None:
             progress(done)
         if cancel is not None and cancel():
             raise SendError("Send canceled.")
     machine.upload(tmp, _ChunkFile(tree, op.node), op.size, op.mode, op.uid, op.gid, cb)
+    picture_of(machine).upto(op.path, op.size)
     machine.set_mtime(tmp, op.node["mtime"])
     if machine.state([tmp]).get(tmp) != ("file", op.sha1):
         raise SendError("%s didn't arrive whole on the machine; send again." % op.path)
@@ -4840,6 +4870,10 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 jobs[mount] = job
         puts = [op for ops in all_ops.values() for op in ops if op.kind == "put"]
         total = sum(op.size for op in puts) or 1
+        picture = picture_of(machine)
+        picture.plan([(op.path, op.size) for mount, ops in all_ops.items() for op in
+                      sorted((o for o in ops if o.kind == "put"),
+                             key=lambda o: mount not in jobs or o.path not in jobs[mount].paths)])
         relinks = sum(op.kind == "hardlink" for v in all_ops.values() for op in v)
         shifted = sum(op.kind == "move" for v in all_ops.values() for op in v)
         log("Sending %d change(s): %d file(s) (%s), %d link(s), %d removal(s)%s%s%s."
@@ -4963,7 +4997,8 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 log("Uploading %s (%s)..." % (op.path, _human(op.size)), "info")
                 base = sent
 
-                def cb(done, _total, base=base):
+                def cb(done, _total, base=base, path=op.path):
+                    picture.upto(path, done)
                     progress(base + done, total, "Uploading")
                     arrivals.check()
                     if cancel():
@@ -4972,6 +5007,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                                          "%s didn't arrive whole on the machine; send again.",
                                          final=None if direct else op.path, digests=lambda: tree.digests(op.node))
                 machine.upload(dest, _ChunkFile(tree, op.node, coming), op.size, op.mode, op.uid, op.gid, cb)
+                picture.upto(op.path, op.size)
                 machine.set_mtime(dest, op.node["mtime"])
                 coming.done()
                 sent += op.size
@@ -5267,6 +5303,7 @@ class SendPipeline(BasePipeline):
         self._connect = connect_fn or connect
         self._phase_now = -1
         self._rate = []
+        self.picture = None                             # PAD-2612: the machine that fills beside the bar
 
     def _connect_logged(self):
         machine = self._connect(self.address)
@@ -5293,6 +5330,8 @@ class SendPipeline(BasePipeline):
 
     def _run(self):
         self._to_phase(0)
+        self.picture = SendMap(emit=self._card_cb)
+        self.picture.show()
         self._log("Sending %s to the machine at %s..." % (os.path.basename(self.image), self.address), "info")
         try:
             machine = self._connect(self.address)
@@ -5322,8 +5361,10 @@ class SendPipeline(BasePipeline):
             settings_note = self._settings_note(machine)
             # only when set: a test card replacing a PAD multi-boot card (the Test card tab asked)
             more = {"replace_menu_card": True} if self.replace_menu_card else {}
+            machine.picture = self.picture
             summary = send_image(self.image, machine, self._log, self._send_progress, lambda: self._cancelled,
                                  **more)
+            self.picture.finish()
         except NoGameRoom as e:
             self.grow_offer, more = grow_offer(machine, e, self.image)
             raise PipelineError("Send", str(e) + more) from None

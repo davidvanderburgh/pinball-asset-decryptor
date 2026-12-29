@@ -31,6 +31,7 @@ import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
 import { CardPicture } from "./core/cardpicture.js";
+import { SendPicture } from "./core/sendpicture.js";
 import { CardTip, showsTip } from "./core/cardtip.js";
 import { AgentPanel, AgentBtn, agentSpace } from "./agent_panel.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn } from "./machines_extra.js";
@@ -988,7 +989,7 @@ function LogHead({ open, setOpen }) {
   const card = (useNs("shell").footer || {}).card;
   return html`<div class=${cx("loghead", !open && "closed")}>
     <div class="logbar">
-      ${card ? html`<${CardPicture} card=${card} />` : null}
+      ${card ? html`<${card.kind === "send" ? SendPicture : CardPicture} card=${card} />` : null}
       <${ProgressStrip} />
       <${Button} kind="ghost" size="sm" cls="logtoggle" onClick=${toggle}
         title=${open ? "Hide the log (the progress stays here)" : "Show the log"}>${open ? "Hide log ▾" : "Show log ▴"}<//>

@@ -615,6 +615,8 @@ then work much as they do on Spike 2.
 - **Initials.** The score feed can ask "Send scores?" on the display after
   each game, then each player's initials, and send them with the scores. An
   operator menu row turns the asking off.
+- **Initials sounds.** The page plays the game's high score music, clicks and a
+  spoken "Enter your initials". Each can be your own file or no sound.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 

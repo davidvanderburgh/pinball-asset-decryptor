@@ -35,6 +35,9 @@ OPTIONS = (
     {"key": "colour_blind", "name": "Color blind inserts", "rows": "Color Blind",
      "does": "Recolors the lit inserts so players with red-green or blue-yellow color blindness can tell the shots "
              "apart."},
+    {"key": "lamp_colours", "name": "Lamp colors", "rows": "",
+     "does": "Shows each color the game lights its inserts in as a color you pick. The inserts of your custom modes "
+             "keep the colors you gave them."},
     {"key": "spoken_scores", "name": "Spoken scores", "rows": "Spoken Scores", "starts": "Off",
      "does": "Says the player and their score at the end of each ball, in this computer's voice."},
     {"key": "quiet_hours", "name": "Quiet hours", "rows": "Quiet Hours", "starts": "Off",
@@ -72,7 +75,7 @@ OWN_TIMERS_ONLY = ("cgc", "pedretti")
 def problem(MJ, key, value):
     """Why *value* is not one *key* takes, or "". The runtime's own reader decides."""
     parse = {"handicap": MJ.parse_handicap, "difficulty": MJ.parse_difficulty, "coop": MJ.parse_coop,
-             "colour_blind": MJ.parse_colour_blind, "spoken_scores": MJ.parse_spoken,
+             "colour_blind": MJ.parse_colour_blind, "lamp_colours": MJ.parse_lamp_colours, "spoken_scores": MJ.parse_spoken,
              "quiet_hours": MJ.parse_quiet, "captions": MJ.parse_captions, "awards": MJ.parse_awards,
              "handicap_levels": MJ.parse_handicap_levels, "handicap_ball_save": MJ.parse_handicap_ball_save,
              }.get(key, MJ.parse_character if PARTS.get(key) == "characters" else MJ.parse_practice)
@@ -83,6 +86,8 @@ def is_on(MJ, key, value):
     """Whether *value* turns *key* on (a value the runtime refuses does not)."""
     if problem(MJ, key, value):
         return False
+    if key == "lamp_colours":                               # "off, red ff8800" is an unticked one's kept colors
+        return MJ.parse_lamp_colours(value)[1]
     return str(value or "").strip().lower() not in ("", "off", "no")
 
 
@@ -157,6 +162,15 @@ def offered(MJ, form, title_cfg, page=True, engine="", volume=None, zoned=False,
             if zoned:
                 out[-1]["does"] = ZONED
             out[-1]["ticked"] = "%(start)s %(end)s %(volume)d" % q
+        if k == "lamp_colours":                             # PAD-2635: the colors picked, kept while it is off
+            from . import lamp_colours
+            out[-1]["map"] = lamp_colours.title_map(MJ, v)[1]
+            out[-1]["said"] = "" if not out[-1]["on"] else (
+                "Nothing is changed yet. Pick a color below." if not out[-1]["map"] else
+                "While Color Blind is on at the machine, it shows the color-blind colors instead of these."
+                if page and is_on(MJ, "colour_blind", title_cfg.get("colour_blind")) else
+                "The color-blind colors win while Color blind inserts is ticked too."
+                if is_on(MJ, "colour_blind", title_cfg.get("colour_blind")) else "")
         if k == "handicap":
             out[-1]["levels"] = levels(MJ, form, title_cfg)
         if k == "awards":
@@ -187,6 +201,12 @@ def put(MJ, form, title_cfg, key, value):
     if key in PARTS:                                        # a level row the same as the app's is not kept
         same = [r for r in levels(MJ, form, {key: value}) if r["key"] == key and r["values"] == r["stock"]]
         out[key] = "" if same else value
+        return out
+    if key == "lamp_colours":                               # its picks outlive the tick; "on" over an on one clears them
+        from . import lamp_colours
+        was_on, kept = lamp_colours.title_map(MJ, title_cfg.get(key))
+        on, picks = lamp_colours.title_map(MJ, value)
+        out[key] = lamp_colours.title_text(on, picks or ({} if on and was_on else kept))
         return out
     out[key] = value if is_on(MJ, key, value) else ""
     return out

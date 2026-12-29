@@ -1248,6 +1248,18 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 - **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
 
+## Print the apron cards
+
+**Project ▾ > Apron cards…** makes the two printed cards beside the flippers and saves them as a PDF.
+
+- **Left card:** the rules. Your custom modes are filled in, each with how to start it. Add your own lines, and untick a mode to leave it off.
+- **Right card:** free play or your price, and the scores to beat. **Fill in starting scores** reads the scores the game starts with from its card image or game file.
+- **Background:** a picture from the project, a file, one from **Make a picture…**, or a plain color.
+- **Card size:** filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure a card from your machine and type its size.
+- **Long text** is made smaller to fit. If it still does not fit, the window names what was left out.
+- **Printing:** both cards are on one Letter or A4 sheet with cut marks. Print it at 100% (actual size), then measure the ruler on the sheet: it should be 50 mm.
+- The cards are saved with the project and go into its mod pack.
+
 ## Compare two projects
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.

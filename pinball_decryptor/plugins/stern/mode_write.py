@@ -669,6 +669,7 @@ class ModePlan:
     playtimes_file: str = ""                   # PAD-2470: playtimes.cfg, the PLAY TIMES row, its times and PIN
     playtimes_gfx: str = ""                    # and the PIN panel's letters
     race_file: str = ""                        # PAD-2461: race.cfg, the RACE YOUR BEST row; race.padgfx is beside it
+    duel_file: str = ""                        # PAD-2600: duel.cfg, the DUEL row; duel.padgfx is beside it
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
@@ -3358,6 +3359,12 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             for name in (RB.CFG_NAME, RB.FONT_NAME):
                 dst = os.path.join(out_dir, name)
                 shutil.copyfile(os.path.join(os.path.dirname(result.race_file), name), dst)
+                extras.append(dst)
+        if getattr(result, "duel_file", ""):           # PAD-2600: duel.cfg and its letters, the duel for the runtime
+            from . import duel as DU
+            for name in (DU.CFG_NAME, DU.FONT_NAME):
+                dst = os.path.join(out_dir, name)
+                shutil.copyfile(os.path.join(os.path.dirname(result.duel_file), name), dst)
                 extras.append(dst)
         if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
             from . import start_menu as SMn

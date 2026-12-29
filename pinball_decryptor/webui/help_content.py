@@ -2450,6 +2450,17 @@ HELP_CONTENT = {
             "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
+        ("Duel: two machines race the same game (Stern Spike 2)", [
+            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
+            "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
+            "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
+            "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
+            "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
+            "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
+            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "network must let its devices talk to each other: many guest networks do not.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),

@@ -962,6 +962,14 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
 - **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
 
+### Duel (Stern Spike 2)
+
+- **Race another machine live.** Two machines of the same game on your home network show who is ahead during the game and name the winner at the end. A Pro can play a Premium or an LE.
+- **Put it on both cards.** On the Network tab's Score feed page, tick Put Duel on the card, give the machine a name, then Write.
+- **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
+- **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
+- **If a machine drops off,** the duel ends with no winner and the other game carries on.
+
 ## Play statistics tab
 
 Shows what the games recorded on your machine add up to, for everyone or for one

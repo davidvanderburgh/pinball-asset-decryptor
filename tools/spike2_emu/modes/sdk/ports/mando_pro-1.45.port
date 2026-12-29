@@ -700,3 +700,9 @@ data  plunger_device      0x00730184
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x0038a678 0xe3520000 0xe307c474
+
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00295bf0 0xe92d4038 0xe1a05001
+site pop_set              0x00295c24 0xe92d4038 0xe1a04001
+value pop_rows 2
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper

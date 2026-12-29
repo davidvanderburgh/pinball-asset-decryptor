@@ -454,3 +454,8 @@ text show_lit            56 94 98 102 103 107 108 110 124 125 128 129 130 131 13
 # Guardians LE 1.15, 2026-11-30: nothing more in the log after its "on"; 1.14 has the same 235-show table); the framework's 12 and 19 are
 # refused on every title with no line here (mode_project.FRAMEWORK_SHOW_HANGS)
 text show_hangs          229
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper

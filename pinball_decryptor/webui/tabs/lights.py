@@ -33,8 +33,8 @@ INSIDER = ("These shows change only the cabinet's lights, not the game or its sc
 MAKER_INTRO = ("Light shows of your own for the cabinet's lights - the strips down its sides and rails and the lights "
                "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
                "game's modes.")
-#: PAD-2358: a game whose only such lights are on its backbox (every Barrels of Fun game so far)
-BACKBOX_INTRO = ("Light shows of your own for the lights on the game's backbox. Each show plays whenever the game plays "
+#: PAD-2358: a game with no lights down its cabinet; %s: maker_lights.where (PAD-2639: the maker's own word for the place)
+BACKBOX_INTRO = ("Light shows of your own for the lights %s. Each show plays whenever the game plays "
                  "its song, and goes onto the machine with this game's modes.")
 #: PAD-2139: a JJP game's intro: JJP calls the cabinet's light strips its Hot Rails
 JJP_INTRO = ("Light shows of your own for the game's hot rails, the light strips along its cabinet, and the lights "
@@ -258,7 +258,7 @@ class LightsTab(TabService):
                          "name": CS.NAME_MAX})
 
     def rail_label(self):
-        """PAD-2139: the rail's name for the page, the maker's own (JJP: Hot rails)."""
+        """PAD-2139: the rail's name for the page, the maker's own (JJP: Hot rails, Spooky: Backboard lights)."""
         from ...plugins import maker_lights as ML
         return ML.page_name(self._maker()) if self._maker() else self.label
 
@@ -355,11 +355,12 @@ class LightsTab(TabService):
         self._follow_files()
         self._added = {}
         backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
-        self.set(intro=BACKBOX_INTRO if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
+        self.set(intro=BACKBOX_INTRO % ML.where(mk, lights) if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
                  stock_meta={}, stock_why="", addable=False, added={}, recs=[],
                  maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
-                        "lanes": list(ML.LANE_WORDS), "fx": list(ML.FX_KEYS)})
+                        "lanes": list(ML.lane_words(mk)), "where": ML.where(mk, lights),
+                        "fx": list(ML.FX_KEYS)})
         self._paint()
         self._songs_now()
 
@@ -766,8 +767,8 @@ class LightsTab(TabService):
             data.pop(CS.STAGED_KEY, None)
         staged_changes.save(self._project, data)
         if what and before != json.dumps(data.get(CS.STAGED_KEY), sort_keys=True):
-            history_log.record(self._project, ["expression lights  %s" % what])
-            self.log("Expression lights: %s." % what, "info")
+            history_log.record(self._project, ["%s  %s" % (self.rail_label().lower(), what)])
+            self.log("%s: %s." % (self.rail_label(), what), "info")
         self._paint()
         return True
 
@@ -923,7 +924,7 @@ class LightsTab(TabService):
                                     "%%d show(s) copied from %s%s" % (src.replace("%", "%%"), "" if same else
                                                                       ", each to have its song picked here"))
         for name, why in left:
-            self.log("Expression lights: \"%s\" from %s was not copied: %s." % (name, src, why), "warning")
+            self.log("%s: \"%s\" from %s was not copied: %s." % (self.rail_label(), name, src, why), "warning")
         return first
 
     def _take_in(self, shows, same, label, bring, what):
@@ -962,7 +963,7 @@ class LightsTab(TabService):
                         s[k] = []
                         s.pop(CS.RIGHT[k], None)
                 if had and not any(s[k] for k in CS.lanes_of(s)):
-                    left.append((s["name"], "this game has no %s lights" % ML.LANE_WORDS[0 if 1 in have else 1].lower()))
+                    left.append((s["name"], "this game has no %s" % ML.lane_lights(self._maker(), 0 if 1 in have else 1)))
                 else:
                     copied.append(s)
         names = {}                                      # a recording comes along once, however many steps play it
@@ -1324,7 +1325,7 @@ class LightsTab(TabService):
             return ""
         wish = str(wish or "").strip() or "Ask me what the show should do before you start."
         return ("Use the pinball-asset-decryptor tools (PAD, open on this PC) to write a light show for me.\n\n"
-                "The show: \"%s\", number %d in the list on the Expression lights tab (i = %d in the calls below).\n\n"
+                "The show: \"%s\", number %d in the list on the %s tab (i = %d in the calls below).\n\n"
                 "What I want:\n%s\n\n"
                 "How:\n"
                 "1. pad_call lights.ai_start with args [%d]. Read pad_state namespace \"lights\" keys [\"ai\"] until "
@@ -1334,7 +1335,7 @@ class LightsTab(TabService):
                 "3. Write the show and pad_call lights.ai_apply with args [%d, the JSON as text, \"replace\"]. If ok is "
                 "false, correct the problems it lists and call it again.\n"
                 "4. Tell me in a few sentences what the show does.\n"
-                % (show["name"], int(i) + 1, int(i), wish, int(i), int(i), int(i)))
+                % (show["name"], int(i) + 1, self.rail_label(), int(i), wish, int(i), int(i), int(i)))
 
     @rpc
     def ai_save(self, i, wish=""):
@@ -1390,7 +1391,7 @@ class LightsTab(TabService):
         fx, words, reqs, recs = None, CW.LANE_WORDS, None, None
         if mk:
             from ...plugins import maker_lights as ML
-            fx, words = ML.FX_KEYS, ML.LANE_WORDS
+            fx, words = ML.FX_KEYS, ML.lane_words(mk)
         else:
             if self.get("stock") or self.get("stock_why"):
                 reqs = {x["req"] for x in self.get("stock") or []}

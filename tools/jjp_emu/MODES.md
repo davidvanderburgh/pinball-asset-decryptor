@@ -2223,7 +2223,7 @@ so they have no boards.
 
 ## Light shows (PAD-2139)
 
-`lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,
+`lights.show` in a title's folder (the Hot rails page writes it; the page is Backboard lights on Spooky, Speaker lights on Barrels of Fun and Backbox lights on Pinball Brothers) holds shows for the cabinet lights: rails,
 cabinet sides, back panel and topper. Each show belongs to one of the game's songs (`se_BG_Main` is the song
 `bg_main`). While the game plays that song, the runtime paints the show's lights over the game's own, at 50 frames a
 second, with Stern's patterns (`lightshow.h`, copied from Stern's cabinet code). When the song stops or the show

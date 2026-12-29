@@ -282,7 +282,7 @@ def test_the_lights_page_has_no_row_for_lights_the_game_lacks(tmp_path):
 
     p = Page()
     p._maker_read("bof")
-    assert p.got["intro"] == L.BACKBOX_INTRO and {x["lane"] for x in p.got["lights"]} == {1}
+    assert p.got["intro"].startswith("Light shows of your own for the lights around the game's speakers") and {x["lane"] for x in p.got["lights"]} == {1}
     assert p.new_show("rainbow") == 0
     assert p._shows[0]["blades"] == [] and p._shows[0]["speakers"]
     p._maker_lights = [dict(x, lane=i % 2) for i, x in enumerate(p.got["lights"])]

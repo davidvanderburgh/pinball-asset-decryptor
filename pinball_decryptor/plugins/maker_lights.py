@@ -69,8 +69,10 @@ MAKERS = {
 }
 MAKER_NAMES = {"jjp": "JJP", "spooky": "Spooky", "pb": "Pinball Brothers", "bof": "Barrels of Fun"}
 #: PAD-2139: what the maker calls these lights, the page's name on its games (Stern's "Expression lights" is
-#: Stern's own; JJP calls its cabinet strips "Hot Rails")
-PAGE_NAMES = {"jjp": "Hot rails"}
+#: Stern's own; JJP calls its cabinet strips "Hot Rails"). The other three have no brand name for them (PAD-2639), so
+#: theirs is what the games' own lamp names and the makers' sites say: BACKBOARD and backpanel lamps on Spooky,
+#: SPEAKER_LEFT / SPEAKER_RIGHT on Barrels of Fun ("Light-up speakers"), BACKBOX on Pinball Brothers
+PAGE_NAMES = {"jjp": "Hot rails", "spooky": "Backboard lights", "bof": "Speaker lights", "pb": "Backbox lights"}
 PAGE_NAME = "Expression lights"
 
 
@@ -79,8 +81,27 @@ def page_name(maker):
     return PAGE_NAMES.get(maker or "", PAGE_NAME)
 
 
-#: the lane words on the page, per maker
+#: the lane words on the page; :func:`lane_words` has a maker's own
 LANE_WORDS = ("Cabinet", "Backbox")
+_UPPER_LANE = {"spooky": "Backboard", "bof": "Speakers"}
+#: where those lights are, for the page's intro and the lane's tooltip
+_WHERE = {"spooky": "on the game's backboard", "bof": "around the game's speakers"}
+
+
+def lane_words(maker):
+    """The page's two lane names on *maker*'s games."""
+    return (LANE_WORDS[0], _UPPER_LANE.get(maker, LANE_WORDS[1]))
+
+
+def lane_lights(maker, lane):
+    """The lights of *lane* in a sentence: "backboard lights"."""
+    return "%s lights" % (lane_words(maker)[lane].lower() if lane == 0 or maker != "bof" else "speaker")
+
+
+def where(maker, lights):
+    """Where the lights above the playfield are: "around the game's speakers and on its topper"."""
+    topper = any("topper" in words(l["name"]) for l in lights or [])
+    return _WHERE.get(maker, "on the game's backbox") + (" and on its topper" if topper else "")
 
 NO_CARD = "Pick the game's card on Select card first: the shows are kept with that game's modes."
 NO_PORT = "The app does not know %s's lamps yet, so it cannot make light shows for it."

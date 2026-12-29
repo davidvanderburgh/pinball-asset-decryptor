@@ -277,7 +277,13 @@ def test_the_page_is_named_as_the_maker_names_it():
     """JJP calls its cabinet light strips Hot Rails; "Expression lights" is Stern's name."""
     from pinball_decryptor.plugins import maker_lights as ML
     assert ML.page_name("jjp") == "Hot rails"
-    assert ML.page_name("spooky") == ML.page_name("pb") == ML.page_name("") == "Expression lights"
+    assert ML.page_name("spooky") == "Backboard lights" and ML.page_name("bof") == "Speaker lights"
+    assert ML.page_name("pb") == "Backbox lights" and ML.page_name("") == "Expression lights"
+    assert set(ML.PAGE_NAMES) == set(ML.MAKERS)             # no maker falls back to Stern's name
+    assert ML.lane_words("spooky")[1] == "Backboard" and ML.lane_words("bof")[1] == "Speakers"
+    assert ML.where("bof", [{"name": "SPEAKER_LEFT1"}]) == "around the game's speakers"
+    assert ML.where("bof", [{"name": "TOPPER_ROW1_1"}]) == "around the game's speakers and on its topper"
+    assert ML.lane_lights("bof", 1) == "speaker lights" and ML.lane_lights("jjp", 1) == "backbox lights"
     web = os.path.join(ROOT, "pinball_decryptor", "webui")
     with open(os.path.join(web, "window.py"), encoding="utf-8") as f:
         assert "svc.rail_label()" in f.read()

@@ -876,7 +876,7 @@ class WebMultibootPanel(_Base):
             "path_tip": self.PATH_TIP,
             "new_tip": self.NEW_TIP,
             "from_card_tip": self.FROM_CARD_TIP,
-            "recover_tip": self.RECOVER_TIP,
+            "recover_tip": be.recover_tip or self.RECOVER_TIP,
             "preview_tip": self.PREVIEW_TIP,
             "select_tip": self.SELECT_TIP,
             "flipper_tip": self.FLIPPER_TIP,

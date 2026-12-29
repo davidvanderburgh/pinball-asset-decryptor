@@ -14,6 +14,7 @@ import zipfile
 from ...core import pad_temp, space_keeper
 from ...core.checksums import generate_checksums, modified_files
 from ...core.extract_feed import HasFeed
+from ...core.progress_plan import WRITE_STEPS, PlannedRun
 from .games import (
     GAME_DB, FUN_FILE_TO_GAME, DECRYPT_PHASES, MODIFY_PHASES,
     GPG_DECRYPT_TIMEOUT, TAR_EXTRACT_TIMEOUT, GDRE_TIMEOUT,
@@ -144,7 +145,7 @@ class PipelineError(Exception):
         super().__init__(message)
 
 
-class _BasePipeline(HasFeed):
+class _BasePipeline(PlannedRun, HasFeed):
     def __init__(self, log_cb, phase_cb, progress_cb, done_cb):
         self._log = log_cb
         self._phase_cb = phase_cb
@@ -700,6 +701,15 @@ def _generate_checksums(folder, log_cb, progress_cb, cancel=None):
 class DecryptPipeline(_BasePipeline):
     """GPG decrypt a .fun file and extract the Godot binary (and optionally unpack PCK)."""
 
+    PLAN_KIND = "bof-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decrypting the update", 60),
+        ("Unpacking the files", 120),
+        ("Taking checksums", 15),
+        ("Tidying up", 5),
+    )
+
     def __init__(self, fun_path, output_dir, executor,
                  log_cb, phase_cb, progress_cb, done_cb,
                  unpack_pck=False, godot_project=False, videos_only=False):
@@ -855,6 +865,7 @@ class DecryptPipeline(_BasePipeline):
         self._keep_game(self.fun_path, tmp_extract_wsl, "--move")
 
     def run(self):
+        self.begin_plan()
         try:
             self._run()
         except PipelineError as e:
@@ -1286,6 +1297,16 @@ def peek_next_update_version(assets_dir):
 
 class ModifyPipeline(_BasePipeline):
     """Patch modified assets into a copy of the original .fun file."""
+
+    PLAN_KIND = "bof-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Decrypting the update", 60, (0, 0.15)),
+        ("Putting your files in", 240, (0.15, 0.78)),
+        ("Packing the update", 60, (0.78, 0.9)),
+        ("Encrypting the update", 60, (0.9, 0.99)),
+        ("Tidying up", 5, (0.99, 1)),
+    )
 
     def __init__(self, original_fun, assets_dir, output_fun_path, game_key,
                  executor, log_cb, phase_cb, progress_cb, done_cb,
@@ -2195,6 +2216,7 @@ class ModifyPipeline(_BasePipeline):
         self._keep_game(self.original_fun, tmp_dir_wsl)
 
     def run(self):
+        self.begin_plan()
         try:
             self._run()
         except PipelineError as e:
@@ -2313,7 +2335,7 @@ class ModifyPipeline(_BasePipeline):
                     baseline_checksums_path=checksums_file,
                     baseline_mtime=baseline_mtime_for_edits,
                     log_cb=self._log,
-                    progress_cb=self._progress,
+                    progress_cb=self._bp,
                     cancel_cb=lambda: self._cancelled,
                     inject_loop_names=self.loop_names)
             except ImportError:

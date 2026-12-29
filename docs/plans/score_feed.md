@@ -173,3 +173,10 @@ tab picks the title from the selected update (`modes._title_feed`).
   reader's non-zero scores are the test's two-player game). With no server, P-ROC logged 3 tries 10 s apart and
   DROPPED. All six Unity PadModes.dll rebuilt with mcs against each title's own Managed/. padmodes_proc.py was
   also run under the game's Python 2.7 against a listener (all events and the report).
+
+## PAD-2633: every maker's live feed names the modes
+
+Every live sender now also posts `mode_start` / `mode_end` (`mode`, `kind` "card") for the modes added with the app, not the
+game's own. Each compares the running modes with its last look; a mode carried between balls shows none while it waits, and
+whatever still runs is ended before `game_end`. A score held back by the 500 ms gap is sent as soon as the gap is over.
+Proof: `tests/test_pad2633_mode_events.py`, and on the emulators `scripts/proof_pad2633_server.py` (`--table` prints the delays).

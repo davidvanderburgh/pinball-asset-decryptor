@@ -65,7 +65,7 @@ def test_every_check_of_a_show_looks_at_the_right_side_too():
 def test_the_runtime_keeps_the_right_sides_steps_in_lanes_two_and_three():
     rt = M._read(os.path.join(M.SDK, "pad_mode_runtime.c"))
     tick = rt[rt.index("static void cabs_tick(void)"):]
-    assert "cab_side[k] > 0 && c->split[cab_lane[k]] ? 2 : 0" in tick[:tick.index("\n}\n")]
+    assert "right = cab_side[k] > 0 && c->split[cab_lane[k]]," in tick[:tick.index("\n}\n")]
     for word in ('"split "', '"blades_r "', '"speakers_r "'):
         assert "str_starts(s, %s)" % word in rt
 

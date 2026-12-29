@@ -67,7 +67,7 @@ NAMES = {"coop_play": "co-op and team play", "battle": "split flipper", "practic
          "editions": "the editions", "cab_shows": "the cabinet light shows", "jukebox": "the jukebox",
          "idle_pause": "idle pause", "scene_variants": "the themes", "extras": "remote access",
          "online_coop": "online co-op", "score_feed": "the score feed", "mode_boards": "the mode boards",
-         "room_lights": "the room lights",
+         "room_lights": "the room lights", "duel": "the machine's duel name",
          "mode_records": "mode records", "quiet_hours": "quiet hours", "play_times": "play times",
          "insider": "Insider Connected", "boot_show": "the boot show", "boot_timer": "the boot timer",
          "boot_flip": "the boot picture", "picture_settings": "the picture settings",

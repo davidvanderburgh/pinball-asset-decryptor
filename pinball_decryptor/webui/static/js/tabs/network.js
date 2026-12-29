@@ -1037,6 +1037,22 @@ function Overview({ n, s }) {
     ${group(n.spike1 ? "On your screens" : "Remote access", n.spike1 ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
 }
 
+// PAD-2600: two machines of one game race each other (plugins/stern/duel.py). The tick is the Service menu tab's DUEL row.
+function Duel({ n }) {
+  const d = n.duel;
+  if (!d) return null;
+  return html`<${Card} cls="net-opt goto-net-duel" title="Duel">
+    <p class="net-does">Two machines of the same game on your network race each other. Both screens show who is ahead
+      during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
+    <${Check} checked=${d.on} wrap label="Put Duel on the card" onChange=${(v) => call("network.duel_on", v)} />
+    ${d.on ? html`<div class="net-field"><span class="lbl">This machine's name</span>
+      <${Field} value=${d.name} maxLength=${d.max} placeholder="GARAGE" title="What the other machine's screen calls this one."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_name", v)} /></div>
+    <p class="small muted">On both machines, set Duel to On in the operator menu. Then start a game on one, and a game on
+      the other while the first is still on ball 1.</p>` : null}
+  <//>`;
+}
+
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
@@ -1047,7 +1063,7 @@ function FeedPage({ n, s }) {
     <//>` : null;
   }
   if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
-  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }
 

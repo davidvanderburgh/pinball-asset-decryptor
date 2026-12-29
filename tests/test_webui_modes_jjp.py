@@ -674,7 +674,7 @@ def test_try_it_builds_the_runtime_once_then_starts_the_emulate_tab_with_the_mod
         w.call("modes.jjp_set_iso", str(iso))
         emu = w.window.service("emulate_jjp")
         seen = []
-        monkeypatch.setattr(emu, "launch_iso", lambda path, modes=None: seen.append((path, modes)) or True)
+        monkeypatch.setattr(emu, "launch_iso", lambda path, modes=None, room="": seen.append((path, modes)) or True)
         t = _jjp(w)["try"]
         assert t["iso"] == str(iso) and t["have"] and not t["running"]
         assert w.run(_svc(w).jjp_try) is False                   # the runtime is built first
@@ -694,7 +694,7 @@ def test_try_it_waits_for_a_clean_check_and_the_stock_iso(tmp_path, preview_on, 
         _open_wonka(w)
         emu = w.window.service("emulate_jjp")
         seen = []
-        monkeypatch.setattr(emu, "launch_iso", lambda path, modes=None: seen.append(path) or True)
+        monkeypatch.setattr(emu, "launch_iso", lambda path, modes=None, room="": seen.append(path) or True)
         w.call("modes.jjp_set_iso", str(tmp_path / "nosuch.iso"))
         with pytest.raises(Exception, match="stock install ISO"):
             w.run(_svc(w).jjp_try)

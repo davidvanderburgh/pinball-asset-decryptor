@@ -18,6 +18,7 @@ grep -q "running=1\|attract" "$OUT/watch.log" || { say "the game did not come up
 grep "room lights" "$LOG" || { say "the lights were not armed"; exit 4; }
 nsenter -t "$(cat "$R/ns.pid")" -n python3 "$HERE/../tests/wled_stand_in.py" --port 8529 --log "$OUT/light.jsonl" & KIDS=$!
 python3 -u "$HERE/proof_pad2529_clock.py" "$LOG" > "$OUT/clocked.log" & KIDS="$KIDS $!"
+python3 "$HERE/proof_pad2616_follow.py" "$OUT/room.txt" bash "$T/roomwatch.sh" follow & KIDS="$KIDS $!"      # PAD-2616
 KEY=$(ctl state | python3 -c "import json,sys;print(json.load(sys.stdin)['key'])")
 eval "$(python3 -c "
 import sys; sys.path.insert(0, '$T'); import pbiotitles as t; b = t.get('$KEY')['buttons']

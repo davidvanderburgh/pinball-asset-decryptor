@@ -35,7 +35,9 @@ RIGS = {
 
 def offered(mfr):
     """Can this maker's emulated games start from a saved boot?"""
-    return mfr.key in RIGS          # parity: the makers whose games run in the container
+    # parity: the makers whose games run in the container. Not JJP: its game's own child process ptraces it, so criu
+    # is refused ("Unable to interrupt task: Operation not permitted", Guns N' Roses 3.03, PAD-2626)
+    return mfr.key in RIGS
 
 
 # -- files ------------------------------------------------------------------

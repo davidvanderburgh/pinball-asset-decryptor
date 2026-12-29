@@ -158,18 +158,22 @@ public class RoomLights {
     readonly List<Light> lights;
     readonly HashSet<string> sounds;
     readonly object gate = new object();
+    readonly bool room;             // PAD-2616: each moment is said in the log as "room: <moment>", with lights or none
     bool playing, mb;
     string shot;
     int shotSeq;
     long shotAt, baseAt, jpAt = -1000000, mbSince = -1;
 
-    RoomLights(Action<string> log, List<Light> lights, HashSet<string> sounds) {
+    RoomLights(Action<string> log, List<Light> lights, HashSet<string> sounds, bool room) {
+        this.room = room;
         this.log = log; this.lights = lights; this.sounds = sounds;
         foreach (var l in lights) {
             var one = l;
             new Thread(() => Run(one)) { IsBackground = true, Name = "pad-room-light-" + l.No }.Start();
         }
     }
+
+    void Room(string what) { if (room) log("room: " + what); }
 
     // ------------------------------------------------------------------ the game's thread
     public bool Playing { get { return playing; } }
@@ -179,6 +183,7 @@ public class RoomLights {
     public void Game() {
         lock (gate) {
             playing = true; mb = false; shot = null; baseAt = Now(); mbSince = -1;
+            Room("playing");
             foreach (var l in lights) {
                 if (l.Touched) continue;            // still as the last game left it: what was kept holds
                 l.NeedSave = true; l.Saved = l.PresetDue = false; l.SaveBad = 0;
@@ -192,6 +197,7 @@ public class RoomLights {
         lock (gate) {
             if (!playing) return;
             playing = mb = false; shot = null; baseAt = Now();
+            Room("over");
             foreach (var l in lights) {
                 l.OverAt = baseAt;
                 if (!l.Touched) l.NeedSave = false;
@@ -211,7 +217,7 @@ public class RoomLights {
         if (many == mb) mbSince = -1;
         else if (mbSince < 0) mbSince = now;
         else if (now - mbSince >= (many ? MbOnMs : MbOffMs))
-            lock (gate) { mb = many; mbSince = -1; baseAt = now; Monitor.PulseAll(gate); }
+            lock (gate) { mb = many; mbSince = -1; baseAt = now; Room(many ? "multiball on" : "multiball off"); Monitor.PulseAll(gate); }
     }
 
     public void Tilt() { Shot("tilt"); }
@@ -238,6 +244,7 @@ public class RoomLights {
         lock (gate) {
             if (!playing) return;
             shot = look; shotAt = Now(); shotSeq++;
+            Room(look);
             Monitor.PulseAll(gate);
         }
     }
@@ -420,8 +427,10 @@ public class RoomLights {
         if (!File.Exists(path)) return null;
         var lights = new SortedDictionary<int, Light>();
         var sounds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool room = false;
         foreach (var raw in File.ReadAllLines(path)) {
             string ln = raw.Trim(), bad = "";
+            if (ln == "room") { room = true; continue; }
             if (ln.StartsWith("jackpot sound ", StringComparison.Ordinal)) {
                 if (sounds.Count < SoundsMost) sounds.Add(ln.Substring(14).Trim());
                 continue;
@@ -449,9 +458,10 @@ public class RoomLights {
             }
             if (bad != "") log("room lights: " + ln.Substring(0, Math.Min(60, ln.Length)) + " - " + bad);
         }
-        if (lights.Count == 0) return null;
+        if (lights.Count == 0 && !room) return null;
         log("room lights: armed - " + lights.Count + " light(s), " + sounds.Count + " jackpot sound(s)");
-        return new RoomLights(log, lights.Values.ToList(), sounds);
+        if (room) log("room: ready");
+        return new RoomLights(log, lights.Values.ToList(), sounds, room);
     }
 }
 

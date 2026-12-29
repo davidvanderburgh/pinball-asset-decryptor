@@ -10,4 +10,4 @@ def _feed():
 _L = FolderLights(_feed)
 BY_TITLE = _L.BY_TITLE
 load, save, wanted, refusal = _L.load, _L.save, _L.wanted, _L.refusal
-moments, name, goes = _L.moments, _L.name, _L.goes
+moments, name, goes, room_into = _L.moments, _L.name, _L.goes, _L.room_into

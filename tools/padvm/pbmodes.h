@@ -41,6 +41,7 @@
 #define PM_MAGIC 0x504d4438u             /* "PMD8": PAD-2372's longer menu lines (PMD7: PAD-2134's music mode rows (PMD6: PAD-2137's co-op box;
                                             PMD5: PAD-2130's menu hint; PMD4: PAD-2036's gauge and menu) */
 
+#define WK_CARDS 4                                                /* PAD-2629: jjp_week.h, a card a mode board */
 typedef struct {
     char title[48];
     char slug[48];                                                /* PAD-2240: its .mode file's name, for startn/endn */
@@ -195,6 +196,9 @@ typedef struct {
     /* PAD-2580, after the rest too: the chat's vote (pb_chat.h): two of its panel, the one to show, whether it is up */
     char vote[2][512] __attribute__((aligned(8)));
     volatile int32_t vote_at, vote_up;
+    /* PAD-2629, after the rest too: the challenge of the week's attract cards, their lines (none: 0) */
+    volatile int32_t wk_n, wk_lines[WK_CARDS];
+    char wk_line[WK_CARDS][4][64];
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -441,7 +445,8 @@ static int co_side(int up)
 #define PA_AWAY 600                                               /* s with none after a coin-door button */
 struct pa_item { int kind; char file[PM_PATH]; char text[PA_LINES][64]; int nlines, ms; };  /* 0 pic, 1 clip, 2 text */
 static struct {
-    struct pa_item it[PA_MAX];
+    struct pa_item it[PA_MAX + WK_CARDS];                          /* PAD-2629: the week's cards after the owner's items */
+    int week;                                                     /* pinprog: a weekly mode board is on */
     int n, every, btn[24], nbtn, svc[8], nsvc;
     char font[PM_PATH];
     uint32_t rgb;
@@ -489,7 +494,7 @@ static void pm_edge(int sw, int on)
     if (sw >= 0 && sw < 256) PL.down[sw] = (uint8_t)(on ? 1 : 0);   /* PAD-2130: the page's held buttons */
     pbs_edge(sw, on);                                             /* PAD-2134: sounds on shots, attract flippers */
     if (on) pbp_press++;                                          /* PAD-2466: any switch takes a photo down */
-    if (on && PA.n) {                                             /* PAD-2136: a press takes an attract item down */
+    if (on && (PA.n || PA.week)) {                                /* PAD-2136: a press takes an attract item down */
         for (int i = 0; i < PA.nbtn; i++) if (PA.btn[i] == sw) { PA.press++; break; }
         for (int i = 0; i < PA.nsvc; i++) if (PA.svc[i] == sw) { PA.svc_press++; break; }
     }
@@ -579,6 +584,8 @@ static int cap_row(const char *id);                                /* PAD-2489: 
 static int pbp_wanted(const char *dir), pbp_on;                   /* PAD-2466: a photo beside a high score (pb_photos.h) */
 static void pbp_find(const uint8_t *b, uint32_t n, uintptr_t bias), pbp_arm(void);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
+static const char *wk_hold(const char *name);                     /* PAD-2629: jjp_week.h */
+static int wk_card(int k, char (*line)[64]);
 static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
 static int pbs_wanted(const char *dir);                           /* PAD-2134: music modes and sounds (pbsounds.h) */
 static void pbs_cfg(const char *v);
@@ -2273,11 +2280,31 @@ static void pl_tick(int in_game)
     if (left != PL.secs && left >= 0) { PL.secs = left; pl_show(); }
 }
 
+/* PAD-2629: the challenge of the week's cards for the screen program, once a second */
+static void pa_week(void)
+{
+    static double at;
+    char line[4][64];
+    int n = 0, l;
+    if (now_s() < at) return;
+    at = now_s() + 1;
+    for (int k = 0; k < WK_CARDS && (l = wk_card(k, line)) > 0; k++, n++) {
+        if (PM.sh->wk_lines[k] == l && !memcmp(PM.sh->wk_line[k], line, sizeof line[0] * (size_t)l)) continue;
+        PM.sh->wk_lines[k] = 0;
+        __sync_synchronize();
+        memcpy(PM.sh->wk_line[k], line, sizeof line);
+        __sync_synchronize();
+        PM.sh->wk_lines[k] = l;
+    }
+    PM.sh->wk_n = n;
+}
+
 /* PAD-2136, each tick, game process: is the game in attract for the owner's items, and the presses that take one down */
 static void pa_tick(int in_game)
 {
-    if (!PA.n || !PM.sh) return;
+    if ((!PA.n && !PA.week) || !PM.sh) return;
     double now = now_s();
+    if (PA.week) pa_week();                                       /* PAD-2629 */
     if (PA.svc_press != PA.svc_seen) {                            /* the operator at the coin door: the service menu */
         PA.svc_seen = PA.svc_press;
         if (PA.away_until <= now) say("modes: attract items: a coin-door button: none for %d s", PA_AWAY);
@@ -2318,11 +2345,14 @@ static const char *pr_heading(void) { return ml_heading(GT.n ? GT.title : "PRACT
 static void pr_build(void)
 {
     const char *pre = GT.n ? "PRACTICE: " : "";
+    int types;
     PR.nl = 0;
     for (int k = 0; k < GT.n; k++) {
+        if (wk_hold(PM.m[GT.t[k].pm].name)) continue;             /* PAD-2629: it waits for its week */
         PR.line[PR.nl].pm = GT.t[k].pm; PR.line[PR.nl].g = -1; PR.line[PR.nl].type = k + 1;
         snprintf(PR.line[PR.nl++].name, sizeof PR.line[0].name, "%s", GT.t[k].name);
     }
+    types = PR.nl;
     if (!PR.on || !PR.en) { pr_lay_out(); return; }
     for (int i = 0; i < PM.n && PR.nl < PR_LINES; i++) {
         PR.line[PR.nl].pm = i; PR.line[PR.nl].g = -1; PR.line[PR.nl].type = 0;
@@ -2333,7 +2363,7 @@ static void pr_build(void)
     for (int g = 0; g < PR.ng && PR.nl < PR_LINES; g++) {
         int dup = 0;                                              /* a mode of ours in its place has its line */
         for (int x = 0; x < PM.ngm; x++) if (PM.gm[x].ops == PR.g[g].ops && PM.gm[x].claimed) dup = 1;
-        for (int k = GT.n; k < PR.nl; k++) if (!strcmp(PR.line[k].name + strlen(pre), PR.g[g].name)) dup = 1;
+        for (int k = types; k < PR.nl; k++) if (!strcmp(PR.line[k].name + strlen(pre), PR.g[g].name)) dup = 1;
         if (dup) continue;
         PR.line[PR.nl].pm = -1; PR.line[PR.nl].g = g; PR.line[PR.nl].type = 0;
         snprintf(PR.line[PR.nl].name, sizeof PR.line[PR.nl].name, "%s%s", pre, PR.g[g].name);
@@ -2413,10 +2443,10 @@ static void pr_open(int again, const char *why)
     pr_build();
     PR.sel = again > 0 && again <= PR.nl ? ml_goto(pr_kind(again - 1), again - 1) : 0;
     PR.open = 1; PR.last = now_s(); PR.secs = ml_secs;
-    int own = 0;
-    for (int k = 0; k < PR.nl; k++) own += PR.line[k].g >= 0;
+    int own = 0, types = 0;
+    for (int k = 0; k < PR.nl; k++) { own += PR.line[k].g >= 0; types += PR.line[k].type > 0; }
     say("modes: practice: the menu OPEN (%s), %d lines: %d game types, %d of ours, %d of the game's", why, PR.nl + 1,
-        GT.n, PR.nl - GT.n - own, own);
+        types, PR.nl - types - own, own);
     pr_show();
 }
 
@@ -2846,6 +2876,8 @@ static void pm_running_switch(int i, int sw)
 static const char *pm_blocked(pm_mode_t *m, int up)
 {
     static char buf[80];
+    const char *hold = PR.game ? NULL : wk_hold(m->name);         /* PAD-2629: another mode has the week; practice is no board run */
+    if (hold) return hold;
     int s = co_side(up) - 1;                                      /* PAD-2137: the side's */
     if (m->once == 1 && m->done_ball[s]) return "once a ball";
     if (m->once == 2 && m->done_game[s]) return "once a game";
@@ -3309,6 +3341,12 @@ static void pm_tick(void)
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     ac_tick(g, !ball_end ? 0 : now_end ? up : PM.last_up, now_end ? bu : PM.last_ball);   /* PAD-2138 */
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
+    {                                                              /* PAD-2633: the modes running, for its live events */
+        const char *live_on[32];
+        int n_live = 0;
+        for (int i = 0; i < PM.n && n_live < 32; i++) if (PM.m[i].on && !PM.m[i].carried) live_on[n_live++] = PM.m[i].name;
+        feed_modes(live_on, n_live);
+    }
     pbn_tick();                                                    /* PAD-2467 */
     pbc_tick(g, up, bu);                                           /* PAD-2580 */
     pbp_tick(g);                                                  /* PAD-2466 */
@@ -3897,6 +3935,10 @@ static void pa_down(const char *why, double now)
 static void pa_up(int i, double now)
 {
     struct pa_item *it = &PA.it[i];
+    if (i >= PA.n) {                                              /* PAD-2629: the week's card, as it is now */
+        it->kind = 2; it->ms = 8000; it->nlines = PM.sh->wk_lines[i - PA.n];
+        memcpy(it->text, PM.sh->wk_line[i - PA.n], sizeof PM.sh->wk_line[0]);
+    }
     PA.cur = i; PA.bad = PA.clip_over = 0; PA.seq++;
     PA.until = now + (it->ms > 0 ? it->ms : 600000) / 1000.0;     /* a clip with no seconds: its end, at most 10 min */
     if (it->ms > 0) say("modes: attract item %d up: %s, %d s", i + 1, pa_what(i), it->ms / 1000);
@@ -3906,7 +3948,8 @@ static void pa_up(int i, double now)
 /* each frame: the round's next step -> 1 an item is up */
 static int pa_frame(void)
 {
-    if (!PA.n) return 0;
+    int all = PA.n + PM.sh->wk_n;                                 /* PAD-2629 */
+    if (!all && PA.cur < 0) return 0;
     double now = now_s();
     int ok = PM.sh->att_ok, pressed = PM.sh->att_press != PA.press_seen;
     PA.press_seen = PM.sh->att_press;
@@ -3921,13 +3964,13 @@ static int pa_frame(void)
         if (!why) return 1;
         int nx = PA.cur + 1;
         pa_down(why, now);
-        if (nx < PA.n) { pa_up(nx, now); return 1; }
+        if (nx < all) { pa_up(nx, now); return 1; }
         say("modes: attract items: the round is over; the next in %d s", PA.every);
         return 0;
     }
     if (pressed) PA.next_at = now + PA.every;
     if (!ok || now < PA.next_at || PM.sh->co_on || PM.sh->ch_a) return 0;   /* PAD-2137: co-op's result and records first; PAD-2466: a photo */
-    say("modes: attract items: a round of %d", PA.n);
+    say("modes: attract items: a round of %d", all);
     pa_up(0, now);
     return 1;
 }

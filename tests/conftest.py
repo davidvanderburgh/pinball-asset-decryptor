@@ -574,6 +574,40 @@ def _isolate_title_cache_session(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_bar_ever_goes_back(monkeypatch):
+    """PAD-2610: whatever pipeline a test runs, on whatever maker's sample, its bar only moves forward.  Watches the
+    progress callback of every planned run and fails the test when it was told to go back."""
+    from pinball_decryptor.core import progress_plan
+    from tests._bar import Bar
+    stock = progress_plan.PlannedRun._raw_callbacks
+    bars = []
+
+    def watched(self):
+        if self._plan_raw is None:
+            runs = [Bar()]
+            bars.append((type(self).__name__, runs))
+            phase, progress, done = stock(self)
+
+            def _progress(cur, total=0, *rest):
+                runs[-1].progress(cur, total, *rest[:1])
+                return progress(cur, total, *rest)
+
+            def _done(*a, **k):
+                try:
+                    return done(*a, **k)
+                finally:
+                    if not self.PLAN_ENDS_LATE:
+                        runs.append(Bar())      # run again, it starts from the left again
+            self._plan_raw = (phase, progress and _progress, _done)
+        return self._plan_raw
+    monkeypatch.setattr(progress_plan.PlannedRun, "_raw_callbacks", watched)
+    yield
+    for name, runs in bars:
+        for bar in runs:
+            bar.check(name)
+
+
+@pytest.fixture(autouse=True)
 def _log_lines_written_at_once():
     """PLAN-progress-bar.md PR 4: an app built in a test starts the log's writer thread (core/session_log.start_writer);
     stopped after each test, so the next one's lines reach the files at once, as a test reading them expects."""

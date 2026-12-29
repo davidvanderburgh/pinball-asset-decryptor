@@ -33,6 +33,7 @@ class GodotScenes:
         self.scene = None
         self.sel = ""
         self.undo = {}                 # (project, rel) -> [text, ...]
+        self.mark = {"seq": 0, "keys": []}
         self.cache = {}
         self.renders = 0
         self.error = ""
@@ -59,6 +60,7 @@ class GodotScenes:
             "origin": list(self._origin) if s else [0, 0],
             "size": list(self._size) if s else [0, 0],
             "screen": list(s.viewport) if s else [0, 0],
+            "undo_mark": self.mark,
             "undo": len(self.undo.get((self.project, s.rel), ())) if s else 0,
             "changed": bool(s and G.original_text(self.project, s.rel) not in (None, s.text)),
             "error": self.error,
@@ -265,9 +267,12 @@ class GodotScenes:
         stack = self.undo.get((self.project, s.rel)) if s else None
         if not stack:
             return False
+        was = {n.path: s.info(n) for n in s.nodes}
         s.text = stack.pop()
         s._parse()
         s.save()
+        self.mark = {"seq": self.mark["seq"] + 1,          # PAD-2618: the items it changed, for the page to show
+                     "keys": [n.path for n in s.nodes if was.get(n.path) != s.info(n)]}
         self._after_change()
         return True
 

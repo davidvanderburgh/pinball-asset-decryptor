@@ -172,6 +172,40 @@ def wanted(rec):
     return rec["on"] and bool(rec["lights"])
 
 
+class RoomRun:
+    """PAD-2616: what a game played in an emulator has said of its moments so far, for the app's drawn room:
+    tools/spike2_emu/room_follow.py's lines. *shots* counts the jackpots and tilts, so that two alike are two."""
+
+    def __init__(self):
+        self.known, self.ready, self.playing, self.multiball = "", False, False, False
+        self.shot, self.shots = "", 0
+
+    def state(self):
+        return {"known": self.known, "ready": self.ready, "playing": self.playing, "multiball": self.multiball,
+                "shot": self.shot, "shots": self.shots}
+
+    def hear(self, line):
+        """One line of the follower; whether it changed anything."""
+        before = self.state()
+        when, _sp, what = str(line or "").strip().partition(" ")
+        if when in ("run", "none"):
+            self.known, self.ready = when, False
+            self.playing = self.multiball = False
+        elif when not in ("old", "now"):
+            return False
+        elif what == "ready":
+            self.ready, self.playing, self.multiball = True, False, False
+        elif what == "playing":
+            self.playing = True
+        elif what in ("multiball on", "multiball off"):
+            self.multiball = what.endswith(" on")
+        elif what == "over":
+            self.playing = self.multiball = False
+        elif what in ("jackpot", "tilt") and when == "now":     # one from before the page looked is not shown late
+            self.shot, self.shots = what, self.shots + 1
+        return self.state() != before
+
+
 # ---- the looks, as each kind of light is told them -------------------------------------------------------------------
 def _rgb(color):
     return [int(color[i:i + 2], 16) for i in (1, 3, 5)]

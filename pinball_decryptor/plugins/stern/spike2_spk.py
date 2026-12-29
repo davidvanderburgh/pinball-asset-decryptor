@@ -401,6 +401,11 @@ class Spike2SpkExtractPipeline(BasePipeline):
         from ...core.checksums import generate_checksums
         from ...core.staged_originals import discard as discard_snapshots
 
+        flags = _P._category_flags(self.extract_categories)
+        plan = self.use_plan("stern-spike2-spk-extract", _P.extract_plan_steps(
+            flags, ("package", "Checking the package", 2), ("unpack", "Unpacking the package", 60, (0, 5)),
+            readback=False))
+        plan.step("package")
         self._set_phase(0)  # Detect
         # parity: dispatch, this reads Spike 2's SquashFS .spk; Spike 3's .spk is encrypted and has its own reader
         if not is_spike2_spk(self.input_path):
@@ -421,6 +426,7 @@ class Spike2SpkExtractPipeline(BasePipeline):
                 self._log("Unpacking the package (it needs about %.1f GB of "
                           "temporary space)..." % (_payload_size(self.input_path)
                                                    / 1e9), "info")
+                plan.step("unpack")
                 r = unpack_package(
                     self.input_path, raw,
                     progress=lambda d, t: self._progress(
@@ -446,15 +452,15 @@ class Spike2SpkExtractPipeline(BasePipeline):
                               ", ".join(pkg.game_sections)), "info")
                 _P._require_engine()
                 os.makedirs(self.output_dir, exist_ok=True)
-                flags = _P._category_flags(self.extract_categories)
+                plan.step("detect")
                 n = _P.engine.extract_all(
                     self.input_path, list(pkg.volumes), self.output_dir,
                     log=self._log, progress=self._progress,
                     cancel=lambda: self._cancelled, phase=self._set_phase,
                     open_disk=lambda: _PackageFile(raw),
                     log_line=self._log_line, label=label,
-                    duration_names=self.duration_names,
-                    feed=self.feed, **flags)
+                    duration_names=self.duration_names, step=plan.step,
+                    skip=plan.skip, feed=self.feed, **flags)
             self._check_cancel()
         finally:
             if tmpdir:
@@ -463,6 +469,7 @@ class Spike2SpkExtractPipeline(BasePipeline):
         self._set_phase(5)  # Checksums
         discard_snapshots(self.output_dir)
         self._log("Generating checksums...", "info")
+        plan.step("checksums")
         self._progress(0, 0, "Generating checksums...")
         generate_checksums(self.output_dir, log_cb=self._log,
                            progress_cb=self._progress,

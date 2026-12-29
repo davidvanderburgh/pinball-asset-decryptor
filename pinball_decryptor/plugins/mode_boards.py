@@ -41,8 +41,8 @@ BOARDS_MAX = 4                              # a machine's; the runtimes' BOARDS_
 MODE_MAX = 63
 SECRET = "key"
 PORT = 8091
-#: said where a maker's runtime does not know weeks yet
-WEEKLY_WHY = "A challenge of the week works on Stern Spike 2 games only."
+#: said on a game that cannot have one
+WEEKLY_WHY = "This game cannot have a challenge of the week."
 
 # ---- the fingerprint --------------------------------------------------------------------------------------------------
 #: Stern's form modes (mode_project.ModeSpec): the fields that only change how a mode looks, sounds or is kept
@@ -455,10 +455,10 @@ def week_rows(board, modes):
 
 def matched(settings, modes, weekly=False):
     """``[(board, mode name, why not)]``: which of *modes* each joined board counts. The name is ``""`` with a reason
-    when none does. *weekly*: this maker's runtime knows a challenge of the week."""
+    when none does. *weekly*: this game can have a challenge of the week."""
     out = []
     for b in normal(settings)["boards"]:
-        if b.get("weekly") and not weekly:              # parity: PAD-2604, the other runtimes have no weeks yet
+        if b.get("weekly") and not weekly:              # parity: a game with no network or start menu for it says so
             out.append((b, "", WEEKLY_WHY))
             continue
         if b.get("weekly"):

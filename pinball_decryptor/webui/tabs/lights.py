@@ -952,6 +952,12 @@ class LightsTab(TabService):
         copied, stay = CS.copy_shows(shows, same, [x["name"] for x in self._shows], self._max() - len(self._shows),
                                      label, self._max())
         left += stay
+        lights = self.get("lights") or []
+        if mk or (lights and not CS.has_tiers(lights)):  # PAD-2677: no top and bottom speaker here
+            joined = [s["name"] for s in copied if CS.join_tiers(s)]
+            if joined:
+                self.log("%s: this game has one speaker on each side, so the top speakers' steps play on it and the "
+                         "bottom speakers' were left out: %s." % (self._page(), ", ".join(joined)), "info")
         if mk:
             have = {x["lane"] for x in getattr(self, "_maker_lights", None) or []}
             fit, copied = copied, []
@@ -1210,9 +1216,9 @@ class LightsTab(TabService):
 
     @staticmethod
     def _with_steps(show, steps):
-        """*show* with every list of steps of *steps* in place of its own, a split lane's right side too (PAD-2675)."""
+        """*show* with every list of steps of *steps* in place of its own, a split lane's other sides too (PAD-2675)."""
         from ...plugins.stern import cab_shows as CS
-        out = {k: v for k, v in show.items() if k not in CS.RIGHT.values()}
+        out = {k: v for k, v in show.items() if k not in CS.STEP_KEYS}
         out.update({k: steps[k] for k in (*CS.lanes_of(steps), "loop")})
         return out
 
@@ -1398,7 +1404,7 @@ class LightsTab(TabService):
             recs = {x["name"] for x in self.get("recs") or []}
         try:
             show, notes = CW.read(text, base, int(round(((song or {}).get("seconds") or 0) * 1000)), self._ai_lanes(),
-                                  words, fx, reqs, recs, self._ai_sides())
+                                  words, fx, reqs, recs, self._ai_sides(), CS.has_tiers(self.get("lights") or []))
         except CW.WordsError as e:
             return no(*e.problems)
         if how != "new":

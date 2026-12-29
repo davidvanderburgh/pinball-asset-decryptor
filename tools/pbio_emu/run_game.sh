@@ -59,6 +59,9 @@ DIR=$(tget dir)
 
 bash "$PBIO_TOOLS/killgame.sh" >/dev/null 2>&1
 # a previous run's mounts live in its own namespace; only files are left
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+[ -f "$PBIO_TOOLS/../spike2_emu/rig_room.sh" ] && . "$PBIO_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
+room_clear "$PBIO_RIG"
 rm -rf "$PBIO_RIG"
 mkdir -p "$PBIO_RIG"/{upper,work,root}
 export PBIO_MARK=$PBIO_RIG
@@ -189,6 +192,8 @@ VM_VID=""
 rm -rf "$PBIO_RIG/blk"
 if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$PBIO_RIG/vm"; cp -r "$PADVM_DIR" "$PBIO_RIG/vm"; chmod -R a+rwX "$PBIO_RIG/vm"
+    rm -f "$PBIO_RIG/vm/padvm.log"
+    room_stage "$PBIO_RIG" "$PBIO_RIG/vm" "$PBIO_RIG/vm/padvm.log"
     cp -f "${PADVM_SO:-$PBIO_TOOLS/../padvm/padvm_pbio.so}" "$PBIO_RIG/padvm_pbio.so"
     VM_PIN="LD_PRELOAD=/mnt/log/padvm_pbio.so PADVM_DIR=/mnt/log/vm "
     [ -n "${PAD_CLIP:-}" ] && VM_PIN="${VM_PIN}PAD_TRACE_SCORES=1 "     # the score a video shows

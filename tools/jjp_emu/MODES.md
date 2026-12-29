@@ -142,7 +142,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `start_at` | none | switch(es) (PAD-1971): an earned start waits until the ball next hits one, so the mode starts with the ball there (Kiss the Ring: the scoop, whose eject the held ball keeps). Only the player who earned it: another player up drops it; the end of a ball keeps it waiting |
 | `shots` | `start` | switches that score while it runs |
 | `points` | 1000000 | per scoring shot, through the game's own Mode::score_and_total |
-| `seconds` | 20 | the game's own mode timer |
+| `seconds` | 20 | the game's own mode timer. 0: no clock, the mode runs until the ball ends |
 | `ends_on` | drain | what ends the mode (PAD-2493). `drain`: its clock, or the ball draining. `clock`: its clock only, so it runs on into the same player's next ball. `event <name>`: that game event too, beside its clock and the drain. `ball_start`, `first_ball` and `last_ball` are refused: a mode can't be running when they happen |
 | `complete` | 0 | scoring shots that complete the mode (0 = it runs to time) |
 | `complete_points` | 0 | added on completion |
@@ -2220,6 +2220,15 @@ The runtime keeps each player's best run of the mode in a game and posts them at
 This works with the score feed off. Not posted: a player with a handicap, a Custom Mode Difficulty other than Medium,
 co-op, teams and practice games. The log's lines start with `mode boards:`. pinHeck titles have no network connection,
 so they have no boards.
+
+A board with a different mode each week (PAD-2629) has two more kinds of line after its own:
+
+    weekly <board id>|<the first week>|<how many modes>
+    weekmode <board id>|<its turn, from 0>|<the mode's rules>|<the mode's name>
+
+Only the week's mode starts; the others wait for their week, and leave the start menu. The week begins on Monday, by the
+machine's clock, and never turns in a game. An attract card names the week's leader and last week's winner. The log's
+lines start with `weekly challenge:`.
 
 ## Light shows (PAD-2139)
 

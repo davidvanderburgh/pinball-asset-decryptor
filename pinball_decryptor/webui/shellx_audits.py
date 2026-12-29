@@ -11,6 +11,7 @@ Mixed into the ``shellx`` service beside :class:`.shellx_machines.MachinesMixin`
      "spans": [{"value", "label"}], "can_read": bool, "page": core.machine_audits.build() or None}
 """
 import logging
+import re
 import threading
 
 from .rpc import rpc
@@ -86,7 +87,7 @@ class AuditsMixin:
                 many = len({n["address"] for n, _t in have}) > 1
                 keys = ["%s/%s" % (n["id"], t) for n, t in have]
                 pick = source if source in keys else (keys[0] if keys else "")
-                got = {"sources": [{"value": k, "label": t + (" at " + n["address"] if many else "")}
+                got = {"sources": [{"value": k, "label": machine_audits.label(card[0], t) + (" at " + n["address"] if many else "")}
                                    for k, (n, t) in zip(keys, have)],
                        "source": pick, "can_read": bool(nets), "page": None}
                 if pick:
@@ -153,7 +154,7 @@ class AuditsMixin:
         if not page:
             return False
         path = self.window.ask_save("machine_report", "Save the report",
-                                    initialfile="%s-report-%s.csv" % (page["game"], page["read"][:10]),
+                                    initialfile="%s-report-%s.csv" % (re.sub(r"[^\w.-]+", "_", page["game"]), page["read"][:10]),
                                     filetypes=[("CSV file", "*.csv"), ("All files", "*.*")], defaultextension=".csv")
         if not path:
             return False

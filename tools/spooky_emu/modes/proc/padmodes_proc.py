@@ -1550,6 +1550,8 @@ def join(game, mode_dir=None):
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
     bd = make_boards(mode_dir or MODE_DIR)               # PAD-2293: the mode boards, with a feed or without
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
+    if bd is not None and bd.weeks is not None:
+        at["items"] += bd.weeks.items()                  # PAD-2629: the week's mode, its leader, last week's winner
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
     rl = join_room(getattr(game, "sound", None), mode_dir or MODE_DIR)        # PAD-2529
     if CC.C.on:                                          # PAD-2489: modes or none
@@ -2292,9 +2294,14 @@ def pr_active():
     return PRACTICE["on"] and PRACTICE["en"]
 
 
+def ty_open():
+    """The game types on offer: one whose mode waits for its week (PAD-2629) is not."""
+    return [m for m in TYPES["items"] if not week_hold(m["name"])]
+
+
 def pr_lay_out(modes):
     """The menu's lines: a normal game, the game types (PAD-2367), then practice on each mode, laid out as title.cfg says."""
-    P, title, ty = PRACTICE, PRACTICE["title"], TYPES["items"]
+    P, title, ty = PRACTICE, PRACTICE["title"], ty_open()
     if P["menu"] is None:
         P["menu"] = PracticeMenu((title.get("practice_title") or "").strip() or (gt_text("game_type_title", "GAME TYPE") if ty else "PRACTICE"),
                                  (title.get("practice_normal") or "").strip() or (gt_text("game_type_normal", "NORMAL GAME") if ty else "NORMAL GAME"))
@@ -3816,7 +3823,7 @@ def _page_class(base):
                 qh_tick(self.game, now)                     # PAD-2488
                 if COOP["on"] and not self.open:
                     self.co_tick(now)
-                if PRACTICE["on"] or TYPES["items"]:
+                if PRACTICE["on"] or ty_open():
                     self.pr_tick(now)                       # PAD-2132
                 if TYPES["tables"]:
                     self.st_tick(now)                       # PAD-2367
@@ -3890,7 +3897,7 @@ def _page_class(base):
             rt = _state.get("runtime")
             if rt is None:
                 return
-            if not ((pr_active() or TYPES["items"]) and self.left):
+            if not ((pr_active() or ty_open()) and self.left):
                 if P["open"]:
                     self.pr_close("Practice Mode is Off")
                 return
@@ -3981,7 +3988,7 @@ def _page_class(base):
             text[-1] += "   %d" % PRACTICE["left"]
             try:
                 head = "%s  (%d of %d)" % (menu.heading(), menu.sel + 1, menu.count())
-                if TYPES["items"]:                              # PAD-2367
+                if ty_open():                              # PAD-2367
                     hint = gt_text("game_type_hint", " - ".join(self.PR_HELP_FOLDERS) if menu.folders() else self.GT_HINT)
                     self.pad_show(head, self.pr_name(rt), [], TYPES["look"],
                                   "" if hint.lower() == "none" else "%s   %d" % (hint, PRACTICE["left"]))
@@ -4320,6 +4327,10 @@ def _attract_class(base):
             it = self.items[i]
             if it.get("bad"):
                 return False
+            if "week" in it:                            # PAD-2629
+                it["lines"] = _state["boards"].weeks.card(it["week"])
+                if not it["lines"]:
+                    return False
             try:
                 self.layer = self.make_layer(it)
             except Exception:
@@ -5437,6 +5448,7 @@ def _runtime_class(base):
                     fd.game_end(sc, n)
                 else:
                     fd.tick(sc, n)
+                    fd.modes([m["name"] for m in self.pad_modes if m["running"] and not m["carried"]])     # PAD-2633
                 if what == "ball_start":
                     self.pad_feed_ball_over = False
             except Exception:
@@ -5659,6 +5671,9 @@ def _runtime_class(base):
         def pad_blocked(self, m, busy=True):
             """Why m may not start (or count toward a start) now, or None: start_once, and
             Spike 2's start_max, cooldown and start_needs (PAD-1508)."""
+            hold = week_hold(m["name"]) if PRACTICE["game"] is None else None     # PAD-2629; practice is no board run
+            if hold:
+                return hold
             if m.get("once") == "ball" and m.get("ran_ball"):
                 return "already ran this ball (start_once)"
             if m.get("once") == "game" and m.get("ran_game"):
@@ -8144,6 +8159,7 @@ class Feed(object):
         self.games = self.seq = 0
         self.in_game = False
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 0, 0, 0
+        self.sent, self.running = None, []  # PAD-2633: the players and scores last sent live; the modes said to run
         self.challenge = None
         self.coop = 0                       # PAD-2137: the game's co-op style (1 co-op, 2 teams), set at its start
         self.comp = 0                       # PAD-2131: a competition game, set at its start
@@ -8166,6 +8182,7 @@ class Feed(object):
         self.games += 1
         self.in_game = True
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 1, 0, 0
+        self.running = []
         self.challenge = challenge
         self.coop = 0
         self.comp = 0
@@ -8192,19 +8209,36 @@ class Feed(object):
             self._live("ball_end")
 
     def tick(self, scores, players):
-        """Each tick in a game: the scores, and a live ``score`` event at most twice a second while they change."""
-        if self.in_game and self.read(scores, players) and self.live and time.time() - self.score_at >= self.SCORE_GAP:
+        """Each tick in a game: the scores, and a live ``score`` event at most twice a second while they change. One the
+        gap held back goes out when the gap is over (PAD-2633)."""
+        if not self.in_game:
+            return
+        self.read(scores, players)
+        if self.live and self.sent != (self.players, self.scores) and time.time() - self.score_at >= self.SCORE_GAP:
             self._live("score")
+
+    def modes(self, names):
+        """PAD-2633: the names of our modes running now: a live event for each that started or ended since."""
+        if not self.in_game or not self.live:
+            return
+        for n in [n for n in self.running if n not in names]:
+            self.running.remove(n)
+            self._live("mode_end", n)
+        for n in names:
+            if n not in self.running:
+                self.running.append(n)
+                self._live("mode_start", n)
 
     def game_end(self, scores, players):
         if not self.in_game:
             return
         self.read(scores, players)
+        self.modes([])                                   # PAD-2633: a mode's end goes out before the game's
         self.in_game = False
+        self._live("game_end")
         if PRACTICE["game"] is not None:                 # PAD-2132
             log("score feed: game %d was a practice game - not posted" % self.games)
             return
-        self._live("game_end")
         body = self.report_json()
         self._put(("report", self.games, body))
 
@@ -8265,20 +8299,21 @@ class Feed(object):
         self.counts[name] += int(n)
         return True
 
-    def live_json(self, event):
+    def live_json(self, event, mode=None):
         self.seq += 1
         return ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,"ms":%d,"time":%s,'
-                '"players":%d,"player":%d,"ball":%d,"scores":%s%s}' % (
+                '"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}' % (
                     event, self.seq, _json_str(self.title), self.games, int((time.time() - self.t0) * 1000),
                     self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores(),
-                    self._names()))
+                    self._names(), "" if mode is None else ',"mode":%s,"kind":"card"' % _json_str(mode)))
 
-    def _live(self, event):
+    def _live(self, event, mode=None):
         if not self.live:
             return
         if event == "score":
             self.score_at = time.time()
-        self._put(("live", event, self.live_json(event)))
+        self.sent = (self.players, list(self.scores))
+        self._put(("live", event, self.live_json(event, mode)))
 
     def _put(self, item):
         with self.cv:
@@ -8434,10 +8469,15 @@ def make_feed(mode_dir):
 #   board <http://a.b.c.d[:port][/path]>|<board id>|<the machine's key>|<the mode's rules>|<machine>|<mode>
 # At a game's end each board whose mode was played gets one signed post, apart from the feed's report.  The contract is
 # tools/jjp_emu/mode_board.h's.  The key is never sent and never logged.
+#
+# PAD-2629: a board can be a challenge of the week, modes that take turns, a week each (Weeks, below):
+#   weekly <board id>|<the week it began>|<how many modes take turns>
+#   weekmode <board id>|<which turn, from 0>|<the mode's rules>|<mode>
 BOARDS_MAX, BOARD_POINTS, BOARD_SECONDS = 4, 10 ** 13, 86400
 BOARD_WHY = {403: "the board does not know this machine or its key",
              409: "this copy of the mode has other rules than the board's",
              422: "the run does not count on this board", 429: "too many posts at once"}
+WEEK_MODES, WEEK_FILE = 12, "pad_weekly.txt"
 
 
 def _sha_tables():
@@ -8508,11 +8548,37 @@ def board_line(text):
             "key": bytearray(int(p[2][i:i + 2], 16) for i in range(0, 64, 2)), "rules": str(p[3]), "machine": p[4], "mode": p[5]}
 
 
+def _last_board(boards, text, count):
+    """The fields of a weekly line, whose board has to be the last one kept (one left out takes its lines with it)."""
+    p = _text(text).split("|", count - 1)
+    if not boards or p[0].strip() != boards[-1]["id"]:
+        raise ValueError("its board is not on the line before")
+    return [x.strip() for x in p]
+
+
+def weekly_line(boards, text):
+    p = _last_board(boards, text, 3)
+    if len(p) != 3 or not all(re.match(r"^\d{1,6}$", x) for x in p[1:]) or int(p[1]) < 1 or not 2 <= int(p[2]) <= WEEK_MODES:
+        raise ValueError("the line is not one the app writes")
+    boards[-1].update(first=int(p[1]), n=int(p[2]), week=0, turns={}, mode=u"")       # nothing counts until the week is known
+
+
+def weekmode_line(boards, text):
+    if not boards or not boards[-1].get("n") or _text(text).split("|")[0].strip() != boards[-1]["id"]:
+        raise ValueError("its board is not a weekly one")
+    p = _last_board(boards, text, 4)
+    if (len(p) != 4 or not re.match(r"^\d{1,2}$", p[1]) or int(p[1]) >= boards[-1]["n"]
+            or not re.match(r"^[0-9a-f]{16}$", p[2]) or not p[3]):
+        raise ValueError("the line is not one the app writes")
+    boards[-1]["turns"][int(p[1])] = (p[3], str(p[2]))
+
+
 class Boards(object):
     TRIES, GAP, WAIT = 3, 10.0, 5.0
 
-    def __init__(self, boards, title, port_name):
+    def __init__(self, boards, title, port_name, week_file=None):
         import threading
+        self.mu, self.unsent, self.unsent_at = threading.RLock(), 0, 0.0        # PAD-2629: the week turns under mu
         self.boards, self.title, self.port_name = boards, title, port_name
         self.games, self.in_game, self.said = 0, False, 0
         self.best, self.scores, self.players, self.kind = {}, [0] * 4, 0, 0
@@ -8521,11 +8587,13 @@ class Boards(object):
         th = threading.Thread(target=self._run, name="pad-mode-boards")
         th.daemon = True
         th.start()
+        self.weeks = Weeks(self, week_file) if any(b.get("n") for b in boards) else None
 
     def game_start(self, coop=0, comp=0):
-        self.games += 1
-        self.in_game, self.kind, self.comp = True, coop, comp
-        self.best, self.scores, self.players = {}, [0] * 4, 1
+        with self.mu:
+            self.games += 1
+            self.in_game, self.kind, self.comp = True, coop, comp
+            self.best, self.scores, self.players = {}, [0] * 4, 1
 
     def read(self, scores, players):
         """The highest score seen for each player: a game empties its players as it ends."""
@@ -8561,7 +8629,11 @@ class Boards(object):
         if not self.in_game:
             return
         self.read(scores, players)
-        self.in_game = False
+        with self.mu:
+            self._game_over(practice)
+            self.in_game = False
+
+    def _game_over(self, practice):
         if not self.best or practice:
             return
         if self.kind and self.players >= 2:
@@ -8571,14 +8643,15 @@ class Boards(object):
         run = "".join("%02x" % c for c in bytearray(os.urandom(16)))
         for b in self.boards:
             if b["id"] in self.best:
-                self._put((b, self.games, self.body(b, run)))
+                self._put((dict(b), self.games, self.body(b, run)))
 
     def body(self, b, run):
         t, best = int(time.time()), self.best[b["id"]]
         n = max([self.players] + list(best))
-        return ('{"source":"PAD mode board","v":1,"board":"%s","machine":%s,"rules":"%s","mode":%s,"game":%s,"port":%s,'
+        return ('{"source":"PAD mode board","v":1,"board":"%s","machine":%s,"rules":"%s",%s"mode":%s,"game":%s,"port":%s,'
                 '"game_number":%d,"game_type":"%s","time":%d,"run":"%s","scores":[%s],"results":[%s]}' % (
-                    b["id"], _json_str(b["machine"]), b["rules"], _json_str(b["mode"]), _json_str(self.title),
+                    b["id"], _json_str(b["machine"]), b["rules"], '"week":%d,' % b["week"] if b.get("n") else "",
+                    _json_str(b["mode"]), _json_str(self.title),
                     _json_str(self.port_name), self.games, "competition" if self.comp else "standard",
                     t if t > 1000000000 else 0, run, ",".join(str(int(v)) for v in self.scores[:n]),
                     ",".join('{"player":%d,"points":%d,"won":%s,"seconds":%d}' % (
@@ -8588,6 +8661,7 @@ class Boards(object):
         with self.cv:
             if len(self.queue) < 16:
                 self.queue.append(item)
+                self.unsent, self.unsent_at = self.unsent + 1, _mono()
                 self.cv.notify()
             else:
                 log("mode boards: game %d DROPPED - 16 posts wait already" % item[1])
@@ -8602,6 +8676,8 @@ class Boards(object):
                 self.send(b, number, body)
             except Exception:                               # the next post still goes
                 log("mode boards: %s" % traceback.format_exc())
+            with self.cv:
+                self.unsent, self.unsent_at = self.unsent - 1, _mono()
 
     def send(self, b, number, body):
         """Up to 3 tries: a server that said no is not asked again, one that is not there (or busy) is."""
@@ -8612,6 +8688,8 @@ class Boards(object):
             if 200 <= st < 300:
                 log("mode boards: game %d posted to the board of %s at http://%s:%d (HTTP %d): %s" % (
                     number, name, b["host"], b["port"], st, body))
+                if self.weeks is not None:
+                    self.weeks.posted(b["id"])
                 return
             again = n < self.TRIES and (not st or st >= 500 or st == 429)
             log("mode boards: game %d not taken by the board of %s on try %d of %d - %s (HTTP %d)%s" % (
@@ -8620,6 +8698,226 @@ class Boards(object):
             if not again:
                 return
             time.sleep(self.GAP)
+
+
+def _mono():
+    """Seconds that no setting of the clock moves (Python 2 has no time.monotonic; os.times does it on Linux)."""
+    return time.monotonic() if hasattr(time, "monotonic") else os.times()[4] or time.time()
+
+
+def _wk_words(v, most):
+    """What a card can letter: capitals, digits and the plain signs."""
+    return u"".join(c for c in _text(v) if u" " <= c <= u"~").upper().strip()[:most].strip()
+
+
+def _wk_top(text):
+    """``<week>|<points>|<machine>|<mode>`` as (week, points, who, mode), or None."""
+    p = text.split(u"|", 3)
+    if len(p) != 4 or not re.match(r"^\d{1,6}$", p[0]) or not re.match(r"^\d{1,18}$", p[1]) or int(p[0]) < 1:
+        return None
+    who = _wk_words(p[2], 20)
+    return (int(p[0]), int(p[1]), who, _wk_words(p[3], 39)) if who else None
+
+
+def _wk_name(name):
+    """A mode's name as the weekly lines are matched to it: 39 letters, whatever their case."""
+    return _text(name or "")[:39].upper()
+
+
+class Weeks(object):
+    """PAD-2629: the challenge of the week, as tools/jjp_emu/jjp_week.h has it: which week it is, whose turn that makes it,
+    what the board's server says of it (GET .../board/<id>/week.txt) and the words of the attract card.  The week turns on
+    Monday 00:00 by the machine's own clock, never during a game, while a run is on its way, or under an open start menu.
+    A clock never set, or over a day and a half off, is put right by the server's time (for this alone)."""
+    TOPS, POLL, LOOK, EVERY, RETRY, WAIT, UNSENT, SKEW = 4, 0.5, 2.0, 600.0, 60.0, 6.0, 300.0, 129600
+
+    def __init__(self, bd, path):
+        import threading
+        self.bd, self.mu, self.path = bd, bd.mu, path
+        self.boards = [b for b in bd.boards if b.get("n")]
+        self.tops = dict((b["id"], []) for b in self.boards)
+        self.due = dict((b["id"], _mono()) for b in self.boards)
+        self.week, self.skew, self.skewed, self.wall, self.looked, self.trouble = None, None, False, None, None, False
+        self.kept()
+        log("weekly challenge: on - the leader and last week's winner are shown between games")
+        th = threading.Thread(target=self._run, name="pad-weekly")
+        th.daemon = True
+        th.start()
+
+    # ---- the tops, kept in a file so a machine without its network still shows them
+    def kept(self):
+        if not self.path or not os.path.isfile(self.path):
+            return
+        try:
+            with open(self.path, "rb") as f:
+                for ln in f.read(8192).decode("latin-1").splitlines():
+                    t = self.tops.get(str(ln[:16])) if ln[16:17] == u" " else None
+                    one = _wk_top(ln[17:])
+                    if t is not None and one and len(t) < self.TOPS:
+                        t.append(one)
+        except Exception as e:
+            log("weekly challenge: %s could not be read (%s)" % (self.path, e))
+
+    def keep(self):
+        if not self.path:
+            return
+        try:
+            tmp = self.path + ".new"
+            with open(tmp, "wb") as f:
+                f.write(u"".join(u"%s %d|%d|%s|%s\n" % ((b["id"],) + t) for b in self.boards
+                                 for t in self.tops[b["id"]]).encode("ascii"))
+                f.flush()
+                os.fsync(f.fileno())
+            getattr(os, "replace", os.rename)(tmp, self.path)
+        except Exception:
+            log("weekly challenge: %s could not be written" % self.path)
+
+    def top(self, b, week):
+        return next((t for t in self.tops[b["id"]] if t[0] == week), None)
+
+    # ---- the week
+    def now(self):
+        """The week it is; 0 when nobody knows."""
+        wall, mono = time.time(), _mono()
+        if self.wall is not None:                       # the clock was put forward or back: the server's say is old
+            moved = int(wall - self.wall[0] - (mono - self.wall[1]))
+            if abs(moved) > 3600:
+                log("weekly challenge: the machine's clock moved by %d seconds" % moved)
+                self.skew = None
+                self.due = dict.fromkeys(self.due, mono)
+        self.wall = (wall, mono)
+        is_set = time.localtime(wall).tm_year >= 2024
+        skewed = self.skew is not None and (not is_set or abs(self.skew) > self.SKEW)
+        if skewed != self.skewed:
+            self.skewed = skewed
+            log("weekly challenge: the machine's clock is %d seconds off the server's - the week goes by the server's" % self.skew
+                if skewed else "weekly challenge: the week goes by the machine's clock (%d seconds off the server's)" % (self.skew or 0))
+        if not skewed and not is_set:
+            return 0
+        t = time.localtime(wall + self.skew if skewed else wall)
+        if t.tm_year < 2024:
+            return 0
+        import calendar
+        return (calendar.timegm((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0)) // 86400 + 3) // 7
+
+    def look(self):
+        week = self.now()
+        if week == self.week:
+            return
+        self.week = week
+        if not week:
+            log("weekly challenge: the machine's clock was never set - every mode is offered and none counts until the "
+                "board's server answers")
+        for b in self.boards:
+            b["week"], b["mode"] = week, u""
+            self.bd.best.pop(b["id"], None)
+            self.due[b["id"]] = _mono()
+            if not week:
+                continue
+            turn = (week - b["first"]) % b["n"]
+            if turn in b["turns"]:
+                b["mode"], b["rules"] = b["turns"][turn]
+            log("weekly challenge: week %d has %s (turn %d of %d), its best run goes to http://%s:%d as %s" % (
+                week, _shown(b["mode"]) or "a mode this machine does not have", turn + 1, b["n"], b["host"], b["port"],
+                _shown(b["machine"])))
+            won = self.top(b, week - 1)
+            if won:
+                log("weekly challenge: last week's winner is %s with %d" % (_shown(won[2]), won[1]))
+
+    def hold(self, name):
+        """Why mode *name* may not start now: another mode has the week; None when it may."""
+        name, waits = _wk_name(name), False
+        if not name:
+            return None
+        with self.mu:
+            for b in self.boards:
+                if b["week"]:
+                    if b["mode"] and _wk_name(b["mode"]) == name:
+                        return None
+                    waits = waits or any(_wk_name(m) == name for m, _r in b["turns"].values())
+        return "it waits for its week" if waits else None
+
+    # ---- the board's server
+    def _run(self):
+        while True:
+            try:
+                self.tick()
+            except Exception:
+                log("weekly challenge: %s" % traceback.format_exc())
+            time.sleep(self.POLL)
+
+    def tick(self):
+        bd, now = self.bd, _mono()
+        if bd.in_game:
+            return
+        if self.looked is None or now - self.looked >= self.LOOK:
+            with bd.cv:
+                wait = bd.unsent > 0 and now - bd.unsent_at < self.UNSENT
+            if not wait and not PRACTICE["open"]:
+                with self.mu:
+                    if not bd.in_game:
+                        self.looked = now
+                        self.look()
+        b = next((b for b in self.boards if now >= self.due[b["id"]]), None)
+        if b is not None:
+            self.ask(b)
+
+    def ask(self, b):
+        st, _why, got = http_ask(b["host"], b["port"], "GET", "%sboard/%s/week.txt" % (
+            b["path"][:b["path"].rindex("/") + 1], b["id"]), b"", self.WAIT, most=2000)
+        why = ("it does not keep this board" if st == 404 else "it did not answer" if not st else "it refused" if st != 200
+               else "half an answer" if not got else None)
+        when, tops = 0, []
+        if why is None:
+            lines = got.decode("latin-1").splitlines()
+            m = re.match(r"^PADWEEK1 \d{1,6}\|(\d{1,10})$", lines[0]) if lines else None
+            when = int(m.group(1)) if m else 0
+            if not 0 < when <= 0x7fffffff:
+                why = "the answer is no week's scores"
+            tops = [t for t in (_wk_top(ln[4:]) for ln in lines[1:] if ln.startswith(u"top ")) if t][:self.TOPS]
+        with self.mu:
+            if why:
+                self.due[b["id"]] = _mono() + self.RETRY
+                if not self.trouble:
+                    log("weekly challenge: http://%s:%d gave no scores - %s" % (b["host"], b["port"], why))
+                self.trouble = True
+                return
+            self.trouble, self.due[b["id"]], self.skew = False, _mono() + self.EVERY, when - int(time.time())
+            if tops != self.tops[b["id"]]:
+                self.tops[b["id"]] = tops
+                for t in tops:
+                    log("weekly challenge: week %d's best is %s with %d, %s" % (t[0], _shown(t[2]), t[1], _shown(t[3])))
+                self.keep()
+
+    def posted(self, bid):
+        """A run of ours is on the board: its leader may be another now."""
+        with self.mu:
+            if bid in self.due:
+                self.due[bid] = _mono()
+
+    # ---- the attract card
+    def items(self):
+        """An attract item a weekly board (load_attract's text kind); its words are made as it comes up."""
+        return [{"kind": 2, "file": "", "lines": [], "secs": 8.0, "week": b} for b in self.boards]
+
+    def card(self, b):
+        """This week's mode and its leader, then last week's winner; [] while the week is not known."""
+        with self.mu:
+            if not self.week:
+                return []
+            t, won = self.top(b, self.week), self.top(b, self.week - 1)
+            mode, out = b["mode"] or (t[3] if t else u""), []
+            if mode:
+                out = [u"THIS WEEK: " + _wk_words(mode, 39), u"%s  %s" % (t[2], commas(t[1])) if t else u"NO SCORE YET"]
+            if won:
+                out += [u"LAST WEEK'S WINNER", u"%s  %s" % (won[2], commas(won[1]))]
+            return [str(x) for x in out]
+
+
+def week_hold(name):
+    """Why mode *name* may not start: it takes turns on a weekly board and it is another mode's week; None when it may."""
+    w = getattr(_state.get("boards"), "weeks", None)
+    return w.hold(name) if w is not None else None
 
 
 def _shown(name):
@@ -8646,12 +8944,21 @@ def make_boards(mode_dir):
                 boards.append(board_line(ln[6:]))
             except ValueError as e:
                 log("mode boards: a board line was left out - %s" % e)
+        elif ln.startswith(("weekly ", "weekmode ")):
+            word, _sp, rest = ln.partition(" ")
+            try:
+                (weekly_line if word == "weekly" else weekmode_line)(boards, rest)
+            except ValueError as e:
+                log("mode boards: a %s line was left out - %s" % (word, e))
     if not boards:
         return None
     for b in boards:
+        if b.get("n"):
+            continue                                    # PAD-2629: said when its week is known
         log('mode boards: runs of "%s" are posted to http://%s:%d as "%s"' % (
             _shown(b["mode"]), b["host"], b["port"], _shown(b["machine"])))
-    _state["boards"] = Boards(boards, title or "Spooky game", port_name)
+    _state["boards"] = Boards(boards, title or "Spooky game", port_name, os.path.join(
+        os.path.dirname(LEVELS["path"] or settings_path(mode_dir)), WEEK_FILE))
     return _state["boards"]
 
 

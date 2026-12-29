@@ -61,6 +61,7 @@ public static class PadLevels { public static int CpGame; }
 public static class Practice { public static object Game; }
 public static class Coop { public static int Game; public static bool CountNameOk(string s) { return true; } }
 public static class Glue { public static int P; public static bool HasPlayers() { return true; } public static int Player() { return P; }
+  public static int NumPlayers() { return P + 1; }
   public static long PlayerScore() { return 100 * (P + 1); } public static AudioSource VoiceChannel() { return null; } }
 public static class Program {
   static void Wait(int ms) { for (int t = 0; t < ms; t += 10) { Feed.On.Poll(); PlayerNames.On.Tick(); System.Threading.Thread.Sleep(10); } }

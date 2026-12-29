@@ -295,6 +295,16 @@ elif [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/pad_modes.gd" ]; th
     chmod a+r "$UPTEST/override.cfg"
     echo "run_game.sh: Try it: $SPK_PAD_OVERLAY as uptest/pad, override.cfg loads pad_modes.gd"
 fi
+# PAD-2616: the app's drawn room follows a run that has PAD's code (Try it's, or an update's own)
+[ -f "$SPK_TOOLS/../spike2_emu/rig_room.sh" ] && . "$SPK_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }
+room_clear "$SPK_RIG"
+if [ -f "$UPTEST/pad/padunity.so" ]; then
+    room_stage "$SPK_RIG" "$UPTEST/pad/modes" "$SPK_RIG/logs/padunity.log"
+elif [ -f "$UPTEST/pad/pad_modes.gd" ]; then
+    # staged only with a scorefeed.cfg (mkspkmodes.py)
+    [ -f "$UPTEST/pad/pad_lights.gd" ] || install -m 644 "$SPK_TOOLS/modes/godot/pad_lights.gd" "$UPTEST/pad/pad_lights.gd"
+    room_stage "$SPK_RIG" "$UPTEST/pad/modes" "$SPK_RIG/tmp/pad_modes.log"
+fi
 . "$SPK_TOOLS/../replay/clock.sh"
 [ "$ENGINE" = godot ] && replay_steps "$UPTEST/override.cfg"
 [ -f "$UPTEST/override.cfg" ] && grep -q 'pad_modes.gd' "$UPTEST/override.cfg"     && echo "run_game.sh: override.cfg adds PAD's mode runtime (pad/pad_modes.gd)"

@@ -57,14 +57,14 @@ The last row is how much of what could apply each platform has.
 | Build for a bigger SD card | · | · | · |  | · | · | · | · | · | · |  | ✓ | ✓ |  | · | · | · | · |
 | Overnight updates | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Plays and coins report |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Plays and coins report | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · | · |
 | Remote buttons | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Challenge of the week |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Challenge of the week | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Shots light up on the playfield | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Room lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Room on the card checked before a build starts | · |  | · |  | · |  |  | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
@@ -76,7 +76,7 @@ The last row is how much of what could apply each platform has.
 | Player names | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Champion photos | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | League night | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| TV and stream pages | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
+| TV and stream pages | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Twitch chat votes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Music modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | A light show for each song you added | · | ✓ | · |  | · | · | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
@@ -84,7 +84,7 @@ The last row is how much of what could apply each platform has.
 | Place a mode's screen where you want it | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Save and load modes as a file | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Copy a mode to another game | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Write a mode from a sentence |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
+| Write a mode from a sentence | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Practice mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Inactivity pauses timers | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | · | · | · |
@@ -196,7 +196,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 89% | 88% | 33% | 72% | 21% | 89% | 90% | 59% | 90% | 21% | 89% | 96% | 100% | 65% | 97% | 21% | 77% | 40% |
+| **Share of what applies** | 91% | 90% | 33% | 73% | 21% | 91% | 92% | 61% | 92% | 21% | 91% | 98% | 100% | 66% | 97% | 21% | 77% | 40% |
 
 Why a cell is · (can't apply there):
 
@@ -220,6 +220,9 @@ Why a cell is · (can't apply there):
 - **Emulator save states** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so a running game can't be frozen (PAD-2523).
 - **Emulator starts without a boot after an edit** (JJP): the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626).
 - **Rewind in the emulator** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be kept (PAD-2547).
+- **Plays and coins report** (CGC): the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628).
+- **Plays and coins report** (Spike 1): the machine has no network, so its counts can't be read over remote access (PAD-2628).
+- **Plays and coins report** (Pedretti): the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628).
 - **Remote buttons** (Pedretti): their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a press to the game (PAD-2373).
 - **Co-op awards** (CGC, Pedretti, Spike 1): their games keep the screen once a game is over, so nothing can show the awards (PAD-2496).
 - **Co-op characters** (CGC, Pedretti, Spike 1): our code there has no list on the screen for a player to pick from (PAD-2496).
@@ -229,6 +232,7 @@ Why a cell is · (can't apply there):
 - **Flash** (AP, BoF, DP, Pedretti, PB): these games update from a USB stick, so there is no card to flash (PAD-2504).
 - **Test a card before flashing it** (AP, BoF, DP, Pedretti, PB): these games update from a USB stick that keeps its other files, so nothing is erased and there is no card to test (PAD-2605).
 - **Direct card access** (Spooky): Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update from a USB stick (PAD-2504).
+- **TV and stream pages** (Pedretti): their games have no Score feed, and that is where the pages get the scores (PAD-2633).
 - **Twitch chat votes** (Pedretti): their games have no Score feed, and that is what asks PAD for the vote (PAD-2580).
 - **Twitch chat votes** (Spike 1): the machine has no network: its scores leave once, when the game ends, over a USB serial line that only sends, so no vote can reach the game (PAD-2580).
 - **Machine health** (Pedretti): PAD has no remote access to these machines, so nothing can follow a game on one.

@@ -9066,7 +9066,19 @@ class App:
             try:
                 if staged_update_ok(dest, installer):
                     reused = True
-                else:
+                elif (installer.get("kind") in ("appimage", "macos-dmg")
+                        and installer.get("delta")):
+                    # PAD-2652: the same on a Mac and Linux
+                    ok, staged, note = self._make_update_from_changes(
+                        bg, _post)
+                    if ok:
+                        _post(self._background_update_ready, bg, False,
+                              staged, None, note)
+                        return
+                    if bg["cancel"].is_set():
+                        return
+                    _post(self._background_update_downloading, bg, note)
+                if not reused:
                     download_installer(
                         installer["url"], dest,
                         expected_sha256=installer.get("sha256"),
@@ -9240,6 +9252,68 @@ class App:
             time.time() - started)
         return stage_dir, note
 
+    def _make_update_from_changes(self, bg, post):
+        """Worker thread (PAD-2652): make *bg*'s version from the copy that
+        is running plus the parts that changed.  Linux: the new AppImage,
+        where the whole download would have put it.  Mac: the new app beside
+        this one, ready for the swap.  Returns ``(True, staged app or None,
+        what it took)`` or ``(False, None, why not)``; the caller then
+        downloads it whole."""
+        from . import __version__
+        from .core import update_delta_bundle as udb
+        from .core import updater
+        version, installer = bg["version"], bg["installer"]
+        cancel = bg["cancel"].is_set
+        whole = int(installer.get("size") or 0)
+        started = time.time()
+        last = [-5]
+
+        def _progress(done, total):
+            pct = min(100, int(done * 100 / total)) if total else 0
+            if pct >= last[0] + 5:         # the banner redraws every 5 %
+                last[0] = pct
+                post(self._background_update_progress, bg, pct)
+        try:
+            if installer["kind"] == "appimage":
+                current = os.environ.get("APPIMAGE")
+                if not current:
+                    return False, None, "this copy is not an AppImage"
+                new, old, lists = udb.fetch_lists(
+                    installer, version, __version__, udb.APPIMAGE)
+                staged = None
+                took = udb.build_appimage(
+                    new, old, current, installer["url"], bg["path"],
+                    sha256=installer.get("sha256"), cancel_cb=cancel,
+                    progress_cb=_progress)
+            else:
+                bundle = updater.macos_app_bundle()
+                if not bundle:
+                    return False, None, "this copy is not an installed app"
+                parent = os.path.dirname(bundle)
+                if not os.access(parent, os.W_OK):
+                    return False, None, "%s is not writable by you" % parent
+                new, old, lists = udb.fetch_lists(
+                    installer, version, __version__, udb.APP)
+                staged = updater.macos_staged_path(bundle)
+                took = udb.build_app(new, old, bundle, staged,
+                                     whole_size=whole, cancel_cb=cancel,
+                                     progress_cb=_progress)
+                err = updater.macos_signature_error(staged, bundle)
+                if err:
+                    shutil.rmtree(staged, ignore_errors=True)
+                    return False, None, "its signature is not valid: " + err
+        except InterruptedError:
+            raise
+        except udb.DeltaUnavailable as e:
+            return False, None, str(e)
+        except Exception as e:                              # noqa: BLE001
+            return False, None, f"{type(e).__name__}: {e}"
+        note = "%.1f MB fetched%s, ready in %.0f s" % (
+            (took["fetched_bytes"] + lists) / 1e6,
+            " instead of %.0f MB" % (whole / 1e6) if whole else "",
+            time.time() - started)
+        return True, staged, note
+
     def _background_update_downloading(self, bg, why):
         """The changed-files route gave up (PAD-1519), possibly after its
         banner had moved on to Installing: say why, and show the installer's
@@ -9247,9 +9321,11 @@ class App:
         if getattr(self, "_bg_update", None) is not bg:
             return
         bg["stage"], bg["pct"] = "downloading", None
+        what = ("its installer" if bg["how"] == "windows"
+                else "the whole app")
         self.window.append_log(
             f"v{bg['version']} can't be made from the changed files alone "
-            f"({why}) - downloading its installer instead.", "info")
+            f"({why}) - downloading {what} instead.", "info")
         self._show_background_update(bg)
 
     def _background_update_installing(self, bg):

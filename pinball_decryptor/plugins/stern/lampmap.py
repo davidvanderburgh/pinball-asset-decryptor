@@ -398,6 +398,12 @@ _SPEAKER3 = re.compile(r"^SPEAKER ([LR]) (\d+)$")
 CAB_BLADE_X = {"L": 12, "R": 288}
 CAB_BLADE_TOP, CAB_BLADE_BOTTOM = 140, 600
 CAB_RING = {"": (150, 70, 50), "L": (95, 70, 42), "R": (205, 70, 42)}
+#: PAD-2677: a Spike 3 speaker panel has two speakers a side, a small one over a big one, each with its own ring: `SPEAKER
+#: L 1..12` round the bottom one and 13..20 round the top one (Stern's own LED test places them so on every title), both
+#: numbered counterclockwise from nine o'clock. (tier, side) -> (x, y, r); all above y 140, as the runtime wants them
+CAB_TIER_RING = {("T", "L"): (95, 32, 19), ("B", "L"): (95, 95, 30), ("T", "R"): (205, 32, 19), ("B", "R"): (205, 95, 30)}
+#: a ring's (first number, lights, the number at its top)
+CAB_TIER_N = {"B": (1, 12, 10), "T": (13, 8, 19)}
 #: PAD-1328: a Spike 3 cabinet's two strips a side: the inner one (UPPER + LOWER) and the outer one, each its own
 #: run along the side (x: the runtime reads a light's side off it, < 150 left); numbered from the TOP down (UPPER holds
 #: the first numbers), where the Spike 2 blades are numbered bottom up
@@ -422,6 +428,27 @@ def cabinet_role(name):
     if m:
         return "speaker", m.group(1), int(m.group(2))
     return None
+
+
+def speaker_tier(name):
+    """PAD-2677: "T" / "B" for a light round a Spike 3 cabinet's top / bottom speaker, "" for any other light."""
+    m = _SPEAKER3.match(name or "")
+    return next((t for t, (n0, n, _top) in CAB_TIER_N.items() if n0 <= int(m.group(2)) < n0 + n), "") if m else ""
+
+
+def tier_place(name):
+    """PAD-2677: a tiered speaker light's place on its ring, clockwise from the top (0 the top light), None for others."""
+    tier = speaker_tier(name)
+    if not tier:
+        return None
+    _n0, n, top = CAB_TIER_N[tier]
+    return (top - int(_SPEAKER3.match(name).group(2))) % n
+
+
+def tier_u(name):
+    """PAD-2677: :func:`tier_place` as the place along its ring the patterns run over (0..999), None for others."""
+    i = tier_place(name)
+    return None if i is None else int((i + 0.5) * 1000 / CAB_TIER_N[speaker_tier(name)][1])
 
 
 def cabinet_strip(name):
@@ -561,10 +588,16 @@ def place_cabinet(out):
             c["side"] = "L" if i < (len(speakers) + 1) // 2 else "R"
     for c in out:
         c.setdefault("strip", cabinet_strip(c["name"]) if c["role"] == "blade" else "")
+        c["tier"] = speaker_tier(c["name"]) if c["role"] == "speaker" else ""
+        if c["tier"]:                                   # PAD-2677: one of a side's two rings
+            cx, cy, r = CAB_TIER_RING[(c["tier"], c["side"])]
+            a = 2 * math.pi * tier_place(c["name"]) / CAB_TIER_N[c["tier"]][1]
+            c["u"], c["x"], c["y"] = tier_u(c["name"]), round(cx + r * math.sin(a)), round(cy - r * math.cos(a))
     for role in ("blade", "speaker"):
         for side in ("", "L", "R"):
           for strip in ("", "IN", "OUT"):
-            row = sorted((c for c in out if c["role"] == role and c["side"] == side and c["strip"] == strip),
+            row = sorted((c for c in out if c["role"] == role and c["side"] == side and c["strip"] == strip
+                          and not c["tier"]),
                          key=lambda c: c["n"])
             if strip:                                   # PAD-1328: a Spike 3 strip is numbered from the top down
                 row.reverse()
@@ -586,7 +619,8 @@ def cabinet_line(c):
     return "cablamp %-12s %-3d %s  # %sat %d,%d, %s" % (
         ",".join(map(str, c["lights"])), c["u"], c["name"], where, c["x"], c["y"],
         ("%s %s" % (c["role"], c["side"]) if c["side"] else c["role"]) + (" %s" % c["strip"].lower()
-                                                                           if c.get("strip") else ""))
+                                                                           if c.get("strip") else "")
+        + {"T": " top", "B": " bottom"}.get(c.get("tier"), ""))
 
 
 def cabinet_lines(elf, t=None, cab=None):

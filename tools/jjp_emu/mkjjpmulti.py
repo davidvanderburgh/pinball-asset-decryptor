@@ -127,6 +127,10 @@ for every refusal (exit 2), `verify: PASS|FAIL`, `inspect --json` one object.
                                  restored from Y's own sda3 pieces - a new custom code in
                                  slot B without a reinstall; the same-version gate holds
                                  against the OTHER root on the disk (one settings partition)
+  mkjjpmulti.py extract --iso MULTI.iso --out-dir DIR [--image N ...] [--media-out DIR]
+        the games back out as install ISOs of their own (PAD-2698), for a multi-boot ISO
+        whose own ISOs are gone: image 1's pieces under root A's names byte for byte,
+        image 0's root with the menu taken out, everything else as image 0's ISO had it
   mkjjpmulti.py selftest DIR
         two synthetic JJP ISOs (root: mke2fs -d, partclone, mksquashfs, xorriso) ->
         build -> verify -> inspect -> inject -> the mismatch refusal -> install onto a
@@ -1369,7 +1373,7 @@ def stage_into_root(raw, selector_dir, conf_text, media, sidecars, meter=None):
 
 
 def unstage_root(raw):
-    """The menu taken back out (the selftest's check that strip_hook and the layout agree)."""
+    """The menu taken back out: what `extract` gives back is the root the game's own ISO had."""
     with LoopRW(raw) as mnt:
         for p in (mnt + PADSELECT_DIR,):
             if os.path.isdir(p):
@@ -1812,13 +1816,13 @@ def room_shortfalls(needs, replaced=(), host=None):
     return out
 
 
-def room_message(kind, need, free, drive, host=None, what="build this multi-boot ISO"):
-    """One plain refusal for a :func:`room_shortfalls` row."""
+def room_message(kind, need, free, drive, host=None, what="build this multi-boot ISO", saved="the multi-boot ISO"):
+    """One plain refusal for a :func:`room_shortfalls` row: *saved* is what goes in the output folder."""
     short = _gb1(need - free, round_up=True)
     if kind == "out":
-        return ("There isn't enough free space to save the multi-boot ISO. It needs about %s in %s, and "
+        return ("There isn't enough free space to save %s. It needs about %s in %s, and "
                 "that drive has %s free. Free up at least %s on that drive, then try again."
-                % (_gb1(need), shown_path(drive["dir"]), _gb1(free), short))
+                % (saved, _gb1(need), shown_path(drive["dir"]), _gb1(free), short))
     if kind == "host":
         iso_too = any(not g["linux"] for g in drive.get("shares", []))
         return ("There isn't enough free space to %s. %s keeps its work files on %s, and %s about %s "
@@ -1862,7 +1866,8 @@ def _stale_caches(cache_dir, keep, dev):
     return [p for _t, p in sorted(rows)]
 
 
-def ensure_room(needs, replaced=(), cache_dir=None, keep=(), what="build this multi-boot ISO"):
+def ensure_room(needs, replaced=(), cache_dir=None, keep=(), what="build this multi-boot ISO",
+                saved="the multi-boot ISO"):
     """Refuse a run that cannot fit, before it writes a byte (see :data:`ROOT_USED_RATIO`).
 
     Short on the Linux disk only, and the restored roots of other ISOs would cover it: those
@@ -1898,7 +1903,7 @@ def ensure_room(needs, replaced=(), cache_dir=None, keep=(), what="build this mu
             if not short:
                 return
     kind, need, free, drive = short[0]
-    raise Refused(room_message(kind, need, free, drive, HOST_DISK, what))
+    raise Refused(room_message(kind, need, free, drive, HOST_DISK, what, saved))
 
 
 #: what a write prints when the disk under it filled up; a Linux disk that hit a full drive
@@ -2937,6 +2942,179 @@ def inject_iso(a):
 def update_iso(a):
     """Changed games and the menu, into a finished ISO in place."""
     return change_iso(a, update=True)
+
+
+# ============================================================================= extract
+def recovered_names(iso, conf, build):
+    """The file name each game is written out under: its own ISO's as build.json records it, else its
+    title in the menu; a name both games would share gets the game's index."""
+    stem = re.sub(r"\.iso$", "", os.path.basename(iso), flags=re.I)
+    recs = (build or {}).get("images") or []
+    names = []
+    for i, (_dev, title, _sub) in enumerate(conf["images"]):
+        rec = recs[i] if i < len(recs) and isinstance(recs[i], dict) else {}
+        base = re.split(r"[\\/]", (rec.get("source") or "").rstrip("\\/"))[-1]
+        if not re.search(r"[^.]\.iso$", base, re.I):
+            base = (re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", title or "").strip(" .") or "%s.image%d" % (stem, i)) + ".iso"
+        names.append(base)
+    if len(set(n.lower() for n in names)) < len(names):
+        names = ["%s.image%d%s" % (n[:-4], i, n[-4:]) for i, n in enumerate(names)]
+    return names
+
+
+def free_name(folder, name):
+    """*name* in *folder*, or the first `<stem>.recoveredN.iso` no file has: nothing is ever overwritten."""
+    p, n = os.path.join(folder, name), 1
+    while os.path.exists(p):
+        p = os.path.join(folder, "%s.recovered%d%s" % (name[:-4], n, name[-4:]))
+        n += 1
+    return p
+
+
+def version_info_for(data, rec):
+    """version_info.txt's bytes naming the game *rec* (a build.json row) records; the ISO's own is image 0's."""
+    want = {"Title": rec.get("game_title"), "Name": rec.get("name"), "Version": rec.get("game_version")}
+
+    def line(m):
+        v = want.get(m.group(2).decode("ascii"))
+        return m.group(0) if not v else m.group(1) + v.encode("utf-8")
+    return re.sub(rb"(?m)^([ \t]*(Title|Name|Version)[ \t]*:[ \t]*)[^\r\n]*", line, data)
+
+
+def extract_iso(a):
+    """`extract`: the games of a multi-boot ISO written back out as install ISOs of their own.
+
+    Everything but the two roots is image 0's ISO as it was, with the menu's files taken off and the boot
+    configs pointed back at JJP's installer.  Image 1's root goes back under root A's names byte for byte;
+    image 0's is unpacked, the menu taken out of it and packed again.  Each piece is checked against what
+    the build recorded, and each ISO is read back.  Reads *a.iso*, writes only new files into *a.out_dir*
+    (and *a.media_out*).  Prints `[extract] image N: PATH` / `[extract] media: DIR`, as mkmulticard.py's."""
+    iso, out_dir = os.path.abspath(a.iso), os.path.abspath(mkc.check_library_path(a.out_dir))
+    need_tools("xorriso")
+    with open_multi(iso, readonly=True) as ed:
+        info, _text, conf, build = read_multi(ed)
+        want = sorted(set(a.image)) if a.image else [0, 1]
+        parts = (ROOT_PART, ROOTB_PART)
+        for i in want:
+            if i not in (0, 1):
+                raise Refused("%s holds 2 games; there is no image %d" % (os.path.basename(iso), i))
+            if i in unfinished(build) or not info.pieces.get(parts[i]):
+                raise Refused("game %d isn't whole on this ISO, because its last update was cut short. Update the ISO "
+                              "again to finish it, or recover the other game." % (i + 1))
+        if not info.has_squashfs:
+            raise Refused("%s has no %s - not a Clonezilla live ISO" % (iso, SQUASHFS))
+        if 0 in want:
+            require_root("extract")
+            need_tools("e2fsck", "losetup", "mount", "umount", "debugfs")
+            if not (build or {}).get("root_pieces"):
+                need_tools("partclone.restore")
+        recs = [(im if isinstance(im, dict) else {}) for im in ((build or {}).get("images") or [])[:2]]
+        recs += [{}] * (2 - len(recs))
+        sizes = [info.piece_bytes(p) for p in parts]
+        overhead = info.overhead_bytes()
+        used0 = max(int(recs[0].get("used_bytes") or 0), int(sizes[0] * ROOT_USED_RATIO))
+        work = os.path.abspath(a.workdir) if a.workdir else os.path.join(out_dir, ".mkjjpmulti_extract")
+        needs = [(out_dir, sum(overhead + int(sizes[i] * (1 if i else 1.02)) for i in want) + ROOM_SLACK, False)]
+        if 0 in want:
+            needs.append((work, used0 + int(sizes[0] * 1.02) + ROOM_SLACK, True))
+        ensure_room(needs, replaced=[work], cache_dir=getattr(a, "cache_dir", None), what="recover the games",
+                    saved="the games")
+        names, done = recovered_names(iso, conf, build), []
+        os.makedirs(out_dir, exist_ok=True)
+        os.makedirs(work, exist_ok=True)
+        try:
+            with interruptible():
+                own_mounts()
+                PROGRESS.start(sum(overhead + 3 * sizes[i] + (0 if i else used0 + sizes[0]) for i in want), "read the game")
+                for i in want:
+                    t0, path = time.time(), free_name(out_dir, names[i])
+                    _extract_one(ed, info, build, recs[i], i, path, work, overhead, used0)
+                    say("image %d: %s, %s in %d s" % (i, path, _gb(os.path.getsize(path)), time.time() - t0))
+                    print("[extract] image %d: %s" % (i, path), flush=True)
+                    done.append(path)
+                PROGRESS.finish()
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if a.media_out:
+            top, n = ISO_PAD_DIR + "/media/", 0
+            os.makedirs(a.media_out, exist_ok=True)
+            for p in [ISO_PAD_DIR + "/" + mkc.MEDIA_MANIFEST] + [p for p in ed.files() if p.startswith(top)]:
+                data = ed.read(p)
+                if data is not None:
+                    with open(os.path.join(a.media_out, os.path.basename(p)), "wb") as f:
+                        f.write(data)
+                    n += 1
+            say("media: %d file(s) into %s" % (n, a.media_out))
+            print("[extract] media: %s" % os.path.abspath(a.media_out), flush=True)
+        print("[extract] done: %d image(s)" % len(done), flush=True)
+    return 0
+
+
+def _extract_one(ed, info, build, rec, i, path, work, overhead, used0):
+    """Image *i* of the open multi-boot ISO as the install ISO *path*; half a file is never left behind."""
+    part, half = (ROOTB_PART if i else ROOT_PART), path + ".part"
+    paths = [PARTIMAG + "/" + n for n, _s in info.pieces[part]]
+    size = info.piece_bytes(part)
+    recorded = (build or {}).get("piece_sha256") or {}
+
+    def damaged(shas):
+        bad = [n for n, h in shas.items() if recorded.get(n) not in (None, h)]
+        if bad:
+            raise Refused("this ISO is damaged: %s isn't what was written when it was made. Game %d can't be recovered "
+                          "from it." % (", ".join(sorted(bad)[:3]), i + 1))
+    items = []
+    if i:
+        items = [(PARTIMAG + "/" + ROOT_PIECE + ".gz." + p.rsplit(".", 1)[-1], ed.source(p)) for p in paths]
+    else:
+        PROGRESS.step("read game 1", used0 + size)
+        tally = Tally(PROGRESS)
+        damaged(dict(zip([os.path.basename(p) for p in paths],
+                         isoedit.hash_sources([ed.source(p) for p in paths], tally.part("check")))))
+        raw, chunks = os.path.join(work, "sda3.raw"), os.path.join(work, "chunks")
+        restore_root_a([ed.source(p) for p in paths], (build or {}).get("root_pieces"), raw, tally.part("restore"))
+        unstage_root(raw)
+        ident = root_identity(raw)
+        if ident["padselect_staged"] or ident["rungame_hooked"]:
+            raise Refused("the menu could not be taken out of game 1")
+        if rec.get("game_sha256") and ident["game_sha256"] != rec["game_sha256"]:
+            raise Refused("game 1's program isn't the one this ISO was made with: it can't be recovered")
+        PROGRESS.step("pack game 1", size)
+        _record, names, _new = rootpieces.pack(raw, chunks, ROOT_PIECE + ".gz.",
+                                               progress=_of(Tally(PROGRESS).part("pack", size / float(max(1, used0)))))
+        os.unlink(raw)
+        items = [(PARTIMAG + "/" + n, isoedit.file_source(os.path.join(chunks, n))) for n in names]
+    if os.path.exists(half):
+        os.unlink(half)
+    try:
+        PROGRESS.step("write game %d" % (i + 1), overhead + size)
+        tally = Tally(PROGRESS)
+        xorriso_build(ed.path, half, [p for p in (PAD_INSTALLER, ISO_PAD_DIR)
+                                      if any(f == p or f.startswith(p + "/") for f in ed.files())],
+                      [(PARTIMAG, ROOT_PIECE + ".gz.*"), (PARTIMAG, ROOTB_PIECE + ".gz.*")], [], [],
+                      tally.part("the rest"), overhead)
+        with isoedit.IsoEdit(half) as eo:
+            wrote = eo.put(items, tally.part("game"))
+            if i:
+                damaged({ROOTB_PIECE + p[p.index(ROOT_PIECE) + len(ROOT_PIECE):]: h for p, h in wrote.items()})
+            small = [(p, eo.read(p).replace(OCS_PAD.encode("ascii"), OCS_STOCK.encode("ascii")))
+                     for p in CFG_FILES if eo.exists(p)]
+            if i:
+                small.append((VERSION_INFO, version_info_for(eo.read(VERSION_INFO) or b"", rec)))
+            wrote.update(eo.put([(p, d) for p, d in small if d != eo.read(p)]))
+            eo.commit()
+        with isoedit.IsoEdit(half, readonly=True) as eo:
+            PROGRESS.step("check game %d" % (i + 1), size)
+            read_back(eo, wrote, PROGRESS.sample)
+            got = iso_info(half, ed=eo)
+            got.check_stock_shape("the recovered ISO")
+            if got.pad_dir or eo.exists(PAD_INSTALLER) or got.pieces.get(ROOTB_PART) or \
+                    any(OCS_STOCK not in t for t in got.cfg.values()):
+                raise Refused("the menu could not be taken off the recovered ISO")
+        os.rename(half, path)
+    finally:
+        if os.path.exists(half):
+            os.unlink(half)
+        shutil.rmtree(os.path.join(work, "chunks"), ignore_errors=True)
 
 
 # ============================================================================= media
@@ -4256,6 +4434,102 @@ def _selftest_update(work, multi, base, cache, a0, a1, other, game, expect):
     os.unlink(iso)
 
 
+def _tree_of(mnt):
+    """{path: (mode, uid, gid, content)} of everything in a mounted root but lost+found."""
+    out = {}
+    for d, dirs, files in os.walk(mnt):
+        dirs[:] = [n for n in dirs if n != "lost+found"]
+        for n in dirs + files:
+            p = os.path.join(d, n)
+            st = os.lstat(p)
+            body = os.readlink(p) if os.path.islink(p) else sha256_file(p) if n in files else ""
+            out[os.path.relpath(p, mnt)] = (st.st_mode, st.st_uid, st.st_gid, body)
+    return out
+
+
+def _selftest_extract(work, multi, sources, media_files, expect):
+    """`extract`: both games back out of *multi* as they went in, and what it refuses."""
+    d = os.path.join(work, "recovered")
+    shutil.rmtree(d, ignore_errors=True)
+
+    def run(iso=multi, image=(), out=d, media=None):
+        return extract_iso(argparse.Namespace(iso=iso, out_dir=out, image=list(image), media_out=media, cache_dir=None,
+                                              workdir=os.path.join(work, "wextract")))
+
+    def files(iso):
+        with isoedit.IsoEdit(iso, readonly=True) as ed:
+            return {p: sha256_bytes(ed.read(p)) for p in ed.files() if p != ed.catalog_path()}
+
+    def root_tree(iso):
+        raw = os.path.join(work, "tree.raw")
+        with IsoMount(iso, os.path.join(work, "m")) as m:
+            restore_pieces(piece_paths(m, iso_info(iso, m), ROOT_PART), raw)      # one stream, as JJP's installer
+        with LoopRW(raw, readonly=True) as mnt:
+            tree = _tree_of(mnt)
+        os.unlink(raw)
+        return tree
+    before = sha256_file(multi)
+    run(media=os.path.join(d, "menu-media"))
+    outs = [os.path.join(d, os.path.basename(p)) for p in sources]
+    expect("extract: both games under their own ISOs' names, the menu's media beside them",
+           sorted(os.listdir(d)) == sorted([os.path.basename(p) for p in sources] + ["menu-media"]) and
+           sorted(os.listdir(os.path.join(d, "menu-media"))) == sorted(media_files + [mkc.MEDIA_MANIFEST]), repr(os.listdir(d)))
+    expect("extract: the multi-boot ISO is only read", sha256_file(multi) == before)
+    got, src = files(outs[1]), files(sources[1])
+    root = PARTIMAG + "/" + ROOT_PIECE
+    expect("extract: game 2's pieces are its own ISO's, byte for byte",
+           {p: h for p, h in got.items() if p.startswith(root)} == {p: h for p, h in src.items() if p.startswith(root)})
+    got, src = files(outs[0]), files(sources[0])
+    expect("extract: game 1's ISO is its own outside the game",
+           {p: h for p, h in got.items() if not p.startswith(root)} == {p: h for p, h in src.items() if not p.startswith(root)})
+    expect("extract: game 1's files are its own, one by one", root_tree(outs[0]) == root_tree(sources[0]))
+    expect("extract: the recovered ISOs keep long names for Windows", all(iso_has_joliet(p) for p in outs))
+    run(image=[1])
+    expect("extract: a file already there is kept, the new one gets a name of its own",
+           sorted(n for n in os.listdir(d) if ".recovered" in n) == [os.path.basename(sources[1])[:-4] + ".recovered1.iso"])
+    # a multi-boot ISO with no record of what it was made from; one with an update cut short; a damaged one
+    odd = os.path.join(work, "odd.iso")
+    shutil.copyfile(multi, odd)
+    man_path = ISO_PAD_DIR + "/" + mkc.BUILD_MANIFEST
+
+    def rewrite(change):
+        with isoedit.IsoEdit(odd) as ed:
+            man = json.loads(ed.read(man_path).decode("utf-8"))
+            change(man)
+            ed.put([(man_path, json.dumps(man).encode("utf-8"))])
+            ed.commit()
+
+    def refused(what, image):
+        o = os.path.join(work, "recovered_odd")
+        shutil.rmtree(o, ignore_errors=True)
+        try:
+            run(odd, [image], o)
+            expect("extract: %s is refused" % what, False)
+        except Refused as e:
+            expect("extract: %s is refused and leaves no file" % what, not (os.path.isdir(o) and os.listdir(o)), str(e)[:120])
+    rewrite(lambda m: m.update(updating=[1]))
+    refused("a game an update left unfinished", 1)
+    rewrite(lambda m: (m.pop("updating"), m["piece_sha256"].update({n: "0" * 64 for n in m["piece_sha256"]})))
+    refused("a damaged game 2", 1)
+    refused("a damaged game 1", 0)
+    refused("a game that isn't there", 2)
+    rewrite(lambda m: (m.pop("piece_sha256"), m["images"][1].update(game_version="09.99", source=None)))
+    o = os.path.join(work, "recovered_odd")
+    run(odd, [1], o)
+    expect("extract: no recorded name falls back on the menu's title", os.listdir(o) == ["Custom2.iso"], repr(os.listdir(o)))
+    expect("extract: game 2's own version goes on its ISO", iso_info(os.path.join(o, "Custom2.iso")).game_version == "09.99")
+    with isoedit.IsoEdit(odd) as ed:
+        ed.remove(man_path)
+        ed.commit()
+    shutil.rmtree(o)
+    run(odd, [], o)
+    expect("extract: an ISO with no build.json gives both games back", sorted(os.listdir(o)) == ["Custom2.iso", "Stock2.iso"] and
+           root_tree(os.path.join(o, "Stock2.iso")) == root_tree(sources[0]), repr(os.listdir(o)))
+    shutil.rmtree(o)
+    shutil.rmtree(d)
+    os.unlink(odd)
+
+
 def selftest(root_dir, selector=None):
     require_root("selftest")
     need_tools("partclone.ext4", "partclone.restore", "partclone.vfat", "gunzip", "split", "e2fsck", "losetup", "mount",
@@ -4388,6 +4662,7 @@ def selftest(root_dir, selector=None):
         with open(out, "r+b") as f, mmap.mmap(f.fileno(), 0) as mm:
             mm[at + 2000] ^= 1
     expect("verify PASS with the bytes put back", verify_iso(out, workdir=os.path.join(work, "wverify6")))
+    _selftest_extract(work, out, (iso0, iso1), rep["media_files"], expect)
     _selftest_update(work, out, ns2, cache, (iso0, edata0), (iso1, edata1), iso2, game, expect)
     # the gate
     ns3 = argparse.Namespace(**dict(vars(ns), extra=[iso2], out=os.path.join(work, "multi2.iso"), media_dir=None,
@@ -4650,6 +4925,14 @@ def main(argv=None):
     s.add_argument("--cache-dir", help="where --from's root is restored for its identity (default %s, the rig's)" % CACHE_DIR_DEFAULT)
     s.add_argument("--no-verify", action="store_true", dest="no_verify", help="skip reading the disk back afterwards")
     s.add_argument("--workdir", help="scratch for the ISO mount, the installer and the logs (default: a temp dir)")
+    s = sub.add_parser("extract", help="write the games of a multi-boot ISO back out as install ISOs of their own (root)")
+    s.add_argument("--iso", required=True, help="the multi-boot ISO; it is only read")
+    s.add_argument("--out-dir", required=True, dest="out_dir", help="the folder the install ISOs go into; no file there is overwritten")
+    s.add_argument("--image", type=int, action="append", default=[], metavar="N", help="only image N (0 or 1; repeatable; default both)")
+    s.add_argument("--media-out", dest="media_out", help="also copy the menu's pictures, sounds and media.json into this directory")
+    s.add_argument("--cache-dir")
+    s.add_argument("--workdir", help="scratch directory, on a Linux disk (default: beside the ISOs); needs ~2x image 0's root")
+    s.add_argument("--host-disk", default="", help="as build's")
     s = sub.add_parser("inspect", help="read a multi-boot ISO back (no root)")
     s.add_argument("--iso", required=True)
     s.add_argument("--json", action="store_true", dest="as_json", help="print ONE JSON object")
@@ -4686,6 +4969,8 @@ def main(argv=None):
             return inject_iso(a)
         if a.cmd == "update":
             return update_iso(a)
+        if a.cmd == "extract":
+            return extract_iso(a)
         if a.cmd == "verify":
             return 0 if verify_iso(a.iso, a.primary, a.extra[0] if a.extra else None, a.quick, a.workdir,
                                    a.deep) else 1

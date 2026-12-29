@@ -615,6 +615,10 @@ HELP_CONTENT = {
          "log names each one and the SD card size that would keep them whole.\n\n"
          "> SD card size on the Write tab (Windows and Linux) builds for a bigger "
          "card and gives the games partition more room."),
+        ("Leaving sounds out of the game",
+         "To make room for your own audio (Stern Spike 2), right-click a stock "
+         "sound and pick **Leave out of the game**. The game plays nothing in its "
+         "place, and your project folder keeps the sound."),
         ("How much audio fits", [
             "The limits for longer sounds, music modes and sounds in turn or at random "
             "(Stern Spike 2).",

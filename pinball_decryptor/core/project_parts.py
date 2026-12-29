@@ -359,7 +359,7 @@ def _variants(side, rel):
 #: what a slot of these tabs has besides its file
 _VIDEO_SET = ("video_own_sound_slots", "video_sound_links", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
               "video_sharpen")
-_AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels")
+_AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels", "audio_unused")
 #: the ticks one video or sound has, by the tabs' own words (a file that is the same in both projects can still be
 #: ticked another way)
 _VIDEO_TICKS = (("video_asis_slots", "Always use my file as-is"), ("video_length_slots", "This clip's length"),
@@ -367,7 +367,7 @@ _VIDEO_TICKS = (("video_asis_slots", "Always use my file as-is"), ("video_length
                 (video_sizes.KEEP_KEY, "Keep original size"), ("video_full_frame_slots", "Full frame"),
                 ("video_sharpen", "Sharpen with AI"))
 _AUDIO_TICKS = (("audio_loop", "Loop"), ("audio_keep", "Full"), ("grow_keep_whole", "Keep this song whole"),
-                ("audio_cut_rels", "Cut to the original's length"))
+                ("audio_cut_rels", "Cut to the original's length"), ("audio_unused", "Left out of the game"))
 #: a tick that is more than on or off, in the tabs' words
 _TICK_WORDS = {video_sizes.KEEP_BEST: "its best size", "stock": "match the stock clip", "full": "keep the full length",
                "loop": "loop to the stock clip's length", "stretch": "speed to the stock clip's length"}

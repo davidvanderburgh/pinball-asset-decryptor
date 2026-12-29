@@ -47,7 +47,7 @@ MEDIA_SLOT_KEYS = frozenset({
     "image_color_slots", "video_color_slots", "image_color_profiles", "video_color_profiles",
     "color_locked_switches", "replacement_names"})
 #: sections keyed by a sound's slot: carried through the sounds the transfer matched (an index can hold another sound)
-AUDIO_SLOT_KEYS = frozenset({"grow_keep_whole", "jukebox_music"})
+AUDIO_SLOT_KEYS = frozenset({"grow_keep_whole", "jukebox_music", "audio_unused"})
 #: the themes (plugins/stern/scene_variants): their pictures keyed by slot, the rest whole
 THEMES_KEY = "scene_variants"
 

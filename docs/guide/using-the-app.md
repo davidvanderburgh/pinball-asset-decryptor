@@ -306,6 +306,33 @@ shorter one padded with silence to its length instead.
   names each one. Right-click a song > **Keep this song whole if the bank
   fills up** to fit it first.
 
+### Leaving sounds out of the game (Stern Spike 2)
+
+A game's sound file can be 2,147 MB at most, and some come close to that:
+Dungeons & Dragons LE 1.11 has 5 MB left. Leave out the sounds you don't need
+and your own can have their space.
+
+- Right-click a sound > **Leave out of the game**. Its Replacement column says
+  **Left out of the game**.
+- To leave out many at once, select them first. Shift+click selects a range,
+  Ctrl+click adds one, and Ctrl+A selects every sound the list shows.
+- The top of the page says how many are left out and how many MB that frees.
+- The build takes their audio off the card. The game plays nothing where it
+  asks for one of them.
+- **Show: Left out** lists them. Untick the menu entry to put one back. Your
+  project folder keeps every sound.
+- A sound you gave a replacement plays the replacement.
+- A sound one of your own modes plays stays in the game. The Write tab names
+  the mode and the sound before you build.
+- When two sounds share the same audio, it stays on the card until both are
+  left out.
+- It needs an image build, not a direct SD write.
+- Nothing is left out unless you pick it. **Requests** in the list says how
+  many places in the game ask for a sound, and **None** means no place does.
+
+Spike 3 games have no limit on their sound file, so there is nothing to leave
+out there.
+
 ### Music modes (Stern Spike 2)
 
 One card can carry more than one set of sounds, and the machine's service

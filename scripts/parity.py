@@ -478,6 +478,7 @@ CORE_ROWS = [
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
+    ("Leave a sound out of the game", lambda m: bool(m.audio_unused(None))),     # PAD-2685
     ("A light show for each song you added", _song_shows),      # PAD-2637 Stern, PAD-2639 JJP, Spooky, BoF, PB
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
     ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
@@ -668,6 +669,8 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
               "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Leave a sound out of the game", {"Spike 3"},
+     "its sounds have no size limit to make room under, so there is nothing to gain"),
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
     ("Emulate on a Mac", ROM - {"SAM", "P2K"}, "the app has no Emulate tab for these games, so there is nothing to run"),
     ("Emulate on a Mac", {"JJP"},

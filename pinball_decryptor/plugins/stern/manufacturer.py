@@ -1133,6 +1133,17 @@ class SternManufacturer(Manufacturer):
             return False
         return self._era in self._GROW_ERAS
 
+    def audio_unused(self, assets_dir=None):
+        if os.environ.get("PAD_STERN_AUDIO_GROW") == "0":
+            return False
+        # parity: Spike 3 sounds are plain PCM behind 64-bit offsets, so its sound file has no 2 GB
+        # ceiling to make room under; Spike 1, SAM and Whitestar sound ROMs are not packed this way
+        return self._era == "spike2"
+
+    def audio_unused_info(self, slots):
+        from . import unused_sounds as US
+        return US.freed_bytes([US.wav_bytes(s, c) for _r, s, c in slots]), US.can_mark
+
     def audio_length_note(self):
         # The Audio tab shows this only in the Trim / pad checkbox's tooltip,
         # and hides that checkbox wherever audio_forces_length_match() is
@@ -1531,10 +1542,18 @@ class SternManufacturer(Manufacturer):
     def build_warnings(self, assets_dir):
         # PAD-2206: music-mode and audio-profile files the unticked Service menu rows leave off the card
         from .sound_modes import left_off_notes
+        out = []
         try:
-            return left_off_notes(assets_dir)
+            out += left_off_notes(assets_dir)
         except Exception:                               # noqa: BLE001 - the note just isn't shown
-            return []
+            pass
+        if self.audio_unused(assets_dir):               # PAD-2685: a sound left out that a mode plays
+            from .unused_sounds import conflict_notes
+            try:
+                out += conflict_notes(assets_dir)
+            except Exception:                           # noqa: BLE001 - as above
+                pass
+        return out
 
     def sound_modes_offer(self, assets_dir, rels):
         # PAD-494: the sound bank's sounds, on a title the music modes were

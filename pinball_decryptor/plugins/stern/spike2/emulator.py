@@ -2111,6 +2111,10 @@ class Spike2Emu:
     _NOISE_SF = 0.70
     _NOISE_RMS = 7000.0
 
+    # PAD-2685: a body that holds no audio is noise through its best entry too,
+    # flatter than this and half as loud as the wrong codec's (_NOISE_RMS) at least.
+    _NOISE_BODY_SF = 0.60
+
     # Two of the four probed sub-slots are the SAME codec reached a second way:
     # they decode the same stream, one of them starting a body word earlier.
     # Measured over 200 sounds of Star Wars LE 1.30, their specflat scores differ
@@ -2283,7 +2287,12 @@ class Spike2Emu:
         # codec for them as the least flat noise, the key kept it, and every
         # new sound that landed on scales 12, 29 or 30 failed its bit-exact
         # self-test ("cannot re-encode bit-exact on the chain's parameters").
-        if key in self._weak_slots():
+        # PAD-2685: unless the sound that settled it is noise through every entry
+        # (a sound whose audio was taken out of the card): that says nothing of
+        # the codec, so a sound that is only hard to read probes for itself.
+        # D&D LE 1.11 without 1,500 sounds lost 5 of the other 9,039 to it.
+        noise = self.__dict__.setdefault("_slot_noise", set())
+        if key in self._weak_slots() and key not in noise:
             return self._weak_slots()[key]
         # Pass 2: nothing was clearly audio -- the sound has a quiet/silent
         # intro.  Re-probe longer, reject the loud-noise codec, take lowest sf.
@@ -2298,6 +2307,13 @@ class Spike2Emu:
             pool = survivors if survivors else [(f, sf) for f, sf, _ in scored]
             if pool:
                 best = pick_slot(pool, self._SLOT_TIE)
+        if any(f == best and sf > self._NOISE_BODY_SF and rms > self._NOISE_RMS / 2
+               for f, sf, rms in scored):
+            if key in noise:
+                return self._weak_slots()[key]
+            noise.add(key)
+        else:
+            noise.discard(key)
         self._weak_slots()[key] = best
         return best
 

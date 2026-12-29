@@ -2149,6 +2149,7 @@ def _loose_sound_settings(saved, sm):
     music mode files (*sm*, its :func:`staged_changes.sound_modes_of`)."""
     rels = {r for k in ("audio_levels", "audio_eq") for r, v in (saved.get(k) or {}).items() if v}
     rels.update(r for r in saved.get("jukebox_music") or () if isinstance(r, str))
+    rels.update(r for r in saved.get("audio_unused") or () if isinstance(r, str))
     prof = saved.get(_PROFILES_KEY)
     sets = prof.get("sets") if isinstance(prof, dict) else None
     for s in (sets.values() if isinstance(sets, dict) else ()):

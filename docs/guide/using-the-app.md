@@ -763,15 +763,16 @@ picture and makes everything around it see-through.
 
 It also works on a clip, on the Video tab, when the game's own clip in that
 slot is see-through. Choose your clip as the replacement first, then press
-**Cut out…**. You see one frame, then PAD cuts them all. That takes about
-five seconds a frame, and you can close the window while it works.
+**Cut out…**. You see one frame, then PAD cuts them all. On the
+processor that takes about five seconds a frame. You can close the window while
+it works.
 
-It all happens on your computer, on the processor, and nothing is uploaded.
-The first use downloads the subject finder once (about 225 MB, a little more
-if you have never split a song or used another AI tool). It needs about 6 GB
-of free memory while it works. The subject finder is
-[BiRefNet](https://github.com/ZhengPeng7/BiRefNet) and runs on
-[ONNX Runtime](https://onnxruntime.ai); both have the MIT license.
+- It all happens on your computer, and nothing is uploaded.
+- The first use downloads the subject finder once (about 225 MB, a little more if you have never split a song or used another AI tool).
+- On Windows, a graphics card with 4 GB of memory or more does the work, whoever made it. That adds 25 MB to the download.
+- If the card can't do it, your processor cuts the frames instead. A card that fails is not used for cutting out again.
+- It needs about 6 GB of free memory while it works.
+- The subject finder is [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) and runs on [ONNX Runtime](https://onnxruntime.ai); both have the MIT license.
 
 ### Draft from a movie (a first retheme)
 

@@ -136,23 +136,29 @@ class Pieces:
                 self.runs.append((make(small), ins, piece, None))
                 known.update(piece)
 
+    @staticmethod
+    def do(run, have, keep):
+        """One of :attr:`runs`: takes what it needs from *have* and puts what it gives there.  *keep*: what holds those
+        values, for :meth:`stem_split._Ort.let_go`."""
+        import numpy as np
+        ort, ins, outs, step = run
+        if step is None:
+            got = ort.run([(n, have[n]) for n in ins], outs, keep)
+            have.update((name, a) for (name, _s), a in zip(outs, got))
+            return
+        name, rows, parts = outs[0][0], step.side // step.strips, []
+        for at in range(0, step.side, rows):
+            parts += ort.run([(n, have[n] if n.endswith(b"/Relu_output_0") else have[n][..., at:at + rows, :])
+                              for n in ins], outs, keep)
+        have[name] = np.concatenate(parts, 2)
+
     def infer(self, _name, x, _out, _shape):
         """What the whole model gives for *x*, called as :meth:`stem_split._Ort.infer` is."""
-        import numpy as np
         have, held = {_PICTURE[0]: x}, []
         try:
-            for ort, ins, outs, step in self.runs:
-                keep = []
-                held.append((ort, keep))
-                if step is None:
-                    got = ort.run([(n, have[n]) for n in ins], outs, keep)
-                    have.update((name, a) for (name, _s), a in zip(outs, got))
-                    continue
-                name, rows, parts = outs[0][0], step.side // step.strips, []
-                for at in range(0, step.side, rows):
-                    parts += ort.run([(n, have[n] if n.endswith(b"/Relu_output_0") else have[n][..., at:at + rows, :])
-                                      for n in ins], outs, keep)
-                have[name] = np.concatenate(parts, 2)
+            for run in self.runs:
+                held.append((run[0], []))
+                self.do(run, have, held[-1][1])
             return have[RESULT[0]].copy()
         finally:
             for ort, keep in held:

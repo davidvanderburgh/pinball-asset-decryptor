@@ -482,7 +482,7 @@ decode and re-encode them bit-exact.
 | Replace Audio | Every sound, named by the game's own Sound Test menu where it has one. Longer sounds, music modes, play in turn, attract flipper sounds. |
 | Replace Video | Every clip, at full size on the card. Random clips, the modes that play each clip, its sounds. |
 | Replace Images | Loose pictures, scene textures, font glyphs (one PNG per letter) and the boot screen. A **Fonts** window imports a desktop font into a game font. |
-| Modes | **Let a bot play it** plays a mode made of blocks many times in the emulator. It says how often the mode was finished, the scores it gave and any shot that never counted. |
+| Modes | **Let a bot play it** plays a mode made of blocks many times in the emulator. It says how often the mode was finished, the scores it gave and any shot that never counted. It draws each game on the playfield picture, where the game has one. |
 | Scenes | Draws each scene as the machine does; move, resize, tint, hide or add a picture or a line of text. |
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |

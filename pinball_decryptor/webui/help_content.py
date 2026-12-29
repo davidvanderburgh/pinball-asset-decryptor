@@ -5454,7 +5454,8 @@ PREVIEW_HELP = {
                 "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
-                "many times and says how often it was finished.",
+                "many times and says how often it was finished. On Spike 2 it also draws each game "
+                "on the playfield picture, where the game has one.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "

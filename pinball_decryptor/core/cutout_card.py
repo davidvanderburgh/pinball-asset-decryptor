@@ -224,7 +224,7 @@ def open_model(library, model, folder, number, ready):
     *ready(picture)* makes the model's input of a picture's pixels."""
     pieces = Pieces(stem_card.on_card(library, number), model, folder, library)
     if not stem_card.trusted(NOTE):
-        ort = stem_split._Ort(library, model, stem_split._threads())
+        ort = stem_card.Basic(library, model, stem_split._threads())
         try:
             stem_card.check(*([lambda x, m=m: m.infer(_PICTURE[0], x, *RESULT) for m in (pieces, ort)]
                               + [ready(_picture()), same]))

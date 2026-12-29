@@ -395,6 +395,16 @@ def worth_another_try(e):
 
 
 # ------------------------------------------------------------------ the helper
+class Basic(stem_split._Ort):
+    """A model on the processor with onnxruntime's basic clean-up only.  This
+    library fails to open the subject finder with more ("Cannot parse data from
+    external tensors", onnxruntime 1.23.0)."""
+    AT = dict(stem_split._Ort.AT, level=23)
+
+    def _prepare(self, options):
+        self._call("level", (self.C.c_void_p, self.C.c_int), options, 1)
+
+
 class _Clean(stem_split._Ort):
     """onnxruntime's basic clean-up of a model, saved as the file *to*."""
     AT = dict(stem_split._Ort.AT, level=23, save=11)

@@ -305,3 +305,27 @@ def test_a_frame_that_cannot_be_finished_ends_the_clip_with_its_reason(film, tmp
     with pytest.raises(CutError, match="no more"):
         cutout.cut_clip(film, str(tmp_path), plan, None)
     assert os.listdir(tmp_path / "Cut outs") == [] and time.monotonic() - at < 20
+
+
+def test_the_first_use_check_opens_the_whole_model_with_the_basic_clean_up_only(monkeypatch):
+    """The card's library cannot open this model on the processor with every clean-up on."""
+    seen, asked = [], []
+
+    class Whole(stem_card.Basic):
+        def __init__(self, *a):
+            seen.append(a)
+            self.C = __import__("ctypes")
+            self._call = lambda name, types, options, *more: asked.append((name, more))
+            self._prepare(None)
+
+        def close(self):
+            seen.append("closed")
+
+    monkeypatch.setattr(stem_card, "Basic", Whole)
+    monkeypatch.setattr(stem_card, "on_card", lambda *a: None)
+    monkeypatch.setattr(stem_card, "trusted", lambda *a: False)
+    monkeypatch.setattr(stem_card, "check", lambda *a: seen.append("checked"))
+    monkeypatch.setattr(cutout_card, "Pieces", lambda *a: "pieces")
+    assert cutout_card.open_model("lib", "model", ".", 0, lambda picture: picture) == "pieces"
+    assert seen[0][:2] == ("lib", "model") and seen[1:] == ["checked", "closed"]
+    assert asked == [("level", (1,))]

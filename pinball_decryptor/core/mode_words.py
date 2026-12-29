@@ -178,7 +178,8 @@ _CONCEPTS = {       # what a word in the sentence asks for -> how it is said
               r"|runs out|expires)|when time's up",
     "finish": r"ends? (?:the mode|it|the game mode)|(?:the )?mode (?:ends|is over)|to (?:finish|win|complete it|end)|wins|finish(?:es)? it",
     "no_clock": r"no (?:time limit|timer|clock|time)|untimed|without (?:a |any )?(?:time limit|timer|clock)|unlimited time"
-                r"|until (?:the |my |i |you )?(?:ball )?drains?(?: the ball)?",
+                r"|until (?:the |my |i |you )?(?:ball )?drains?(?: the ball)?"
+                r"|until (?:the |my |this )?ball (?:ends|is over|is lost|is gone)",
     "once": r"once(?: each)?|complet\w+|collect\w*|clear\w*",
     "called": r"(?:call(?:ed)?|named?|titled?)(?: it| the mode)?",
     "lamp": r"flash(?:es|ing)?|blink(?:s|ing)?|light(?:s|ed)? up|glow(?:s|ing)?|colou?r(?:ed|s)?",
@@ -838,6 +839,8 @@ def _check_shots(s, plan, uses, out):
         want = [m.shots[0] for m in named if m.kind == "one" and not (plan["start"].get("said") and m.part in _start_parts(s))]
         if not ordered:
             out.miss("It could not work out whether the shots go in an order.")
+        elif [x for x in w["shots"] if x not in (plan["start"].get("shots") or ())] == want:
+            w["shots"] = want                               # it put the shot that starts the mode first
         elif w["shots"] != want:
             out.miss("It could not work out the order the shots go in.")
     alls = any(r["when"]["on"] == "all" for r in plan["rules"])

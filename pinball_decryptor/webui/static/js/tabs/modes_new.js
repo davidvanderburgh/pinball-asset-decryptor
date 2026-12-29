@@ -191,11 +191,11 @@ function BlocksStep({ s, name, setName, onExample }) {
   return html`<div class="nmw-step">
     <${NameField} id="nmw-blocks-name" name=${name} setName=${setName} />
     <${WordsBox} w=${s.words} name=${name} />
-    <div class="nmw-how">
+    ${(s.words || {}).state === "made" ? null : html`<div class="nmw-how">
       <div class="nmw-how-row"><span class="nmw-num">1</span><span>It starts as a small working mode on this card's shots: a shot starts it, every shot scores.</span></div>
       <div class="nmw-how-row"><span class="nmw-num">2</span><span>Drag blocks from the left into its rules: when something happens, do this.</span></div>
       <div class="nmw-how-row"><span class="nmw-num">3</span><span>Try it builds it in and plays it in the emulator.</span></div>
-    </div>
+    </div>`}
     <${BlocksExamples} s=${s} onExample=${onExample} />
   </div>`;
 }

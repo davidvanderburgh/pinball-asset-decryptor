@@ -226,6 +226,7 @@ def test_the_spooky_page_calls_only_rpcs_the_spooky_tab_has():
     for f in shared:
         names |= set(re.findall(r'\bR\("([a-z_]+)"\)', bodies[f]))
     names.add("new")                      # NewJjpMode, the New mode window
+    names.discard("open_api")             # its link for a C++ mode, a kind only JJP has
     names.add("set")                      # the module's set(): R("set")
     assert {"try", "build", "new", "set", "sound_path"} <= names
     for n in names:

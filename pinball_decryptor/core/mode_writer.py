@@ -293,6 +293,9 @@ def _read_when(text, shots, bad):
         m = re.fullmatch(r"(.+?)\s*#\s*(\d+)", t)
         if m:
             t, when["nth"] = m[1], int(m[2])
+        m = re.fullmatch(r"(?i)(?:the )?([a-z]+)(?: hit (?:on|of))?(?: the)? (.+)", t)
+        if m and m[1].lower() in W._NTH and not shots.find(t):  # "ON third Left ramp"
+            t, when["nth"] = m[2], W._NTH[m[1].lower()]
         when.update(on="shots", shots=_shot_list(t, shots, bad))
     if "shots" in when:
         when["shots"] = when["shots"] if when["on"] == "order" else list(dict.fromkeys(when["shots"]))

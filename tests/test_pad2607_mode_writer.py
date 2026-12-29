@@ -82,6 +82,35 @@ def test_two_shots_in_order():
     assert sim.points == 10_000_000 and not sim.running
 
 
+def test_the_starting_shot_put_first_in_an_order_is_left_out():
+    sim, _ = good("the building starts it. 40 seconds: make the left ramp, then the right ramp, for 10 million",
+                  "TIME 40\nSTART Building x1\nON in order Building > Left ramp > Right ramp: score 10000000, end mode")
+    for shot in ("Building", "Left ramp", "Right ramp"):
+        sim.shot(shot)
+    assert sim.points == 10_000_000 and not sim.running
+
+
+@pytest.mark.parametrize("line", ["Right ramp #3", "third Right ramp", "the third hit on the Right ramp"])
+def test_the_third_hit_ends_it(line):
+    sim, _ = good("25 seconds, the left ramp scores 1 million, the third right ramp ends it with 3 million",
+                  "TIME 25\nSTART Left ramp x1\nON Left ramp: score 1000000\nON %s: score 3000000, end mode" % line)
+    for shot in ("Left ramp", "Left ramp", "Right ramp", "Right ramp"):
+        sim.shot(shot)
+    assert sim.points == 1_000_000 and sim.running
+    sim.shot("Right ramp")
+    assert sim.points == 4_000_000 and not sim.running
+
+
+@pytest.mark.parametrize("until", ["the ball ends", "the ball is over", "the ball drains"])
+def test_until_the_ball_ends_is_no_clock(until):
+    sim, _ = good("hit the building to start, every shot scores 100,000 until " + until,
+                  "TIME 0\nSTART Building x1\nON every shot: score 100000\nCANNOT ball ends")
+    sim.shot("Building")
+    sim.shot("Left ramp")
+    sim.shot("Right ramp")
+    assert sim.running and sim.points == 200_000
+
+
 def test_a_shot_twice_in_an_order_is_not_taken_twice_by_one_hit():
     plan = {"name": "X", "seconds": 30, "start": {"shots": ["Building"], "hits": 1}, "color": W.COLOR, "rules": [
         {"when": {"on": "order", "shots": ["Left ramp", "Left ramp", "Right ramp"]},

@@ -38,6 +38,7 @@ import time
 import zlib
 
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from . import spike3_card, spike3_sound
 
 PHASES = ("Detect", "Stage", "Encode", "Write card")
@@ -909,7 +910,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         # put on whole. Planned first: coop.cfg names the CO-OP PLAY row's live value.
         from . import menu_settings as MS, spike3_menu
         if progress:
-            progress(97, 100, "Planning the operator menu, modes and sounds...")
+            progress(0, 0, "Planning the operator menu, modes and sounds...")
         menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log,
                                 image_names=(spike3_menu.image_row_asked(assets_dir)
                                              if scene_sets else ()),
@@ -965,7 +966,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
             # PAD-2166: it says how far it is (the last step's words stayed up
             # through it), and an emulator set takes the quicker settings
             if progress:
-                progress(98, 100, "Checking the Godot game's pictures...")
+                progress(0, 0, "Checking the Godot game's pictures...")
             godot = spike3_godot.plan_write(assets_dir, reader, baseline,
                                             os.path.join(work, "godot"), log,
                                             cancel_fn, progress=progress,
@@ -1568,6 +1569,15 @@ def _defaults_staged(assets_dir):
 
 class Spike3WritePipeline(BasePipeline):
     """The Write tab's job for a Spike 3 card."""
+
+    PLAN_KIND = "stern-spike3-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Detecting the card", 5),
+        ("Finding what you changed", 30),
+        ("Encoding your files", 120),
+        ("Writing the card", 240),
+    )
 
     PHASES = PHASES
 

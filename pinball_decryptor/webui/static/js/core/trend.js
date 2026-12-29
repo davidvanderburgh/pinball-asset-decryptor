@@ -14,7 +14,7 @@ function useWidth(ref) {
   return w;
 }
 
-const TIME_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];     // seconds, as a clock is read
+const TIME_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800];   // seconds, as a clock is read
 
 function ticks(most, time, whole) {
   const raw = most / 4, p = 10 ** Math.floor(Math.log10(raw || 1));

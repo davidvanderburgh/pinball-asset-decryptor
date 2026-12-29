@@ -295,7 +295,8 @@ ROWS = {
     "battle_rounds": ("BATTLE ROUNDS", "Battle Rounds", "battlerounds.cfg", 3, 3, {},
                       "How many rounds a battle plays, 1 to 3. 3 by default",
                       "How many rounds the Split Flipper Battle plays: 1, 2 or 3. 3 by default. With fewer, it plays "
-                      "its first rounds and the last one decides the winner."),
+                      "its first rounds and the last one decides the winner. "
+                      "A tournament always plays all 3."),
     "battle_combo": ("BATTLE COMBO PHASE", "Battle Combo Phase", "battlecombo.cfg", 2, 2, {"onoff": True},
                      "On: the button combos play before the last round",
                      "Lets the operator switch off the button combo phase. On by default. It plays before the "
@@ -801,6 +802,11 @@ def when_text(trigger, tvalue, uses=1):
     return t[3].replace("{v}", str(tvalue))
 
 
+#: round 22 (DoomWalrus666: "choose an image for each ally, as well as a special move image for each ally"): an ally's own
+#: pictures in the fight - its key in the settings, the state on battle.cfg's ``aanim`` line
+ALLY_STATES = (("stand", "idle"), ("special", "special"))
+
+
 def clean_ally(a):
     """Round 18: one ally, every field there and in range."""
     a = a if isinstance(a, dict) else {}
@@ -812,6 +818,8 @@ def clean_ally(a):
         "name": _clip(a.get("name"), NAME_MAX).upper() or "ALLY",
         "color": _colour(a.get("color")),
         "picture": str(a.get("picture") or ""),
+        "stand": str(a.get("stand") or ""), "special": str(a.get("special") or ""),      # round 22
+        "flip": bool(a.get("flip")),
         "sound": str(a.get("sound") or ""),
         "kind": kind, "value": _int(a.get("value"), lo, hi, dflt),
         "trigger": trig, "tvalue": _int(a.get("tvalue"), tr[0], tr[1], tr[2]),
@@ -1095,6 +1103,11 @@ def ally_picture_name(side, index):
     return "a%d_%d" % (side + 1, index + 1)
 
 
+def ally_sprite_name(side, index, state):
+    """Round 22: the picture set's name for an ally's own picture in the fight (*state* ``idle`` or ``special``)."""
+    return "as%d_%d_%s" % (side + 1, index + 1, state)
+
+
 def ally_cue(side, index):
     """Round 18: the call of an ally's sound on the code mode."""
     return "a%d_%d" % (side + 1, index + 1)
@@ -1111,7 +1124,7 @@ def intro_cue(side, index):
 
 
 def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=(),
-             sounds=(), ally_sounds=(), inserts=()):
+             sounds=(), ally_sounds=(), inserts=(), ally_anims=()):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
@@ -1199,6 +1212,9 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
                 ally_picture_name(k, i) if a["picture"] else "-", snd.get((k, i), "-"),
                 _words(a["name"]), _words(ally_does_text(a["kind"], a["value"])),
                 _words(when_text(a["trigger"], a["tvalue"]))))
+    for a in ally_anims if cfg["allies_on"] else ():     # round 22: as ``anim``, an ally's (side, index, state, ...)
+        L.append("aanim %d %d %s %s %d %d %d %d %d %d" % (a[0] + 1, a[1] + 1, a[2], a[3], a[4], a[5], a[6], a[7],
+                                                         int(round(a[8])), int(bool(a[9]))))
     for i, p in enumerate(cfg["locations"]):
         L.append("place %s %s" % (place_picture_name(i), _words(p["name"])))
     for key in MUSIC_KEYS:                        # "music round1 <bed>", "music round1@2 <bed>" (music mode 2's)
@@ -1341,7 +1357,7 @@ def file_refs(cfg):
             refs += [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
     refs += [x.get("picture") for x in cfg.get("locations") or []]
     for side in cfg.get("allies") or []:                          # round 18
-        refs += [a.get(k) for a in side if isinstance(a, dict) for k in ("picture", "sound")]
+        refs += [a.get(k) for a in side if isinstance(a, dict) for k in ("picture", "stand", "special", "sound")]
     refs += list((cfg.get("music") or {}).values())
     refs.append(cfg.get("loading"))                               # PAD-2200
     refs.append(cfg.get("building"))                              # round 17

@@ -569,7 +569,11 @@ Godzilla's rules for most of their powers, so these are abilities every runtime 
 
 Neither is there in a one-player, practice or competition game. Both need `coop`. Where they run: every runtime
 with co-op but Stern Spike 1, Chicago Gaming and Pedretti, whose games keep the screen once a game is over and
-give our code no list to pick from. Alice in Wonderland has the awards and no characters (it has no list either).
+give our code no list to pick from.
+
+Alice in Wonderland's cabinet has only the flippers and Start, and Start adds a player on ball 1. There a character is
+picked with the flippers while the first ball waits in the lane: left goes back, right goes on, both together take the
+name shown. Launching the ball or waiting 20 seconds takes it too.
 
 ## Saved progress (PAD-2133)
 

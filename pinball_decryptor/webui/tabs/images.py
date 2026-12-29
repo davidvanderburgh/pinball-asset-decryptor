@@ -15,6 +15,7 @@ it touched.  The filter / sort / grouping rules are the Tk tab's own, run here.
 """
 
 import base64
+import contextlib
 import csv
 import hashlib
 import logging
@@ -34,6 +35,7 @@ from ..picture_maker_ui import PictureMakerMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
 from ..cutout import PictureCutoutMixin
+from ..undo_steps import NONE, SavedSteps, names_of, pick_words, put_entries
 from ..picture_index import ContentSearchMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
@@ -360,7 +362,8 @@ def same_picture(a, b):
 
 # ---------------------------------------------------------------------------
 class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
-                PictureMakerMixin, ContentSearchMixin, TabService):
+                PictureMakerMixin, ContentSearchMixin, SavedSteps, TabService):
+    _u_label = "Replace Images"       # PAD-2618: Undo / Redo (undo_steps.py)
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -454,6 +457,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         self._cmp_open = False
         self._same_cancel = None
         self._ci_init()                 # PAD-2285: Search by content
+        self._u_dir = ""                # PAD-2618: the project folder the undo steps are of
+        self._u_init()
         for v in (self.image_search_var, self.image_source_filter_var,
                   self.image_change_filter_var,
                   self.image_group_by_scene_var):
@@ -519,6 +524,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         self._color = {}
         self._color_all = False
         self._color_unlocked = False
+        self._u_forget()
         self._scan_dir = ""
         self._ci.forget()
         self._changed_on_disk = set()
@@ -728,6 +734,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         self._key_tails = compute_key_tails(self._groups, self._groups_all)
         self._keep_col_cache = None
         self._quiet += 1
+        same_project = _norm(scan_dir) == self._u_dir
         try:
             if scan_dir != self._scan_dir:
                 staged = self._load_staged_changes(scan_dir)
@@ -790,6 +797,11 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             self._clear_preview()
             self._open_groups = set()
         self.set(dir=scan_dir)
+        if same_project:
+            self._u_saw()
+        else:
+            self._u_dir = _norm(scan_dir)
+            self._u_reset()
         self._refresh_image_list()
         rel, self._reveal_after_scan = self._reveal_after_scan, None
         if rel in self._by_rel:
@@ -1128,6 +1140,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             if names:
                 data["replacement_names"] = names
         staged_changes.save(assets_dir, data)
+        if self._live(assets_dir):
+            self._u_saved()                 # PAD-2618
         self._sh_kick()                     # PAD-2290
         history_log.record(assets_dir, [h for h in hist if h])
         cb = self.window.cb.get("on_folder_state_written")
@@ -1688,6 +1702,113 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             return src if isinstance(src, str) else None
         return self._orig_pane_path(rel)[0]
 
+    # -- Undo / Redo (PAD-2618, undo_steps.py) -----------------------------------------------------------------------
+    def _u_forget(self):
+        """The picks are gone or read anew: no step reaches back over that."""
+        self._u_dir = ""
+        self._u_reset()
+
+    def _u_rescan(self):
+        self._u_forget()
+        self._scan_image_slots_async()
+
+    def _u_blocked(self):
+        return self._is_running() or bool(self.get("scanning")) or not self._live(self._assets_dir())
+
+    def _u_picks(self):
+        return {"assign": dict(self._assignments), "missing": dict(self._missing), "keep": dict.fromkeys(self._keep_size, True),
+                "place": dict.fromkeys(self._place_own, True), "sharp": dict.fromkeys(self._sharp, True),
+                "color": dict(self._color)}
+
+    def _u_applied(self, rels):
+        return self._applied_replacement_rels(rels)
+
+    def _u_name(self, moved):
+        said = pick_words(moved)
+        if said:
+            return said
+        for part, one, many in (("missing", "clearing %s", "clearing %d replacements"),
+                                ("keep", "Keep size for %s", "Keep size for %d pictures"),
+                                ("sharp", "sharpening %s", "sharpening %d pictures"),
+                                ("place", "the place of %s", "the place of %d pictures"),
+                                ("color", "the color profile switch of %s", "the color profile switches of %d pictures")):
+            if moved.get(part):
+                return names_of(moved[part], one, many)
+        return "the last change"
+
+    def _u_theme(self, n, rels):
+        """``{rel: (file, keeps its size, how it is placed)}`` of theme *n*'s own pictures."""
+        from ...plugins.stern import scene_variants as SV
+        folder = self._scan_dir
+        picks = SV.set_pictures(folder, n)
+        placed, fitted = SV.placed_pictures(folder, n), SV.fitted_pictures(folder, n)
+        return {rel: (picks[rel], bool(SV.keeps_size(folder, n, rel, picks)), True if rel in placed else False if rel in fitted else None)
+                if rel in picks else NONE for rel in rels}
+
+    @contextlib.contextmanager
+    def _u_theme_step(self, n, rels):
+        """A theme's own pictures are kept in the project and not on the tab, so a change to them is noted here."""
+        rels = list(rels)
+        was = self._u_theme(n, rels)
+        yield
+        if self._u_busy:
+            return
+        now = self._u_theme(n, rels)
+        moved = {rel: (was[rel], now[rel]) for rel in rels if was[rel] != now[rel]}
+        if not moved:
+            return
+        what = pick_words({"assign": moved})
+        if all(NONE not in pair and pair[0][0] == pair[1][0] for pair in moved.values()):
+            what = names_of(moved, "Keep size for %s", "Keep size for %d pictures")
+        self._u_push({"what": "%s in %s" % (what, self._set_name(n)), "theme": n, "slots": {"theme": moved}, "boxes": {}})
+
+    def _u_put(self, step, side):
+        slots = step["slots"]
+        if "theme" in step:
+            from ...plugins.stern import scene_variants as SV
+            n = step["theme"]
+            if n > len(SV.set_names(self._scan_dir)):
+                return []                               # the theme is gone since
+            back = {}
+            for rel, pair in slots["theme"].items():
+                if pair[side] is NONE:
+                    SV.set_picture(self._scan_dir, n, rel, None)
+                else:
+                    back[rel] = pair[side]
+            if back:
+                SV.load_pictures(self._scan_dir, n, back)
+            if self._image_set() != n:
+                self.window.service("imgsets")._use(n)
+            self.on_image_set(n)
+            return []
+        here = self._by_rel.__contains__
+        for part, have in (("assign", self._assignments), ("missing", self._missing), ("keep", self._keep_size),
+                           ("place", self._place_own), ("sharp", self._sharp)):
+            put_entries(have, slots.get(part) or {}, side, here)
+        bare = self._u_bare(step, side)
+        colors = slots.get("color") or {}
+        picked = slots.get("assign") or {}
+        put_entries(self._color, {rel: pair for rel, pair in colors.items() if rel in picked}, side, here)
+        alone = {rel: None if pair[side] is NONE else pair[side] for rel, pair in colors.items() if rel not in picked}
+        if alone:
+            self.put_color_switches(alone)
+        back = self._put_back_originals(self._applied_replacement_rels(bare)) if bare else []
+        self._save_staged_changes()
+        self._refresh_image_list()
+        rels = {rel for moved in slots.values() for rel in moved}
+        if self._current_rel in rels:
+            self._render_preview(self._current_rel)
+        self._update_clear_all()
+        self._color_changed()
+        self._sh_publish()
+        return back
+
+    def _u_keys(self, step):
+        rels = sorted({rel for moved in step["slots"].values() for rel in moved if rel in self._by_rel})
+        if rels and not self._shown_rels().intersection(rels):
+            self._show_rel(rels[0])
+        return rels
+
     def put_color_switches(self, switches):
         """PAD-439: pictures' own switches set at once (``True`` /
         ``False``, ``None`` = follow the box again), one save and one redraw.
@@ -1703,6 +1824,12 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             self._publish_chunks()
             self._color_changed()
         stock, built = [], []
+        with self._u_quiet():               # the Colors bar has an Undo of its own
+            self._put_plain_switches(switches, before, stock, built)
+        return before
+
+    def _put_plain_switches(self, switches, before, stock, built):
+        from ...core import colour_profile as cp
         for rel, value in (switches or {}).items():
             if rel not in self._by_rel:
                 continue
@@ -1737,7 +1864,6 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             else:
                 self.publish_look()
             self._color_changed()
-        return before
 
     # -- the preview through the color profiles (PAD-463, DragonRR) -------
     # The Video tab's players draw through the profiles (PAD-329, PAD-454,
@@ -2205,7 +2331,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
 
     def _set_assign(self, rel, n, path):
         from ...plugins.stern import scene_variants as SV
-        SV.set_picture(self._scan_dir, n, rel, path)
+        with self._u_theme_step(n, [rel]):
+            SV.set_picture(self._scan_dir, n, rel, path)
         self.log("Replace Images: theme %d (%s): %s ← %s" % (n, self._set_name(n), rel, os.path.basename(path)), "info")
         self.on_image_set(n)
         self._focus([rel], rel)
@@ -2215,8 +2342,9 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         from ...plugins.stern import scene_variants as SV
         _n, picks, _rows = self._set_state()
         gone = [r for r in rels if r in picks]
-        for rel in gone:
-            SV.set_picture(self._scan_dir, n, rel, None)
+        with self._u_theme_step(n, gone):
+            for rel in gone:
+                SV.set_picture(self._scan_dir, n, rel, None)
         if gone:
             self.log("Replace Images: theme %d: %d picture(s) back to theme 1's." % (n, len(gone)), "info")
             self.on_image_set(n)
@@ -2792,8 +2920,9 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             self._keep_size -= set(rels)
             return
         from ...plugins.stern import scene_variants as SV
-        for rel in rels:
-            if self._sh_kept(rel):
+        kept = [rel for rel in rels if self._sh_kept(rel)]
+        with self._u_theme_step(n, kept):
+            for rel in kept:
                 SV.set_keep_size(self._scan_dir, n, rel, False)
         self._set_cache = None
 
@@ -3110,7 +3239,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             n, rep, _was = theme
             if not rep:
                 return False
-            SV.set_keep_size(self._scan_dir, n, rel, bool(value))
+            with self._u_theme_step(n, [rel]):
+                SV.set_keep_size(self._scan_dir, n, rel, bool(value))
             self.log("Replace Images: theme %d: %s %s." % (
                 n, rel, "keeps its picture's own size" if value
                 else "scales its picture to the original size"), "info")
@@ -3670,8 +3800,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         from .. import tab_settings_ui
         return tab_settings_ui.load_media(
             self, "images", self._settings_dir(), set(self._by_rel),
-            self._is_running(), self._save_staged_changes,
-            self._scan_image_slots_async, path)
+            self._is_running(), self._save_staged_changes, self._u_rescan, path)
 
     # ------------------------------------------------------------------
     # Export CSV (the Audio / Video tabs' export, for this table)
@@ -4071,6 +4200,11 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
 
     def _reveal(self, rel):
         self._pick_reveal(rel)
+        self._show_rel(rel)
+        self._focus([rel], rel)
+
+    def _show_rel(self, rel):
+        """Clear the filters and open the scene group that hide *rel*."""
         if rel not in self._shown_rels():
             self._quiet += 1
             try:
@@ -4089,7 +4223,6 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
                     self._open_groups.add(key)
                     break
             self._refresh_image_list()
-        self._focus([rel], rel)
         self.select(rel)
 
     # ------------------------------------------------------------------
@@ -4139,6 +4272,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         if "colours" in kinds:
             self._color = {}
             self._color_unlocked = False
+        self._u_forget()
 
     def refresh_after_revert(self):
         # Also run after Emulate's Start wrote the picks over the folder's
@@ -4169,6 +4303,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         from ...core import staged_changes
         self._assignments = {}
         self._missing = {}
+        self._u_forget()
         kept = {}
         try:
             from ...plugins.stern import stock_modes

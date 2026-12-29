@@ -5,8 +5,11 @@ of its service menu's list.  Each backup taken, and each look that found nothing
 history of its own, ``machine_audits/<machine>/<game>.json`` beside the app's settings: the backups themselves are
 pruned to a handful.  A maker's own part (which file, which names) is its plugin's ``machine_audits`` module::
 
-    read_tar(raw)            {title: {key: figure}} of a backup
-    card_tables(image)       {title: names} of a card image's games
+    read_tar(raw, game)      {title: {key: figure}} of a backup of a machine that runs *game*
+    card_tables(image)       {title: names} of a card image's games (a maker whose backups don't say them)
+    tar_tables(raw, game)    {title: names} of a backup (a maker whose backups do)
+    label(title)             the game's name in words (without it: the title itself)
+    LATE                     when the machine saves its counts, where the latest games can be missing
     report(figures, names)   the rows, in the menu's order; works on a difference as well as on totals
     HEADLINE                 the captions at the top of the report
 
@@ -39,6 +42,9 @@ MIN_WEEKS = 8
 GAP = 2 * DAY
 #: how a row's figure is printed (the maker's modules use the same numbers)
 COUNT, PERCENT, CLOCK, HOURS, MONEY, SCORE, PER_GAME = 1, 2, 3, 4, 5, 6, 7
+#: PAD-2628, past Stern's own row types: money in hundredths, a count per game in hundredths, and a figure that is not a
+#: running total (a streak), so nothing can be said of a period
+CENTS, RATE, LAST = 32, 33, 34
 
 _lock = threading.RLock()
 
@@ -48,15 +54,27 @@ def root():
     return os.path.join(os.path.dirname(machine_backups.root()), "machine_audits")      # beside the backups
 
 
+#: PAD-2628: the makers whose machines' counts are read, each by its plugin's ``machine_audits`` module.  The others:
+#: parity: Chicago Gaming keeps its counts in a memory chip on the game board, and PAD has no remote access to a
+#: Pedretti or a WPC machine, so there is no settings backup to read
+MAKERS = ("stern", "jjp", "pb", "bof", "spooky", "ap", "dp")
+
+
 def maker(mfr_key):
-    """The maker's ``machine_audits`` module, or None: its machines' counts are not read yet."""
-    if mfr_key != "stern":      # parity: each maker keeps its counts in files of its own; Stern's are the first read
+    """The maker's ``machine_audits`` module, or None: its machines' counts can't be read."""
+    if mfr_key not in MAKERS:
         return None
-    return importlib.import_module("pinball_decryptor.plugins.stern.machine_audits")
+    return importlib.import_module("pinball_decryptor.plugins.%s.machine_audits" % mfr_key)
 
 
 def offered(mfr_key):
-    return maker(mfr_key) is not None
+    return mfr_key in MAKERS
+
+
+def label(mfr_key, title):
+    """The game's name as the report says it."""
+    say = getattr(maker(mfr_key), "label", None)
+    return (say(title) if say else "") or title
 
 
 # ------------------------------------------------------------------ the history
@@ -114,8 +132,13 @@ def _add_zip(mid, path, stamp, back=False):
     from . import machine_care
     manifest, raw = machine_care.read_backup(path)
     read = maker(machine_care._maker_of(manifest))
+    if read is None:
+        return 0
+    game = manifest.get("game") or ""
+    if hasattr(read, "tar_tables"):
+        _learned(read.tar_tables(raw, game))
     n = 0
-    for title, figures in (read.read_tar(raw) if read else {}).items():
+    for title, figures in read.read_tar(raw, game).items():
         n += add(mid, title, figures, stamp, back)
     return n
 
@@ -146,6 +169,20 @@ def note(mid, path, stamp, back=False):
 
 
 # ------------------------------------------------------------------ what was counted
+def derived(average, over):
+    """The key of a total worked out from an average the machine keeps, times *over*, the count it is an average of."""
+    return "~%s|%s" % (average, over)
+
+
+def _went_down(k, n, a, b):
+    """What a count that is lower than before was counted since."""
+    if k.startswith("~"):                           # an average's rounding, unless its count was reset too
+        over = k.split("|", 1)[1]
+        if b["v"].get(over, 0) >= a["v"].get(over, 0):
+            return 0
+    return n                                        # reset on the machine: it has counted from 0 since
+
+
 def step(a, b):
     """What was counted between reading *a* and the next one, *b*."""
     if b.get("back"):
@@ -154,7 +191,7 @@ def step(a, b):
     out = {}
     for k, n in b["v"].items():
         d = n - old.get(k, 0)
-        d = n if d < 0 else d                       # reset on the machine: it has counted from 0 since
+        d = _went_down(k, n, a, b) if d < 0 else d
         if d:
             out[k] = d
     return out
@@ -229,10 +266,22 @@ def names(title):
     return got if isinstance(got, list) and got else None
 
 
+def _learned(tables, **card):
+    """Keep the names of these titles (and, from a card image, which image said them)."""
+    with _lock:
+        data = _load(_names_file())
+        before = json.dumps(data, sort_keys=True)
+        data.setdefault("cards", {}).update(card)
+        data.setdefault("titles", {}).update(tables)
+        if json.dumps(data, sort_keys=True) != before:
+            os.makedirs(root(), exist_ok=True)
+            write_json_atomic(_names_file(), data)
+
+
 def learn(mfr_key, card):
     """Read the names of a card image's games, once per image (seconds: never on the UI's thread)."""
     read = maker(mfr_key)
-    if read is None or not card:
+    if not hasattr(read, "card_tables") or not card:
         return False
     try:
         st = os.stat(card)
@@ -248,12 +297,7 @@ def learn(mfr_key, card):
     except Exception:                               # noqa: BLE001 - not a card this reads: the standard names do
         log.info("audit names of %s", card, exc_info=True)
         got = {}
-    with _lock:
-        data = _load(_names_file())
-        data.setdefault("cards", {})[where] = sig
-        data.setdefault("titles", {}).update(got)
-        os.makedirs(root(), exist_ok=True)
-        write_json_atomic(_names_file(), data)
+    _learned(got, **{where: sig})
     return bool(got)
 
 
@@ -262,6 +306,8 @@ def words(value, kind):
     """A figure as the report shows it."""
     if value is None:
         return ""
+    if kind in (CENTS, RATE):
+        return "%s.%02d" % (format(value // 100, ","), value % 100)
     if kind == PERCENT:
         return "%d%%" % value
     if kind == CLOCK:
@@ -273,7 +319,7 @@ def words(value, kind):
 
 def is_average(kind):
     """An average or a share: it has no "+3 this week", only its own figure over the week."""
-    return kind in (PERCENT, CLOCK)
+    return kind in (PERCENT, CLOCK, RATE)
 
 
 def _by_name(rep):
@@ -293,16 +339,24 @@ def build(mfr_key, mid, title, span="week", now=None):
     table = names(title)
     days = next((d for k, d, _w in SPANS if k == span), 7)
     total = read.report(got[-1]["v"], table)
+    if not total["rows"]:
+        return None
     diff, since = counted(got, days, now)
     during = _by_name(read.report(diff, table)) if diff is not None else {}
     played = diff is not None and read.report(diff, table)["plays"]
     rows = []
     for r in total["rows"]:
         d = during.get(r["name"])
-        if is_average(r["kind"]) and not played:
+        if r["kind"] == LAST or is_average(r["kind"]) and not played:
             d = None                                # no game in the period: no average of it either
-        rows.append({"name": r["name"], "kind": r["kind"], "value": r["value"], "text": words(r["value"], r["kind"]),
+        rows.append({"name": r["name"], "kind": r["kind"], "value": r["value"],
+                     "text": words(r["value"], r["kind"]) or "-",
                      "period": d, "period_text": words(d, r["kind"])})
+    have, head = {r["name"] for r in rows}, {}
+    for n, said in read.HEADLINE:                   # one of each: a maker's titles have their own name for it
+        if n in have and said not in head:
+            head[said] = n
+    headline = [[n, said] for said, n in head.items()] or [[rows[0]["name"]] * 2]
     weeks = weekly(got)
     if days:
         weeks = weeks[-max(MIN_WEEKS, -(-days // 7)):]
@@ -310,11 +364,13 @@ def build(mfr_key, mid, title, span="week", now=None):
     for w in weeks:
         rep = read.report(w["v"], table)
         out_weeks.append({"week": w["week"], "shared": w["shared"],
-                          "v": {r["name"]: (None if is_average(r["kind"]) and not rep["plays"] else r["value"])
+                          "v": {r["name"]: (None if r["kind"] == LAST or is_average(r["kind"]) and not rep["plays"]
+                                          else r["value"])
                                 for r in rep["rows"]}})
     return {"game": title, "read": time.strftime("%Y-%m-%d %H:%M", time.localtime(got[-1]["until"])),
             "first": _day(got[0]["stamp"]), "count": len(got), "span": span, "since": _day(since), "rows": rows,
-            "weeks": out_weeks, "headline": [[n, label] for n, label in read.HEADLINE], "left_out": total["left_out"],
+            "weeks": out_weeks, "headline": headline, "left_out": total["left_out"],
+            "late": getattr(read, "LATE", ""), "label": label(mfr_key, title),
             "unnamed": total["unnamed"], "named": table is not None}
 
 
@@ -324,9 +380,14 @@ def to_csv(rep):
     w = csv.writer(out, lineterminator="\r\n")
     w.writerow(["Audit", "Total on " + rep["read"][:10]] + (["Since " + rep["since"]] if rep["since"] else [])
                + ["Week of " + k["week"] for k in rep["weeks"]])
+
+    def cell(value, kind):
+        if value is None:
+            return ""
+        return "%d.%02d" % divmod(value, 100) if kind in (CENTS, RATE) else value
     unit = {PERCENT: " (%)", CLOCK: " (seconds)", HOURS: " (seconds)"}
     for r in rep["rows"]:
-        w.writerow([r["name"] + unit.get(r["kind"], ""), r["value"]]
-                   + (["" if r["period"] is None else r["period"]] if rep["since"] else [])
-                   + ["" if k["v"].get(r["name"]) is None else k["v"][r["name"]] for k in rep["weeks"]])
+        w.writerow([r["name"] + unit.get(r["kind"], ""), cell(r["value"], r["kind"])]
+                   + ([cell(r["period"], r["kind"])] if rep["since"] else [])
+                   + [cell(k["v"].get(r["name"]), r["kind"]) for k in rep["weeks"]])
     return out.getvalue()

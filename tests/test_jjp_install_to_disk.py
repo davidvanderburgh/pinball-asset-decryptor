@@ -116,9 +116,12 @@ def test_the_tools_lines_drive_the_bar_the_phases_and_the_log(tmp_path):
     ex = _Wsl({"sda"}, {"sda", "sdc"}, TOOL_LINES)
     p, sink = _run(tmp_path, ex)
     assert sink.phases == [0, 1, 2, 3]
-    assert sink.progress == [(0, 100, "partition table"),
-                             (34, 100, "sda3.ext4-ptcl-img -> /dev/sdc3"),
-                             (100, 100, "done")]
+    # one bar for the whole install (PAD-2610): the tool's words in its order, never back, full at the end
+    words = [w for _c, _t, w in sink.progress if w]
+    order = [words.index(w) for w in ("partition table", "sda3.ext4-ptcl-img -> /dev/sdc3")]
+    assert order == sorted(order)
+    at = [c / t for c, t, _w in sink.progress if t]
+    assert at == sorted(at) and at[-1] == 1.0
     msgs = [m for _l, m in sink.log]
     assert "ok: 7 partitions on /dev/sdc" in msgs
     assert "install: DONE (/dev/sdc, 640 s)" in msgs

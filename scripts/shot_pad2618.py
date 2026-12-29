@@ -87,7 +87,7 @@ class Film:
 def press(page, word):
     """The tab's own button, or its keys on a tab without one; whether there was a button."""
     b = page.locator("button:visible", has_text=re.compile("^%s$" % word))
-    if b.count():
+    if b.count() and b.first.is_enabled():
         b.first.click()
         return True
     page.keyboard.press("Control+z" if word == "Undo" else "Control+y")

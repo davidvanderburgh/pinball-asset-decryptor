@@ -214,7 +214,7 @@ def test_the_page_has_undo_redo_and_their_keys():
     shared = open(os.path.join(static, "core", "undobuttons.js"), encoding="utf-8").read()
     for bit in ('call(ns + ".undo")', 'call(ns + ".undo", true)', 'call(ns + ".undo", redo)',
                 '["Ctrl+Z", undo.undo ? "Undo " + undo.undo : none]',
-                'k === "y" || (k === "z" && e.shiftKey)', 'e.target.closest(".cpd")'):
+                'k === "y" || (k === "z" && e.shiftKey)', 'e.target.closest(".cpd, .toolwin")'):
         assert bit in shared, bit
     js = open(os.path.join(static, "tabs", "video.js"), encoding="utf-8").read()
     assert '<${UndoButtons} ns="video"' in js

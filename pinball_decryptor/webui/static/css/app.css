@@ -992,6 +992,7 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
   12%, 45% { outline-color: var(--accent); box-shadow: inset 0 0 0 100vmax var(--accent-line); }
   100% { outline-color: transparent; box-shadow: inset 0 0 0 100vmax transparent; }
 }
+.bk[data-undone], .bk-rep[data-undone] { outline-width: 3px !important; outline-offset: 2px; }   /* outside a block: those are colored themselves */
 html.still [data-undone] { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { [data-undone] { animation: none !important; } }
 

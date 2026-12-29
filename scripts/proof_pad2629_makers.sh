@@ -25,8 +25,9 @@ case $KIND in
     ap)  T=$W/tools/ap_emu; UPD="$IM/AP/houdini-gamecode_21.10.25.pkg"; . "$T/appath.sh"; LOG=$AP_RIG/padmodes.log ;;
     dp)  T=$W/tools/dp_emu; UPD="$IM/Dutch Pinball/TBL-v1.15.zip"; . "$T/dppath.sh"; LOG=$DP_RIG/vm/padmodes.log
          export PADMODES_DIR=$ST/modes
+         # DP_BUILD=<folder with assets/, 1.15/ and version> plays that build; without it the image must be cached
          IMG="/mnt/e/D-drive backup 2026-12-23/Pinball/TBL/justin_img/TBL_justin_113_v10.img"
-         [ "$(cat "$DP_CACHE/TBL_justin_113_v10/source")" = "$IMG $(stat -c '%s %Y' "$IMG")" ] || { echo "the image is not cached"; exit 4; } ;;
+         [ -n "$DP_BUILD" ] || [ "$(cat "$DP_CACHE/TBL_justin_113_v10/source")" = "$IMG $(stat -c '%s %Y' "$IMG")" ] || { echo "the image is not cached"; exit 4; } ;;
     bof) T=$W/tools/bof_emu; . "$T/bofpath.sh"; LOG=$BOF_RIG/pad/pad_modes.log; BT=${BT:-dune}; UPD=${UPD:-$IM/BoF/$BT.fun}
          export BOF_TITLE=$BT BOF_PAD_OVERLAY=$ST/pad ;;
 esac
@@ -69,7 +70,8 @@ boot() {
     rm -f "$LOG"; [ -n "$NSF" ] && rm -f "$NSF"
     say "rig $S, boot $1"; [ -z "$NSF" ] && [ "$1" != 3 ] && serve
     if [ $KIND = dp ]; then set -- "$IMG" "$UPD"; else set -- "$UPD"; fi
-    timeout 2400 bash "$T/watch.sh" "$@" > "$O/boot.out" 2>&1 < /dev/null & WP=$!
+    local go=watch.sh; [ -n "$DP_BUILD" ] && { go=run_game.sh; set -- "$DP_BUILD"; }
+    timeout 2400 bash "$T/$go" "$@" > "$O/boot.out" 2>&1 < /dev/null & WP=$!
     wl 'PadRuntime added|PadModes joined|joined the game' 900 || no "boot: $(tail -2 "$O/boot.out")"
 }
 week() { wl "weekly challenge: week [0-9]+ has $1" "${2:-90}" || no "the week's mode is not $1"; say "$(grep -a "weekly challenge: week" "$LOG" | tail -1 | sed 's/.*weekly/weekly/')"; }
@@ -96,8 +98,8 @@ play() {         # play <the week's switch> <the waiting one> <the week's mode> 
         for k in 1 2 3 4; do sw tilt; sleep "${TILT_GAP:-$([[ $KIND = [ad]p || $KIND = bof ]] && echo 4.5 || echo 1.6)}"; done; sleep 4
         for k in 1 2 3 4 5; do sw drain; sleep 3; [ "$(count 'posted to the board')" -gt 0 ] && break; done
         sleep $([ $KIND = unity ] && echo 14 || echo 4)
-        # Dune asks for initials after its last ball (ten letters at most): Start takes each one, and the game is over after them
-        [ $KIND = bof ] && [ "$(count 'last_ball')" -gt 0 ] && { sleep 12; for k in $(seq 40); do [ "$(count 'posted to the board')" -gt 0 ] && break; sw start; sleep 1.2; done; }
+        # Dune asks for initials after its last ball: A, then END, one to the left of it.  Then a wait: Start after the game over starts a game
+        [ $KIND = bof ] && [ "$(count 'last_ball')" -gt 0 ] && ! wl 'posted to the board' 6 && { sw start; sleep 1.5; sw flipper_button_ll; sleep 1.5; sw start; wl 'posted to the board' 20; }
     done
     wl 'posted to the board' 30 || no "the run was not posted"
     say "$(grep -a 'posted to the board' "$LOG" | tail -1 | cut -c1-200)"

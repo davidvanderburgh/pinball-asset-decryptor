@@ -1,4 +1,4 @@
-"""What a Spike 2 machine has counted: its audits, as its service menu shows them (PAD-2603).
+"""What a Spike 2 or Spike 3 machine has counted: its audits, as its service menu shows them (PAD-2603, PAD-2628).
 
 **The records** are in the settings store :mod:`.machine_settings` reads (``/data/nv/<title>/NVM/<generation>``):
 u16 count at 0x3c, 40 bytes each, ``SHA1(caption)[20] | u16 id | u16 index | u32 a | u32 b | u32 c | u16 check |
@@ -8,7 +8,8 @@ store holds.
 
 **Their names** are in the game program: a table of 28-byte rows ``fn | caption* | ram* | help* | u16 type, u16 id |
 u32 | u32 flags`` whose first row is "INVALID".  A row with id 0 has no record: the program works it out from others
-(:data:`COMPUTED`).  Ids differ from title to title, so everything here goes by caption.
+(:data:`COMPUTED`).  Ids differ from title to title, so everything here goes by caption.  A Spike 3 program's rows are
+48 bytes, the same fields with 64-bit pointers; its records are a Spike 2's.
 
 A reading is ``{key: figure}``, *key* being the first 16 hex digits of the caption's SHA1, so a count whose name this
 app has not seen yet is still kept, and named once the title's own list has been read.  :func:`report` works on any
@@ -22,11 +23,16 @@ import tarfile
 
 from .machine_settings import _AUDIT_LEN, newest_generation, sections
 
-_ROW = 28
+#: a row of the name table, and which of its fields are fn, caption*, type, id and flags
+_ROW, _ROW_WIDE = struct.Struct("<IIIIHHII"), struct.Struct("<QQQQHHIII")
 #: a row's figure: how the menu prints it
 COUNT, PERCENT, CLOCK, HOURS, MONEY, SCORE, PER_GAME = 1, 2, 3, 4, 5, 6, 7
 _HIDDEN = 2                             # flags: the menu's list skips the row
 _STORE = re.compile(r"^nv/([A-Za-z0-9_.-]+)/NVM/([0-9a-fA-F]+)$")
+
+#: said under the figures: the latest games can be missing
+LATE = ("The latest games can be missing, because the machine doesn't save its counts after every game. To get them, "
+        "open and leave its service menu, then read again.")
 
 _REGULAR = "HIDDEN AUD for AU_TOTAL_REGULAR_PLAYS"
 _TOURNAMENT = "HIDDEN AUD for AU_TOTAL_TOURNAMENT_PLAYS"
@@ -39,7 +45,7 @@ _TIMES = {("TOP MAGNET ON", 8): 1000, ("SPINNING MAGNET ON", 8): 1000, ("SPINNIN
           ("MECHSUIT MBALL TIME", 13): 1}                                                                 # Deadpool
 _REPLAYS = ["REPLAY %d AWARDS" % n for n in (1, 2, 3, 4)]
 
-#: the audits every Spike 2 title has, in the menu's order, for a machine whose title's own list is not read yet
+#: the audits every Spike 2 and Spike 3 title has, in the menu's order, for a machine whose title's own list is not read yet
 STANDARD = (
     [("TOTAL PAID CREDITS", 1), ("FREE GAME PERCENTAGE", 2), ("AVERAGE BALL TIME", 3), ("AVERAGE GAME TIME", 3)]
     + [(c, 1) for c in _SLOTS]
@@ -66,15 +72,13 @@ def key(caption):
 
 # ------------------------------------------------------------------ the store
 def parse_audits(data):
-    """``{key: figure}`` of one generation of a Spike 2 settings store.  A record that fails its check is left out.
-    ValueError for a file that is not one, or is a Spike 3's."""
+    """``{key: figure}`` of one generation of a settings store.  A record that fails its check is left out.
+    ValueError for a file that is not one."""
     d = bytes(data or b"")
     if len(d) < 0x40 or d[:4] != b"MAP0":
         raise ValueError("not a settings store")
     n_audits, n_adj = struct.unpack_from("<HH", d, 0x3C)
-    at, _adj, spike3 = sections(d, n_audits, n_adj)
-    if spike3:                          # parity: a Spike 3 program's audit list is laid out for 64 bits, not read yet
-        raise ValueError("a Spike 3 store")
+    at, _adj, _spike3 = sections(d, n_audits, n_adj)
     out = {}
     for i in range(n_audits):
         p = at + i * _AUDIT_LEN
@@ -86,7 +90,7 @@ def parse_audits(data):
     return out
 
 
-def read_tar(raw):
+def read_tar(raw, game=""):
     """``{title: {key: figure}}`` of a settings backup's tar: each game's newest store that reads."""
     out = {}
     with tarfile.open(fileobj=io.BytesIO(raw)) as t:
@@ -112,9 +116,15 @@ def read_tar(raw):
 def audit_table(elf):
     """The game program's own list, in the menu's order: ``[[caption, type, hidden?, computed?]]``, or [] when it has
     none this reads."""
-    from .adjustments import _load_segments
+    from .adjustments import _load_segments, is_wide
     e = bytes(elf)
-    loads = _load_segments(e)
+    loads = _load_segments(e, wide_ok=True)
+    wide = is_wide(e)
+    row, word = (_ROW_WIDE, "<Q") if wide else (_ROW, "<I")
+    step = row.size
+
+    def caption(at):
+        return text(struct.unpack_from(word, e, at + struct.calcsize(word))[0])
 
     def off(va):
         return next((po + va - pv for po, pv, n in loads if pv <= va < pv + n), None)
@@ -130,31 +140,50 @@ def audit_table(elf):
     va = next((pv + at - po for po, pv, n in loads if po <= at < po + n), None) if at else None
     if va is None:
         return []
-    for m in re.finditer(re.escape(struct.pack("<I", va)), e):
-        first = m.start() - 4
-        while first >= 0 and text(struct.unpack_from("<I", e, first + 4)[0]) not in ("", "INVALID"):
-            first -= _ROW
-        if first < 0 or text(struct.unpack_from("<I", e, first + 4)[0]) != "INVALID":
+    for m in re.finditer(re.escape(struct.pack(word, va)), e):
+        first = m.start() - struct.calcsize(word)
+        while first >= 0 and caption(first) not in ("", "INVALID"):
+            first -= step
+        if first < 0 or caption(first) != "INVALID":
             continue
-        rows, p = [], first + _ROW
-        while p + _ROW <= len(e):
-            fn, cap, _ram, _help, kind, rid, _sub, flags = struct.unpack_from("<IIIIHHII", e, p)
+        rows, p = [], first + step
+        while p + step <= len(e):
+            fn, cap, _ram, _help, kind, rid, _sub, flags = row.unpack_from(e, p)[:8]
             name = text(cap)
             if not name or not 0 < kind < 32 or flags > 0xFF:   # another table follows with nothing between
                 break
             rows.append([name, kind, bool(flags & _HIDDEN), bool(fn and not rid)])
-            p += _ROW
+            p += step
         if len(rows) > len(best):
             best = rows
     return best
 
 
+def _spike3_programs(image):
+    """``(title, program bytes)`` of the games on a Spike 3 card image, each by the folder of its settings store.  Raises
+    what an unreadable card raises (without the user's own key nothing on it reads)."""
+    from . import mode_write as MW, spike3_card
+    from .ext4 import Ext4Reader
+    vol = spike3_card.open_games(image)
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        for name, _child, _kind in reader._iter_dir(reader.read_inode(2)):
+            node = None if name in (".", "..", "game") else MW.lookup(reader, name + "/game")
+            if node is not None and (node["mode"] & 0xF000) == 0x8000:
+                data = bytes(reader.read_file_bytes(node))
+                if data[:4] == b"\x7fELF":
+                    yield name, data
+    finally:
+        vol.close()
+
+
 def card_tables(image):
     """``{title: audit_table}`` of every game on a card image that has one.  Two builds of one title on a multi-boot
     card count into the same store: the second adds the rows the first doesn't have."""
-    from . import multiimage
+    from . import multiimage, spike3
     out = {}
-    for title, elf in multiimage.game_programs(image):
+    # parity: dispatch, each era keeps its games' programs its own way
+    for title, elf in (_spike3_programs if spike3.is_spike3_card(image) else multiimage.game_programs)(image):
         rows = audit_table(elf)
         if rows:
             have = out.setdefault(title, [])

@@ -277,7 +277,7 @@ def test_proc_the_clock_the_menu_and_the_server_gone(proc, league):
         SUN - time.time() + 86400))
     assert out.index("hold Ramp Rush: it waits for its week") < out.index("hold Ramp Rush: None")
     league.close()
-    out = proc("unset\nhold Ramp Rush\ncards\nstart\nrun 5000 Scoop Dash\nend\nwait 0.3\n")
+    out = proc("unset\nhold Ramp Rush\ncards\nstart\nrun 5000 Scoop Dash\nend\nwait %s\n" % (3 if os.name == "nt" else 0.3))      # Windows refuses a closed port after 2 s
     assert "the machine's clock was never set" in out and "hold Ramp Rush: None" in out and "best run of" not in out
     assert "gave no scores - it did not answer" in out
 

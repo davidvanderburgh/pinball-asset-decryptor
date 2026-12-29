@@ -32,6 +32,17 @@ serve() { python3 "$W/scripts/proof_pad2604_server.py" "$ST" "$PORT" "$OUT/offse
 drive() { (cd "$T" && JJP_DISPLAY=${JJP_NESTED:-:1} python3 jjpdrive.py "$OUT/$1.txt") > "$OUT/$1_drive.log" 2>&1; local rc=$?
           cp -f "$LOG" "$OUT/$1.log"; say "$1: rc=$rc"; grep -a "weekly challenge\|mode boards\|for its week\|attract item 1 up" "$LOG" | cut -c1-170
           [ $rc = 0 ] || { tail -n 4 "$OUT/$1_drive.log"; say "FAIL $1"; exit 3; }; }
+# initials <name>: the game waits at its name entry (state 10) until a name is in; after it Start would start a game
+initials() {
+    local k=0
+    while ! grep -aq 'game state 10 -> ' "$LOG" && [ $k -lt 60 ]; do
+        k=$((k + 1)); { [ $((k % 3)) = 0 ] && printf 'press dswitch_r_flipper\nsleep 0.6\n'; printf 'press dswitch_start\nsleep 1.5\n'; } > "$OUT/ini.txt"
+        (cd "$T" && JJP_DISPLAY=${JJP_NESTED:-:1} python3 jjpdrive.py "$OUT/ini.txt") > "$OUT/ini.log" 2>&1
+    done
+    say "$1: $k press(es) at the name entry"
+    printf 'wait posted to the board 60\nmark\nwaitnew attract item 1 up: text card 240\nsleep 2\nshot %s\n' "$OUT/$1_card_after.png" > "$OUT/$1_end.txt"
+    drive "$1_end"
+}
 # steps <name> <the week's mode> <its switch> <the waiting mode> <its switch>
 steps() {
     echo "wait game state 2 -> 4 300
@@ -72,16 +83,11 @@ drain
 sleep 14
 plunge
 sleep 5"; done
-    echo "wait posted to the board 60
-mark
-waitnew attract item 1 up: text card 240
-sleep 2
-shot $OUT/$1_card_after.png"
 }
 echo 0 > "$OUT/offset"; rm -f "$OUT/state.json" "$OUT/server.out"
 steps week1 "$K" "$ONE" "$R" "$TWO" > "$OUT/week1.txt"; steps week2 "$R" "$TWO" "$K" "$ONE" > "$OUT/week2.txt"
 printf 'wait game state 2 -> 4 300\nwait weekly challenge: week \\d+ has %s 90\nmark\nwaitnew attract item 1 up: text card 200\nsleep 2\nshot %s\n' "$K" "$OUT/server_off_card.png" > "$OUT/week3.txt"
-serve; sleep 2; boot 1; drive week1; kill $SRV; echo 604800 > "$OUT/offset"
-serve; sleep 2; boot 2; drive week2; kill $SRV; SRV=
+serve; sleep 2; boot 1; drive week1; initials week1; kill $SRV; echo 604800 > "$OUT/offset"
+serve; sleep 2; boot 2; drive week2; initials week2; kill $SRV; SRV=
 boot 3; drive week3
 say "PASS $TITLE"

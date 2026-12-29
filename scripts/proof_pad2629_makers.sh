@@ -4,6 +4,7 @@
 #   1. this week: the first mode starts, the second waits, the run is on the board, the attract card says so
 #   2. the server's clock a week ahead: the other way round, and the card names last week's winner
 #   3. the server off: the machine's own week again, its scores from the kept file
+# BoF needs BOF_KEYS (the app's title_keys()) in the environment, never on the command line.
 # The stage dir is proof_pad2629_stage.py's.  LABEL, UPD, BT: another title than the first of its kind.
 set -u
 KIND=$1; ST=$2; O=$3; PORT=$4; ONE=$5; TWO=$6
@@ -88,13 +89,15 @@ play() {         # play <the week's switch> <the waiting one> <the week's mode> 
     [ "$(count "$3.*(start|begin)")" -gt 0 ] || no "$3 did not start"
     shot "$5_playing"; for k in 1 2 3 4 5; do sw "$1"; sleep 1; done; sleep 14
     say "played: $(grep -a "$3" "$LOG" | tail -1 | cut -c1-160)"
-    for b in 1 2 3 4 5 6 7 8; do
+    for b in $(seq $([ $KIND = bof ] && echo 14 || echo 8)); do
         [ "$(count 'posted to the board')" -gt 0 ] && break
         sw plunge; sleep 5
         [ $KIND = dp ] && { for k in leftSling rightSling leftJet rightJet spinner; do sw $k; sleep .4; done; sleep 1; }
-        for k in 1 2 3 4; do sw tilt; sleep "${TILT_GAP:-$([[ $KIND = [ad]p ]] && echo 4.5 || echo 1.6)}"; done; sleep 4
+        for k in 1 2 3 4; do sw tilt; sleep "${TILT_GAP:-$([[ $KIND = [ad]p || $KIND = bof ]] && echo 4.5 || echo 1.6)}"; done; sleep 4
         for k in 1 2 3 4 5; do sw drain; sleep 3; [ "$(count 'posted to the board')" -gt 0 ] && break; done
         sleep $([ $KIND = unity ] && echo 14 || echo 4)
+        # Dune asks for initials after its last ball (ten letters at most): Start takes each one, and the game is over after them
+        [ $KIND = bof ] && [ "$(count 'last_ball')" -gt 0 ] && { sleep 12; for k in $(seq 40); do [ "$(count 'posted to the board')" -gt 0 ] && break; sw start; sleep 1.2; done; }
     done
     wl 'posted to the board' 30 || no "the run was not posted"
     say "$(grep -a 'posted to the board' "$LOG" | tail -1 | cut -c1-200)"

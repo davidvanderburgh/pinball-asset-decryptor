@@ -220,13 +220,22 @@ function biggest(el, least, most, whole) {
   return low;
 }
 
-let fitted = "";
+// Looking for the size lays the page out many times, which a TV feels: each half is done again only when it changed.
+let fitted = "", fittedSide = "";
 
 function fit(list) {
-  const shape = JSON.stringify([innerWidth, innerHeight, told, list.map((m) => [
+  const shape = JSON.stringify([innerWidth, innerHeight, $("side").hidden, list.map((m) => [
     m.id, m.game, m.playing, m.names, m.modes.length > 0, (m.playing ? m.scores : m.last).map((s) => s.length)])]);
-  if (shape === fitted) return;
-  fitted = shape;
+  const side = JSON.stringify([innerWidth, innerHeight, told, !list.length]), was = fittedSide;
+  fittedSide = side;
+  if (shape !== fitted) {
+    fitted = shape;
+    fitGames(list);
+  }
+  if (side !== was && WIDE.matches) fitSide();
+}
+
+function fitGames(list) {
   const games = $("games"), box = $("cards");
   if (!WIDE.matches) {
     for (const el of [games, $("side")]) el.style.fontSize = "";
@@ -242,13 +251,14 @@ function fit(list) {
     top = [0, 1];
     for (let cols = 1; cols <= Math.min(3, list.length); cols++) {
       box.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      games.style.fontSize = top[0] + 0.5 + "px";
+      if (cols > 1 && (over(games) || (whole && cut(games)))) continue;                  // no better than what there is
       const px = biggest(games, 8, most, whole);
       if (px > top[0]) top = [px, cols];
     }
   }
   box.style.gridTemplateColumns = `repeat(${top[1]}, minmax(0, 1fr))`;
   games.style.fontSize = top[0] + "px";
-  fitSide();
 }
 
 // Both lists in one size. When even the smallest letters a room can read are too big, the games played longest ago go,

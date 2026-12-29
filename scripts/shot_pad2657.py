@@ -189,14 +189,18 @@ def evening(feed, fresh, page_of, games=160):
         cdp = page.context.new_cdp_session(page)
         cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
         cdp.send("Performance.enable")
-        page.evaluate("""() => { window.gaps = []; let was = performance.now();
-            const look = (t) => { gaps.push(t - was); was = t; requestAnimationFrame(look); }; requestAnimationFrame(look); }""")
+        page.evaluate("""() => { new PerformanceObserver((l) => { for (const e of l.getEntries()) (window.long ||= []).push(e.duration); })
+              .observe({entryTypes: ["longtask"]}); window.gaps = []; window.during = {}; let was = performance.now(), on = "";
+            const look = (t) => { gaps.push(t - was);
+              const now = [".moment", ".flight", ".rise", "#banner:not([hidden])"].find((q) => document.querySelector(q)) || "";
+              if (on && on === now) (during[on] ||= []).push(t - was);
+              on = now; was = t; requestAnimationFrame(look); }; requestAnimationFrame(look); }""")
 
         def told():
             cdp.send("HeapProfiler.collectGarbage")
             m = {x["name"]: x["value"] for x in cdp.send("Performance.getMetrics")["metrics"]}
             return {"heap MB": round(m["JSHeapUsedSize"] / 1e6, 2), "nodes": m["Nodes"], "listeners": m["JSEventListeners"]}
-        best, bad = 10 ** 9, []
+        best, bad, crowns = 10 ** 9, [], 0
         for n in range(games):
             host, s = 2 + n % 8, [500000 * (n % 7 + 1), 0]
             who = ["Alexandra", "Billie"]
@@ -205,21 +209,28 @@ def evening(feed, fresh, page_of, games=160):
             page.wait_for_timeout(60)
             feed.live(host, title, "score", [s[0], s[0] * 2], 2, 1, who)                # the lead changes
             page.wait_for_timeout(120)
-            crown = n % 32 == 0
+            crown = n % 32 == 31                       # the first of each title is its champion, beaten now and then
             best += 7654321 if crown else 0
-            feed.over(host, title, [s[0], best if crown else s[0] * 2 + n * 1000], names=who)
-            page.wait_for_timeout(8300 if crown else 180)
-            if n % 32 == 0:
+            flies = n % 16 == 7                       # a score good enough for today's best three, but no champion's
+            crowns += crown
+            feed.over(host, title, [s[0], best if crown or n < 5 else 10 ** 8 + n * 10 ** 6 if flies else s[0] * 2 + n * 1000], names=who)
+            page.wait_for_timeout(8300 if crown else 2500 if flies else 180)
+            if crown:
                 page.wait_for_timeout(1500)
                 f = page.evaluate(FITS)
                 if f["cut"] or f["outside"] or f["left"] or f["hidden"]:
                     bad.append((n, f))
-            if n in (32, 96, games - 1):
+            if n in (31, 95, games - 1):
                 page.wait_for_timeout(2500)
                 g = sorted(page.evaluate("gaps.splice(0)"))
                 print(path, w, h, "after", n + 1, "games", told(), "frames: median %.1f ms, 99%% under %.1f, longest %.1f" % (
-                    g[len(g) // 2], g[int(len(g) * 0.99)], g[-1]), page.evaluate(FITS), flush=True)
-        print(path, w, h, "bad:", bad[:3], flush=True)
+                    g[len(g) // 2], g[int(len(g) * 0.99)], g[-1]), "tasks over 50 ms:", page.evaluate("(window.long || []).splice(0).sort((a, b) => b - a).map(Math.round).slice(0, 8)"),
+                    page.evaluate(FITS), flush=True)
+        for what, g in page.evaluate("during").items():
+            g.sort()
+            print(path, w, h, "during", what, len(g), "frames: median %.1f ms, 95%% under %.1f, 99%% under %.1f, longest %.1f" % (
+                g[len(g) // 2], g[int(len(g) * 0.95)], g[int(len(g) * 0.99)], g[-1]), flush=True)
+        print(path, w, h, crowns, "champions, bad:", bad[:3], flush=True)
         page.context.browser.close()
 
 

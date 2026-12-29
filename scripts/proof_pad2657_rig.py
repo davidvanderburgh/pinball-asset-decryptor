@@ -135,6 +135,8 @@ def main():
         time.sleep(3)
         wire.clock()
         began = None
+        for _ in range(4):                                      # credits enough for the second player too
+            rig("coin")
         for _ in range(5):
             rig("coin")
             n = len(wire.lines)
@@ -145,12 +147,20 @@ def main():
         say("game:", began)
         if not began:
             return 3
-        time.sleep(3)
-        wire.press(start_sw, 200)
+        for _ in range(6):                                      # Start again on ball 1 adds player 2
+            time.sleep(3)
+            wire.press(start_sw, 200)
+            time.sleep(2)
+            if any(d.get("players") == 2 for _t, d in posts()):
+                break
+        else:
+            say("player 2 did not join")
+            return 5
+        say("two players")
         rig("plunge")
         time.sleep(6)
         ball, up = 1, 1
-        for turn in range(10):
+        for turn in range(16):
             mine = 0
             for i in range(40):                                 # the one up scores: player 1 a little, player 2 until past them
                 wire.press(hits[i % len(hits)])
@@ -167,8 +177,11 @@ def main():
             for _ in range(4):
                 wire.press(tilt)
                 time.sleep(1.5)
-            rig("drain")
-            ch = wire.find("LOG", r"in_game 0 -> 1|score feed: game \d+ over", n, 40)
+            for _ in range(4):                                  # a ball can still be on its way to the trough
+                rig("drain")
+                ch = wire.find("LOG", r"in_game 0 -> 1|score feed: game \d+ over", n, 14)
+                if ch:
+                    break
             say(ch)
             if ch and "over" in ch[1]:
                 rc = 0

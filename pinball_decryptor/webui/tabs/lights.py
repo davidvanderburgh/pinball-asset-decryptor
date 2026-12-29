@@ -684,11 +684,7 @@ class LightsTab(TabService):
         cur = self.get("songs") or []
         s = CS.norm_show({"name": r["name"][:CS.NAME_MAX], "slot": None, "loop": True,
                           "blades": [st] if 0 in lanes else [], "speakers": [st] if 1 in lanes else []})
-        names = {x["name"] for x in self._shows}
-        base, n = s["name"], 2
-        while s["name"] in names:
-            s["name"] = ("%s %d" % (base[:CS.NAME_MAX - 3], n))[:CS.NAME_MAX]
-            n += 1
+        s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
         _ = cur
         self._shows.append(s)
         self._save("show \"%s\" added from the recording" % s["name"])
@@ -789,11 +785,7 @@ class LightsTab(TabService):
             for lane, k in enumerate(("blades", "speakers")):
                 if have and lane not in have:      # PAD-2358: no steps for lights the game doesn't have
                     s[k] = []
-        names = {x["name"] for x in self._shows}
-        base, n = s["name"], 2
-        while s["name"] in names:
-            s["name"] = ("%s %d" % (base, n))[:CS.NAME_MAX]
-            n += 1
+        s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
         self._shows.append(s)
         self._save("show \"%s\" added" % s["name"])
         return len(self._shows) - 1
@@ -818,11 +810,7 @@ class LightsTab(TabService):
         name = "%s (%s)" % (own, which) if len(sets) > 1 else own      # PAD-2643: one set, nothing to tell apart
         s = CS.norm_show({"name": name[:CS.NAME_MAX], "slot": got.get("slot"), "loop": False,
                           "blades": [CS.game_step(req, ms, which)], "speakers": [CS.game_step(req, ms, which)]})
-        names = {x["name"] for x in self._shows}
-        base, n = s["name"], 2
-        while s["name"] in names:
-            s["name"] = ("%s %d" % (base, n))[:CS.NAME_MAX]
-            n += 1
+        s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
         self._shows.append(s)
         self._save("show \"%s\" added from the game's own" % s["name"])
         return len(self._shows) - 1
@@ -890,23 +878,186 @@ class LightsTab(TabService):
             shows = [s for i, s in enumerate(shows) if i in idx]
         mine, prof = self._title_of(self._project), self._title_of(folder)
         same = bool(mine is not None and prof is not None and prof.key == mine.key)
-        copied, left = CS.copy_shows(shows, same, [x["name"] for x in self._shows], self._max() - len(self._shows),
-                                     prof.label if prof is not None else "its game")
         from ...plugins.stern import cab_rec as CR
-        for s in copied:                                # PAD-1516: a recording a show plays comes along with it
+        src = os.path.basename(os.path.normpath(folder)) or folder
+        first, left = self._take_in(shows, same, prof.label if prof is not None else "its game",
+                                    lambda rec: CR.copy_into(folder, self._project, rec),
+                                    "%%d show(s) copied from %s%s" % (src.replace("%", "%%"), "" if same else
+                                                                      ", each to have its song picked here"))
+        for name, why in left:
+            self.log("Expression lights: \"%s\" from %s was not copied: %s." % (name, src, why), "warning")
+        return first
+
+    def _take_in(self, shows, same, label, bring, what):
+        """Shows from elsewhere (another project, PAD-1516; a file, PAD-2676) added to these: ``(the first one's index
+        or -1, [(name, why)] left behind)``. *same*: they are this same game's, so they keep their songs. *label*:
+        their game. *bring* puts the recording of a name into this project and returns its name here, ""
+        when it cannot. *what*: the log's line, with a %d for how many came."""
+        from ...plugins.stern import cab_shows as CS
+        mk = self._maker()
+        left = []
+        if mk:                                          # its player has no recordings and no shows of a game's program
+            from ...plugins import maker_lights as ML
+            fit, songs = [], {}
+            for s in shows:
+                if CS.recs_of(s):
+                    left.append((s["name"], "it plays a recording, which only Stern games can"))
+                elif same and CS.uses_game(s):
+                    left.append((s["name"], CS.GAME_ONLY % label))
+                else:                                   # its song goes by name: the slot is made from it
+                    key = ML.song_key(s.get("song")) if same else ""
+                    slot = ML.song_slot(key) if key else None
+                    songs[slot] = key
+                    fit.append(dict(s, slot=slot))
+            shows = fit
+        copied, stay = CS.copy_shows(shows, same, [x["name"] for x in self._shows], self._max() - len(self._shows),
+                                     label, self._max())
+        left += stay
+        if mk:
+            have = {x["lane"] for x in getattr(self, "_maker_lights", None) or []}
+            fit, copied = copied, []
+            for s in fit:
+                s = self._maker_norm(dict(s, song=songs.get(s["slot"], "")))
+                had = any(s[k] for k in CS.lanes_of(s))
+                for lane, k in enumerate(CS.LANES):
+                    if have and lane not in have:       # PAD-2358: no steps for lights the game doesn't have
+                        s[k] = []
+                        s.pop(CS.RIGHT[k], None)
+                if had and not any(s[k] for k in CS.lanes_of(s)):
+                    left.append((s["name"], "this game has no %s lights" % ML.LANE_WORDS[0 if 1 in have else 1].lower()))
+                else:
+                    copied.append(s)
+        names = {}                                      # a recording comes along once, however many steps play it
+        for s in copied:
             for lane in CS.lanes_of(s):
                 for st in s[lane]:
                     if st["fx"] == CS.REC and st.get("rec"):
-                        st["rec"] = CR.copy_into(folder, self._project, st["rec"]) or st["rec"]
-        src = os.path.basename(os.path.normpath(folder)) or folder
-        for name, why in left:
-            self.log("Expression lights: \"%s\" from %s was not copied: %s." % (name, src, why), "warning")
+                        if st["rec"] not in names:
+                            names[st["rec"]] = bring(st["rec"]) or st["rec"]
+                        st["rec"] = names[st["rec"]]
         if not copied:
-            return -1
+            return -1, left
         first = len(self._shows)
         self._shows.extend(copied)
-        self._save("%d show(s) copied from %s%s" % (len(copied), src,
-                                                       "" if same else ", each to have its song picked here"))
+        self._save(what % len(copied))
+        return first, left
+
+    # -- PAD-2676: shows in a file -----------------------------------------------------------------------------------
+    def _game(self):
+        """Whose songs this project's shows go with: ``{maker, key, label}``."""
+        mk = self._maker()
+        if mk:
+            return {"maker": mk, "key": getattr(self, "_maker_label", "") or "",
+                    "label": (self.get("maker") or {}).get("title") or getattr(self, "_maker_label", "") or ""}
+        prof = self._title_of(self._project)
+        return {"maker": "stern", "key": prof.key if prof is not None else "",
+                "label": prof.label if prof is not None else ""}
+
+    @rpc
+    def save_file(self, which=None):
+        """The project's shows (*which*: their indexes, None = every one), with the recordings they play, into one
+        .json the user names. Returns its path, or None."""
+        from ...plugins.stern import cab_file as CF
+        from ...plugins.stern import cab_rec as CR
+        from ...plugins.stern import cab_shows as CS
+        from .. import compat
+        shows = self._shows
+        if which is not None:
+            shows = [self._shows[i] for i in which if isinstance(i, int) and 0 <= i < len(self._shows)]
+        if not self._project or not shows:
+            return None
+        game, title = self._game(), "Save light shows"
+        out, recs, gone = [], {}, []
+        for s in shows:
+            song = self._song_of(_song_id(s))
+            out.append(dict(json.loads(json.dumps(s)), song_name=song["name"] if song else ""))
+            for n in CS.recs_of(s):
+                r = CR.find(self._project, n)
+                if n in recs or n in gone:
+                    continue
+                if r is None:
+                    gone.append(n)
+                    continue
+                with open(r["file"], "rb") as f:
+                    recs[n] = (r["source"], r["places"], f.read())
+        name = shows[0]["name"] if which is not None and len(shows) == 1 else "%s light shows" % (
+            game["label"] if self._maker() else os.path.basename(os.path.normpath(self._project)))
+        try:
+            text = CF.dump(out, game, recs)
+            path = self.window.ask_save("light_shows", title, initialfile=(
+                re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" .") or "Light shows") + ".json",
+                filetypes=CF.FILE_TYPES, defaultextension=".json")
+            if not path:
+                return None
+            if not os.path.splitext(path)[1]:
+                path += ".json"
+            CF.write(path, text)
+        except (ValueError, OSError) as e:
+            compat.messagebox.showinfo(title, str(e))
+            return None
+        self.log("%s: %d show(s) saved to %s." % (self._page(), len(out), path), "info")
+        for n in gone:
+            self.log("%s: the recording \"%s\" is not in this project any more, so it is not in the file."
+                     % (self._page(), n), "warning")
+        self.toast("Saved %s" % os.path.basename(path), "ok")
+        return path
+
+    @rpc
+    def load_file(self):
+        """The shows in a file :meth:`save_file` wrote, of any project and any game, added to this project's. Returns
+        the first one's index, -1 for none."""
+        from ...plugins.stern import cab_file as CF
+        from ...plugins.stern import cab_rec as CR
+        from .. import compat
+        title = "Load light shows"
+        if not self._project:
+            return -1
+        path = self.window.ask_open("light_shows", title, filetypes=CF.FILE_TYPES)
+        if not path:
+            return -1
+        src = os.path.basename(path)
+        try:
+            got = CF.read(path)
+        except (ValueError, OSError) as e:
+            compat.messagebox.showinfo(title, str(e))
+            return -1
+        mine, game = self._game(), got["game"]
+        same = bool(mine["key"]) and (mine["maker"], mine["key"]) == (game["maker"], game["key"])
+        bad = []
+
+        def bring(name):
+            try:
+                rec = CF.recording(got, name)
+                if rec is not None:
+                    return CR.bring(self._project, name, *rec)
+            except (CR.RecError, OSError):
+                pass
+            bad.append(name)
+            return ""
+        first, left = self._take_in(got["shows"], same, game["label"] or "its game", bring,
+                                    "%%d show(s) loaded from %s" % src.replace("%", "%%"))
+        stayed = {name for name, _why in left}
+        for name, why in left:
+            self.log("%s: \"%s\" in %s was not loaded: %s." % (self._page(), name, src, why), "warning")
+        for name in bad:
+            self.log("%s: %s has no usable copy of the recording \"%s\"." % (self._page(), src, name), "warning")
+        if not same:
+            for s in got["shows"]:
+                if s["song_name"] and s["name"] not in stayed:
+                    self.log("%s: \"%s\" played with \"%s\" on %s. Pick its song here."
+                             % (self._page(), s["name"], s["song_name"], game["label"] or "its game"), "info")
+        n = len(got["shows"]) - len(left)
+        if left or bad:
+            lines = ["%d of %d shows loaded." % (n, len(got["shows"]))]
+            lines += ["\"%s\" was left out: %s." % x for x in left[:8]]
+            if len(left) > 8:
+                lines.append("%d more were left out. The log lists them all." % (len(left) - 8))
+            lines += ["The recording \"%s\" is missing from the file or damaged." % x for x in bad[:8]]
+            compat.messagebox.showinfo(title, "\n\n".join(lines))
+        else:
+            self.toast("Loaded %d show%s%s" % (n, "" if n == 1 else "s",
+                                               "" if same else ". They come from another game, so pick a song for each."),
+                       "ok")
         return first
 
     @rpc
@@ -1217,12 +1368,7 @@ class LightsTab(TabService):
         if "remix" not in ((self.get("stock_meta") or {}).get("sets") or ["remix"]):
             show = CW.one_set(show)
         if how == "new":
-            names = {x["name"] for x in self._shows}
-            root, n = show["name"], 2
-            while show["name"] in names:
-                tail = " %d" % n
-                show["name"] = root[:CS.NAME_MAX - len(tail)] + tail
-                n += 1
+            show["name"] = CS.name_apart(show["name"], {x["name"] for x in self._shows})
             i += 1
             self._shows.insert(i, show)
             self._keep_old(None)

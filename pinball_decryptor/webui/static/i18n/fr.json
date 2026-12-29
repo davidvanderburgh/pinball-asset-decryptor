@@ -17470,5 +17470,14 @@
 "that player's final score": "le score final de ce joueur",
 "up to three letters, digits or spaces, \"\" when they typed none": "jusqu'à trois lettres, chiffres ou espaces, \"\" sans saisie",
 "the same as in the game's own report": "la même chose que dans le rapport de la partie",
-"games finished since the machine was switched on: 1, 2, 3...": "parties terminées depuis la mise sous tension de la machine : 1, 2, 3..."
+"games finished since the machine was switched on: 1, 2, 3...": "parties terminées depuis la mise sous tension de la machine : 1, 2, 3...",
+"Save to file": "Enregistrer dans un fichier",
+"This show": "Ce show",
+"Every show ({})": "Tous les shows ({})",
+"From a file…": "Depuis un fichier…",
+"Saves shows to a .json file, to keep as a backup or load into another project.": "Enregistre des shows dans un fichier .json, à garder comme sauvegarde ou à charger dans un autre projet.",
+"There are no shows of yours to save yet.": "Vous n'avez pas encore de shows à enregistrer.",
+"Adds the shows in a .json file saved with Save to file, from this project or any other. Your own shows stay.": "Ajoute les shows d'un fichier .json enregistré avec Enregistrer dans un fichier, de ce projet ou d'un autre. Vos shows restent.",
+"**Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into another project. Recordings a show plays are saved with it.": "**Enregistrer dans un fichier** enregistre ce show, ou tous les shows, dans un fichier .json. Gardez-le comme sauvegarde ou chargez-le dans un autre projet. Les enregistrements qu'un show joue sont enregistrés avec lui.",
+"**New show**, **From a file…** adds the shows in such a file to this project. On the same game and version they keep their songs. On another game, pick a song for each. A show that plays the game's own light show only works on that game.": "**Nouveau show**, **Depuis un fichier…** ajoute les shows d'un tel fichier à ce projet. Sur le même jeu et la même version, ils gardent leurs chansons. Sur un autre jeu, choisissez une chanson pour chacun. Un show qui joue le show lumineux du jeu lui-même ne fonctionne que sur ce jeu."
 }

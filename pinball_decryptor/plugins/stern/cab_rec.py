@@ -142,15 +142,22 @@ def copy_into(src_project, dst_project, name):
     r = find(src_project, name)
     if r is None:
         return ""
-    have = find(dst_project, name)
     with open(r["file"], "rb") as f:
-        data = f.read()
-    if have is not None:
-        with open(have["file"], "rb") as f:
-            if f.read() == data:
-                return name
-        name = free_name(dst_project, name)
-    save(dst_project, name, r["source"], r["places"], data)
+        return bring(dst_project, name, r["source"], r["places"], f.read())
+
+
+def bring(project, name, source, places, data):
+    """PAD-2676: a recording from outside *project* put into it, as *name* or, when that is another recording's, a name
+    beside it; one the project already has is not added twice. Returns its name there."""
+    head = unpack_head(data)
+    for r in sorted(listing(project), key=lambda r: r["name"] != name):
+        if (r["period"], r["frames"], r["lights"]) == head and r["places"] == places:
+            with open(r["file"], "rb") as f:
+                if f.read() == data:
+                    return r["name"]
+    if os.path.exists(paths(project, name)[0]):
+        name = free_name(project, name)
+    save(project, name, source, places, data)
     return name
 
 

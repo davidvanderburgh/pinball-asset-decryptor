@@ -2636,6 +2636,11 @@ HELP_CONTENT = {
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
          "- A lane with no steps leaves those lights to the game. After the last step the game's own lights "
          "come back, unless **Start again when its steps are over** is ticked.\n"
+         "- **Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into "
+         "another project. Recordings a show plays are saved with it.\n"
+         "- **New show**, **From a file…** adds the shows in such a file to this project. On the same game and "
+         "version they keep their songs. On another game, pick a song for each. A show that plays the game's own "
+         "light show only works on that game.\n"
          "- **Run in emulator** starts the emulator with this project's changes: play a game and watch the "
          "cabinet's lights in the playfield window.\n"
          "- Needs an image build, not a direct SD write."),

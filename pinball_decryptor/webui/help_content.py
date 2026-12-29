@@ -1995,6 +1995,10 @@ HELP_CONTENT = {
             "click the drawn buttons too.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
+            "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
+            "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
+            "decide. The levels need a Stern Spike 2 or Spike 3 card written with **Handicap per player** ticked.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2478,8 +2482,8 @@ HELP_CONTENT = {
             "the game ends.\n\n"
             "- **0** is the game's own settings, as the operator set them.\n"
             "- A level reads the game's own settings easier or harder for that player only: a longer or "
-            "shorter ball save, and the game's difficulty settings (how hard its modes and multiballs "
-            "are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
+            "shorter ball save, more or less time in its modes, and the game's difficulty settings (how hard "
+            "its modes and multiballs are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
             "easier with a longer ball save, +2 adds an easier heat ray and Building Multiball, +3 easier "
             "tanks, bridge, powerline and jets as well; -1 to -3 the same the other way, and -3 has no "
             "ball save.\n"
@@ -2492,7 +2496,8 @@ HELP_CONTENT = {
             "are up.\n"
             "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Special Settings, "
             "or at the end of Standard Adjustments), Off to start with: set it to **On** to play with "
-            "handicaps. Off: no player is asked and the game plays as it always has. When a card has more "
+            "handicaps picked on the machine. Off: no player is asked. Names from the phone page's Players list "
+            "bring their own level either way. When a card has more "
             "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
             "**MORE SETTINGS** and the row under it becomes HANDICAP (the card keeps each one's value). A "
             "game that cannot give even those has handicaps always on.\n"

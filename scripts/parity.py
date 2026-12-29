@@ -452,6 +452,7 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
+    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern Spike 2 and Spike 3
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed

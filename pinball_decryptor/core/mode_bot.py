@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import random
 import statistics
+import threading
 import time
 
 from . import block_watch
@@ -487,10 +488,12 @@ class Report:
         self.finish = finish_rule(program)
         self.can = None if can is None else set(can)
         self.skill, self.wanted = skill, wanted
-        self.plays = []
+        self.plays = []                         # by number; a new list each time: games in other threads add to it
+        self._lock = threading.RLock()
 
     def add(self, play):
-        self.plays.append(play)
+        with self._lock:
+            self.plays = sorted(self.plays + [play], key=lambda p: p.n)
 
     def counted(self):
         """The plays the finish rate is made of: one the game's own mode cut short says nothing about this one."""
@@ -540,6 +543,10 @@ class Report:
 
     def state(self):
         """The report as the page takes it (plain values only)."""
+        with self._lock:
+            return self._state()
+
+    def _state(self):
         counted = self.counted()
         done = [p for p in counted if p.finished]
         ends = {}

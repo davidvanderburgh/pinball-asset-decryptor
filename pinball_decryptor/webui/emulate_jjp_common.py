@@ -459,6 +459,8 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
 
         Returns the exit code, or None when the command could not start."""
         timed_out = {"v": False}
+        if any(str(a).endswith("/watch.sh") for a in cmd):
+            self._run_argv = list(cmd)          # PAD-2664: for the bot's extra games
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

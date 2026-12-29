@@ -58,7 +58,15 @@ def programs(maser, right="Right ramp"):
             shot(right, {"op": "if", "cond": is_("stage", 1), "then": [set_("stage", 2), score(2000000)]}),
             shot(maser, {"op": "if", "cond": is_("stage", last), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
 
-    return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3),
+    # "d": hard, but it can be finished: the first two shots three times over before the last one, in 90 seconds
+    chain = [("Left ramp", 0), (right, 1), ("Left ramp", 2), (right, 3), ("Left ramp", 4), (right, 5)]
+    hard = {"name": "HARD ONE", "seconds": 90, "vars": [{"name": "stage", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        *[shot(name, {"op": "if", "cond": is_("stage", n), "then": [set_("stage", n + 1), score(500000)]})
+          for name, n in chain],
+        shot(maser, {"op": "if", "cond": is_("stage", 6), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
+
+    return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3), "d": hard,
             "c": {"name": "NO END", "seconds": 0, "vars": [], "timers": [], "scripts": [
                 {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
                 shot(right, score(1000))]}}
@@ -115,7 +123,8 @@ def main():
     tmp = os.path.join(out, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_SLOT": slot,
-           "PAD_TICKET": "", "PAD_LABEL": LABEL, "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+           "PAD_TICKET": "", "PAD_LABEL": LABEL, "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
+           "PAD_BOT_GAMES": arg("--games", "")}     # PAD-2664: one number of games against another; none: the app's own
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
 
     def modes():
@@ -205,6 +214,19 @@ def main():
             shutil.copy(os.path.join(cfg, "logs", "session.log"), os.path.join(out, "session.log"))
         except OSError as e:
             say("log:", e)
+        board = os.path.join(os.path.expanduser("~"), ".pad-rig")
+        for _ in range(90):                                  # the extra games hand their rigs back first (PAD-2664)
+            left = []
+            for f in os.listdir(board):
+                try:
+                    with open(os.path.join(board, f), encoding="utf-8", errors="replace") as r:
+                        left += [f] if LABEL + "-bot" in r.read() else []
+                except OSError:
+                    pass
+            if not left:
+                break
+            time.sleep(1)
+        say("extra rigs still held:", left or "none")
         say("rig after:", rig("ps").strip() or "(nothing running)")
         proc.terminate()
         say(R.riglock("release", slot, LABEL).strip()[-120:])

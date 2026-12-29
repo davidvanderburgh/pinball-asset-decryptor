@@ -76,12 +76,47 @@ def field_of(d):
     return {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
 
 
+class Numbers:
+    """The plays still to be played, handed out one at a time to the games that share them (PAD-2664). Every one handed
+    out is played to its end: starting spare ones and keeping the first to finish would favour the short ones."""
+
+    def __init__(self, wanted):
+        self.lock = threading.Lock()
+        self.left, self.out = list(range(1, wanted + 1)), set()
+
+    def take(self):
+        """The next play's number; 0 while another game still plays the last ones, which may come back; None: all done."""
+        with self.lock:
+            if not self.left:
+                return 0 if self.out else None
+            self.out.add(self.left[0])
+            return self.left.pop(0)
+
+    def back(self, n):
+        """Its game ended before the play did: another game plays it."""
+        with self.lock:
+            self.out.discard(n)
+            self.left = sorted(self.left + [n])
+
+    def done(self, n):
+        with self.lock:
+            self.out.discard(n)
+
+    def all_out(self):
+        with self.lock:
+            return not self.left
+
+    def over(self):
+        with self.lock:
+            return not self.left and not self.out
+
+
 class Hands:
     """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them. ``speed()`` = how fast the
     game is to run now; it may change while the bot plays."""
 
-    def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED):
-        self.proc, self.stopped, self.speed = proc, stopped, speed
+    def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED, gone=lambda: False):
+        self.proc, self.stopped, self.speed, self.gone = proc, stopped, speed, gone
         self.told_speed = None
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
@@ -109,6 +144,8 @@ class Hands:
         """Takes what has been said, waiting up to ``most`` real seconds for a line."""
         if self.stopped():
             raise Stopped()
+        if self.gone():                         # the helper would go on by itself: its clock is not the game's
+            raise BotError("The game on the emulator ended.")
         if self.told_speed is not None:
             self._tell_speed()
         end = time.monotonic() + most
@@ -220,6 +257,8 @@ class Player:
     def _peek(self, rx):
         return any(title == self.title and rx.match(text) for _ms, title, text in self.h.logs)
 
+    first = 1           # the first play of this game, whose ball waits for the game's own loading
+
     def _on_flipper(self, n):
         if self.h.ball != "rest":
             self.tell(n, "Waiting for the ball")
@@ -231,7 +270,7 @@ class Player:
         try:
             self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.", BALL_REAL_S)
         finally:
-            self.h.pace = pace if n == 1 else max(1.0, pace / 2.0)
+            self.h.pace = pace if n == self.first else max(1.0, pace / 2.0)
 
     def _start(self, n):
         """Starts the mode; its start's time in the log. ``before`` = the counts it started from."""
@@ -322,6 +361,8 @@ class Player:
         if got:
             secs = max(0, got[0] - began) / 1000.0
             score, why = int(got[1].group(2)), why or got[1].group(1)
+        elif why:                                           # not even the stop was heard: no play, but a dead game
+            raise BotError("The game on the emulator does not answer.")
         else:
             secs, score = h.now - t0, 0
         done = play.end(why, score, secs, self.report.finish)
@@ -330,7 +371,23 @@ class Player:
             h.until(lambda: h.ball != "rest", 5.0, None)
         return done
 
-    def run(self):
-        for n in range(1, self.report.wanted + 1):
-            self.report.add(self.play(n))
+    def run(self, numbers=None):
+        """Plays what ``numbers`` hands out until every play is done; alone: all of them."""
+        numbers = numbers or Numbers(self.report.wanted)
+        self.first = 0
+        while True:
+            n = numbers.take()
+            if n is None:
+                return
+            if not n:
+                self.h.look()
+                continue
+            self.first = self.first or n
+            try:
+                play = self.play(n)
+            except BaseException:
+                numbers.back(n)
+                raise
+            self.report.add(play)
+            numbers.done(n)
             self.played(self.report)

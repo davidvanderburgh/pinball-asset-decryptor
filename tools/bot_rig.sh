@@ -1,0 +1,27 @@
+#!/bin/bash
+# bot_rig.sh - the Linux side of the bot's extra games (PAD-2664, core/mode_bot_fleet.py).
+#
+#   bot_rig.sh room             "room CORES FREE_MB": what this Linux has for games
+#   bot_rig.sh leash SCRIPT...  waits until stdin ends, then runs SCRIPT with its arguments: the game's own stop script.
+#                               The app holds the other end, so the game goes whichever way the app does
+#   bot_rig.sh settings FROM    Spike 2: the rig PAD_SLOT gets rig FROM's game settings (its NVRAM), so every game of one
+#                               report plays by the same ones. Before the game starts, as root
+set -u
+case "${1:-}" in
+    room)
+        echo "room $(nproc) $(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)" ;;
+    settings)
+        root_of() { PAD_SLOT=$1 PAD_ROOT= PAD_TABLES= PAD_STAGE= PAD_LOGDIR= PAD_CARDS= bash -c '. "$0"; echo "$ROOT"' "$HERE/spike2_emu/padpath.sh"; }
+        HERE=$(cd "$(dirname "$0")" && pwd)
+        to=$(root_of "${PAD_SLOT:?}") from=$(root_of "${2:?}")
+        [ -n "$to" ] && [ -n "$from" ] && [ "$to" != "$from" ] && [ -d "$to/data" ] || { echo "bot_rig: no rig $PAD_SLOT"; exit 1; }
+        [ -d "$from/data/nv" ] || exit 0            # nothing was ever set there
+        rm -rf "$to/data/nv" "$to"/data/nvram-*.bin
+        cp -a "$from/data/nv" "$to/data/" && cp -a "$from"/data/nvram-*.bin "$to/data/" 2>/dev/null || true ;;
+    leash)
+        shift
+        trap '' HUP INT TERM
+        cat > /dev/null
+        exec bash "$@" ;;
+    *)  sed -n '2,10p' "$0"; exit 2 ;;
+esac

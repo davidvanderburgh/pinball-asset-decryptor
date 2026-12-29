@@ -275,7 +275,11 @@ setsid -f runuser -u "$BOF_USER" -- env -i \
     "$BIN" --display-driver x11 --rendering-method gl_compatibility \
         --audio-driver $AUDIO_ARG < /dev/null > "$BOF_RIG/game.log" 2>&1
 for _ in $(seq 1 50); do
-    GP=$(pgrep -u "$BOF_USER" -xf "$BIN .*" | head -1)
+    # this rig's own: another rig may run the same build (PAD-2664), and killgame.sh ends what game.pid names
+    GP=
+    for p in $(pgrep -u "$BOF_USER" -xf "$BIN .*"); do
+        tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qxF "BOFEMU_LOG_DIR=$BOF_RIG" && { GP=$p; break; }
+    done
     [ -n "$GP" ] && break
     sleep 0.1
 done

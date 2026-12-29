@@ -4,12 +4,15 @@ and live runs; :class:`MakerPage` is every other maker's, whose Try it hands a r
 by the watch (modes_blockwatch.py)."""
 import copy
 import importlib
+import os
 import re
 import time
 
 from ..core import mode_bot as MB
+from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
 from ..plugins.stern import block_modes as BM
+from ..plugins.stern import mode_tryit as MT
 
 TRY_WAIT_S = 45 * 60
 STOP_WAIT_S = 180
@@ -27,6 +30,22 @@ def log_title(program, slug):
     text = str(program.get("name") or slug.upper())
     text = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in text)
     return text.replace("\\", "").replace('"', "'")
+
+
+def slot_of(argv):
+    """The rig a launch command is for."""
+    return next((int(a[9:]) for a in reversed(argv) if re.fullmatch(r"PAD_SLOT=\d+", a)), 0)
+
+
+def script_at(argv, name):
+    """Where the script ``name`` stands in a command."""
+    return next(i for i, a in enumerate(argv) if a.endswith("/" + name))
+
+
+def beside(argv, name, other, *args):
+    """The command with the script ``other`` for ``name``, a path from that one's folder, and ``args`` for its arguments."""
+    at = script_at(argv, name)
+    return argv[:at] + [argv[at][:-len(name)] + other] + [str(a) for a in args]
 
 
 class SternPage:
@@ -137,6 +156,50 @@ class SternPage:
             from .emulate_rig import spike3_bot_cmd
             return spike3_bot_cmd(t._s3_slot())
         return t._rig_cmd("modes/tryit.sh", "bot")
+
+    def launched(self):
+        """The command that started the run, a new list for each one."""
+        return getattr(self.tab._emu(), "_run_argv", None)
+
+    def ended(self):
+        """The run this app started is over: on Spike 2 its launcher stays for as long as the game runs."""
+        emu = self.tab._emu()
+        return bool(getattr(emu, "_run_argv", None)) and getattr(emu, "_s3_slot", None) is None and \
+            getattr(emu, "_proc", None) is None     # parity: elsewhere the launcher ends once the game is up
+
+    def more(self, job, before):
+        """How to start one more of this run's games (:class:`core.mode_bot_fleet.Recipe`); None while the run is not
+        started yet (``before``: the launch before it), False when there is one game only."""
+        argv = self.launched()
+        if argv is None or argv is before and job["state"] == "getting":
+            return None
+        from . import emulate_rig as rig
+        t, env = self.tab, MF.with_env
+        if getattr(t._emu(), "_s3_slot", None) is not None:     # parity: dispatch, each era has its own launcher
+            at = script_at(argv, "s3launch.sh")
+            first, rest = int(argv[at + 2]), argv[at + 4:]
+            if "--audio-ctl" in rest:
+                i = rest.index("--audio-ctl")
+                rest = rest[:i] + rest[i + 2:]
+            rest = [a for a in rest if a != "--audio"]
+            got = MF.Recipe(lambda n, e: env(argv[:at + 2] + [str(n), str(MF.BACKSTOP_MIN)] + rest, e),
+                            lambda n, e: env(rig.spike3_watch_cmd(n), e), lambda n, e: env(rig.spike3_bot_cmd(n), e),
+                            lambda n, e: env(rig.spike3_stop_cmd(n), e), stays=True, kinds=("slot", "spike3"), but=(first,))
+            got.set_room("spike3", beside(argv, "s3launch.sh", "../bot_rig.sh", "room"))
+            return got
+        first, root, stage = slot_of(argv), "root" in argv, MT.stage_dir(t._tryit_base)
+        at = script_at(argv, "watch.sh")
+
+        def prepare(n, e):
+            return [env(rig.rig_cmd_root("slot.sh", "up", str(n)), e),
+                    env(beside(argv, "watch.sh", "../bot_rig.sh", "settings", first), e),
+                    env(t.install_cmd(stage, as_root=root), e)]
+        got = MF.Recipe(lambda n, e: env(argv[:at + 1] + [str(MF.BACKSTOP_MIN)], e),
+                        lambda n, e: env(t._rig_cmd("modes/tryit.sh", "watch"), e),
+                        lambda n, e: env(t._rig_cmd("modes/tryit.sh", "bot"), e),
+                        lambda n, e: env(rig.kill_cmd(), e), prepare, stays=True, kinds=("slot", "spike3"), but=(first,))
+        got.set_room("spike2", beside(argv, "watch.sh", "../bot_rig.sh", "room"))
+        return got
 
     def facts(self, job):
         """(the mode's name in the watch, its watched facts, its title in the log, {title: name} of the run's others)"""
@@ -299,6 +362,37 @@ class MakerPage:
         if run is None or callable(run.get("cmd")):
             raise MR.BotError("The game on the emulator ended.")
         return [a.replace("blkwatch.sh", "modebot.sh") if isinstance(a, str) else a for a in run["cmd"]]
+
+    def launched(self):
+        return getattr(self._emu(), "_run_argv", None)
+
+    def ended(self):
+        return False            # these launchers end once the game is up: a dead game is told by its silence
+
+    def more(self, job, before):
+        """As :meth:`SternPage.more`. Only once the first game is up: a second start beside a build that is still being
+        unpacked would spoil it."""
+        if self.page == "jjp":
+            return False        # parity: the rig never runs one title twice, and the USB key answers one copy of it
+        argv = self.launched()
+        if argv is None or argv is before and job["state"] == "getting" or not self.has(job):
+            return None
+        run, env, first = self.tab._watch_other, MF.with_env, slot_of(argv)
+        emu = os.path.basename(os.path.dirname(argv[script_at(argv, "watch.sh")]))
+        if callable(run.get("cmd")):
+            return False        # parity: this game is a window of the app's own, which plays in real time
+        watch, bot = list(run["cmd"]), self.command()
+
+        def launch(n, e):
+            more = ["PAD_SAVES=0"]
+            if self.page == "bof":                              # every rig of a title would play from one save
+                more.append("BOF_HOME_DIR=/var/tmp/pad-bot/bof-%d" % n)
+            return env(argv, e + more)
+        got = MF.Recipe(launch, lambda n, e: env(watch, e), lambda n, e: env(bot, e),
+                        lambda n, e: env(beside(argv, "watch.sh", "stop.sh"), e),
+                        kinds=(emu.replace("_emu", ""),), but=(first,))
+        got.set_room(emu.replace("_emu", ""), beside(argv, "watch.sh", "../bot_rig.sh", "room"))
+        return got
 
     def facts(self, job):
         """The makers' runtimes write a mode in their log by its name in the watch."""

@@ -46,18 +46,18 @@ function build() {
   // the floor lamp
   box(37, 30, 37, 66, 0.8); box(33, 67, 41, 68, 0.7);
   // the machine: its back box, the playfield under glass, the cabinet's front and the legs
-  box(71, 12, 105, 36, 0.62); box(73, 14, 103, 28, 0.12); box(73, 30, 103, 35, 0.06);
+  box(71, 12, 105, 36, 0.62); box(73, 14, 103, 27, 0.12); box(73, 29, 103, 35, 0.06);
   slope(37, 57, 74, 69, 102, 107, 0.55); slope(38, 56, 76, 72, 100, 104, 0.1);
   box(69, 58, 107, 67, 0.7); box(83, 60, 93, 67, 0.22); box(85, 62, 86, 64, 0.8); box(90, 62, 91, 64, 0.8);
   box(70, 68, 72, 76, 0.75); box(104, 68, 106, 76, 0.75);
   // what the machine shows by itself: the back glass, its display and the inserts
-  for (let y = 14; y <= 28; y++) for (let x = 73; x <= 103; x++) {
+  for (let y = 14; y <= 27; y++) for (let x = 73; x <= 103; x++) {
     const d = Math.hypot(x - 88, (y - 22) * 1.5), a = Math.atan2(y - 22, x - 88), ray = Math.sin(a * 8) > 0.2;
     if (d < 6) glow(x, y, 0.95, 0.62, 0.16);
     else if (ray) glow(x, y, 0.5, 0.13, 0.12); else glow(x, y, 0.2, 0.05, 0.2);
   }
-  const SAYS = ["1110101001011101001011100", "1010101101010101101010000", "1110101011011101011010100", "1000101001010101001011100"];
-  SAYS.forEach((row, r) => [...row].forEach((c, i) => { if (c === "1") glow(76 + i, 31 + r, 1, 0.56, 0.12); }));
+  const SAYS = ["11101010010110001001000100", "10101011010101010101000100", "11101010110110011101000100", "10001010010101010101000100", "10001010010110010101110111"];
+  SAYS.forEach((row, r) => [...row].forEach((c, i) => { if (c === "1") glow(75 + i, 30 + r, 1, 0.56, 0.12); }));
   const inserts = [[88, 40, 1, .2, .1], [82, 42, .1, .8, .3], [94, 42, .1, .8, .3], [79, 45, .2, .4, 1], [97, 45, .2, .4, 1], [85, 46, 1, .75, .1],
     [91, 46, 1, .75, .1], [88, 49, 1, .2, .1], [80, 50, .9, .9, .9], [96, 50, .9, .9, .9], [84, 53, .9, .5, .1], [92, 53, .9, .5, .1]];
   for (const [x, y, r, g, b] of inserts) { glow(x, y, r, g, b); glow(x + 1, y, r * .8, g * .8, b * .8); }
@@ -93,15 +93,14 @@ export function dots(data, rgb, level) {
 
 function paint(canvas, kept, light) {
   const dpr = window.devicePixelRatio || 1;
-  const cell = Math.max(2, Math.floor(canvas.parentElement.clientWidth * dpr / W));
+  const cell = Math.max(4, Math.ceil(canvas.parentElement.clientWidth * dpr / W));
   if (canvas.width !== W * cell) {
     Object.assign(canvas, { width: W * cell, height: H * cell });
-    canvas.style.width = `${W * cell / dpr}px`;
     kept.mask = null;
   }
   if (!kept.small) { kept.small = Object.assign(document.createElement("canvas"), { width: W, height: H }); kept.image = new ImageData(W, H); }
   const g = canvas.getContext("2d");
-  if (!kept.mask && cell > 2) {                     // the dark between the dots
+  if (!kept.mask) {                     // the dark between the dots
     const one = Object.assign(document.createElement("canvas"), { width: cell, height: cell }), m = one.getContext("2d");
     m.fillStyle = "rgba(8,7,10,.86)";
     m.fillRect(0, 0, cell, cell);
@@ -113,13 +112,15 @@ function paint(canvas, kept, light) {
   kept.small.getContext("2d").putImageData(kept.image, 0, 0);
   g.imageSmoothingEnabled = false;
   g.drawImage(kept.small, 0, 0, canvas.width, canvas.height);
-  if (kept.mask) { g.fillStyle = kept.mask; g.fillRect(0, 0, canvas.width, canvas.height); }
+  g.fillStyle = kept.mask;
+  g.fillRect(0, 0, canvas.width, canvas.height);
 }
 
-const LOOKS = { dim: "dim", color: "one color", pulse: "a pulse", flash: "a bright flash" };
+// What shows, in the list's own words: [the moment, its look, how bright]
 function says(moments, light) {
   const m = moments.find((x) => x.key === light.key);
-  return m ? `${m.name}: ${LOOKS[light.look]}, ${m.level}%` : "No game: the lights as they always are";
+  if (!m) return "No game|Your lights as they always are|";
+  return `${m.name}|${(m.looks.find((l) => l[0] === m.look) || ["", ""])[1]}|${m.level}%`;
 }
 
 const FOLLOWS = "The room follows the game in the emulator.";
@@ -171,9 +172,10 @@ export function RoomScene({ moments, room: r, picked, busy }) {
     return () => { on = false; cancelAnimationFrame(frame); clearTimeout(timer); seen.disconnect(); };
   }, []);
   useEffect(() => { if (k.draw) k.draw(); });
+  const [name, look, level] = text.split("|");
   return html`<div class="rl-room">
     <div class="rl-room-view"><canvas ref=${canvas} role="img" aria-label="A drawn room with a pinball machine, a lamp and a light strip"></canvas></div>
-    <div class="rl-room-cap"><b>${text}</b></div>
+    <div class="rl-room-cap"><b>${name}</b> <span class="muted">${look}</span> <span class="muted">${level}</span></div>
     <${Follow} room=${r} busy=${busy} />
   </div>`;
 }

@@ -97,6 +97,8 @@ def main(out, port, secs=150):
         end = time.time() + 120
         while time.time() < end and "room lights: armed" not in text():
             time.sleep(1)
+        follow = subprocess.Popen([sys.executable, W + "/scripts/proof_pad2616_follow.py", out + "/room.txt", "bash",
+                                   T + "/roomwatch.sh", "follow"])
         for _ in range(6):
             [sw("coin") for _c in range(4)], time.sleep(1), sw("tap", "Start")
             if wait("playing", 0, 8):
@@ -135,6 +137,7 @@ def main(out, port, secs=150):
         [subprocess.run(["bash", T + "/" + s], capture_output=True) for s in ("killgame.sh", "stop.sh")]
         lock("release", slot, WHO)
         lights.terminate()
+        "follow" in locals() and follow.terminate()
         print("\n".join(ln[:170] for ln in got.splitlines() if "room lights" in ln or "game:" in ln))
         shutil.rmtree(f, ignore_errors=True)
         print("ALLDONE", flush=True)

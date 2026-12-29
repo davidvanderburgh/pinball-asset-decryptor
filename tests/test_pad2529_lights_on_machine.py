@@ -2,6 +2,7 @@
 all of them: dim at the start, a pulse through a multiball, a flash on the game's own jackpot sound and on a tilt, and the
 light as it was found at the game's end."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -162,3 +163,12 @@ def test_a_dead_light_holds_nothing_up(machine):
 def test_a_cfg_without_lights_starts_none(machine):
     assert "room lights" not in machine("feed http://127.0.0.1:1/s\njackpot sound se_jackpot_shout\n",
                                         QUIET[machine.key])
+
+
+def test_the_drawn_room_is_told_each_moment(machine):
+    """PAD-2616: with the emulators' word in the settings and no light on the list, the log says each moment, in order."""
+    out = machine("room\njackpot sound se_jackpot_shout\n")
+    said = re.findall(r"room: ([a-z ]+?)\s*$", out, re.M)
+    assert [x for i, x in enumerate(said) if not i or x != said[i - 1]] == [
+        "ready", "playing", "jackpot", "multiball on", "multiball off", "tilt", "over"], out
+    assert "room: " not in machine("feed http://127.0.0.1:1/s\njackpot sound se_jackpot_shout\n", QUIET[machine.key])

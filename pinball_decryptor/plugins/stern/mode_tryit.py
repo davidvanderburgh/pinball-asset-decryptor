@@ -321,7 +321,7 @@ def room_into_stage(project, card, stage, only=False):
     from . import mode_write as MW
     from . import room_lights as RL
     from . import score_feed as SF
-    from .title_reader import game_program, TitleReadError
+    from .title_reader import game_program
     path = os.path.join(stage, SF.CFG_NAME)
     try:
         text = ""
@@ -339,7 +339,7 @@ def room_into_stage(project, card, stage, only=False):
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + ("" if text.endswith("\n") else "\n") + "".join(ln + "\n" for ln in lines))
         os.replace(tmp, path)
-    except (MW.ModeWriteError, SF.ScoreFeedError, TitleReadError, OSError, ValueError, LookupError, TypeError) as e:
+    except Exception as e:                      # whatever it is, the Try it itself goes on
         return ["the drawn room will not see this run's jackpots: %s" % str(e).rstrip(".")]
     return []
 

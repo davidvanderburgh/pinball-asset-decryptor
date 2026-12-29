@@ -17479,5 +17479,20 @@
 "There are no shows of yours to save yet.": "Todavía no hay shows suyos que guardar.",
 "Adds the shows in a .json file saved with Save to file, from this project or any other. Your own shows stay.": "Añade los shows de un archivo .json guardado con Guardar en archivo, de este proyecto o de cualquier otro. Sus shows se conservan.",
 "**Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into another project. Recordings a show plays are saved with it.": "**Guardar en archivo** guarda este show, o todos, en un archivo .json. Consérvelo como copia de seguridad o cárguelo en otro proyecto. Las grabaciones que reproduce un show se guardan con él.",
-"**New show**, **From a file…** adds the shows in such a file to this project. On the same game and version they keep their songs. On another game, pick a song for each. A show that plays the game's own light show only works on that game.": "**Nuevo show**, **Desde un archivo…** añade los shows de un archivo así a este proyecto. En el mismo juego y versión conservan sus canciones. En otro juego, elija una canción para cada uno. Un show que reproduce el show de luces propio del juego solo funciona en ese juego."
+"**New show**, **From a file…** adds the shows in such a file to this project. On the same game and version they keep their songs. On another game, pick a song for each. A show that plays the game's own light show only works on that game.": "**Nuevo show**, **Desde un archivo…** añade los shows de un archivo así a este proyecto. En el mismo juego y versión conservan sus canciones. En otro juego, elija una canción para cada uno. Un show que reproduce el show de luces propio del juego solo funciona en ese juego.",
+"No game": "Sin partida",
+"Your lights as they always are": "Tus luces como siempre están",
+"Click a moment's name to see it in the room. Your real lights do not change.": "Haz clic en el nombre de un momento para verlo en la sala. Tus luces reales no cambian.",
+"Shows it in the room above. Your lights do not change.": "Lo muestra en la sala de arriba. Tus luces no cambian.",
+"A drawn room with a pinball machine, a lamp and a light strip": "Una sala dibujada con un pinball, una lámpara y una tira de luces",
+"Play the game and watch the room": "Jugar y mirar la sala",
+"Starts the game in the emulator. The room then changes with it, as your lights would.": "Inicia el juego en el emulador. La sala cambia con él, como lo harían tus luces.",
+"The room follows the game in the emulator.": "La sala sigue el juego del emulador.",
+"The room follows the game in the emulator. Start a game in it.": "La sala sigue el juego del emulador. Empieza una partida en él.",
+"The game in the emulator was started without PAD's code, so the room can't follow it. Stop it on the Emulate tab, then start it from here.": "El juego del emulador se inició sin el código de PAD, así que la sala no puede seguirlo. Detenlo en la pestaña Emular e inícialo desde aquí.",
+"The game in the emulator is starting. The room follows it once it is up.": "El juego del emulador se está iniciando. La sala lo sigue cuando esté listo.",
+"The game is starting. The room follows it once it is up.": "El juego se está iniciando. La sala lo sigue cuando esté listo.",
+"The emulator did not start. The Emulate tab says why.": "El emulador no se inició. La pestaña Emular dice por qué.",
+"The game did not start. The Emulate tab says why.": "El juego no se inició. La pestaña Emular dice por qué.",
+"Pick the game's file on the Emulate tab first.": "Elige primero el archivo del juego en la pestaña Emular."
 }

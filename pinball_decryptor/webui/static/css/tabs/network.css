@@ -379,7 +379,7 @@ html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
 /* PAD-2616: the drawn room, a dark display in both themes */
 .rl-room { display: flex; flex-direction: column; gap: 6px; }
 .rl-room-view { background: #08070a; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); max-width: 880px; }
-.rl-room-view canvas { display: block; margin: 0 auto; max-width: 100%; }
+.rl-room-view canvas { display: block; width: 100%; }
 .rl-room-cap { min-height: 1.4em; }
 .rl-room-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rl-room-says { margin: 0; }

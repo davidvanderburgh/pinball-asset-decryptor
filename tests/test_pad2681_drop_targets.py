@@ -194,3 +194,11 @@ def test_a_builds_lines_come_from_its_own_program(monkeypatch):
                    % DB.fingerprint(up, False)]
     assert DB.lines(_program(up[:1] + [0xe3a00001] + up[2:]), "king_kong_le-1.00") == []   # changed code: no line
     assert DB.lines(_program(up), "godzilla_le-1.00") == []                             # no drop targets on the game
+
+
+def test_star_wars_home_edition_on_spike_3_asks_for_the_reset():
+    """Its class has a knock-down method beside the reset, and no knock-down coil: called instead, nothing moves."""
+    import pathlib
+    port = pathlib.Path(DB.__file__).parents[3] / "tools/spike2_emu/modes/sdk/ports/spike3/star_wars_elg-1.10.port"
+    assert "text drop_bank 3 32/74/e640db29 - 18GameDropTargetBank" in port.read_text(encoding="utf-8")
+    assert (74, 0xe640db29) in DB.RAISE and (96, 0xade598f8) not in DB.RAISE

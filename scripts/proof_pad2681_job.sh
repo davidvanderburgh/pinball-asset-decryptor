@@ -48,7 +48,7 @@ PY
 job_start_game || job_fail "$JOB_WHY"
 job_sleep 6
 grep -a "drop targets:" "$ML" | tail -8 > "$JOB_OUT/found.txt"
-mapfile -t CAND < <(awk '/^[0-9]/ { n = $0; sub(/^([0-9-]+[ \t]+)+/, "", n); if (tolower(n) ~ /drop|[0-9]-? ?bank|bashpool|bash pool|instrument|trex|t-rex|crumb|inline|dance/) print $1 "|" n }' "$LIST")
+mapfile -t CAND < <(awk '/^[0-9]/ { n = $0; sub(/^([0-9-]+[ \t]+)+/, "", n); if (tolower(n) ~ /drop|^bank|bashpool|bash pool|instrument|trex|t-rex|crumb|inline|dance/) print $1 "|" n }' "$LIST")
 # a game whose switch list names none of them (Led Zeppelin Pro shows "?"): the unnamed ones
 [ ${#CAND[@]} -gt 0 ] || mapfile -t CAND < <(awk '/^[0-9]/ && $NF == "?" { print $1 "|node " $3 " switch " $4 }' "$LIST")
 job_say "switches: ${CAND[*]}"
@@ -73,7 +73,7 @@ while read -r i bank to; do
         done
         [ -n "$found" ] && { note ok "$bank up" "$found held down -> $COIL (none down: ${IDLE:-nothing}) | $SAID"; HELD=${found%%|*}; UPC[$bank]=$(grep -aEo 'node [0-9]+ coil [0-9]+:' <<< "$COIL" | head -1); } \
             || { grep -q " $bank down" "$D/moves.txt" && UPI[$bank]=$i; }   # some games keep their own up / down state: asked again after a knock-down
-        [ -n "$found" ] || [ -n "${UPI[$bank]}" ] || note BAD "$bank up" "no coil for any of ${#ORDER[@]} switches | $SAID"
+        [ -n "$found" ] || [ -n "${UPI[$bank]:-}" ] || note BAD "$bank up" "no coil for any of ${#ORDER[@]} switches | $SAID"
     else
         # and again with the targets falling as the coil fires: what the game does next is its own rules
         job_sleep 8; g=$(grep -ac "" "$GZ"); l=$(grep -ac "" "$ML")
@@ -87,8 +87,10 @@ while read -r i bank to; do
         for c in $DOWN; do hold "$c" 0; done
         job_say "$bank down with switches" $DOWN "closing: $FELL"; echo "fell $bank: $FELL" >> "$R"
         [ -n "$IDLE" ] && note ok "$bank down" "$IDLE | $SAID" || note BAD "$bank down" "no coil | $SAID"
-        if [ -n "${UPI[$bank]}" ]; then
-            job_sleep 8; move "${UPI[$bank]}"; KNOCK=$i
+        if [ -n "${UPI[$bank]:-}" ]; then
+            # the game reads the target's own switch a second after the knock: it stays closed until the reset
+            job_sleep 8; for c in $DOWN; do hold "$c" 1; done; move "$i" 4; move "${UPI[$bank]:-}"; KNOCK=$i
+            for c in $DOWN; do hold "$c" 0; done
             [ -n "$COIL" ] && note ok "$bank up" "after a knock-down -> $COIL | $SAID" || note BAD "$bank up" "no coil after a knock-down | $SAID"
         fi
     fi

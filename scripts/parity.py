@@ -494,6 +494,7 @@ CORE_ROWS = [
     ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
+    ("Callouts from a movie", _core("line_draft")),     # PAD-2654 every maker with Replace Audio, Replace Video and transcribe
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
@@ -503,6 +504,7 @@ CORE_ROWS = [
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
+    ("Search sounds by content", _core("sound_search")),     # PAD-2653, every maker with Replace Audio
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
@@ -515,6 +517,7 @@ CORE_ROWS = [
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
+    ("Apron cards", _core("apron_cards")),       # PAD-2656 every maker: it needs only a project
     ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
@@ -834,7 +837,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie", "Callouts from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

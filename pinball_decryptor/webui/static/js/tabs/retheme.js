@@ -112,6 +112,7 @@ function Counting({ s }) {
     <${PageHead} title="Retheme map" sub=${INTRO}>
       <span class="muted small" role="status">Counting…</span>
       ${c.reel ? html`<${Button} icon="video" disabled=${true}>Share reel…<//>` : null}
+      <${Button} icon="file" disabled=${true}>Apron cards…<//>
       <${Button} icon="refresh" disabled=${true}>Count again<//>
     <//>
     <${Card}><div class="rt-hero skel-sweep"><span class="rt-big"><${Wait} w=${84} /></span>
@@ -143,6 +144,7 @@ export default function Retheme() {
       ${s.busy ? html`<span class="muted small">Counting again…</span>` : null}
       ${s.reel ? html`<${Button} icon="video" disabled=${s.busy || !clips} title=${clips ? "Makes a short video of your retheme to post." : "Replace a video clip first. The reel is made from your clips."}
         onClick=${() => openDialog("share_reel")}>Share reel…<//>` : null}
+      <${Button} icon="file" title="Makes the two printed cards beside the flippers, with your rules and the scores to beat." onClick=${() => openDialog("apron_cards")}>Apron cards…<//>
       <${Button} icon="refresh" disabled=${s.busy} onClick=${() => call("retheme.refresh")}>Count again<//>
     <//>
     ${s.error ? html`<${Note} kind="err">${s.error}<//>` : null}

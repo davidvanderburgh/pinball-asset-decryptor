@@ -657,7 +657,8 @@ def attract_wanted(project, real_card=True):
 
 
 def access_wanted(project, real_card=True):
-    """PAD-1607: ``({"cvd": preset or "", "spoken": bool, "captions": bool}, profile)`` of the accessibility options
+    """PAD-1607: ``({"cvd": preset or "", "spoken": bool, "captions": bool,
+    "colors": {name: color} or None}, profile)`` of the accessibility options
     (:mod:`.accessibility`) this Spike 3 build carries, else None. The 64-bit runtime recolors the game's RGB inserts
     (the port's ``lamp`` lines), says the scores on a carrier (:func:`spoken_words`) and shows each callout's words
     (PAD-2399). Quiet: the engine's Write
@@ -666,7 +667,8 @@ def access_wanted(project, real_card=True):
     from . import handicap as HC
     preset, spoken = AC.load_cvd(project), AC.load_spoken(project)
     captions = AC.load_captions(project)
-    if (not preset and not spoken and not captions) or MW.spike3_host_refusal():
+    colors = AC.load_lamp_colours(project)              # PAD-2635: the project's own lamp colors
+    if (not preset and not spoken and not captions and not colors) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -681,7 +683,9 @@ def access_wanted(project, real_card=True):
         spoken = False
     if captions and AC.title_refusal(prof, "captions"):
         captions = False
-    return _access_left({"cvd": preset, "spoken": spoken, "captions": captions}, prof)
+    if colors and AC.title_refusal(prof, "colors"):
+        colors = {}
+    return _access_left({"cvd": preset, "spoken": spoken, "captions": captions, "colors": colors}, prof)
 
 
 def _access_left(opts, *prof, **off):
@@ -1323,6 +1327,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(words_cfg, "w", encoding="utf-8", newline="\n") as f:
                 f.write(SMo.cfg_text(0, 0, [], not (modes or code), speak=speak))
     access = ({"cvd": acc_opts["cvd"], "cvd_setting": cvd_setting if acc_opts["cvd"] else 0,
+               "colors": acc_opts.get("colors") or {},                                                # PAD-2635
                "spoken": bool(acc_opts["spoken"]), "spoken_setting": spk_setting if acc_opts["spoken"] else 0,
                "captions": cap_rows, "captions_setting": cap_setting if cap_rows else 0,      # PAD-2399
                "caption_look": AC.caption_look(project) if cap_rows else None,                  # PAD-2410

@@ -1483,19 +1483,21 @@ def saved_lines(modes):
 
 def access_lines(modes, port, title=None):
     """PAD-2138: title.cfg's colour_blind and spoken_scores (every mode carries the title's keys): ``access <cvd>
-    <spoken> <lamps>``. cvd is the Color Blind row's starting preset (1 Red-Green, 2 Blue-Yellow, 0 no row), spoken 1
+    <spoken> <lamps>``, and its lamp_colours (PAD-2635) as written: ``lampcolors red ff8800``. cvd is the Color Blind row's starting preset (1 Red-Green, 2 Blue-Yellow, 0 no row), spoken 1
     the Spoken Scores row, lamps how many of the game's lamp colours to remap. Nothing when both are off."""
     MJ = ms().MJ
     t = dict(modes[0]) if modes else {}
-    t.update({k: v for k, v in (title or {}).items() if k in ("colour_blind", "spoken_scores")})
+    t.update({k: v for k, v in (title or {}).items() if k in ("colour_blind", "spoken_scores", "lamp_colours")})
     bad, cvd = MJ.parse_colour_blind(t.get("colour_blind", ""))
     bad2, spk = MJ.parse_spoken(t.get("spoken_scores", ""))
     cvd = 0 if bad else cvd
     spk = 0 if bad2 else int(bool(spk))
-    if not (cvd or spk):
+    own = MJ.lamp_colours_on(t)
+    if not (cvd or spk or own):
         return []
     ids = [int(v) for v in (port.get("lamp_ids") or {}).values() if str(v).lstrip("-").isdigit()]
-    return ["access %d %d %d" % (cvd, spk, min(max(ids) + 1, 256) if ids else 0)]
+    return ["access %d %d %d" % (cvd, spk, min(max(ids) + 1, 256) if ids else 0)] + (
+        ["lampcolors %s" % t["lamp_colours"].strip()] if own else [])
 
 
 def practice_lines(modes, port, title=None):

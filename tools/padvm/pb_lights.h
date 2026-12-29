@@ -108,7 +108,7 @@ static void pbl_give(int k)
 {
     int l = pbl_lamp[k];
     if (!pbl_ours[k] || l < 0) return;
-    PM.lamp_colors[l] = pbl_sc[k];
+    ac_put(0, l, pbl_sc[k]);
     PM.lamp_set((unsigned)l, (unsigned)pbl_sm[k]);
     pbl_ours[k] = 0;
 }
@@ -154,8 +154,8 @@ static void pbl_tick(void)
         if (l < 0) continue;
         unsigned c = ls_colour(pbl, pbl_cur, k, el);
         if (c == LS_GAME) { pbl_give(k); continue; }
-        if (!pbl_ours[k]) { pbl_sm[k] = PM.lamp_modes[l]; pbl_sc[k] = PM.lamp_colors[l]; pbl_ours[k] = 1; }
-        PM.lamp_colors[l] = c;
+        if (!pbl_ours[k]) { pbl_sm[k] = PM.lamp_modes[l]; pbl_sc[k] = ac_orig(0, l); pbl_ours[k] = 1; }
+        ac_set(0, l, c, 1);
         if (PM.lamp_modes[l] != PBL_ON) PM.lamp_set((unsigned)l, PBL_ON);
         if (c) lit++;
         if (k0 < 0) k0 = k;

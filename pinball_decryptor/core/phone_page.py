@@ -112,13 +112,13 @@ NIGHT_TEXT = (
 ) + MOMENT_TEXT
 #: everything static/live says
 LIVE_TEXT = (
-    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores",
+    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores", "New champion",
     "No scores yet. They show here once a machine sends its first game to this computer.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
 )
 LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html"}
 _CSS = "text/css; charset=utf-8"
-LIVE_FILES = {"live.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS}
+LIVE_FILES = {"live.js": _JS, "moments.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS}
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "

@@ -45,6 +45,7 @@ import { PowerButton, PowerLine, OwnMachines, addByName, powerMenu } from "./pow
 import "./shellx_compare.js";   // Project > Compare projects
 import "./machine_report.js";   // My machines > Plays and coins report
 import "./shellx_reel.js";      // Retheme map > Share reel
+import "./shellx_apron.js";     // Project > Apron cards
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
 import { WriteOverlays } from "./tabs/write_dialogs.js";
@@ -320,6 +321,8 @@ export function projectMenuItems(shell) {
     { label: "Relink moved files…", disabled: running || !have, onClick: () => call("ui.call_back", "on_relink_project") },
     { label: "Compare projects…", disabled: running || !have, onClick: () => openDialog("project_compare"),
       title: { head: "Compare projects", lines: ["Shows how this project differs from another project of the same game.", "Comparing changes nothing. You can then bring the changes you want from the other project into this one."] } },
+    { label: "Apron cards…", disabled: running || !have, onClick: () => openDialog("apron_cards"),
+      title: { head: "Apron cards", lines: ["Makes the two printed cards beside the flippers: the rules on the left, the price and the scores to beat on the right.", "Saves a PDF at the real card size, with cut marks."] } },
     // PAD-1015: every replacement file in one folder, and back onto a fresh extract
     // PAD-2073: a backup of the whole project, put back in full on a fresh extract
     { label: "Export replacements / backup modpack…", disabled: running || !have, onClick: () => openDialog("project_export_files"),

@@ -67,7 +67,7 @@ def test_access_wanted_with_captions_alone(monkeypatch):
     monkeypatch.setattr(AC, "load_spoken", lambda p: False)
     monkeypatch.setattr(AC, "load_captions", lambda p: True)
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: prof)
-    assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": False, "captions": True}, prof)
+    assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": False, "captions": True, "colors": {}}, prof)
     monkeypatch.setattr(AC, "load_captions", lambda p: False)
     assert S3M.access_wanted("p", real_card=False) is None
 

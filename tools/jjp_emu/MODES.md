@@ -867,6 +867,8 @@ title settings write them), and both work with no `.mode` file at all.
   blue-yellow (tritanopia) players can tell the shots apart. It is the hue remap of
   `core/accessibility.py` (`remap`): the brightest and dimmest channel are kept, so fades stay, and white,
   grey and dark inserts are left as they are.
+- `lamp_colours = red ff8800, blue 00ff40`, off by default (PAD-2635). The project's own colours for the game's lit
+  inserts, the changed ones only. See "The project's own lamp colours" below.
 - `spoken_scores = on | off`, `off` by default. At each ball's end it says "player N" and the score, in
   words. In attract, holding the left flipper alone for 2 s says every player's last score again (not
   while a menu of ours is open). The same player at the same score within 30 s is said once, since a
@@ -918,6 +920,23 @@ Where it runs:
   as it is. On The Big Lebowski the words play at the game's own voice volume.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
   sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.
+
+### The project's own lamp colours (PAD-2635)
+
+Stern's Lamp colors (PAD-2609) on the other makers. The key names any of the game's nine colours (`red`, `orange`,
+`yellow`, `green`, `cyan`, `blue`, `purple`, `magenta`, `white`) with the colour to show for it. `on` is the option ticked
+with nothing changed yet. `off, red ff8800` keeps the picks of an unticked one.
+
+- The maths is `core/lamp_colours.py` `remap_to`: a colour between two of the nine is blended from both picks, and a dim
+  insert shows a dim version. `tools/padvm/lamp_map.h` and `tools/jjp_emu/jjp_access.c` carry it for C, and the P-ROC, Godot
+  and Unity runtimes their own copy. `tests/test_pad2635_lamp_colours_parity.py` holds them to one answer.
+- It works on the game's own colours, at the same place as `colour_blind`, on the same titles. A lamp of one colour stays as
+  it is. A lamp a mode holds keeps the mode's colour.
+- With a `colour_blind` preset on, the preset is shown and the map waits.
+- There is no operator row, and a title with only this key still gets the runtime. Stern Spike 1, Tales of the Arabian
+  Nights and Alice's Adventures in Wonderland are the exceptions: their runtime is only added with a mode.
+- The runtime log names the first lamps: `lamp colours: lamp 12 shown ff8800 for the game's ff0000`, and
+  `lamp 40 keeps the mode's own ff2000`.
 
 ## Your photos, clips and text cards in attract (PAD-2136)
 
@@ -1119,6 +1138,7 @@ not run `penalty`: a mode there can only add points.
 | `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky and Pinball Brothers only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
 | `colour_blind` | off | title.cfg: `red_green` or `blue_yellow` recolours the game's RGB inserts and ours (Spike 2's COLOR BLIND row). See Accessibility (PAD-2138). Not on pinHeck |
+| `lamp_colours` | off | title.cfg: `red ff8800, blue 00ff40` shows the game's lit inserts in your colours. See Accessibility (PAD-2635). Not on pinHeck |
 | `spoken_scores` | off | title.cfg: `on` says each player's score at ball end in the computer's voice (Spike 2's SPOKEN SCORES row). Not on pinHeck |
 | `quiet_hours` | off | title.cfg: two times and a volume, for a quieter machine at night. See Quiet hours (PAD-2488). Not on pinHeck |
 

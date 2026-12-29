@@ -909,3 +909,37 @@ html.bp-1100 .mrep-tiles { grid-template-columns: repeat(auto-fit, minmax(150px,
 .sx-ag-wait { display: flex; align-items: center; gap: 8px; }
 .sx-ag-wait.ok { color: var(--ok); }
 .sx-ag-try { user-select: text; font-style: italic; }
+
+/* Project > Apron cards (shellx_apron.js) */
+.sx-float.sx-apron { width: min(1040px, calc(100vw - 32px)); height: min(820px, calc(100vh - 80px)); }
+.sx-apron > .bd { overflow: hidden; }
+.sxa-body { display: grid; grid-template-columns: minmax(330px, 1fr) minmax(0, 1fr); gap: 20px; flex: 1 1 auto; min-height: 0; }
+.sxa-side, .sxa-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; padding: 2px 8px 2px 2px; }
+.sxa-side > *, .sxa-view > * { flex: 0 0 auto; }
+.sxa-side > .seg { align-self: flex-start; }
+.sxa-form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.sxa-form > .seg { justify-self: start; }
+.sxa-form input[type="range"] { width: 100%; min-width: 0; }
+.sxa-look { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.sxa-btns { gap: 8px; flex-wrap: wrap; }
+.sxa-wait { gap: 8px; }
+.sxa-p { margin: 0; }
+.sxa-color { width: 44px; height: 28px; padding: 0; border: 1px solid var(--line-2); border-radius: 6px; background: none; }
+.sxa-modes { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.sxa-modes > * { flex: 0 0 auto; }
+.sxa-scores { display: flex; flex-direction: column; gap: 6px; }
+.sxa-score { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }
+.sxa-card { display: flex; flex-direction: column; gap: 6px; }
+/* both cards are in view at once: each gets half of the window's height, less its caption and a note */
+.sxa-pic { display: flex; align-items: center; justify-content: center; aspect-ratio: var(--ratio); width: min(100%, (min(820px, 100vh - 80px) - 270px) / 2 * var(--ratio)); min-width: 220px; padding: 0; border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); overflow: hidden; cursor: pointer; }
+.sxa-pic.on { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft); }
+.sxa-pic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.sxa-cap { display: flex; justify-content: space-between; gap: 10px; }
+.sxa-picker { display: flex; flex-direction: column; gap: 10px; }
+.sxa-picker .sxa-btns > :first-child { flex: 1 1 160px; }
+.sxa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.sxa-grid button { aspect-ratio: 5/3; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
+.sxa-grid button:hover, .sxa-grid button:focus-visible { border-color: var(--accent-line); }
+.sxa-grid img { width: 100%; height: 100%; object-fit: contain; display: block; }
+html.bp-900 .sxa-body, html.bp-700 .sxa-body { display: flex; flex-direction: column; overflow: auto; }
+html.bp-900 .sxa-side, html.bp-700 .sxa-side, html.bp-900 .sxa-view, html.bp-700 .sxa-view { overflow: visible; }

@@ -116,7 +116,7 @@ VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 
 #: title.cfg keys that do something with no .mode file (plugins/mode_access.py ALONE_KEYS)
 ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours", "captions")
+              "quiet_hours", "captions", "lamp_colours")
 
 
 def settings_on(modes):
@@ -127,7 +127,9 @@ def settings_on(modes):
     except OSError:
         return False
     kv = dict((p.strip() for p in r.split("=", 1)) for r in rows if "=" in r and not r.startswith(("#", ";")))
-    return any(kv.get(k, "").lower() not in ("", "off", "no", "none", "0") for k in ALONE_KEYS)
+    # "off, red ff8800": the lamp colors of an unticked option, and "on" one with none changed
+    return any(kv.get(k, "").lower().split(",")[0].strip() not in ("", "off", "no", "none", "0")
+               and not (k == "lamp_colours" and kv[k].lower() in ("on", "yes")) for k in ALONE_KEYS)
 
 
 def attract_on(modes):

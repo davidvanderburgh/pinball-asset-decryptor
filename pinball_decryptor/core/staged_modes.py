@@ -40,7 +40,7 @@ TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "
 #: PAD-2489: Spike 1 grows the game for the captions with no mode; its other options go on with a mode only.
 # parity: the runtime there is linked in with the modes (tools/padvm/padrules.h), the captions are its one other user
 _ONLY_CAPTIONS = ("spike1_modes",)
-_TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"quiet_hours", b"captions", b"stock_setting")
+_TITLE_KEYS = (b"attract_item", b"colour_blind", b"lamp_colours", b"spoken_scores", b"quiet_hours", b"captions", b"stock_setting")
 
 
 def capability(mfr):
@@ -130,6 +130,7 @@ def title_extras(mod, label):
             ("clip", "clip"), ("picture", "picture"), ("text", "text card"), ("", "item")) if counts[k])))
     access = [said for on, said in (
         (checker.parse_colour_blind(last.get("colour_blind", ""))[1], "color blind colors"),
+        (checker.lamp_colours_on(last), "lamp colors"),
         (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores"),
         (checker.quiet_on(last), "quiet hours"),
         (checker.captions_on(last), "captions")) if on]

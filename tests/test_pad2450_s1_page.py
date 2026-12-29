@@ -267,7 +267,7 @@ def test_the_tabs_edit_title_cfg(tmp_path, monkeypatch, key, mfr, era):
             st = w.state(ns)
             assert st["label"] == label and not st["error"]
             assert [o["key"] for o in st["options"]] == [
-                "handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * (key != "cgm") + ["quiet_hours"] + [
+                "handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind", "lamp_colours"] * (key != "cgm") + ["quiet_hours"] + [
                 "captions"] * (key == "s1m")
             assert st["has_page"]
             assert w.call(ns + ".set_option", "handicap", "2 0 -1")

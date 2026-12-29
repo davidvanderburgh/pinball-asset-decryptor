@@ -37,6 +37,23 @@ header span { flex: none; color: var(--accent); font-weight: 600; }
 #champions .line { grid-column: 1 / -1; }
 .day { color: var(--dim); font-size: .8em; align-self: center; }
 
+/* PAD-2657: the moments. Everything that moves is a transform or an opacity, or a picture of dots */
+.rise { position: relative; z-index: 1; background-color: var(--panel); }
+.rise.up { background-color: #3b2e18; }
+.glow { animation: glow 1.3s ease-out; }
+@keyframes glow { from { background-color: #6b4a16; } }
+.flight, .gone { position: fixed; z-index: 5; pointer-events: none; }
+.flight { transform-origin: 100% 0; border-radius: 6px; }
+.gone .place { width: 1em; }
+.gone .score { margin-left: auto; }
+.gone .line { margin: 0; }
+.moment { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+.moment canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.moment p { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3em;
+  padding: 4vw; background: #0d0905; color: var(--accent); font-size: min(3vw, 5vh); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.moment p :nth-child(n+3) { font-size: 2.2em; line-height: 1.15; max-width: 100%; }
+.moment .said { opacity: 0; }
+
 @media (min-width: 900px) {
   body { height: 100vh; display: flex; flex-direction: column; padding: 2.6vh 2vw; }
   #note { font-size: min(1.5vw, 2.6vh); }
@@ -49,4 +66,4 @@ header span { flex: none; color: var(--accent); font-weight: 600; }
   #cards .idle { font-size: .62em; }
   #side section { flex: none; }
 }
-@media (prefers-reduced-motion: reduce) { .line { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .line { transition: none; } .glow { animation: none; } }

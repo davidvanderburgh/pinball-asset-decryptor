@@ -17,7 +17,7 @@
 import { BotButton } from "./modes_bot.js";   // PAD-2579
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
-import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, CoopExtra, ColourBlind, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
+import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, CoopExtra, ColourBlind, LampColours, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField, WordsBox } from "./modes_new.js";
 import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
@@ -383,6 +383,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "practice") input = html`<${Practice} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "idle_pause") input = html`<${IdlePause} value=${value} put=${(x) => set(key, x)} />`;   // PAD-2164
   else if (m.kind === "colour_blind") input = html`<${ColourBlind} value=${value} put=${(x) => set(key, x)} />`;
+  else if (m.kind === "lamp_colours") input = html`<${LampColours} value=${value} put=${(x) => set(key, x)} />`;   // PAD-2635
   else if (m.kind === "awards" || m.kind === "characters") input = html`<${CoopExtra} k=${key} value=${value} put=${(x) => set(key, x)} />`;   // PAD-2496
   else if (m.kind === "quiet_hours") input = html`<${QuietHours} value=${value} quiet=${m.quiet} put=${(x) => set(key, x)} />`;   // PAD-2488
   else if (m.kind === "captions") input = html`<${Captions} value=${value} look=${m.look} put=${(x) => set(key, x)} />`;   // PAD-2489

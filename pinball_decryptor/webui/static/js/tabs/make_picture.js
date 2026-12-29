@@ -10,6 +10,7 @@ const T = {
   stop: "Stops painting. The pictures that are already done stay here.",
   close: "Closes this window. The painting carries on, and Make a picture… opens it again.",
   use: "Makes the picked picture this slot's replacement and saves it in your project's Made pictures folder.",
+  useCards: "Puts the picked picture behind your cards and saves it in your project's Made pictures folder.",
   cut: "Makes the new picture see-through in the same places as the game's own. On by default.",
   cell: "Click to pick this picture. Double-click to use it right away.",
 };
@@ -50,7 +51,7 @@ export function MakePicture({ d }) {
     <span class="grow"></span>
     <${Button} title=${work ? T.close : undefined} onClick=${close}>Close<//>
     ${work || d.blocked ? null : html`<${Button} kind=${pics.length ? undefined : "primary"} title=${T.go} disabled=${!text.trim()} onClick=${go}>${label}<//>`}
-    ${pics.length ? html`<${Button} kind="primary" title=${T.use} disabled=${!chosen} onClick=${() => use(pick)}>Use this picture<//>` : null}`;
+    ${pics.length ? html`<${Button} kind="primary" title=${d.target ? T.useCards : T.use} disabled=${!chosen} onClick=${() => use(pick)}>Use this picture<//>` : null}`;
   const shown = (p) => (p ? thumbUrl(masked && p.cut ? p.cut : p.path, 640, 480) : "");
   const cells = [...pics, ...Array.from({ length: d.coming || 0 }, (_x, i) => (i === 0 && d.forming) || null)];
   return html`<${Modal} title="Make a picture" icon="image" wide onClose=${close} footer=${foot}>

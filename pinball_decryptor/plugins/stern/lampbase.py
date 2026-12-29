@@ -88,7 +88,11 @@ def find(elf, heads, count):
 
 def lines(elf, heads, count):
     """the port lines of *elf*, or a comment saying there are none"""
-    base, blink = find(elf, heads, count)
+    return lines_of(*find(elf, heads, count))
+
+
+def lines_of(base, blink):
+    """the port lines of these two addresses (:func:`find`'s, or a Spike 3 program's: s3port.lamp_base, PAD-2635)"""
     if base is None:
         return ["# data lamp_base            NOT PLACED: the routine that mixes the lights was not found"]
     out = ["#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)",

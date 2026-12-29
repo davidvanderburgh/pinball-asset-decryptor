@@ -12,7 +12,8 @@
  * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread; Mix_VolumeChunk, to play a mode's sounds
  * as loud as the game plays its own; Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h); Mix_OpenAudio,
  * for quiet hours; std::random_device and rand, so a recorded game can be played again with the same luck (aaiw_trace.h,
- * PAD-2543); and ftdi_write_data (the board), for quiet hours and for the coils the recorder notes.
+ * PAD-2543); and ftdi_write_data (the board), for quiet hours and for the coils the recorder notes.  With lamp colors or
+ * a color blind choice, also the three calls that give the board's sender a lamp's red, green and blue (PAD-2635).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -367,6 +369,54 @@ static int prh_quiet(void);
 
 #include "padrules.h"
 #include "padquiet_sdl.h"
+
+/* Lamp colors and color blind (PAD-2635).  The board's sender asks a lamp for the red, green and blue it shows now, one
+ * after the other (AAIW_RED..BLUE, called from there alone), with the lamp's blinking, fading and light shows already in
+ * them.  These three answer in their place: the same three bytes, recoloured.  What the game keeps is never written.  A
+ * lamp a mode lights in its own colour stays as it is; the rules have put the color blind choice in that one already. */
+static uint8_t aw_shown[3];              /* the sender's thread alone */
+static int aw_red(const uint8_t *l)
+{
+    int n, how;
+    uint32_t rgb;
+    memcpy(&how, l + LAMP_HOW, sizeof how);
+    memset(aw_shown, 0, sizeof aw_shown);
+    if (!l[0x44] && !l[0x60] && how != 0xb) return 0;
+    memcpy(aw_shown, l + 0x54, sizeof aw_shown);
+    rgb = (uint32_t)aw_shown[0] << 16 | (uint32_t)aw_shown[1] << 8 | aw_shown[2];
+    if (!rgb || !__atomic_load_n(&PR.d, __ATOMIC_ACQUIRE)) return aw_shown[0];
+    for (n = 0; n < AAIW_LAMPS; n++)
+        if (aw_lamp[n].real == l || ((const struct shared *)(const void *)AW_AT(AAIW_LAMP0))[n].p == l) break;
+    if (n == AAIW_LAMPS) return aw_shown[0];
+    if (aw_lamp[n].was > 0 && aw_lamp[n].rgb) {
+        if (lc_on && !prh_cvd()) pr_lamp_kept(n, rgb);
+        return aw_shown[0];
+    }
+    rgb = prh_cvd() ? pr_cvd(rgb, prh_cvd()) : lc_on ? pr_lamp_map(n, rgb) : rgb;
+    aw_shown[0] = (uint8_t)(rgb >> 16); aw_shown[1] = (uint8_t)(rgb >> 8); aw_shown[2] = (uint8_t)rgb;
+    return aw_shown[0];
+}
+static int aw_green(const uint8_t *l) { (void)l; return aw_shown[1]; }
+static int aw_blue(const uint8_t *l) { (void)l; return aw_shown[2]; }
+
+/* As the library starts, before the program's own first line, so nothing runs what is being changed: a jump over the
+ * start of each of the three, which are 32 bytes apart and take no more than 29. */
+static void aw_recolour(const struct pr_data *d)
+{
+    static const uint32_t from[3] = { AAIW_RED, AAIW_GREEN, AAIW_BLUE };
+    int (*const to[3])(const uint8_t *) = { aw_red, aw_green, aw_blue };
+    uintptr_t page = (uintptr_t)AW_AT(AAIW_RED) & ~(uintptr_t)4095;
+    size_t len = (uintptr_t)AW_AT(AAIW_BLUE) + 32 - page;
+    int n;
+    if (!d->colour_blind && !d->lamp_colours) return;
+    if (mprotect((void *)page, len, PROT_READ | PROT_WRITE)) { aw_log("AAIW: the lamps keep the game's colors"); return; }
+    for (n = 0; n < 3; n++) {
+        uint8_t jump[14] = {0xff, 0x25, 0, 0, 0, 0};         /* jmp to the address that follows */
+        memcpy(jump + 6, &to[n], 8);
+        memcpy(AW_AT(from[n]), jump, sizeof jump);
+    }
+    mprotect((void *)page, len, PROT_READ | PROT_EXEC);
+}
 
 static int aw_shared;                    /* the game being played is a co-op or teams game of two players or more */
 #define PADCARDS_GAME aw_shared
@@ -1019,6 +1069,7 @@ __attribute__((constructor)) static void aw_init(void)
     *(void **)&aw_colour = AW_AT(AAIW_COLOUR);
     *(void **)&aw_mode = AW_AT(AAIW_MODE);
     *(void **)&aw_setting = AW_AT(AAIW_SETTING);
+    aw_recolour(aw_data);
     at_init(AW_LOGS, "aaiw " AAIW_VERSION, "/opt/eeprom", AW_LOG);
     if (pthread_create(&thread, 0, aw_run, 0)) { aw_log("AAIW: the modes could not be started"); return; }
     pthread_detach(thread);

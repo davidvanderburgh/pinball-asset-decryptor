@@ -12,7 +12,8 @@
  * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread; Mix_VolumeChunk, to play a mode's sounds
  * as loud as the game plays its own; Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h); Mix_OpenAudio,
  * for quiet hours; std::random_device and rand, so a recorded game can be played again with the same luck (aaiw_trace.h,
- * PAD-2543); and ftdi_write_data (the board), for quiet hours and for the coils the recorder notes.
+ * PAD-2543); and ftdi_write_data (the board), for quiet hours and for the coils the recorder notes.  With lamp colors or
+ * a color blind choice, also the three calls that give the board's sender a lamp's red, green and blue (PAD-2635).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -288,6 +290,7 @@ static int prh_balls(void)
 static uint64_t prh_score(void) { uint8_t *me = aw_me(); return me ? *(volatile uint64_t *)(void *)me : 0; }
 /* The points go in as the game's own do, without its multiplier.  The game draws the score only where it adds points of
  * its own, so that is asked for none; it keeps what it added last, which is put back. */
+static uint32_t ac_points(uint32_t p);
 static void ac_mode_points(uint32_t p);
 static void prh_award(uint32_t p)
 {
@@ -295,6 +298,7 @@ static void prh_award(uint32_t p)
     int32_t *last;
     int32_t was;
     if (!me) return;
+    p = ac_points(p);
     ac_mode_points(p);
     aw_add(me, p, 1);
     if (!(last = *(int32_t **)(void *)(me + 0x20))) return;
@@ -352,18 +356,109 @@ static int prh_clock(int *hh, int *mm)
 }
 static void prh_quiet_edge(int on) { (void)on; }             /* the board's writes and the sound read PQ.on themselves */
 
-/* Co-op's awards (PAD-2496) */
+/* Co-op's awards (PAD-2496) and characters (PAD-2621) */
 #define PR_HOST_CARDS
 static void prh_mode_started(void);
 static void prh_mode_won(void);
+#define PR_HOST_LEVELS
+static const struct pr_lrow *prh_levels(int i);
+static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
+static int prh_quiet(void);
 
 #include "padrules.h"
 #include "padquiet_sdl.h"
+
+/* Lamp colors and color blind (PAD-2635).  The board's sender asks a lamp for the red, green and blue it shows now, one
+ * after the other (AAIW_RED..BLUE, called from there alone), with the lamp's blinking, fading and light shows already in
+ * them.  These three answer in their place: the same three bytes, recoloured.  What the game keeps is never written.  A
+ * lamp a mode lights in its own colour stays as it is; the rules have put the color blind choice in that one already. */
+static uint8_t aw_shown[3];              /* the sender's thread alone */
+static int aw_red(const uint8_t *l)
+{
+    int n, how;
+    uint32_t rgb;
+    memcpy(&how, l + LAMP_HOW, sizeof how);
+    memset(aw_shown, 0, sizeof aw_shown);
+    if (!l[0x44] && !l[0x60] && how != 0xb) return 0;
+    memcpy(aw_shown, l + 0x54, sizeof aw_shown);
+    rgb = (uint32_t)aw_shown[0] << 16 | (uint32_t)aw_shown[1] << 8 | aw_shown[2];
+    if (!rgb || !__atomic_load_n(&PR.d, __ATOMIC_ACQUIRE)) return aw_shown[0];
+    for (n = 0; n < AAIW_LAMPS; n++)
+        if (aw_lamp[n].real == l || ((const struct shared *)(const void *)AW_AT(AAIW_LAMP0))[n].p == l) break;
+    if (n == AAIW_LAMPS) return aw_shown[0];
+    if (aw_lamp[n].was > 0 && aw_lamp[n].rgb) {
+        if (lc_on && !prh_cvd()) pr_lamp_kept(n, rgb);
+        return aw_shown[0];
+    }
+    rgb = prh_cvd() ? pr_cvd(rgb, prh_cvd()) : lc_on ? pr_lamp_map(n, rgb) : rgb;
+    aw_shown[0] = (uint8_t)(rgb >> 16); aw_shown[1] = (uint8_t)(rgb >> 8); aw_shown[2] = (uint8_t)rgb;
+    return aw_shown[0];
+}
+static int aw_green(const uint8_t *l) { (void)l; return aw_shown[1]; }
+static int aw_blue(const uint8_t *l) { (void)l; return aw_shown[2]; }
+
+/* As the library starts, before the program's own first line, so nothing runs what is being changed: a jump over the
+ * start of each of the three, which are 32 bytes apart and take no more than 29. */
+static void aw_recolour(const struct pr_data *d)
+{
+    static const uint32_t from[3] = { AAIW_RED, AAIW_GREEN, AAIW_BLUE };
+    int (*const to[3])(const uint8_t *) = { aw_red, aw_green, aw_blue };
+    uintptr_t page = (uintptr_t)AW_AT(AAIW_RED) & ~(uintptr_t)4095;
+    size_t len = (uintptr_t)AW_AT(AAIW_BLUE) + 32 - page;
+    int n;
+    if (!d->colour_blind && !d->lamp_colours) return;
+    if (mprotect((void *)page, len, PROT_READ | PROT_WRITE)) { aw_log("AAIW: the lamps keep the game's colors"); return; }
+    for (n = 0; n < 3; n++) {
+        uint8_t jump[14] = {0xff, 0x25, 0, 0, 0, 0};         /* jmp to the address that follows */
+        memcpy(jump + 6, &to[n], 8);
+        memcpy(AW_AT(from[n]), jump, sizeof jump);
+    }
+    mprotect((void *)page, len, PROT_READ | PROT_EXEC);
+}
 
 static int aw_shared;                    /* the game being played is a co-op or teams game of two players or more */
 #define PADCARDS_GAME aw_shared
 #define PADCARDS_SAY PR_SAY
 #include "../../../tools/jjp_emu/padcards.h"
+
+#include "aaiw_pick.h"
+
+static int prh_coop(void) { return PR.d->coop; }
+static int prh_idle(void) { return PR.d->idle_pause; }
+static int prh_cvd(void) { return PR.d->colour_blind; }
+static int prh_quiet(void) { return PR.d->quiet; }
+
+static uint8_t ac_fixed[PR_MAX_MODES];   /* 1 use_handicap = no: a character leaves its time and shots as written */
+
+/* A mode's values for the player up: their handicap's row, or the mode as written, and then their character's. */
+static const struct pr_lrow *prh_levels(int i)
+{
+    static struct pr_lrow own;
+    const struct pr_mode *m = &PRD[i];
+    const struct pr_lrow *row = m->levels ? &m->lv[prh_player() & 3] : 0;
+    int up = prh_player() + 1, ability = cd_ability(up), n;
+    if (ability != AB_TIME && ability != AB_SHOTS && ability != AB_MODE_SAVE) return row;
+    if (row) own = *row;
+    else { own.seconds = m->seconds; own.complete = m->complete; own.start_count = m->start_count; own.ball_save = m->ball_save; }
+    if (!ac_fixed[i]) {
+        n = cd_scale(own.seconds, up, 0);
+        own.seconds = (uint16_t)(n > 65535 ? 65535 : n);
+        own.complete = (uint16_t)cd_scale(own.complete, up, 1);
+    }
+    if (ability == AB_MODE_SAVE && own.ball_save < CR_SAVE) own.ball_save = CR_SAVE;
+    return &own;
+}
+
+/* a mode's points for the player up; the core adds the written ones to its totals, so what a character adds goes in here */
+static uint32_t ac_points(uint32_t p)
+{
+    uint32_t more = cd_ability(prh_player() + 1) == AB_POINTS ? p * (CR_POINTS - 1) : 0;
+    PR.total += more;
+    PR.co_total += more;
+    return p + more;
+}
 
 static void ac_mode_points(uint32_t p) { cd_count(AW_MODE_POINTS, prh_player() + 1, p); }
 static void prh_mode_started(void) { cd_count(AW_STARTED, prh_player() + 1, 1); }
@@ -383,7 +478,13 @@ static void ac_lines(char *text)
         int s[4];
         if (!v) continue;
         *v++ = 0;
-        if (!strcmp(line, "awards")) cd_cfg("awards", v);
+        if (!strcmp(line, "awards") || !strncmp(line, "character", 9)) cd_cfg(line, v);
+        else if (!strcmp(line, "fixed"))
+            for (; *v; v += *v == ' ') {
+                long n = strtol(v, &v, 10);
+                if (n >= 0 && n < PR_MAX_MODES) ac_fixed[n] = 1;
+                if (*v && *v != ' ') break;
+            }
         else if (!strcmp(line, "saves") &&
                  sscanf(v, "%d %d %d %d", s, s + 1, s + 2, s + 3) == 4)
             memcpy(aw_saves, s, sizeof s);
@@ -406,14 +507,14 @@ static int ac_timer_left(int key)
     return ms > 0 ? (ms + 999) / 1000 : 0;
 }
 
-static void ac_game_start(void) { cd_new_game(); memset(aw_scores, 0, sizeof aw_scores); }
+static void ac_game_start(void) { cd_new_game(); memset(&AP, 0, sizeof AP); memset(aw_scores, 0, sizeof aw_scores); }
 
 static void ac_ball_over(void) { cd_count(AW_BALL, prh_player() + 1, (aw_now - aw_ball_at) / 1000); }
 
 /* The game's own ball save: once a ball, when it runs; or, where the game gives none, started 2 s into the ball. */
 static void ac_save_tick(void)
 {
-    int up = prh_player(), add = aw_saves[up & 3], own, want;
+    int up = prh_player(), add = aw_saves[up & 3] + (cd_ability(up + 1) == AB_SAVE ? CR_SAVE : 0), own, want;
     if (!aw_live || aw_saved) return;
     own = *(volatile uint8_t *)AW_AT(AAIW_TROUGH + 0x18) ? ac_timer_left(0) : 0;
     if (!own && (int32_t)(aw_now - aw_ball_at) < 2000) return;
@@ -496,7 +597,7 @@ static int aw_load_data(void)
 /* ------------------------------------------------------------------ the panel -- */
 
 /* What the panel shows, handed from the rules' thread to the drawing one. */
-static struct aw_panel { char title[80], line[40]; int where; } aw_show;
+static struct aw_panel { char title[80], line[64], hint[40]; int where; } aw_show;
 static pthread_mutex_t aw_show_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AW_AFTER 2500                    /* ms a mode's total stays when it is over */
 #define AW_NOTE 8000                     /* ms the word about the USB stick stays */
@@ -517,7 +618,13 @@ static void aw_screen(void)
     char points[24];
     uint32_t now_total;
     int secs, where = aw_in_game ? pr_panel(&title, &now_total, &secs) : 0;
-    if (where) {
+    p.hint[0] = 0;
+    if (aw_in_game && (AP.up || !where) &&
+        ap_panel(p.title, sizeof p.title, p.line, sizeof p.line, p.hint, sizeof p.hint)) {
+        p.where = PR_PANEL_BOTTOM;
+        until = 0;
+        where = 0;
+    } else if (where) {
         snprintf(p.title, sizeof p.title, "%s", title);
         aw_points(points, sizeof points, now_total);
         if (secs >= 0) snprintf(p.line, sizeof p.line, "%s    %d s", points, secs);
@@ -602,8 +709,9 @@ static void aw_text(void *r, void *font, struct text *t, const char *s, struct c
 static void aw_draw(void *r)
 {
     static void *big, *small, *ours;
-    static struct text title, line;
-    static const struct colour gold = {255, 214, 92, 255}, white = {255, 255, 255, 255};
+    static struct text title, line, hint;
+    static const struct colour gold = {255, 214, 92, 255}, white = {255, 255, 255, 255},
+                               grey = {176, 182, 196, 255};
     struct aw_panel p;
     struct rect box, at;
     uint8_t c[4];
@@ -624,10 +732,12 @@ static void aw_draw(void *r)
     }
     aw_text(r, big, &title, p.title, gold);
     aw_text(r, small, &line, p.line, white);
+    aw_text(r, small, &hint, p.hint, grey);
     wide = title.w > line.w ? title.w : line.w;
+    if (hint.w > wide) wide = hint.w;
     fit = wide > w * 8 / 10 ? (float)(w * 8 / 10) / (float)wide : 1.0f;
     box.w = (int)((float)wide * fit) + w / 20;
-    box.h = (int)((float)(title.h + line.h) * fit) + h / 25;
+    box.h = (int)((float)(title.h + line.h + hint.h) * fit) + h / 25;
     box.x = (w - box.w) / 2;
     box.y = p.where == PR_PANEL_TOP ? h / 20 : p.where == PR_PANEL_BOTTOM ? AW_SEEN(h) - h / 20 - box.h : (h - box.h) / 2;
     sdl.get_colour(r, &c[0], &c[1], &c[2], &c[3]);
@@ -642,6 +752,11 @@ static void aw_draw(void *r)
     at.h = (int)((float)line.h * fit);
     at.x = (w - at.w) / 2;
     if (line.pic) sdl.copy(r, line.pic, 0, &at);
+    at.y += at.h;
+    at.w = (int)((float)hint.w * fit);
+    at.h = (int)((float)hint.h * fit);
+    at.x = (w - at.w) / 2;
+    if (hint.pic) sdl.copy(r, hint.pic, 0, &at);
     sdl.set_blend(r, blend);
     sdl.set_colour(r, c[0], c[1], c[2], c[3]);
 }
@@ -841,6 +956,7 @@ static void aw_tick(void)
     }
     if (aw_in_game) {
         ac_game_tick();
+        ap_tick(aw_now, st == AW_ST_PLUNGE, in_play, aw_up() + 1, aw_closed(AAIW_LEFT), aw_closed(AAIW_RIGHT));
         if (st == AW_ST_TILT && aw_live) { pr_tilt(); ac_ball_over(); aw_live = 0; }
         if (!in_play || (aw_live && (aw_game->ball != ball_was || aw_up() != up_was))) aw_ball_over();
         if (in_play && !aw_live) {
@@ -953,6 +1069,7 @@ __attribute__((constructor)) static void aw_init(void)
     *(void **)&aw_colour = AW_AT(AAIW_COLOUR);
     *(void **)&aw_mode = AW_AT(AAIW_MODE);
     *(void **)&aw_setting = AW_AT(AAIW_SETTING);
+    aw_recolour(aw_data);
     at_init(AW_LOGS, "aaiw " AAIW_VERSION, "/opt/eeprom", AW_LOG);
     if (pthread_create(&thread, 0, aw_run, 0)) { aw_log("AAIW: the modes could not be started"); return; }
     pthread_detach(thread);

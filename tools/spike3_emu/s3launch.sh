@@ -21,6 +21,7 @@
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
 #   s3launch.sh --watch SLOT                which blocks of a Blocks mode run, pause and step
+#   s3launch.sh --room SLOT                 the moments of the game, for the app's drawn room (PAD-2616)
 #   s3launch.sh --bot SLOT                  the bot that plays a Blocks mode (PAD-2579)
 #   s3launch.sh --pad SLOT                  play the running game with a controller (PAD-2528)
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
@@ -181,6 +182,9 @@ case "${1:-}" in
     --watch)
         exec python3 "$S/blkwatch.py" "${2:?usage: s3launch.sh --watch SLOT}"
         ;;
+    --room)
+        exec bash "$S/roomwatch.sh" "${2:?usage: s3launch.sh --room SLOT}"
+        ;;
     --bot)
         exec python3 -u "$S/modebot.py" "${2:?usage: s3launch.sh --bot SLOT}"
         ;;
@@ -194,6 +198,10 @@ case "${1:-}" in
         # PAD-2643: record this run's cabinet lights: --cabrec SLOT OUT SECONDS PERIOD MAP (cabrec.py has the rest)
         SLOT=${2:?usage: s3launch.sh --cabrec SLOT OUT SECONDS PERIOD MAP}
         exec python3 "$S/../spike2_emu/cabrec.py" "/var/tmp/pad-s3/slot$SLOT/dump/padled" "${@:3}"
+        ;;
+    --menushot)
+        # PAD-2627: a picture of the game's own service menu: --menushot CARD SLOT OUT PAGE ROW ... (s3menushot.sh)
+        exec bash "$S/s3menushot.sh" "${@:2}"
         ;;
     --slots)
         shift

@@ -143,6 +143,13 @@ def _music_modes(mfr):
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
 
 
+def _song_shows(mfr):
+    """A light show for each song the owner added (PAD-2637 Stern, PAD-2639 the makers): the Expression lights page
+    and the music modes on one platform."""
+    from pinball_decryptor.plugins import maker_lights
+    return _music_modes(mfr) and _on(mfr, "spike2", "spike3", **dict.fromkeys(maker_lights.MAKERS, True))
+
+
 def _theme_look(mfr):
     """A theme's look over the videos and its music mode: Stern's own (Spike 2 and 3), or the mode runtime's."""
     from pinball_decryptor.plugins import mode_themes
@@ -186,6 +193,11 @@ def _warm_start(mfr):
 def _race_best(mfr):
     from pinball_decryptor.plugins.stern import race_best
     return race_best.offered(mfr)
+
+
+def _duel(mfr):
+    from pinball_decryptor.plugins.stern import duel
+    return duel.offered(mfr)
 
 
 def _boot_steps(mfr):
@@ -429,19 +441,27 @@ def _mac_emulator(mfr):
         return bool(core.platform_ok())
 
 
+
+def _audits(mfr):
+    from pinball_decryptor.core import machine_audits
+    if mfr.key == "stern":                      # parity: dispatch, Stern's reader is Spike 2 and Spike 3's
+        return _on(mfr, "spike2", "spike3")
+    return machine_audits.offered(mfr.key)
+
+
 CORE_ROWS = [
     ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
-    ("Plays and coins report", lambda m: _on(m, "spike2")),       # PAD-2603
+    ("Plays and coins report", _audits),       # PAD-2603 Spike 2, PAD-2628 Spike 3 and six makers
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
-    ("Challenge of the week", lambda mfr: _on(mfr, "spike2")),      # PAD-2604
+    ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
@@ -458,11 +478,12 @@ CORE_ROWS = [
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
+    ("A light show for each song you added", _song_shows),      # PAD-2637 Stern, PAD-2639 JJP, Spooky, BoF, PB
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
     ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
-    ("Write a mode from a sentence", _core("mode_writer")),     # PAD-2607 Stern Spike 2 and Spike 3
+    ("Write a mode from a sentence", _core("mode_writer")),     # PAD-2607 Stern Spike 2 and 3, PAD-2630 the rest
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
     ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2, PAD-2528 the rest
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
@@ -474,6 +495,7 @@ CORE_ROWS = [
     ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
+    ("Callouts from a movie", _core("line_draft")),     # PAD-2654 every maker with Replace Audio, Replace Video and transcribe
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
@@ -483,6 +505,7 @@ CORE_ROWS = [
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
+    ("Search sounds by content", _core("sound_search")),     # PAD-2653, every maker with Replace Audio
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
@@ -495,6 +518,8 @@ CORE_ROWS = [
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
+    ("Apron cards", _core("apron_cards")),       # PAD-2656 every maker: it needs only a project
+    ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -581,6 +606,7 @@ CORE_ROWS = [
     ("The game's light shows in a mode", _mode_part("shows")),
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
+    ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3")),      # PAD-2683
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
@@ -651,11 +677,17 @@ CANT = [
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
     ("Emulator starts without a boot after an edit", {"JJP"},
-     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
-     "licence from its USB key, so its boot can't be frozen and kept (PAD-2591)"),
+     "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
+     "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),
+    ("Plays and coins report", {"CGC"},
+     "the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628)"),
+    ("Plays and coins report", {"Spike 1"},
+     "the machine has no network, so its counts can't be read over remote access (PAD-2628)"),
+    ("Plays and coins report", {"Pedretti"},
+     "the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),
@@ -677,6 +709,8 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
+    ("TV and stream pages", {"Pedretti"},
+     "their games have no Score feed, and that is where the pages get the scores (PAD-2633)"),
     ("Twitch chat votes", {"Pedretti"},
      "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
     ("Twitch chat votes", {"Spike 1"},
@@ -757,6 +791,8 @@ CANT = [
      "the game is on a drive built into the machine's computer, not on a card you can pull and copy"),
     ("Expression Lights", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("A light show for each song you added", {"AP", "DP"},
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Random clips", {"AP"},
      "Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a "
      "separate video player that opens each file by itself (PAD-2375)"),
@@ -803,7 +839,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Bring a picture to life", "Draft from a movie", "Callouts from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

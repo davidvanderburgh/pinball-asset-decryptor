@@ -513,12 +513,14 @@ static int cgr_menu_up(void) { return (cgr_vm_playing && *cgr_vm_playing) || z5_
  * table (z5_led_map_wms, every pass), and cgr_lamps lights a mode's lamp from it too: moving the table's colours
  * recolours both. The operator can change the choice on the settings page, so the game's own colours are kept and every
  * change is worked out from them. The table is in the program's writable data. A light show that sets an LED itself,
- * without the table, keeps its own colours. */
+ * without the table, keeps its own colours, and so does a mode's lamp with a lamp_color of its own (cgr_lamps). */
 static void cgr_recolour(void)
 {
     static float stock[Z5_LAMP_LEDS][3];
-    static int now;                      /* what the table shows: PR_CVD_*, the game's own colours at first */
-    int i, k, want = PG.cvd;
+    static int now;                      /* what the table shows: PR_CVD_* or 3, the game's own colours at first */
+    int i, k, want = PG.cvd ? PG.cvd : lc_on ? 3 : 0;            /* 3: the project's own colours (PAD-2635) */
+    for (i = 11; want == 3 && i <= 88; i++)
+        if (cgr_lamp_own[i] > 0) pr_lamp_kept(i, cgr_lamp_rgb[i]);
     if (want == now) return;
     for (i = 0; !now && i < Z5_LAMP_LEDS; i++) memcpy(stock[i], z5_lamp_leds[i].rgb, sizeof stock[i]);
     now = want;
@@ -531,7 +533,8 @@ static void cgr_recolour(void)
         if (!want || !(top > 0)) continue;
         for (k = 0; k < 3; k++)
             rgb = rgb << 8 | (uint32_t)(c[k] > 0 ? c[k] / top * 255.0f + 0.5f : 0);
-        rgb = pr_cvd(rgb, want);
+        for (k = 0; k < 7 && !(z5_lamp_leds[i].mask >> k & 1); k++) ;
+        rgb = want == 3 ? pr_lamp_map((z5_lamp_leds[i].col + 1) * 10 + k + 1, rgb) : pr_cvd(rgb, want);
         for (k = 0; k < 3; k++)
             c[k] = (float)(rgb >> (16 - 8 * k) & 0xff) / 255.0f * top;
     }

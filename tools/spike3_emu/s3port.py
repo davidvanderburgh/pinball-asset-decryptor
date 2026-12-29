@@ -70,7 +70,8 @@ SITES_PROVEN = ("tick", "hook_dispatch", "score_add", "agent_header", "agent_beg
                 "proc_exists", "proc_create")
 DATA_PROVEN = ("cur_player", "scores", "score_mult", "mode_mask",
                "sound_channels", "sound_requests", "sound_request_count",
-               "event_head", "event_current", "lamp_layers", "light_count")
+               "event_head", "event_current", "lamp_layers", "light_count",
+               "lamp_base", "lamp_base_blink")          # PAD-2635
 # PAD-1283: values light_engine() reads but the runtime has no use for (it checks them, the port need not carry them)
 LIGHT_VALUES_UNUSED = ("lamp_group_owner", "proc_record_size")
 # PAD-1282: the sound engine's 64-bit layout (Star Wars ELG 1.10, read in its sound_active / sound_stop / worker:
@@ -931,6 +932,48 @@ def lamp_layer(t, lamp_group):
     return out
 
 
+def lamp_base(t, heads):
+    """PAD-2635: ``(the global holding the pointer to the base slots, the blinking slots' flag)`` of the lamp list *heads*,
+    ``(None, None)`` when the way there is not exactly this one: Spike 2's compositor (plugins/stern/lampbase.py) in
+    64-bit code. Its only call of the getter of the active list's head comes after the loop over the base slots, which
+    loads the record's first word (the base slots) and its second (the mixed result), and tests the flag for a slot whose
+    +0x21 is set. Star Wars ELG 1.10: getter 0x236e70, compositor 0x2926b0, record 0x743c70, flag +0x834."""
+    w, at = t.words, heads + 8
+    ldr0 = 0xF9400000 | (at & 0xFFF) >> 3 << 10
+    gets = {t.tva + 4 * i for i in range(len(w) - 2) if w[i + 1] == ldr0 and w[i + 2] == 0xD65F03C0
+            and _adrp(t.tva + 4 * i, w[i]) == (0, at & ~0xFFF)}
+    calls = [i for i in range(len(w)) if (w[i] & 0xFC000000) == 0x94000000 and _bl(t.tva + 4 * i, w[i]) in gets]
+    if len(calls) != 1:
+        return None, None
+    reg, wide, words, blinks = {}, set(), [], None
+    for i in range(max(0, calls[0] - 90), calls[0]):
+        x = w[i]
+        rd, rn = x & 31, x >> 5 & 31
+        page = _adrp(t.tva + 4 * i, x)
+        if page:
+            reg[page[0]] = page[1]
+        elif (x & 0xFF800000) == 0x91000000 and rn in reg:                       # add xd, xn, #imm
+            reg[rd] = reg[rn] + ((x >> 10 & 0xFFF) << (12 if x & 0x400000 else 0))
+        elif (x & 0xFFC00000) == 0xF9400000:                                     # ldr xt, [xn, #imm]
+            if rn in reg:
+                wide.add(reg[rn] + ((x >> 10 & 0xFFF) << 3))
+            reg.pop(rd, None)
+        elif (x & 0xFFC00000) == 0xB9400000:                                     # ldr wt, [xn, #imm]
+            if rn in reg:
+                words.append((i, reg[rn] + ((x >> 10 & 0xFFF) << 2)))
+            reg.pop(rd, None)
+        elif (x & 0xFFFFFC00) == 0x39408400 and blinks is None:              # ldrb wt, [xn, #0x21]
+            blinks = i
+        elif (x & 0xFC000000) == 0x94000000:                                     # a call: the saved registers stay
+            reg = {r: v for r, v in reg.items() if 19 <= r <= 28}
+    base = [a for a in sorted(wide) if a + 8 in wide]
+    if len(base) != 1:
+        return None, None
+    flag = next((a for i, a in words if blinks is not None and blinks < i <= blinks + 6
+                 and base[0] < a < base[0] + 0x1000), None)
+    return base[0], flag
+
+
 def processes(t, proc_create):
     """the game's process (event) records, from proc_create: {'data': event_head, event_current; 'value':
     event_next, proc_exit_hooks, proc_exit_slots, proc_record_size} - Star Wars ELG 1.10: the list at 0x7493d8 (the
@@ -1084,6 +1127,10 @@ def light_engine(ref, rport_lines, tgt, placed):
     if g:
         ll = lamp_layer(tgt, g)
         out["data"].update(ll["data"]), out["value"].update(ll["value"]), out["site"].update(ll["site"])
+        if "lamp_layers" in ll["data"]:                                          # PAD-2635: the lights under the layers
+            for name, a in zip(("lamp_base", "lamp_base_blink"), lamp_base(tgt, ll["data"]["lamp_layers"])):
+                if a:
+                    out["data"][name] = a
         out["why"] += ll["why"]
         if ll["value"].get("lamp_slot_size") == 40:
             # the slot is the same 40 bytes on both machines (the light id u16 +0, level +2, alpha +3, fade +8, a

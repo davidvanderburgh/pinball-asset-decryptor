@@ -2,10 +2,14 @@
 // the final scores for a while, and is empty when nobody plays. ?machine=<address> keeps it to one machine.
 // It goes on while the page is hidden: OBS may call a source that is not on the air just that.
 import { $, t, say, node, digits, countScore, nameOf, follow } from "./live.js";
+import { places, glide } from "./listmove.js";
+import { banner, crowning, ranked, watcher } from "./moments.js";
 
 const ONLY = new URLSearchParams(location.search).get("machine");
 const FINAL = 30;                         // seconds the final scores stay
-let mine = "", hide = 0;
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");      // PAD-2657: then every change is there at once
+const SLIDE = { ms: 600, easing: "cubic-bezier(.3, 0, .2, 1)" };
+let mine = "", hide = 0, followed = ONLY || "", drawn = null;
 
 const done = (m) => !m.playing && m.last.length > 0 && m.ended !== null && m.ended < FINAL;
 
@@ -18,23 +22,50 @@ function pick(machines) {
 }
 
 function drawPlayers(m, scores) {
-  const box = $("players");
-  while (box.children.length > scores.length) box.lastChild.remove();
+  const box = $("players"), order = ranked(scores);
+  const goesOn = drawn && drawn.id === m.id && scores.every((s, i) => i >= drawn.scores.length || BigInt(s) >= BigInt(drawn.scores[i]));
+  drawn = { id: m.id, scores };
+  // a box belongs to a player and stands where the score is: the leader first
+  const had = new Map([...box.children].map((el) => [Number(el.dataset.player), el]));
+  for (const [i, el] of had) if (i >= scores.length) { el.remove(); had.delete(i); }
+  const before = [...had.keys()], now = order.filter((i) => had.has(i));
+  const slides = goesOn && !STILL.matches && !before.every((i, n) => i === now[n]);
+  const was = slides && places(box);
   const top = m.playing || scores.length < 2 ? null : scores.map(BigInt).reduce((a, b) => (b > a ? b : a));
   scores.forEach((score, i) => {
-    let el = box.children[i];
+    let el = had.get(i);
     const fresh = !el || el.dataset.machine !== m.id;
     if (!el) {
       el = node("div");
+      el.dataset.player = i;
       el.append(node("span", "who"), node("span", "score"));
-      box.append(el);
+      had.set(i, el);
     }
     el.dataset.machine = m.id;
-    el.className = (m.playing ? m.player === i + 1 : top !== null && BigInt(score) === top) ? "up" : "";
+    el.classList.toggle("up", m.playing ? m.player === i + 1 : top !== null && BigInt(score) === top);
     say(el.firstChild, nameOf(m.names, i));
     countScore(String(i), el.lastChild, BigInt(score), digits(score), fresh);
   });
+  if (order.some((i, n) => box.children[n] !== had.get(i))) box.append(...order.map((i) => had.get(i)));
   box.className = scores.length > 4 ? "many" : "";
+  if (!slides) return;
+  for (const i of now) if (now.indexOf(i) < before.indexOf(i)) had.get(i).classList.add("rise");
+  clearTimeout(box.rising);
+  box.rising = setTimeout(() => { for (const el of box.children) el.classList.remove("rise"); }, SLIDE.ms);
+  glide(was, box, SLIDE);
+}
+
+// ---------------------------------------------------------------- a new champion on the machine this overlay stays with
+const news = watcher();
+const crowns = crowning({
+  play: (c) => banner($("banner"), { head: t("New champion"), who: c.who || t("Player {}", c.player), score: digits(c.score) }),
+});
+
+function heard(state) {
+  const { crowned } = news(state, performance.now());
+  draw(state);
+  if (STILL.matches) crowns.drop();
+  else crowns.take(crowned.filter((c) => c.from === followed), state.champions);
 }
 
 function draw(state) {
@@ -42,7 +73,8 @@ function draw(state) {
   clearTimeout(hide);
   $("game").hidden = !m;
   mine = m ? m.id : "";
-  if (!m) return;
+  if (!m) { drawn = null; return; }
+  followed = m.id;
   const scores = m.playing ? m.scores : m.last;
   say($("title"), m.game);
   say($("ball"), !m.playing ? t("Final scores") : m.ball ? t("Ball {}", m.ball) : "");
@@ -57,4 +89,4 @@ function draw(state) {
 }
 
 // viewers never see a message about the app: a short gap shows the last scores, a long one nothing
-follow(draw, (seconds) => { if (seconds > 12) $("game").hidden = true; });
+follow(heard, (seconds) => { if (seconds > 12) $("game").hidden = true; });

@@ -5,6 +5,7 @@
 
 import { html, useEffect, useRef, Button, Field, Select, Note, Empty, call, mediaUrl, tip, cx } from "../core/ui.js";
 import { Stage, StageHead, useStageWipe, Num, showPicked } from "./godot_scenes.js";
+import { byKeys, useUndoMark } from "../core/undomark.js";
 
 export const AP_INTRO = "The game's loading screen and the styles its text is drawn in. Drag the loading bar to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
 export const AP_DEFS_INTRO = "The game's screens. Pick one, then drag what it shows to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
@@ -45,9 +46,10 @@ function DefsList({ a }) {
 
 function DefsItems({ a }) {
   const box = useRef(null);
+  useUndoMark(a.undo_mark, (keys) => byKeys(box.current, "data-item", keys));
   useEffect(() => { showPicked(box.current); }, [a.sel, a.page]);
   return html`<div class="gsc-items" role="listbox" ref=${box} ...${tip(TIPS.items)}>
-    ${(a.nodes || []).map((n) => html`<div key=${n.path} role="option" aria-selected=${n.path === a.sel}
+    ${(a.nodes || []).map((n) => html`<div key=${n.path} data-item=${n.path} role="option" aria-selected=${n.path === a.sel}
         class=${cx("gsc-item", n.path === a.sel && "on")}
         style=${`padding-left:${6 + n.depth * 12}px`} onClick=${() => call("scenes.a_select", n.path)}>
       <span class="ellip">${n.name}</span><span class="muted small">${n.type}</span>

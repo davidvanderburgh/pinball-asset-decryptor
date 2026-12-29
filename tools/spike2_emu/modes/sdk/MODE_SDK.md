@@ -1693,6 +1693,13 @@ the framework's own set(index, on) for each, which the node board's kickback rul
 the game's power; each is put back as the game had it when the mode ends. Sword of Rage's "kickback" is its own rule's,
 not the framework's, and stays the game's.
 
+**Pop bumpers (PAD-2682).** The node board fires a pop bumper from its own switch, so a mode cannot change one hit; it
+changes the rule the board fires by. `pm_pop_power("all", 150)` or `pm_pop_power("Left pop bumper", 50)` sets the
+strength in percent of the machine's own (25 to 150), `pm_pop_normal(...)` puts it back (the blocks: Mechanisms, *Set
+pop bumper power* / *Pop bumpers back to normal*). The coil's power is already at its most, so what changes is how long
+the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
+bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
+
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.
 
@@ -8268,6 +8275,9 @@ the inserts (from index 256, up to 160): `pm_lamp_count` and every insert call s
     speakers <fx> <ms> <a> <b> <rate> <blend>  a step of the speaker lights' lane
     split <blades|speakers>                    this lane's right side has steps of its own (PAD-2675)
     blades_r / speakers_r <the same>           a step of the right side of a split lane (blades / speakers is then the left's)
+    tiers speakers                             a Spike 3 cabinet's bottom speakers have steps of their own (PAD-2677)
+    speakers_b / speakers_rb <the same>        a step of the bottom speakers, and with a split lane of the right bottom one
+                                               (speakers / speakers_r is then the top ones')
     songs <table> <rows> <pixels>              PAD-1063: the game's own song shows (below)
     songreq <r,r,...>                          PAD-2643: the song request of each row of songs, for a table whose
                                                rows do not name theirs (Fallout; one show a song, 184 pixels a frame)

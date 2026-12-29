@@ -1459,6 +1459,7 @@ def test_modes_tab_try_it_runs_a_tmnt_pro_project(tmp_path, monkeypatch):
                 return None
         monkeypatch.setattr(explorer, "CardImage", Card)
         monkeypatch.setattr(MT, "card_title", lambda card: ("turtles_pro", "1.59.0", 3))
+        monkeypatch.setattr(MT, "room_into_stage", lambda *_a, **_k: [])        # PAD-2616: it reads the game program
         _writes_builder(monkeypatch, [])
         card = tmp_path / "turtles.raw"
         card.write_bytes(b"\0" * 32)

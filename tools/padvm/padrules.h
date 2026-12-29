@@ -39,6 +39,7 @@
 #ifndef PADRULES_H
 #define PADRULES_H
 #include <stdint.h>
+#include "lamp_map.h"            /* PAD-2635: the project's own lamp colours */
 
 #ifndef PR_SNPRINTF
 #define PR_SNPRINTF snprintf
@@ -117,8 +118,9 @@ struct pr_data {
     int16_t quiet_start, quiet_end;     /* minutes after midnight */
     int16_t quiet_volume;               /* the loudest it plays then, as the host counts volume; -1 half of now */
     int16_t quiet_coil[2];              /* the knocker and the shaker, where a mode can pulse them (PR_NONE none) */
+    const char *lamp_colours;           /* title.cfg (PAD-2635), as lamp_map.h's lc_parse reads it; 0 none */
 };
-#define PR_MAGIC 0x33524450u            /* "PDR3" */
+#define PR_MAGIC 0x34524450u            /* "PDR4" */
 #define PR_IDLE_MS 6000                 /* core/idle_pause.py SECONDS */
 #define PR_CVD_RED_GREEN 1
 #define PR_CVD_BLUE_YELLOW 2
@@ -459,6 +461,36 @@ static void pr_lamps_tick(uint32_t now)
     }
 }
 
+/* A game lamp's colour as the project's map has it (PAD-2635); the host asks only while no colour blind choice is on and
+ * never for a lamp a mode lights. The first few are logged from pr_tick: the host may ask on another thread. */
+static struct { unsigned char n, said, own_n; short id[8], own, own_said; uint32_t from[8], to[8], own_rgb; } PR_LC;
+static inline uint32_t pr_lamp_map(int id, uint32_t rgb)
+{
+    uint32_t to = lc_remap(rgb);
+    int k = PR_LC.n;
+    if (to != rgb && k < 8) {
+        for (int i = 0; i < k; i++) if (PR_LC.id[i] == id) return to;
+        PR_LC.id[k] = (short)id; PR_LC.from[k] = rgb; PR_LC.to[k] = to;
+        PR_LC.n = (unsigned char)(k + 1);
+    }
+    return to;
+}
+/* a lamp a mode lights, seen with the map on: it keeps the mode's colour */
+static inline void pr_lamp_kept(int id, uint32_t rgb)
+{
+    if (rgb && PR_LC.own != id && PR_LC.own_n < 8) { PR_LC.own_n++; PR_LC.own_rgb = rgb; PR_LC.own = (short)id; }
+}
+static void pr_lamp_map_say(void)
+{
+    if (PR_LC.own != PR_LC.own_said) {
+        PR_LC.own_said = PR_LC.own;
+        PR_SAY("[pad] lamp colours: lamp %d keeps the mode's own %06lx", PR_LC.own, (unsigned long)PR_LC.own_rgb);
+    }
+    for (; PR_LC.said < PR_LC.n; PR_LC.said++)
+        PR_SAY("[pad] lamp colours: lamp %d shown %06lx for the game's %06lx", PR_LC.id[PR_LC.said],
+               (unsigned long)PR_LC.to[PR_LC.said], (unsigned long)PR_LC.from[PR_LC.said]);
+}
+
 /* -1: the mode doesn't own it; else whether it is lit now (for a host that asks per lamp, e.g. at its output) */
 static int pr_lamp_state(int id)
 {
@@ -587,7 +619,8 @@ static void pr_shot(int sw)
             scores = 1;
             break;
         }
-    if (pr_in(&m->end_shots, sw)) {
+    int ends = pr_in(&m->end_shots, sw);
+    if (ends && !scores) {
         pr_stop("end shot");
         return;
     }
@@ -620,7 +653,8 @@ static void pr_shot(int sw)
         pr_pulse(i, 2);
         PR_SAY("[pad] %s complete: +%lu", m->name, (unsigned long)m->complete_points);
         pr_stop("complete");
-    }
+    } else if (ends)                            /* PAD-2630: it pays, then it ends the mode */
+        pr_stop("end shot");
 }
 
 /* ------------------------------------------------------------------ the host's calls */
@@ -628,6 +662,9 @@ static void pr_init(const struct pr_data *d)
 {
     PR.d = (d && d->magic == PR_MAGIC) ? d : 0;
     PR.active = PR_NONE;
+    lc_parse(PR.d && PR.d->lamp_colours ? PR.d->lamp_colours : "");
+    if (lc_on)
+        PR_SAY("[pad] lamp colours: %s", PR.d->lamp_colours);
     if (PR.d)
         PR_SAY("[pad] rules: %d mode(s) for %s%s", PR.d->count, PR.d->game,
                prh_coop() == PR_COOP_TEAMS ? ", teams" : prh_coop() == PR_COOP_ON ? ", co-op" : "");
@@ -705,6 +742,7 @@ static void pr_playfield(void)          /* the host calls it on any playfield sw
 
 static void pr_tick(void)
 {
+    pr_lamp_map_say();
     if (!PR.d || !PR.in_game)
         return;
     uint32_t now = prh_ms();

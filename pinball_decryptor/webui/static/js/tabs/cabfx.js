@@ -12,6 +12,7 @@ export const CX_NAMES = ["solid", "fade_in", "fade_out", "crossfade", "pulse", "
 export const CX_GAME = CX_NAMES.indexOf("game");
 // "rec" (PAD-1516): a recording of a game's own cabinet lights, painted from its frames (recColour)
 export const CX_REC = CX_NAMES.indexOf("rec");
+const CX_CHASE_UP = CX_NAMES.indexOf("chase_up"), CX_CHASE_DOWN = CX_NAMES.indexOf("chase_down");
 
 const i32 = (v) => v | 0;
 const u32 = (v) => v >>> 0;
@@ -161,7 +162,8 @@ export function recColour(st, k, t, rec, px) {
   if (!rec || !px) return 0;
   const src = (rec.map || [])[k];
   if (src == null || src < 0 || src >= rec.lights) return 0;
-  const f = udiv(st.rate + t, rec.period);
+  let f = udiv(st.rate + t, rec.period);
+  if (st.b) f %= rec.frames;                       // PAD-2683: it starts over when it runs out
   if (f >= rec.frames) return 0;
   const at = (f * rec.lights + src) * 3;
   if (at + 3 > px.length) return 0;
@@ -191,7 +193,7 @@ export function compileStep(st) {
   const hex = (c) => parseInt(String(c || "#000000").slice(1), 16) >>> 0;
   const ms = Math.max(1, st.ms | 0), blend = Math.min(st.blend | 0, ms);
   if (st.fx === "game") return { fx: CX_GAME, ms, a: st.req | 0, b: st.set === "remix" ? 1 : 0, rate: st.from | 0, blend };
-  if (st.fx === "rec") return { fx: CX_REC, ms, a: 0, b: 0, rate: st.from | 0, blend, rec: st.rec || "" };
+  if (st.fx === "rec") return { fx: CX_REC, ms, a: 0, b: st.again ? 1 : 0, rate: st.from | 0, blend, rec: st.rec || "" };
   return { fx: CX_NAMES.indexOf(st.fx), ms, a: hex(st.a), b: hex(st.b), rate: st.rate | 0, blend };
 }
 
@@ -215,15 +217,20 @@ export function laneAt(steps, loop, el) {
 }
 
 // Every light's colour `el` ms into the show (`lanes`: [blade steps, speaker steps], compiled,
-// and PAD-2675 the right sides' steps of the lanes that have their own, lanes[2] and lanes[3]); null = the game's
+// and PAD-2675 the right sides' steps of the lanes that have their own, lanes[2] and lanes[3], and PAD-2677 the bottom
+// speakers', lanes[4], and with a right side apart the right bottom one's, lanes[5]); null = the game's
 // (a lane with no steps), 0 = held dark (its steps ran out). `game(st, light, t)`: a game step's colour (PAD-1063,
 // gameColour; none given: dark), blended in as the runtime's cab_blend does.
 export function showColours(lights, lanes, loop, el, game) {
   const at = lanes.map((l) => (l ? laneAt(l, loop, el) : null));
-  const colour = (st, L, k, t) => (st.fx === CX_GAME || st.fx === CX_REC ? (game ? game(st, L, t, k) : 0)
+  // PAD-2677: a chase has 8 dots over a lane, but two round a Spike 3 speaker's own ring (its 8 or 12 lights are too few
+  // for 8): the runtime's cab_ring_chase
+  const colour = (st, L, k, t) => (L.tier && (st.fx === CX_CHASE_UP || st.fx === CX_CHASE_DOWN)
+    ? cxColour({ ...st, rate: (st.rate || 100) * 4 }, L.side, udiv(L.u, 4), k, t) : st.fx === CX_GAME || st.fx === CX_REC ? (game ? game(st, L, t, k) : 0)
     : cxColour(st, L.side, L.u, k, t));
   return lights.map((L, k) => {
-    const lane = L.side > 0 && lanes[L.lane + 2] ? L.lane + 2 : L.lane;
+    const right = L.side > 0 && lanes[L.lane + 2];
+    const lane = lanes[4] && L.tier < 0 ? (right ? 5 : 4) : right ? L.lane + 2 : L.lane;
     const a = at[lane];
     if (a.i < 0) return null;
     if (a.over) return 0;

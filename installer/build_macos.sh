@@ -235,6 +235,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
+    --hidden-import "pinball_decryptor.plugins.stern.duel" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
     --hidden-import "pinball_decryptor.plugins.stern.full_frame" \
@@ -337,6 +338,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
+    --hidden-import "pinball_decryptor.plugins.stern.duel" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
@@ -507,6 +509,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.ic_notice" \
     --hidden-import "pinball_decryptor.plugins.stern.wifi_qr" \
     --hidden-import "pinball_decryptor.plugins.stern.portwifi" \
+    --hidden-import "pinball_decryptor.plugins.stern.portpops" \
     --hidden-import "pinball_decryptor.plugins.stern.handicap" \
     --hidden-import "pinball_decryptor.plugins.stern.accessibility" \
     --hidden-import "pinball_decryptor.plugins.stern.captions" \
@@ -534,6 +537,12 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.cab_auto" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_words" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.ap.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.bof.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.dp.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.jjp.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.pb.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.spooky.machine_audits" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2.lanes" \
     --hidden-import "pinball_decryptor.plugins.stern.dds" \
     --hidden-import "pinball_decryptor.plugins.stern.spine" \

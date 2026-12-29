@@ -423,8 +423,10 @@ static void pbs_mus_loaded(void *m, const char *file)
 }
 
 /* pb_lights.h's Mix_PlayMusic wrap, before the play: the music to play in its place (or m itself) */
+static int pbs_now = -1, pbs_now_m = 1;           /* PAD-2639: the file of ours the music plays (-1: none), its music mode */
 static void *pbs_mus_play(void *m)
 {
+    pbs_now = -1;
     if (role != 1 || !PS.on || !m) return m;
     if (!ps_real_vmus) *(void **)&ps_real_vmus = dlsym(RTLD_NEXT, "Mix_VolumeMusic");
     if (PS.mboost > 0 && ps_real_vmus) { pq_vmus(PS.msaved); PS.mboost = 0; }   /* the game's level again */
@@ -441,8 +443,11 @@ static void *pbs_mus_play(void *m)
     double g = ps_gain();
     if (g != 1.0 && ps_real_vmus) { PS.msaved = pq_vmus(-1); PS.mboost = g; pq_vmus(ps_clamp_vol(PS.msaved * g)); }
     ps_said(PS.k[k].key, f);
+    pbs_now = f; pbs_now_m = PS.n >= 2 ? PS.mode : 1;
     return PS.mus[f];
 }
+/* the light shows ask: the file (its name in sounds/) the music plays, NULL for the game's own; *m its music mode */
+static const char *pbs_mus_file(int *m) { *m = pbs_now_m; return pbs_now >= 0 ? PS.file[pbs_now] : NULL; }
 
 /* a file of ours on our own channel (shots, attract), at the game's effects' volume */
 static void ps_play_own(int f, const char *what)

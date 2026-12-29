@@ -3341,6 +3341,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   speakers <fx> <ms> <a> <b> <rate> <blend>   a step of the speaker lights' lane
  *   split <blades|speakers>                  PAD-2675: this lane's right side has steps of its own, blades_r / speakers_r
  *                                            lines of the same form; blades / speakers is then the left side's
+ *   tiers speakers                           PAD-2677: a Spike 3 cabinet's bottom speakers have steps of their own,
+ *                                            speakers_b (split: the right one's speakers_rb) lines of the same form;
+ *                                            speakers / speakers_r is then the top ones'
  *   songs <table> <rows> <pixels>            PAD-1063: the game's own song shows (cab_stock.py): rows of {u16
  *                                            request, u16 0, u32 period ms, u32 frames, u32 ORIGINAL, u32 REMIX
  *                                            frames}, a frame <pixels> RGB triples, blade n = pixel n - 1
@@ -3354,6 +3357,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   songspk <p,p,p,p> ...                    speaker n's colour: the average of those pixels (the game's own)
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
+ *   blades rec <ms> <i> <again> <from> <blend>   PAD-1516, PAD-2683: a step playing recording i (`rec`, `recmap`: a
+ *                                            recording of a game's lights or a pattern of the owner's, light by
+ *                                            light) from <from> ms into it; again 1: it starts over when it runs out
  *
  *   song <g> <sid>[,<sid>...]                PAD-2637: song g, which plays files of the owner's too
  *   file <g> <show|-1> <mode> key <16 hex>   a file song g plays (music mode <mode>, 0 any), by its record's key, and
@@ -3384,12 +3390,15 @@ static const char *const CABS_FILES[] = { "/usr/local/padmode/cabshow.cfg", "/du
 static const char *const CABS_DIRS[] = { "/usr/local/padmode/", "/dump/" };   /* PAD-1516: its recordings beside it */
 static const char *cabs_dir = "/dump/";
 #define CAB_SIDS     8
-struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], n[4]; struct cx_step st[4][CAB_STEPS]; };
-/* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675) */
+#define CAB_LANES    6
+struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], tiers, n[CAB_LANES]; struct cx_step st[CAB_LANES][CAB_STEPS]; };
+/* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675), 4 and 5 the bottom speakers of lanes 1 and 3
+ * when they are apart from the top ones (PAD-2677) */
 static struct cab_show cabs[CABS_MAX];
 static int n_cabs, cabs_only, cabs_reqs_done;
 static unsigned char cab_of_req[CABS_REQS];          /* 1 + the show a request plays, 0 = none */
 static int cab_side[N_CAB], cab_lane[N_CAB];         /* -1 left blade, 1 right, 0 a speaker; lane 0 blades, 1 speakers */
+static int cab_tier[N_CAB];                          /* PAD-2677: 1 round a top speaker, -1 a bottom one, 0 any other */
 /* PAD-1063: the game's own song shows (`songs`, `songspk`); each cabinet light's source in a frame: its pixel (a
  * blade), -2 - n (speaker n + 1's group), -1 none */
 #define CAB_SPK_MAX  48                       /* PAD-2150: AC/DC Remastered has 40 */
@@ -3405,8 +3414,8 @@ static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 /* PAD-1516: recordings of a game's own cabinet lights (cab_rec.py: the emulator sampled them), each a file beside
  * cabshow.cfg - "PADCREC1", u32 period ms, u32 frames, u32 lights, then frames x lights x RGB - and each of THIS
  * cabinet's lights' source in it (`recmap`, worked out by the app from both cabinets' places; -1 none: dark) */
-#define CAB_RECS     8
-#define CAB_REC_MAX  (8u << 20)
+#define CAB_RECS     64                              /* PAD-2683: patterns the owner made are such files too */
+#define CAB_REC_MAX  (16u << 20)
 static struct { const unsigned char *px; unsigned period, frames, lights; short map[N_CAB]; } cab_rec[CAB_RECS];
 static volatile unsigned cabs_pending;               /* the request the worker took last (0 = none since) */
 static volatile unsigned long cabs_pending_at;       /* PAD-2637: when (pm_ms) */
@@ -3561,7 +3570,7 @@ static unsigned cab_game_colour(const struct cx_step *st, int k, unsigned t)
 }
 
 /* PAD-1516: light k's colour in recording st->a at st->rate + t ms: its source light's in that frame; 0 (dark) past the
- * recording's end, for a light with no source, or a recording that did not load */
+ * recording's end (PAD-2683: or it starts over, st->b 1), for a light with no source, or a recording that did not load */
 static unsigned cab_rec_colour(const struct cx_step *st, int k, unsigned t)
 {
     unsigned f, at;
@@ -3570,13 +3579,25 @@ static unsigned cab_rec_colour(const struct cx_step *st, int k, unsigned t)
     src = cab_rec[st->a].map[k];
     if (src < 0 || (unsigned)src >= cab_rec[st->a].lights) return 0;
     f = (st->rate + t) / cab_rec[st->a].period;
+    if (st->b) f %= cab_rec[st->a].frames;
     if (f >= cab_rec[st->a].frames) return 0;
     at = (f * cab_rec[st->a].lights + (unsigned)src) * 3u;
     return (unsigned)cab_rec[st->a].px[at] << 16 | (unsigned)cab_rec[st->a].px[at + 1] << 8 | cab_rec[st->a].px[at + 2];
 }
 
+/* PAD-2677: a chase has 8 dots over a lane. Round a Spike 3 speaker's own ring it has two, at the same speed: with 8, a
+ * ring of 8 lights only blinks and the dots of one of 12 seem to turn the wrong way. Two dots over the ring are the 8
+ * over four times its length, at a quarter of the pace */
+static unsigned cab_ring_chase(const struct cx_step *st, int k, unsigned t)
+{
+    struct cx_step slow = *st;
+    slow.rate = (st->rate ? st->rate : 100) * 4u;
+    return cx_colour(&slow, cab_side[k], cab_u[k] / 4u, (unsigned)k, t);
+}
+
 static unsigned cab_colour(const struct cx_step *st, int k, unsigned t)
 {
+    if (cab_tier[k] && (st->fx == CX_CHASE_UP || st->fx == CX_CHASE_DOWN)) return cab_ring_chase(st, k, t);
     return st->fx == CX_GAME ? cab_game_colour(st, k, t) : st->fx == CX_REC ? cab_rec_colour(st, k, t)
            : cx_colour(st, cab_side[k], cab_u[k], (unsigned)k, t);
 }
@@ -3585,7 +3606,7 @@ static unsigned cab_colour(const struct cx_step *st, int k, unsigned t)
 static unsigned cab_blend(const struct cx_step *st, const struct cx_step *prev, int k, unsigned t)
 {
     unsigned c;
-    if (st->fx != CX_GAME && st->fx != CX_REC && (!prev || (prev->fx != CX_GAME && prev->fx != CX_REC)))
+    if (!cab_tier[k] && st->fx != CX_GAME && st->fx != CX_REC && (!prev || (prev->fx != CX_GAME && prev->fx != CX_REC)))
         return cx_blend(st, prev, cab_side[k], cab_u[k], (unsigned)k, t);
     c = cab_colour(st, k, t);
     if (st->blend && t < st->blend)
@@ -3699,6 +3720,9 @@ static void cabs_start_at(int show, unsigned request, unsigned long t0)
     if (cab_run.said < 60 && (cabs[show].split[0] || cabs[show].split[1]))
         say("expression lights:   left and right apart: %d blade step(s) and %d speaker step(s) for the right side",
             cabs[show].n[2], cabs[show].n[3]);
+    if (cab_run.said < 60 && cabs[show].tiers)
+        say("expression lights:   top and bottom speakers apart: %d step(s) for the bottom, %d for the right bottom",
+            cabs[show].n[4], cabs[show].n[5]);
 }
 
 static void cabs_start(int show, unsigned request)
@@ -3861,8 +3885,8 @@ static void cabs_tick(void)
     unsigned long el;
     long at;
     unsigned pend;
-    int k, lane, live = 0, over[4], idx[4];
-    unsigned t[4] = { 0, 0, 0, 0 };
+    int k, lane, live = 0, over[CAB_LANES], idx[CAB_LANES];
+    unsigned t[CAB_LANES] = { 0 };
     if (!n_cabs || !(can & PM_CAN_LAMPS) || !lamps_checked()) return;
     ticks++;
     if (!cabs_reqs_done && ticks % 30 == 1) cabs_requests();
@@ -3884,16 +3908,18 @@ static void cabs_tick(void)
         return;
     }
     el = (unsigned long)at;
-    for (lane = 0; lane < 4; lane++) {
+    for (lane = 0; lane < CAB_LANES; lane++) {
+        int used = lane < 2 || (lane < 4 ? c->split[lane - 2] : c->tiers && (lane == 4 || c->split[1]));
         idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane]);
-        if ((lane < 2 || c->split[lane - 2]) && idx[lane] >= 0 && !over[lane]) live = 1;
+        if (used && idx[lane] >= 0 && !over[lane]) live = 1;
     }
     if (!live) {
         cabs_stop("its steps are over");
         return;
     }
     for (k = 0; k < n_cab; k++) {
-        int L = cab_lane[k] + (cab_side[k] > 0 && c->split[cab_lane[k]] ? 2 : 0), i = idx[L];
+        int right = cab_side[k] > 0 && c->split[cab_lane[k]],
+            L = c->tiers && cab_tier[k] < 0 ? 4 + right : cab_lane[k] + (right ? 2 : 0), i = idx[L];
         const struct cx_step *st;
         if (i < 0) continue;                            /* a lane with no steps: the game's */
         if (over[L]) {
@@ -3951,10 +3977,23 @@ static void cab_rec_load(unsigned r, unsigned per, unsigned fr, unsigned li, con
     say("expression lights: recording %u, %u frame(s) of %u light(s) every %u ms (%s)", r, fr, li, per, path);
 }
 
+/* PAD-2677: which of a Spike 3 side's two speakers a light is round, by its name (lampmap.speaker_tier): "SPEAKER L 1"
+ * to 12 the bottom one (-1), 13 to 20 the top one (1); 0 any other light */
+static int cab_tier_of(const char *name)
+{
+    const char *s;
+    int ok;
+    unsigned n;
+    if (!str_starts(name, "SPEAKER L ") && !str_starts(name, "SPEAKER R ")) return 0;
+    s = name + 10;
+    n = (unsigned)number(&s, &ok);
+    return !ok || n < 1 || n > 20 ? 0 : n > 12 ? 1 : -1;
+}
+
 /* cabshow.cfg, read before the gate; the lights' sides and lanes from their places */
 static void cabs_arm(void)
 {
-    static char raw[1u << 21];                           /* PAD-2637: every show full of steps fits */
+    static char raw[5u << 20];                           /* PAD-2637: every show full of steps fits */
     long n = -1, i, start = 0;
     unsigned k;
     int c = -1;
@@ -4091,7 +4130,7 @@ static void cabs_arm(void)
             continue;
         }
         if (str_starts(s, "show ") && n_cabs < CABS_MAX) {
-            int ok1 = 0, ok2 = 0;
+            int ok1 = 0, ok2 = 0, f;
             struct cab_show *x = &cabs[n_cabs];
             unsigned sid;
             s += 5;
@@ -4108,7 +4147,8 @@ static void cabs_arm(void)
             for (e = s; *e && *e != '\r' && *e != '#'; e++) ;
             while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
             str_copy(x->name, sizeof x->name, s, (unsigned)(e - s));
-            x->n[0] = x->n[1] = x->n[2] = x->n[3] = x->split[0] = x->split[1] = 0;
+            for (f = 0; f < CAB_LANES; f++) x->n[f] = 0;
+            x->split[0] = x->split[1] = x->tiers = 0;
             c = n_cabs++;
             continue;
         }
@@ -4118,12 +4158,16 @@ static void cabs_arm(void)
             else if (str_starts(s, "speakers")) cabs[c].split[1] = 1;
             continue;
         }
+        if (c >= 0 && str_starts(s, "tiers speakers")) { cabs[c].tiers = 1; continue; }     /* PAD-2677 */
         if (c >= 0 && (str_starts(s, "blades ") || str_starts(s, "speakers ")
-                       || str_starts(s, "blades_r ") || str_starts(s, "speakers_r "))) {
+                       || str_starts(s, "blades_r ") || str_starts(s, "speakers_r ")
+                       || str_starts(s, "speakers_b ") || str_starts(s, "speakers_rb "))) {
             int lane = s[0] == 's', f, ok[5];
             struct cx_step st;
             s += lane ? 8 : 6;
-            if (*s == '_') { lane += 2; s += 2; }
+            if (str_starts(s, "_rb")) { lane = 5; s += 3; }
+            else if (str_starts(s, "_b")) { lane = 4; s += 2; }
+            else if (*s == '_') { lane += 2; s += 2; }
             while (*s == ' ') s++;
             for (f = 0; f < CX_N; f++) {
                 const char *a = CX_NAMES[f], *b = s;
@@ -4148,6 +4192,7 @@ static void cabs_arm(void)
         const struct lamp *x = &lamps[CAB0 + k];
         cab_lane[k] = x->y >= 0 && x->y < 140;          /* the backbox's speaker ring(s), above the blades */
         cab_side[k] = x->x < 0 ? 0 : x->x < 150 ? -1 : x->x > 150 ? 1 : 0;   /* a blade's or a speaker's side */
+        cab_tier[k] = cab_tier_of(x->name);
         cab_src[k] = cab_src_of(x->name, (int)i, cab_songs_px >= CAB_WIDE_PX);     /* PAD-1063 */
     }
     if (!n_cabs) return;
@@ -13733,6 +13778,8 @@ static void dto_tick(void);               /* PAD-733 */
 static void dto_ball_end(void);           /* PAD-733 */
 static void fl_tick(void);                /* PAD-1406 */
 static void fl_done(const char *why, int back);   /* PAD-1406 */
+static void pop_tick(void);               /* PAD-2682 */
+static void pop_done(const char *why);    /* PAD-2682 */
 static void fz_done(const char *why, int back);   /* PAD-2078 */
 static void bd_give_back(const char *why);        /* PAD-1406 */
 static void more_tick(void);              /* PAD-707 */
@@ -13753,7 +13800,7 @@ static void saved_tick(void);                  /* PAD-1402: saved progress, belo
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
 static void race_tick(void), race_arm(void);   /* PAD-2461: RACE YOUR BEST, below */
-static int race_wanted(void), race_cfg_only(void);
+static int race_wanted(void), race_cfg_only(void), duel_cfg_only(void);
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
 static void rand_arm(void);
@@ -13809,6 +13856,7 @@ static void on_tick(pm_reg *r)
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
     dto_tick();                               /* PAD-733: dead flippers until the balls drain to one */
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
+    pop_tick();                               /* PAD-2682: the pop bumpers a mode made softer or harder */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
@@ -14037,6 +14085,7 @@ static void on_ball_end(pm_reg *r)
     toy_put_back("the ball ended");           /* PAD-2074 */
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
+    pop_done("the ball ended");               /* PAD-2682 */
     fz_done("the ball ended", 0);             /* PAD-2078 */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
@@ -16849,6 +16898,7 @@ static unsigned char own_base[N_OWN_CHALLENGE];
 static int week_hides(int k);                   /* PAD-2604, below: a challenge of the week waiting for its week */
 static const char *week_menu_name(int k);       /* ... and the name the start menu's list shows for entry k */
 static int week_menu_is(int k, pm_addr name);
+static const char *week_menu_won(int k);        /* the winner's words alone, " " with none */
 static int week_slot_waits(unsigned n);         /* ... one in the place of the game's challenge n waiting for its week */
 static const char *week_slot_name(unsigned n);
 static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
@@ -21538,6 +21588,7 @@ static void challenge_menu_frame(pm_reg *r)
                 ct[k] = 0;
                 hp[k] = items[k] < 0 ? flist_box_of(frame_path, nm[k])         /* Simon (2026-12-14): its help */
                       : flist_box_of(own_challenge[own[items[k]]].folder, nm[k]);   /* (2026-12-18: its two lines) */
+                if (items[k] >= 0) nm[k] = week_menu_name(own[items[k]]);     /* PAD-2629: last week's winner after it */
                 if (items[k] < 0) {                          /* Simon (2026-12-14): a folder says what it holds */
                     if (frame_path[0]) pm_snprintf(sub_path, sizeof sub_path, "%s/%s", frame_path, nm[k]);
                     else str_copy(sub_path, sizeof sub_path, nm[k], 40);   /* Simon (2026-12-17): a top folder */
@@ -21549,7 +21600,7 @@ static void challenge_menu_frame(pm_reg *r)
                 if (fver.open || fver.taken || !hp[frame_sub] || !hp[frame_sub][0])
                     hp[frame_sub] = sty_hint_words(fver.open, fver.taken);
             }
-            if (fpick_shown) nm[frame_sub] = own_challenge[fpick].name;   /* Simon (2026-12-24): the entry chosen */
+            if (fpick_shown) nm[frame_sub] = week_menu_name(fpick);   /* Simon (2026-12-24): the entry chosen */
             if (lone) kd[frame_sub] = 0;
             nm[m] = pw_word(PW_BACK, "BACK");
             kd[m] = 3;
@@ -21566,7 +21617,7 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) pm_message_set((unsigned)msg, " ");   /* under the list: blank */
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
-                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : name);
+                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : item >= 0 && !back_row ? week_menu_name(own[item]) : name);
         if (msel_takeover && frame_overlay) shelp_show(0);   /* 2026-12-24: nor its help */
         else
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
@@ -21578,17 +21629,19 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) ;
         else if (msg > 0 && msel_takeover && frame_path[0]) ;   /* (set above) */
         else if (msg > 0 && msel_takeover && item < 0 && !back_row)   /* 2026-12-18: a folder, its first option under */
-            pm_message_set((unsigned)msg, fpick_shown ? own_challenge[fpick].name
+            pm_message_set((unsigned)msg, fpick_shown ? week_menu_name(fpick)
                            : !lone && falt_open_now(name) ? falt_open_now(name)   /* (2026-12-23: its turns) */
-                           : play >= 0 ? own_challenge[play].name     /* Simon (2026-12-24): what Start plays */
+                           : play >= 0 ? week_menu_name(play)     /* Simon (2026-12-24): what Start plays */
                            : frame_first_in(n, own, folders, name));
         else if (msg > 0 && msel_takeover) {                 /* 2026-12-18: nothing under an entry (its help is its own */
-            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : " ");   /* line, shelp_show) */
+            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : back_row ? " " : week_menu_won(own[item])); /* line, shelp_show) */
             frame_help_now = 0;                              /* (the hint line keeps the buttons' words) */
         } else if (msg > 0 && fver.base)                     /* PAD-2078 round 20 */
             pm_message_set((unsigned)msg, frame_ver_line(phrase_now(own_challenge[own[item]].folder, name)));
-        else if (msg > 0) pm_message_set((unsigned)msg, back_row ? name   /* Simon (2026-12-15): its phrases swap */
-                                         : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name));
+        else if (msg > 0) {                                  /* Simon (2026-12-15): its phrases swap */
+            const char *now = back_row ? name : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name);
+            pm_message_set((unsigned)msg, now == name && item >= 0 && !back_row ? week_menu_name(own[item]) : now);
+        }
         /* PAD-2004 (DoomWalrus666: "the category Challenge should be called Practice"): the game's own modes PRACTICE
          * MODE put on the entry are lettered PRACTICE, a pack's challenges the game's CHALLENGE; leaving, its own */
         frame_folder_word = msel_takeover && frame_path[0] ? frame_open_word()   /* 2026-12-18: the open folder's name */
@@ -21684,11 +21737,11 @@ static void challenge_menu_frame(pm_reg *r)
             pm_message_set((unsigned)msg, frame_first_in(n, own, folders, frame_comp_top[own[-1 - top[frame_sub]]]));
             frame_help_now = 0;
         } else if (frame_moving && msg > 0 && msel_takeover) {      /* 2026-12-18: its help on its own line */
-            pm_message_set((unsigned)msg, " ");
+            pm_message_set((unsigned)msg, week_menu_won(own[top[frame_sub]]));
             frame_help_now = 0;
         } else if (frame_moving && msg > 0)
             pm_message_set((unsigned)msg, top[frame_sub] < 0 ? frame_comp_top[own[-1 - top[frame_sub]]]
-                                                             : own_challenge[own[top[frame_sub]]].name);
+                                                             : week_menu_name(own[top[frame_sub]]));
         /* PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): an arrival made ready above that
          * did not happen (the press went elsewhere) left the mode's name on the shared message, so the game's own
          * challenge entry read VIDEO MODES and Action there started the game's challenge. Off our entry, with no
@@ -23067,6 +23120,193 @@ static void dto_ball_end(void)
 {
     dto_done("the ball ended", 0);
 }
+
+/* ---- PAD-2682: the pop bumpers, softer or harder while a mode runs ---------------------------------------------
+ * The node board fires a pop from its own switch, under the one rule the game sent it: no command goes by for a hit, so
+ * the RULE is what a mode can change. Every Spike 2 framework keeps its pops in a table and has a pair for it (`site
+ * pop_get(i, u8 *power, u16 *ms)` / `site pop_set(i, power, ms)`, i from 1 to `value pop_rows`), the pair the
+ * operator's POP BUMPER POWER goes through: pop_set marks the row changed only when it is, and the game's coil service
+ * sends that pop's rule again. The service clears the mark before it reads the row, so nothing set here is lost.
+ * The power is full on every game, so the pulse's LENGTH is what changes, as the operator's setting does.
+ * `text pop_bumpers 0x2=Left pop bumper, ...`: the rows' names (bit i = row i; two bits = two switches on one coil). */
+#define POP_ROWS 16
+#define POP_ASKS (LAYERS_MAX + 2)
+#define POP_PCT_MIN 25
+#define POP_PCT_MAX 150
+#define POP_MS_MIN 8u
+#define POP_MS_MAX 48u                    /* 150 % of the 32 ms every game ships with; an operator's own longer one stays */
+#define POP_GAP_MS 250ul                  /* one change per pop in this long: the last asked is what it gets */
+static struct {
+    unsigned stock, set;                  /* the game's own pulse ms / ours (0 = the game has this one) */
+    unsigned long at;                     /* when it was last changed */
+    int timed;                            /* `at` is set */
+} pops[POP_ROWS];
+static struct {
+    const struct pm_mode *m;
+    unsigned char pct[POP_ROWS];          /* 0 = this mode asks nothing of that pop */
+    unsigned seq[POP_ROWS];               /* the latest asked wins */
+} pop_asks[POP_ASKS];
+static unsigned pop_seq;
+static int pop_live;                      /* a pop is ours or asked for: the tick has something to do */
+
+/* the pulse for a percent of the game's own (tests lift it) */
+static unsigned pop_ms_for(unsigned stock, int percent)
+{
+    unsigned hi = stock > POP_MS_MAX ? stock : POP_MS_MAX, ms;
+    if (percent < POP_PCT_MIN) percent = POP_PCT_MIN;
+    if (percent > POP_PCT_MAX) percent = POP_PCT_MAX;
+    ms = (stock * (unsigned)percent + 50u) / 100u;
+    if (ms < POP_MS_MIN) ms = stock < POP_MS_MIN ? stock : POP_MS_MIN;
+    return ms > hi ? hi : ms;
+}
+
+static unsigned pop_rows(void)
+{
+    long n = pm_port_value("pop_rows", 0);
+    return !fn("pop_get") || !fn("pop_set") || n < 1 ? 0 : n >= POP_ROWS ? POP_ROWS - 1 : (unsigned)n;
+}
+
+/* the rows a name stands for ("" / "all" = every pop bumper), as bits; 0 = no such pop bumper (tests lift it) */
+static unsigned pop_mask(const char *t, const char *which)
+{
+    unsigned all = 0;
+    int every = !which || !which[0] || !__builtin_strcmp(which, "all");
+    while (t && *t) {
+        unsigned bits = 0, k = 0;
+        while (*t == ' ' || *t == ',') t++;
+        if (t[0] == '0' && t[1] == 'x') t += 2;
+        for (; *t && *t != '='; t++)
+            bits = bits * 16u + (unsigned)(*t >= 'a' ? *t - 'a' + 10 : *t - '0');
+        if (*t == '=') t++;
+        if (!every) {
+            while (which[k] && t[k] == which[k]) k++;
+            if (!which[k] && (!t[k] || t[k] == ',')) return bits;
+        }
+        all |= bits;
+        while (*t && *t != ',') t++;
+    }
+    return every ? all : 0;
+}
+
+static int pop_read(unsigned i, unsigned *power, unsigned *ms)
+{
+    unsigned char p = 0;
+    unsigned short v = 0;
+    ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn("pop_get"))(i, &p, &v);
+    *power = p, *ms = v;
+    return v != 0;                        /* the table is not up yet, or no such row */
+}
+
+static void pop_write(unsigned i, unsigned power, unsigned ms)
+{
+    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn("pop_set"))(i, power, ms);
+}
+
+/* the percent row i is asked to have now (0 = the game's own): the latest asked by a mode that still runs */
+static int pop_asked(unsigned i)
+{
+    unsigned k, best = 0;
+    int pct = 0;
+    for (k = 0; k < POP_ASKS; k++)
+        if (pop_asks[k].m && pop_asks[k].pct[i] && pop_asks[k].seq[i] > best)
+            best = pop_asks[k].seq[i], pct = pop_asks[k].pct[i];
+    return pct;
+}
+
+/* every pop bumper is what the modes ask of it, or the game's own again; `why` = why one goes back */
+static void pop_apply(const char *why)
+{
+    unsigned i, n = pop_rows(), power, ms, want, live = 0;
+    for (i = 1; i <= n; i++) {
+        int pct = pop_asked(i);
+        if (!pct && !pops[i].set) continue;
+        live = 1;
+        if (!pop_read(i, &power, &ms)) continue;
+        if (!pops[i].set || ms != pops[i].set) {      /* first change, or the game set its own (the operator's) since */
+            pops[i].stock = ms;
+            if (!pct) { pops[i].set = 0; continue; }
+        }
+        if (!pct) {
+            if (ms == pops[i].stock) { pops[i].set = 0; continue; }      /* it was at the game's own all along */
+            pop_write(i, power, pops[i].stock);
+            say("pops: pop bumper %u back to %u ms (%s)", i, pops[i].stock, why);
+            pops[i].set = 0, pops[i].at = pm_ms(), pops[i].timed = 1;
+            continue;
+        }
+        want = pop_ms_for(pops[i].stock, pct);
+        if (want == ms) { pops[i].set = want; continue; }
+        if (pops[i].timed && pm_ms() - pops[i].at < POP_GAP_MS) continue;   /* the tick does it when its time is up */
+        pop_write(i, power, want);
+        pops[i].set = want, pops[i].at = pm_ms(), pops[i].timed = 1;
+        say("pops: pop bumper %u to %u ms (%d%% of the game's %u ms)", i, want, pct, pops[i].stock);
+    }
+    pop_live = (int)live;
+}
+
+/* nobody asks any more: every pop bumper is the game's own again */
+static void pop_done(const char *why)
+{
+    if (!pop_live) return;
+    __builtin_memset(pop_asks, 0, sizeof pop_asks);
+    pop_apply(why);
+}
+
+static void pop_tick(void)
+{
+    unsigned k;
+    if (!pop_live) return;
+    if (!pm_in_game()) { pop_done("the game ended"); return; }
+    if (og.tilted || ball_tilted()) { pop_done("the ball was tilted"); return; }
+    for (k = 0; k < POP_ASKS; k++)
+        if (pop_asks[k].m && !runs_now(pop_asks[k].m)) __builtin_memset(&pop_asks[k], 0, sizeof pop_asks[k]);
+    pop_apply("the mode ended");
+}
+
+/* the decision, from the state alone (tests lift it): 0 = may, else why not */
+static int pop_refuses(unsigned rows, unsigned mask, int running_now, int in_game, int tilted)
+{
+    if (!rows) return 1;
+    if (!mask) return 2;
+    if (!running_now) return 3;
+    if (!in_game) return 4;
+    if (tilted) return 5;
+    return 0;
+}
+
+int pm_pop_known(void) { return pop_rows() != 0; }
+
+static int pop_ask(const char *which, int percent)   /* 0 = the game's own again */
+{
+    static const char *const why[] = { "", "this game's port names no pop bumpers", "this game has no pop bumper of "
+        "that name", "the mode is not running", "no game in play", "the ball is tilted" };
+    unsigned mask = pop_mask(pm_port_text("pop_bumpers"), which), i, k, at = POP_ASKS;
+    int r = pop_refuses(pop_rows(), mask, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted());
+    if (r) {
+        say("pops: %s asked for %s - refused (%s)", current && current->name ? current->name : "a mode",
+            which && which[0] ? which : "all", why[r]);
+        return 0;
+    }
+    for (k = 0; k < POP_ASKS; k++) {
+        if (pop_asks[k].m == current) { at = k; break; }
+        if (at == POP_ASKS && (!pop_asks[k].m || !runs_now(pop_asks[k].m))) at = k;
+    }
+    if (at == POP_ASKS) return 0;                      /* more modes than can run at once */
+    if (pop_asks[at].m != current) __builtin_memset(&pop_asks[at], 0, sizeof pop_asks[at]), pop_asks[at].m = current;
+    for (i = 1; i < POP_ROWS; i++)
+        if (mask >> i & 1u) {
+            pop_asks[at].pct[i] = (unsigned char)percent;
+            pop_asks[at].seq[i] = ++pop_seq;
+        }
+    pop_apply("the mode put it back");
+    return 1;
+}
+
+int pm_pop_power(const char *which, long long percent)
+{
+    return pop_ask(which, percent < POP_PCT_MIN ? POP_PCT_MIN : percent > POP_PCT_MAX ? POP_PCT_MAX : (int)percent);
+}
+
+int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
 
 /* ---- PAD-1406: the flippers, for a mode that is the whole game (pm_flippers) ------------------------------------
  * A mode that is the whole game (pm_own_game) replaces the rules that would kill the flippers (a "dead flippers"
@@ -37033,6 +37273,7 @@ static void live_send_step(void)
 #include "room_lights.h"
 #define JACKPOT_IDS    96
 #define JACKPOT_ONE_MS 400ul
+#define JACKPOT_SETTLE_MS 1000ul                 /* none this soon after play began: the game is still setting up */
 #define JACKPOT_GONE_MS 1000ul
 #define LIGHTS_MB_MS   500ul                    /* two balls for this long are a multiball, not a ball save's hand-over */
 #define LIGHTS_ONE_MS  300ul                    /* ... and one ball for this long is its end */
@@ -37045,7 +37286,7 @@ static struct {
     struct site setter;                         /* ... the text setter the app found in this program; no port needed */
     volatile unsigned seen;                     /* added where the game awards one, read on the tick */
     unsigned done, by_audit, by_text;
-    unsigned long ms;
+    unsigned long ms, out_ms;                 /* the last one; when no game was in play */
 } jp;
 
 static struct {
@@ -37106,9 +37347,10 @@ static int jackpot_now(int in_game)
 {
     unsigned n = jp.seen;
     unsigned long now = pm_ms();
+    if (!in_game) jp.out_ms = now;                  /* PAD-2616: AC/DC counts one as it sets a new game up */
     if (n == jp.done) return 0;
     jp.done = n;
-    if (!in_game || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
+    if (!in_game || now - jp.out_ms < JACKPOT_SETTLE_MS || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
     jp.ms = now | 1ul;
     return 1;
 }
@@ -37192,9 +37434,10 @@ static void lights_arm(void)
 {
     int id = event_bus_id("tilt"), tilts = id >= 0 || (jp.tilt_audit && jp.audits_on);
     unsigned i;
-    if (!rl.n) return;
+    if (!RL_ANY) return;
     lit.tilt_id = id >= 0 ? (unsigned)id : ~0u;
     lit.on = 1;
+    RL_ROOM("ready");                                   /* PAD-2616 */
     for (i = 0; i < RL_LIGHTS; i++)
         if (rl.l[i].used)
             say("room lights: light %u is %s at %s:%u - playing %s, multiball %s, jackpot %s, tilt %s", i + 1,
@@ -37421,6 +37664,7 @@ static void feed_arm(void)
             const char *bad = rl_line(raw + i);
             if (bad) say("room lights: a line was left out - %s", bad);
         }
+        else if (rl_room_line(raw + i)) continue;                                       /* PAD-2616 */
         else if (str_starts(raw + i, "jackpot ")) jackpot_line(raw + i + 8);           /* PAD-2465 */
         else if (str_starts(raw + i, "tilt audit ")) {                 /* PAD-2529 */
             p = raw + i + 11;
@@ -37485,15 +37729,15 @@ static void feed_arm(void)
             }
         }
     }
-    if (!url[0] && (mb.n || rl.n)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
+    if (!url[0] && (mb.n || RL_ANY)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
         lv.wanted = 0;
     } else if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
         say("score feed: off - scorefeed.cfg's feed line is not an http:// address (%s)", url[0] ? url : "none");
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else if (!feed_ipv4(feed.host, feed.ip)) {
         say("score feed: off - %s is not an IPv4 address (a name lookup would hold the game up)", feed.host);
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else feed.post = 1;
     if (!socket || !connect || !send || !__errno_location) {
@@ -37526,7 +37770,7 @@ static void feed_arm(void)
     for (k = 0; k < mb.n; k++)
         if (!mb.w[k].n) say("mode boards: the best run of %s goes to http://%s:%u as %s", mb.b[k].mode, mb.b[k].host, mb.b[k].port,
             mb.b[k].machine);
-    if (rl.n || lv.wanted) jackpot_arm();               /* PAD-2465 */
+    if (RL_ANY || lv.wanted) jackpot_arm();               /* PAD-2465 */
     lights_arm();
     if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
     ph_arm();                                           /* PAD-2466 */
@@ -50711,11 +50955,11 @@ static void pad_mode_start(void)
     race_arm();                               /* PAD-2461: nor does racing the best game (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
-         || quiet_cfg_only() || lock_cfg_only() || race_cfg_only())
+         || quiet_cfg_only() || lock_cfg_only() || race_cfg_only() || duel_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
         if (lock_wanted()) sg_add_hook();     /* PAD-2470: no player joins after closing time */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -50725,12 +50969,13 @@ static void pad_mode_start(void)
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
             icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
             lock_cfg_only() ? "play times " : "",
-            race_cfg_only() ? "race your best " : "",
+            race_cfg_only() ? "race your best " : "", duel_cfg_only() ? "duel " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
             : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg" : race_cfg_only() ? "race.cfg"
+            : duel_cfg_only() ? "duel.cfg"
             : lock_cfg_only() ? "playtimes.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted || acc.own_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
@@ -53376,12 +53621,22 @@ static void cap_arm(void)
  *   players <player> <count>   the game's own bytes: who is up (the ball's number is the byte after it)
  *   type <flag> <name>         the kinds of game (the score feed's lines)
  *   start <switch>             the Start button, for a game left by holding it
+ *
+ * PAD-2600: DUEL, two machines racing the same game live (duel.h finds the other one and keeps both scores), follows the
+ * game and draws with the same code: either row arms it, and a duel's words take the place of the race's while it is on.
+ * duel.cfg has only, row, gfx, players, type and start as above, and:
+ *   family <title>             machines of the same one may duel (a Pro and an LE are one)
+ *   name <words>               this machine's name, as the other one shows it
  */
 #if PM_A64
 static const char *const RACE_CFGS[] = { "/games/pad/padmode/race.cfg", "/dump/race.cfg" };
+static const char *const DUEL_CFGS[] = { "/games/pad/padmode/duel.cfg", "/dump/duel.cfg" };
 #else
 static const char *const RACE_CFGS[] = { "/usr/local/padmode/race.cfg", "/dump/race.cfg" };
+static const char *const DUEL_CFGS[] = { "/usr/local/padmode/duel.cfg", "/dump/duel.cfg" };
 #endif
+#define DU_SAY say
+#include "duel.h"
 /* race: the pure part (tests/test_pad2461_race_best.py compiles from here to "race: end") */
 #define RACE_BALLS    10
 #define RACE_SAMPLES  240                      /* 20 minutes of one ball; past them the last one holds */
@@ -53564,10 +53819,21 @@ static struct {
     char top[48], big[64], low[48], line[64];
     unsigned big_rgb, line_rgb;
     unsigned sig;
+    pm_addr count_at;                                           /* PAD-2600: how many play (0: not known) */
+    int duels;                                                  /* the panel is the duel's */
 } race;
+static struct {                                                 /* PAD-2600 */
+    int armed, only, on, asked, calls;                 /* calls: this game asked for a rival already */
+    pm_addr row;
+    char family[DU_NAME], name[DU_NAME];
+    unsigned long began, invite_ms, bad_net;                             /* the game followed; when another machine's was shown */
+    struct duel_net net;
+} duel;
+static void duel_ball_over(unsigned ball), duel_over(void), duel_quit(const char *why);
 
-static int race_wanted(void) { return race.armed; }
+static int race_wanted(void) { return race.armed || duel.armed; }
 static int race_cfg_only(void) { return race.armed && race.only; }
+static int duel_cfg_only(void) { return duel.armed && duel.only; }
 
 static void on_race_dispatch(pm_reg *r)
 {
@@ -53616,7 +53882,7 @@ static unsigned race_diff(char *out, unsigned cap, uint64_t mine, uint64_t best,
 static void race_panel(unsigned long ms, int over)
 {
     race.panel = 1;
-    race.shown = 0;
+    race.shown = race.duels = 0;
     race.over_panel = over;
     race.panel_ms = ms;
     race.panel_at = pm_ms();
@@ -53660,6 +53926,7 @@ static void race_drop(const char *why)
     if (race.live && race.on && !race.no) say("race your best: this game is not kept - %s", why);
     race.live = 0;
     race.panel = 0;
+    duel_quit(why);
 }
 
 static void race_over(const char *how)
@@ -53676,6 +53943,7 @@ static void race_over(const char *how)
         return;
     }
     race_ball_over(race.p, race.ball, race.ms, 0);
+    duel_over();
     if (!race.on || race.no) return;
     top = race_top(race.had, race.players, 0);
     if (!top) return;
@@ -53793,6 +54061,7 @@ static void race_track(unsigned long now)
             return;
         }
         race_ball_over(race.p, race.ball, race.ms, 1);
+        duel_ball_over(race.ball);
         race_ball_begin(p, ball);
         return;
     }
@@ -53820,7 +54089,7 @@ static int race_font_ready(void)
         race.set = pm_gfx_load(race.gfx);
         race.font = race.set ? pm_gfx_font(race.set, "") : 0;
         if (!race.font) {
-            say("race your best: nothing can be shown - its font %s could not be loaded", race.gfx);
+            say("race your best, duel: nothing can be shown - its font %s could not be loaded", race.gfx);
             race.state = -1;
         }
     }
@@ -53847,7 +54116,7 @@ static void race_draw(int panel, float in)
 {
     const struct pm_mode *was = current;
     unsigned n_v, n_b;
-    float w, v, x = RACE_X, y = RACE_Y;
+    float w, v, x = RACE_X, y = race.live || panel ? RACE_Y : RACE_OVER_Y;
     current = &drawn_owner;
     if (pm_gfx_begin()) {
         if (panel) {
@@ -53888,17 +54157,23 @@ static int race_covered(void)
     return any_ours() || sg_owner || gfx_glass || pm_display_covered();
 }
 
+static int duel_line(char *out, unsigned cap, unsigned *rgb);
+
 static void race_show(unsigned long now)
 {
     unsigned sig;
     float in;
+    int race_may = race.on && race.live && !race.no, dueling;
+    char line[64];
     if (gfx_open) return;                                       /* a mode's list being built: the next tick */
-    if (!race.on || (!race.live && !(race.panel && race.over_panel)) || (race.live && race.no)) {
+    line[0] = 0;
+    dueling = duel_line(line, sizeof line, &race.line_rgb);
+    if (!dueling && !race_may && !(race.panel && (race.duels || (race.on && race.over_panel && !race.live)))) {
         race_off_glass();
         return;
     }
     if (!race_font_ready()) return;
-    if (race.live && !race.have && !race.asked && race.p == 1 && race.ball == 1 && race.type_ms
+    if (race_may && !dueling && !race.have && !race.asked && race.p == 1 && race.ball == 1 && race.type_ms
         && now - race.began >= 2000) {
         race.asked = 1;                                         /* once a game */
         pm_snprintf(race.top, sizeof race.top, "RACE YOUR BEST");
@@ -53929,15 +54204,189 @@ static void race_show(unsigned long now)
         race.panel = 0;
         race.line[0] = 0;
     }
-    if (!race.live || !race.have) { race_off_glass(); return; }
+    if (!dueling && !(race_may && race.have)) { race_off_glass(); return; }
     if (race.sig != 1 || now - race.line_ms >= RACE_LINE_MS) {
-        char was[64];
-        str_copy(was, sizeof was, race.line, sizeof was);
+        if (!dueling)
+            race.line_rgb = race_diff(line, sizeof line, race.had[race.p - 1],
+                                      race_best_at(&race_best, race.ball, race.ms), "LEVEL WITH YOUR BEST");
         race.line_ms = now;
-        race.line_rgb = race_diff(race.line, sizeof race.line, race.had[race.p - 1],
-                                  race_best_at(&race_best, race.ball, race.ms), "LEVEL WITH YOUR BEST");
-        if (race.sig != 1 || !str_eq(was, race.line)) race_draw(0, 1.0f);
+        if (race.sig != 1 || !str_eq(line, race.line)) {
+            str_copy(race.line, sizeof race.line, line, sizeof line);
+            race_draw(0, 1.0f);
+        }
         race.sig = 1;
+    }
+}
+
+/* ---- PAD-2600: the duel's words. duel.h says what happened; the two scores are both known here, so both machines say
+ * the same winner */
+static const char *duel_rival(void) { return du_name(&duel.net, duel.net.rival.name); }
+
+static void duel_panel(unsigned long ms, int over, unsigned rgb)
+{
+    race.big_rgb = rgb;
+    race_panel(ms, over);
+    race.duels = 1;
+}
+
+/* the line while the duel is on, and after my game while the rival still plays: 1 there is one */
+static int duel_line(char *out, unsigned cap, unsigned *rgb)
+{
+    char num[32];
+    const struct duel_net *n = &duel.net;
+    if (!duel.on || !n->told) return 0;
+    if (n->state == DU_FINAL) {
+        if (n->theirs || race.live) return 0;                   /* a new game of mine has its own line */
+        pm_commas(num, sizeof num, n->rival.score);
+        pm_snprintf(out, cap, "WAITING FOR %s  %s", duel_rival(), num);
+        *rgb = RACE_WHITE;
+        return 1;
+    }
+    if (n->state != DU_ON || !race.live) return 0;
+    if (n->score == n->rival.score) pm_snprintf(out, cap, "LEVEL WITH %s", duel_rival());
+    else {
+        pm_commas(num, sizeof num, n->score > n->rival.score ? n->score - n->rival.score : n->rival.score - n->score);
+        pm_snprintf(out, cap, "%s %s %s", num, n->score > n->rival.score ? "AHEAD OF" : "BEHIND", duel_rival());
+    }
+    *rgb = n->score > n->rival.score ? RACE_AHEAD : n->score < n->rival.score ? RACE_BEHIND : RACE_WHITE;
+    return 1;
+}
+
+static void duel_ball_over(unsigned ball)
+{
+    char num[32];
+    struct duel_net *n = &duel.net;
+    if (!duel.on) return;
+    du_score(n, race.had[0], ball);
+    if (n->state != DU_ON || !n->told) return;
+    pm_snprintf(race.top, sizeof race.top, "BALL %u", ball);
+    duel_panel(RACE_BALL_MS, 0, race_diff(race.big, sizeof race.big, n->score, n->rival.score, "LEVEL"));
+    pm_commas(num, sizeof num, n->rival.score);
+    pm_snprintf(race.low, sizeof race.low, "%s HAS %s", duel_rival(), num);
+    say("duel: ball %u over, %s - %s", ball, race.big, race.low);
+}
+
+static void duel_over(void)
+{
+    if (!duel.on) return;
+    du_score(&duel.net, race.had[0], race.ball);
+    du_over(&duel.net, race.had[0]);
+    if (duel.net.state == DU_FINAL && duel.net.told) race.panel = 0;    /* the ball's; the line says who is waited for */
+}
+
+static void duel_quit(const char *why)
+{
+    if (duel.net.up && (duel.net.state == DU_OPEN || duel.net.state == DU_ON)) say("duel: this game is out of it - %s", why);
+    du_quit(&duel.net, pm_ms());
+}
+
+static void duel_says(void)
+{
+    char a[32], b[32];
+    struct duel_net *n = &duel.net;
+    const char *who;
+    int ev;
+    while ((ev = du_event(n)) != DU_EV_NONE) {
+        who = du_name(n, n->last_name);
+        pm_commas(a, sizeof a, n->last_mine);
+        pm_commas(b, sizeof b, n->last_theirs);
+        if (ev == DU_EV_ON) {
+            pm_snprintf(race.top, sizeof race.top, "DUEL");
+            pm_snprintf(race.big, sizeof race.big, "YOU V %s", who);
+            pm_snprintf(race.low, sizeof race.low, "THE HIGHER SCORE WINS");
+            duel_panel(RACE_BALL_MS, 0, RACE_AHEAD);
+            say("duel: on, against %s", who);
+        } else if (ev == DU_EV_THEIRS) {
+            pm_snprintf(race.top, sizeof race.top, "%s IS DONE", who);
+            pm_snprintf(race.big, sizeof race.big, "%s", b);
+            pm_snprintf(race.low, sizeof race.low, "%s", n->last_mine > n->last_theirs ? "YOU HAVE BEATEN IT" : "THE SCORE TO BEAT");
+            duel_panel(RACE_BALL_MS, 0, n->last_mine > n->last_theirs ? RACE_AHEAD : RACE_BEHIND);
+            say("duel: %s's game is over at %s, this one has %s", who, b, a);
+        } else if (ev == DU_EV_RESULT) {
+            if (n->last_mine > n->last_theirs) pm_snprintf(race.big, sizeof race.big, "YOU WIN");
+            else if (n->last_mine < n->last_theirs) pm_snprintf(race.big, sizeof race.big, "%s WINS", who);
+            else pm_snprintf(race.big, sizeof race.big, "A TIE");
+            pm_snprintf(race.top, sizeof race.top, "YOU  %s", a);
+            pm_snprintf(race.low, sizeof race.low, "%s  %s", who, b);
+            duel_panel(RACE_END_MS + 1500u, 1, n->last_mine > n->last_theirs ? RACE_AHEAD
+                       : n->last_mine < n->last_theirs ? RACE_BEHIND : RACE_WHITE);
+            say("duel: over, this machine %s, %s %s: %s", a, who, b, race.big);
+        } else {
+            if (ev == DU_EV_QUIT) pm_snprintf(race.top, sizeof race.top, "THIS MACHINE LEFT");
+            else pm_snprintf(race.top, sizeof race.top, "%s LEFT", who);
+            pm_snprintf(race.big, sizeof race.big, "DUEL OVER");
+            pm_snprintf(race.low, sizeof race.low, "%s", race.live ? "PLAY ON" : "NO WINNER");
+            duel_panel(RACE_BALL_MS, !race.live, RACE_WHITE);
+            say("duel: %s is gone - no winner%s", ev == DU_EV_QUIT ? "this machine" : who, race.live ? ", this game goes on" : "");
+        }
+    }
+}
+
+#define DUEL_INVITE_MS 5000ul                  /* the other machine's call, on the glass this long */
+#define DUEL_AGAIN_MS  15000ul                 /* and again this long after it began */
+
+/* what my game is to the network, once a tick after race_track */
+static void duel_tick(unsigned long now)
+{
+    struct duel_net *n = &duel.net;
+    const struct du_seen *o;
+    const char *why = 0;
+    int on;
+    if (!duel.armed) return;
+    on = *(volatile const unsigned *)(unsigned long)duel.row == 1u;
+    if (on != duel.on) {
+        say("duel: %s", on ? "On" : "Off - nothing is sent or listened for");
+        if (!on) {
+            du_stop(n, now);
+            while (du_event(n) != DU_EV_NONE) ;
+            if (race.duels) race.panel = 0;
+        }
+        duel.on = on;
+    }
+    if (!on) return;
+    if (!n->up) {
+        if (duel.bad_net && now - duel.bad_net < 5000) return;
+        if (!du_start(n)) {
+            if (!duel.bad_net) say("duel: this machine's network cannot be used yet - tried again every 5 s");
+            duel.bad_net = now | 1;
+            return;
+        }
+        duel.bad_net = 0;
+    }
+    if (race.live) {
+        if (duel.began != race.began) duel.began = race.began, duel.calls = duel.asked = 0;
+        if (race.no) why = race.no;
+        else if (race.p > 1 || race.players > 1
+                 || (race.count_at && *(volatile unsigned char *)(unsigned long)race.count_at > 1)) why = "more than one player";
+        if (why) {
+            if (duel.calls != 2) duel_quit(why);
+            duel.calls = 2;                                     /* 0 not asked yet, 1 asked, 2 not this game */
+        } else if (!duel.calls && race.type_ms && race.ball == 1 && now - race.began >= 1000) {
+            duel.calls = 1;
+            du_open(n);
+            say("duel: open to a rival until ball 2");
+        } else if (duel.calls == 1) {
+            if (race.ball > 1 && !n->closing) du_close(n);
+            du_score(n, race.had[0], race.ball);
+            if (n->state == DU_OPEN && !duel.asked && now - race.began >= 2500 && (o = du_around(n, now))) {
+                duel.asked = 1;
+                pm_snprintf(race.top, sizeof race.top, "DUEL");
+                pm_snprintf(race.big, sizeof race.big, "WAITING FOR %s", du_name(n, o->name));
+                pm_snprintf(race.low, sizeof race.low, "UNTIL YOUR BALL 2");
+                duel_panel(RACE_BALL_MS, 0, RACE_WHITE);
+            }
+        }
+    }
+    du_tick(n, now);
+    duel_says();
+    if (!race.live && n->state == DU_IDLE && !race.panel && (!duel.invite_ms || now - duel.invite_ms >= DUEL_AGAIN_MS)
+        && !pm_in_game() && (o = du_waiting(n, now))) {
+        duel.invite_ms = now | 1;
+        pm_snprintf(race.top, sizeof race.top, "%s", du_name(n, o->name));
+        pm_snprintf(race.big, sizeof race.big, "WANTS A DUEL");
+        pm_snprintf(race.low, sizeof race.low, "PRESS START");
+        duel_panel(DUEL_INVITE_MS, 1, RACE_AHEAD);
+        say("duel: %s wants one", race.top);
     }
 }
 
@@ -53945,27 +54394,28 @@ static void race_tick(void)
 {
     unsigned long now;
     int on;
-    if (!race.armed) return;
+    if (!race_wanted()) return;
     now = pm_ms();
-    on = *(volatile const unsigned *)(unsigned long)race.row == 1u;
-    if (on != race.on) say("race your best: %s", on ? "On" : "Off");
-    race.on = on;
+    if (race.armed) {
+        on = *(volatile const unsigned *)(unsigned long)race.row == 1u;
+        if (on != race.on) say("race your best: %s", on ? "On" : "Off");
+        race.on = on;
+    }
     race_track(now);
+    duel_tick(now);
     race_show(now);
 }
 
-static void race_arm(void)
+/* race.cfg or duel.cfg into `race`, which follows the game for both; its own row, 0 none. 0 returned: no such file */
+static int race_read(const char *const *files, int duels, int *only, pm_addr *row)
 {
     static char raw[2048];
-    struct site *bus = site("hook_dispatch");
     long n = -1, i, start = 0;
     unsigned k;
-    int over = event_bus_id("game_over");
-    pm_addr row = 0;
-    for (k = 0; k < sizeof RACE_CFGS / sizeof RACE_CFGS[0] && n < 0; k++)
-        n = pm_read_file(RACE_CFGS[k], raw, sizeof raw - 1);
-    if (n <= 0) return;
+    for (k = 0; k < 2 && n < 0; k++) n = pm_read_file(files[k], raw, sizeof raw - 1);
+    if (n <= 0) return 0;
     raw[n] = 0;
+    race.n_types = 0;
     for (i = 0; i <= n; i++)
         if (i == n || raw[i] == '\n' || raw[i] == '\r') {
             const char *l = raw + start, *p;
@@ -53973,20 +54423,25 @@ static void race_arm(void)
             unsigned m = 0;
             raw[i] = 0;
             start = i + 1;
-            if (str_eq(l, "only")) race.only = 1;
+            if (str_eq(l, "only")) *only = 1;
             else if (str_starts(l, "row ")) {
                 p = l + 4;
-                row = (pm_addr)number(&p, &ok);
-                row = ok && row ? setting_addr(row) : 0;
+                *row = (pm_addr)number(&p, &ok);
+                *row = ok && *row ? setting_addr(*row) : 0;
             } else if (str_starts(l, "gfx ")) word(l + 4, race.gfx, sizeof race.gfx);
             else if (str_starts(l, "title ")) {
                 for (p = l + 6; *p && m + 1 < sizeof race.title; p++)
                     if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') race.title[m++] = *p;
                 race.title[m] = 0;
-            } else if (str_starts(l, "players ")) {
+            } else if (duels && str_starts(l, "family ")) word(l + 7, duel.family, sizeof duel.family);
+            else if (duels && str_starts(l, "name ")) str_copy(duel.name, sizeof duel.name, l + 5, sizeof duel.name);
+            else if (str_starts(l, "players ")) {
                 p = l + 8;
                 race.player_at = (pm_addr)number(&p, &ok);
                 race.player_at = ok && race.player_at ? race.player_at + (pm_addr)game_base : 0;
+                race.count_at = (pm_addr)number(&p, &ok);
+                race.count_at = ok && race.count_at ? race.count_at + (pm_addr)game_base : 0;
+                if (race.count_at && !maps_has(race.count_at, 1, MAP_R)) race.count_at = 0;
             } else if (str_starts(l, "start ")) {
                 p = l + 6;
                 race.start = (unsigned)number(&p, &ok);
@@ -53998,26 +54453,62 @@ static void race_arm(void)
                     && race.type_name[race.n_types][0]) race.n_types++;
             }
         }
+    return 1;
+}
+
+/* can the game be followed? Its game_over is asked for once. `who` for the log */
+static int race_follow(const char *who, pm_addr row)
+{
+    struct site *bus = site("hook_dispatch");
+    int over = event_bus_id("game_over");
     if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
-        say("race your best: no RACE YOUR BEST row - off");
-        return;
+        say("%s: no such row in the operator menu - off", who);
+        return 0;
     }
-    if (!race.player_at || !maps_has(race.player_at, 2, MAP_R) || !data("cur_player") || !race.gfx[0] || !race.title[0]) {
-        say("race your best: off - race.cfg does not say where this game keeps its ball, its font or its title");
-        return;
+    if (!race.player_at || !maps_has(race.player_at, 2, MAP_R) || !data("cur_player") || !race.gfx[0]) {
+        say("%s: off - its settings do not say where this game keeps its ball, or its font", who);
+        return 0;
     }
-    if (!fn("tick")) { say("race your best: off - the port has no tick"); return; }
-    if (over >= 0 && bus && bus->ok && hook(bus->addr, on_race_dispatch)) {
+    if (!fn("tick")) { say("%s: off - the port has no tick", who); return 0; }
+    if (!race.over_named && over >= 0 && bus && bus->ok && hook(bus->addr, on_race_dispatch)) {
         race.over_id = (unsigned)over;
         race.over_named = 1;
     }
-    pm_snprintf(race.path, sizeof race.path, "/dump/pad_race_best_%s", race.title);
-    race.row = row;
-    race.armed = 1;
-    race.on = -1;                                               /* the first tick says which */
-    say("race your best: armed - a game is over %s", race.over_named ? "at the game's game_over"
-        : "when the game says so, or nobody has been up for 3 s");
-    race_load();
+    return 1;
+}
+
+static void race_arm(void)
+{
+    pm_addr row = 0;
+    uint64_t id = 0;
+    const char *over;
+    if (race_read(RACE_CFGS, 0, &race.only, &row)) {
+        if (!race.title[0]) say("race your best: off - race.cfg does not say its title");
+        else if (race_follow("race your best", row)) {
+            pm_snprintf(race.path, sizeof race.path, "/dump/pad_race_best_%s", race.title);
+            race.row = row;
+            race.armed = 1;
+            race.on = -1;                                       /* the first tick says which */
+        }
+    }
+    row = 0;
+    if (race_read(DUEL_CFGS, 1, &duel.only, &row)) {
+        if (!duel.family[0]) say("duel: off - duel.cfg does not say its title");
+        else if (race_follow("duel", row)) {
+            pm_read_file("/dev/urandom", (char *)&id, sizeof id);
+            if (!id) id = ((uint64_t)pm_ms() << 32) ^ (uint64_t)(unsigned long)&id ^ 1u;
+            du_init(&duel.net, id, duel.family, duel.name);
+            duel.row = row;
+            duel.armed = 1;
+            duel.on = -1;
+        }
+    }
+    over = race.over_named ? "at the game's game_over" : "when the game says so, or nobody has been up for 3 s";
+    if (race.armed) {
+        say("race your best: armed - a game is over %s", over);
+        race_load();
+    }
+    if (duel.armed) say("duel: armed as \"%s\", title %s - a game is over %s", duel.net.name, duel.family, over);
 }
 
 /* ---- PAD-2015: drawn screens -------------------------------------------------------------------------------------
@@ -57692,6 +58183,15 @@ static const char *week_named(char *out, unsigned cap, int most, const char *nam
 static const char *week_menu_name(int k)
 {
     return week_named(wk.menu[k], sizeof wk.menu[k], WK_MENU_MAX, own_challenge[k].name, own_key_of(k));
+}
+
+/* the winner's words alone, "LAST WEEK <WHO>", for the menu that shows an entry's name as its heading; " " with none */
+static const char *week_menu_won(int k)
+{
+    const char *all = week_menu_name(k), *name = own_challenge[k].name;
+    if (all == name) return " ";
+    while (*name) { all++; name++; }
+    return all + 3;                                                   /* past " - " */
 }
 
 /* a mode in the place of the game's challenge n, the only way in on a menu that takes no new ones (Venom, Jaws, John

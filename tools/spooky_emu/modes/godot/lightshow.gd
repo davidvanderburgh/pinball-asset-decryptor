@@ -2,8 +2,9 @@
 #
 # The arithmetic is tools/spooky_emu/modes/proc/lightshow.py's (itself tools/jjp_emu/lightshow.h's), integer for
 # integer, and so is the reading of `lights.show`; tests/test_pad2358_bof_ap_dp.py runs both over every pattern.
-# pad_modes.gd makes one of these when modes/lights.show is there: hear() before its own music swap (the show goes by
-# the game's song, whichever file plays for it), tick() each frame.
+# pad_modes.gd makes one of these when modes/lights.show is there: hear() before its own music swap (the game's song),
+# play() after it (PAD-2639: the file of ours that took the song's place, which may have a show of its own), tick()
+# each frame.
 extends RefCounted
 
 const CX_NAMES := ["solid", "fade_in", "fade_out", "crossfade", "pulse", "strobe", "sweep_up", "sweep_down", "fill_up",
@@ -155,11 +156,19 @@ static func parse(text: String) -> Array:
 			var loop := rest.get_slice(" ", 0)
 			var nm := rest.substr(loop.length() + 1)
 			shows.append({"loop": loop == "1", "name": nm if nm != "" else "Show", "song": "",
+				"added": false, "mode": 0, "file": "",
 				"steps": [[], [], [], []], "split": [false, false]})
 		elif shows.is_empty():
 			continue
 		elif w == "song":
 			shows[-1]["song"] = key(rest)
+		elif w == "added":
+			shows[-1]["added"] = true
+		elif w == "play":
+			var m := rest.get_slice(" ", 0)
+			if m.is_valid_int():
+				shows[-1]["mode"] = int(m)
+				shows[-1]["file"] = rest.substr(m.length() + 1).strip_edges()
 		elif w == "split":
 			if rest == "blades" or rest == "speakers":
 				shows[-1]["split"][LANES.find(rest)] = true
@@ -224,6 +233,11 @@ var last := 0
 var logged := 0
 var heard := 0
 var clip_at := []               # rt.clip_song()'s at, the last one heard
+var began := []                 # the files of a song that began this tick, for play()
+var on := []                    # and of the one playing
+var file := ""                  # what plays in its place: our file (its name in sounds/), "" the game's own
+var who := 0                    # and our player beside a clip song (0: none), where it was
+var who_at := 0.0
 var stream = null               # the music player's, and where it was
 var pos := 0.0
 
@@ -254,7 +268,7 @@ func _resolve() -> void:
 
 # only ours off: Barrels of Fun's disable() with its third word true takes the game's own colours below it too
 func _back(n: int) -> void:
-	rt._Leds.disable(n, PRI, rt.host == "gdtoons")
+	rt._led_off(n, PRI, rt.host == "gdtoons")
 
 
 # the song the game plays; called before pad_modes puts one of ours in its place
@@ -263,13 +277,16 @@ func hear() -> void:
 	if not c.is_empty():
 		if c["at"] != clip_at:
 			clip_at = c["at"]
-			_song(c["paths"])
+			began = c["paths"]
 		return
+	if rt.cm_ours != null and rt.cm_ours.playing:
+		return                          # ours is longer than the game's song and plays out
 	clip_at = []
 	var p = rt._Audio.music_player
 	if p == null or not p.playing or p.stream == null:
 		if cur >= 0:
 			stop("the game stopped its song")
+		on = []
 		stream = null
 		pos = 0.0
 		return
@@ -286,19 +303,54 @@ func hear() -> void:
 		if cur >= 0:
 			t0 = Time.get_ticks_msec()      # our file round again
 		return
-	_song([p.stream.resource_path])
+	began = [p.stream.resource_path]
 
 
-# a song of the game's began (its file; a song in layers has several)
-func _song(paths: Array) -> void:
+# the show for a song (its keys: a song in layers has several) while the file `played` of ours, picked in music mode
+# `mode`, plays in its place ("": the game's own does): the file's own show, else the song's; -1 none
+static func find(all: Array, ks: Array, mode: int, played: String) -> int:
+	var whole := -1
+	var song := -1
+	for n in all.size():
+		var s: Dictionary = all[n]
+		if s["song"] == "" or not s["song"] in ks:
+			continue
+		if not s["added"]:
+			song = n if song < 0 else song
+		elif played != "" and s["file"] == played:
+			if s["mode"] == mode:
+				return n
+			if s["mode"] == 0 and whole < 0:
+				whole = n
+	return whole if whole >= 0 else song
+
+
+# after pad_modes' swap: what plays now is `played` (rt.snd_on()'s; "": the game's own)
+func play(played: String, mode: int, player: int) -> void:
+	var going := player != 0 and player == who      # our player goes on: the game's clip under it only moved on
+	who = player
+	if player != 0:
+		var at: float = rt.cm_ours.get_playback_position()
+		if going and at < who_at and cur >= 0:
+			t0 = Time.get_ticks_msec()              # our file round again
+		who_at = at
+	if began.is_empty() and played == file:
+		return
+	if not began.is_empty():
+		on = began
+	began = []
+	file = played
+	if not on.is_empty():
+		_song(on, played, mode, going)
+
+
+# a song of the game's began
+func _song(paths: Array, played: String, mode: int, going: bool) -> void:
 	var ks := paths.map(func(x): return key(x))
-	var k: String = ks[0]
-	var i := -1
-	for n in shows.size():
-		if shows[n]["song"] != "" and shows[n]["song"] in ks:
-			i = n
-			k = shows[n]["song"]
-			break
+	var i := find(shows, ks, mode, played)
+	if going and (i < 0 or i == cur):
+		return
+	var k: String = ks[0] if i < 0 else shows[i]["song"]
 	if i < 0 and heard < 12:
 		heard += 1
 		rt.plog("light shows: the game plays %s, a song no show has" % k)
@@ -309,7 +361,8 @@ func _song(paths: Array) -> void:
 		t0 = Time.get_ticks_msec()
 		logged = 0
 		_resolve()
-		rt.plog("light show \"%s\" on: its song started (%s)" % [shows[i]["name"], k])
+		rt.plog("light show \"%s\" on: its song started (%s%s)" % [shows[i]["name"], k,
+			" as " + played if played != "" else ""])
 
 
 func stop(why: String) -> void:

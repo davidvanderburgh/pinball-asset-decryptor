@@ -20,6 +20,7 @@ import { RulesPage, NumbersPage, newCard, newNumber } from "./vmodes_rules.js";
 import { TimelineCtl, Timeline, KeyInspector, keyTitle, removePicked, remapTracks } from "./vmodes_timeline.js";
 import { Storyboard } from "./vmodes_story.js";
 import { EditorTour, tourSeen } from "./vmodes_tour.js";
+import { changedPaths, markChanged } from "../core/undomark.js";
 import { HudInspector, StylePanel, HudPalette, HudLayers, PARTS, newPart } from "./vmodes_hud.js";
 import { HistoryPanel, thingItems, stageItems, assetItems, hudItems, menuAt, hasFiles, dropWords } from "./vmodes_more.js";
 
@@ -970,8 +971,28 @@ class Ed {
     if (this.hover >= n) this.hover = -1;
     this.preview = null; this.hudPrev = null;
   }
-  undoRedo(which) {
-    return this.remote(which === "undo" ? "vmodes.edit_undo" : "vmodes.edit_redo", [], (r) => (which === "undo" ? "Undid: " : "Redid: ") + (r.label || "a change"));
+  async undoRedo(which) {
+    await this.queue;                  // a change on its way is what the undo takes back
+    const was = clone(this.doc);
+    const r = await this.remote(which === "undo" ? "vmodes.edit_undo" : "vmodes.edit_redo", [], (r) => (which === "undo" ? "Undid: " : "Redid: ") + (r.label || "a change"));
+    if (r && r.ok && r.doc) this.showUndone(changedPaths(was, r.doc));
+    return r;
+  }
+  // PAD-2618: what an undo or redo changed is brought up and marked: its phase on the stage, its things picked and their
+  // rows in Layers in view; a part of the HUD likewise; anything else of a phase shows on the phase picker
+  showUndone(paths) {
+    const inPhase = paths.filter((p) => p[0] === "phases" && p.length > 1);
+    if (inPhase.length) {
+      const ph = inPhase.some((p) => p[1] === this.ph) ? this.ph : inPhase[0][1];
+      if (ph !== this.ph) this.setPhase(ph);
+      const things = [...new Set(inPhase.filter((p) => p[1] === ph && p[2] === "place" && p.length > 3 && !p.gone).map((p) => p[3]))];
+      if (things.length) this.setSel(things);
+      markChanged(() => (things.length ? things.map((i) => document.querySelector(`.vme-lay[data-i="${i}"]`)) : document.querySelector(".vme-phase-pick")));
+      return;
+    }
+    const hud = [...new Set(paths.filter((p) => p[0] === "hud" && p.length > 1 && !p.gone).map((p) => p[1]))];
+    if (hud.length) this.setHud(hud[0]);
+    if (hud.length) markChanged(() => hud.map((i) => document.querySelector(`.vme-lay[data-hud="${i}"]`)));
   }
   // PAD-1671: the History panel's moves
   goto(pos) { return this.remote("vmodes.edit_goto", [pos], (r) => "Moved " + (r.label || "in the history")); }

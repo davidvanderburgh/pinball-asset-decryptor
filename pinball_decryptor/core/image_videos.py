@@ -78,6 +78,7 @@ def run_extract(make, log=None, progress=None, cancel=None):
 
     threading.Thread(target=watch, daemon=True,
                      name="extract-videos-cancel").start()
+    pipe.plan_progress = False                  # it counts on the caller's bar, and is no whole Extract to learn from
     try:
         pipe.run()
     finally:

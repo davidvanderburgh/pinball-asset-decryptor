@@ -169,11 +169,19 @@ func _multiplier():
 
 # our colour [r, g, b] on an LED at LED_PRI: Looney's Leds takes the board's opcode and the bytes, BoF's a Color
 func _led_on(n: int, c: Array, pri: int = LED_PRI) -> void:
+	if pri <= LED_PRI:      # the chat's lights out are over ours, and black either way
+		lc_ours[n] = true
 	if host == "gdtoons":
 		_Leds.enable(n, pri, _Hw.OPCODE_SET_LED, c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2]), 0, false)
 	else:
 		var k = c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])      # hooked: remapped on its way out
 		_Leds.enable(n, pri, Color8(int(k[0]), int(k[1]), int(k[2])), false)
+
+
+# an LED of ours handed back
+func _led_off(n: int, pri: int, deep: bool) -> void:
+	lc_ours.erase(n)
+	_Leds.disable(n, pri, deep)
 
 
 # a coil's own pulse, in ms (Looney: its item's pulse_ms; BoF: its FAST param_1)
@@ -1293,6 +1301,9 @@ func _on_switch(sw) -> void:
 # Why m may not start (or count toward a start) now, or "": start_once, and Spike 2's start_max,
 # cooldown and start_needs (PAD-1508).
 func _blocked(m: Dictionary) -> String:
+	var waits := wk_hold(m["name"]) if pr_game == null else ""      # PAD-2629: another mode has the week; practice is no board run
+	if waits != "":
+		return waits
 	if m["once"] == "ball" and m["ran_ball"]:
 		return "already ran this ball (start_once)"
 	if m["once"] == "game" and m["ran_game"]:
@@ -1679,7 +1690,7 @@ func _lamp_set(m: Dictionary, g: Dictionary, now: float) -> void:
 func _lamps_off(m: Dictionary) -> void:
 	for g in m["lamp_sets"]:
 		for n in g["lamps"]:
-			_Leds.disable(n, LED_PRI, true)
+			_led_off(n, LED_PRI, true)
 	if not (m["lamps"].is_empty() and m["shot_lamps"].is_empty()):
 		plog("%s: lamps handed back to the game" % m["name"])
 
@@ -2002,11 +2013,18 @@ func _process(delta: float) -> void:
 	if not at_items.is_empty():      # PAD-2136
 		at_tick()
 	if feed_http != null:
+		if feed_live and feed_in_game:      # PAD-2633
+			var on := []
+			for m in all:
+				if m["running"] and not m["carried"]:
+					on.append(str(m["name"]))
+			_feed_modes(on)
 		_feed_tick()
 	if ph_http != null:
 		ph_tick()           # PAD-2466
 	if board_http != null:
 		_board_tick()
+		_wk_tick()             # PAD-2629
 	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
 		_place_early(false)
 	if trace_in_game:
@@ -3702,7 +3720,7 @@ func pr_name() -> String:
 
 # the menu's lines: a normal game, the game types (PAD-2367), then practice on each mode, laid out as title.cfg says
 func pr_lay_out() -> void:
-	var types := not gt_items.is_empty()
+	var types := not gt_open().is_empty()
 	if pr_menu == null:
 		pr_menu = PrMenu.new()
 		if types:
@@ -3721,7 +3739,7 @@ func pr_lay_out() -> void:
 		if words.is_valid_int():
 			pr_idle = clampf(words.to_int(), 10, 120)
 	pr_menu.clear()
-	for m in gt_items:
+	for m in gt_open():
 		var called := str(m["cfg"]["game_type"]).strip_edges()
 		pr_menu.offer("type", m, called, called)
 	if pr_active():
@@ -3745,7 +3763,7 @@ func pr_tick() -> void:
 	if gt_over and game_on:      # PAD-2367
 		pr_play(now, true)
 		return
-	if not pr_active() and gt_items.is_empty():
+	if not pr_active() and gt_open().is_empty():
 		if pr_open:
 			pr_close("Practice Mode is Off")
 		return
@@ -5091,7 +5109,7 @@ func b_paint(name, rgb: int) -> void:
 		return
 	if rgb < 0:
 		b_lit.erase(n)
-		_Leds.disable(n, LED_PRI, true)
+		_led_off(n, LED_PRI, true)
 		return
 	b_lit[n] = rgb
 	_led_on(n, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255])
@@ -5759,6 +5777,10 @@ func _place_go(key: String) -> void:
 #   board <http://a.b.c.d[:port][/path]>|<board id>|<the machine's key>|<the mode's rules>|<machine>|<mode>
 # At a game's end each board whose mode was played gets one signed post, apart from the feed's report.  The contract is
 # tools/jjp_emu/mode_board.h's.  The key is never sent and never logged.
+#
+# PAD-2629: a board can be a challenge of the week, modes that take turns, a week each (_wk_tick, below):
+#   weekly <board id>|<the week it began>|<how many modes take turns>
+#   weekmode <board id>|<which turn, from 0>|<the mode's rules>|<mode>
 const BOARDS_MAX := 4
 const BOARD_POINTS := 10000000000000
 const BOARD_SECONDS := 86400
@@ -5841,9 +5863,16 @@ func _board_join() -> void:
 				plog("mode boards: a board line was left out - %s" % b)
 				continue
 			boards.append(b)
-			plog('mode boards: runs of "%s" are posted to %s as "%s"' % [b["mode"], b["url"], b["machine"]])
+		elif ln.begins_with("weekly ") or ln.begins_with("weekmode "):
+			var word := ln.get_slice(" ", 0)
+			var why := weekly_line(boards, word, ln.substr(word.length() + 1))
+			if why != "":
+				plog("mode boards: a %s line was left out - %s" % [word, why])
 	if boards.is_empty():
 		return
+	for b in boards:
+		if not b.has("n"):
+			plog('mode boards: runs of "%s" are posted to %s as "%s"' % [b["mode"], b["url"], b["machine"]])
 	if board_title == "":
 		board_title = str(_Game.game_title)
 	board_http = HTTPRequest.new()
@@ -5853,6 +5882,7 @@ func _board_join() -> void:
 	board_http.request_completed.connect(_board_done)
 	_Ev.game_started.connect(_board_game_start)
 	_Ev.game_ended.connect(_board_game_end)
+	_wk_join()
 
 
 func _board_game_start() -> void:
@@ -5935,9 +5965,10 @@ func _board_json(b: Dictionary, type: String, run: String) -> String:
 	for i in range(n):
 		scores.append(str(board_scores[i]))
 	var t := int(Time.get_unix_time_from_system())
-	return ('{"source":"PAD mode board","v":1,"board":"%s","machine":%s,"rules":"%s","mode":%s,"game":%s,"port":%s,' +
+	return ('{"source":"PAD mode board","v":1,"board":"%s","machine":%s,"rules":"%s",%s"mode":%s,"game":%s,"port":%s,' +
 		'"game_number":%d,"game_type":"%s","time":%d,"run":"%s","scores":[%s],"results":[%s]}') % [b["id"],
-		JSON.stringify(b["machine"]), b["rules"], JSON.stringify(b["mode"]), JSON.stringify(board_title),
+		JSON.stringify(b["machine"]), b["rules"], '"week":%d,' % b["week"] if b.has("n") else "",
+		JSON.stringify(b["mode"]), JSON.stringify(board_title),
 		JSON.stringify(board_port), board_games, type, t if t > 1000000000 else 0, run, ",".join(scores),
 		",".join(results)]
 
@@ -5945,6 +5976,7 @@ func _board_json(b: Dictionary, type: String, run: String) -> String:
 func _board_put(item: Array) -> void:
 	if board_queue.size() < 16:
 		board_queue.append(item)
+		wk_unsent_at = Time.get_ticks_msec()
 	else:
 		plog("mode boards: game %d DROPPED - 16 posts wait already" % item[1])
 
@@ -5985,6 +6017,8 @@ func _board_done(result: int, code: int, _headers, _body) -> void:
 		plog("mode boards: game %d posted to the board of %s at %s (HTTP %d): %s" % [it[1], it[0]["mode"], it[0]["url"],
 			code, it[2]])
 		board_item = null
+		wk_unsent_at = Time.get_ticks_msec()
+		wk_due[it[0]["id"]] = 0      # PAD-2629: its leader may be another now
 		return
 	var again: bool = it[3] < BOARD_TRIES and (code == 0 or code >= 500 or code == 429)
 	plog("mode boards: game %d not taken by the board of %s on try %d of %d - %s (HTTP %d)%s" % [it[1], it[0]["mode"],
@@ -5994,6 +6028,283 @@ func _board_done(result: int, code: int, _headers, _body) -> void:
 		board_retry_at = Time.get_ticks_msec() + 10000
 	else:
 		board_item = null
+		wk_unsent_at = Time.get_ticks_msec()
+
+
+# ------------------------------------------------------------------ the challenge of the week (PAD-2629)
+# As tools/jjp_emu/jjp_week.h has it: which week it is, whose turn that makes it, what the board's server says of it
+# (GET .../board/<id>/week.txt) and the words of the attract card.  The week turns on Monday 00:00 by the machine's own
+# clock, never during a game, while a run is on its way, or under an open start menu.  A clock never set, or over a day
+# and a half off, is put right by the server's time (for this alone).
+const WK_MODES := 12
+const WK_TOPS := 4
+const WK_LOOK_MS := 2000
+const WK_EVERY_MS := 600000
+const WK_RETRY_MS := 60000
+const WK_UNSENT_MS := 300000
+const WK_SKEW := 129600
+var wk_file := "user://pad_weekly.txt"
+var wk_boards := []           # the boards of ours whose modes take turns
+var wk_http: HTTPRequest = null
+var wk_asking = null          # the board asked about now
+var wk_tops := {}             # board id -> [[week, points, who, mode]]
+var wk_due := {}
+var wk_week := -1             # 0: nobody knows
+var wk_skew = null            # the server's clock less ours; null: not known
+var wk_skewed := false
+var wk_wall := []
+var wk_look_at := 0
+var wk_trouble := false
+var wk_unsent_at := 0
+
+
+# What follows "weekly " or "weekmode " on a line, put on the last board kept: "" or what is wrong with it
+static func weekly_line(all_boards: Array, word: String, text: String) -> String:
+	var p := text.split("|", true, 2 if word == "weekly" else 3)
+	var b: Dictionary = {} if all_boards.is_empty() or p[0].strip_edges() != all_boards[-1]["id"] else all_boards[-1]
+	if word == "weekly":
+		if b.is_empty():
+			return "its board is not on the line before"
+		if p.size() != 3 or not p[1].is_valid_int() or not p[2].is_valid_int() or p[1].to_int() < 1 \
+				or p[2].to_int() < 2 or p[2].to_int() > WK_MODES:
+			return "the line is not one the app writes"
+		b["first"] = p[1].to_int()
+		b["n"] = p[2].to_int()
+		b["week"] = 0
+		b["turns"] = {}
+		b["mode"] = ""          # nothing counts until the week is known
+		return ""
+	if not b.has("n"):
+		return "its board is not a weekly one"
+	var re := RegEx.new()
+	re.compile("^[0-9a-f]{16}$")
+	if p.size() != 4 or not p[1].is_valid_int() or p[1].to_int() < 0 or p[1].to_int() >= b["n"] \
+			or re.search(p[2]) == null or p[3].strip_edges() == "":
+		return "the line is not one the app writes"
+	b["turns"][p[1].to_int()] = [p[3].strip_edges(), p[2]]
+	return ""
+
+
+# What a card can letter: capitals, digits and the plain signs
+static func wk_words(v: String, most: int) -> String:
+	var out := ""
+	for i in v.length():
+		if v.unicode_at(i) >= 32 and v.unicode_at(i) <= 126:
+			out += v[i]
+	return out.to_upper().strip_edges().left(most).strip_edges()
+
+
+# "<week>|<points>|<machine>|<mode>" -> [week, points, who, mode], or null
+static func wk_top(text: String) -> Variant:
+	var p := text.split("|", true, 3)
+	if p.size() != 4 or not p[0].is_valid_int() or not p[1].is_valid_int() or p[0].to_int() < 1 or p[1].to_int() < 0:
+		return null
+	var who := wk_words(p[2], 20)
+	return null if who == "" else [p[0].to_int(), p[1].to_int(), who, wk_words(p[3], 39)]
+
+
+static func _wk_name(v: String) -> String:
+	return v.left(39).to_upper()
+
+
+func _wk_join() -> void:
+	for b in boards:
+		if b.has("n"):
+			wk_boards.append(b)
+			wk_tops[b["id"]] = []
+			wk_due[b["id"]] = 0
+	if wk_boards.is_empty():
+		return
+	if FileAccess.file_exists(wk_file):       # the last answer: a machine without its network still shows it
+		for ln in FileAccess.get_file_as_string(wk_file).split("\n", false):
+			var t = wk_top(ln.substr(17))
+			if t != null and wk_tops.has(ln.left(16)) and wk_tops[ln.left(16)].size() < WK_TOPS:
+				wk_tops[ln.left(16)].append(t)
+	wk_http = HTTPRequest.new()
+	wk_http.use_threads = true
+	wk_http.timeout = 6.0
+	wk_http.body_size_limit = 2048
+	add_child(wk_http)
+	wk_http.request_completed.connect(_wk_got)
+	for b in wk_boards:       # its attract card; the words are made as it comes up
+		at_items.append({"kind": 2, "file": "", "lines": [], "secs": 8.0, "tex": null, "bad": false, "week": b})
+	plog("weekly challenge: on - the leader and last week's winner are shown between games")
+
+
+func _wk_keep() -> void:
+	var text := ""
+	for b in wk_boards:
+		for t in wk_tops[b["id"]]:
+			text += "%s %d|%d|%s|%s\n" % [b["id"], t[0], t[1], t[2], t[3]]
+	var f := FileAccess.open(wk_file + ".new", FileAccess.WRITE)
+	if f != null:
+		f.store_string(text)
+		f.close()
+		if DirAccess.rename_absolute(wk_file + ".new", wk_file) == OK:
+			return
+	plog("weekly challenge: %s could not be written" % ProjectSettings.globalize_path(wk_file))
+
+
+func _wk_top_of(b: Dictionary, week: int) -> Variant:
+	for t in wk_tops[b["id"]]:
+		if t[0] == week:
+			return t
+	return null
+
+
+# the seconds since 1970 as the machine's own time zone counts them
+func _wk_clock() -> int:
+	return int(Time.get_unix_time_from_system())
+
+
+# The week it is, 0 when nobody knows
+func _wk_now() -> int:
+	var wall := _wk_clock()
+	var ms := Time.get_ticks_msec()
+	if wk_wall != []:      # the clock was put forward or back: the server's say is old
+		var moved: int = wall - wk_wall[0] - int((ms - wk_wall[1]) / 1000.0)
+		if absi(moved) > 3600:
+			plog("weekly challenge: the machine's clock moved by %d seconds" % moved)
+			wk_skew = null
+			for id in wk_due:
+				wk_due[id] = 0
+	wk_wall = [wall, ms]
+	var zone: int = int(Time.get_time_zone_from_system()["bias"]) * 60
+	var is_set: bool = Time.get_datetime_dict_from_unix_time(wall + zone)["year"] >= 2024
+	var skewed: bool = wk_skew != null and (not is_set or absi(wk_skew) > WK_SKEW)
+	if skewed != wk_skewed:
+		wk_skewed = skewed
+		plog(("weekly challenge: the machine's clock is %d seconds off the server's - the week goes by the server's" if skewed
+			else "weekly challenge: the week goes by the machine's clock (%d seconds off the server's)") % (0 if wk_skew == null else wk_skew))
+	if not skewed and not is_set:
+		return 0
+	var used: int = wall + zone + (wk_skew if skewed else 0)
+	if Time.get_datetime_dict_from_unix_time(used)["year"] < 2024:
+		return 0
+	@warning_ignore("integer_division")
+	return (used / 86400 + 3) / 7
+
+
+func _wk_look() -> void:
+	var week := _wk_now()
+	if week == wk_week:
+		return
+	wk_week = week
+	if week == 0:
+		plog("weekly challenge: the machine's clock was never set - every mode is offered and none counts until the "
+			+ "board's server answers")
+	for b in wk_boards:
+		b["week"] = week
+		b["mode"] = ""
+		wk_due[b["id"]] = 0
+		if week == 0:
+			continue
+		var turn: int = posmod(week - b["first"], b["n"])
+		if b["turns"].has(turn):
+			b["mode"] = b["turns"][turn][0]
+			b["rules"] = b["turns"][turn][1]
+		var m := RegEx.create_from_string("^http://([^/]*)").search(b["url"]).get_string(1)
+		plog("weekly challenge: week %d has %s (turn %d of %d), its best run goes to http://%s as %s" % [week,
+			b["mode"] if b["mode"] != "" else "a mode this machine does not have", turn + 1, b["n"],
+			m if ":" in m else m + ":80", b["machine"]])
+		var won = _wk_top_of(b, week - 1)
+		if won != null:
+			plog("weekly challenge: last week's winner is %s with %d" % [won[2], won[1]])
+
+
+# Why the mode of this name may not start now: another mode has the week; "" when it may
+func wk_hold(name_: String) -> String:
+	var waits := false
+	var key := _wk_name(name_)
+	for b in wk_boards:
+		if b["week"] == 0:
+			continue
+		if b["mode"] != "" and _wk_name(b["mode"]) == key:
+			return ""
+		for k in b["turns"]:
+			waits = waits or _wk_name(b["turns"][k][0]) == key
+	return "it waits for its week" if waits else ""
+
+
+# the game types on offer: one whose mode waits for its week is not
+func gt_open() -> Array:
+	return gt_items if wk_boards.is_empty() else gt_items.filter(func(m): return wk_hold(m["name"]) == "")
+
+
+func _wk_tick() -> void:
+	if wk_boards.is_empty() or board_in_game:
+		return
+	var now := Time.get_ticks_msec()
+	if wk_week < 0 or now - wk_look_at >= WK_LOOK_MS:
+		var wait: bool = (board_item != null or not board_queue.is_empty()) and now - wk_unsent_at < WK_UNSENT_MS
+		if not wait and not pr_open:
+			wk_look_at = now
+			_wk_look()
+	if wk_asking != null:
+		return
+	for b in wk_boards:
+		if now < wk_due[b["id"]]:
+			continue
+		var url: String = b["url"]
+		url = url.left(url.rfind("/") + 1) if "/" in url.substr(7) else url + "/"
+		wk_asking = b
+		if wk_http.request("%sboard/%s/week.txt" % [url, b["id"]], PackedStringArray(["User-Agent: PAD-mode-board"])) != OK:
+			_wk_got(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+		return
+
+
+func _wk_got(result: int, code: int, _headers, body: PackedByteArray) -> void:
+	var b: Dictionary = wk_asking
+	wk_asking = null
+	var why := ""
+	var tops := []
+	var when := 0
+	if code == 404:
+		why = "it does not keep this board"
+	elif code != 0 and code != 200:
+		why = "it refused"
+	elif result != HTTPRequest.RESULT_SUCCESS:
+		why = "half an answer" if code == 200 else "it did not answer"
+	else:
+		var lines := body.get_string_from_ascii().split("\n", false)
+		var m := RegEx.create_from_string("^PADWEEK1 \\d{1,6}\\|(\\d{1,10})\\s*$").search(lines[0] if lines.size() > 0 else "")
+		when = m.get_string(1).to_int() if m != null else 0
+		if when < 1 or when > 0x7fffffff:
+			why = "the answer is no week's scores"
+		for ln in lines:
+			var t = wk_top(ln.substr(4)) if ln.begins_with("top ") else null
+			if t != null and tops.size() < WK_TOPS:
+				tops.append(t)
+	if why != "":
+		wk_due[b["id"]] = Time.get_ticks_msec() + WK_RETRY_MS
+		if not wk_trouble:
+			plog("weekly challenge: %s gave no scores - %s" % [b["url"], why])
+		wk_trouble = true
+		return
+	wk_trouble = false
+	wk_due[b["id"]] = Time.get_ticks_msec() + WK_EVERY_MS
+	wk_skew = when - _wk_clock()
+	if tops == wk_tops[b["id"]]:
+		return
+	wk_tops[b["id"]] = tops
+	for t in tops:
+		plog("weekly challenge: week %d's best is %s with %d, %s" % [t[0], t[2], t[1], t[3]])
+	_wk_keep()
+
+
+# The attract card of a board: this week's mode and its leader, then last week's winner; [] while the week is not known
+func wk_card(b: Dictionary) -> Array:
+	if wk_week <= 0:
+		return []
+	var t = _wk_top_of(b, wk_week)
+	var won = _wk_top_of(b, wk_week - 1)
+	var mode: String = b["mode"] if b["mode"] != "" else str(t[3]) if t != null else ""
+	var out := []
+	if mode != "":
+		out = ["THIS WEEK: " + wk_words(mode, 39), "%s  %s" % [t[2], commas(t[1])] if t != null else "NO SCORE YET"]
+	if won != null:
+		out += ["LAST WEEK'S WINNER", "%s  %s" % [won[2], commas(won[1])]]
+	return out
 
 
 # ------------------------------------------------------------------ the score feed (PAD-2101)
@@ -6015,6 +6326,8 @@ var feed_players := 0
 var feed_player := 0
 var feed_ball := 0
 var feed_score_at := 0
+var feed_sent := []           # PAD-2633: the players and scores last sent live
+var feed_running := []        # PAD-2633: the modes said to run
 var feed_hold_until := 0
 var feed_queue := []          # [kind ("report" / "live"), game number or event, body]
 var feed_item = null          # the one being sent: [kind, what, body, tries]
@@ -6113,6 +6426,7 @@ func _feed_game_start() -> void:
 	feed_players = 1
 	feed_player = 0
 	feed_ball = 0
+	feed_running = []
 	feed_counts = []      # PAD-2137: each game counts from nothing
 	feed_counts_full_said = false
 	nm_game_start()      # PAD-2467
@@ -6141,13 +6455,13 @@ func _feed_ball_end() -> void:
 func _feed_game_end() -> void:
 	if not feed_in_game:
 		return
-	if pr_game != null:      # PAD-2132
-		feed_in_game = false
-		plog("score feed: game %d was a practice game - not posted" % feed_games)
-		return
 	_feed_read()
+	_feed_modes([])      # PAD-2633: a mode's end goes out before the game's
 	feed_in_game = false
 	_feed_live("game_end")
+	if pr_game != null:      # PAD-2132
+		plog("score feed: game %d was a practice game - not posted" % feed_games)
+		return
 	if not feed_counts.is_empty():
 		plog("score feed: game %d online counts: %d" % [feed_games, feed_counts.size()])
 	_feed_put(["report", feed_games, _feed_report_json()])
@@ -6214,16 +6528,32 @@ func feed_count(name: String, n: int):
 	return null
 
 
-func _feed_live(event: String) -> void:
+# PAD-2633: the names of our modes running now: a live event for each that started or ended since
+func _feed_modes(names: Array) -> void:
+	if not feed_in_game or not feed_live:
+		return
+	for n in feed_running.duplicate():
+		if not names.has(n):
+			feed_running.erase(n)
+			_feed_live("mode_end", n)
+	for n in names:
+		if not feed_running.has(n):
+			feed_running.append(n)
+			_feed_live("mode_start", n)
+
+
+func _feed_live(event: String, mode := "") -> void:
 	if not feed_live:
 		return
 	if event == "score":
 		feed_score_at = Time.get_ticks_msec()
+	feed_sent = [feed_players, feed_scores.duplicate()]
 	feed_seq += 1
 	_feed_put(["live", event, ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,' +
-		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s}') % [event, feed_seq,
+		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}') % [event, feed_seq,
 		JSON.stringify(feed_title), feed_games, Time.get_ticks_msec(), _feed_time(), maxi(1, feed_players),
-		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json()]])
+		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json(),
+		',"mode":%s,"kind":"card"' % JSON.stringify(mode) if event.begins_with("mode_") else ""]])
 
 
 func _feed_put(item: Array) -> void:
@@ -6241,8 +6571,11 @@ func _feed_put(item: Array) -> void:
 
 
 func _feed_tick() -> void:
-	if feed_in_game and _feed_read() and feed_live and Time.get_ticks_msec() - feed_score_at >= 500:
-		_feed_live("score")
+	if feed_in_game:
+		_feed_read()
+		# PAD-2633: against what was sent, so a score the half second held back goes out when it is over
+		if feed_live and feed_sent != [feed_players, feed_scores] and Time.get_ticks_msec() - feed_score_at >= 500:
+			_feed_live("score")
 	if nm_http != null:
 		nm_tick()      # PAD-2467
 	if feed_busy:
@@ -7165,6 +7498,10 @@ func at_begin(i: int, t: float) -> bool:
 	var it: Dictionary = at_items[i]
 	if it["bad"]:
 		return false
+	if it.has("week"):       # PAD-2629
+		it["lines"] = wk_card(it["week"])
+		if it["lines"].is_empty():
+			return false
 	if at_layer == null:
 		at_layer = CanvasLayer.new()
 		at_layer.layer = 127                     # over the game's attract, as a mode's picture is
@@ -8170,7 +8507,7 @@ var snd_flips := []
 var snd_att_k := 0
 var snd_att_t := -1000000.0
 var snd_voice := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
-var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
+var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0, "file": "", "mode": 1}
 
 
 static func snd_parse(text: String) -> Dictionary:
@@ -8599,19 +8936,27 @@ func _snd_watch(p, st: Dictionary, music: bool) -> void:
 	p.play()
 	st["ours"] = s
 	st["seen"] = s
+	st["file"] = got[0].get_file()
+	st["mode"] = snd_mode
 	plog("sounds: %s -> %s (music mode %d, %s)" % [own.resource_path.get_file(), got[0].get_file(), snd_mode, got[1]])
 
 
 func snd_tick() -> void:
 	if ls != null:
 		ls.hear()           # PAD-2358: the game's song, before ours takes its place
-	if snd.is_empty():
-		return
-	_snd_watch(_Audio.voice_player, snd_voice, false)
-	if host == "cooper":
-		_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
-	_snd_watch(_Audio.music_player, snd_music, true)
-	_cm_watch()
+	if not snd.is_empty():
+		_snd_watch(_Audio.voice_player, snd_voice, false)
+		if host == "cooper":
+			_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
+		_snd_watch(_Audio.music_player, snd_music, true)
+		_cm_watch()
+	if ls != null:
+		if cm_ours != null:
+			ls.play(cm_file.get_file(), cm_mode, cm_ours.get_instance_id())
+		elif snd_music["ours"] != null:
+			ls.play(snd_music["file"], snd_music["mode"], 0)
+		else:
+			ls.play("", 1, 0)
 
 
 # ---- PAD-2358: a game whose songs are clips of one stream (Winchester's Music autoload, an AudioStreamInteractive).
@@ -8620,6 +8965,7 @@ func snd_tick() -> void:
 var cm_down := false      # a mode's own music is playing
 var cm_ours = null        # our player
 var cm_file := ""         # and what it plays
+var cm_mode := 1          # picked in this music mode
 var cm_seen := []         # [which play, clip, the game's name for the song]
 var cm_db0 = null         # the game's own level while it is turned down
 var cm_at := []           # clip_song()'s
@@ -8732,6 +9078,7 @@ func _cm_watch() -> void:
 	cm_ours.stream = s
 	cm_ours.bus = _Music.bus
 	cm_file = got[0]
+	cm_mode = snd_mode
 	add_child(cm_ours)
 	_cm_level()
 	cm_ours.play()
@@ -8852,7 +9199,7 @@ var pad_rng := RandomNumberGenerator.new()      # our own draws (a new one start
 # our colours; the game keeps the colour it asked for as the lamp's (current_color)
 const AC_BOF_LEDS := """
 func generate_command(_board: String) -> PackedByteArray:
-	if _pad_rt == null or _pad_rt.ac_cvd == 0:
+	if _pad_rt == null or (_pad_rt.ac_cvd == 0 and _pad_rt.lc_to.is_empty()):
 		return super(_board)
 	var theirs = board_dict[_board]
 	var ours = theirs.duplicate()
@@ -8870,6 +9217,60 @@ func generate_command(_board: String) -> PackedByteArray:
 
 func ac_any() -> bool:
 	return ac_cvd_on or ac_sp_on
+
+
+# title.cfg `lamp_colours = red ff8800, blue 00ff40` (PAD-2635): the game's nine colours as the project shows them, no
+# row.  It waits while a colour-blind preset is on, and an LED one of our modes or shows holds keeps their colour.
+const LC_NAMES := ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "white"]
+const LC_GAME := [0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00ff, 0xffffff]
+const LC_HUES := [0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600]
+var lc_to := []             # the nine colours; empty: the game's own
+var lc_ours := {}           # the LEDs we hold
+var lc_kept := {}          # the LEDs of ours the log has named
+
+
+# the nine colours title.cfg's lamp_colours asks for, or [] (off, nothing changed, not readable)
+static func lc_parse(value: String) -> Array:
+	var to := LC_GAME.duplicate()
+	for part in value.split(","):
+		var w := part.strip_edges().to_lower().split(" ", false)
+		if w.size() == 0 or (w.size() == 1 and (w[0] == "on" or w[0] == "yes")):
+			continue
+		if w.size() != 2 or not w[0] in LC_NAMES or not w[1].trim_prefix("#").is_valid_hex_number():
+			return []
+		to[LC_NAMES.find(w[0])] = w[1].trim_prefix("#").hex_to_int() & 0xffffff
+	return [] if to == LC_GAME else to
+
+
+# rgb (0xRRGGBB) with the nine colours changed to `to`; core/lamp_colours.py remap_to
+static func lc_remap(rgb: int, to: Array) -> int:
+	var r := (rgb >> 16) & 255
+	var g := (rgb >> 8) & 255
+	var b := rgb & 255
+	var mx := maxi(r, maxi(g, b))
+	var mn := mini(r, mini(g, b))
+	var d := mx - mn
+	var h := 0
+	if d > 0:
+		if mx == r:
+			h = 600 * (g - b) / d
+		elif mx == g:
+			h = 600 * (b - r) / d + 1200
+		else:
+			h = 600 * (r - g) / d + 2400
+		h = posmod(h, 3600)
+	var i := 0
+	while i < 7 and h >= LC_HUES[i + 1]:
+		i += 1
+	var j := (i + 1) % 8
+	var out := 0
+	for sh in [16, 8, 0]:
+		var di: int = ((int(to[i]) >> sh) & 255) - ((int(LC_GAME[i]) >> sh) & 255)
+		var dj: int = ((int(to[j]) >> sh) & 255) - ((int(LC_GAME[j]) >> sh) & 255)
+		var dw: int = ((int(to[8]) >> sh) & 255) - ((int(LC_GAME[8]) >> sh) & 255)
+		var a: int = di + (dj - di) * (h - int(LC_HUES[i])) / (int(LC_HUES[i + 1]) - int(LC_HUES[i]))
+		out |= clampi(((rgb >> sh) & 255) + (d * a + mn * dw) / 255, 0, 255) << sh
+	return out
 
 
 # rgb (0xRRGGBB) as colour-blind preset 1 (red-green) or 2 (blue-yellow) shows it
@@ -8952,6 +9353,13 @@ func ac_load(title: Dictionary) -> void:
 	ac_cvd_on = ac_cvd != 0
 	ac_sp_on = str(title.get("spoken_scores", "off")).strip_edges().to_lower() in ["on", "yes", "1"]
 	ac_sp = 0
+	lc_to = lc_parse(str(title.get("lamp_colours", "")))
+	if not lc_to.is_empty():
+		var changed := []
+		for i in range(9):
+			if lc_to[i] != LC_GAME[i]:
+				changed.append("%s %06x" % [LC_NAMES[i], lc_to[i]])
+		plog("lamp colours: " + ", ".join(changed))
 	if not ac_any():
 		return
 	var got := {}
@@ -9005,13 +9413,16 @@ func ac_put(row: Array, i: int) -> void:
 # one colour on its way to the board, remapped: [r, g, b] back; top = 255 (bytes) or 15 (the 12-bit write)
 func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 	var p := ac_cvd
-	if p == 0:
+	if p == 0 and (lc_to.is_empty() or lc_ours.has(int(num))):
+		if not lc_to.is_empty() and lc_kept.size() < 8 and not lc_kept.has(int(num)):
+			lc_kept[int(num)] = true
+			plog("lamp colours: led %s keeps our own %s" % [str(num), str([r, g, b])])
 		return [r, g, b]
 	var k := 1 if top == 255 else 17
 	if top != 255 and (int(r) > 15 or int(g) > 15 or int(b) > 15):
 		k = 1
 	var v := ((int(r) * k) & 255) << 16 | ((int(g) * k) & 255) << 8 | ((int(b) * k) & 255)
-	var o := ac_remap(v, p)
+	var o := ac_remap(v, p) if p != 0 else lc_remap(v, lc_to)
 	if o == v:
 		return [r, g, b]
 	if not ac_seen.has(v):
@@ -9019,7 +9430,7 @@ func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 		ac_count += 1
 	if ac_said < 8:
 		ac_said += 1
-		plog("colour-blind inserts: led %s shown %06x for the game's %06x" % [str(num), o, v])
+		plog("%s: led %s shown %06x for the game's %06x" % ["colour-blind inserts" if p != 0 else "lamp colours", str(num), o, v])
 	if k == 17:
 		return [roundi((o >> 16 & 255) / 17.0), roundi((o >> 8 & 255) / 17.0), roundi((o & 255) / 17.0)]
 	return [o >> 16 & 255, o >> 8 & 255, o & 255]
@@ -9028,11 +9439,12 @@ func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 # The game's Leds script swapped for a subclass that remaps its colour writes; its state kept. Looney Tunes writes each
 # colour with a call of its own; Barrels of Fun's Leds gathers them and builds one command a board (PAD-2357)
 func ac_hook_leds() -> void:
-	if not ac_cvd_on or ac_hooked:
+	if ac_hooked or not (ac_cvd_on or not lc_to.is_empty()):
 		return
+	var what := "colour-blind inserts" if ac_cvd_on else "lamp colours"
 	var base = _Leds.get_script()
 	if base == null or str(base.resource_path) == "":
-		plog("colour-blind inserts: the game's Leds has no script file; only ours are remapped")
+		plog("%s: the game's Leds has no script file; only ours are remapped" % what)
 		return
 	var have := {}
 	for m in base.get_script_method_list():
@@ -9051,13 +9463,13 @@ func ac_hook_leds() -> void:
 		src += AC_BOF_LEDS
 		done.append("generate_command")
 	if done.is_empty():
-		plog("colour-blind inserts: the game's Leds has none of its colour writes; only ours are remapped")
+		plog("%s: the game's Leds has none of its colour writes; only ours are remapped" % what)
 		return
 	var s := GDScript.new()
 	s.source_code = src
 	var err := s.reload()
 	if err != OK:
-		plog("colour-blind inserts: the Leds subclass did not compile (%s); only ours are remapped" % error_string(err))
+		plog("%s: the Leds subclass did not compile (%s); only ours are remapped" % [what, error_string(err)])
 		return
 	var keep := {}
 	for p in _Leds.get_property_list():
@@ -9068,7 +9480,7 @@ func ac_hook_leds() -> void:
 		_Leds.set(n, keep[n])
 	_Leds.set("_pad_rt", self)
 	ac_hooked = true
-	plog("colour-blind inserts: %s's %s remapped (%d values kept)" % [base.resource_path, "/".join(done), keep.size()])
+	plog("%s: %s's %s remapped (%d values kept)" % [what, base.resource_path, "/".join(done), keep.size()])
 
 
 func ac_ball_end() -> void:

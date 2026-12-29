@@ -20,6 +20,7 @@ import struct
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+LAMP_MAP_H = os.path.join(REPO, "tools", "padvm", "lamp_map.h")         # PAD-2635: padrules.h includes it
 QUIET_SDL_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")      # quiet hours where a game plays through SDL
 PAGE_H = os.path.join(REPO, "tools", "padvm", "padpage.h")          # the settings page, and the words it draws with
 _ENGINE = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
@@ -168,6 +169,15 @@ def access_values(title, port):
     return idle, 0 if bad or "colour_blind" in out or not port.get("rgb_lamps") else cvd
 
 
+def lamp_colours_value(title, port):
+    """title.cfg's lamp_colours as the runtime parses it (tools/padvm/lamp_map.h), or "" (PAD-2635): off, nothing changed
+    yet, or a game whose lamps have one color each."""
+    if "lamp_colours" in (port.get("keys_not_here") or ()) or not port.get("rgb_lamps") \
+            or not _pinheck()._mj().lamp_colours_on(title):
+        return ""
+    return ", ".join(i.strip().lower() for i in title["lamp_colours"].split(","))
+
+
 def quiet_values(title, port):
     """(on 0/1, start, end, volume, knocker, shaker) for quiet hours (PAD-2545): the times in minutes, the volume as
     this game counts it (-1 half of what it is set to), and the two coils where the port names them (-1 none)."""
@@ -298,18 +308,18 @@ def data_h(modes, port, title=None, title_max=0, var="PR_DATA"):
     cab = [int(n) for n in port.get("cabinet_ids") or ()]
     coop = _pinheck().coop_style(title)
     idle, cvd = access_values(title, port)
-    rest = rest_ids(port)
+    colours, rest = lamp_colours_value(title, port), rest_ids(port)
     game = "%s %s" % (port.get("title", ""), port.get("version", ""))
     return ("/* padrules_data.h - written by pinball_decryptor/core/padrules.py (PAD-2162): %d mode(s) for %s */\n"
             "static const struct pr_mode %s_MODES[%d] = {\n%s\n};\n"
             "static const int16_t %s_CAB[%d] = {%s};\n"
             "static const int16_t %s_REST[%d] = {%s};\n"
             "static const struct pr_data %s = {PR_MAGIC, %d, %d, %s, %s_MODES, %d, %s_CAB, %d, %d, %d, %s_REST, "
-            "%d, %d, %d, %d, {%d, %d}};\n" % (
+            "%d, %d, %d, %d, {%d, %d}, %s};\n" % (
                 len(modes), game.strip(), var, max(1, len(modes)), body or "    {0}", var, max(1, len(cab)),
                 ", ".join(str(c) for c in cab) or "0", var, max(1, len(rest)), ", ".join(map(str, rest)) or "0",
                 var, len(modes), coop, _c_str(game.strip()), var, len(cab), var, idle, cvd, len(rest), var,
-                *quiet_values(title, port)))
+                *quiet_values(title, port), _c_str(colours) if colours else 0))
 
 
 def page_table(modes, port, title=None):
@@ -407,7 +417,7 @@ def _layout(bits=64):
         ("coil_ms", U16 * 3), ("hold_coil", I16), ("hold_ms", U16), ("hold_mode levels", U8), ("lv", lrow * 4))
     data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", ADDR), ("n_cab", U8), ("cab", ADDR),
                      ("idle_pause colour_blind n_rest", U8), ("rest", ADDR), ("quiet", U8),
-                     ("quiet_start quiet_end quiet_volume", I16), ("quiet_coil", I16 * 2))
+                     ("quiet_start quiet_end quiet_volume", I16), ("quiet_coil", I16 * 2), ("lamp_colours", ADDR))
     return C, mode, data
 
 
@@ -455,14 +465,18 @@ def data_blob(modes, port, title=None, title_max=0, bits=64):
         _fill(C, st, row)
         out[at:at + C.sizeof(Mode)] = bytes(st)
         places += [at + Mode.name.offset, at + Mode.title.offset]
-    quiet = quiet_values(title if title is not None else ((modes[0].get("_title") if modes else None) or {}), port)
-    d = Data(magic=0x33524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab), idle_pause=idle,
+    asked = title if title is not None else ((modes[0].get("_title") if modes else None) or {})
+    quiet, colours = quiet_values(asked, port), lamp_colours_value(asked, port)
+    d = Data(magic=0x34524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab), idle_pause=idle,
              colour_blind=cvd, n_rest=len(rest), quiet=quiet[0], quiet_start=quiet[1], quiet_end=quiet[2],
              quiet_volume=quiet[3], quiet_coil=quiet[4:])
     d.game = add(("%s %s" % (port.get("title", ""), port.get("version", ""))).strip().encode("utf-8") + b"\0")
     d.cab = add(struct.pack("<%dh" % len(cab), *cab) or b"\0\0", 2)
     d.rest = add(struct.pack("<%dh" % len(rest), *rest) or b"\0\0", 2)
     places += [Data.game.offset, Data.mode.offset, Data.cab.offset, Data.rest.offset]
+    if colours:
+        d.lamp_colours = add(colours.encode("ascii") + b"\0")
+        places.append(Data.lamp_colours.offset)
     out[:C.sizeof(Data)] = bytes(d)
     rows, start, left, right, takes = page_table(modes, port, title)
     page = struct.pack("<B9b2hxxI7Bx", rows, *start, left, right, takes, *page_shares(modes, title))

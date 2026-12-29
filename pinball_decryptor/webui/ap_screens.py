@@ -60,6 +60,7 @@ class ApScreens:
         self.page = "loading"
         self.sel = ""
         self.undo = []
+        self.mark = {"seq": 0, "keys": []}
         self.error = ""
         self.kind = ""
         self.renders = 0
@@ -79,7 +80,7 @@ class ApScreens:
         p = self.proj
         if isinstance(p, D.DefsProject):
             return self._push_defs(**extra)
-        st = {"on": bool(p), "page": self.page, "sel": self.sel, "undo": len(self.undo),
+        st = {"on": bool(p), "page": self.page, "sel": self.sel, "undo": len(self.undo), "undo_mark": self.mark,
               "changed": bool(p and p.changed()), "error": self.error}
         if p:
             styles = p.styles()
@@ -106,7 +107,7 @@ class ApScreens:
     def _push_defs(self, **extra):
         p = self.proj
         pages = p.pages()
-        st = {"on": True, "defs": True, "page": self.page, "sel": self.sel, "undo": len(self.undo),
+        st = {"on": True, "defs": True, "page": self.page, "sel": self.sel, "undo": len(self.undo), "undo_mark": self.mark,
               "changed": bool(p.changed()), "error": self.error, "file": self.dfile,
               "files": [g["file"] for g in pages],
               "fan": self.fan.fan, "fan_busy": self.fan.busy,
@@ -382,10 +383,39 @@ class ApScreens:
             return False
         return self._edit(self.proj.set_style, key, **{field: value})
 
+    def _look(self):
+        """Every item of every screen as it is: ``{item: what it says}`` (PAD-2618)."""
+        p = self.proj
+        if isinstance(p, D.DefsProject):
+            return {str(n.order): p.attrs(n) for n in p.nodes}
+        return dict({BAR: p.loading()}, **{s["key"]: s for s in p.styles()})
+
+    def _show_changed(self, was):
+        """Turn to the screen an undo changed, and have the page mark the items."""
+        moved = [k for k, v in self._look().items() if was.get(k) != v]
+        p = self.proj
+        if isinstance(p, D.DefsProject):
+            def boxes(n):                            # the containers *n* is in, nearest first
+                while n is not None:
+                    n = n.parent
+                    if n is not None and n.id in p.by_id:
+                        yield n
+            nodes = [n for n in p.nodes if str(n.order) in moved]
+            if nodes and not any(self.page == b.id for n in nodes for b in boxes(n)):
+                shown = {(g["file"], i) for g in p.pages() for i in g["ids"]}
+                at = next((b for n in nodes for b in boxes(n) if (b.file.rel, b.id) in shown), None)
+                if at is not None:
+                    self.dfile, self.page, self.sel = at.file.rel, at.id, ""
+        elif moved and (BAR in moved) != (self.page == "loading"):
+            self.page, self.sel = "loading" if BAR in moved else "styles", ""
+        self.mark = {"seq": self.mark["seq"] + 1, "keys": moved}
+
     def undo_last(self):
         if not self.undo or self.proj is None:
             return False
+        was = self._look()
         self.proj.restore(self.undo.pop())
+        self._show_changed(was)
         self._render()
         self._push()
         return True

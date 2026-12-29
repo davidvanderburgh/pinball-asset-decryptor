@@ -34,6 +34,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
              "$a/pinball_decryptor/plugins/spooky"
     echo x > "$a/tools/spooky_emu/watch.sh"
     echo x > "$a/tools/spike2_emu/pfweb.py"
+    echo x > "$a/tools/spike2_emu/rig_room.sh"; echo x > "$a/tools/spike2_emu/room_follow.py"
     echo x > "$a/tools/spike2_emu/docker/boxctl.py"
     echo x > "$a/tools/rigboard.sh"
     echo x > "$a/tools/blkwatch_core.py"; echo x > "$a/tools/modebot_core.py"

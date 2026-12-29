@@ -42,11 +42,32 @@ LANES = ("blades", "speakers")
 #: being there is what splits the lane (an empty list leaves that side to the game); ``blades`` / ``speakers`` is then
 #: the left side's, and one ring alone's. A lane without it plays its steps on both sides.
 RIGHT = {"blades": "blades_r", "speakers": "speakers_r"}
+#: PAD-2677: a Spike 3 cabinet has a top and a bottom speaker on each side, each with its own ring of lights. A show that
+#: gives them steps of their own keeps the bottom one's under these keys, and ``speakers`` / ``speakers_r`` are then the
+#: top one's. ``speakers_rb`` (right bottom) is there exactly when both ``speakers_r`` and ``speakers_b`` are.
+BOTTOM = {"speakers": "speakers_b", "speakers_r": "speakers_rb"}
+#: every key a list of steps can have, in the runtime's order (its lanes 0 to 5)
+STEP_KEYS = LANES + tuple(RIGHT.values()) + tuple(BOTTOM.values())
 
 
 def lanes_of(show):
-    """The keys of *show*'s lists of steps: the two lanes, and the right side of each one that is split."""
-    return LANES + tuple(RIGHT[lane] for lane in LANES if isinstance(show.get(RIGHT[lane]), list))
+    """The keys of *show*'s lists of steps: the two lanes, the right side of each one that is split, and the bottom
+    speakers' when they are apart from the top ones."""
+    has = [k for k in STEP_KEYS if isinstance(show.get(k), list)]
+    return tuple(k for k in STEP_KEYS if k in LANES or (k in has and (k != "speakers_rb" or (
+        "speakers_r" in has and "speakers_b" in has))))
+
+
+def join_tiers(show):
+    """PAD-2677: *show* for a cabinet with one speaker a side, in place: the top speakers' steps play on it. True when
+    it had steps of the bottom ones' own that are dropped."""
+    had = [show.pop(k, None) for k in BOTTOM.values()]
+    return any(b and b != show.get(top) for top, b in zip(BOTTOM, had))
+
+
+def has_tiers(lights):
+    """PAD-2677: whether *lights* (:func:`layout`'s) have a top and a bottom speaker."""
+    return {-1, 1} <= {x.get("tier") for x in lights or ()}
 
 #: the patterns, in the runtime's order (CX_NAMES): key -> (label, group, what a/b/rate mean)
 FX = {
@@ -72,8 +93,9 @@ FX = {
     "meter": ("Level meter", "Color", "abr"),
     # PAD-1063: the game's own show of one of its songs (cab_stock): req, set and from, no colours
     "game": ("The game's own show", "The game's", ""),
-    # PAD-1516: a recording of a game's own cabinet lights (cab_rec): rec (its name) and from, no colours
-    "rec": ("A recording of a game's lights", "The game's", ""),
+    # PAD-1516: a recording of a game's own cabinet lights (cab_rec), or PAD-2683 a pattern the owner made: rec (its
+    # name), from, and again (it starts over when it runs out), no colours
+    "rec": ("A pattern of yours or a recording", "The game's", ""),
 }
 GAME = "game"
 REC = "rec"
@@ -142,7 +164,8 @@ def norm_step(st):
                    **{"from": _int(st.get("from"), 0, FROM_MAX, 0)})
     if fx == REC:                                       # PAD-1516: which recording, and from where in it
         name = str(st.get("rec") or "")
-        out.update(rec=name if REC_NAME_RE.match(name) else "", **{"from": _int(st.get("from"), 0, FROM_MAX, 0)})
+        out.update(rec=name if REC_NAME_RE.match(name) else "", again=bool(st.get("again")),
+                   **{"from": _int(st.get("from"), 0, FROM_MAX, 0)})
     return out
 
 
@@ -169,6 +192,8 @@ def norm_show(s):
     out = {"name": str(s.get("name") or "").strip()[:NAME_MAX] or "Show", "slot": slot, "loop": bool(s.get("loop"))}
     for lane in lanes_of(s):
         out[lane] = [norm_step(x) for x in (s.get(lane) if isinstance(s.get(lane), list) else [])][:STEPS_MAX]
+    if "speakers_r" in out and "speakers_b" in out and "speakers_rb" not in out:
+        out["speakers_rb"] = [dict(x) for x in out["speakers_r"]]
     ver = s.get("ver")
     if slot is not None and isinstance(ver, str) and _VER_RE.match(ver):    # PAD-2637: a file added to the song
         out["ver"] = ver
@@ -185,9 +210,10 @@ _VER_RE = re.compile(r"^(?:[2-9]|[1-9]\d+|t(?:[2-9]|[1-9]\d+)|m(?:[2-9]|[1-9]\d+
 NO_FILE = "Its song is no longer one of the songs you added in the Audio tab."
 
 
-def song_files(project):
+def song_files(project, slot_of=None):
     """``{slot: {ver: file}}`` - the files the project adds to its songs (the Audio tab's music modes and sounds in
-    turn), each under its :func:`.sound_modes.eq_key`."""
+    turn), each under its :func:`.sound_modes.eq_key`. *slot_of*: a sound's path -> its song's number, or None (Stern's
+    slot by default; the other makers' songs go by name, :func:`..maker_lights.song_files`)."""
     from ...core import staged_changes
     from . import sound_modes as SMo
     if not project:
@@ -199,7 +225,7 @@ def song_files(project):
     out = {}
 
     def put(rel, ver, path):
-        slot = SMo.slot_key(rel)
+        slot = (slot_of or SMo.slot_key)(rel)
         if slot is not None and path:
             out.setdefault(slot, {})[ver] = str(path)
     for rel, by in modes.slots.items():
@@ -374,7 +400,7 @@ def added_cfg_text(port, added):
 
 
 #: PAD-1516: the recordings a card carries at most (pad_mode_runtime.c CAB_RECS)
-REC_FILES_MAX = 8
+REC_FILES_MAX = 64
 
 #: PAD-1516: why a show of another project's stays behind when its game is another
 GAME_ONLY = "it plays %s's own show from its program, which another game does not have"
@@ -510,6 +536,8 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
         for lane in LANES:
             if RIGHT[lane] in lanes_of(s):               # PAD-2675: its right side plays the _r steps
                 lines.append("split %s" % lane)
+        if BOTTOM["speakers"] in lanes_of(s):            # PAD-2677: the bottom speakers play the _b (right: _rb) steps
+            lines.append("tiers speakers")
         for lane in lanes_of(s):
             for st in s[lane]:
                 if st["fx"] == GAME:
@@ -517,8 +545,8 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
                                                              else 0, st["from"], st["blend"]))
                     continue
                 if st["fx"] == REC:
-                    lines.append("%s rec %d %d 0 %d %d" % (lane, st["ms"], rec_ix[st["rec"]], st["from"],
-                                                          st["blend"]))
+                    lines.append("%s rec %d %d %d %d %d" % (lane, st["ms"], rec_ix[st["rec"]],
+                                                           1 if st.get("again") else 0, st["from"], st["blend"]))
                     continue
                 lines.append("%s %s %d %s %s %d %d" % (lane, st["fx"], st["ms"], _hex(st["a"]), _hex(st["b"]),
                                                        st["rate"], st["blend"]))
@@ -529,6 +557,10 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
     return "\n".join(lines) + "\n", skipped
 
 
+#: PAD-2677: a light's ``tier``: 1 round a top speaker, -1 round a bottom one, 0 any other
+TIER = {"T": 1, "B": -1, "": 0}
+
+
 def layout_from_port(port):
     """PAD-1379: :func:`layout` for a title whose port carries its cabinet's lights (a Spike 3 port's ``cablamp``
     lines, drafted off the 64-bit tables: s3port.cabinet_lines_a64), placed as the runtime places them."""
@@ -536,20 +568,20 @@ def layout_from_port(port):
     for c in _LM.cabinet_from_port([(name, ids) for name, ids, _u in port.get("cablamp") or ()]):
         out.append({"name": c["name"], "lane": 1 if c["role"] == "speaker" else 0,
                     "side": -1 if c["side"] == "L" else 1 if c["side"] == "R" else 0,
-                    "u": c["u"], "x": c["x"], "y": c["y"]})
+                    "tier": TIER[c["tier"]], "u": c["u"], "x": c["x"], "y": c["y"]})
     return out
 
 
 def layout(game_elf):
-    """The cabinet drawing for the preview: ``[{name, lane, side, u, x, y}]`` of the card's expression lights (lane 0
-    the blades, 1 the speakers; side -1 the left blade or speaker, 1 the right, 0 one ring alone), as the port's ``cablamp`` lines
+    """The cabinet drawing for the preview: ``[{name, lane, side, tier, u, x, y}]`` of the card's expression lights (lane
+    0 the blades, 1 the speakers; side -1 the left blade or speaker, 1 the right, 0 one ring alone; :data:`TIER`), as the port's ``cablamp`` lines
     give the runtime; [] for a title with none."""
     elf = _LM.Elf(game_elf, "the game program") if isinstance(game_elf, (bytes, bytearray)) else game_elf
     out = []
     for c in _LM.cabinet(elf):
         lane = 1 if c["role"] == "speaker" else 0
         out.append({"name": c["name"], "lane": lane, "side": -1 if c["side"] == "L" else 1 if c["side"] == "R" else 0,
-                    "u": c["u"], "x": c["x"], "y": c["y"]})
+                    "tier": TIER[c["tier"]], "u": c["u"], "x": c["x"], "y": c["y"]})
     return out
 
 

@@ -832,6 +832,15 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
         if rel in self._by_rel:
             self.reveal_video_slot(rel)
 
+    def _show_all(self):
+        """No filter hides a row."""
+        self.video_search_var.set("")
+        self.video_change_filter_var.set("All")
+        self.video_hide_unused_var.set(False)
+        if self._m_filter:                              # one music mode's clips
+            self.set_mode_filter("")
+        self._refresh_list()
+
     def reveal_video_slot(self, rel):
         """MainWindow.reveal_video_slot (the Scenes window): show one slot
         on this tab, clearing any filter that would hide it."""
@@ -847,12 +856,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
         self._pick_reveal(rel)
         i = self._index.get(rel)
         if i is None or i not in set(self.get("view") or []):
-            self.video_search_var.set("")
-            self.video_change_filter_var.set("All")
-            self.video_hide_unused_var.set(False)
-            if self._m_filter:                              # one music mode's clips
-                self.set_mode_filter("")
-            self._refresh_list()
+            self._show_all()
         self._reselect([rel])
         self._load_track(rel)
         return True

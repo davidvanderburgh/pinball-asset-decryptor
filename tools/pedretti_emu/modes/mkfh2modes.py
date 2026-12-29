@@ -201,7 +201,7 @@ def sounds(raw):
 
 
 def runtime_files(port=None):
-    return (CORE_H, HOST_C)
+    return (CORE_H, HOST_C, os.path.join(os.path.dirname(CORE_H), "lamp_map.h"))
 
 
 def title_h(port=None):

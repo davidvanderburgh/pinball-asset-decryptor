@@ -208,11 +208,15 @@ def _title(key):
     return next(p for k, p in sorted(MP.profiles().items()) if k.startswith(key))
 
 
-def test_spike_2_first():
+def test_which_titles_take_it():
     assert AC.title_refusal(None, "colors") == AC.NO_TITLE
     assert AC.title_refusal(_title("godzilla_le"), "colors") == ""
-    a64 = SimpleNamespace(arch="a64", label="Fallout LE", key="fallout_le_0_82_spike3", port="x")
-    assert "Spike 3" in AC.title_refusal(a64, "colors")
+    # PAD-2635: a Spike 3 title by its own port, as every other
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    a64 = [p for p in MP.profiles().values() if getattr(p, "arch", "arm") == "a64"]
+    assert a64 and "" in {AC.title_refusal(p, "colors") for p in a64}
+    for p in a64:
+        assert AC.title_refusal(p, "colors") == AC.title_refusal(p, "cvd"), p.key
 
 
 def test_the_build_takes_a_map_alone(tmp_path, monkeypatch):

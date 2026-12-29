@@ -116,16 +116,81 @@ public static class PadAccess {
 
     public static string WordPath(int i) { return Path.Combine(Path.Combine(dir ?? ".", "speak"), string.Format("speak_{0:00}_{1}.wav", i, Words[i])); }
 
-    // a colour on its way to the board, as the operator's Color Blind row shows it (the glue's detours; any thread)
-    public static void Colour(object led, ref byte r, ref byte g, ref byte b) {
+    // title.cfg `lamp_colours = red ff8800, blue 00ff40` (PAD-2635): the game's nine colours as the project shows them,
+    // no row.  It waits while a colour-blind preset is on, and a lamp one of our modes or shows lights keeps their colour.
+    public static readonly string[] LcNames = { "red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "white" };
+    public static readonly int[] LcGame = { 0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00ff, 0xffffff };
+    static readonly int[] LcHues = { 0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600 };
+    public static int[] Lc;                                 // the nine colours, or null: the game's own
+    static readonly bool[] held = new bool[1024];           // LEDs we hold, where the game sends them later (Beetlejuice)
+    [ThreadStatic] static int ourWrite;
+    static int kept;
+
+    // whether a colour on its way out may change
+    public static bool On { get { return Cvd != 0 || Lc != null; } }
+
+    // the nine colours title.cfg's lamp_colours asks for, or null (off, nothing changed, not readable)
+    public static int[] LcParse(string value) {
+        var to = (int[])LcGame.Clone();
+        foreach (var part in (value ?? "").Split(',')) {
+            var w = part.Trim().ToLowerInvariant().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (w.Length == 0 || (w.Length == 1 && (w[0] == "on" || w[0] == "yes"))) continue;
+            int i = Array.IndexOf(LcNames, w[0]), c;
+            if (w.Length != 2 || i < 0 || !int.TryParse(w[1].TrimStart('#'), System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out c)) return null;
+            to[i] = c & 0xffffff;
+        }
+        return to.SequenceEqual(LcGame) ? null : to;
+    }
+
+    // rgb (0xRRGGBB) with the nine colours changed to `to`; core/lamp_colours.py remap_to
+    public static int LcRemap(int rgb, int[] to) {
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        int mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b)), d = mx - mn, h = 0;
+        if (d != 0) {
+            h = mx == r ? 600 * (g - b) / d : mx == g ? 600 * (b - r) / d + 1200 : 600 * (r - g) / d + 2400;
+            h = ((h % 3600) + 3600) % 3600;
+        }
+        int i = 0, o = 0;
+        while (i < 7 && h >= LcHues[i + 1]) i++;
+        int j = (i + 1) % 8;
+        for (int sh = 16; sh >= 0; sh -= 8) {
+            int di = ((to[i] >> sh) & 255) - ((LcGame[i] >> sh) & 255), dj = ((to[j] >> sh) & 255) - ((LcGame[j] >> sh) & 255),
+                dw = ((to[8] >> sh) & 255) - ((LcGame[8] >> sh) & 255);
+            int a = di + (dj - di) * (h - LcHues[i]) / (LcHues[i + 1] - LcHues[i]);
+            o |= Math.Max(0, Math.Min(255, ((rgb >> sh) & 255) + (d * a + mn * dw) / 255)) << sh;
+        }
+        return o;
+    }
+
+    // a lamp of the game's in a colour of ours (a mode's, a block's, a light show's)
+    public static bool Light(string lamp, Color32 c) {
+        ourWrite++;
+        try { return Glue.LampSet(lamp, Ours(lamp, c)); } finally { ourWrite--; }
+    }
+    public static void Own(int led, bool on) { if (led >= 0 && led < held.Length) held[led] = on; }
+    public static bool Held(int led) { return led >= 0 && led < held.Length && held[led]; }
+
+    // a colour on its way to the board, as the operator's Color Blind row or the project's lamp colours show it (the
+    // glue's detours; any thread)
+    public static void Colour(object led, ref byte r, ref byte g, ref byte b) { Colour(led, false, ref r, ref g, ref b); }
+    public static void Colour(object led, bool ours, ref byte r, ref byte g, ref byte b) {
         int p = Cvd;
-        if (p == 0 || inGame > 0) return;
-        int v = (r << 16) | (g << 8) | b, o = Remap(v, p);
+        var to = Lc;
+        if (inGame > 0 || (p == 0 && to == null)) return;
+        int v = (r << 16) | (g << 8) | b;
+        if (p == 0 && (ours || ourWrite > 0)) {
+            if (kept < 4 && v != 0 && Interlocked.Increment(ref kept) <= 4)
+                Loader.Log(string.Format("lamp colours: led {0} keeps our own {1:x6}", led, v));
+            return;
+        }
+        int o = p != 0 ? Remap(v, p) : LcRemap(v, to);
         if (o == v) return;
         r = (byte)(o >> 16); g = (byte)(o >> 8); b = (byte)o;
         Interlocked.Increment(ref count);
         if (shown < 8 && Interlocked.Increment(ref shown) <= 8)
-            Loader.Log(string.Format("colour-blind inserts: led {0} shown {1:x6} for the game's {2:x6}", led, o, v));
+            Loader.Log(string.Format("{3}: led {0} shown {1:x6} for the game's {2:x6}", led, o, v,
+                p != 0 ? "colour-blind inserts" : "lamp colours"));
     }
 
     public static Color32 Colour(string led, Color32 c) {
@@ -164,6 +229,7 @@ public static class PadAccess {
         string k = PadRuntime.Get(title, "colour_blind", "off").Trim().ToLowerInvariant();
         Cvd = Math.Max(0, Array.IndexOf(CvdKeys, k));
         CvdOn = Cvd != 0;
+        Lc = LcParse(PadRuntime.Get(title, "lamp_colours", ""));
         string s = PadRuntime.Get(title, "spoken_scores", "off").Trim().ToLowerInvariant();
         SpOn = s == "on" || s == "yes" || s == "1";
         Sp = 0;
@@ -203,10 +269,12 @@ public static class PadAccess {
     // the runtime has joined: the game's colour writes detoured (the glue says which, or why not)
     public static void Ready() {
         Told();
-        if (!CvdOn) return;
-        string got;
-        try { got = Glue.AccessHook(); } catch (Exception e) { got = null; Loader.Log("colour-blind inserts: the game's LED writes cannot be detoured (" + e.Message + "); only ours are remapped"); }
-        if (got != null) { Hooked = true; Loader.Log("colour-blind inserts: " + got + " remapped"); }
+        if (Lc != null) Loader.Log("lamp colours: " + string.Join(", ", Enumerable.Range(0, 9).Where(i => Lc[i] != LcGame[i])
+            .Select(i => LcNames[i] + " " + Lc[i].ToString("x6")).ToArray()));
+        if (!CvdOn && Lc == null) return;
+        string got, what = CvdOn ? "colour-blind inserts" : "lamp colours";
+        try { got = Glue.AccessHook(); } catch (Exception e) { got = null; Loader.Log(what + ": the game's LED writes cannot be detoured (" + e.Message + "); only ours are remapped"); }
+        if (got != null) { Hooked = true; Loader.Log(what + ": " + got + " remapped"); }
     }
 
     public static void BallStart(int player, int ball) {

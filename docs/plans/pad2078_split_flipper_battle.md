@@ -123,8 +123,8 @@ DoomWalrus666 asked for a Mind Control ability, allies, and a tournament as a su
   Before that (round 20) it was a step behind Action on the battle's entry, `pm_challenge_version`: the runtime still
   has that call, and no mode uses it.
   Each player picks 3 fighters in order and uses one per round; health is full each round; more rounds won wins,
-  then more health left over the rounds. The combo winner gets a power head start instead of health. It ends early
-  when the lead can't be caught. Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT
+  then more health left over the rounds. The combo winner gets a power head start instead of health. (It ended early
+  when the lead couldn't be caught until round 22.) Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT
   (`battletourney.cfg`, On by default).
 Rig proof: proof_pad2078_rig.py --r18, Godzilla LE 1.17.
 
@@ -133,3 +133,16 @@ color the player has now. `cword <side> <fighter> <word>` is a fighter's word, `
 simplified color's, used while BATTLE SIMPLE COLORS is On. The author types them (`color_word`, `simple_words`); left
 blank, the app writes the nearest quick color's name. The lines are only written when a message has `{COLOR}`.
 Rig proof: proof_pad2078_rig.py --pad2257 with --r20 --rows simple=1 or --r20normal, Godzilla LE 1.17.
+
+## Round 22: the whole tournament, and the allies' pictures
+DoomWalrus666: every tournament round is played whatever the lead, and all three characters of each side are shown.
+- `tourney_round_over` is over only after the last round; a tournament has 3 rounds whatever BATTLE ROUNDS says.
+  `b.res[]` keeps who won each round: `draw_tally` shows it (WON, LOST, DRAW) on the round cards and the victory, and
+  mode.log has a "tournament round n - A vs B: player 1's" line for each as it ends.
+- VS screen: `draw_lineup`, a row a round with the two fighters who meet in it.
+- Victory: `draw_ending_tour`. Loser n goes through building n, one after another; then the three winners grow, spread
+  over the screen and do their special moves in turn. It takes 7.8 s at 100% push speed, so a shorter countdown waits.
+- Allies: `stand` and `special` pictures (`aanim <side> <ally> idle|special ...`, sheets `as<side>_<n>_<state>`, the
+  fighters' path: a picture, a GIF or a clip). The ally runs in, does its special move and leaves (`draw_ally_in`, 3 s).
+  Its `picture` is its portrait, shown on the pick screen and by the health bar, and in the fight when it has no other.
+Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and AC/DC Remastered 0.87 (Spike 3).

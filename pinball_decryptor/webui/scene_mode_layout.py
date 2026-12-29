@@ -603,19 +603,29 @@ class ModeLayoutMixin:
             return False
         return super().tree_game_mark(nodes, on)
 
-    @rpc
-    def tree_undo(self):
+    def _tree_snap(self, card):
+        return super()._tree_snap(card) + (self._mlay_layouts() if self._mlay is not None else {},)
+
+    def _tree_moved(self, before, after):
+        out = super()._tree_moved(before, after)
+        for key in sorted(set(before[2]) & set(after[2])):
+            a, b = before[2][key], after[2][key]
+            moved = {k for k in set(a) | set(b) if a.get(k) != b.get(k)}
+            if moved:                                # the words' own place, or the whole part's
+                out.append(PART_IDS[key][2 if all(k.startswith("words_") for k in moved) else 0])
+        return out
+
+    def _tree_undo(self):
         """Back one step: while a mode's screen is laid out, its layout's steps first."""
         if self._mlay is not None and self._mlay["undo"]:
             ml = self._mlay
             ml["redo"].append(self._mlay_layouts())
             return self._mlay_put(ml["undo"].pop(), step=False) or True
-        return super().tree_undo()
+        return super()._tree_undo()
 
-    @rpc
-    def tree_redo(self):
+    def _tree_redo(self):
         if self._mlay is not None and self._mlay["redo"]:
             ml = self._mlay
             ml["undo"].append(self._mlay_layouts())
             return self._mlay_put(ml["redo"].pop(), step=False) or True
-        return super().tree_redo()
+        return super()._tree_redo()

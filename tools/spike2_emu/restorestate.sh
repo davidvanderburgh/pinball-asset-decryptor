@@ -959,3 +959,5 @@ python3 '$RIG/padvidhost.py' '$VID_RING' >> '$VLOG' 2>&1 </dev/null &"
     echo "[restore] video host restarted in resume mode (game '$VGAME', log $VLOG)"
 fi
 pad_rewind_again
+# PAD-2616: the app's drawn room follows a loaded state of a run that has PAD's code
+[ -f "$RIG/rig_room.sh" ] && . "$RIG/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; room_again() { :; }; }; room_again "$R" "$R/dump/mode.log"

@@ -146,7 +146,9 @@ def test_the_lights_page_names_a_song_as_the_game_plays_it(tmp_path):
     page = types.SimpleNamespace(_maker_port=ME.module("bof").load_port(LABEL["bof"]), _maker_label=LABEL["bof"],
                                  _project_folder=lambda: root,
                                  window=types.SimpleNamespace(service=lambda name: audio))
-    got = L.LightsTab._maker_songs(page, "bof")
+    for name in ("_maker_at", "_maker_files"):
+        setattr(page, name, types.MethodType(getattr(L.LightsTab, name), page))
+    got, _files = L.LightsTab._maker_songs(page, "bof")
     assert [(s["key"], s["name"]) for s in got] == [("a_song_01", "a_song_01")]
 
 
@@ -276,10 +278,11 @@ def test_the_lights_page_has_no_row_for_lights_the_game_lacks(tmp_path):
         _song_keys = lambda self: {}
         _maker = lambda self: "bof"
         _maker_title = lambda self: (LABEL["bof"], str(tmp_path))
+        _project_folder = lambda self: ""
 
     p = Page()
     p._maker_read("bof")
-    assert p.got["intro"] == L.BACKBOX_INTRO and {x["lane"] for x in p.got["lights"]} == {1}
+    assert p.got["intro"].startswith("Light shows of your own for the lights around the game's speakers") and {x["lane"] for x in p.got["lights"]} == {1}
     assert p.new_show("rainbow") == 0
     assert p._shows[0]["blades"] == [] and p._shows[0]["speakers"]
     p._maker_lights = [dict(x, lane=i % 2) for i, x in enumerate(p.got["lights"])]

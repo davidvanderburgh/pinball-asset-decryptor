@@ -154,6 +154,8 @@ earn earns win wins winning won collect collects complete completes completing c
 finished clear clears end ends ending ended over done start starts starting started begin begins beginning
 trigger triggers triggered activate activates activated new worth. ok okay
 """.split())
+#: words too small to mean a shot by themselves
+_SMALL = {"and", "at", "for", "from", "in", "of", "on", "the", "to", "with"}
 #: words that say "not this", which no rule here can say
 _NOT = {"not", "don't", "dont", "doesn't", "doesnt", "never", "except", "unless", "without", "no", "isn't", "can't", "cannot",
         "none", "nothing", "excluding", "but not"}
@@ -176,7 +178,8 @@ _CONCEPTS = {       # what a word in the sentence asks for -> how it is said
               r"|runs out|expires)|when time's up",
     "finish": r"ends? (?:the mode|it|the game mode)|(?:the )?mode (?:ends|is over)|to (?:finish|win|complete it|end)|wins|finish(?:es)? it",
     "no_clock": r"no (?:time limit|timer|clock|time)|untimed|without (?:a |any )?(?:time limit|timer|clock)|unlimited time"
-                r"|until (?:the |my |i |you )?(?:ball )?drains?(?: the ball)?",
+                r"|until (?:the |my |i |you )?(?:ball )?drains?(?: the ball)?"
+                r"|until (?:the |my |this )?ball (?:ends|is over|is lost|is gone)",
     "once": r"once(?: each)?|complet\w+|collect\w*|clear\w*",
     "called": r"(?:call(?:ed)?|named?|titled?)(?: it| the mode)?",
     "lamp": r"flash(?:es|ing)?|blink(?:s|ing)?|light(?:s|ed)? up|glow(?:s|ing)?|colou?r(?:ed|s)?",
@@ -386,6 +389,8 @@ class Sentence:
         start = i
         lead = [t.word for t in ts[max(0, i - 3):i]]
         every = bool(set(lead) & _EVERY)
+        if best and (set(best[0]) <= _SMALL or best[0] == ["save"] and lead[-1:] == ["ball"]):
+            best = None                                         # not a game's "With cheese" or "Left save"
         if best and any(w not in _PLACE and w not in _WEAK and not w.isdigit() and len(w) > 2 for w in best[0]) \
                 or best and best[2] == 0 and len(best[0]) > 1:
             words, fits, extra, j = best
@@ -834,6 +839,8 @@ def _check_shots(s, plan, uses, out):
         want = [m.shots[0] for m in named if m.kind == "one" and not (plan["start"].get("said") and m.part in _start_parts(s))]
         if not ordered:
             out.miss("It could not work out whether the shots go in an order.")
+        elif [x for x in w["shots"] if x not in (plan["start"].get("shots") or ())] == want:
+            w["shots"] = want                               # it put the shot that starts the mode first
         elif w["shots"] != want:
             out.miss("It could not work out the order the shots go in.")
     alls = any(r["when"]["on"] == "all" for r in plan["rules"])
@@ -852,13 +859,18 @@ _NEEDS = (("multiball", "multiball", "It could not work out when the multiball s
           ("say", "say", "It could not work out what words to show."))
 
 
+#: what a mode can't do on a game without it
+_CAN = {"multiball": "start a multiball", "save": "save the ball", "shake": "shake the cabinet",
+        "show": "play a light show", "say": "show words on the screen", "light": "light a shot"}
+
+
 def _check_asks(s, plan, out, can):
     for concept, kind, text in _NEEDS:
         have = _actions(plan, kind)
         if s.has(concept) and not have:
             if concept == "say" and re.search(r"\bshows?\b", s.low) and not s.quotes:
                 continue                                    # "the ramp shows ..." is left to the words check
-            out.miss(text)
+            out.miss(text if can is None or kind in can else "A mode on this game can't %s." % _CAN[kind])
         elif have and not s.has(concept):
             for r in plan["rules"]:
                 r["do"] = [a for a in r["do"] if a["do"] != kind]
@@ -886,11 +898,9 @@ def _check_asks(s, plan, out, can):
         out.miss("It could not work out what happens at the start.")
     if s.has("finish") and not _actions(plan, "end") and not s.has("at_end"):
         out.miss("It could not work out what ends the mode.")
-    names = {"multiball": "start a multiball", "save": "save the ball", "shake": "shake the cabinet",
-             "show": "play a light show", "say": "show words on the screen", "light": "light a shot"}
-    for r, a in _actions(plan, *names):
+    for r, a in _actions(plan, *_CAN):
         if can is not None and a["do"] not in can:
-            out.miss("A mode on this game can't %s." % names[a["do"]])
+            out.miss("A mode on this game can't %s." % _CAN[a["do"]])
 
 
 def _check_conditions(s, out):
@@ -942,7 +952,7 @@ def _check_words(s, plan, cannot, out):
         for t in color:
             t.used = True
     screen = {"screen", "display", "words", "word", "message", "text"} if texts else set()
-    machine = {"machine", "cabinet"} if _actions(plan, "shake") else set()
+    machine = {"machine", "cabinet"} if _actions(plan, "shake") or s.has("shake") else set()
     clock = {"left", "remaining", "final", "few"} if s.said("left") else set()
     add = {"more", "extra", "clock", "additional"} if s.said("add") or s.has("growing") else set()
     order = {"order", "followed", "sequence", "row"} if any(r["when"]["on"] == "order" for r in plan["rules"]) else set()

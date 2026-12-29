@@ -21,7 +21,8 @@
  *              hold its own as well (S1_PAUSE: KISS, WWE, Ghostbusters; Game of Thrones and Ghostbusters also do it
  *              by themselves, an adjustment of theirs that is On by default)
  *   colors     every RGB insert, the game's and ours, is recolored where the node bus reads what to send
- *              (pad_led_data, S1_COLOUR): the game's own LED values are never written
+ *              (pad_led_data, S1_COLOUR): the game's own LED values are never written. The project's own lamp colors
+ *              (PAD-2635) go in at the same place, for the game's lights alone
  *
  * Switch edges and events arrive on the game's threads; they are queued (one ring a producer) and run on the display
  * thread with the clock, so the rules never run on two threads at once.
@@ -353,7 +354,7 @@ const unsigned char *pad_led_data(unsigned short led)
     const struct light_entry *e;
     uint32_t rgb = 0;
     int at = -1;
-    if (!d || !r_ready || !PG.cvd || led >= LED_MAX) return d;
+    if (!d || !r_ready || (!PG.cvd && !lc_on) || led >= LED_MAX) return d;
     if (!found) { led_find(); found = 1; }
     if (!led_rgb[led]) return d;
     e = g_light((unsigned char)(led_rgb[led] - 1));
@@ -364,8 +365,14 @@ const unsigned char *pad_led_data(unsigned short led)
         rgb = rgb << 8 | c[10];
     }
     if (at < 0) return d;
+    if (PG.cvd) rgb = pr_cvd(rgb, PG.cvd);
+    else {                                       /* PAD-2635: the project's own colours; a mode's lamp keeps the mode's */
+        int id = led_rgb[led] - 1;
+        if (pr_lamp_state(id) > 0) { pr_lamp_kept(id, rgb); return d; }
+        rgb = pr_lamp_map(id, rgb);
+    }
     memcpy(copy, d, sizeof copy);
-    copy[10] = (unsigned char)(pr_cvd(rgb, PG.cvd) >> (16 - 8 * at));
+    copy[10] = (unsigned char)(rgb >> (16 - 8 * at));
     return copy;
 }
 #endif

@@ -41,3 +41,13 @@ def shot_playfield(port, own, why):
         return plain_playfield(why)
     return dict(plain_playfield(SP.why(got)), w=got["w"], h=got["h"], inserts=got["inserts"], aim=got["aim"],
                 why_lights=SP.why_lights(got))
+
+
+def lamp_playfield(port, none):
+    """PAD-2635: the lights a title's Lamp colors show on: :func:`shot_playfield`'s with ``full`` on the ones that change
+    colour. *none*: the sentence for a game whose lights have no place."""
+    out = shot_playfield(port, "", "")
+    own = (port or {}).get("rgb_lamps")                     # None = every light of the game's
+    rgb = None if own is None else {str(n) for n in own}
+    out["inserts"] = [dict(i, full=rgb is None or i["name"] in rgb) for i in out["inserts"] if not i.get("sw")]
+    return dict(out, no_lights=none)

@@ -42,6 +42,7 @@ from ...core.extract_feed import NO_FEED
 from ...core.executor import CommandError, create_executor, run_code
 from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.project_carrier import NAME as CARRIED
 from ...core.elevated_flash import flash_image_with_privileges
 from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
@@ -159,6 +160,15 @@ class ExtractPipeline(BasePipeline):
     Phase 2: Extract emmc.img P2 -> staging, rdump asset subtree to output.
     Phase 3: Generate baseline checksums + done.
     """
+
+    PLAN_KIND = "cgc-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Reading the card image", 60),
+        ("Reading the game", 60),
+        ("Decoding the game data", 120),
+        ("Taking checksums", 15),
+    )
 
     def __init__(self, img_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -929,6 +939,15 @@ class WritePipeline(BasePipeline):
     is the user asking for it, ``False`` always builds from the original.
     *update_from* is a build to copy to the output first and update there.
     """
+
+    PLAN_KIND = "cgc-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Opening the card image", 30),
+        ("Putting your files in", 30),
+        ("Writing the image", 120),
+    )
 
     #: the original's game partition, while a mapped edit is under way
     _card_reader = None
@@ -2677,6 +2696,15 @@ class DirectExtractPipeline(ExtractPipeline):
     """PAD-2504: Extract from the card in the reader.  The card is only read,
     and only the game's own folder of it (some 300 to 600 MB)."""
 
+    PLAN_KIND = "cgc-sd-extract"
+    PLAN_PHASES = (
+        ("Checking the card", 2),
+        ("Finding the game", 10),
+        ("Copying the files", 120),
+        ("Decoding the game data", 120),
+        ("Taking checksums", 15),
+    )
+
     def __init__(self, device_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  partition_override=None, decode_dmd=False, **_kwargs):
@@ -2765,6 +2793,15 @@ class DirectWritePipeline(WritePipeline):
     the project has since dropped goes back to the game's own, and what is
     right already is not written again.  Everything is worked out and checked
     before the first byte is written; from there Cancel waits for the end."""
+
+    PLAN_KIND = "cgc-sd-write"
+    PLAN_PHASES = (
+        ("Checking the card", 2),
+        ("Opening the game", 30),
+        ("Putting your files in", 30),
+        ("Writing the card", 60),
+        ("Checking the card reads back right", 30),
+    )
 
     _EMMC_HOLES = True
 

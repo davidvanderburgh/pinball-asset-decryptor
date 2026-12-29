@@ -43,6 +43,8 @@ from .stern import score_feed as _SF
 CFG_NAME = "scorefeed.cfg"
 ONLINE_NAME = "onlinecoop.json"                         # PAD-2137
 LIGHTS_NAME = "roomlights.json"                         # PAD-2529
+#: how the mode boards' lines of scorefeed.cfg start
+BOARD_WORDS = ("board ", "weekly ", "weekmode ")
 #: how the room lights' lines of scorefeed.cfg start
 LIGHT_WORDS = ("light ", "look ", "jackpot ")
 
@@ -55,6 +57,15 @@ class ModeFolderFeed:
         self._cm = cm
         self._version = version
         self.sees_tilt = lambda port: True              # PAD-2529: whether the runtime can tell this title's tilt
+
+    def knows_weeks(self, label):
+        """PAD-2629: whether *label*'s machine can have a challenge of the week. A title with no port yet is taken to."""
+        try:
+            port = self._cm().load_port(label) or {}
+        except Exception:                                   # noqa: BLE001 - no port to read
+            return True
+        # parity: pinHeck's board has no network, and Alice's rules engine sends nothing over it
+        return port.get("engine") not in ("pinheck", "padrules")
 
     def cfg_path(self, label):
         """Where *label*'s ``scorefeed.cfg`` is kept (its mode folder; not made by asking)."""
@@ -222,7 +233,7 @@ class ModeFolderFeed:
 
     def board_lines(self, label):
         s = self.boards_load(label)
-        return _MB.cfg_lines(s, self.boards_modes(label)) if s["boards"] else []
+        return _MB.cfg_lines(s, self.boards_modes(label), self.knows_weeks(label)) if s["boards"] else []
 
     # ---- PAD-2529: room lights --------------------------------------------------------------------------------
     def lights_path(self, label):
@@ -271,6 +282,21 @@ class ModeFolderFeed:
             return []
         port = self._cm().load_port(label) or {}
         return _JS.lines(_JS.pick(port.get("sounds"))) + _RL.cfg_lines(rec, self.light_moments(label))
+
+    def room_into(self, label, folder):
+        """PAD-2616: *folder* is the copy of *label*'s modes an emulator run plays from: which sounds say a jackpot, for the
+        app's drawn room, when its ``scorefeed.cfg`` does not say already. The title's own folder never gets them so."""
+        path = os.path.join(folder, CFG_NAME)
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except FileNotFoundError:
+            text = ""
+        lines = _JS.lines(_JS.pick((self._cm().load_port(label) or {}).get("sounds")))
+        if not lines or any(ln.startswith("jackpot ") for ln in text.splitlines()):
+            return
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text + ("\n" if text and not text.endswith("\n") else "") + "".join(ln + "\n" for ln in lines))
 
     def cfg_text(self, label, on, url, live, initials=False):
         """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``initials``, ``off``
@@ -331,7 +357,7 @@ class ModeFolderFeed:
 
 
 def refresh_boards(module, label):
-    """PAD-2293: the ``board`` lines of *label*'s ``scorefeed.cfg`` again, for the check every build makes first: a mode
+    """PAD-2293: the mode boards' lines of *label*'s ``scorefeed.cfg`` again, for the check every build makes first: a mode
     changed since it joined its board has other rules. PAD-2529: the room lights' lines too, which name the sounds of
     the version they were written for. *module* is the maker's ``custom_modes`` globals."""
     from types import SimpleNamespace
@@ -343,12 +369,30 @@ def refresh_boards(module, label):
         return
     with open(path, encoding="utf-8", errors="replace") as fh:
         was = fh.read()
-    words = (("board ",) if boards else ()) + (LIGHT_WORDS if lights else ())
+    words = (BOARD_WORDS if boards else ()) + (LIGHT_WORDS if lights else ())
     new = "".join(ln for ln in was.splitlines(True) if not ln.startswith(words)) + "".join(
         ln + "\n" for ln in (f.board_lines(label) if boards else []) + (f.light_lines(label) if lights else []))
     if new != was:
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new)
+
+
+#: PAD-2633: the live events every maker but Stern sends, in Stern's names and the order a game sends them
+LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "mode_start", "mode_end", "ball_end", "game_end")
+_CARD_MODES = {"mode_start": "one of the modes you added started: mode is its name", "mode_end": "it ended",
+               "mode": "mode_start and mode_end only: the mode's name",
+               "kind": 'mode_start and mode_end only: always "card", a mode you added'}
+
+
+def live_events_text():
+    """Those events with Stern's words for each. Only the modes PAD put in the game are told, not the game's own."""
+    return tuple((n, _CARD_MODES.get(n, w)) for n, w in _SF.LIVE_EVENTS if n in LIVE_EVENTS)
+
+
+def live_fields():
+    """The fields of a live event, as :func:`contract` takes them."""
+    return tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else _CARD_MODES.get(n, w))
+                 for n, t, w in _SF.LIVE_FIELDS)
 
 
 def contract(url, sample, fields, live_sample, live_fields, live_events_text, live_answer):

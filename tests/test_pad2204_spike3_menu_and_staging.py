@@ -1,8 +1,8 @@
 """PAD-2204: two things the Editions and Music Mode walk on WD Remastered LE 0.95 found the app's own code getting wrong.
 
 - The Service menu tab's Machine Settings list left out the pages a Spike 3 game fills as it runs (Device Enables,
-  Coil Settings, Audio Content): the program's table gives them no rows, yet the machine lists them. The rig's
-  Machine Settings screen on 0.95 lists nine pages; Wireless Audio Devices, empty too, is not one of them.
+  Coil Settings): the program's table gives them no rows, yet the machine lists them. Each of their rows names its
+  page itself (PAD-2627). Audio Content and Wireless Audio Devices have no row at all, and the machine leaves them out.
 - Try it staged the grown game program without its execute bit on a Linux disk.
 """
 import os
@@ -17,8 +17,9 @@ from pinball_decryptor.plugins.stern import spike3_modes as S3M
 NAMES = {8: "Machine Operation", 9: "Device Enables", 10: "Coil Settings", 11: "LCD/Lamp", 12: "Audio Settings",
          13: "Audio Content", 14: "Audio Configuration", 15: "Wireless Audio Devices", 16: "Attract Mode",
          17: "Test Menu Settings"}
-#: WD Remastered LE 0.95's Machine Settings screen on the rig (edmusproof's frames)
-SCREEN = ["Machine Operation", "Device Enables", "Coil Settings", "LCD/Lamp", "Audio Settings", "Audio Content",
+#: WD Remastered LE 0.95's Machine Settings screen on the rig (PAD-2627; a card with a Music Mode row of PAD's own has
+#: Audio Content too)
+SCREEN = ["Machine Operation", "Device Enables", "Coil Settings", "LCD/Lamp", "Audio Settings",
           "Audio Configuration", "Attract Mode", "Test Menu Settings"]
 
 
@@ -27,15 +28,13 @@ def _table(cats):
 
 
 def test_spike3_lists_the_pages_the_game_fills():
-    t = SimpleNamespace(wide=True, elem=0)
-    got = SM._machine_pages(t, _table([8, 11, 12, 14, 16, 17]), NAMES)
+    got = SM._machine_pages(_table([8, 11, 12, 14, 16, 17]), {5: [1], 9: [2, 3], 10: [4], 12: [6]})
     assert [NAMES[c] for c in got] == SCREEN
 
 
 def test_spike2_still_lists_pages_by_their_rows():
-    t = SimpleNamespace(wide=False, elem=0)
-    assert SM._machine_pages(t, _table([8, 11, 13, 16, 17]), NAMES) == [8, 11, 13, 16, 17]
-    assert SM._machine_pages(t, _table([8, 11]), None) == [8, 11]
+    assert SM._machine_pages(_table([8, 11, 13, 16, 17]), {}) == [8, 11, 13, 16, 17]
+    assert SM._machine_pages(_table([8, 11]), {}) == [8, 11]
 
 
 def test_wd_095_program_lists_what_the_machine_shows():

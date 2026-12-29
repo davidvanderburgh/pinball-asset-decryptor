@@ -30,6 +30,7 @@ int main(int argc, char **argv)
     printf("used %d on %d modes %d\n", used, ps_on, ps_nmodes);
     char line[1024], a[512];
     long v;
+    int m;
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\r\n")] = 0;
         if (sscanf(line, "key %511s", a) == 1) {
@@ -41,6 +42,16 @@ int main(int argc, char **argv)
         } else if (sscanf(line, "sample %511s %ld", a, &v) == 2) {
             ps_note_sample(key_of(a), (void *)(uintptr_t)v, (void *)(uintptr_t)(v + 1000));
             printf("ok\n");
+        } else if (sscanf(line, "plays %ld %511s %d", &v, a, &m) == 3) {      /* PAD-2639: voice, key, music mode */
+            ps_played((void *)(uintptr_t)v, ps_pick(key_of(a), m), m);
+            printf("ok\n");
+        } else if (sscanf(line, "own %ld", &v) == 1) {
+            ps_played((void *)(uintptr_t)v, -1, 1);
+            printf("ok\n");
+        } else if (sscanf(line, "on %ld", &v) == 1) {
+            m = 0;
+            const char *f = ps_playing((void *)(uintptr_t)v, &m);
+            printf("%s %d\n", f ? f : "-", m);
         } else if (sscanf(line, "of %ld", &v) == 1) {
             void *smp = NULL;
             int k = ps_key_of_data((void *)(uintptr_t)v, &smp);

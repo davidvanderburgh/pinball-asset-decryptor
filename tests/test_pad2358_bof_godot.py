@@ -343,7 +343,7 @@ def test_speaker_lamps_kept_as_variables_are_found(story):
 def test_a_show_goes_with_the_games_song_and_gives_the_lights_back(story):
     assert _line(story, "show on") == "[2, 990] 1020ff / [2, 990] 1020ff, our song true"
     assert _line(story, "show off") == "[2] ff0000 / [2] ff0000"
-    assert 'light show "Night" on: its song started (main_theme)' in story[2]
+    assert 'light show "Night" on: its song started (main_theme as song.wav)' in story[2]
     assert "another song began" in story[2]
 
 

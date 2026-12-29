@@ -276,8 +276,8 @@ def runtime_files(port):
     if game in LEFT_OUT:
         raise Refused(LEFT_OUT[game])
     if game == EARLY:
-        return rules().CORE_H, os.path.join(HERE, "padvm_s1early.c")
-    return (rules().CORE_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "s1_page.h"),
+        return rules().CORE_H, rules().LAMP_MAP_H, os.path.join(HERE, "padvm_s1early.c")
+    return (rules().CORE_H, rules().LAMP_MAP_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "s1_page.h"),
             os.path.join(HERE, "s1_captions.h"), os.path.join(HERE, "padvm_s1.c"), rules().PAGE_H)
 
 

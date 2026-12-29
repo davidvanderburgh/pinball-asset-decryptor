@@ -16,6 +16,7 @@ import zipfile
 
 from ...core.checksums import modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size
 from .aaiw import KEPT
 
@@ -139,6 +140,15 @@ def write_zip(out, changed, script, library=None, tick=None):
 
 class AliceWritePipeline(BasePipeline):
     """Changed assets and custom modes -> an update zip for the machine's USB updater."""
+
+    PLAN_KIND = "dp-alice-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 60),
+        ("Finishing", 2),
+    )
 
     def __init__(self, original, assets_dir, output_zip, log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)

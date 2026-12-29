@@ -426,8 +426,8 @@ def _sheet(frames):
 
 
 def sprite_sheets(project, cfg, log=None, budget_px=SPRITE_BUDGET_PX):
-    """``(pictures, anims)``: each fighter's own animations as sheets for the set (``[(name, PIL)]``) and the
-    ``anim`` lines of battle.cfg (:func:`.split_battle.cfg_text`). A file that does not read is left out (the fight
+    """``(pictures, anims, ally anims)``: each fighter's (and ally's) own animations as sheets for the set
+    (``[(name, PIL)]``) and the ``anim`` / ``aanim`` lines of battle.cfg (:func:`.split_battle.cfg_text`). A file that does not read is left out (the fight
     screen then moves the fighter's portrait), and said in *log*. All the frames together are shrunk to at most
     *budget_px* pixels."""
     say = log or (lambda _m: None)
@@ -445,20 +445,34 @@ def sprite_sheets(project, cfg, log=None, budget_px=SPRITE_BUDGET_PX):
                     say("Split Flipper Battle: %s's %s animation (%s) was left out: %s"
                         % (f.get("name"), state, os.path.basename(src), e))
                     continue
-                got.append((k, i, state, frames, fps))
-    total = sum(len(fr) * fr[0].size[0] * fr[0].size[1] for _k, _i, _s, fr, _f in got)
+                got.append((k, i, state, frames, fps, None))
+    if cfg.get("allies_on"):                                # round 22: the allies' own pictures, the same way
+        for k, side in enumerate(cfg.get("allies") or ()):
+            for i, a in enumerate(side):
+                for key, state in SB.ALLY_STATES:
+                    src = SB.asset_path(project, a.get(key, ""))
+                    if not src:
+                        continue
+                    try:
+                        frames, fps = sprite_frames(src, 0, a.get("flip", False))
+                    except Exception as e:                  # noqa: BLE001 - one bad file: that picture left out
+                        say("Split Flipper Battle: the ally %s's picture (%s) was left out: %s"
+                            % (a.get("name"), os.path.basename(src), e))
+                        continue
+                    got.append((k, i, state, frames, fps, SB.ally_sprite_name(k, i, state)))
+    total = sum(len(fr) * fr[0].size[0] * fr[0].size[1] for _k, _i, _s, fr, _f, _n in got)
     shrink = (budget_px / total) ** 0.5 if total > budget_px else 1.0
-    pics, anims = [], []
-    for k, i, state, frames, fps in got:
+    pics, anims, ally_anims = [], [], []
+    for k, i, state, frames, fps, ally in got:
         if shrink < 1.0:
             fw, fh = frames[0].size
             frames = _fit(frames, (max(8, int(fw * shrink)), max(8, int(fh * shrink))))
         sheet, cols, frames = _sheet(frames)
-        name = SB.sprite_picture_name(k, i, state)
+        name = ally or SB.sprite_picture_name(k, i, state)
         pics.append((name, sheet))
         fw, fh = frames[0].size
-        anims.append((k, i, state, name, fw, fh, cols, len(frames), fps, state == "idle"))
-    return pics, anims
+        (ally_anims if ally else anims).append((k, i, state, name, fw, fh, cols, len(frames), fps, state == "idle"))
+    return pics, anims, ally_anims
 
 
 #: PAD-2200: the loading picture's size, the whole screen
@@ -957,11 +971,13 @@ def refresh(project, log=None):
                  for st in SB.SPRITE_STATES]
     pics_src.append(SB.asset_path(project, cfg.get("loading", "")))        # PAD-2200
     pics_src.append(SB.asset_path(project, cfg.get("building", "")))       # round 17
-    pics_src += [SB.asset_path(project, a.get("picture", "")) for side in cfg.get("allies") or () for a in side]
+    pics_src += [SB.asset_path(project, a.get(k, "")) for side in cfg.get("allies") or () for a in side
+                 for k in ("picture", "stand", "special")]
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 7,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 8,
+                 "ally_flip": [bool(a.get("flip")) for side in cfg.get("allies") or () for a in side],
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
                  "sounds": [[cue, _stamp(s)] for _k, _i, _w, cue, s in sounds],
@@ -990,14 +1006,14 @@ def refresh(project, log=None):
     cap = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM              # the runtime loads no set over 96 MB: no pictures at all
     budget, first_px = SPRITE_BUDGET_PX, 0
     for attempt in range(6):                                # the animations shrink until the whole set fits
-        sheets, anims = sprite_sheets(project, cfg, say if attempt == 0 else None, budget)
-        if anims:                                           # the cfg with the sheets' frame sizes
+        sheets, anims, ally_anims = sprite_sheets(project, cfg, say if attempt == 0 else None, budget)
+        if sheets:                                          # the cfg with the sheets' frame sizes
             text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
-                               gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
+                               gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims, ally_anims=ally_anims,
                                intros=[(k, i) for k, i, _c, _s in intros])
         gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts + small_fonts if f], premultiplied=True, fonts_first=True)
         size = os.path.getsize(gfx)
-        frame_px = sum(a[4] * a[5] * a[7] for a in anims)
+        frame_px = sum(a[4] * a[5] * a[7] for a in anims + ally_anims)
         first_px = first_px or frame_px
         sheet_bytes = sum(im.size[0] * im.size[1] * 4 for _n, im in sheets)
         if size <= cap or not sheet_bytes:
@@ -1005,7 +1021,7 @@ def refresh(project, log=None):
         keep = max(0.02, (sheet_bytes - (size - cap)) / sheet_bytes) * 0.97
         budget = max(1, int(frame_px * keep))
     if first_px and frame_px < first_px:
-        say("Split Flipper Battle: the fighters' animations were stored at %d%% of their size so all the pictures "
+        say("Split Flipper Battle: the fighters' and allies' animations were stored at %d%% of their size so all the pictures "
             "fit in the %d MB the machine loads." % (max(1, round(100 * (frame_px / first_px) ** 0.5)),
                                                     CP.DRAWN_SET_MAX >> 20))
     if size > cap:
@@ -1028,7 +1044,7 @@ def refresh(project, log=None):
     calls.update(more)
     if lines:
         text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
-                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
+                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims, ally_anims=ally_anims,
                            intros=[(k, i) for k, i, _c, _s in intros],
                            sounds=[ln for ln in lines if ln[2] != "ally"],
                            ally_sounds=[(k, i, cue) for k, i, w, cue in lines if w == "ally"])

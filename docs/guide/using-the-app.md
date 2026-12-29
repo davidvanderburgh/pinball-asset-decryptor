@@ -68,8 +68,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
-- **Plays and coins** (Spike 2): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
-  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access, and the latest games can be missing until the machine saves them.
+- **Plays and coins** (Stern Spike 2 and 3, Jersey Jack, Pinball Brothers, Barrels of Fun, Spooky, American Pinball and Dutch Pinball): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
+  PAD reads the counts over remote access, with each settings backup or with **Read now**. On a Stern, the latest games or coins can be missing until the machine saves them.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -406,18 +406,22 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
-### A mode from a sentence (Stern Spike 2 and Spike 3)
+### A mode from a sentence
 
 Type what a mode should do, such as "a 30 second hurry-up on the left ramp
-worth 5 million", and get a normal Blocks mode you can change by hand.
+worth 5 million", and get a normal mode you can change by hand. It works on every
+game PAD makes modes for.
 
 - **Where:** **Modes > New mode > Blocks**, then **Write it**.
+- **Games with no Blocks** (Spike 1, Chicago Gaming, Pedretti, Alice's
+  Adventures in Wonderland): **Modes > New mode**. It fills in the mode's
+  settings. These modes can't do hurry-ups, shots in order or multiballs.
 - **What to say:** what starts it, what scores, how much and for how long.
   English only.
-- **When it can't:** if the game has no such shot, or the blocks can't do a
+- **When it can't:** if the game has no such shot, or its modes can't do a
   part, it says which part and makes nothing.
-- **Check it:** read the blocks and play it with **Try it** before you put it
-  on a card.
+- **Check it:** read the mode through and play it with **Try it**, where the
+  game has it, before you put it on a machine.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs
   on this PC's processor, needs 8 GB of memory, and your words never leave
   the PC.
@@ -481,7 +485,7 @@ original has it.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
   - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
   - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
-- **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
+- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -612,6 +616,10 @@ Ctrl+Shift+Z) step through your changes: picks, clears, Replace from
 folder, a clip's conversion, length, colors or random clips. The history
 lasts until the app closes or another project opens.
 
+Audio, Images, Text, Color profile and the Modes tab's blocks have the same
+two buttons. After an undo or a redo the tab scrolls to what changed and marks
+it for a moment. A search or filter that would hide it is cleared.
+
 ## Images, Text and the other tabs
 
 ![The Replace Images tab: searching 5,809 on-card images for 'logo' with a preview of the game-logo art](../../docs/screenshots/replace-images.png)
@@ -622,6 +630,10 @@ tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
+- **Search by content (Audio):** tick it, then type what a sound is, like *explosion*, *bell* or *electric guitar*. PAD listens to the sounds the game came with, once, on your computer, and keeps what it learned in the project folder.
+- **How long it takes:** 3 minutes for the 2,534 sounds of a Godzilla card, on a PC with 16 processor threads.
+- **The sound model:** LAION CLAP, licensed Apache-2.0. PAD downloads it the first time (about 160 MB).
+- **Find sounds like this one (Audio):** right-click a sound to list the 50 nearest to it. **Clear** shows every sound again.
 - **Animations on Images:** a picture that is one frame of an animation says which one. **Play animation** shows the original beside yours. Stern, Barrels of Fun, Looney Tunes and American Pinball games have this.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
@@ -777,22 +789,47 @@ of free memory while it works. The subject finder is
 
 On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
 or both, then press **Make the draft**. PAD proposes a part of the movie for
-every clip and a part of a song for every piece of music.
+every clip, a spoken line for every callout and a part of a song for every piece
+of music. Untick **Clips** or **Callouts** to leave those out.
 
 - Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
 - The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
 - The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
 - **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
-- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs and the callouts' lines.
 - Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
 
-A whole movie takes 10 to 20 minutes, and you can close the window while it
+**Callouts from the movie's own lines**
+
+PAD listens to the movie once, cuts what is said into lines and tells the
+speakers apart by their voices. The **Callouts** list then shows, for each
+callout, a line of about the same length.
+
+- What the game says and what your movie says are side by side, and both play.
+- **Match** is Good when the line says much the same as the callout in about the same time, Fair when only the words or only the length fit, and Weak when no line fits well.
+- **Another** shows the next best line. **Find a line in the movie…** lists every line that has a word you type, or every line of one speaker. **Use this one** puts a line beside the callout.
+- While you choose, you hear the movie as it is. When you press **Use the lines I kept**, PAD takes the movie's music out from under each line and makes it as loud as its callout. A line up to a tenth too long is said a little faster to fit.
+- **Take the lines back** puts back what was in the slots before.
+- PAD understands English only. A movie with several sound tracks is heard in English, and commentary tracks are left out.
+- Callouts with no words in them, and sounds that hold several takes in one file, get no proposal.
+
+Listening to a 94-minute movie took 2 minutes 40 seconds on an 8-core desktop
+processor (Ryzen 7 9800X3D), and the 1,955 callouts of a Turtles card took
+4 minutes 15 seconds more. A slower computer, or a big movie on a slow drive, takes longer. PAD remembers what
+it heard, so a second draft does not listen again. The first
+time, it downloads a speech model (about 500 MB), a voices model (26 MB) and,
+when you use the lines, the song splitter (166 MB).
+
+**Time and privacy**
+
+A whole movie takes 10 to 20 minutes for the clips, and you can close the window while it
 works. The draft is kept with the project, so you can go on another day. HDR
 movies work too. Movies with copy protection, such as a disc you have not
 ripped, cannot be read.
 
 It all happens on your computer, on the processor, and nothing is uploaded. It
-uses the same picture model as **Search by content**, which downloads once.
+uses the same picture model as **Search by content**, which downloads once, and
+the speech model of **Auto-transcribe**.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 
@@ -828,7 +865,7 @@ Fun, American Pinball and Dutch Pinball games.
   Spike 1, Chicago Gaming and Pedretti games do not have it.
 - **Defaults** puts the app's own numbers back.
 
-### Lamp colors (Stern Spike 2)
+### Lamp colors
 
 **Lamp colors**, on the Play options tab, changes the colors of the playfield
 inserts. Each of the game's nine colors (red, orange, yellow, green, cyan, blue,
@@ -836,13 +873,20 @@ purple, magenta and white) gets the color you pick, and the game's playfield
 picture beside the list shows the result before you Write. Hover over a color to
 see every insert in it.
 
+Every game with color inserts has it. The Chicago Gaming remakes, Funhouse 2.0,
+Spooky's older games (America's Most Haunted, Rob Zombie, Domino's and The
+Jetsons) and Stern's Whoa Nellie, Can Crusher, Primus and Transformers Pin
+don't: each of their inserts has one fixed color.
+
 - A color between two of the game's is blended from your two picks, and a dim
   insert shows a dim version of its color.
 - An insert that can't show every color stays as it is. Some have one fixed
   color, and a few, like the building fire on Godzilla, have no blue light.
 - The colors in your own modes stay as you made them.
+- On Stern Spike 1, Tales of the Arabian Nights and Alice's Adventures in
+  Wonderland, the colors go on the machine together with a custom mode.
 - With **Color-blind insert colors** on the card too, the machine shows the
-  color-blind colors while COLOR BLIND is on in the service menu, and yours
+  color-blind colors while Color Blind is on in the service menu, and yours
   while it is off.
 
 ### Captions (Stern Spike 2 and 3)
@@ -908,7 +952,8 @@ countdown running. The tab's **?** explains each control.
   everything this game can have. It switches nothing on, and **Undo** brings
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
-  tournament as separate entries.
+  tournament as separate entries. A tournament always plays all three rounds,
+  so every fighter picked gets a fight.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 
@@ -960,6 +1005,14 @@ countdown running. The tab's **?** explains each control.
 - **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
 - **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
 - **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
+
+### Duel (Stern Spike 2)
+
+- **Race another machine live.** Two machines of the same game on your home network show who is ahead during the game and name the winner at the end. A Pro can play a Premium or an LE.
+- **Put it on both cards.** On the Network tab's Score feed page, tick Put Duel on the card, give the machine a name, then Write.
+- **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
+- **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
+- **If a machine drops off,** the duel ends with no winner and the other game carries on.
 
 ## Play statistics tab
 
@@ -1039,6 +1092,7 @@ card image with every change since the extract, from every session.
   ticks. Flashing erases the whole card.
 - **Test this card** (in the flash window, every maker with Flash) checks that the card holds as much as it says and how fast it
   writes, and tells you whether to use it. It erases the card, so run it on a new one before you flash.
+- **Progress bar:** one bar covers a whole Extract or Write and only moves forward. It names the step, shows **Step N of M**, and gives a time left learned from earlier runs on this PC.
 - **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
 - **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
@@ -1081,6 +1135,9 @@ card image with every change since the extract, from every session.
   It shows the games being played, today's best scores and the champions.
 - **Overlay for a stream:** in OBS, add its link as a Browser source, 1280 wide and 300 high.
   It shows the scores, the player up, the ball and the running modes on a see-through background, and nothing while nobody plays.
+- **Moments on both pages:** players swap places when the lead changes.
+  On the TV, a finished game's score flies into today's best and a new champion fills the screen for a few seconds.
+  On the stream overlay, a new champion gets a banner for six seconds.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
@@ -1093,14 +1150,18 @@ card image with every change since the extract, from every session.
   A Chicago Gaming card needs at least one of your custom modes before chat can vote.
 - **When chat votes:** a vote opens by itself every 90 seconds, or when you press **Start a vote now**.
   You can change how long a vote stays open, the time between votes and the number of choices.
+- **Watching a vote:** the page shows the time left as a ring, marks the choice in the lead, and shows the winner large when the vote ends.
+  When choices end level, PAD draws the winner at random and says so.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
-- **Challenge of the week:** a mode board can have a different mode each week, on Stern Spike 2.
+- **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.
+- **See it before you buy a light:** the Room lights page draws a room. Click a moment to see its light there.
+  **Play the game and watch the room** starts the game in the emulator, and the drawn room follows it.
 - **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
   It works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball,
   Pinball Brothers and Chicago Gaming games. The page says which moments your game can't tell.
@@ -1251,6 +1312,18 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 - **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.
 - **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
+
+## Print the apron cards
+
+**Project ▾ > Apron cards…** makes the two printed cards beside the flippers and saves them as a PDF.
+
+- **Left card:** the rules. Your custom modes are filled in, each with how to start it. Add your own lines, and untick a mode to leave it off.
+- **Right card:** free play or your price, and the scores to beat. **Fill in starting scores** reads the scores the game starts with from its card image or game file.
+- **Background:** a picture from the project, a file, one from **Make a picture…**, or a plain color.
+- **Card size:** filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure a card from your machine and type its size.
+- **Long text** is made smaller to fit. If it still does not fit, the window names what was left out.
+- **Printing:** both cards are on one Letter or A4 sheet with cut marks. Print it at 100% (actual size), then measure the ruler on the sheet: it should be 50 mm.
+- The cards are saved with the project and go into its mod pack.
 
 ## Compare two projects
 

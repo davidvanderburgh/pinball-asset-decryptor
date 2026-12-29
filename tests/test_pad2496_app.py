@@ -21,7 +21,7 @@ def MJ():
 @pytest.mark.parametrize("key,label,has", [
     ("jjp", "", PARTS), ("spooky", "rob_zombie", PARTS), ("spooky", "beetlejuice", PARTS), ("pb", "queen", PARTS),
     ("bof", "dune", PARTS), ("ap", "houdini", PARTS), ("dp", "big_lebowski", PARTS),
-    ("dp", "AAIW", ("handicap_levels", "handicap_ball_save", "awards")),      # no list on its screen
+    ("dp", "AAIW", PARTS),
     ("s1m", "GOT_LE", ("handicap_levels",)), ("cgm", "AFM", ("handicap_levels",)), ("pgm", "FH2", ("handicap_levels",))])
 def test_a_title_gets_what_its_runtime_does(key, label, has):
     if label:

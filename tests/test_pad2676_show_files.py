@@ -163,11 +163,11 @@ def test_a_title_without_backbox_lights_gets_no_steps_for_them(world):
     assert "no backbox lights" in world.said[0]
 
 
-def test_a_jjp_title_takes_32_shows(world):
-    world.fill(world.tab("A"), [dict(SPLIT, name="S%d" % i) for i in range(40)]).save_file()
-    b = world.tab("B", "gnr", "jjp")
+def test_a_jjp_title_takes_128_shows(world):
+    world.fill(world.tab("A"), [dict(SPLIT, name="S%d" % i) for i in range(ML.SHOWS_MAX)]).save_file()
+    b = world.fill(world.tab("B", "gnr", "jjp"), [SPLIT])
     b.load_file()
-    assert len(ML.load(b._project)) == ML.SHOWS_MAX and "room for 32 shows" in world.said[0]
+    assert len(ML.load(b._project)) == ML.SHOWS_MAX and "room for 128 shows" in world.said[0]
 
 
 # ---- files that are not right ------------------------------------------------------------------------------------

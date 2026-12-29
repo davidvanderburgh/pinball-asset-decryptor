@@ -44,6 +44,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.picture_search import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--sound-worker"]:             # PAD-2653: the same for sounds
+        from pinball_decryptor.core.sound_search import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     if sys.argv[1:2] == ["--cutout-worker"]:            # PAD-2462: Cut out the subject's model
         from pinball_decryptor.core.cutout import worker_main
         sys.exit(worker_main(sys.argv[2:]))

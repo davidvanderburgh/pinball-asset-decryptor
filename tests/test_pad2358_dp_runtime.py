@@ -5,6 +5,7 @@ import importlib.util
 import os
 import struct
 import sys
+import threading
 import types
 
 import pytest
@@ -406,3 +407,26 @@ def test_the_attract_tab_takes_pictures_and_clips(monkeypatch, manufacturers_by_
     assert item is None and "at most 120 seconds" in why
     MA.write(CM, label, [{"kind": "clip", "file": "trip.cdmd", "seconds": 0, "text": ""}], every=30)
     assert CM.mk().check(CM.title_dir(label), port)[1] == []
+
+
+@pytest.mark.parametrize("weekly", [False, True])
+def test_the_games_start_starts_the_mode_boards(dp, monkeypatch, weekly):
+    """PAD-2629: this loader has its own join, and it never started them: a board joined here posted nothing."""
+    bid, up = "ab" * 8, []
+    (dp.dir / "title.cfg").write_text("game = big_lebowski\n")
+    (dp.dir / "scorefeed.cfg").write_text("off\ntitle big_lebowski-1.15\n"
+        + "board http://127.0.0.1:9/|%s|%s|%s|Shop floor|KAIJU RUSH\n" % (bid, "cd" * 32, "a" * 16)
+        + ("weekly %s|2974|2\nweekmode %s|0|%s|KAIJU RUSH\nweekmode %s|1|%s|RANSOM\n" % (
+            bid, bid, "a" * 16, bid, "b" * 16) if weekly else ""))
+    main = types.SimpleNamespace(modes=type("Queue", (list,), {"add": lambda self, m: self.append(m)})())
+    rt = types.SimpleNamespace(priority=1)
+    for name, fake in {"DpGame": lambda m: types.SimpleNamespace(main=m), "_stock": lambda g, m: None,
+                       "_make_trace": lambda m, t: None, "make_runtime": lambda *a: rt, "_hook_game": lambda m, r: None,
+                       "make_attract": lambda g, at: up.extend(at["items"])}.items():
+        monkeypatch.setattr(dp.rt, name, fake)
+    monkeypatch.setattr(dp.pm, "hook_leds", lambda g: None)
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)       # nothing is sent from here
+    dp.rt._join(main)
+    assert dp.pm._state["boards"].boards[0]["machine"] == "Shop floor"
+    assert main.modes == [rt]                               # a folder with only a board runs too
+    assert [i["week"]["id"] for i in up] == ([bid] if weekly else [])

@@ -36,6 +36,15 @@ DEFAULT_DURATION_SECONDS = 180.0
 class CapturePipeline(_WilliamsCapture):
     """Attract-mode libpinmame DMD+audio capture for DE/Sega DMD games."""
 
+    PLAN_KIND = "pinmame-capture"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Starting PinMAME", 5),
+        ("Recording the game", 180),
+        ("Making the clips", 60),
+        ("Taking checksums", 10),
+    )
+
     extract_phases = PHASES
 
     def __init__(self, input_path, output_dir,
@@ -173,6 +182,8 @@ class CapcomCapturePipeline(CapturePipeline):
     inside (:func:`.capcom.pick_romset`) and PinMAME is given the zip
     under that name (the capture stages it as ``<romset>.zip``)."""
 
+    PLAN_KIND = "capcom-capture"
+
     def _resolve(self):
         from .capcom import pick_romset
         key, info, rom_zip, _ = super()._resolve()
@@ -225,6 +236,13 @@ class CapcomSoundsPipeline(BasePipeline):
     """Capcom's Basic extract: every sound in the sound ROMs to a WAV
     (:mod:`.capcom_sound`), no PinMAME needed."""
 
+    PLAN_KIND = "capcom-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decoding the sounds", 60),
+        ("Taking checksums", 15),
+    )
+
     PHASES = CAPCOM_SOUND_PHASES
 
     def __init__(self, input_path, output_dir,
@@ -251,6 +269,16 @@ class CapcomSoundsPlusCapturePipeline(BasePipeline):
     ticked); then the whole folder is checksummed (the capture's own
     step covers only its game folder)."""
 
+    PLAN_KIND = "capcom-extract-capture"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decoding the sounds", 60),
+        ("Starting PinMAME", 5),
+        ("Recording the game", 180),
+        ("Making the clips", 60),
+        ("Taking checksums", 10),
+    )
+
     PHASES = CAPCOM_COMBINED_PHASES
 
     def __init__(self, input_path, output_dir,
@@ -270,6 +298,7 @@ class CapcomSoundsPlusCapturePipeline(BasePipeline):
 
     # run(), not _run(): the capture pipeline fires the one done_cb.
     def run(self):
+        self.begin_plan()
         try:
             line = _capcom_sounds(self, self.input_path, self.output_dir,
                                   self.game_db)
@@ -296,6 +325,7 @@ class CapcomSoundsPlusCapturePipeline(BasePipeline):
             self.input_path, self.output_dir, self._log, remap,
             self._progress, done, game_db=self.game_db,
             **self.capture_kwargs)
+        cap.plan_progress = False           # part of this run's bar
         self._inner = cap
         if self._cancelled:
             cap.cancel()
@@ -308,6 +338,8 @@ class SamCapturePipeline(CapturePipeline):
     The input is the game's ``.bin`` code update (bare, or in any zip),
     matched by checksum (:mod:`.sam`), so it needn't be named for its
     romset: it is staged as ``<romset>.zip`` for PinMAME first."""
+
+    PLAN_KIND = "sam-capture"
 
     def _resolve(self):
         from . import sam

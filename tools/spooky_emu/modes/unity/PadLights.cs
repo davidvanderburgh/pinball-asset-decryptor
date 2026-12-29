@@ -25,8 +25,9 @@ public static class LsCore {
     public class Step { public int Fx; public uint Ms, A, B, Rate, Blend; }
     public class Light { public int Lane, Side; public uint U; public string Name; }
     public class Show {
-        public string Name = "Show", Song = "";
-        public bool Loop;
+        public string Name = "Show", Song = "", File = "";
+        public bool Loop, Added;                     // PAD-2639: for a file added to the song (File, in sounds/)
+        public int Mode;                             // the music mode that file is for, 0 any
         public List<Step>[] St = { new List<Step>(), new List<Step>(), new List<Step>(), new List<Step>() };
         public bool[] Split = { false, false };      // PAD-2675: this lane's right side plays St[lane + 2]
     }
@@ -174,13 +175,17 @@ public static class LsCore {
                 }
             } else if (w == "show") {
                 cur = null;
-                if (shows.Count < 32 && f.Length >= 1 && int.TryParse(f[0], out a)) {
+                if (shows.Count < 128 && f.Length >= 1 && int.TryParse(f[0], out a)) {
                     string nm = f.Length > 1 ? rest.Substring(rest.IndexOfAny(new[] { ' ', '\t' })).TrimStart() : "Show";
                     cur = new Show { Loop = a == 1, Name = nm.Length > 31 ? nm.Substring(0, 31) : nm };
                     shows.Add(cur);
                 }
             } else if (w == "song" && cur != null) {
                 cur.Song = Key(rest);
+            } else if (w == "added" && cur != null) {
+                cur.Added = true;
+            } else if (w == "play" && cur != null && f.Length >= 2 && int.TryParse(f[0], out a)) {
+                cur.Mode = a; cur.File = rest.Substring(rest.IndexOfAny(new[] { ' ', '\t' })).TrimStart();
             } else if (w == "split" && cur != null && f.Length >= 1) {
                 int lane = Array.IndexOf(Lanes, f[0]);
                 if (lane >= 0 && lane < 2) cur.Split[lane] = true;
@@ -199,11 +204,21 @@ public static class LsCore {
         }
     }
 
-    public static int Find(List<Show> shows, string name) {
+    // file: the added file that plays in the song's place (its name in sounds/), picked in music mode `mode`; "" the
+    // game's own recording.  The file's own show, else the song's (PAD-2639)
+    public static int Find(List<Show> shows, string name, int mode, string file) {
         string k = Key(name);
         if (k.Length == 0) return -1;
-        for (int i = 0; i < shows.Count; i++) if (shows[i].Song.Length > 0 && shows[i].Song == k) return i;
-        return -1;
+        int any = -1, song = -1;
+        for (int i = 0; i < shows.Count; i++) {
+            var s = shows[i];
+            if (s.Song != k) continue;
+            if (!s.Added) { if (song < 0) song = i; continue; }
+            if (string.IsNullOrEmpty(file) || s.File != file) continue;
+            if (s.Mode == mode) return i;
+            if (s.Mode == 0 && any < 0) any = i;
+        }
+        return any >= 0 ? any : song;
     }
 
     static int LaneAt(Show s, int lane, ulong el, out uint t, out bool over) {
@@ -277,9 +292,12 @@ public static class PadLights {
         if (ours.Count == 0) on = false;
     }
 
-    static string Playing() {
+    // the game's name for the song on now (null: none), and the added file that plays in its place ("": the game's own)
+    static string Playing(out string file, out int mode) {
+        file = ""; mode = 1;
         foreach (var src in Glue.MusicSources())
-            if (src != null && src.isPlaying && src.clip != null) return src.clip.name;
+            if (src != null && src.isPlaying && src.clip != null)
+                return PadSounds.StandsFor(src, out file, out mode) ?? src.clip.name;     // PAD-2639: one of ours has its own clip
         return null;
     }
 
@@ -300,18 +318,20 @@ public static class PadLights {
         if (!resolved) Resolve();
         if (!on) return;
         float now = PadTime.Now;
-        string clip = Playing();
-        string key = clip == null ? "" : LsCore.Key(clip);
+        string file;
+        int mode;
+        string clip = Playing(out file, out mode);
+        string key = clip == null ? "" : LsCore.Key(clip) + (file == "" ? "" : "\t" + mode + "\t" + file);
         if (key.Length > 0) quietSince = -1f;
         else if (quietSince < 0) quietSince = now;
         if (key.Length > 0 && key != curKey) {           // a song started (or another took over)
             curKey = key;
-            int i = LsCore.Find(shows, clip);
+            int i = LsCore.Find(shows, clip, mode, file);
             if (cur >= 0) Stop(i < 0 ? "another song" : "its song changed");
             if (i < 0 && heard < 12) { heard++; Loader.Log("light shows: the game plays " + clip + ", a song no show has"); }
             if (i >= 0) {
                 cur = i; t0 = now; logged = 0;
-                Loader.Log("light show \"" + shows[i].Name + "\" on: its song started (" + clip + ")");
+                Loader.Log("light show \"" + shows[i].Name + "\" on: its song started (" + clip + (file == "" ? "" : " as " + file) + ")");
             }
         } else if (key.Length == 0 && curKey.Length > 0 && now - quietSince > 0.5f) {
             curKey = "";
@@ -330,7 +350,7 @@ public static class PadLights {
                 continue;
             }
             painted[k] = c;                          // set every frame: the game's own shows clear the layer
-            Glue.LampSet(lights[k].Name, PadAccess.Ours(lights[k].Name, new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255)));   // PAD-2138
+            PadAccess.Light(lights[k].Name, new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255));   // PAD-2138
             if (shown.Count < 3) shown.Add(lights[k].Name + " #" + c.ToString("x6"));
         }
         if (logged < 3 && el / 1000 >= (ulong)logged) {

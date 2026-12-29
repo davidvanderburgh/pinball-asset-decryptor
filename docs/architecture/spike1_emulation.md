@@ -364,15 +364,23 @@ problem: it is "the switches do nothing".
 
 There are two sources, in this order:
 
-1. **A curated map**, `tools/spike1_emu/switchmaps/<CARD>.json`, matched on the
-   card's filename stem. Sweep-verified, and the only source that carries
-   `_trough_coils` (the eject coils the keeper serves a ball on).
+1. **A curated map**, `tools/spike1_emu/switchmaps/<TITLE>.json`, matched on the
+   title folder on the card (`.game_name` in the extraction), so a renamed or a
+   PAD-built image (`GOT_LE-1_37-modified.iso`) gets its title's map too.
+   Sweep-verified, `_trough_coils` (the eject coil the keeper serves a ball on)
+   included.
 2. **The live registry walk**, `s1swmap.py`, started by `start.sh` alongside
    the game on any title WITHOUT a curated map. It waits for the game to
    register its switches, then walks the runtime registry in guest memory and
    writes the map. The switch window and the ball keeper both re-read the file
    while they run, so the names, the play keys and the trough start working
-   without a restart.
+   without a restart. Its `_trough_coils` is the coil the ELF's coil tables call
+   the trough's (`s1elf.extract_coil_map`).
+
+Those coil tables name the wrong trough coil on Whoa Nellie, Can Crusher and
+Primus ((9,1); the games fire (8,5)). So the keeper also learns it: armed by a
+START, with every ball home and the lane empty, the coil the game fires four
+times over is the trough's (`s1ball.Keeper._asks_for_a_ball`, PAD-2684).
 
 The **static ELF decode** (`s1elf --switches`) is deliberately NOT a source.
 Its names are right and its `(node,index)` attribution is wrong — the tables it

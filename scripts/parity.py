@@ -696,6 +696,8 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
+    ("TV and stream pages", {"Pedretti"},
+     "their games have no Score feed, and that is where the pages get the scores (PAD-2633)"),
     ("Twitch chat votes", {"Pedretti"},
      "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
     ("Twitch chat votes", {"Spike 1"},

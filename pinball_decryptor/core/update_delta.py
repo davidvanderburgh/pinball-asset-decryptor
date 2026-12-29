@@ -1,5 +1,6 @@
 """Delta updates on Windows: build the new version from the files already
-installed and download only the ones that changed (PAD-1519).
+installed and download only the ones that changed (PAD-1519).  Mac and
+Linux: core/update_delta_bundle.py, which shares this file's helpers.
 
 David: "Can we do automatic delta updates?  so instead of replacing all the
 files, we just do the new ones?  I know we have AB installs, but we need to
@@ -167,9 +168,10 @@ def pack_url(pack, repo=GITHUB_REPO):
         repo, pack["tag"], pack["name"])
 
 
-def fetch_manifest(asset, version, opener=None):
-    """Download and check the manifest *asset* (from
-    :func:`pick_manifest_asset`).  Raises DeltaUnavailable."""
+def fetch_list_bytes(asset, opener=None):
+    """Download the file list *asset* (``{"url", "sha256"}``) and check it
+    against its published SHA-256, when it names one.  Raises
+    DeltaUnavailable."""
     do_open = opener or net.urlopen
     req = urllib.request.Request(asset["url"], headers={"User-Agent": _UA})
     try:
@@ -180,9 +182,18 @@ def fetch_manifest(asset, version, opener=None):
                                "(%s: %s)" % (type(e).__name__, e))
     if len(raw) > MAX_MANIFEST_BYTES:
         raise DeltaUnavailable("the file list is too big")
-    if hashlib.sha256(raw).hexdigest() != asset["sha256"]:
+    want = asset.get("sha256")
+    if want and hashlib.sha256(raw).hexdigest() != want:
         raise DeltaUnavailable("the file list failed its integrity check")
-    return parse_manifest(raw, version)
+    return raw
+
+
+def fetch_manifest(asset, version, opener=None):
+    """Download and check the manifest *asset* (from
+    :func:`pick_manifest_asset`).  Raises DeltaUnavailable."""
+    if not asset.get("sha256"):
+        raise DeltaUnavailable("the file list has no published checksum")
+    return parse_manifest(fetch_list_bytes(asset, opener), version)
 
 
 # ----------------------------------------------------------------------
@@ -232,17 +243,17 @@ def _carry_pyc(app_dir, target, path):
             pass                    # compiled again on first import
 
 
-def plan_spans(blobs):
+def plan_spans(blobs, gap=MERGE_GAP, max_span=MAX_SPAN):
     """Group *blobs* (``(offset, clen, ...)`` of ONE pack) into the byte
-    ranges to request: neighbours closer than MERGE_GAP share a request,
-    up to MAX_SPAN each.  Returns ``[[blob, ...], ...]`` in offset order."""
+    ranges to request: neighbours closer than *gap* share a request, up to
+    *max_span* each.  Returns ``[[blob, ...], ...]`` in offset order."""
     spans = []
     for b in sorted(blobs, key=lambda b: b[0]):
         if spans:
             first, last = spans[-1][0], spans[-1][-1]
             end = last[0] + last[1]
-            if (b[0] - end <= MERGE_GAP and b[0] >= end
-                    and b[0] + b[1] - first[0] <= MAX_SPAN):
+            if (b[0] - end <= gap and b[0] >= end
+                    and b[0] + b[1] - first[0] <= max_span):
                 spans[-1].append(b)
                 continue
         spans.append([b])

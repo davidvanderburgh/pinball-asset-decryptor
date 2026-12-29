@@ -2746,8 +2746,13 @@ HELP_CONTENT = {
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
         ("Jersey Jack, Spooky, Pinball Brothers and Barrels of Fun",
-         "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
-         "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
+         "The page makes shows for these games' cabinet and backbox lights too, under each maker's own words "
+         "for them:\n\n"
+         "- **Hot rails** on Jersey Jack games.\n"
+         "- **Backboard lights** on Spooky games.\n"
+         "- **Speaker lights** on Barrels of Fun games.\n"
+         "- **Backbox lights** on Pinball Brothers games.\n\n"
+         "The shows are kept with the "
          "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
     ],
     "Write": [

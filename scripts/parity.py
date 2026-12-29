@@ -143,6 +143,13 @@ def _music_modes(mfr):
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
 
 
+def _song_shows(mfr):
+    """A light show for each song the owner added (PAD-2637 Stern, PAD-2639 the makers): the Expression lights page
+    and the music modes on one platform."""
+    from pinball_decryptor.plugins import maker_lights
+    return _music_modes(mfr) and _on(mfr, "spike2", "spike3", **dict.fromkeys(maker_lights.MAKERS, True))
+
+
 def _theme_look(mfr):
     """A theme's look over the videos and its music mode: Stern's own (Spike 2 and 3), or the mode runtime's."""
     from pinball_decryptor.plugins import mode_themes
@@ -470,6 +477,7 @@ CORE_ROWS = [
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
+    ("A light show for each song you added", _song_shows),      # PAD-2637 Stern, PAD-2639 JJP, Spooky, BoF, PB
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
     ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
@@ -780,6 +788,8 @@ CANT = [
     ("Save card as image", {"BoF", "PB"},
      "the game is on a drive built into the machine's computer, not on a card you can pull and copy"),
     ("Expression Lights", {"AP", "DP"},
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("A light show for each song you added", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Random clips", {"AP"},
      "Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a "

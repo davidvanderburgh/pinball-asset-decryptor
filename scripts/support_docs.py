@@ -289,11 +289,18 @@ def _section_bounds(text, heading):
 _ITEM = r"^- \*\*%s\*\*.*\n(?:  \S.*\n)*"
 
 
+def own_name(platform, tab):
+    """The tab's name on *platform*'s games: the maker's own words for its lights (PAD-2639)."""
+    from pinball_decryptor.plugins import maker_lights
+    key = next(p[0] for p in PLATFORMS if p[2] == platform)
+    return maker_lights.PAGE_NAMES.get(key, tab) if tab == "Expression Lights" else tab
+
+
 def fix_guide(text, facts):
     for f in facts:
         a, b = _section_bounds(text, f["heading"])
         sec = text[a:b]
-        tabs = _wrap_item("Tabs:", ", ".join(f["tabs"]))
+        tabs = _wrap_item("Tabs:", ", ".join(own_name(f["name"], t) for t in f["tabs"]))
         inside = _wrap_item("Inside the tabs:", ", ".join(f["features"])) if f["features"] else ""
         if not re.search(_ITEM % r"Tabs:", sec, re.M):
             raise KeyError("'## %s' has no **Tabs:** line" % f["heading"])

@@ -116,10 +116,11 @@ const lanesOf = (s, show) => [0, 1].filter((lane) => !s.maker || !(s.lights || [
 const sidesOf = (s, show) => [0, 1].filter((lane) => isSplit(show, lane)
   || [-1, 1].every((side) => (s.lights || []).some((l) => l.lane === lane && l.side === side)));
 const MAKER_TIP = {
-  lane: { 0: "The lights down the cabinet's sides and rails: their steps, one bar each, as wide as the step is long.",
-          1: "The lights on the backbox and topper: their steps. A lane with no steps leaves those lights to the game." },
   tryit: "Start the game in the emulator with this game's modes and these shows. Play a game and watch the cabinet's lights.",
 };
+const makerLaneTip = (s, lane) => lane
+  ? `The lights ${s.maker.where}: their steps. A lane with no steps leaves those lights to the game.`
+  : "The lights down the cabinet's sides and rails: their steps, one bar each, as wide as the step is long.";
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const secs = (ms) => {
   const s = Math.max(0, ms) / 1000;
@@ -264,7 +265,7 @@ function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
   };
   let at = 0;
   return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip({ lines: [isSplit(show, lane) ? TIP.side[isRight(lane) ? 1 : 0] : "", isTiered(show, lane) ? TIP.tierLane[lane >= BOTTOM ? 1 : 0] : "",
-    (s && s.maker ? MAKER_TIP : TIP).lane[baseOf(lane)]] })}>
+    s && s.maker ? makerLaneTip(s, baseOf(lane)) : TIP.lane[baseOf(lane)]] })}>
     ${steps.map((st, i) => {
       const left = (at / total) * 100, w = ((Number(st.ms) || 0) / total) * 100;
       at += Number(st.ms) || 0;

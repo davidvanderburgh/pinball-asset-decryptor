@@ -19,7 +19,7 @@ static long lsh_t0;
 static void *volatile lsh_voice;
 static int lsh_vstream;
 static int lsh_strm_off = -1;              /* where a SoundEffect keeps its stream (learned) */
-typedef struct { int se, show; } lsh_watch_t;
+typedef struct { int se; } lsh_watch_t;
 static lsh_watch_t lsh_w[64]; static int lsh_nw = -1;
 #define LSH_Q 32
 static struct { void *v; long t0; unsigned char stream, live; } lsh_q[LSH_Q];
@@ -69,34 +69,38 @@ static void lsh_watch(void)
     lsh_nw = 0;
     for (int i = 0; i < nses && lsh_nw < 64; i++) {
         ls_key(k, ses[i].name);
-        int s = ls_find(lsh, k);
-        if (s >= 0) { lsh_w[lsh_nw].se = i; lsh_w[lsh_nw].show = s; lsh_nw++; lg("light show \"%s\" plays with %s", lsh->S[s].name, ses[i].name); }
+        if (!ls_song(lsh, k)) continue;
+        lsh_w[lsh_nw++].se = i;
+        for (int s = 0; s < lsh->ns; s++)
+            if (!strcmp(lsh->S[s].song, k))
+                lg("light show \"%s\" plays with %s%s%s", lsh->S[s].name, ses[i].name, !lsh->S[s].added ? "" :
+                   lsh->S[s].file[0] ? ", as " : ", its own file is not on this machine", lsh->S[s].file);
     }
     for (int s = 0; s < lsh->ns; s++) {
         int seen = 0;
-        for (int w = 0; w < lsh_nw; w++) seen |= lsh_w[w].show == s;
+        for (int w = 0; w < lsh_nw; w++) { ls_key(k, ses[lsh_w[w].se].name); seen |= !strcmp(lsh->S[s].song, k); }
         if (!seen && lsh->S[s].song[0]) lg("light show \"%s\": the game has no sound %s; it never plays", lsh->S[s].name, lsh->S[s].song);
     }
 }
 
-/* the show of a voice the game started, -1: none (*retry: a stream not found in its se_ yet) */
+/* the se_ of a voice the game started, by its place in lsh_w, -1: none of the shows' songs (*retry: a stream not found in its se_ yet) */
 static int lsh_match(void *v, int stream, int *retry)
 {
     *retry = 0;
     if (!stream) {
         void *smp = sga.get_sample && se_sample_off > 0 ? sga.get_sample(v) : NULL;
         for (int w = 0; smp && w < lsh_nw; w++)
-            if (*(void **)(ses[lsh_w[w].se].addr + (uintptr_t)se_sample_off) == smp) return lsh_w[w].show;
+            if (*(void **)(ses[lsh_w[w].se].addr + (uintptr_t)se_sample_off) == smp) return w;
         return -1;
     }
     for (int w = 0; w < lsh_nw; w++) {
         const se_obj_t *e = &ses[lsh_w[w].se];
-        if (lsh_strm_off >= 0) { if (*(void **)(e->addr + (uintptr_t)lsh_strm_off) == v) return lsh_w[w].show; continue; }
+        if (lsh_strm_off >= 0) { if (*(void **)(e->addr + (uintptr_t)lsh_strm_off) == v) return w; continue; }
         for (size_t o = 0; o + 8 <= e->size; o += 8)
             if (*(void **)(e->addr + o) == v) {
                 lsh_strm_off = (int)o;
                 lg("light shows: a SoundEffect keeps its stream at +%#x", (unsigned)o);
-                return lsh_w[w].show;
+                return w;
             }
     }
     *retry = 1;
@@ -129,13 +133,16 @@ static void lsh_frame(void)
         pthread_mutex_lock(&lsh_mu);
         for (int i = 0; i < LSH_Q; i++) {
             if (!lsh_q[i].live) continue;
-            int retry, s = lsh_match(lsh_q[i].v, lsh_q[i].stream, &retry);
+            int retry, m = 1, w = lsh_match(lsh_q[i].v, lsh_q[i].stream, &retry);
+            const char *file = w >= 0 ? ps_playing(lsh_q[i].v, &m) : NULL;      /* PAD-2639: an added song in its place */
+            int s = w >= 0 ? ls_find(lsh, ses[lsh_w[w].se].name, m, file) : -1;
             if (s >= 0) {
                 if (lsh_cur >= 0) lsh_stop("another song");
                 lsh_cur = s; lsh_voice = lsh_q[i].v; lsh_vstream = lsh_q[i].stream; lsh_t0 = lsh_q[i].t0; lsh_painted = 0;
-                lg("light show \"%s\" on: its song started (%s)", lsh->S[s].name, lsh_q[i].stream ? "a stream" : sg_name(lsh_voice, 0));
+                lg("light show \"%s\" on: its song started (%s%s%s)", lsh->S[s].name, lsh_q[i].stream ? "a stream" : sg_name(lsh_voice, 0),
+                   file ? " as " : "", file ? file : "");
                 lsh_resolve();
-            }
+            } else if (w >= 0 && lsh_cur >= 0 && lsh_q[i].v == lsh_voice) lsh_stop("its song plays again as a file no show has");
             if (s >= 0 || !retry || t - lsh_q[i].t0 > 3000) lsh_q[i].live = 0;
         }
         pthread_mutex_unlock(&lsh_mu);

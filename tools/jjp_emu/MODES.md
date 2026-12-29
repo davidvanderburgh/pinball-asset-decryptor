@@ -2252,7 +2252,7 @@ lines start with `weekly challenge:`.
 
 ## Light shows (PAD-2139)
 
-`lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,
+`lights.show` in a title's folder (the Hot rails page writes it; the page is Backboard lights on Spooky, Speaker lights on Barrels of Fun and Backbox lights on Pinball Brothers) holds shows for the cabinet lights: rails,
 cabinet sides, back panel and topper. Each show belongs to one of the game's songs (`se_BG_Main` is the song
 `bg_main`). While the game plays that song, the runtime paints the show's lights over the game's own, at 50 frames a
 second, with Stern's patterns (`lightshow.h`, copied from Stern's cabinet code). When the song stops or the show
@@ -2263,6 +2263,17 @@ The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) a
 (`tools/padvm/pb_lights.h`), and on Barrels of Fun (`godot/lightshow.gd`, PAD-2358): the lights in the speaker panel, and
 on Dune the topper's too. On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles, Houdini, The Big
 Lebowski) the tab says so.
+
+A show can be for a song the owner added (a music mode's file, or a file played in turn, PAD-2639). Its `song` is the
+game's song the file plays in place of, and two more lines follow it:
+
+    added <version> <the owner's file name>    `2` is Music Mode 2's file, `t3` the third file in turn, `m2t3` both
+    play  <m> <file>                           plays with this file of `sounds/` in music mode m (0: in any)
+
+The app works out the `play` lines from the `# added` notes the Write leaves in `sounds.cfg`, when it saves the shows
+and again at the Write. While an added file plays, the runtime takes its show for this music mode, else its show for
+any mode, else the song's own show. A show with `added` and no `play` never plays: its file is not on the machine.
+A folder holds up to 128 shows.
 
 ## Random clips (PAD-2135)
 
@@ -2330,6 +2341,7 @@ ignored, as `clips.cfg` is. The lines:
     agap    <s>                         at most one flipper sound every <s> seconds
     jpool   songs <key> <key> ...       the game sounds the person marked as songs
     jsong   songs <weight> <file>       a song: weight 3 Common, 2 Normal, 1 Rare; none of the last five again
+    # added <version> <key> <file> <owner's file name>    a note for the app's light shows; the runtimes skip it
 
 The levels are baked into the files; the LOUDNESS rows move a whole music mode up or down on the machine. Off
 Stern the jukebox has no song modes to ride, so the person marks the game sounds it plays in place of (the row menu's

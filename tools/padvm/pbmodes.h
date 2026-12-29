@@ -598,6 +598,7 @@ static void pbs_cfg(const char *v);
 static void pbs_tick(int in_game);
 static void pbs_mus_loaded(void *m, const char *file);
 static void *pbs_mus_play(void *m);
+static const char *pbs_mus_file(int *m);
 static void ps_load(void);
 
 static uint8_t *pm_near_page(uintptr_t lo, uintptr_t hi, long pg);

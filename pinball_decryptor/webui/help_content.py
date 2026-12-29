@@ -2016,7 +2016,8 @@ HELP_CONTENT = {
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
-            "**Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and "
+            "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
+            "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "and Pedretti machines can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",

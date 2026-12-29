@@ -1089,6 +1089,8 @@ card image with every change since the extract, from every session.
   A Chicago Gaming card needs at least one of your custom modes before chat can vote.
 - **When chat votes:** a vote opens by itself every 90 seconds, or when you press **Start a vote now**.
   You can change how long a vote stays open, the time between votes and the number of choices.
+- **Watching a vote:** the page shows the time left as a ring, marks the choice in the lead, and shows the winner large when the vote ends.
+  When choices end level, PAD draws the winner at random and says so.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.

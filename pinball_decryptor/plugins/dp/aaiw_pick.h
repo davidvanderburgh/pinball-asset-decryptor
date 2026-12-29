@@ -66,20 +66,20 @@ static void ap_tick(uint32_t now, int lane, int play, int up, int left, int righ
     }
 }
 
-/* What the panel shows, heading, name and how to pick; 0 nothing. */
-static int ap_panel(char *title, size_t nt, char *name, size_t nn, char *hint, size_t nh)
+/* What the panel shows: the name, big, then whose it is and what it does, then how to pick; 0 nothing. */
+static int ap_panel(char *name, size_t nn, char *line, size_t nl, char *hint, size_t nh)
 {
-    const char *who;
+    int c;
     *hint = 0;
     if (AP.up) {
-        who = cr[AP.rows[AP.at]].name;
-        cr_title(title, nt, AP.up, AP.rows[AP.at]);
-        snprintf(name, nn, AP.n > 1 ? "<  %s  >" : "%s", who);
+        c = AP.rows[AP.at];
+        snprintf(name, nn, AP.n > 1 ? "<  %s  >" : "%s", cr[c].name);
+        cr_title(line, nl, AP.up, c);
         snprintf(hint, nh, "Press both flippers to pick");
         return 1;
     }
-    if (!AP.took || cr_pick[AP.took] < 0) return 0;
-    cr_title(title, nt, AP.took, cr_pick[AP.took]);
-    snprintf(name, nn, "%s", cr[cr_pick[AP.took]].name);
+    if (!AP.took || (c = cr_pick[AP.took]) < 0) return 0;
+    snprintf(name, nn, "%s", cr[c].name);
+    cr_title(line, nl, AP.took, c);
     return 1;
 }

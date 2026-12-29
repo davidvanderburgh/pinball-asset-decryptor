@@ -311,17 +311,19 @@ def good_steps(steps):
     return out
 
 
-def serve(game, first, lines, idle, answer, say=lambda text: None):
-    """The first read, then a read a line until *lines* (a queue; None = closed), *idle* seconds or the run's end."""
-    walker, rc, job = Walker(game, say), 1, first
+def serve(game, first, lines, idle, answer, say=lambda text: None, walker=Walker, check=good_steps):
+    """The first read, then a read a line until *lines* (a queue; None = closed), *idle* seconds or the run's end.
+    *walker* and *check*: how the menu is walked and what a request may ask (Spike 3 has its own, s3menuwalk.py)."""
+    walker, rc, job = walker(game, say), 1, first
     try:
         while True:
             t = time.monotonic()
             try:
-                why = walker.read(job["png"], good_steps(job["steps"]))
+                why = walker.read(job["png"], check(job["steps"]))
             except (ValueError, OSError) as exc:
                 why = str(exc) or type(exc).__name__
-            answer("SHOT ok" if not why else "SHOT fail " + why)
+            # "none": the game was read and does not show it, so asking again, or another game, is no use
+            answer("SHOT ok" if not why else "SHOT %s %s" % ("none" if getattr(walker, "none", False) else "fail", why))
             say("read in %.1f s%s" % (time.monotonic() - t, ": " + why if why else ""))
             if job is first and not why:
                 rc = 0
@@ -351,7 +353,8 @@ def serve(game, first, lines, idle, answer, say=lambda text: None):
         return rc
 
 
-def main(argv):
+def run(make_game, first, walker=Walker, check=good_steps):
+    """:func:`serve` on this process's stdin and stdout."""
     def answer(text):
         print(" ".join(text.split()), flush=True)
 
@@ -374,11 +377,16 @@ def main(argv):
     if idle > 0:
         threading.Thread(target=listen, daemon=True).start()
     try:
-        game = Game(os.path.join(os.environ["ROOT"], "dump"), int(os.environ.get("JOB_WPID") or 0))
+        game = make_game()
     except Gone as exc:
         answer("SHOT fail %s" % exc)
         return 1
-    return serve(game, {"png": argv[1], "steps": argv[2:]}, lines, idle, answer, say)
+    return serve(game, first, lines, idle, answer, say, walker, check)
+
+
+def main(argv):
+    return run(lambda: Game(os.path.join(os.environ["ROOT"], "dump"), int(os.environ.get("JOB_WPID") or 0)),
+               {"png": argv[1], "steps": argv[2:]})
 
 
 if __name__ == "__main__":

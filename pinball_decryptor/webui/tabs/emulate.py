@@ -3961,6 +3961,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
 
         def run():
             try:
+                self._menu_end()    # PAD-2627: the rig is this Start's now
                 # the shared card store holds the cards already decrypted
                 # (s3store.py default_store): a WSL restart detaches it
                 if sys.platform == "win32":

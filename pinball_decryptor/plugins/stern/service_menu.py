@@ -905,7 +905,8 @@ def pages(raw, rows):
              else category_names(t))
     # round 4: every Machine Settings page, in the menu's order, whether or not one of ours is on it (the menu as it
     # is, to see before adding to it), and any other page that carries one of ours after them
-    machine = _machine_pages(t, table, names)
+    filled = _category_rows(t)
+    machine = _machine_pages(table, filled)
     # round 5: a page of our own (menu_settings.own_page) is listed in its place among them, by its new name
     machine = sorted(set(machine) | {s.category for s in own if s.category in MACHINE_PAGES})
     # Simon (2026-12-02): Custom Code is listed for its sub-pages too - when anything is left on it
@@ -952,14 +953,8 @@ def pages(raw, rows):
             page += [_our_row(x, kinds) for x in placed if x.category == category]
         else:
             page += _ours_rows([x for x in own if x.category == category], shared, kinds)
-        if t.elem == 44:
-            for i in range(FEATURE_FIRST, t.count):
-                if i in listed:
-                    continue
-                if struct.unpack_from("<H", t.data, _desc(t, i) + OFF_CATEGORY)[0] == category:
-                    page.append(_game_row(t, i))
-        # the real menu's walk is measured on Spike 2 (Spike 3's emulator opens no settings page, PAD-1325)
-        page_rank = machine.index(category) if category in machine and not wide else None
+        page += [_game_row(t, i) for i in filled.get(category, ()) if i not in listed]
+        page_rank = machine.index(category) if category in machine else None
         name = names.get(category) or ((table.where(category) if hasattr(table, "where") else "") or "").split(
             " > ")[-1] or "Page %d" % category
         if category == MS.OWN_CATEGORY:
@@ -1081,22 +1076,34 @@ def category_names(t):
     return out
 
 
-#: PAD-2204: Machine Settings pages a Spike 3 game fills itself as it runs (its node boards' devices and coils, its
-#: sound content), so the program's table gives them no rows, yet the machine lists them (WD Remastered LE 0.95 on
-#: the rig: Machine Operation, Device Enables, Coil Settings, LCD/Lamp, ... Audio Content, ...; Wireless Audio
-#: Devices, empty as well, is not listed)
-RUNTIME_PAGES = ("Device Enables", "Coil Settings", "Audio Content")
+#: the category in a Spike 3 program's 64-byte row
+OFF_CATEGORY_WIDE = 0x3a
 
 
-def _machine_pages(t, table, names=None):
-    """The Machine Settings pages, in the menu's order: categories 8-17 that have rows (:data:`MACHINE_PAGES`), and
-    on Spike 3 the pages the game fills as it runs (:data:`RUNTIME_PAGES`, by their *names*)."""
-    have = {c for c, k, _i in table.records if k == MS.KIND_ADJUSTMENT}
-    if t.elem == 44:
-        for i in range(FEATURE_FIRST, t.count):
-            have.add(struct.unpack_from("<H", t.data, _desc(t, i) + OFF_CATEGORY)[0])
-    if getattr(t, "wide", False) and names:   # parity: dispatch, Spike 2 gives these pages rows of their own
-        have |= {c for c, n in names.items() if n in RUNTIME_PAGES}
+def _category_rows(t):
+    """``{category: [id, ...]}``: the rows the game puts on a page by the category each one carries, not by the table
+    of pages (its devices, coils, its own sound and attract settings). PAD-2627: on Spike 3 the game takes them out of
+    one range of ids and keeps some off by a mask (:class:`.menu_visibility.MenuVisibility64`)."""
+    ids, off = (), OFF_CATEGORY
+    if getattr(t, "wide", False):       # parity: dispatch, each era keeps the category in its own place
+        from .menu_visibility import MenuVisibility64
+        off, reading = OFF_CATEGORY_WIDE, MenuVisibility64(t)
+        got = reading.range_getter()
+        first, last = got[:2] if got is not None else (0, t.count - 1)
+        off_menu = reading.hidden_rows()
+        ids = [i for i in range(first, last + 1) if i not in off_menu]
+    elif t.elem == 44:
+        ids = range(FEATURE_FIRST, t.count)
+    out = {}
+    for i in ids:
+        out.setdefault(struct.unpack_from("<H", t.data, _desc(t, i) + off)[0], []).append(i)
+    return out
+
+
+def _machine_pages(table, filled):
+    """The Machine Settings pages, in the menu's order: categories 8-17 (:data:`MACHINE_PAGES`) that have rows, in the
+    *table* of pages or by their own category (*filled*, :func:`_category_rows`). The machine leaves out the others."""
+    have = {c for c, k, _i in table.records if k == MS.KIND_ADJUSTMENT} | set(filled)
     return sorted(c for c in have if c in MACHINE_PAGES)
 
 
@@ -1257,6 +1264,14 @@ def find_program(project, extra=()):
 #: Machine Settings lists the pages of these categories that have rows, in number order (Godzilla LE 1.16 in the
 #: emulator: 8 Machine Operation ... 11 LCD/Lamp 4th, 13 Audio Content 6th, 16 Attract Mode 8th, 17 Test Menu Settings)
 MACHINE_PAGES = range(8, 18)
+
+
+def walk_names(page, row):
+    """The names that take a Spike 3 game from attract to row *row* of *page* (``s3menuwalk.py``): the page's and the
+    row's. That walk reads the menu's own text, so it goes by name: the running game leaves out rows its program lists
+    (Location ID on Star Wars ELG), and a count of presses would land beside the row."""
+    rows = page["rows"]
+    return [page["name"], rows[int(row)]["caption"] if 0 <= int(row) < len(rows) else ""]
 
 
 def walk(rank, row, style="list", count=0):

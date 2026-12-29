@@ -200,7 +200,8 @@ def test_windows_format_script_survives_stale_disk_view():
     assert "SilentlyContinue" not in script
     # The boot/system-disk guard and the drive-letter handshake stay.
     assert "IsBoot" in script
-    assert "'LETTER=' + $part.DriveLetter" in script
+    assert "$letter = [string]$part.DriveLetter" in script
+    assert "'LETTER=' + $letter" in script
     # A partition that came up letterless still gets one assigned.
     assert "Add-PartitionAccessPath -AssignDriveLetter" in script
     assert "-DiskNumber 3" in script
@@ -237,7 +238,7 @@ def test_format_stick_windows_falls_back_to_diskpart(monkeypatch):
     handshake is honoured; the log names both the error and diskpart."""
     calls = []
 
-    def fake_ps_admin(script, timeout=300, log=None):
+    def fake_ps_admin(script, timeout=300, log=None, why=""):
         calls.append(script)
         if len(calls) == 1:
             return 1, "New-Partition : Not enough available capacity"
@@ -269,7 +270,7 @@ def test_format_stick_windows_fatal_errors_skip_diskpart(monkeypatch, fatal):
     it) and a declined UAC prompt must not immediately prompt again."""
     calls = []
 
-    def fake_ps_admin(script, timeout=300, log=None):
+    def fake_ps_admin(script, timeout=300, log=None, why=""):
         calls.append(script)
         return 1, fatal
 

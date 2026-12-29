@@ -50,6 +50,36 @@ def is_admin():
         return False
 
 
+#: Makes Windows PowerShell print UTF-8.  It prints in the console's own code
+#: page otherwise, and the umlauts of a German error reached the log broken
+#: (PAD-2694).
+PS_UTF8 = ("try { [Console]::OutputEncoding = "
+           "New-Object System.Text.UTF8Encoding $false } catch {}\n")
+
+#: What :func:`ps_runas` prints when the administrator prompt was not approved.
+UAC_DECLINED_MARK = "PAD_UAC_DECLINED"
+
+
+def ps_runas(command):
+    """PowerShell that runs *command* (a ``Start-Process ... -Verb RunAs``) and
+    ends with exit code 1 when it fails, having printed
+    :data:`UAC_DECLINED_MARK` when the administrator prompt was answered No or
+    closed unanswered (Windows closes it after about two minutes), else the
+    error itself.
+
+    PowerShell 5.1 keeps only the error's text, in Windows' own language, so
+    it is compared with what this Windows says for ERROR_CANCELLED (1223),
+    never with English words (PAD-2694)."""
+    return PS_UTF8 + (
+        "try { " + command + " -ErrorAction Stop } catch {\n"
+        "  $no = (New-Object ComponentModel.Win32Exception 1223).Message"
+        ".Trim().TrimEnd('.')\n"
+        "  if ($_.Exception.Message.Contains($no)) { '"
+        + UAC_DECLINED_MARK + "' } else { $_ | Out-String }\n"
+        "  exit 1\n"
+        "}\n")
+
+
 def _drive_visible(letter):
     """True if drive *letter* exists in THIS logon session (Windows).
 

@@ -186,7 +186,8 @@ def register_failure(prompt_error, log_text):
     own log (None when it never ran)."""
     if log_text is None:
         err = (prompt_error or "").strip()
-        if "cancel" in err.lower() or "1223" in err:
+        from ...core.admin import UAC_DECLINED_MARK
+        if UAC_DECLINED_MARK in err or "cancel" in err.lower() or "1223" in err:
             return ("the administrator prompt was declined, so the controller is not "
                     "registered. Press Register and answer Yes.")
         if err:
@@ -792,7 +793,7 @@ class VpxTab(TabService):
                 os.remove(log)
             except OSError:
                 pass
-            from ...core.admin import is_admin
+            from ...core.admin import is_admin, ps_runas
             prompt_error = ""
             if is_admin():
                 # already elevated: no prompt to show, so none is asked for
@@ -802,7 +803,7 @@ class VpxTab(TabService):
                 ps = ("Start-Process -FilePath '%s' -ArgumentList '\"%s\" register --log \"%s\"' "
                       "-Verb RunAs -Wait -WindowStyle Hidden"
                       % (exe.replace("'", "''"), script.replace("'", "''"), log.replace("'", "''")))
-                out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps],
+                out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps_runas(ps)],
                                      capture_output=True, timeout=300, creationflags=_CREATE_NO_WINDOW)
                 if out.returncode or out.stderr.strip():
                     prompt_error = (out.stderr or out.stdout or b"").decode("utf-8", "replace")

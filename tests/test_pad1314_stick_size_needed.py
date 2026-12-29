@@ -136,7 +136,7 @@ def test_a_stick_smaller_than_the_iso_is_refused_before_the_format(
                         lambda self: 2 * GB)
     formatted = []
     monkeypatch.setattr(usbstick.UsbStickPreparePipeline, "_format_stick",
-                        lambda self: formatted.append(1))
+                        lambda self, tool=None: formatted.append(1))
     done = {}
     p = usbstick.UsbStickPreparePipeline(
         str(iso), "/dev/sdz", lambda m, lvl="info": None, lambda i: None,

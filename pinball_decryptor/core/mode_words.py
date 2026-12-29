@@ -154,6 +154,8 @@ earn earns win wins winning won collect collects complete completes completing c
 finished clear clears end ends ending ended over done start starts starting started begin begins beginning
 trigger triggers triggered activate activates activated new worth. ok okay
 """.split())
+#: words too small to mean a shot by themselves
+_SMALL = {"and", "at", "for", "from", "in", "of", "on", "the", "to", "with"}
 #: words that say "not this", which no rule here can say
 _NOT = {"not", "don't", "dont", "doesn't", "doesnt", "never", "except", "unless", "without", "no", "isn't", "can't", "cannot",
         "none", "nothing", "excluding", "but not"}
@@ -386,6 +388,8 @@ class Sentence:
         start = i
         lead = [t.word for t in ts[max(0, i - 3):i]]
         every = bool(set(lead) & _EVERY)
+        if best and (set(best[0]) <= _SMALL or best[0] == ["save"] and lead[-1:] == ["ball"]):
+            best = None                                         # not a game's "With cheese" or "Left save"
         if best and any(w not in _PLACE and w not in _WEAK and not w.isdigit() and len(w) > 2 for w in best[0]) \
                 or best and best[2] == 0 and len(best[0]) > 1:
             words, fits, extra, j = best

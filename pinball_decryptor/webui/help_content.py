@@ -6666,6 +6666,18 @@ GENERAL_CONTENT = [
      "game's official card image in **Original clips from** and they are read from "
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
+    ("Print the apron cards",
+     "**Project menu > Apron cards…** makes the two printed cards beside the flippers.\n\n"
+     "- **Left card**: the rules. Your custom modes are filled in, each with how to start it. Add lines of your own, "
+     "and untick a mode to leave it off.\n"
+     "- **Right card**: free play or your price, and the scores to beat. **Fill in starting scores** reads the "
+     "scores the game starts with.\n"
+     "- **Background**: a picture from the project, a file, one from **Make a picture…**, or a plain color.\n"
+     "- **Card size**: filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure "
+     "a card from your machine and type its size.\n\n"
+     "Text that does not fit is made smaller. If it still does not fit, the window names what was left out.\n\n"
+     "**Save as PDF…** puts both cards on one sheet with cut marks. Print it at 100% (actual size), then measure the "
+     "ruler on the sheet: it should be 50 mm. The cards are saved with the project and go into its mod pack."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game: "
      "pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"

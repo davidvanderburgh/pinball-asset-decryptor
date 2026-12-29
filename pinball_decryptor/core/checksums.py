@@ -115,6 +115,8 @@ STILL_CLIPS_DIR = "Moving pictures"
 # "Clip sounds" holds the sounds taken out of the user's clips (core.clip_track, PAD-2661), put on the
 # Audio tab in place of the game's sound for each clip.
 CLIP_SOUNDS_DIR = "Clip sounds"
+# "Film lines" holds the lines "Draft from a movie" cut for the callouts (core.line_draft, PAD-2654).
+FILM_LINES_DIR = "Film lines"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
@@ -127,7 +129,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
-                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CLIP_SOUNDS_DIR, TIME_MACHINE_DIR,
+                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):

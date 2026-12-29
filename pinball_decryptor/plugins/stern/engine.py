@@ -10986,12 +10986,19 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # PAD-1909: room to turn a mode up: each file with a loudness row is built louder by its
                     # clean headroom, which the runtime takes back off at the row's default (mroom lines)
                     if _gain_rows and sound_mode_used:
+                        def _room_progress(i, n):
+                            # PAD-2678: a step of its own, named only when a file has to be measured
+                            if not i:
+                                _step("mode_room")
+                            if progress:
+                                progress(12 * n + 2 * i, 100 * n,
+                                         "Measuring music mode loudness: file %d of %d..." % (min(i + 1, n), n))
                         _own1 = _own_mode_slots(sound_mode_used, audio_edits) if 1 in _gain_rows else set()
                         _room = _mode_room_steps(
                             gr_path, img_path, params, sound_mode_used + _own_mode_entries(sound_mode_used, _own1),
                             {**(getattr(bank_plan, "wavs", None) or {}), **audio_edits},
                             _sm_gains(slot_gains, sound_mode_used, _gain_db, own=_own1), _gain_rows, _loop_idx,
-                            sound_modes_prof, np, log, assets_dir=assets_dir)
+                            sound_modes_prof, np, log, assets_dir=assets_dir, measuring=_room_progress)
                     # A grown bank the last build derived, encoded and
                     # verified from these same sounds is replayed
                     # (_GrownBankCache).  Its key is taken HERE, before the
@@ -16599,14 +16606,16 @@ def _clean_room_db(a, orig, rng, np, gain_db):
     return float(20.0 * np.log10(ceiling / peak)) if 0 < peak < ceiling else 0.0
 
 
-def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log, assets_dir=None):
+def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log, assets_dir=None,
+                     measuring=None):
     """PAD-1909: ``{host: steps}``: the room to turn up (1/3 dB steps, :func:`.music_gain.room_steps`) each music mode
     file with a loudness row (*rows* ``{mode: default dB}``) is built with: its clean headroom at the gain it is built
     at (*gains*, :func:`_sm_gains` without room) as the encoder fits it (:func:`_clean_room_db`), against the same
     loudness reference. None at all when the card's port cannot move voices (:func:`_port_moves_voices`) or loudness
     matching is off; a file that cannot be measured gets none. PAD-1939: each file's headroom is kept in the project
     (:class:`_RoomCache`, *assets_dir*), and the emulator only boots for a file measured afresh: measuring 107 files
-    took 18 minutes of every build of a Godzilla project."""
+    took 18 minutes of every build of a Godzilla project. *measuring* ``(done, count)`` is told of each file that has
+    to be measured (PAD-2678), never of one the project already has."""
     from . import music_gain as _MG
     from . import sound_modes as _SMo
     want = [u for u in used or () if _SMo.gain_mode_of(u.get("mode") or 0) in (rows or {})
@@ -16622,18 +16631,21 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
     out = {}
     cache = _RoomCache.open(assets_dir, gr_path, img_path)
     emus = []
+    t0 = time.monotonic()
 
     def emu():
         if not emus:
             emus.append(Spike2Emu(gr_path, img_path))
         return emus[0]
 
+    todo = []
     try:
         for u in want:
             host = int(u["host"])
             p = byidx.get(host)
             if p is None or host in out:
                 continue
+            out[host] = 0
             try:
                 ref = _ref_value(u.get("level_ref", u["slot"]))
                 total = gains.get(host)
@@ -16642,19 +16654,32 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
                 key = cache.key(byidx, p, ref, wavs[host], loop, total) if cache else None
                 clean = cache.get(key) if key else None
                 if clean is None:
-                    try:
-                        e = emu()
-                    except Exception as ex:
-                        log("Music mode loudness: no room to turn the modes up (%s)." % ex, "info")
-                        return {}
-                    clean = _mode_room_db(e, byidx, p, ref, wavs[host], loop, total, np)
-                    if key:
-                        cache.put(key, clean)
-                out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
+                    todo.append((u, host, p, ref, total, loop, key))
+                else:
+                    out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
             except Exception as e:
                 log("Music mode loudness: %s has no room to turn up (%s)." % (
                     os.path.basename(str(wavs[host])), e), "info")
-                out[host] = 0
+        for n, (u, host, p, ref, total, loop, key) in enumerate(todo):
+            if measuring:
+                measuring(n, len(todo))
+            try:
+                e = emu()
+            except Exception as ex:
+                log("Music mode loudness: no room to turn the modes up (%s)." % ex, "info")
+                return {}
+            try:
+                clean = _mode_room_db(e, byidx, p, ref, wavs[host], loop, total, np)
+                if key:
+                    cache.put(key, clean)
+                out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
+            except Exception as ex:
+                log("Music mode loudness: %s has no room to turn up (%s)." % (
+                    os.path.basename(str(wavs[host])), ex), "info")
+        if todo:
+            if measuring:
+                measuring(len(todo), len(todo))
+            _stage_done(log, "measuring the loudness of %d music mode file(s)" % len(todo), t0)
         if cache:
             cache.save()
     finally:
@@ -16696,7 +16721,11 @@ class _RoomCache:
     sound image), the chain encode's code and that of the measure, the record, the level reference (its record, or
     its WAV's md5), the file's md5, whether it loops, the gain it is built at, and the cutoff and headroom settings.
     The measure renders a reference for every file on the emulator, 18 minutes of every build for a Godzilla project
-    with 107 music mode files.  Only what a build used is kept."""
+    with 107 music mode files.  Only what a build used is kept.
+
+    PAD-2678: a measure kept under a carried chain fingerprint (:func:`_audio_chain_fingerprints`: an earlier release
+    whose encode gives the same) is taken too, and kept again under this one's.  Without that, 102 files were measured
+    again (9.5 minutes) in the first build after an update that changed nothing the measure is a function of."""
 
     _REV = 1
     _FILE = os.path.join(".write_cache", "mode_room.json")
@@ -16707,20 +16736,21 @@ class _RoomCache:
         if not assets_dir or os.environ.get("PAD_STERN_AUDIO_CACHE") == "0":
             return None
         try:
-            return cls(assets_dir, _audio_cache_base_key(gr_path, _image_identity(img_path),
-                                                         _audio_chain_fingerprint()))
+            fp, carried = _audio_chain_fingerprints()
+            ident = _image_identity(img_path)
+            return cls(assets_dir, *[_audio_cache_base_key(gr_path, ident, f)
+                                     for f in (fp, *((carried,) if isinstance(carried, str) else carried or ()))])
         except Exception:                               # noqa: BLE001
             return None
 
-    def __init__(self, assets_dir, base_key):
+    def __init__(self, assets_dir, base_key, *carried_base):
         import json
         self.path = os.path.join(assets_dir, self._FILE)
-        h = hashlib.md5(base_key.encode())
-        h.update(b"room%d " % self._REV)
-        h.update(_code_closure_digest(sys.modules[__name__], ("_mode_room_db",),
-                                      skip=_AUDIO_CACHE_PLUMBING).encode())
-        h.update(repr((_declick_lowpass_hz(), os.environ.get("PAD_STERN_HEADROOM"))).encode())
-        self.base = h
+        self.base_key, self.carried_base = base_key, carried_base
+        self.rest = (b"room%d " % self._REV
+                     + _code_closure_digest(sys.modules[__name__], ("_mode_room_db",),
+                                            skip=_AUDIO_CACHE_PLUMBING).encode()
+                     + repr((_declick_lowpass_hz(), os.environ.get("PAD_STERN_HEADROOM"))).encode())
         try:
             with open(_lp(self.path), "r", encoding="utf-8") as f:
                 kept = json.load(f)
@@ -16730,17 +16760,16 @@ class _RoomCache:
         self.now = {}
 
     def key(self, byidx, p, ref, wav, loop, total):
-        h = self.base.copy()
-        h.update(repr(sorted(p.items())).encode())
         q = byidx.get(ref) if isinstance(ref, int) else None
-        h.update(repr((ref if q is None else sorted(q.items()), bool(loop), float(total))).encode())
+        rest = (self.rest + repr(sorted(p.items())).encode()
+                + repr((ref if q is None else sorted(q.items()), bool(loop), float(total))).encode())
         if _wav_ref(ref):
-            h.update(_ChainBodyCache._file_md5(_wav_ref(ref)).encode())
-        h.update(_ChainBodyCache._file_md5(wav).encode())
-        return h.hexdigest()
+            rest += _ChainBodyCache._file_md5(_wav_ref(ref)).encode()
+        rest += _ChainBodyCache._file_md5(wav).encode()
+        return _carried_key(self.base_key, self.carried_base, rest)
 
     def get(self, key):
-        v = self.kept.get(key)
+        v = next((self.kept[k] for k in (key, *key.carried_all) if k in self.kept), None)
         if v is not None:
             self.now[key] = v
         return v

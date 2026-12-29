@@ -393,9 +393,62 @@ class Play:
         self.ran = {}                           # block id -> how often it ran in this play
         self.flown = {}                         # shot -> times the ball made it
         self.aimed = {}
+        self.steps = []                         # each shot in its order (:meth:`step`)
         self.score = 0
         self.secs = 0.0
         self.how = ""
+
+    def step(self, aim, how, made=None, path=None):
+        """A shot aimed at ``aim`` and what became of it: ``how`` is one of :meth:`Brain.roll`'s words or "press" (a
+        button), ``made`` the shot the ball made, ``path`` the way it rolled as [[x, y], ...] on the title's playfield
+        picture. "counted" is set once a block of the mode has run for it."""
+        self.steps.append({"aim": aim, "how": how, "made": made, "counted": False, "path": path or []})
+        return self.steps[-1]
+
+    def finisher(self):
+        """The number (from 0) of the step that finished the mode, or None."""
+        if not self.finished:
+            return None
+        for want in ("counted", "made"):
+            for i in range(len(self.steps) - 1, -1, -1):
+                if self.steps[i][want]:
+                    return i
+        return None
+
+    def stuck(self, can_finish=True):
+        """The shot a play that was not finished got no further than: ``{"shot", "why", "times"}``, or None.
+        why: "never" (made ``times`` times, and not once did it count), "missed" (aimed at ``times`` times, never made),
+        "again" (it counted before, then no more) or "last" (it counted, and the play was over)."""
+        if self.finished or self.how in ("stock", "game", "block") or not self.steps:
+            return None
+        ok = {s["made"] for s in self.steps if s["counted"]}
+        last = max((i for i, s in enumerate(self.steps) if s["counted"]), default=-1)
+        since = self.steps[last + 1:]
+        aimed = [s["aim"] for s in since]
+
+        def most(steps, key, among):
+            n = {}
+            for s in steps:
+                if s[key] in among:
+                    n[s[key]] = n.get(s[key], 0) + 1
+            return max(n.items(), key=lambda x: x[1]) if n else None
+
+        new = set(aimed) - ok                       # what it still had to do, before what it had done already
+        got = most(self.steps, "made", new)
+        if got:
+            return {"shot": got[0], "why": "never", "times": got[1]}
+        if not can_finish:
+            return None
+        got = most(since, "aim", new)
+        if got:
+            return {"shot": got[0], "why": "missed", "times": got[1]}
+        got = most(since, "made", set(aimed))
+        if got:
+            return {"shot": got[0], "why": "again", "times": got[1]}
+        if since:
+            shot, times = most(since, "aim", set(aimed))
+            return {"shot": shot, "why": "missed", "times": times}
+        return {"shot": self.steps[last]["made"], "why": "last", "times": 1}
 
     def count(self, hits):
         """Takes the counts so far; the ids that ran since the last look."""
@@ -468,6 +521,23 @@ class Report:
                         "plays": reached, "dead": len(set(ln["ids"])) - len(ran), "blocks": len(set(ln["ids"]))})
         return sorted(out, key=lambda r: {"made": 2, "partly": 1}.get(r["status"], 0))
 
+    def best(self):
+        """The number of the play to look at first: the quickest finished one, else the one in which most counted."""
+        done = [p for p in self.plays if p.finished]
+        if done:
+            return min(done, key=lambda p: (p.secs, p.n)).n
+        plays = self.counted() or self.plays
+        return max(plays, key=lambda p: (sum(s["counted"] for s in p.steps), len(p.steps), -p.n)).n if plays else 0
+
+    def game(self, n):
+        """One play with its shots, for the playfield picture, or None. Not in :meth:`state`: that goes to the page
+        again after every play, and the paths of 200 plays are megabytes."""
+        p = next((p for p in list(self.plays) if p.n == n), None)
+        if p is None:
+            return None
+        return {"n": p.n, "how": p.how, "words": ENDS[p.how], "score": p.score, "secs": p.secs,
+                "steps": [dict(s) for s in p.steps], "finisher": p.finisher(), "stuck": p.stuck(bool(self.finish))}
+
     def state(self):
         """The report as the page takes it (plain values only)."""
         counted = self.counted()
@@ -476,7 +546,7 @@ class Report:
         for p in self.plays:
             ends[p.how] = ends.get(p.how, 0) + 1
         return {"plays": len(self.plays), "wanted": self.wanted, "counted": len(counted), "finished": len(done),
-                "can_finish": bool(self.finish), "skill": self.skill,
+                "can_finish": bool(self.finish), "skill": self.skill, "best": self.best(),
                 "score": _spread([p.score for p in counted]), "secs": _spread([p.secs for p in counted]),
                 "done_secs": _spread([p.secs for p in done]),
                 "ends": [{"how": k, "words": ENDS[k], "n": ends[k]} for k in ENDS if ends.get(k)],

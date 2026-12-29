@@ -46,19 +46,26 @@ class BotMixin:
     def _bot_busy(self):
         return self._bot is not None and self._bot["state"] in ("getting", "playing", "stopping")
 
+    def _bot_shown(self, there):
+        """The job the page shows: the one that runs, whichever mode it plays, else the open mode's last one."""
+        if there is None:
+            return None
+        return self._bot if self._bot_busy() else self._bot_kept.get((there[2], there[0]))
+
     def _bot_show(self):
-        """The page's ``bot``: the job that runs, whichever mode it plays, else the open mode's last one."""
+        """The page's ``bot``: :meth:`_bot_shown` and what the open mode is."""
         page = page_of(self)
         there = page.open()
         if there is None:
             now = None
         else:
-            slug, program, project = there
-            job = self._bot if self._bot_busy() else self._bot_kept.get((project, slug))
+            slug, program, _project = there
+            job = self._bot_shown(there)
             now = {"offer": page.offered(), "open": slug, "state": "idle"}
             if job is not None:
                 now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
                                                  "note")})
+                now["drawn"] = job["field"] is not None
                 now["busy"] = job is self._bot and self._bot_busy()
                 now["changed"] = job["slug"] == slug and job["program"] != program
         if now != self.get("bot"):
@@ -96,7 +103,8 @@ class BotMixin:
         job = {"slug": slug, "name": program.get("name") or page.name(slug) or slug.upper(), "program": copy.deepcopy(program),
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
-               "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False}
+               "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False,
+               "rep": None, "field": None, "art": None, "profile": page.profile()}
         self._bot = job
         self._bot_kept[(job["project"], slug)] = job
         self._bot_show()
@@ -114,6 +122,27 @@ class BotMixin:
             self._bot_front(job)
         self._bot_show()
         return True
+
+    @rpc
+    def bot_field(self):
+        """The playfield picture the shown job's games are drawn on: ``{"art", "w", "h", "at"}``, in the pixels their paths
+        are measured in, or None when there is no picture of that shape."""
+        job = self._bot_shown(page_of(self).open())
+        field = job and job["field"]
+        if not field:
+            return None
+        if job["art"] is None:
+            job["art"] = job["page"].picture(job) or {}
+        art, (w, h) = job["art"], field["size"]
+        if not art.get("art") or not art.get("h") or abs((art["w"] / art["h"]) / (w / h) - 1) > 0.03:
+            return None
+        return {"art": art["art"], "w": w, "h": h, "at": field["at"]}
+
+    @rpc
+    def bot_game(self, n):
+        """One of the shown job's plays with every shot of it (:meth:`core.mode_bot.Report.game`), or None."""
+        job = self._bot_shown(page_of(self).open())
+        return job["rep"].game(n) if job and job["rep"] is not None else None
 
     def _bot_front(self, job):
         there = emu_windows.to_front()
@@ -208,7 +237,7 @@ class BotMixin:
             def tell(n, words):
                 self._bot_say(job, n=n, text=words) if not job["stop"] else None
 
-            self._bot_say(job, state="playing", report=rep.state())
+            self._bot_say(job, state="playing", report=rep.state(), rep=rep, field=hands.field)
             if job["watch"]:
                 self._bot_ui(lambda: self._bot_front(job))
             MR.Player(hands, brain, rep, lambda: self._bot_live(slug), slug, title,

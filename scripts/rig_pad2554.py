@@ -1,13 +1,13 @@
 """PAD-2554 emulator proof: the app's own Let a bot play it, on a rig slot.
 
     python scripts/rig_pad2554.py <out dir> --modes a,b,c [--plays 20] [--skill average] [--card <raw image>] [--ver 1.17]
-                                  [--speed 4] [--seed N] [--maser "<shot name>"]
+                                  [--speed 4] [--who PAD-n] [--seed N] [--maser "<shot name>"] [--right "<shot name>"]
                                   [--watch N] [--unwatch N]   (Watch it play ticked / unticked at play N)
 
 Serves the app from this tree on scratch settings with a scratch project holding three modes, then lets the bot play each:
 a can be finished, b needs the Maser target at a stage that never comes, c has no clock and no End block. The first press
-has to start the emulator by itself. Writes <out>/<mode>.json (what the page showed), <mode>-running.json and
-<mode>.mode.log (the game's own log of those plays). Hidden and muted. Ends by itself.
+has to start the emulator by itself. Writes <out>/<mode>.json (what the page showed), <mode>-running.json,
+<mode>.field.json and <mode>.games.json (what the games are drawn from) and <mode>.mode.log (the game's own log of those plays). Hidden and muted. Ends by itself.
 
 With --keep the emulator is started by Try it and stays up: each "<mode> <plays> <skill>" written to <out>/next is played
 (the bot then uses the run it finds), until <out>/stop is there.
@@ -28,15 +28,16 @@ R.P.RIG_HELPER = R.P.RIG_HELPER.replace(
     "    modelog) cat", "    botlog)  cat \"$ROOT/dump/modebot.log\" 2>/dev/null ;;\n    modelog) cat")
 
 P, webui_shot, rig_scratch, say, arg = R.P, R.webui_shot, R.rig_scratch, R.say, R.arg
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", "PAD-2554")
-WHO = ("PAD-2554", "a bot plays a Blocks mode")
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", arg("--who", "PAD-2554"))
+LABEL = arg("--who", "PAD-2554")         # two runs at once need two names: the same holder gets the same slot
+WHO = (LABEL, "a bot plays a Blocks mode")
 
 
 def num(v):
     return {"k": "num", "v": v}
 
 
-def programs(maser):
+def programs(maser, right="Right ramp"):
     """name -> program: the same three stages, one number apart, and a mode nothing ends."""
     def is_(v, n):
         return {"k": "cmp", "op": "=", "a": {"k": "var", "name": v}, "b": num(n)}
@@ -54,13 +55,13 @@ def programs(maser):
         return {"name": name, "seconds": 60, "vars": [{"name": "stage", "reset": "mode"}], "timers": [], "scripts": [
             {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
             shot("Left ramp", {"op": "if", "cond": is_("stage", 0), "then": [set_("stage", 1), score(1000000)]}),
-            shot("Right ramp", {"op": "if", "cond": is_("stage", 1), "then": [set_("stage", 2), score(2000000)]}),
+            shot(right, {"op": "if", "cond": is_("stage", 1), "then": [set_("stage", 2), score(2000000)]}),
             shot(maser, {"op": "if", "cond": is_("stage", last), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
 
     return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3),
             "c": {"name": "NO END", "seconds": 0, "vars": [], "timers": [], "scripts": [
                 {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
-                shot("Right ramp", score(1000))]}}
+                shot(right, score(1000))]}}
 
 
 def main():
@@ -87,7 +88,7 @@ def main():
     os.makedirs(project)
     from pinball_decryptor.plugins.stern import block_modes as BM
     slugs = {}
-    for key, prog in programs(arg("--maser", "Maser target")).items():
+    for key, prog in programs(arg("--maser", "Maser target"), arg("--right", "Right ramp")).items():
         slugs[key] = BM.new_blocks_mode(project, prog["name"], example="ramps")[0]
         BM.save(project, slugs[key], BM.normalize(prog))
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
@@ -114,7 +115,7 @@ def main():
     tmp = os.path.join(out, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_SLOT": slot,
-           "PAD_TICKET": "", "PAD_LABEL": "PAD-2554", "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+           "PAD_TICKET": "", "PAD_LABEL": LABEL, "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
 
     def modes():
@@ -145,6 +146,10 @@ def main():
                     say("watch", on, webui_shot.api(url, "modes.bot_watch", on))
             time.sleep(1)
         save(key + ".json", b)
+        # PAD-2613: the picture the games are drawn on, and each game with its paths
+        save(key + ".field.json", webui_shot.api(url, "modes.bot_field"))
+        save(key + ".games.json", [webui_shot.api(url, "modes.bot_game", p["n"])
+                                   for p in (b.get("report") or {}).get("rows") or []])
         with open(os.path.join(out, key + ".mode.log"), "w", encoding="utf-8") as f:
             f.write(rig("modelog"))
         with open(os.path.join(out, key + ".bot.log"), "w", encoding="utf-8") as f:
@@ -202,7 +207,7 @@ def main():
             say("log:", e)
         say("rig after:", rig("ps").strip() or "(nothing running)")
         proc.terminate()
-        say(R.riglock("release", slot, "PAD-2554").strip()[-120:])
+        say(R.riglock("release", slot, LABEL).strip()[-120:])
         say("DONE")
 
 

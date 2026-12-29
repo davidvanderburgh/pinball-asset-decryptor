@@ -323,7 +323,8 @@ def test_the_button_asks_when_nothing_can_say(tmp_path, fake):
     with web_app(tmp_path) as w:
         key = _own(w, f)
         w.answers[:] = ["no"]
-        assert w.call("shellx.power_turn", key, False) and not w.call("shellx.power_turn", key, False)      # one at a time
+        p = _power(w)                               # both in one turn of the loop: the first can't be answered in between
+        assert w.run(lambda: (p.press(key, False), p.press(key, False))) == (True, False)                    # one at a time
         _wait(lambda: any("PAD can't tell whether" in str(a) for a in w.asked))
         _wait(lambda: not _shown(w, key)["asking"])
         assert f.on == [True]

@@ -995,4 +995,54 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .bot-table thead th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .bot-table tbody th { font-weight: 600; white-space: nowrap; }
 .bot-table .chip { white-space: nowrap; }
+.bot-link { border: 0; background: none; padding: 0 6px 0 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+/* PAD-2613: a game the bot played, its shots as paths on the playfield picture. The rules are how a path stands once it is
+   drawn; only the shot being drawn (.now) moves. */
+.bf-game { display: flex; gap: 16px; align-items: stretch; height: 492px; }
+.bf-svg { flex: 0 0 auto; height: 100%; max-width: 50%; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.bf-side { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.bf-head { display: flex; flex-direction: column; gap: 8px; }
+.bf-nav { gap: 6px; }
+.bf-words { font-size: 13px; padding-left: 10px; border-left: 3px solid var(--ok); }
+.bf-words.err { border-left-color: var(--err); }
+.bf-list { list-style: none; margin: 0; padding: 0; flex: 0 1 auto; min-height: 0; overflow: auto; border-top: 1px solid var(--line); }
+.bf-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px 5px 0; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--ink); font: 13px var(--sans); text-align: left; cursor: pointer; }
+.bf-row:hover { background: var(--panel-2); }
+.bf-row.on, .bf-row.now { background: var(--accent-soft); }
+.bf-row.next { opacity: .4; }
+.bf-row .chip { white-space: nowrap; flex: none; }
+.bf-n { flex: none; min-width: 24px; text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.bf-name { flex: 1 1 auto; min-width: 0; }
+.bf-way { color: var(--ok); }
+.bf-dud { color: var(--warn); }
+.bf-miss { color: var(--ink-3); }
+.bf-lost { color: var(--err); }
+.bf-way path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bf-edge { stroke: rgba(10,12,16,.7); stroke-width: 5; }
+html.light .bf-edge { stroke: rgba(255,255,255,.85); }
+.bf-line { stroke: currentColor; stroke-width: 2.4; }
+.bf-miss .bf-line { stroke-dasharray: .012 .014; }
+.bf-ball { stroke: #f2f5fa; stroke-width: 13; stroke-dasharray: .001 2; filter: drop-shadow(0 0 2px rgba(0,0,0,.9)); }
+.bf-way.old { opacity: .65; }
+.bf-way.old .bf-edge { stroke-width: 0; }
+.bf-way.away { opacity: .1; }
+.bf-way.end .bf-line, .bf-way.one .bf-line { stroke-width: 4.5; }
+.bf-way.end .bf-edge, .bf-way.one .bf-edge { stroke-width: 8; }
+.bf-way.now path { animation: pf-draw .5s linear backwards; }
+.bf-way.now .bf-ball { animation-name: pf-roll; }
+.bf-mark { color: var(--accent); }
+.bf-mark.done { color: var(--ok); }
+.bf-mark.stuck { color: var(--err); }
+.bf-mark circle { fill: none; stroke: currentColor; stroke-width: 3; transform-box: fill-box; transform-origin: center; }
+.bf-ring { opacity: 0; }
+.bf-mark.stuck .bf-ring { animation: pf-ring 1.4s ease-out infinite; }
+.bf-mark.done .bf-ring { animation: pf-ring .7s ease-out 3; }
+.bf-mark rect { fill: currentColor; }
+.bf-mark text { fill: var(--panel); font-family: var(--sans); font-weight: 600; }
+html.still .bf-ring { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .bf-ring, .bf-way.now path { animation: none !important; } }
+html.bp-860 .bf-game { flex-direction: column; height: auto; }
+html.bp-860 .bf-svg { height: 60vh; max-width: 100%; align-self: center; }
+html.bp-860 .bf-list { max-height: 300px; }
 .bot-plays summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }

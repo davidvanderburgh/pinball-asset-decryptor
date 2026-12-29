@@ -5,10 +5,12 @@
 // Python: webui/tabs/themes.py (ns "themes"); the themes themselves are the image sets service's (ns "imgsets").
 // The video look is edited in the Colors bar (color_pane.js ColorBar, as Scenes and Video host it) on the theme's key
 // "@<n>:theme video" - a profile kept where a clip's own is.
-import { html, useState, useEffect, PageHead, Empty, Select, Button, Field, Note, Check, Icon, Modal, Chip, call }
+import { html, useState, useEffect, PageHead, Empty, Select, Button, Field, Note, Check, Icon, Modal, Chip, Card, call }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
+import { YearRing } from "../core/schedule_art.js";
+import { MONTHS, MONTH_DAYS, two } from "../core/schedule_math.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 
 export const css = true;
@@ -183,11 +185,6 @@ function LoadDialog({ first, names, onClose }) {
 
 function count(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-  "November", "December"];
-const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const two = (n) => String(n).padStart(2, "0");
-
 // A day of the year, "MM-DD": a date box would ask for a year too (PAD-2550)
 function DayPick({ value, what, onChange }) {
   const [m, d] = value.split("-").map(Number);
@@ -294,7 +291,9 @@ export default function ThemesTab() {
   const color = useNs("color");
   useEffect(() => { if (s.on) call("themes.refresh"); }, [color.name, color.file && color.file.own]);
   useEffect(() => { if (s.on) call("themes.refresh"); }, []);
-  const themes = s.themes || [];
+  // PAD-2615: a theme's dates as they are being dragged on the year ring, for its boxes too
+  const [live, setLive] = useState({});
+  const themes = (s.themes || []).map((th) => (th.dates && live[th.n] ? { ...th, dates: live[th.n], saved_dates: th.dates } : th));
   const openLook = (n) => { call("themes.edit", n); setOpen(true); };
   const t = s.edit ? themes[s.edit - 1] : null;
   const look = { n: t ? t.n : 0, name: t ? t.name : "", on: !!(t && t.video_on) };
@@ -316,6 +315,9 @@ export default function ThemesTab() {
       ${s.page ? null : html`<${RowLine} rows=${s.rows || {}} />`}
       <${CannotLine} no=${s.no || {}} />
       ${s.why ? html`<${Note} kind="err">${s.why}<//>` : null}
+      ${s.can_date && themes.some((th) => th.dates) ? html`<${Card} title="Dates" sub="which theme shows by itself, and when" cls="themes-year">
+        <${YearRing} themes=${themes} onLive=${(n, v) => setLive((was) => ({ ...was, [n]: v }))}
+          put=${(n, from, to) => call("themes.set_dates", n, from, to)} /><//>` : null}
       ${themes.map((th, i) => html`<${ThemeCard} key=${`${th.n}:${th.name}`} t=${th} s=${s}
         last=${i === themes.length - 1} editing=${open && s.edit === th.n} openLook=${openLook} />`)}
       <div class="themes-add" title=${TIPS.add}>

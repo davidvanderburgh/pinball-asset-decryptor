@@ -17500,5 +17500,9 @@
 "the replacement": "el reemplazo",
 "the text of \"{}\"": "el texto de \"{}\"",
 "the text of {} lines": "el texto de {} líneas",
-"{} of {} sounds": "{} de {} sonidos"
+"{} of {} sounds": "{} de {} sonidos",
+"Lists every button, so you can change what it does.": "Muestra todos los botones para que puedas cambiar lo que hacen.",
+"The machine could not take the press. Turn it off and on again if it keeps happening.": "La máquina no pudo aceptar la pulsación. Apágala y vuelve a encenderla si sigue ocurriendo.",
+"The card draws the controller and lights each button you press. Click a button on the drawing to change what it does.": "La tarjeta dibuja el mando e ilumina cada botón que pulsas. Haz clic en un botón del dibujo para cambiar lo que hace.",
+"**The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is asked and lights when the machine takes the press. A red outline means the press was refused. You can click the drawn buttons too.": "**La máquina dibujada** junto a los botones remotos muestra cada pulsación. El botón parpadea mientras se pregunta a la máquina y se ilumina cuando ella acepta la pulsación. Un borde rojo significa que la rechazó. También puedes hacer clic en los botones dibujados."
 }

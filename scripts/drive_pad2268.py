@@ -60,7 +60,7 @@ def main():
             ok("folding saves nothing in the mode", bool(files) and [open(f, "rb").read() for f in files] == before)
             # a note's row inside a folded script
             page.get_by_role("button", name="Show the row").first.click(); wait(1)
-            ok("Show the row opens the script", shut() == [True, False, True, True] and page.locator(".bk-flash").count() == 1, shut())
+            ok("Show the row opens the script", shut() == [True, False, True, True] and page.locator("[data-undone]").count() == 1, shut())
             foldx(1)
             ok("a folded script shows its warning", shot_of(1).locator(".bk-shut .bk-warn-icon").count() == 1)
             # a palette press goes to the last script

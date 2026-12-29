@@ -512,7 +512,7 @@ def privacy_problems(bundle_dir, words=None):
 SETTINGS_CARRY = frozenset({
     "service_menu", "coop_play", "handicap", "difficulty", "colour_blind", "lamp_colours", "spoken_scores", "captions", "caption_look", "prolonged_comp", "game_history", "quiet_hours",
     "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
-    "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
+    "online_coop", "score_feed", "duel", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
     "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written",
     # Simon (2026-12-21, the save audit: "Standard missing settings"): the features added since 5 Dec
     "mode_select", "practice_save", "practice_idle", "battle", "battle_idle", "insider", "own_clips",

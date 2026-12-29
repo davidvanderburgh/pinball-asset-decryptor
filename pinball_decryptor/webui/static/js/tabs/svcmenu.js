@@ -7,6 +7,7 @@ import { html, useState, useEffect, useRef, PageHead, Card, Button, Check, Note,
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
+import { changedPaths, markChanged } from "../core/undomark.js";
 import { useSpan, DayDial, WeekGrid } from "../core/schedule_art.js";
 
 // Simon (2026-12-04): "On each setting we need one of those small shortcut icons. On mouse over - 'Take me to this
@@ -376,6 +377,29 @@ function NameBox({ value, placeholder, max, onSave, title, focus, onClose }) {
 // should be placeable under custom code" - the menu as boxes: Custom Code (its pages, then its own settings) and each
 // page under it. Drag a setting into any box (onto a setting to go before it), drag a page to reorder, click a name to
 // rename it. A box takes up to rows_a_page settings (Edition counts where it has no row of its own).
+// PAD-2618: where on the map (selectors) what an undo or redo changed is drawn: *a* the map as it was, *b* as it becomes
+export function mapMoved(a, b) {
+  const out = new Set(), tile = (k) => out.add(".sm-key-" + CSS.escape(k)), page = (id) => out.add(`[data-pg="${CSS.escape(id)}"]`);
+  const lists = (st) => ({ home: st.home, machine: st.machine, off: st.off, ...Object.fromEntries(st.pages.map((p) => ["pg:" + p.id, p.keys])) });
+  const A = lists(a), B = lists(b);
+  const at = (L) => new Map(Object.entries(L).flatMap(([w, keys]) => keys.map((k) => [k, w])));
+  const wa = at(A), wb = at(B);
+  new Set([...wa.keys(), ...wb.keys()]).forEach((k) => { if (wa.get(k) !== wb.get(k)) tile(k); });
+  // moved within its own box: the ones whose neighbour before them is another
+  const turned = (x, y) => { const X = x.filter((k) => y.includes(k)), Y = y.filter((k) => x.includes(k)); return Y.filter((k, i) => k !== X[i]); };
+  for (const w of Object.keys(B)) if (A[w]) turned(A[w], B[w]).forEach(tile);
+  for (const part of ["values", "names", "helps"]) changedPaths(a[part] || {}, b[part] || {}).forEach(([k]) => tile(k));
+  const pa = new Map(a.pages.map((p) => [p.id, p])), about = (p) => JSON.stringify([p.name, p.under, p.in || null, p.help || ""]);
+  b.pages.forEach((p) => { if (!pa.has(p.id) || about(pa.get(p.id)) !== about(p)) page(p.id); });
+  turned(a.pages.map((p) => p.id), b.pages.map((p) => p.id)).forEach(page);
+  a.pages.forEach((p) => {                            // a folder taken away: what it was in
+    if (b.pages.some((q) => q.id === p.id)) return;
+    if (p.in) page(p.in); else out.add(".mm-r-" + p.under);
+  });
+  if (JSON.stringify(a.roots) !== JSON.stringify(b.roots)) out.add(".mm-r-machine");
+  return [...out];
+}
+
 function Tile({ k, lay, drag, setDrag, onDropAt, edit, setEdit }) {
   const name = (lay.labels || {})[k] || k;
   const editing = edit === k;
@@ -628,6 +652,8 @@ function MenuMap({ lay, settings, onOpen }) {
   mapUndo.remember = remember;
   useEffect(() => () => { mapUndo.remember = null; }, []);
   const putBack = (st) => {
+    const moved = mapMoved(snap(), st);
+    markChanged(() => { const map = document.querySelector(".sm-board-card"); return map && moved.flatMap((q) => [...map.querySelectorAll(q)]); });
     setLocal({ ...local, home: st.home, machine: st.machine, off: st.off, values: st.values,
       pages: st.pages.map((p) => ({ ...p, in: p.in || null })) });
     setNames(st.names);
@@ -1204,7 +1230,7 @@ function MenuMap({ lay, settings, onOpen }) {
         <span class="small muted mm-path">${rootPath(r.id)}</span>
       </div>`)}
       ${pages.map((p) => html`<div key=${"p" + p.id} draggable=${edit !== "page:" + p.id}
-          class=${cx("mm-node mm-page", p.in && "mm-sub", ring("pg:" + p.id), flash === "page:" + p.id && "flash")}
+          data-pg=${p.id} class=${cx("mm-node mm-page", p.in && "mm-sub", ring("pg:" + p.id), flash === "page:" + p.id && "flash")}
           style=${{ left: nodeX(p) + "px", top: nodeY[p.id] + "px", width: nodeW(p) + "px", "--pc": colourOf(p.id) }}
           title=${p.category == null ? "Not on the card yet: it holds no settings" : ""}
           onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "page:" + p.id); setDrag({ kind: "page", id: p.id }); }}

@@ -134,7 +134,7 @@ def main():
                 page.screenshot(path=os.path.join(out, prefix + "_variable_places.png"))
                 page.locator(".bk-vt-places button").nth(1).click()
                 time.sleep(.6)
-                assert page.locator(".bk-flash").count() == 1, "the block it names flashes"
+                assert page.locator("[data-undone]").count() == 1, "the block it names flashes"
                 page.locator(".bk-vt-row input").first.fill("banks")
                 time.sleep(1.5)
                 assert page.evaluate(used)[0] == "3 times", "renamed: no mode shares that name"

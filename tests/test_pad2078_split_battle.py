@@ -921,7 +921,7 @@ def test_special_hold_and_shake(gz_project):
     text = sb.cfg_text(cfg, _masks(_port("godzilla_le-1.16.port")))
     assert "special 1 1 4000 0" in text.splitlines() and "special 2 1 2000 1" in text.splitlines()
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
-    assert 's_eq(w, "special")' in src and "hold_ms" in _fn(src, "act")
+    assert 's_eq(w, "special")' in src and "hold_ms" in _fn(src, "act_len")
     assert "special_shake(s, now, z, 0)" in _fn(src, "draw_fighter")
     assert "special_shake(w, now, z, 0)" in _fn(src, "draw_ending")
     assert "if (!fig(s)->shake) return 0;" in src
@@ -1832,3 +1832,86 @@ int main(void)
 }
 """
     assert R._host_run(tmp_path, code).split() == ["7b8750", "0"]
+
+
+# ---- round 22: every tournament round played, all three characters shown, the allies' own pictures -----------------
+
+def test_round22_every_tournament_round_is_played(tmp_path):
+    """The engine's own round count, run here: a 2-0 lead goes on to round 3, and each round's winner is kept."""
+    from tests import test_spike2_mode_roster as R
+    src = _mode_src()
+    code = r"""
+#include <stdio.h>
+struct fighter { unsigned rgb; };
+static struct fighter F[2];
+#define fig(s) (&F[s])
+#define PM_RGB(r, g, b) 0u
+#define pm_log(...) ((void)0)
+#define note(...) ((void)0)
+#define pm_snprintf snprintf
+static struct { int health[2], hits[2], hits0[2], tot_health[2], wins[2], res[3], round_won; unsigned round, nrounds; } b;
+""" + R._lift(src, "static int tourney_round_over(void)") + r"""
+static void play(const char *w)
+{
+    int r;
+    b.wins[0] = b.wins[1] = b.res[0] = b.res[1] = b.res[2] = 0; b.nrounds = 3;
+    for (r = 0; r < 3; r++) {
+        b.round = (unsigned)r;
+        b.health[0] = w[r] == '1' ? 9 : 5; b.health[1] = w[r] == '2' ? 9 : 5;
+        printf("%d", tourney_round_over());
+    }
+    printf(":%d-%d:%d%d%d ", b.wins[0], b.wins[1], b.res[0], b.res[1], b.res[2]);
+}
+int main(void) { play("112"); play("122"); play("222"); play("1=2"); return 0; }
+"""
+    assert R._host_run(tmp_path, code).split() == ["001:2-1:112", "001:1-2:122", "001:0-3:222", "001:1-1:132"]
+    fight = _fn(src, "begin_fight")
+    assert "if (b.tourney) b.nrounds = 3u;" in fight and "b.res[0] = b.res[1] = b.res[2] = 0;" in fight
+
+
+def test_round22_all_three_characters_are_shown():
+    src = _mode_src()
+    assert "if (b.tourney) draw_lineup(t);" in _fn(src, "draw_intro")
+    assert "b.picks[s][i]" in _fn(src, "draw_lineup")
+    assert "draw_tally(" in _fn(src, "draw_ready")
+    end = _fn(src, "draw_ending")
+    assert "draw_ending_tour(t, bph); return;" in end
+    tour = _fn(src, "draw_ending_tour")
+    assert "for (n = 0; n < 3; n++)" in tour and "draw_building(" in tour and "as_fighter(" in tour and "as_was(" in tour
+    # a battle that is no tournament says which building it shows, and only a missing one says there is none
+    said = end[end.index("b.bld_said = 1;"):]
+    assert said.index("no building picture in the set") < said.index("if (b.tourney && b.winner >= 0 && real) pm_log")
+
+
+def test_round22_an_allys_own_pictures(tmp_path):
+    from PIL import Image
+    proj = str(tmp_path)
+    os.makedirs(os.path.join(proj, "battle"))
+    red, blue = Image.new("RGBA", (80, 200), "red"), Image.new("RGBA", (80, 200), "blue")
+    red.save(os.path.join(proj, "battle", "medic.gif"), save_all=True, append_images=[blue], duration=100, loop=0)
+    blue.save(os.path.join(proj, "battle", "heal.png"))
+    d = dict(sb.defaults("godzilla_le"), allies_on=True)
+    d["allies"][0][1].update(stand="battle/medic.gif", special="battle/heal.png", flip=True)
+    cfg = sb.clean(d)
+    ally = cfg["allies"][0][1]
+    assert (ally["stand"], ally["special"], ally["flip"]) == ("battle/medic.gif", "battle/heal.png", True)
+    assert {"battle/medic.gif", "battle/heal.png"} <= set(sb.file_refs(cfg))
+    pics, anims, ally_anims = bb.sprite_sheets(proj, cfg)
+    assert anims == [] and [a[:4] for a in ally_anims] == [(0, 1, "idle", "as1_2_idle"), (0, 1, "special", "as1_2_special")]
+    assert [n for n, _im in pics] == ["as1_2_idle", "as1_2_special"] and ally_anims[0][7] == 2
+    off = dict(cfg, allies_on=False)
+    assert bb.sprite_sheets(proj, off) == ([], [], [])       # allies off: nothing carried
+    src = _mode_src()
+    assert 's_eq(w, "aanim")' in src and "draw_ally_in(0)" in _fn(src, "draw_stage")
+
+
+def test_round22_the_ally_lines_and_the_portrait_kept_apart():
+    port = _port("godzilla_le-1.16.port")
+    cfg = sb.clean(dict(sb.defaults("godzilla_le", port), allies_on=True))
+    line = (1, 2, "special", "as2_3_special", 100, 200, 4, 6, 12.0, True)
+    text = sb.cfg_text(cfg, _masks(port), ally_anims=[line])
+    assert "aanim 2 3 special as2_3_special 100 200 4 6 12 1" in text.splitlines()
+    assert "aanim" not in sb.cfg_text(dict(cfg, allies_on=False), _masks(port), ally_anims=[line])
+    # a battle from before this round has the picture it had, as the portrait
+    old = sb.clean_ally({"name": "MEDIC", "picture": "battle/m.png"})
+    assert old["picture"] == "battle/m.png" and old["stand"] == old["special"] == ""

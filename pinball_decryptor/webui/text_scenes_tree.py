@@ -3693,8 +3693,36 @@ class TreeEditMixin:
             self._tree_eyes_moved(card)
         return True
 
+    def _tree_snap(self, card):
+        """What an undo can change in *card*: its edits and the layers whose eye is shut (PAD-2618)."""
+        return [dict(op) for op in self._tree_ops(card)], set(self._tree_view_hidden(card)) ^ self._tree_hidden(card)
+
+    def _tree_moved(self, before, after):
+        """The layers that differ between two :meth:`_tree_snap`."""
+        out = [n for op in before[0] + after[0] if (op in before[0]) != (op in after[0])
+               for n in (op.get("node"), op.get("id")) if n is not None]
+        return out + sorted(before[1] ^ after[1])
+
+    def _tree_show_undone(self, step, redo):
+        """Do *step* (an undo or a redo), then have the page show the layers it changed."""
+        card, _man = self._tree_card()
+        before = self._tree_snap(card) if card is not None else None
+        done = step()
+        if done and before is not None:
+            self._u_seq = getattr(self, "_u_seq", 0) + 1
+            self.set(undo_mark={"seq": self._u_seq, "redo": redo,
+                                "keys": list(dict.fromkeys(self._tree_moved(before, self._tree_snap(card))))})
+        return done
+
     @rpc
     def tree_undo(self):
+        return self._tree_show_undone(self._tree_undo, False)
+
+    @rpc
+    def tree_redo(self):
+        return self._tree_show_undone(self._tree_redo, True)
+
+    def _tree_undo(self):
         """Back one step.  Edits made before the app was started (no steps noted for them)
         come off the end of the list one at a time."""
         from ..plugins.stern import scene_edit
@@ -3712,8 +3740,7 @@ class TreeEditMixin:
         h["redo"].append((h["now"], h["eyes"]))
         return self._tree_put(card, h, was)
 
-    @rpc
-    def tree_redo(self):
+    def _tree_redo(self):
         """Forward again over the last undo (Ctrl+Y, Ctrl+Shift+Z); any new edit ends it."""
         card, _man = self._tree_card()
         if card is None:

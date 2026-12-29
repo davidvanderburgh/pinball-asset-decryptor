@@ -46,11 +46,33 @@ PHASES = ("Detect", "Unzip", "Find tables", "Decode scenes",
 class ExtractPipeline(BasePipeline):
     """Real WPC DMD decoder pipeline for Williams ROMs."""
 
+    PLAN_KIND = "williams-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Unpacking the ROMs", 2),
+        ("Finding the pictures", 5),
+        ("Decoding the scenes", 30),
+        ("Making the animations", 30),
+        ("Decoding the sounds", 60),
+        ("Taking checksums", 5),
+    )
+
     def __init__(self, zip_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.zip_path = zip_path
         self.output_dir = output_dir
+
+    def begin_plan(self):
+        """A game with no DCS sound ROMs has no sound step: its last chip is number 5, not 6 (:meth:`_run`)."""
+        try:
+            dcs = dcs_decode.is_dcs_rom(self.zip_path)
+        except Exception:                               # noqa: BLE001 - the run itself says what is wrong
+            dcs = False
+        if not dcs:
+            rows = type(self).PLAN_PHASES
+            self.PLAN_PHASES, self.PLAN_KIND = rows[:5] + rows[6:], "williams-extract-no-sound"
+        return super().begin_plan()
 
     def _run(self):
         self._set_phase(0)

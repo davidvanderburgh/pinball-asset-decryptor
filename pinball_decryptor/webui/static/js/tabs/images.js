@@ -16,6 +16,7 @@ import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { SharpenRow } from "../core/sharpen.js";
 import { arrive, growFrom } from "../core/morph.js";
+import { UndoButtons } from "../core/undobuttons.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { OriginalsWindow } from "./originals.js";
@@ -33,6 +34,7 @@ import { ThemeFade } from "../core/themefade.js";
 export const css = true;
 
 const GROUP = "::grp::";
+const UNDO_NONE = "Nothing to undo yet. Choosing or clearing a replacement, Keep size and the color switches can all be undone.";
 const PLAY_TIP = "Plays the whole animation here at the game's speed. The Replacement side uses your pictures, and the game's own where you have none.";
 const NO_WIPE = "Pick a replacement for this picture to compare the two.";
 const WEB_PICTURES = new Set(["png", "jpg", "jpeg", "gif", "bmp", "webp"]);
@@ -744,6 +746,7 @@ export default function ImagesTab() {
         <${Button} kind="ghost" icon="x" onClick=${() => call("images.colour_save_cancel")}>Cancel save<//>` : null}
       ${s.same ? html`<${Chip} kind="acc">${s.same.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("images.clear_same_cancel")}>Cancel<//>` : null}
+      <${UndoButtons} ns="images" s=${s} disabled=${running || s.scanning} none=${UNDO_NONE} cls="img" />
       ${s.scanning
         ? html`<${Button} icon="x" onClick=${() => call("images.cancel_scan")}>Cancel scan<//>`
         : html`<${Button} icon="refresh" onClick=${() => call("images.scan")}>Scan<//>`}
@@ -788,7 +791,7 @@ export default function ImagesTab() {
         <${SetPicker} />
         <span class="sp"></span>
       </div>
-      <${Table} cls="img-tbl" columns=${columns} rows=${view} rowKey=${idOf} selected=${cur}
+      <${Table} cls="img-tbl" mark=${s.undo_mark} columns=${columns} rows=${view} rowKey=${idOf} selected=${cur}
         onSelect=${onSelect} onActivate=${onActivate} onContext=${onContext} rowClass=${rowClass}
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
         resizable keepOthers widths=${widths} onResize=${(w) => call("images.save_widths", w)}

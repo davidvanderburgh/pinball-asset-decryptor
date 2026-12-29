@@ -856,7 +856,7 @@ export default function ImagesTab() {
 
     ${s.note ? html`<p class="small muted img-note">${s.note}</p>` : null}
     ${pixel ? html`<${PixelEditor} rel=${pixel} onClose=${() => setPixel(null)} />` : null}
-    ${s.mkpic && s.mkpic.open ? html`<${MakePicture} d=${s.mkpic} />` : null}
+    ${s.mkpic && s.mkpic.open && !s.mkpic.target ? html`<${MakePicture} d=${s.mkpic} />` : null}
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="images" />` : null}
     ${rename ? html`<${RenameModal} spec=${rename} onClose=${() => setRename(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="images" o=${s.originals} />` : null}

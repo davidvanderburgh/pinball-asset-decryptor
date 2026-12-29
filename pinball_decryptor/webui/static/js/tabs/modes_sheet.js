@@ -5,6 +5,7 @@
 // PAD-695: Print… prints that preview page through the system's print dialog.
 
 import { html, useEffect, useRef, useState, Button, Check, Note, Seg, Modal, Icon, tip, cx, call } from "../core/ui.js";
+import { openDialog } from "../core/dialogs.js";
 
 const T = {
   dialog: "The rules sheet for the cabinet: one row per mode on the card (its name as the game shows it, how it starts, its stages, whether it cashes out), the rules every mode shares, and the game's name and version. Made from the mode files each time, so it is always current.",
@@ -108,6 +109,8 @@ export function RulesSheetDialog({ s, onClose }) {
       <${Seg} value=${sh.paper || "letter"} options=${[{ value: "letter", label: "Letter" }, { value: "a4", label: "A4" }]}
         onChange=${setting("paper")} disabled=${busy} />
       <span class="grow"></span>
+      <${Button} icon="file" disabled=${busy} title="Closes this window and makes the two printed cards beside the flippers, with these rules on the left one."
+        onClick=${() => { close(); openDialog("apron_cards"); }}>Apron cards…<//>
       <${Button} icon="download" disabled=${busy || !sh.n_on} title=${T.htmlSave} onClick=${() => call("modes.sheet_save", "html")}>Save as HTML…<//>
       <${Button} icon="download" disabled=${busy || !sh.n_on} title=${T.pdf} onClick=${() => call("modes.sheet_save", "pdf")}>Save as PDF…<//>
       <${Button} kind="primary" icon="print" disabled=${busy || !sh.n_on} title=${T.print} onClick=${() => printSheet(frame.current)}>Print…<//>

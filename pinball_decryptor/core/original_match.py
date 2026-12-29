@@ -210,7 +210,7 @@ _EXTRACT_SKIP = frozenset(("build", ".hydrate", "card_files", "logs",
                            ".write_cache", ".timemachine", "Pixel edits", "Voice studio",
                            "Split songs", "Made pictures", "Cut songs", "Cut clips", "Recorded clips", "Cut outs", "Moving pictures",
                            "Clip sounds", "Film lines",
-                           "Merged files"))
+                           "Merged files", "Apron cards"))
 
 
 class CardFiles:

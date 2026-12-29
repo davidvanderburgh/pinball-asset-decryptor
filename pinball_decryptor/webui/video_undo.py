@@ -14,18 +14,14 @@ mode's own clip (PAD-444) is made again when its pick comes back, and dropped wh
 The steps are kept per project folder and go with it: a scan of another folder, Revert all
 (``clear_replace_assignments``), Load settings from a file, another manufacturer.
 
-Store key (namespace ``video``):
-  undo   {undo, redo}: what the next Undo / Redo would take back or do again ("" for nothing)
+The stacks, the buttons and the mark on what changed (PAD-2618) are :mod:`.undo_steps`'.
 """
 
 import contextlib
 import functools
 import os
 
-from .rpc import rpc
-
-#: steps kept per project folder
-UNDO_STEPS = 100
+from .undo_steps import NONE, UndoSteps
 
 #: the picks' per-slot parts, and the boxes over the list
 SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing", "keep", "full",
@@ -33,7 +29,7 @@ SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variant
 BOXES = ("trim", "no_conversion", "best_quality", "color_stock", "full_own", "own_sound")
 
 #: a slot a part had no entry for
-_NONE = object()
+_NONE = NONE
 
 
 def undoable(one, many=None):
@@ -56,15 +52,10 @@ def undoable(one, many=None):
     return deco
 
 
-class UndoMixin:
+class UndoMixin(UndoSteps):
     """Mixed into :class:`.tabs.video.VideoTab`."""
 
-    def _u_init(self):
-        self._u_busy = False
-        self._u_before = None
-        self._u_undo = []
-        self._u_redo = []
-        self.set(undo={"undo": "", "redo": ""})
+    _u_label = "Replace Video"
 
     @contextlib.contextmanager
     def _u_apart(self):
@@ -76,14 +67,6 @@ class UndoMixin:
         finally:
             self._u_busy = busy
             self._u_before = self._u_picks()
-
-    def _u_reset(self):
-        self._u_undo, self._u_redo = [], []
-        self._u_publish()
-
-    def _u_publish(self):
-        self.set(undo={"undo": self._u_undo[-1]["what"] if self._u_undo else "",
-                       "redo": self._u_redo[-1]["what"] if self._u_redo else ""})
 
     def _u_picks(self):
         return {
@@ -130,33 +113,7 @@ class UndoMixin:
             else:
                 what = (many % len(rels) if many and "%d" in many
                         else many or one.replace("%s", "%d clips" % len(rels)))
-        self._u_undo.append({"what": what, "slots": slots, "boxes": boxes})
-        del self._u_undo[:-UNDO_STEPS]
-        self._u_redo = []
-        self._u_publish()
-
-    @rpc
-    def undo(self, redo=False):
-        """Undo (or Redo) the last change to the picks (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z)."""
-        if self._u_busy or self._is_running():
-            return False
-        src, dst = (self._u_redo, self._u_undo) if redo else (self._u_undo, self._u_redo)
-        if not src:
-            return False
-        step = src.pop()
-        self._u_busy = True
-        try:
-            back = self._u_put(step, 1 if redo else 0)
-        finally:
-            self._u_busy = False
-        dst.append(step)
-        self.log("Replace Video: %s %s%s." % (
-            "redid" if redo else "undid", step["what"],
-            (" (%s the card's original file back in the project folder)"
-             % ("its slot has" if len(back) == 1 else "%d slots have" % len(back)))
-            if back else ""), "info")
-        self._u_publish()
-        return True
+        self._u_push({"what": what, "slots": slots, "boxes": boxes})
 
     def _u_put(self, step, side):
         """Give every part *step* moved its value from *side* (0 as it was, 1 as it became).
@@ -233,3 +190,12 @@ class UndoMixin:
         # PAD-444: a mode's own clip whose pick went follows its shared clip again
         self._m_after_clear(rels)
         return back
+
+    def _u_keys(self, step):
+        """PAD-2618: the rows a step moved, the filters that hide them all cleared; "box:trim" is a box over the list."""
+        rels = sorted({rel for moved in step["slots"].values() for rel in moved if rel in self._by_rel})
+        shown = set(self.get("view") or [])
+        if rels and not any(self._index.get(rel) in shown for rel in rels):
+            self._show_all()
+            self._reselect(rels)
+        return rels + ["box:" + box for box in step["boxes"]]

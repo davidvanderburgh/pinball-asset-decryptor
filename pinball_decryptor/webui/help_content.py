@@ -440,6 +440,9 @@ HELP_CONTENT = {
          "original** puts the card's own sound back in a slot already changed.\n"
          "- **Clear replacements…** (the ⋯ More menu at the top) drops every pick "
          "on this tab. Sort by the Replacement column to see your picks together.\n"
+         "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+         "or repeat your last changes: picks, clears, and a sound's loudness, EQ and "
+         "length. The list scrolls to the sound that changed and marks it.\n"
          "- A cleared slot that a build or Emulate Start already wrote gets the "
          "card's own file back too, so list, build and emulator agree. Your own "
          "files are never touched.\n"
@@ -766,7 +769,8 @@ HELP_CONTENT = {
          "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back, "
          "or make again, your last changes one at a time: a pick, a clear, Replace from "
          "folder, a clip's own conversion, length, colors or random clips, and the boxes "
-         "over the list. They last until the app closes or another project opens.\n"
+         "over the list. The list scrolls to the clip that changed and marks it. They last "
+         "until the app closes or another project opens.\n"
          "- Sort by **Replacement** to put every pick together.\n"
          "- A slot a build, or Start on the Emulate tab, already wrote gets the card's "
          "own file put back, so the list, the next build and the emulator agree. Your "
@@ -1436,6 +1440,9 @@ HELP_CONTENT = {
             "(a file saved again counts), color correction on or not. It says how "
             "many before it clears.\n"
             "- **One animation:** its scene group's right-click menu.\n"
+            "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+            "or repeat your last changes: picks, clears, Keep size and the color switches. "
+            "The list scrolls to the picture that changed and marks it.\n"
             "- **One slot:** right-click it to drop a pick not built yet, or revert a "
             "file already changed.\n\n"
             "A slot a build (or Emulate's Start) already wrote gets the card's own "
@@ -1658,6 +1665,10 @@ HELP_CONTENT = {
          "yet.\n"
          "- **Scene:** the game program or one scene file, each with its line count.\n"
          "- Both are remembered with the project, so you come back to the same view."),
+        ("Undo and redo",
+         "**Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back or "
+         "repeat your last changes to the words. The list scrolls to the line that "
+         "changed and marks it."),
         ("Naming a scene",
          "Spike 2 scene folders have meaningless hash names. Right-click a row, then "
          "**Name this scene…** to give it your own. It shows in the Name column, the "

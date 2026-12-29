@@ -46,6 +46,9 @@ case "$BUILD" in /*) ;; "") ;; *) BUILD=$AP_CACHE/$BUILD ;; esac
 bash "$AP_TOOLS/killgame.sh" >/dev/null 2>&1
 AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
 
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+. "$AP_TOOLS/../rig_room.sh"
+room_clear "$AP_RIG"
 rm -rf "$AP_RIG"
 G=$AP_RIG/game
 mkdir -p "$AP_RIG/local_config"
@@ -228,6 +231,7 @@ rm -rf "$AP_RIG/blk"
 if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     LDIR=$(dirname "$G/$LAUNCHER")
     rm -rf "$LDIR/pad"; cp -r "$PADMODES_DIR" "$LDIR/pad"; chown -R "$AP_USER": "$LDIR/pad"
+    room_stage "$AP_RIG" "$LDIR/pad/modes" "$AP_RIG/padmodes.log"
     python3 "$AP_TOOLS/../proc_modes/procloader.py" "$G/$LAUNCHER" && chown "$AP_USER": "$G/$LAUNCHER"
     MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log PAD_INPUT_TRACE=$AP_RIG/logs/pad_input_trace"
     [ -n "${PAD_TRACE_SCORES:-}${PAD_CLIP:-}" ] && MODES_ENV="$MODES_ENV PAD_TRACE_SCORES=1"     # the score a video shows

@@ -37084,9 +37084,10 @@ static void lights_arm(void)
 {
     int id = event_bus_id("tilt"), tilts = id >= 0 || (jp.tilt_audit && jp.audits_on);
     unsigned i;
-    if (!rl.n) return;
+    if (!RL_ANY) return;
     lit.tilt_id = id >= 0 ? (unsigned)id : ~0u;
     lit.on = 1;
+    RL_ROOM("ready");                                   /* PAD-2616 */
     for (i = 0; i < RL_LIGHTS; i++)
         if (rl.l[i].used)
             say("room lights: light %u is %s at %s:%u - playing %s, multiball %s, jackpot %s, tilt %s", i + 1,
@@ -37313,6 +37314,7 @@ static void feed_arm(void)
             const char *bad = rl_line(raw + i);
             if (bad) say("room lights: a line was left out - %s", bad);
         }
+        else if (rl_room_line(raw + i)) continue;                                       /* PAD-2616 */
         else if (str_starts(raw + i, "jackpot ")) jackpot_line(raw + i + 8);           /* PAD-2465 */
         else if (str_starts(raw + i, "tilt audit ")) {                 /* PAD-2529 */
             p = raw + i + 11;
@@ -37377,15 +37379,15 @@ static void feed_arm(void)
             }
         }
     }
-    if (!url[0] && (mb.n || rl.n)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
+    if (!url[0] && (mb.n || RL_ANY)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
         lv.wanted = 0;
     } else if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
         say("score feed: off - scorefeed.cfg's feed line is not an http:// address (%s)", url[0] ? url : "none");
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else if (!feed_ipv4(feed.host, feed.ip)) {
         say("score feed: off - %s is not an IPv4 address (a name lookup would hold the game up)", feed.host);
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else feed.post = 1;
     if (!socket || !connect || !send || !__errno_location) {
@@ -37418,7 +37420,7 @@ static void feed_arm(void)
     for (k = 0; k < mb.n; k++)
         if (!mb.w[k].n) say("mode boards: the best run of %s goes to http://%s:%u as %s", mb.b[k].mode, mb.b[k].host, mb.b[k].port,
             mb.b[k].machine);
-    if (rl.n || lv.wanted) jackpot_arm();               /* PAD-2465 */
+    if (RL_ANY || lv.wanted) jackpot_arm();               /* PAD-2465 */
     lights_arm();
     if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
     ph_arm();                                           /* PAD-2466 */

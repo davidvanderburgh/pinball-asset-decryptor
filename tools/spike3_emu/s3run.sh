@@ -857,6 +857,9 @@ MF=$R/connectivity/dump/.pad_staged
     rm -f -- "$R/connectivity/dump/$f" && echo "[s3run] mode: retired /dump/$f from an earlier run"
 done
 rm -f "$MF"
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+. "$(dirname "${BASH_SOURCE[0]}")/../rig_room.sh"
+room_clear "$SD"
 if [ -n "${PAD_S3_MODE_SO:-}" ]; then
     [ -f "$PAD_S3_MODE_SO" ] || { echo "[s3run] PAD_S3_MODE_SO $PAD_S3_MODE_SO: no such file" >&2; exit 1; }
     mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_MODE_SO" "$R/usr/lib/pad/padmode.so"
@@ -866,6 +869,8 @@ if [ -n "${PAD_S3_MODE_SO:-}" ]; then
         find "$PAD_S3_MODE_FILES" -maxdepth 1 -type f -printf '%f\n' > "$MF"
         chmod 666 "$R/connectivity/dump"/* 2>/dev/null
     fi
+    room_stage "$SD" "$R/connectivity/dump" "$SD/connectivity.up/dump/mode.log"
+    grep -qx scorefeed.cfg "$MF" 2>/dev/null || echo scorefeed.cfg >> "$MF"
     echo "[s3run] mode: $PAD_S3_MODE_SO preloaded, files from ${PAD_S3_MODE_FILES:-(none)} in /dump"
 fi
 # PAD-1272: A CARD WITH MODES (plugins/stern/spike3_modes.py): /games/game -> pad/padmode/padmode.sh, the hook

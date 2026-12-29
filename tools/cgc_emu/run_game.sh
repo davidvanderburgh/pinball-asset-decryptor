@@ -147,6 +147,20 @@ preload_of() {      # <folder of libraries>: the LD_PRELOAD with them in front
     echo "$l"
 }
 card_mods "$G" "$CGC_RIG/mods"
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+# (its modes, its score feed, or PAD_ROOM=1: the room's own Start); the feed's library says the moments.
+# Its folder is this rig's own, so the card's lights are not told what an emulator does unless PAD_FEED_DIR asks.
+. "$CGC_TOOLS/../rig_room.sh"
+room_clear "$CGC_RIG"
+ROOM_ENV=
+if [ "${PAD_ROOM:-0}" = 1 ] || compgen -G "$CGC_RIG/mods/*.so" >/dev/null; then
+    [ -f "$CGC_RIG/mods/cgc_feed.so" ] || cp "$CGC_TOOLS/cgc_feed.so" "$CGC_RIG/mods/"
+    mkdir "$CGC_RIG/tmp/pad_room"
+    ROOM_CFG=${PAD_FEED_DIR:-$G/pad_mods}/scorefeed.cfg
+    [ -f "$ROOM_CFG" ] && cp "$ROOM_CFG" "$CGC_RIG/tmp/pad_room/"
+    room_stage "$CGC_RIG" "$CGC_RIG/tmp/pad_room" "${PAD_FEED_LOG:-$CGC_RIG/tmp/pad-feed.log}"
+    ROOM_ENV="PAD_FEED_DIR=/tmp/pad_room PAD_FEED_LOG=${PAD_FEED_LOG:-/tmp/pad-feed.log}"
+fi
 FIRST_PRELOAD=$(preload_of "$CGC_RIG/mods")
 if [ $MULTI = 1 ]; then
     mkdir "$CGC_RIG/preload"
@@ -222,6 +236,7 @@ fi
 # PAD-2383: the score feed's library (cgc_feed.c) reads its settings and writes its log here
 [ -n "${PAD_FEED_DIR:-}" ] && ENVS="$ENVS PAD_FEED_DIR=$PAD_FEED_DIR"
 [ -n "${PAD_FEED_LOG:-}" ] && ENVS="$ENVS PAD_FEED_LOG=$PAD_FEED_LOG"
+[ -n "${ROOM_ENV:-}" ] && ENVS="$ENVS $ROOM_ENV"
 # PAD-2513: the remote buttons' library (cgc_buttons.c) keeps its two files in this rig's folder, not in this PC's /dev
 ENVS="$ENVS PAD_BUTTONS_DIR=${PAD_BUTTONS_DIR:-$CGC_RIG/tmp}"
 [ "${CGC_STRACE:-0}" = 1 ] && ENVS="$ENVS QEMU_STRACE=1"

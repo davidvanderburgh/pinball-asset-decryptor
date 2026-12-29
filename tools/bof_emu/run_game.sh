@@ -46,6 +46,9 @@ AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
 
 TITLE=$(basename "$PROFILE" .json)
 HOMEDIR=${BOF_HOME_DIR:-$BOF_HOMES/$TITLE}      # a replay has a home of its own (replayrig.sh, PAD-2376)
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+. "$BOF_TOOLS/../rig_room.sh"
+room_clear "$BOF_RIG"
 rm -rf "$BOF_RIG"
 mkdir -p "$BOF_RIG/bin" "$BOF_RIG/hw" "$HOMEDIR"
 # The shim is preloaded from this slot's folder, never from the rig's: an
@@ -193,6 +196,9 @@ rm -rf "$BOF_RIG/blk"
 if [ -n "${BOF_PAD_OVERLAY:-}" ] && [ -f "$BOF_PAD_OVERLAY/pad_modes.gd" ]; then
     rm -rf "$BOF_RIG/pad"; cp -r "$BOF_PAD_OVERLAY" "$BOF_RIG/pad"
     rm -f "$BOF_RIG/pad/pad_modes.log" "$BOF_RIG/padmodes_port.json"
+    # staged only with a scorefeed.cfg (mkspkmodes.py)
+    [ -f "$BOF_RIG/pad/pad_lights.gd" ] || cp "$BOF_TOOLS/../spooky_emu/modes/godot/pad_lights.gd" "$BOF_RIG/pad/"
+    room_stage "$BOF_RIG" "$BOF_RIG/pad/modes" "$BOF_RIG/pad/pad_modes.log"
     chown -R "$BOF_USER" "$BOF_RIG/pad"
     printf '%s\n' '[autoload]' '' "PadModes=\"*$BOF_RIG/pad/pad_modes.gd\"" >> "$OVR"
     MODES_ARGS=("PAD_MODES_LOG=$BOF_RIG/pad/pad_modes.log")

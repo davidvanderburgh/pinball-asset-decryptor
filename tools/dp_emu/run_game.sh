@@ -56,6 +56,9 @@ if [ ! -f "$DP_SHIM" ] || [ "$DP_TOOLS/dpinput.c" -nt "$DP_SHIM" ]; then
         && mv "$DP_SHIM.new" "$DP_SHIM" || { echo "run_game.sh: cannot build dpinput.so" >&2; exit 3; }
 fi
 
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+. "$DP_TOOLS/../rig_room.sh"
+room_clear "$DP_RIG"
 bash "$DP_TOOLS/killgame.sh" >/dev/null 2>&1
 
 dp_clear_rig || exit 3
@@ -151,6 +154,7 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
         cp -f "$_T/../pinball_decryptor/core/video_mode/engine/prebuilt/libpadvm.so" "$DP_RIG/vm/"
     rm -rf "$DP_RIG/vm/modes"; cp -r "$PADMODES_DIR" "$DP_RIG/vm/modes"
     rm -f "$DP_RIG/vm/padmodes.log" "$DP_RIG/vm/padmodes_port.json" "$DP_RIG/vm/padmodes_panel.json"
+    room_stage "$DP_RIG" "$DP_RIG/vm/modes" "$DP_RIG/vm/padmodes.log"
     chown -R "$DP_USER" "$DP_RIG/vm"
     cp -f "${PADVM_SO:-$DP_TOOLS/../padvm/padvm_py.so}" "$DP_RIG/padvm_py.so" && chmod 755 "$DP_RIG/padvm_py.so"
     VM_PRE="$DP_RIG/padvm_py.so:"

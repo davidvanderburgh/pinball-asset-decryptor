@@ -131,6 +131,14 @@ if [ -n "${JJP_MODEL:-}" ]; then
     MODS_ENV="${MODS_ENV:+$MODS_ENV; }export JJP_MODEL='$JJP_MODEL'"
     echo "[rig] model: JJP_MODEL=$JJP_MODEL"
 fi
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+. "$HERE/../rig_room.sh"
+room_clear "$JJP_JAIL"
+if [ -f "$JJP_JAIL/tmp/padmodes/jjpmodes.so" ] && [ -n "$MODS_ENV" ] && [[ "$MODS_ENV" == *padmodes/modes* ]]; then
+    room_stage "$JJP_JAIL" "$JJP_JAIL/tmp/padmodes/modes" "$JJP_JAIL/jjpe/temp/jjpmodes.log"
+elif [ -r "$JJP_JAIL$JJPEDIR/scripts/padmodes.sh" ]; then        # the card's own
+    room_stage "$JJP_JAIL" "$JJP_JAIL$JJPEDIR/padmodes/modes" "$JJP_JAIL/jjpe/temp/jjpmodes.log"
+fi
 rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log.1"
 
 # PAD-1805: a replay of a machine's game boots with that machine's settings, audits

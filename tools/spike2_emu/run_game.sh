@@ -527,6 +527,10 @@ unset _cardmode_so
 _soundlog_so=$(bash "$S/modes/soundlog.sh" | tail -1)
 [ -n "$_soundlog_so" ] && export PAD_MODE_SO="$_soundlog_so"
 unset _soundlog_so
+# PAD-2616: the app's drawn room follows a run that has PAD's code
+. "$S/../rig_room.sh"
+room_clear "$R"
+[ -z "${PAD_MODE_SO:-}" ] || room_stage "$R" "$R/dump" "$R/dump/mode.log"
 
 # THE SHIM NEEDS THE TITLE BY NAME, not just the directory it is told to run
 # from, and until 2026-08-23 a CARD run never gave it one.
@@ -1104,6 +1108,9 @@ if [ -n "$SEL_DIRS" ]; then
         _soundlog_so=$(bash "$S/modes/soundlog.sh" | tail -1)    # PAD-1071: and the sound log's
         [ -n "$_soundlog_so" ] && PAD_MODE_SO="$_soundlog_so"
         export PAD_MODE_SO
+        . "$S/../rig_room.sh"
+        room_clear "$R"
+        [ -z "${PAD_MODE_SO:-}" ] || room_stage "$R" "$R/dump" "$R/dump/mode.log"
     fi
     # ITS OWN HIGH SCORES: scores=<N>|<name> gives image N its own machine store,
     # seeded once from the shared one and bound over /data/nv/<title>

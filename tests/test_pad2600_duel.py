@@ -119,7 +119,7 @@ int t_seen(int m) { int i, n = 0; for (i = 0; i < DU_SEEN; i++) n += d[m].seen[i
 void t_unused(void) { (void)du_around(&d[0], now); }
 """
 IDLE, OPEN, ON, FINAL = range(4)
-EV_ON, EV_THEIRS, EV_RESULT, EV_LEFT = 1, 2, 3, 4
+EV_ON, EV_THEIRS, EV_RESULT, EV_LEFT, EV_QUIT = 1, 2, 3, 4, 5
 
 
 def packet(id_, game=1, family=b"godzilla", name=b"BOB", state=OPEN, ball=1, flags=0, rival=0, rival_game=0, score=0,
@@ -299,7 +299,7 @@ def test_a_game_that_is_left_ends_it_at_once(net):
     paired(net)
     net.t_quit(1)
     net.t_run(200)
-    assert events(net, 0) == [EV_LEFT] == events(net, 1)
+    assert events(net, 0) == [EV_LEFT] and events(net, 1) == [EV_QUIT]      # each knows which of them went
     paired_again = net.t_state(0), net.t_state(1)
     assert paired_again == (IDLE, IDLE)
 
@@ -331,7 +331,7 @@ def test_a_new_game_at_the_other_end_is_not_taken_for_the_old_one(net):
     paired(net)
     net.t_quit(0), net.t_open(0)                                            # restarted within one tick
     net.t_run(600)
-    assert events(net, 1) == [EV_LEFT] and events(net, 0) == [EV_LEFT] and net.t_state(1) == IDLE
+    assert events(net, 1) == [EV_LEFT] and events(net, 0) == [EV_QUIT] and net.t_state(1) == IDLE
 
 
 def test_the_wire(net):

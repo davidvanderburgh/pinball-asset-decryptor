@@ -53960,11 +53960,12 @@ static void duel_says(void)
                        : n->last_mine < n->last_theirs ? RACE_BEHIND : RACE_WHITE);
             say("duel: over, this machine %s, %s %s: %s", a, who, b, race.big);
         } else {
-            pm_snprintf(race.top, sizeof race.top, "%s LEFT", who);
+            if (ev == DU_EV_QUIT) pm_snprintf(race.top, sizeof race.top, "THIS MACHINE LEFT");
+            else pm_snprintf(race.top, sizeof race.top, "%s LEFT", who);
             pm_snprintf(race.big, sizeof race.big, "DUEL OVER");
             pm_snprintf(race.low, sizeof race.low, "%s", race.live ? "PLAY ON" : "NO WINNER");
             duel_panel(RACE_BALL_MS, !race.live, RACE_WHITE);
-            say("duel: %s is gone - no winner%s", who, race.live ? ", this game goes on" : "");
+            say("duel: %s is gone - no winner%s", ev == DU_EV_QUIT ? "this machine" : who, race.live ? ", this game goes on" : "");
         }
     }
 }

@@ -49,7 +49,7 @@ extern long recvfrom(int, void *, __SIZE_TYPE__, int, void *, unsigned *) __attr
 #define DU_BYES      6
 
 enum { DU_IDLE, DU_OPEN, DU_ON, DU_FINAL };     /* what a packet says; DU_ON is not said before the rival named us */
-enum { DU_EV_NONE, DU_EV_ON, DU_EV_THEIRS, DU_EV_RESULT, DU_EV_LEFT };
+enum { DU_EV_NONE, DU_EV_ON, DU_EV_THEIRS, DU_EV_RESULT, DU_EV_LEFT, DU_EV_QUIT };     /* LEFT the rival went, QUIT this one did */
 
 struct du_seen {
     uint64_t id, rival, score;
@@ -283,7 +283,7 @@ static void du_quit(struct duel_net *d, unsigned long now)
 {
     d->next_game = 0;
     if (d->state == DU_FINAL || d->state == DU_IDLE) return;
-    if (d->told) du_happened(d, DU_EV_LEFT);
+    if (d->told) du_happened(d, DU_EV_QUIT);
     d->closing = 1;
     du_let_go(d, DU_IDLE, now);
 }

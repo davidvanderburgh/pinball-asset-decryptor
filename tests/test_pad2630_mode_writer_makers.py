@@ -321,3 +321,11 @@ def test_every_rule_builds_as_a_jersey_jack_mode(tmp_path):
             r = subprocess.run(["g++", "-std=c++11", "-fsyntax-only", "-I", inc, str(src)],
                                capture_output=True, text=True)
             assert r.returncode == 0, (rule, r.stderr[:2000])
+
+
+def test_the_new_mode_step_draws_before_the_sentence_state_is_there():
+    """The state's ``words`` comes after the step is first drawn: read bare, the step threw and stayed on the tiles."""
+    tabs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui", "static", "js", "tabs")
+    for name in ("modes_jjp.js", "modes_new.js"):
+        with open(os.path.join(tabs, name), encoding="utf-8") as f:
+            assert not re.findall(r"\bs\.words\.\w+", f.read()), name

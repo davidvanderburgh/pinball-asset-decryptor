@@ -551,7 +551,7 @@ function NewJjpMode({ s, j, onClose: close, kinds = JJP_KINDS }) {
       <div class="nmw-step">
         <${NameField} id="jjpm-new-name" name=${name} setName=${setName} />
         ${boxed ? html`<${WordsBox} w=${s.words} name=${name} />` : null}
-        ${boxed && s.words.state === "made" ? null
+        ${words.state === "made" ? null
           : html`<div class="nmw-how">${how.map((t, i) => html`<div class="nmw-how-row" key=${i}><span class="nmw-num">${i + 1}</span><span>${t}</span></div>`)}</div>`}
         ${kind === "cpp" ? html`<button type="button" class="modes-doc-link small" ...${tip(j.api || "")} onClick=${() => call(R("open_api"))}>
           <${Icon} name="file" /> Open jjp_mode.h, the C++ API</button>` : null}

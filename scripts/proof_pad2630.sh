@@ -1,5 +1,5 @@
 #!/bin/bash
-# proof_pad2630.sh pb|s1m|spk|apm <dir from proof_pad2630_stage.py> - PAD-2630: modes made from sentences, played in the maker's
+# proof_pad2630.sh pb|s1m|spk|apm|bof <dir from proof_pad2630_stage.py> - PAD-2630: modes made from sentences, played in the maker's
 # game on this PC's rig (one slot, hidden and muted), as root in PAD-Runtime. The steps are <dir>/hits.txt: a hit has to pay what
 # the sentence says, read from the game's own log. Result: <dir>/out (run.txt, game.log, pictures); the last line is PROOF PASS or
 # FAIL.
@@ -18,6 +18,8 @@ case $KEY in
     spk) T=$W/tools/spooky_emu; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"; LOG=$SPP_RIG/game/RickAndMorty/pad/padmodes.log
          export SPK_PAD_OVERLAY=$D/pad; READY="PadModes joined" ;;
     apm) T=$W/tools/ap_emu; . "$T/appath.sh"; LOG=$AP_RIG/padmodes.log; export PADMODES_DIR=$D/pad SPK_PAD_OVERLAY=$D/pad; READY="PadModes joined" ;;
+    bof) T=$W/tools/bof_emu; export BOF_TITLE=bonjovi BOF_PAD_OVERLAY=$D/pad      # BOF_KEYS: the caller's environment
+         . "$T/bofpath.sh"; LOG=$BOF_RIG/pad/pad_modes.log; READY="joined the game" ;;
 esac
 off() {
     cp "$LOG" "$O/game.log"
@@ -40,6 +42,7 @@ PY
 tap() {
     case $KEY in
         pb) bash "$T/ctl.sh" tap "$1" ;;
+        bof) bash "$T/ctl.sh" tap "$1" 200 ;;
         s1m) press "$1" 1; sleep 0.3; press "$1" 0 ;;
         spk) bash "$T/proc/sw.sh" tap "$1" "${2:-150}" ;;
         apm) (cd "$T" && python3 sw.py "$1" tap "${2:-150}") ;;
@@ -50,7 +53,7 @@ shot() {
         pb) bash "$T/shot.sh" "$O/$1.png" main ;;
         s1m) tail -c 2048 "$S1_WORK/spi0.cap" > "$O/$1.dmd" ;;
         spk) bash "$T/proc/shot.sh" "$O/$1.png" ;;
-        apm) bash "$T/shot.sh" "$O/$1.png" ;;
+        apm | bof) bash "$T/shot.sh" "$O/$1.png" ;;
     esac > /dev/null 2>&1
 }
 until_() { local i; for i in $(seq $(($2 * 5))); do grep -qaE "$1" "$LOG" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
@@ -63,6 +66,7 @@ case $KEY in
     s1m) (cd "$T" && S1_PAD_OVERLAY=$D/grown timeout 900 bash start.sh "$IM/Stern/spike1/GOT_LE-1_37.iso" > "$O/boot.txt" 2>&1) ;;
     spk) timeout 3000 bash "$T/watch.sh" "$IM/Spooky/rm-gamecode-20220902.pkg" > "$O/boot.txt" 2>&1 < /dev/null & ;;
     apm) timeout 3000 bash "$T/watch.sh" "$IM/AP/houdini-gamecode_21.10.25.pkg" > "$O/boot.txt" 2>&1 < /dev/null & ;;
+    bof) timeout 900 bash "$T/watch.sh" "$IM/BoF/bon-jovi_2026.10.01.fun" > "$O/boot.txt" 2>&1 < /dev/null ;;
 esac
 until_ "$READY" 600 || { say "the game did not come up: $(tail -3 "$O/boot.txt")"; echo "PROOF FAIL"; exit 3; }
 say "$(grep -aE "$READY" "$LOG" | tail -1 | cut -c1-200)"; sleep 20
@@ -74,6 +78,8 @@ print('COIN=%d START=%d' % (b['coin'], b['start']))" 2>/dev/null || echo COIN=82
     s1m) for _ in 1 2 3; do
             python3 "$T/s1ball.py" coin 4 --work "$S1_WORK" > /dev/null 2>&1; sleep 7; python3 "$T/s1ball.py" start --work "$S1_WORK" > /dev/null 2>&1
             until_ "rules: ball" 30 && break; done ;;
+    # start its modes on an orbit (SHOTS="Right orbit,Left ramp,Cheer spinner"): at the scoop the game pauses its clocks, ours too
+    bof) tap 3007; sleep 1; tap 3007; sleep 2; tap 3000; sleep 10; bash "$T/ctl.sh" plunge > /dev/null 2>&1; sleep 3 ;;
     *) for _ in $(seq 24); do tap coin1; sleep 0.5; tap coin1; sleep 1.5; tap startButton 200; sleep 8; grep -qa "ball starting" "$LOG" && break; done
        if [ $KEY = spk ]; then tap launchBall 200; else bash "$T/ctl.sh" plunge > /dev/null 2>&1; fi ;;
 esac
@@ -93,7 +99,8 @@ while read -r what a pts <&3; do
              if new "$FROM" | grep -aqiE "$name.*start|start.*$name"; then say "$(new "$FROM" | grep -aiE "$name.*start|start.*$name" | tail -1 | cut -c1-160)"; else bad "$name did not start"; tail -5 "$LOG" | cut -c1-200; fi
              sleep 1; shot "step$N" ;;
         ends) name="$a $pts"
-             for _ in $(seq 220); do new "$FROM" | grep -aqiE "$name.*(ended|over|done)|(ended|over).*$name" && break; sleep 0.25; done
+             for i in $(seq 220); do new "$FROM" | grep -aqiE "$name.*(ended|over|done)|(ended|over).*$name" && break; sleep 0.25
+                 [ $KEY = bof ] && [ $((i % 8)) = 0 ] && tap 2002; done     # its timers wait while no switch is hit
              if new "$FROM" | grep -aqiE "$name.*(ended|over|done)|(ended|over).*$name"; then say "$(new "$FROM" | grep -aiE "$name.*(ended|over|done)|(ended|over).*$name" | tail -1 | cut -c1-160)"; else bad "$name did not end"; fi
              sleep 3 ;;
     esac

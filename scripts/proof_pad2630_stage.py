@@ -42,6 +42,9 @@ write("Hit the %s twice to start. For 45 seconds the %s scores 500,000 and the %
 steps += ["tap %s 0" % real[a]] * 2 + ["starts SENTENCE ONE", "tap %s 500000" % real[b], "tap %s 1000000" % real[c],
                                        "tap %s 500000" % real[b], "ends SENTENCE ONE"]
 if card.blocks:
+    if key == "bof":                             # two modes run side by side there: the second starts on a shot of its own
+        c = next(n for n in W.Shots(list(card.shots)).real if "orbit" in n.lower() and n not in (a, b, c))
+        real[c] = card.shots[W.Shots(list(card.shots)).real[c]]
     write("The %s starts it. 40 seconds: make the %s, then the %s, for 10 million." % (c.lower(), a.lower(), b.lower()), "SENTENCE TWO")
     steps += ["tap %s 0" % real[c], "starts SENTENCE TWO", "tap %s 0" % real[b], "tap %s 0" % real[a], "tap %s 10000000" % real[b],
               "ends SENTENCE TWO"]
@@ -65,7 +68,7 @@ elif key == "s1m":
                   log=lambda m, *x: print(m[:200]), card=image)
 elif key == "bof":
     mod.stage(label, os.path.join(out, "pad"))
-    print("KEYS", *(ids[k] for k in ("coin_1", "start", "launch")))
+    print("coin %s start %s" % (ids["coin_1"], ids["start"]))
 elif key != "jjp":                              # JJP: proof_pad2630_jjp.sh builds them for the game
     mk = mod.mk()
     print(mk.stage(mod.title_dir(label), os.path.join(out, "pad"), card.port))

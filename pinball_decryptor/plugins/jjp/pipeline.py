@@ -27,6 +27,7 @@ from ...core.checksums import (NON_ASSET_DIRS, TRACKING_SIDECARS,
 from ...core.ext4_grow import loop_unavailable_reason
 from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
 from ...core.keep_awake import KeepAwake as _PreventSystemSleep
+from ...core.progress_plan import WRITE_STEPS, PlannedRun
 from ...core.project_carrier import NAME as CARRIED
 from ...core import pad_temp
 from ...core.staged_originals import ORIG_DIR
@@ -2016,7 +2017,7 @@ class PipelineError(Exception):
         super().__init__(f"[{phase}] {message}")
 
 
-class DecryptionPipeline(HasFeed):
+class DecryptionPipeline(PlannedRun, HasFeed):
     """Runs the full decryption workflow across 7 phases.
 
     Callbacks:
@@ -2025,6 +2026,19 @@ class DecryptionPipeline(HasFeed):
         progress_cb(current, total, desc) - progress update
         done_cb(success, summary) - pipeline finished
     """
+
+    PLAN_KIND = "jjp-dongle-extract"
+    PLAN_CALLBACKS = ("on_phase", "on_progress", "on_done")
+    PLAN_PHASES = (
+        ("Unpacking the game", 400),
+        ("Opening the game's files", 10),
+        ("Preparing the game's own system", 20),
+        ("Waiting for the key", 20),
+        ("Building the decryptor", 10),
+        ("Decrypting the files", 600),
+        ("Copying the files to your folder", 200),
+        ("Tidying up", 10),
+    )
 
     #: copy the card's whole file system next to the decrypted files
     full_dump = False
@@ -2415,6 +2429,7 @@ class DecryptionPipeline(HasFeed):
 
     def run(self):
         """Execute the full pipeline. Call from a background thread."""
+        self.begin_plan()
         cleanup_phase = len(config.PHASES) - 1  # last phase is always Cleanup
         try:
             # Verify paths are accessible from the executor
@@ -5012,6 +5027,21 @@ class ModPipeline(DecryptionPipeline):
     Reuses mount/chroot/dongle/cleanup from DecryptionPipeline.
     """
 
+    PLAN_KIND = "jjp-dongle-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Finding what you changed", 60),
+        ("Unpacking the game", 400),
+        ("Opening the game's files", 10),
+        ("Preparing the game's own system", 20),
+        ("Waiting for the key", 20),
+        ("Building the encryptor", 10),
+        ("Encrypting your files", 100),
+        ("Packing the game", 500),
+        ("Building the ISO", 200),
+        ("Tidying up", 10),
+    )
+
     def __init__(self, image_path, assets_folder, log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(image_path, assets_folder, log_cb, phase_cb, progress_cb, done_cb)
         self.assets_folder = assets_folder
@@ -5019,6 +5049,7 @@ class ModPipeline(DecryptionPipeline):
 
     def run(self):
         """Execute the mod pipeline. Call from a background thread."""
+        self.begin_plan()
         import os
         cleanup_phase = len(config.MOD_PHASES) - 1
         try:
@@ -6342,6 +6373,14 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
     Phases: Extract > Mount > Decrypt > Copy > Cleanup
     """
 
+    PLAN_KIND = "jjp-extract"
+    PLAN_PHASES = (
+        ("Unpacking the game", 400),
+        ("Opening the game's files", 10),
+        ("Decrypting the files", 600),
+        ("Tidying up", 10),
+    )
+
     def __init__(self, image_path, output_path, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  full_dump=False, extract_graphics=True,
@@ -6376,6 +6415,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
 
     def run(self):
         """Execute the standalone pipeline."""
+        self.begin_plan()
         import os
         from .executor import DockerExecutor
         cleanup_phase = len(config.STANDALONE_PHASES) - 1
@@ -7059,6 +7099,18 @@ class StandaloneModPipeline(ModPipeline):
     Phases: Scan > Extract > Mount > Encrypt > Convert > Build ISO > Cleanup
     """
 
+    PLAN_KIND = "jjp-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Finding what you changed", 60),
+        ("Unpacking the game", 400),
+        ("Opening the game's files", 10),
+        ("Encrypting your files", 100),
+        ("Packing the game", 500),
+        ("Building the ISO", 200),
+        ("Tidying up", 10),
+    )
+
     #: PAD-2359: the Default Settings tab's changes (the app fills it in; None again = not in this build)
     default_settings = None
     #: the title whose mode folder this build carries, what of it, and why it was left out
@@ -7219,6 +7271,7 @@ class StandaloneModPipeline(ModPipeline):
 
     def run(self):
         """Execute the standalone mod pipeline."""
+        self.begin_plan()
         import os
         from .executor import DockerExecutor
         cleanup_phase = len(config.STANDALONE_MOD_PHASES) - 1
@@ -7300,6 +7353,7 @@ class StandaloneModPipeline(ModPipeline):
             self._check_cancel()
 
             if not self._is_iso():
+                self.plan_skip(4, 5)                    # a disk image: nothing to pack, no ISO
                 self._carry_in_root()                   # PAD-2482
             if self._is_iso():
                 self.on_phase(4)  # Convert
@@ -9226,6 +9280,13 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
     Phases: Mount → Decrypt → Cleanup
     """
 
+    PLAN_KIND = "jjp-ssd-extract"
+    PLAN_PHASES = (
+        ("Opening the SSD", 20),
+        ("Decrypting the files", 600),
+        ("Tidying up", 10),
+    )
+
     def __init__(self, device_path, output_path, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  full_dump=False, extract_graphics=True,
@@ -9257,6 +9318,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
 
     def run(self):
         """Execute the direct SSD decrypt pipeline."""
+        self.begin_plan()
         from .executor import DockerExecutor
         cleanup_phase = len(config.DIRECT_SSD_PHASES) - 1
         # Keep the host awake for the whole run.  Direct-SSD
@@ -11080,6 +11142,15 @@ class DirectSSDModPipeline(StandaloneModPipeline):
     Phases: Scan → Mount → Encrypt → Cleanup
     """
 
+    PLAN_KIND = "jjp-ssd-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Finding what you changed", 60),
+        ("Opening the SSD", 20),
+        ("Encrypting your files onto the SSD", 150),
+        ("Tidying up", 10),
+    )
+
     def __init__(self, device_path, assets_folder, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  skip_duration_match=False, partition_override=None,
@@ -11130,6 +11201,7 @@ class DirectSSDModPipeline(StandaloneModPipeline):
 
     def run(self):
         """Execute the direct SSD mod pipeline."""
+        self.begin_plan()
         from .executor import DockerExecutor
         cleanup_phase = len(config.DIRECT_SSD_MOD_PHASES) - 1
         try:
@@ -11823,7 +11895,7 @@ def _physical_drive_number(device_path):
     return int(m.group(1)) if m else None
 
 
-class RestoreToSSDPipeline:
+class RestoreToSSDPipeline(PlannedRun):
     r"""A JJP install ISO written STRAIGHT ONTO THE GAME'S SSD in a dock (item 123).
 
     The work is ``tools/jjp_emu/mkjjpmulti.py install``: the same steps the ISO's own
@@ -11842,6 +11914,15 @@ class RestoreToSSDPipeline:
     it is.  macOS: refused - the tool wants a Linux block device and Docker there has
     none; the USB install stick is the way.
     """
+
+    PLAN_KIND = "jjp-ssd-install"
+    PLAN_CALLBACKS = ("on_phase", "on_progress", "on_done")
+    PLAN_PHASES = (
+        ("Connecting the SSD", 10),
+        ("Installing the game", 600),
+        ("Checking the install", 60),
+        ("Letting go of the SSD", 5),
+    )
 
     PROGRESS_RE = re.compile(r"^\[card\] progress (\d+)/(\d+) ([\d.]+)% ?(.*)$")
     CHECK_RE = re.compile(r"^(ok|FAIL): ")
@@ -11901,6 +11982,7 @@ class RestoreToSSDPipeline:
                 % (os.path.basename(self.iso_path), self.device_path))
 
     def run(self):
+        self.begin_plan()
         last = len(config.RESTORE_TO_SSD_PHASES) - 1
         try:
             self.log("ISO: %s" % self.iso_path, "info")

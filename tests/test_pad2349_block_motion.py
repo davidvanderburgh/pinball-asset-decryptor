@@ -118,7 +118,7 @@ def got(tmp_path_factory):
     ui = _UI.replace("export const html = () => null;", "export const html = (text, ...vals) => vals;")
     assert ui != _UI
     (tmp / "core" / "ui.js").write_text(ui + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
-    for name in ("colsort.js", "blockmotion.js", "motion.js"):
+    for name in ("colsort.js", "blockmotion.js", "motion.js", "undomark.js"):
         shutil.copy(os.path.join(STATIC, "js", "core", name), str(tmp / "core" / name))
     (tmp / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp / "tabs" / "modes_watch.js").write_text("export const useWatching = () => null, VarNow = null, TimerNow = null, WatchStrip = null;\n", encoding="utf-8")

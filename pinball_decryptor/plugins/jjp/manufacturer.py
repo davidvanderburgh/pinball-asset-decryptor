@@ -96,6 +96,10 @@ class _WriteWrapper(StandaloneModPipeline):
     Output Folder field actually does something.
     """
 
+    #: the file goes to the chosen folder after the pipeline is done, on another drive perhaps
+    PLAN_AFTER = (("save", "Saving the file to your folder", 10),)
+    PLAN_ENDS_LATE = True
+
     def __init__(self, original_path, assets_dir, output_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  keep_full_length_paths=None):
@@ -122,6 +126,7 @@ class _WriteWrapper(StandaloneModPipeline):
         if not success:
             self._user_done_cb(False, summary)
             return
+        self.plan_step("save")
         new_summary = self._move_output(summary)
         # the ISO built is a revision of the project (PAD-787, My machines)
         target = self._target_output_path
@@ -131,6 +136,7 @@ class _WriteWrapper(StandaloneModPipeline):
             from ...core import lineage
             lineage.note_built(self.image_path, self.assets_folder, built,
                                self._user_log_cb)
+        self.end_plan(True)
         self._user_done_cb(True, new_summary)
 
     def _move_output(self, original_summary):

@@ -6,6 +6,7 @@ import { html, useState, useEffect, useRef, Button, Field, Select, Check, Note, 
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { SNAP_PX, SnapButton, handleAt, stageBox, stageDrag, stageDrop, useSnap, useSnapEase } from "../core/snap.js";
 import { FanStage, FanButton } from "../core/fan.js";
+import { byKeys, useUndoMark } from "../core/undomark.js";
 
 const CSS_HREF = "/static/css/tabs/godot_scenes.css";
 if (typeof document !== "undefined" && !document.querySelector(`link[href="${CSS_HREF}"]`)) {
@@ -204,9 +205,10 @@ export function showPicked(list) {
 
 function ItemTree({ g }) {
   const box = useRef(null);
+  useUndoMark(g.undo_mark, (keys) => byKeys(box.current, "data-item", keys));
   useEffect(() => { showPicked(box.current); }, [g.sel, g.rel]);
   return html`<div class="gsc-items" role="listbox" ref=${box} ...${tip(TIPS.items)}>
-    ${(g.nodes || []).map((n) => html`<div key=${n.path} role="option" aria-selected=${n.path === g.sel}
+    ${(g.nodes || []).map((n) => html`<div key=${n.path} data-item=${n.path} role="option" aria-selected=${n.path === g.sel}
         class=${cx("gsc-item", n.path === g.sel && "on", !n.shown && "off")}
         style=${`padding-left:${6 + n.depth * 12}px`} onClick=${() => call("scenes.g_select", n.path)}>
       <span class="ellip">${n.name}</span><span class="muted small">${n.type}</span>

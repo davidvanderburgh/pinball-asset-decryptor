@@ -78,6 +78,7 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
     snprintf(chal, ccap, "%s", g_chal);
 }
 
+#include "weekly_harness.h"                                  /* PAD-2629 */
 #include "../tools/jjp_emu/jjp_feed.c"
 
 /* PAD-2467: a host's frame loop and its voice loader */
@@ -159,7 +160,9 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strcmp(w, "busy")) { g_busy = (int)a; continue; }
-        if (!installed) { feed_install(argv[1]); installed = 1; if (!feed.armed) return 3; }
+        if (!installed && (!strcmp(w, "shift") || !strcmp(w, "unset"))) { wkh_step(line); continue; }
+        if (!installed) { snprintf(wk_file, sizeof wk_file, "%s/kept/weekly.board", argv[1]); wk_menu_open = wkh_menu_open;
+                          feed_install(argv[1]); installed = 1; if (!feed.armed) return 3; }
         if (!strcmp(w, "chat")) {
             pthread_t t;
             chat_host.can = c_can; chat_host.act = c_act; chat_host.dark = c_dark;
@@ -174,6 +177,7 @@ int main(int argc, char **argv)
             feed_modes(on, k);
             continue;
         }
+        if (wkh_step(line)) continue;                       /* PAD-2629 */
         if (!strcmp(w, "start")) { memset(g_score, 0, sizeof g_score); g_up = 1; g_players = 1; g_state = 5; run("HookGameStart_"); }
         else if (!strcmp(w, "players")) g_players = (int)a;
         else if (!strcmp(w, "ball")) { g_up = (int)a; g_inplay = 1; g_state = 5; run("HookBallStart_"); }

@@ -757,8 +757,9 @@ class MachinesMixin:
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
         # PAD-2603: its plays, ball times and coins over time
-        # parity: a Spike 3 store's list is not read yet (core/machine_audits.py), and a Spike 1 has no network
-        row["report"] = machine_audits.offered(mfr) and not _is_spike3(card) and not _is_spike1(card)
+        # parity: a Spike 1 has no network, so nothing can read its counts
+        row["report"] = (machine_audits.offered(mfr) and not _is_spike1(card)
+                         and row["game"] not in getattr(machine_audits.maker(mfr), "NOT", ()))
         row["games"], row["art"] = _card_games(mfr, card) if not row["card_missing"] else ([], [])
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
@@ -1917,12 +1918,13 @@ def link_network(rows, network):
     """*rows* with each one's network address - the one it was linked to, else the one machine remote access found
     running its game (several of the same game: none is guessed) - and the found machines no row runs.
     -> ``(rows, unlinked)``."""
+    from ..core.pad_ssh_key import same_game
     rows = [dict(r) for r in rows]
     taken = {r["address"] for r in rows if r.get("address")}
     for r in rows:
         if r.get("address") or not r.get("game"):
             continue
-        same = [n for n in network if n["game"] == r["game"] and n["address"] not in taken]
+        same = [n for n in network if same_game(n["game"], r["game"]) and n["address"] not in taken]
         if len(same) == 1:
             r["address"] = same[0]["address"]
             taken.add(r["address"])

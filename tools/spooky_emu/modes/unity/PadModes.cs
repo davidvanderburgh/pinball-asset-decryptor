@@ -411,6 +411,8 @@ public class PadRuntime {
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
         PadChat.Make();                  // PAD-2580: chat's vote, asked at the same address
         PadRoom.Make(Dir);         // PAD-2529: the room lights, with a feed or without
+        Boards.KeepIn = PadLevels.Folder(Dir);                       // PAD-2629
+        Boards.MenuOpen = () => Practice.IsOpen;
         Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
         Photos.Make();             // PAD-2466: the champions' photos, with a feed
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
@@ -1067,6 +1069,8 @@ public class PadRuntime {
     // Why m may not start (or count toward a start) now, or null: start_once, and Spike 2's
     // start_max, cooldown and start_needs (PAD-1508).
     internal string Blocked(CMode m) {
+        string week = Practice.Game == null ? Boards.Hold(m.Name) : null;      // PAD-2629: another mode has the week; practice is no board run
+        if (week != null) return week;
         if (Challenge != null && m != Challenge) return "this is " + Challenge.Name + "'s challenge game: only it plays";
         if (Challenge == null && m.Challenge) return "a start-hold challenge: it plays only in its own game (hold Start)";
         if (m.Once == "ball" && m.RanThisBall) return "already ran this ball (start_once)";
@@ -1939,7 +1943,7 @@ public static class PadLevels {
 
     // The game's own folder for what it keeps (staticVars.safe_location: /game/ on a machine, on the titles that
     // have it), else Unity's persistent data folder, else the mode folder.
-    static string Folder(string modeDir) {
+    public static string Folder(string modeDir) {
         try {
             foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) {
                 Type t = null;
@@ -2704,7 +2708,7 @@ public static class Practice {
 
     public static bool IsOpen { get { return open; } }
     static bool On { get { return PadLevels.PrOn && PadLevels.PrEn == 1 && PadPage.IsReady; } }
-    static bool Menu { get { return On || (Types.Any && PadPage.IsReady); } }
+    static bool Menu { get { return On || (PadPage.IsReady && Types.All.Any(m => Boards.Hold(m.Name) == null)); } }
     // the mode that is the whole game: the practice pick, or a game type with game_over (PAD-2367)
     static CMode Plays { get { return Game ?? (Types.Over ? Types.Game : null); } }
     // ... once its flippers are off: a ball left in the shooter lane is launched, so it can drain
@@ -2732,7 +2736,7 @@ public static class Practice {
         var p = Items(r);
         for (int i = 0; i < p.Count; i++) {
             string type = p[i].Get("game_type", "").Trim();
-            if (i < Types.All.Count) menu.Offer("type", i, type, type);
+            if (i < Types.All.Count) { if (Boards.Hold(p[i].Name) == null) menu.Offer("type", i, type, type); }      // PAD-2629
             else menu.Offer("mode", i, p[i].File.Substring(0, p[i].File.Length - 5), (Types.Any ? "PRACTICE: " : "") + Label(p[i]));
         }
         menu.Build();
@@ -2899,7 +2903,7 @@ public static class Practice {
 public static class PadAttract {
     const int Max = 16, Lines = 6, LineChars = 63;
     const float DoorWait = 300f;
-    class Item { public int Kind; public string File = ""; public string[] Text = new string[0]; public float Secs; public bool Bad; public Texture2D Tex; }
+    class Item { public int Kind; public string File = ""; public string[] Text = new string[0]; public float Secs; public bool Bad; public int Week = -1; public Texture2D Tex; }
     static readonly List<Item> items = new List<Item>();
     static readonly List<int> door = new List<int>();
     static readonly HashSet<int> doorDown = new HashSet<int>();
@@ -2960,6 +2964,7 @@ public static class PadAttract {
             }
             items.Add(it);
         }
+        for (int k = 0; k < Boards.Cards; k++) items.Add(new Item { Kind = 2, Secs = 8f, Week = k });     // PAD-2629: its words as it comes up
         if (items.Count == 0) return;
         left = PadPage.Flipper("left"); right = PadPage.Flipper("right");
         foreach (var sw in Glue.Switches()) {
@@ -2991,6 +2996,7 @@ public static class PadAttract {
     static bool Begin(int i, float t) {
         var it = items[i];
         if (it.Bad) return false;
+        if (it.Week >= 0 && (it.Text = Boards.Card(it.Week)).Length == 0) return false;
         root = new GameObject("PadAttractItem");
         UnityEngine.Object.DontDestroyOnLoad(root);
         var c = root.AddComponent<Canvas>();
@@ -4769,14 +4775,24 @@ public class PlayerNames {
 //   board <http://a.b.c.d[:port][/path]>|<board id>|<the machine's key>|<the mode's rules>|<machine>|<mode>
 // At a game's end each board whose mode was played gets one signed post, apart from the feed's report.  The contract is
 // tools/jjp_emu/mode_board.h's.  The key is never sent and never logged.
+//
+// PAD-2629: a board can be a challenge of the week, modes that take turns, a week each (WeekRun, below):
+//   weekly <board id>|<the week it began>|<how many modes take turns>
+//   weekmode <board id>|<which turn, from 0>|<the mode's rules>|<mode>
 public class Boards {
     const int Max = 4, Tries = 3, GapMs = 10000, WaitMs = 5000;
     const long PointsMax = 10000000000000L;
     const int SecondsMax = 86400;
     public static Boards On;
-    class Board { public string Url, Host, Path, Id, Rules, Machine, Mode; public int Port; public byte[] Key; }
+    class Board {
+        public string Url, Host, Path, Id, Rules, Machine, Mode; public int Port; public byte[] Key;
+        public int First, N, Week; public string[] Turn, TurnRules;                 // PAD-2629: N 0: no weekly one
+        public List<Top> Tops = new List<Top>(); public long Due;
+    }
+    class Top { public int Week; public long Points; public string Who, Mode;
+        public string Line { get { return Week + "|" + Num(Points) + "|" + Who + "|" + Mode; } } }
     class Best { public long Points; public bool Won; public int Seconds; }
-    class Item { public Board To; public int Game; public string Body; }
+    class Item { public Board To; public int Game; public string Mode, Body; }
     readonly List<Board> list = new List<Board>();
     readonly Dictionary<string, Best> best = new Dictionary<string, Best>();      // "board id/player": this game's best runs
     readonly List<Item> queue = new List<Item>();
@@ -4819,21 +4835,29 @@ public class Boards {
                 string ln = raw.Trim(), why = "a machine is on up to " + Max + " boards";
                 if (ln.StartsWith("title ", StringComparison.Ordinal)) b.title = ln.Substring(6).Trim();
                 else if (ln.StartsWith("port ", StringComparison.Ordinal)) b.port = ln.Substring(5).Trim();
+                bool turn = ln.StartsWith("weekmode ", StringComparison.Ordinal);
+                if (turn || ln.StartsWith("weekly ", StringComparison.Ordinal)) {
+                    why = b.WeekLine(turn, ln.Substring(turn ? 9 : 7));
+                    if (why.Length > 0) Loader.Log("mode boards: a " + (turn ? "weekmode" : "weekly") + " line was left out - " + why);
+                }
                 if (!ln.StartsWith("board ", StringComparison.Ordinal)) continue;
                 var one = b.list.Count < Max ? Line(ln.Substring(6).Trim(), out why) : null;
                 if (one == null) { Loader.Log("mode boards: a board line was left out - " + why); continue; }
                 b.list.Add(one);
-                Loader.Log("mode boards: runs of \"" + one.Mode + "\" are posted to " + one.Url + " as \"" + one.Machine + "\"");
             }
             if (b.list.Count == 0) return;
+            foreach (var one in b.list.Where(x => x.N == 0))
+                Loader.Log("mode boards: runs of \"" + one.Mode + "\" are posted to " + one.Url + " as \"" + one.Machine + "\"");
             On = b;
             new System.Threading.Thread(b.Run) { IsBackground = true, Name = "pad-mode-boards" }.Start();
+            b.WeekStart();
         } catch (Exception e) { Loader.Log("mode boards: " + e.Message); }
     }
 
     // ------------------------------------------------------------------ what the game does (main thread)
     public void GameStart() {
-        games++; inGame = true; players = 1;
+        lock (weekly) inGame = true;                                 // PAD-2629: the week stands still from here
+        games++; players = 1;
         best.Clear();
         for (int i = 0; i < 4; i++) scores[i] = 0;
     }
@@ -4881,7 +4905,10 @@ public class Boards {
     public void GameEnd() {
         if (!inGame) return;
         Read();
-        inGame = false;
+        lock (weekly) { Over(); inGame = false; }
+    }
+
+    void Over() {
         if (best.Count == 0 || Practice.Game != null) return;      // PAD-2132: a practice game's runs are nobody's
         // a challenge game's own rules leave the custom mode as it is, so its runs count: "standard" to the board
         string type = PadLevels.CpGame != 0 ? "competition" : Feed.GameType(null, Coop.Game, players);
@@ -4895,7 +4922,8 @@ public class Boards {
             if (body == null) continue;
             lock (gate) {
                 if (queue.Count >= 16) { Loader.Log("mode boards: game " + games + " DROPPED - 16 posts wait already"); continue; }
-                queue.Add(new Item { To = b, Game = games, Body = body });
+                queue.Add(new Item { To = b, Mode = b.Mode, Game = games, Body = body });
+                unsent++; unsentAt = Ms();
                 System.Threading.Monitor.Pulse(gate);
             }
         }
@@ -4916,7 +4944,7 @@ public class Boards {
         if (res.Count == 0) return null;
         long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
         return "{\"source\":\"PAD mode board\",\"v\":1,\"board\":\"" + b.Id + "\",\"machine\":" + Feed.Str(b.Machine) +
-               ",\"rules\":\"" + b.Rules + "\",\"mode\":" + Feed.Str(b.Mode) + ",\"game\":" + Feed.Str(title) + ",\"port\":" +
+               ",\"rules\":\"" + b.Rules + "\"," + (b.N > 0 ? "\"week\":" + b.Week + "," : "") + "\"mode\":" + Feed.Str(b.Mode) + ",\"game\":" + Feed.Str(title) + ",\"port\":" +
                Feed.Str(port) + ",\"game_number\":" + games + ",\"game_type\":\"" + type + "\",\"time\":" +
                Num(t > 1000000000 ? t : 0) + ",\"run\":\"" + run + "\",\"scores\":[" +
                string.Join(",", scores.Take(n).Select(Num).ToArray()) + "],\"results\":[" + string.Join(",", res.ToArray()) + "]}";
@@ -4964,17 +4992,232 @@ public class Boards {
                                      Sign(it.To.Key, Encoding.UTF8.GetBytes(it.Body)), out why);
                 } catch (Exception e) { why = e.Message; }
                 if (code >= 200 && code < 300) {
-                    Loader.Log("mode boards: game " + it.Game + " posted to the board of " + it.To.Mode + " at " + it.To.Url +
+                    Loader.Log("mode boards: game " + it.Game + " posted to the board of " + it.Mode + " at " + it.To.Url +
                                " (HTTP " + code + "): " + it.Body);
+                    lock (weekly) it.To.Due = Ms();                  // its leader may be another now
                     break;
                 }
                 bool again = n < Tries && (code == 0 || code >= 500 || code == 429);
-                Loader.Log("mode boards: game " + it.Game + " not taken by the board of " + it.To.Mode + " on try " + n + " of " +
+                Loader.Log("mode boards: game " + it.Game + " not taken by the board of " + it.Mode + " on try " + n + " of " +
                            Tries + " - " + Why(code, why) + " (HTTP " + code + ")" + (again ? "" : " - DROPPED"));
                 if (!again) break;
                 System.Threading.Thread.Sleep(GapMs);
             }
+            lock (gate) { unsent--; unsentAt = Ms(); }
         }
+    }
+
+    // ------------------------------------------------------------------ the challenge of the week (PAD-2629)
+    // As tools/jjp_emu/jjp_week.h has it: which week it is, whose turn that makes it, what the board's server says of it
+    // (GET .../board/<id>/week.txt) and the words of the attract card.  The week turns on Monday 00:00 by the machine's own
+    // clock, never during a game, while a run is on its way, or under an open start menu.  A clock never set, or over a day
+    // and a half off, is put right by the server's time (for this alone).
+    const int WeekModes = 12, WeekTops = 4, WeekWaitMs = 3000;       // (Feed.Ask takes twice its wait at most)
+    const long EveryMs = 600000, RetryMs = 60000, UnsentMs = 300000, SkewMost = 129600;
+    public static int LookMs = 2000;
+    public static string KeepIn = "";                                // the folder its scores are kept in
+    public static Func<bool> MenuOpen = () => false;
+    public static Func<DateTime> Clock = () => DateTime.UtcNow;
+    readonly object weekly = new object();
+    readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    int unsent, week = -1;                                           // week 0: nobody knows
+    long unsentAt, lookAt, wallMs, skew, wall;
+    bool wallOk, skewOk, skewed, trouble;
+    string keep = "";
+
+    long Ms() { return clock.ElapsedMilliseconds; }
+
+    static bool Int(string v, int most, out long n) {
+        n = 0;
+        return v.Length > 0 && v.Length <= most && v.All(c => c >= '0' && c <= '9') && long.TryParse(v, out n);
+    }
+
+    // What follows "weekly " / "weekmode " on a line, put on the last board kept: "" or what is wrong with it
+    string WeekLine(bool turn, string text) {
+        var p = text.Split(new[] { '|' }, turn ? 4 : 3).Select(x => x.Trim()).ToArray();
+        var b = list.Count > 0 && list[list.Count - 1].Id == p[0] ? list[list.Count - 1] : null;
+        long i, n;
+        if (!turn) {
+            if (b == null) return "its board is not on the line before";
+            if (p.Length != 3 || !Int(p[1], 6, out i) || !Int(p[2], 2, out n) || i < 1 || n < 2 || n > WeekModes)
+                return "the line is not one the app writes";
+            b.First = (int)i; b.N = (int)n; b.Week = 0;
+            b.Turn = new string[b.N]; b.TurnRules = new string[b.N];
+            b.Mode = "";                                             // nothing counts until the week is known
+            return "";
+        }
+        if (b == null || b.N == 0) return "its board is not a weekly one";
+        if (p.Length != 4 || !Int(p[1], 2, out i) || i >= b.N || !Hex(p[2], 16) || p[3].Length == 0)
+            return "the line is not one the app writes";
+        b.Turn[i] = p[3]; b.TurnRules[i] = p[2];
+        return "";
+    }
+
+    // What a card can letter: capitals, digits and the plain signs
+    static string Words(string v, int most) {
+        v = new string(v.Where(c => c >= ' ' && c <= '~').ToArray()).ToUpperInvariant().Trim();
+        return (v.Length > most ? v.Substring(0, most) : v).Trim();
+    }
+
+    static Top TopOf(string text) {                                  // "<week>|<points>|<machine>|<mode>", or null
+        var p = text.Split(new[] { '|' }, 4);
+        long w, n;
+        if (p.Length != 4 || !Int(p[0], 6, out w) || !Int(p[1], 18, out n) || w < 1 || Words(p[2], 20).Length == 0) return null;
+        return new Top { Week = (int)w, Points = n, Who = Words(p[2], 20), Mode = Words(p[3], 39) };
+    }
+
+    static string Key(string name) { return (name.Length > 39 ? name.Substring(0, 39) : name).ToUpperInvariant(); }
+
+    void WeekStart() {
+        if (!list.Any(b => b.N > 0)) return;
+        keep = Path.Combine(KeepIn, "pad_weekly.txt");
+        try {                                                        // the last answer: a machine without its network still shows it
+            if (System.IO.File.Exists(keep)) foreach (var ln in System.IO.File.ReadAllLines(keep)) {
+                var t = ln.Length > 17 ? TopOf(ln.Substring(17)) : null;
+                var b = list.FirstOrDefault(x => x.N > 0 && ln.StartsWith(x.Id + " ", StringComparison.Ordinal));
+                if (t != null && b != null && b.Tops.Count < WeekTops) b.Tops.Add(t);
+            }
+        } catch (Exception e) { Loader.Log("weekly challenge: " + keep + " could not be read (" + e.Message + ")"); }
+        Loader.Log("weekly challenge: on - the leader and last week's winner are shown between games");
+        new System.Threading.Thread(WeekRun) { IsBackground = true, Name = "pad-weekly" }.Start();
+    }
+
+    void WeekRun() {
+        for (;; System.Threading.Thread.Sleep(Math.Min(500, LookMs))) {
+            try { WeekTick(); } catch (Exception e) { Loader.Log("weekly challenge: " + e.Message); }
+        }
+    }
+
+    void WeekTick() {
+        if (inGame) return;
+        long now = Ms();
+        if (week < 0 || now - lookAt >= LookMs) {
+            bool wait;
+            lock (gate) wait = unsent > 0 && now - unsentAt < UnsentMs;
+            if (!wait && !MenuOpen()) lock (weekly) if (!inGame) { lookAt = now; Look(now); }
+        }
+        Board due;
+        lock (weekly) due = list.FirstOrDefault(b => b.N > 0 && now >= b.Due);
+        if (due != null) AskWeek(due);
+    }
+
+    static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    // The week it is, 0 when nobody knows
+    int WeekNow(long ms) {
+        long at = (long)(Clock() - Epoch).TotalSeconds;
+        if (wallOk) {                                                // the clock was put forward or back: the server's say is old
+            long moved = at - wall - (ms - wallMs) / 1000;
+            if (Math.Abs(moved) > 3600) {
+                Loader.Log("weekly challenge: the machine's clock moved by " + moved + " seconds");
+                skewOk = false;
+                foreach (var b in list) b.Due = 0;
+            }
+        }
+        wall = at; wallMs = ms; wallOk = true;
+        bool set = Epoch.AddSeconds(at).ToLocalTime().Year >= 2024, was = skewed;
+        skewed = skewOk && (!set || Math.Abs(skew) > SkewMost);
+        if (skewed != was)
+            Loader.Log(skewed ? "weekly challenge: the machine's clock is " + skew + " seconds off the server's - the week goes by the server's"
+                              : "weekly challenge: the week goes by the machine's clock (" + skew + " seconds off the server's)");
+        if (!skewed && !set) return 0;
+        var local = Epoch.AddSeconds(at + (skewed ? skew : 0)).ToLocalTime();
+        return local.Year < 2024 ? 0 : ((int)(local.Date - Epoch.Date).TotalDays + 3) / 7;
+    }
+
+    void Look(long ms) {
+        int w = WeekNow(ms);
+        if (w == week) return;
+        week = w;
+        if (w == 0) Loader.Log("weekly challenge: the machine's clock was never set - every mode is offered and none counts until the " +
+                               "board's server answers");
+        foreach (var b in list.Where(x => x.N > 0)) {
+            b.Week = w; b.Mode = ""; b.Due = 0;
+            if (w == 0) continue;
+            int turn = ((w - b.First) % b.N + b.N) % b.N;
+            if (b.Turn[turn] != null) { b.Mode = b.Turn[turn]; b.Rules = b.TurnRules[turn]; }
+            Loader.Log("weekly challenge: week " + w + " has " + (b.Mode.Length > 0 ? b.Mode : "a mode this machine does not have") +
+                       " (turn " + (turn + 1) + " of " + b.N + "), its best run goes to http://" + b.Host + ":" + b.Port + " as " + b.Machine);
+            var won = b.Tops.FirstOrDefault(t => t.Week == w - 1);
+            if (won != null) Loader.Log("weekly challenge: last week's winner is " + won.Who + " with " + Num(won.Points));
+        }
+    }
+
+    void AskWeek(Board b) {
+        byte[] got = null;
+        string why = null, said;
+        int code = 0;
+        try {
+            code = Feed.Ask(b.Host, b.Port, b.Path.Substring(0, b.Path.LastIndexOf('/') + 1) + "board/" + b.Id + "/week.txt", null,
+                            WeekWaitMs, "", 2048, out got, out said);
+        } catch (Exception) { }
+        var tops = new List<Top>();
+        long when = 0;
+        if (code == 404) why = "it does not keep this board";
+        else if (code == 0) why = "it did not answer";
+        else if (code != 200) why = "it refused";
+        else if (got == null || got.Length == 0) why = "half an answer";
+        else {
+            var lines = Encoding.ASCII.GetString(got).Split('\n').Select(x => x.TrimEnd('\r')).ToArray();
+            var m = System.Text.RegularExpressions.Regex.Match(lines[0], @"^PADWEEK1 \d{1,6}\|(\d{1,10})$");
+            if (m.Success) when = long.Parse(m.Groups[1].Value);
+            if (when < 1 || when > 0x7fffffff) why = "the answer is no week's scores";
+            tops = lines.Where(x => x.StartsWith("top ", StringComparison.Ordinal)).Select(x => TopOf(x.Substring(4)))
+                        .Where(t => t != null).Take(WeekTops).ToList();
+        }
+        lock (weekly) {
+            if (why != null) {
+                b.Due = Ms() + RetryMs;
+                if (!trouble) Loader.Log("weekly challenge: http://" + b.Host + ":" + b.Port + " gave no scores - " + why);
+                trouble = true;
+                return;
+            }
+            trouble = false;
+            b.Due = Ms() + EveryMs;
+            skew = when - (long)(Clock() - Epoch).TotalSeconds; skewOk = true;
+            if (tops.Select(t => t.Line).SequenceEqual(b.Tops.Select(t => t.Line))) return;
+            b.Tops = tops;
+            foreach (var t in tops)
+                Loader.Log("weekly challenge: week " + t.Week + "'s best is " + t.Who + " with " + Num(t.Points) + ", " + t.Mode);
+            try {
+                System.IO.File.WriteAllText(keep + ".new", string.Concat(list.Where(x => x.N > 0).SelectMany(
+                    x => x.Tops.Select(t => x.Id + " " + t.Line + "\n")).ToArray()));
+                if (System.IO.File.Exists(keep)) System.IO.File.Replace(keep + ".new", keep, null);
+                else System.IO.File.Move(keep + ".new", keep);
+            } catch (Exception) { Loader.Log("weekly challenge: " + keep + " could not be written"); }
+        }
+    }
+
+    // Why the mode of this name may not start now: another mode has the week; null when it may
+    public static string Hold(string name) {
+        if (On == null || string.IsNullOrEmpty(name)) return null;
+        bool waits = false;
+        lock (On.weekly) foreach (var b in On.list) {
+            if (b.N == 0 || b.Week == 0) continue;
+            if (b.Mode.Length > 0 && Key(b.Mode) == Key(name)) return null;
+            waits = waits || b.Turn.Any(t => t != null && Key(t) == Key(name));
+        }
+        return waits ? "it waits for its week" : null;
+    }
+
+    // The attract cards: one a weekly board.  This week's mode and its leader, then last week's winner; no lines while
+    // the week is not known.
+    public static int Cards { get { return On == null ? 0 : On.list.Count(b => b.N > 0); } }
+    public static string[] Card(int k) {
+        var o = new List<string>();
+        if (On == null) return o.ToArray();
+        lock (On.weekly) {
+            var b = On.list.Where(x => x.N > 0).ElementAtOrDefault(k);
+            if (b == null || On.week <= 0) return o.ToArray();
+            Top t = b.Tops.FirstOrDefault(x => x.Week == On.week), won = b.Tops.FirstOrDefault(x => x.Week == On.week - 1);
+            string mode = b.Mode.Length > 0 ? b.Mode : t != null ? t.Mode : "";
+            if (mode.Length > 0) {
+                o.Add("THIS WEEK: " + Words(mode, 39));
+                o.Add(t == null ? "NO SCORE YET" : t.Who + "  " + t.Points.ToString("N0", CultureInfo.InvariantCulture));
+            }
+            if (won != null) { o.Add("LAST WEEK'S WINNER"); o.Add(won.Who + "  " + won.Points.ToString("N0", CultureInfo.InvariantCulture)); }
+        }
+        return o.ToArray();
     }
 }
 

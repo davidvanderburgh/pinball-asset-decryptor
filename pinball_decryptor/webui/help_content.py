@@ -738,7 +738,7 @@ HELP_CONTENT = {
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
-            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts. A few 4K movies take much longer for the clips, up to 45 minutes. You can close the window while it works. The draft is kept with the "
+            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts. A few 4K movies take over 20 minutes for the clips. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",

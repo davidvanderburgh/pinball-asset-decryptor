@@ -377,6 +377,24 @@ def refresh_boards(module, label):
             fh.write(new)
 
 
+#: PAD-2633: the live events every maker but Stern sends, in Stern's names and the order a game sends them
+LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "mode_start", "mode_end", "ball_end", "game_end")
+_CARD_MODES = {"mode_start": "one of the modes you added started: mode is its name", "mode_end": "it ended",
+               "mode": "mode_start and mode_end only: the mode's name",
+               "kind": 'mode_start and mode_end only: always "card", a mode you added'}
+
+
+def live_events_text():
+    """Those events with Stern's words for each. Only the modes PAD put in the game are told, not the game's own."""
+    return tuple((n, _CARD_MODES.get(n, w)) for n, w in _SF.LIVE_EVENTS if n in LIVE_EVENTS)
+
+
+def live_fields():
+    """The fields of a live event, as :func:`contract` takes them."""
+    return tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else _CARD_MODES.get(n, w))
+                 for n, t, w in _SF.LIVE_FIELDS)
+
+
 def contract(url, sample, fields, live_sample, live_fields, live_events_text, live_answer):
     """The Network tab's API contract for a maker's feed, in Stern's shape (:func:`.stern.score_feed.contract`)."""
     import json

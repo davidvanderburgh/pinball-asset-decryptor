@@ -5431,6 +5431,7 @@ def _runtime_class(base):
                     fd.game_end(sc, n)
                 else:
                     fd.tick(sc, n)
+                    fd.modes([m["name"] for m in self.pad_modes if m["running"] and not m["carried"]])     # PAD-2633
                 if what == "ball_start":
                     self.pad_feed_ball_over = False
             except Exception:
@@ -8141,6 +8142,7 @@ class Feed(object):
         self.games = self.seq = 0
         self.in_game = False
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 0, 0, 0
+        self.sent, self.running = None, []  # PAD-2633: the players and scores last sent live; the modes said to run
         self.challenge = None
         self.coop = 0                       # PAD-2137: the game's co-op style (1 co-op, 2 teams), set at its start
         self.comp = 0                       # PAD-2131: a competition game, set at its start
@@ -8163,6 +8165,7 @@ class Feed(object):
         self.games += 1
         self.in_game = True
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 1, 0, 0
+        self.running = []
         self.challenge = challenge
         self.coop = 0
         self.comp = 0
@@ -8189,19 +8192,36 @@ class Feed(object):
             self._live("ball_end")
 
     def tick(self, scores, players):
-        """Each tick in a game: the scores, and a live ``score`` event at most twice a second while they change."""
-        if self.in_game and self.read(scores, players) and self.live and time.time() - self.score_at >= self.SCORE_GAP:
+        """Each tick in a game: the scores, and a live ``score`` event at most twice a second while they change. One the
+        gap held back goes out when the gap is over (PAD-2633)."""
+        if not self.in_game:
+            return
+        self.read(scores, players)
+        if self.live and self.sent != (self.players, self.scores) and time.time() - self.score_at >= self.SCORE_GAP:
             self._live("score")
+
+    def modes(self, names):
+        """PAD-2633: the names of our modes running now: a live event for each that started or ended since."""
+        if not self.in_game or not self.live:
+            return
+        for n in [n for n in self.running if n not in names]:
+            self.running.remove(n)
+            self._live("mode_end", n)
+        for n in names:
+            if n not in self.running:
+                self.running.append(n)
+                self._live("mode_start", n)
 
     def game_end(self, scores, players):
         if not self.in_game:
             return
         self.read(scores, players)
+        self.modes([])                                   # PAD-2633: a mode's end goes out before the game's
         self.in_game = False
+        self._live("game_end")
         if PRACTICE["game"] is not None:                 # PAD-2132
             log("score feed: game %d was a practice game - not posted" % self.games)
             return
-        self._live("game_end")
         body = self.report_json()
         self._put(("report", self.games, body))
 
@@ -8262,20 +8282,21 @@ class Feed(object):
         self.counts[name] += int(n)
         return True
 
-    def live_json(self, event):
+    def live_json(self, event, mode=None):
         self.seq += 1
         return ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,"ms":%d,"time":%s,'
-                '"players":%d,"player":%d,"ball":%d,"scores":%s%s}' % (
+                '"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}' % (
                     event, self.seq, _json_str(self.title), self.games, int((time.time() - self.t0) * 1000),
                     self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores(),
-                    self._names()))
+                    self._names(), "" if mode is None else ',"mode":%s,"kind":"card"' % _json_str(mode)))
 
-    def _live(self, event):
+    def _live(self, event, mode=None):
         if not self.live:
             return
         if event == "score":
             self.score_at = time.time()
-        self._put(("live", event, self.live_json(event)))
+        self.sent = (self.players, list(self.scores))
+        self._put(("live", event, self.live_json(event, mode)))
 
     def _put(self, item):
         with self.cv:

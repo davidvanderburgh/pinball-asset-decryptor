@@ -416,6 +416,15 @@ static void room_arm(void)
 
 #include "cgc_chat.h"
 
+/* PAD-2633: the mode of the modes' library that runs now, for the live events (it runs one at a time) */
+static void mode_look(void)
+{
+    struct pad_votes *v = cv_modes();
+    int i = v ? v->active : 0;
+    const char *name = v && i >= 1 && i <= v->n && i <= PV_MODES ? v->name[i - 1] : NULL;
+    feed_modes(&name, name != NULL);
+}
+
 static void *watch(void *arg)
 {
     struct seen g, was;
@@ -445,6 +454,7 @@ static void *watch(void *arg)
                g.players, g.up, g.ball, g.balls, g.score[1], g.score[2], g.score[3], g.score[4]);
         was = g;
         cv_step(&g, live);
+        if (live) mode_look();
         if (!live) {
             if (!sane(&g)) { on = 0; continue; }
             if (!on) on = now;

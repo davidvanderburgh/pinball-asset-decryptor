@@ -2,6 +2,8 @@
 
     python3 proof_initials.py <card.iso> <grown dir: game + padvm/> <out dir> <prefix> <step>...      (root, in WSL)
 
+A grown dir without padvm/ is run as a real card is: the log is then the recorder's, in /dump/padvm/.
+
 A pty stands in for the USB serial adapter; what comes out of it is what the relay beside the machine reads. The steps, in
 the order given, all in one boot:
 
@@ -36,6 +38,8 @@ CARD, GROWN, OUT, PFX = sys.argv[1:5]
 STEPS = sys.argv[5:]
 WORK = os.environ.setdefault("S1_WORK", "/home/david/s1emu_pad2645")
 LOG = os.path.join(WORK, "game", "padvm", "padvm.log")
+if not os.path.isdir(os.path.join(GROWN, "padvm")):                # as on a real card (PAD-2689): s1_rec.h
+    LOG = os.path.join(WORK, "rootfs", "dump", "padvm", "padvm.log")
 CAP = os.path.join(WORK, "spi0.cap")
 ROW_FILE = "pad_scorefeed.cfg"
 INITIALS = ["JIM", "BEA", "A 1", "Z"]
@@ -343,7 +347,7 @@ def svc(what, wait=0.9):
     time.sleep(wait)
 
 
-def row(value):
+def row(value, tries=3):
     """The menu walked to the feature adjustments' last row, which is one step back from the first."""
     at = mark()
     ball("door", "open")
@@ -360,6 +364,9 @@ def row(value):
     ball("door", "closed")
     time.sleep(3)
     said = re.findall(r"SCORE FEED INITIALS (ON|OFF)", log())
+    if tries > 1 and not (said and said[-1] == value.upper()):           # a busy computer: the game missed a press
+        say("the walk missed a press, again")
+        return row(value, tries - 1)
     check(said and said[-1] == value.upper(), "the operator menu's row says %s" % value)
 
 

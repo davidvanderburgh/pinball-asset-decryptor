@@ -126,6 +126,7 @@ FEATURES = [
     ("direct_ssd", None),          # "Direct SD" / "Direct SSD", see feature_names
     ("flash_image", "Flash"),
     ("read_card_image", "Save card as image"),
+    ("card_logs", "Save machine logs"),
     ("transcribe", "Auto-transcribe"),
     ("music_id", "Music ID"),
 ]
@@ -227,7 +228,7 @@ def platform_facts():
 
 
 #: features the guide names but the README's short table leaves out
-README_SKIP = {"Save card as image", "Music ID"}
+README_SKIP = {"Save card as image", "Save machine logs", "Music ID"}
 
 
 def _readme_items(items):

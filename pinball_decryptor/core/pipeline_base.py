@@ -174,3 +174,33 @@ class ReadCardPipeline(BasePipeline):
         self._set_phase(2)  # Save image
         self._done(True, "Saved %s from the card to %s."
                    % (format_size(read), self.image_path))
+
+
+class CardLogsPipeline(BasePipeline):
+    """The machine's own logs off a card in a reader into one small zip (PAD-2689, :mod:`core.card_logs`), run and shown
+    as the read of a whole card is."""
+
+    PHASES = ("Check card", "Read card", "Save logs")
+
+    def __init__(self, device_path, zip_path, log_cb, phase_cb, progress_cb, done_cb):
+        super().__init__(log_cb, phase_cb, progress_cb, done_cb)
+        self.device_path = device_path
+        self.zip_path = zip_path
+
+    def _run(self):
+        from .elevated_flash import save_card_logs_with_privileges
+        from .rawdevice import FlashCancelled, FlashError
+        self._set_phase(0)
+        self._check_cancel()
+        self._set_phase(1)
+        try:
+            n = save_card_logs_with_privileges(self.device_path, self.zip_path, log=self._log,
+                                               progress=self._progress, cancel=lambda: self._cancelled)
+        except FlashCancelled:
+            self._check_cancel()
+            return
+        except FlashError as e:
+            raise PipelineError("Read card", str(e))
+        self._check_cancel()
+        self._set_phase(2)
+        self._done(True, "Saved %d machine log file%s to %s." % (n, "" if n == 1 else "s", self.zip_path))

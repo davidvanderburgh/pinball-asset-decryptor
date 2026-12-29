@@ -97,6 +97,13 @@ HELP_CONTENT = {
          "- Back a stock card up before modding it.\n"
          "- Save a card before and after a change on the machine, then diff the two on "
          "the Compare tab."),
+        ("Save machine logs",
+         "**Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine keeps "
+         "on its SD card into one small zip. It is on the **Select card** tab, under "
+         "**From SD card**. Nothing on the card is changed.\n\n"
+         "- Use it when a machine freezes or restarts, and attach the zip to a problem "
+         "report.\n"
+         "- Do it before you flash the card again. Flashing erases the logs."),
         ("Multi-boot cards",
          "On a card with a boot menu, Extract and Build work on the **first** game. A "
          "notice says so and lists the games; a Build copies the others and the menu "

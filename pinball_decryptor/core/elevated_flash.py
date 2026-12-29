@@ -220,6 +220,29 @@ def read_device_with_privileges(device_path, image_path, *, log=None,
         _rmtree_quiet(ipc)
 
 
+def save_card_logs_with_privileges(device_path, zip_path, *, log=None, progress=None, cancel=None):
+    """The machine's logs off the card at *device_path* into *zip_path* (PAD-2689, :func:`core.card_logs.save`),
+    elevating only the read.  Same result and exceptions."""
+    from . import card_logs
+    if is_admin() or not is_device_path(device_path):
+        return card_logs.save(device_path, zip_path, log=log, progress=progress, cancel=cancel)
+    if log is not None:
+        log("Reading the card needs administrator access — approve the prompt to continue (the app itself keeps "
+            "running normally).", "info")
+    ipc = _ipc_dir("pad_logs_")
+    try:
+        with open(os.path.join(ipc, _JOB), "w", encoding="utf-8") as f:
+            json.dump({"mode": "card_logs", "image": zip_path, "device": device_path}, f)
+        run = _spawn_elevated_helper(ipc)
+        if run is None:
+            raise FlashError("Could not request administrator access on this system. "
+                             "Re-launch the app as administrator and read the card again.")
+        return _relay_until_done(run, ipc, log=log, progress=progress, cancel=cancel, on_verify_start=None,
+                                 mode="read")
+    finally:
+        _rmtree_quiet(ipc)
+
+
 def test_card_with_privileges(device_path, *, log=None, progress=None, cancel=None):
     """Test the card at *device_path* (PAD-2605, :func:`core.card_test.test_card`: it ERASES it), elevating only the
     test.  Same result and exceptions."""
@@ -721,7 +744,7 @@ def run_helper_main(argv):
     image = job.get("image")
     device = job.get("device")
     mode = job.get("mode")
-    reading = mode in ("read", "read_menu")
+    reading = mode in ("read", "read_menu", "card_logs")
     verify = bool(job.get("verify", True))
     menu_only = bool(job.get("menu_only"))
     keep = ({"keep_data": True} if job.get("keep_data") and not menu_only
@@ -774,7 +797,10 @@ def run_helper_main(argv):
         # PAD-1427: remote access put on a plugged-in card (core/remote_setup.py)
         return _remote_access_helper(job, _log, _progress, _cancel, result_path)
     try:
-        if mode == "read_menu":
+        if mode == "card_logs":
+            from . import card_logs
+            written = card_logs.save(device, image, log=_log, progress=_progress, cancel=_cancel)
+        elif mode == "read_menu":
             written = read_device_menu_to_image(
                 device, image, log=_log, progress=_progress, cancel=_cancel)
         elif reading:

@@ -325,6 +325,8 @@ class ExtractTab(TabService):
             identify=bool(direct and getattr(caps, "identify_card", False)),
             read_card=bool(getattr(caps, "read_card_image", False)
                            and self.window.cb.get("on_read_card")),
+            card_logs=bool(getattr(caps, "card_logs", False)
+                           and self.window.cb.get("on_read_card")),
             image_ext=getattr(mfr, "card_image_ext", ".raw"),
             read_card_help=getattr(mfr, "read_card_help", "") or "",
             compare_cap=bool(getattr(caps, "compare", False)),
@@ -2018,7 +2020,9 @@ class ExtractTab(TabService):
     # Save card as image (gui/read_card_dialog.py, as a page dialog)
     # ------------------------------------------------------------------
     @rpc
-    def open_read_card(self):
+    def open_read_card(self, logs=False):
+        """The dialog that reads a card in a reader: the whole card into an
+        image file, or with *logs* (PAD-2689) its machine logs into a zip."""
         on_read = self.window.cb.get("on_read_card")
         mfr = self.mfr
         if on_read is None or mfr is None:
@@ -2049,10 +2053,12 @@ class ExtractTab(TabService):
         self._rc = {"initial_dir": initial_dir if (
                         initial_dir and os.path.isdir(initial_dir)) else None,
                     "noun": noun,
-                    "ext": getattr(mfr, "card_image_ext", ".raw"),
+                    "logs": bool(logs),
+                    "ext": ("-machine-logs.zip" if logs
+                            else getattr(mfr, "card_image_ext", ".raw")),
                     "kind": getattr(mfr, "direct_target_kind", "sd_card"),
                     "drives": [], "selected": None, "named_for": None}
-        self.set(rc={"open": True, "noun": noun, "drives": [],
+        self.set(rc={"open": True, "logs": bool(logs), "noun": noun, "drives": [],
                      "drive": "", "detecting": True, "readout": "",
                      "readout_kind": "", "admin_note": admin_note})
         self._rc_image_var.set("")
@@ -2144,6 +2150,9 @@ class ExtractTab(TabService):
         rc = self._rc
         if rc is None:
             return
+        if rc["logs"]:                   # a small zip: it fits anywhere
+            self._rc_state(readout="", readout_kind="")
+            return
         text, kind = H.read_card_readout(rc["selected"],
                                          self._rc_image_var.get(),
                                          rc["noun"])
@@ -2159,12 +2168,14 @@ class ExtractTab(TabService):
         if not (initial_dir and os.path.isdir(initial_dir)):
             initial_dir = rc["initial_dir"]
         path = compat.filedialog.asksaveasfilename(
-            title="Save the card image as…", initialdir=initial_dir,
+            title=("Save the machine logs as…" if rc["logs"]
+                   else "Save the card image as…"), initialdir=initial_dir,
             initialfile=(os.path.basename(cur) if cur
                          else H.default_image_name(rc["selected"],
                                                    rc["noun"], rc["ext"])),
-            defaultextension=rc["ext"],
-            filetypes=[("SD-card image", "*.raw *.img *.bin"),
+            defaultextension=".zip" if rc["logs"] else rc["ext"],
+            filetypes=[("Zip file", "*.zip") if rc["logs"]
+                       else ("SD-card image", "*.raw *.img *.bin"),
                        ("All files", "*.*")])
         if path and self._rc is rc:
             rc["named_for"] = None          # the user named it; stop retitling
@@ -2185,8 +2196,12 @@ class ExtractTab(TabService):
             return False
         path = self._rc_image_var.get().strip()
         if not path:
-            mb.showwarning("No image file",
-                           "Pick where the image should be saved (Save to:).")
+            if self._rc["logs"]:
+                mb.showwarning("No zip file",
+                               "Pick where the logs should be saved (Save to:).")
+            else:
+                mb.showwarning("No image file",
+                               "Pick where the image should be saved (Save to:).")
             return False
         path = os.path.normpath(path)
         folder = os.path.dirname(os.path.abspath(path))
@@ -2196,20 +2211,22 @@ class ExtractTab(TabService):
             return False
         if os.path.exists(path) and not mb.askyesno(
                 "Replace file?",
-                "%s already exists.\n\nReplace it with a fresh image of the "
-                "card?" % path):
+                ("%s already exists.\n\nReplace it?" if self._rc["logs"] else
+                 "%s already exists.\n\nReplace it with a fresh image of the "
+                 "card?") % path):
             return False
         if H.destination_is_on(card, folder):
             mb.showwarning(
                 "Same drive",
                 "That folder is on the very drive you are reading, so the "
-                "image would be written into its own source. Pick a folder on "
+                "file would be written into its own source. Pick a folder on "
                 "a different drive.")
             return False
         self._rc_close()
         on_read = self.window.cb.get("on_read_card")
         if on_read is not None:
-            on_read(card.device_path, path)
+            on_read(card.device_path, path,
+                    **({"logs": True} if rc["logs"] else {}))
         return True
 
     @rpc

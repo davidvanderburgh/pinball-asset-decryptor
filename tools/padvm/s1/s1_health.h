@@ -1,6 +1,6 @@
 /* s1_health.h - the machine's health counts and crash record on a Spike 1 game (PAD-1796), inside padvm_s1.c.
  *
- * The same two files as padvm_health.h writes on the other makers, beside padvm/padvm.log:
+ * The same two files as padvm_health.h writes on the other makers, beside padvm/padvm.log (on a real card, /dump/padvm/: s1_rec.h):
  *
  *   padvm/pad_health.log   every 60 s, whole: a [health] line, then a [sw] line per switch that changed and a
  *                          [coil] line per coil the game fired. A switch is node * 64 + index (the switch map's
@@ -31,6 +31,9 @@ extern void *g_localtime_r(const long *t, void *tm) __asm__("localtime_r");
 extern int g_mutex_lock(void *m) __asm__("pthread_mutex_lock");
 extern int g_mutex_unlock(void *m) __asm__("pthread_mutex_unlock");
 
+#ifndef S1P
+#define S1P(name) (DIR name)             /* where the files are; s1_rec.h has the real card's place */
+#endif
 #define S1H_EVERY_MS 60000
 #define S1H_NSW (16 * 64)
 #define S1H_NDRV (16 * 64)
@@ -124,7 +127,8 @@ static void s1h_put(int fd, int len) { if (len > 0) g_write(fd, s1h_b, (unsigned
 
 static void s1h_write(void)
 {
-    int fd = g_open(DIR "pad_health.log.new", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    s1h_last_write = now_ms();           /* also when it cannot be written: the next try is a minute on, not a frame */
+    int fd = g_open(S1P("pad_health.log.new"), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) return;
     struct ts c = { 0, 0 };
     g_clock(2 /* CLOCK_PROCESS_CPUTIME_ID */, &c);
@@ -141,8 +145,7 @@ static void s1h_write(void)
             S1H_PUT(fd, "[coil] %X pulses %u holds %u rule fires 0 (switch -1) last %ld ms\n", (c / 64) << 8 | (c % 64),
                     (unsigned)s1h_pulses[c], (unsigned)s1h_holds[c], s1h_drv_t[c]);
     g_close(fd);
-    g_rename(DIR "pad_health.log.new", DIR "pad_health.log");
-    s1h_last_write = now_ms();
+    g_rename(S1P("pad_health.log.new"), S1P("pad_health.log"));
 }
 
 static const char *s1h_signame(int sig)
@@ -164,7 +167,7 @@ static unsigned long s1h_si_word(const void *si)
 static void s1h_crash_rec(int sig, const void *si, const void *uc)
 {
     s1h_crashes++;
-    int fd = g_open(DIR "pad_crash.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    int fd = g_open(S1P("pad_crash.log"), O_WRONLY | O_CREAT | O_APPEND, 0666);
     if (fd < 0) return;
     char st[32]; s1h_stamp(st, sizeof st);
     S1H_PUT(fd, "[crash] %s game pid %d: %s, up %ld s\n", st, g_getpid(), s1h_signame(sig), s1h_up_ms() / 1000);
@@ -194,7 +197,7 @@ static void s1h_on_crash(int sig, void *si, void *uc)
     if (g && g->h && g->h != (void *)1) {                      /* the game's own handler: not SIG_DFL, not SIG_IGN */
         if (g->flags & S1H_SA_SIGINFO) ((void (*)(int, void *, void *))g->h)(sig, si, uc);
         else ((void (*)(int))g->h)(sig);
-        int fd = g_open(DIR "pad_crash.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
+        int fd = g_open(S1P("pad_crash.log"), O_WRONLY | O_CREAT | O_APPEND, 0666);
         if (fd >= 0) { S1H_PUT(fd, "  afterwards: the game's own handler returned\n"); g_close(fd); }
         return;
     }
@@ -218,7 +221,7 @@ static void s1h_hook(void)
 /* the crash records already in the file from earlier runs: a line that starts with '[' */
 static int s1h_count_crashes(void)
 {
-    int fd = g_open(DIR "pad_crash.log", O_RDONLY), n = 0, r, at_start = 1;
+    int fd = g_open(S1P("pad_crash.log"), O_RDONLY), n = 0, r, at_start = 1;
     char b[512];
     if (fd < 0) return 0;
     while ((r = g_read(fd, b, sizeof b)) > 0)
@@ -235,6 +238,9 @@ static void s1h_tick(void)
         s1h_old_crashes = s1h_count_crashes();
         s1h_t0 = s1h_last_write = s1h_last_hook = now;
         s1h_hook();
+#if S1_REC
+        rec_start();
+#endif
         SAY("health: counting switches and coils, crash records on (%d from before)", s1h_old_crashes);
         return;
     }
@@ -247,6 +253,9 @@ static void s1h_tick(void)
             say("health: our crash handler is back in front of the game's");
         }
     }
+#if S1_REC
+    if (rec_watching) return;                    /* the watcher writes the file: this thread draws the picture */
+#endif
     if (now - s1h_last_write >= S1H_EVERY_MS) {
         g_mutex_lock(s1h_mx);
         s1h_write();

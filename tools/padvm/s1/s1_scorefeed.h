@@ -32,6 +32,9 @@ struct feed_termios { unsigned iflag, oflag, cflag, lflag; unsigned char line, c
 extern int g_feed_tcsetattr(int fd, int when, const struct feed_termios *t) __asm__("tcsetattr");
 extern int g_feed_ioctl(int fd, unsigned long req, ...) __asm__("ioctl");
 
+#ifndef NOW                              /* padvm_s1.c's: SAY, and on the card before it returns (s1_rec.h) */
+#define NOW(...) SAY(__VA_ARGS__)
+#endif
 #ifndef S1_FEED_TTY
 #define S1_FEED_TTY "/dev/ttyUSB0"
 #endif
@@ -156,14 +159,21 @@ static void feed_tick(void)
     if (feed_fd < 0 && feed_r == feed_w) return;
     now = now_ms();
     if (feed_r == feed_w) {                      /* all sent: shut once the last bytes have gone */
-        if (now >= feed_shut) { g_close(feed_fd); feed_fd = -1; }
+        if (now >= feed_shut) {
+            NOW("%s: score feed: shutting the port", S1_SLUG);
+            g_close(feed_fd);
+            feed_fd = -1;
+            NOW("%s: score feed: the port is shut", S1_SLUG);
+        }
         return;
     }
     if (feed_fd < 0) {
         struct feed_termios t;
         if (now < feed_next) return;
+        NOW("%s: score feed: opening the port (try %d)", S1_SLUG, feed_tries + 1);
         feed_fd = g_open(S1_FEED_TTY, FEED_O_FLAGS);
         if (feed_fd < 0) { feed_failed(now, "no USB serial adapter", *g_feed_errno()); return; }
+        NOW("%s: score feed: the port is open, setting it", S1_SLUG);
         memset(&t, 0, sizeof t);
         t.cflag = FEED_CFLAG;
         t.ispeed = t.ospeed = FEED_B115200;
@@ -171,6 +181,7 @@ static void feed_tick(void)
             feed_failed(now, "the adapter took no settings", *g_feed_errno());
             return;
         }
+        NOW("%s: score feed: the port is set, sending", S1_SLUG);
     }
     r = g_write(feed_fd, feed_q[feed_r % FEED_QUEUE].s + feed_sent, feed_q[feed_r % FEED_QUEUE].n - feed_sent);
     if (r > 0) {

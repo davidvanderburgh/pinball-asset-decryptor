@@ -187,6 +187,12 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
   - It checks the free space first and won't save onto the card it reads.
   - The file only gets its name once the whole card is read, so a
     cancelled read can't pass for a backup.
+- **Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine
+  keeps on its SD card into one small zip. The button is on the
+  **Select card** tab, under **From SD card**. Nothing on the card is changed.
+  - Use it when a machine freezes or restarts, and attach the zip to a
+    problem report.
+  - Do it before you flash the card again. Flashing erases the logs.
 - **Leave `.checksums.md5` alone.** It is how the Replace tabs and Write
   tell what you changed.
 - **Source control** gets the project ready for a team to keep in Git,

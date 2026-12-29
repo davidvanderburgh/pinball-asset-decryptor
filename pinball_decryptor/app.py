@@ -3906,32 +3906,40 @@ class App:
         self.pipeline = testcard_grow.GrowPipeline(address, log_cb, phase_cb, progress_cb, done_cb)
         threading.Thread(target=self.pipeline.run, daemon=True, name="pad-grow").start()
 
-    def _start_read_card(self, device_path, image_path):
+    def _start_read_card(self, device_path, image_path, logs=False):
         """Save a whole card into a raw image file (the inverse of a flash).
 
         The card + destination were collected and checked by the read-card
         dialog (``webui/tabs/extract.py``); this runs the read
         through the normal status area.  It reports as an *extract*: it reads
         a card into a file, so the Extract button is the run's Cancel and the
-        Extract phase row carries its steps."""
+        Extract phase row carries its steps.
+
+        *logs* (PAD-2689): only the machine's own logs, into the zip
+        *image_path*."""
+        from .core.pipeline_base import CardLogsPipeline
         mfr = self._current_mfr
-        if mfr is None or not mfr.capabilities.read_card_image:
+        if mfr is None or not (mfr.capabilities.card_logs if logs
+                               else mfr.capabilities.read_card_image):
             return
 
         self._save_settings()
         self._active_mode = "extract"
         self._read_card_active = True
+        self._read_card_logs = logs
         # A raw-device read — the same proof that macOS Full Disk Access works
         # as a Direct-SD run, so a success dismisses that banner too.
         self._current_run_is_direct_ssd = True
         self._cancel_requested = False
         self.window.show_chained_phases(
-            getattr(mfr, "read_card_phases", ()))
+            CardLogsPipeline.PHASES if logs
+            else getattr(mfr, "read_card_phases", ()))
         self.window.set_running(True, mode="extract")
         self.window.reset_steps(mode="extract")
 
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
-        self.pipeline = mfr.make_read_card_pipeline(
+        make = CardLogsPipeline if logs else mfr.make_read_card_pipeline
+        self.pipeline = make(
             device_path, image_path, log_cb, phase_cb, progress_cb, done_cb)
         self._wire_pipeline(self.pipeline)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
@@ -8275,7 +8283,8 @@ class App:
                     time.strftime("Completed at %I:%M %p").replace(" 0", " "))
                 self.window.set_progress(1, 1, mode="extract")
                 self.window.append_log(summary, "success")
-                messagebox.showinfo("Card image saved", summary)
+                messagebox.showinfo("Machine logs saved" if self._read_card_logs
+                                    else "Card image saved", summary)
             else:
                 self.window.set_status("Failed")
                 messagebox.showerror("Card Read Failed", summary)

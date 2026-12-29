@@ -775,6 +775,35 @@ both with [Qwen3](https://huggingface.co/Qwen/Qwen3-4B) (all Apache 2.0). They
 are run by [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
 (MIT).
 
+### Repaint a picture: a new style, or one thing changed
+
+On **Replace Images**, **Repaint…** changes the picture that is there. It is
+beside **Make a picture…** and on the right-click menu.
+
+- **New style** repaints the whole picture. Name the style and what is typical of
+  it: "comic book, bold ink outlines, halftone dots". Everything stays in its
+  place. Small lettering can come out wrong.
+- **Change one thing** removes or swaps something: "remove the logo", "replace
+  the car with a red truck". Drag a box around it on the picture. Small things
+  need one. The rest of the picture is not touched.
+- You get two versions at the slot's exact size. Pick one and it becomes the
+  replacement. **Wipe** in the preview shows the change.
+- If the slot already has a replacement, pick which of the two to start from.
+- To give several pictures the same style, select them and right-click, then
+  **Repaint 12 pictures…**. A group's right-click menu has it for the whole
+  group. Each picture gets one version. Click the ones you don't want, then use
+  the rest. One **Undo** takes them all back.
+- You can stop a set and start it again with the same words: it goes on with the
+  pictures still to do. Closing the app loses what you have not used yet.
+- The processor paints, also on a PC with a graphics card. That can take 5 to 20
+  minutes for each picture, and needs about 6 GB of free memory.
+- The first time, PAD asks to download what is missing (5.2 GB, or 2.6 GB if
+  **Make a picture…** already paints on your graphics card). Nothing is uploaded.
+- Sexual pictures and undressing people are refused.
+
+It uses
+[FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B).
+
 ### Sharpen with AI (small clips and pictures)
 
 A clip or picture smaller than its slot has to be made bigger, and that can

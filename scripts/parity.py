@@ -492,6 +492,7 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Lamp colors", _core("lamp_colours")),     # PAD-2609
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
+    ("Repaint a picture", _core("picture_maker")),      # PAD-2666, the same makers
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video

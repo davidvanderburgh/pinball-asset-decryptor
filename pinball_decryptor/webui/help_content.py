@@ -1355,6 +1355,22 @@ HELP_CONTENT = {
          "- The graphics card paints a full-screen picture at its real size. The processor paints smaller ones and "
          "makes them bigger, so they look softer.\n"
          "- Sexual pictures are refused."),
+        # PAD-2666
+        ("Repaint a picture: a new style, or one thing changed",
+         "**Repaint…**, beside **Make a picture…** and on the right-click menu, changes the picture that is there. "
+         "You get two versions at the slot's exact size. Pick one and it becomes the replacement.\n\n"
+         "- **New style** repaints the whole picture. Name the style and what is typical of it: \"comic book, bold "
+         "ink outlines\". Everything stays in its place. Small lettering can come out wrong.\n"
+         "- **Change one thing** removes or swaps something: \"remove the logo\". Drag a box around it on the "
+         "picture. Small things need one. The rest of the picture is not touched.\n"
+         "- To give several pictures the same style, select them and right-click one. A group's right-click menu "
+         "has it for the whole group. Each picture gets one version, and one **Undo** takes them all back.\n"
+         "- You can stop a set and start it again with the same words: it goes on with the pictures still to do. "
+         "Closing the app loses what you have not used yet.\n"
+         "- The processor paints, also on a PC with a graphics card. That can take 5 to 20 minutes for each "
+         "picture, and needs about 6 GB of free memory.\n"
+         "- The first time, PAD asks to download what is missing. Nothing is uploaded.\n"
+         "- Sexual pictures and undressing people are refused."),
         ("Sharpen with AI (small pictures)",
          "A picture smaller than its slot is made bigger, and can look soft on the machine. "
          "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"

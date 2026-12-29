@@ -324,7 +324,7 @@ def test_group_by_scene(scanned):
     items = w.call("images.menu", "::grp::rad::" + CARD, [])
     labels = [it.get("label") for it in items if not it.get("sep")]
     assert labels == ["Assign replacement to all 2 images…",
-                      "Blank all 2 images (transparent)…", "Rename group…"]
+                      "Blank all 2 images (transparent)…", "Repaint all 2 pictures…", "Rename group…"]
     info = w.call("images.act", "group_rename", "::grp::rad::" + CARD, [])
     assert info["initial"] == "Char_Select · 01234567"
     assert "blank restores" in info["prompt"]
@@ -476,7 +476,7 @@ def test_clear_one_selected_and_all(scanned):
     labels = [it.get("label") for it in items if not it.get("sep")
               and it.get("act") != "sharp_on"]      # PAD-2290
     # PAD-1547: a small PNG can be painted too
-    assert labels[:5] == ["Choose replacement…", "Make a picture…", "Edit pixels…", "Cut out the subject…", "Clear replacement"]
+    assert labels[:6] == ["Choose replacement…", "Make a picture…", "Repaint…", "Edit pixels…", "Cut out the subject…", "Clear replacement"]
     assert w.call("images.act", "clear_one", PLAIN, [PLAIN]) == 1
     # the multi-row menu
     items = w.call("images.menu", BANNER, [BANNER, SPRITE, GLYPH])

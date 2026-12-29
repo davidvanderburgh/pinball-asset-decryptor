@@ -3868,6 +3868,9 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             else:
                 items.append({"label": "No replacements in this selection",
                               "disabled": True})
+            able = sum(1 for rel in rows if self._mp_offered(rel))
+            if able > 1:                                # PAD-2666
+                items.append({"label": "Repaint %d pictures…" % able, "act": "repaint_sel"})
             sharp = self._sh_menu(rows)
             if sharp:
                 items.append({"label": sharp["label"],
@@ -3886,6 +3889,9 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
                           % (n, plural), "act": "group_assign"})
             items.append({"label": "Blank all %d image%s (transparent)…"
                           % (n, plural), "act": "group_blank"})
+            able = sum(1 for rel in kids if self._mp_offered(rel))
+            if able > 1:                                # PAD-2666
+                items.append({"label": "Repaint all %d pictures…" % able, "act": "group_repaint"})
             if self._replacement_targets(kids):
                 items.append({"sep": True})
                 items.append({"label": "Clear replacements in group",
@@ -3898,6 +3904,7 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         items.append({"label": "Choose replacement…", "act": "choose"})
         if self._mp_offered(iid):
             items.append({"label": "Make a picture…", "act": "make"})
+            items.append({"label": "Repaint…", "act": "repaint"})
         fr = self._frame_of(iid)
         if fr is not None:
             items.append({"label": "Replace animation (%d pictures)…" % fr.count, "act": "animation"})
@@ -3954,6 +3961,10 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             return self.choose(iid)
         if action == "make":                        # PAD-2463
             return self.mp_open(iid)
+        if action == "repaint":                     # PAD-2666
+            return self.rp_open(iid)
+        if action == "repaint_sel":
+            return self.rp_open_many(sel or [])
         if action == "animation":
             return self.from_animation(iid)
         if action == "see_game":                     # PAD-2289
@@ -4011,6 +4022,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
             return self._group_assign(iid, kids)
         if action == "group_blank":
             return self._group_blank(iid, kids)
+        if action == "group_repaint":
+            return self.rp_open_many(kids)
         if action == "group_clear":
             return self._group_apply(iid, kids, None)
         if action == "group_rename":

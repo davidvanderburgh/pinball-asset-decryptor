@@ -160,6 +160,18 @@ html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-sele
 .cardpic-dots .free.at { background: var(--card-free); }
 .cardpic-pins { width: 7px; height: 43px; margin-top: 8px; background: repeating-linear-gradient(#cfa24a 0 3px, transparent 3px 5px); border-radius: 1px; }
 .cardpic.flash .cardpic-dots { animation: card-finish calc(var(--dur-slow) * 3) var(--ease-out); }
+/* PAD-2612: the machine a Send fills (core/sendpicture.js), in the card's dots and colors: 37 x 15 of them */
+.sendpic svg { display: block; border-radius: 4px; background: #140e07; }
+.sendpic rect { fill: var(--card-todo); transition: fill var(--dur) var(--ease-out); }
+.sendpic .pc { fill: #8f8371; }
+.sendpic .screen, .sendpic .wire { fill: var(--card-todo); }
+.sendpic .new { fill: var(--card-new); }
+.sendpic .had { fill: var(--card-had); }
+.sendpic.done .new { fill: var(--card-new-ok); }
+.sendpic.done .had { fill: var(--card-had-ok); }
+.sendpic .tile, .sendpic .at { fill: var(--card-hot); }
+.sendpic.stopped .tile, .sendpic.stopped .cut { fill: #f0705f; }
+.sendpic.flash svg { animation: card-finish calc(var(--dur-slow) * 3) var(--ease-out); }
 @keyframes card-finish { 0% { filter: none; } 25% { filter: brightness(2.1) saturate(.7); } 100% { filter: none; } }
 .lprog { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12.5px; }
 .lprog-row { display: flex; align-items: center; gap: 12px; min-width: 0; }

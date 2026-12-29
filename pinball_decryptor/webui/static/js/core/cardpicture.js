@@ -26,7 +26,7 @@ export function litCells(card) {
 // A finished card flashes once, where someone can see it: "Write Complete" (and once the shelter window) comes up at the
 // same moment, so the flash waits until no dialog is open.  A page that opens on a finished card doesn't flash.
 const DIALOG_MS = 200;
-function useFinish(done) {
+export function useFinish(done) {
   const seen = useRef(false);
   const [on, setOn] = useState(false);
   useEffect(() => { if (!done) { seen.current = true; setOn(false); } }, [done]);

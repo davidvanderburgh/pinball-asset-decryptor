@@ -950,13 +950,14 @@ class WebWindow:
 
     def end_card(self, ok):
         """The run is over: a finished card stays in view, whole, until the next run; one that failed or was canceled
-        is taken away."""
+        is taken away.  The machine of a Send (PAD-2612) stays as it was when the Send stopped, to show how far it got."""
         # PAD-2606: how the run ended, for the page (a guided walk waiting on it)
         last = self.ctx.store.get("shell", "last_run") or {}
         self.ctx.store.set("shell", last_run={"n": int(last.get("n") or 0) + 1, "mode": self._run_mode, "ok": bool(ok)})
         card = self._footer().get("card")
         if card:
-            self._set_footer(card=dict(card, phase="done") if ok else None)
+            stopped = dict(card, phase="stopped") if card.get("kind") == "send" else None
+            self._set_footer(card=dict(card, phase="done") if ok else stopped)
 
     def fail_run(self, summary):
         """PAD-2611: the run that is ending failed with *summary*: keep the step it was in, how far its bar was and the log

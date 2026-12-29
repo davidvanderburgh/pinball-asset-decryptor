@@ -33,7 +33,7 @@ TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
                                # core.audio_profile (PAD-2486)
                                "audio_profile.csv",
                                ".hashcache.json", ".probecache.json",
-                               ".picsearch.npz",
+                               ".picsearch.npz", ".soundsearch.npz",
                                ".film_draft.json",      # core.film_draft (PAD-2468)
                                # core.asset_marks (PAD-2288)
                                ".asset_marks.json",

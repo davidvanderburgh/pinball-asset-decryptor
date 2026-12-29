@@ -423,6 +423,18 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds sounds by what "
+         "they are: type *explosion*, *bell* or *electric guitar*. Sounds whose "
+         "name or comment matches come first, then the clearest matches.\n\n"
+         "The first time, PAD downloads a search model (about 160 MB) and listens "
+         "to every sound once. That takes a few minutes, and you can keep working. "
+         "What it learned is kept in the project folder, so next time it is ready "
+         "at once and only new sounds are listened to. Everything stays on your "
+         "computer. It searches the sounds the game came with, not your "
+         "replacements.\n\n"
+         "Right-click a sound and pick **Find sounds like this one** to list the "
+         "50 nearest to it. **Clear** shows every sound again."),
         ("See it in the game",
          "Right-click a sound > **See it in the game** starts the emulator and plays it "
          "in a running game. No card is built.\n\n"

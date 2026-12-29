@@ -17865,5 +17865,7 @@
 "The pop bumpers change only while the mode runs: Set the pop bumpers in When the mode ends, When the ball drains or a script for while it is not running does nothing.": "Los pop bumpers solo cambian mientras el modo funciona: el bloque no hace nada en «Cuando termina el modo», «Cuando se pierde la bola» ni en un script para cuando no está funcionando.",
 "{} sets the pop bumpers, which a mode cannot do on this card's game.": "{} ajusta los pop bumpers, algo que un modo no puede hacer en el juego de esta tarjeta.",
 "{} sets a pop bumper with none chosen.": "{} ajusta un pop bumper sin haber elegido ninguno.",
-"{} sets the pop bumpers from {} to {} percent.": "{} ajusta los pop bumpers: se admite de {} a {} por ciento."
+"{} sets the pop bumpers from {} to {} percent.": "{} ajusta los pop bumpers: se admite de {} a {} por ciento.",
+"Leaving sounds out of the game": "Dejar sonidos fuera del juego",
+"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Para hacer sitio a tu propio audio (Stern Spike {}), haz clic derecho en un sonido original y elige **Dejar fuera del juego**. El juego no reproduce nada en su lugar, y la carpeta de tu proyecto conserva el sonido."
 }

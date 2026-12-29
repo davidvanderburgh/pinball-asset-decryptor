@@ -451,8 +451,10 @@ game PAD makes modes for.
   settings. These modes can't do hurry-ups, shots in order or multiballs.
 - **What to say:** what starts it, what scores, how much and for how long.
   English only.
+- **When it's ready:** the blocks land one at a time and the words behind each
+  one light up. Click or press Esc to skip to the finished mode.
 - **When it can't:** if the game has no such shot, or its modes can't do a
-  part, it says which part and makes nothing.
+  part, it marks those words, says why and makes nothing.
 - **Check it:** read the mode through and play it with **Try it**, where the
   game has it, before you put it on a machine.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs

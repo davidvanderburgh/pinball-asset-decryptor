@@ -499,7 +499,10 @@ def write(text, names, default_start, can, on_text=None, cancel=None, run=None):
                 _held["timer"].daemon = True
                 _held["timer"].start()
     result.said = said
+    result.mark(sentence)
     plan = result.plan
+    if not result.missing:
+        W.trace(sentence, plan)
     for w in [plan["start"]] + [r["when"] for r in plan["rules"]]:
         if w.get("shots"):
             w["shots"] = [shots.real[x] for x in w["shots"]]

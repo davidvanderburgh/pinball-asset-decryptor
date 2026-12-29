@@ -47,6 +47,41 @@ def when(conds, then, other=None):
     return [{"op": "if", "cond": every(conds), "then": then, "else": other}] if conds else then
 
 
+# ---- which words of the sentence a block came from (PAD-2658) ----------------------------------------------------------
+_WORDS = "_words"               # on a block or a When while the program is built; :func:`untie` takes it off
+
+
+def tie(blocks, *words):
+    """*blocks*, and what they hold, tied to *words* (lists of ``[from, to]``) where they have no words of their own."""
+    words = W.joined(words)
+    for b in blocks if words else ():
+        b.setdefault(_WORDS, words)
+        for k in ("then", "else"):
+            tie(b.get(k) or (), words)
+    return blocks
+
+
+def untie(program):
+    """The words off *program* again -> ``[{"path", "words"}]``, a When before its blocks, a block before what it holds."""
+    steps, held = [], []
+
+    def add(b, path):
+        held.append(b)
+        steps.append({"path": path, "words": b.get(_WORDS) or []})
+
+    def walk(blocks, path):
+        for i, b in enumerate(blocks or ()):
+            add(b, path + [i])
+            for k in ("then", "else"):
+                walk(b.get(k), path + [i, k])
+    for i, script in enumerate(program["scripts"]):
+        add(script["hat"], ["scripts", i, "hat"])
+        walk(script["do"], ["scripts", i, "do"])
+    for b in held:                                          # two shots of one rule can share a block
+        b.pop(_WORDS, None)
+    return steps
+
+
 class Builder:
     """The Blocks program of a plan. What differs between the kits of blocks is in the methods a maker's own builder
     fills in: :meth:`light`, :meth:`dark`, :meth:`hits`, :meth:`shake`, :meth:`starts` and :meth:`finish`."""
@@ -59,6 +94,12 @@ class Builder:
         self.vars, self.start, self.end, self.any = [], [], [], []
         self.shots, self.lefts, self.ticks = {}, [], []     # shot -> blocks; [(seconds, blocks)]; every second
         self.screen = False
+        self.words, self.hats = [], {}                      # those of the rule being built; shot -> of its rules
+        self.steps = []                                     # :func:`untie`'s, once the program is made
+
+    def said(self, what):
+        """The words for the "clock" or the "color"."""
+        return (self.plan.get("words") or {}).get(what) or []
 
     def var(self, name, reset="mode"):
         base, n = name, 2
@@ -68,7 +109,8 @@ class Builder:
         return name
 
     def on_shot(self, shot, blocks):
-        self.shots.setdefault(shot, []).extend(blocks)
+        self.shots.setdefault(shot, []).extend(tie(blocks, self.words))
+        self.hats.setdefault(shot, []).append(self.words)
 
     # -- the maker's own
     def light(self, shot):
@@ -112,7 +154,7 @@ class Builder:
         saves = [a["seconds"] for a in rule["do"] if a["do"] == "save"]
         balls = any(a["do"] == "multiball" for a in rule["do"])
         for a in rule["do"]:
-            kind = a["do"]
+            kind, done = a["do"], len(out)
             if kind == "score":
                 expr, more = self.points(a)
                 out += [{"op": "score", "points": expr}] + more
@@ -130,12 +172,14 @@ class Builder:
             elif kind == "show":
                 out.append({"op": "show", "show": "burst"})
             elif kind == "end":
-                last = [{"op": "end_mode"}]
+                last = tie([{"op": "end_mode"}], a.get("words") or ())
+            tie(out[done:], a.get("words") or ())
         return out + last
 
     # -- when it does it
     def rule(self, rule):
-        w, do = rule["when"], self.actions(rule)
+        self.words = rule.get("words") or []
+        w, do = rule["when"], tie(self.actions(rule), self.words)
         on = w["on"]
         conds = []
         if w.get("after"):
@@ -143,13 +187,16 @@ class Builder:
         if w.get("before"):
             conds.append(cmp(">", {"k": "secs_left"}, num(w["before"])))
         if on == "start":
+            self.hats["start"] = self.hats.get("start", []) + [self.words]
             self.start += do
         elif on == "end":
+            self.hats["end"] = self.hats.get("end", []) + [self.words]
             self.end += [b for b in do if b["op"] != "end_mode"]
         elif on == "left":
-            self.lefts.append((w["seconds"], do))
+            self.lefts.append((w["seconds"], do, self.words))
         elif on == "any":
-            self.any += when(conds, do)
+            self.hats["any"] = self.hats.get("any", []) + [self.words]
+            self.any += tie(when(conds, do), self.words)
         elif on == "shots":
             nth = w.get("nth")
             count = self.var("hits") if nth else ""
@@ -185,14 +232,15 @@ class Builder:
 
     def lights(self):
         """What the player should shoot is lit from the start; in an order, only the first one."""
-        lit = []
+        lit, words = [], {}
         for r in self.plan["rules"]:
             w = r["when"]
-            if w["on"] in ("shots", "all"):
-                lit += w["shots"]
-            elif w["on"] == "order":
-                lit += w["shots"][:1]
-        return [b for shot in dict.fromkeys(lit) for b in self.light(shot)]
+            if w["on"] in ("shots", "all", "order"):
+                mine = w["shots"][:1] if w["on"] == "order" else w["shots"]
+                lit += mine
+                for shot in mine:
+                    words.setdefault(shot, []).append(r.get("words") or [])
+        return [b for shot in dict.fromkeys(lit) for b in tie(self.light(shot), *words[shot], self.said("color"))]
 
     def program(self):
         plan = self.plan
@@ -202,22 +250,27 @@ class Builder:
         balls = [a for r in plan["rules"] for a in r["do"] if a["do"] == "multiball"]
         if not plan["seconds"] and balls and not self.ends_multiball:   # no clock: over when one ball is left
             more = self.var("multiball on")
-            self.ticks += when([cmp(">=", {"k": "balls"}, num(2))], [{"op": "set", "var": more, "value": num(1)}],
-                              when([cmp("=", var(more), num(1))], [{"op": "end_mode"}]))
+            self.ticks += tie(when([cmp(">=", {"k": "balls"}, num(2))], [{"op": "set", "var": more, "value": num(1)}],
+                              when([cmp("=", var(more), num(1))], [{"op": "end_mode"}])), balls[0].get("words") or ())
         scripts = self.starts()
 
-        def script(hat, do):
+        def script(hat, do, *words):
             if do:
-                scripts.append({"hat": hat, "do": do})
-        script({"kind": "mode_start"}, self.lights() + self.start)
-        script({"kind": "any_shot", "when": "running"}, self.any)
+                scripts.append({"hat": tie([hat], *words)[0], "do": do})
+        begins = plan["start"].get("words") or []
+        first = self.lights() + self.start
+        script({"kind": "mode_start"}, first, *self.hats.get("start") or [
+            self.said("clock") or begins or (first and first[0].get(_WORDS))])
+        script({"kind": "any_shot", "when": "running"}, self.any, *self.hats.get("any", ()))
         for shot, do in self.shots.items():
-            script({"kind": "shot", "shot": shot, "when": "running"}, do)
-        for secs, do in self.lefts:
-            script({"kind": "seconds_left", "seconds": secs}, do)
-        script({"kind": "every", "seconds": 1}, self.ticks)
-        script({"kind": "mode_end"}, self.end)
-        return self.finish(scripts)
+            script({"kind": "shot", "shot": shot, "when": "running"}, do, *self.hats[shot])
+        for secs, do, words in self.lefts:
+            script({"kind": "seconds_left", "seconds": secs}, do, words)
+        script({"kind": "every", "seconds": 1}, self.ticks, *[a.get("words") or [] for a in balls[:1]])
+        script({"kind": "mode_end"}, self.end, *self.hats.get("end", ()))
+        out = self.finish(scripts)
+        self.steps = untie(out)
+        return out
 
 
 # ---- the other makers' blocks -------------------------------------------------------------------------------------
@@ -257,7 +310,8 @@ class _Blocks(Builder):
                 if mine:
                     mine["do"] = self.any + mine["do"]
                 else:
-                    scripts.append({"hat": {"kind": "shot", "shot": shot, "when": "running"}, "do": list(self.any)})
+                    hat = tie([{"kind": "shot", "shot": shot, "when": "running"}], *self.hats["any"])[0]
+                    scripts.append({"hat": hat, "do": list(self.any)})
             if self.card.runtime["end_first"]:
                 for s in scripts:
                     if s["hat"].get("shot") in listed:
@@ -291,11 +345,14 @@ def _settings(plan, shots, points=0, **more):
 
 # ---- the games with only a form ------------------------------------------------------------------------------------
 class _Cannot(Exception):
-    pass
+    words = ()                  # those of the sentence that ask for it
 
 
-def _no(what):
-    raise _Cannot("A mode on this game can't %s." % what)
+def _no(what, *parts):
+    """*parts*: the rules and actions of the plan that ask for it."""
+    e = _Cannot("A mode on this game can't %s." % what)
+    e.words = W.joined(p.get("words") for p in parts)
+    raise e
 
 
 _FORM_DOES = {"add": "add seconds", "multiball": "start a multiball", "say": "show words of your own",
@@ -309,41 +366,41 @@ def form(plan, card):
     for r in plan["rules"]:
         w, acts = r["when"], r["do"]
         on, kinds = w["on"], [a["do"] for a in r["do"]]
-        for k in kinds:
-            if k in _FORM_DOES:
-                _no(_FORM_DOES[k])
+        for a in acts:
+            if a["do"] in _FORM_DOES:
+                _no(_FORM_DOES[a["do"]], a)
         if on == "order":
-            _no("wait for shots in order")
+            _no("wait for shots in order", r)
         if on == "all":
-            _no("wait until every one of several shots was made")
+            _no("wait until every one of several shots was made", r)
         if on == "left" or w.get("after") or w.get("before"):
-            _no("do something at a time on its clock")
+            _no("do something at a time on its clock", r)
         points = [a for a in acts if a["do"] == "score"]
         saves = [a["seconds"] for a in acts if a["do"] == "save"]
         if saves and on != "start":
-            _no("save the ball later than its start")
+            _no("save the ball later than its start", r)
         if saves:
             more["ball_save"] = str(min(120, max(saves)))
         if on in ("start", "end"):
             if points:
-                _no("score points when it %ss" % on)
+                _no("score points when it %ss" % on, r, *points)
             continue
         shots = list(card.every) if on == "any" else w["shots"]
         for a in points:
             if a.get("how") == "falling":
-                _no("count points down")
+                _no("count points down", a)
         worth = sum(a["points"] for a in points)
         if w.get("nth"):
             if "end" not in kinds or last:
-                _no("pay for one hit out of several, unless that hit ends it")
+                _no("pay for one hit out of several, unless that hit ends it", r)
             last = (set(shots), w["nth"], worth)
             if any(a.get("how") == "growing" for a in points):
-                _no("pay for one hit out of several, unless that hit ends it")
+                _no("pay for one hit out of several, unless that hit ends it", r)
             continue
         for a in points:
             if a.get("how") == "growing":
                 if len(scoring) > 1 or len(points) > 1 or (a.get("step") or a["points"]) != a["points"]:
-                    _no("make points grow in that way: each hit can be worth one more time the first one, for every shot")
+                    _no("make points grow in that way: each hit can be worth one more time the first one, for every shot", a)
                 ladder = True
         for s in shots if points else ():
             pays[s] = pays.get(s, 0) + worth
@@ -352,11 +409,11 @@ def form(plan, card):
     if last:
         shots, nth, worth = last
         if pays and set(pays) != shots:
-            _no("count the hits on one shot while others score too")
+            _no("count the hits on one shot while others score too", *scoring)
         pays = pays or dict.fromkeys(sorted(shots, key=card.every.index), 0)
         more.update(complete=str(nth), complete_points=str(worth))
     if max(list(pays.values()) + [int(more.get("complete_points", 0))], default=0) > FORM_MOST:
-        _no("score more than 2 billion at a time")
+        _no("score more than 2 billion at a time", *[a for r in scoring for a in r["do"] if a["do"] == "score"])
     groups = {}
     for shot, n in pays.items():
         groups.setdefault(n, []).append(shot)
@@ -367,7 +424,7 @@ def form(plan, card):
             main, points, rest = shots[:FORM_LIST], n, shots[FORM_LIST:]
         lines += ["%s %d" % (" ".join(rest[i:i + FORM_LIST]), n) for i in range(0, len(rest), FORM_LIST)]
     if len(lines) > FORM_LINES or len(set(ends)) > FORM_LIST:
-        _no("take that many shots")
+        _no("take that many shots", *plan["rules"])
     if ladder:
         more["points_ladder"] = "rising"
     if lines:
@@ -441,34 +498,40 @@ class Card:
                     self._lit[s] = self._lit[s] or got
         return self._lit.get(shot, [])
 
-    def build(self, plan):
-        """``(settings, program)`` of *plan*; the program is None on a game with only a form."""
+    def build(self, plan, trace=None):
+        """``(settings, program)`` of *plan*; the program is None on a game with only a form. *trace*: as :meth:`write`'s."""
         if not self.blocks:
             return form(plan, self), None
         if not self.runtime["end_pays"]:
             for r in plan["rules"]:
                 if r["when"]["on"] == "end" and any(a["do"] == "score" for a in r["do"]):
-                    _no("score points when it ends")
+                    _no("score points when it ends", r, *r["do"])
         for r in plan["rules"]:
             if r["when"]["on"] == "end" and any(a["do"] == "say" for a in r["do"]):
-                _no("show words when it is over: they go with the mode")
+                _no("show words when it is over: they go with the mode", r, *r["do"])
         b = _Blocks(plan, self)
         program = b.program()
+        if trace is not None:
+            trace["steps"] = b.steps
         return _settings(plan, b.listed), program
 
-    def write(self, text, on_text=None, cancel=None, run=None):
+    def write(self, text, on_text=None, cancel=None, run=None, trace=None):
         """``(made, what is missing, what was filled in)`` for the sentence *text*. *made* is ``{"name", "settings",
-        "program"}``, for :meth:`save`, and None when something is missing."""
+        "program"}``, for :meth:`save`, and None when something is missing. *trace*, a dict, gets which words did what: ``steps`` (:func:`untie`'s) of
+        the program made, or ``lost``, the words behind what is missing."""
+        trace = {} if trace is None else trace
         result = mode_writer.write(text, list(self.shots), self.start_shot(self.taken()), self.can(), on_text, cancel, run)
         if result.missing:
+            trace["lost"] = result.lost
             return None, result.missing, []
         plan = result.plan
         for w in [plan["start"]] + [r["when"] for r in plan["rules"]]:
             if w.get("shots"):
                 w["shots"] = [self.shots[n] for n in w["shots"]]
         try:
-            settings, program = self.build(plan)
+            settings, program = self.build(plan, trace)
         except _Cannot as e:
+            trace["lost"] = list(e.words)
             return None, [str(e)], []
         notes = list(result.notes)
         if self.runtime["one_ball"] and plan["seconds"] and any(a["do"] == "multiball" for r in plan["rules"] for a in r["do"]):

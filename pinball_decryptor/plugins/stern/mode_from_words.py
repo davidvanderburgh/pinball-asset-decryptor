@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from ...core import mode_words as W
 from ...core import mode_writer
-from ..mode_from_words import MULTIBALL_SAVE, Builder, cmp, num, var, when  # noqa: F401
+from ..mode_from_words import MULTIBALL_SAVE, Builder, cmp, num, tie, var, when  # noqa: F401
 from . import block_modes as BM
 from . import mode_project as MP
 
@@ -52,13 +52,14 @@ class _Builder(Builder):
     def starts(self):
         """The shot, or enough hits on it, starts the mode."""
         hits, out = self.plan["start"]["hits"], []
+        said = self.plan["start"].get("words") or []
         if hits > 1:
             count = self.var("start hits", "game")
         for shot in self.plan["start"]["shots"]:
-            out.append({"hat": {"kind": "shot", "shot": shot, "when": "idle"}, "do": [{"op": "start_mode"}] if hits <= 1 else [
-                {"op": "change", "var": count, "by": num(1)}] + when(
-                    [cmp(">=", var(count), num(hits)), {"k": "can_start"}],
-                    [{"op": "set", "var": count, "value": num(0)}, {"op": "start_mode"}])})
+            start = tie([{"op": "start_mode"}], self.said("clock") or said)     # its clock runs from here
+            do = start if hits <= 1 else [{"op": "change", "var": count, "by": num(1)}] + when(
+                [cmp(">=", var(count), num(hits)), {"k": "can_start"}], [{"op": "set", "var": count, "value": num(0)}] + start)
+            out.append({"hat": tie([{"kind": "shot", "shot": shot, "when": "idle"}], said)[0], "do": tie(do, said)})
         return out
 
     def finish(self, scripts):
@@ -66,18 +67,26 @@ class _Builder(Builder):
                              "screen": self.screen, "wait_multiball": True, "vars": self.vars, "scripts": scripts})
 
 
-def build(plan, p):
-    """The Blocks program of *plan* on title *p*."""
-    return _Builder(plan, p).program()
+def build(plan, p, trace=None):
+    """The Blocks program of *plan* on title *p*. *trace*: as :func:`write`'s."""
+    b = _Builder(plan, p)
+    program = b.program()
+    if trace is not None:
+        trace["steps"] = b.steps
+    return program
 
 
-def write(text, p, taken=(), on_text=None, cancel=None, run=None):
+def write(text, p, taken=(), on_text=None, cancel=None, run=None, trace=None):
     """``(program, what is missing, what was filled in)`` for the sentence *text* on title *p*. The program is None
-    when something is missing: a mode that does something else than was asked is never made."""
+    when something is missing: a mode that does something else than was asked is never made. *trace*, a dict, gets
+    which words did what: ``steps`` (``[{"path", "words"}]``, a block's place in the program and the ``[from, to]`` places
+    in *text*) of the program made, or ``lost``, the words behind what is missing."""
+    trace = {} if trace is None else trace
     result = mode_writer.write(text, MP.playfield_shots(p), start_shot(p, taken), can(p), on_text, cancel, run)
     if result.missing:
+        trace["lost"] = result.lost
         return None, result.missing, []
-    program = build(result.plan, p)
+    program = build(result.plan, p, trace)
     wrong = BM.problems(program, **BM.card_checks(p))
     if wrong:
         return None, wrong, []

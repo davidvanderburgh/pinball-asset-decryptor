@@ -550,7 +550,7 @@ function NewJjpMode({ s, j, onClose: close, kinds = JJP_KINDS }) {
     : html`<div class="nmw-crumb"><span class=${cx("nmw-tile-ic", "nmw-" + (kind === "cpp" || kind === "code" ? "c" : kind))}><${Icon} name=${k.icon} /></span>
         <span class="nmw-pitch">${k.pitch}</span></div>
       <div class="nmw-step">
-        <${NameField} id="jjpm-new-name" name=${name} setName=${setName} />
+        ${words.state === "made" ? null : html`<${NameField} id="jjpm-new-name" name=${name} setName=${setName} />`}
         ${boxed ? html`<${WordsBox} w=${s.words} name=${name} />` : null}
         ${words.state === "made" ? null
           : html`<div class="nmw-how">${how.map((t, i) => html`<div class="nmw-how-row" key=${i}><span class="nmw-num">${i + 1}</span><span>${t}</span></div>`)}</div>`}

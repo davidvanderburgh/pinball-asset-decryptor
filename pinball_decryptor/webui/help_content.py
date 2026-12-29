@@ -5592,8 +5592,10 @@ PREVIEW_HELP = {
                 "ramp worth 5 million\". English only.\n"
                 "- It can do points, hurry-ups, shots in order, ball saves, extra time, multiballs, words on screen, "
                 "light shows and the shaker, where the game has them.\n"
-                "- If a part cannot be done, it says which part and makes nothing. Change the sentence and try "
-                "again.\n"
+                "- When the mode is ready, its blocks land one at a time and the words behind each one light up. "
+                "Click or press Esc to skip to the finished mode.\n"
+                "- If a part cannot be done, it marks those words, says why and makes nothing. Change the sentence "
+                "and try again.\n"
                 "- Read the blocks before you put the mode on a card, and play it with **Try it**.\n"
                 "- The first time, it downloads the writer (about 4 GB, once). After that it works without the "
                 "internet, and your words never leave this PC. It needs 8 GB of memory."]),
@@ -6080,7 +6082,10 @@ def _sentence_help(blocks=True, form=False, does="multiballs, words on screen an
         say.append("- %s can do points for each shot, points that grow, a number of hits that ends it with a bonus, and "
                    "a ball save where the game has one. It can't do hurry-ups, shots in order or multiballs."
                    % ("A mode made with the form" if blocks else "It"))
-    say += ["- If a part cannot be done, it says which part and makes nothing. Change the sentence and try again.",
+    if blocks:
+        say.append("- When the mode is ready, its blocks land one at a time and the words behind each one light up. Click "
+                   "or press Esc to skip to the finished mode.")
+    say += ["- If a part cannot be done, it marks those words, says why and makes nothing. Change the sentence and try again.",
             "- Check the mode before you build it.",
             "- The first time, it downloads the writer (about 4 GB, once). After that it works without the internet, and "
             "your words never leave this PC. It needs 8 GB of memory."]

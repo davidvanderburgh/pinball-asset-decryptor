@@ -172,6 +172,16 @@ html.bp-1280 .nmw-tiles.compact { grid-template-columns: minmax(0, 1fr); }
 .nmw-words { gap: 8px; }
 .nmw-words-row { display: flex; gap: 10px; align-items: center; }
 .nmw-lines { margin: 0; font-size: 12px; color: var(--ink-2); white-space: pre-wrap; }
+/* PAD-2658: the sentence with its words lit or marked, and the mode putting itself together under it */
+.nmw-said { font-size: 15px; line-height: 1.7; color: var(--ink); overflow-wrap: anywhere; }
+.nmw-said span { border-radius: 3px; transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+.nmw-said .nmw-lit { background: var(--accent-soft); box-shadow: 0 2px 0 var(--accent); }
+.nmw-lost { background: var(--warn-soft); color: inherit; border-radius: 3px; text-decoration: underline wavy var(--warn); text-underline-offset: 4px; }
+.nmw-arrive { height: min(46vh, 420px); overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
+.nmw-arrive.running { overflow: hidden; }
+.nmw-arrive .bk-grip, .nmw-arrive .bk-x, .nmw-arrive .bk-add { display: none; }
+.nmw-arrive .bk-stack.picked { box-shadow: none; }
+.nmw-skip { min-height: 1.4em; }
 .nmw-brief:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .nmw-mpf { gap: 6px; align-items: center; color: var(--ink); cursor: pointer; }   /* PAD-1410 */
 .nmw-sdk + .nmw-sub { margin-top: 12px; }   /* PAD-1410: the MPF guide under the SDK's */

@@ -50,7 +50,8 @@ real image of each.
   - Spooky Rick and Morty pkg: 288, 0, 1.5 min.
   - PB pbap141 (ABBA): 314, 1, 16 min.
   - DP Alice in Wonderland 1.05: 395, 24, 48 min (a full Extract, then the
-    check itself, which was nearly all of it: see PAD-2662 below).
+    check itself. The Extract alone took under 2 min when PAD-2662 timed it,
+    so the rest was the check or a slow drive).
   - JJP Godfather 2.03 ISO: 950, 37, 31 min (most of it copying the ISO's
     filesystem out).
   - BoF Dune .fun: 297, 10, 4.5 min.

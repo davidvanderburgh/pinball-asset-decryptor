@@ -105,10 +105,11 @@ def godot_saves(raw, folder):
     for app, copies in got.items():
         for _backup, data in sorted(copies):
             try:
-                out[app] = godot(data)
-                break
+                entries = godot(data)
             except ValueError:
                 continue
+            if len(entries) > len(out.get(app, ())):        # one cut short just after an entry still reads
+                out[app] = entries
     return out
 
 

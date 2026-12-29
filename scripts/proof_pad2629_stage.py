@@ -1,6 +1,6 @@
 """PAD-2629 rig proof: two modes that take turns on a weekly board, laid as a maker's rig overlay.
 
-    python scripts/proof_pad2629_stage.py <ap|dp|spooky|bof> <title label> <out dir> <server port> <switch 1> <switch 2>
+    python scripts/proof_pad2629_stage.py <ap|dp|spooky|bof|jjp|pb> <title label> <out dir> <server port> <switch 1> <switch 2>
 
 <out>/pad (DP: <out>/modes) is what the rig installs. <out>/board.json and invites.json: the board, for
 proof_pad2604_server.py. A server whose clock is a week ahead turns the machine's week by the server's time."""
@@ -39,7 +39,32 @@ def write(path, text):
         f.write(text)
 
 
+def c_runtimes(maker, label, out, web, one, two):
+    """JJP: <out>/modes, which its rig reads as it is. PB: <out>/vm, staged as Write does."""
+    if maker == "pb":
+        os.environ["PAD_PB_MODES_DIR"] = os.path.abspath(os.path.join(out, "modes"))
+        from pinball_decryptor.plugins.pb import custom_modes as CM
+        md = CM.title_dir(label)
+    else:
+        md = os.path.join(out, "modes")
+    os.makedirs(md, exist_ok=True)
+    if maker == "jjp":
+        write(os.path.join(md, "title.cfg"), "game = %s\n" % label)
+    for i, (name, sw) in enumerate(zip(MODES, (one, two))):
+        write(os.path.join(md, "%d_m.mode" % (i + 1)),
+              "name = %s\nstart = %s\npoints = 150000\nseconds = 15\n" % (name, sw))
+    write(os.path.join(md, "scorefeed.cfg"), "off\ntitle %s\n" % label + board(out, web))
+    if maker == "pb":
+        vm = os.path.abspath(os.path.join(out, "vm"))
+        os.makedirs(vm, exist_ok=True)
+        CM.stage(label, vm)
+        print(sorted(os.listdir(vm)))
+    print("ok: this week %s, next week %s" % MODES)
+
+
 def main(maker, label, out, web, one, two):
+    if maker in ("jjp", "pb"):
+        return c_runtimes(maker, label, out, web, one, two)
     folder, module = TOOLS[maker]
     sys.path.insert(0, os.path.join(ROOT, "tools", *folder.split("/")))
     mk = importlib.import_module(module)

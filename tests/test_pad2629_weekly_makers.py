@@ -479,3 +479,18 @@ def test_spike_3_knows_weeks_when_its_start_menu_has_challenges(monkeypatch):
     assert SB.weekly_on(None) and SB.weekly_on(SimpleNamespace(s3=False))
     assert SB.weekly_on(SimpleNamespace(s3=True, challenge_menu=1, challenges=()))
     assert not SB.weekly_on(SimpleNamespace(s3=True, challenge_menu=0, challenges=()))
+
+
+@pytest.mark.parametrize("name", sorted(os.path.basename(p) for p in glob.glob(
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "pb_modes", "ports", "*.json"))))
+def test_pinball_brothers_card_can_show_with_no_attract_items(name, monkeypatch):
+    """The week's card goes by the lines that say how long attract waits and which buttons end it."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    monkeypatch.syspath_prepend(os.path.join(root, "tools", "pb_modes"))
+    import mkpbmodes as M
+    with open(os.path.join(root, "tools", "pb_modes", "ports", name), encoding="utf-8") as f:
+        port = json.load(f)
+    assert M.attract_lines({}, port) == []
+    lines = M.attract_lines({}, port, week=True)
+    assert lines[0].startswith("attract_every ") and any(ln.startswith("abuttons ") for ln in lines)
+    assert not any(ln.startswith("attract_item") for ln in lines)

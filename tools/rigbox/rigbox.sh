@@ -150,6 +150,9 @@ box_exec() { exec docker exec -i -u 0 ${ENVS[@]+"${ENVS[@]}"} "$NAME" bash "$RIG
 # ---- the questions with no box to ask ---------------------------------------
 # Asked every two seconds by the tab, so answered before anything is built.
 case $SCRIPT in
+    roomwatch.sh)               # PAD-2616: with no box there is no game to follow
+        box_up || exit 0
+        box_exec "$@" ;;
     status.sh)
         box_up && box_exec "$@"
         # status.sh's own idle answer (wsl=1 is "the rig answered")
@@ -220,7 +223,7 @@ stage() {
         cp -R "$t/$r" "$STAGE/tools"/ || return 1
     done
     cp "$t/rigboard.sh" "$t/blkwatch_core.py" "$t/modebot_core.py" "$STAGE/tools"/ || return 1
-    for r in pfweb.py pfpage gpupick.py copylock.sh codeselect ensurebuild.sh playfield.py; do
+    for r in pfweb.py rig_room.sh room_follow.py pfpage gpupick.py copylock.sh codeselect ensurebuild.sh playfield.py; do
         cp -R "$t/spike2_emu/$r" "$STAGE/tools/spike2_emu"/ || return 1
     done
     cp "$t/spike2_emu/docker/boxctl.py" "$t/spike2_emu/docker/binfmt.sh" \

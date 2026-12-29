@@ -70,7 +70,7 @@ static unsigned jl_load(const char *dir)
 {
     char path[700], *text = NULL;
     pthread_mutex_lock(&jl_mu);
-    if (jl.loaded) { pthread_mutex_unlock(&jl_mu); return rl.n; }
+    if (jl.loaded) { pthread_mutex_unlock(&jl_mu); return RL_ANY; }
     jl.loaded = 1;
     snprintf(path, sizeof path, "%s/" FEED_CFG, dir);
     FILE *f = fopen(path, "r");
@@ -85,15 +85,17 @@ static unsigned jl_load(const char *dir)
         if (jl_starts(p, "light ") || jl_starts(p, "look ")) {
             const char *bad = rl_line(p);
             if (bad) lg("room lights: a line was left out - %s", bad);
+        } else if (rl_room_line(p)) {                 /* PAD-2616 */
+            continue;
         } else if (jl_starts(p, "jackpot sound ") && jl.n_names < JL_SOUNDS) {
             char *s = p + 14;
             size_t n = strcspn(s, "\r\n");
             if (n && n < JL_NAME) { memcpy(jl.names[jl.n_names], s, n); jl.names[jl.n_names++][n] = 0; }
         }
     }
-    if (!rl.n) { free(text); jl.n_names = 0; }
+    if (!RL_ANY) { free(text); jl.n_names = 0; }
     pthread_mutex_unlock(&jl_mu);
-    return rl.n;
+    return RL_ANY;
 }
 
 static void jl_jackpot(void) { __atomic_add_fetch(&jl.jackpots, 1, __ATOMIC_RELAXED); }
@@ -138,11 +140,12 @@ static void *jl_thread(void *arg)
 static void jl_arm(int (*balls)(void), int sees_tilt)
 {
     pthread_t th;
-    if (!rl.n || jl.armed) return;
+    if (!RL_ANY || jl.armed) return;
     jl.balls = balls;
     if (pthread_create(&th, NULL, jl_thread, NULL) != 0) { lg("room lights: FAIL - no thread to post from"); return; }
     pthread_detach(th);
     jl.armed = 1;
+    RL_ROOM("ready");
     lg("room lights: armed - %u light(s); multiball %s, tilt %s, jackpot %s", rl.n, balls ? "known" : "not known",
        sees_tilt ? "known" : "not known", jl.counts ? jl.counts : jl.n_names ? "by the game's own sounds" : "not known");
 }

@@ -36970,6 +36970,7 @@ static void live_send_step(void)
 #include "room_lights.h"
 #define JACKPOT_IDS    96
 #define JACKPOT_ONE_MS 400ul
+#define JACKPOT_SETTLE_MS 1000ul                 /* none this soon after play began: the game is still setting up */
 #define JACKPOT_GONE_MS 1000ul
 #define LIGHTS_MB_MS   500ul                    /* two balls for this long are a multiball, not a ball save's hand-over */
 #define LIGHTS_ONE_MS  300ul                    /* ... and one ball for this long is its end */
@@ -36982,7 +36983,7 @@ static struct {
     struct site setter;                         /* ... the text setter the app found in this program; no port needed */
     volatile unsigned seen;                     /* added where the game awards one, read on the tick */
     unsigned done, by_audit, by_text;
-    unsigned long ms;
+    unsigned long ms, out_ms;                 /* the last one; when no game was in play */
 } jp;
 
 static struct {
@@ -37043,9 +37044,10 @@ static int jackpot_now(int in_game)
 {
     unsigned n = jp.seen;
     unsigned long now = pm_ms();
+    if (!in_game) jp.out_ms = now;                  /* PAD-2616: AC/DC counts one as it sets a new game up */
     if (n == jp.done) return 0;
     jp.done = n;
-    if (!in_game || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
+    if (!in_game || now - jp.out_ms < JACKPOT_SETTLE_MS || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
     jp.ms = now | 1ul;
     return 1;
 }
@@ -37129,9 +37131,10 @@ static void lights_arm(void)
 {
     int id = event_bus_id("tilt"), tilts = id >= 0 || (jp.tilt_audit && jp.audits_on);
     unsigned i;
-    if (!rl.n) return;
+    if (!RL_ANY) return;
     lit.tilt_id = id >= 0 ? (unsigned)id : ~0u;
     lit.on = 1;
+    RL_ROOM("ready");                                   /* PAD-2616 */
     for (i = 0; i < RL_LIGHTS; i++)
         if (rl.l[i].used)
             say("room lights: light %u is %s at %s:%u - playing %s, multiball %s, jackpot %s, tilt %s", i + 1,
@@ -37358,6 +37361,7 @@ static void feed_arm(void)
             const char *bad = rl_line(raw + i);
             if (bad) say("room lights: a line was left out - %s", bad);
         }
+        else if (rl_room_line(raw + i)) continue;                                       /* PAD-2616 */
         else if (str_starts(raw + i, "jackpot ")) jackpot_line(raw + i + 8);           /* PAD-2465 */
         else if (str_starts(raw + i, "tilt audit ")) {                 /* PAD-2529 */
             p = raw + i + 11;
@@ -37422,15 +37426,15 @@ static void feed_arm(void)
             }
         }
     }
-    if (!url[0] && (mb.n || rl.n)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
+    if (!url[0] && (mb.n || RL_ANY)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
         lv.wanted = 0;
     } else if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
         say("score feed: off - scorefeed.cfg's feed line is not an http:// address (%s)", url[0] ? url : "none");
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else if (!feed_ipv4(feed.host, feed.ip)) {
         say("score feed: off - %s is not an IPv4 address (a name lookup would hold the game up)", feed.host);
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else feed.post = 1;
     if (!socket || !connect || !send || !__errno_location) {
@@ -37463,7 +37467,7 @@ static void feed_arm(void)
     for (k = 0; k < mb.n; k++)
         if (!mb.w[k].n) say("mode boards: the best run of %s goes to http://%s:%u as %s", mb.b[k].mode, mb.b[k].host, mb.b[k].port,
             mb.b[k].machine);
-    if (rl.n || lv.wanted) jackpot_arm();               /* PAD-2465 */
+    if (RL_ANY || lv.wanted) jackpot_arm();               /* PAD-2465 */
     lights_arm();
     if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
     ph_arm();                                           /* PAD-2466 */

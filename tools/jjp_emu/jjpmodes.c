@@ -11905,7 +11905,7 @@ static int feed_hook_ready(const char *hook)
 
 /* PAD-2529: a voice of the game's starting: is it one of the sounds that say a jackpot?  The se_ are found once, when
  * media_loader has listed them. */
-static int jl_wants_sounds(void) { return rl.n && jl.n_names; }
+static int jl_wants_sounds(void) { return RL_ANY && jl.n_names; }
 static void jl_voice(void *v)
 {
     static uintptr_t se[JL_SOUNDS];

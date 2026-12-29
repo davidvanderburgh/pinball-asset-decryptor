@@ -13,7 +13,7 @@ from pinball_decryptor.core import room_lights as RL             # noqa: E402
 from pinball_decryptor.plugins.cgc import room_lights as RLA     # noqa: E402
 from pinball_decryptor.plugins.cgc import score_feed as FEED     # noqa: E402
 
-T, WHO = os.path.join(W, "tools", "cgc_emu"), "PAD-2529"
+T, WHO = os.path.join(W, "tools", "cgc_emu"), os.environ.get("PAD_LABEL", "PAD-2529")
 LOCK = os.path.join(W, "tools", "spike2_emu", "riglock.sh")
 NOT_PLAY = re.compile(r"TROUGH|TILT|START|COIN|OUTLANE|OUT LANE|SHOOTER|LAUNCH|PLUNGE|ALWAYS|NOT USED|UNUSED|DOOR|TICKET"
                       r"|BUY|FLIP|BUTTON|DRAIN", re.I)
@@ -83,6 +83,8 @@ def main(key, build, out, port, secs=300):
         end = time.time() + 120
         while time.time() < end and "room lights: armed" not in text():
             time.sleep(1)
+        follow = subprocess.Popen([sys.executable, W + "/scripts/proof_pad2616_follow.py", out + "/room.txt", "bash",
+                                   T + "/roomwatch.sh", "follow"])
         time.sleep(10)
         for _ in range(8):
             sw("coin", 4), time.sleep(1.5), sw("tap", "start", 200)
@@ -127,6 +129,7 @@ def main(key, build, out, port, secs=300):
         sh("killgame.sh"), sh("stop.sh")
         subprocess.run(["bash", LOCK, "release", slot, WHO], capture_output=True)
         lights.terminate()
+        "follow" in locals() and follow.terminate()
         for ln in text().splitlines():
             if "room lights" in ln or "game:" in ln:
                 print(ln[:170])

@@ -333,6 +333,8 @@ def _dutch(cls, SM):
         except mk.Refused as e:
             raise ValueError(str(e)) from None
         shutil.copytree(SM.title_dir(label), base)
+        from ..plugins.mode_lights import room_into
+        room_into("dp", label, base)                # PAD-2616
         self.window.select_tab("emulate_dp")
         return bool(emu.launch_modes(image, base))
 

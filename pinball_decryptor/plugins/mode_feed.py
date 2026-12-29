@@ -283,6 +283,21 @@ class ModeFolderFeed:
         port = self._cm().load_port(label) or {}
         return _JS.lines(_JS.pick(port.get("sounds"))) + _RL.cfg_lines(rec, self.light_moments(label))
 
+    def room_into(self, label, folder):
+        """PAD-2616: *folder* is the copy of *label*'s modes an emulator run plays from: which sounds say a jackpot, for the
+        app's drawn room, when its ``scorefeed.cfg`` does not say already. The title's own folder never gets them so."""
+        path = os.path.join(folder, CFG_NAME)
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except FileNotFoundError:
+            text = ""
+        lines = _JS.lines(_JS.pick((self._cm().load_port(label) or {}).get("sounds")))
+        if not lines or any(ln.startswith("jackpot ") for ln in text.splitlines()):
+            return
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text + ("\n" if text and not text.endswith("\n") else "") + "".join(ln + "\n" for ln in lines))
+
     def cfg_text(self, label, on, url, live, initials=False):
         """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``initials``, ``off``
         when unticked."""

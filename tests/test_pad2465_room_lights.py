@@ -249,6 +249,7 @@ int main(int argc, char **argv)
         const char *bad = 0;
         q = strchr(p, '\n') + 1;
         if (!strncmp(p, "light ", 6) || !strncmp(p, "look ", 5)) bad = rl_line(p);
+        else rl_room_line(p);
         if (bad) printf("LEFT OUT %s\n", bad);
     }
     for (i = 2; i < argc; i++) {
@@ -315,6 +316,17 @@ def test_a_whole_game(machine, strip):
     assert (looks[3][1], looks[3][2]) == (2, [32, 80, 255])                 # multiball breathes
     assert any(k[2] == [255, 0, 0] for k in looks[4:])                      # the tilt
     assert strip.as_first() and strip.state["on"] == strip.first["on"]
+
+
+def test_the_drawn_room_is_told_each_moment(machine):
+    """PAD-2616: the emulators' word alone, no light on the list: the log says each moment."""
+    steps = [str(s) for s in ("game", 50, "jackpot", 50, "mb1", 50, "mb0", 50, "tilt", 50, "over", 50)]
+    (machine.dir / "room").write_text("room\n")
+    (machine.dir / "none").write_text("off\n")
+    said = [[x[6:] for x in subprocess.run([machine.exe, str(machine.dir / f)] + steps, capture_output=True, text=True, timeout=60,
+                                           check=True).stdout.splitlines() if x.startswith("room: ")] for f in ("room", "none")]
+    assert [x for x in said[0] if x != "ready"] == ["playing", "jackpot", "multiball on", "multiball off", "tilt", "over"]
+    assert said[1] == []
 
 
 def test_a_light_that_was_off_goes_off_again(machine):

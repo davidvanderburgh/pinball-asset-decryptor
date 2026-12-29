@@ -244,7 +244,7 @@ class LightsTab(PatternCalls, TabService):
         self._songs_id = 0
         self._files = {}                                # PAD-2637: cab_shows.song_files of the project
         from ...plugins.stern import cab_shows as CS
-        self.set(project="", available=False, why="", reading=False, lights=[], songs=[], shows=[], intro=INTRO,
+        self.set(project="", available=False, why="", reading=False, lights=[], rows=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
                  stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", maker=None,
                  ai={"busy": False, "note": ""}, back=None,
@@ -350,7 +350,7 @@ class LightsTab(PatternCalls, TabService):
         self._shows = ML.load(folder) if folder and not why else []
         self._added = {}
         backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
-        self.set(intro=BACKBOX_INTRO if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
+        self.set(intro=BACKBOX_INTRO if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, rows=[], stock=[],
                  stock_meta={}, stock_why="", addable=False, added={}, recs=[],
                  maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
@@ -482,7 +482,7 @@ class LightsTab(PatternCalls, TabService):
         rid = self._read_id
         if not folder:
             self._shows = []
-            self.set(project="", available=False, reading=False, lights=[],
+            self.set(project="", available=False, reading=False, lights=[], rows=[],
                      why="Set the project folder on the Extract tab first: the shows are the project's.")
             return
         try:
@@ -514,7 +514,8 @@ class LightsTab(PatternCalls, TabService):
     def _read_done(self, rid, lights, why, addable=False):
         if rid != self._read_id:
             return
-        self.set(reading=False, available=not why, why=why, lights=lights, stock=[], stock_meta={}, stock_why="",
+        from ...plugins.stern import cab_patterns as CP
+        self.set(reading=False, available=not why, why=why, lights=lights, rows=CP.strips(lights), stock=[], stock_meta={}, stock_why="",
                  addable=addable, added=dict(self._added))
         self._paint()
         self._songs_now()

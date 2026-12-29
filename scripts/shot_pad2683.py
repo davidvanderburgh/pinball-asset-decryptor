@@ -61,8 +61,54 @@ def _before(page, shot):
     page.screenshot(path=shot("before_lights-patterns.png"))
 
 
+def _drag(page, sel, x0, y0, x1, y1):
+    """A drag over *sel*, its ends as parts of its box."""
+    b = page.locator(sel).first.bounding_box()
+    at = lambda x, y: (b["x"] + b["width"] * x, b["y"] + b["height"] * y)      # noqa: E731
+    page.mouse.move(*at(x0, y0))
+    page.mouse.down()
+    page.mouse.move(*at((x0 + x1) / 2, (y0 + y1) / 2))
+    page.mouse.move(*at(x1, y1))
+    page.mouse.up()
+    time.sleep(0.4)
+
+
 def _after(page, shot):
-    raise SystemExit("the editor is not built yet")
+    do = lambda name: page.locator(".xl-fr button", has_text=name).first.click()   # noqa: E731
+    page.locator(".xl-edit button", has_text="Edit its lights").click()
+    page.wait_for_selector(".xl-fr-lines canvas", timeout=60000)
+    time.sleep(2)
+    page.screenshot(path=shot("scratch_open.png"))
+    for _i in range(4):
+        page.locator(".xl-fr-time .hd button").nth(1).click()
+    time.sleep(0.5)
+    _drag(page, ".xl-fr-lines", 0.25, 0.10, 0.6, 0.16)                 # a few lights of a blade over a second or so
+    page.locator(".xl-fr .xl-swatch").nth(11).click()
+    do("Set color")
+    _drag(page, ".xl-fr-lines", 0.35, 0.90, 0.7, 0.97)                 # and of a speaker
+    page.locator(".xl-fr .xl-swatch").nth(6).click()
+    do("Set color")
+    time.sleep(0.5)
+    page.screenshot(path=shot("after_lights-frames.png"))
+    page.locator(".xl-fr-do input.fld, .xl-fr-do .field input, .xl-fr-do input[placeholder$=part]").last.fill("Chorus hit")
+    time.sleep(0.4)
+    do("Save this part as a pattern")
+    time.sleep(1.5)
+    page.keyboard.press("Escape")
+    do("Save")
+    time.sleep(1.5)
+    do("Play")
+    _gif(page, ".xl-fr-cols", shot("after_lights-frames-motion.gif"))
+    do("Pause")
+    do("Close")
+    time.sleep(1)
+    page.locator(".xl-li-game", has_text="Chorus hit").click()
+    time.sleep(1)
+    page.locator(".xl-edit button", has_text="Make it a show of mine").click()
+    time.sleep(1.5)
+    page.locator(".xl-tl-row .xl-bar").first.click()
+    time.sleep(0.8)
+    page.screenshot(path=shot("after_lights-patterns.png"))
 
 
 def main():

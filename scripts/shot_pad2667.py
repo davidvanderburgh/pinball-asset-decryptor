@@ -158,6 +158,9 @@ def after(page, api, out, shot, project, row, files):
     modal = page.locator(".cr-modal")
     modal.wait_for(timeout=30000)
     page.locator(".cr-top.empty").wait_for(timeout=10000)
+    while api.room()["busy"]:
+        time.sleep(0.2)
+    time.sleep(0.4)
     shot("cutting-room-empty")
     api("agent.use_files", [files[0], files[1], files[2]])
     page.locator(".cr-add").click()
@@ -184,7 +187,14 @@ def after(page, api, out, shot, project, row, files):
     # trim the second part
     page.locator(".cr-block").nth(3).dblclick()
     page.wait_for_selector(".cr-modal .cc-clip", timeout=30000)
-    time.sleep(2.5)
+    # the filmstrip is made on the first look: wait for its picture, a missing one fails the walk
+    wide = page.evaluate("""async () => {
+        const i = new Image();
+        i.src = getComputedStyle(document.querySelector(".cr-modal .cc-cells i")).backgroundImage.slice(5, -2);
+        const t = performance.now(); await i.decode(); return [i.naturalWidth, i.naturalHeight, Math.round(performance.now() - t)];
+    }""")
+    print("filmstrip:", wide)
+    time.sleep(0.5)
     shot("cutting-room-trim")
     page.get_by_text("Whole clip", exact=True).click()
     settled(page, api)

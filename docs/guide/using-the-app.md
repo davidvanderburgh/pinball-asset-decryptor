@@ -69,7 +69,7 @@ The **?** in the top bar opens the tips for the tab you are on.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
 - **Plays and coins** (Stern Spike 2 and 3, Jersey Jack, Pinball Brothers, Barrels of Fun, Spooky, American Pinball and Dutch Pinball): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
-  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access. On a Stern, the latest games or coins can be missing until the machine saves them.
+  PAD reads the counts over remote access, with each settings backup or with **Read now**. On a Stern, the latest games or coins can be missing until the machine saves them.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,

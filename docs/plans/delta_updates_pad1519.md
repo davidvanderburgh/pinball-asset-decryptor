@@ -91,8 +91,8 @@ the swapped-in copy's own Python importing the new version.
 
 ## Not done
 
-- macOS and Linux update as before (a disk image and an AppImage: one file
-  each, nothing to diff file by file without a different mechanism).
+- macOS and Linux: done since, another way
+  (`delta_updates_mac_linux_pad2652.md`).
 - With "Download and install updates in the background" switched off, Install
   update still downloads and runs the setup exe.
 - The first update after this ships is still a full one: the delta code has to

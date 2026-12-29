@@ -181,12 +181,15 @@ def _pick_installer_asset(assets, platform=None, machine=None):
         inherits a bundle environment it can't run in, and the banner's
         Download button did nothing at all, silently, for a tester across
         v0.85 through v0.88.  Fetching the file ourselves needs no
-        browser, so there is nothing left to fail.
+        browser, so there is nothing left to fail.  A copy running from an
+        AppImage makes the new one from its own and the parts that changed
+        (PAD-2652); the whole download is what it falls back to.
 
     ``macos-dmg``
         The disk image.  Mounted, the bundle inside it copied over the
         installed one, and the app relaunched — see
-        :func:`install_update_macos`.
+        :func:`install_update_macos`.  Only when the new bundle could not be
+        made from the installed one and the parts that changed (PAD-2652).
 
         THIS USED TO RETURN ``None``, on the reasoning that macOS ``open``
         works fine from a bundle and "a .dmg still has to be mounted and
@@ -237,12 +240,12 @@ def _pick_installer_asset(assets, platform=None, machine=None):
               if digest.startswith("sha256:") else None)
     picked = {"name": asset["name"], "url": asset["browser_download_url"],
               "size": asset.get("size") or 0, "sha256": sha256, "kind": kind}
-    if kind == "windows-installer":
-        # PAD-1519: the release's file list, when it publishes one - an
-        # installed copy then updates from the changed files alone
-        # (core/update_delta.py) and never downloads the setup exe
-        from .update_delta import pick_manifest_asset
-        picked["delta"] = pick_manifest_asset(assets, asset["name"])
+    # PAD-1519, PAD-2652: the release's file list, when it publishes one - this
+    # copy then updates from what changed alone (core/update_delta.py on
+    # Windows, core/update_delta_bundle.py elsewhere) and never downloads the
+    # file above
+    from .update_delta import pick_manifest_asset
+    picked["delta"] = pick_manifest_asset(assets, asset["name"])
     return picked
 
 
@@ -795,6 +798,29 @@ def stage_update_macos(dmg_path, bundle=None, run=None):
     run(["xattr", "-dr", "com.apple.quarantine", staged],
         capture_output=True, text=True)
     return True, staged
+
+
+def macos_signature_error(staged, bundle, run=None):
+    """Why macOS would not accept the signature of *staged*, a new bundle
+    made from the changed parts (PAD-2652), or None.
+
+    Its files are the released ones byte for byte, so this is a second look.
+    It never asks for more than the running *bundle* gives: one that macOS
+    does not call valid either says nothing about how *staged* was made."""
+    run = run or subprocess.run
+
+    def _error(path):
+        try:
+            r = run(["codesign", "--verify", "--deep", path],
+                    capture_output=True, text=True)
+        except OSError as e:
+            return str(e)
+        if getattr(r, "returncode", 1) == 0:
+            return None
+        lines = (getattr(r, "stderr", "") or "").strip().splitlines()
+        return lines[0] if lines else "codesign says it is not valid"
+    err = _error(staged)
+    return err if err and _error(bundle) is None else None
 
 
 def commit_update_macos(staged, bundle=None, popen=None, pid=None):

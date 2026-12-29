@@ -141,7 +141,11 @@ def main():
             return 2
         result["game_up"] = wait_for(r"in_game 0, player 1", 900, 5)        # a first run copies the card off its drive
         time.sleep(15)
-        table = rig("pops", key.rsplit("-", 1)[0])
+        for _ in range(30):                               # the game's first run here publishes its table a minute in
+            table = rig("pops", key.rsplit("-", 1)[0])
+            if re.search(r"^\s*\d+\s", table, re.M):
+                break
+            time.sleep(5)
         pop_sw = [ln.split()[0] for ln in table.splitlines() if re.match(r"\s*\d+\s", ln) and "arget" not in ln]
         say("pop switches", table)
         for _ in range(6):

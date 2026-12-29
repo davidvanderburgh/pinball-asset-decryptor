@@ -464,6 +464,8 @@ static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
+static const char *wk_hold(const char *name);     /* PAD-2629: jjp_week.h */
+static int pr_pick;
 static const char *board_no(int p);      /* PAD-2293: jjp_feed.c's mode boards; why player p's run does not count */
 static int feed_online_add(const char *name, long long n);   /* PAD-2137: jjp_feed.c's online counts */
 static long long feed_online_count(const char *name);
@@ -6003,6 +6005,8 @@ static const char *start_blocked(pm_t *m)
 {
     static char why[MAX_MODES][128];
     char *w = why[m - pms];
+    const char *hold = pr_pick < 0 ? wk_hold(m->name) : NULL;     /* PAD-2629: another mode has the week; practice is no board run */
+    if (hold) return hold;
     if (m->start_once == ONCE_BALL && m->runs_ball) return "already ran this ball (start_once)";
     if (m->start_once == ONCE_GAME && m->runs_game) return "already ran this game (start_once)";
     if (m->start_max > 0 && m->runs_game >= m->start_max) {
@@ -7203,6 +7207,7 @@ static void track_tick(int ig)
 
 /* ---- the game type menu (render thread, mu held) ---- */
 static int gt_idx[MAX_MODES];              /* the modes with a game_type, in load order */
+static int gt_is_open(void);
 static int gt_open, gt_sel, gt_wait, gt_l, gt_r, gt_pick = -1, gt_left_sel;   /* gt_pick: declared above holder() too */
 static long gt_both_since, gt_input_at, gt_left_at;
 static unsigned gt_first;                  /* bit p: player p's first ball had its game type start */
@@ -7350,7 +7355,7 @@ static void pr_lay_out(void)
 {
     char id[72], label[48];
     ml_begin();
-    for (int k = 0; k < ngt; k++) ml_cand(ML_TYPE, k, pms[gt_idx[k]].gtype, pms[gt_idx[k]].gtype);
+    for (int k = 0; k < ngt; k++) if (!wk_hold(pms[gt_idx[k]].name)) ml_cand(ML_TYPE, k, pms[gt_idx[k]].gtype, pms[gt_idx[k]].gtype);
     for (int k = 0; k < npr; k++) {
         snprintf(id, sizeof id, "%s", pr_t[k].pm >= 0 ? pms[pr_t[k].pm].file : pr_t[k].name);
         size_t L = strlen(id);
@@ -7513,6 +7518,8 @@ static void pr_game_start(int sel)
 
 /* a challenge's end or a practice game's: each player's first ball is their only one */
 static int ch_ends(void) { return (ch_mode && ch_mode->game_over) || pr_pick >= 0; }
+
+static int gt_is_open(void) { return __atomic_load_n(&gt_open, __ATOMIC_RELAXED); }
 
 static void menu_frame(void)
 {
@@ -12002,6 +12009,9 @@ static void *installer(void *arg)
         else {
             names_voice_here = nmj_voice;            /* PAD-2467 */
             names_on("plain", 1, 1);                 /* ASCII: not every title's font has the accented letters */
+            const char *perm = getenv("JJP_MODS_PERM");              /* PAD-2629: beside the score tables (ts_path) */
+            snprintf(wk_file, sizeof wk_file, "%s/padmodes/weekly.board", perm && *perm ? perm : "/jjpe/perm");
+            wk_menu_open = gt_is_open;
             feed_install(moddir);
             nmj_on = feed.armed && feed.post && feed.live;
         }

@@ -77,6 +77,15 @@ MIN_CLIP_DURATION_MS = 500    # and very brief ones
 class CapturePipeline(BasePipeline):
     """Runtime-capture pipeline (DMD + audio) for Williams ROMs."""
 
+    PLAN_KIND = "williams-capture"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Starting PinMAME", 5),
+        ("Recording the game", 180),
+        ("Making the clips", 60),
+        ("Taking checksums", 10),
+    )
+
     extract_phases = PHASES   # for the GUI's phase indicator
 
     def __init__(self, zip_path, output_dir,
@@ -501,6 +510,16 @@ class StaticPlusCapturePipeline(BasePipeline):
     internal phases map to our 2..5.
     """
 
+    PLAN_KIND = "williams-extract-capture"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Reading the ROMs", 130),
+        ("Starting PinMAME", 5),
+        ("Recording the game", 180),
+        ("Making the clips", 60),
+        ("Taking checksums", 10),
+    )
+
     extract_phases = COMBINED_PHASES
 
     def __init__(self, zip_path, output_dir,
@@ -532,6 +551,7 @@ class StaticPlusCapturePipeline(BasePipeline):
     # BasePipeline.run() wrap our _run() would risk firing done_cb
     # twice when capture succeeds.
     def run(self):
+        self.begin_plan()
         try:
             self._do_work()
         except PipelineError as e:
@@ -556,6 +576,7 @@ class StaticPlusCapturePipeline(BasePipeline):
             self._progress,
             lambda ok, msg: None,     # we own the final done_cb
         )
+        static.plan_progress = False        # part of this run's bar
         self._inner_static = static
         static_ok = False
         try:
@@ -593,6 +614,7 @@ class StaticPlusCapturePipeline(BasePipeline):
             frame_cb=self.frame_cb,
             capture_ready_cb=self.capture_ready_cb,
         )
+        capture.plan_progress = False
         self._inner_capture = capture
         # capture.run() calls combined_done at the end (or on error).
         # We don't need to call self._done ourselves.

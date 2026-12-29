@@ -14,6 +14,7 @@ import { SNAP_PX, SNAP_SIZES, SNAP_HANDLES, useSnap, handleAt, exactBox, r3, box
   snapDrag, useSnapEase, dragVals, SnapButton } from "../core/snap.js";
 import { FanStage, FanButton } from "../core/fan.js";
 import { ThemeFade } from "../core/themefade.js";
+import { byKeys, useUndoMark } from "../core/undomark.js";
 
 // Load its own sheet once.
 const CSS_HREF = "/static/css/tabs/text_scenes.css";
@@ -913,6 +914,12 @@ export { SNAP_PX, SNAP_SIZES, SNAP_HANDLES, exactBox, r3, boxOfPts, snapMove, sn
 const LAYERS_OPEN_KEY = "pad.scenes.layers_open";
 function TreeTop({ s, onMenu, open = true, setOpen }) {
   const [view, setView] = useState("layers");
+  // PAD-2618: the layers an undo or redo changed, in view and marked (the list is brought up first)
+  useUndoMark(s.undo_mark, (keys) => {
+    if (view !== "layers") setView("layers");
+    if (!open && setOpen) setOpen(true);
+    return byKeys(document.querySelector(".tree-layers"), "data-node", keys);
+  });
   return html`<div class=${cx("scenes-top tree-panel tree-layers-panel", !open && "shut")}>
     <div class="sc-views">
     <${Button} size="xs" icon=${open ? "up" : "down"} cls="sc-views-open"

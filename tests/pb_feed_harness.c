@@ -32,11 +32,11 @@ static double now_s(void)
 static volatile uint8_t g_balls = 1;         /* PAD-2529: balls in play */
 /* pbmodes.h's PM, as much of it as the feed reads */
 static uint8_t g_up, g_scores[4 * 5];
-static struct { volatile uint8_t *player_up, *scores; int bps; volatile uint8_t *live_balls; } PM = { &g_up, g_scores, 5, &g_balls };
+static struct { volatile uint8_t *player_up, *scores; int bps; volatile uint8_t *live_balls; const char *dir; } PM = { &g_up, g_scores, 5, &g_balls, "." };
 static struct { int game, players; } CO;                   /* PAD-2137: pbmodes.h's co-op game (none here) */
-static struct { int game; } PR;                            /* PAD-2132: pbmodes.h's practice game (none here) */
+static struct { int game, open; } PR;                            /* PAD-2132: pbmodes.h's practice game (none here) */
 static const char *gt_playing(void) { return NULL; }         /* PAD-2367: pbtypes.h's game type (none here) */
-static struct { int cp_game; } PL;                         /* PAD-2131: pbmodes.h's competition game (none here) */
+static struct { int cp_game, open; } PL;                         /* PAD-2131: pbmodes.h's competition game (none here) */
 static long pm_player_score(int up)
 {
     long v = 0;
@@ -52,23 +52,29 @@ static void set_score(int up, long v)                       /* the game's BCD, b
         g_scores[(up - 1) * PM.bps + i] = (uint8_t)(((v % 100) / 10) << 4 | (v % 10));
 }
 
+static struct { int week; } PA;                              /* PAD-2629: pbmodes.h's attract items */
+#include "weekly_harness.h"
 #include "../tools/padvm/pb_feed.h"
 
 int main(int argc, char **argv)
 {
     if (argc < 3) return 2;
     if (!pbf_wanted(argv[1])) { say("no scorefeed.cfg"); return 3; }
-    pb_feed_arm(argv[1]);
+    PM.dir = argv[1];
+    int armed = 0;
     FILE *f = fopen(argv[2], "r");
     if (!f) return 2;
     char ln[200];
     while (fgets(ln, sizeof ln, f)) {
         int g, t, bo, up, bu, pf, p;
         long v;
+        if (!armed && (!strncmp(ln, "shift", 5) || !strncmp(ln, "unset", 5))) { wkh_step(ln); continue; }
+        if (!armed) { pb_feed_arm(argv[1]); armed = 1; }
         if (sscanf(ln, "tick %d %d %d %d %d %d", &g, &t, &bo, &up, &bu, &pf) == 6) {
             g_up = (uint8_t)up;
             pb_feed_tick(g, t, bo, up, bu, pf);
         } else if (sscanf(ln, "score %d %ld", &p, &v) == 2) set_score(p, v);
+        else if (wkh_step(ln)) PR.open = wkh_menu;
         else if (!strncmp(ln, "result ", 7)) {               /* PAD-2293: a mode ended */
             char name[64] = ""; int won = 0; long ms = 0;
             sscanf(ln, "result %d %ld %d %ld %63[^\n]", &p, &v, &won, &ms, name);

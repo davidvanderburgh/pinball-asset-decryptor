@@ -12,6 +12,7 @@ import threading
 from ...core.checksums import generate_checksums
 from ...core.extract_feed import NO_FEED
 from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
+from ...core.progress_plan import WRITE_STEPS
 from ...core.pipeline_base import PipelineError  # re-exported for callers
 from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import (GENERATED_DIRS, GameFile, create_tar, create_tar_gz, create_zip,
@@ -36,6 +37,8 @@ META_FILE = ".spooky_meta"
 # (e.g. p3_video.convert_all_vids).
 
 class _BasePipeline(_CoreBasePipeline):
+    PLAN_CALLBACKS = ("phase", "progress", "done")
+
     def __init__(self, log_cb, phase_cb, progress_cb, done_cb,
                  indeterminate_cb=None):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
@@ -54,6 +57,7 @@ class _BasePipeline(_CoreBasePipeline):
         return self._cancelled.is_set()
 
     def run(self):
+        self.begin_plan()
         try:
             self._run_phases()
         except Exception as e:
@@ -66,6 +70,13 @@ class _BasePipeline(_CoreBasePipeline):
 # ---------------------------------------------------------------------------
 
 class ExtractPipeline(_BasePipeline):
+    PLAN_KIND = "spooky-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Unpacking the game", 120),
+        ("Taking checksums", 15),
+        ("Finishing", 2),
+    )
 
     def __init__(self, input_path, output_dir, log_cb, phase_cb, progress_cb,
                  done_cb, indeterminate_cb=None, convert_vids=False,
@@ -645,6 +656,15 @@ class ExtractPipeline(_BasePipeline):
 # ---------------------------------------------------------------------------
 
 class WritePipeline(_BasePipeline):
+    PLAN_KIND = "spooky-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 120),
+        ("Finishing", 2),
+    )
+
     #: the files remote access adds to the update (PAD-2157), set by run(); None leaves it out
     pad_extras = None
 

@@ -1631,7 +1631,7 @@ def spike3_here(path):
     return bool(is3), why or ""
 
 
-def _s3_argv(*args):
+def _s3_argv(*args, env=()):
     """``s3launch.sh ARGS`` as ROOT (the store's dm-crypt and s3run.sh's
     overlay mounts need it): through ``wsl -u root`` on Windows; on macOS in a
     privileged box of its own, which ``docker/padbox.sh`` starts and runs as
@@ -1643,7 +1643,7 @@ def _s3_argv(*args):
     pill names the ticket) and whether it is hidden and muted (rigslot's
     quiet_env). Without it a session's Try it on a Spike 3 card opened the
     game and the playfield on David's desktop, labelled for nobody."""
-    env = _s3_env()
+    env = _s3_env() + list(env)
     if sys.platform == "darwin":
         return rig_cmd("s3launch.sh", *args, env=env)
     if sys.platform == "win32":
@@ -1715,6 +1715,19 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
     if walk_setup:
         args += ["--walk-setup"]
     return _s3_argv(*args)
+
+
+def spike3_menushot_cmd(card, slot, png, page, row, wait=0, audio=False, keyfile=None, mode_so=None,
+                         mode_files=None):
+    """A picture of the game's own service menu, page *page* with *row* picked, written to *png* (s3menushot.sh,
+    PAD-2627): the run :func:`spike3_launch_cmd` makes, hidden and muted, kept *wait* seconds for the next page.
+    *audio*: what that tab's Start would pass, so the two share a saved boot; it is never heard."""
+    conv = _wsl_path if sys.platform == "win32" else (lambda p: p)
+    args = ["--menushot", conv(card), int(slot), conv(png), page, row] + (["--audio"] if audio else [])
+    for flag, path in (("--keyfile", keyfile), ("--mode-so", mode_so), ("--mode-files", mode_files)):
+        if path:
+            args += [flag, conv(path)]
+    return _s3_argv(*args, env=["PAD_MENUSHOT_WAIT=%d" % wait])
 
 
 def spike3_see_cmd(slot, act, *args):

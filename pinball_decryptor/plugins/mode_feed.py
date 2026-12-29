@@ -43,6 +43,8 @@ from .stern import score_feed as _SF
 CFG_NAME = "scorefeed.cfg"
 ONLINE_NAME = "onlinecoop.json"                         # PAD-2137
 LIGHTS_NAME = "roomlights.json"                         # PAD-2529
+#: how the mode boards' lines of scorefeed.cfg start
+BOARD_WORDS = ("board ", "weekly ", "weekmode ")
 #: how the room lights' lines of scorefeed.cfg start
 LIGHT_WORDS = ("light ", "look ", "jackpot ")
 
@@ -55,6 +57,15 @@ class ModeFolderFeed:
         self._cm = cm
         self._version = version
         self.sees_tilt = lambda port: True              # PAD-2529: whether the runtime can tell this title's tilt
+
+    def knows_weeks(self, label):
+        """PAD-2629: whether *label*'s machine can have a challenge of the week. A title with no port yet is taken to."""
+        try:
+            port = self._cm().load_port(label) or {}
+        except Exception:                                   # noqa: BLE001 - no port to read
+            return True
+        # parity: pinHeck's board has no network, and Alice's rules engine sends nothing over it
+        return port.get("engine") not in ("pinheck", "padrules")
 
     def cfg_path(self, label):
         """Where *label*'s ``scorefeed.cfg`` is kept (its mode folder; not made by asking)."""
@@ -222,7 +233,7 @@ class ModeFolderFeed:
 
     def board_lines(self, label):
         s = self.boards_load(label)
-        return _MB.cfg_lines(s, self.boards_modes(label)) if s["boards"] else []
+        return _MB.cfg_lines(s, self.boards_modes(label), self.knows_weeks(label)) if s["boards"] else []
 
     # ---- PAD-2529: room lights --------------------------------------------------------------------------------
     def lights_path(self, label):
@@ -331,7 +342,7 @@ class ModeFolderFeed:
 
 
 def refresh_boards(module, label):
-    """PAD-2293: the ``board`` lines of *label*'s ``scorefeed.cfg`` again, for the check every build makes first: a mode
+    """PAD-2293: the mode boards' lines of *label*'s ``scorefeed.cfg`` again, for the check every build makes first: a mode
     changed since it joined its board has other rules. PAD-2529: the room lights' lines too, which name the sounds of
     the version they were written for. *module* is the maker's ``custom_modes`` globals."""
     from types import SimpleNamespace
@@ -343,7 +354,7 @@ def refresh_boards(module, label):
         return
     with open(path, encoding="utf-8", errors="replace") as fh:
         was = fh.read()
-    words = (("board ",) if boards else ()) + (LIGHT_WORDS if lights else ())
+    words = (BOARD_WORDS if boards else ()) + (LIGHT_WORDS if lights else ())
     new = "".join(ln for ln in was.splitlines(True) if not ln.startswith(words)) + "".join(
         ln + "\n" for ln in (f.board_lines(label) if boards else []) + (f.light_lines(label) if lights else []))
     if new != was:

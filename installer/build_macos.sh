@@ -253,6 +253,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.split_battle" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
+    --hidden-import "pinball_decryptor.plugins.stern.cab_file" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1" \
     --hidden-import "pinball_decryptor.plugins.stern.sam_text" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_text" \

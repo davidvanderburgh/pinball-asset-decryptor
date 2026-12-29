@@ -49,7 +49,8 @@ real image of each.
   - AP Hot Wheels pkg: 460, 16, 1.5 min.
   - Spooky Rick and Morty pkg: 288, 0, 1.5 min.
   - PB pbap141 (ABBA): 314, 1, 16 min.
-  - DP Alice in Wonderland 1.05: 395, 24, 48 min (full Extract).
+  - DP Alice in Wonderland 1.05: 395, 24, 48 min (a full Extract, then the
+    check itself, which was nearly all of it: see PAD-2662 below).
   - JJP Godfather 2.03 ISO: 950, 37, 31 min (most of it copying the ISO's
     filesystem out).
   - BoF Dune .fun: 297, 10, 4.5 min.
@@ -59,6 +60,15 @@ real image of each.
   - DP Alice: 44 s, now 20 s. DP Lebowski ZIP: 196 clips, 32 s, now 5 s.
   - JJP Godfather: 120 s, now 81 s the first time; 70 s, now 29 s with the
     unpacked game kept from an earlier run.
+- PAD-2662 timed the Alice 1.05 Extract itself, stage by stage, on the same PC.
+  The image was on the NVMe drive, two runs each way in turn:
+  - Before: 54 s and 49 s to get the files out (partition copy, `.zst` copy,
+    rebuilt disk, 7-Zip copy), then 32 s and 34 s for the 165 ProRes clips one
+    at a time. 86 s and 83 s together.
+  - After: 33 s and 35 s (17 to 19 s unpacking, the rest copying 6.9 GB), then
+    14 s for the clips. 48 s and 49 s together.
+  - The same 763 files, byte for byte, before and after the conversion.
+  - From a hard drive the drive's own speed sets the time of the first part.
 - AP source search on a real AES pkg with two replaced clips: both found,
   sure, score 1.00.
 - Shots in `work/artifacts/PAD-2127`.

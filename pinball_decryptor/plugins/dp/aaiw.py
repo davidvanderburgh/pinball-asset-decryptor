@@ -9,19 +9,15 @@ AAIW ships as a Clonezilla USB *auto-installer* ``.img``:
           sda2.ext4-ptcl-img.zst          (game root — the assets live here)
 
 ``sda2.ext4-ptcl-img.zst`` is a partclone-v2 native image, zstd-compressed.
-We reconstruct it to a raw ext4 image with the pure-Python
-:mod:`...core.partclone` reader (no ``partclone``/``zstd`` binaries needed).
 
-Two read paths, fastest first:
+* **In place (preferred).**  :class:`...core.clonezilla_image.BackupImage` reads
+  the stick's ext4 and unpacks the backup as it goes, into one scratch file of
+  its used blocks; the asset files are copied straight out of that.  Pure
+  Python, no 7-Zip and no WSL (PAD-2662; it used to copy the partition, then
+  the ``.zst``, then write the whole disk out).
 
-* **7-Zip (preferred).**  7-Zip reads MBR partitions *and* ext4 directly, so
-  the whole flow runs as local NTFS I/O — extract the ext partition, pull the
-  ``.zst`` out, reconstruct, then extract the asset subtree.  No WSL needed,
-  and ~15x faster (the WSL<->Windows boundary caps at ~30 MB/s, which makes
-  moving ~11 GB across it the dominant cost).
-
-* **WSL fallback.**  When 7-Zip isn't installed, loop-mount the images with
-  the kernel ext4 driver via the executor and stream the assets out.
+* **WSL fallback.**  When that can't read the image, loop-mount it with the
+  kernel ext4 driver via the executor and stream the assets out.
 """
 
 import os
@@ -29,10 +25,13 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from ...core import partclone
+from ...core.clonezilla_image import BackupCancelled, BackupImage
 from ...core.executor import CommandError
-from ...core.seven_zip import find_7z
+from ...core.partition_image import host_name
 from ...core.tar_utils import safe_member
 from .formats import find_ext_partition
 from .games import GAME_DB
@@ -44,51 +43,7 @@ _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 # ---------------------------------------------------------------------------
-# 7-Zip discovery + helpers
-# ---------------------------------------------------------------------------
-
-def _run_7z(args, timeout=3600):
-    """Run 7-Zip and return its CompletedProcess (no raising).
-
-    7-Zip uses exit 1 for warnings and even returns exit 2 when listing an
-    ext4 image that contains an inode it can't represent (e.g. a special
-    file) — while still producing a perfectly usable listing/extraction.
-    Callers therefore verify success by the presence of expected output
-    rather than the exit code alone.
-    """
-    return subprocess.run(args, capture_output=True, text=True,
-                          timeout=timeout, creationflags=_NO_WINDOW)
-
-
-def _7z_list(sevenzip, archive):
-    """Return ``[(path, size), ...]`` for the entries in *archive*.
-
-    Tolerant of non-zero exit codes: parses whatever entries 7-Zip prints.
-    """
-    res = _run_7z([sevenzip, "l", "-slt", archive], timeout=300)
-    entries, path, size = [], None, None
-    for line in res.stdout.splitlines():
-        if line.startswith("Path = "):
-            path = line[7:].strip()
-        elif line.startswith("Size = "):
-            try:
-                size = int(line[7:].strip())
-            except ValueError:
-                size = 0
-        elif line == "" and path is not None:
-            # The first record is the archive itself; skip size-less rows.
-            if size is not None:
-                entries.append((path, size))
-            path, size = None, None
-    if not entries:
-        raise RuntimeError(
-            f"7-Zip could not list {os.path.basename(archive)} "
-            f"(exit {res.returncode}): {(res.stderr or res.stdout)[-300:]}")
-    return entries
-
-
-# ---------------------------------------------------------------------------
-# Preferred path: 7-Zip, all local
+# Preferred path: read in place
 # ---------------------------------------------------------------------------
 
 #: PAD-2516: the game program and the machine's start script, kept in the project's opt/ for custom modes (alice.py)
@@ -116,84 +71,67 @@ def movies(folder):
             for r, _d, fs in os.walk(folder) for f in fs if f.lower().endswith(".mov")}
 
 
-def _extract_via_7z(sevenzip, img_path, output_dir, log, progress, cancel_cb):
-    subtree = GAME_DB["aaiw"]["asset_subtree"].lstrip("/")  # opt/assets/alice
-    work = pad_temp.mkdtemp(prefix="pad_aaiw_")
-    try:
-        # 1. Extract the (largest) partition — the ext4 game/installer carrier.
-        progress(0, 4, "Reading installer image...")
-        log("Reading installer image with 7-Zip...", "info")
-        import glob
-        parts = _7z_list(sevenzip, img_path)
-        part_name = max(parts, key=lambda e: e[1])[0]
-        _run_7z([sevenzip, "e", img_path, part_name, f"-o{work}", "-y"])
-        part_img = os.path.join(work, os.path.basename(part_name))
-        if not os.path.isfile(part_img):
-            raise RuntimeError("7-Zip could not extract the carrier partition.")
-        if cancel_cb and cancel_cb():
-            raise RuntimeError("Canceled.")
+def _clear(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    elif os.path.lexists(path):
+        os.remove(path)
 
-        # 2. Pull the ext4 partclone image out of the carrier partition.
-        #    Extract by wildcard rather than listing the ext4 first — 7-Zip's
-        #    listing of an ext4 image can exit non-zero on an odd inode.
-        _run_7z([sevenzip, "e", part_img, "pinball-image/*.ext4-ptcl-img.zst",
-                 f"-o{work}", "-y"])
-        os.remove(part_img)
-        zsts = glob.glob(os.path.join(work, "*.ext4-ptcl-img.zst"))
-        if not zsts:
+
+def _extract_in_place(img_path, output_dir, log, progress, cancel_cb):
+    """The game's files out of the backup on the stick, which is unpacked as
+    it is read (PAD-2662).  Bar: 80 parts reading, 20 parts copying."""
+    subtree = GAME_DB["aaiw"]["asset_subtree"]
+    cancel = cancel_cb or (lambda: False)
+
+    def reading(done, total):
+        pct = min(100, 100 * done // max(total, 1))
+        progress(80 * pct // 100, 100, f"Reading the game's disk: {pct}%")
+
+    def poll(*_a):
+        if cancel():
+            raise BackupCancelled()
+
+    log("Reading the installer image...", "info")
+    with BackupImage(img_path) as img:
+        saved = [p for p in img.partitions()
+                 if p.browsable and img.unpack_size(p.index)]
+        if not saved:
+            raise RuntimeError("No Linux partition backup inside the image: "
+                               "not an AAIW Clonezilla installer.")
+        part = max(saved, key=lambda p: img.unpack_size(p.index)).index
+        poll()
+        img.prepare(part, reading, cancel)
+        try:
+            top = img.list_dir(part, subtree)
+        except (FileNotFoundError, NotADirectoryError):
             raise RuntimeError(
-                "No ext4 partclone image (sda2.ext4-ptcl-img.zst) inside the "
-                "partition — not an AAIW Clonezilla installer.")
-        zst_path = zsts[0]
-        log(f"  Found {os.path.basename(zst_path)}.", "info")
-        if cancel_cb and cancel_cb():
-            raise RuntimeError("Canceled.")
+                f"Asset subtree {subtree} not present in the image.") from None
 
-        # 3. Reconstruct the raw ext4 partition (pure-Python partclone+zstd).
-        progress(1, 4, "Reconstructing SSD image...")
-        log("Reconstructing game SSD from partclone image...", "info")
-        raw_path = os.path.join(work, "sda2.raw.img")
-
-        def blk_progress(done, total):
-            progress(1, 4, f"Reconstructing: {100 * done // max(total, 1)}%")
-
-        partclone.restore_zst(zst_path, raw_path, progress_cb=blk_progress,
-                              cancel_cb=cancel_cb, log_cb=log)
-        os.remove(zst_path)
-        if cancel_cb and cancel_cb():
-            raise RuntimeError("Canceled.")
-
-        # 4. Extract the asset subtree from the reconstructed ext4.
-        progress(2, 4, "Extracting assets...")
-        log(f"Extracting {subtree} ...", "info")
-        assets_tmp = os.path.join(work, "assets")
-        _run_7z([sevenzip, "x", raw_path, subtree, *KEPT, f"-o{assets_tmp}", "-y"])
-        os.remove(raw_path)
-
-        progress(3, 4, "Finalizing...")
-        src = os.path.join(assets_tmp, *subtree.split("/"))
-        if not os.path.isdir(src):
-            raise RuntimeError(
-                f"Asset subtree /{subtree} not present in the image.")
+        log(f"Extracting {subtree.lstrip('/')} ...", "info")
         os.makedirs(output_dir, exist_ok=True)
-        for child in os.listdir(src):
-            dst = os.path.join(output_dir, child)
-            if os.path.exists(dst):
-                shutil.rmtree(dst, ignore_errors=True) if os.path.isdir(dst) \
-                    else os.remove(dst)
-            shutil.move(os.path.join(src, child), dst)
-        for rel in KEPT:
-            kept = os.path.join(assets_tmp, *rel.split("/"))
-            if os.path.isfile(kept):
-                os.makedirs(os.path.join(output_dir, "opt"), exist_ok=True)
-                shutil.copyfile(kept, os.path.join(output_dir, *rel.split("/")))
+        for entry in top:                   # an earlier Extract's files go
+            _clear(os.path.join(output_dir, host_name(entry.name)))
+        need = max(img.unpack_size(part), 1)
 
-        n_files = sum(len(fs) for _, _, fs in os.walk(output_dir))
-        progress(4, 4, "Done")
-        log(f"Extracted {n_files} asset file(s).", "success")
-        return n_files
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+        def copied(count, size, _rel):
+            progress(80 + min(19, 20 * size // need), 100,
+                     f"Copied {count} files...")
+
+        img.extract_tree(part, subtree, output_dir, progress=copied,
+                         chunk_progress=poll, top_name=".")
+        for rel in KEPT:
+            out = os.path.join(output_dir, *rel.split("/"))
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            try:
+                img.extract_file(part, "/" + rel, out)
+            except FileNotFoundError:
+                continue
+
+    n_files = sum(len(fs) for _, _, fs in os.walk(output_dir))
+    progress(100, 100, "Done")
+    log(f"Extracted {n_files} asset file(s).", "success")
+    return n_files
 
 
 # ---------------------------------------------------------------------------
@@ -321,6 +259,12 @@ def _extract_via_wsl(img_path, output_dir, executor, log, progress, cancel_cb):
 # which most Windows players can't open).
 # ---------------------------------------------------------------------------
 
+def _convert_workers():
+    """Clips converted side by side.  They are short and small, so one ffmpeg
+    alone leaves most of the processor idle."""
+    return max(1, min(8, (os.cpu_count() or 2) // 2))
+
+
 def convert_movs_to_mp4(output_dir, log_cb=None, progress_cb=None,
                         cancel_cb=None):
     """Transcode every ``.mov`` under *output_dir* to a playable H.264 .mp4.
@@ -348,32 +292,45 @@ def convert_movs_to_mp4(output_dir, log_cb=None, progress_cb=None,
 
     total = len(movs)
     log(f"Converting {total} ProRes video(s) to MP4...", "info")
-    ok = fail = 0
-    for i, mov in enumerate(movs):
-        if cancel_cb and cancel_cb():
-            log("ProRes conversion canceled.", "warning")
-            break
+    cancelled = threading.Event()
+
+    def convert(mov):
+        """True converted, False failed, None left alone after a cancel."""
+        if cancelled.is_set():
+            return None
         out = os.path.splitext(mov)[0] + ".mp4"
         cmd = [ffmpeg, "-y", "-loglevel", "error", "-nostats", "-i", mov,
                "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                "-c:v", "libx264", "-crf", "20", "-preset", "fast",
                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", out]
         try:
-            res = subprocess.run(cmd, capture_output=True, timeout=900,
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL,
+                                 capture_output=True, timeout=900,
                                  creationflags=_NO_WINDOW)
-        except subprocess.TimeoutExpired:
-            res = None
-        if res is not None and res.returncode == 0 and os.path.isfile(out):
-            try:
-                os.remove(mov)
-            except OSError:
-                pass
-            ok += 1
-        else:
-            fail += 1
-            log(f"  Failed to convert {os.path.basename(mov)}", "warning")
-        if progress_cb:
-            progress_cb(i + 1, total, os.path.basename(mov))
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if res.returncode != 0 or not os.path.isfile(out):
+            return False
+        try:
+            os.remove(mov)
+        except OSError:
+            pass
+        return True
+
+    ok = fail = 0
+    # x264 is left to pick its own thread count: the clip's bytes depend on it.
+    with ThreadPoolExecutor(_convert_workers()) as pool:
+        for i, (mov, done) in enumerate(zip(movs, pool.map(convert, movs))):
+            if done:
+                ok += 1
+            elif done is False:
+                fail += 1
+                log(f"  Failed to convert {os.path.basename(mov)}", "warning")
+            if done is not None and progress_cb:
+                progress_cb(i + 1, total, os.path.basename(mov))
+            if cancel_cb and cancel_cb() and not cancelled.is_set():
+                cancelled.set()
+                log("ProRes conversion canceled.", "warning")
     log(f"Converted {ok}/{total} ProRes video(s) to MP4"
         + (f", {fail} failed." if fail else "."),
         "success" if ok else "warning")
@@ -388,8 +345,8 @@ def extract(img_path, output_dir, executor,
             display_name=None, log_cb=None, progress_cb=None, cancel_cb=None):
     """Extract the AAIW game asset subtree from a Clonezilla installer img.
 
-    Prefers the fast local 7-Zip path; falls back to WSL when 7-Zip is
-    unavailable.  Returns the number of files written to *output_dir*.
+    Reads the image in place; falls back to WSL when that can't.  Returns the
+    number of files written to *output_dir*.
     """
     def log(t, level="info"):
         if log_cb:
@@ -399,26 +356,15 @@ def extract(img_path, output_dir, executor,
         if progress_cb:
             progress_cb(c, t, d)
 
-    sevenzip = find_7z()
-    if sevenzip:
-        try:
-            return _extract_via_7z(sevenzip, img_path, output_dir,
-                                   log, progress, cancel_cb)
-        except RuntimeError as e:
-            ok, _msg = executor.check_available()
-            if not ok:
-                raise
-            log(f"7-Zip path failed ({e}); falling back to WSL...", "warning")
-            # Clear any partial output before the fallback re-extracts.
-            for child in os.listdir(output_dir) if os.path.isdir(output_dir) else []:
-                p = os.path.join(output_dir, child)
-                shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) \
-                    else os.remove(p)
-
-    ok, msg = executor.check_available()
+    try:
+        return _extract_in_place(img_path, output_dir, log, progress, cancel_cb)
+    except BackupCancelled:
+        raise RuntimeError("Canceled.") from None
+    except (RuntimeError, ValueError, OSError, partclone.PartcloneError) as e:
+        why = e
+    ok, _msg = executor.check_available()
     if not ok:
-        raise RuntimeError(
-            "AAIW extraction needs either 7-Zip (fast, recommended) or WSL2.\n"
-            + msg + "\nInstall 7-Zip from https://www.7-zip.org/")
+        raise RuntimeError(str(why)) from why
+    log(f"Couldn't read the image directly ({why}). Trying WSL...", "warning")
     return _extract_via_wsl(img_path, output_dir, executor,
                             log, progress, cancel_cb)

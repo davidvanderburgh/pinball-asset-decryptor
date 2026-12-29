@@ -46,8 +46,10 @@ BYTE per block for the bitmap, ``"BiTmAgIc"``, and a CRC after every block.
 """
 
 import io
+import queue
 import re
 import struct
+import threading
 
 IMAGE_MAGIC = b"partclone-image"
 ENDIAN_MAGIC = 0xC0DE
@@ -374,6 +376,64 @@ class JoinedStream(io.RawIOBase):
         if self._cur is not None:
             self._cur.close()
             self._cur = None
+        super().close()
+
+
+class ReadAhead(io.RawIOBase):
+    """*raw* read by a thread of its own, a few pieces ahead of whoever reads
+    this, so a slow drive works while the last piece is being unpacked
+    (PAD-2662).  Its errors come out of the read that reaches them.  Close it
+    before *raw*, which it leaves open."""
+
+    def __init__(self, raw, piece=4 << 20, ahead=8):
+        super().__init__()
+        self._raw, self._piece = raw, piece
+        self._q = queue.Queue(ahead)
+        self._stop = False
+        self._cur, self._end = memoryview(b""), None
+        self._thread = threading.Thread(target=self._run, daemon=True,
+                                        name="pad-read-ahead")
+        self._thread.start()
+
+    def _run(self):
+        try:
+            while not self._stop:
+                data = self._raw.read(self._piece)
+                self._q.put(data or None)
+                if not data:
+                    return
+        except BaseException as e:                   # noqa: BLE001 - handed on
+            self._q.put(e)
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        if not self._cur:
+            if self._end is None:
+                got = self._q.get()
+                if got is None or isinstance(got, BaseException):
+                    self._end = (got,)
+                else:
+                    self._cur = memoryview(got)
+            if self._end is not None:
+                if self._end[0] is not None:
+                    raise self._end[0]
+                return 0
+        n = min(len(b), len(self._cur))
+        b[:n] = self._cur[:n]
+        self._cur = self._cur[n:]
+        return n
+
+    def close(self):
+        if not self.closed:
+            self._stop = True
+            while self._thread.is_alive():
+                try:                        # room for a put it may be stuck in
+                    self._q.get_nowait()
+                except queue.Empty:
+                    pass
+                self._thread.join(0.02)
         super().close()
 
 

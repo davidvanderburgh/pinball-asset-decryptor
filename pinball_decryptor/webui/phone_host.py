@@ -486,10 +486,12 @@ class PhoneHost:
             return say(SLOW), False
         if go is None:
             return say(BUSY), False
+        ok = False
         try:
             text, _kind, need = net._press_run(name, *go, sure=sure)
+            ok = not text
         finally:
-            net.ctx.loop.post(net._press_done)
+            net.ctx.loop.post(net._press_done, ok)
         return say(text), need == "sure"
 
     # ---- the machine's screen: one live view, shared with the app's own Machine screen page

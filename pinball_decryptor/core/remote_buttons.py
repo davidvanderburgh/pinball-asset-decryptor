@@ -878,6 +878,8 @@ NOT_ON_RUNTIME = ("This machine's game is not answering remote buttons. If it ha
                   'then Write or Send.')
 ASK_SURE = ('This game cannot tell the app if its coin door is open. Is someone at the machine, and is nobody\'s hand '
             'inside it?')
+#: PAD-2617: the machine answered, but the press could not be written down for the game
+NOT_WRITTEN = 'The machine could not take the press. Turn it off and on again if it keeps happening.'
 NOT_THIS_BUTTON = 'This game does not take that button from the app.'
 DOOR_CLOSED = 'The coin door is closed: open it and the buttons work, as the real ones do.'
 
@@ -967,6 +969,8 @@ def press(machine, name, hold_cs=None, sure=False):
         return dict(st, ok=False, reason=NOT_THIS_BUTTON, need='')
     ok = bool(st['ready'] and (st['door_open'] or (sure and st['need'] == 'sure')))
     if ok:
-        machine.sh(press_script(name, hold_cs, platform, sure=st['need'] == 'sure'), timeout=20, check=False)
+        answer = machine.sh(press_script(name, hold_cs, platform, sure=st['need'] == 'sure'), timeout=20, check=False)
+        if isinstance(answer, tuple) and answer[0]:
+            return dict(st, ok=False, reason=NOT_WRITTEN, need='')
         st = dict(st, reason='', need='')
     return dict(st, ok=ok)

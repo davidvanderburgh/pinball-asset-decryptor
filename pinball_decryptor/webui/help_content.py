@@ -1916,6 +1916,8 @@ HELP_CONTENT = {
          "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
          "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
          "comes back.\n\n"
+         "The ring at the top shows the whole year with every theme's dates on it. Drag a handle to change a first or "
+         "last day, or drag a band to move both.\n\n"
          "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
          "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
          "Christmas.\n"
@@ -1988,6 +1990,9 @@ HELP_CONTENT = {
             "the flippers too. They are off by default. Tick them, build and install the update, and turn on remote "
             "access. Open the coin door before you press. If the game can't tell whether its door is open, the app "
             "asks you first.",
+            "- **The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is "
+            "asked and lights when the machine takes the press. A red outline means the press was refused. You can "
+            "click the drawn buttons too.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
@@ -2417,6 +2422,8 @@ HELP_CONTENT = {
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
             "switched on in the middle of them. Headphones are not turned down.\n\n"
+            "The dial shows a whole day with the quiet part shaded. Drag either end, or the shaded part to move both. "
+            "Dragging goes in steps of 15 minutes. Type a time for any other minute.\n\n"
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
@@ -2424,6 +2431,8 @@ HELP_CONTENT = {
             "**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits "
             "beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it "
             "is Off by default).\n\n"
+            "The week grid shows the hours shaded. Drag either end, or the shaded part to move both. The hours are the "
+            "same every day.\n\n"
             "Outside the hours, pressing Start asks for the PIN on the screen. The flippers change a digit and Start "
             "takes it. The right PIN starts one game. A game already going when the hours end plays on, but nobody can "
             "join it.\n\n"
@@ -4168,6 +4177,8 @@ HELP_CONTENT = {
             "- **Triggers and bumpers** are the flippers, **A** launches the ball, **X** is the Action button.\n"
             "- **Start** starts a game and **Back** inserts a coin.\n"
             "- The **D-pad** hits the slingshots and a pop bumper, and drains the ball.\n"
+            "- The card draws the controller and lights each button you press. Click a button on the drawing to change "
+            "what it does.\n"
             "- **Change buttons…** lets every button do something else, from any shot this game has.\n"
             "- **Rumble** shakes the controller when a coil fires and while the shaker motor runs. On Windows only "
             "Xbox controllers, and ones that act as one, can rumble."]),
@@ -5454,7 +5465,8 @@ PREVIEW_HELP = {
                 "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
-                "many times and says how often it was finished.",
+                "many times and says how often it was finished. On Spike 2 it also draws each game "
+                "on the playfield picture, where the game has one.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "

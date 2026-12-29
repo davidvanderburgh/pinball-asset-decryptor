@@ -2,6 +2,7 @@
 // options tab (titleopts.js) and the Service menu tab (pagemenu.js) all edit the same values, so they share these.
 // Each control takes the stored value and put(new value); "" is off.
 import { html, Select } from "./ui.js";
+import { useSpan, DayDial } from "./schedule_art.js";
 
 const OFF = { value: "", label: "Off (default)" };
 const HANDICAP_LEVELS = ["-3", "-2", "-1", "0", "1", "2", "3"];
@@ -50,12 +51,14 @@ function QuietTimes({ value, quiet, put }) {
   const at = { start: timed ? w[0].padStart(5, "0") : quiet.start, end: timed ? w[1].padStart(5, "0") : quiet.end,
                volume: timed && /^\d+$/.test(w[2] || "") ? Math.min(+w[2], quiet.volume_max) : quiet.volume };
   const change = (part) => {
-    const n = { ...at, ...part };
+    const n = { ...at, ...now, ...part };
     const v = Math.max(0, Math.min(quiet.volume_max, parseInt(n.volume, 10)));
-    put(`${n.start || at.start} ${n.end || at.end} ${Number.isNaN(v) ? at.volume : v}`);
+    return put(`${n.start || at.start} ${n.end || at.end} ${Number.isNaN(v) ? at.volume : v}`);
   };
-  const time = (n, label) => html`<input class="tq-in" type="time" value=${at[n]} aria-label=${label} title=${label}
-    onChange=${(e) => change({ [n]: e.target.value })} />`;
+  const sp = useSpan({ kind: "quiet", from: at.start, to: at.end, put: (start, end) => change({ start, end }) });     // PAD-2615
+  const now = { start: sp.from, end: sp.to };
+  const time = (n, label) => html`<input class="tq-in" type="time" value=${now[n]} aria-label=${label} title=${label}
+    onChange=${(e) => sp.type({ [n === "start" ? "from" : "to"]: e.target.value })} />`;
   return html`<span class="tq">
     ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
     <span class="tq-vol">volume <input class="tq-in" type="number" min="0" max=${quiet.volume_max} step="1"
@@ -64,7 +67,7 @@ function QuietTimes({ value, quiet, put }) {
         ? "How loud the machine plays in the quiet hours, as a percent of the volume it is set to."
         : `The loudest the machine plays in the quiet hours, 0 to ${quiet.volume_max}, as its own volume setting counts. A lower volume set on the machine stays.`}
       onChange=${(e) => change({ volume: e.target.value })} /> ${quiet.percent ? "%" : `of ${quiet.volume_max}`}</span>
-    ${at.start === at.end && html`<span class="tq-same">Same start and end: never quiet</span>`}
+    <${DayDial} sp=${sp} />
   </span>`;
 }
 

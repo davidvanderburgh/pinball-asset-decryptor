@@ -1044,6 +1044,8 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
 
     def _show_machine(self):
         rec = pad_ssh_key.machine()
+        if rec['address'] != self.get('address'):
+            self.set(buttons_press=None)                # it was another machine's
         self.set(address=rec['address'], machine_game=_game_name(rec['game']), machines=_machines_state())
         self.set(known=self._known())
         self.phone.refresh()
@@ -2732,8 +2734,11 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
 
         def work():
             text, kind, need = self._press_run(name, *go, sure=sure)
-            self.ctx.loop.post(lambda: self.set(buttons_busy=False, buttons_note=text, buttons_kind=kind,
-                                                buttons_need=need))
+
+            def show():
+                self.set(buttons_note=text, buttons_kind=kind, buttons_need=need)
+                self._press_done(not text)
+            self.ctx.loop.post(show)
         threading.Thread(target=work, daemon=True, name='pad-button-press').start()
         return True
 
@@ -2744,11 +2749,17 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             return None
         if self.get('buttons_busy'):
             return None
-        self.set(buttons_busy=True)
+        self._press_seq += 1
+        self.set(buttons_busy=True, buttons_press={'name': name, 'state': 'sent', 'seq': self._press_seq})
         return self.get('address'), getattr(self, '_live', None)
 
-    def _press_done(self):
-        self.set(buttons_busy=False)
+    #: PAD-2617: presses so far. ``buttons_press`` is the last one, for the drawn cabinet: its button, its number and
+    #: ``sent``, then ``ok`` (the machine took it) or ``no``
+    _press_seq = 0
+
+    def _press_done(self, ok=False):
+        last = self.get('buttons_press')
+        self.set(buttons_busy=False, buttons_press=last and dict(last, state='ok' if ok else 'no'))
 
     #: PAD-2373: (machine, when) someone said it is safe to press the buttons of a game that can't tell if its coin door
     #: is open. For this machine only, and until its buttons have been left alone for :data:`SURE_FOR` seconds

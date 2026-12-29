@@ -835,6 +835,8 @@ def test_leaving_the_tab_drops_a_queued_preview(tmp_path):
     with web_app(tmp_path, mfr="ap") as w:
         _open(w, folder)
         svc = _svc(w)
+        after = svc._after                       # the 250 ms do not run out on a busy computer
+        svc._after = lambda ms, fn, *a: after(60000 if fn == svc._preview_selected else ms, fn, *a)
         w.call("audio.select", ["audio/idx0002.wav"], "orig")
         assert svc._select_job is not None
         w.call("ui.select_tab", "extract")

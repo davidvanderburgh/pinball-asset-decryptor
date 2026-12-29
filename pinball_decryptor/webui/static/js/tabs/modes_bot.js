@@ -3,9 +3,10 @@
 // Python (webui/modes_bot.py) sets one key, modes.bot. Only what is in this file reads it, so the editor is not drawn
 // again for every shot the bot takes.
 
-import { html, useState, Button, Check, Chip, Field, Modal, Note, Progress, Seg, call } from "../core/ui.js";
+import { html, useState, useRef, Button, Check, Chip, Field, Modal, Note, Progress, Seg, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { registerDialog, openDialog } from "../core/dialogs.js";
+import { BotGames, useBotField } from "./modes_bot_field.js";
 
 const BOT_TIP = "A bot plays this mode in the emulator many times. It says how often the mode was finished, the scores it gave and any shot that never counted.";
 const WATCH_TIP = "Plays at normal speed and brings the game and the playfield to the front, where you see the ball the bot shoots. Off by default: the bot plays 4 times as fast.";
@@ -54,8 +55,12 @@ function Num({ label, value, sub }) {
   return html`<div class="bot-num"><span class="small dim">${label}</span><b>${value}</b><span class="small dim">${sub}</span></div>`;
 }
 
-function Report({ r }) {
+function Report({ r, b }) {
   const [kind, head, words] = verdict(r);
+  const field = useBotField(b);
+  const [want, setWant] = useState(null);           // the play picked: { n }, a new object for each press
+  const box = useRef(null);
+  const show = (n) => { setWant({ n }); if (box.current) box.current.scrollIntoView({ block: "nearest" }); };
   return html`<div class="stack bot-report">
     <${Note} kind=${kind}><b>${head}</b>${words ? html`<div>${words}</div>` : null}<//>
     <div class="bot-nums">
@@ -64,12 +69,14 @@ function Report({ r }) {
       <div class="bot-num"><span class="small dim">How the plays ended</span>
         ${r.ends.map((e) => html`<div key=${e.how} class="bot-end"><b>${e.n}</b> <span>${e.words}</span></div>`)}</div>
     </div>
+    ${field ? html`<div ref=${box}><${BotGames} field=${field} r=${r} busy=${b.busy} want=${want} /></div>` : null}
     ${r.shots.length ? html`<table class="bot-table"><thead><tr><th>Shot</th><th></th><th>What happened</th></tr></thead>
       <tbody>${r.shots.map((x) => html`<tr key=${x.name}><th>${x.name}</th>
         <td><${Chip} kind=${SHOT_CHIP[x.status][0]} dot>${SHOT_CHIP[x.status][1]}<//></td><td>${shotWords(x)}</td></tr>`)}</tbody></table>` : null}
     <details class="bot-plays"><summary>Every play</summary>
       <table class="bot-table"><thead><tr><th>#</th><th>Time</th><th>Score</th><th>How it ended</th></tr></thead>
-        <tbody>${r.rows.map((p) => html`<tr key=${p.n}><td>${p.n}</td><td>${clock(p.secs)}</td><td>${points(p.score)}</td><td>${p.words}</td></tr>`)}</tbody></table></details>
+        <tbody>${r.rows.map((p) => html`<tr key=${p.n}><td>${field
+          ? html`<button type="button" class="bot-link" aria-label=${`Show game ${p.n} on the playfield`} onClick=${() => show(p.n)}>${p.n}</button>` : p.n}</td><td>${clock(p.secs)}</td><td>${points(p.score)}</td><td>${p.words}</td></tr>`)}</tbody></table></details>
   </div>`;
 }
 
@@ -103,7 +110,7 @@ function BotDialog({ close }) {
         : b.state === "stopped" ? html`<${Note} kind="info">${got ? `Stopped after ${got} of ${b.plays} plays.` : "Stopped before the first play was over."}<//>`
         : !r ? html`<p class="dim bot-intro">The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.</p>` : null}
       ${r && b.changed ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
-      ${r && got ? html`<${Report} r=${r} />` : null}
+      ${r && got ? html`<${Report} key=${b.slug} r=${r} b=${b} />` : null}
     </div>
   <//>`;
 }

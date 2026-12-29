@@ -679,6 +679,7 @@ class SternWritePipeline(BasePipeline):
         ("scan", "Checking the project for changes", 15, (0, 1)),
         ("image_bin", "Reading image.bin", 10, (0, 10)),
         ("play_tables", "Reading the play tables", 5, (10, 14)),
+        ("mode_room", "Measuring music mode loudness", 5, (12, 14)),
         ("derive", "Growing the sound bank", 30, (12, 30)),
         ("encode", "Encoding your sounds", 120, (None, 75)),
         ("verify", "Checking the sounds play right", 30, (74, 85)),

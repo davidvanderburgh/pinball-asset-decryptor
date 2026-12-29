@@ -1,6 +1,7 @@
 // PAD-2340: League night on a TV or a phone. Served on its own (core/phone_page.py), with the app's row mover.
 // Everything it says is in NIGHT_TEXT there, which also sends the words in the app's language.
 import { places, glide } from "./listmove.js";
+import { moves, travel } from "./bracketmove.js";
 import { counter } from "./countup.js";
 import { follow, playMoment } from "./moment.js";
 
@@ -86,9 +87,9 @@ function drawStandings(list) {
   if (!STILL.matches) glide(was, body, { ms: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
 }
 
-// ---------------------------------------------------------------- the bracket: a name keeps its place, and glows as it arrives
+// ---------------------------------------------------------------- the bracket: a winner's name travels along its line, and glows as it arrives
 const LAST = ["Final", "Semi-finals", "Quarter-finals"];
-let shape = "", spots = [];
+let shape = "", spots = [], shown = null;
 
 function buildBracket(rounds) {
   spots = rounds.map((ties) => ties.map(() => {
@@ -117,6 +118,8 @@ function drawBracket(rounds, known) {
   const now = rounds.map((ties) => ties.length).join(), fresh = now !== shape;
   if (fresh) buildBracket(rounds);
   shape = now;
+  const on = moves(fresh ? null : shown, rounds), lands = new Set(on.map((m) => spots[m.r + 1][m.i >> 1].lines[m.i & 1].name));
+  shown = rounds;
   rounds.forEach((ties, r) => ties.forEach((tie, i) => {
     const { tie: box, lines } = spots[r][i], final = r === rounds.length - 1;
     box.className = ["tie", tie.state, tie.bye ? "bye" : ""].join(" ").trim();
@@ -126,11 +129,13 @@ function drawBracket(rounds, known) {
       line.className = told && p.won ? "won" : told && p.lost ? "lost" : "";
       if (name.textContent !== text) {
         name.textContent = text;
-        if (r && text && !fresh) glow(name);
+        if (r && text && !fresh && !lands.has(name)) glow(name);
       }
       setCell(score, p.score ? digits(p.score) : "");
     });
   }));
+  travel($("bracket"), on, (r, i) => ({ tie: spots[r][i].tie, names: spots[r][i].lines.map((l) => l.name) }),
+    { still: STILL.matches, landed: glow });
 }
 
 // ---------------------------------------------------------------- the matches

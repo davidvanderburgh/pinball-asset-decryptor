@@ -169,7 +169,7 @@ if [ "$PICTURE" != 0 ]; then
 fi
 # PAD-782: attract.cfg (the owner's attract items) is a reason of its own too
 ATTRACT=0
-[ -f "$S/attract.cfg" ] && ATTRACT=$(grep -c "^item \|^champions off" "$S/attract.cfg" 2>/dev/null)
+[ -f "$S/attract.cfg" ] && ATTRACT=$(grep -c "^item \|^code_item \|^champions off" "$S/attract.cfg" 2>/dev/null)
 case "$ATTRACT" in ''|*[!0-9]*) ATTRACT=0 ;; esac
 if [ "$ATTRACT" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ]; then WHAT="attract items ($ATTRACT)"

@@ -221,9 +221,7 @@ NO_CAPTIONS = "The app cannot follow which callout %s is playing yet, so it cann
 NO_SOUND = "The app cannot add sounds of its own to %s yet, so it cannot say the scores."
 #: PAD-1607: a title whose inserts each have one fixed color (its port names no RGB insert: Star Wars ELG, James Bond
 #: 60th LE, Jurassic Park): the runtime leaves those alone, so the colors would change nothing
-NO_RGB = "%s's inserts each have one color of their own, so there is nothing for the color-blind colors to change."
-#: PAD-2609
-NO_COLORS_A64 = "%s runs on Spike 3, where the app cannot change the lamp colors yet."
+NO_RGB = "%s's inserts each have one color of their own, so there are no lamp colors to change."
 #: PAD-1607: a Spike 3 card's words ride a carrier, a request of the game's it never plays, measured per build
 #: (:data:`.mode_sounds.TITLES_A64`)
 NO_CARRIER_A64 = ("The app does not know a sound of %s's that the game never plays yet, which the spoken numbers need "
@@ -283,8 +281,6 @@ def title_refusal(prof, what):
     if prof is None:
         return NO_TITLE
     if what == "colors":
-        if is_spike3(prof):  # parity: PAD-2609 ships the project's own lamp colours on Spike 2 first
-            return NO_COLORS_A64 % prof.label
         what = "cvd"                                    # the same inserts, by the same layer
     from . import mode_project as MP
     try:

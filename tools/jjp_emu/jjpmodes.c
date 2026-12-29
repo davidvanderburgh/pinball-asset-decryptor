@@ -1182,7 +1182,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         else if (k[9] == 't') ml_copy(ml_title, sizeof ml_title, v, strlen(v));
         else ml_copy(ml_normal, sizeof ml_normal, v, strlen(v));
     }
-    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores")) {   /* PAD-2138: rows of CUSTOM CODE */
+    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores") || !strcmp(k, "lamp_colours")) {   /* PAD-2138, PAD-2635 */
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
         else ac_cfg(k, v);
     }

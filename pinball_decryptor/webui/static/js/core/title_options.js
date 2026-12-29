@@ -135,6 +135,15 @@ export const IdlePause = (p) => html`<${OnOff} ...${p}
   title="Adds an Inactivity Pauses Timers row to the operator menu, On by default. On: when nobody hits a switch for 6 seconds, the game's timers and hurry-ups wait until the ball is played again." />`;
 export const SpokenScores = (p) => html`<${OnOff} ...${p}
   title="Says the player and their score at the end of each ball, in this computer's voice. Holding the left flipper for 2 seconds between games says the last scores again. Adds a Spoken Scores row to the operator menu, Off by default." />`;
+// PAD-2635: a tick only; the colors are picked on the Play options tab and kept while this is off
+export function LampColours({ value, put }) {
+  const v = said(value);
+  const picks = v.replace(/^(off|no|on|yes)\s*(,\s*|$)/, "");
+  const on = !!v && !/^(off|no)\b/.test(v);
+  return html`<${Select} sm value=${on ? "on" : ""} onChange=${(x) => put(x ? picks || "on" : picks ? "off, " + picks : "")}
+    options=${[OFF, { value: "on", label: "On" }]}
+    title="Shows each color the game lights its inserts in as a color you pick. Pick the colors on the Play options tab." />`;
+}
 const EXTRA = {
   awards: "Shows who did best at the end of a co-op or team game. Pick and name the awards on the Play options tab. Needs Co-op and teams.",
   characters: "Lets each player of a co-op or team game pick a character with its own ability. Change them on the Play options tab. Needs Co-op and teams.",

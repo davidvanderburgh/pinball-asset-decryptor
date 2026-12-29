@@ -112,6 +112,9 @@ data sound_requests         0x03231d20   # read off the engine's own code
 data sound_request_count    0x025dc460   # read off the engine's own code
 data lamp_layers            0x032ac538   # read off the engine's own code
 data light_count            0x03318d50   # read off the engine's own code
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x032a03c0
+data lamp_base_blink        0x032a0bf4
 data game_flags             0x03297cc0   # 10 of 10 lined-up instructions
 data game_flag_count        0x025dc348   # 29 of 29 lined-up instructions
 value game_flags_at             0    # PAD-1327: the 64-bit flag bitmap's layout (Star Wars ELG's), lost in the draft

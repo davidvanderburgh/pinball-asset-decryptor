@@ -2,7 +2,7 @@
  * for tests/test_pad2162_padrules.py.  Build: gcc -I<dir with padrules_data.h> -Itools/padvm tests/padrules_harness.c
  *
  * Script lines:  t <ms> (clock, then a tick)   sw <id>   gs  bs  be  tilt  ge   p <player 0..3>   np <players>
- *                b <ball>   balls <n>   busy <0|1>   nosave   panel   cvd <preset> <rgb hex>
+ *                b <ball>   balls <n>   busy <0|1>   nosave   panel   cvd <preset> <rgb hex>   map <rgb hex>
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +63,11 @@ int main(void)
             unsigned rgb = 0;
             sscanf(line, "%*s %*d %x", &rgb);
             printf("%06X\n", pr_cvd(rgb, (int)v));
+        }
+        else if (!strcmp(cmd, "map")) {                 /* PAD-2635 */
+            unsigned rgb = 0;
+            sscanf(line, "%*s %x", &rgb);
+            printf("map %06X\n", pr_lamp_map(0, rgb));
         }
         else if (!strcmp(cmd, "lit")) printf("lit %ld %d\n", v, pr_lamp_state((int)v));
         fflush(stdout);

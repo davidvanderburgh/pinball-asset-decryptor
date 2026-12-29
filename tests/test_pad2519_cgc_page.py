@@ -169,13 +169,20 @@ def test_pedrettis_colours_change_and_come_back(tmp_path):
 #include <string.h>
 #define Z5_LAMP_LEDS 3
 static struct { int cvd; } PG;
-static struct { float rgb[3]; } z5_lamp_leds[3] = {{{0.5f, 0, 0}}, {{0, 1, 0}}, {{0, 0, 0}}};
+static struct { uint8_t col, mask; float rgb[3]; } z5_lamp_leds[3] = {{0, 1, {0.5f, 0, 0}}, {0, 2, {0, 1, 0}}, {0, 4, {0, 0, 0}}};
+static int8_t cgr_lamp_own[90];
+static uint32_t cgr_lamp_rgb[90];
+""" + _src("tools", "padvm", "lamp_map.h") + """
+static uint32_t pr_lamp_map(int id, uint32_t rgb) { (void)id; return lc_remap(rgb); }
+static void pr_lamp_kept(int id, uint32_t rgb) { (void)id; (void)rgb; }
 """ + "".join(ln + "\n" for ln in core.splitlines() if ln.startswith("#define PR_CVD")) + core[at:core.index("\n}", at) + 3]
         + "static void cgr_recolour(void)" + body.split("\n}", 1)[0] + """\n}
 int main(void) {
-    int seq[] = {0, 1, 2, 1, 0}, s, i;
-    for (s = 0; s < 5; s++) {
-        PG.cvd = seq[s]; cgr_recolour(); cgr_recolour();
+    int seq[] = {0, 1, 2, 1, 0, 0, 1, 0, 0}, s, i;                /* the 6th on: with the project's own lamp colors */
+    for (s = 0; s < 9; s++) {
+        PG.cvd = seq[s];
+        lc_parse(s > 4 && s < 8 ? "red 00ff00, green 4080c0" : "");
+        cgr_recolour(); cgr_recolour();
         for (i = 0; i < 3; i++) printf("%.3f,%.3f,%.3f ", z5_lamp_leds[i].rgb[0], z5_lamp_leds[i].rgb[1], z5_lamp_leds[i].rgb[2]);
         puts("");
     }
@@ -184,9 +191,10 @@ int main(void) {
 """, encoding="utf-8")
     r = subprocess.run(["gcc", "-Wall", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    off, one, two, again, back = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True).stdout.splitlines()
+    off, one, two, again, back, own, preset, own2, last = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True).stdout.splitlines()
     assert off == back == "0.500,0.000,0.000 0.000,1.000,0.000 0.000,0.000,0.000 "
-    assert one == again and len({off, one, two}) == 3
+    assert one == again == preset and len({off, one, two, own}) == 4 and last == off
+    assert own == own2 == "0.000,0.500,0.000 0.251,0.502,0.753 0.000,0.000,0.000 "          # PAD-2635
 
 
 @needs_gcc

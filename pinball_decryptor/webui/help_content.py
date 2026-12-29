@@ -5977,7 +5977,7 @@ def _lamp_colors_help():
     """Play Options' Lamp colors: it names the modes only while the mode maker is on, as the intro does."""
     from ..core import preview
     return [
-        "**Lamp colors** changes the colors of the playfield inserts on Stern Spike 2 games. Pick a color "
+        "**Lamp colors** changes the colors of the playfield inserts. Pick a color "
         "for each of the game's nine, then Write. The playfield picture shows the result first.\n\n"
         "- A color between two of the game's is blended from your two picks.\n"
         "- An insert that can't show every color stays as it is%s."

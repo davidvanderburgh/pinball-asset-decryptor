@@ -30,6 +30,19 @@
 #define S1_FEED_ROW_TYPE 9
 #define INI_FILE "row.cfg"
 #define INI_FIND find
+#ifdef SOUNDS                                             /* PAD-2695: as spike1_initials_sounds.defines() writes them */
+#define S1_INI_TUNE 45
+#define S1_INI_TUNE_AT 2
+#define S1_INI_SAY 412
+#define S1_INI_SAY_AT 0
+#define S1_INI_MOVE (SOUNDS < 2)
+#define S1_INI_ENTER (SOUNDS < 2)
+#define S1_INI_SWAPS 1
+static const unsigned long long S1_INI_SWAP[1][2] = {{0x100, 0x900}};
+#if SOUNDS == 1                                          /* a newer program, with its list of recordings */
+#define S1_INI_HEADS "test_head"
+#endif
+#endif
 static char tty_path[64] = "/dev/no-adapter-here";
 #define S1_FEED_TTY tty_path
 #define g_open open
@@ -47,6 +60,15 @@ static void find(void);
 #include "s1_scorefeed.h"
 #include "s1_initials.h"
 
+#ifdef S1_INI_HEADS
+char g_ini_heads[4];
+static uint32_t flash[0x1000 / 4], heads[0x1000 / 4][2];
+const unsigned char *g_ini_flash = (const unsigned char *)flash;
+uint32_t *g_ini_head(void *list, const uint64_t *at) { return list == g_ini_heads ? heads[*at / 4] : 0; }
+/* the length the game would find for 0x100's script: where the script said, and where the recording starts */
+static void head_line(uint64_t plays) { printf("HEAD %u %u\n", heads[0x100 / 4][0], heads[plays / 4][0]); }
+#endif
+
 static int no_buttons;
 static void find(void)
 {
@@ -59,7 +81,16 @@ unsigned char g_feed_players(void) { return (unsigned char)players; }
 unsigned long long g_feed_score(unsigned char p) { return p >= 1 && p <= players ? scores[p - 1] : 999999999ull; }
 
 unsigned short g_snd_left = 1, g_snd_right = 2, g_snd_enter = 3;
-int g_ini_sound(unsigned short n) { (void)n; return 0; }
+static int snd_log, snd_on[512];
+int g_ini_sound(unsigned short n) { if (snd_log) printf("SOUND %u\n", n); return 0; }
+int g_ini_sound_at(unsigned short n, unsigned entry) { snd_on[n] = 1; if (snd_log) printf("SOUND %u.%u\n", n, entry); return 0; }
+int g_ini_sound_there(unsigned short n) { return snd_on[n]; }
+void g_ini_sound_kill(unsigned short n)
+{
+    if (!n) { printf("KILLED EVERY SOUND\n"); exit(5); }
+    if (snd_log && snd_on[n]) printf("QUIET %u\n", n);
+    snd_on[n] = 0;
+}
 const unsigned g_adj_count = 100;
 struct ini_table { int x; };
 const struct ini_table g_adj_table = {0};
@@ -163,6 +194,25 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "early")) early = 1;
         else if (!strcmp(a, "die")) die = 1;
         else if (!strcmp(a, "nobuttons")) no_buttons = 1;
+        else if (!strcmp(a, "sounds")) snd_log = 1;
+#if S1_INI_SWAPS
+        else if (!strcmp(a, "swap")) {
+            printf("SWAP %d", (int)ini_swap(0x100) == 0x100);
+            ini_up = 1;
+            printf("%d%d", (int)ini_swap(0x100) == 0x900, (int)ini_swap(0x104) == 0x104);
+            ini_up = 0; ini_gone = (uint32_t)now_ms() | 1u;
+            printf("%d", (int)ini_swap(0x100) == 0x900);
+            fake_now += 300;
+            printf("%d\n", (int)ini_swap(0x100) == 0x100);
+        }
+#endif
+#ifdef S1_INI_HEADS
+        else if (!strcmp(a, "heads")) {
+            flash[0x100 / 4] = 11; flash[0x900 / 4] = 99;
+            ini_up = 1; head_line(ini_swap(0x100));
+            ini_up = 0; head_line(ini_swap(0x100));
+        }
+#endif
         else if (!strcmp(a, "menu")) pad_adj_menu(0, 10, 50, 0, 0, 7);
         else if (!strncmp(a, "set=", 4)) printf("SET %d\n", pad_adj_set(100, atoi(a + 4)));
         else if (!strcmp(a, "over")) {

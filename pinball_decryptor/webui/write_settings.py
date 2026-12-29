@@ -24,7 +24,12 @@ def _feed_spike1(p):
     if not SF.wanted(p):
         return ""
     return "Score feed: each game's final scores go to the relay" + (
-        ", players asked for their initials" if SF.initials_on(p) else "")
+        ", players asked for their initials" + _initials_sounds(p) if SF.initials_on(p) else "")
+
+
+def _initials_sounds(p):
+    said = _stern("spike1_initials_sounds").said(p)                     # PAD-2695
+    return " (%s)" % said if said else ""
 
 
 def _video_mode(p):

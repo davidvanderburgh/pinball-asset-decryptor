@@ -15,6 +15,10 @@ html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .net-does { margin: 0; color: var(--ink-2); line-height: 1.45; }
 .net-uses { margin: 0; padding-left: 20px; color: var(--ink-2); line-height: 1.5; }
 .net-field { display: flex; flex-direction: column; gap: 4px; }
+.net-sounds { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
+.net-sounds .lbl { width: 84px; }
+.net-sounds select { width: 190px; }
+.net-sound-name { overflow-wrap: anywhere; }
 .net-keys { width: 100%; resize: vertical; min-height: 8rem; }
 .net-padkey { flex: 1; min-width: 16rem; font-size: 12px; }
 .net-send-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

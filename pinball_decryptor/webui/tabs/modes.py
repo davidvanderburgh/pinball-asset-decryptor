@@ -505,7 +505,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
                  feed_overlay_tip="", feed_serial=False, feed_relay_tip="",     # PAD-2575
-                 feed_initials=False, feed_initials_label="", feed_initials_tip="")     # PAD-2645
+                 feed_initials=False, feed_initials_label="", feed_initials_tip="", feed_sounds=[])     # PAD-2645
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
                  mode_groups=[],                                                                  # PAD-2264
@@ -2229,12 +2229,19 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_note=note, feed_note_kind=kind,
                  feed_initials=initials, feed_initials_label=getattr(_SF, "INITIALS_LABEL", ""),
                  feed_initials_tip=getattr(_SF, "INITIALS_TIP", ""),
+                 feed_sounds=self._feed_sounds(project) if initials else [],
                  feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
                  feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
         self._feed_published()
+
+    @staticmethod
+    def _feed_sounds(project):
+        """PAD-2695: the sounds of a Spike 1 game's Send scores? and initials pages."""
+        from ...plugins.stern import spike1_initials_sounds as _IS
+        return _IS.rows(project)
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
@@ -2355,7 +2362,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = JF.live_on(label)
         asks = hasattr(JF, "initials_on")                   # PAD-2645: Jersey Jack's runtime can ask the players
         initials = asks and JF.initials_on(label)
-        self.set(feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
+        self.set(feed_sounds=[], feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
                  feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url, True) if initials else JF.contract(url),
                  feed_initials=initials, feed_initials_label=JF.INITIALS_LABEL if asks else "",
@@ -2468,6 +2475,37 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             "modes  score feed asks for initials", "on" if was else "off", "on" if on else "off"),) if h])
         self._say("score feed: %s" % ("players are asked for their initials after each game, from the next Write" if on
                                       else "scores are sent without asking, from the next Write"))
+        self._publish_feed(project)
+        return True
+
+    @rpc
+    def set_score_feed_sound(self, kind, choice=""):
+        """PAD-2695: what a sound of the Spike 1 initials pages is: ``""`` the game's own, ``"none"``, or ``"file"``, which
+        asks for a sound file (or a video, for its sound)."""
+        from ...core import history_log
+        from ...plugins.stern import coop_play as _CP, spike1_initials_sounds as _IS
+        _SF, project = self._project_feed(), self.project()
+        if kind not in _IS.ROWS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+            return False
+        label = _IS.ROWS[kind][0].lower()
+
+        def now():
+            return _IS.names(project).get(kind) or {"": "as it comes", _IS.NONE: "no sound"}[_IS.choices(project)[kind]]
+        was, source = now(), "" if choice != _IS.NONE else _IS.NONE
+        if choice == "file":
+            source = self.window.ask_open("modes_file", "Choose the sound for the initials pages: %s" % label,
+                                          [("Sounds", " ".join("*" + e for e in _CP.SOUND_EXTS)),
+                                           ("A video's sound", " ".join("*" + e for e in _CP.VIDEO_EXTS))])
+            if not source:
+                return False
+        try:
+            _IS.choose(project, kind, source)
+        except _IS.SoundError as e:
+            self._say("score feed: %s" % e)
+            return False
+        history_log.record(project, [h for h in (history_log.diff_scalar(
+            "modes  score feed initials, %s" % label, was, now()),) if h])
+        self._say("score feed: initials pages, %s: %s, from the next Write" % (label, now()))
         self._publish_feed(project)
         return True
 

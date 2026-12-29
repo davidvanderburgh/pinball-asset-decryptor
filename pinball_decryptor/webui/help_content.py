@@ -2459,6 +2459,7 @@ HELP_CONTENT = {
             "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
             "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
             "the emulator. An edit to the project makes the next read start the game again.",
+            "A Spike 3 game hides some rows until they are needed. The app says so when you pick one of those.",
             "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
             "again.",
         ]),

@@ -56,7 +56,8 @@ class MenuRun:
         return not self._closing and self.alive() and self.key == key
 
     def answer(self, timeout):
-        """("ok" | "fail" | "gone", why) for the read under way."""
+        """("ok" | "none" | "fail" | "gone", why) for the read under way. "none": the game was read and does not
+        show it (Spike 3, PAD-2627), so there is nothing wrong with the run."""
         try:
             line = self._answers.get(timeout=timeout)
         except queue.Empty:
@@ -66,7 +67,7 @@ class MenuRun:
             said = [ln for ln in self.tail if "VERDICT" in ln] or self.tail
             return "gone", said[-1][-300:] if said else "no answer"
         word, _sp, why = line[len("SHOT "):].partition(" ")
-        return ("ok" if word == "ok" else "fail"), why
+        return (word if word in ("ok", "none") else "fail"), why
 
     def ask(self, png, steps):
         """Ask the waiting game for another page: False when it is gone."""

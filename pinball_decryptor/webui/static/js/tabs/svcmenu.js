@@ -1495,7 +1495,7 @@ export default function ServiceMenuTab() {
                 <${Real} s=${s} page=${ours} pi=${si >= 0 ? si : oi} sel=${sel} />`
               : html`<${Empty} icon="list" title="Nothing of the app's in the menu yet">Drag a setting onto a folder in the
                   map above and it shows here, as the machine will show it.<//>`}
-            ${menu.wide ? html`<p class="small muted">Spike 3: the page's system rows and the app's are shown (the game's own rows for this game are not listed yet).</p>` : null}
+            ${menu.wide ? html`<p class="small muted">Folders the game itself puts on a page are not listed here. The real menu shows them.</p>` : null}
           <//>
           ${others.length ? html`<details class="sm-others">
             <summary>The game's other pages <span class="muted small">(read-only: nothing on them is changed)</span></summary>

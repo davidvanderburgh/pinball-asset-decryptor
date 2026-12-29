@@ -22,7 +22,7 @@ export const DRAFT_TIP = "Finds a part of your own movie for every clip, a line 
 const T = {
   film: "Opens a movie of your own. It is only read, never changed.",
   songs: "Opens one or more songs. PAD finds a part of them for every piece of the game's music.",
-  clips: "Finds a part of the movie for every clip. A whole movie takes 10 to 20 minutes.",
+  clips: "Finds a part of the movie for every clip. A whole movie takes 1 to 5 minutes.",
   lines: "Listens to the movie and finds a spoken line for every callout. The first time, a whole movie and all the callouts of a game take about 7 minutes.",
   redo: "Also makes proposals for clips, callouts and music that you have replaced already. Nothing is replaced until you say so.",
   start: "Reads what you chose and makes the proposals. Nothing in the game is changed yet.",
@@ -439,7 +439,7 @@ export function FilmDraftModal({ d, rows, songs, lines, left, keep, files, strip
     ${step === "work" ? html`<div class="fd-work">${d.film && d.clips !== false ? html`<${FilmStrip} tiles=${(strip && strip.tiles) || NONE} pct=${d.pct} />` : null}
         <div class="row"><${Spinner} /><b class="grow">${d.text}</b><span class="mono">${`${d.pct}%`}</span></div>
         <${Progress} pct=${d.pct} />
-        <div class="muted">${d.clips === false ? "" : "A whole movie takes 10 to 20 minutes. "}You can close this window and go on with something else in PAD.</div></div>`
+        <div class="muted">${d.clips === false ? "" : "A whole movie takes 1 to 5 minutes. "}You can close this window and go on with something else in PAD.</div></div>`
       : review ? html`<${Review} d=${d} rows=${rows || []} songs=${songs || []} lines=${lines || []} left=${left || []} keep=${keep} files=${files || {}} strip=${strip} proxyFormat=${proxyFormat} saving=${saving} />`
       : html`<${Pick} d=${d} redo=${redo} setRedo=${setRedo} want=${want} setWant=${setWant} />`}
   <//>`;

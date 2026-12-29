@@ -2,6 +2,7 @@
 here is made up."""
 import hashlib
 import json
+import os
 import sqlite3
 import struct
 import time
@@ -308,3 +309,12 @@ def test_a_makers_reader_is_whole():
         assert m.HEADLINE and callable(m.read_tar) and callable(m.report), key
         assert hasattr(m, 'tar_tables') or hasattr(m, 'card_tables') or m.report({}, None)['rows'], key
     assert MA.maker('cgc') is None and not MA.offered('pedretti')
+
+
+def test_the_packaged_app_has_every_reader():
+    """The readers are imported by name, which PyInstaller doesn't see."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for script in ('build_linux.sh', 'build_macos.sh'):
+        with open(os.path.join(here, 'installer', script), encoding='utf-8') as f:
+            text = f.read()
+        assert [k for k in MA.MAKERS if '"pinball_decryptor.plugins.%s.machine_audits"' % k not in text] == [], script

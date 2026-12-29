@@ -1184,3 +1184,7 @@ data typeinfo_vmi           0x00734740   # any multiple-inheritance typeinfo: it
 value ccoil_ontime_at       32
 value coil_rec_size        0x70   # PAD-1555: the coil record grew in the November 2026 builds (its coil_count code: x * 7 * 16)
 site coil_give        0x0005f800 0xe3510000 0xe92d4038   # PAD-1555: the earlier build's, by a masked run of its code unique in both programs
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks left
+text drop_left 4 28/29/2666001f - 18LeftDropTargetBank left drop targets

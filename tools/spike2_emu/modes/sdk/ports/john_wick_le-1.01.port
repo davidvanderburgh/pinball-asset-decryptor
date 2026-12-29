@@ -830,3 +830,7 @@ site show_stop_number     0x002556d0 0xe92d4070 0xe30563d8   # (n): every show n
 value show_count          266
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            170 175 176 181 182
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks dance_floor
+text drop_dance_floor 1 32/29/aee0cc33 33/29/ade8539d 20DanceFloorDropTarget dance floor drop target

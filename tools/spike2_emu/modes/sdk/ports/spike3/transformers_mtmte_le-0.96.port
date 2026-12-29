@@ -701,3 +701,7 @@ site wifi_qr_store  0x004abed0 0xf0002783 0xf9474c63
 value stock_slot_start  11
 value stock_slot_can  10
 value stock_slot_running  15
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks top
+text drop_top 3 25/92/3a7b4ac6 - 17TopDropTargetBank top drop targets

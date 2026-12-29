@@ -812,3 +812,7 @@ text show_hangs             13
 # PAD-2506: the numbers One to Ten in the game's own voice ("SE SW2025 VO COUNTDOWN", sounds 1576..1585 in that order,
 # checked by transcribing the clips): request 97, variant n-1 says n
 callout countdown 97
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks crumb
+text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target

@@ -685,3 +685,8 @@ value gmode_light_15  58
 # the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
 value shooter_lane_switch  34
 # PAD-2379 end
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks left right
+text drop_left 3 58/65/1a0c32ad - 12LeftBankDrop left drop targets
+text drop_right 1 37/63/f269e11c 38/65/8fa6f8e4 15RightSingleDrop right drop target

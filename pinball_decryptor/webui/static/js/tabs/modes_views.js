@@ -171,7 +171,7 @@ export const FAMILY = { start_mode: "mode", place_pass: "mode", light_mode: "mod
   if: "flow", callout: "show", words: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show",
   log: "show", clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", fade: "show", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
-  shake: "mech", shake_game: "mech", spare_drive: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
+  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
@@ -270,6 +270,7 @@ export function stmtWords(b, ch = {}) {
     case "ball_save": return `Ball save for ${b.seconds} s`;
     case "drain_to_one": return "Take the extra balls away: the flippers off until they drain, one ball back to the plunger";
     case "toy": return `Move the ${b.what || "toy"} ${b.action || ""}`.trim();   // PAD-1406
+    case "drop": return `${b.to === "down" ? "Knock down" : "Reset"} the ${!b.what || b.what === "*" ? "" : `${String(b.what).replace(/_/g, " ")} `}drop targets`;   // PAD-2681
     case "kickback": return b.to === "off" ? "Kickbacks off" : "Kickbacks on";   // PAD-1406
     case "device": return b.keep === "let_go" ? `The ${b.what || "device"} lets its balls go` : `The ${b.what || "device"} keeps every ball that lands`;   // PAD-1406
     case "pulse": return `Fire the ${b.what || "device"} once (the game's own)`;   // PAD-1406

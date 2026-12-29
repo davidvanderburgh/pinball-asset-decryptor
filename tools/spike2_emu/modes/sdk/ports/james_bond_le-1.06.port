@@ -1212,3 +1212,7 @@ data  plunger_device      0x0089b4e8
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x0037bfd0 0xe3520000 0xe306cca8
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks center
+text drop_center 3 33/29/0b747323 - 20CenterDropTargetBank center drop targets

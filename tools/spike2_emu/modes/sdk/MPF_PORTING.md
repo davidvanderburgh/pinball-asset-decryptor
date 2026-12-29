@@ -131,6 +131,7 @@ SAVED PROGRESS row, and a factory reset clears it.
 | `ball_holds:`, `ball_locks:` | `pm_device_keep(name, n)` by the game's own name for the device; `pm_scoop_hold(ms)` |
 | ending a multiball | `pm_drain_to_one()` |
 | `flippers:` enable/disable | `pm_flippers(0)` / `pm_flippers(1)` (the base only) |
+| reset a drop target or bank (`drop_targets:` / `drop_target_banks:`) | `pm_drop_raise("left")`, `"*"` for all of them; `pm_drop_knock("bashpool")` where the game has a knock-down coil. A bank has one reset coil, so one target of a bank cannot be raised alone |
 | a coil of a toy (`coils:` + `pulse`) | `pm_coil_pulse(name)`, `pm_coil_hold(name, ms)`, `pm_toy(name, move)`, `pm_kickback(on)`: the game's own devices by name (MODE_SDK.md "The flippers, in a mode that is the whole game") |
 | a coil or switch you added to the machine | `pm_spare_drive`, `pm_spare_shot` (MODE_SDK.md "Spare switches and outputs") |
 

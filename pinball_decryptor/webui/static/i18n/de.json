@@ -17483,5 +17483,19 @@
 "Lists every button, so you can change what it does.": "Listet alle Tasten auf, damit du ändern kannst, was sie machen.",
 "The machine could not take the press. Turn it off and on again if it keeps happening.": "Das Gerät konnte den Tastendruck nicht annehmen. Schalte es aus und wieder ein, wenn das öfter passiert.",
 "The card draws the controller and lights each button you press. Click a button on the drawing to change what it does.": "Die Karte zeichnet den Controller und lässt jede gedrückte Taste leuchten. Klicke in der Zeichnung auf eine Taste, um zu ändern, was sie macht.",
-"**The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is asked and lights when the machine takes the press. A red outline means the press was refused. You can click the drawn buttons too.": "**Das gezeichnete Gerät** neben den Fernbedienungstasten zeigt jeden Tastendruck. Die Taste blinkt, während das Gerät gefragt wird, und leuchtet, wenn es den Tastendruck annimmt. Ein roter Rand heißt, dass er abgelehnt wurde. Du kannst auch die gezeichneten Tasten anklicken."
+"**The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is asked and lights when the machine takes the press. A red outline means the press was refused. You can click the drawn buttons too.": "**Das gezeichnete Gerät** neben den Fernbedienungstasten zeigt jeden Tastendruck. Die Taste blinkt, während das Gerät gefragt wird, und leuchtet, wenn es den Tastendruck annimmt. Ein roter Rand heißt, dass er abgelehnt wurde. Du kannst auch die gezeichneten Tasten anklicken.",
+"Stands the drop targets back up, the game's own way and at its own power. The targets of a bank share one coil, so they all come up together. Does nothing if they are all up already, if the operator has switched them off, or on a tilt. At most once a second.": "Stellt die Drop Targets wieder auf, so wie das Spiel es selbst tut und mit seiner eigenen Kraft. Die Targets einer Bank teilen sich eine Spule und kommen deshalb alle zusammen hoch. Macht nichts, wenn schon alle oben sind, wenn der Betreiber sie abgeschaltet hat oder bei einem Tilt. Höchstens einmal pro Sekunde.",
+"Knocks the drop targets down, the game's own way and at its own power. The targets of a bank share one coil, so they all go down together. Does nothing if they are all down already, if the operator has switched them off, or on a tilt. At most once a second.": "Wirft die Drop Targets um, so wie das Spiel es selbst tut und mit seiner eigenen Kraft. Die Targets einer Bank teilen sich eine Spule und fallen deshalb alle zusammen. Macht nichts, wenn schon alle unten sind, wenn der Betreiber sie abgeschaltet hat oder bei einem Tilt. Höchstens einmal pro Sekunde.",
+"Stands drop targets back up. The targets of a bank all come up together.": "Stellt Drop Targets wieder auf. Die Targets einer Bank kommen alle zusammen hoch.",
+"Knocks drop targets down. The targets of a bank all go down together.": "Wirft Drop Targets um. Die Targets einer Bank fallen alle zusammen.",
+"Reset drop targets": "Drop Targets aufstellen",
+"Knock down drop targets": "Drop Targets umwerfen",
+"Reset the": "Aufstellen:",
+"Knock down the": "Umwerfen:",
+"drop targets (all)": "Drop Targets (alle)",
+"left drop targets": "linke Drop Targets",
+"right drop targets": "rechte Drop Targets",
+"center drop targets": "mittlere Drop Targets",
+"center drop target": "mittleres Drop Target",
+"right drop target": "rechtes Drop Target"
 }

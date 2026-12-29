@@ -58,7 +58,8 @@ import numpy as np
 #: `scoop_event_arg 1` reached King Kong, Avengers, Foo Fighters and Metallica, whose handlers take it in the first)
 #: 16: two inserts of one name each get their own lamp line (portgen._named_insert, PAD-1555: Foo Fighters Pro 1.05's
 #: RGB OVERLORD was drafted as its single OVERLORD, twice)
-REVISION = 16
+#: 17: the drop targets a mode can reset, off the build's own classes (dropbanks.py, PAD-2681)
+REVISION = 17
 RECIPE_FORMAT = 1
 #: PAD-1389: the event map's format (:func:`compile_busmap`)
 BUSMAP_FORMAT = 1
@@ -908,6 +909,7 @@ def parse_port(text):
 _GENERATED = re.compile(r"^(?:site block_start_\d+|data block_obj_\d+|text block_name_\d+|text block_default|"
                         r"rule \d+|"   # PAD-699: every mode's vtable pointer, from the build's own program
                         r"value block_default|value block_ret_\d+|"
+                        r"text drop_\w+|"   # PAD-2681: the drop targets (dropbanks.py)
                         r"data lamp_base(?:_blink)?|"   # PAD-2609: the lights under the layers (lampbase.py)
                         r"site block_rule_\d+|text block_rule_name_\d+|value block_rule_(?:lo|hi|gate)_\d+|"   # PAD-398 (PAD-1026: gate)
                         r"site challenge_go_\d+|value challenge_flag_\d+|text challenge_name_\d+|"   # PAD-615:
@@ -1827,6 +1829,10 @@ def apply_recipe(recipe, port_text, target, game=None, version=None, port_name=N
     if ("data", "lamp_layers") in placed:       # PAD-2609: the base lights under those layers, off the target's own code
         from . import lampbase
         out += [""] + lampbase.lines(tgt, placed[("data", "lamp_layers")], placed.get(("data", "light_count")))
+    if target_game:                     # PAD-2681: the drop targets, off the target's own classes
+        from . import dropbanks
+        drops = dropbanks.lines(tgt.b, target_game)
+        out += [""] + drops if drops else []
     cab = cabinet_draft(tgt)            # PAD-1040: the cabinet's expression lights, off the target's own tables
     if cab:
         out += [""] + cab

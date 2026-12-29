@@ -652,3 +652,7 @@ value show_count          278
 # PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
 site  audit_add              0x0026214c 0xe92d43f0 0xe2505000
 event mystery_award   site audit_add arg 142
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks instrument
+text drop_instrument 3 32/29/b8cb9aeb - 24InstrumentDropTargetBank instrument drop targets

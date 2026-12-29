@@ -456,6 +456,15 @@ int pm_flipper_following(unsigned flipper);
  * post and Sentinel jaw (and on the LE its hand and finger) - are likewise the whole game's mode's alone. */
 int pm_coil_pulse(const char *name);
 int pm_coil_pulse_known(const char *name);
+/* PAD-2681: THE GAME'S DROP TARGETS, for any mode, by the port's name for the bank ("left", "center"): pm_drop_raise puts
+ * its targets back up and pm_drop_knock knocks them down, through the game's own routine for it (its coil, the operator's
+ * power, its retries; nothing moves when the operator disabled them or they are already there). A bank has one coil for
+ * all of its targets, so they move together; "*" = every bank. 1 = the game was asked; 0 = refused, the reason in mode.log: no such bank,
+ * no knock-down coil fitted, no game, a tilt, under 1 s since the last, or 20 this minute. pm_drop_known: 0 = no such
+ * bank here, else bit 0 = it can be put up, bit 1 = it can be knocked down. */
+int pm_drop_raise(const char *name);
+int pm_drop_knock(const char *name);
+int pm_drop_known(const char *name);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules

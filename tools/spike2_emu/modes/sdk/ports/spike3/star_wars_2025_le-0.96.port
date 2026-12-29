@@ -652,3 +652,7 @@ rule 73  0x00897630 Luke 4
 rule 74  0x00896f88 Lando 4
 rule 75  0x00896c68 Han 4
 rule 76  0x008951f0 Droids 4
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks crumb
+text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target

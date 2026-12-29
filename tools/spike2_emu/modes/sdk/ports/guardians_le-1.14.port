@@ -454,3 +454,7 @@ text show_lit            56 94 98 102 103 107 108 110 124 125 128 129 130 131 13
 # Guardians LE 1.15, 2026-11-30: nothing more in the log after its "on"; 1.14 has the same 235-show table); the framework's 12 and 19 are
 # refused on every title with no line here (mode_project.FRAMEWORK_SHOW_HANGS)
 text show_hangs          229
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks center
+text drop_center 1 22/39/adcaf2eb 21/38/d64c6d19 16CenterDropTarget center drop target

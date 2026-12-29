@@ -17483,5 +17483,19 @@
 "Lists every button, so you can change what it does.": "Liste tous les boutons pour que vous puissiez changer ce qu'ils font.",
 "The machine could not take the press. Turn it off and on again if it keeps happening.": "La machine n'a pas pu prendre l'appui. Éteignez-la et rallumez-la si cela se reproduit.",
 "The card draws the controller and lights each button you press. Click a button on the drawing to change what it does.": "La carte dessine la manette et allume chaque bouton pressé. Cliquez sur un bouton du dessin pour changer ce qu'il fait.",
-"**The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is asked and lights when the machine takes the press. A red outline means the press was refused. You can click the drawn buttons too.": "**La machine dessinée** à côté des boutons à distance montre chaque appui. Le bouton clignote pendant que la machine est interrogée et s'allume quand elle prend l'appui. Un contour rouge veut dire que l'appui a été refusé. Vous pouvez aussi cliquer sur les boutons dessinés."
+"**The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is asked and lights when the machine takes the press. A red outline means the press was refused. You can click the drawn buttons too.": "**La machine dessinée** à côté des boutons à distance montre chaque appui. Le bouton clignote pendant que la machine est interrogée et s'allume quand elle prend l'appui. Un contour rouge veut dire que l'appui a été refusé. Vous pouvez aussi cliquer sur les boutons dessinés.",
+"Stands the drop targets back up, the game's own way and at its own power. The targets of a bank share one coil, so they all come up together. Does nothing if they are all up already, if the operator has switched them off, or on a tilt. At most once a second.": "Redresse les cibles tombantes, comme le fait le jeu et avec sa propre puissance. Les cibles d'une banque partagent une bobine et remontent donc toutes ensemble. Ne fait rien si elles sont déjà toutes levées, si l'opérateur les a désactivées ou en cas de tilt. Au plus une fois par seconde.",
+"Knocks the drop targets down, the game's own way and at its own power. The targets of a bank share one coil, so they all go down together. Does nothing if they are all down already, if the operator has switched them off, or on a tilt. At most once a second.": "Abat les cibles tombantes, comme le fait le jeu et avec sa propre puissance. Les cibles d'une banque partagent une bobine et tombent donc toutes ensemble. Ne fait rien si elles sont déjà toutes baissées, si l'opérateur les a désactivées ou en cas de tilt. Au plus une fois par seconde.",
+"Stands drop targets back up. The targets of a bank all come up together.": "Redresse des cibles tombantes. Les cibles d'une banque remontent toutes ensemble.",
+"Knocks drop targets down. The targets of a bank all go down together.": "Abat des cibles tombantes. Les cibles d'une banque tombent toutes ensemble.",
+"Reset drop targets": "Redresser les cibles tombantes",
+"Knock down drop targets": "Abattre les cibles tombantes",
+"Reset the": "Redresser :",
+"Knock down the": "Abattre :",
+"drop targets (all)": "cibles tombantes (toutes)",
+"left drop targets": "cibles tombantes de gauche",
+"right drop targets": "cibles tombantes de droite",
+"center drop targets": "cibles tombantes centrales",
+"center drop target": "cible tombante centrale",
+"right drop target": "cible tombante de droite"
 }

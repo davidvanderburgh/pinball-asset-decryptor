@@ -71,6 +71,8 @@ const STMTS = {
   flippers_on: "Turns the flippers back on after a Flippers off block.",
   pulse: "Fires one of the game's own devices once, at the power the operator set for it. Only in a mode that is the whole game.",
   toy: "Moves one of the game's toys the way the game does, such as the X-Men LE Sentinel head. Only in a mode that is the whole game.",
+  drop_up: "Stands drop targets back up. The targets of a bank all come up together.",   // PAD-2681
+  drop_down: "Knocks drop targets down. The targets of a bank all go down together.",   // PAD-2681
   kickback_on: "Turns every kickback on. Only in a mode that is the whole game. They go back as the game had them when the mode ends.",
   kickback_off: "Turns every kickback off. Only in a mode that is the whole game. They go back as the game had them when the mode ends.",
   device_hold: "Keeps every ball that lands in this lock, scoop or eject. Only in a mode that is the whole game.",
@@ -205,6 +207,7 @@ export function stmtKey(b) {
   if (b.op === "set_time" && b.at_least) return "set_time_least";
   if (b.op === "if" && b.else) return "if_else";
   if (b.op === "flippers") return b.to === "on" ? "flippers_on" : "flippers_off";
+  if (b.op === "drop") return b.to === "down" ? "drop_down" : "drop_up";   // PAD-2681
   if (b.op === "kickback") return b.to === "off" ? "kickback_off" : "kickback_on";
   if (b.op === "device") return b.keep === "let_go" ? "device_let_go" : "device_hold";
   if (b.op === "hold_ball") return b.to === "off" ? "hold_ball_off" : "hold_ball_on";

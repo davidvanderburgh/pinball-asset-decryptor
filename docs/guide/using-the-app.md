@@ -828,10 +828,13 @@ Fun, American Pinball and Dutch Pinball games.
   Spike 1, Chicago Gaming and Pedretti games do not have it.
 - **Defaults** puts the app's own numbers back.
 
-### Lamp colors (Stern Spike 2)
+### Lamp colors
 
 **Lamp colors**, on the Play options tab, changes the colors of the playfield
-inserts. Each of the game's nine colors (red, orange, yellow, green, cyan, blue,
+inserts. Every game with color inserts has it. The Chicago Gaming remakes,
+Funhouse 2.0, Spooky's older games (America's Most Haunted, Rob Zombie, Domino's
+and The Jetsons) and Stern's Whoa Nellie, Can Crusher, Primus and Transformers
+Pin don't: each of their inserts has one fixed color. Each of the game's nine colors (red, orange, yellow, green, cyan, blue,
 purple, magenta and white) gets the color you pick, and the game's playfield
 picture beside the list shows the result before you Write. Hover over a color to
 see every insert in it.
@@ -841,8 +844,10 @@ see every insert in it.
 - An insert that can't show every color stays as it is. Some have one fixed
   color, and a few, like the building fire on Godzilla, have no blue light.
 - The colors in your own modes stay as you made them.
+- On Stern Spike 1, Tales of the Arabian Nights and Alice's Adventures in
+  Wonderland, the colors go on the machine together with a custom mode.
 - With **Color-blind insert colors** on the card too, the machine shows the
-  color-blind colors while COLOR BLIND is on in the service menu, and yours
+  color-blind colors while Color Blind is on in the service menu, and yours
   while it is off.
 
 ### Captions (Stern Spike 2 and 3)

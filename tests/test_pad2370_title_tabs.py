@@ -56,7 +56,7 @@ def test_every_title_offers_what_its_runtime_reads(MJ):
                 with open(os.path.join(TS.store(key).ports_dir(), label + ".json"), encoding="utf-8") as f:
                     rgb = bool(json.load(f).get("rgb_lamps"))
                 colour.setdefault(key, set()).add(rgb)
-                assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind"] * rgb + ["quiet_hours"], label
+                assert got == ["handicap", "difficulty", "coop", "idle_pause"] + ["colour_blind", "lamp_colours"] * rgb + ["quiet_hours"], label
             else:
                 assert volume or label.endswith(".live") or label.split("-")[0] in ("Avatar", "HarryPotter", "Sonic"), label
                 assert got == [k for k in TO.KEYS if (volume or k != "quiet_hours") and k != "captions"], label

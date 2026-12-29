@@ -75,6 +75,7 @@ const T = {
   adv: "Fine-tune how replacements are encoded: experimental head/tail block handling and the anti-pop codec seed — plus machine-render preview WAVs on Build.\n\nThese are levers for chasing clicks heard on the real machine. Defaults match the standard behavior.\n\nA * on the button means at least one option is currently OFF its default (they persist between sessions) — open the dialog to see which, or to set everything back.",
   profile: "Measures every sound in the project: its level, how fast it starts and stops, and how bright it is. Flags replacements that stand out from the sounds they replace. Saves the numbers as audio_profile.csv in the project folder.",
   loop: "Loop this replacement in-game.\n\nThese music stems normally play once — there's no built-in loop — so a replacement that's shorter than the original goes silent partway through its mode. Ticking Loop bakes a forward-loop flag into the rebuilt audio (the same loop_mode flag Godot's importer would set), so the engine repeats your clip to fill the mode; the game stops or fades it on the next song change.\n\nDefaults ON for tracks with \"LOOP\" in the name (the mode music). Leave it OFF for one-shot sound effects and callouts.",
+  leftOut: "The game plays nothing where it asks for this sound, and your own sounds can use its space on the card. Right-click the row and untick Leave out of the game to put it back.",
   cutOne: "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.",
   undoNone: "Nothing to undo yet. Choosing or clearing a replacement, and a sound's loudness, EQ and length settings, can all be undone.",
   cut: "Cut every replacement that runs longer than the sound it replaces to that sound's length when you Write, instead of playing it whole.\n\nMusic mode files are cut to their sound's length the same way, and so are files in turn or at random. A song the game plays in parts is cut to the whole song's length.\n\nA shorter replacement still ends at its own length.\n\nTo cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.",
@@ -123,6 +124,7 @@ const T = {
 };
 const TYPES = ["All types", "Music", "Sound FX", "Callouts", "Other"];
 const SHOWS = ["All", "Changed", "Unchanged"];
+const SHOWS_OUT = [...SHOWS, "Left out"];        // PAD-2685
 
 // ---------------------------------------------------------------- players
 // One <audio> per pane, kept outside Preact so a play command can act on it
@@ -1341,6 +1343,10 @@ export default function AudioTab() {
     } else if (e.key === "F2") {
       e.preventDefault();
       openProps();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a"
+        && !(e.target.closest && e.target.closest("input, textarea, select"))) {
+      e.preventDefault();                       // PAD-2685: every sound the list shows
+      select(rows.filter((r) => !r.g).map((r) => r.k));
     }
   };
   const playPane = (side) => {
@@ -1379,10 +1385,10 @@ export default function AudioTab() {
     ...(s.voices && s.voices.have ? [{ key: "voice", label: "Voice", sort: "voice", width: fitPx("voice"), titleOf: (r) => r.vo,
       title: "Who says it. Right-click a line to name its voice or move it to another.",
       render: (r) => r.vo ? html`<span class=${cx("ellip", r.vn && "dim")}>${r.vo}</span>` : "" }] : []),
-    { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
+    { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => (r.t === "out" ? undefined : r.rep),
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
-        : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
-            ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
+        : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", (!r.t || r.t === "out") && "choose", r.t === "out" && "out")}
+            ...${r.mt ? tip(r.mt) : r.t === "out" ? tip({ head: r.rep, lines: [T.leftOut] }) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
           ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip, ...(r.md_paths || [])] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
           : null}${r.tn
           ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip, ...(r.tn_paths || [])] })}><${Icon} name="shuffle" />${r.tn}</span>`
@@ -1440,6 +1446,7 @@ export default function AudioTab() {
       ${s.arrived ? html`<${Chip} title="Files from this Extract that are ready so far."><${Roll}>${s.arrived}<//><//>` : null}
       ${s.status && !(s.arrived && s.status.startsWith("0 of ")) ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//><//>` : null}
+      ${s.left_out ? html`<${Chip} title=${{ head: "Left out of the game", lines: s.left_out.lines }}><${Roll}>${s.left_out.text}<//><//>` : null}
       <${UndoButtons} ns="audio" s=${s} disabled=${s.running || s.scanning} none=${T.undoNone} cls="aud" />
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} drop icon="folder" disabled=${s.running} title=${T.fromFolder} onClick=${() => call("audio.replace_from_folder")}>Replace from folder…<//>
@@ -1508,7 +1515,7 @@ export default function AudioTab() {
         ${s.dups_cap ? html`<${Check} checked=${s.group_dups} label="Group duplicates" title=${T.dups}
           onChange=${(v) => call("audio.set_group_dups", v)} />` : null}
         <span class="row aud-seg" ...${tip(T.show)}><span class="lbl">Show</span>
-          <${Seg} value=${s.show} options=${SHOWS} onChange=${(v) => call("audio.set_show", v)} /></span>
+          <${Seg} value=${s.leave_out || s.show !== "Left out" ? s.show : "All"} options=${s.leave_out ? SHOWS_OUT : SHOWS} onChange=${(v) => call("audio.set_show", v)} /></span>
         ${s.req_cap ? html`<${Check} checked=${!s.hide_unused} label="Show unused" title=${T.unused}
           onChange=${(v) => call("audio.set_hide_unused", !v)} />` : null}
         <${Check} checked=${!!s.comments} label="Show comments" title=${T.comments}

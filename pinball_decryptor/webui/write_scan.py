@@ -455,6 +455,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
             scene = path.rstrip("/").rsplit("/", 2)[-2][:8] if "/" in path else path
             rows.append(("scene %s  —  %d edit(s) from the Scenes tab" % (scene, len(ops)),
                          "image", "Pending (scene edit)", "pending"))
+    rows.extend(left_out_rows(mfr, assets_path))
     rows.extend(mode_rows(mfr, assets_path, direct=direct))
     rows.extend(_ssd_left_off(mfr, direct, title_mode_rows(mfr, assets_path, picked_source(window))))
     rows.extend(_ssd_left_off(mfr, direct, title_extra_rows(mfr, assets_path, picked_source(window))))
@@ -709,6 +710,28 @@ def service_menu_rows(mfr, assets_path):
 
 #: PAD-2609: the project's own lamp colors
 PENDING_LAMP_COLOURS = "Pending (lamp colors)"
+
+
+#: PAD-2685: stock sounds the build takes out of the game
+PENDING_SOUNDS_OUT = "Pending (left out of the game)"
+
+
+def _left_out(mfr, assets_path):
+    offered = getattr(mfr, "audio_unused", None)
+    try:
+        if not assets_path or offered is None or not offered(assets_path):
+            return []
+        from ..core import staged_changes
+        return sorted(str(r) for r in (staged_changes.load(assets_path) or {}).get("audio_unused") or ())
+    except Exception:                                   # noqa: BLE001
+        return []
+
+
+def left_out_rows(mfr, assets_path):
+    """PAD-2685: the stock sounds left out of the game, as one row."""
+    n = len(_left_out(mfr, assets_path))
+    return [("%d sound%s left out of the game" % (n, "" if n == 1 else "s"), "audio", PENDING_SOUNDS_OUT,
+             "pending")] if n else []
 
 
 def lamp_colour_rows(mfr, assets_path):
@@ -1050,6 +1073,7 @@ def fingerprint(window, assets_path, epoch, grow_on):
     except Exception:                                   # noqa: BLE001
         parts.append(None)
     parts.append(_modes_fingerprint(assets_path))
+    parts.append(tuple(_left_out(getattr(window, "current_mfr", None), assets_path)))
     try:
         # PAD-2359: the modes in the title's own folder
         from ..core import staged_modes

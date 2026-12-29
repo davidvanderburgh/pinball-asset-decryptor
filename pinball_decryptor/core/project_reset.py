@@ -58,7 +58,7 @@ _SIDECAR = {
                "video_sharpen",
                "own_clips"),
     "sounds": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole",
-               "audio_cut_rels", "sound_modes", "audio_profiles"),
+               "audio_cut_rels", "audio_unused", "sound_modes", "audio_profiles"),
 }
 
 

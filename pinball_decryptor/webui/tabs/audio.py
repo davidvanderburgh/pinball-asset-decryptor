@@ -72,7 +72,7 @@ def _header_info(path):
 
 
 def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=None, cut=False,
-                     cut_rels=()):
+                     cut_rels=(), freed=0):
     """PAD-1005: :func:`...plugins.stern.memory_budget.estimate` for an Audio tab's project:
     *slots* ``[(rel, path, info)]``, *modes* ``{rel: {m: path}}``, *mturns* ``{rel: {m: [path,
     ...]}}``, *turns* ``{rel: [path, ...]}``, *assign* ``{rel: path}`` the replacements that keep
@@ -82,7 +82,8 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
     longer replacement whole with the game's own recording out of ``image.bin``; a jukebox song
     stays in ``image.bin``; a game's own sound banks' sounds (``music_catNN_*``) count as those
     banks (PAD-1005: Deadpool, Metallica, D&D). *cut* (PAD-1741, "Cut to the original's
-    length"): a music mode's file counts no longer than its slot's sound."""
+    length"): a music mode's file counts no longer than its slot's sound. *freed* (PAD-2685): the
+    bytes the stock sounds left out of the game free in ``image.bin``."""
     from ...core import audio as _audio
     from ...core import card_paths
     from ...core import staged_originals
@@ -173,7 +174,7 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
             moved = _MB.bank_names_moved(card.image)
     except Exception:                                       # noqa: BLE001 - left out
         names = moved = None
-    est = _MB.estimate(stock, banked, credit=credit, grow=grow, vendor=list(vendor.values()),
+    est = _MB.estimate(max(0, stock - int(freed or 0)), banked, credit=credit, grow=grow, vendor=list(vendor.values()),
                        names=names, attract=attract, moved=moved)
     est["unplayed"] = [(os.path.basename(rel), n) for rel, n in sorted(unplayed.items())]
     return est
@@ -357,7 +358,9 @@ def _variants_lines(n, duration):
 
 _CAT_NAMES =(("music", "Music"), ("sfx", "Sound FX"),
               ("callouts", "Callouts"), ("other", "Other"))
-_CHANGE_FILTER_VALUES = ("All", "Changed", "Unchanged")
+_SOUND_OUT = "Left out"              # PAD-2685: where the maker's build can leave a sound out
+_CHANGE_FILTER_VALUES = ("All", "Changed", "Unchanged", _SOUND_OUT)
+_SOUND_OUT_CELL = "Left out of the game"
 
 # callouts.csv's classification for each Type (PAD-1060)
 _TYPE_KINDS = {"callouts": "speech", "music": "music", "sfx": "non-speech",
@@ -557,6 +560,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._parts = {}            # rel -> its song's pieces (PAD-1542)
         self._keep_whole = []       # ordered rels (Stern Spike 2 grow)
         self._cut_rels = []         # PAD-1741: rels cut to the original's length one at a time
+        self._unused_rels = []      # PAD-2685: stock sounds left out of the game
         # PAD-494: a slot's files for the other MUSIC MODES ({rel: {mode: path}}),
         # the modes' names, and the plugin's answer to which slots can have them
         self._modes = {}
@@ -689,7 +693,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     #: the parts kept by sound: (part, attribute)
     _U_DICTS = (("assign", "_assign"), ("missing", "_missing"), ("loop", "_loop"), ("keep", "_keep"), ("modes", "_modes"),
                 ("turns", "_turns"), ("mode_turns", "_mode_turns"), ("mode_random", "_mode_random"), ("random", "_random"))
-    _U_LISTS = (("whole", "_keep_whole"), ("cut", "_cut_rels"))
+    _U_LISTS = (("whole", "_keep_whole"), ("cut", "_cut_rels"), ("unused", "_unused_rels"))
     _U_BOXES = {"trim": ("audio_trim_var", "Trim / pad"), "cut": ("audio_cut_var", "Cut to the original's length")}
 
     def _u_forget(self):
@@ -752,7 +756,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         for parts, what in ((("missing",), "the replacement"), (("modes", "mode_turns", "mode_random"), "the music mode files"),
                             (("turns", "random"), "the files in turn"), (("eq", "mode_eqs"), "the EQ"),
                             (("level", "mode_levels", "turn_levels", "mode_turn_levels"), "the loudness"),
-                            (("loop",), "Loop"), (("keep", "whole", "cut"), "the length setting")):
+                            (("unused",), "Leave out"), (("loop",), "Loop"), (("keep", "whole", "cut"), "the length setting")):
             if any(moved.get(part) for part in parts):
                 return names_of(self._u_rels(moved), what + " of %s", what + " of %d sounds")
         return "the last change"
@@ -1062,6 +1066,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             self.set(profiles=None)
             self._keep_whole = []
             self._cut_rels = []
+            self._unused_rels = []
             self._modes = {}
         self._u_forget()
 
@@ -1363,7 +1368,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._by_rel = {s.rel_path: s for s in slots}
         saved_loops, saved_keep = {}, {}
         saved_levels = saved_keep_whole = saved_eq = None
-        saved_cut_rels = None
+        saved_cut_rels = saved_unused = None
         saved_profiles = None
         persisted_trim = bool(self.audio_trim_var.get())
         persisted_cut = bool(self.audio_cut_var.get())
@@ -1381,6 +1386,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             saved_eq = staged.get("audio_eq") or {}
             saved_keep_whole = list(staged.get("grow_keep_whole") or [])
             saved_cut_rels = list(staged.get("audio_cut_rels") or [])
+            saved_unused = list(staged.get("audio_unused") or [])
             saved_profiles = staged.get("audio_profiles")      # PAD-1908
             persisted_trim = bool(staged.get("audio_trim", False))
             persisted_cut = bool(staged.get("audio_cut", False))
@@ -1457,6 +1463,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._keep_whole = [r for r in keep_whole if r in self._by_rel]
         cut_rels = self._cut_rels if saved_cut_rels is None else saved_cut_rels
         self._cut_rels = [r for r in cut_rels if r in self._by_rel]
+        unused = self._unused_rels if saved_unused is None else saved_unused
+        self._unused_rels = [r for r in unused if r in self._by_rel]
         self._scan_dir = scan_dir
         self._apply_trim_lock(self.mfr, scan_dir,
                               persisted_trim=persisted_trim)
@@ -1466,7 +1474,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         else:
             self._u_dir = self._norm(scan_dir)
             self._u_reset()
-        self.set(cut_visible=self._audio_grow_active())
+        self.set(cut_visible=self._audio_grow_active(), leave_out=self._unused_can())
+        self._unused_show()
         self._changed = set()
         self._foreign = set()
         if quiet or self._dup_scan_dir and self._dup_scan_dir != scan_dir:
@@ -1656,7 +1665,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         for name in ("_random", "_songs", "_changed", "_foreign", "_twins", "_parts", "_sm_offer",
                      "_juke_rep", "_rep_mode", "_current_rel", "_reveal_rel"):
             setattr(self, name, slot_rename.move_all(getattr(self, name), renames))
-        for name in ("_keep_whole", "_cut_rels", "_sel"):
+        for name in ("_keep_whole", "_cut_rels", "_unused_rels", "_sel"):
             setattr(self, name, slot_rename.move_items(getattr(self, name), renames))
         for _label, _dur, rels in (self._dup_groups or ()):
             rels[:] = [renames.get(r, r) for r in rels]
@@ -2057,6 +2066,11 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             data["audio_cut_rels"] = cut_rels
         else:
             data.pop("audio_cut_rels", None)
+        unused = sorted(r for r in self._unused_rels if r in self._by_rel)        # PAD-2685
+        if unused:
+            data["audio_unused"] = unused
+        else:
+            data.pop("audio_unused", None)
         if modes:
             data["sound_modes"] = modes
         else:
@@ -2133,10 +2147,13 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     def _change_filter_pred(self):
         mode = self.audio_change_filter_var.get()
+        unused = set(self._unused_rels)
+        if mode == _SOUND_OUT and self._unused_can():
+            return unused.__contains__
         if mode not in ("Changed", "Unchanged"):
             return None
         # PAD-494: a slot with files for other music modes is a change too
-        touched = set(self._assign) | self._changed | set(self._modes) | set(self._turns)
+        touched = set(self._assign) | self._changed | set(self._modes) | set(self._turns) | unused
         want = mode == "Changed"
         return lambda rel: (rel in touched) == want
 
@@ -2189,6 +2206,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             rep_disp, tag = _NOT_ON_CARD_MARK, "stray"
         elif is_changed:
             rep_disp, tag = self._changed_on_disk_cell(rel), "ondisk"
+        elif self._unused_applies(rel):
+            rep_disp, tag = _SOUND_OUT_CELL, "out"
         else:
             rep_disp, tag = self._juke_cell(rel) or "Choose…", ""
         row = {"k": rel, "len": s.duration_str(), "fmt": s.format_summary(),
@@ -2449,6 +2468,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         (``mem``: None where it does not apply). An owner found out only at Write time that his
         songs at random did not fit, and asked what the limit was; it applies where a build puts
         sounds into sound banks: a Spike 2 project with music modes' files or files in turn."""
+        self._unused_show()
         self._mem_gen += 1
         gen = self._mem_gen
         offer = self._sm_offer
@@ -2472,11 +2492,12 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             and rel not in cut_rels}
         juke = [str(g.get("audio") or "") for g in self._juke]
         uses = dict(self._uses) if isinstance(self._uses, dict) else None
+        freed = self._unused_freed()[1]
 
         def _work():
             try:
                 got = _memory_estimate(project, slots, modes, mturns, turns, assign, juke,
-                                       uses=uses, cut=cut, cut_rels=cut_rels)
+                                       uses=uses, cut=cut, cut_rels=cut_rels, freed=freed)
             except Exception:                           # noqa: BLE001 - the chip is left off
                 got = None
             self._post(self._memory_show, gen, got)
@@ -4517,6 +4538,85 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._memory_soon()
         return True
 
+    # PAD-2685: stock sounds left out of the game
+    @property
+    def _unused_rels(self):
+        return self._unused_list
+
+    @_unused_rels.setter
+    def _unused_rels(self, rels):               # (thousands of them, asked for by row: kept as a set too)
+        self._unused_list, self._unused_set = list(rels), frozenset(rels)
+
+    def _unused_can(self, folder=None):
+        """Can this maker's build leave a stock sound out of the game?"""
+        try:
+            return bool(self.mfr.audio_unused(folder or self._scan_dir or None))
+        except Exception:                               # noqa: BLE001 - no such thing on this maker
+            return False
+
+    def _unused_applies(self, rel):
+        """Is *rel* left out: marked, with nothing of the project's own to play in its place?"""
+        return (rel in self._unused_set and not self._assign.get(rel) and rel not in self._changed
+                and not self._modes.get(rel) and not self._turns.get(rel))
+
+    def _unused_markable(self, rels):
+        if not self._unused_can():
+            return []
+        can = self.mfr.audio_unused_info(())[1]
+        return [r for r in rels if r in self._by_rel and can(r)]
+
+    def _unused_menu(self, rel, sel=()):
+        """The right-click tick that leaves *rel* (or the selection) out of the game."""
+        rels = self._unused_markable(list(sel) or [rel])
+        if not rels:
+            return None
+        return {"label": "Leave out of the game", "action": "leave_out",
+                "checked": self._unused_set.issuperset(rels)}
+
+    def _toggle_unused(self, rels):
+        """Tick or untick "Leave out of the game" for *rels*: all of them the same way, off only
+        when every one is ticked."""
+        rels = self._unused_markable(rels)
+        if not rels:
+            return False
+        have, mine = set(self._unused_rels), set(rels)
+        if mine <= have:
+            self._unused_rels = [r for r in self._unused_rels if r not in mine]
+        else:
+            self._unused_rels += [r for r in rels if r not in have]
+        self._save_staged_changes()
+        self._refresh_list()
+        return True
+
+    def _unused_freed(self):
+        """``(sounds, bytes)`` the sounds left out free on the card."""
+        if not self._unused_rels or not self._unused_can():
+            return 0, 0
+        slots = []
+        for rel in self._unused_rels:
+            s = self._by_rel.get(rel)
+            if s is None or not self._unused_applies(rel):
+                continue
+            info = s.info or _header_info(s.abs_path)
+            slots.append((rel, float(info.duration or 0) if info else 0.0,
+                          int(info.channels or 1) if info else 1))
+        return len(slots), self.mfr.audio_unused_info(slots)[0]
+
+    def _unused_show(self):
+        """The chip that says how many sounds are left out and what that frees."""
+        n, freed = self._unused_freed()
+        if not n:
+            self.set(left_out=None)
+            return
+        lines = ["The game plays nothing where it asks for %s." % ("this sound" if n == 1 else "these sounds"),
+                 "Your own sounds can use the freed space."]
+        other = len(self._unused_rels) - n
+        if other:
+            lines.append("%d more %s a file of yours, which plays instead." % (other, "has" if other == 1 else "have"))
+        self.set(left_out={"text": "%s sound%s left out · frees %s MB" % (
+            format(n, ","), "" if n == 1 else "s",
+            format(round(freed / 1e6), ",") if freed >= 9.5e6 else "%.1f" % (freed / 1e6)), "lines": lines})
+
     def _toggle_keep_whole(self, rel):
         if rel in self._keep_whole:
             self._keep_whole.remove(rel)
@@ -4931,8 +5031,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             if tm:
                 items[2:2] = tm + [{"sep": True}]
             cm = self._cut_menu(rel)
-            if cm:
-                items += [{"sep": True}, cm]
+            um = self._unused_menu(rel, sel)
+            if cm or um:
+                items += [{"sep": True}] + [m for m in (cm, um) if m]
             return items
         from ...core import name_memory as _nmem
         items = [{"label": "Play original", "action": "play_orig",
@@ -4998,6 +5099,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if cm:
             items += [] if items[-1].get("action") == "keep_whole" else [{"sep": True}]
             items.append(cm)
+        um = self._unused_menu(rel)
+        if um:
+            items += [] if items[-1].get("action") in ("keep_whole", "cut_one") else [{"sep": True}]
+            items.append(um)
         items += [{"sep": True},
                   {"label": "Open in default app", "action": "open_orig",
                    "icon": "file"}]
@@ -5024,6 +5129,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             # PAD-1741: the whole selection when the click was inside it
             sel = [r for r in (sel or []) if r in self._by_rel]
             return self._toggle_cut(sel if rel in sel and len(sel) >= 2 else [rel], rel)
+        if action == "leave_out":                   # PAD-2685
+            sel = [r for r in (sel or []) if r in self._by_rel]
+            return self._toggle_unused(sel if rel in sel and len(sel) >= 2 else [rel])
         if action.startswith("settype_"):
             # PAD-1784: the whole selection when the click was inside it
             sel = [r for r in (sel or []) if r in self._by_rel]

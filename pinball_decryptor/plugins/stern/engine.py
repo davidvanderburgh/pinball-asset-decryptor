@@ -3119,7 +3119,33 @@ class _SoundRun:
     def _left(self):
         return {rel: p for rel, p in self.sounds.items() if rel not in self._done}
 
+    def _emptied(self):
+        """PAD-2685: a card a project took sounds out of still lists them, over other sounds'
+        audio: each extracts as silence of its own length."""
+        from .spike2.emulator import emitted_total
+        gone = _emptied_records(self.gr_path, self.img_path, self.params, self.log)
+        n = 0
+        for rel, p in self.sounds.items():
+            if p["idx"] not in gone or self.cancel():
+                continue
+            ch = 2 if p.get("chan", 1) == 2 else 1
+            os.makedirs(_lp(os.path.dirname(self._path(rel))), exist_ok=True)
+            with wave.open(_lp(self._path(rel)), "wb") as w:
+                w.setnchannels(ch)
+                w.setsampwidth(2)
+                w.setframerate(44100)
+                w.writeframes(bytes(2 * ch * emitted_total(p)))
+            self.landed(rel, final=True)
+            n += 1
+        if n:
+            self.log("%d sound(s) on this card were left out of the game when it was built, so their "
+                     "audio is not on it: each extracts as silence." % n, "info")
+
     def start(self):
+        try:
+            self._emptied()
+        except Exception as e:                              # noqa: BLE001
+            self.log("Couldn't check for sounds an earlier build took out (%s)." % e, "info")
         if self.keep:
             target, args = self._kept_first, ()
         else:
@@ -10163,8 +10189,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-1467: nothing staged but the Wi-Fi menu wording.  Such a Write changes six lines of the game program and
     # must leave everything else on the card as it is: a card someone else built with PAD (a shared mod image)
     # keeps the operator-menu rows its own modes use (the end-to-end build on a Heisei card took them off).
+    # PAD-2685: the stock sounds left out of the game
+    # parity: Spike 3 has no 2 GB ceiling to make room under (_unused_marks says so)
+    _unused = _unused_marks(assets_dir, _is_spike3(disk_f), dest_is_device, audio_edits, log)
     wifi_menu_only = bool(
         wifi_menu
+        and not _unused
         and not audio_edits and not music_edits and not video_edits
         and not image_edits and not texture_edits and not radimg_edits
         and not text_edits and not color_edits and not layout_edits
@@ -10179,7 +10209,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and not (not _is_spike3(disk_f)
                  and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))
         and not _start_menu_due(assets_dir))
-    if (not audio_edits and not music_edits and not video_edits
+    if (not _unused and not audio_edits and not music_edits and not video_edits
             and not image_edits and not texture_edits and not radimg_edits
             and not text_edits and not color_edits and not layout_edits
             and not tree_edits
@@ -10445,7 +10475,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _acl_bank = []          # PAD-1797: the attract items' sounds for sound banks of their own
         sound_modes_cfg = ""
         _askip = ()                      # the sounds the encode skipped (its codec)
-        if audio_edits or music_edits or mode_sound or mode_own or sound_modes:
+        _drop_layout = None              # PAD-2685: image.bin as it was laid out without them
+        if audio_edits or music_edits or mode_sound or mode_own or sound_modes or _unused:
             phase(1)  # Re-encode audio (Direct-SD phase index; no-op for file Write)
             if cancel():                # before the sound bank is read (PAD-489)
                 return None, None, None, None, None
@@ -10496,12 +10527,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         "the sounds in turn are not put on this card (its sounds "
                         "can't be re-encoded).", "warning")
                     sound_modes = None
+                if _unused:
+                    log("Sounds to leave out: all %d stay in the game (its sounds can't be "
+                        "re-encoded)." % len(_unused), "warning")
                 audio_edits = {}
                 music_edits = []
                 mode_sound = None
                 mode_own = []
             else:
-                if audio_edits or mode_sound or mode_own or sound_modes:
+                if audio_edits or mode_sound or mode_own or sound_modes or _unused:
                     # Re-encode every edited cat-0 sound to its body bytes — fans
                     # across worker processes (each boots its own emulator), with
                     # a single-process fallback.  Params come from the
@@ -10824,6 +10858,46 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # good and a bank only while it plays (a dozen 5-minute songs under a flipper
                     # code set's clips grew image.bin 180 MB and left a music mode's song no room)
                     _acl_bank = _aclip_bank_entries(sound_modes, sound_mode_used, grows)
+                    # PAD-2685: the sounds marked not used leave image.bin here: every sound a
+                    # mode plays or rides is settled, and nothing is sized, planned or staged
+                    # yet, so the room they leave counts like any other
+                    _silence, _sil_scaffold = {}, {}
+                    if _unused:
+                        t0 = time.monotonic()
+                        if progress:
+                            progress(12, 100, "Taking the sounds marked not used out...")
+                        if not desc_sites:
+                            desc_sites = _card_descriptor_sites(
+                                gr_path, img_path, log, card_key=_sites_key)
+                        grow_work = grow_work or _work_dir(
+                            label, base="spike2_grow_")
+                        _uns = _drop_unused(
+                            gr_path, img_path, params, desc_sites, _unused,
+                            set(audio_edits) | set(grows),
+                            _unused_conflicts(
+                                gr_path, img_path, params, desc_sites, assets_dir,
+                                mode_list, code_list,
+                                list(mode_own_used or ())
+                                + ([mode_sound_used] if mode_sound_used else []),
+                                sound_mode_used, _left, log),
+                            os.path.join(grow_work, "unused"), log)
+                        if _uns is not None:
+                            (img_path, params, _drop_layout, _silence, _sil_scaffold,
+                             _sil_wavs) = _uns
+                            if _drop_layout is not None:
+                                _sites_key = None       # its play tables moved
+                                desc_sites = _card_descriptor_sites(gr_path, img_path, log)
+                            # (the silence is a forced grow, level as it is: as _carried)
+                            from .spike2.emulator import emitted_length as _eml
+                            for _i, _w in sorted(_sil_wavs.items()):
+                                audio_edits[_i] = _carried[_i] = _w
+                                slot_gains[_i] = 0.0
+                                grows[_i] = (_eml(int(next(
+                                    p["length"] for p in params if p["idx"] == _i))),
+                                    _wav_frames_44k(_w))
+                        _stage_done(log, "taking the sounds marked not used out", t0)
+                        if cancel():
+                            return None, None, None, None, None
                     if _sm_grows and desc_sites:
                         # (PAD-641: not the flipper buttons' sounds in attract,
                         # which the runtime swaps in at the record lookup only;
@@ -11013,7 +11087,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # taken the hit path and booted.
                     grown_cache = grown_key = grown_hit = None
                     if (grows and assets_dir and sound_ok is not False
-                            and _family and bank_plan is None
+                            and _family and bank_plan is None and not _silence
                             and not _pathA_enabled()
                             and os.environ.get(
                                 "PAD_STERN_SKIP_MASTERDIR_FIX") != "1"
@@ -11045,8 +11119,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             label, base="spike2_grow_")
                         img_path, grow_places = _stage_grown_image(
                             gr_path, img_path, grow_work,
-                            {p["idx"]: p for p in params}, grows, log)
-                        for idx in sorted(grows):
+                            {p["idx"]: p for p in params}, grows, log,
+                            **({"scaffold": _sil_scaffold} if _sil_scaffold else {}))
+                        for idx in sorted(set(grows) - set(_silence)):
                             room, want = grows[idx]
                             log("idx %d: the replacement runs %.2f s where the "
                                 "original ran %.2f s; %s." % (
@@ -11107,7 +11182,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 gr_path, img_path, params, desc_sites, log,
                                 templates=_mode_bed_templates(
                                     gr_path, img_path, mode_own_used, log),
-                                keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used))
+                                keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
+                                **({"silence": _silence} if _silence else {}))
                             _mode_swap_keys(mode_own_used, params, log)
                             if cancel():
                                 return None, None, None, None, None
@@ -11131,7 +11207,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                          "play tables at the longer sounds...")
                             _repoint_descriptors(gr_path, img_path, params,
                                                  desc_sites, log,
-                                                 keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used))
+                                                 keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
+                                                 **({"silence": _silence} if _silence else {}))
                             if cancel():
                                 return None, None, None, None, None
                             # The derive above walked the firmware's whole
@@ -11193,9 +11270,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                    if sound_ok is not False
                                    and (_chain_edits or bank_plan is not None)
                                    else None)
-                    if _ungrown and grow_places is None:
+                    if (_ungrown or _drop_layout is not None) and grow_places is None:
                         # PAD-855: image.bin was cut back to its own records, so
                         # it goes on whole even with nothing appended to it
+                        # (PAD-2685: and so does one sounds were taken out of)
                         grow_work = grow_work or _work_dir(
                             label, base="spike2_grow_")
                         _st = os.path.join(grow_work, "image.bin")
@@ -11267,6 +11345,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             templates=_mode_bed_templates(gr_path, img_path,
                                                           mode_own_used, log),
                             keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
+                            **({"silence": _silence} if _silence else {}),
                             **({"bank_beds": bank_beds} if bank_beds else {}))
                         _mode_swap_keys(mode_own_used, params, log)
                         # The re-point may move a key inside the region the
@@ -12659,7 +12738,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 and patched_gr is None and mode_plan is None
                 and not clip_files
                 and not stock_mode_edits and not n_score and not n_retired
-                and bank_plan is None and not n_lists):
+                and bank_plan is None and not n_lists and _drop_layout is None):
             if getattr(_SPIKE3_RUN, "on", False):
                 # PAD-2144: on a Spike 3 card the modes, the operator-menu rows and the themes' scene files are
                 # planned after this, by spike3_write, which says whether anything at all goes on
@@ -12735,7 +12814,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
                 _mode_sids(mode_own_used, sound_mode_used, bank_plan),
                 None if grow_places is not None else audio_inplace, grow_work, log,
-                reads=_greads)
+                reads=_greads, **({"already": _drop_layout} if _drop_layout is not None else {}))
             if _got is not None:
                 img_path, patched_gr = _got
                 if image_grow_job is None:
@@ -26812,7 +26891,7 @@ def _ungrow_dead_records(gr_path, img_path, params, sites, log, family=None):
     return carried
 
 
-def _stage_grown_image(gr_path, img_path, grow_work, byidx, grows, log):
+def _stage_grown_image(gr_path, img_path, grow_work, byidx, grows, log, scaffold=None):
     """Build the sound bank a longer replacement needs, and return
     ``(staged_path, placements)``.
 
@@ -26837,7 +26916,9 @@ def _stage_grown_image(gr_path, img_path, grow_work, byidx, grows, log):
     The appended body starts as the stock sound's own bytes, repeated to fill
     the new length.  It is a scaffold the encoder overwrites, but it has to be
     real card audio rather than zeros: the codec is driven over these bytes to
-    recover the keystream, and a degenerate body gives a degenerate one.
+    recover the keystream, and a degenerate body gives a degenerate one.  *scaffold*
+    ``{idx: (offset, bytes)}`` is where that audio is read instead for a sound whose own body
+    is no longer in the file (PAD-2685).
 
     The extracted image is MOVED rather than copied — both directories are in
     the same temp filesystem, so it costs nothing — and the caller owns the
@@ -26874,8 +26955,9 @@ def _stage_grown_image(gr_path, img_path, grow_work, byidx, grows, log):
         for pl in places:
             p = byidx[pl.idx]
             step = 4 if p.get("chan") == 2 else 2
-            f.seek(p["body_off"])
-            stock_bodies[pl.idx] = f.read(step * int(p["length"])) or b"\x00"
+            at, n = (scaffold or {}).get(pl.idx) or (p["body_off"], step * int(p["length"]))
+            f.seek(at)
+            stock_bodies[pl.idx] = f.read(n) or b"\x00"
         for off, data in writes.items():
             f.seek(off)
             f.write(data)
@@ -28859,8 +28941,216 @@ def _dead_keys(gr_path, img_path, params, plan, cands, keep, mode, log):
     return out
 
 
+def _emptied_records(gr_path, img_path, params, log):
+    """PAD-2685: the records of a card whose audio an earlier build took out: their bodies lie
+    over other sounds' (:func:`.unused_sounds.overlaid`) and no play table names them.  A stock
+    card has none, and is told by its table alone."""
+    from . import unused_sounds as US
+    over = US.overlaid(params)
+    if not over:
+        return set()
+    sites = _card_descriptor_sites(gr_path, img_path, log)
+    mask = _desc_key_mask(params, sites)
+    named = {_play_key(s.payload, s.sid, mask) for s in sites}
+    if not named:
+        return set()
+    return {int(p["idx"]) for p in params
+            if p["idx"] in over and p.get("shadows") is None
+            and bytes(p.get("findkey") or b"") not in named}
+
+
+def _unused_marks(assets_dir, spike3, dest_is_device, audio_edits, log):
+    """PAD-2685: ``{record: rel}`` of the stock sounds the project marks not used
+    (:func:`.unused_sounds.marked`) that this build can take out: none on a Spike 3 card or in
+    a write straight to an SD card, which says so."""
+    from . import unused_sounds as US
+    try:
+        marks = US.marked(assets_dir)
+    except Exception as e:                                  # noqa: BLE001
+        log("The sounds to leave out could not be read (%s); they stay in the game." % e,
+            "warning")
+        return {}
+    if not marks:
+        return {}
+    if spike3:      # parity: Spike 3 sounds are plain PCM behind 64-bit offsets: no 2 GB ceiling to make room under
+        log("Sounds to leave out: all %d stay in the game. A Spike 3 game has no limit "
+            "on its sound file, so there is no room to make." % len(marks),
+            "warning")
+        return {}
+    ok, why = _audio_grow_gate(dest_is_device)
+    if not ok:
+        log("Sounds to leave out: all %d stay in the game: %s." % (len(marks), why),
+            "warning")
+        return {}
+    left = sorted(i for i in marks if i in audio_edits)
+    if len(left) == len(marks):
+        log("Sounds to leave out: all %d have a replacement, which plays." % len(left), "info")
+        return {}
+    log("Found %d stock sound(s) to leave out: their audio comes out of the game, and it "
+        "plays nothing where it asks for one." % (len(marks) - len(left)), "info")
+    return marks
+
+
+def _unused_conflicts(gr_path, img_path, params, sites, assets_dir, mode_list, code_list,
+                      mode_used, sm_used, left, log):
+    """PAD-2685: ``{record: who}`` of the stock sounds the project's modes play or swap by:
+    the carriers and slots this build's own sounds ride (*mode_used*, *sm_used*, *left*), and
+    the requests and sound ids the modes ask for by number (:func:`.unused_sounds.modes_ask`)."""
+    from . import code_modes as CM, mode_write as MW, sound_modes as SMo, unused_sounds as US
+    out = {}
+
+    def add(i, who):
+        if isinstance(i, int) and not isinstance(i, bool):
+            out.setdefault(int(i), who)
+
+    mask = _desc_key_mask(params, sites)
+    by_key = {bytes(p["findkey"]): int(p["idx"]) for p in params if p.get("findkey")}
+    by_sid = {}
+    for s in sites:
+        i = by_key.get(_play_key(s.payload, s.sid, mask))
+        if i is not None:
+            by_sid.setdefault(int(s.sid), set()).add(i)
+    asked = US.modes_ask(
+        assets_dir, mode_list or (), code_list or (),
+        CM.profile_for(assets_dir, code_list) if code_list and not mode_list else None)
+    if asked.requests:
+        with open(_lp(gr_path), "rb") as f:
+            elf = f.read()
+        with open(_lp(img_path), "rb") as f:
+            head = f.read(0x200)
+        at = MW.request_table(elf, head)
+        for req, who in sorted(asked.requests.items()):
+            for sid in MW.request_sids(elf, head, req, at=at):
+                for i in by_sid.get(int(sid), ()):
+                    add(i, who[0])
+    for sid, who in sorted(asked.sids.items()):
+        for i in by_sid.get(int(sid), ()):
+            add(i, who[0])
+    if asked.unread:
+        log("Sounds to leave out: %s pick%s a sound while running, so this build cannot "
+            "check for one that is marked. A marked sound a mode asks for is silent." % (
+                ", ".join(asked.unread), "s" if len(asked.unread) == 1 else ""), "warning")
+    for u in mode_used:
+        who = u.get("name") or u.get("slug") or "a mode"
+        for i in [u.get("idx"), u.get("carrier_idx")] + list(u.get("idxs") or ()):
+            add(i, who)
+        for i in by_sid.get(u.get("sid"), ()):
+            add(i, who)
+    for u in sm_used:
+        who = SMo.who(u["mode"])
+        add(u.get("host"), who)
+        if not u.get("vbank"):
+            add(u.get("slot"), who)
+            add(u.get("level_ref"), who)
+    for i in left or ():
+        add(i, "a mode's sound bank")
+    return out
+
+
+def _drop_unused(gr_path, img_path, params, sites, marks, replaced, used, work, log):
+    """PAD-2685: take the stock sounds *marks* ``{record: rel}`` out of the build's *img_path*
+    before anything of the build's own goes in, and make what will play in their place.
+
+    Returns ``(image.bin, params, layout, silence, scaffold, wavs)`` or ``None`` with
+    everything as it was: the file without their audio (a new one in *work*; the very same one
+    and a ``None`` layout when no body could come out), its table, the layout for the build's
+    own last compaction (:func:`.image_compact.compact`'s *already*), ``{record: {stock key:
+    stock length}}`` for the re-point, where the silent records' scaffold is read, and the
+    silent files.  Only the silent record plays for a marked sound, so its stock length and
+    level do not matter; there is one a channel count, since a play table made for a stereo
+    sound is only known to play stereo ones."""
+    from . import image_compact as IC, unused_sounds as US
+    from .spike2.emulator import frame_bytes
+    grown, why = _grown_source_gate(params)
+    if not grown:
+        log("Sounds to leave out: all %d stay in the game: %s." % (len(marks), why), "warning")
+        return None
+    ok, why = _audio_grow_gate(False, gr_path)
+    if not ok:
+        log("Sounds to leave out: all %d stay in the game: %s." % (len(marks), why), "warning")
+        return None
+    mask = _desc_key_mask(params, sites)
+    plan = US.plan(params, sites, mask, marks, replaced=replaced, used=used,
+                   wide=_wide_descriptors_once(gr_path, img_path, params, mask))
+    by = {int(p["idx"]): p for p in params}
+    reasons = {}
+    for i, w in plan.kept.items():
+        reasons.setdefault(w, []).append(i)
+    for w, idxs in sorted(reasons.items()):
+        names = ", ".join(os.path.basename(marks[i]) for i in idxs[:12])
+        log("Kept in the game, not left out, because %s: %s%s." % (
+            w, names, " and %d more" % (len(idxs) - 12) if len(idxs) > 12 else ""),
+            "info" if w == US.REPLACED else "warning")
+    if not plan.drop and not plan.silent:
+        return None
+    donors = {}
+    for ch, i in sorted(plan.donors.items()):
+        # (one whose codec this app encodes: _grows_reencodable logs and drops the rest)
+        same = sorted((j for j in plan.silent if int(by[j].get("chan") or 1) == ch),
+                      key=lambda j: (int(by[j]["length"]), j))
+        for j in same[:8]:
+            if _grows_reencodable(gr_path, img_path, {j: (0, 1)}, by, lambda *_a: None):
+                donors[ch] = j
+                break
+    lost = [i for i in plan.silent if int(by[i].get("chan") or 1) not in donors]
+    if lost:
+        log("Sounds to leave out: %d stay in the game, since no silence can be made that "
+            "plays in their place." % len(lost), "warning")
+    drop = [i for i in plan.drop if i not in set(lost)]
+    silent = [i for i in plan.silent if i not in set(lost)]
+    if not drop and not silent:
+        return None
+    os.makedirs(_lp(work), exist_ok=True)
+    layout, rows = None, []
+    if drop:
+        dst = os.path.join(work, "image.bin")
+        before = os.path.getsize(_lp(img_path))
+        try:
+            layout, _fw = IC.compact(
+                gr_path, img_path, dst, set(drop), log, rows_out=rows,
+                known=(IC.known_rows(params), _load_consumed(gr_path, img_path)))
+        except IC.CompactError as e:
+            # (a card an earlier build already took sounds out of lies over itself)
+            log("Sounds to leave out: all %d stay in the game: their audio could not be "
+                "taken out of image.bin (%s). A card this app has not built before, such as "
+                "the stock card, can be used instead." % (len(drop), e), "warning")
+            return None
+        moved = {int(q["idx"]): q for q in rows}
+        params = [dict(p, **{k: moved[int(p["idx"])][k] for k in IC.MOVES if k in p})
+                  for p in params]
+        img_path = dst
+        log("image.bin without the audio of %d sound(s) left out: %.0f MB rather than "
+            "%.0f MB, so %.0f MB more is free for new sounds." % (
+                len(layout.gone), layout.size / 1e6, before / 1e6, layout.saved / 1e6), "success")
+        if len(drop) > len(layout.gone):
+            log("%d more marked sound(s) share their audio with another sound, so it stays; "
+                "they play nothing." % (len(drop) - len(layout.gone)), "info")
+    now = {int(p["idx"]): p for p in params}
+    out_of = set(layout.gone) if layout is not None else set()
+    silence, scaffold, wavs = {}, {}, {}
+    n = int(44100 * US.SILENCE_SECONDS)
+    for ch, i in sorted(donors.items()):
+        silence[i] = {bytes(by[j]["findkey"]): int(by[j]["length"]) for j in silent
+                      if int(by[j].get("chan") or 1) == ch}
+        wavs[i] = os.path.join(work, "silence%d.wav" % ch)
+        with wave.open(_lp(wavs[i]), "wb") as w:
+            w.setnchannels(ch)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(bytes(2 * ch * n))
+        if i in out_of:
+            # real audio of the card's, from a sound that stays
+            live = sorted((p for j, p in now.items() if j not in out_of
+                           and int(p.get("chan") or 1) == ch and p.get("shadows") is None),
+                          key=lambda p: (int(p["length"]) < n + 4096, abs(int(p["length"]) - n)))
+            if live:
+                scaffold[i] = (int(live[0]["body_off"]),
+                               frame_bytes(live[0]) * int(live[0]["length"]))
+    return img_path, params, layout, silence, scaffold, wavs
+
+
 def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cands, keep,
-                         mode, inplace, work, log, reads=None):
+                         mode, inplace, work, log, reads=None, already=None):
     """PAD-880: take the bodies of the game's own records nothing plays any more out of
     the finished *img_path* (:mod:`.image_compact`).  Returns ``(image.bin, program)`` to put
     on the card whole, or ``None`` (the build as it was, with the reason logged).
@@ -28871,7 +29161,8 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
     (:func:`_build_derive_redirect_cave`), rebuilt for the windows' new offsets;
     *patched_gr* the program the input plays with.  *reads* are the offsets the derive of a
     grown bank read, when this build has them; the card's kept map stands in for a build that
-    patches in place."""
+    patches in place.  *already* is the layout the sounds marked not used left (PAD-2685,
+    :func:`_drop_unused`)."""
     from . import image_compact as IC, sidx
     try:
         dead = _dead_keys(gr_path, img_path, params, plan, cands, keep, mode, log)
@@ -28928,7 +29219,8 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
                                 # by its identity, which the rename below leaves)
                                 written=lambda p: sidx.digests_file(_lp(p)),
                                 known=(IC.known_rows(params), reads if reads is not None
-                                       else _load_consumed(gr_path, img_path)))
+                                       else _load_consumed(gr_path, img_path)),
+                                **({"already": already} if already is not None else {}))
     except Exception as e:                                  # noqa: BLE001
         log("image.bin keeps the replaced sounds' own records (%s); it is written as the "
             "build made it." % e, "warning")
@@ -28940,6 +29232,8 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
                     pass
         return None
     os.replace(_lp(dst), _lp(src))
+    if already is not None:
+        layout = layout._replace(gone=layout.gone - already.gone)
     log("image.bin: the game's own recordings of %d replaced sound(s), which nothing plays "
         "any more, came out of it: %.0f MB on the card rather than %.0f MB (%.0f MB less "
         "for the game to hold in memory). Every sound's codec parameters derive "
@@ -30416,7 +30710,7 @@ def _moved_wait_write(site, delta):
 
 
 def _plan_descriptor_repoint(params, sites, mask=None, family=None, keep=(),
-                             bank_beds=None):
+                             bank_beds=None, silence=None):
     """``({off: bytes}, {sid: ({key8}, duration)})`` -- the writes that
     re-point every descriptor naming a grown sound's stock record at its
     appended record and move its declared duration by the growth, and what
@@ -30436,6 +30730,10 @@ def _plan_descriptor_repoint(params, sites, mask=None, family=None, keep=(),
     modes' music beds in a sound bank of their own (PAD-595): the bed's
     descriptor keeps its STOCK key (the mode's swap hands the game the bank
     record's) and only its declared duration moves to the bank record's.
+
+    *silence* ``{grown record: {stock key: stock length}}`` are the sounds marked not used
+    (PAD-2685): every descriptor naming one of them names that grown record too, a short
+    silence, on the same terms.
 
     Raises when a grown sound's appended key has bits no descriptor can
     carry, or when no descriptor names its stock record: either would ship
@@ -30466,9 +30764,18 @@ def _plan_descriptor_repoint(params, sites, mask=None, family=None, keep=(),
             raise RuntimeError(
                 "sid %d: no descriptor of the game's play tables names this music "
                 "bed's record, so its sound bank copy could never be played." % sid)
+    naming = {}
+    for s in sites:
+        naming.setdefault(_play_key(s.payload, s.sid, mask), []).append(s)
+    rows = []
     for p in params:
         if not p.get("grown") or p["idx"] in keep:
             continue
+        rows.append(p)
+        rows += [dict(p, stock_findkey=k, stock_length=n)
+                 for k, n in sorted((silence or {}).get(p["idx"], {}).items())
+                 if k != bytes(p.get("stock_findkey") or b"")]
+    for p in rows:
         old, new = p.get("stock_findkey"), p.get("findkey")
         if not old or not new:
             raise RuntimeError(
@@ -30495,9 +30802,7 @@ def _plan_descriptor_repoint(params, sites, mask=None, family=None, keep=(),
                      else _duration_units(p["length"]))
                     - _duration_units(p["stock_length"]))
         hits = 0
-        for s in sites:
-            if _play_key(s.payload, s.sid, mask) != old:
-                continue
+        for s in naming.get(bytes(old), ()):
             if _play_key(new, s.sid, mask) != new:
                 raise RuntimeError(
                     "idx %d: the appended record's container key (%s) has "
@@ -30595,14 +30900,15 @@ def _music_template_writes(gr_path, staged, templates, expect, mask, log):
 
 
 def _repoint_descriptors(gr_path, staged, params, sites, log, templates=None, keep=(),
-                         bank_beds=None):
+                         bank_beds=None, silence=None):
     """Rewrite the play tables in the staged bank so every descriptor that
     named a grown sound's stock record names its appended record instead,
     then prove it through the game's own resolver on the file as written.
     *templates* ``{bed sid: carrier sid}`` also makes each of those a looping music
     descriptor (:func:`_music_template_writes`). *keep* are grown records left
     un-pointed, *bank_beds* the beds in a sound bank of the modes' own
-    (:func:`_plan_descriptor_repoint`). Returns the ``{off: bytes}`` written."""
+    (:func:`_plan_descriptor_repoint`), *silence* the sounds marked not used. Returns the
+    ``{off: bytes}`` written."""
     from .spike2 import sfx_names as SN
     from .spike2.emulator import Spike2Emu
     # durations that end where the audio does are the mode editor family's: the
@@ -30613,7 +30919,8 @@ def _repoint_descriptors(gr_path, staged, params, sites, log, templates=None, ke
     family = _mode_family_on()
     mask = _desc_key_mask(params, sites, log)
     writes, expect = _plan_descriptor_repoint(params, sites, mask, family=family, keep=keep,
-                                              bank_beds=bank_beds)
+                                              bank_beds=bank_beds,
+                                              **({"silence": silence} if silence else {}))
     t_writes, t_want = ({}, {})
     if templates:
         t_writes, t_want = _music_template_writes(gr_path, staged, templates, expect, mask, log)
@@ -30666,11 +30973,19 @@ def _repoint_descriptors(gr_path, staged, params, sites, log, templates=None, ke
     keep = {int(i) for i in keep or ()}
     # (PAD-593: one the incoming card already had grown, and this build left
     # alone, is not counted: its descriptors were not touched)
+    quiet = {bytes(p["findkey"]) for p in params if p["idx"] in (silence or {})}
+    n_quiet = sum(1 for keys, _dur in expect.values() if keys & quiet)
+    if silence:
+        log("Play tables: %d sound id(s) of the sounds left out play a short silence, "
+            "confirmed through the game's own resolver." % n_quiet, "info")
+        if n_quiet == len(expect):
+            return writes
     n_grown = sum(1 for p in params if p.get("grown") and p["idx"] not in keep
+                  and p["idx"] not in (silence or {})
                   and bytes(p.get("stock_findkey") or b"") != bytes(p.get("findkey") or b""))
     log("Play tables re-pointed: %d descriptor(s) now name the new copy "
         "of %d sound(s) (longer or shorter) and declare its length, confirmed through the "
-        "game's own resolver." % (len(expect), n_grown), "info")
+        "game's own resolver." % (len(expect) - n_quiet, n_grown), "info")
     if keep:
         log("Play tables: %d sound(s) of the modes' own are in the bank under keys of their own "
             "and no descriptor names them; each mode swaps its own in for its play (item 163)."

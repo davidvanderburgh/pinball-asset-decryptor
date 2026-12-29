@@ -763,10 +763,10 @@ picture and makes everything around it see-through.
 
 It also works on a clip, on the Video tab, when the game's own clip in that
 slot is see-through. Choose your clip as the replacement first, then press
-**Cut out…**. You see one frame, then PAD cuts them all. On the
-processor that takes about five seconds a frame. You can close the window while
-it works.
+**Cut out…**. You see one frame, then PAD cuts them all. You can
+close the window while it works.
 
+- On the processor, a clip takes about five seconds a frame.
 - It all happens on your computer, and nothing is uploaded.
 - The first use downloads the subject finder once (about 225 MB, a little more if you have never split a song or used another AI tool).
 - On Windows, a graphics card with 4 GB of memory or more does the work, whoever made it. That adds 25 MB to the download.

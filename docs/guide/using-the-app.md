@@ -858,10 +858,14 @@ when you use the lines, the song splitter (166 MB).
 
 **Time and privacy**
 
-A whole movie takes 10 to 20 minutes for the clips, and you can close the window while it
+A whole movie takes 1 to 5 minutes for the clips, and you can close the window while it
 works. The draft is kept with the project, so you can go on another day. HDR
 movies work too. Movies with copy protection, such as a disc you have not
 ripped, cannot be read.
+
+On an 8-core desktop processor (Ryzen 7 9800X3D) with the movie on a hard disk, a 6 GB
+MP4 took 1 minute and a 75 GB 4K MKV 3 minutes 35 seconds. A slower computer takes
+longer. A few 4K movies have to be played through whole: one of 42 GB took 22 minutes.
 
 It all happens on your computer, on the processor, and nothing is uploaded. It
 uses the same picture model as **Search by content**, which downloads once, and

@@ -17,7 +17,7 @@ import re
 import subprocess
 import threading
 
-from . import clip_cut, film_picture, payloads, picture_search, thumb_cache, video
+from . import clip_cut, film_keys, film_picture, payloads, picture_search, thumb_cache, video
 
 FORMAT = 4                      # of the kept film numbers: a change of what is read or kept makes them again
 READERS = 4                     # the film is read in this many places at once
@@ -195,18 +195,34 @@ def _look_chain(size, box, hdr, thin):
 _PTS = re.compile(rb"pts_time:\s*(-?[\d.]+)")
 
 
-def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop):
-    """Read the pictures of one part of the film and hand each to *put(time, picture)*."""
+def _origin(ffmpeg, path):
+    """The time the file gives its first moment: ffmpeg counts from there, the film's index does not."""
+    r = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-i", path], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=video._CREATE_FLAGS)
+    got = re.search(rb"Duration:[^\n]*?start:\s*(-?[\d.]+)", r.stderr)
+    return float(got.group(1)) if got else 0.0
+
+
+def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None, origin=0.0):
+    """Read the pictures of one part of the film and hand each to *put(time, picture)*.  With *index* (the film's
+    :class:`film_keys.Keys`) only its key frames come off the disk, or without *keys* all of it in large pieces; raises
+    :class:`film_keys.BadIndex` when that did not go through."""
     import numpy as np
     side = picture_search.SIZE
     size = side * side * 3
     args = [ffmpeg, "-hide_banner", "-nostats", "-v", "info", "-nostdin", "-threads", "0"]
     # the loop filter only smooths what is about to be made many times smaller
     args += ["-skip_loop_filter", "all", "-skip_frame", "nokey" if keys else "noref"]
-    args += ["-ss", "%.3f" % start, "-t", "%.3f" % seconds, "-i", path, "-map", "0:V:0", "-an", "-sn", "-dn",
+    if index is None:
+        args += ["-ss", "%.3f" % start, "-t", "%.3f" % seconds, "-i", path]
+    else:
+        args += ["-copyts", "-f", "matroska", "-i", "-"]
+        chain = "select='gte(t,%.3f)*lt(t,%.3f)'," % (start + origin, start + seconds + origin) + chain
+    args += ["-map", "0:V:0", "-an", "-sn", "-dn",
              "-vf", chain, "-vsync", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     # no more urgent than the model's helper: ahead of it, four readers leave the model waiting for the processor
-    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL if index is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             creationflags=video._CREATE_FLAGS | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
     when = queue.Queue()
 
@@ -219,21 +235,53 @@ def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop):
         when.put(None)
     ear = threading.Thread(target=_listen, daemon=True, name="pad-film-times")
     ear.start()
+    fed = []                                                    # what became of the feeding: True, or why it failed
+
+    def _feed():
+        try:
+            try:
+                (index.feed if keys else index.stretch)(proc.stdin, start + origin, start + seconds + origin,
+                                                        lambda: stop() or proc.poll() is not None)
+            finally:
+                proc.stdin.close()
+            fed.append(True)
+        except Exception as e:                                  # noqa: BLE001 - told below
+            fed.append(e)
+    hand = threading.Thread(target=_feed, daemon=True, name="pad-film-feed")
+    if index is not None:
+        hand.start()
+    whole = False
     try:
         while not stop():
             data = proc.stdout.read(size)
             if len(data) < size:
+                whole = True
                 break
             at = when.get(timeout=60)
             if at is None:
                 break
+            if index is not None:
+                # counted from the start ffmpeg would have been told, to the last digit: half a millisecond decides
+                # between two stretches that are equally like a clip, and a film's draft is the same either way
+                at = round(at - origin - round(start, 3), 6)
             put(start + max(0.0, at), np.frombuffer(data, np.uint8).reshape(side, side, 3))
+        if index is not None and whole:
+            hand.join(10)
+            try:
+                code = proc.wait(10)
+            except subprocess.TimeoutExpired:
+                code = "none"
+            if fed != [True] or code != 0:
+                raise film_keys.BadIndex("ffmpeg said %s, the feeding %r" % (code, fed))
     except queue.Empty:
-        pass
+        if index is not None:
+            raise film_keys.BadIndex("no time for a picture") from None
     finally:
         if proc.poll() is None:
             proc.kill()
         proc.wait()
+        if index is not None:
+            hand.join(10)                                       # ffmpeg is gone, so its pipe takes no more
         ear.join(5)
         proc.stdout.close()
         proc.stderr.close()
@@ -402,7 +450,7 @@ def _sample(path, eyes, stop, progress, opened):
     seen = []
     lock = threading.Lock()
 
-    def read(keys):
+    def read(keys, index=None, origin=0.0):
         del seen[:]
         parts = READERS if seconds > 120 else 1
         each = seconds / parts
@@ -420,7 +468,7 @@ def _sample(path, eyes, stop, progress, opened):
                 progress(sum(far) / parts * 0.98)
             try:
                 _read_part(ffmpeg, path, i * each, each, _look_chain(size, box, hdr, DENSE if keys else STEP - 0.05),
-                           keys, put, stop)
+                           keys, put, lambda: stop() or bool(failed), index, origin)
             except Exception as e:                              # noqa: BLE001
                 failed.append(e)
         threads = [threading.Thread(target=one, args=(i,), daemon=True, name="pad-film-part") for i in range(parts)]
@@ -430,8 +478,23 @@ def _sample(path, eyes, stop, progress, opened):
             t.join()
         if failed:
             raise failed[0]
-    read(True)
-    if not stop() and len(seen) < seconds / SPARSE:
+    index = film_keys.load(path, seconds)
+    origin = _origin(ffmpeg, path) if index is not None else 0.0
+
+    def fast(keys):
+        """Read by the film's index; False when that does not go through."""
+        try:
+            read(keys, index, origin)
+        except film_keys.BadIndex:
+            return False
+        return True
+
+    def few():
+        return not stop() and len(seen) < seconds / SPARSE
+    if index is None or index.count(DENSE) >= seconds / SPARSE and not fast(True):
+        read(True)
+        index = None
+    if few() and (index is None or not fast(False)) and not stop():
         read(False)
     if not seen and not stop():
         raise DraftError("No pictures could be read from this movie.")

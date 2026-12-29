@@ -1990,6 +1990,9 @@ HELP_CONTENT = {
             "the flippers too. They are off by default. Tick them, build and install the update, and turn on remote "
             "access. Open the coin door before you press. If the game can't tell whether its door is open, the app "
             "asks you first.",
+            "- **The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is "
+            "asked and lights when the machine takes the press. A red outline means the press was refused. You can "
+            "click the drawn buttons too.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
@@ -4174,6 +4177,8 @@ HELP_CONTENT = {
             "- **Triggers and bumpers** are the flippers, **A** launches the ball, **X** is the Action button.\n"
             "- **Start** starts a game and **Back** inserts a coin.\n"
             "- The **D-pad** hits the slingshots and a pop bumper, and drains the ball.\n"
+            "- The card draws the controller and lights each button you press. Click a button on the drawing to change "
+            "what it does.\n"
             "- **Change buttons…** lets every button do something else, from any shot this game has.\n"
             "- **Rumble** shakes the controller when a coil fires and while the shaker motor runs. On Windows only "
             "Xbox controllers, and ones that act as one, can rumble."]),

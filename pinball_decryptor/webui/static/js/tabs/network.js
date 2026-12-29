@@ -7,6 +7,7 @@ import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
+import { CabinetArt } from "../core/press_art.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
@@ -625,13 +626,18 @@ function WifiStartup({ n }) {
 // PAD-1467: what the machine's own screen shows, over remote access (core/machine_screen.py): one picture, or a
 // live view the page server plays as a changing picture (/screen).  David: "the remote screenshot feature is
 // actually really useful" and "a 'screen share' live feed ... would be killer".
-// the four service buttons and what is in their way
+// the buttons, plain and on the drawn cabinet, and what is in their way
 function ServiceButtons({ n }) {
-  return html`<div class="row net-btn-row">
+  const off = n.running || !n.address;
+  return html`<div class="pa-remote">
+    <${CabinetArt} key=${n.address} buttons=${n.buttons_labels || []} press=${n.buttons_press} off=${off} busy=${n.buttons_busy}
+      onPress=${(key) => call("network.press_button", key)} />
+    <div class="pa-remote-side"><div class="row wrap net-btn-row">
       ${(n.buttons_labels || []).map(([key, label]) => html`<${Button} key=${key}
-        disabled=${n.running || !n.address || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
+        disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
     </div>
-    <${ButtonsNeed} n=${n} off=${n.running || !n.address} />`;
+    <${ButtonsNeed} n=${n} off=${off} /></div>
+  </div>`;
 }
 
 // PAD-2513: a Chicago Gaming machine has the buttons but no screen view

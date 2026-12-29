@@ -9,6 +9,7 @@ import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState,
 import { call, setField, holdUnsent, dropUnsent } from "./rpc.js";
 import { byHand, rowSlider } from "./rowslide.js";
 import { arrivals, shiftOf } from "./arrivals.js";
+import { freshSeq, MARK_MS, scrollFor, scrollWay, whenLanded } from "./undomark.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
@@ -693,11 +694,12 @@ window.addEventListener("drop", async (e) => {
 // the row is swept once its replacement is set.
 // waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
 // the top of the view stays where it is when others come in above it.
+// mark: {seq, keys} of the last Undo or Redo (undomark.js): the first of those rows is scrolled into view and all of them flash.
 // marked: each row carries its key (data-rk).  flown: the keys of rows that leave the list by their own flight (rowflight.js).
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize, keepOthers,
-                        onFileDrop, fileDropOk, landing, waiting, marked, flown }) {
+                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -806,6 +808,38 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     if (y < el.scrollTop) el.scrollTop = y;
     else if (y + rowHeight > el.scrollTop + el.clientHeight - rowHeight) el.scrollTop = y - el.clientHeight + rowHeight * 2;
   }, [selKey, nudge, rows]);
+  // PAD-2618: the rows an Undo or Redo changed.  The rows may be drawn a moment after the mark is given.
+  const [undone, setUndone] = useState(null);      // the keys that are marked
+  const news = useRef(null);
+  if (!news.current) news.current = { fresh: freshSeq(), keys: null, till: 0, off: null };
+  useEffect(() => {
+    const nw = news.current;
+    if (nw.fresh(mark) && (mark.keys || []).length) {
+      nw.keys = new Set(mark.keys);
+      nw.till = performance.now() + 2500;
+      if (nw.off) { nw.off(); nw.off = null; }
+      setUndone(null);
+    }
+    const el = scroller.current;
+    if (!nw.keys || !el || !rows) return;
+    if (performance.now() > nw.till) { nw.keys = null; return; }
+    const idx = rows.findIndex((r, i) => nw.keys.has(rowKey(r, i)));
+    if (idx < 0) return;
+    const keys = nw.keys;
+    nw.keys = null;
+    let timer = 0, land = null;
+    // a frame later: the list has its new height and its rows have begun to slide
+    const raf = requestAnimationFrame(() => {
+      const to = scrollFor(idx * rowHeight, rowHeight, el.scrollTop, el.clientHeight, headRef.current ? headRef.current.offsetHeight : 0);
+      if (to != null) el.scrollTo({ top: to, behavior: scrollWay() });
+      land = whenLanded(() => el.scrollTop, () => {
+        setUndone(keys);
+        timer = setTimeout(() => { nw.off = null; setUndone(null); }, MARK_MS);
+      });
+    });
+    nw.off = () => { cancelAnimationFrame(raf); if (land) land(); clearTimeout(timer); };
+  }, [mark && mark.seq, rows]);
+  useEffect(() => () => { if (news.current.off) news.current.off(); }, []);
   // the row last clicked or stepped to: with several rows selected the arrows go on from it
   // (PAD-508: they went back to the top row)
   const atRef = useRef(null);
@@ -850,7 +884,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           const land = landed && landed.get(id);
           return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on",
               takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", land && "row-landed", rowClass && rowClass(r, i))}
-            data-rk=${landing || marked ? id : undefined}
+            data-rk=${landing || marked ? id : undefined} data-undone=${undone && undone.has(id) ? "" : undefined}
             style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px${land ? `;--land:${land.delay}ms` : ""}`}
             onClick=${(e) => { atRef.current = id; if (onSelect) onSelect(r, i, e); }}
             onDblClick=${() => onActivate && onActivate(r, i)}

@@ -54,6 +54,14 @@ def main():
         path = os.path.join(a.out, "%s_drop-targets%s.png" % (a.prefix, a.name))
         page.screenshot(path=path)
         print("shot", path, "problems:", page.locator(".bk-problem").count(), flush=True)
+        if drops:          # the blocks as rows of the script
+            page.mouse.move(5, 5)
+            page.evaluate("""() => { const w = [...document.querySelectorAll('.bk-w')].find((x) => x.textContent.trim() === 'Reset the');
+                if (w) w.scrollIntoView({block: 'center'}); }""")
+            time.sleep(1)
+            path = os.path.join(a.out, "%s_drop-targets-script%s.png" % (a.prefix, a.name))
+            page.screenshot(path=path)
+            print("shot", path, flush=True)
         browser.close()
 
 

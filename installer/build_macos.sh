@@ -401,6 +401,7 @@ pyinstaller \
     `# Python, so nothing there is traced at all (PAD-192).` \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.cab_file" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_match" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \

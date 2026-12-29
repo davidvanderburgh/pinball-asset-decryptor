@@ -30,6 +30,7 @@ HOLD_S = MB.WAIT_MS / 1000.0
 END_RE = re.compile(r"^END \((.*?)\): .*?total (-?\d+)")
 START_RE = re.compile(r"^START \(")
 NOT_RE = re.compile(r"^not started\b[^:]*: ?(.*)$")
+PATH_MAX = 400                  # points of one flight's path: more than any real one has
 _HANDS_ON = ("shot", "any_shot", "combo", "switch", "var_changed")
 
 
@@ -48,6 +49,33 @@ def played_ids(program):
             if b.get("op") != "if" and hats[int(path.split("/")[1])].get("kind") in _HANDS_ON}
 
 
+def done_ids(program):
+    """Those of :func:`played_ids` that do something. A rule's own line runs for every hit, also when its If says no, so
+    it does not show that the shot counted (:func:`core.mode_bot.needed_shots` goes by the same blocks)."""
+    paths = [path for path, _b in MB.block_watch.block_ids(program)]
+    return {n for n in played_ids(program) if not paths[n].endswith("/hat")}
+
+
+def _point(p):
+    return isinstance(p, (list, tuple)) and len(p) == 2 and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e5 for v in p)
+
+
+def path_of(d):
+    """The way the ball rolled, off a "done" line; [] from a helper that does not say."""
+    path = d.get("path") if isinstance(d, dict) else None
+    return [list(p) for p in path[:PATH_MAX] if _point(p)] if isinstance(path, list) else []
+
+
+def field_of(d):
+    """``{"size": [w, h], "at": {shot: [x, y]}}`` off a "can" line, or None: the picture the paths are measured on."""
+    f = d.get("field")
+    if not isinstance(f, dict) or not _point(f.get("size")) or min(f["size"]) <= 0:
+        return None
+    at = f.get("at")
+    return {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
+
+
 class Hands:
     """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them. ``speed()`` = how fast the
     game is to run now; it may change while the bot plays."""
@@ -57,6 +85,7 @@ class Hands:
         self.told_speed = None
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
+        self.field = None                       # :func:`field_of`; None: this helper flies no path it could show
         self.logs, self.done, self.error, self.ready, self.games = [], None, "", False, 0
         self.heard = time.monotonic()
         threading.Thread(target=self._read, daemon=True, name="mode-bot-read").start()
@@ -113,6 +142,7 @@ class Hands:
             self.ball = d["ball"]
         if isinstance(d.get("can"), dict):
             self.can = d["can"]
+            self.field = field_of(d)
             self.told_can = True
         if "game" in d:
             self.games = d["game"]
@@ -172,7 +202,7 @@ class Player:
         self.played = played or (lambda _r: None)
         self.rng = random.Random(seed)
         self.others = others or {}
-        self.ids = played_ids(brain.program)
+        self.ids, self.did = played_ids(brain.program), done_ids(brain.program)
 
     def _hits(self):
         return dict((self.live() or {}).get("hits") or {})
@@ -273,18 +303,22 @@ class Player:
                 continue
             if made:
                 play.flew(made)
+            step = play.step(want, "press" if MB._button(want) else how, made, path_of(h.done))
             h.wait(self.rng.uniform(*AIM_S), SEEN_S)
             fresh = play.count(self._hits())
             brain.passed((h.now - at) * 1000)
             at = h.now
             if made:
+                step["counted"] = bool(fresh & self.did)
                 brain.flew(made, bool(fresh & self.ids))
         if why:
             h.tell("stop " + self.slug)
         h.until(over, END_S, None)
         got = self._log(END_RE)
         h.wait(0.2, SEEN_S)
-        play.count(self._hits())
+        fresh = play.count(self._hits())
+        if play.steps and play.steps[-1]["made"] and fresh & self.did:      # told only after the mode's end was
+            play.steps[-1]["counted"] = True
         if got:
             secs = max(0, got[0] - began) / 1000.0
             score, why = int(got[1].group(2)), why or got[1].group(1)

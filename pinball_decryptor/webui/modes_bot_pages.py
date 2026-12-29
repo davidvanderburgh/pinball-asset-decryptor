@@ -45,6 +45,13 @@ class SternPage:
     def offered(self):
         return MB.offered(getattr(self.tab.window, "current_mfr", None))
 
+    def profile(self):
+        """The open mode's title, kept with the job: another one may be open by the time its picture is asked for."""
+        return self.tab._shown or self.tab._profile
+
+    def picture(self, job):
+        return self.tab._playfield_of(job["profile"])
+
     def shots(self):
         t = self.tab
         prof = t._shown or t._profile
@@ -68,6 +75,8 @@ class SternPage:
         if bot._bot_ui(lambda: t._tryit["state"] == "live" and self.has(job)):
             # the bot's last run is still up for a moment while it is being put away
             bot._bot_wait(job, lambda: not (t._emulate_state() or {}).get("busy"), STOP_WAIT_S, STILL_UP)
+            # and the Emulate tab is not always busy yet while that happens (PAD-2613)
+            bot._bot_wait(job, lambda: not self._given_back() or not self.has(job), STOP_WAIT_S, STILL_UP)
             if bot._bot_ui(lambda: t._tryit["state"] == "live" and self.has(job)):
                 return
         if bot._bot_ui(lambda: t._tryit_working):
@@ -96,6 +105,16 @@ class SternPage:
         bot._bot_wait(job, look, TRY_WAIT_S, "Try it took too long to start the game.")
         if not bot._bot_ui(lambda: self.has(job)):
             raise MR.BotError(CHANGED)
+
+    def _given_back(self):
+        """Is the run that is up the one :meth:`give_back` stopped?"""
+        gave = getattr(self.tab, "_bot_gave", None)
+        return gave is not None and self._watch() is gave
+
+    def _watch(self):
+        """The watch of the run that is up: a new object for each run."""
+        t = self.tab
+        return getattr(t, "_watch_s3", None) or (getattr(t, "_tryit_live", None) or {}).get("watch")
 
     def _there(self):
         """A game is up, or its launcher is: a busy computer's status check can miss a game that runs."""
@@ -136,6 +155,7 @@ class SternPage:
         t = self.tab
         emu = t._emu()
         if emu is not None and callable(getattr(emu, "stop", None)) and (self._there() or t._tryit_working):
+            t._bot_gave = self._watch()
             emu.stop()
 
 
@@ -175,6 +195,13 @@ class MakerPage:
             # parity: a pinHeck game's board only runs in real time, so 20 plays take as long as playing them by hand
             return not SM.is_pinheck(self._state().get("label"))
         return True
+
+    def profile(self):
+        return None
+
+    def picture(self, _job):
+        """These makers' helper makes the switches and flies no path, so there is nothing to draw."""
+        return None
 
     def shots(self):
         """``{shot: [its switch's number]}``, or the names for the helper to look up."""

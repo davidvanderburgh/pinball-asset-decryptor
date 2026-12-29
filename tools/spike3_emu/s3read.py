@@ -184,8 +184,8 @@ class Plan:
         return part
 
     def run(self, image, objects, tick=None, windows=True, workers=None):
-        """Copy it all into the *objects* folder. Returns ``({(partition, inode): object name}, names that were
-        not there before)``. ``tick(n)`` hears of every *n* bytes read, about once a second."""
+        """Copy it all into the *objects* folder. Returns ``({(partition, inode): object name}, names no other
+        card has)``. ``tick(n)`` hears of every *n* bytes read, about once a second."""
         todo = [(part, b) for part, files in enumerate(self.files) for b in batches(files)]
         if not todo:
             return {}, set()
@@ -306,7 +306,8 @@ def _copy_file(f, seg, whole, lo):
             os.link(tmp, dst)                          # not a rename: two workers may hold the same bytes
             return f.ident, key, True
         except FileExistsError:
-            return f.ident, key, False
+            # no tree has it: another worker's just now, or left by a build that was cut short
+            return f.ident, key, os.stat(dst).st_nlink == 1
     finally:
         os.close(fd)
         os.unlink(tmp)

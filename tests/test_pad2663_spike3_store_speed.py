@@ -291,8 +291,15 @@ def test_a_build_that_fails_leaves_no_half_card(card, build, monkeypatch, capsys
     assert all(n.endswith(".partial") for n in os.listdir(os.path.join(build.store, "cards")))
     _nothing_left(build.store)
     monkeypatch.setattr(s3read, "_copy_file", whole)
+    left = [f for _r, _d, fs in os.walk(os.path.join(build.store, "objects")) for f in fs]
+    assert left                                                         # some files were in already
+    for r, _d, fs in os.walk(os.path.join(build.store, "objects")):
+        for f in fs:
+            os.utime(os.path.join(r, f), (77, 77))
     assert build() == 0                                                 # and the next start gets there
-    _check(card, build.store)
+    _tree, roles, dates = _check(card, build.store)
+    assert roles["rootfs"]["files"] - roles["rootfs"]["new_files"] == 3 # as if the first had never been
+    assert not [d for d in dates.values() if d[0] not in d[1].values()]
 
 
 @real

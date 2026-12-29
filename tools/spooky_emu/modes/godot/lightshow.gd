@@ -254,7 +254,7 @@ func _resolve() -> void:
 
 # only ours off: Barrels of Fun's disable() with its third word true takes the game's own colours below it too
 func _back(n: int) -> void:
-	rt._Leds.disable(n, PRI, rt.host == "gdtoons")
+	rt._led_off(n, PRI, rt.host == "gdtoons")
 
 
 # the song the game plays; called before pad_modes puts one of ours in its place

@@ -37,6 +37,7 @@
 #define PM_BY 16                       /* PAD-2492: sounds of a music mode's */
 #define PM_VEND_MAX 30.0               /* PAD-2492: the longest the clip after a mode stays up, seconds */
 #include "../jjp_emu/padlayout.h"          /* PAD-2372: the practice menu's order, folders and names */
+#include "lamp_map.h"                    /* PAD-2635: the project's own lamp colours */
 #include "pbrules.h"                     /* PAD-2366: Spike 2's newer rules, what each means */
 #define PM_MAGIC 0x504d4438u             /* "PMD8": PAD-2372's longer menu lines (PMD7: PAD-2134's music mode rows (PMD6: PAD-2137's co-op box;
                                             PMD5: PAD-2130's menu hint; PMD4: PAD-2036's gauge and menu) */
@@ -255,7 +256,8 @@ static const char *const ac_spk_name[2] = {"Off", "On"};
 static struct {
     int cvd_on, cvd, spk_on, spk, nl;                    /* the rows (title.cfg asked for them), their values; lamps */
     uint32_t shadow[2][AC_LAMPS], shown[2][AC_LAMPS];    /* lamp_colors, leff_colors: the game's colour, the one shown */
-    unsigned char seen[2][AC_LAMPS];
+    unsigned char seen[2][AC_LAMPS], own[2][AC_LAMPS];   /* own: a mode, a block or a light show of ours holds it */
+    int kept_logged;
     int remapped, logged, put_logged, said_cvd; time_t count_at;
     void *chunk[AC_WORDS];
     int words;                                           /* 1 every word's file loads, -1 not, 0 not tried */
@@ -267,6 +269,10 @@ static struct {
     double last_at;
     int (*playing)(int);
 } AC = {.said_up = -1};
+static void ac_set(int t, int l, uint32_t rgb, int own);          /* a lamp's colour, ours or (own 0) the game's */
+static uint32_t ac_orig(int t, int l);
+#define ac_put(t, l, rgb) ac_set(t, l, rgb, 0)
+static int pl_rows(void);
 static int pm_busy;                                               /* pm_tick is running */
 
 /* the game's mode kind (t, m) at x: its PM.gm index, added when new; -1 none */
@@ -670,6 +676,9 @@ static void pm_init(void)
             AC.nl = nl < 0 ? 0 : nl > AC_LAMPS ? AC_LAMPS : nl;
             if (AC.spk_on) PM.files = 1;                          /* our mixer channel, for the words */
         }
+        else if (!strcmp(k, "lampcolors")) {                      /* PAD-2635: title.cfg's lamp_colours as written */
+            if (!lc_parse(v)) say("lamp colours: %s could not be read", v);
+        }
         else if (!strcmp(k, "votelamps")) pb_vote_lamps = atoi(v);     /* PAD-2580 */
         else if (!strcmp(k, "prgame") && PR.ng < PR_GAMES) {      /* PAD-2132: prgame t|m <hex> <NAME> */
             char kd[4] = ""; unsigned long x = 0; int o2 = 0;
@@ -866,6 +875,7 @@ static void pm_init(void)
     snprintf(thp, sizeof thp, "%s/themes.cfg", d);
     if (access(thp, R_OK) != 0)                                  /* PAD-2497: themes alone: the page in one program, the change in the other */
     if (role != 2 || !pbp_wanted(d))                              /* PAD-2466: the photos alone keep vidprog on too */
+    if (!pl_rows() && !(lc_on && role != 2))                     /* PAD-2635: settings rows, or lamp colours, alone */
     if (cap_row("captions") < 0)                                 /* PAD-2489: a callout's words need no mode of ours */
     if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted()
                               && !PT.game[0])) {              /* PAD-2376: a game to record */
@@ -1466,11 +1476,14 @@ static unsigned acc_remap(unsigned rgb, int preset)
     return (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
 }
 
+static int ac_paints(void) { return AC.cvd_on || lc_on; }        /* the tables are ours to rewrite */
+
 static uint32_t ac_pb(uint32_t rgb)
 {
-    if (!AC.cvd_on || AC.cvd < 1) return rgb;
+    int preset = AC.cvd_on ? AC.cvd : 0;
+    if (!preset && !lc_on) return rgb;                            /* the map waits while a preset is on */
     unsigned r = (rgb >> 16 & 15u) * 17u, g = (rgb >> 8 & 15u) * 17u, b = (rgb & 15u) * 17u;
-    unsigned o = acc_remap(r << 16 | g << 8 | b, AC.cvd);
+    unsigned o = preset ? acc_remap(r << 16 | g << 8 | b, preset) : lc_remap(r << 16 | g << 8 | b);
     r = ((o >> 16 & 255u) * 15u + 127u) / 255u; g = ((o >> 8 & 255u) * 15u + 127u) / 255u; b = ((o & 255u) * 15u + 127u) / 255u;
     return (rgb & 0xff000000u) | r << 16 | g << 8 | b;
 }
@@ -1486,15 +1499,22 @@ static uint32_t ac_orig(int t, int l)
     return T[l];
 }
 
+/* what is shown for rgb: a colour of ours (own) keeps out of the project's map, not out of the preset */
+static uint32_t ac_show(uint32_t rgb, int own) { return own && !(AC.cvd_on && AC.cvd) ? rgb : ac_pb(rgb); }
+
 /* lamp l to the colour rgb (the game's kind), shown remapped */
-static void ac_put(int t, int l, uint32_t rgb)
+static void ac_set(int t, int l, uint32_t rgb, int own)
 {
     volatile uint32_t *T = ac_table(t);
     if (!T) return;
-    if (l < 0 || l >= AC.nl || !AC.cvd_on) { T[l] = rgb; return; }
-    uint32_t w = ac_pb(rgb);
-    AC.shadow[t][l] = rgb; AC.shown[t][l] = w; AC.seen[t][l] = 1;
+    if (l < 0 || l >= AC.nl || !ac_paints()) { T[l] = rgb; return; }
+    uint32_t w = ac_show(rgb, own);
+    AC.shadow[t][l] = rgb; AC.shown[t][l] = w; AC.seen[t][l] = 1; AC.own[t][l] = (unsigned char)own;
     T[l] = w;
+    if (own && lc_on && !AC.cvd && t == 0 && (rgb & 0xffffffu) && AC.kept_logged < 4) {
+        AC.kept_logged++;
+        say("lamp colours: lamp %d keeps our own %06x", l, (unsigned)rgb);
+    }
     if (AC.cvd && AC.put_logged < 8 && w != rgb) {
         AC.put_logged++;
         say("colour-blind inserts: a mode's lamp %d shown %06x for its %06x", l, (unsigned)w, (unsigned)rgb);
@@ -1504,20 +1524,21 @@ static void ac_put(int t, int l, uint32_t rgb)
 /* each tick: a colour the game wrote since is its own, shown remapped; Off gives each lamp back its own */
 static void ac_colour_tick(void)
 {
-    if (!AC.cvd_on) return;
+    if (!ac_paints()) return;
+    const char *what = AC.cvd_on && AC.cvd ? "colour-blind inserts" : "lamp colours";
     int n = 0;
     for (int t = 0; t < 2; t++) {
         volatile uint32_t *T = ac_table(t);
         if (!T) continue;
         for (int l = 0; l < AC.nl; l++) {
             uint32_t v = T[l];
-            if (!AC.seen[t][l] || v != AC.shown[t][l]) { AC.shadow[t][l] = v; AC.seen[t][l] = 1; }
-            uint32_t w = ac_pb(AC.shadow[t][l]);
+            if (!AC.seen[t][l] || v != AC.shown[t][l]) { AC.shadow[t][l] = v; AC.seen[t][l] = 1; AC.own[t][l] = 0; }
+            uint32_t w = ac_show(AC.shadow[t][l], AC.own[t][l]);
             if (w != AC.shadow[t][l]) n++;
             if (w != v) {
-                if (AC.cvd && AC.logged < 12 && t == 0) {
+                if ((AC.cvd || lc_on) && AC.logged < 12 && t == 0) {
                     AC.logged++;
-                    say("colour-blind inserts: lamp %d shown %06x for the game's %06x", l, (unsigned)w, (unsigned)AC.shadow[t][l]);
+                    say("%s: lamp %d shown %06x for the game's %06x", what, l, (unsigned)w, (unsigned)AC.shadow[t][l]);
                 }
                 T[l] = w;
             }
@@ -1526,7 +1547,7 @@ static void ac_colour_tick(void)
     }
     time_t now = time(NULL);                                      /* the count, once in 10 s at most */
     if (n != AC.remapped && (AC.cvd != AC.said_cvd || now - AC.count_at >= 10)) {
-        AC.said_cvd = AC.cvd; AC.count_at = now; AC.remapped = n; say("colour-blind inserts: %s, %d lamp colours shown remapped", ac_cvd_name[AC.cvd], n);
+        AC.said_cvd = AC.cvd; AC.count_at = now; AC.remapped = n; say("%s: %s, %d lamp colours shown remapped", what, AC.cvd ? ac_cvd_name[AC.cvd] : lc_on ? "on" : "Off", n);
     }
 }
 
@@ -1645,11 +1666,11 @@ static void pm_lamp_paint(const pm_mode_t *m, int k, double now, int first)
     int moves = !(pat == PMR_PULSE && !PM.lamp_colors) && pmr_lamp(lit ? &shots : &m->r, lit ? k - m->nl0 : k, lit ? m->nlamps - m->nl0 : m->nl0, now - m->run_t0, rgb, &mode, &rgb);    /* PAD-2366: pulse, chase */
     if (pat == PMR_CHASE && !mode && PM.lamp_colors) { mode = 1; rgb = 0; }
     int ours = has || (moves && paints);
-    if (ours && PM.lamp_colors) ac_put(0, l, rgb);                /* PAD-2138: shown remapped */
+    if (ours && PM.lamp_colors) ac_set(0, l, rgb, 1);              /* PAD-2138: shown remapped */
     if (first || PM.lamp_modes[l] != (uint32_t)mode) PM.lamp_set((unsigned)l, (unsigned)mode);
     if (!PM.leff_modes || !PM.leff_colors) return;
     PM.leff_modes[l] = (uint32_t)mode;                            /* a lamp one of the game's shows owns */
-    ac_put(1, l, ours ? rgb : PM.lamp_colors ? ac_orig(0, l) : ac_orig(1, l));
+    ac_set(1, l, ours ? rgb : PM.lamp_colors ? ac_orig(0, l) : ac_orig(1, l), ours);
 }
 
 /* The game's ball save timer (its timed mode's seconds), or NULL when it is not running. */

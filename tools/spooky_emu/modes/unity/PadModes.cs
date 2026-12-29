@@ -611,7 +611,7 @@ public class PadRuntime {
         public void Paint(string lamp, int rgb) {
             if (rgb < 0) { lit.Remove(lamp); Glue.LampRelease(lamp); return; }
             lit[lamp] = rgb;
-            Glue.LampSet(lamp, PadAccess.Ours(lamp, Rgb(rgb)));       // PAD-2138
+            PadAccess.Light(lamp, Rgb(rgb));       // PAD-2138
         }
 
         static Color32 Rgb(int v) { return new Color32((byte)(v >> 16), (byte)(v >> 8), (byte)v, 255); }
@@ -622,7 +622,7 @@ public class PadRuntime {
             OverTick(now);                       // PAD-2369
             if (now - litAt < 0.25f) return;
             litAt = now;
-            foreach (var kv in lit) Glue.LampSet(kv.Key, PadAccess.Ours(kv.Key, Rgb(kv.Value)));   // PAD-2138
+            foreach (var kv in lit) PadAccess.Light(kv.Key, Rgb(kv.Value));   // PAD-2138
         }
 
         public ICollection<string> GameModes() { return new HashSet<string>(Glue.RunningModes()); }
@@ -1698,7 +1698,7 @@ public class PadRuntime {
         }
         var missing = new List<string>();
         for (int i = 0; i < g.Names.Count; i++)
-            if (!Glue.LampSet(g.Names[i], PadAccess.Ours(g.Names[i], pat == "chase" && i != phase ? off : c))) missing.Add(g.Names[i]);   // PAD-2138
+            if (!PadAccess.Light(g.Names[i], pat == "chase" && i != phase ? off : c)) missing.Add(g.Names[i]);   // PAD-2138
         if (traceLamps && (pat == "pulse" || pat == "chase"))      // proof runs: a trace_lamps file in the mode folder
             Loader.Log(m.Name + ": lamps " + pat + (pat == "chase" ? " lit " + phase : " level " + c.r + "," + c.g + "," + c.b));
         if (first)

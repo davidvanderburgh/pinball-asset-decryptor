@@ -431,9 +431,9 @@ static void pb_loaded(pm_mode_t *m)
 /* ------------------------------------------------------------------------------------------ lamps */
 static void pb_paint(int l, uint32_t mode, uint32_t rgb)
 {
-    if (PM.lamp_colors) PM.lamp_colors[l] = rgb;
+    if (PM.lamp_colors) ac_set(0, l, rgb, 1);
     if (PM.lamp_modes[l] != mode) PM.lamp_set((unsigned)l, (unsigned)mode);
-    if (PM.leff_modes && PM.leff_colors) { PM.leff_modes[l] = mode; PM.leff_colors[l] = rgb; }
+    if (PM.leff_modes && PM.leff_colors) { PM.leff_modes[l] = mode; ac_set(1, l, rgb, 1); }
 }
 
 static pb_held_t *pb_take(pb_t *b, int l, int owner, int run)
@@ -446,8 +446,8 @@ static pb_held_t *pb_take(pb_t *b, int l, int owner, int run)
     memset(h, 0, sizeof *h);
     h->l = l; h->owner = owner; h->run = run;
     h->s_mode = PM.lamp_modes[l];
-    h->s_rgb = PM.lamp_colors ? PM.lamp_colors[l] : 0;
-    if (PM.leff_modes && PM.leff_colors) { h->s_leff = PM.leff_modes[l]; h->s_leff_rgb = PM.leff_colors[l]; }
+    h->s_rgb = PM.lamp_colors ? ac_orig(0, l) : 0;
+    if (PM.leff_modes && PM.leff_colors) { h->s_leff = PM.leff_modes[l]; h->s_leff_rgb = ac_orig(1, l); }
     h->mode = h->s_mode; h->rgb = h->s_rgb;
     return h;
 }
@@ -455,9 +455,9 @@ static pb_held_t *pb_take(pb_t *b, int l, int owner, int run)
 static void pb_give_at(pb_t *b, int k)
 {
     pb_held_t *h = &b->held[k];
-    if (PM.lamp_colors) PM.lamp_colors[h->l] = h->s_rgb;
+    if (PM.lamp_colors) ac_put(0, h->l, h->s_rgb);
     PM.lamp_set((unsigned)h->l, (unsigned)h->s_mode);
-    if (PM.leff_modes && PM.leff_colors) { PM.leff_modes[h->l] = h->s_leff; PM.leff_colors[h->l] = h->s_leff_rgb; }
+    if (PM.leff_modes && PM.leff_colors) { PM.leff_modes[h->l] = h->s_leff; ac_put(1, h->l, h->s_leff_rgb); }
     b->held[k] = b->held[--b->nheld];
 }
 

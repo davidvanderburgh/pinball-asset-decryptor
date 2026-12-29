@@ -330,7 +330,7 @@ public static class PadLights {
                 continue;
             }
             painted[k] = c;                          // set every frame: the game's own shows clear the layer
-            Glue.LampSet(lights[k].Name, PadAccess.Ours(lights[k].Name, new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255)));   // PAD-2138
+            PadAccess.Light(lights[k].Name, new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255));   // PAD-2138
             if (shown.Count < 3) shown.Add(lights[k].Name + " #" + c.ToString("x6"));
         }
         if (logged < 3 && el / 1000 >= (ulong)logged) {

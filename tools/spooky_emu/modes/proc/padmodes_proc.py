@@ -2390,6 +2390,69 @@ def ac_any():
     return ACCESS["cvd_on"] or ACCESS["sp_on"]
 
 
+# title.cfg `lamp_colours = red ff8800, blue 00ff40` (PAD-2635): the game's nine colours as the project shows them, no
+# row.  It waits while a colour-blind preset is on, and a lamp one of our modes or shows holds keeps their colour.
+LC_NAMES = ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "white")
+LC_GAME = (0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00ff, 0xffffff)
+LC_HUES = (0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600)
+LC = {"to": None, "ours": set()}         # the nine colours, or None; the names of the LEDs we hold
+
+
+def lc_parse(value):
+    """The nine colours title.cfg's lamp_colours asks for, or None (off, nothing changed, not readable)."""
+    to = list(LC_GAME)
+    for part in (value or "").split(","):
+        w = part.split()
+        if len(w) != 2 or w[0].lower() not in LC_NAMES:
+            if part.strip().lower() in ("", "on", "yes"):
+                continue
+            return None
+        try:
+            to[LC_NAMES.index(w[0].lower())] = int(w[1].lstrip("#"), 16) & 0xffffff
+        except ValueError:
+            return None
+    return None if tuple(to) == LC_GAME else to
+
+
+def lc_remap(rgb, to):
+    """rgb (0xRRGGBB) with the nine colours changed to *to*; core/lamp_colours.py remap_to."""
+    r, g, b = (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255
+    mx, mn = max(r, g, b), min(r, g, b)
+    d, h = mx - mn, 0
+    if d:
+        if mx == r:
+            h = _ac_tdiv(600 * (g - b), d)
+        elif mx == g:
+            h = _ac_tdiv(600 * (b - r), d) + 1200
+        else:
+            h = _ac_tdiv(600 * (r - g), d) + 2400
+        h %= 3600
+    i = 0
+    while i < 7 and h >= LC_HUES[i + 1]:
+        i += 1
+    j, out = (i + 1) % 8, 0
+    for sh, v in ((16, r), (8, g), (0, b)):
+        di, dj, dw = [((to[k] >> sh) & 255) - ((LC_GAME[k] >> sh) & 255) for k in (i, j, 8)]
+        a = di + _ac_tdiv((dj - di) * (h - LC_HUES[i]), LC_HUES[i + 1] - LC_HUES[i])
+        out |= max(0, min(255, v + _ac_tdiv(d * a + mn * dw, 255))) << sh
+    return out
+
+
+def _lc_hold(ctl):
+    """Keep LC["ours"]: every light of ours goes on and off through the game's LED controller at our priority."""
+    def wrap(fn, on):
+        def run(name, *a, **k):
+            pri = k.get("priority", 0)
+            if isinstance(pri, int) and PRIORITY <= pri < PRIORITY + 100:
+                (LC["ours"].add if on else LC["ours"].discard)(name)
+            return fn(name, *a, **k)
+        return run
+    for nm, on in (("enable", True), ("run_script", True), ("stop_script", False), ("disable", False)):
+        fn = getattr(ctl, nm, None)
+        if fn is not None:
+            setattr(ctl, nm, wrap(fn, on))
+
+
 def _ac_tdiv(a, b):
     q = abs(a) // abs(b)
     return q if (a >= 0) == (b > 0) else -q
@@ -2462,6 +2525,9 @@ def load_access(title, mode_dir):
     sp = (title.get("spoken_scores") or "off").strip().lower() in ("on", "yes", "1")
     ACCESS.update(cvd_on=bool(cvd), cvd=cvd, sp_on=sp, sp=0, dir=os.path.join(mode_dir, "speak"), q=[], n=0,
                   end=None, last=None, hold_t0=None, hold_said=False)
+    LC["to"] = lc_parse(title.get("lamp_colours"))
+    if LC["to"]:
+        log("lamp colours: " + ", ".join("%s %06x" % (n, c) for n, c, was in zip(LC_NAMES, LC["to"], LC_GAME) if c != was))
     if not ac_any():
         return
     got = {}
@@ -2515,19 +2581,19 @@ def access_rows():
 
 def _ac_colour(c, name):
     """One colour on its way to an LED (a hex text or [r, g, b]), remapped; the same kind back."""
-    p = ACCESS["cvd"]
-    if not p:
+    p, to = ACCESS["cvd"], LC["to"]
+    if not p and (not to or name in LC["ours"]):
         return c
     if isinstance(c, basestring if sys.version_info[0] < 3 else str):
         s = c.strip().lstrip("#")
         if len(s) != 6:
             return c
         v = int(s, 16)
-        o = ac_remap(v, p)
+        o = ac_remap(v, p) if p else lc_remap(v, to)
         out = "%06x" % o
     elif isinstance(c, (list, tuple)) and len(c) >= 3:
         v = (int(c[0]) & 255) << 16 | (int(c[1]) & 255) << 8 | int(c[2]) & 255
-        o = ac_remap(v, p)
+        o = ac_remap(v, p) if p else lc_remap(v, to)
         out = type(c)([o >> 16 & 255, o >> 8 & 255, o & 255] + list(c[3:]))
     else:
         return c
@@ -2537,18 +2603,22 @@ def _ac_colour(c, name):
             ACCESS["count"] += 1
         if ACCESS["said"] < 8:
             ACCESS["said"] += 1
-            log("colour-blind inserts: led %s shown %06x for the game's %06x" % (name, o, v))
+            log("%s: led %s shown %06x for the game's %06x" % (
+                "colour-blind inserts" if p else "lamp colours", name, o, v))
     return out
 
 
 def hook_leds(game):
     """Wrap the LED driver's three colour writes once, so every colour the machine shows goes through _ac_colour."""
-    if ACCESS["hooked"] or not ACCESS["cvd_on"]:
+    if ACCESS["hooked"] or not (ACCESS["cvd_on"] or LC["to"]):
         return
+    what = "colour-blind inserts" if ACCESS["cvd_on"] else "lamp colours"
     leds = _items(getattr(game, "leds", None))
     if not leds:
-        log("colour-blind inserts: this game has no LEDs")
+        log("%s: this game has no LEDs" % what)
         return
+    if LC["to"] and getattr(game, "LEDs", None) is not None:
+        _lc_hold(game.LEDs)
     classes = []                                # PAD-2357: a game can have more than one LED class
     for x in leds:
         if type(x) not in classes:
@@ -2576,8 +2646,8 @@ def hook_leds(game):
             if fn is not None:
                 setattr(cls, nm, wrap(getattr(fn, "__func__", fn)))
                 done.append(nm)
-        log("colour-blind inserts: %d LEDs, %s.%s remapped" % (
-            sum(1 for x in leds if type(x) is cls), cls.__name__, "/".join(done)))
+        log("%s: %d LEDs, %s.%s remapped" % (
+            what, sum(1 for x in leds if type(x) is cls), cls.__name__, "/".join(done)))
 
 
 def ac_ball_end(game):

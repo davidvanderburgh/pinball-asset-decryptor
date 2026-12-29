@@ -182,8 +182,8 @@ def test_the_report_saves_as_csv(home):
 
 
 def test_only_a_maker_whose_counts_are_read_is_offered(home):
-    assert MA.offered('stern') and not MA.offered('jjp')
-    assert MA.build('jjp', MID, 'x') is None and MA.build('stern', MID, 'never read') is None
+    assert MA.offered('stern') and MA.offered('jjp') and not MA.offered('cgc')
+    assert MA.build('cgc', MID, 'x') is None and MA.build('stern', MID, 'never read') is None
 
 
 # ---------------------------------------------------------------- with the backups

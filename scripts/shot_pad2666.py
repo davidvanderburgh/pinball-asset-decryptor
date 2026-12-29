@@ -24,7 +24,8 @@ W, H = 1500, 1000
 GLASS = "backglass_le.png"
 CARDS = ("radimg_1360x768_bd0987d9.png", "radimg_1360x768_8d8dedac.png", "radimg_1360x768_f08d5bde.png")
 SUB = (1000 / 1360, 340 / 768, 360 / 1360, 260 / 768)          # around the submarine
-JOBS = {"logo": ("thing", "Remove the GODZILLA title logo at the bottom right", None),
+LOGO = (660 / 1360, 540 / 768, 650 / 1360, 228 / 768)         # around the title
+JOBS = {"logo": ("thing", "Remove the GODZILLA title logo", LOGO),
         "thing": ("thing", "Replace the submarine with a great white shark", SUB),
         "style": ("style", "Japanese ukiyo-e woodblock print", None),
         "set": ("style", "comic book, bold ink outlines, halftone dots", None)}
@@ -182,7 +183,7 @@ def check(project):
     if not os.path.isfile(path):
         return
     with open(path, encoding="utf-8") as f:
-        picks = (json.load(f).get("image") or {}).get("assignments") or {}
+        picks = json.load(f).get("image") or {}
     for rel, new in picks.items():
         a, b = (Image.open(p).convert("RGBA") for p in (os.path.join(project, rel), new))
         same = "" if a.size != b.size else "%.1f%% of the pixels differ, see-through the same: %s" % (

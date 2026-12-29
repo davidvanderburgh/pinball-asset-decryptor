@@ -13,7 +13,7 @@ const T = {
   cell: "Click to pick this version. Double-click to use it right away.",
   tick: "Click to use this picture or leave it out.",
   style: "Repaints the whole picture in the style you describe. Everything stays in its place.",
-  thing: "Removes or swaps one thing. The rest of the picture is not touched.",
+  thing: "Removes or swaps one thing in the picture.",
   game: "Starts from the picture the game came with.",
   mine: "Starts from the picture you picked for this slot.",
   mineSet: "Starts from your replacement where there is one, and from the game's own picture elsewhere.",
@@ -89,7 +89,7 @@ export function Repaint({ d }) {
     const cell = at >= 0 && grid.current && grid.current.children[at];
     if (cell) cell.scrollIntoView({ block: "nearest" });
   }, [at]);
-  const hint = thing ? "Say what to remove, or what to put in its place. Drag a box around it: small things need one. The rest of the picture stays as it is."
+  const hint = thing ? "Say what to remove, or what to put in its place, and drag a box around it. Only the picture in and around the box can change. Without a box, other parts can change too."
     : "Name a style, and what is typical of it. Everything stays in its place, but small lettering can come out wrong.";
   return html`<${Modal} title="Repaint" icon="brush" wide onClose=${close} footer=${foot}>
     <div class="stack mkpic rpic" style="gap:12px">

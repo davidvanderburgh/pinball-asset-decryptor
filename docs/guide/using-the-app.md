@@ -784,8 +784,9 @@ beside **Make a picture…** and on the right-click menu.
   it: "comic book, bold ink outlines, halftone dots". Everything stays in its
   place. Small lettering can come out wrong.
 - **Change one thing** removes or swaps something: "remove the logo", "replace
-  the car with a red truck". Drag a box around it on the picture. Small things
-  need one. The rest of the picture is not touched.
+  the car with a red truck". Drag a box around it on the picture. Only the
+  picture in and around the box can change. Without a box, small things can be
+  missed and other parts can change too.
 - You get two versions at the slot's exact size. Pick one and it becomes the
   replacement. **Wipe** in the preview shows the change.
 - If the slot already has a replacement, pick which of the two to start from.

@@ -41,6 +41,7 @@ class RoomPage:
     _room_wait = 0
     _room_popen = None                                      # a test's stand-in for subprocess.Popen
     _room_note = ''
+    _room_later = False                                     # a start waits for the card's title to be read
     _room_asked = 0                                         # looks a start asked for here still has to come up in
 
     # ---- what the page shows ----------------------------------------------------------------------------------
@@ -76,7 +77,7 @@ class RoomPage:
             self.ctx.loop.after_cancel(self._room_job)
             self._room_job = None
         self._room_stop()
-        self._room_note, self._room_asked = '', 0
+        self._room_note, self._room_asked, self._room_later = '', 0, False
         self._publish_room()
 
     def _room_look(self):
@@ -85,6 +86,9 @@ class RoomPage:
         if not self._room_open:
             return
         emu = self._room_emu()
+        if self._room_later and not getattr(self.window.service('modes'), '_probing', None):
+            self._room_later = False
+            self.room_start()
         if emu is None or not self._room_up(emu):
             if self._room_proc is not None or getattr(self, '_room_run', None) is None or self._room_run.known:
                 self._room_stop()
@@ -199,6 +203,12 @@ class RoomPage:
                     raise ValueError("Pick the game's file on the Emulate tab first")
                 ok = bool(emu.launch_file(path, room=True))
             else:
+                modes.on_show()                             # it reads the project when it comes forward, and may never have
+                if getattr(modes, '_probing', None):        # which game a renamed card is, is being read off the card
+                    self._room_later = True
+                    self._room_note = 'Reading which game the card is.'
+                    self._publish_room()
+                    return True
                 ok = bool(getattr(modes, start)(**more))
                 why = self._room_why(modes)
         except ValueError as e:

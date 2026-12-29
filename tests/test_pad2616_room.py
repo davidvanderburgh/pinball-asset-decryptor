@@ -281,3 +281,30 @@ def test_a_start_that_fails_is_said(tmp_path, monkeypatch):
         w.window.service("modes").set(tryit_line="the card is not there")
         assert w.call("network.room_start") is False
         assert w.state("network")["room"]["note"] == "The card is not there."
+
+
+def test_a_start_reads_the_project_the_modes_tab_never_showed(tmp_path, monkeypatch):
+    """The Modes tab reads a project when it comes forward: with the room opened first it had read none, and refused."""
+    from tests.test_webui_modes import _card_project
+    folder = str(_card_project(tmp_path / "le", "godzilla_le-1_16_0.raw"))
+    settings = {"last_manufacturer": "stern", "manufacturers": {"stern": {"extract_output": folder, "write_assets": folder}}}
+    with web_app(tmp_path, mfr="stern", settings=settings) as w:
+        modes, net = w.window.service("modes"), w.window.service("network")
+        w.call("ui.select_tab", "network")
+        w.call("network.open_sub", "lights")
+        tried = []
+        monkeypatch.setattr(modes, "_try_fn", lambda prepare: tried.append(1) or (True, ""))
+        monkeypatch.setattr(modes, "_probing", {"a card"})
+        assert w.call("network.room_start") is True and not tried
+        assert "Reading which game" in w.state("network")["room"]["note"]
+        modes._probing.clear()
+        w.run(net._room_look)
+        assert tried == [1] and "starting" in w.state("network")["room"]["note"]
+
+
+def test_spike_3_finds_the_room_script_from_its_inner_shell():
+    """s3run.sh hands its second half to a new bash as text: that one knows no folder of its own, only what is exported."""
+    text = open(os.path.join(REPO, "tools", "spike3_emu", "s3run.sh"), encoding="utf-8").read()
+    inner = text.split("<<'INNER' &", 1)[1].split("\nINNER\n", 1)[0]
+    assert '. "$ROOM_SRC"' in inner and "$S/" not in inner and "BASH_SOURCE" not in inner
+    assert 'export ROOM_SRC="$S/../spike2_emu/rig_room.sh"' in text.split("<<'INNER' &", 1)[0]

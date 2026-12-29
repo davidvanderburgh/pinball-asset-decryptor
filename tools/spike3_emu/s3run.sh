@@ -154,6 +154,14 @@ flock -w 20 -x 8 || echo "[s3run] slot $SLOT: its lock is held by another run; g
 exec 8>&-
 [ "$FRESH" = 1 ] && rm -rf --one-file-system "$SD" "$SD.load"
 mkdir -p "$SD" && touch "$SD"
+# PAD-2616: the app's drawn room follows a run that has PAD's code; nothing is known of this one yet
+export ROOM_SRC="$S/../spike2_emu/rig_room.sh"           # read in the namespace below too
+. "$ROOM_SRC"
+room_clear "$SD"
+room_back() {   # a saved game is back: followed when it has PAD's code in it
+    if grep -q padmode.so "/proc/$GPID/maps" 2>/dev/null; then room_again "$SD" "$SD/connectivity.up/dump/mode.log"
+    else room_clear "$SD"; fi
+}
 # ...and clear what earlier runs left (a run killed outright, or one that crashed), in the
 # background: nice, without this run's lock, its log in /var/tmp/pad-s3/reap.log
 ( nice -n 10 bash "$S/s3slot.sh" reap --except "$SLOT" >> /var/tmp/pad-s3/reap.log 2>&1 & )
@@ -705,6 +713,7 @@ if [ -n "$RESTORE" ]; then
     GPID=$(sed -n 's/^\[s3restore\] pid //p' "$SD/restore.out")
     if [ -n "$GPID" ]; then
         echo "[s3run] the game is back from the save state (pid $GPID)"
+        room_back
         # criu is done with the images once the game runs: an unpacked copy
         # (s3launch.sh --restore's, ~1.2 GB) goes
         [ "$RESTORE" = "$SD.load" ] && rm -rf "$SD.load"
@@ -857,9 +866,7 @@ MF=$R/connectivity/dump/.pad_staged
     rm -f -- "$R/connectivity/dump/$f" && echo "[s3run] mode: retired /dump/$f from an earlier run"
 done
 rm -f "$MF"
-# PAD-2616: the app's drawn room follows a run that has PAD's code
-. "$(dirname "${BASH_SOURCE[0]}")/../spike2_emu/rig_room.sh"
-room_clear "$SD"
+. "$ROOM_SRC"                                            # PAD-2616
 if [ -n "${PAD_S3_MODE_SO:-}" ]; then
     [ -f "$PAD_S3_MODE_SO" ] || { echo "[s3run] PAD_S3_MODE_SO $PAD_S3_MODE_SO: no such file" >&2; exit 1; }
     mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_MODE_SO" "$R/usr/lib/pad/padmode.so"
@@ -1151,6 +1158,7 @@ serve_load() {
     GPID=$(bash "$S/s3restore.sh" "$SLOT" "$dir" 2>&1 | tee "$SD/load.log" | sed -n 's/^\[s3restore\] pid //p')
     if [ -n "$GPID" ]; then
         echo "[s3run] the game is back from the save state (pid $GPID)"
+        room_back
         echo ok > "$SD/load.result"
         s3_board                  # the board follows the restored game's pid
         # criu is done with the images once the game runs: the unpacked copy

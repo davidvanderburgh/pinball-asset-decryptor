@@ -1,10 +1,10 @@
 """PAD-2616: the drawn room follows a game started from the Room lights page itself, on Stern's rigs, hidden and muted.
 
-    python scripts/proof_pad2616_app.py <out> --slot N [--card <sdcard.raw> --version 1.17] [--light PORT] [--play 60]
+    python scripts/proof_pad2616_app.py <out> --slot N [--card <sdcard.raw> --version 1.17] [--light PORT] [--play 60] [--s3]
 
 The app, on a scratch project of the card with no modes in it (and no lights, or with --light the stand-in in WSL), opens
 Network > Room lights and presses "Play the game and watch the room".  A game by hand: Start, random switches, tilts, game
-over.  <out>: room.txt (what the page's state said, with the clock), film.gif (the drawn room, real speed), page pictures."""
+over.  --s3: the card is a Spike 3 one.  <out>: room.txt (what the page's state said, with the clock), film.gif (the drawn room, real speed), page pictures."""
 import io
 import json
 import os
@@ -34,7 +34,8 @@ def main():
     from playwright.sync_api import sync_playwright
     from pinball_decryptor.core import room_lights as RL
     from pinball_decryptor.plugins.stern import room_lights as SRL
-    say, rig = P.say, P.Rig(slot, out)
+    s3 = "--s3" in sys.argv
+    say, rig = P.say, (B.S3Rig if s3 else P.Rig)(slot, out)
     scratch = P.rig_scratch.make("PAD-2616_rig-")
     project = os.path.join(scratch, "Godzilla LE Extract")
     os.makedirs(project)
@@ -54,7 +55,7 @@ def main():
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(P.LAUNCHER % REPO)
     with open(settings, "w", encoding="utf-8") as f:
-        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "emulate_card": card,
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",
                    "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
     cfgdir, tmp = os.path.join(scratch, "cfg", "pinball_decryptor"), os.path.join(scratch, "tmp")
     os.makedirs(cfgdir)
@@ -105,7 +106,7 @@ def main():
                 if now != last:
                     say("%4ds" % (time.time() - t0), now, ((state(url).get("modes") or {}).get("tryit") or {}).get("state"))
                     last = now
-                if r.get("ready") or (r.get("note") and "starting" not in r["note"] and not r.get("busy") and time.time() - t0 > 30):
+                if r.get("ready") or (r.get("note") and "starting" not in r["note"] and not r.get("busy") and "Reading" not in r["note"]):
                     break
                 time.sleep(1)
             page.screenshot(path=os.path.join(out, "up.png"))
@@ -114,12 +115,18 @@ def main():
             threading.Thread(target=listen, daemon=True).start()
             time.sleep(float(arg("--settle", "50")))
             swl = rig("swlist")
-            start = B.buttons(swl, False)["start"]
-            num = lambda pat, no="$^": [int(re.search(r"\d+", ln).group()) for ln in swl.splitlines()   # noqa: E731
+            start = B.buttons(swl, s3)["start"]
+            num = lambda pat, no="$^": [ln.split(None, 4)[4].strip() if s3 else int(ln.split()[0])     # noqa: E731
+                                        for ln in swl.splitlines()
                                         if re.search(pat, ln) and not re.search(no, ln)]
             tilt = num(r"(?i)tilt", r"(?i)slam")[0]
             play = num(r"(?i)target|sling|standup|pop|bumper|spinner|lane|ramp|orbit|loop", r"(?i)trough|outlane|shooter|launch|eos|exit")
-            wire = Wire(os.path.join(REPO, "tools", "spike2_emu"), slot, scratch)
+            say("start", start, "tilt", tilt, "play", play)
+            if s3:
+                press = lambda sw, ms=80: rig("press", sw, str(ms))                          # noqa: E731
+            else:
+                wire = Wire(os.path.join(REPO, "tools", "spike2_emu"), slot, scratch)
+                press = wire.press
             time.sleep(2)
             frames, film, filming = [], page.locator(".rl-room"), [True]
 
@@ -133,7 +140,7 @@ def main():
             shoot(1.5)
             for _ in range(5):
                 rig("coin")
-                wire.press(start, 200)
+                press(start, 200)
                 shoot(8, lambda: room().get("playing"))
                 if room().get("playing"):
                     break
@@ -144,7 +151,7 @@ def main():
             shoot(1)
             filming[0], end, was = False, time.time() + float(arg("--play", "60")), room()
             while time.time() < end:                        # filmed from where a jackpot or a multiball comes
-                wire.press(random.choice(play), 60)
+                press(random.choice(play), 60)
                 r = room()
                 if (r["shots"], r["multiball"]) != (was["shots"], was["multiball"]):
                     filming[0] = True
@@ -156,7 +163,7 @@ def main():
             for ball in range(5):
                 n = room()["shots"]
                 for _ in range(5):
-                    wire.press(tilt)
+                    press(tilt)
                     shoot(1.3, lambda: room()["shots"] > n)
                     if room()["shots"] > n:
                         break
@@ -165,8 +172,10 @@ def main():
                     page.screenshot(path=os.path.join(out, "tilt.png"))
                     shoot(3)
                 filming[0] = False
-                rig("drain")
-                shoot(12, lambda: not room()["playing"])
+                for _ in range(4):                          # every ball of a multiball, and one in flight
+                    rig("drain")
+                    shoot(3, lambda: not room()["playing"])
+                shoot(8, lambda: not room()["playing"])
                 filming[0] = True
                 if not room()["playing"]:
                     break
@@ -183,7 +192,7 @@ def main():
     finally:
         stop.set()
         try:
-            api(url, "emulate.stop")
+            api(url, "emulate.toggle")
             time.sleep(8)
         except Exception as e:                              # the app is gone: the rig is stopped below all the same
             say("stop:", e)

@@ -696,7 +696,7 @@ Needs libpinmame and ffmpeg; you supply the ROMs.
 
 - **Games:** 44 WPC titles (Attack From Mars, Medieval Madness, Twilight Zone, Theatre of Magic, Fish Tales, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe
 
 Two extract paths, each with its own checkbox on the Extract tab.

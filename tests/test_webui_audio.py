@@ -112,8 +112,8 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
         assert btn.cget("state") == "normal"
 
 
-def test_no_audio_tab_for_williams(tmp_path):
-    with web_app(tmp_path, mfr="williams") as w:
+def test_no_audio_tab_without_write(tmp_path):
+    with web_app(tmp_path, mfr="data_east") as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert not tabs["audio"]["visible"]
 

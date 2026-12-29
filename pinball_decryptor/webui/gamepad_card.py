@@ -58,6 +58,7 @@ class GamepadCardMixin:
         self._pad_live = False          # ...and it has the game's switches
         self._pad_name, self._pad_rumbles = "", False
         self._pad_held = set()
+        self._pad_taps = {}             # control -> presses so far: a quick tap comes and goes between two redraws
         self._pad_said = ""
         self._pad_extra, self._pad_missing, self._pad_still = [], [], False
         self._pad_lock = threading.RLock()
@@ -242,11 +243,13 @@ class GamepadCardMixin:
         self._pad_name, self._pad_rumbles = name, rumbles
         if not name:
             self._pad_held.clear()
+            self._pad_taps.clear()
         self._pad_sync()
 
     def _pad_light(self, control, level):
         (self._pad_held.add if level else self._pad_held.discard)(control)
         if level:
+            self._pad_taps[control] = self._pad_taps.get(control, 0) + 1
             self._pad_said = ""
         self._pad_paint()
 
@@ -286,7 +289,8 @@ class GamepadCardMixin:
             "live": self._pad_live, "text": self._pad_text(),
             "note": "" if not self._pad_name else TEXT_NO_RUMBLE if not self._pad_rumbles else
                     TEXT_STILL if self._pad_live and self._pad_still else "",
-            "rows": [{"id": c, "label": label, "action": b.get(c, ""), "held": c in self._pad_held}
+            "rows": [{"id": c, "label": label, "action": b.get(c, ""), "held": c in self._pad_held,
+                      "taps": self._pad_taps.get(c, 0)}
                      for c, label in GP.CONTROLS],
             "options": self._pad_options(),
             "changed": b != DEFAULTS,
@@ -300,6 +304,7 @@ class GamepadCardMixin:
         if not on:
             self._pad_name = ""
             self._pad_held.clear()
+            self._pad_taps.clear()
         self._pad_sync()
 
     @rpc

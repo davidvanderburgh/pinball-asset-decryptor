@@ -141,9 +141,8 @@ class DutchPinballManufacturer(Manufacturer):
     # Extract: Detect → Extract (unzip + baseline + merge deltas) → Decode
     # (TBL cdmd videos) → Finalize.
     extract_phases = ("Detect", "Extract", "Decode", "Finalize")
-    # AAIW reconstruction prefers local 7-Zip (reads MBR + ext4 directly,
-    # ~15x faster, no WSL).  WSL2 is only the fallback when 7-Zip is absent.
-    # No partclone/zstd/debugfs binaries: those are handled in pure Python.
+    # AAIW's image is read in pure Python (MBR, ext4, partclone, zstd).  WSL2
+    # is only the fallback for an image that reader can't open.
     prerequisites = (
         Prerequisite(name="faster-whisper", where="host",
                      probe="python:faster_whisper",
@@ -152,10 +151,9 @@ class DutchPinballManufacturer(Manufacturer):
                      install_hint="pip install faster-whisper"),
         Prerequisite(name="WSL2", where="wsl",
                      probe="echo ok",
-                     reason="Alice in Wonderland .img extraction (fallback; "
-                            "7-Zip is preferred and needs no WSL)",
-                     install_hint="Install 7-Zip (7-zip.org), or "
-                                  "wsl --install -d Ubuntu"),
+                     reason="Alice in Wonderland: a second way to read a .img the "
+                            "app can't open by itself",
+                     install_hint="wsl --install -d Ubuntu"),
     )
 
     def open_partition_image(self, path):

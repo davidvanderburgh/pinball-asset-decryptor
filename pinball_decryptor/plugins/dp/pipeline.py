@@ -207,9 +207,9 @@ class AaiwExtractPipeline(BasePipeline):
     PLAN_KIND = "dp-aaiw-extract"
     PLAN_PHASES = (
         ("Checking the game file", 2),
-        ("Reading the game image", 200),
-        ("Decoding the files", 60),
-        ("Taking checksums", 15),
+        ("Reading the game image", 40),
+        ("Decoding the files", 15),
+        ("Taking checksums", 2),
     )
 
     def __init__(self, img_path, output_dir,
@@ -229,14 +229,8 @@ class AaiwExtractPipeline(BasePipeline):
                 f"AAIW installer image.")
         self._log("Game detected: Alice's Adventures in Wonderland", "success")
 
-        # The extractor prefers local 7-Zip (fast, no WSL) and falls back to
-        # WSL; it raises a clear error if neither is available — so no hard
-        # WSL pre-check here.
-        if aaiw.find_7z():
-            self._log("Using 7-Zip (fast local extraction).", "info")
-        else:
-            self._log("7-Zip not found — using WSL fallback "
-                      "(slower; install 7-Zip for a big speed-up).", "info")
+        # The extractor reads the image itself and only falls back to WSL, so
+        # no WSL check here.
         self._check_cancel()
 
         self._set_phase(1)
@@ -248,6 +242,7 @@ class AaiwExtractPipeline(BasePipeline):
                 log_cb=self._log, progress_cb=self._progress,
                 cancel_cb=lambda: self._cancelled)
         except RuntimeError as e:
+            self._check_cancel()
             raise PipelineError("Extract", str(e))
         except CommandError as e:
             raise PipelineError("Extract", f"Executor error: {e}")

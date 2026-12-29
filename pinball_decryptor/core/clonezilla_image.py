@@ -32,7 +32,7 @@ from . import iso9660, pad_temp
 from .ext4_reader import Ext4Reader
 from .longpath import ext as _lp
 from .partclone import (IMAGE_MAGIC, JoinedStream, PartcloneError,
-                        PartcloneImage, PartcloneView, open_stream)
+                        PartcloneImage, PartcloneView, ReadAhead, open_stream)
 from .partition_image import (_EXT_MAGIC_OFF, SECTOR, Partition,
                               PartitionImage, sniff_label)
 
@@ -242,16 +242,16 @@ class _Saved:
         self.kind, self.label, self.size, self.need = "other", "Unknown", 0, 0
         self.browsable = False
 
-    def open(self):
-        """``(owner, joined, stream)``: close the first two when done."""
+    def join(self):
+        """``(owner, joined)``, its files as one stream: close both when done."""
         owner, opener = self.container.session()
-        joined = JoinedStream([lambda n=n: opener(n) for n in self.names])
-        return owner, joined, open_stream(joined)
+        return owner, JoinedStream([lambda n=n: opener(n) for n in self.names])
 
     def probe(self):
         owner = joined = None
         try:
-            owner, joined, stream = self.open()
+            owner, joined = self.join()
+            stream = open_stream(joined)
             head = b""
             while len(head) < _HEAD:
                 more = stream.read(_HEAD - len(head))
@@ -478,11 +478,13 @@ def _unpack(saved, progress, cancel):
             break
         except FileExistsError:
             n += 1
-    owner = joined = None
+    owner = joined = ahead = None
     ok = False
     try:
         with out:
-            owner, joined, stream = saved.open()
+            owner, joined = saved.join()
+            ahead = ReadAhead(joined)
+            stream = open_stream(ahead)
             written, checked = 0, 0
             while True:
                 if cancel and cancel():
@@ -512,7 +514,7 @@ def _unpack(saved, progress, cancel):
     except OSError as e:
         raise BackupError("Couldn't unpack %s: %s" % (saved.device, e)) from e
     finally:
-        for f in (joined, owner):
+        for f in (ahead, joined, owner):
             if f is not None:
                 f.close()
         if not ok:

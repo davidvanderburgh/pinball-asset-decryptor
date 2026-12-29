@@ -1,0 +1,41 @@
+# Duel: two machines race the same game, live (PAD-2600)
+
+Two Stern Spike 2 machines of one title, on one network, each with the DUEL row On. No computer takes part.
+
+## Where it lives
+
+| Piece | File |
+|---|---|
+| The protocol: packet, pairing, states. No game facts in it, so another platform's runtime can include it | `tools/spike2_emu/modes/sdk/duel.h` |
+| The Spike 2 adapter: score, ball, game over, the line and the panels (all shared with Race your best) | `tools/spike2_emu/modes/sdk/pad_mode_runtime.c`, "PAD-2600" |
+| The row, the machine's name, `duel.cfg` | `pinball_decryptor/plugins/stern/duel.py` |
+| The tick and the name | Network tab, Score feed page; the tick is also the Service menu tab's Duel row |
+
+## On the network
+
+One UDP packet of 96 bytes, port 28526. It is sent to the multicast group 239.255.80.68 and to 255.255.255.255 once a
+second while a game is open to a rival, and straight to the rival every half second during a duel. Nothing is sent or
+listened for while the row is Off. Nothing leaves the local network: the multicast is sent with a time to live of 1.
+
+A packet carries the title's family, the machine's id for this power-up and its name, the game's number, its state,
+ball and score, and the id and game of the rival it names.
+
+## Pairing
+
+1. A game is open from its first second until ball 2.
+2. Each open machine picks the open rival with the lowest id and names it.
+3. The duel is on when both name each other. A rival that does not name back in 2 seconds is left alone for 3.
+
+Three machines give one duel and one machine that keeps waiting.
+
+## The end
+
+- Each machine sends its final score until the rival's packet says it holds it, so a lost packet cannot give two
+  answers. Both work out the winner from the same two numbers.
+- A machine that leaves (a second player, a reset, the row Off) stops naming the rival and says so six times.
+- A machine that is silent for 10 seconds is gone. The duel then has no winner, and the other game carries on.
+
+## Another platform
+
+It needs a socket, a clock, the score, the ball, game over, the number of players, and a way to draw one line and one
+panel. `duel.h` holds the rest; `tests/test_pad2600_duel.py` runs it on a pretend network with loss and repeats.

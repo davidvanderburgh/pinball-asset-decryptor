@@ -26,6 +26,7 @@ import { growPage } from "./core/morph.js";
 import { TabSkeleton } from "./core/skeleton.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
+import { CabinetArt } from "./core/press_art.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
@@ -1435,6 +1436,16 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
   const reading = mine && n.care_busy === "Reading the status";
   const live = mine && n.screen_live;
   const shot = mine && n.screen_path;
+  const pressTip = mfr === "stern" ? MACH.buttonsTip : cgc ? MACH.buttonsCgcTip : MACH.buttonsMoreTip;
+  const need = mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null;
+  const pressing = (buttons || []).length ? html`<div class="pa-remote">
+      <${CabinetArt} key=${address} buttons=${buttons} press=${mine ? n.buttons_press : null} off=${off} busy=${n.buttons_busy}
+        onPress=${(key) => call("network.press_button", key)} />
+      <div class="pa-remote-side"><div class="row wrap mach-remote-btns" ...${tip(pressTip)}>
+        <span class="muted small">Service buttons</span>
+        ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
+      </div>${need}</div>
+    </div>` : jjp ? null : need;
   return html`<div class=${cx("mach-remote", jjp && "one")}>
     ${jjp ? null : html`<div class="mach-remote-col">
       <div class="row wrap mach-remote-bar">
@@ -1450,18 +1461,10 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
         : shot ? html`<img class="mach-screen" alt="The machine's screen" src=${mediaUrl(n.screen_path) + "&v=" + (n.screen_seq || 0)} />`
         : html`<div class="mach-screen mach-screen-none"><${Icon} name="image" /><span>${on === true ? "Capture or Live view shows " + name + "'s screen here." : on === false ? name + " is not answering right now." : "Checking whether " + name + " is on…"}</span></div>`}
       ${mine ? said(n.screen_note, n.screen_kind) : null}
-      ${(buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(mfr === "stern" ? MACH.buttonsTip : MACH.buttonsMoreTip)}>
-        <span class="muted small">Service buttons</span>
-        ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
-      </div>` : null}
-      ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}
+      ${pressing}
     </div>`}
     <div class="mach-remote-col">
-      ${jjp && (buttons || []).length ? html`<div class="row wrap mach-remote-btns" ...${tip(cgc ? MACH.buttonsCgcTip : MACH.buttonsMoreTip)}>
-        <span class="muted small">Service buttons</span>
-        ${buttons.map(([key, label]) => html`<${Button} size="sm" key=${key} disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
-      </div>
-      ${mine ? html`<${ButtonsNeed} n=${n} off=${off} size="sm" />` : null}` : null}
+      ${jjp ? pressing : null}
       <div class="row mach-remote-bar">
         <span class="mach-h grow">Status</span>
         <${Button} size="sm" icon="refresh" disabled=${careOff} busy=${reading} done=${n.care_kind === "ok"} onClick=${() => call("network.machine_status")}>${reading ? "Reading…" : "Read again"}<//>

@@ -20,6 +20,7 @@ import re
 from ...core.checksums import generate_checksums
 from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.staged_originals import discard as discard_snapshots
 from .formats import detect_game, display_for_key, linux_partitions
 from ...core.elevated_flash import NetworkNotKept, flash_image_with_privileges
@@ -421,11 +422,9 @@ class SternExtractPipeline(BasePipeline):
     #: the steps of the sound decode, which a card whose sounds cannot be read passes over
     AUDIO_STEPS = ("codec", "derive", "names", "sounds", "music_modes", "songs")
 
-    def _plan_steps(self):
-        """This run's steps: the restore's only when the card's project is put back, and the original card made again
-        only for the whole project."""
-        r = self.restore_project
-        flags = _category_flags(getattr(self, "extract_categories", None))
+    @classmethod
+    def wanted_steps(cls, flags):
+        """:attr:`PLAN_STEPS` for the ticked categories."""
         # PR #75 review: a category not ticked has no steps, so its share of the bar is not jumped over at the end
         off = set()
         if not flags["do_video"]:
@@ -435,14 +434,19 @@ class SternExtractPipeline(BasePipeline):
         if not flags["do_text"]:
             off |= {"text"}
         if not flags["do_audio"]:
-            off |= set(self.AUDIO_STEPS)
+            off |= set(cls.AUDIO_STEPS)
+        return [st for st in cls.PLAN_STEPS if st[0] not in off]
+
+    def _plan_steps(self):
+        """This run's steps: the restore's only when the card's project is put back, and the original card made again
+        only for the whole project."""
+        r = self.restore_project
+        flags = _category_flags(getattr(self, "extract_categories", None))
         keep = []
-        for st in self.PLAN_STEPS:
+        for st in self.wanted_steps(flags):
             if st[0] in ("restore_read", "restore") and not r:
                 continue
             if st[0] == "rebuild" and (not r or r.get("settings") or r.get("stock")):
-                continue
-            if st[0] in off:
                 continue
             keep.append(st)
         return keep
@@ -568,6 +572,14 @@ class SternExtractPipeline(BasePipeline):
         return _extract_summary(n, self.output_dir, flags)
 
 
+def extract_plan_steps(flags, *extra, readback=True):
+    """The Spike 2 engine's Extract steps for a run that reads the game off the card itself or out of an update
+    package: *extra* first, then :attr:`SternExtractPipeline.PLAN_STEPS` without the ones putting a project back."""
+    drop = {"restore_read", "rebuild", "restore"} | (set() if readback else {"readback"})
+    keep = SternExtractPipeline.wanted_steps(flags)
+    return tuple(extra) + tuple(st for st in keep if st[0] not in drop)
+
+
 def _note_build_lineage(original_path, assets_dir, output_path, record, log):
     """Add the card just built to the project's revision history (PAD-427):
     its fingerprint, the fingerprint of the card it was built over, and
@@ -679,6 +691,7 @@ class SternWritePipeline(BasePipeline):
         ("scan", "Checking the project for changes", 15, (0, 1)),
         ("image_bin", "Reading image.bin", 10, (0, 10)),
         ("play_tables", "Reading the play tables", 5, (10, 14)),
+        ("mode_room", "Measuring music mode loudness", 5, (12, 14)),
         ("derive", "Growing the sound bank", 30, (12, 30)),
         ("encode", "Encoding your sounds", 120, (None, 75)),
         ("verify", "Checking the sounds play right", 30, (74, 85)),
@@ -999,6 +1012,9 @@ class SternDirectSsdExtractPipeline(BasePipeline):
         self.duration_names = duration_names
 
     def _run(self):
+        flags = _category_flags(self.extract_categories)
+        plan = self.use_plan("stern-spike2-sd-extract", extract_plan_steps(flags))
+        plan.step("detect")
         self._set_phase(0)  # Read SD card
         self._log("Reading the SD card...", "info")
         if not is_device_path(self.device_path):
@@ -1021,14 +1037,14 @@ class SternDirectSsdExtractPipeline(BasePipeline):
         os.makedirs(self.output_dir, exist_ok=True)
         # extract_all drives phases 2-5 (images / video / audio / checksums);
         # open_disk points the reader at the raw card.
-        flags = _category_flags(self.extract_categories)
         n = engine.extract_all(
             self.device_path, parts, self.output_dir,
             log=self._log, progress=self._progress,
             cancel=lambda: self._cancelled, phase=self._set_phase,
             open_disk=lambda: RawDeviceFile(self.device_path, writable=False),
             log_line=self._log_line,
-            duration_names=self.duration_names, feed=self.feed, **flags)
+            duration_names=self.duration_names, step=plan.step,
+            skip=plan.skip, feed=self.feed, **flags)
         self._check_cancel()   # don't run checksums on a cancelled extract
 
         self._set_phase(5)  # Checksums
@@ -1036,11 +1052,13 @@ class SternDirectSsdExtractPipeline(BasePipeline):
         # from a prior session now describe stale content — drop them.
         discard_snapshots(self.output_dir)
         self._log("Generating checksums...", "info")
+        plan.step("checksums")
         self._progress(0, 0, "Generating checksums...")
         generate_checksums(self.output_dir, log_cb=self._log,
                            progress_cb=self._progress,
                            cancel=lambda: self._cancelled)
         self._check_cancel()
+        plan.step("readback")
         _read_back(self.device_path, self.output_dir, flags, self._log, parts=parts,
                    open_disk=lambda: RawDeviceFile(self.device_path, writable=False))
         self.feed.picks_restored()
@@ -1100,6 +1118,14 @@ class SternDirectSsdWritePipeline(BasePipeline):
 
     The Direct-SD twin of :class:`SternWritePipeline`: same size-neutral patch
     set, applied to the card device instead of an image copy."""
+
+    PLAN_KIND = "stern-spike2-sd-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Finding what you changed", 10),
+        ("Encoding your files", 120),
+        ("Writing the card", 60),
+    )
 
     def __init__(self, device_path, assets_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -1410,6 +1436,15 @@ class Spike1ExtractPipeline(BasePipeline):
     picture, font glyph and animation frame to a PNG.  *input_path* is a card
     image (.iso) or the card in a reader."""
 
+    PLAN_KIND = "stern-spike1-extract"
+    PLAN_PHASES = (
+        ("Detecting the card", 2),
+        ("Finding the game on the card", 2),
+        ("Decoding the pictures", 30),
+        ("Decoding the sounds", 90),
+        ("Taking checksums", 10),
+    )
+
     PHASES = ("Detect", "Locate partitions", "Decode pictures",
               "Decode audio", "Checksums")
 
@@ -1505,6 +1540,16 @@ class Spike1WritePipeline(BasePipeline):
     by name) is grown into the copy's game program
     (:mod:`.spike1_video_modes`)."""
 
+    PLAN_KIND = "stern-spike1-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Detecting the card", 5),
+        ("Finding what you changed", 10),
+        ("Encoding your sounds", 60),
+        ("Writing the image", 120),
+        ("Putting the video mode in", 30),
+    )
+
     PHASES = ("Detect", "Stage", "Encode audio", "Patch image", "Video mode")
 
     def __init__(self, original_path, assets_dir, output_path,
@@ -1571,6 +1616,8 @@ class Spike1WritePipeline(BasePipeline):
             self._log("Score feed: each game's scores go out of a USB serial adapter")
         self._check_cancel()
 
+        if not vmode:
+            self.plan_skip(4)
         self._set_phase(1)  # Stage (diff vs baseline happens inside)
         try:
             result = spike1.write_image(
@@ -1725,6 +1772,15 @@ class SamExtractPipeline(BasePipeline):
     still picture and font glyph to a PNG (PAD-583), and every DMD
     animation frame to a PNG (PAD-584)."""
 
+    PLAN_KIND = "stern-sam-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decoding the sounds", 60),
+        ("Decoding the pictures", 20),
+        ("Decoding the animations", 30),
+        ("Taking checksums", 15),
+    )
+
     PHASES = ("Detect", "Decode audio", "Decode pictures",
               "Decode animations", "Checksums")
 
@@ -1826,6 +1882,18 @@ class SamExtractPlusCapturePipeline(BasePipeline):
     same folder (the Extract tab's Basic + Capture boxes both ticked).  The
     capture's own last step checksums the whole folder, WAVs included."""
 
+    PLAN_KIND = "stern-sam-extract-capture"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decoding the sounds", 60),
+        ("Decoding the pictures", 20),
+        ("Decoding the animations", 30),
+        ("Starting PinMAME", 5),
+        ("Recording the game", 180),
+        ("Making the clips", 60),
+        ("Taking checksums", 10),
+    )
+
     PHASES = ("Detect", "Decode audio", "Decode pictures",
               "Decode animations", "Probe libpinmame",
               "Capture (attract mode)", "Segment + render", "Cleanup")
@@ -1845,6 +1913,7 @@ class SamExtractPlusCapturePipeline(BasePipeline):
 
     # run(), not _run(): the capture pipeline fires the one done_cb.
     def run(self):
+        self.begin_plan()
         try:
             self._do_work()
         except PipelineError as e:
@@ -1890,6 +1959,7 @@ class SamExtractPlusCapturePipeline(BasePipeline):
             self.input_path, self.output_dir, self._log, remap,
             self._progress, lambda ok, msg: self._done(ok, head + msg),
             **self.capture_kwargs)
+        cap.plan_progress = False           # part of this run's bar
         self._inner = cap
         cap.run()
 
@@ -1899,6 +1969,15 @@ class SamWritePipeline(BasePipeline):
     its slot's rate and length and loudness-matched to the original -- and
     the edited pictures, each fit to its own (PAD-583) -- and the file's
     checksums moved with it, so it updates a machine by USB."""
+
+    PLAN_KIND = "stern-sam-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Encoding your sounds", 30),
+        ("Writing the file", 10),
+    )
 
     PHASES = ("Detect", "Stage", "Encode audio", "Write file")
 

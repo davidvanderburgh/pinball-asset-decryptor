@@ -8,7 +8,8 @@ a shot takes the game as long at 4x as at 1x.
 
 One command a line on stdin:
 
-    can ["Left ramp", ...]    which of these shots can be hit here: {"can": {"Left ramp": "Left ramp", ...}}
+    can ["Left ramp", ...]    which of these shots can be hit here: {"can": {"Left ramp": "Left ramp", ...}}, and with
+                              the title's playfield picture measured also {"field": {"size": [w, h], "at": {shot: [x, y]}}}
     speed K                   the game at K times normal
     play 0|1                  keep a game going (1), or only fly what is asked
     shoot NAME                a shot of the mode, by its name in `can`
@@ -18,7 +19,8 @@ One command a line on stdin:
     quit
 
 One JSON object a line on stdout: {"ready": GAME, "t": S}; {"ball": "rest"|"play"|"none", "t": S} on a change;
-{"done": "shoot", "shot": NAME, "ball": ...} when a command's ball has come to rest, or {"error": TEXT, "do": COMMAND};
+{"done": "shoot", "shot": NAME, "ball": ..., "path": [[x, y], ...]} when a command's ball has come to rest (path: the way it
+rolled, in the picture's pixels), or {"error": TEXT, "do": COMMAND};
 {"log": [MS, TITLE, TEXT]} for each start, end and refusal in the mode log; {"game": N} each time Start is pressed;
 {"now": S} twice a second, for what the app times itself.
 
@@ -50,6 +52,7 @@ START_AGAIN_S = 20.0            # Start did nothing (the attract show still load
 BALLS_S = 30.0                  # real seconds to wait for the trough to say it has every ball
 STUCK_S = 20.0                  # game seconds a flight may take before it is called done anyway
 FIRST_GAME_S = 2.0              # no ball anywhere for this long at the beginning: a game is started
+THIN_PX = 1.0                   # a point of a path that is no further than this off a straight line is not sent
 
 
 class Clock:
@@ -79,6 +82,41 @@ def wall_plan(plan, game_now, speed, wall_now):
     return out
 
 
+def thin(points, off=THIN_PX):
+    """The path in fewer points, whole pixels, never further than ``off`` from it (Douglas-Peucker)."""
+    if len(points) < 3:
+        return [[int(round(x)), int(round(y))] for x, y in points]
+    keep, todo = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while todo:
+        a, z = todo.pop()
+        (ax, ay), (zx, zy) = points[a], points[z]
+        dx, dy = zx - ax, zy - ay
+        far, worst = None, off * off
+        for i in range(a + 1, z):
+            x, y = points[i]
+            f = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / ((dx * dx + dy * dy) or 1e-9)))
+            d = (x - ax - f * dx) ** 2 + (y - ay - f * dy) ** 2
+            if d > worst:
+                far, worst = i, d
+        if far is not None:
+            keep.add(far)
+            todo += [(a, far), (far, z)]
+    out = []
+    for i in sorted(keep):
+        p = [int(round(points[i][0])), int(round(points[i][1]))]
+        if not out or out[-1] != p:
+            out.append(p)
+    return out
+
+
+def shot_at(routes, to):
+    """Where a shot is on the picture: the furthest point up that its ball passes, a switch before a bare point."""
+    pts, attrs = routes.path(routes.route(to).get("path") or [])
+    made = [p for p, a in zip(pts, attrs) if a.get("sym")]
+    x, y = min(made or pts, key=lambda p: p[1])
+    return [int(round(x)), int(round(y))]
+
+
 class Bot:
     """``drv`` = a balldrive.Driver on the game's clock. ``speed(k)`` sets the game's speed; ``touch(name)`` writes a
     trigger; ``say(dict)`` tells the app."""
@@ -93,6 +131,7 @@ class Bot:
         self.can = {}
         self.playing = False
         self.doing = None               # (the command, its shot, the ball's id, when)
+        self.way, self.leg = [], None   # the points it has flown since then, and the track they were read off last
         self.ball = None
         self.quiet = None               # no ball anywhere since then
         self.woke = self.asked = None
@@ -132,7 +171,9 @@ class Bot:
             for name in json.loads(arg):
                 if name not in self.can and name.lower() in ("action button", "launch button") and button is not None:
                     self.can[name] = {"press": button}
-            self.say({"can": {n: str(list(w.values())[0]) for n, w in self.can.items()}})
+            said = {"can": {n: str(list(w.values())[0]) for n, w in self.can.items()}}
+            field = self._field()
+            self.say(dict(said, field=field) if field else said)
         elif op == "speed":
             self.set_speed(max(0.25, min(8.0, float(arg))))
             self.t.changed = True
@@ -146,6 +187,26 @@ class Bot:
             self._fly(op, arg)
         elif op:
             raise ValueError("unknown command %r" % op)
+
+    def _field(self):
+        """The size of the picture the paths are measured on and where each shot is, or None with no picture."""
+        size = self.t.r.data.get("picture")
+        if not (isinstance(size, (list, tuple)) and len(size) == 2):
+            return None
+        at = {}
+        for name, to in self.can.items():
+            try:
+                at[name] = shot_at(self.t.r, to["fly"])
+            except (KeyError, ValueError, TypeError):   # a button, or a switch the picture does not have
+                continue
+        return {"size": list(size), "at": at}
+
+    def _see_leg(self, bid):
+        """A flight is one track, or several when something held the ball on the way."""
+        track = next((b.track for b in self.t.balls if b.id == bid), None)
+        if track is not None and track is not self.leg:
+            self.leg = track
+            self.way += [(k[1], k[2]) for k in track.keys]
 
     def _fly(self, op, shot):
         if self.doing is not None:
@@ -173,6 +234,8 @@ class Bot:
                 up = [ball.x + self.rng.uniform(-3, 3) * px, ball.y - self.rng.uniform(5, 9) * px]
                 self.t._go(ball, [up], balldrive.ballpath.SHOT_V * 0.6, to=side, t=now + 0.02)
         self.doing = (op, shot, ball.id, now)
+        self.way, self.leg = [], None
+        self._see_leg(ball.id)
 
     def _press(self, switch):
         if isinstance(switch, int):
@@ -187,9 +250,10 @@ class Bot:
         now = self.d.now()
         if self.doing is not None:
             op, shot, bid, since = self.doing
+            self._see_leg(bid)
             if not self.t.busy(bid) or now - since > STUCK_S:
                 self.doing = None
-                self.say({"done": op, "shot": shot, "ball": self._where(), "t": round(now, 2)})
+                self.say({"done": op, "shot": shot, "ball": self._where(), "t": round(now, 2), "path": thin(self.way)})
         if time.monotonic() - self._beat_at >= BEAT_S:
             self._beat_at = time.monotonic()
             self.say({"now": round(now, 2)})

@@ -440,6 +440,9 @@ HELP_CONTENT = {
          "original** puts the card's own sound back in a slot already changed.\n"
          "- **Clear replacements…** (the ⋯ More menu at the top) drops every pick "
          "on this tab. Sort by the Replacement column to see your picks together.\n"
+         "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+         "or repeat your last changes: picks, clears, and a sound's loudness, EQ and "
+         "length. The list scrolls to the sound that changed and marks it.\n"
          "- A cleared slot that a build or Emulate Start already wrote gets the "
          "card's own file back too, so list, build and emulator agree. Your own "
          "files are never touched.\n"
@@ -766,7 +769,8 @@ HELP_CONTENT = {
          "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back, "
          "or make again, your last changes one at a time: a pick, a clear, Replace from "
          "folder, a clip's own conversion, length, colors or random clips, and the boxes "
-         "over the list. They last until the app closes or another project opens.\n"
+         "over the list. The list scrolls to the clip that changed and marks it. They last "
+         "until the app closes or another project opens.\n"
          "- Sort by **Replacement** to put every pick together.\n"
          "- A slot a build, or Start on the Emulate tab, already wrote gets the card's "
          "own file put back, so the list, the next build and the emulator agree. Your "
@@ -1436,6 +1440,9 @@ HELP_CONTENT = {
             "(a file saved again counts), color correction on or not. It says how "
             "many before it clears.\n"
             "- **One animation:** its scene group's right-click menu.\n"
+            "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+            "or repeat your last changes: picks, clears, Keep size and the color switches. "
+            "The list scrolls to the picture that changed and marks it.\n"
             "- **One slot:** right-click it to drop a pick not built yet, or revert a "
             "file already changed.\n\n"
             "A slot a build (or Emulate's Start) already wrote gets the card's own "
@@ -1658,6 +1665,10 @@ HELP_CONTENT = {
          "yet.\n"
          "- **Scene:** the game program or one scene file, each with its line count.\n"
          "- Both are remembered with the project, so you come back to the same view."),
+        ("Undo and redo",
+         "**Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back or "
+         "repeat your last changes to the words. The list scrolls to the line that "
+         "changed and marks it."),
         ("Naming a scene",
          "Spike 2 scene folders have meaningless hash names. Right-click a row, then "
          "**Name this scene…** to give it your own. It shows in the Name column, the "
@@ -1916,6 +1927,8 @@ HELP_CONTENT = {
          "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
          "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
          "comes back.\n\n"
+         "The ring at the top shows the whole year with every theme's dates on it. Drag a handle to change a first or "
+         "last day, or drag a band to move both.\n\n"
          "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
          "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
          "Christmas.\n"
@@ -1988,6 +2001,9 @@ HELP_CONTENT = {
             "the flippers too. They are off by default. Tick them, build and install the update, and turn on remote "
             "access. Open the coin door before you press. If the game can't tell whether its door is open, the app "
             "asks you first.",
+            "- **The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is "
+            "asked and lights when the machine takes the press. A red outline means the press was refused. You can "
+            "click the drawn buttons too.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
@@ -2014,7 +2030,8 @@ HELP_CONTENT = {
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
-            "**Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and "
+            "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
+            "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "and Pedretti machines can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -2417,6 +2434,8 @@ HELP_CONTENT = {
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
             "switched on in the middle of them. Headphones are not turned down.\n\n"
+            "The dial shows a whole day with the quiet part shaded. Drag either end, or the shaded part to move both. "
+            "Dragging goes in steps of 15 minutes. Type a time for any other minute.\n\n"
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
@@ -2424,6 +2443,8 @@ HELP_CONTENT = {
             "**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits "
             "beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it "
             "is Off by default).\n\n"
+            "The week grid shows the hours shaded. Drag either end, or the shaded part to move both. The hours are the "
+            "same every day.\n\n"
             "Outside the hours, pressing Start asks for the PIN on the screen. The flippers change a digit and Start "
             "takes it. The right PIN starts one game. A game already going when the hours end plays on, but nobody can "
             "join it.\n\n"
@@ -2441,6 +2462,17 @@ HELP_CONTENT = {
             "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
+        ("Duel: two machines race the same game (Stern Spike 2)", [
+            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
+            "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
+            "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
+            "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
+            "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
+            "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
+            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "network must let its devices talk to each other: many guest networks do not.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),
@@ -2450,6 +2482,7 @@ HELP_CONTENT = {
             "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
             "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
             "the emulator. An edit to the project makes the next read start the game again.",
+            "A Spike 3 game hides some rows until they are needed. The app says so when you pick one of those.",
             "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
             "again.",
         ]),
@@ -4171,6 +4204,8 @@ HELP_CONTENT = {
             "- **Triggers and bumpers** are the flippers, **A** launches the ball, **X** is the Action button.\n"
             "- **Start** starts a game and **Back** inserts a coin.\n"
             "- The **D-pad** hits the slingshots and a pop bumper, and drains the ball.\n"
+            "- The card draws the controller and lights each button you press. Click a button on the drawing to change "
+            "what it does.\n"
             "- **Change buttons…** lets every button do something else, from any shot this game has.\n"
             "- **Rumble** shakes the controller when a coil fires and while the shaker motor runs. On Windows only "
             "Xbox controllers, and ones that act as one, can rumble."]),
@@ -5457,7 +5492,8 @@ PREVIEW_HELP = {
                 "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
-                "many times and says how often it was finished.",
+                "many times and says how often it was finished. On Spike 2 it also draws each game "
+                "on the playfield picture, where the game has one.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "

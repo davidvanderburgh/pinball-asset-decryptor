@@ -289,7 +289,8 @@ def test_cancel_stops_the_copy(tmp_path):
     img = save(tmp_path, disk(fat(GAMES["rob_zombie"])))
     res = []
     p = pipeline.ExtractPipeline(img, str(tmp_path / "out"), lambda *a: 0, lambda *a: 0,
-                                 lambda *a: p.cancel(), lambda ok, m: res.append((ok, m)))
+                                 lambda *a: p.cancel() if list((tmp_path / "out").rglob("*.*")) else None,
+                                 lambda ok, m: res.append((ok, m)))
     p.run()
     assert res[-1][0] is False
     assert len(files_in(tmp_path / "out")) == 1

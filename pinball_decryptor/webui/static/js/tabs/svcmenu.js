@@ -7,6 +7,8 @@ import { html, useState, useEffect, useRef, PageHead, Card, Button, Check, Note,
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
+import { changedPaths, markChanged } from "../core/undomark.js";
+import { useSpan, DayDial, WeekGrid } from "../core/schedule_art.js";
 
 // Simon (2026-12-04): "On each setting we need one of those small shortcut icons. On mouse over - 'Take me to this
 // settings tab'. On mouse click - jump to the page and on arrival flash ... a red border around the section" - where
@@ -270,24 +272,28 @@ function Stepper({ row, picks, setPicks, onOpen }) {
 // tick in the plain list (a Spike 3 game has no map, PAD-2415)
 function QuietTimes({ quiet: q }) {
   const hold = (e) => e.stopPropagation();
-  const put = (part) => call("svcmenu.set_quiet", ...["start", "end", "volume"].map((n) => (n in part ? part[n] : q[n])));
-  const time = (n, label) => html`<input class="mm-val" type="time" value=${q[n]} aria-label=${label}
-      title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ [n]: e.target.value })} />`;
+  const put = (part) => call("svcmenu.set_quiet", ...["start", "end", "volume"].map((n) => (n in part ? part[n] : n in at ? at[n] : q[n])));
+  const sp = useSpan({ kind: "quiet", from: q.start, to: q.end, put: (start, end) => put({ start, end }) });     // PAD-2615
+  const at = { start: sp.from, end: sp.to };
+  const time = (n, label) => html`<input class="mm-val" type="time" value=${at[n]} aria-label=${label}
+      title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => sp.type({ [n === "start" ? "from" : "to"]: e.target.value })} />`;
   return html`<div class="mm-quiet">
     ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
     <span class="mm-quiet-vol">volume <input class="mm-val" type="number" min="0" max=${q.volume_max} step="1" value=${String(q.volume)} aria-label="Loudest volume in the quiet hours"
       title=${`The loudest the machine plays in the quiet hours, 0 to ${q.volume_max}, as its own volume counts. A lower volume set on the machine stays.`}
       onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ volume: e.target.value })} /> of ${q.volume_max}</span>
-    ${q.start === q.end && html`<span class="mm-quiet-same">Same start and end: never quiet</span>`}
+    <${DayDial} sp=${sp} />
   </div>`;
 }
 
 // PAD-2470: Play Times' two times, its PIN and its minutes a day, set here and not on the machine: where Quiet Hours' are
 function PlayTimes({ play: p }) {
   const hold = (e) => e.stopPropagation();
-  const put = (part) => call("svcmenu.set_play_times", ...["open", "close", "pin", "minutes"].map((n) => (n in part ? part[n] : p[n])));
-  const time = (n, label) => html`<input class="mm-val" type="time" value=${p[n]} aria-label=${label}
-      title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ [n]: e.target.value })} />`;
+  const put = (part) => call("svcmenu.set_play_times", ...["open", "close", "pin", "minutes"].map((n) => (n in part ? part[n] : n in at ? at[n] : p[n])));
+  const sp = useSpan({ kind: "play", from: p.open, to: p.close, put: (open, close) => put({ open, close }) });     // PAD-2615
+  const at = { open: sp.from, close: sp.to };
+  const time = (n, label) => html`<input class="mm-val" type="time" value=${at[n]} aria-label=${label}
+      title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => sp.type({ [n === "open" ? "from" : "to"]: e.target.value })} />`;
   // a PIN that is not four digits goes back to the kept one
   const pin = (e) => { if (/^[0-9]{4}$/.test(e.target.value)) put({ pin: e.target.value }); else e.target.value = p.pin; };
   return html`<div class="mm-quiet mm-play">
@@ -298,7 +304,7 @@ function PlayTimes({ play: p }) {
     <span class="mm-quiet-vol">up to <input class="mm-val" type="number" min="0" max=${p.minutes_max} step="5" value=${String(p.minutes)} aria-label="Minutes of play a day without the PIN"
       title="Minutes of play a day before a game needs the PIN. 0: no daily limit."
       onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ minutes: e.target.value })} /> min a day${p.minutes ? "" : " (no limit)"}</span>
-    ${p.open === p.close && html`<span class="mm-quiet-same">${p.minutes ? "Same two times: only the daily limit counts" : "Same two times: never asks for the PIN"}</span>`}
+    <${WeekGrid} sp=${sp} say=${at.open !== at.close ? "" : p.minutes ? "Same two times: only the daily limit counts" : "Same two times: never asks for the PIN"} />
   </div>`;
 }
 
@@ -371,6 +377,29 @@ function NameBox({ value, placeholder, max, onSave, title, focus, onClose }) {
 // should be placeable under custom code" - the menu as boxes: Custom Code (its pages, then its own settings) and each
 // page under it. Drag a setting into any box (onto a setting to go before it), drag a page to reorder, click a name to
 // rename it. A box takes up to rows_a_page settings (Edition counts where it has no row of its own).
+// PAD-2618: where on the map (selectors) what an undo or redo changed is drawn: *a* the map as it was, *b* as it becomes
+export function mapMoved(a, b) {
+  const out = new Set(), tile = (k) => out.add(".sm-key-" + CSS.escape(k)), page = (id) => out.add(`[data-pg="${CSS.escape(id)}"]`);
+  const lists = (st) => ({ home: st.home, machine: st.machine, off: st.off, ...Object.fromEntries(st.pages.map((p) => ["pg:" + p.id, p.keys])) });
+  const A = lists(a), B = lists(b);
+  const at = (L) => new Map(Object.entries(L).flatMap(([w, keys]) => keys.map((k) => [k, w])));
+  const wa = at(A), wb = at(B);
+  new Set([...wa.keys(), ...wb.keys()]).forEach((k) => { if (wa.get(k) !== wb.get(k)) tile(k); });
+  // moved within its own box: the ones whose neighbour before them is another
+  const turned = (x, y) => { const X = x.filter((k) => y.includes(k)), Y = y.filter((k) => x.includes(k)); return Y.filter((k, i) => k !== X[i]); };
+  for (const w of Object.keys(B)) if (A[w]) turned(A[w], B[w]).forEach(tile);
+  for (const part of ["values", "names", "helps"]) changedPaths(a[part] || {}, b[part] || {}).forEach(([k]) => tile(k));
+  const pa = new Map(a.pages.map((p) => [p.id, p])), about = (p) => JSON.stringify([p.name, p.under, p.in || null, p.help || ""]);
+  b.pages.forEach((p) => { if (!pa.has(p.id) || about(pa.get(p.id)) !== about(p)) page(p.id); });
+  turned(a.pages.map((p) => p.id), b.pages.map((p) => p.id)).forEach(page);
+  a.pages.forEach((p) => {                            // a folder taken away: what it was in
+    if (b.pages.some((q) => q.id === p.id)) return;
+    if (p.in) page(p.in); else out.add(".mm-r-" + p.under);
+  });
+  if (JSON.stringify(a.roots) !== JSON.stringify(b.roots)) out.add(".mm-r-machine");
+  return [...out];
+}
+
 function Tile({ k, lay, drag, setDrag, onDropAt, edit, setEdit }) {
   const name = (lay.labels || {})[k] || k;
   const editing = edit === k;
@@ -530,7 +559,7 @@ export function nameWidth(text) {
 const FOLDER_CHROME = 112;
 const TILE_CHROME = 166;                // + the go-to icon (Simon, 2026-12-04)
 
-function MenuMap({ lay, onOpen }) {
+function MenuMap({ lay, settings, onOpen }) {
   const fresh = () => ({ home: lay.home || [], machine: lay.machine || [], off: lay.unused || [], values: {},
     pages: (lay.pages || []).map((p, i) => ({ ...p, id: p.id || "p" + i, under: p.under || "machine", in: p.in || null })) });
   const [local, setLocal] = useState(fresh);
@@ -568,7 +597,10 @@ function MenuMap({ lay, onOpen }) {
   }, []);
   const mostServer = lay.rows_a_page || 2;
   const { home, machine, pages, off } = local;
-  const info = lay.info || {};
+  // PAD-2615: the times come from the settings, which are sent the moment one is saved. The layout is only sent again when
+  // the card's whole menu has been read, seconds later: its boxes went back to the old time until then
+  const info = { ...(lay.info || {}) };
+  for (const x of settings || []) if (info[x.key] && (x.quiet || x.play)) info[x.key] = { ...info[x.key], quiet: x.quiet, play: x.play };
   const own = { custom: home, machine, adjust: [] };
   // Simon (2026-12-03): where Edition has no row of its own (a game with sub-pages) it is one of a folder's settings like
   // any other, and counts; elsewhere it is a row of the game's own and does not (edCost below)
@@ -620,6 +652,8 @@ function MenuMap({ lay, onOpen }) {
   mapUndo.remember = remember;
   useEffect(() => () => { mapUndo.remember = null; }, []);
   const putBack = (st) => {
+    const moved = mapMoved(snap(), st);
+    markChanged(() => { const map = document.querySelector(".sm-board-card"); return map && moved.flatMap((q) => [...map.querySelectorAll(q)]); });
     setLocal({ ...local, home: st.home, machine: st.machine, off: st.off, values: st.values,
       pages: st.pages.map((p) => ({ ...p, in: p.in || null })) });
     setNames(st.names);
@@ -788,7 +822,8 @@ function MenuMap({ lay, onOpen }) {
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
   // PAD-2339: Quiet Hours' tile is taller, with its times and volume under its name
   // PAD-2470: and Play Times' with its times, PIN and minutes
-  const tallOf = (k) => { const p = (info[k] || {}).play; if (p) return p.open === p.close ? 130 : 112; const q = (info[k] || {}).quiet; return !q ? M.tileH : q.start === q.end ? 104 : 86; };
+  // PAD-2615: and the picture under them
+  const tallOf = (k) => { const it = info[k] || {}; return it.play ? 206 : it.quiet ? 256 : M.tileH; };
   const putTiles = (keys, to) => { for (const k of keys) { tiles.push({ k, to, y, h: tallOf(k) }); y += M.row + tallOf(k) - M.tileH; } };
   const centre = (top) => top + (y - top - (M.row - M.tileH)) / 2 - M.pageH / 2;
   for (const r of ROOTS) {
@@ -1195,7 +1230,7 @@ function MenuMap({ lay, onOpen }) {
         <span class="small muted mm-path">${rootPath(r.id)}</span>
       </div>`)}
       ${pages.map((p) => html`<div key=${"p" + p.id} draggable=${edit !== "page:" + p.id}
-          class=${cx("mm-node mm-page", p.in && "mm-sub", ring("pg:" + p.id), flash === "page:" + p.id && "flash")}
+          data-pg=${p.id} class=${cx("mm-node mm-page", p.in && "mm-sub", ring("pg:" + p.id), flash === "page:" + p.id && "flash")}
           style=${{ left: nodeX(p) + "px", top: nodeY[p.id] + "px", width: nodeW(p) + "px", "--pc": colourOf(p.id) }}
           title=${p.category == null ? "Not on the card yet: it holds no settings" : ""}
           onDragStart=${(e) => { e.dataTransfer.setData("text/plain", "page:" + p.id); setDrag({ kind: "page", id: p.id }); }}
@@ -1470,7 +1505,7 @@ export default function ServiceMenuTab() {
       : html`<div class=${cx("sm-layout", lay.on && "map-on")}>
         <div class="sm-main">
           ${/* Simon (2026-12-02: "I cannot see any way to drag and drop?" - it was under the machine's screen): first */
-            lay.on ? html`<${MenuMap} lay=${lay} onOpen=${openFromMap} colourOf=${colourOf} />` : null}
+            lay.on ? html`<${MenuMap} lay=${lay} settings=${s.settings} onOpen=${openFromMap} colourOf=${colourOf} />` : null}
           <${Card} cls="sm-hero" title=${ours && !shownLevel ? (menu.own || ours.name) : "On the machine"}
               sub=${menu.source ? html`read from <span class="mono">${menu.source}</span>` : null}
               extra=${lay.on ? html`<${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-board-card")}
@@ -1486,7 +1521,7 @@ export default function ServiceMenuTab() {
                 <${Real} s=${s} page=${ours} pi=${si >= 0 ? si : oi} sel=${sel} />`
               : html`<${Empty} icon="list" title="Nothing of the app's in the menu yet">Drag a setting onto a folder in the
                   map above and it shows here, as the machine will show it.<//>`}
-            ${menu.wide ? html`<p class="small muted">Spike 3: the page's system rows and the app's are shown (the game's own rows for this game are not listed yet).</p>` : null}
+            ${menu.wide ? html`<p class="small muted">Folders the game itself puts on a page are not listed here. The real menu shows them.</p>` : null}
           <//>
           ${others.length ? html`<details class="sm-others">
             <summary>The game's other pages <span class="muted small">(read-only: nothing on them is changed)</span></summary>

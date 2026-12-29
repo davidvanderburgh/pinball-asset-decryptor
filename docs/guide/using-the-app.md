@@ -68,8 +68,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
-- **Plays and coins** (Spike 2): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
-  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access, and the latest games can be missing until the machine saves them.
+- **Plays and coins** (Stern Spike 2 and 3, Jersey Jack, Pinball Brothers, Barrels of Fun, Spooky, American Pinball and Dutch Pinball): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
+  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access. On a Stern, the latest games or coins can be missing until the machine saves them.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -612,6 +612,10 @@ Ctrl+Shift+Z) step through your changes: picks, clears, Replace from
 folder, a clip's conversion, length, colors or random clips. The history
 lasts until the app closes or another project opens.
 
+Audio, Images, Text, Color profile and the Modes tab's blocks have the same
+two buttons. After an undo or a redo the tab scrolls to what changed and marks
+it for a moment. A search or filter that would hide it is cleared.
+
 ## Images, Text and the other tabs
 
 ![The Replace Images tab: searching 5,809 on-card images for 'logo' with a preview of the game-logo art](../../docs/screenshots/replace-images.png)
@@ -908,7 +912,8 @@ countdown running. The tab's **?** explains each control.
   everything this game can have. It switches nothing on, and **Undo** brings
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
-  tournament as separate entries.
+  tournament as separate entries. A tournament always plays all three rounds,
+  so every fighter picked gets a fight.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 
@@ -921,17 +926,20 @@ countdown running. The tab's **?** explains each control.
 ### Quiet hours (Stern Spike 2 and Spike 3)
 
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
+- **Drag it on the dial.** The dial shows a whole day with the quiet part shaded. Drag either end in steps of 15 minutes, or type any time in the boxes.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ### Themes by date (Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
 
 - **Dress the machine for a holiday or a birthday.** On the Themes tab, tick Show by date on a theme and pick its first and last day. Then Write.
+- **See the whole year.** The ring at the top of the tab shows every theme's dates. Drag a handle to change a first or last day, or drag a band to move both.
 - **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
 - **Pick another at the machine.** On Stern, change THEMES in the operator menu; on Jersey Jack, Theme under SETTINGS, CUSTOM CODE. On the others, hold both flippers for 5 seconds with no game going and change the Theme row. Your pick stays until those dates are over.
 
 ### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
+- **Drag it on the dial.** The dial shows a whole day with the quiet part shaded. Drag either end in steps of 15 minutes, or type any time in the boxes.
 - **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
 - **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's, Pulp Fiction, Funhouse 2.0 and Alice's Adventures in Wonderland keep quiet hours as you set them in the app.
 - **Alice's Adventures in Wonderland:** the times are in the time zone of the computer you made the update on. The machine gets the time from the internet, so it must be online.
@@ -948,6 +956,7 @@ countdown running. The tab's **?** explains each control.
 ### Play times and a PIN (Stern Spike 2 and Spike 3)
 
 - **Set the hours the machine can be played.** On the Service menu tab, put Play Times in the menu and pick two times and a PIN of four digits. Then Write.
+- **Drag them on the week grid.** The hours are shaded and are the same every day. Drag either end in steps of 15 minutes, or type any time in the boxes.
 - **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
 - **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
 
@@ -956,6 +965,14 @@ countdown running. The tab's **?** explains each control.
 - **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
 - **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
 - **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
+
+### Duel (Stern Spike 2)
+
+- **Race another machine live.** Two machines of the same game on your home network show who is ahead during the game and name the winner at the end. A Pro can play a Premium or an LE.
+- **Put it on both cards.** On the Network tab's Score feed page, tick Put Duel on the card, give the machine a name, then Write.
+- **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
+- **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
+- **If a machine drops off,** the duel ends with no winner and the other game carries on.
 
 ## Play statistics tab
 
@@ -1035,6 +1052,7 @@ card image with every change since the extract, from every session.
   ticks. Flashing erases the whole card.
 - **Test this card** (in the flash window, every maker with Flash) checks that the card holds as much as it says and how fast it
   writes, and tells you whether to use it. It erases the card, so run it on a new one before you flash.
+- **Progress bar:** one bar covers a whole Extract or Write and only moves forward. It names the step, shows **Step N of M**, and gives a time left learned from earlier runs on this PC.
 - **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
 - **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
@@ -1061,7 +1079,7 @@ card image with every change since the extract, from every session.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
-- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket.
+- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket, and each winner moves along its line to the next round.
 - **Pin-golf:** every machine has a target score, and the fewest balls to reach them all wins.
   PAD counts the balls when the machine's score feed is set to send during the game too. Otherwise you type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
@@ -1085,6 +1103,8 @@ card image with every change since the extract, from every session.
   A Chicago Gaming card needs at least one of your custom modes before chat can vote.
 - **When chat votes:** a vote opens by itself every 90 seconds, or when you press **Start a vote now**.
   You can change how long a vote stays open, the time between votes and the number of choices.
+- **Watching a vote:** the page shows the time left as a ring, marks the choice in the lead, and shows the winner large when the vote ends.
+  When choices end level, PAD draws the winner at random and says so.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.

@@ -383,9 +383,9 @@ def _room_rig(tmp_path, monkeypatch):
     used = [{"host": 5, "slot": 5, "mode": 1}, {"host": 6, "slot": 6, "mode": 2}]
     logs = []
 
-    def run():
+    def run(**kw):
         return E._mode_room_steps(str(gr), str(img), params, used, wavs, {}, {1: 0, 2: 0}, set(),
-                                  object(), np, lambda m, *a: logs.append(m), assets_dir=str(tmp_path))
+                                  object(), np, lambda m, *a: logs.append(m), assets_dir=str(tmp_path), **kw)
     return run, boots, measured, wavs
 
 
@@ -397,6 +397,35 @@ def test_the_music_mode_room_is_measured_once_and_kept(tmp_path, monkeypatch):
     del measured[:], boots[:]
     assert run() == first
     assert measured == [] and boots == []                # nothing measured, no emulator booted
+
+
+def test_the_room_kept_by_an_earlier_release_that_encodes_the_same_is_used(tmp_path, monkeypatch):
+    """PAD-2678: 102 files were measured again, 9.5 minutes, in the first build after an update whose encoder gives
+    the same: the encoded songs were kept under the carried fingerprints and the measures were not."""
+    run, boots, measured, wavs = _room_rig(tmp_path, monkeypatch)
+    monkeypatch.setattr(E, "_audio_chain_fingerprints", lambda: ("chain-old", None))
+    first = run()
+    del measured[:], boots[:]
+    monkeypatch.setattr(E, "_audio_chain_fingerprints", lambda: ("chain-new", ("chain-mid", "chain-old")))
+    assert run() == first
+    assert measured == [] and boots == []
+    # kept again under this release's own fingerprint
+    monkeypatch.setattr(E, "_audio_chain_fingerprints", lambda: ("chain-new", None))
+    assert run() == first and measured == []
+    # an encoder that gives something else measures again
+    monkeypatch.setattr(E, "_audio_chain_fingerprints", lambda: ("chain-other", None))
+    run()
+    assert len(measured) == 2
+
+
+def test_only_the_files_that_are_measured_are_counted(tmp_path, monkeypatch):
+    run, boots, measured, wavs = _room_rig(tmp_path, monkeypatch)
+    said = []
+    run(measuring=lambda i, n: said.append((i, n)))
+    assert said == [(0, 2), (1, 2), (2, 2)]
+    del said[:]
+    run(measuring=lambda i, n: said.append((i, n)))
+    assert said == []                                    # all kept: the build never names the step
 
 
 def test_a_changed_music_mode_file_is_measured_again(tmp_path, monkeypatch):

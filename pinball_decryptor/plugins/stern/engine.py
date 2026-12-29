@@ -10986,12 +10986,19 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # PAD-1909: room to turn a mode up: each file with a loudness row is built louder by its
                     # clean headroom, which the runtime takes back off at the row's default (mroom lines)
                     if _gain_rows and sound_mode_used:
+                        def _room_progress(i, n):
+                            # PAD-2678: a step of its own, named only when a file has to be measured
+                            if not i:
+                                _step("mode_room")
+                            if progress:
+                                progress(12 * n + 2 * i, 100 * n,
+                                         "Measuring music mode loudness: file %d of %d..." % (min(i + 1, n), n))
                         _own1 = _own_mode_slots(sound_mode_used, audio_edits) if 1 in _gain_rows else set()
                         _room = _mode_room_steps(
                             gr_path, img_path, params, sound_mode_used + _own_mode_entries(sound_mode_used, _own1),
                             {**(getattr(bank_plan, "wavs", None) or {}), **audio_edits},
                             _sm_gains(slot_gains, sound_mode_used, _gain_db, own=_own1), _gain_rows, _loop_idx,
-                            sound_modes_prof, np, log, assets_dir=assets_dir)
+                            sound_modes_prof, np, log, assets_dir=assets_dir, measuring=_room_progress)
                     # A grown bank the last build derived, encoded and
                     # verified from these same sounds is replayed
                     # (_GrownBankCache).  Its key is taken HERE, before the
@@ -11714,6 +11721,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # parity: dispatch, Spike 3's race your best row is written by spike3_write
         race_menu = (_race_best_job(reader, assets_dir, cancel, log)
                      if not _is_spike3(disk_f) and _SvM_f.RACE_KEY in _SvM_f.on_keys(assets_dir) else None)
+        # PAD-2600: DUEL, when ticked and the game's scores and ball can be read
+        # parity: Spike 2 first (PAD-2600): Spike 3's menu writer has no DUEL row yet
+        duel_menu = (_duel_job(reader, assets_dir, cancel, log)
+                     if not _is_spike3(disk_f) and _SvM_f.DUEL_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
         # parity: dispatch, Spike 3 mode select row is written by spike3_write
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
@@ -11740,7 +11751,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, quiet_menu, play_menu, race_menu, msel_menu, psave_menu, pidle_menu)
+                                                                          timer_menu, hist_menu, quiet_menu, play_menu, race_menu, duel_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -11764,7 +11775,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
                                               cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, play_menu, race_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, play_menu, race_menu, duel_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -11787,6 +11798,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         quiet_cfg = ""                          # PAD-2339: QUIET HOURS' quiet.cfg
         play_cfg = play_gfx = ""                # PAD-2470: PLAY TIMES' playtimes.cfg and its letters
         race_cfg = ""                           # PAD-2461: RACE YOUR BEST's race.cfg
+        duel_cfg = ""                           # PAD-2600: DUEL's duel.cfg
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
@@ -11845,6 +11857,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 play_cfg, play_gfx = _play_times_cfg(play_menu, grow_work, assets_dir)   # PAD-2470
             if race_menu is not None and race_menu.ok:
                 race_cfg = _race_best_cfg(race_menu, grow_work, log)              # PAD-2461
+            if duel_menu is not None and duel_menu.ok:
+                duel_cfg = _duel_cfg(duel_menu, grow_work, log)                   # PAD-2600
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
                 msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu, idle_menu=pidle_menu)
@@ -12246,7 +12260,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12259,7 +12273,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or msel_cfg or smenu_cfg):
+                or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -12287,7 +12301,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -12389,7 +12403,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -12421,6 +12435,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     with open(_lp(race_cfg), "a", encoding="utf-8", newline="\n") as _sf:
                         _sf.write("only\n")
                 mode_plan.race_file = race_cfg
+                if duel_cfg and not (mode_list or code_list):   # PAD-2600: as the race, above
+                    with open(_lp(duel_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
+                mode_plan.duel_file = duel_cfg
                 if smenu_cfg and not (mode_list or code_list):
                     # Simon (2026-12-14): a card whose start menu countdown is its only change of ours keeps Insider
                     # Connected, as the service menu's rows alone do
@@ -12898,7 +12916,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
                 # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
-                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "startmenu_file")),
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "duel_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
@@ -15687,6 +15705,51 @@ def _race_best_job(reader, project, cancel, log):
         return None
 
 
+class _DuelMenu(_MusicModeMenu):
+    """PAD-2600: DUEL Off / On in the game's own service menu (:mod:`.duel`), ticked on the Service menu tab or the
+    Network tab. On, it races another machine of the title on the same network. Off to start with."""
+
+    KEY = "duel"
+
+    def __init__(self, log, facts=None, name=""):
+        from . import duel as _DU
+        super().__init__(_DU.MENU_VALUES, _DU.MENU_NAMES, log)
+        self.facts = facts                       # (the title's family, duel.cfg's lines about the game program)
+        self.name = name                         # this machine's, on the other one's screen
+
+    def wanted(self):
+        from . import duel as _DU
+        return self.KEY, self.count, (), {"default": _DU.MENU_DEFAULT, "help_text": _DU.MENU_HELP,
+                                          "onoff": True}         # stored 0 / 1, shown Off / On
+
+    def done(self):
+        self.ok = True
+        self.log("Duel: DUEL is in the operator menu (%s), %s by default. On: this machine%s races another one of the same "
+                 "game on your network." % (self.setting.where, "On" if self.setting.default else "Off",
+                                            " (%s)" % self.name if self.name else ""), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Duel: DUEL could not be added to the operator menu (%s), so this card cannot duel." % self.why, "warning")
+
+
+def _duel_job(reader, project, cancel, log):
+    """PAD-2600: the DUEL row's job, or None (said in the log) for a game whose scores cannot be followed."""
+    from . import duel as _DU
+    from . import score_feed as _SF
+    _path, node = _game_program_path(reader, cancel)
+    try:
+        if node is None:
+            raise ValueError("the game's program was not found on this card")
+        return _DuelMenu(log, _DU.facts(bytes(reader.read_file_bytes(node)), _SF.project_title(project, probe=True)),
+                         _DU.load_name(project))
+    except ValueError as exc:
+        _DuelMenu(log).fail(exc)
+        return None
+
+
 class _ExtraRowMenu(_MusicModeMenu):
     """Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS,
     CHARACTER PICK TIME (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row``) and PROLONGED
@@ -16155,6 +16218,22 @@ def _play_times_cfg(menu, work, project):
     return _PT.write(_lp(work), menu.setting.live, _P.load(project), menu.facts)
 
 
+def _duel_cfg(menu, work, log):
+    """PAD-2600: DUEL's ``duel.cfg`` in *work* (:func:`.duel.cfg_text`) with its letters beside it: its path, or ""
+    (said in the log) when the letters could not be made."""
+    from . import duel as _DU
+    os.makedirs(_lp(work), exist_ok=True)
+    try:
+        _DU.write_font(_lp(os.path.join(work, _DU.FONT_NAME)))
+    except RuntimeError as exc:
+        log("Duel: left out, so the DUEL row does nothing on this card (%s)." % exc, "warning")
+        return ""
+    path = os.path.join(work, _DU.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(_DU.cfg_text(menu.setting.live, *menu.facts, name=menu.name))
+    return path
+
+
 def _race_best_cfg(menu, work, log):
     """PAD-2461: RACE YOUR BEST's ``race.cfg`` in *work* (:func:`.race_best.cfg_text`) with its letters beside it: its
     path, or "" (said in the log) when the letters could not be made."""
@@ -16599,14 +16678,16 @@ def _clean_room_db(a, orig, rng, np, gain_db):
     return float(20.0 * np.log10(ceiling / peak)) if 0 < peak < ceiling else 0.0
 
 
-def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log, assets_dir=None):
+def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log, assets_dir=None,
+                     measuring=None):
     """PAD-1909: ``{host: steps}``: the room to turn up (1/3 dB steps, :func:`.music_gain.room_steps`) each music mode
     file with a loudness row (*rows* ``{mode: default dB}``) is built with: its clean headroom at the gain it is built
     at (*gains*, :func:`_sm_gains` without room) as the encoder fits it (:func:`_clean_room_db`), against the same
     loudness reference. None at all when the card's port cannot move voices (:func:`_port_moves_voices`) or loudness
     matching is off; a file that cannot be measured gets none. PAD-1939: each file's headroom is kept in the project
     (:class:`_RoomCache`, *assets_dir*), and the emulator only boots for a file measured afresh: measuring 107 files
-    took 18 minutes of every build of a Godzilla project."""
+    took 18 minutes of every build of a Godzilla project. *measuring* ``(done, count)`` is told of each file that has
+    to be measured (PAD-2678), never of one the project already has."""
     from . import music_gain as _MG
     from . import sound_modes as _SMo
     want = [u for u in used or () if _SMo.gain_mode_of(u.get("mode") or 0) in (rows or {})
@@ -16622,18 +16703,21 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
     out = {}
     cache = _RoomCache.open(assets_dir, gr_path, img_path)
     emus = []
+    t0 = time.monotonic()
 
     def emu():
         if not emus:
             emus.append(Spike2Emu(gr_path, img_path))
         return emus[0]
 
+    todo = []
     try:
         for u in want:
             host = int(u["host"])
             p = byidx.get(host)
             if p is None or host in out:
                 continue
+            out[host] = 0
             try:
                 ref = _ref_value(u.get("level_ref", u["slot"]))
                 total = gains.get(host)
@@ -16642,19 +16726,32 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
                 key = cache.key(byidx, p, ref, wavs[host], loop, total) if cache else None
                 clean = cache.get(key) if key else None
                 if clean is None:
-                    try:
-                        e = emu()
-                    except Exception as ex:
-                        log("Music mode loudness: no room to turn the modes up (%s)." % ex, "info")
-                        return {}
-                    clean = _mode_room_db(e, byidx, p, ref, wavs[host], loop, total, np)
-                    if key:
-                        cache.put(key, clean)
-                out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
+                    todo.append((u, host, p, ref, total, loop, key))
+                else:
+                    out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
             except Exception as e:
                 log("Music mode loudness: %s has no room to turn up (%s)." % (
                     os.path.basename(str(wavs[host])), e), "info")
-                out[host] = 0
+        for n, (u, host, p, ref, total, loop, key) in enumerate(todo):
+            if measuring:
+                measuring(n, len(todo))
+            try:
+                e = emu()
+            except Exception as ex:
+                log("Music mode loudness: no room to turn the modes up (%s)." % ex, "info")
+                return {}
+            try:
+                clean = _mode_room_db(e, byidx, p, ref, wavs[host], loop, total, np)
+                if key:
+                    cache.put(key, clean)
+                out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
+            except Exception as ex:
+                log("Music mode loudness: %s has no room to turn up (%s)." % (
+                    os.path.basename(str(wavs[host])), ex), "info")
+        if todo:
+            if measuring:
+                measuring(len(todo), len(todo))
+            _stage_done(log, "measuring the loudness of %d music mode file(s)" % len(todo), t0)
         if cache:
             cache.save()
     finally:
@@ -16696,7 +16793,11 @@ class _RoomCache:
     sound image), the chain encode's code and that of the measure, the record, the level reference (its record, or
     its WAV's md5), the file's md5, whether it loops, the gain it is built at, and the cutoff and headroom settings.
     The measure renders a reference for every file on the emulator, 18 minutes of every build for a Godzilla project
-    with 107 music mode files.  Only what a build used is kept."""
+    with 107 music mode files.  Only what a build used is kept.
+
+    PAD-2678: a measure kept under a carried chain fingerprint (:func:`_audio_chain_fingerprints`: an earlier release
+    whose encode gives the same) is taken too, and kept again under this one's.  Without that, 102 files were measured
+    again (9.5 minutes) in the first build after an update that changed nothing the measure is a function of."""
 
     _REV = 1
     _FILE = os.path.join(".write_cache", "mode_room.json")
@@ -16707,20 +16808,21 @@ class _RoomCache:
         if not assets_dir or os.environ.get("PAD_STERN_AUDIO_CACHE") == "0":
             return None
         try:
-            return cls(assets_dir, _audio_cache_base_key(gr_path, _image_identity(img_path),
-                                                         _audio_chain_fingerprint()))
+            fp, carried = _audio_chain_fingerprints()
+            ident = _image_identity(img_path)
+            return cls(assets_dir, *[_audio_cache_base_key(gr_path, ident, f)
+                                     for f in (fp, *((carried,) if isinstance(carried, str) else carried or ()))])
         except Exception:                               # noqa: BLE001
             return None
 
-    def __init__(self, assets_dir, base_key):
+    def __init__(self, assets_dir, base_key, *carried_base):
         import json
         self.path = os.path.join(assets_dir, self._FILE)
-        h = hashlib.md5(base_key.encode())
-        h.update(b"room%d " % self._REV)
-        h.update(_code_closure_digest(sys.modules[__name__], ("_mode_room_db",),
-                                      skip=_AUDIO_CACHE_PLUMBING).encode())
-        h.update(repr((_declick_lowpass_hz(), os.environ.get("PAD_STERN_HEADROOM"))).encode())
-        self.base = h
+        self.base_key, self.carried_base = base_key, carried_base
+        self.rest = (b"room%d " % self._REV
+                     + _code_closure_digest(sys.modules[__name__], ("_mode_room_db",),
+                                            skip=_AUDIO_CACHE_PLUMBING).encode()
+                     + repr((_declick_lowpass_hz(), os.environ.get("PAD_STERN_HEADROOM"))).encode())
         try:
             with open(_lp(self.path), "r", encoding="utf-8") as f:
                 kept = json.load(f)
@@ -16730,17 +16832,16 @@ class _RoomCache:
         self.now = {}
 
     def key(self, byidx, p, ref, wav, loop, total):
-        h = self.base.copy()
-        h.update(repr(sorted(p.items())).encode())
         q = byidx.get(ref) if isinstance(ref, int) else None
-        h.update(repr((ref if q is None else sorted(q.items()), bool(loop), float(total))).encode())
+        rest = (self.rest + repr(sorted(p.items())).encode()
+                + repr((ref if q is None else sorted(q.items()), bool(loop), float(total))).encode())
         if _wav_ref(ref):
-            h.update(_ChainBodyCache._file_md5(_wav_ref(ref)).encode())
-        h.update(_ChainBodyCache._file_md5(wav).encode())
-        return h.hexdigest()
+            rest += _ChainBodyCache._file_md5(_wav_ref(ref)).encode()
+        rest += _ChainBodyCache._file_md5(wav).encode()
+        return _carried_key(self.base_key, self.carried_base, rest)
 
     def get(self, key):
-        v = self.kept.get(key)
+        v = next((self.kept[k] for k in (key, *key.carried_all) if k in self.kept), None)
         if v is not None:
             self.now[key] = v
         return v

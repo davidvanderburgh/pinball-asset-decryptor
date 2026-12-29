@@ -188,6 +188,11 @@ def _race_best(mfr):
     return race_best.offered(mfr)
 
 
+def _duel(mfr):
+    from pinball_decryptor.plugins.stern import duel
+    return duel.offered(mfr)
+
+
 def _boot_steps(mfr):
     from pinball_decryptor.core import boot_steps
     return boot_steps.offered(mfr)
@@ -429,12 +434,20 @@ def _mac_emulator(mfr):
         return bool(core.platform_ok())
 
 
+
+def _audits(mfr):
+    from pinball_decryptor.core import machine_audits
+    if mfr.key == "stern":                      # parity: dispatch, Stern's reader is Spike 2 and Spike 3's
+        return _on(mfr, "spike2", "spike3")
+    return machine_audits.offered(mfr.key)
+
+
 CORE_ROWS = [
     ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
-    ("Plays and coins report", lambda m: _on(m, "spike2")),       # PAD-2603
+    ("Plays and coins report", _audits),       # PAD-2603 Spike 2, PAD-2628 Spike 3 and six makers
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
@@ -487,12 +500,14 @@ CORE_ROWS = [
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
+    ("The bot's games on the playfield", lambda m: _on(m, "spike2")),    # PAD-2613: the one helper that flies real paths
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3, PAD-2577 the makers with a mode runtime
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
+    ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -649,11 +664,17 @@ CANT = [
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
     ("Emulator starts without a boot after an edit", {"JJP"},
-     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
-     "licence from its USB key, so its boot can't be frozen and kept (PAD-2591)"),
+     "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
+     "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),
+    ("Plays and coins report", {"CGC"},
+     "the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628)"),
+    ("Plays and coins report", {"Spike 1"},
+     "the machine has no network, so its counts can't be read over remote access (PAD-2628)"),
+    ("Plays and coins report", {"Pedretti"},
+     "the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),

@@ -11,6 +11,7 @@ was wiped makes a new one)."""
 
 import json
 import os
+import re
 import threading
 
 from . import config
@@ -172,9 +173,23 @@ def last_address():
     return _load_machines()[0]
 
 
+#: a machine's own name for its game -> its update file's, where they are not one name spelled two ways
+_OTHER_NAMES = {"lab": "labyrinth"}
+
+
+def same_game(a, b):
+    """PAD-2628: whether two names are one game's.  A Jersey Jack machine says ``GunsNRoses`` or ``TheGodfather`` and its
+    install ISO ``gunsnroses``, ``godfather``; Barrels of Fun's Labyrinth says ``lab``."""
+    def plain(name):
+        s = re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+        s = s[3:] if s.startswith("the") and len(s) > 5 else s
+        return _OTHER_NAMES.get(s, s)
+    return bool(a and b) and plain(a) == plain(b)
+
+
 def machine_for_game(game):
     """The address of the one known machine that runs *game* (``deadpool_le``), or ``""`` (none, or several)."""
-    hits = [m["address"] for m in machines() if game and m["game"] == game]
+    hits = [m["address"] for m in machines() if same_game(m["game"], game)]
     return hits[0] if len(hits) == 1 else ""
 
 

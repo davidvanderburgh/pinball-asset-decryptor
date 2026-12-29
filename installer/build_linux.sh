@@ -181,6 +181,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
+    --hidden-import "pinball_decryptor.plugins.stern.duel" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
     --hidden-import "pinball_decryptor.plugins.stern.full_frame" \
@@ -199,6 +200,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.split_battle" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
+    --hidden-import "pinball_decryptor.plugins.stern.cab_file" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1" \
     --hidden-import "pinball_decryptor.plugins.stern.sam_text" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_text" \
@@ -282,6 +284,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.quiet_hours" \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
+    --hidden-import "pinball_decryptor.plugins.stern.duel" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
@@ -347,6 +350,7 @@ pyinstaller \
     `# Python, so nothing there is traced at all (PAD-192).` \
     --hidden-import "pinball_decryptor.plugins.stern.code_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.block_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.cab_file" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_build" \
     --hidden-import "pinball_decryptor.plugins.stern.video_mode_match" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
@@ -478,6 +482,12 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.cab_auto" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_words" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.ap.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.bof.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.dp.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.jjp.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.pb.machine_audits" \
+    --hidden-import "pinball_decryptor.plugins.spooky.machine_audits" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2.lanes" \
     --hidden-import "pinball_decryptor.plugins.stern.dds" \
     --hidden-import "pinball_decryptor.plugins.stern.spine" \

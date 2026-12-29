@@ -1,7 +1,8 @@
 // PAD-2301: a finished run's message, formed from dots like a pinball
 // machine's dot-matrix display.  Only for the few real milestones (an Extract,
 // a Build, a card written, a build sent to the machine): the status bar and
-// the finish dialog show it, nothing else should.
+// the finish dialog show it.  Next to those: the year on the machine
+// (playstats_year.js) and the choice a Twitch vote picked (twitch.js).
 //
 // The canvas is decoration: the same news stands beside it as text, so it is
 // hidden from screen readers.
@@ -40,8 +41,9 @@ function whenSomeoneIsThere(fn) {
 // with nobody watching, so the message forms again every few seconds until
 // someone is there; it then forms once more for them.  After that onDone runs;
 // without it the message stays lit.  A message that
-// cannot be shown (no room, a letter with no dots) is over at once.
-export function DmdReveal({ text, onDone = null, cls = "" }) {
+// cannot be shown (no room, a letter with no dots) is over at once.  pitches: the
+// dot sizes to pick from, the biggest first.
+export function DmdReveal({ text, onDone = null, cls = "", pitches = PITCHES }) {
   const box = useRef(null), canvas = useRef(null), done = useRef(onDone);
   done.current = onDone;
   useEffect(() => {
@@ -57,7 +59,7 @@ export function DmdReveal({ text, onDone = null, cls = "" }) {
 
     const draw = () => {
       const w = el.clientWidth, h = el.clientHeight;
-      const pitch = pitchFor(grid, w, h, PITCHES);
+      const pitch = pitchFor(grid, w, h, pitches);
       if (!pitch) return false;
       // whole screen pixels to a dot, at the screen's scale and the app's own zoom
       const scale = (window.devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1);

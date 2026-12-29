@@ -227,11 +227,12 @@ def _mark(path, why, stamp):
     """Say in the backup's own record what took it (``auto``, ``send``, ``write``, ``by hand``) and when."""
     with zipfile.ZipFile(path) as z:
         m = json.loads(z.read(machine_care.MANIFEST).decode("utf-8"))
-        raw = z.read(machine_care.TAR_NAME)
+        tar = (m.get("root") or "nv") + ".tar"          # PAD-2628: each maker's backup names its own folder
+        raw = z.read(tar)
     m["why"], m["taken"], m["stamp"] = why, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stamp)), stamp
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(machine_care.MANIFEST, json.dumps(m, indent=1, sort_keys=True))
-        z.writestr(machine_care.TAR_NAME, raw)
+        z.writestr(tar, raw)
 
 
 # ------------------------------------------------------------------ which machines
@@ -242,7 +243,8 @@ def known():
 
 
 def for_game(game):
-    return [m for m in known() if game and m["game"] == game]
+    from . import pad_ssh_key
+    return [m for m in known() if pad_ssh_key.same_game(m["game"], game)]
 
 
 def _connect(address, timeout=10):
@@ -254,10 +256,11 @@ def _connect(address, timeout=10):
 def auto_pass(games, keep, connect=None, now=None, log=None):
     """One look at every machine of *games* (My machines' game keys) this computer can log in to: each one due and
     answering is backed up when it changed.  ``[(machine record, result or None, error text)]``."""
+    from . import pad_ssh_key
     connect = connect or _connect
     out = []
     for m in known():
-        if m["game"] not in games or not due(m["id"], now):
+        if not any(pad_ssh_key.same_game(m["game"], g) for g in games) or not due(m["id"], now):
             continue
         try:
             machine = connect(m["address"])

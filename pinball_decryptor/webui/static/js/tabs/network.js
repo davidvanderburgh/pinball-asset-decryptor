@@ -7,6 +7,7 @@ import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
+import { CabinetArt } from "../core/press_art.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
@@ -625,13 +626,18 @@ function WifiStartup({ n }) {
 // PAD-1467: what the machine's own screen shows, over remote access (core/machine_screen.py): one picture, or a
 // live view the page server plays as a changing picture (/screen).  David: "the remote screenshot feature is
 // actually really useful" and "a 'screen share' live feed ... would be killer".
-// the four service buttons and what is in their way
+// the buttons, plain and on the drawn cabinet, and what is in their way
 function ServiceButtons({ n }) {
-  return html`<div class="row net-btn-row">
+  const off = n.running || !n.address;
+  return html`<div class="pa-remote">
+    <${CabinetArt} key=${n.address} buttons=${n.buttons_labels || []} press=${n.buttons_press} off=${off} busy=${n.buttons_busy}
+      onPress=${(key) => call("network.press_button", key)} />
+    <div class="pa-remote-side"><div class="row wrap net-btn-row">
       ${(n.buttons_labels || []).map(([key, label]) => html`<${Button} key=${key}
-        disabled=${n.running || !n.address || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
+        disabled=${off || n.buttons_busy} onClick=${() => call("network.press_button", key)}>${label}<//>`)}
     </div>
-    <${ButtonsNeed} n=${n} off=${n.running || !n.address} />`;
+    <${ButtonsNeed} n=${n} off=${off} /></div>
+  </div>`;
 }
 
 // PAD-2513: a Chicago Gaming machine has the buttons but no screen view
@@ -1031,6 +1037,22 @@ function Overview({ n, s }) {
     ${group(n.spike1 ? "On your screens" : "Remote access", n.spike1 ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
 }
 
+// PAD-2600: two machines of one game race each other (plugins/stern/duel.py). The tick is the Service menu tab's DUEL row.
+function Duel({ n }) {
+  const d = n.duel;
+  if (!d) return null;
+  return html`<${Card} cls="net-opt goto-net-duel" title="Duel">
+    <p class="net-does">Two machines of the same game on your network race each other. Both screens show who is ahead
+      during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
+    <${Check} checked=${d.on} wrap label="Put Duel on the card" onChange=${(v) => call("network.duel_on", v)} />
+    ${d.on ? html`<div class="net-field"><span class="lbl">This machine's name</span>
+      <${Field} value=${d.name} maxLength=${d.max} placeholder="GARAGE" title="What the other machine's screen calls this one."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_name", v)} /></div>
+    <p class="small muted">On both machines, set Duel to On in the operator menu. Then start a game on one, and a game on
+      the other while the first is still on ball 1.</p>` : null}
+  <//>`;
+}
+
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
@@ -1041,7 +1063,7 @@ function FeedPage({ n, s }) {
     <//>` : null;
   }
   if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
-  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }
 

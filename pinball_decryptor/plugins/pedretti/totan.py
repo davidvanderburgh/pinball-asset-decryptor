@@ -39,6 +39,7 @@ from ...core import default_settings as DS
 from ...core import pad_temp
 from ...core.checksums import generate_checksums, modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size
 from .formats import TOTAN_DISPLAY, totan_root
 
@@ -62,6 +63,15 @@ def _safe_rel(name):
 
 
 class TotanExtractPipeline(BasePipeline):
+    PLAN_KIND = "pedretti-totan-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Unpacking the game", 60),
+        ("Decoding the sounds", 60),
+        ("Decoding the pictures", 60),
+        ("Taking checksums", 15),
+        ("Finishing", 2),
+    )
 
     def __init__(self, zip_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -154,6 +164,14 @@ class TotanExtractPipeline(BasePipeline):
 
 
 class TotanWritePipeline(BasePipeline):
+    PLAN_KIND = "pedretti-totan-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 60),
+        ("Finishing", 2),
+    )
 
     def __init__(self, original_zip, assets_dir, output_zip,
                  log_cb, phase_cb, progress_cb, done_cb):

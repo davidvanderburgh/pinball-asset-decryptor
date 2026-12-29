@@ -1,6 +1,7 @@
 """What a Jersey Jack machine has counted: its audits, as its service menu shows them (PAD-2628).
 
-Each is a file of its own in ``perm/vf/aud``: three 64-bit numbers, the count, the count again and when it was written.
+Each is a file of its own in ``perm/vf/aud``: three 64-bit numbers, the count since the audits were last cleared (the menu's
+"Recent", the one read here), the count of the machine's life and when it was written.
 Their names and order are the machine's own ``perm/vf/info/aud_info.json``, by file name.  Times are kept as totals the
 menu prints as averages (:data:`_OVER`), minutes are kept here as seconds, and money is in cents.
 """
@@ -17,12 +18,11 @@ _GAME = "perm/vf/info/game_info.json"
 
 #: a total in seconds the menu prints as an average, and what it is an average over
 _OVER = {"gametime": "gamesplayed", "gametime1bsave": "gamesplayed", "gametimembsave": "gamesplayed",
-         "gametimemb": "gamesplayed", "balltime": "ballsplayed"}
+         "gametimemb": "gamesplayed", "balltime": "ballsplayed", "songtime": "ballsplayed"}
 _MINUTES = ("minuteson", "burninmins", "weartestmins")
-_MONEY = ("earnings", "earnings_redemption", "eatenmoney")
-#: worked out by the menu from settings this doesn't have, or its makers' own
-_SKIP = ("redemptioncalcpct", "logredemptioncalcpct", "logticketsearned", "logticketpayout")
-_LISTS = (("standard", "Game summary"), ("earnings", "Earnings"), ("game", "Game"), ("redemption", "Redemption"))
+_MONEY = ("earnings", "eatenmoney")
+#: the pages of its Audits menu; the list has two more, "redemption" and "hidden", which are not on it
+_LISTS = (("standard", "Game summary"), ("earnings", "Earnings"), ("game", "Game"))
 
 HEADLINE = [("Games Played", "Games played"), ("Earnings", "Earnings"), ("Average Ball Time", "Average ball time"),
             ("Average Game Time", "Average game time")]
@@ -61,7 +61,7 @@ def read_tar(raw, game=""):
     for name, data in A.files(raw, _AUDIT).items():
         n = struct.unpack_from("<q", data)[0] if len(data) == 24 else -1
         key = name.rsplit("/", 1)[1]
-        if n >= 0 and key not in _SKIP:
+        if n >= 0:
             out[key] = n * 60 if key in _MINUTES else n
     return {_title(raw, game): out} if "gamesplayed" in out else {}
 
@@ -76,10 +76,8 @@ def tar_tables(raw, game=""):
         for part, section in _LISTS if isinstance(info, dict) else ():
             for e in info.get(part) or []:
                 key, name = (e.get("filename"), e.get("name")) if isinstance(e, dict) else (None, None)
-                if isinstance(key, str) and isinstance(name, str) and key and name and key not in _SKIP:
+                if isinstance(key, str) and isinstance(name, str) and key and name:
                     rows.append((section, _row(key, name)))
-    # "Earnings" is the coins'; the redemption list has a row of the same name
-    rows = [(s, r if r[0] != "earnings_redemption" else [r[0], "Redemption Earnings", r[2]]) for s, r in rows]
     return {_title(raw, game): A.unique(rows)} if rows else {}
 
 

@@ -55,7 +55,7 @@ def _jjp(counts, broken=()):
              'gametime': 'Average Game Time', 'balltime': 'Average Ball Time', 'minuteson': 'Powered On Time',
              'earnings': 'Earnings', 'coinslot1': 'Coin Slot 1'}
     info = {'standard': [{'filename': k, 'name': n} for k, n in names.items()],
-            'game': [{'filename': 'solos', 'name': 'Solos \xe9'}],
+            'game': [{'filename': 'solos', 'name': 'Solos \xe9'}, {'filename': 'songtime', 'name': 'Average Song Time'}],
             'redemption': [{'filename': 'earnings_redemption', 'name': 'Earnings'}]}
     files = {'perm/vf/aud/' + k: struct.pack('<qqq', n, n, 1) for k, n in counts.items()}
     files.update({'perm/vf/aud/' + k: b'short' for k in broken})
@@ -114,10 +114,12 @@ def _dp(tmp_path, games, coins=0):
 # ---------------------------------------------------------------- what each says
 def test_jersey_jack():
     got = _says(JJP, _jjp({'gamesplayed': 4, 'ballsplayed': 12, 'gametime': 600, 'balltime': 480, 'minuteson': 90,
-                           'earnings': 250, 'coinslot1': 10, 'solos': 7}, broken=['gamestarts']))
+                           'earnings': 250, 'coinslot1': 10, 'solos': 7, 'songtime': 120}, broken=['gamestarts']))
     _has(got['GunsNRoses'], **{'Games Played': '4', 'Average Game Time': '2:30', 'Average Ball Time': '0:40',
                                'Powered On Time': '1 h 30 min', 'Earnings': '2.50', 'Coin Slot 1': '10',
-                               'Games Started': '0', 'Redemption Earnings': '0.00', 'plays': 4})
+                               'Games Started': '0', 'Average Song Time': '0:10', 'plays': 4})
+    # the redemption page is not on the machine's menu
+    assert 'Redemption: Earnings' not in got['GunsNRoses'] and 'Earnings (2)' not in got['GunsNRoses']
     assert JJP.label('GunsNRoses') == "Guns N' Roses" and JJP.label('TheGodfather') == 'The Godfather'
     # nothing of the machine's own but its game's name is read from the file that also has its serial number
     assert 'n\xb0 1' not in json.dumps(got, ensure_ascii=False)

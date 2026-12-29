@@ -31,8 +31,8 @@ _HIDDEN = 2                             # flags: the menu's list skips the row
 _STORE = re.compile(r"^nv/([A-Za-z0-9_.-]+)/NVM/([0-9a-fA-F]+)$")
 
 #: said under the figures: the latest games can be missing
-LATE = ("The latest games can be missing, because the machine doesn't save its counts after every game. To get them, "
-        "open and leave its service menu, then read again.")
+LATE = ("The latest games or coins can be missing until the machine saves its counts. To get them, open and leave its "
+        "service menu, then read again.")
 
 _REGULAR = "HIDDEN AUD for AU_TOTAL_REGULAR_PLAYS"
 _TOURNAMENT = "HIDDEN AUD for AU_TOTAL_TOURNAMENT_PLAYS"

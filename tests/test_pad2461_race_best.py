@@ -141,7 +141,7 @@ def test_the_row():
 def test_race_cfg_is_what_the_runtime_reads():
     text = RB.cfg_text(0x1234, "godzilla_le", ["players 0x00001000 0x00001004", "type 7 challenge", "start 3"])
     src = _rt()
-    arm = src[src.index("static void race_arm(void)\n"):]
+    arm = src[src.index("static int race_read("):]
     arm = arm[:arm.index("\n}\n")]
     words = {ln.split()[0] for ln in text.splitlines() if not ln.startswith("#")}
     assert words == {"row", "gfx", "title", "players", "type", "start"}

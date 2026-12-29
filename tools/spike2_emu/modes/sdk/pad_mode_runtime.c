@@ -13753,7 +13753,7 @@ static void saved_tick(void);                  /* PAD-1402: saved progress, belo
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
 static void race_tick(void), race_arm(void);   /* PAD-2461: RACE YOUR BEST, below */
-static int race_wanted(void), race_cfg_only(void);
+static int race_wanted(void), race_cfg_only(void), duel_cfg_only(void);
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
 static void rand_arm(void);
@@ -50603,11 +50603,11 @@ static void pad_mode_start(void)
     race_arm();                               /* PAD-2461: nor does racing the best game (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
-         || quiet_cfg_only() || lock_cfg_only() || race_cfg_only())
+         || quiet_cfg_only() || lock_cfg_only() || race_cfg_only() || duel_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
         if (lock_wanted()) sg_add_hook();     /* PAD-2470: no player joins after closing time */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -50617,12 +50617,13 @@ static void pad_mode_start(void)
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
             icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
             lock_cfg_only() ? "play times " : "",
-            race_cfg_only() ? "race your best " : "",
+            race_cfg_only() ? "race your best " : "", duel_cfg_only() ? "duel " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
             : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg" : race_cfg_only() ? "race.cfg"
+            : duel_cfg_only() ? "duel.cfg"
             : lock_cfg_only() ? "playtimes.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted || acc.own_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
@@ -53268,12 +53269,22 @@ static void cap_arm(void)
  *   players <player> <count>   the game's own bytes: who is up (the ball's number is the byte after it)
  *   type <flag> <name>         the kinds of game (the score feed's lines)
  *   start <switch>             the Start button, for a game left by holding it
+ *
+ * PAD-2600: DUEL, two machines racing the same game live (duel.h finds the other one and keeps both scores), follows the
+ * game and draws with the same code: either row arms it, and a duel's words take the place of the race's while it is on.
+ * duel.cfg has only, row, gfx, players, type and start as above, and:
+ *   family <title>             machines of the same one may duel (a Pro and an LE are one)
+ *   name <words>               this machine's name, as the other one shows it
  */
 #if PM_A64
 static const char *const RACE_CFGS[] = { "/games/pad/padmode/race.cfg", "/dump/race.cfg" };
+static const char *const DUEL_CFGS[] = { "/games/pad/padmode/duel.cfg", "/dump/duel.cfg" };
 #else
 static const char *const RACE_CFGS[] = { "/usr/local/padmode/race.cfg", "/dump/race.cfg" };
+static const char *const DUEL_CFGS[] = { "/usr/local/padmode/duel.cfg", "/dump/duel.cfg" };
 #endif
+#define DU_SAY say
+#include "duel.h"
 /* race: the pure part (tests/test_pad2461_race_best.py compiles from here to "race: end") */
 #define RACE_BALLS    10
 #define RACE_SAMPLES  240                      /* 20 minutes of one ball; past them the last one holds */
@@ -53456,10 +53467,21 @@ static struct {
     char top[48], big[64], low[48], line[64];
     unsigned big_rgb, line_rgb;
     unsigned sig;
+    pm_addr count_at;                                           /* PAD-2600: how many play (0: not known) */
+    int duels;                                                  /* the panel is the duel's */
 } race;
+static struct {                                                 /* PAD-2600 */
+    int armed, only, on, asked, calls;                 /* calls: this game asked for a rival already */
+    pm_addr row;
+    char family[DU_NAME], name[DU_NAME];
+    unsigned long began, invite_ms, bad_net;                             /* the game followed; when another machine's was shown */
+    struct duel_net net;
+} duel;
+static void duel_ball_over(unsigned ball), duel_over(void), duel_quit(const char *why);
 
-static int race_wanted(void) { return race.armed; }
+static int race_wanted(void) { return race.armed || duel.armed; }
 static int race_cfg_only(void) { return race.armed && race.only; }
+static int duel_cfg_only(void) { return duel.armed && duel.only; }
 
 static void on_race_dispatch(pm_reg *r)
 {
@@ -53508,7 +53530,7 @@ static unsigned race_diff(char *out, unsigned cap, uint64_t mine, uint64_t best,
 static void race_panel(unsigned long ms, int over)
 {
     race.panel = 1;
-    race.shown = 0;
+    race.shown = race.duels = 0;
     race.over_panel = over;
     race.panel_ms = ms;
     race.panel_at = pm_ms();
@@ -53552,6 +53574,7 @@ static void race_drop(const char *why)
     if (race.live && race.on && !race.no) say("race your best: this game is not kept - %s", why);
     race.live = 0;
     race.panel = 0;
+    duel_quit(why);
 }
 
 static void race_over(const char *how)
@@ -53568,6 +53591,7 @@ static void race_over(const char *how)
         return;
     }
     race_ball_over(race.p, race.ball, race.ms, 0);
+    duel_over();
     if (!race.on || race.no) return;
     top = race_top(race.had, race.players, 0);
     if (!top) return;
@@ -53685,6 +53709,7 @@ static void race_track(unsigned long now)
             return;
         }
         race_ball_over(race.p, race.ball, race.ms, 1);
+        duel_ball_over(race.ball);
         race_ball_begin(p, ball);
         return;
     }
@@ -53712,7 +53737,7 @@ static int race_font_ready(void)
         race.set = pm_gfx_load(race.gfx);
         race.font = race.set ? pm_gfx_font(race.set, "") : 0;
         if (!race.font) {
-            say("race your best: nothing can be shown - its font %s could not be loaded", race.gfx);
+            say("race your best, duel: nothing can be shown - its font %s could not be loaded", race.gfx);
             race.state = -1;
         }
     }
@@ -53739,7 +53764,7 @@ static void race_draw(int panel, float in)
 {
     const struct pm_mode *was = current;
     unsigned n_v, n_b;
-    float w, v, x = RACE_X, y = RACE_Y;
+    float w, v, x = RACE_X, y = race.live || panel ? RACE_Y : RACE_OVER_Y;
     current = &drawn_owner;
     if (pm_gfx_begin()) {
         if (panel) {
@@ -53780,17 +53805,23 @@ static int race_covered(void)
     return any_ours() || sg_owner || gfx_glass || pm_display_covered();
 }
 
+static int duel_line(char *out, unsigned cap, unsigned *rgb);
+
 static void race_show(unsigned long now)
 {
     unsigned sig;
     float in;
+    int race_may = race.on && race.live && !race.no, dueling;
+    char line[64];
     if (gfx_open) return;                                       /* a mode's list being built: the next tick */
-    if (!race.on || (!race.live && !(race.panel && race.over_panel)) || (race.live && race.no)) {
+    line[0] = 0;
+    dueling = duel_line(line, sizeof line, &race.line_rgb);
+    if (!dueling && !race_may && !(race.panel && (race.duels || (race.on && race.over_panel && !race.live)))) {
         race_off_glass();
         return;
     }
     if (!race_font_ready()) return;
-    if (race.live && !race.have && !race.asked && race.p == 1 && race.ball == 1 && race.type_ms
+    if (race_may && !dueling && !race.have && !race.asked && race.p == 1 && race.ball == 1 && race.type_ms
         && now - race.began >= 2000) {
         race.asked = 1;                                         /* once a game */
         pm_snprintf(race.top, sizeof race.top, "RACE YOUR BEST");
@@ -53821,15 +53852,188 @@ static void race_show(unsigned long now)
         race.panel = 0;
         race.line[0] = 0;
     }
-    if (!race.live || !race.have) { race_off_glass(); return; }
+    if (!dueling && !(race_may && race.have)) { race_off_glass(); return; }
     if (race.sig != 1 || now - race.line_ms >= RACE_LINE_MS) {
-        char was[64];
-        str_copy(was, sizeof was, race.line, sizeof was);
+        if (!dueling)
+            race.line_rgb = race_diff(line, sizeof line, race.had[race.p - 1],
+                                      race_best_at(&race_best, race.ball, race.ms), "LEVEL WITH YOUR BEST");
         race.line_ms = now;
-        race.line_rgb = race_diff(race.line, sizeof race.line, race.had[race.p - 1],
-                                  race_best_at(&race_best, race.ball, race.ms), "LEVEL WITH YOUR BEST");
-        if (race.sig != 1 || !str_eq(was, race.line)) race_draw(0, 1.0f);
+        if (race.sig != 1 || !str_eq(line, race.line)) {
+            str_copy(race.line, sizeof race.line, line, sizeof line);
+            race_draw(0, 1.0f);
+        }
         race.sig = 1;
+    }
+}
+
+/* ---- PAD-2600: the duel's words. duel.h says what happened; the two scores are both known here, so both machines say
+ * the same winner */
+static const char *duel_rival(void) { return du_name(&duel.net, duel.net.rival.name); }
+
+static void duel_panel(unsigned long ms, int over, unsigned rgb)
+{
+    race.big_rgb = rgb;
+    race_panel(ms, over);
+    race.duels = 1;
+}
+
+/* the line while the duel is on, and after my game while the rival still plays: 1 there is one */
+static int duel_line(char *out, unsigned cap, unsigned *rgb)
+{
+    char num[32];
+    const struct duel_net *n = &duel.net;
+    if (!duel.on || !n->told) return 0;
+    if (n->state == DU_FINAL) {
+        if (n->theirs || race.live) return 0;                   /* a new game of mine has its own line */
+        pm_commas(num, sizeof num, n->rival.score);
+        pm_snprintf(out, cap, "WAITING FOR %s  %s", duel_rival(), num);
+        *rgb = RACE_WHITE;
+        return 1;
+    }
+    if (n->state != DU_ON || !race.live) return 0;
+    if (n->score == n->rival.score) pm_snprintf(out, cap, "LEVEL WITH %s", duel_rival());
+    else {
+        pm_commas(num, sizeof num, n->score > n->rival.score ? n->score - n->rival.score : n->rival.score - n->score);
+        pm_snprintf(out, cap, "%s %s %s", num, n->score > n->rival.score ? "AHEAD OF" : "BEHIND", duel_rival());
+    }
+    *rgb = n->score > n->rival.score ? RACE_AHEAD : n->score < n->rival.score ? RACE_BEHIND : RACE_WHITE;
+    return 1;
+}
+
+static void duel_ball_over(unsigned ball)
+{
+    char num[32];
+    struct duel_net *n = &duel.net;
+    if (!duel.on) return;
+    du_score(n, race.had[0], ball);
+    if (n->state != DU_ON || !n->told) return;
+    pm_snprintf(race.top, sizeof race.top, "BALL %u", ball);
+    duel_panel(RACE_BALL_MS, 0, race_diff(race.big, sizeof race.big, n->score, n->rival.score, "LEVEL"));
+    pm_commas(num, sizeof num, n->rival.score);
+    pm_snprintf(race.low, sizeof race.low, "%s HAS %s", duel_rival(), num);
+    say("duel: ball %u over, %s - %s", ball, race.big, race.low);
+}
+
+static void duel_over(void)
+{
+    if (!duel.on) return;
+    du_score(&duel.net, race.had[0], race.ball);
+    du_over(&duel.net, race.had[0]);
+    if (duel.net.state == DU_FINAL && duel.net.told) race.panel = 0;    /* the ball's; the line says who is waited for */
+}
+
+static void duel_quit(const char *why)
+{
+    if (duel.net.up && (duel.net.state == DU_OPEN || duel.net.state == DU_ON)) say("duel: this game is out of it - %s", why);
+    du_quit(&duel.net, pm_ms());
+}
+
+static void duel_says(void)
+{
+    char a[32], b[32];
+    struct duel_net *n = &duel.net;
+    const char *who;
+    int ev;
+    while ((ev = du_event(n)) != DU_EV_NONE) {
+        who = du_name(n, n->last_name);
+        pm_commas(a, sizeof a, n->last_mine);
+        pm_commas(b, sizeof b, n->last_theirs);
+        if (ev == DU_EV_ON) {
+            pm_snprintf(race.top, sizeof race.top, "DUEL");
+            pm_snprintf(race.big, sizeof race.big, "YOU V %s", who);
+            pm_snprintf(race.low, sizeof race.low, "THE HIGHER SCORE WINS");
+            duel_panel(RACE_BALL_MS, 0, RACE_AHEAD);
+            say("duel: on, against %s", who);
+        } else if (ev == DU_EV_THEIRS) {
+            pm_snprintf(race.top, sizeof race.top, "%s IS DONE", who);
+            pm_snprintf(race.big, sizeof race.big, "%s", b);
+            pm_snprintf(race.low, sizeof race.low, "%s", n->last_mine > n->last_theirs ? "YOU HAVE BEATEN IT" : "THE SCORE TO BEAT");
+            duel_panel(RACE_BALL_MS, 0, n->last_mine > n->last_theirs ? RACE_AHEAD : RACE_BEHIND);
+            say("duel: %s's game is over at %s, this one has %s", who, b, a);
+        } else if (ev == DU_EV_RESULT) {
+            if (n->last_mine > n->last_theirs) pm_snprintf(race.big, sizeof race.big, "YOU WIN");
+            else if (n->last_mine < n->last_theirs) pm_snprintf(race.big, sizeof race.big, "%s WINS", who);
+            else pm_snprintf(race.big, sizeof race.big, "A TIE");
+            pm_snprintf(race.top, sizeof race.top, "YOU  %s", a);
+            pm_snprintf(race.low, sizeof race.low, "%s  %s", who, b);
+            duel_panel(RACE_END_MS + 1500u, 1, n->last_mine > n->last_theirs ? RACE_AHEAD
+                       : n->last_mine < n->last_theirs ? RACE_BEHIND : RACE_WHITE);
+            say("duel: over, this machine %s, %s %s: %s", a, who, b, race.big);
+        } else {
+            pm_snprintf(race.top, sizeof race.top, "%s LEFT", who);
+            pm_snprintf(race.big, sizeof race.big, "DUEL OVER");
+            pm_snprintf(race.low, sizeof race.low, "%s", race.live ? "PLAY ON" : "NO WINNER");
+            duel_panel(RACE_BALL_MS, !race.live, RACE_WHITE);
+            say("duel: %s is gone - no winner%s", who, race.live ? ", this game goes on" : "");
+        }
+    }
+}
+
+#define DUEL_INVITE_MS 5000ul                  /* the other machine's call, on the glass this long */
+#define DUEL_AGAIN_MS  15000ul                 /* and again this long after it began */
+
+/* what my game is to the network, once a tick after race_track */
+static void duel_tick(unsigned long now)
+{
+    struct duel_net *n = &duel.net;
+    const struct du_seen *o;
+    const char *why = 0;
+    int on;
+    if (!duel.armed) return;
+    on = *(volatile const unsigned *)(unsigned long)duel.row == 1u;
+    if (on != duel.on) {
+        say("duel: %s", on ? "On" : "Off - nothing is sent or listened for");
+        if (!on) {
+            du_stop(n, now);
+            while (du_event(n) != DU_EV_NONE) ;
+            if (race.duels) race.panel = 0;
+        }
+        duel.on = on;
+    }
+    if (!on) return;
+    if (!n->up) {
+        if (duel.bad_net && now - duel.bad_net < 5000) return;
+        if (!du_start(n)) {
+            if (!duel.bad_net) say("duel: this machine's network cannot be used yet - tried again every 5 s");
+            duel.bad_net = now | 1;
+            return;
+        }
+        duel.bad_net = 0;
+    }
+    if (race.live) {
+        if (duel.began != race.began) duel.began = race.began, duel.calls = duel.asked = 0;
+        if (race.no) why = race.no;
+        else if (race.p > 1 || race.players > 1
+                 || (race.count_at && *(volatile unsigned char *)(unsigned long)race.count_at > 1)) why = "more than one player";
+        if (why) {
+            if (duel.calls != 2) duel_quit(why);
+            duel.calls = 2;                                     /* 0 not asked yet, 1 asked, 2 not this game */
+        } else if (!duel.calls && race.type_ms && race.ball == 1 && now - race.began >= 1000) {
+            duel.calls = 1;
+            du_open(n);
+            say("duel: open to a rival until ball 2");
+        } else if (duel.calls == 1) {
+            if (race.ball > 1 && !n->closing) du_close(n);
+            du_score(n, race.had[0], race.ball);
+            if (n->state == DU_OPEN && !duel.asked && now - race.began >= 2500 && (o = du_around(n, now))) {
+                duel.asked = 1;
+                pm_snprintf(race.top, sizeof race.top, "DUEL");
+                pm_snprintf(race.big, sizeof race.big, "WAITING FOR %s", du_name(n, o->name));
+                pm_snprintf(race.low, sizeof race.low, "UNTIL YOUR BALL 2");
+                duel_panel(RACE_BALL_MS, 0, RACE_WHITE);
+            }
+        }
+    }
+    du_tick(n, now);
+    duel_says();
+    if (!race.live && n->state == DU_IDLE && !race.panel && (!duel.invite_ms || now - duel.invite_ms >= DUEL_AGAIN_MS)
+        && !pm_in_game() && (o = du_waiting(n, now))) {
+        duel.invite_ms = now | 1;
+        pm_snprintf(race.top, sizeof race.top, "%s", du_name(n, o->name));
+        pm_snprintf(race.big, sizeof race.big, "WANTS A DUEL");
+        pm_snprintf(race.low, sizeof race.low, "PRESS START");
+        duel_panel(DUEL_INVITE_MS, 1, RACE_AHEAD);
+        say("duel: %s wants one", race.top);
     }
 }
 
@@ -53837,27 +54041,28 @@ static void race_tick(void)
 {
     unsigned long now;
     int on;
-    if (!race.armed) return;
+    if (!race_wanted()) return;
     now = pm_ms();
-    on = *(volatile const unsigned *)(unsigned long)race.row == 1u;
-    if (on != race.on) say("race your best: %s", on ? "On" : "Off");
-    race.on = on;
+    if (race.armed) {
+        on = *(volatile const unsigned *)(unsigned long)race.row == 1u;
+        if (on != race.on) say("race your best: %s", on ? "On" : "Off");
+        race.on = on;
+    }
     race_track(now);
+    duel_tick(now);
     race_show(now);
 }
 
-static void race_arm(void)
+/* race.cfg or duel.cfg into `race`, which follows the game for both; its own row, 0 none. 0 returned: no such file */
+static int race_read(const char *const *files, int duels, int *only, pm_addr *row)
 {
     static char raw[2048];
-    struct site *bus = site("hook_dispatch");
     long n = -1, i, start = 0;
     unsigned k;
-    int over = event_bus_id("game_over");
-    pm_addr row = 0;
-    for (k = 0; k < sizeof RACE_CFGS / sizeof RACE_CFGS[0] && n < 0; k++)
-        n = pm_read_file(RACE_CFGS[k], raw, sizeof raw - 1);
-    if (n <= 0) return;
+    for (k = 0; k < 2 && n < 0; k++) n = pm_read_file(files[k], raw, sizeof raw - 1);
+    if (n <= 0) return 0;
     raw[n] = 0;
+    race.n_types = 0;
     for (i = 0; i <= n; i++)
         if (i == n || raw[i] == '\n' || raw[i] == '\r') {
             const char *l = raw + start, *p;
@@ -53865,20 +54070,25 @@ static void race_arm(void)
             unsigned m = 0;
             raw[i] = 0;
             start = i + 1;
-            if (str_eq(l, "only")) race.only = 1;
+            if (str_eq(l, "only")) *only = 1;
             else if (str_starts(l, "row ")) {
                 p = l + 4;
-                row = (pm_addr)number(&p, &ok);
-                row = ok && row ? setting_addr(row) : 0;
+                *row = (pm_addr)number(&p, &ok);
+                *row = ok && *row ? setting_addr(*row) : 0;
             } else if (str_starts(l, "gfx ")) word(l + 4, race.gfx, sizeof race.gfx);
             else if (str_starts(l, "title ")) {
                 for (p = l + 6; *p && m + 1 < sizeof race.title; p++)
                     if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') race.title[m++] = *p;
                 race.title[m] = 0;
-            } else if (str_starts(l, "players ")) {
+            } else if (duels && str_starts(l, "family ")) word(l + 7, duel.family, sizeof duel.family);
+            else if (duels && str_starts(l, "name ")) str_copy(duel.name, sizeof duel.name, l + 5, sizeof duel.name);
+            else if (str_starts(l, "players ")) {
                 p = l + 8;
                 race.player_at = (pm_addr)number(&p, &ok);
                 race.player_at = ok && race.player_at ? race.player_at + (pm_addr)game_base : 0;
+                race.count_at = (pm_addr)number(&p, &ok);
+                race.count_at = ok && race.count_at ? race.count_at + (pm_addr)game_base : 0;
+                if (race.count_at && !maps_has(race.count_at, 1, MAP_R)) race.count_at = 0;
             } else if (str_starts(l, "start ")) {
                 p = l + 6;
                 race.start = (unsigned)number(&p, &ok);
@@ -53890,26 +54100,62 @@ static void race_arm(void)
                     && race.type_name[race.n_types][0]) race.n_types++;
             }
         }
+    return 1;
+}
+
+/* can the game be followed? Its game_over is asked for once. `who` for the log */
+static int race_follow(const char *who, pm_addr row)
+{
+    struct site *bus = site("hook_dispatch");
+    int over = event_bus_id("game_over");
     if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
-        say("race your best: no RACE YOUR BEST row - off");
-        return;
+        say("%s: no such row in the operator menu - off", who);
+        return 0;
     }
-    if (!race.player_at || !maps_has(race.player_at, 2, MAP_R) || !data("cur_player") || !race.gfx[0] || !race.title[0]) {
-        say("race your best: off - race.cfg does not say where this game keeps its ball, its font or its title");
-        return;
+    if (!race.player_at || !maps_has(race.player_at, 2, MAP_R) || !data("cur_player") || !race.gfx[0]) {
+        say("%s: off - its settings do not say where this game keeps its ball, or its font", who);
+        return 0;
     }
-    if (!fn("tick")) { say("race your best: off - the port has no tick"); return; }
-    if (over >= 0 && bus && bus->ok && hook(bus->addr, on_race_dispatch)) {
+    if (!fn("tick")) { say("%s: off - the port has no tick", who); return 0; }
+    if (!race.over_named && over >= 0 && bus && bus->ok && hook(bus->addr, on_race_dispatch)) {
         race.over_id = (unsigned)over;
         race.over_named = 1;
     }
-    pm_snprintf(race.path, sizeof race.path, "/dump/pad_race_best_%s", race.title);
-    race.row = row;
-    race.armed = 1;
-    race.on = -1;                                               /* the first tick says which */
-    say("race your best: armed - a game is over %s", race.over_named ? "at the game's game_over"
-        : "when the game says so, or nobody has been up for 3 s");
-    race_load();
+    return 1;
+}
+
+static void race_arm(void)
+{
+    pm_addr row = 0;
+    uint64_t id = 0;
+    const char *over;
+    if (race_read(RACE_CFGS, 0, &race.only, &row)) {
+        if (!race.title[0]) say("race your best: off - race.cfg does not say its title");
+        else if (race_follow("race your best", row)) {
+            pm_snprintf(race.path, sizeof race.path, "/dump/pad_race_best_%s", race.title);
+            race.row = row;
+            race.armed = 1;
+            race.on = -1;                                       /* the first tick says which */
+        }
+    }
+    row = 0;
+    if (race_read(DUEL_CFGS, 1, &duel.only, &row)) {
+        if (!duel.family[0]) say("duel: off - duel.cfg does not say its title");
+        else if (race_follow("duel", row)) {
+            pm_read_file("/dev/urandom", (char *)&id, sizeof id);
+            if (!id) id = ((uint64_t)pm_ms() << 32) ^ (uint64_t)(unsigned long)&id ^ 1u;
+            du_init(&duel.net, id, duel.family, duel.name);
+            duel.row = row;
+            duel.armed = 1;
+            duel.on = -1;
+        }
+    }
+    over = race.over_named ? "at the game's game_over" : "when the game says so, or nobody has been up for 3 s";
+    if (race.armed) {
+        say("race your best: armed - a game is over %s", over);
+        race_load();
+    }
+    if (duel.armed) say("duel: armed as \"%s\", title %s - a game is over %s", duel.net.name, duel.family, over);
 }
 
 /* ---- PAD-2015: drawn screens -------------------------------------------------------------------------------------

@@ -131,6 +131,8 @@ QUIET_HOURS = "quiet_hours"
 PLAY_TIMES = "play_times"
 #: PAD-2461: RACE YOUR BEST (:mod:`.race_best`): ahead of or behind the best game, Off / On (stored 0, 1)
 RACE_BEST = "race_best"
+#: PAD-2600: DUEL (:mod:`.duel`): two machines race the same game, Off / On (stored 0, 1)
+DUEL = "duel"
 #: PAD-2004: MODE SELECT (:mod:`.mode_select`): the game's own modes on the start menu, Off / On (stored 0, 1)
 MODE_SELECT = "mode_select"
 #: PAD-2004 round 7: PRACTICE BALL SAVE (:mod:`.mode_select`): seconds added to a practice ball's save (0 Off, 5, 10 ..
@@ -223,6 +225,7 @@ SETTINGS = {
     QUIET_HOURS: (None, "QUIET HOURS", "Quiet Hours", 16),                          # PAD-2339
     PLAY_TIMES: (None, "PLAY TIMES", "Play Times", 16),                             # PAD-2470
     RACE_BEST: (None, "RACE YOUR BEST", "Race Your Best", 16),                      # PAD-2461
+    DUEL: (None, "DUEL", "Duel", 16),                                                # PAD-2600
     MODE_SELECT: (None, "PRACTICE MODE", "Practice Mode", 16),                      # PAD-2004
     PRACTICE_SAVE: (None, "PRACTICE BALL SAVE", "Practice Ball Save", 16),          # PAD-2004 round 7
     PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
@@ -262,7 +265,7 @@ START_MENU = {
 NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONTRAST, SATURATION, HANDICAP, DIFFICULTY,
                             IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, CAPTIONS, *CAPTION_LOOKS, BOOT_FLIP,
                             BOOT_SHOW,
-                            BOOT_TIMER, GAME_HISTORY, QUIET_HOURS, PLAY_TIMES, RACE_BEST, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
+                            BOOT_TIMER, GAME_HISTORY, QUIET_HOURS, PLAY_TIMES, RACE_BEST, DUEL, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
                             BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES,
                             BATTLE_SIMPLE, BATTLE_HELPER) + tuple(gain_key(_m) for _m in range(1, 9)))
 

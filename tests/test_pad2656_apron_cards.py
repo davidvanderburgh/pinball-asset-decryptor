@@ -116,8 +116,8 @@ def test_nothing_is_printed_outside_the_safe_edge(tmp_path, side, text):
 
 
 def test_letters_the_usual_font_lacks(tmp_path):
-    lay = A.draw(str(tmp_path), A.clean({"left": {"before": "Łódź é ★ \U000e0fff"}}), "left", STERN[:2], None, 100)[1]
-    assert len(lay.lost) == 1 and "\U000e0fff" in lay.lost[0]
+    lay = A.draw(str(tmp_path), A.clean({"left": {"before": "Łódź é ★ \U0010fffd"}}), "left", STERN[:2], None, 100)[1]
+    assert len(lay.lost) == 1 and "\U0010fffd" in lay.lost[0]
 
 
 # --------------------------------------------------------------- in the project
@@ -310,6 +310,9 @@ def test_make_a_picture_puts_it_behind_the_cards(tmp_path, rules):
         assert w.call("shellx.apron_make", "left")
         d = w.window.service("images").get("mkpic")
         assert d["open"] and d["target"] == "apron" and d["w"] / d["h"] == pytest.approx(139.7 / 76.2, abs=0.03)
+        assert w.call("shellx.apron_same", False, "left") and w.call("shellx.apron_make", "right")
+        assert w.window.service("images").get("mkpic")["name"] == "Apron cards, right card"
+        assert w.call("shellx.apron_same", True, "left") and w.call("shellx.apron_make", "left")
         use = w.window.service("images")._mp_now["use"]
         assert use(_picture(tmp_path / "made.png", "red", (1210, 660)))
         assert _apron(w)["cards"]["left"]["back"]["file"]

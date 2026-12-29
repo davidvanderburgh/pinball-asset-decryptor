@@ -140,7 +140,7 @@ class ApronMixin:
         run, self._apron_rules, self._apron_pics = self._apron_run, None, None
         known = A.size_for(mfr.key)
         self.set(apron={
-            "project": folder, "maker": mfr.display, "cards": A.load(folder), "rows": [], "reading": True,
+            "project": folder, "key": mfr.key, "maker": mfr.display, "cards": A.load(folder), "rows": [], "reading": True,
             "titles": {"left": "", "right": ""}, "note": "", "pics": {}, "info": {}, "drawing": True, "saving": False,
             "known": {"w": known.w, "h": known.h, "source": known.source, "words": A.size_words(known[:2])}
             if known else None, "sized": "",
@@ -180,9 +180,9 @@ class ApronMixin:
 
     # ---------------------------------------------------------------- the cards
     def _apron_size(self, cards):
-        from ..core import apron_cards as A
-        known = A.size_for(self.mfr.key) if self.mfr is not None else None
-        return tuple(cards["size"]) if cards["size"] else known[:2] if known else None
+        """The size to draw at, or None.  The maker is the one the window was opened with: another can be picked since."""
+        known = self.get("apron")["known"]
+        return tuple(cards["size"]) if cards["size"] else (known["w"], known["h"]) if known else None
 
     def _apron_change(self, change):
         """Load the cards, let *change* edit them, keep them and draw them again."""
@@ -257,7 +257,7 @@ class ApronMixin:
                 "1.6 to 9.8 in" if unit == "in" else "40 to 250 mm"))
             return False
         self._apron_say(sized="")
-        known = A.size_for(self.mfr.key)
+        known = A.size_for((self.get("apron") or {}).get("key"))
         if size and known and all(abs(a - b) < 0.06 for a, b in zip(size, known[:2])):
             size = None                                 # the maker's own size, typed or only shown rounded
 
@@ -425,7 +425,7 @@ class ApronMixin:
         st = self.get("apron")
         if not st or self.get("job"):
             return False
-        project, key = st["project"], self.mfr.key
+        project, key = st["project"], st["key"]
         path = (extract_source.read_extract_source(project) or {}).get("input_path") or ""
         if not os.path.isfile(path):
             path = self.window.ask_open("apron_card", "The game's card image or game file")

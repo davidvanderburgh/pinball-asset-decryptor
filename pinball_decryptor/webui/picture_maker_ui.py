@@ -125,10 +125,10 @@ class PictureMakerMixin:
             return False
         if now and now.get("target") == target and now["project"] == project \
                 and (self._mp_job or now["size"] == size):
-            now["use"] = use
+            now["use"], now["name"] = use, name
             if not self._mp_job:
                 self._mp_set(**self._mp_engine())
-            self._mp_set(open=True)
+            self._mp_set(open=True, name=name)
             return True
         if self._mp_job:                    # the same window's, for another project
             compat.messagebox.showinfo(

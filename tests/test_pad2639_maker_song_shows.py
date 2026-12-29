@@ -19,7 +19,7 @@ from tests import test_pad2139_maker_lights as M
 
 GODOT = next((g for g in map(shutil.which, ("godot4", "godot")) if g), None)
 LIGHTS = [{"lane": 1, "side": 0, "u": 500, "name": "BackboardLED1"}]
-STEP = dict(fx="solid", ms=0, a=0xff0000, b=0, rate=0, blend=0)
+STEP = dict(fx="solid", ms=0, a="#ff0000", b="#000000", rate=0, blend=0)
 REL = "sound/music/theme.wav"
 
 

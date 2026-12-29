@@ -698,6 +698,21 @@ HELP_CONTENT = {
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
         ]),
+        ("Cutting room", [
+            "**Cutting room…** joins parts of films, clips and pictures into one clip for a slot. "
+            "Right-click a video and pick it, or press **Cutting room…** above the replacement.",
+            "- Drop your files in the window, or press **Add…**. One file can be used more than once.\n"
+            "- Each block on the strip is a part. Drag it to another place. The dashed line shows how long the original is.\n"
+            "- Press the round button between two parts to choose a cut or a fade.\n"
+            "- **Trim and crop** sets where a part starts, how long it is and what is seen of it.\n"
+            "- **Words** puts a line of text over a part.\n"
+            "- **Match the slot's length** makes all parts longer or shorter by the same share.",
+            "- **Whole clip** shows the clip as it will be, and **Play the clip** plays it.\n"
+            "- **Use in this slot** saves the clip in the project's **Cutting room** folder and puts it in the slot. "
+            "Your own files are not changed.\n"
+            "- The project keeps your parts and their order, so you can open the slot's cutting room again and change it. "
+            "Keep your own files where they are for that. PAD asks for a file it cannot find.",
+        ]),
         ("Record a clip", [
             "**Record a clip…** films a replacement with your webcam, or records the screen. "
             "Right-click a video and pick it, or press **Record…** above the replacement.",

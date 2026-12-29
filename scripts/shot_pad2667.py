@@ -11,13 +11,14 @@ import site
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
 from shot_pad2286 import LAUNCHER, W, H  # noqa: E402
-from shot_pad2551 import RELS, photo, record, stock  # noqa: E402
+from shot_pad2551 import RELS, photo, stock  # noqa: E402
 
 
 def night(path, w=2400, h=1350):
@@ -71,8 +72,10 @@ def main():
     photo(files[2])
     if prefix == "after":
         night(os.path.join(scratch, "night.png"))
-        film(files[0], files[2], "in", 20, 330)
-        film(files[1], os.path.join(scratch, "night.png"), "pan", 24, 220)
+        jobs = [threading.Thread(target=film, args=a) for a in (
+            (files[0], files[2], "in", 20, 330), (files[1], os.path.join(scratch, "night.png"), "pan", 24, 220))]
+        [j.start() for j in jobs]
+        [j.join() for j in jobs]
     launcher = os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % repo)
@@ -84,6 +87,7 @@ def main():
         settings, scratch, app_cmd=[sys.executable, launcher],
         extra_env={"PYTHONPATH": site.getusersitepackages(), "PAD_UI_NO_RIG": "1"})
     api = lambda m, *a: webui_shot.api(url, m, *a)                  # noqa: E731
+    api.room = lambda: found(webui_shot.state(url)) or {}
     from playwright.sync_api import sync_playwright
     name = os.path.basename(RELS[0])
     try:
@@ -115,14 +119,123 @@ def main():
             shot("video-row-menu")
             page.keyboard.press("Escape")
             if prefix == "after":
-                after(page, api, out, shot, project, row, files)
+                try:
+                    after(page, api, out, shot, project, row, files)
+                except BaseException:
+                    shot("failed")
+                    print("page errors:", errors)
+                    raise
             print("page errors:", errors)
     finally:
         proc.terminate()
 
 
+def found(state):
+    """The window's own state, wherever the tab's is in *state*."""
+    if isinstance(state, dict):
+        if state.get("cut_room"):
+            return state["cut_room"]
+        return next((x for x in map(found, state.values()) if x), None)
+
+
+def settled(page, api, timeout=20):
+    """The preview of the parts as they are now is on the screen."""
+    time.sleep(0.8)
+    end = time.time() + timeout
+    while time.time() < end:
+        room = api.room()
+        if room.get("play", {}).get("path") and not room["play"]["busy"] and not room["busy"]:
+            time.sleep(0.6)
+            return room
+        time.sleep(0.2)
+    raise SystemExit("no preview: %r" % room)
+
+
 def after(page, api, out, shot, project, row, files):
-    raise SystemExit("not written yet")
+    page.set_default_timeout(12000)
+    row.click(button="right")
+    page.get_by_text("Cutting room…").first.click()
+    modal = page.locator(".cr-modal")
+    modal.wait_for(timeout=30000)
+    page.locator(".cr-top.empty").wait_for(timeout=10000)
+    shot("cutting-room-empty")
+    api("agent.use_files", [files[0], files[1], files[2]])
+    page.locator(".cr-add").click()
+    page.wait_for_function("document.querySelectorAll('.cr-block').length === 3", timeout=30000)
+    page.locator(".cr-block").nth(2).click()
+    api("agent.use_files", [files[0]])
+    page.locator(".cr-add").click()
+    page.wait_for_function("document.querySelectorAll('.cr-block').length === 4", timeout=15000)
+    settled(page, api)
+
+    def join(n, what):
+        page.locator(".cr-join").nth(n).click()
+        page.locator("[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]").get_by_text(what, exact=True).click()
+        time.sleep(0.4)
+    join(0, "A fade, 0.5 s")
+    join(1, "A cut")
+    join(2, "A fade, 0.5 s")
+    page.locator(".cr-block").nth(1).click()
+    page.locator("#cr-words").fill("BONUS ROUND")
+    page.keyboard.press("Tab")
+    page.get_by_role("button", name="Match the slot's length").click()
+    settled(page, api)
+    shot("cutting-room")
+    # trim the second part
+    page.locator(".cr-block").nth(3).dblclick()
+    page.wait_for_selector(".cr-modal .cc-clip", timeout=30000)
+    time.sleep(2.5)
+    shot("cutting-room-trim")
+    page.get_by_text("Whole clip", exact=True).click()
+    settled(page, api)
+    box = modal.bounding_box()
+    clip = {"x": box["x"], "y": box["y"], "width": box["width"], "height": box["height"]}
+
+    # the motions: a part dragged to another place, and the clip playing
+    def drag():
+        b = page.locator(".cr-block").nth(0).bounding_box()
+        to = page.locator(".cr-block").nth(2).bounding_box()
+        x, y = b["x"] + b["width"] / 2, b["y"] + 60
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for k in range(14):
+            page.mouse.move(x + (to["x"] + to["width"] * .7 - x) * k / 13, y)
+            yield
+        page.mouse.up()
+    frames(page, os.path.join(out, "after_cutting-room-reorder-motion.gif"), 3, clip, drag())
+    modal.get_by_role("button", name="Undo").click()
+    room = settled(page, api)
+    modal.get_by_role("button", name="Play the clip").click()
+    long = sum(p["end"] - p["start"] for p in room["parts"])
+    frames(page, os.path.join(out, "after_cutting-room-play-motion.gif"), min(9, long), clip, iter(()))
+    modal.get_by_role("button", name="Stop", exact=True).first.click()
+    want = json.dumps(room["parts"])
+    page.get_by_role("button", name="Use in this slot").click()
+    modal.wait_for(state="detached", timeout=90000)
+    time.sleep(3)
+    shot("cutting-room-used")
+    row.click(button="right")
+    page.get_by_text("Cutting room…").first.click()
+    modal.wait_for(timeout=30000)
+    again = settled(page, api)
+    print("reopened with the same parts:", json.dumps(again["parts"]) == want, len(again["parts"]))
+
+
+def frames(page, path, seconds, clip, moves):
+    """As ``record``, with a step of *moves* before each picture."""
+    from PIL import Image
+    import io
+    grabs, began = [], time.time()
+    while time.time() - began < seconds:
+        time.sleep(max(0, began + len(grabs) / 12 - time.time()))
+        next(moves, None)
+        grabs.append((time.time() - began, page.screenshot(type="jpeg", quality=88, clip=clip)))
+    ims = [Image.open(io.BytesIO(b)).convert("RGB") for _t, b in grabs]
+    ims = [i.resize((800, round(i.height * 800 / i.width)), Image.LANCZOS).quantize(96, dither=0) for i in ims]
+    times = [t for t, _b in grabs] + [seconds]
+    ims[0].save(path, save_all=True, append_images=ims[1:], loop=0, optimize=False,
+                duration=[max(20, round((b - a) * 1000)) for a, b in zip(times, times[1:])])
+    print("%s: %d frames, %.1f MB" % (os.path.basename(path), len(ims), os.path.getsize(path) / 1e6))
 
 
 if __name__ == "__main__":

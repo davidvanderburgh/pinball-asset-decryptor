@@ -84,7 +84,7 @@ export function CropBox({ box, setBox, k }) {
 }
 
 // what the build does with a part *kept* seconds long
-function lengthNote(fit, kept) {
+export function lengthNote(fit, kept) {
   const to = fit.seconds, off = kept - to;
   if (fit.how === "full" || !to || Math.abs(off) < 0.05) return "";
   if (fit.how === "stretch") {
@@ -94,7 +94,10 @@ function lengthNote(fit, kept) {
   return fit.how === "loop" ? `The build repeats it until ${showTime(to)}.` : `The build holds its last picture until ${showTime(to)}.`;
 }
 
-function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
+// *high*: the picture's height at the most, in hundredths of the window's; the cutting room (PAD-2667) has its own
+// *onScene* (another place of a film) and *onProxy* (a copy to look at)
+export function Cutter({ clip, v, cut, setCut, plays, proxyFormat, high = 46, onScene = (t, box, all) => call("video.draft_scene", t, box, all),
+  onProxy = (id, fmt) => call("video.clipcut_proxy", id, fmt) }) {
   const { part, box, whole } = cut;
   const video = useRef(null), canvas = useRef(null), head = useRef(null);
   const now = useRef({}); now.current = { part, box, whole, fit: v.fit };
@@ -106,7 +109,7 @@ function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
   const src = clip.proxy || (direct ? clip.path : null);
   const k = kOf(clip.w, clip.h, v.sw, v.sh);
   useEffect(() => {
-    if (!src && !clip.proxy_busy && !clip.proxy_err) call("video.clipcut_proxy", clip.id, proxyFormat());
+    if (!src && !clip.proxy_busy && !clip.proxy_err) onProxy(clip.id, proxyFormat());
   }, [src, clip.id]);
 
   // one seek at a time; the last place asked for wins
@@ -163,11 +166,11 @@ function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
   }, [clip.id]);
 
   const kept = part.end - part.start, fit = v.fit || {};
-  const sw = v.sw || clip.w, sh = v.sh || clip.h, s = Math.min(PREVIEW / sw, PREVIEW / sh);
+  const sw = v.sw || clip.w, sh = v.sh || clip.h, most = Math.round(PREVIEW * high / 46), s = Math.min(most / sw, most / sh);
   const cw = Math.round(sw * s), ch = Math.round(sh * s), dpr = window.devicePixelRatio || 1;
   const note = lengthNote(fit, kept);
   const film = v.film || 0, at = clip.at || 0;
-  const scene = (t) => { stop(); call("video.draft_scene", t, whole ? null : box, whole); };
+  const scene = (t) => { stop(); onScene(t, whole ? null : box, whole); };
   const goTo = (t) => {
     if (film && (t < at || t > at + clip.seconds - Math.min(kept, v.stock || kept))) { scene(t); return; }
     stop(); setPart(startAt(part, t - at, clip.seconds, SHORTEST), "start");
@@ -175,7 +178,7 @@ function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
   return html`<div class="vs-body cc-body">
     <div class="cc-top">
       <div class="cc-left">
-        <div class="cc-pic" style=${`aspect-ratio:${clip.w}/${clip.h};width:min(100%, calc(46vh * ${clip.w / clip.h}))`}>
+        <div class="cc-pic" style=${`aspect-ratio:${clip.w}/${clip.h};width:min(100%, calc(${high}vh * ${clip.w / clip.h}))`}>
           ${seen ? null : html`<img src=${pics(clip, 512, 512)} alt="" />`}
           ${src ? html`<video ref=${video} src=${mediaUrl(src)} preload="auto" playsinline
             onLoadedMetadata=${() => { if (want.current == null) want.current = part.start; settle(); }} onSeeked=${settle}

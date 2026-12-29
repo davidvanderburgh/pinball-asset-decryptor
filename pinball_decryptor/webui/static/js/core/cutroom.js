@@ -24,11 +24,16 @@ export function moved(list, from, to) {
   return out;
 }
 
-// the parts with the last one made longer or shorter, so that they last *seconds* as far as it can go
-export function filled(parts, seconds, rate) {
-  if (!parts.length) return parts;
-  const p = parts[parts.length - 1];
-  const off = seconds - lengths(parts, rate).total / rate;
-  const most = p.kind === "picture" ? 600 : p.seconds;
-  return [...parts.slice(0, -1), { ...p, end: Math.min(most, Math.max(p.start + 0.1, p.end + off)) }];
+// The parts made *seconds* long together, as far as that can go: all of them longer or shorter by the same share, and
+// what a part cannot give comes from the others, the last one first. *longest(part)*: where its file ends.
+export function filled(parts, seconds, rate, longest) {
+  const now = lengths(parts, rate), sum = now.long.reduce((a, b) => a + b, 0), goal = Math.round(seconds * rate);
+  const share = sum ? (goal + sum - now.total) / sum : 1;
+  const out = parts.map((p) => ({ ...p, end: Math.max(p.start + 0.1, Math.min(longest(p), p.start + (p.end - p.start) * share)) }));
+  for (let i = out.length - 1; i >= 0; i--) {
+    const off = Math.round(seconds * rate) - lengths(out, rate).total, p = out[i];
+    if (!off) break;
+    out[i] = { ...p, end: Math.max(p.start + 0.1, Math.min(longest(p), p.end + off / rate)) };
+  }
+  return out;
 }

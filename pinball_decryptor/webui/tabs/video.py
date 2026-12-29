@@ -59,6 +59,7 @@ from .. import look_switches, see_in_game
 from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..clip_cut import ClipCutMixin
+from ..cutting_room import CuttingRoomMixin
 from ..video_record import VideoRecordMixin
 from ..cutout import ClipCutoutMixin
 from ..still_clip import StillClipMixin
@@ -156,7 +157,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin, CuttingRoomMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
                UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -320,6 +321,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
         self._hover_stop()
         self.record_close()
         self.clipcut_close()
+        self.room_close()
         self.still_close()
         self._cut_end()
         self._fd_end()
@@ -625,6 +627,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
     def on_close(self):
         self._rec_quit()
         self.clipcut_close()
+        self.room_close()
         self._cut_quit()
         self._still_quit()
         self._fd_end()

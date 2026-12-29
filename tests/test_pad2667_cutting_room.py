@@ -260,10 +260,13 @@ for (const c of JSON.parse(fs.readFileSync(new URL("./cases.json", import.meta.u
 }
 assert.deepEqual(moved([1, 2, 3, 4], 0, 2), [2, 3, 1, 4]); assert.deepEqual(moved([1, 2, 3, 4], 3, 0), [4, 1, 2, 3]);
 const p = (kind, start, end, seconds) => ({ kind, start, end, seconds, join: "cut", fade: 0.5 });
-const total = (parts) => lengths(parts, 30).total / 30;
-assert.equal(total(filled([p("clip", 0, 2, 9), p("picture", 0, 1)], 5, 30)), 5);
-assert.equal(total(filled([p("clip", 0, 2, 9), p("picture", 0, 6)], 5, 30)), 5);
-assert.deepEqual(filled([p("clip", 1, 2, 2.5)], 5, 30)[0].end, 2.5);     // no more of the clip than there is
+const total = (parts) => lengths(parts, 30).total / 30, fill = (parts) => filled(parts, 5, 30, (x) => (x.kind === "picture" ? 600 : x.seconds));
+assert.equal(total(fill([p("clip", 0, 2, 9), p("picture", 0, 1)])), 5);
+assert.equal(total(fill([p("clip", 0, 2, 2.1), p("picture", 0, 1)])), 5);        // the picture gives what the clip cannot
+assert.equal(total(fill([p("picture", 0, 1), p("clip", 0, 2, 2.1)])), 5);
+assert.equal(total(fill([p("clip", 0, 7, 9), { ...p("clip", 0, 1, 9), join: "fade" }, p("picture", 0, 3)])), 5);
+assert.equal(total(fill([p("clip", 0, 2, 9), p("picture", 0, 6)])), 5);
+assert.deepEqual(fill([p("clip", 1, 2, 2.5)])[0].end, 2.5);     // no more of the clip than there is
 """)
     subprocess.run(["node", str(tmp_path / "t.mjs")], check=True)
 
@@ -294,3 +297,185 @@ def test_a_moved_project_finds_its_parts(tmp_path, media):
 def test_the_folder_is_not_the_games():
     name = checksums.CUTTING_ROOM_DIR
     assert name in checksums.NON_ASSET_DIRS and name in staged_changes.OWN_DIRS and name in original_match._EXTRACT_SKIP
+
+
+# --------------------------------------------------------------------- the window
+def _tab(w):
+    return w.window.service("video")
+
+
+def _room(w):
+    return w.state("video").get("cut_room")
+
+
+def _still(w, more=lambda r: True):
+    """The open window, once it has read its files and made its preview."""
+    return _wait(w, lambda st: (lambda r: r and not r["busy"] and not r["play"]["busy"] and r["seq"] and more(r))(st.get("cut_room")))["cut_room"]
+
+
+def _asks(monkeypatch, tab, *paths):
+    monkeypatch.setattr(tab, "_cr_ask", lambda multiple: list(paths))
+
+
+@pytest.mark.parametrize("mfr", _makers())
+def test_the_cutting_room_on_every_maker(tmp_path, monkeypatch, media, mfr):
+    where = {"pedretti": "update/pinball/assets/fh2/videos/%s.mp4", "bof": "video/%s.ogv"}.get(mfr, "video/%s.mp4")
+    folder = _real_project(tmp_path, [where % n for n in "ab"])
+    with web_app(tmp_path, mfr=mfr, era="spike2" if mfr == "stern" else None) as w:
+        rel = _rels(_scan(w, folder))[0]
+        tab = _tab(w)
+        assert w.call("video.row_menu", [rel])["cut"] is True
+        assert w.call("video.room_open", rel) is True
+        shown = _still(w)
+        assert (shown["rel"], shown["sw"], shown["sh"], shown["rate"], shown["parts"], shown["error"]) == (rel, 320, 240, 20, [], "")
+        assert shown["stock"] == pytest.approx(2, abs=.05)
+        assert "first" in w.call("video.room_use")
+        _asks(monkeypatch, tab, *media)
+        assert w.call("video.room_add", 0) is True
+        shown = _still(w, lambda r: len(r["parts"]) == 3 and r["play"]["path"])
+        parts = shown["parts"]
+        assert [p["source"] for p in parts] == [os.path.normpath(m) for m in media] and shown["pick"] == parts[0]["id"]
+        assert [p["kind"] for p in parts] == ["clip", "clip", "picture"]
+        for p in parts:                                     # half a second each, the last one fades in
+            p["end"] = p["start"] + .5
+        parts[2].update(join="fade", fade=.25)
+        parts[1]["words"].update(text="Hello")
+        assert w.call("video.room_change", parts) is True
+        old = shown["play"]["path"]
+        _still(w, lambda r: r["play"]["path"] != old)
+        assert w.call("video.room_use") is True
+        _wait(w, lambda st: not st.get("cut_room") and tab._assign.get(rel))
+        path = tab._assign[rel]
+        name = os.path.splitext(os.path.basename(rel))[0]
+        assert path == os.path.join(str(folder), "Cutting room", name + " (joined).mp4")
+        about = cutting_room.read(path)
+        assert (about["w"], about["h"]) == (320, 240) and about["seconds"] == pytest.approx(1.25, abs=.03)
+
+        assert w.call("video.room_open", rel) is True       # again: the parts, their order and the words are back
+        again = _still(w, lambda r: len(r["parts"]) == 3)["parts"]
+        assert [(p["source"], p["end"], p["join"], p["words"]["text"]) for p in again] == [
+            (p["source"], p["end"], p["join"], p["words"]["text"]) for p in parts]
+        w.call("video.room_change", again[::-1])            # and changed again
+        _still(w, lambda r: r["parts"][0]["kind"] == "picture")
+        assert w.call("video.room_use") is True
+        _wait(w, lambda st: not st.get("cut_room") and tab._assign.get(rel) != path)
+        w.call("video.undo")
+        _wait(w, lambda st: tab._assign.get(rel) == path)
+        w.call("video.undo")
+        _wait(w, lambda st: not tab._assign.get(rel))
+
+
+def test_parts_that_were_not_used_are_kept(tmp_path, monkeypatch, media):
+    folder = _real_project(tmp_path)
+    with web_app(tmp_path, mfr="jjp") as w:
+        rel, other = _rels(_scan(w, folder))[:2]
+        tab = _tab(w)
+        w.call("video.room_open", rel)
+        _still(w)
+        _asks(monkeypatch, tab, media[0], media[2])
+        w.call("video.room_add", 0)
+        parts = _still(w, lambda r: len(r["parts"]) == 2)["parts"]
+        w.call("video.room_close")
+        assert _room(w) is None and not tab._assign.get(rel)
+        w.call("video.room_open", other)
+        assert _still(w)["parts"] == []                     # each slot has its own
+        w.call("video.room_open", rel)
+        assert _still(w, lambda r: r["parts"])["parts"] == parts
+        w.call("video.room_change", [])                     # Start over
+        w.call("video.room_close")
+        w.call("video.room_open", rel)
+        assert _still(w)["parts"] == []
+
+
+def test_a_file_that_moved_is_asked_for(tmp_path, monkeypatch, media):
+    folder, mine = _real_project(tmp_path), tmp_path / "mine"
+    mine.mkdir()
+    was = os.path.normpath(shutil.copy(media[0], mine / "Film.mkv"))
+    with web_app(tmp_path, mfr="jjp") as w:
+        rel = _rels(_scan(w, folder))[0]
+        tab = _tab(w)
+        w.call("video.room_open", rel)
+        _still(w)
+        _asks(monkeypatch, tab, was, media[2])
+        w.call("video.room_add", 0)
+        parts = _still(w, lambda r: len(r["parts"]) == 2)["parts"]
+        w.call("video.room_close")
+        now = str(mine / "Moved.mkv")
+        os.rename(was, now)
+        w.call("video.room_open", rel)
+        shown = _still(w, lambda r: r["parts"])
+        assert shown["sources"][was]["missing"] and shown["sources"][was]["name"] == "Film.mkv"
+        assert w.call("video.room_use") == "Film.mkv is missing. Find it, or take its part out."
+        _asks(monkeypatch, tab, now)
+        assert w.call("video.room_find", parts[0]["id"]) is True
+        shown = _still(w, lambda r: r["parts"][0]["source"] == now)
+        assert not shown["sources"][now]["missing"] and shown["play"]["path"]
+        assert (shown["parts"][0]["start"], shown["parts"][0]["end"]) == (parts[0]["start"], parts[0]["end"])
+
+
+def test_files_that_cannot_be_read_and_unknown_files(tmp_path, monkeypatch, media):
+    junk = tmp_path / "junk.mp4"
+    junk.write_bytes(b"nothing" * 50)
+    folder = _real_project(tmp_path)
+    with web_app(tmp_path, mfr="jjp") as w:
+        rel = _rels(_scan(w, folder))[0]
+        tab = _tab(w)
+        w.call("video.room_open", rel)
+        _still(w)
+        _asks(monkeypatch, tab, str(junk), media[1])
+        w.call("video.room_add", 0)
+        shown = _still(w, lambda r: r["parts"])
+        assert "junk.mp4" in shown["error"] and [p["source"] for p in shown["parts"]] == [os.path.normpath(media[1])]
+        w.call("video.room_change", [dict(shown["parts"][0], source=str(junk))])        # only files picked in the window
+        assert _room(w)["parts"] == []
+
+
+def test_closed_while_it_saves_leaves_nothing(tmp_path, monkeypatch, media):
+    folder = _real_project(tmp_path)
+    go, real = threading.Event(), cutting_room.save
+
+    def slow(*a, **k):
+        go.wait(20)
+        return real(*a, **k)
+    monkeypatch.setattr(cutting_room, "save", slow)
+    with web_app(tmp_path, mfr="jjp") as w:
+        rel = _rels(_scan(w, folder))[0]
+        tab = _tab(w)
+        w.call("video.room_open", rel)
+        _still(w)
+        _asks(monkeypatch, tab, media[0])
+        w.call("video.room_add", 0)
+        _still(w, lambda r: r["parts"])
+        assert w.call("video.room_use") is True
+        assert _room(w)["saving"] and w.call("video.room_change", []) is False
+        w.call("video.room_close")
+        go.set()
+        for t in threading.enumerate():
+            if t.name.startswith("pad-cutting-room-save"):
+                t.join(30)
+        time.sleep(.3)
+        assert not tab._assign.get(rel)
+        made = folder / "Cutting room"
+        assert not made.exists() or not [n for n in os.listdir(made) if not n.startswith(".")]
+        w.call("video.room_open", rel)
+        assert len(_still(w, lambda r: r["parts"])["parts"]) == 1
+
+
+def test_a_long_film_is_shown_a_stretch_at_a_time(tmp_path, monkeypatch):
+    film = str(tmp_path / "Long.mp4")
+    _ff("-f", "lavfi", "-i", "testsrc=s=320x180:r=5:d=400", "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", film)
+    folder = _real_project(tmp_path)
+    with web_app(tmp_path, mfr="jjp") as w:
+        rel = _rels(_scan(w, folder))[0]
+        tab = _tab(w)
+        w.call("video.room_open", rel)
+        _still(w)
+        _asks(monkeypatch, tab, film)
+        w.call("video.room_add", 0)
+        part = _still(w, lambda r: r["parts"])["parts"][0]
+        w.call("video.room_change", [dict(part, start=200, end=202)])
+        assert w.call("video.room_part", part["id"]) is True
+        clip = _wait(w, lambda st: (lambda c: c and not c["busy"])((st.get("cut_room") or {}).get("clip")))["cut_room"]["clip"]
+        assert not clip["error"] and clip["film"] == pytest.approx(400, abs=.5)
+        assert clip["at"] == pytest.approx(170, abs=.5) and clip["seconds"] == pytest.approx(62, abs=1)
+        assert (clip["w"], clip["h"]) == (320, 180) and os.path.isfile(clip["path"])

@@ -1234,7 +1234,7 @@ HELP_CONTENT = {
         ]),
         ("Cut out the subject", [
             "Choose your clip for a slot, then press **Cut out…** to remove its background. The button shows when the game's own clip in that slot is see-through.",
-            "It takes about five seconds a frame, and you can close the window while it works.",
+            "It takes about three seconds a frame on a fast processor, and under half a second on a fast graphics card. You can close the window while it works.",
         ]),
     ],
     "Replace Images": [

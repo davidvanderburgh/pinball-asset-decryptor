@@ -3341,6 +3341,12 @@ static void pm_tick(void)
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     ac_tick(g, !ball_end ? 0 : now_end ? up : PM.last_up, now_end ? bu : PM.last_ball);   /* PAD-2138 */
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
+    {                                                              /* PAD-2633: the modes running, for its live events */
+        const char *live_on[32];
+        int n_live = 0;
+        for (int i = 0; i < PM.n && n_live < 32; i++) if (PM.m[i].on && !PM.m[i].carried) live_on[n_live++] = PM.m[i].name;
+        feed_modes(live_on, n_live);
+    }
     pbn_tick();                                                    /* PAD-2467 */
     pbc_tick(g, up, bu);                                           /* PAD-2580 */
     pbp_tick(g);                                                  /* PAD-2466 */

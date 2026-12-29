@@ -77,7 +77,7 @@ public class Detour { public static MethodInfo Ours; static bool open; public st
   public static bool Goes { get { return Ours != null && !open; } }
   public void Call(Action a) { open = true; try { a(); } finally { open = false; } } }
 public static class Glue {
-  public static int P; public static long Points = 5000000; public static bool Lamps = true, Extra = true, Free = true;
+  public static int P; public static int NumPlayers() { return P + 1; } public static long Points = 5000000; public static bool Lamps = true, Extra = true, Free = true;
   static void Say(string s) { Console.WriteLine("GAME " + s); }
   public static bool HasPlayers() { return true; } public static int Player() { return P; } public static int Ball() { return 1; }
   public static long PlayerScore() { return Points; } public static int BallsInPlay() { return 1; }

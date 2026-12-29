@@ -464,6 +464,7 @@ static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
+static void feed_modes(const char *const *names, int n);    /* PAD-2633: the modes running now, for the live events */
 static const char *wk_hold(const char *name);     /* PAD-2629: jjp_week.h */
 static int pr_pick;
 static const char *board_no(int p);      /* PAD-2293: jjp_feed.c's mode boards; why player p's run does not count */
@@ -6194,6 +6195,11 @@ static void starts_tick(const char *via, int force)
     if (hold_wanted) fg_sync();               /* PAD-2445 */
     if (hold_wanted) lock_watch();            /* PAD-2437 */
     if (hold_wanted) ex_sync();               /* PAD-2447 */
+    const char *live_on[MAX_MODES];           /* PAD-2633: for the live events */
+    int n_live = 0;
+    for (int k = 0; k < npm; k++)
+        if (running(&pms[k]) && !pms[k].carried) live_on[n_live++] = pms[k].name;
+    feed_modes(live_on, n_live);
     ticking = 0;
     pthread_mutex_unlock(&mu);
 }

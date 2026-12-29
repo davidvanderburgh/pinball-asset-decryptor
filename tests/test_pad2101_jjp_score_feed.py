@@ -75,7 +75,7 @@ def test_the_folder_carries_the_cfg(root):
     assert 'and not os.path.isfile(os.path.join(a.modes, SEED_FILE))' in src                # PAD-2140: settings alone ok
 
 
-def test_contract_is_sterns_shape_without_insider_logins_or_modes():
+def test_contract_is_sterns_shape_without_insider_logins():
     c = JF.contract("http://10.0.0.5:9000/x")
     head, body = c["request"].split("\n\n", 1)
     assert head.startswith("POST /x HTTP/1.0\nHost: 10.0.0.5:9000\n") and "Content-Length: %d" % len(body) in head
@@ -83,7 +83,7 @@ def test_contract_is_sterns_shape_without_insider_logins_or_modes():
     assert list(sample) == [n for n, _t, _w in JF.FIELDS] == [n for n, _t, _w in SF.FIELDS][:10] + ["names"]
     assert sample["insider"] is None
     assert [e["name"] for e in c["live"]["events"]] == list(JF.LIVE_EVENTS)
-    assert all(n not in ("mode", "kind") for n in (f["name"] for f in c["live"]["fields"]))
+    assert [f["name"] for f in c["live"]["fields"]][-2:] == ["mode", "kind"]       # PAD-2633
     for text in (JF.TIP, JF.LIVE_TIP, JF.NOTE, JF.OVERLAY_TIP, c["answer"], c["live"]["answer"]):
         assert "Insider" not in text and "Stern" not in text and "Write puts" not in text
 

@@ -7703,7 +7703,10 @@ operator's value set, raised, lowered or scaled, held to the adjustment's own ra
 ("The players' names" below) carries it: `"levels":[2,-2]`. The player it belongs to starts at that level with the
 HANDICAP row Off or On, with no pick to make. A pick on the flipper buttons wins for the rest of that game. A name put
 right mid-game changes the level at once. Challenge, competition and tournament games take none. With no levels in the
-answer nothing here runs. `/dump/handlog.on` on the emulator logs every adjustment a level changes as the game reads it.
+answer nothing here runs. A game reads its ball save and mode times as Start is pressed (Godzilla
+LE 1.17 some of them 4 ms before its own game_start), so between games a card with handicaps asks every 3 s who plays
+next: `GET /names?game=<title>` with the headers `X-PAD-Names: 1` and `X-PAD-Levels: 1`, answered as the live events are
+(204: nobody). Those levels hold until the answer to the game's start confirms or corrects them. `/dump/handlog.on` on the emulator logs every adjustment a level changes as the game reads it.
 
 **The levels.** Godzilla's follow the reporter's list (+1 battles and a longer ball save, +2 the heat ray and
 Building Multiball too, +3 tanks, the bridge, the powerline, the jets and Mechagodzilla too; the harder ones the same

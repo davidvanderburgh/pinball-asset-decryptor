@@ -13,14 +13,14 @@ say "slot $N"
 P() { python3 "$T/s3press.py" "$@" > /dev/null 2>&1 < /dev/null; }
 shot() { f=$(ls -t "$SD/frames/"*.png 2>/dev/null | sed -n 2p); [ -n "$f" ] && cp "$f" "$OUT/$1.png"; }
 end() { cp "$D/mode.log" "$OUT/mode.log"; kill $RUN $SRV 2>/dev/null; sleep 3; say "$1"; grep -aE "names:|handicap" "$OUT/mode.log" | grep -v census | head -30 | cut -c1-160; echo JOB DONE; exit; }
-for i in $(seq 300); do grep -qa "gate is in" "$D/mode.log" 2>/dev/null && break; kill -0 $RUN 2>/dev/null || break; sleep 2; done
+for i in $(seq 1500); do touch "$D/handlog.on" 2>/dev/null; grep -qaE "gate is in|armed:" "$D/mode.log" 2>/dev/null && break; kill -0 $RUN 2>/dev/null || break; sleep 0.4; done
 G=
 for p in $(pgrep -f game); do grep -q "slot$N/" "/proc/$p/mountinfo" 2>/dev/null && [ -e "/proc/$p/root/connectivity/dump/mode.log" ] && [ ! -e "/proc/$p/root/mnt/c" ] && G=$p; done
 say "game process ${G:-none}"; [ -n "$G" ] || { tail -n 5 "$OUT/s3run.log"; end "no game process"; }
 nsenter -t "$G" -n python3 "$W/scripts/proof_pad2655_server.py" 8867 "$OUT" > "$OUT/server.out" 2>&1 < /dev/null & SRV=$!
-touch "$D/handlog.on"; sleep "${ATTRACT:-60}"; shot attract
-[ -n "$NAMES" ] && nsenter -t "$G" -n python3 "$W/scripts/proof_pad2655_phone.py" 8867 $NAMES > "$OUT/phone.txt" 2>&1
-P coin "$N" 4; sleep 1
+sleep "${ATTRACT:-60}"; shot attract
+[ -n "$NAMES" ] && nsenter -t "$G" -n python3 "$W/scripts/proof_pad2655_phone.py" 8867 $NAMES > "$OUT/phone.txt" 2>&1; sleep 8
+P coin "$N" 12; sleep 1
 for i in 1 2; do P sw "$N" "START BUTTON" 200; sleep 5; done
 for b in 1 2 3 4; do
     P sw "$N" "$AS" 200; sleep 6; shot "turn$b"

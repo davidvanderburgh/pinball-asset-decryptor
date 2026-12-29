@@ -256,3 +256,154 @@ def test_the_machine_reads_the_handicaps(tmp_path):
     out = R._host_run(tmp_path, main, flags=("-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"))
     assert out.splitlines() == ["1 2 -2 0 0", "1 -3 3 1 -1", "1 3 -3 3 -3", "1 0 0 0 0", "1 0 0 0 0", "1 0 0 0 0", "1 1 2 3 1",
                                 "1 0 2 0 0", "1 0 2 0 0", "1 0 2 0 0", "1 0 0 0 2", "0 0 0 0 0", "ranked 0 1 1 0"]
+
+
+# ------------------------------------------------------------------------------------------------ the levels, before Start
+EARLY = r"""
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <errno.h>
+#include <stdlib.h>
+#define NM_NAME_MAX 100
+#define NM_VOICE_MAX 48
+#define NM_TURN_MS 4000
+#define LIVE_TIMEOUT_MS 1500ul
+enum { FEED_IDLE, FEED_CONNECTING, FEED_SENDING, FEED_READING };
+#define FEED_EINPROGRESS EINPROGRESS
+#define FEED_EALREADY EALREADY
+#define FEED_EINTR EINTR
+#define FEED_EISCONN EISCONN
+#define FEED_EAGAIN EAGAIN
+@SET@
+static struct {
+    int on;
+    struct nm_set s;
+    unsigned start_seq, game;
+    unsigned long start_ms, ans_ms, early_ms;
+} nm = { 1 };
+static struct {
+    int on, nopick, game_event, open, ranked, level[5], from[5];
+    unsigned game, named, own;
+    unsigned long fresh_ms, rank_ms;
+} hand = { 1, 0, 1 };
+static struct { int port; unsigned char ip[4]; const char *host, *title; } feed = { 80, {127, 0, 0, 1}, "app", "Godzilla" };
+static struct { char resp[1024]; } lv;
+static unsigned long clk = 100000;
+static int in_game, rank, up, asks, wrote, had;     /* up: the app 0 gone, 1 there, 2 slow */
+static const char *answer = "";
+static unsigned long pm_ms(void) { return clk; }
+static int pm_in_game(void) { return in_game; }
+static int nm_game_ranked(void) { return rank; }
+static int ph_attract(int g, unsigned long now) { (void)now; return !g && !in_game; }
+static unsigned ph_escape(char *o, unsigned cap, const char *s) { return (unsigned)snprintf(o, cap, "%s", s); }
+static int feed_fmt(char *o, unsigned n, const char *f, ...) { va_list a; int r; va_start(a, f); r = vsnprintf(o, n, f, a); va_end(a); return r; }
+static int feed_errno(void) { return errno; }
+static int feed_status(const char *r, unsigned n) { return n > 11 ? atoi(r + 9) : 0; }
+static void nm_voices_new(void) {}
+static void hand_records(unsigned p, int l) { (void)p; (void)l; wrote++; }
+static void hand_line_show(unsigned p) { (void)p; }
+static int f_socket(int a, int b, int c) { (void)a; (void)b; (void)c; asks++; had = 0; return 9; }
+static int f_connect(int f, const void *a, unsigned n) { (void)f; (void)a; (void)n; errno = up == 2 ? EINPROGRESS : ECONNREFUSED; return up == 1 ? 0 : -1; }
+static long f_send(int f, const void *b, unsigned long n, int g) { (void)f; (void)g; if (!strstr(b, "GET /names?game=Godzilla ") || !strstr(b, "X-PAD-Levels: 1\r\n")) exit(3); return (long)n; }
+static long f_read(int f, void *b, unsigned long n) { (void)f; (void)n; if (had++) return 0; strcpy(b, answer); return (long)strlen(answer); }
+static int f_close(int f) { (void)f; return 0; }
+#define socket f_socket
+#define connect f_connect
+#define send f_send
+#define read f_read
+#define close f_close
+#define say(...) (void)0
+@FNS@
+static void wait_ms(unsigned long ms) { while (ms >= 16) { clk += 16; ms -= 16; nm_early_step(in_game); } }
+static void app(const char *json) {
+    static char b[600];
+    if (json) snprintf(b, sizeof b, "HTTP/1.0 200 OK\r\nContent-Length: %u\r\n\r\n%s", (unsigned)strlen(json), json);
+    else strcpy(b, "HTTP/1.0 204 No Content\r\n\r\n");
+    answer = b;
+}
+static void lvl(const char *what) { hand_names_check(); printf("%s %d %d\n", what, hand.level[1], hand.level[2]); }
+static void counted(void) {                             /* what hand_game_check and the live events do at the game's game_start */
+    int k;
+    hand.game++;
+    for (k = 1; k <= 4; k++) hand.level[k] = hand.from[k] = 0;
+    hand.named = hand.own = 0; hand.ranked = 0; hand.rank_ms = 0; hand.fresh_ms = clk | 1;
+    nm.start_seq = 40 + hand.game; nm.start_ms = clk; nm.game = hand.game;
+}
+static void over(void) { in_game = 0; wait_ms(4000); }
+#define AB "{\"rev\":7,\"names\":[\"Ann\",\"Bob\"],\"levels\":[2,-2]}"
+#define BA "{\"rev\":8,\"names\":[\"Bob\",\"Ann\"],\"levels\":[-2,2]}"
+int main(void)
+{
+    int n;
+    up = 1; app(AB); wait_ms(100);
+    lvl("attract");
+    in_game = 1; lvl("before its game_start");
+    counted(); lvl("before its answer");
+    nm_answer(answer, (unsigned)strlen(answer), 200, nm.start_seq); lvl("answered");
+    hand.level[2] = 1; hand.own = 4; lvl("a pick wins");
+    n = asks; wait_ms(20000); printf("asked in a game %d\n", asks - n);
+    over(); lvl("over");
+    in_game = 1; lvl("the pick is gone");
+    counted(); app(BA); lvl("names changed at Start");
+    nm_answer(answer, (unsigned)strlen(answer), 200, nm.start_seq); lvl("corrected");
+    over(); in_game = 1; counted(); nm_no_answer(nm.start_seq); lvl("start lost, asked before");
+    over(); rank = 1; in_game = 1; counted(); lvl("ranked");
+    over(); rank = 0; in_game = 1; counted(); lvl("not yet ranked");
+    rank = 1; clk += 300; lvl("ranked later"); rank = 0; lvl("stays ranked");
+    over(); app(0); wait_ms(4000); in_game = 1; counted(); lvl("nobody");
+    over(); app(AB); wait_ms(4000); up = 0; n = asks; wait_ms(60000);
+    printf("gone %d asks %s\n", asks - n, nm.s.rev ? "kept" : "forgotten");
+    in_game = 1; counted(); lvl("app gone"); nm_no_answer(nm.start_seq); lvl("app gone, lost");
+    up = 2; in_game = 0; n = asks; wait_ms(30000); printf("slow %s\n", asks - n >= 2 && asks - n <= 4 ? "ok" : "bad");
+    up = 1; wait_ms(12000); hand.game_event = 0; hand.fresh_ms = clk | 1; in_game = 1; clk += 40; lvl("no game_start event");
+    hand.on = 0; in_game = 0; n = asks; wait_ms(20000); printf("no handicaps %d\n", asks - n);
+    return 0;
+}
+"""
+
+
+def test_the_levels_are_there_before_start_is_pressed(tmp_path):
+    """Godzilla read player 1's ball save and mode times as Start was pressed, before the answer to the game's start:
+    their first ball was played without their handicap."""
+    src = NR.RUNTIME.read_text(encoding="utf-8")
+    i = src.index("struct nm_set {")
+    k = src.index("#define NM_ASK_MS")
+    state = src[k:src.index("} nme;", k) + 6]
+    early = "\n".join(line for line in src.splitlines() if line.startswith("#define NM_EARLY_MS"))
+    fns = "\n".join([early] + [R._lift(src, sig) for sig in (
+        "static int str_eq(const char *a, const char *b)", "static int str_starts(const char *s, const char *prefix)\n{",
+        "static void str_copy(char *", "static const char *nm_ws(const char *p, const char *end)",
+        "static const char *nm_str(const char *p, const char *end, char *out, unsigned cap)",
+        "static const char *nm_skip(const char *p, const char *end)",
+        "static const char *nm_list(const char *p, const char *end, char out[4][NM_NAME_MAX])",
+        "static const char *nm_levels(const char *p, const char *end, signed char out[4])\n{",
+        "static int nm_read(const char *body, unsigned len, struct nm_set *o)",
+        "static unsigned nm_body(const char *resp, unsigned len, unsigned *want)",
+        "static int nm_whole(", "static void nm_forget(const char *why)", "static int nm_level(unsigned p)\n{",
+        "static int nm_levels_hold(unsigned game, unsigned long since)\n{",
+        "static void nm_answer(const char *resp, unsigned len, int status, unsigned seq)\n{",
+        "static void nm_start_lost(void)", "static void nm_no_answer(unsigned seq)\n{", "static void hand_names_check(void)",
+        "static void hand_game_gone(void)")] + [state] + [R._lift(src, sig) for sig in (
+            "static void nme_close(unsigned long wait)", "static void nme_failed(void)", "static void nm_early_step(int in_game)\n{")])
+    out = R._host_run(tmp_path, EARLY.replace("@SET@", src[i:src.index("};", i) + 2]).replace("@FNS@", fns),
+                      flags=("-g", "-Wno-implicit-fallthrough", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"))
+    assert out.splitlines() == [
+        "attract 0 0", "before its game_start 2 -2", "before its answer 2 -2", "answered 2 -2", "a pick wins 2 1",
+        "asked in a game 0", "over 0 0", "the pick is gone 2 -2", "names changed at Start 2 -2", "corrected -2 2",
+        "start lost, asked before -2 2", "ranked 0 0", "not yet ranked -2 2", "ranked later 0 0", "stays ranked 0 0",
+        "nobody 0 0", "gone 6 asks forgotten", "app gone 0 0", "app gone, lost 0 0", "slow ok", "no game_start event 2 -2",
+        "no handicaps 0"]
+
+
+def test_a_machine_asks_who_plays_next_between_games(host, monkeypatch):          # noqa: F811
+    monkeypatch.setattr(PN.Book, "_want", lambda *a: None)
+    h = host()
+    h.turn(True)
+    asked = lambda **kw: _ask(h.server, "GET", "/names?game=Godzilla", key="", X_PAD_Names="1", **kw)[:2]     # noqa: E731
+    assert asked(X_PAD_Levels="1")[0] == 204
+    h.type_names(["Ann", "Bob"])
+    h.change_player(h.players.all()[0]["id"], "level", 2)
+    code, body = asked(X_PAD_Levels="1")
+    assert code == 200 and json.loads(body) == _feed(h, X_PAD_Levels="1")        # the very answer its game's start gets
+    assert "levels" not in json.loads(asked()[1])

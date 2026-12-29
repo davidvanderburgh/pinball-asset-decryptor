@@ -15,6 +15,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/photo                          a player's photo for a high score         (key)
     POST /p/photo/skip                     no photo for that one                     (key)
     POST /scores                           where a machine's score feed posts        (no key: it can't send one)
+    GET  /names?game=<title>               who plays next, for a machine between games      (no key: the same)
     GET  /names/voice/<rev>/<player>       a player's spoken name, for the machine    (no key: the same)
     GET  /champions?game=..&scores=..      the photos a machine shows in attract     (no key: the same)
     GET  /champions/<id>/<W>x<H>.<kind>    one of them, drawn for its screen         (no key: the same)
@@ -637,6 +638,8 @@ class _Handler(BaseHTTPRequestHandler):
         phone, league, live = hub.phone_on(), hub.league_on(), hub.live_on()
         if url.path.startswith(player_names.VOICE_PATH):
             return self._voice(url.path)
+        if url.path == player_names.PATH:
+            return self._names(url)
         if url.path.startswith(champion_photos.PATH):
             return self._champions(url) if phone or url.path == champion_photos.PATH and hub.alerts_on() else self._answer(404)
         if url.path == "/" and (phone or league or live):
@@ -736,6 +739,13 @@ class _Handler(BaseHTTPRequestHandler):
         if jpeg is None:
             return self._answer(204)
         return self._answer(200, jpeg, "image/jpeg", [("X-Frame", str(seq))])
+
+    def _names(self, url):
+        """Who plays next, for a machine between games (PAD-2655): the names and handicaps its game start would be told."""
+        game = _words((parse_qs(url.query).get("game") or [""])[0])
+        told = self.server.hub.names_for(self.client_address[0], game, self.headers.get(player_names.HEADER) == player_names.PLAIN,
+                                         self.headers.get(player_names.LEVELS_HEADER) is not None)
+        return self._json(told) if told else self._answer(204)
 
     def do_POST(self):                                      # noqa: N802
         if not self._allowed():

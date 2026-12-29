@@ -302,6 +302,8 @@ static unsigned long pm_ms(void) { return clk; }
 static unsigned pm_player(void) { return up; }
 static void nm_forget(const char *why) { (void)why; forgot++; }
 static void nm_fetch_step(void) {}
+static void nm_early_step(int g) { (void)g; }              /* PAD-2655: the question between games */
+static void nm_start_lost(void) { nm.start_seq = 0; nm_forget(""); }
 static void cap_font_ready(void) {}
 static void gfx_tick(void) { gfx_tick_n++; }
 static void nm_voice_tick(void) {}

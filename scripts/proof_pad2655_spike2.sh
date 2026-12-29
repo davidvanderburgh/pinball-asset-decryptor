@@ -29,7 +29,7 @@ SET=$(grep -aohE '^setting 0x[0-9a-f]+' "$CFG" 2>/dev/null | cut -d' ' -f2)
 job_say "the HANDICAP row is at ${SET:-none}: $([ -n "$SET" ] && python3 "$RIG/guestmem.py" read "$SET" 2>&1 | tail -1)"
 [ "$CASE" = on ] && [ -n "$SET" ] && job_say "row to On: $(python3 "$RIG/guestmem.py" poke "$SET=1" 2>&1 | tail -1)"
 [ "$CASE" = none ] || python3 "$R/scripts/proof_pad2655_phone.py" "$PORT" Ann:2 Bob:-2 > "$JOB_OUT/phone.txt" 2>&1
-job_sleep 3
+job_sleep 8
 job_start_game || { keep; job_fail "$JOB_WHY"; }
 job_press "$START" 150; job_sleep 2; job_shot "$JOB_OUT/turn1.png"
 hits() { local i; for ((i = 0; i < $1; i++)); do job_press "${HITS[RANDOM % ${#HITS[@]}]}" 60; job_sleep 0.4; done; }

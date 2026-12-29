@@ -37,6 +37,7 @@ PLAIN = "plain"
 MOST_PLAYERS = 4
 #: as League night's and Play statistics'
 MOST_NAME = 24
+PATH = "/names"
 VOICE_PATH = "/names/voice/"
 RATE, MOST_SECONDS = 22050, 3.0
 #: sets of names a machine may still ask the voices of, and spoken names kept

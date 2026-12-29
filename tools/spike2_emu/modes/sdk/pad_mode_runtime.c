@@ -33880,6 +33880,8 @@ static struct {
     int from[5];                         /* PAD-2655: player (1-4) -> the level their name brought to this game */
     unsigned named;                      /* ... a bit per player: that is their level now, whatever HANDICAP says */
     unsigned own;                        /* ... a bit per player: they walked the pick in this game, which wins */
+    int ranked;                              /* PAD-2655: a game for a ranking: no level comes with a name */
+    unsigned long rank_ms;                   /* ... looked at then */
 } hand;
 static unsigned (*hand_adj_game)(unsigned);
 #define HAND_CENSUS_IDS 1024u
@@ -34087,6 +34089,8 @@ static void hand_game_check(void)
             hand.reset_up >> 8, hand.reset_up & 0xffu);
     for (k = 1; k <= 4; k++) hand.level[k] = hand.from[k] = 0;   /* PAD-1449 round 5: never carried to the next game */
     hand.named = hand.own = 0;
+    hand.ranked = 0;
+    hand.rank_ms = 0;
     hand.fresh_ms = pm_ms() | 1ul;
     hand.reset_seen = 0;
     if (hand.open) {                             /* the last game's pick, never taken */
@@ -34101,21 +34105,31 @@ static void hand_game_check(void)
 
 static int nm_level(unsigned p);             /* PAD-2655: the names, far below */
 static int nm_levels_hold(unsigned game, unsigned long since);
+static int nm_game_ranked(void);
 static void hand_records(unsigned p, int lv);
 static void hand_line_show(unsigned p);
 
 /* PAD-2655: the levels the players' names came with. A name in the app's Players list has a level, and the answer that
  * brings the names brings it (nm_read); it is the player's for this game, with the service menu's HANDICAP row On or
  * Off: the owner set it, and level 0 is how to have none. Names changed during a game change it at once. A player who
- * walks the flipper pick keeps what they picked. Never before this game's own answer is in (the last game's names may
- * still be here), and not in a challenge, competition or tournament game. */
+ * walks the flipper pick keeps what they picked. Not in a challenge, competition or tournament game.
+ * A game reads its ball save and mode times as Start is pressed, some of them before its own game_start (Godzilla LE 1.17:
+ * 4 ms before), so the levels are the ones the app gave between games (nm_early_step) until this game's own answer is
+ * in; without either, the last game's names may still be here and nobody has a level. */
 static void hand_names_check(void)
 {
     unsigned p;
     int lv;
-    if (!hand.on || hand.nopick || !nm_levels_hold(hand.game_event ? hand.game : ~0u, hand.fresh_ms)) return;
+    unsigned long now;
+    if (!hand.on || hand.nopick || !pm_in_game()) return;
+    if (!nm_levels_hold(hand.game_event ? hand.game : ~0u, hand.fresh_ms)) return;
+    now = pm_ms();
+    if (!hand.ranked && (!hand.rank_ms || now - hand.rank_ms >= 250)) {     /* a game's type can be set after its start */
+        hand.rank_ms = now ? now : 1;
+        hand.ranked = nm_game_ranked();
+    }
     for (p = 1; p <= 4; p++) {
-        lv = nm_level(p);
+        lv = hand.ranked ? 0 : nm_level(p);
         if (lv == hand.from[p] || (hand.own & (1u << p))) continue;
         hand.from[p] = hand.level[p] = lv;
         if (lv) hand.named |= 1u << p;
@@ -34124,6 +34138,17 @@ static void hand_names_check(void)
         hand_records(p, lv);
         if (hand.open == p) hand_line_show(p);
     }
+}
+
+/* between games: the last game's levels are over (the next one's first reads come before its game_start says so) */
+static void hand_game_gone(void)
+{
+    int k;
+    if (hand.open) return;
+    for (k = 1; k <= 4; k++) hand.level[k] = hand.from[k] = 0;
+    hand.named = hand.own = 0;
+    hand.ranked = 0;
+    hand.rank_ms = 0;
 }
 
 /* the level that holds for the player up: theirs from the game's first read in their first ball, else 0 */
@@ -34185,7 +34210,8 @@ static unsigned hand_adj_answer(unsigned id, unsigned own)
         unsigned p = hand_player() & 7u, b = hand_ball();
         if (hand_seen[id][p] != (unsigned char)(b + 1)) {         /* each id once a player and ball */
             hand_seen[id][p] = (unsigned char)(b + 1);
-            say("handicap census: adjustment %u read %u (player %u up, ball %u, level %+d)", id, own, p, b, lv);
+            say("handicap census: adjustment %u read %u (player %u up, ball %u, level %+d%s)", id, own, p, b, lv,
+                pm_in_game() ? "" : ", no game");
         }
     }
     own = diff_answer(id, own);                  /* PAD-2061: the preset for everyone, a handicap on top of it */
@@ -35837,6 +35863,7 @@ static struct {
     unsigned long start_ms;
     unsigned game;                              /* PAD-2655: the game_start count that game_start was for */
     unsigned long ans_ms;                       /* ... the last answer with or without names came then (| 1) */
+    unsigned long early_ms;                     /* ... and the last one to a question asked between games (| 1) */
     unsigned last_p;                            /* whose turn it was at the last tick (0: a game to come) */
     unsigned turn;                              /* the turn being announced, 0 none */
     unsigned long turn_ms;
@@ -55687,12 +55714,23 @@ static int nm_ranked(int rank, char (*names)[16], unsigned n)
     return rank > FEED_RANK_STANDARD && k < n && (str_eq(names[k], "competition") || str_eq(names[k], "tournament"));
 }
 
-/* PAD-2655: what the app last said of the players is about game number `game` (the game_start count; ~0u: this game has
- * no such event, and an answer since `since` will do), and the game is not one for a ranking */
+/* PAD-2655: is the game now on one for a ranking? Read from the game's own flags, as the score feed does */
+static int nm_game_ranked(void)
+{
+    const char *type = 0;
+    int seen = 0;
+    return nm_ranked(game_type_now(feed.type_flag, feed.type_name, feed.n_types, &type, &seen), feed.type_name, feed.n_types);
+}
+
+/* PAD-2655: what the app last said of the players holds for game number `game` (the game_start count; ~0u: this game has
+ * no such event, and an answer since `since` will do): it is the answer to that game's start, or - while that one is on
+ * its way - a few seconds old */
+#define NM_EARLY_MS  15000l
 static int nm_levels_hold(unsigned game, unsigned long since)
 {
-    if (!nm.on || nm.start_seq || nm_ranked(feed.rank, feed.type_name, feed.n_types)) return 0;
-    return game != ~0u ? nm.game == game : nm.ans_ms && (long)(nm.ans_ms - since) >= 0;
+    if (!nm.on || !nm.ans_ms) return 0;
+    if (!nm.start_seq && (game != ~0u ? nm.game == game : (long)(nm.ans_ms - since) >= 0)) return 1;
+    return (long)(pm_ms() - nm.ans_ms) < NM_EARLY_MS;
 }
 
 /* the app's answer to live event `seq` */
@@ -55718,13 +55756,20 @@ static void nm_answer(const char *resp, unsigned len, int status, unsigned seq)
         got.voice[0] ? ", spoken" : "");
 }
 
-/* the post of event `seq` failed. A game that starts with the app out of reach has nobody's names: they may be the last
- * game's */
+/* the game's start got no answer. A game that starts with the app out of reach has nobody's names: they may be the last
+ * game's - but not when the app gave them just before it, between the games (PAD-2655) */
+static void nm_start_lost(void)
+{
+    nm.start_seq = 0;
+    if (nm.early_ms && (long)(nm.start_ms - nm.early_ms) < NM_EARLY_MS) return;
+    nm_forget("the app did not answer when the game started");
+}
+
+/* the post of event `seq` failed */
 static void nm_no_answer(unsigned seq)
 {
     if (!nm.on || !nm.start_seq || seq != nm.start_seq) return;
-    nm.start_seq = 0;
-    nm_forget("the app did not answer when the game started");
+    nm_start_lost();
 }
 
 static void nmf_failed(const char *why)
@@ -55834,6 +55879,113 @@ static void nm_fetch_step(void)
     }
 }
 
+/* PAD-2655: who plays next, asked between games. On a card with handicaps the names bring levels, and those must be here
+ * before Start is pressed: the game reads its ball save and mode times at that moment. One small question every
+ * NM_ASK_MS, answered as the live events are; never waits (as nm_fetch_step). Without handicaps on the card: no question */
+#define NM_ASK_MS    3000ul
+#define NM_GONE_MS   10000ul                    /* the app is out of reach: asked again this much later */
+static struct {
+    int state, fd;                              /* FEED_*: idle, connecting, sending, reading */
+    unsigned sent, len, got;
+    unsigned long ms, next_ms;
+    char req[640], resp[sizeof lv.resp];
+} nme;
+
+static int ph_attract(int in_game, unsigned long now);              /* the photos', below */
+static unsigned ph_escape(char *out, unsigned cap, const char *s);
+
+static void nme_close(unsigned long wait)
+{
+    if (nme.state != FEED_IDLE) close(nme.fd);
+    nme.state = FEED_IDLE;
+    nme.next_ms = (pm_ms() + wait) | 1ul;
+}
+
+static void nme_failed(void)
+{
+    nme_close(NM_GONE_MS);
+    if (!nm.ans_ms || (long)(pm_ms() - nm.ans_ms) >= NM_EARLY_MS) nm_forget("the app is out of reach");
+}
+
+static void nm_early_step(int in_game)
+{
+    unsigned char sa[16];
+    unsigned long now = pm_ms();
+    unsigned k;
+    char t[320];
+    long got;
+    int e, m;
+    if (!hand.on || hand.nopick) return;
+    if (!ph_attract(in_game, now)) {                        /* a game, or its menu: its own start asks */
+        if (nme.state != FEED_IDLE) nme_close(0);
+        return;
+    }
+    hand_game_gone();
+    switch (nme.state) {
+    case FEED_IDLE:
+        if (nme.next_ms && (long)(now - nme.next_ms) < 0) return;
+        ph_escape(t, sizeof t, feed.title);
+        m = feed_fmt(nme.req, sizeof nme.req, "GET /names?game=%s HTTP/1.0\r\nHost: %s:%u\r\nUser-Agent: PAD-score-feed\r\n"
+                     "X-PAD-Names: 1\r\nX-PAD-Levels: 1\r\nConnection: close\r\n\r\n", t, feed.host, feed.port);
+        if (m <= 0 || (unsigned)m >= sizeof nme.req) { nme_close(3600000ul); return; }
+        nme.len = (unsigned)m;
+        nme.sent = nme.got = 0;
+        nme.fd = socket(2 /* AF_INET */, 1 | 0x800 | 0x80000 /* SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC */, 0);
+        if (nme.fd < 0) { nme_failed(); return; }
+        nme.state = FEED_CONNECTING;
+        nme.ms = now;
+        /* fall through - the first connect */
+    case FEED_CONNECTING:
+        for (k = 0; k < 16; k++) sa[k] = 0;
+        sa[0] = 2;
+        sa[2] = (unsigned char)(feed.port >> 8);
+        sa[3] = (unsigned char)(feed.port & 255u);
+        for (k = 0; k < 4; k++) sa[4 + k] = feed.ip[k];
+        if (connect(nme.fd, sa, 16) != 0) {
+            e = feed_errno();
+            if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
+                if (now - nme.ms >= LIVE_TIMEOUT_MS) nme_failed();
+                return;
+            }
+            if (e != FEED_EISCONN) { nme_failed(); return; }
+        }
+        nme.state = FEED_SENDING;
+        nme.ms = now;
+        /* fall through */
+    case FEED_SENDING:
+        while (nme.sent < nme.len) {
+            got = send(nme.fd, nme.req + nme.sent, (unsigned long)(nme.len - nme.sent), 0x4000 | 0x40);
+            if (got > 0) { nme.sent += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < LIVE_TIMEOUT_MS) return;
+            nme_failed();
+            return;
+        }
+        nme.state = FEED_READING;
+        nme.ms = now;
+        /* fall through */
+    case FEED_READING:
+        while (nme.got + 1 < sizeof nme.resp) {
+            got = read(nme.fd, nme.resp + nme.got, sizeof nme.resp - 1 - nme.got);
+            if (got > 0) {
+                nme.got += (unsigned)got;
+                if (nm_whole(nme.resp, nme.got, sizeof nme.resp)) break;
+                continue;
+            }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < LIVE_TIMEOUT_MS) return;
+            break;
+        }
+        nme.resp[nme.got] = 0;
+        e = feed_status(nme.resp, nme.got);
+        if (e != 200 && e != 204) { nme_failed(); return; }     /* 404: an app from before this question */
+        nme_close(NM_ASK_MS);
+        nm_answer(nme.resp, nme.got, e, 0);
+        nm.early_ms = nm.ans_ms;
+        return;
+    }
+}
+
 /* the banner's list, a (0 to 1) there; a < 0: none. 0 when a mode is building its own: the next tick */
 static int nm_draw(float a)
 {
@@ -55923,10 +56075,8 @@ static void nm_tick(int in_game)
     unsigned long now = pm_ms();
     unsigned p = pm_player(), k;
     if (!nm.on) return;
-    if (nm.start_seq && now - nm.start_ms > NM_TURN_MS) {
-        nm.start_seq = 0;
-        nm_forget("the app did not answer when the game started");
-    }
+    if (nm.start_seq && now - nm.start_ms > NM_TURN_MS) nm_start_lost();
+    nm_early_step(in_game);
     nm_fetch_step();
     if (feed.reported && !in_game) nm.last_p = 0;
     if (in_game && p >= 1 && p <= 4 && p != nm.last_p) {

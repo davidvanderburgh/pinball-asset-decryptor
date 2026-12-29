@@ -650,8 +650,8 @@ CANT = [
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
     ("Emulator starts without a boot after an edit", {"JJP"},
-     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
-     "licence from its USB key, so its boot can't be frozen and kept (PAD-2591)"),
+     "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
+     "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),

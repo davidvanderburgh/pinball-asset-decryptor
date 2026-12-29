@@ -983,6 +983,18 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
 .goto-flash { outline: 3px solid #e5484d; outline-offset: 3px; border-radius: 8px; animation: goto-flash .6s ease-in-out 5; }
 @keyframes goto-flash { 50% { outline-color: rgba(229, 72, 77, .25); } }
 
+/* PAD-2618: what an Undo or a Redo changed (js/core/undomark.js): one flash in the accent color, drawn inside its own edges so
+   a list that clips its rows doesn't cut it. With nothing moving it is a steady outline for the same time. */
+.undo-pair { display: contents; }
+[data-undone] { outline: 2px solid var(--accent) !important; outline-offset: -2px; box-shadow: inset 0 0 0 100vmax var(--accent-soft); animation: undone 1.3s ease-out both; }
+@keyframes undone {
+  0% { outline-color: transparent; box-shadow: inset 0 0 0 100vmax transparent; }
+  12%, 45% { outline-color: var(--accent); box-shadow: inset 0 0 0 100vmax var(--accent-line); }
+  100% { outline-color: transparent; box-shadow: inset 0 0 0 100vmax transparent; }
+}
+html.still [data-undone] { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { [data-undone] { animation: none !important; } }
+
 /* PAD-2295: a thumbnail grows into its preview and a machine's card into its page (js/core/morph.js). Only the two
    named pieces are lifted off the page; a picture leaves the rest of the window live, a page (.morph-page) fades it. */
 /* PAD-2471: light and dark fade the whole page (.theme-fade, js/core/theme.js) */

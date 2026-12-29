@@ -107,6 +107,16 @@ def reconstruct_spk(zip_path, out_path, progress=None, cancel=None):
 
 
 class Spike3SpkExtractPipeline(BasePipeline):
+    PLAN_KIND = "stern-spike3-spk-extract"
+    PLAN_PHASES = (
+        ("Checking the package", 2),
+        ("Opening the package", 60, (0, 0.2)),
+        ("Extracting videos", 60),
+        ("Extracting pictures", 30),
+        ("Extracting scenes", 30),
+        ("Extracting sounds", 60),
+    )
+
     PHASES = PHASES
     CATEGORIES = CATEGORIES
 
@@ -231,6 +241,7 @@ class Spike3SpkExtractPipeline(BasePipeline):
         self._log("Found %d video, %d image, %d scene, %d sound container(s)."
                   % (len(videos), len(images), len(scenes), len(sounds)), "info")
 
+        self.plan_skip(*(i for i, want in enumerate((want_v, want_i, want_s, want_a), 2) if not want))
         counts = {"video": 0, "images": 0, "scenes": 0, "audio": 0}
         if want_v:
             self._set_phase(2)

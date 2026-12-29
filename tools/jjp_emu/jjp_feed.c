@@ -21,6 +21,7 @@
  *   off                                    the owner unticked it (the address is kept for the tick's return)
  *   board <what the app wrote>             a mode board this machine is on (PAD-2293, mode_board.h), up to 4: they
  *                                          are posted to with the feed off or without an address too
+ *   weekly, weekmode <what the app wrote>  after its board: a challenge of the week (PAD-2629, jjp_week.h)
  *
  * When a game ends.  The game's own hook lists say it: HookGameStart_ starts one, HookAttractModeStart_ after it
  * is its end (after the initials are entered: the scores stay on the game's score panel till the next start).  A new
@@ -54,6 +55,8 @@
 #define FEED_WORD_MAX   32          /* a campaign, team or machine name, NUL included (Stern's) */
 #define FEED_KEY_MAX    48
 #define FEED_NAME_MAX   24          /* a count's name */
+#define FEED_MODES      16          /* PAD-2633: modes running at once that the live events follow */
+#define FEED_MODE_MAX   64          /* a mode's name in one */
 
 /* board: PAD-2293, 1 up: the mode board it is for (always a report), 0 the score feed's own */
 typedef struct { char body[FEED_BODY]; int report, board; unsigned number; } feed_item;
@@ -72,6 +75,9 @@ static struct {
     unsigned ball[FEED_PLAYERS + 1];
     long long scores[FEED_PLAYERS + 1];
     long long sent_scores[FEED_PLAYERS + 1];
+    int sent_players;
+    char mode[FEED_MODES][FEED_MODE_MAX];   /* PAD-2633: the modes said to run */
+    int n_modes;
     long score_ms;
     unsigned games, seq;
     int attract_hooked;
@@ -187,11 +193,17 @@ static int feed_load(const char *dir)
         else if (!strncmp(line, "board ", 6)) {                                        /* PAD-2293 */
             const char *bad = mb_line(line + 6);
             if (bad) lg("mode boards: a board line was left out - %s", bad);
+        } else if (!strncmp(line, "weekly ", 7)) {                                     /* PAD-2629 */
+            const char *bad = mb_weekly_line(line + 7);
+            if (bad) lg("mode boards: a weekly line was left out - %s", bad);
+        } else if (!strncmp(line, "weekmode ", 9)) {
+            const char *bad = mb_weekmode_line(line + 9);
+            if (bad) lg("mode boards: a weekmode line was left out - %s", bad);
         }
     }
     fclose(f);
     for (unsigned b = 0; b < mb.n; b++)
-        lg("mode boards: runs of \"%s\" are posted to http://%s:%u as \"%s\"", mb.b[b].mode, mb.b[b].host, mb.b[b].port,
+        if (!mb.w[b].n) lg("mode boards: runs of \"%s\" are posted to http://%s:%u as \"%s\"", mb.b[b].mode, mb.b[b].host, mb.b[b].port,
            mb.b[b].machine);
     jl_load(dir);                                     /* PAD-2529: before the feed says it has no address */
     feed.post = feed_load_address();
@@ -326,9 +338,22 @@ static size_t feed_live_json(char *o, size_t cap, const char *event, unsigned se
     return n > 0 && (size_t)n < cap ? (size_t)n : 0;
 }
 
+/* PAD-2633: a mode event's own fields, after the body's others: Stern's ("card" is a mode of the card's own) */
+static size_t feed_mode_json(char *o, size_t n, size_t cap, const char *mode)
+{
+    char m[2 * FEED_MODE_MAX + 200];
+    feed_str(m, sizeof m, mode);
+    int k = snprintf(o + n - 1, cap - n + 1, ",\"mode\":%s,\"kind\":\"card\"}", m);
+    return k > 0 && (size_t)k < cap - n + 1 ? n - 1 + (size_t)k : 0;
+}
+
 #include "pad_names.h"                  /* PAD-2467: the players' names */
 static int chat_wanted(void);            /* PAD-2580: pad_chat.h, below */
 static void chat_answer(const char *resp, unsigned len);
+
+/* PAD-2629: a run of a board's was put in the queue (1), or was sent or given up (-1): feed_qmu */
+static void wk_sending(int n);
+static void wk_posted(unsigned b);
 
 /* ---- the queue ---------------------------------------------------------------------------------------------- */
 static void feed_push_to(int board, const char *body, int report, unsigned number)
@@ -350,6 +375,7 @@ static void feed_push_to(int board, const char *body, int report, unsigned numbe
     feed_item *it = &feed.q[feed.head % FEED_QUEUE];
     snprintf(it->body, sizeof it->body, "%s", body);
     it->report = report; it->number = number; it->board = board;
+    if (board) wk_sending(1);
     feed.head++;
     pthread_cond_signal(&feed_qcv);
     pthread_mutex_unlock(&feed_qmu);
@@ -478,6 +504,7 @@ static void feed_board_send(const feed_item *it)
         if (st >= 200 && st <= 299) {
             lg("mode boards: game %u posted to the board of %s at http://%s:%u (HTTP %d): %s", it->number, b->mode, b->host,
                b->port, st, it->body);
+            wk_posted((unsigned)it->board - 1);                   /* PAD-2629 */
             return;
         }
         int again = mb_again(st) && t < FEED_TRIES;
@@ -512,7 +539,13 @@ static void *feed_thread(void *arg)
         feed.tail++;
         pthread_mutex_unlock(&feed_qmu);
         const char *why = NULL;
-        if (it.board) { feed_board_send(&it); continue; }             /* PAD-2293 */
+        if (it.board) {                                               /* PAD-2293 */
+            feed_board_send(&it);
+            pthread_mutex_lock(&feed_qmu);
+            wk_sending(-1);
+            pthread_mutex_unlock(&feed_qmu);
+            continue;
+        }
         if (!it.report) {
             static char answer[NM_ANSWER];
             size_t alen = 0;
@@ -549,6 +582,8 @@ static void *feed_thread(void *arg)
     return NULL;
 }
 
+#include "jjp_week.h"                   /* PAD-2629: a board whose modes take turns, a week each */
+
 /* ---- the game (its own thread, at its hooks) ------------------------------------------------------------------ */
 static void feed_read(void)
 {
@@ -564,7 +599,7 @@ static void feed_read(void)
     }
 }
 
-static void feed_live(const char *event)
+static void feed_live_mode(const char *event, const char *mode)
 {
     char body[FEED_BODY];
     if (!feed.live) return;
@@ -572,11 +607,63 @@ static void feed_live(const char *event)
     size_t n = feed_live_json(body, sizeof body, event, ++feed.seq, feed.title, feed.games, now_ms(), feed_unix(), pl,
                               feed.in_game ? feed.player : 0, feed.player >= 1 ? feed.ball[feed.player] : 0, feed.scores);
     if (n) {
-        names_json(body, n, sizeof body, pl);                 /* PAD-2467 */
-        feed_push(body, 0, feed.games);
+        n = names_json(body, n, sizeof body, pl);             /* PAD-2467 */
+        if (mode) n = feed_mode_json(body, n, sizeof body, mode);
+        if (n) feed_push(body, 0, feed.games);
     }
     memcpy(feed.sent_scores, feed.scores, sizeof feed.scores);
+    feed.sent_players = feed.players;
     if (!strcmp(event, "score")) feed.score_ms = now_ms();   /* the limit (FEED_SCORE_MS) is the score events' own */
+}
+
+static void feed_live(const char *event) { feed_live_mode(event, NULL); }
+
+/* a score to send: one changed or a player joined, and the last was FEED_SCORE_MS ago */
+static int feed_score_due(void)
+{
+    return feed.live && feed.in_game && now_ms() - feed.score_ms >= FEED_SCORE_MS
+           && (feed.players != feed.sent_players || memcmp(feed.scores, feed.sent_scores, sizeof feed.scores));
+}
+
+/* PAD-2633: the *n* names of our modes running now (feed_mu): a live event for each that started or ended since */
+static void feed_modes_are(const char *const *names, int n)
+{
+    char cut[FEED_MODES][FEED_MODE_MAX];
+    int i, j;
+    if (!feed.live || !feed.in_game) return;
+    if (n > FEED_MODES) n = FEED_MODES;
+    for (j = 0; j < n; j++) {
+        size_t k = strnlen(names[j], FEED_MODE_MAX - 1);
+        if (names[j][k]) while (k && ((unsigned char)names[j][k] & 0xc0) == 0x80) k--;     /* not in mid-character */
+        memcpy(cut[j], names[j], k); cut[j][k] = 0;
+    }
+    for (i = 0; i < feed.n_modes; i++) {
+        for (j = 0; j < n && strcmp(cut[j], feed.mode[i]); j++) ;
+        if (j < n) continue;
+        feed_live_mode("mode_end", feed.mode[i]);
+        feed.n_modes--;
+        memmove(feed.mode[i], feed.mode[i + 1], (size_t)(feed.n_modes - i) * sizeof feed.mode[0]);
+        i--;
+    }
+    for (j = 0; j < n; j++) {
+        for (i = 0; i < feed.n_modes && strcmp(cut[j], feed.mode[i]); i++) ;
+        if (i < feed.n_modes || feed.n_modes >= FEED_MODES) continue;
+        memcpy(feed.mode[feed.n_modes++], cut[j], FEED_MODE_MAX);
+        feed_live_mode("mode_start", cut[j]);
+    }
+}
+
+/* the host's, each tick, with the names of its modes that run */
+static void feed_modes(const char *const *names, int n)
+{
+    if (!feed.armed || !feed.live) return;
+    pthread_mutex_lock(&feed_mu);
+    if (feed.in_game && feed_num_players) {                   /* a player who joined: the next score event says so */
+        int joined = feed_num_players();
+        if (joined > feed.players && joined <= FEED_PLAYERS) feed.players = joined;
+    }
+    feed_modes_are(names, n);
+    pthread_mutex_unlock(&feed_mu);
 }
 
 /* PAD-2293: the game is over (feed_mu): a post for each mode board whose mode was played in it, made whole now, so a
@@ -641,6 +728,7 @@ static void feed_game_end(const char *how)
 {
     char body[FEED_BODY], type[32] = "", chal[64] = "";
     feed_read();
+    feed_modes_are(NULL, 0);                                  /* PAD-2633: a mode's end goes out before the game's */
     feed_game_type(type, sizeof type, chal, sizeof chal);
     if (!strcmp(type, "practice")) {                          /* PAD-2132: a practice game is no game to report */
         lg("score feed: game %u: a practice game - not posted", feed.games);
@@ -684,7 +772,7 @@ static int feed_hk_game_start(void *a)
     feed.in_game = 1;
     feed.last_over = 0;
     feed.games++;
-    feed.players = 1; feed.player = 1;
+    feed.players = 1; feed.player = 1; feed.n_modes = 0;
     memset(feed.ball, 0, sizeof feed.ball);
     memset(feed.scores, 0, sizeof feed.scores);
     feed.n_counts = 0; feed.counts_full_said = 0;               /* PAD-2137: each game counts from nothing */
@@ -736,9 +824,7 @@ static int feed_hk_score(void *a)
     pthread_mutex_lock(&feed_mu);
     if (feed.in_game) {
         feed_read();
-        if (feed.live && now_ms() - feed.score_ms >= FEED_SCORE_MS
-            && memcmp(feed.scores, feed.sent_scores, sizeof feed.scores))
-            feed_live("score");
+        if (feed_score_due()) feed_live("score");
     }
     pthread_mutex_unlock(&feed_mu);
     return 0;
@@ -752,9 +838,7 @@ static void *feed_late(void *arg)
     for (;;) {
         usleep(50000);
         pthread_mutex_lock(&feed_mu);
-        if (feed.in_game && now_ms() - feed.score_ms >= FEED_SCORE_MS
-            && memcmp(feed.scores, feed.sent_scores, sizeof feed.scores))
-            feed_live("score");
+        if (feed_score_due()) feed_live("score");
         pthread_mutex_unlock(&feed_mu);
     }
     return NULL;
@@ -831,6 +915,7 @@ static void feed_install(const char *dir)
     if (pthread_create(&t, NULL, feed_thread, NULL) != 0) { lg("score feed: FAIL - no thread to post from"); return; }
     pthread_detach(t);
     if (feed.live && pthread_create(&t, NULL, feed_late, NULL) == 0) pthread_detach(t);
+    wk_arm();                                                    /* PAD-2629 */
     if (!attract) {
         feed.attract_state = feed_state_get ? feed_state_get() : -1;
         if (pthread_create(&t, NULL, feed_watch, NULL) == 0) pthread_detach(t);

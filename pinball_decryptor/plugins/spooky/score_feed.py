@@ -24,11 +24,11 @@ TIP = ("After every game the machine sends the players' final scores to a server
        "high-score board on a TV, a spreadsheet, a home automation hub...). It is one JSON message a game, posted to "
        "the address you give. The game's own scoring is not touched.")
 LIVE_TIP = ("While a game is played, the machine also posts each thing that happens to the same address: the game's "
-            "start, each ball's start and end, a change of player, the scores (within a second as they change) and "
-            "the game's end. Each carries the scores, who is up and their ball, so a stream overlay or a second "
-            "screen shows the game live. The machine never waits for your server: what it does not take straight "
-            "away is dropped. Off by default.")
-LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "ball_end", "game_end")
+            "start, each ball's start and end, a change of player, the scores (within a second as they change), the "
+            "start and end of the modes you added, and the game's end. Each carries the scores, who is up and their "
+            "ball, so a stream overlay or a second screen shows the game live. The machine never waits for your "
+            "server: what it does not take straight away is dropped. Off by default.")
+LIVE_EVENTS = _MF.LIVE_EVENTS
 
 
 def _mk():
@@ -100,13 +100,11 @@ SAMPLE = {"source": "PAD score feed", "game": "Beetlejuice 2026.09.15.11", "port
           "scores": [12345670, 9876540], "insider": None,
           "names": ["Ann", "Bob"]}
 ANSWER = _SF.ANSWER
-LIVE_EVENTS_TEXT = tuple((n, w) for n, w in _SF.LIVE_EVENTS if n in LIVE_EVENTS)
-LIVE_FIELDS = tuple(f for f in _SF.LIVE_FIELDS if f[0] not in ("mode", "kind"))
-LIVE_FIELDS = tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else w)
-                    for n, t, w in LIVE_FIELDS)
-LIVE_SAMPLE = {"source": "PAD score feed", "event": "ball_start", "seq": 42, "game": "Beetlejuice 2026.09.15.11",
+LIVE_EVENTS_TEXT, LIVE_FIELDS = _MF.live_events_text(), _MF.live_fields()
+LIVE_SAMPLE = {"source": "PAD score feed", "event": "mode_start", "seq": 42, "game": "Beetlejuice 2026.09.15.11",
                "game_number": 3, "ms": 812345, "time": 1794510083, "players": 2, "player": 2, "ball": 1,
-               "scores": [1234560, 221050], "names": ["Ann", "Bob"]}
+               "scores": [1234560, 221050], "names": ["Ann", "Bob"],
+               "mode": "Gold Rush", "kind": "card"}
 LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tried again: answer with a 2xx status "
                "within 1.5 s. One not taken is dropped and the next ones wait 5 s, so a slow or absent server never "
                "holds the game; seq shows the gap. A post without \"event\" is the game's report.")

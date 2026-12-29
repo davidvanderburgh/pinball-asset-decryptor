@@ -68,8 +68,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
-- **Plays and coins** (Spike 2): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
-  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access, and the latest games can be missing until the machine saves them.
+- **Plays and coins** (Stern Spike 2 and 3, Jersey Jack, Pinball Brothers, Barrels of Fun, Spooky, American Pinball and Dutch Pinball): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
+  PAD reads the counts over remote access, with each settings backup or with **Read now**. On a Stern, the latest games or coins can be missing until the machine saves them.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -612,6 +612,10 @@ Ctrl+Shift+Z) step through your changes: picks, clears, Replace from
 folder, a clip's conversion, length, colors or random clips. The history
 lasts until the app closes or another project opens.
 
+Audio, Images, Text, Color profile and the Modes tab's blocks have the same
+two buttons. After an undo or a redo the tab scrolls to what changed and marks
+it for a moment. A search or filter that would hide it is cleared.
+
 ## Images, Text and the other tabs
 
 ![The Replace Images tab: searching 5,809 on-card images for 'logo' with a preview of the game-logo art](../../docs/screenshots/replace-images.png)
@@ -912,7 +916,8 @@ countdown running. The tab's **?** explains each control.
   everything this game can have. It switches nothing on, and **Undo** brings
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
-  tournament as separate entries.
+  tournament as separate entries. A tournament always plays all three rounds,
+  so every fighter picked gets a fight.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 
@@ -964,6 +969,14 @@ countdown running. The tab's **?** explains each control.
 - **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
 - **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
 - **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
+
+### Duel (Stern Spike 2)
+
+- **Race another machine live.** Two machines of the same game on your home network show who is ahead during the game and name the winner at the end. A Pro can play a Premium or an LE.
+- **Put it on both cards.** On the Network tab's Score feed page, tick Put Duel on the card, give the machine a name, then Write.
+- **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
+- **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
+- **If a machine drops off,** the duel ends with no winner and the other game carries on.
 
 ## Play statistics tab
 
@@ -1043,6 +1056,7 @@ card image with every change since the extract, from every session.
   ticks. Flashing erases the whole card.
 - **Test this card** (in the flash window, every maker with Flash) checks that the card holds as much as it says and how fast it
   writes, and tells you whether to use it. It erases the card, so run it on a new one before you flash.
+- **Progress bar:** one bar covers a whole Extract or Write and only moves forward. It names the step, shows **Step N of M**, and gives a time left learned from earlier runs on this PC.
 - **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
 - **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
@@ -1093,10 +1107,12 @@ card image with every change since the extract, from every session.
   A Chicago Gaming card needs at least one of your custom modes before chat can vote.
 - **When chat votes:** a vote opens by itself every 90 seconds, or when you press **Start a vote now**.
   You can change how long a vote stays open, the time between votes and the number of choices.
+- **Watching a vote:** the page shows the time left as a ring, marks the choice in the lead, and shows the winner large when the vote ends.
+  When choices end level, PAD draws the winner at random and says so.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
-- **Challenge of the week:** a mode board can have a different mode each week, on Stern Spike 2.
+- **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.

@@ -125,7 +125,7 @@ def test_a_vote_from_its_start_to_the_mode_in_the_game():
     assert out["state"] == "won" and "do" not in out
     assert t.wait(7)["state"] == "idle"
     assert [w for w, _f in t.told] == ["open", "won", "done"]
-    assert t.r.view()["results"][0] == {"name": names[1], "votes": 3, "ok": True, "why": ""}
+    assert t.r.view()["results"][0] == {"name": names[1], "votes": 3, "ok": True, "why": "", "tied": []}
     assert t.wait(80)["state"] == "idle" and t.wait(12)["state"] == "open"
 
 

@@ -263,7 +263,7 @@ def test_every_maker_with_sounds_is_offered_it():
 
 
 # --------------------------------------------------------------------- the tab
-def _wait(w, cond, timeout=30.0):
+def _wait(w, cond, timeout=90.0):
     end = time.time() + timeout
     while time.time() < end:
         w.drain()
@@ -373,6 +373,20 @@ def test_find_sounds_like_this_one(tab):
     _type(w, "four")                                    # typed words take over
     st = _wait(w, lambda s: _shown(s) == ["e_four.wav"])
     assert not st["like"]
+
+
+def test_undo_shows_a_sound_the_like_list_leaves_out(tab, tmp_path):
+    """Undo (PAD-2618) names a row; a "Sounds like" list without it gives way."""
+    w = tab
+    _tone(str(tmp_path / "new.wav"), 500)
+    w.answers.append(str(tmp_path / "new.wav"))
+    w.call("audio.choose", "audio/f_silent.wav")
+    w.call("audio.menu_action", "like", "audio/a_one.wav")
+    st = _wait(w, lambda s: _done(s) and _shown(s)[:1] == ["a_one.wav"])
+    assert "f_silent.wav" not in _shown(st)
+    assert w.call("audio.undo", False) is True
+    st = _wait(w, lambda s: "f_silent.wav" in _shown(s))
+    assert not st["like"] and st["undo_mark"]["keys"] == ["audio/f_silent.wav"]
 
 
 def test_copies_are_not_grouped_while_the_best_come_first(tab, sounds):

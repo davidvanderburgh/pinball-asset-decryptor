@@ -452,6 +452,9 @@ HELP_CONTENT = {
          "original** puts the card's own sound back in a slot already changed.\n"
          "- **Clear replacements…** (the ⋯ More menu at the top) drops every pick "
          "on this tab. Sort by the Replacement column to see your picks together.\n"
+         "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+         "or repeat your last changes: picks, clears, and a sound's loudness, EQ and "
+         "length. The list scrolls to the sound that changed and marks it.\n"
          "- A cleared slot that a build or Emulate Start already wrote gets the "
          "card's own file back too, so list, build and emulator agree. Your own "
          "files are never touched.\n"
@@ -778,7 +781,8 @@ HELP_CONTENT = {
          "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back, "
          "or make again, your last changes one at a time: a pick, a clear, Replace from "
          "folder, a clip's own conversion, length, colors or random clips, and the boxes "
-         "over the list. They last until the app closes or another project opens.\n"
+         "over the list. The list scrolls to the clip that changed and marks it. They last "
+         "until the app closes or another project opens.\n"
          "- Sort by **Replacement** to put every pick together.\n"
          "- A slot a build, or Start on the Emulate tab, already wrote gets the card's "
          "own file put back, so the list, the next build and the emulator agree. Your "
@@ -1448,6 +1452,9 @@ HELP_CONTENT = {
             "(a file saved again counts), color correction on or not. It says how "
             "many before it clears.\n"
             "- **One animation:** its scene group's right-click menu.\n"
+            "- **Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back "
+            "or repeat your last changes: picks, clears, Keep size and the color switches. "
+            "The list scrolls to the picture that changed and marks it.\n"
             "- **One slot:** right-click it to drop a pick not built yet, or revert a "
             "file already changed.\n\n"
             "A slot a build (or Emulate's Start) already wrote gets the card's own "
@@ -1670,6 +1677,10 @@ HELP_CONTENT = {
          "yet.\n"
          "- **Scene:** the game program or one scene file, each with its line count.\n"
          "- Both are remembered with the project, so you come back to the same view."),
+        ("Undo and redo",
+         "**Undo** and **Redo** at the top (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z) take back or "
+         "repeat your last changes to the words. The list scrolls to the line that "
+         "changed and marks it."),
         ("Naming a scene",
          "Spike 2 scene folders have meaningless hash names. Right-click a row, then "
          "**Name this scene…** to give it your own. It shows in the Name column, the "
@@ -2031,7 +2042,8 @@ HELP_CONTENT = {
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
-            "**Let chat vote**. You choose what chat can pick. The machine needs its score feed set to this computer and "
+            "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
+            "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "and Pedretti machines can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
@@ -2123,7 +2135,8 @@ HELP_CONTENT = {
             "- The start menu offers only the week's mode. It changes on Monday, by the machine's clock.\n"
             "- Each week has its own scores. The attract screens show the week's leader and last week's winner. "
             "Some games have no screen for that. They show last week's winner on the start menu, when the name fits.\n"
-            "- It works on Stern Spike 2 games.",
+            "- It does not work on AC/DC Remastered, Alice Cooper or Spooky's older games (Domino's, Jetsons, "
+            "Rob Zombie).",
             "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
@@ -2462,6 +2475,17 @@ HELP_CONTENT = {
             "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
+        ("Duel: two machines race the same game (Stern Spike 2)", [
+            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
+            "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
+            "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
+            "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
+            "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
+            "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
+            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "network must let its devices talk to each other: many guest networks do not.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),
@@ -2471,6 +2495,7 @@ HELP_CONTENT = {
             "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
             "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
             "the emulator. An edit to the project makes the next read start the game again.",
+            "A Spike 3 game hides some rows until they are needed. The app says so when you pick one of those.",
             "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
             "again.",
         ]),
@@ -2655,6 +2680,9 @@ HELP_CONTENT = {
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
          "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
+         "- **Top and bottom apart** (Spike 3 games) gives the small top speakers and the big bottom ones steps of "
+         "their own. With **Left and right apart** ticked too, all four speakers have their own row. The bottom starts "
+         "with a copy of the top's steps.\n"
          "- A lane with no steps leaves those lights to the game. After the last step the game's own lights "
          "come back, unless **Start again when its steps are over** is ticked.\n"
          "- **Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into "

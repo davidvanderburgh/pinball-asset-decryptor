@@ -1588,7 +1588,7 @@ saved value being read back.
 
 *The rest of Spike 2's blocks* are not in this list, because each works through a part of Stern's own system:
 `battle`, `building`, `challenge`, `completed`, `device`, `drain_to_one`, `event`, `fade`, `game_wizard`, `gi`,
-`hold`, `kickback`, `let_go`, `light_shot`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
+`hold`, `kickback`, `let_go`, `light_shot`, `pop_power`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
 `shield`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
 job: `jjp_lamp_fade` for `fade`, `jjp_coil` for `pulse`, `shake` and `hold`, `hold_ball` for `scoop_hold`.
 

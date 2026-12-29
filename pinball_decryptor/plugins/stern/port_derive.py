@@ -761,6 +761,11 @@ def merge(drafts, refs, tgt, game, version, family):
             if line.split()[:2] not in [l.split()[:2] for l in body if l.strip()]] if b else []
     if wifi:
         body += ["", "# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----"] + wifi
+    # PAD-2682: the pop bumpers' pulse - the framework's own pair for it, and which pops the game has
+    from . import portpops
+    pops = portpops.lines(b)[0] if b else []
+    if pops:
+        body += ["", "# ---- PAD-2682: the pop bumpers (portpops.py) ----"] + pops
     # PAD-710: the game's own mode framework, read off this build's program (a mode in the place of one of the game's
     # modes counts as it)
     from . import mode_framework

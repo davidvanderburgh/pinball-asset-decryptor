@@ -69,6 +69,8 @@ const STMTS = {
   let_go: "Lets go of a held mechanism now, or stops holding balls in the scoop.",
   flippers_off: "Turns the flippers off for the rest of the ball. Only in a mode that is the whole game. They come back when the mode ends.",
   flippers_on: "Turns the flippers back on after a Flippers off block.",
+  pop_power_set: "Makes the pop bumpers kick softer or harder while this mode runs. 100 is the machine's normal strength.",
+  pop_power_normal: "Puts the pop bumpers back to the machine's normal strength. This also happens by itself when the mode or the ball ends.",
   pulse: "Fires one of the game's own devices once, at the power the operator set for it. Only in a mode that is the whole game.",
   toy: "Moves one of the game's toys the way the game does, such as the X-Men LE Sentinel head. Only in a mode that is the whole game.",
   kickback_on: "Turns every kickback on. Only in a mode that is the whole game. They go back as the game had them when the mode ends.",
@@ -204,6 +206,7 @@ export function hatKey(h, jjp) {
 export function stmtKey(b) {
   if (b.op === "set_time" && b.at_least) return "set_time_least";
   if (b.op === "if" && b.else) return "if_else";
+  if (b.op === "pop_power") return b.to === "normal" ? "pop_power_normal" : "pop_power_set";
   if (b.op === "flippers") return b.to === "on" ? "flippers_on" : "flippers_off";
   if (b.op === "kickback") return b.to === "off" ? "kickback_off" : "kickback_on";
   if (b.op === "device") return b.keep === "let_go" ? "device_let_go" : "device_hold";

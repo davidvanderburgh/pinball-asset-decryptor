@@ -17674,5 +17674,19 @@
 "Tied with {} at 1 vote each.": "Empate con {} a 1 voto cada uno.",
 "Tied with {} at {} votes each.": "Empate con {} a {} votos cada uno.",
 "PAD drew the winner at random.": "PAD sorteó el ganador.",
-"Drawn from a tie": "Sorteado tras un empate"
+"Drawn from a tie": "Sorteado tras un empate",
+"Makes the pop bumpers kick softer or harder while this mode runs. {} is the machine's normal strength, {} the softest and {} the hardest. They go back to normal when the mode or the ball ends.": "Hace que los pop bumpers golpeen más suave o más fuerte mientras funciona este modo. {} es la fuerza normal de la máquina, {} la más suave y {} la más fuerte. Vuelven a la normalidad cuando termina el modo o la bola.",
+"Makes the pop bumpers kick softer or harder while this mode runs. {} is the machine's normal strength.": "Hace que los pop bumpers golpeen más suave o más fuerte mientras funciona este modo. {} es la fuerza normal de la máquina.",
+"Puts the pop bumpers back to the machine's normal strength. This also happens by itself when the mode or the ball ends.": "Devuelve los pop bumpers a la fuerza normal de la máquina. También ocurre solo cuando termina el modo o la bola.",
+"Set pop bumper power": "Ajustar la fuerza de los pop bumpers",
+"Pop bumpers back to normal": "Pop bumpers de vuelta a la normalidad",
+"all pop bumpers": "todos los pop bumpers",
+"back to normal": "de vuelta a la normalidad",
+"% power": "% de fuerza",
+"This game has no pop bumpers.": "Este juego no tiene pop bumpers.",
+"Not on this game yet: the app has not found how {} fires its pop bumpers.": "Aún no en este juego: la app no ha encontrado cómo dispara {} sus pop bumpers.",
+"The pop bumpers change only while the mode runs: Set the pop bumpers in When the mode ends, When the ball drains or a script for while it is not running does nothing.": "Los pop bumpers solo cambian mientras el modo funciona: el bloque no hace nada en «Cuando termina el modo», «Cuando se pierde la bola» ni en un script para cuando no está funcionando.",
+"{} sets the pop bumpers, which a mode cannot do on this card's game.": "{} ajusta los pop bumpers, algo que un modo no puede hacer en el juego de esta tarjeta.",
+"{} sets a pop bumper with none chosen.": "{} ajusta un pop bumper sin haber elegido ninguno.",
+"{} sets the pop bumpers from {} to {} percent.": "{} ajusta los pop bumpers: se admite de {} a {} por ciento."
 }

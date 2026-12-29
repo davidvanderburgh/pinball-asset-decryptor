@@ -1009,3 +1009,8 @@ site flippers_on          0x00438180 0xe92d4070 0xe3015800
 site flipper_query_call  0x0043823c 0xeb020c7a 0xe3500000
 # PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
 event mystery_award   site audit_add arg 190
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 1
+text pop_bumpers 0x2=Pop bumper

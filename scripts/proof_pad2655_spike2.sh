@@ -39,7 +39,7 @@ end_ball() {
 }
 balls() { grep -ac '"ball_start"' "$JOB_OUT/server.jsonl"; }
 RANDOM=2655
-for turn in ${TURNS:-1 2 3 4}; do
+for turn in 1 2 3; do
     if [ "$CASE" = on ] && [ "$turn" = 2 ] && [ -n "$RIGHT" ]; then job_press "$RIGHT" 120; job_sleep 1; job_shot "$JOB_OUT/pick.png"; fi
     hits "${HITN:-70}"; job_shot "$JOB_OUT/turn$turn.png"; keep
     was=$(balls)

@@ -64,12 +64,65 @@ def test_four_players_are_all_sent(machine):
 
 
 @on_linux
-@pytest.mark.parametrize("keys", ["rs", "rrs", "", "l"])
+@pytest.mark.parametrize("keys", ["ls", "lls", "lrls", "", "r"])
 def test_no_or_no_answer_sends_nothing(machine, keys):
     out = machine("s=500", "k=" + keys, "over", "read")
     assert machine.sent == [] and "game 1 is not to be sent" in out
     # the harness presses Start once more when the asking is over: that one is the game's, and no other
     assert out.count("THE GAME SEES START") == 1 and out.index("TOOK") < out.index("THE GAME SEES START")
+
+
+@on_linux
+@pytest.mark.parametrize("keys", ["rs", "lrs", "rrs"])
+def test_the_right_flipper_picks_yes(machine, keys):
+    machine("s=500", "k=" + keys + "sss", "over", "read")
+    assert machine.sent[0]["initials"] == "AAA"
+
+
+W, H = 128, 32
+
+
+def _sent(folder):
+    data = (folder / "pictures.bin").read_bytes()
+    return [data[i:i + W * H] for i in range(0, len(data), W * H)]
+
+
+def _box(pic, x0, x1, y0, y1):
+    """The lit dots of that part of the panel: their box and their shades."""
+    at = [(x, y, pic[y * W + x]) for y in range(y0, y1) for x in range(x0, x1) if pic[y * W + x]]
+    return (min(a[0] for a in at), min(a[1] for a in at), max(a[0] for a in at), max(a[1] for a in at)), {a[2] for a in at}
+
+
+@on_linux
+def test_yes_and_no_are_as_small_as_the_rest_and_yes_is_on_the_right(machine, tmp_path):
+    machine("s=500", "pictures", "k=ls", "over")
+    pics = _sent(tmp_path)
+    title = _box(pics[0], 0, W, 0, 8)[0]
+    for pic, no, yes in ((pics[0], 4, 15), (pics[-1], 15, 4)):
+        left, right = _box(pic, 0, 64, 9, 19), _box(pic, 64, W, 9, 19)
+        assert (left[1], right[1]) == ({no}, {yes})
+        for box, _shades in (left, right):
+            assert box[3] - box[1] == title[3] - title[1]                          # as tall as SEND SCORES?
+        assert right[0][2] - right[0][0] > left[0][2] - left[0][0]                 # three letters on the right, two left
+        line = _box(pic, 0, W, 19, 24)[0]
+        assert line[0] >= 64 if yes == 15 else line[2] < 64                        # the line is under the one picked
+
+
+@on_linux
+@pytest.mark.parametrize("words", [["s=500,70", "k=s" + JIM + "Rsss"], ["s=500", "k="], ["s=500", "k=lrlrs"], ["s=500", "k=s"],
+                                   ["s=500", "die", "k=l"]])
+def test_every_picture_is_sent_three_times_or_more(machine, tmp_path, words):
+    """PAD-2700: an aftermarket color display knows a picture by seeing it again."""
+    machine(words[0], "pictures", *words[1:], "over")
+    runs, last = [], None
+    for pic in _sent(tmp_path):
+        if pic == last:
+            runs[-1] += 1
+        else:
+            runs.append(1)
+        last = pic
+    assert len(runs) > 3 or "die" in words
+    assert min(runs) >= 3, runs
 
 
 @on_linux
@@ -124,7 +177,7 @@ def test_high_score_letters_cannot_break_the_line(machine):
 
 @on_linux
 def test_start_held_since_before_the_question_is_no_answer(machine):
-    machine("s=500", "early", "k=rs", "over", "read")
+    machine("s=500", "early", "k=ls", "over", "read")
     assert machine.sent == []
 
 

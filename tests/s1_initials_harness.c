@@ -6,6 +6,7 @@
  *   k=llrs-    the buttons from the asking on: l left, r right, s start, R right held 1 s, - a second of nothing, b a right that bounces
  *   over       the game's end, to the end of its high scores             read      what came out of the adapter
  *   early      Start is down already when the asking comes up            die       the game stops the asking after 1 s
+ *   pictures   every picture of the page as it is sent from here on, a byte a dot, into pictures.bin
  *   menu       the operator menu opened on the feature adjustments       set=0     its new row set
  */
 #define _GNU_SOURCE
@@ -116,6 +117,14 @@ static unsigned char want_down[3];
 static uint8_t sh[VMD_W * VMD_H];
 static jmp_buf dead;
 
+static FILE *pictures;
+static int panel(void)                                   /* the display's turn: 1 when the page went out */
+{
+    int up = ini_page(sh);
+    if (up && pictures) fwrite(sh, 1, sizeof sh, pictures);
+    return up;
+}
+
 /* one update of every node board, as pad_update_inputs takes it, then the display's own turn */
 static void boards(void)
 {
@@ -156,7 +165,7 @@ int g_sleep(unsigned ticks)
     }
     if (bounce) want_down[1] = bounce-- & 1 ? 0 : 1;
     boards();
-    if (!ini_page(sh) && ini_up) printf("NO PAGE\n");
+    if (!panel() && ini_up) printf("NO PAGE\n");
     feed_tick();
     return 0;
 }
@@ -191,6 +200,7 @@ int main(int argc, char **argv)
             for (players = 0; *p; p += *p == ',') scores[players++] = strtoull(p, &p, 10);
         } else if (!strncmp(a, "k=", 2)) keys = a + 2;
         else if (!strncmp(a, "hs=", 3)) hs = a + 3;
+        else if (!strcmp(a, "pictures")) pictures = fopen("pictures.bin", "wb");
         else if (!strcmp(a, "early")) early = 1;
         else if (!strcmp(a, "die")) die = 1;
         else if (!strcmp(a, "nobuttons")) no_buttons = 1;
@@ -221,10 +231,10 @@ int main(int argc, char **argv)
             if (!ini_game_end() && feed_keep()) feed_line(0);
             if (early) { want_down[2] = 1; boards(); key_until = fake_now + 400; next_key = key_until + 200; }
             if (!setjmp(dead)) pad_hstd();
-            else { died = die = 0; for (int j = 0; j < 400; j++) { fake_now += 16; boards(); ini_page(sh); feed_tick(); } }
+            else { died = die = 0; for (int j = 0; j < 400; j++) { fake_now += 16; boards(); panel(); feed_tick(); } }
             printf("TOOK %d s\n", (int)((fake_now - from) / 1000));
-            for (int j = 0; j < 60; j++) { if (j == 30) memset(want_down, 0, 3); fake_now += 16; boards(); feed_tick(); }
-            if (ini_page(sh)) printf("PAGE STILL UP\n");
+            for (int j = 0; j < 60; j++) { if (j == 30) memset(want_down, 0, 3); fake_now += 16; boards(); panel(); feed_tick(); }
+            if (panel()) printf("PAGE STILL UP\n");
             want_down[2] = 1; boards();                 /* the asking is over: Start is the game's again */
             want_down[2] = 0; boards();
             key_until = 0;

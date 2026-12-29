@@ -1,6 +1,6 @@
 /* s1_initials.h - the score feed asks the players for their initials (PAD-2645), on a Stern Spike 1 game's display.
  *
- * After a game, once the game's own high scores are done and before its match: SEND SCORES? YES / NO, then each player's
+ * After a game, once the game's own high scores are done and before its match: SEND SCORES? NO / YES, then each player's
  * three initials. No, or 20 seconds with no press, sends nothing. Each player's score goes out with their initials as
  * they finish, and the whole game's report last with everyone's (s1_scorefeed.h). A player who typed initials for a high
  * score is not asked again.
@@ -344,8 +344,8 @@ static int ini_ask(void)
             return ini_yes;
         }
         if (b == -2) { SAY("%s: score feed: nobody answered", S1_SLUG); return 0; }
-        if ((b == -1 && !ini_yes) || (b == 1 && ini_yes)) {
-            ini_yes = b == -1;
+        if ((b == 1 && !ini_yes) || (b == -1 && ini_yes)) {      /* No on the left, Yes on the right */
+            ini_yes = b == 1;
             ini_click(b < 0 ? g_snd_left : g_snd_right, S1_INI_MOVE);
         }
     }
@@ -457,8 +457,8 @@ static void ini_bar(uint8_t *sh, int x0, int x1, int y0, int y1, int shade)
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) sh[y * VMD_W + x] = (uint8_t)shade;
 }
 
-/* the page in sh; 1 when it is up */
-static int ini_page(uint8_t *sh)
+/* the page as it is now, in sh; 1 when it is up */
+static int ini_draw(uint8_t *sh)
 {
     char b[32];
     int up = ini_up, left = ini_left, w;
@@ -474,9 +474,10 @@ static int ini_page(uint8_t *sh)
     if (up == INI_SENDING) { ini_mid(sh, "SENDING SCORES", VMD_W / 2, 12, 1, 15); return 1; }
     if (up == INI_ASK) {
         ini_mid(sh, "SEND SCORES?", VMD_W / 2, 0, 1, 12);
-        ini_mid(sh, "YES", 34, 8, 2, ini_yes ? 15 : 4);
-        ini_mid(sh, "NO", 94, 8, 2, ini_yes ? 4 : 15);
-        ini_bar(sh, ini_yes ? 14 : 80, ini_yes ? 54 : 108, 23, 24, 15);
+        int yes = ini_yes, x = yes ? 94 : 34;
+        ini_mid(sh, "NO", 34, 12, 1, yes ? 4 : 15);
+        ini_mid(sh, "YES", 94, 12, 1, yes ? 15 : 4);
+        ini_bar(sh, x - 12, x + 12, 20, 21, 15);
         ini_mid(sh, "PRESS START", VMD_W / 2, 25, 1, 5);
     } else {
         vmt_points((long long)feed_g.score[ini_player], b, sizeof b);
@@ -500,5 +501,24 @@ static int ini_page(uint8_t *sh)
         g_snprintf(b, sizeof b, "%d", left);
         r_words(sh, b, VMD_W - 1 - r_width(b, 1), 25, 1, 9);
     }
+    return 1;
+}
+
+/* the picture to send, in sh; 1 when the page is up. Each one goes out at least INI_SENDS times before the next (PAD-2700):
+ * an aftermarket color display knows a picture by seeing it again, and the blink, the seconds and the letters change on
+ * their own, so that one between two of them could go out once. */
+#define INI_SENDS 3
+static int ini_page(uint8_t *sh)
+{
+    static uint8_t shown[VMD_W * VMD_H];
+    static int sent;                                     /* how often shown went out, 0 no page */
+    int up = ini_draw(sh);
+    if (sent && sent < INI_SENDS) {
+        if (!up || memcmp(sh, shown, sizeof shown)) memcpy(sh, shown, sizeof shown);
+        sent++;
+        return 1;
+    }
+    if (!up) { sent = 0; return 0; }
+    if (!sent || memcmp(sh, shown, sizeof shown)) { memcpy(shown, sh, sizeof shown); sent = 1; }
     return 1;
 }

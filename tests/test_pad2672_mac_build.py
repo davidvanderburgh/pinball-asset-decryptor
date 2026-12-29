@@ -123,7 +123,7 @@ def test_a_file_that_never_comes_is_named(build):
 def test_the_scan_waits_too_and_says_which_file(build):
     build.away.left["b.bin"] = 3
     build._phase_scan()
-    assert [r for r, _p in build.changed_files] == RELS
+    assert sorted(r for r, _p in build.changed_files) == RELS      # the disk gives them in any order (APFS)
     build.changed_files = []
     os.utime(build.project / RELS[1], (1, 1))
     build.away.left["b.bin"] = 10 ** 6

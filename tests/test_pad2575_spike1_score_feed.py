@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -282,7 +283,9 @@ def test_the_relay_takes_an_esp8266s_one_port_from_the_console(relay_mod, monkey
     monkeypatch.setitem(sys.modules, "machine", types.SimpleNamespace(UART=uart, Pin=Pin))
     monkeypatch.setitem(sys.modules, "network", types.SimpleNamespace(WLAN=lambda _i: wlan, STA_IF=0))
     monkeypatch.setattr(os, "dupterm", lambda *a: seen.append(("dupterm",) + a), raising=False)
-    monkeypatch.setattr(relay_mod.time, "sleep", lambda s: seen.append(("wait", s)))
+    # the relay's own clock, never time.sleep itself: a thread an earlier test left polling would spin on it, filling
+    # `seen` until the Linux runner was out of memory (PAD-2674)
+    monkeypatch.setattr(relay_mod, "time", types.SimpleNamespace(time=time.time, sleep=lambda s: seen.append(("wait", s))))
     read, online, light = relay_mod.open_esp8266()
     assert seen == [("wait", 5), ("dupterm", None, 1), ("uart", 0, 15, 13, 115200)]
     del seen[:]

@@ -32,6 +32,8 @@ CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
 EXTRAS = ("clips.cfg", "themes.cfg", "sounds.cfg", "scorefeed.cfg", "buttons.cfg", "lights.show", "pad_defaults.seed")
 _MODE_EXTS = (".mode", ".stock")
+#: the files of a title's folder the Write tab's list reads besides its modes
+_LISTED = ("title.cfg", "scorefeed.cfg", "lights.show", "sounds.cfg")
 #: the makers whose title.cfg holds something that plays with no mode at all: the Attract tab's items (PAD-2136,
 #: PAD-2358), the colour-blind and spoken-score options (PAD-2138, PAD-2357), and a JJP game's changed service menu
 #: rows (PAD-2019)
@@ -184,7 +186,9 @@ def _feed_said(path):
     with open(path, encoding="utf-8", errors="replace") as f:
         lines = f.read().splitlines()
     lights = any(ln.startswith("light ") for ln in lines)
-    feed = not lights or any(ln.startswith(("feed ", "board ")) for ln in lines)
+    # a feed switched off keeps its address, with "off" on a line of its own; the online boards go on without it
+    feed = any(ln.startswith("feed ") for ln in lines) and "off" not in lines \
+        or any(ln.startswith("board ") for ln in lines)
     return (["the score feed"] if feed else []) + (["room lights"] if lights else [])
 
 
@@ -237,6 +241,31 @@ def pending_extras(mfr, source, project):
     return title_extras(mod, label_for(mod, source, project))
 
 
+def pending_settings(mfr, source, project):
+    """PAD-2684: ``[(words, tab)]`` of the settings kept in the title's folder that a Write of *project* puts on the
+    machine: the score feed and the room lights, the light shows, the music and sound options."""
+    cap = capability(mfr)
+    if not cap:
+        return []
+    mod = module(cap)
+    label = label_for(mod, source, project)
+    folder = mod.title_dir(label, seed=False) if label else ""
+    if not folder or not os.path.isdir(folder):
+        return []
+    held = [n for n in ("scorefeed.cfg", "lights.show", "sounds.cfg")
+            if os.path.isfile(os.path.join(folder, n)) and os.path.getsize(os.path.join(folder, n))]
+    out = []
+    if "scorefeed.cfg" in held:
+        out += [(w.replace("the ", "").capitalize(), "Network")
+                for w in _feed_said(os.path.join(folder, "scorefeed.cfg"))]
+    if "lights.show" in held:
+        from ..plugins import maker_lights
+        out.append(("Light shows", maker_lights.page_name(mfr.key)))
+    if "sounds.cfg" in held:
+        out.append(("Music and sound options", "Audio"))
+    return out
+
+
 def goes(mfr, source, project):
     """Where a Write puts those modes: "update" (in what it builds), "folder" (beside it, for the Multi-boot tab) or
     "nowhere" (this game's machine can't take them yet)."""
@@ -252,8 +281,8 @@ def goes(mfr, source, project):
 
 
 def fingerprint(mfr):
-    """What :func:`pending` and :func:`pending_extras` can depend on besides the project and the picked file: every title folder's files with
-    their sizes and times. Cheap, reads no file, makes no folder."""
+    """What :func:`pending`, :func:`pending_extras` and :func:`pending_settings` can depend on besides the project and
+    the picked file: every title folder's files with their sizes and times. Cheap, reads no file, makes no folder."""
     cap = capability(mfr)
     if not cap:
         return ()
@@ -267,7 +296,7 @@ def fingerprint(mfr):
         try:
             with os.scandir(os.path.join(root, t)) as it:
                 for e in it:
-                    if e.name.endswith(_MODE_EXTS) or e.name == "title.cfg":
+                    if e.name.endswith(_MODE_EXTS) or e.name in _LISTED:
                         st = e.stat()
                         out.append((t, e.name, st.st_mtime_ns, st.st_size))
         except OSError:

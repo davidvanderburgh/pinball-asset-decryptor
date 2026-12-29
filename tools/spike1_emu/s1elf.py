@@ -88,6 +88,7 @@ class _Elf:
             self.sections.append(dict(name=name, type=styp, addr=addr,
                                       off=off, size=size, link=link,
                                       entsize=entsize))
+        self.sizes = {}         # {symbol: its size in bytes}
         self.syms = self._read_symbols()
 
     def _read_symbols(self):
@@ -99,14 +100,15 @@ class _Elf:
             base, end = sh["off"], sh["off"] + sh["size"]
             stroff = strtab["off"]
             for o in range(base, end, _SYM.size):
-                st_name, st_value, _sz, _info, _oth, _shndx = \
+                st_name, st_value, st_size, _info, _oth, _shndx = \
                     _SYM.unpack_from(self.data, o)
                 if not st_name or not st_value:
                     continue
                 nend = self.data.index(b"\x00", stroff + st_name)
                 name = self.data[stroff + st_name:nend].decode("latin1")
                 # first definition wins (globals over locals is close enough)
-                out.setdefault(name, st_value)
+                if out.setdefault(name, st_value) == st_value:
+                    self.sizes[name] = max(st_size, self.sizes.get(name, 0))
         return out
 
     def read_vaddr(self, vaddr, n):
@@ -281,11 +283,16 @@ def extract_switch_map(path):
 #                anything else is a light with no lamp name (GI, RGB)
 #
 # Read off GOT LE 1.37 and checked against its curated switch map: the
-# TROUGH UP-KICKER lands on (9, 2) and AUTO LAUNCH on (9, 1) - two of the
-# three `_trough_coils` the map's sweep found.
+# TROUGH UP-KICKER lands on (9, 2), its `_trough_coils`, and AUTO LAUNCH on
+# (9, 1).
+# PAD-2684: WWE's older framework keeps 28-byte coil entries (device id +20,
+# coil id +26) and its boards' node address at +12.  The entry's size is the
+# table symbol's size over its count, so the file itself says which it is.
 CLDEV_ENTRY = 56
 _CLDEV_DEVID_OFF = 32
 _CLDEV_COIL_OFF = 50
+#: {entry size: (device id offset, coil id offset, the board's node address offset)}
+_CLDEV_LAYOUTS = {CLDEV_ENTRY: (_CLDEV_DEVID_OFF, _CLDEV_COIL_OFF, None), 28: (20, 26, 12)}
 COILTAB_ENTRY = 28
 _COILTAB_NAME_OFF = 12
 LEDDEV_ENTRY = 24
@@ -294,11 +301,12 @@ _LEDDEV_LAMP_OFF = 22
 LAMPTAB_ENTRY = 12
 
 
-def _device_node_pos(elf, s, devid):
+def _device_node_pos(elf, s, devid, addr_off=None):
     dev_e = s["node_board_device_table_data"] + DEV_ENTRY * devid
     pos = elf.read_u16(dev_e + _DEV_POS_OFF) & 0xFF
     boardid = elf.read_u16(dev_e + _DEV_BOARD_OFF)
-    node = elf.read_u8(s["node_board_table_data"] + BOARD_ENTRY * boardid + _BOARD_ADDR_OFF)
+    node = elf.read_u8(s["node_board_table_data"] + BOARD_ENTRY * boardid
+                       + (_BOARD_ADDR_OFF if addr_off is None else addr_off))
     return node, pos
 
 
@@ -326,14 +334,18 @@ def extract_coil_map(path):
         return {}
     if not (0 < count <= 256 and 0 < ncoil <= 256):
         return {}
+    entry = elf.sizes.get("node_board_device_cl_table_data", 0) // count
+    if entry not in _CLDEV_LAYOUTS:
+        entry = CLDEV_ENTRY
+    devid_off, coil_off, addr_off = _CLDEV_LAYOUTS[entry]
     for t in range(1, count):
         try:
-            base = s["node_board_device_cl_table_data"] + CLDEV_ENTRY * t
-            devid = elf.read_u16(base + _CLDEV_DEVID_OFF)
-            cid = elf.read_u16(base + _CLDEV_COIL_OFF) & 0xFF
+            base = s["node_board_device_cl_table_data"] + entry * t
+            devid = elf.read_u16(base + devid_off)
+            cid = elf.read_u16(base + coil_off) & 0xFF
             if not devid or not 0 < cid < ncoil:
                 continue
-            node, pos = _device_node_pos(elf, s, devid)
+            node, pos = _device_node_pos(elf, s, devid, addr_off)
             name = _name(elf, elf.read_u32(s["coil_table_data"] + COILTAB_ENTRY * cid + _COILTAB_NAME_OFF))
         except (ValueError, struct.error):
             continue

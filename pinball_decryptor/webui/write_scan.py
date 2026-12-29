@@ -466,6 +466,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
     rows.extend(full_frame_rows(mfr, assets_path))
     rows.extend(score_colour_rows(mfr, assets_path))
     rows.extend(service_menu_rows(mfr, assets_path))
+    rows.extend(_ssd_left_off(mfr, direct, setting_rows(mfr, assets_path, picked_source(window))))
     rows.extend(_ssd_left_off(mfr, direct, lamp_colour_rows(mfr, assets_path)))
     rows.extend(_ssd_left_off(mfr, direct, defaults_rows(mfr, assets_path)))
     rows.extend(theme_rows(mfr, assets_path))
@@ -705,6 +706,24 @@ def service_menu_rows(mfr, assets_path):
             label += "  —  not set up yet (shows 0)"
         out.append(("service menu: " + label, "program", PENDING_SERVICE_MENU, "pending"))
     return out
+
+
+def setting_rows(mfr, assets_path, source=""):
+    """PAD-2684: the settings the next Write puts on the card (the score feed, the room lights, co-op play...), a row
+    each. With only the score feed on, the list was empty and Write said nothing was modified."""
+    if not assets_path or mfr is None:
+        return []
+    from ..core import staged_modes
+    from . import write_settings
+    out = [(words, "program", "Pending (%s)" % tab, "pending")
+           for words, tab in write_settings.staged(mfr, assets_path)]
+    try:
+        kept = staged_modes.pending_settings(mfr, source, assets_path)
+        off = {"folder": PENDING_MODE_FOLDER, "nowhere": PENDING_MODE_OFF}.get(
+            staged_modes.goes(mfr, source, assets_path) if kept else "")
+    except Exception:                                   # noqa: BLE001 - no title folder to read
+        kept, off = [], ""
+    return out + [(words, "program", off or "Pending (%s)" % tab, "pending") for words, tab in kept]
 
 
 #: PAD-2609: the project's own lamp colors
@@ -1103,6 +1122,12 @@ def fingerprint(window, assets_path, epoch, grow_on):
         # the Service menu tab's rows
         from ..plugins.stern import service_menu
         parts.append(service_menu.wanted(assets_path))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
+    try:
+        # PAD-2684: the settings a Write puts on the card
+        from . import write_settings
+        parts.append(write_settings.staged(getattr(window, "current_mfr", None), assets_path))
     except Exception:                                   # noqa: BLE001
         parts.append(None)
     try:

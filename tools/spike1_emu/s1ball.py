@@ -66,12 +66,13 @@ PULSE_S = float(os.environ.get("S1_PULSE_S", "0.35"))
 LEFT_COIN = (1, 16)
 # Coils whose fire means "the game wants a ball moved out of the trough".
 # For GOT LE, (9,2) is the trough eject proper (it RETRIES until the
-# shooter-lane switch closes); the node-1 idx 1/2 fires observed at game
-# start are kept as belt-and-braces triggers.
-TROUGH_COILS = {(1, 1), (1, 2), (9, 2)}
+# shooter-lane switch closes). (1,2), once listed here too, is the coin meter.
+TROUGH_COILS = {(9, 2)}
 #: s in the shooter lane before "plunging" (the player the rig stands in for). S1_LAUNCH_AFTER=0: never by itself -
 #: the ball waits there for `s1ball.py plunge` or the game's own plunger coil (PAD-1677: a video mode holds it there)
 LAUNCH_AFTER = float(os.environ.get("S1_LAUNCH_AFTER", "2.5"))
+ASK_FIRES = 4                    # fires of one coil that make it the trough's
+ASK_SPACING = 0.4                # s between fires that count as separate ones
 ARM_WINDOW = 30.0                # s a start/drain arms the serve reaction
 
 # CPU-SPI file bits (empirical, system-level — the same on GOT LE and
@@ -201,6 +202,7 @@ class Keeper:
         self.armed_until = 0.0       # serve reactions enabled until this time
         self.no_serve_until = 0.0    # grace after a launch (no double-serve)
         self.viewer_start = False    # START bit seen in the viewer's file
+        self.asking = {}             # (node,idx) -> [fires counted, last one's time], see _asks_for_a_ball
         self.write_state()
         self.publish()
 
@@ -248,7 +250,7 @@ class Keeper:
         self.publish()
         print("title map adopted: %d trough switches, %s"
               % (self.nballs, "curated eject coils" if curated
-                 else "serve by plunge (no _trough_coils)"), flush=True)
+                 else "trough coil to be learned"), flush=True)
         return True
 
     # -- switch output -------------------------------------------------------
@@ -379,10 +381,34 @@ class Keeper:
     # -- coil reactions ------------------------------------------------------
     def arm(self, why):
         self.armed_until = time.monotonic() + ARM_WINDOW
+        self.asking.clear()
         print("armed (%s)" % why, flush=True)
 
+    def _asks_for_a_ball(self, node, idx):
+        """PAD-2684: is this coil, not known as the trough's, the one the game kicks its ball with?
+
+        A game that wants a ball in the lane fires the trough coil again about
+        once a second until the lane's switch closes.  So after a start (or a
+        drain), with every ball home and the lane empty, the coil that fires
+        ASK_FIRES times is the trough's, whatever the map says: Whoa Nellie,
+        Can Crusher and Primus carry coil tables that name the wrong one."""
+        now = time.monotonic()
+        if (not self.nballs or self._early() or now >= self.armed_until or self.in_shooter
+                or self.balls < self.nballs):
+            return False
+        seen = self.asking.setdefault((node, idx), [0, 0.0])
+        if now - seen[1] >= ASK_SPACING:
+            seen[0] += 1
+            seen[1] = now
+        if seen[0] < ASK_FIRES:
+            return False
+        self.trough_coils = {(node, idx)}
+        self.asking.clear()
+        print("trough coil learned: %d,%d (fired %d times for a ball)" % (node, idx, ASK_FIRES), flush=True)
+        return True
+
     def on_coil(self, node, idx, power):
-        if (node, idx) not in self.trough_coils or not power:
+        if not power or ((node, idx) not in self.trough_coils and not self._asks_for_a_ball(node, idx)):
             return
         now = time.monotonic()
         # The 2012 home models fire TROUGH EJECT for one reason only: to put a
@@ -563,8 +589,7 @@ class Keeper:
         map_at = 0.0
         print("s1ball keeper up: %s, trough=%d, watching %s"
               % ("curated map" if self.curated
-                 else ("title-mapped trough (no _trough_coils - serve by "
-                       "plunge only)" if self.mapped
+                 else ("title-mapped trough, coil to be learned" if self.mapped
                        else "NO curated map - passive (one-shot commands only)"),
                  self.balls, self.cap_path), flush=True)
         aside = False

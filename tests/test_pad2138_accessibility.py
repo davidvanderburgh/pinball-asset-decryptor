@@ -223,7 +223,7 @@ def _run_c(tmp_path, body, main):
 def test_pb_remap_and_words_run_as_core(tmp_path):
     h = _src("tools", "padvm", "pbmodes.h")
     body = ("#define AC_SAY_MAX 64\nstatic struct { int cvd_on, cvd, n; unsigned char q[AC_SAY_MAX]; } AC;\n"
-            + _stern_remap() + "\n" + "\n".join(_lift(h, head) for head in (
+            + _stern_remap() + "\n" + _src("tools", "padvm", "lamp_map.h") + "\n".join(_lift(h, head) for head in (
                 "static uint32_t ac_pb(uint32_t rgb)", "static void ac_q(int w)", "static void ac_below_thousand(unsigned n)",
                 "static void ac_number(unsigned long long n)")))
     nums = ", ".join("%dull" % n for n in SAY)
@@ -253,7 +253,7 @@ def test_pb_writer_lines():
 def test_pb_runtime_rows_and_hooks():
     h = _src("tools", "padvm", "pbmodes.h") + _src("tools", "padvm", "pbselect.h")
     for s in ('"COLOR BLIND"', '"SPOKEN SCORES"', '"colour_blind = %s\\n"', '"spoken_scores = %s\\n"',
-              'strcmp(k, "access")', "speak/speak_%02d_%s.wav", "Mix_Playing", "ac_tick(g, ", "ac_put(0, l, rgb)",
+              'strcmp(k, "access")', "speak/speak_%02d_%s.wav", "Mix_Playing", "ac_tick(g, ", "ac_set(0, l, rgb, 1)",
               "m->saved_rgb[k] = ac_orig(0, l)"):
         assert s in h, s
     words = h[h.index("ac_word[AC_WORDS] = {"):].split("}", 1)[0]
@@ -261,7 +261,7 @@ def test_pb_runtime_rows_and_hooks():
     with open(os.path.join(ROOT, "tools", "padvm", "padvm_pbio.so"), "rb") as f:
         so = f.read()
     for s in (b"COLOR BLIND", b"SPOKEN SCORES", b"spoken scores: the left flipper button held in attract",
-              b"colour-blind inserts: lamp %d shown %06x for the game's %06x"):
+              b"%s: lamp %d shown %06x for the game's %06x"):
         assert s in so, s
 
 
@@ -675,11 +675,11 @@ def test_unity_wiring():
                 "PadAccess.BallEnd(Glue.Player(), Glue.PlayerScore());", "PadAccess.BallStart(Glue.Player(), ball);",
                 "PadSounds.Rowed || PadThemes.Rowed || PadAccess.Any)) return;"):
         assert pin in m, pin
-    assert m.count("PadAccess.Ours(") >= 3 and "PadAccess.Ours(" in _unity("PadLights.cs")
+    assert m.count("PadAccess.Light(") >= 3 and "PadAccess.Light(" in _unity("PadLights.cs")
     assert '"$HERE/PadAccess.cs"' in _unity("build.sh")
     a = _unity("PadAccess.cs")
     assert "public static Color32 Ours(string led, Color32 c) { return Hooked || Cvd == 0 ? c : Colour(led, c); }" in a
-    assert "if (p == 0 || inGame > 0) return;" in a     # a game LED call inside another is remapped once
+    assert "if (inGame > 0 || (p == 0 && to == null)) return;" in a     # a game LED call inside another is remapped once
 
 
 # each framework's detours: the game's lowest colour writes, by the names in its own code

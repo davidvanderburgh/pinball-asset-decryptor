@@ -1042,3 +1042,7 @@ value show_count          198
 text show_lit            51 54 56 57 58 61 62 72 76 77 80
 # PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
 event mystery_award   site audit_add arg 147
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 0

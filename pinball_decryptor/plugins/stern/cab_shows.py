@@ -210,9 +210,10 @@ _VER_RE = re.compile(r"^(?:[2-9]|[1-9]\d+|t(?:[2-9]|[1-9]\d+)|m(?:[2-9]|[1-9]\d+
 NO_FILE = "Its song is no longer one of the songs you added in the Audio tab."
 
 
-def song_files(project):
+def song_files(project, slot_of=None):
     """``{slot: {ver: file}}`` - the files the project adds to its songs (the Audio tab's music modes and sounds in
-    turn), each under its :func:`.sound_modes.eq_key`."""
+    turn), each under its :func:`.sound_modes.eq_key`. *slot_of*: a sound's path -> its song's number, or None (Stern's
+    slot by default; the other makers' songs go by name, :func:`..maker_lights.song_files`)."""
     from ...core import staged_changes
     from . import sound_modes as SMo
     if not project:
@@ -224,7 +225,7 @@ def song_files(project):
     out = {}
 
     def put(rel, ver, path):
-        slot = SMo.slot_key(rel)
+        slot = (slot_of or SMo.slot_key)(rel)
         if slot is not None and path:
             out.setdefault(slot, {})[ver] = str(path)
     for rel, by in modes.slots.items():

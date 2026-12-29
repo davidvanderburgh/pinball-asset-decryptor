@@ -57,6 +57,8 @@ PLACES = {
     "PLAYERS": 0x184ea0, "STATE": 0x17f2a8, "SWITCHES": 0x17f3b0, "TROUGH": 0x17ed20, "TIMERS": 0x17ee40,
     "LAMP0": 0x183c70, "ADD": 0x123a50, "SCORE": 0x59740, "TIMER": 0x1234a0,
     "SAVE_ON": 0x1380d0, "FIRE": 0x1149f0, "COLOUR": 0x121cd0,
+    # a lamp's red, green and blue as the board's sender asks for them (PAD-2635)
+    "RED": 0x121c70, "GREEN": 0x121c90, "BLUE": 0x121cb0,
     "MODE": 0x122660, "SETTING": 0x11bd80,
     # the two helpers the rules draw their luck through, and how far up the stack each keeps who called it (PAD-2543)
     "LUCK_RANGE": 0x12a7a0, "LUCK_RANGE_END": 0x12a8c0, "LUCK_RANGE_RET": 0x13d8,
@@ -247,7 +249,7 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H, PICK_H)
+    return (CORE_H, os.path.join(os.path.dirname(CORE_H), "lamp_map.h"), QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H, PICK_H)
 
 
 def title_h(port=None):

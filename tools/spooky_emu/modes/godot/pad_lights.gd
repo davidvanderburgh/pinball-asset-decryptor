@@ -145,6 +145,7 @@ class Light:
 var main = null                   # pad_modes.gd
 var audio = null
 var lights := []
+var room := false                 # PAD-2616: each moment is said in the log as "room: <moment>", with lights or none
 var sounds := []                  # the jackpot sounds, by the game's names
 var players := []                 # [player, the stream it had, where it was]
 var playing := false
@@ -161,12 +162,17 @@ func _say(text: String) -> void:
 	main.plog("room lights: " + text)
 
 
-# true when the file has a light
+func _room(what: String) -> void:
+	if room:
+		main.plog("room: " + what)
+
+
+# true when the file has a light, or asks for the moments
 func setup(m, path: String, game_audio) -> bool:
 	main = m
 	audio = game_audio
 	_read(FileAccess.get_file_as_string(path))
-	if lights.is_empty():
+	if lights.is_empty() and not room:
 		return false
 	for l in lights:
 		l.http = HTTPRequest.new()
@@ -178,6 +184,8 @@ func setup(m, path: String, game_audio) -> bool:
 		main.add_child(l.http)
 		l.http.request_completed.connect(_done.bind(l))
 	_say("armed - %d light(s), %d jackpot sound(s)" % [lights.size(), sounds.size()])
+	if room:
+		_room("ready")
 	return true
 
 
@@ -187,6 +195,9 @@ func _read(text: String) -> void:
 	var by := {}
 	for raw in text.split("\n"):
 		var ln: String = raw.strip_edges()
+		if ln == "room":
+			room = true
+			continue
 		if ln.begins_with("jackpot sound "):
 			if sounds.size() < SOUNDS:
 				sounds.append(ln.substr(14).strip_edges())
@@ -245,6 +256,7 @@ func game() -> void:
 	mb_since = -1
 	shot = ""
 	base_at = Time.get_ticks_msec()
+	_room("playing")
 	for l in lights:
 		if l.touched:             # still as the last game left it: what was kept holds
 			continue
@@ -267,6 +279,7 @@ func over() -> void:
 	mb = false
 	shot = ""
 	base_at = Time.get_ticks_msec()
+	_room("over")
 	for l in lights:
 		l.over_at = base_at
 		if not l.touched:
@@ -285,6 +298,7 @@ func _shot(look: String) -> void:
 		shot = look
 		shot_at = Time.get_ticks_msec()
 		shot_seq += 1
+		_room(look)
 
 
 func _balls(n: int, now: int) -> void:
@@ -299,6 +313,7 @@ func _balls(n: int, now: int) -> void:
 		mb = many
 		mb_since = -1
 		base_at = now
+		_room("multiball on" if many else "multiball off")
 
 
 # ---- the game's sounds: a jackpot's flashes the lights.  Its players are looked at, nothing of the game's is touched.

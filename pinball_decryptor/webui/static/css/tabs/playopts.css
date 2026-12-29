@@ -558,17 +558,3 @@ html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var
 .cap-look-words { position: absolute; left: 50%; bottom: 3.125%; transform: translateX(-50%); white-space: nowrap;
   font-family: Arial, Helvetica, sans-serif; font-weight: 700; }
 .cap-look-words.top { bottom: auto; top: 3.125%; }
-
-/* PAD-2609: Lamp colors - the nine colors, and the playfield picture beside them */
-.lampc-wide { grid-column: 1 / -1; }
-.lampc { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-start; }
-.lampc-rows { display: flex; flex-direction: column; gap: 4px; flex: 0 1 380px; }
-.lampc-row { display: grid; grid-template-columns: 18px 78px 74px 56px auto; gap: 10px; align-items: center; min-height: 36px;
-  padding: 2px 8px; border-radius: 6px; }
-.lampc-row:hover, .lampc-row:focus-within { background: var(--hover, rgba(128, 128, 128, .12)); }
-.lampc-dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .55); }
-.lampc-row input[type=color] { width: 56px; height: 28px; padding: 2px; border: 1px solid var(--line-2); border-radius: 5px;
-  background: transparent; cursor: pointer; }
-.lampc-pf { display: flex; flex-direction: column; gap: 8px; align-items: center; flex: 1 1 320px; max-width: 420px; }
-.lampc-pf .ls-svg { height: 620px; flex: none; }
-.lampc-pf .hint { text-align: center; }

@@ -830,3 +830,8 @@ site show_stop_number     0x002556d0 0xe92d4070 0xe30563d8   # (n): every show n
 value show_count          266
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            170 175 176 181 182
+
+# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
+# the card's own program (portpops.py) ----
+value pop_rows 1
+text pop_bumpers 0x2=Pop bumper

@@ -96,6 +96,32 @@ class TitleOptionsTab(CaptionTimerMixin, TitleTab):
     def set_options(self, values):
         return self.put_options(values)
 
+    # ---------------------------------------------------------------- PAD-2635: lamp colors (core/lamp_colours.py)
+    def _lamp_map(self):
+        from ...core import lamp_colours
+        from ...plugins import title_store
+        _maker, SM, label, _card = self.need()
+        return lamp_colours.title_map(title_store.checker(), SM.read_title(label).get("lamp_colours"))
+
+    @rpc
+    def set_lamp_colour(self, key, colour=None):
+        """What one of the game's colors shows as ("#rrggbb"), or None for the game's own."""
+        from ...core import lamp_colours
+        on, picks = self._lamp_map()
+        return self.put_option("lamp_colours", lamp_colours.title_text(on, dict(picks, **{str(key): colour})))
+
+    @rpc
+    def reset_lamp_colours(self):
+        """Every color the game's own again."""
+        return self.put_option("lamp_colours", "on")
+
+    @rpc
+    def lamp_playfield(self):
+        """The open title's lights at their places, for the colors to show on."""
+        from .. import modes_maker_views as MV
+        maker, SM, label, _card = self.need()
+        return MV.lamp_playfield(SM.load_port(label), "PAD doesn't know where this game's lights sit, so there is no picture of them.")
+
     @rpc
     def refresh(self):
         self.publish()

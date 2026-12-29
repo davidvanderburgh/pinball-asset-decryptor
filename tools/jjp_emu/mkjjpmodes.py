@@ -519,6 +519,7 @@ TITLE_KEYS = collections.OrderedDict([
     ("captions", "captions"),                     # PAD-2489
     # PAD-2138: colour-blind insert colours and spoken scores (MODES.md "Accessibility")
     ("colour_blind", "colour_blind"), ("spoken_scores", "spoken_scores"),
+    ("lamp_colours", "lamp_colours"),             # PAD-2635
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
     # (MODES.md "Your photos, clips and text cards in attract")
     ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
@@ -1112,6 +1113,38 @@ def parse_colour_blind(v):
     return "must be off, red_green or blue_yellow", None
 
 
+#: PAD-2635: the colours the game lights its inserts in (core/lamp_colours.py COLOURS, the same order and values)
+LAMP_COLOURS = collections.OrderedDict([
+    ("red", 0xff0000), ("orange", 0xff6000), ("yellow", 0xffd000), ("green", 0x00ff00), ("cyan", 0x00ffff),
+    ("blue", 0x0000ff), ("purple", 0x8000ff), ("magenta", 0xff00ff), ("white", 0xffffff),
+])
+
+
+def parse_lamp_colours(v):
+    """title.cfg `lamp_colours = red ff8800, blue 00ff40` -> (problem or None, on, {name: 0xRRGGBB}). `on` is a map
+    with no colour changed yet; `off, red ff8800` keeps the colours of a map that is off."""
+    on, got = False, {}
+    items = [i.strip().lower() for i in (v or "").split(",")]
+    for n, i in enumerate(items):
+        if n == 0 and i in ("", "off", "no", "on", "yes"):
+            on = i in ("on", "yes")
+            continue
+        m = re.match(r"^([a-z]+)\s+([0-9a-f]{6})$", i)
+        if not m or m.group(1) not in LAMP_COLOURS:
+            return ("must be off, or colors like red ff8800, blue 00ff40 (the game's colors are %s)"
+                    % ", ".join(LAMP_COLOURS)), False, {}
+        on = on or n == 0
+        got[m.group(1)] = int(m.group(2), 16)
+    return None, on, got
+
+
+def lamp_colours_on(t):
+    """The nine colours to show the game's in when title.cfg's keys *t* change any, else None."""
+    bad, on, got = parse_lamp_colours(t.get("lamp_colours", ""))
+    to = tuple(got.get(k, c) for k, c in LAMP_COLOURS.items())
+    return to if on and not bad and to != tuple(LAMP_COLOURS.values()) else None
+
+
 def parse_spoken(v):
     """title.cfg `spoken_scores = on | off` -> (problem or None, on)."""
     w = (v or "").strip().lower()
@@ -1127,7 +1160,7 @@ def speak_file(i):
 
 
 def access_on(mode_dir):
-    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours, spoken scores, quiet hours or captions (so a
+    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours, lamp colours, spoken scores, quiet hours or captions (so a
     build with no modes still goes)."""
     p = os.path.join(mode_dir, "title.cfg")
     if not os.path.isfile(p):
@@ -1135,6 +1168,7 @@ def access_on(mode_dir):
     with open(p, encoding="utf-8", errors="replace") as f:
         t = {k: v for _n, k, v in parse_cfg(f.read())}
     return bool(parse_colour_blind(t.get("colour_blind", ""))[1] or parse_spoken(t.get("spoken_scores", ""))[1]
+                or lamp_colours_on(t)
                 or quiet_on(t) or captions_on(t))
 
 
@@ -1537,6 +1571,8 @@ def check_value(kind, v, port=None):
         return parse_captions(v)[0]
     if kind == "colour_blind":                      # PAD-2138
         return parse_colour_blind(v)[0]
+    if kind == "lamp_colours":                      # PAD-2635
+        return parse_lamp_colours(v)[0]
     if kind == "spoken_scores":
         return parse_spoken(v)[0]
     if kind == "online":

@@ -1,6 +1,7 @@
 {
  "fh2_stub.c": "30988866e59596f1e349fd5d05b62df34cefcce04c0e100b50173071591422e3",
  "fh2_title.h": "1344a2dccd9f15e01549ed9f2f940211bbfeb198c7cbad1d5e8aa8fc6b065f0b",
- "padrules.h": "883c48d0bc4170765467f3ab538eab055aa1b368cb4d524ea4220f6e8106270e",
+ "lamp_map.h": "5006b6dc97c54b3b4db7cd5cf58f028c1ff688ede55fe08692178a92bcbfd6f6",
+ "padrules.h": "48322c46b615d2f8a00514aa109c1ee14b6abac5628a7789c9feb991f7d9af8d",
  "padrules_fh2.c": "dc243e56c4291706976cd76c8abce962abe31ddacaeae34b2ac9d3d96cc62f65"
 }

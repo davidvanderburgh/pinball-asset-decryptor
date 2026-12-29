@@ -275,7 +275,7 @@ def test_the_contract_shows_the_report_of_each_player():
     c = JF.contract(URL, True)
     one = json.loads(c["players"]["body"])
     assert one["event"] == "player_score" and one["initials"] == "JIM" and "names" not in one
-    assert json.loads(c["body"])["names"] == ["JIM", "BEA"] and json.loads(c["live"]["body"])["event"] == "ball_start"
+    assert json.loads(c["body"])["names"] == ["JIM", "BEA"] and json.loads(c["live"]["body"])["event"] == "mode_start"
 
 
 class _Tab:

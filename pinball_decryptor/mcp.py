@@ -74,7 +74,8 @@ is true (pad_state with keys ["scanning"]). Calls are the window's buttons,
 so a Scan called while a scan runs cancels it, as a second click would.
 
 To make or change a light show on the Expression lights tab (ui.select_tab
-"lights"): pad_state "lights" lists the "shows"; i below is a show's place in
+"lights"; called Hot rails on Jersey Jack, Backboard lights on Spooky, Speaker
+lights on Barrels of Fun, Backbox lights on Pinball Brothers): pad_state "lights" lists the "shows"; i below is a show's place in
 that list, from 0. Make a show for a song first if there is none
 (pad_find_calls "lights").
 1. pad_call lights.ai_start [i], then read pad_state "lights" keys ["ai"]

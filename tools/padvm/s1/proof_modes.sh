@@ -5,6 +5,7 @@
 #   proof_modes.sh <grown dir: game + padvm/> <out dir> <prefix>
 #
 # S1_START "node idx,node idx,..."  the mode's start switches, pressed in turn (each once)
+# S1_CARD  the card image, when the rig's work folder has no game yet
 # S1_SHOT  "node idx"               a shot switch, pressed S1_SHOTS times (default 4)
 #
 # Out: <prefix>_padvm.log (the rules' own lines), <prefix>_panel.dmd (the DMD frame a second into the mode),
@@ -19,7 +20,7 @@ exec > >(tee "$OUT/${PFX}_run.txt") 2>&1
 say() { echo "[$(date +%T)] $*"; }
 # start.sh plays the grown program for this start only (as Try it does) and puts the stock one back after
 LOG=$G/padvm/padvm.log
-(cd "$T" && S1_PAD_OVERLAY="$GROWN" bash start.sh > "$OUT/${PFX}_start.log" 2>&1)
+(cd "$T" && S1_PAD_OVERLAY="$GROWN" bash start.sh ${S1_CARD:+"$S1_CARD"} > "$OUT/${PFX}_start.log" 2>&1)
 grep -q READY "$OUT/${PFX}_start.log" || { say "the rig did not come up"; tail -5 "$OUT/${PFX}_start.log"; exit 3; }
 for _ in $(seq 1 240); do grep -q "ready in the game program" "$LOG" && break; sleep 1; done
 say "$(grep "ready in the game" "$LOG" | tail -1)"

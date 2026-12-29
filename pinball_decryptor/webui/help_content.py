@@ -423,6 +423,18 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds sounds by what "
+         "they are: type *explosion*, *bell* or *electric guitar*. Sounds whose "
+         "name or comment matches come first, then the clearest matches.\n\n"
+         "The first time, PAD downloads a search model (about 160 MB) and listens "
+         "to every sound once. That takes a few minutes, and you can keep working. "
+         "What it learned is kept in the project folder, so next time it is ready "
+         "at once and only new sounds are listened to. Everything stays on your "
+         "computer. It searches the sounds the game came with, not your "
+         "replacements.\n\n"
+         "Right-click a sound and pick **Find sounds like this one** to list the "
+         "50 nearest to it. **Clear** shows every sound again."),
         ("See it in the game",
          "Right-click a sound > **See it in the game** starts the emulator and plays it "
          "in a running game. No card is built.\n\n"
@@ -703,15 +715,19 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
+            "piece of music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
             "- On the keyboard, K keeps, D drops and A shows another.\n"
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
+            "lists every line with a word you type.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
-            "them all back.\n"
-            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "the clips back. The window has a button that takes back the songs and lines.\n"
+            "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
+            "- A whole movie takes 10 to 20 minutes for the clips, and about 7 for the callouts. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",
@@ -2752,8 +2768,13 @@ HELP_CONTENT = {
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
         ("Jersey Jack, Spooky, Pinball Brothers and Barrels of Fun",
-         "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
-         "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
+         "The page makes shows for these games' cabinet and backbox lights too, under each maker's own words "
+         "for them:\n\n"
+         "- **Hot rails** on Jersey Jack games.\n"
+         "- **Backboard lights** on Spooky games.\n"
+         "- **Speaker lights** on Barrels of Fun games.\n"
+         "- **Backbox lights** on Pinball Brothers games.\n\n"
+         "The shows are kept with the "
          "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
     ],
     "Write": [
@@ -5983,7 +6004,7 @@ def _lamp_colors_help():
     """Play Options' Lamp colors: it names the modes only while the mode maker is on, as the intro does."""
     from ..core import preview
     return [
-        "**Lamp colors** changes the colors of the playfield inserts on Stern Spike 2 games. Pick a color "
+        "**Lamp colors** changes the colors of the playfield inserts. Pick a color "
         "for each of the game's nine, then Write. The playfield picture shows the result first.\n\n"
         "- A color between two of the game's is blended from your two picks.\n"
         "- An insert that can't show every color stays as it is%s."
@@ -6027,6 +6048,27 @@ def _own_modes_help(points="", more="", jjp=False):
     out.append("Each changed mode is a **.stock** file in the mode folder. Try it and Build take them along, with or "
                "without modes of your own.")
     return ("Changing the game's own modes", out)
+
+
+def _sentence_help(blocks=True, form=False, does="multiballs, words on screen and light shows"):
+    """PAD-2630: New mode's box that takes a sentence, on the makers' own Modes tabs."""
+    out = ["In **New mode%s**, type what the mode should do and press **Write it**. You get a normal mode, ready to "
+           "change by hand." % (" > Blocks" if blocks and not form else "")]
+    say = ["- Say what starts it, what scores, how much and for how long: \"%s\". English only."
+           % ("a 30 second hurry-up on the left ramp worth 5 million" if blocks
+              else "30 seconds, the left ramp scores 5 million")]
+    if blocks:
+        say.append("- %s can do points, hurry-ups, shots in order, ball saves, extra time, %s, where the game has them."
+                   % ("A Blocks mode" if form else "It", does))
+    if form:
+        say.append("- %s can do points for each shot, points that grow, a number of hits that ends it with a bonus, and "
+                   "a ball save where the game has one. It can't do hurry-ups, shots in order or multiballs."
+                   % ("A mode made with the form" if blocks else "It"))
+    say += ["- If a part cannot be done, it says which part and makes nothing. Change the sentence and try again.",
+            "- Check the mode before you build it.",
+            "- The first time, it downloads the writer (about 4 GB, once). After that it works without the internet, and "
+            "your words never leave this PC. It needs 8 GB of memory."]
+    return ("A mode from a sentence", out + ["\n".join(say)])
 
 
 #: PAD-2495: a mode written in the game's own language (webui/modes_code.py)
@@ -6080,6 +6122,7 @@ JJP_MODES_HELP = [
         "**Every mode of this game** holds defaults for all of them (the fonts, the "
         "colours, where the panel sits).",
     ]),
+    _sentence_help(),
     _own_modes_help(jjp=True),
     ("Hearing the sounds", [
         "Extract the game once (the Extract tab) and point **Hear sounds from** at "
@@ -6193,6 +6236,7 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The player gets that number: the game does not multiply it again. Awards come out in whole tens."),
     MODES_MORE_HELP,
     ("Trying and building", [
@@ -6256,6 +6300,7 @@ def _proc_modes_help(key):
             "is no panel: the mode plays and scores without one.",
             "**Check** runs after every change and lists anything the game would not take.",
         ]),
+        _sentence_help(form=key == "dp"),
         _own_modes_help(),
         ("Difficulty and handicap", [
             "A `difficulty =` line in the folder's **title.cfg** makes every mode's time longer or shorter. The "
@@ -6310,6 +6355,7 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The game's own multipliers still apply."),
     MODES_MORE_HELP,
     ("Trying and installing", [
@@ -6354,6 +6400,7 @@ SPOOKY_MODES_HELP = [
         "points, as for its own awards.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The game's own multipliers still apply. Domino's pays a fixed number as it is.",
                     more="Domino's, Rob Zombie and Jetsons can change the points only."),
     ("Starts, lamps, balls, coils and your own files", [
@@ -6432,6 +6479,7 @@ S1_MODES_HELP = [
         "out, and **Check** says why when a mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Trying and installing", [
         "**Try it** starts the card in the Emulate Spike 1 tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
@@ -6466,6 +6514,7 @@ CGC_MODES_HELP = [
         "mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Trying them", [
         "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
         "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
@@ -6503,6 +6552,7 @@ PEDRETTI_MODES_HELP = [
         "**Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Putting them on the machine", [
         "The Write tab puts your modes into the update it builds. Install that update from a USB drive.",
         "**Try it** runs Tales of the Arabian Nights in the emulator. The emulator can't run Funhouse 2.0.",
@@ -6647,6 +6697,18 @@ GENERAL_CONTENT = [
      "game's official card image in **Original clips from** and they are read from "
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
+    ("Print the apron cards",
+     "**Project menu > Apron cards…** makes the two printed cards beside the flippers.\n\n"
+     "- **Left card**: the rules. Your custom modes are filled in, each with how to start it. Add lines of your own, "
+     "and untick a mode to leave it off.\n"
+     "- **Right card**: free play or your price, and the scores to beat. **Fill in starting scores** reads the "
+     "scores the game starts with.\n"
+     "- **Background**: a picture from the project, a file, one from **Make a picture…**, or a plain color.\n"
+     "- **Card size**: filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure "
+     "a card from your machine and type its size.\n\n"
+     "Text that does not fit is made smaller. If it still does not fit, the window names what was left out.\n\n"
+     "**Save as PDF…** puts both cards on one sheet with cut marks. Print it at 100% (actual size), then measure the "
+     "ruler on the sheet: it should be 50 mm. The cards are saved with the project and go into its mod pack."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game: "
      "pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"

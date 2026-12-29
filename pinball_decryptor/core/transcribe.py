@@ -243,6 +243,8 @@ class TranscribePipeline(BasePipeline):
     ``audio_slot_exts``.
     """
 
+    cpu_threads = 0                 # 0: as many as the model picks by itself
+
     def __init__(self, assets_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  model_size="tiny.en", rename_after=False,
@@ -667,7 +669,8 @@ class TranscribePipeline(BasePipeline):
         while True:
             mdir = self._resolve_model_dir()
             try:
-                return WhisperModel(mdir, device="cpu", compute_type="int8")
+                more = {"cpu_threads": self.cpu_threads} if self.cpu_threads else {}
+                return WhisperModel(mdir, device="cpu", compute_type="int8", **more)
             except Exception as e:
                 if not healed and _looks_like_corrupt_model(e):
                     healed = True

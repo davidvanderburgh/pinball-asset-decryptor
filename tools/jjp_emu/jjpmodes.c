@@ -316,7 +316,7 @@ typedef struct {
     int nmb_on, mb_on_sw[MAX_LIST];    /* multiball_on: the balls come at the first hit, not at the start */
     int nadd, add_sw[MAX_LIST], add_max;   /* add_ball = <switches> [times] */
     int ball_save;             /* ball_save = <s>, a mode without a multiball */
-    int no_clock;              /* seconds = 0 on a multiball: one ball left ends it, no timer */
+    int no_clock;              /* seconds = 0: the ball's end ends it, on a multiball one ball left; no timer */
     int mb_code;               /* multiball_on = code (PAD-1971): its code serves the balls (jm_multiball) */
     int mb_last;               /* PAD-2010: multiball_until = last_ball - one ball left plays on; the ball's end (or its code) ends it */
     /* PAD-1971: a clean choreography */
@@ -464,6 +464,7 @@ static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
+static void feed_modes(const char *const *names, int n);    /* PAD-2633: the modes running now, for the live events */
 static const char *wk_hold(const char *name);     /* PAD-2629: jjp_week.h */
 static int pr_pick;
 static const char *board_no(int p);      /* PAD-2293: jjp_feed.c's mode boards; why player p's run does not count */
@@ -1181,7 +1182,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         else if (k[9] == 't') ml_copy(ml_title, sizeof ml_title, v, strlen(v));
         else ml_copy(ml_normal, sizeof ml_normal, v, strlen(v));
     }
-    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores")) {   /* PAD-2138: rows of CUSTOM CODE */
+    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores") || !strcmp(k, "lamp_colours")) {   /* PAD-2138, PAD-2635 */
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
         else ac_cfg(k, v);
     }
@@ -1407,9 +1408,8 @@ static void load_modes(void)
         if (m->nall) lg("mode %d \"%s\": starts once %d of %d game mode(s) are played by the player up (start_all), %d progress picture(s)",
                         npm, m->name, m->all_need, m->nall, m->nprog);
         if (*m->gtype) lg("mode %d \"%s\": game type \"%s\" on the attract menu", npm, m->name, m->gtype);
-        /* seconds = 0 on a multiball: no clock, one ball left ends it (Spike 2's item 167) */
-        if (m->seconds < 1 && m->mb_balls) { m->no_clock = 1; m->seconds = 600; }
-        if (m->seconds < 1) m->seconds = 1;
+        /* seconds = 0: no clock. The ball's end ends it, on a multiball one ball left (Spike 2's item 167) */
+        if (m->seconds < 1) { m->no_clock = 1; m->seconds = 600; }
         if (m->nmb_on && !m->mb_balls) { lg("%s: multiball_on without a multiball line: ignored", m->file); m->nmb_on = 0; }
         if (m->nmb_on && m->no_clock) { lg("%s: multiball_on needs seconds (the time to hit it); 30 used", m->file); m->no_clock = 0; m->seconds = 30; }
         if (m->mb_last && !m->mb_balls) { lg("%s: multiball_until without a multiball line: ignored", m->file); m->mb_last = 0; }
@@ -3146,6 +3146,7 @@ static void ps_swap(void *v)
     if (!ps_on || !ps_nkeys || !ps_real_get) return;
     if (!ps_real_set) ps_real_set = gs_real("al_set_sample");
     if (!ps_real_set || (sga.inst_playing && sga.inst_playing(v))) return;   /* al_set_sample would stop a play that is on */
+    ps_played(v, -1, 0);                                    /* PAD-2639: the game's own until one of ours is in it */
     void *cur = ps_real_get(v), *curdat = ps_data(cur), *gsmp = NULL;
     int k = -1;
     pthread_mutex_lock(&ps_vmu);
@@ -3167,10 +3168,12 @@ static void ps_swap(void *v)
         set_to = e->base * g;
     }
     pthread_mutex_unlock(&ps_vmu);
+    int in = 1;
     if (ps_data(want) != curdat) {
-        if (ps_real_set(v, want)) ps_log_swap(k, pick, m);
+        if ((in = ps_real_set(v, want))) ps_log_swap(k, pick, m);
         else lg("sounds: %s could not take %s; the game's own plays", ps_keys[k].key, pick >= 0 ? ps_files[pick].name : "its own");
     }
+    if (in && pick >= 0) ps_played(v, pick, m);
     if (set_to >= 0 && sga.set_inst_gain) sga.set_inst_gain(v, set_to);
 }
 /* a stream starting: one of ours (al_load_audio_stream below) at its mode's loudness */
@@ -3185,6 +3188,7 @@ static void ps_stream_start(void *st)
 }
 static void ps_forget(void *v)
 {
+    if (ps_on) ps_played(v, -1, 0);
     pthread_mutex_lock(&ps_vmu);
     ps_voice_t *e = ps_nv ? ps_voice(v, 0) : NULL;
     if (e) *e = ps_v[--ps_nv];
@@ -3786,6 +3790,7 @@ static void *ps_stream_for(int k, size_t bufc, unsigned samples)
     if (pick >= 0 && !st) lg("sounds: Allegro could not read %s; the game's own plays", ps_files[pick].path);
     if (!st) { ps_log_swap(k, -1, m); return NULL; }   /* known, and the game's own this time */
     ps_log_swap(k, pick, m);
+    ps_played(st, pick, m);
     float g = ps_mode_gain(m);
     if (g != 1) {
         pthread_mutex_lock(&ps_vmu);
@@ -5404,7 +5409,7 @@ static void start_mode(pm_t *m, int idx)
         }
     }
     m->secs = m->seconds;
-    if (m->no_clock) lg("\"%s\" STARTED (no clock: %s ends it)", m->name, m->mb_last ? "the last ball's end" : "one ball left");
+    if (m->no_clock) lg("\"%s\" STARTED (no clock: %s ends it)", m->name, !m->mb_balls ? "the ball's end" : m->mb_last ? "the last ball's end" : "one ball left");
     else lg("\"%s\" STARTED for %d s", m->name, m->seconds);
     cd_count(3, m->run_player, 1);               /* PAD-2496: AW_STARTED */
     m->gs_now = m->gs_key; m->at_hit = 0;
@@ -6194,6 +6199,11 @@ static void starts_tick(const char *via, int force)
     if (hold_wanted) fg_sync();               /* PAD-2445 */
     if (hold_wanted) lock_watch();            /* PAD-2437 */
     if (hold_wanted) ex_sync();               /* PAD-2447 */
+    const char *live_on[MAX_MODES];           /* PAD-2633: for the live events */
+    int n_live = 0;
+    for (int k = 0; k < npm; k++)
+        if (running(&pms[k]) && !pms[k].carried) live_on[n_live++] = pms[k].name;
+    feed_modes(live_on, n_live);
     ticking = 0;
     pthread_mutex_unlock(&mu);
 }
@@ -11900,7 +11910,7 @@ static int feed_hook_ready(const char *hook)
 
 /* PAD-2529: a voice of the game's starting: is it one of the sounds that say a jackpot?  The se_ are found once, when
  * media_loader has listed them. */
-static int jl_wants_sounds(void) { return rl.n && jl.n_names; }
+static int jl_wants_sounds(void) { return RL_ANY && jl.n_names; }
 static void jl_voice(void *v)
 {
     static uintptr_t se[JL_SOUNDS];

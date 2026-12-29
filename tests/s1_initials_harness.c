@@ -9,6 +9,7 @@
  *   menu       the operator menu opened on the feature adjustments       set=0     its new row set
  */
 #define _GNU_SOURCE
+#include <poll.h>
 #include <fcntl.h>
 #include <pty.h>
 #include <setjmp.h>
@@ -178,7 +179,10 @@ int main(int argc, char **argv)
             want_down[2] = 0; boards();
             key_until = 0;
         } else if (!strcmp(a, "read")) {
-            int n = (int)read(m, buf, sizeof buf - 1);
+            /* the kernel hands a terminal's bytes on in its own time: read until it has been quiet for 300 ms */
+            struct pollfd pf = { m, POLLIN, 0 };
+            int n = 0, r;
+            while (n < (int)sizeof buf - 1 && poll(&pf, 1, 300) > 0 && (r = (int)read(m, buf + n, sizeof buf - 1 - n)) > 0) n += r;
             printf("OUT ");
             if (n > 0) fwrite(buf, 1, (size_t)n, stdout);
             printf("<\n");

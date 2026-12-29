@@ -552,8 +552,9 @@ class TryItMixin:
     def _tryit_code_unreached(codes):
         return MT.unreachable_code_modes(codes)
 
-    def on_try(self):
-        """The Try it button (the same button is Cancel while a preparation runs)."""
+    def on_try(self, room=False):
+        """The Try it button (the same button is Cancel while a preparation runs). *room*: the Room lights page's start
+        (PAD-2616), which needs no mode in the project."""
         if self._tryit_working:
             if self._tryit["state"] == "starting":
                 self._tryit_note("the modes are in the emulator and the run is the Emulate "
@@ -573,7 +574,7 @@ class TryItMixin:
         if self._emu() is None or not callable(getattr(self._emu(), "launch_with", None)):
             self._tryit_note("there is no Emulate tab to run it in.")
             return False
-        if not MP.list_modes(project)[0] and not MT.code_mode_sources(project):
+        if not room and not MP.list_modes(project)[0] and not MT.code_mode_sources(project):
             self._tryit_note("there are no modes in this project yet.")
             return False
         refusal = getattr(self, "_refusal", None)
@@ -717,8 +718,8 @@ class TryItMixin:
             with_assets = MT.code_modes_with_assets(project) if project else []
         except MT.TryItError as e:
             return self._tryit_refuse(str(e))
-        code_only = bool(not found_modes and not broken and MT.code_mode_sources(project)
-                         and not with_assets)
+        # PAD-2616: no mode at all is the drawn room's own start: the runtime alone
+        code_only = bool(not found_modes and not broken and not with_assets)
         why = self._tryit_port_refusal(project, card, code_only)
         if why:
             return self._tryit_refuse(why)
@@ -762,6 +763,8 @@ class TryItMixin:
                 return self._tryit_refuse("the code modes did not build: %s" % out[-400:])
             self._say("Try it: built %d code mode(s) with the mode files: %s"
                       % (len(codes), ", ".join(s for s, _p in codes)))
+        for line in MT.room_into_stage(project, card, ts.stage_dir):        # PAD-2616
+            self._say("Try it: " + line)
         self._tryit_set("installing")
         ok, out = self._run(self.install_cmd(ts.stage_dir, as_root=as_root),
                             cancel=self._tryit_cancelled)
@@ -806,6 +809,25 @@ class TryItMixin:
         self._tryit_set("starting")
         return MT.run_env(ts)
 
+    def _tryit_s3_alone(self, project, card, files):
+        """PAD-2616: the drawn room's start of a Spike 3 project with nothing for the card in it: the runtime alone."""
+        try:
+            game_dir, version, _part = MT.card_title(card)
+            port = MR.port_file(game_dir, version, "a64")
+            if not port:
+                return self._tryit_refuse(MP.no_port_words(MP.title_label(game_dir or "this card", version)))
+            os.makedirs(files, exist_ok=True)
+            shutil.copyfile(port, os.path.join(files, MT.PORT_NAME))
+            so = MR.prebuilt_object("a64")
+        except (MT.TryItError, OSError) as e:
+            return self._tryit_refuse(str(e))
+        for line in MT.room_into_stage(project, card, files, only=True):
+            self._say("Try it: " + line)
+        self._tryit_live = None
+        self._tryit_note("no modes in this project. Start a game, and the drawn room on the Room lights page follows it.")
+        self._tryit_set("starting")
+        return ["PAD_S3_MODE_SO=%s" % so, "PAD_S3_MODE_FILES=%s" % files]
+
     def _tryit_prepare_s3(self, project, card):
         """PAD-1272: Try it on a Stern Spike 3 card. The set is what a Write puts in the
         card's /games/pad/padmode (spike3_modes.plan, from this card's own game program):
@@ -844,8 +866,10 @@ class TryItMixin:
         finally:
             vol.close()
         if mplan is None:
-            return self._tryit_refuse("none of the project's modes can run on this card; "
-                                      "the log says why.")
+            if MP.list_modes(project)[0] or MT.code_mode_sources(project):
+                return self._tryit_refuse("none of the project's modes can run on this card; "
+                                          "the log says why.")
+            return self._tryit_s3_alone(project, card, files)
         if self._tryit_cancelled():
             return self._tryit_cancelled_refuse()
         os.makedirs(files, exist_ok=True)
@@ -853,6 +877,8 @@ class TryItMixin:
         for name, src, _mode in mplan.files():
             if name not in ("mode.so", _S3_PROGRAM):     # PAD-1324: the program goes in games.patch
                 shutil.copyfile(src, os.path.join(files, name))
+        for line in MT.room_into_stage(project, card, files, only=not mplan.names and not getattr(mplan.result, "code", None)):
+            say(line)
         self._tryit_live = None            # no hot reload on the Spike 3 rig: Try it again
         so = mplan.payload["so"]
         # PAD-2392: this run's own build of the blocks modes says which block runs
@@ -918,10 +944,16 @@ class TryItMixin:
             return self._tryit_refuse("could not make the Try it folder %s: %s" % (stage, e))
         for line in MT.feed_into_stage(project, card, stage):       # PAD-2608: a Write's own feed, here too
             self._say("Try it: " + line)
-        watch = self._watch_build(project, codes, stage)            # PAD-2338
-        ok, out = (True, "") if watch else self._run(
-            self.compile_cmd(os.path.join(stage, MT.OBJECT_NAME), [p for _s, p in codes]),
-            cancel=self._tryit_cancelled)
+        for line in MT.room_into_stage(project, card, stage, only=not codes):       # PAD-2616
+            self._say("Try it: " + line)
+        if codes:
+            watch = self._watch_build(project, codes, stage)        # PAD-2338
+            ok, out = (True, "") if watch else self._run(
+                self.compile_cmd(os.path.join(stage, MT.OBJECT_NAME), [p for _s, p in codes]),
+                cancel=self._tryit_cancelled)
+        else:
+            watch, ok, out = None, True, ""
+            shutil.copyfile(MR.prebuilt_object(), os.path.join(stage, MT.OBJECT_NAME))
         if not ok:
             if out == "cancelled":
                 return self._tryit_cancelled_refuse()
@@ -940,8 +972,9 @@ class TryItMixin:
                             "codes_unreached": self._tryit_code_unreached(codes),
                             "record_port": self._port_to_record(
                                 game_dir, version, os.path.join(stage, MT.PORT_NAME))}
-        self._tryit_note("no modes made in the form, so no screens or clips to build. Start "
-                         "a game on %s %s." % (game_dir, version)
+        self._tryit_note(("no modes made in the form, so no screens or clips to build. Start "
+                          "a game on %s %s." if codes else "no modes in this project. Start a game on %s %s, and the "
+                          "drawn room on the Room lights page follows it.") % (game_dir, version)
                          + self._tryit_code_note(codes))
         if self._tryit_cancelled():
             return self._tryit_cancelled_refuse()

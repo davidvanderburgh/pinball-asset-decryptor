@@ -405,6 +405,7 @@ STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", 
               "ball_save",                                               # PAD-690: a ball save of its own
               "drain_to_one",                                            # PAD-733: the extra balls taken away
               "flippers",                                                # PAD-1406: the whole game's flippers off / on
+              "pop_power",                                               # PAD-2682: the pop bumpers softer or harder
               "pulse",                                                   # PAD-1406: one of the game's one-shot devices
               "device",                                                  # PAD-1406: a lock or scoop keeps its balls / lets go
               "kickback",                                                # PAD-1406: the game's kickbacks on / off
@@ -513,6 +514,10 @@ GI = {"keep": "GI: the game's", "dark": "GI: dark", "flash": "GI: flashing"}
 DEVICE_KEEP = {"hold": "keeps every ball that lands", "let_go": "lets its balls go"}
 #: PAD-1406: the flippers block's choices (pm_flippers): only in a mode that is the whole game
 FLIPPERS_TO = {"off": "off", "on": "back on"}
+#: PAD-2682: the pop bumpers block (pm_pop_power / pm_pop_normal): a strength, or the machine's own again; the
+#: percents the runtime takes
+POP_TO = {"set": "a strength", "normal": "back to normal"}
+POP_MIN, POP_MAX = 25, 150
 GI_HOLD = {"dark": "dark until the mode ends", "game": "the game's again"}
 SHOW_STEPS = 32                  # PAD-646: was the kit's KIT_SHOW_STEPS (10); the blocks' engine reads a table
 STEP_MS_MIN, STEP_MS_MAX = 50, 10000
@@ -1425,6 +1430,8 @@ def card_checks(p):
         "places": [list(x)[:3] + [x[0] not in (getattr(p, "places_plain", ()) or ())]
                    for x in getattr(p, "places", ()) or ()],
         "flippers": bool(getattr(p, "flippers", False)),   # PAD-1406: pm_flippers on this card's game
+        # PAD-2682: the pop bumpers a mode may make softer or harder ([] = none on this card's game)
+        "pops": list(getattr(p, "pop_bumpers", ()) or ()),
         "own_mechs": dict(getattr(p, "own_game_coils", ()) or ()) if p.can("coils") else {},   # PAD-1406
         "pulses": dict(getattr(p, "pulse_coils", ()) or ()),                                   # PAD-1406
         "devices": dict(getattr(p, "ball_devices", ()) or ()),                                 # PAD-1406
@@ -1439,7 +1446,8 @@ def card_checks(p):
 def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=None, shield=None, game_shows=None, shaker=None,
              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
              drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
-             pulses=None, devices=None, kickbacks=None, toys=None, show_numbers=None, show_hangs=None, marks=None):
+             pulses=None, devices=None, kickbacks=None, toys=None, show_numbers=None, show_hangs=None, marks=None,
+             pops=None):
     """Every reason the program cannot be built, as sentences (empty = it can). ``shots`` and
     ``events``, when given, are the card's: a block naming a shot or event the card does not
     have is named here; ``folder``, when given, is the mode's, where its own clips and sounds
@@ -1540,6 +1548,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
            "done": {int(x[0]): x for x in done} if done is not None else None, "done_hats": 0,   # PAD-747
            "spare": list(spare) if spare is not None else None,       # PAD-826: "in" / "out" this card's game has
            "flippers": flippers,                      # PAD-1406: False where the card's game cannot switch them
+           "pops": list(pops) if pops is not None else None,   # PAD-2682: the pop bumpers' names
            "own_mechs": dict(own_mechs) if own_mechs is not None else None,   # PAD-1406: the whole game's coils
            "pulses": dict(pulses) if pulses is not None else None,            # PAD-1406: its one-shot devices
            "devices": dict(devices) if devices is not None else None,         # PAD-1406: its ball devices
@@ -1787,6 +1796,10 @@ def _note_pairs(program):
         add("A mechanism is held only while the mode runs: a hold in When the mode ends, When the "
             "ball drains or a script for while it is not running does nothing.",
             blocks(op_in("hold", "scoop_hold", "shield", "building"), {scripts.index(s) for s in idle}))
+    if any(b.get("op") == "pop_power" for s in idle for b in _walk(s.get("do") or [])):              # PAD-2682
+        add("The pop bumpers change only while the mode runs: Set the pop bumpers in When the mode ends, When the "
+            "ball drains or a script for while it is not running does nothing.",
+            blocks(op_in("pop_power"), {scripts.index(s) for s in idle}))
     idle_show = [s for s in idle if (s.get("hat") or {}).get("kind") != "mode_end"]
     if any(b.get("op") == "game_show" for s in idle_show for b in _walk(s.get("do") or [])):   # PAD-418
         add("The game's light show plays only while the mode runs or as it ends: one in When the ball "
@@ -2371,6 +2384,22 @@ def _check_stack(stack, depth, where, ctx):
                                   "game's own modes: are off: this is the whole game)." % where)
             elif ctx["flippers"] is False:
                 ctx["out"].append("%s switches the flippers, which a mode cannot do on this card's game." % where)
+        elif op == "pop_power":                                                      # PAD-2682
+            which = b.get("which", "all")
+            if b.get("to", "set") not in POP_TO:
+                ctx["out"].append("%s sets the pop bumpers: to a strength, or back to normal." % where)
+            elif ctx["pops"] == []:
+                ctx["out"].append("%s sets the pop bumpers, which a mode cannot do on this card's game." % where)
+            elif not which or not isinstance(which, str):
+                ctx["out"].append("%s sets a pop bumper with none chosen." % where)
+            elif which != "all" and ctx["pops"] is not None and which not in ctx["pops"]:
+                ctx["out"].append("%s sets the %s, which this card's game has not got." % (where, which))
+            if b.get("to", "set") == "set":
+                pct = b.get("percent")
+                _check_num(pct, where, ctx)
+                if (isinstance(pct, dict) and pct.get("k") == "num" and _int_ok(pct.get("v"), -NUMBER_MAX, NUMBER_MAX)
+                        and not _int_ok(pct.get("v"), POP_MIN, POP_MAX)):
+                    ctx["out"].append("%s sets the pop bumpers from %d to %d percent." % (where, POP_MIN, POP_MAX))
         elif op == "gi":                                                             # PAD-767
             if b.get("gi") not in GI_HOLD:
                 ctx["out"].append("%s sets the GI: dark until the mode ends, or the game's again." % where)
@@ -3124,6 +3153,11 @@ class _Gen:
                 if b.get("to") in FLIPPERS_TO:
                     out.append(pad + "if (run.on && !pm_flippers(%d)) pm_log(\"the flippers stay as they are\");"
                                % (b["to"] == "on"))
+            elif op == "pop_power":                # PAD-2682: the pop bumpers softer or harder, or as they were
+                which = _c_str(str(b.get("which") or "all"))
+                call = ("pm_pop_normal(%s)" % which if b.get("to") == "normal" else
+                        "pm_pop_power(%s, %s)" % (which, self.num(b.get("percent"))))
+                out.append(pad + "if (run.on && !%s) pm_log(\"the pop bumpers stay as they are\");" % call)
             elif op == "drain_to_one":             # PAD-733: the flippers off until the extra balls drain, one back
                 out.append(pad + "if (run.on && pm_balls_in_play() > 1 && !pm_drain_to_one()) "
                            "pm_log(\"the extra balls stay: this game cannot take them away\");")

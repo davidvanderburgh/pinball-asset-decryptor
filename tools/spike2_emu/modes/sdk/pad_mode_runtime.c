@@ -13778,6 +13778,8 @@ static void dto_tick(void);               /* PAD-733 */
 static void dto_ball_end(void);           /* PAD-733 */
 static void fl_tick(void);                /* PAD-1406 */
 static void fl_done(const char *why, int back);   /* PAD-1406 */
+static void pop_tick(void);               /* PAD-2682 */
+static void pop_done(const char *why);    /* PAD-2682 */
 static void fz_done(const char *why, int back);   /* PAD-2078 */
 static void bd_give_back(const char *why);        /* PAD-1406 */
 static void more_tick(void);              /* PAD-707 */
@@ -13854,6 +13856,7 @@ static void on_tick(pm_reg *r)
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
     dto_tick();                               /* PAD-733: dead flippers until the balls drain to one */
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
+    pop_tick();                               /* PAD-2682: the pop bumpers a mode made softer or harder */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
@@ -14082,6 +14085,7 @@ static void on_ball_end(pm_reg *r)
     toy_put_back("the ball ended");           /* PAD-2074 */
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
+    pop_done("the ball ended");               /* PAD-2682 */
     fz_done("the ball ended", 0);             /* PAD-2078 */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
@@ -23116,6 +23120,193 @@ static void dto_ball_end(void)
 {
     dto_done("the ball ended", 0);
 }
+
+/* ---- PAD-2682: the pop bumpers, softer or harder while a mode runs ---------------------------------------------
+ * The node board fires a pop from its own switch, under the one rule the game sent it: no command goes by for a hit, so
+ * the RULE is what a mode can change. Every Spike 2 framework keeps its pops in a table and has a pair for it (`site
+ * pop_get(i, u8 *power, u16 *ms)` / `site pop_set(i, power, ms)`, i from 1 to `value pop_rows`), the pair the
+ * operator's POP BUMPER POWER goes through: pop_set marks the row changed only when it is, and the game's coil service
+ * sends that pop's rule again. The service clears the mark before it reads the row, so nothing set here is lost.
+ * The power is full on every game, so the pulse's LENGTH is what changes, as the operator's setting does.
+ * `text pop_bumpers 0x2=Left pop bumper, ...`: the rows' names (bit i = row i; two bits = two switches on one coil). */
+#define POP_ROWS 16
+#define POP_ASKS (LAYERS_MAX + 2)
+#define POP_PCT_MIN 25
+#define POP_PCT_MAX 150
+#define POP_MS_MIN 8u
+#define POP_MS_MAX 48u                    /* 150 % of the 32 ms every game ships with; an operator's own longer one stays */
+#define POP_GAP_MS 250ul                  /* one change per pop in this long: the last asked is what it gets */
+static struct {
+    unsigned stock, set;                  /* the game's own pulse ms / ours (0 = the game has this one) */
+    unsigned long at;                     /* when it was last changed */
+    int timed;                            /* `at` is set */
+} pops[POP_ROWS];
+static struct {
+    const struct pm_mode *m;
+    unsigned char pct[POP_ROWS];          /* 0 = this mode asks nothing of that pop */
+    unsigned seq[POP_ROWS];               /* the latest asked wins */
+} pop_asks[POP_ASKS];
+static unsigned pop_seq;
+static int pop_live;                      /* a pop is ours or asked for: the tick has something to do */
+
+/* the pulse for a percent of the game's own (tests lift it) */
+static unsigned pop_ms_for(unsigned stock, int percent)
+{
+    unsigned hi = stock > POP_MS_MAX ? stock : POP_MS_MAX, ms;
+    if (percent < POP_PCT_MIN) percent = POP_PCT_MIN;
+    if (percent > POP_PCT_MAX) percent = POP_PCT_MAX;
+    ms = (stock * (unsigned)percent + 50u) / 100u;
+    if (ms < POP_MS_MIN) ms = stock < POP_MS_MIN ? stock : POP_MS_MIN;
+    return ms > hi ? hi : ms;
+}
+
+static unsigned pop_rows(void)
+{
+    long n = pm_port_value("pop_rows", 0);
+    return !fn("pop_get") || !fn("pop_set") || n < 1 ? 0 : n >= POP_ROWS ? POP_ROWS - 1 : (unsigned)n;
+}
+
+/* the rows a name stands for ("" / "all" = every pop bumper), as bits; 0 = no such pop bumper (tests lift it) */
+static unsigned pop_mask(const char *t, const char *which)
+{
+    unsigned all = 0;
+    int every = !which || !which[0] || !__builtin_strcmp(which, "all");
+    while (t && *t) {
+        unsigned bits = 0, k = 0;
+        while (*t == ' ' || *t == ',') t++;
+        if (t[0] == '0' && t[1] == 'x') t += 2;
+        for (; *t && *t != '='; t++)
+            bits = bits * 16u + (unsigned)(*t >= 'a' ? *t - 'a' + 10 : *t - '0');
+        if (*t == '=') t++;
+        if (!every) {
+            while (which[k] && t[k] == which[k]) k++;
+            if (!which[k] && (!t[k] || t[k] == ',')) return bits;
+        }
+        all |= bits;
+        while (*t && *t != ',') t++;
+    }
+    return every ? all : 0;
+}
+
+static int pop_read(unsigned i, unsigned *power, unsigned *ms)
+{
+    unsigned char p = 0;
+    unsigned short v = 0;
+    ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn("pop_get"))(i, &p, &v);
+    *power = p, *ms = v;
+    return v != 0;                        /* the table is not up yet, or no such row */
+}
+
+static void pop_write(unsigned i, unsigned power, unsigned ms)
+{
+    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn("pop_set"))(i, power, ms);
+}
+
+/* the percent row i is asked to have now (0 = the game's own): the latest asked by a mode that still runs */
+static int pop_asked(unsigned i)
+{
+    unsigned k, best = 0;
+    int pct = 0;
+    for (k = 0; k < POP_ASKS; k++)
+        if (pop_asks[k].m && pop_asks[k].pct[i] && pop_asks[k].seq[i] > best)
+            best = pop_asks[k].seq[i], pct = pop_asks[k].pct[i];
+    return pct;
+}
+
+/* every pop bumper is what the modes ask of it, or the game's own again; `why` = why one goes back */
+static void pop_apply(const char *why)
+{
+    unsigned i, n = pop_rows(), power, ms, want, live = 0;
+    for (i = 1; i <= n; i++) {
+        int pct = pop_asked(i);
+        if (!pct && !pops[i].set) continue;
+        live = 1;
+        if (!pop_read(i, &power, &ms)) continue;
+        if (!pops[i].set || ms != pops[i].set) {      /* first change, or the game set its own (the operator's) since */
+            pops[i].stock = ms;
+            if (!pct) { pops[i].set = 0; continue; }
+        }
+        if (!pct) {
+            if (ms == pops[i].stock) { pops[i].set = 0; continue; }      /* it was at the game's own all along */
+            pop_write(i, power, pops[i].stock);
+            say("pops: pop bumper %u back to %u ms (%s)", i, pops[i].stock, why);
+            pops[i].set = 0, pops[i].at = pm_ms(), pops[i].timed = 1;
+            continue;
+        }
+        want = pop_ms_for(pops[i].stock, pct);
+        if (want == ms) { pops[i].set = want; continue; }
+        if (pops[i].timed && pm_ms() - pops[i].at < POP_GAP_MS) continue;   /* the tick does it when its time is up */
+        pop_write(i, power, want);
+        pops[i].set = want, pops[i].at = pm_ms(), pops[i].timed = 1;
+        say("pops: pop bumper %u to %u ms (%d%% of the game's %u ms)", i, want, pct, pops[i].stock);
+    }
+    pop_live = (int)live;
+}
+
+/* nobody asks any more: every pop bumper is the game's own again */
+static void pop_done(const char *why)
+{
+    if (!pop_live) return;
+    __builtin_memset(pop_asks, 0, sizeof pop_asks);
+    pop_apply(why);
+}
+
+static void pop_tick(void)
+{
+    unsigned k;
+    if (!pop_live) return;
+    if (!pm_in_game()) { pop_done("the game ended"); return; }
+    if (og.tilted || ball_tilted()) { pop_done("the ball was tilted"); return; }
+    for (k = 0; k < POP_ASKS; k++)
+        if (pop_asks[k].m && !runs_now(pop_asks[k].m)) __builtin_memset(&pop_asks[k], 0, sizeof pop_asks[k]);
+    pop_apply("the mode ended");
+}
+
+/* the decision, from the state alone (tests lift it): 0 = may, else why not */
+static int pop_refuses(unsigned rows, unsigned mask, int running_now, int in_game, int tilted)
+{
+    if (!rows) return 1;
+    if (!mask) return 2;
+    if (!running_now) return 3;
+    if (!in_game) return 4;
+    if (tilted) return 5;
+    return 0;
+}
+
+int pm_pop_known(void) { return pop_rows() != 0; }
+
+static int pop_ask(const char *which, int percent)   /* 0 = the game's own again */
+{
+    static const char *const why[] = { "", "this game's port names no pop bumpers", "this game has no pop bumper of "
+        "that name", "the mode is not running", "no game in play", "the ball is tilted" };
+    unsigned mask = pop_mask(pm_port_text("pop_bumpers"), which), i, k, at = POP_ASKS;
+    int r = pop_refuses(pop_rows(), mask, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted());
+    if (r) {
+        say("pops: %s asked for %s - refused (%s)", current && current->name ? current->name : "a mode",
+            which && which[0] ? which : "all", why[r]);
+        return 0;
+    }
+    for (k = 0; k < POP_ASKS; k++) {
+        if (pop_asks[k].m == current) { at = k; break; }
+        if (at == POP_ASKS && (!pop_asks[k].m || !runs_now(pop_asks[k].m))) at = k;
+    }
+    if (at == POP_ASKS) return 0;                      /* more modes than can run at once */
+    if (pop_asks[at].m != current) __builtin_memset(&pop_asks[at], 0, sizeof pop_asks[at]), pop_asks[at].m = current;
+    for (i = 1; i < POP_ROWS; i++)
+        if (mask >> i & 1u) {
+            pop_asks[at].pct[i] = (unsigned char)percent;
+            pop_asks[at].seq[i] = ++pop_seq;
+        }
+    pop_apply("the mode put it back");
+    return 1;
+}
+
+int pm_pop_power(const char *which, long long percent)
+{
+    return pop_ask(which, percent < POP_PCT_MIN ? POP_PCT_MIN : percent > POP_PCT_MAX ? POP_PCT_MAX : (int)percent);
+}
+
+int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
 
 /* ---- PAD-1406: the flippers, for a mode that is the whole game (pm_flippers) ------------------------------------
  * A mode that is the whole game (pm_own_game) replaces the rules that would kill the flippers (a "dead flippers"
@@ -36974,6 +37165,7 @@ static void live_send_step(void)
 #include "room_lights.h"
 #define JACKPOT_IDS    96
 #define JACKPOT_ONE_MS 400ul
+#define JACKPOT_SETTLE_MS 1000ul                 /* none this soon after play began: the game is still setting up */
 #define JACKPOT_GONE_MS 1000ul
 #define LIGHTS_MB_MS   500ul                    /* two balls for this long are a multiball, not a ball save's hand-over */
 #define LIGHTS_ONE_MS  300ul                    /* ... and one ball for this long is its end */
@@ -36986,7 +37178,7 @@ static struct {
     struct site setter;                         /* ... the text setter the app found in this program; no port needed */
     volatile unsigned seen;                     /* added where the game awards one, read on the tick */
     unsigned done, by_audit, by_text;
-    unsigned long ms;
+    unsigned long ms, out_ms;                 /* the last one; when no game was in play */
 } jp;
 
 static struct {
@@ -37047,9 +37239,10 @@ static int jackpot_now(int in_game)
 {
     unsigned n = jp.seen;
     unsigned long now = pm_ms();
+    if (!in_game) jp.out_ms = now;                  /* PAD-2616: AC/DC counts one as it sets a new game up */
     if (n == jp.done) return 0;
     jp.done = n;
-    if (!in_game || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
+    if (!in_game || now - jp.out_ms < JACKPOT_SETTLE_MS || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
     jp.ms = now | 1ul;
     return 1;
 }
@@ -37133,9 +37326,10 @@ static void lights_arm(void)
 {
     int id = event_bus_id("tilt"), tilts = id >= 0 || (jp.tilt_audit && jp.audits_on);
     unsigned i;
-    if (!rl.n) return;
+    if (!RL_ANY) return;
     lit.tilt_id = id >= 0 ? (unsigned)id : ~0u;
     lit.on = 1;
+    RL_ROOM("ready");                                   /* PAD-2616 */
     for (i = 0; i < RL_LIGHTS; i++)
         if (rl.l[i].used)
             say("room lights: light %u is %s at %s:%u - playing %s, multiball %s, jackpot %s, tilt %s", i + 1,
@@ -37362,6 +37556,7 @@ static void feed_arm(void)
             const char *bad = rl_line(raw + i);
             if (bad) say("room lights: a line was left out - %s", bad);
         }
+        else if (rl_room_line(raw + i)) continue;                                       /* PAD-2616 */
         else if (str_starts(raw + i, "jackpot ")) jackpot_line(raw + i + 8);           /* PAD-2465 */
         else if (str_starts(raw + i, "tilt audit ")) {                 /* PAD-2529 */
             p = raw + i + 11;
@@ -37426,15 +37621,15 @@ static void feed_arm(void)
             }
         }
     }
-    if (!url[0] && (mb.n || rl.n)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
+    if (!url[0] && (mb.n || RL_ANY)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
         lv.wanted = 0;
     } else if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
         say("score feed: off - scorefeed.cfg's feed line is not an http:// address (%s)", url[0] ? url : "none");
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else if (!feed_ipv4(feed.host, feed.ip)) {
         say("score feed: off - %s is not an IPv4 address (a name lookup would hold the game up)", feed.host);
-        if (!mb.n && !rl.n) return;
+        if (!mb.n && !RL_ANY) return;
         lv.wanted = 0;
     } else feed.post = 1;
     if (!socket || !connect || !send || !__errno_location) {
@@ -37467,7 +37662,7 @@ static void feed_arm(void)
     for (k = 0; k < mb.n; k++)
         if (!mb.w[k].n) say("mode boards: the best run of %s goes to http://%s:%u as %s", mb.b[k].mode, mb.b[k].host, mb.b[k].port,
             mb.b[k].machine);
-    if (rl.n || lv.wanted) jackpot_arm();               /* PAD-2465 */
+    if (RL_ANY || lv.wanted) jackpot_arm();               /* PAD-2465 */
     lights_arm();
     if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
     ph_arm();                                           /* PAD-2466 */

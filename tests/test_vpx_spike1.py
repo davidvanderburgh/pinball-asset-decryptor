@@ -77,7 +77,7 @@ def test_the_got_le_map_numbers_the_rigs_switches_and_the_elfs_coils(s1):
               for n, s in ((1, " (R)"), (2, ""), (3, ""), (4, " (L)"), (5, " (L)"), (6, " (L)"))]
     assert m["trough"]["switches"] == trough + [s1.slot(*(int(x) for x in by_name["TROUGH JAM"].split(",")))]
     assert m["solenoids"]["1"]["coil"] == [9, 2] and "TROUGH" in m["solenoids"]["1"]["name"]
-    assert [tuple(c) for c in names["_trough_coils"]][:2] == [(1, 1), (1, 2)]   # the sweep's, kept as they were
+    assert names["_trough_coils"] == [[9, 2]]                                   # (1, 2) is the coin meter
     pc = pytest.importorskip("padcontroller")
     vm = pc.VpxMap("got_le")
     assert vm.platform == "spike1" and vm.game_on == (40, [(8, 7)])

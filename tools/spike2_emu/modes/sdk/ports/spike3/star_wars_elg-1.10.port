@@ -230,6 +230,9 @@ data sound_requests         0x006fd360   # read in the sound engine's own code (
 data sound_request_count    0x005a38c8   # read in the sound engine's own code (PAD-1282)
 data lamp_layers            0x00735e68   # read in the lamp layer's / processes' own code (PAD-1283)
 data light_count            0x0073ec88   # read in the lamp layer's / processes' own code (PAD-1283)
+#   lamp_base: the base slots, under every lamp layer (lampbase.py, from this build's own program)
+data lamp_base              0x00743c70
+data lamp_base_blink        0x007444a4
 data game_flags             0x00749630   # read off the program's own code (PAD-1285)
 data game_flag_count        0x005a37c8   # read off the program's own code (PAD-1285)
 data coil_count             0x0073e1d8   # read off the program's own code (PAD-1285)

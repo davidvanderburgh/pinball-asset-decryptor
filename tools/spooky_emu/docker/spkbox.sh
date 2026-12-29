@@ -96,6 +96,9 @@ box_exec() {            # <script> [args...]: as root, stdin passed through
 # ---- the questions with no box to ask ---------------------------------------
 # Asked every two seconds by the tab, so answered before anything is built.
 case "${1:-}" in
+    roomwatch.sh)               # PAD-2616: with no box there is no game to follow
+        box_up || exit 0
+        box_exec "$@" ;;
     status.sh)
         box_up && box_exec "$@"
         # status.sh's own idle answer (wsl=1 is "the rig answered")
@@ -153,7 +156,7 @@ if [ "$(uname -s)" = Darwin ] && ! under_home "$APP"; then
     mkdir -p "$STAGE/tools/spike2_emu/docker" "$STAGE/pinball_decryptor/plugins/spooky" || exit 1
     # over the top, never rm -rf first: a live box has this folder mounted
     cp -R "$T/spooky_emu" "$T/proc_emu" "$T/ap_emu" "$T/replay" "$STAGE/tools"/ \
-        && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
+        && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/rig_room.sh" "$T/spike2_emu/room_follow.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
         && cp "$T/blkwatch_core.py" "$T/modebot_core.py" "$STAGE/tools"/ \
         && cp "$T/spike2_emu/docker/boxctl.py" "$STAGE/tools/spike2_emu/docker"/ \
         && cp "$APP/pinball_decryptor/plugins/spooky/games.py" \

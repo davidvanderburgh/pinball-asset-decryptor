@@ -613,7 +613,7 @@ public class PadRuntime {
         public void Paint(string lamp, int rgb) {
             if (rgb < 0) { lit.Remove(lamp); Glue.LampRelease(lamp); return; }
             lit[lamp] = rgb;
-            Glue.LampSet(lamp, PadAccess.Ours(lamp, Rgb(rgb)));       // PAD-2138
+            PadAccess.Light(lamp, Rgb(rgb));       // PAD-2138
         }
 
         static Color32 Rgb(int v) { return new Color32((byte)(v >> 16), (byte)(v >> 8), (byte)v, 255); }
@@ -624,7 +624,7 @@ public class PadRuntime {
             OverTick(now);                       // PAD-2369
             if (now - litAt < 0.25f) return;
             litAt = now;
-            foreach (var kv in lit) Glue.LampSet(kv.Key, PadAccess.Ours(kv.Key, Rgb(kv.Value)));   // PAD-2138
+            foreach (var kv in lit) PadAccess.Light(kv.Key, Rgb(kv.Value));   // PAD-2138
         }
 
         public ICollection<string> GameModes() { return new HashSet<string>(Glue.RunningModes()); }
@@ -1623,7 +1623,10 @@ public class PadRuntime {
         try { PadSounds.Tick(); } catch (Exception e) { Loader.Log("sounds: " + e); }           // PAD-2134
         if (PadAccess.Any) try { PadAccess.Tick(this); } catch (Exception e) { Loader.Log("accessibility: " + e); }   // PAD-2138
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
-        if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
+        if (Feed.On != null) {
+            Feed.On.Poll();                        // PAD-2101: the scores, for the score feed
+            if (Feed.On.IsLive && Feed.On.InGame) Feed.On.Modes(All.Where(m => m.Running && !m.Carried).Select(m => m.Name));   // PAD-2633
+        }
         if (PadRoom.On != null) try { PadRoom.Tick(); } catch (Exception e) { Loader.Log("room lights: " + e); PadRoom.On = null; }   // PAD-2529
         if (PlayerNames.On != null) try { PlayerNames.On.Tick(); } catch (Exception e) { Loader.Log("names: " + e); }   // PAD-2467
         if (PadChat.On != null) try { PadChat.On.Tick(this); } catch (Exception e) { Loader.Log("chat: " + e); }   // PAD-2580
@@ -1702,7 +1705,7 @@ public class PadRuntime {
         }
         var missing = new List<string>();
         for (int i = 0; i < g.Names.Count; i++)
-            if (!Glue.LampSet(g.Names[i], PadAccess.Ours(g.Names[i], pat == "chase" && i != phase ? off : c))) missing.Add(g.Names[i]);   // PAD-2138
+            if (!PadAccess.Light(g.Names[i], pat == "chase" && i != phase ? off : c)) missing.Add(g.Names[i]);   // PAD-2138
         if (traceLamps && (pat == "pulse" || pat == "chase"))      // proof runs: a trace_lamps file in the mode folder
             Loader.Log(m.Name + ": lamps " + pat + (pat == "chase" ? " lit " + phase : " level " + c.r + "," + c.g + "," + c.b));
         if (first)
@@ -4153,7 +4156,7 @@ public static class Coop {
 // to 3 tries 10 s apart, 5 s each; a live event one try of 1.5 s, and one not taken holds the next ones back 5 s.
 // The game never waits.  The game shows only the player up's score: each player's highest seen is kept.
 public class Feed {
-    const int Tries = 3, GapMs = 10000, WaitMs = 5000, LiveWaitMs = 1500, LiveHoldMs = 5000, ScoreGapMs = 1000;
+    const int Tries = 3, GapMs = 10000, WaitMs = 5000, LiveWaitMs = 1500, LiveHoldMs = 5000, ScoreGapMs = 500;
     public static Feed On;
     static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     readonly string url, host, path, title, port;
@@ -4234,6 +4237,7 @@ public class Feed {
         games++; inGame = true;
         for (int i = 0; i < 4; i++) scores[i] = 0;
         players = 1; player = 0; ball = 0; challenge = null;
+        running.Clear();
         counts.Clear(); countsFullSaid = false;      // PAD-2137: each game counts from nothing
         if (PlayerNames.On != null) PlayerNames.On.GameStart();  // PAD-2467: before its event, whose answer has the names
         Live("game_start");
@@ -4254,11 +4258,27 @@ public class Feed {
     public void BallEnd() { if (inGame) { Read(); Live("ball_end"); } }
 
     public void Poll() {
-        if (inGame && Read() && live && Ms() - scoreAt >= ScoreGapMs) Live("score");
+        if (!inGame) return;
+        Read();
+        // PAD-2633: against what was sent, so a score the gap held back goes out when the gap is over
+        if (live && Sent() != sent && Ms() - scoreAt >= ScoreGapMs) Live("score");
+    }
+
+    string sent;                                         // the players and scores last sent live
+    readonly List<string> running = new List<string>();  // the modes said to run
+    string Sent() { return players + Scores(); }
+
+    // PAD-2633: the names of our modes running now: a live event for each that started or ended since
+    public void Modes(IEnumerable<string> names) {
+        if (!inGame || !live) return;
+        var now = names.ToList();
+        foreach (var n in running.Where(n => !now.Contains(n)).ToList()) { running.Remove(n); Live("mode_end", n); }
+        foreach (var n in now) if (!running.Contains(n)) { running.Add(n); Live("mode_start", n); }
     }
 
     public void GameEnd() {
         if (!inGame) return;
+        Modes(new string[0]);                            // PAD-2633: a mode's end goes out before the game's
         inGame = false;
         Live("game_end");
         if (counts.Count > 0) Loader.Log("score feed: game " + games + " online counts: " + counts.Count);
@@ -4272,7 +4292,7 @@ public class Feed {
             int pl = Glue.Player();
             if (pl < 0 || pl > 3) return false;
             long v = Glue.PlayerScore();
-            if (pl + 1 > players) players = pl + 1;
+            players = Math.Max(players, Math.Min(4, Math.Max(pl + 1, Glue.NumPlayers())));
             if (v > scores[pl]) { scores[pl] = v; return true; }
         } catch (Exception) { }
         return false;
@@ -4350,14 +4370,15 @@ public class Feed {
         return false;
     }
 
-    void Live(string ev) {
+    void Live(string ev, string mode = null) {
         if (!live) return;
         if (ev == "score") scoreAt = Ms();
+        sent = Sent();
         seq++;
         Put(new[] { "live", ev, "{\"source\":\"PAD score feed\",\"event\":\"" + ev + "\",\"seq\":" + seq + ",\"game\":" +
             Str(title) + ",\"game_number\":" + games + ",\"ms\":" + Ms() + ",\"time\":" + Unix() + ",\"players\":" +
             Math.Max(1, players) + ",\"player\":" + Math.Max(1, player) + ",\"ball\":" + ball + ",\"scores\":" +
-            Scores() + PlayerNames.Json(players) + "}" });
+            Scores() + PlayerNames.Json(players) + (mode == null ? "" : ",\"mode\":" + Str(mode) + ",\"kind\":\"card\"") + "}" });
     }
 
     void Put(string[] item) {

@@ -119,10 +119,12 @@ box_exec() {
     # ${e[@]+...}: the Mac's bash 3.2 under set -u calls an EMPTY array
     # unbound and stops here, so no script ran in the box (PAD-856)
     # PAD-2338: tryit.sh watch is told what to do, and when to end, on its stdin
-    [ "$1 ${2:-}" = "modes/tryit.sh watch" ] && e+=(-i)
+    # PAD-2616: and the drawn room's follower ends when its input does
+    case "$1 ${2:-}" in "modes/tryit.sh watch"|"roomwatch.sh "*) e+=(-i) ;; esac
     exec docker exec -u 0 ${e[@]+"${e[@]}"} "$NAME" bash "/pad/rig/$1" "${@:2}"
 }
 case "${1:-}" in
+    roomwatch.sh) box_up || exit 0; box_exec "$@" ;;
     alive.sh|killgame.sh|status.sh|restartgame.sh)
         box_up && box_exec "$@"
         # No container: nothing this rig started can be running, so answer
@@ -349,6 +351,9 @@ if [ "${1:-}" = s3launch.sh ]; then
             for _ in 1 2 3 4 5 6 7 8 9 10; do box3_up || exit 0; sleep 1; done
             docker stop -t 5 "$NAME3" >/dev/null 2>&1
             exit $rc ;;
+        --room)                 # PAD-2616: it ends when its input does
+            box3_up || exit 0
+            exec docker exec -i -u 0 "$NAME3" bash "$S3_IN" "${@:2}" ;;
         --load)
             box3_up || { echo "[loadgame] the emulator is not running - start it first"; exit 1; }
             exec docker exec -u 0 "$NAME3" bash "$S3_IN" "${@:2}" ;;

@@ -213,6 +213,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                     "challenge_scores_table": "0x006c4b40", "challenge_scores_count": "0x006a3398",   # PAD-1327
                     "event_head": "0x007493d8", "event_current": "0x007493e0",   # the lamp layer's: PAD-1283
                     "lamp_layers": "0x00735e68", "light_count": "0x0073ec88",
+                    "lamp_base": "0x00743c70", "lamp_base_blink": "0x007444a4",  # PAD-2635
                     "resource_manager": "0x00712bf8", "typeinfo_resource": "0x0068b850",  # the scene lookup's: PAD-1284
                     "typeinfo_scene_player": "0x0068fb48", **PLAY_DATA,
                     "coop_player": "0x006b1a1a", "coop_players": "0x00792200",      # PAD-1326: co-op play

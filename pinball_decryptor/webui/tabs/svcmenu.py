@@ -23,6 +23,7 @@ from ...plugins.stern import game_history as GH
 from ...plugins.stern import play_times as PT
 from ...plugins.stern import quiet_hours as QH
 from ...plugins.stern import race_best as RB
+from ...plugins.stern import duel as DU
 from ...plugins.stern import mode_select as MSel
 from ...plugins.stern import split_battle as SB
 
@@ -111,6 +112,7 @@ SETTINGS = (
     ("quiet_hours", "Quiet Hours", QH.WHERE),                       # PAD-2339
     ("play_times", "Play Times", PT.WHERE),                         # PAD-2470
     ("race_best", "Race Your Best", RB.WHERE),                      # PAD-2461
+    ("duel", "Duel", DU.WHERE),                                     # PAD-2600
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
@@ -226,7 +228,7 @@ class ServiceMenuTab(TabService):
         self.set(intro=INTRO, project="", reading=False, why="", menu=None, settings=[],
                  real_on=False, real_busy=False, real_png="", real_why="", real_for="",
                  real_note=REAL_NOTE,
-                 none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the menu is its game's.")
+                 none_why="Open or extract a Stern Spike 2 or Spike 3 card project first (Extract tab): the menu is its game's.")
 
     def _modes(self):
         return self.window.service("modes")
@@ -295,7 +297,10 @@ class ServiceMenuTab(TabService):
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
-            elif key == SM.RACE_KEY:                    # PAD-2461: needs nothing in the project; unticked to start with
+            # parity: Spike 2 first (PAD-2600): Spike 3's menu writer has no DUEL row yet
+            elif key == SM.DUEL_KEY and spike3:
+                row.update(note="Spike 2 cards only.")
+            elif key in (SM.RACE_KEY, SM.DUEL_KEY):     # PAD-2461, PAD-2600: needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.PLAY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
@@ -1068,10 +1073,6 @@ class ServiceMenuTab(TabService):
         if not project or not (0 <= int(page_index) < len(pages)) or self.get("real_busy"):
             return False
         page = pages[int(page_index)]
-        if menu.get("wide"):
-            self.set(real_why="The real menu is read on Spike 2 games only for now: the Spike 3 emulator does not open "
-                              "the settings pages yet.")
-            return False
         if page.get("rank") is None:
             self.set(real_why="The real menu can be read for the Machine Settings pages only.")
             return False
@@ -1087,7 +1088,10 @@ class ServiceMenuTab(TabService):
         # a name of its own each time: the page would show the old picture again under the old one
         png = os.path.join(folder, "%s-%d.png" % (hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:16],
                                                   time.time() * 1000))
-        steps = SM.walk(page["rank"], int(row), page.get("style", "list"), len(page["rows"]))
+        spike3 = bool(menu.get("wide"))
+        # parity: dispatch, a Spike 3 page is found by its names (a running game leaves rows out), a Spike 2 one by count
+        steps = (SM.walk_names(page, int(row)) if spike3
+                 else SM.walk(page["rank"], int(row), page.get("style", "list"), len(page["rows"])))
         self._real_project = project
         self.set(real_busy=True, real_why="", real_png="")
 
@@ -1099,7 +1103,8 @@ class ServiceMenuTab(TabService):
                 if was == stamp and os.path.isfile(old):
                     shown = old
                 else:
-                    why = emulate.menu_shot(card, project, steps, png, game=getattr(got, "game_dir", "") or "")
+                    why = emulate.menu_shot(card, project, steps, png, game=getattr(got, "game_dir", "") or "",
+                                            spike3=spike3)
                     if old and os.path.isfile(old):
                         os.remove(old)
                     # preparing the edits writes notes of its own into the project: as it is now is what was read

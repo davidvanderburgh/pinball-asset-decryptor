@@ -76,7 +76,10 @@ def _family(key):
 def weekly_on(prof):
     """Whether a card of *prof*'s title can have a challenge of the week. An unknown title is taken as Spike 2."""
     from .accessibility import is_spike3
-    return prof is None or not is_spike3(prof)          # parity: PAD-2604, no Spike 3 port names its champion pages
+    if prof is None or not is_spike3(prof):             # parity: dispatch, a Spike 2 mode says why itself
+        return True
+    # parity: AC/DC Remastered's start menu has no challenges to take turns on
+    return bool(getattr(prof, "challenge_menu", 0) or getattr(prof, "challenges", ()))
 
 
 def weekly_here(project):

@@ -32,6 +32,7 @@ HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "dp", "padrules_aaiw
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
 CARDS_H = os.path.join(REPO, "tools", "jjp_emu", "padcards.h")          # PAD-2496
+PICK_H = os.path.join(os.path.dirname(HOST_C), "aaiw_pick.h")           # PAD-2621
 WORDS_H = os.path.join(os.path.dirname(HOST_C), "aaiw_captions.h")
 SAID_H = os.path.join(REPO, "tools", "jjp_emu", "cap_words.h")          # PAD-2578
 QUIET_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")
@@ -248,13 +249,14 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, os.path.join(os.path.dirname(CORE_H), "lamp_map.h"), QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H)
+    return (CORE_H, os.path.join(os.path.dirname(CORE_H), "lamp_map.h"), QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H, PICK_H)
 
 
 def title_h(port=None):
     port = port or load_port()
     rows = [("SUM", port["code_sum"] + "ull"), *(("%s" % k, "0x%x" % v) for k, v in PLACES.items()),
-            ("LAMPS", NLAMPS), ("NSW", NSWITCHES), ("SET_BALLS", "0x%x" % SET_BALLS),
+            ("LAMPS", NLAMPS), ("NSW", NSWITCHES), ("LEFT", port["switch_ids"]["left_flipper"]),
+            ("RIGHT", port["switch_ids"]["right_flipper"]), ("SET_BALLS", "0x%x" % SET_BALLS),
             ("COILS", ", ".join("0x%x" % v[0] for v in COILS.values())),
             ("KICKS", ", ".join('{%d, "%s"}' % k for k in KICKS.items())),
             ("QUIET_COILS", ", ".join("0x%x" % COILS[k][0] for k in ("knocker", "shaker"))),
@@ -318,18 +320,25 @@ def data(mode_dir, port, none=False):
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     r = rules()
     try:
-        return r.data_blob(modes, r.checked_port(port), bits=64) + card_lines((modes[0].get("_title") if modes else None) or {})
+        return r.data_blob(modes, r.checked_port(port), bits=64) + \
+            card_lines((modes[0].get("_title") if modes else None) or {}, modes)
     except r.RulesError as e:
         raise Refused(str(e)) from None
 
 
-def card_lines(title):
-    """PAD-2496: what padrules_aaiw.c ac_lines reads after the modes' data, or b"": the co-op awards, and what
-    each player's handicap (fixed at the build here) changes the game's own ball save by.  A library from before them stops at the end of the data."""
+def card_lines(title, modes=()):
+    """PAD-2496: what padrules_aaiw.c ac_lines reads after the modes' data, or b"": the co-op awards, the characters
+    (PAD-2621) with the places of the *modes* whose time and shots they leave alone, and what each player's handicap
+    (fixed at the build here) changes the game's own ball save by.  A library from before them stops at the data's end."""
     mj, out = ms().MJ, []
-    awards = mj.awards_of(title)
+    awards, characters = mj.awards_of(title), mj.characters_of(title)
     if awards:
         out.append("awards " + ", ".join("%s: %s" % a[:2] for a in awards))
+    if characters:
+        out += ["characters on"] + ["character%d %s" % (n, " | ".join(c)) for n, c in enumerate(characters, 1)]
+        fixed = [str(i) for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() == "no"]
+        if fixed:
+            out.append("fixed " + " ".join(fixed))
     bad, handicap = mj.parse_handicap(title.get("handicap", ""))
     saves = [] if bad else [mj.level_saves(title)[n + 3] for n in handicap[1]]
     if any(saves):

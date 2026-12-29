@@ -569,7 +569,11 @@ Godzilla's rules for most of their powers, so these are abilities every runtime 
 
 Neither is there in a one-player, practice or competition game. Both need `coop`. Where they run: every runtime
 with co-op but Stern Spike 1, Chicago Gaming and Pedretti, whose games keep the screen once a game is over and
-give our code no list to pick from. Alice in Wonderland has the awards and no characters (it has no list either).
+give our code no list to pick from.
+
+Alice in Wonderland's cabinet has only the flippers and Start, and Start adds a player on ball 1. There a character is
+picked with the flippers while the first ball waits in the lane: left goes back, right goes on, both together take the
+name shown. Launching the ball or waiting 20 seconds takes it too.
 
 ## Saved progress (PAD-2133)
 
@@ -2236,6 +2240,15 @@ The runtime keeps each player's best run of the mode in a game and posts them at
 This works with the score feed off. Not posted: a player with a handicap, a Custom Mode Difficulty other than Medium,
 co-op, teams and practice games. The log's lines start with `mode boards:`. pinHeck titles have no network connection,
 so they have no boards.
+
+A board with a different mode each week (PAD-2629) has two more kinds of line after its own:
+
+    weekly <board id>|<the first week>|<how many modes>
+    weekmode <board id>|<its turn, from 0>|<the mode's rules>|<the mode's name>
+
+Only the week's mode starts; the others wait for their week, and leave the start menu. The week begins on Monday, by the
+machine's clock, and never turns in a game. An attract card names the week's leader and last week's winner. The log's
+lines start with `weekly challenge:`.
 
 ## Light shows (PAD-2139)
 

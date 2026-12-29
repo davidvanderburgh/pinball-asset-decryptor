@@ -498,8 +498,8 @@ def keys_not_here(port):
         out.update(LEVEL_KEYS)                   # PAD-2130
     if port is not None and engine(port) not in COOP_ENGINES:
         out.add("coop")                          # PAD-2137
-    if port is not None and engine(port) == "padrules":     # parity: _PR_WHY says why for each
-        out.update(COOP_EXTRA_KEYS if port.get("host") != "aaiw" else CHARACTER_KEYS)     # PAD-2496
+    if port is not None and engine(port) == "padrules" and port.get("host") != "aaiw":    # parity: _PR_WHY says why for each
+        out.update(COOP_EXTRA_KEYS)              # PAD-2496; Alice in Wonderland has them all (PAD-2621)
     if port is not None and engine(port) not in COMP_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
         out.add("competition")                   # PAD-2131
     if port is not None and engine(port) not in IDLE_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row

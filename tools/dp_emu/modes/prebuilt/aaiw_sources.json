@@ -1,11 +1,12 @@
 {
  "aaiw_captions.h": "f43f228843d5ebfd45fb9a4891b7d02bde29ea5a4b99196111e8bf012545a171",
- "aaiw_title.h": "fe0061de801fe4dcb882bb2c2da447caa7d38ac70eaa8eed25d25b7844299984",
+ "aaiw_pick.h": "be85b6a8161d81540f1cee74494da500d5b88b642efb577aeffedca77bb4a1af",
+ "aaiw_title.h": "d2a6ae8a3eab3218a1c7cc41ee2a458d31a056add5f18da14454e9b5d697831f",
  "aaiw_trace.h": "4e4c8aae61883b6c18a7fa9c1a4c1d2961213080a9b46fa33419b92db739c37c",
  "cap_words.h": "b8d49e6c852e4fe55de5c927444a805e71570fe021cc02ccd4939328296b35f7",
  "lamp_map.h": "5006b6dc97c54b3b4db7cd5cf58f028c1ff688ede55fe08692178a92bcbfd6f6",
  "padcards.h": "d8585c1b6d69f054d53dd6467fec7a6c1c494f61661f121a137eeaa9fa75950d",
  "padquiet_sdl.h": "760e456d3cccca2c49934052b356e6b0aa12eca6fdfbd6fa826f911182e51aae",
  "padrules.h": "bac8ab596f7a6eef538120c39445715db112acdeb4cf032f7d1f626a05bf88f0",
- "padrules_aaiw.c": "5094019effbaafa9441abfd1ec68e9679fca2595682577834fadb511f114eeec"
+ "padrules_aaiw.c": "e0bdd0e282a9ab3da338056ba598a8f829d5358d14f53ad96f13f5894c644fdc"
 }

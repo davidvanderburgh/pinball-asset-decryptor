@@ -119,7 +119,7 @@ function FightCard({ b, pre = "" }) {
         title="How fast the winner knocks the loser through the building. 50 plays it at half speed, 200 at double. 100 by default. A slow push keeps the victory screen up until it has finished." />
         <span class="small muted"> %</span></span>
       <span class="k">Countdown to the match</span><span><${NumField} value=${c.victory} path=${pre + "victory"} min=${b.victory_min || 3} max=${b.victory_max || 30}
-        title="How long the victory screen stays up before the game goes on to the match and the start menu. Pressing both flippers or Action skips the wait. 8 seconds by default." />
+        title="How long the victory screen stays up before the game goes on to the match and the start menu. Pressing both flippers or Action skips the wait. 8 seconds by default. A tournament's victory takes about 8 seconds to play, so a shorter time waits for it." />
         <span class="small muted"> seconds</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
@@ -439,7 +439,7 @@ function ExtrasCard({ b, onAllies }) {
       <span class="small muted">${c.allies[0].length} for player 1, ${c.allies[1].length} for player 2</span>
     </div>` : null}
     <${Check} checked=${c.tournament} wrap label="Tournament"
-      title="Adds a tournament to the battle. The start menu gets a Split Flipper folder with the normal battle and the tournament in it. You can move and rename them on the Start menu tab. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
+      title="Adds a tournament to the battle. The start menu gets a Split Flipper folder with the normal battle and the tournament in it. You can move and rename them on the Start menu tab. Each player picks 3 fighters in order and uses one per round. All 3 rounds are always played, with full health each round. The player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
       onChange=${(v) => set("tournament", v)} />
   <//>`;
 }
@@ -525,12 +525,24 @@ export function AlliesDialog({ b, onClose }) {
             onChange=${(e) => set(at(i, "color"), e.target.value)} />
           <${Field} sm width=${150} value=${a.name} maxLength=${14} title="The ally's name, as the screen shows it."
             onCommit=${(v) => { if (v !== a.name) set(at(i, "name"), v); }} />
-          <${FileBtn} path=${at(i, "picture")} kind="picture" file=${a.picture} label="Picture…"
-            tip="Pick a picture of the ally. With none, its card shows its color and name." />
-          <${FileBtn} path=${at(i, "sound")} kind="sound" file=${a.sound} label="Sound…"
-            tip="Pick a WAV sound that plays when the ally comes in." />
           <span class="grow"></span>
           <${Button} size="xs" kind="ghost" icon="x" title="Remove this ally." onClick=${() => set(`allies.${side}.${i}`, null)} />
+        </div>
+        <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">
+          <span class="small muted">Portrait</span>
+          <${FileBtn} path=${at(i, "picture")} kind="picture" file=${a.picture} label="Portrait…"
+            tip="Pick the ally's portrait. It shows where the players choose an ally, and beside the health bar. With none, the ally's color and name show." />
+          <span class="small muted">In the fight</span>
+          <${FileBtn} path=${at(i, "stand")} kind="sprite" file=${a.stand} label="Picture…"
+            tip="Pick how the ally looks when it runs in to stand beside its player: a picture, an animated GIF or a video clip. With none, its portrait shows." />
+          <span class="small muted">Special move</span>
+          <${FileBtn} path=${at(i, "special")} kind="sprite" file=${a.special} label="Special move…"
+            tip="Pick how the ally looks while it does its special move: a picture, an animated GIF or a video clip. With none, its picture in the fight stays up." />
+          ${a.stand || a.special ? html`<${Check} checked=${!!a.flip} label="Mirror" title="Turns the ally's fight and special move pictures to face the other way."
+            onChange=${(v) => set(at(i, "flip"), v)} />` : null}
+          <span class="small muted">Sound</span>
+          <${FileBtn} path=${at(i, "sound")} kind="sound" file=${a.sound} label="Sound…"
+            tip="Pick a WAV sound that plays each time the ally comes in." />
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <span class="small muted">Does</span>

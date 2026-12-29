@@ -290,6 +290,7 @@ static int prh_balls(void)
 static uint64_t prh_score(void) { uint8_t *me = aw_me(); return me ? *(volatile uint64_t *)(void *)me : 0; }
 /* The points go in as the game's own do, without its multiplier.  The game draws the score only where it adds points of
  * its own, so that is asked for none; it keeps what it added last, which is put back. */
+static uint32_t ac_points(uint32_t p);
 static void ac_mode_points(uint32_t p);
 static void prh_award(uint32_t p)
 {
@@ -297,6 +298,7 @@ static void prh_award(uint32_t p)
     int32_t *last;
     int32_t was;
     if (!me) return;
+    p = ac_points(p);
     ac_mode_points(p);
     aw_add(me, p, 1);
     if (!(last = *(int32_t **)(void *)(me + 0x20))) return;
@@ -354,10 +356,16 @@ static int prh_clock(int *hh, int *mm)
 }
 static void prh_quiet_edge(int on) { (void)on; }             /* the board's writes and the sound read PQ.on themselves */
 
-/* Co-op's awards (PAD-2496) */
+/* Co-op's awards (PAD-2496) and characters (PAD-2621) */
 #define PR_HOST_CARDS
 static void prh_mode_started(void);
 static void prh_mode_won(void);
+#define PR_HOST_LEVELS
+static const struct pr_lrow *prh_levels(int i);
+static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
+static int prh_quiet(void);
 
 #include "padrules.h"
 #include "padquiet_sdl.h"
@@ -415,6 +423,43 @@ static int aw_shared;                    /* the game being played is a co-op or 
 #define PADCARDS_SAY PR_SAY
 #include "../../../tools/jjp_emu/padcards.h"
 
+#include "aaiw_pick.h"
+
+static int prh_coop(void) { return PR.d->coop; }
+static int prh_idle(void) { return PR.d->idle_pause; }
+static int prh_cvd(void) { return PR.d->colour_blind; }
+static int prh_quiet(void) { return PR.d->quiet; }
+
+static uint8_t ac_fixed[PR_MAX_MODES];   /* 1 use_handicap = no: a character leaves its time and shots as written */
+
+/* A mode's values for the player up: their handicap's row, or the mode as written, and then their character's. */
+static const struct pr_lrow *prh_levels(int i)
+{
+    static struct pr_lrow own;
+    const struct pr_mode *m = &PRD[i];
+    const struct pr_lrow *row = m->levels ? &m->lv[prh_player() & 3] : 0;
+    int up = prh_player() + 1, ability = cd_ability(up), n;
+    if (ability != AB_TIME && ability != AB_SHOTS && ability != AB_MODE_SAVE) return row;
+    if (row) own = *row;
+    else { own.seconds = m->seconds; own.complete = m->complete; own.start_count = m->start_count; own.ball_save = m->ball_save; }
+    if (!ac_fixed[i]) {
+        n = cd_scale(own.seconds, up, 0);
+        own.seconds = (uint16_t)(n > 65535 ? 65535 : n);
+        own.complete = (uint16_t)cd_scale(own.complete, up, 1);
+    }
+    if (ability == AB_MODE_SAVE && own.ball_save < CR_SAVE) own.ball_save = CR_SAVE;
+    return &own;
+}
+
+/* a mode's points for the player up; the core adds the written ones to its totals, so what a character adds goes in here */
+static uint32_t ac_points(uint32_t p)
+{
+    uint32_t more = cd_ability(prh_player() + 1) == AB_POINTS ? p * (CR_POINTS - 1) : 0;
+    PR.total += more;
+    PR.co_total += more;
+    return p + more;
+}
+
 static void ac_mode_points(uint32_t p) { cd_count(AW_MODE_POINTS, prh_player() + 1, p); }
 static void prh_mode_started(void) { cd_count(AW_STARTED, prh_player() + 1, 1); }
 static void prh_mode_won(void) { cd_count(AW_WON, prh_player() + 1, 1); }
@@ -433,7 +478,13 @@ static void ac_lines(char *text)
         int s[4];
         if (!v) continue;
         *v++ = 0;
-        if (!strcmp(line, "awards")) cd_cfg("awards", v);
+        if (!strcmp(line, "awards") || !strncmp(line, "character", 9)) cd_cfg(line, v);
+        else if (!strcmp(line, "fixed"))
+            for (; *v; v += *v == ' ') {
+                long n = strtol(v, &v, 10);
+                if (n >= 0 && n < PR_MAX_MODES) ac_fixed[n] = 1;
+                if (*v && *v != ' ') break;
+            }
         else if (!strcmp(line, "saves") &&
                  sscanf(v, "%d %d %d %d", s, s + 1, s + 2, s + 3) == 4)
             memcpy(aw_saves, s, sizeof s);
@@ -456,14 +507,14 @@ static int ac_timer_left(int key)
     return ms > 0 ? (ms + 999) / 1000 : 0;
 }
 
-static void ac_game_start(void) { cd_new_game(); memset(aw_scores, 0, sizeof aw_scores); }
+static void ac_game_start(void) { cd_new_game(); memset(&AP, 0, sizeof AP); memset(aw_scores, 0, sizeof aw_scores); }
 
 static void ac_ball_over(void) { cd_count(AW_BALL, prh_player() + 1, (aw_now - aw_ball_at) / 1000); }
 
 /* The game's own ball save: once a ball, when it runs; or, where the game gives none, started 2 s into the ball. */
 static void ac_save_tick(void)
 {
-    int up = prh_player(), add = aw_saves[up & 3], own, want;
+    int up = prh_player(), add = aw_saves[up & 3] + (cd_ability(up + 1) == AB_SAVE ? CR_SAVE : 0), own, want;
     if (!aw_live || aw_saved) return;
     own = *(volatile uint8_t *)AW_AT(AAIW_TROUGH + 0x18) ? ac_timer_left(0) : 0;
     if (!own && (int32_t)(aw_now - aw_ball_at) < 2000) return;
@@ -546,7 +597,7 @@ static int aw_load_data(void)
 /* ------------------------------------------------------------------ the panel -- */
 
 /* What the panel shows, handed from the rules' thread to the drawing one. */
-static struct aw_panel { char title[80], line[40]; int where; } aw_show;
+static struct aw_panel { char title[80], line[64], hint[40]; int where; } aw_show;
 static pthread_mutex_t aw_show_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AW_AFTER 2500                    /* ms a mode's total stays when it is over */
 #define AW_NOTE 8000                     /* ms the word about the USB stick stays */
@@ -567,7 +618,13 @@ static void aw_screen(void)
     char points[24];
     uint32_t now_total;
     int secs, where = aw_in_game ? pr_panel(&title, &now_total, &secs) : 0;
-    if (where) {
+    p.hint[0] = 0;
+    if (aw_in_game && (AP.up || !where) &&
+        ap_panel(p.title, sizeof p.title, p.line, sizeof p.line, p.hint, sizeof p.hint)) {
+        p.where = PR_PANEL_BOTTOM;
+        until = 0;
+        where = 0;
+    } else if (where) {
         snprintf(p.title, sizeof p.title, "%s", title);
         aw_points(points, sizeof points, now_total);
         if (secs >= 0) snprintf(p.line, sizeof p.line, "%s    %d s", points, secs);
@@ -652,8 +709,9 @@ static void aw_text(void *r, void *font, struct text *t, const char *s, struct c
 static void aw_draw(void *r)
 {
     static void *big, *small, *ours;
-    static struct text title, line;
-    static const struct colour gold = {255, 214, 92, 255}, white = {255, 255, 255, 255};
+    static struct text title, line, hint;
+    static const struct colour gold = {255, 214, 92, 255}, white = {255, 255, 255, 255},
+                               grey = {176, 182, 196, 255};
     struct aw_panel p;
     struct rect box, at;
     uint8_t c[4];
@@ -674,10 +732,12 @@ static void aw_draw(void *r)
     }
     aw_text(r, big, &title, p.title, gold);
     aw_text(r, small, &line, p.line, white);
+    aw_text(r, small, &hint, p.hint, grey);
     wide = title.w > line.w ? title.w : line.w;
+    if (hint.w > wide) wide = hint.w;
     fit = wide > w * 8 / 10 ? (float)(w * 8 / 10) / (float)wide : 1.0f;
     box.w = (int)((float)wide * fit) + w / 20;
-    box.h = (int)((float)(title.h + line.h) * fit) + h / 25;
+    box.h = (int)((float)(title.h + line.h + hint.h) * fit) + h / 25;
     box.x = (w - box.w) / 2;
     box.y = p.where == PR_PANEL_TOP ? h / 20 : p.where == PR_PANEL_BOTTOM ? AW_SEEN(h) - h / 20 - box.h : (h - box.h) / 2;
     sdl.get_colour(r, &c[0], &c[1], &c[2], &c[3]);
@@ -692,6 +752,11 @@ static void aw_draw(void *r)
     at.h = (int)((float)line.h * fit);
     at.x = (w - at.w) / 2;
     if (line.pic) sdl.copy(r, line.pic, 0, &at);
+    at.y += at.h;
+    at.w = (int)((float)hint.w * fit);
+    at.h = (int)((float)hint.h * fit);
+    at.x = (w - at.w) / 2;
+    if (hint.pic) sdl.copy(r, hint.pic, 0, &at);
     sdl.set_blend(r, blend);
     sdl.set_colour(r, c[0], c[1], c[2], c[3]);
 }
@@ -891,6 +956,7 @@ static void aw_tick(void)
     }
     if (aw_in_game) {
         ac_game_tick();
+        ap_tick(aw_now, st == AW_ST_PLUNGE, in_play, aw_up() + 1, aw_closed(AAIW_LEFT), aw_closed(AAIW_RIGHT));
         if (st == AW_ST_TILT && aw_live) { pr_tilt(); ac_ball_over(); aw_live = 0; }
         if (!in_play || (aw_live && (aw_game->ball != ball_was || aw_up() != up_was))) aw_ball_over();
         if (in_play && !aw_live) {

@@ -19,6 +19,7 @@ from ...core import checksums, staged_changes
 from ...core.checksums import generate_checksums
 from ...core.longpath import ext as _lp
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.staged_originals import discard as discard_snapshots
 from ..stern import spike1 as _wav      # its WAV reading and level matching
 from . import chips, dcs95
@@ -158,6 +159,13 @@ class _Pipeline(BasePipeline):
 class ExtractPipeline(_Pipeline):
     """Every sound of the chips to a WAV."""
 
+    PLAN_KIND = "pinball2000-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decoding the sounds", 60),
+        ("Taking checksums", 15),
+    )
+
     PHASES = EXTRACT_PHASES
 
     def __init__(self, input_path, output_dir, log_cb, phase_cb, progress_cb,
@@ -293,6 +301,15 @@ def write_zip(source, chip_set, changed, output):
 
 class WritePipeline(_Pipeline):
     """The changed WAVs into a copy of the chips."""
+
+    PLAN_KIND = "pinball2000-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Encoding your sounds", 20),
+        ("Writing the file", 5),
+    )
 
     PHASES = WRITE_PHASES
 

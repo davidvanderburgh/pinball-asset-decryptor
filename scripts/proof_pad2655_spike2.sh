@@ -37,11 +37,14 @@ end_ball() {
     for i in 1 2 3 4; do job_press "$TILT" 120; job_sleep 2.5; done
     job_sleep 3; python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null; job_sleep 9; keep
 }
+balls() { grep -ac '"ball_start"' "$JOB_OUT/server.jsonl"; }
 RANDOM=2655
-for turn in 1 2 3 4; do
+for turn in ${TURNS:-1 2 3 4}; do
     if [ "$CASE" = on ] && [ "$turn" = 2 ] && [ -n "$RIGHT" ]; then job_press "$RIGHT" 120; job_sleep 1; job_shot "$JOB_OUT/pick.png"; fi
     hits "${HITN:-70}"; job_shot "$JOB_OUT/turn$turn.png"; keep
-    end_ball; job_say "turn $turn over"
+    was=$(balls)
+    for try in 1 2 3 4 5 6; do end_ball; [ "$(balls)" -gt "$was" ] && break; job_sleep 5; done
+    job_say "turn $turn over (ball starts told: $(balls))"
 done
 keep
 job_pass "$(grep -ac 'handicap census' "$JOB_OUT/mode.log") reads, $(grep -ac 'the game reads adjustment' "$JOB_OUT/mode.log") changed"

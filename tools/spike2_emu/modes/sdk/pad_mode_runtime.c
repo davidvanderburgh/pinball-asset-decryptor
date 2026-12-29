@@ -34208,8 +34208,9 @@ static unsigned hand_adj_answer(unsigned id, unsigned own)
     const struct hand_change *c;
     if (hand.census && pm_player() && id < HAND_CENSUS_IDS) {   /* /dump/handlog.on: who reads what when (the proof) */
         unsigned p = hand_player() & 7u, b = hand_ball();
-        if (hand_seen[id][p] != (unsigned char)(b + 1)) {         /* each id once a player and ball */
-            hand_seen[id][p] = (unsigned char)(b + 1);
+        unsigned char at = (unsigned char)((b + 1) * 2 + (pm_in_game() ? 1 : 0));
+        if (hand_seen[id][p] != at) {                             /* each id once a player and ball, and out of a game */
+            hand_seen[id][p] = at;
             say("handicap census: adjustment %u read %u (player %u up, ball %u, level %+d%s)", id, own, p, b, lv,
                 pm_in_game() ? "" : ", no game");
         }
@@ -55724,8 +55725,8 @@ static int nm_game_ranked(void)
 
 /* PAD-2655: what the app last said of the players holds for game number `game` (the game_start count; ~0u: this game has
  * no such event, and an answer since `since` will do): it is the answer to that game's start, or - while that one is on
- * its way - a few seconds old */
-#define NM_EARLY_MS  15000l
+ * its way - under NM_EARLY_MS old */
+#define NM_EARLY_MS  30000l
 static int nm_levels_hold(unsigned game, unsigned long since)
 {
     if (!nm.on || !nm.ans_ms) return 0;
@@ -55883,7 +55884,8 @@ static void nm_fetch_step(void)
  * before Start is pressed: the game reads its ball save and mode times at that moment. One small question every
  * NM_ASK_MS, answered as the live events are; never waits (as nm_fetch_step). Without handicaps on the card: no question */
 #define NM_ASK_MS    3000ul
-#define NM_GONE_MS   10000ul                    /* the app is out of reach: asked again this much later */
+#define NM_GONE_MS   5000ul                     /* the app is out of reach: asked again this much later */
+#define NM_LATE_MS   4000ul                     /* no answer by then: nothing waits for it, so a slow network may be slow */
 static struct {
     int state, fd;                              /* FEED_*: idle, connecting, sending, reading */
     unsigned sent, len, got;
@@ -55944,7 +55946,7 @@ static void nm_early_step(int in_game)
         if (connect(nme.fd, sa, 16) != 0) {
             e = feed_errno();
             if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
-                if (now - nme.ms >= LIVE_TIMEOUT_MS) nme_failed();
+                if (now - nme.ms >= NM_LATE_MS) nme_failed();
                 return;
             }
             if (e != FEED_EISCONN) { nme_failed(); return; }
@@ -55957,7 +55959,7 @@ static void nm_early_step(int in_game)
             got = send(nme.fd, nme.req + nme.sent, (unsigned long)(nme.len - nme.sent), 0x4000 | 0x40);
             if (got > 0) { nme.sent += (unsigned)got; continue; }
             e = feed_errno();
-            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < LIVE_TIMEOUT_MS) return;
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < NM_LATE_MS) return;
             nme_failed();
             return;
         }
@@ -55973,7 +55975,7 @@ static void nm_early_step(int in_game)
                 continue;
             }
             e = feed_errno();
-            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < LIVE_TIMEOUT_MS) return;
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < NM_LATE_MS) return;
             break;
         }
         nme.resp[nme.got] = 0;

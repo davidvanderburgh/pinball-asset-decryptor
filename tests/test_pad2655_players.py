@@ -392,7 +392,7 @@ def test_the_levels_are_there_before_start_is_pressed(tmp_path):
         "attract 0 0", "before its game_start 2 -2", "before its answer 2 -2", "answered 2 -2", "a pick wins 2 1",
         "asked in a game 0", "over 0 0", "the pick is gone 2 -2", "names changed at Start 2 -2", "corrected -2 2",
         "start lost, asked before -2 2", "ranked 0 0", "not yet ranked -2 2", "ranked later 0 0", "stays ranked 0 0",
-        "nobody 0 0", "gone 6 asks forgotten", "app gone 0 0", "app gone, lost 0 0", "slow ok", "no game_start event 2 -2",
+        "nobody 0 0", "gone 12 asks forgotten", "app gone 0 0", "app gone, lost 0 0", "slow ok", "no game_start event 2 -2",
         "no handicaps 0"]
 
 

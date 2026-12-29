@@ -21,6 +21,7 @@
  *   off                                    the owner unticked it (the address is kept for the tick's return)
  *   board <what the app wrote>             a mode board this machine is on (PAD-2293, mode_board.h), up to 4: they
  *                                          are posted to with the feed off or without an address too
+ *   weekly, weekmode <what the app wrote>  after its board: a challenge of the week (PAD-2629, jjp_week.h)
  *
  * When a game ends.  The game's own hook lists say it: HookGameStart_ starts one, HookAttractModeStart_ after it
  * is its end (after the initials are entered: the scores stay on the game's score panel till the next start).  A new
@@ -187,11 +188,17 @@ static int feed_load(const char *dir)
         else if (!strncmp(line, "board ", 6)) {                                        /* PAD-2293 */
             const char *bad = mb_line(line + 6);
             if (bad) lg("mode boards: a board line was left out - %s", bad);
+        } else if (!strncmp(line, "weekly ", 7)) {                                     /* PAD-2629 */
+            const char *bad = mb_weekly_line(line + 7);
+            if (bad) lg("mode boards: a weekly line was left out - %s", bad);
+        } else if (!strncmp(line, "weekmode ", 9)) {
+            const char *bad = mb_weekmode_line(line + 9);
+            if (bad) lg("mode boards: a weekmode line was left out - %s", bad);
         }
     }
     fclose(f);
     for (unsigned b = 0; b < mb.n; b++)
-        lg("mode boards: runs of \"%s\" are posted to http://%s:%u as \"%s\"", mb.b[b].mode, mb.b[b].host, mb.b[b].port,
+        if (!mb.w[b].n) lg("mode boards: runs of \"%s\" are posted to http://%s:%u as \"%s\"", mb.b[b].mode, mb.b[b].host, mb.b[b].port,
            mb.b[b].machine);
     jl_load(dir);                                     /* PAD-2529: before the feed says it has no address */
     feed.post = feed_load_address();
@@ -330,6 +337,10 @@ static size_t feed_live_json(char *o, size_t cap, const char *event, unsigned se
 static int chat_wanted(void);            /* PAD-2580: pad_chat.h, below */
 static void chat_answer(const char *resp, unsigned len);
 
+/* PAD-2629: a run of a board's was put in the queue (1), or was sent or given up (-1): feed_qmu */
+static void wk_sending(int n);
+static void wk_posted(unsigned b);
+
 /* ---- the queue ---------------------------------------------------------------------------------------------- */
 static void feed_push_to(int board, const char *body, int report, unsigned number)
 {
@@ -350,6 +361,7 @@ static void feed_push_to(int board, const char *body, int report, unsigned numbe
     feed_item *it = &feed.q[feed.head % FEED_QUEUE];
     snprintf(it->body, sizeof it->body, "%s", body);
     it->report = report; it->number = number; it->board = board;
+    if (board) wk_sending(1);
     feed.head++;
     pthread_cond_signal(&feed_qcv);
     pthread_mutex_unlock(&feed_qmu);
@@ -478,6 +490,7 @@ static void feed_board_send(const feed_item *it)
         if (st >= 200 && st <= 299) {
             lg("mode boards: game %u posted to the board of %s at http://%s:%u (HTTP %d): %s", it->number, b->mode, b->host,
                b->port, st, it->body);
+            wk_posted((unsigned)it->board - 1);                   /* PAD-2629 */
             return;
         }
         int again = mb_again(st) && t < FEED_TRIES;
@@ -512,7 +525,13 @@ static void *feed_thread(void *arg)
         feed.tail++;
         pthread_mutex_unlock(&feed_qmu);
         const char *why = NULL;
-        if (it.board) { feed_board_send(&it); continue; }             /* PAD-2293 */
+        if (it.board) {                                               /* PAD-2293 */
+            feed_board_send(&it);
+            pthread_mutex_lock(&feed_qmu);
+            wk_sending(-1);
+            pthread_mutex_unlock(&feed_qmu);
+            continue;
+        }
         if (!it.report) {
             static char answer[NM_ANSWER];
             size_t alen = 0;
@@ -548,6 +567,8 @@ static void *feed_thread(void *arg)
     }
     return NULL;
 }
+
+#include "jjp_week.h"                   /* PAD-2629: a board whose modes take turns, a week each */
 
 /* ---- the game (its own thread, at its hooks) ------------------------------------------------------------------ */
 static void feed_read(void)
@@ -831,6 +852,7 @@ static void feed_install(const char *dir)
     if (pthread_create(&t, NULL, feed_thread, NULL) != 0) { lg("score feed: FAIL - no thread to post from"); return; }
     pthread_detach(t);
     if (feed.live && pthread_create(&t, NULL, feed_late, NULL) == 0) pthread_detach(t);
+    wk_arm();                                                    /* PAD-2629 */
     if (!attract) {
         feed.attract_state = feed_state_get ? feed_state_get() : -1;
         if (pthread_create(&t, NULL, feed_watch, NULL) == 0) pthread_detach(t);

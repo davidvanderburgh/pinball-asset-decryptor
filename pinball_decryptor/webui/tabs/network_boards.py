@@ -17,8 +17,8 @@ class BoardsCard:
 
     def _boards_at(self):
         """``(load, save, modes)`` for where the shown game's boards are kept (its mode folder, else the Stern
-        project), or None when there is neither. ``_boards_weekly`` says whether its machines know a challenge of the
-        week (PAD-2604)."""
+        project), or None when there is neither. ``_boards_weekly`` says whether its machines can have a challenge
+        of the week (PAD-2604)."""
         self._boards_weekly = False
         modes = self.window.service('modes')
         try:
@@ -29,12 +29,13 @@ class BoardsCard:
             return None
         if tf:
             f, label = tf[0]._F, tf[1]
+            self._boards_weekly = f.knows_weeks(label)
             return (lambda: f.boards_load(label)), (lambda s: f.boards_save(label, s)), (lambda: f.boards_modes(label))
         project = self._project()
         if not project or not os.path.isdir(project):
             return None
         from ...plugins.stern import mode_boards as SB
-        self._boards_weekly = SB.weekly_here(project)       # parity: PAD-2604, the other runtimes have no weeks yet
+        self._boards_weekly = SB.weekly_here(project)
         return (lambda: SB.load(project)), (lambda s: SB.save(project, s)), (lambda: SB.modes(project))
 
     def _publish_boards(self, note='', kind=''):

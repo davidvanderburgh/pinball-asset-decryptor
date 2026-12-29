@@ -77,6 +77,7 @@ def _after(page, shot):
     do = lambda name: page.locator(".xl-fr button", has_text=name).first.click()   # noqa: E731
     page.locator(".xl-edit button", has_text="Edit its lights").click()
     page.wait_for_selector(".xl-fr-lines canvas", timeout=60000)
+    page.set_viewport_size({"width": 1600, "height": 1180})             # the whole editor in one picture
     time.sleep(2)
     page.screenshot(path=shot("scratch_open.png"))
     for _i in range(4):
@@ -90,6 +91,11 @@ def _after(page, shot):
     do("Set color")
     time.sleep(0.5)
     page.screenshot(path=shot("after_lights-frames.png"))
+    page.set_viewport_size({"width": 1000, "height": 1180})             # a small window, to look at only
+    time.sleep(1)
+    page.screenshot(path=shot("scratch_narrow.png"))
+    page.set_viewport_size({"width": 1600, "height": 1180})
+    time.sleep(1)
     page.locator(".xl-fr-do input.fld, .xl-fr-do .field input, .xl-fr-do input[placeholder$=part]").last.fill("Chorus hit")
     time.sleep(0.4)
     do("Save this part as a pattern")
@@ -101,12 +107,15 @@ def _after(page, shot):
     _gif(page, ".xl-fr-cols", shot("after_lights-frames-motion.gif"))
     do("Pause")
     do("Close")
+    page.set_viewport_size({"width": 1600, "height": 1000})
     time.sleep(1)
     page.locator(".xl-li-game", has_text="Chorus hit").click()
     time.sleep(1)
     page.locator(".xl-edit button", has_text="Make it a show of mine").click()
     time.sleep(1.5)
     page.locator(".xl-tl-row .xl-bar").first.click()
+    time.sleep(0.8)
+    page.set_viewport_size({"width": 1600, "height": 1180})
     time.sleep(0.8)
     page.screenshot(path=shot("after_lights-patterns.png"))
 

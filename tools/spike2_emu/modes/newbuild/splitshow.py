@@ -5,7 +5,8 @@ splitshowjob.sh plays in the rig, and the check of the lights it recorded.
     splitshow.py check <set dir>.json <split|plain> <recording>
 
 Song 1's show is split: the left sides chase up in red, the right sides chase down in blue. Song 2's plays the red chase
-on both sides. check: at each sample the lights are those the show paints at one moment of it (tools/spooky_emu/modes/
+on both sides. With PATTERNS=1 (PAD-2683) each song plays a light by light pattern instead: song 1 ten seconds with two
+lights lit in each frame, song 2 one second of a single walking light, repeated. check: at each sample the lights are those the show paints at one moment of it (tools/spooky_emu/modes/
 proc/lightshow.py, which the tests hold to the runtime light for light), and those moments go on with the clock.
 """
 import json
@@ -55,6 +56,8 @@ def stage(card, setdir, port):
         json.dump({"input_path": card, "input_name": os.path.basename(card), "size": size.st_size,
                    "mtime": int(size.st_mtime), "card_version": os.path.basename(port).rsplit("-", 1)[1][:-5]}, f)
     st = lambda what: CS.step(what[0], 60000, "#%06x" % what[1], "#000000", RATE)     # noqa: E731
+    if os.environ.get("PATTERNS"):
+        return _stage_patterns(card, setdir, port, proj, work, modes, songs, rels, log)
     shows = [CS.norm_show(dict(name="apart", slot=SMo.slot_key(rels[0]), loop=True, blades=[st(UP)], speakers=[st(UP)],
                                blades_r=[st(DOWN)], speakers_r=[st(DOWN)])),
              CS.norm_show(dict(name="together", slot=SMo.slot_key(rels[1]), loop=True, blades=[st(UP)],
@@ -78,9 +81,72 @@ def stage(card, setdir, port):
     return 0
 
 
+TICK = 100                       # ms a frame of the patterns shows
+
+
+def pattern_frames(n):
+    """{"split", "plain"}: each frame of the two patterns as the colour bits (1 red, 2 blue) of its *n* lights."""
+    walk = lambda f, *at: [max((c for k, c in at if k == i), default=0) for i in range(n)]      # noqa: E731
+    return {"split": [walk(f, (f % n, 3), ((f * 7 + f // n + 3) % n, 1)) for f in range(int(SECS * 1000) // TICK)],
+            "plain": [walk(f, (f * 3 % n, 2)) for f in range(1000 // TICK)]}
+
+
+def _stage_patterns(card, setdir, port, proj, work, modes, songs, rels, log):
+    from pinball_decryptor.core import staged_changes as SC
+    from pinball_decryptor.plugins.stern import cab_rec as CR, cab_shows as CS, engine as E, lampmap as LM
+    from pinball_decryptor.plugins.stern import sound_modes as SMo
+    from pinball_decryptor.plugins.stern.formats import linux_partitions
+    with open(card, "rb") as disk:
+        elf = LM.Elf(E._extract_inputs(disk, linux_partitions(card), work, log)[0], "the game program")
+    places, chans = CS.layout(elf), CR.channels(elf)
+    shows = []
+    for (name, frames), rel in zip(pattern_frames(len(places)).items(), rels):
+        raw = [b"".join(bytes(((c & 1) * 255, 0, (c >> 1) * 255)) for c in f) for f in frames]
+        CR.save(proj, name, "test", places, CR.pack(TICK, len(places), raw), kind=CR.PATTERN)
+        st = dict(CS.step("rec", 60000), rec=name, again=True)
+        shows.append(CS.norm_show(dict(name=name, slot=SMo.slot_key(rel), loop=True, blades=[st], speakers=[dict(st)])))
+    SC.save(proj, {CS.STAGED_KEY: {"shows": shows}})
+    E.write_overrides(card, proj, setdir, log=log, progress=lambda *a, **k: None)
+    cfg = open(os.path.join(modes, "cabshow.cfg"), encoding="utf-8").read()
+    print(cfg)
+    assert "speakers rec 60000 0 1 0 0" in cfg and "speakers rec 60000 1 1 0 0" in cfg
+    with open(setdir + ".json", "w") as f:
+        json.dump({"lights": places, "patterns": True}, f)
+    with open(setdir + ".env", "w", newline="\n") as f:
+        f.write("REQS='%d %d'\nMAP='%s'\n" % (songs[0][0], songs[1][0], CR.map_arg(chans)))
+    print("SPLITSHOW SET OK", songs, len(places), "lights")
+    return 0
+
+
+def _check_patterns(lights, which, rec):
+    b = open(rec, "rb").read()
+    period, nf, nl = struct.unpack_from("<III", b, 8)
+    assert b[:8] == b"PADCREC1" and nl == len(lights)
+    want = pattern_frames(nl)[which]
+    ms = TICK * len(want)
+    hits, votes, frames = 0, {}, set()
+    for i in range(nf):
+        o = 20 + i * nl * 3
+        now = [(b[o + k * 3] > 64) * 1 + (b[o + k * 3 + 2] > 64) * 2 for k in range(nl)]
+        at = [f for f, row in enumerate(want) if row == now]
+        hits += bool(at)
+        frames.update(at)
+        for q in {(f * TICK - i * period) % ms // 100 + d for f in at for d in (0, 1)}:
+            votes[q] = votes.get(q, 0) + 1
+    on = max(votes.values(), default=0)
+    ok = hits >= 0.9 * nf and on >= 0.9 * hits and len(frames) >= min(len(want), nf * period // TICK) * 0.9
+    print("%s %s: all %d lights as one of the pattern's frames in %d of %d samples (%d of its %d frames seen), %d of them in "
+          "step with the clock, over %d ms of a %d ms pattern" % ("ok  " if ok else "FAIL", which, nl, hits, nf, len(frames),
+                                                                 len(want), on, nf * period, ms))
+    return 0 if ok else 1
+
+
 def check(spec, which, rec):
     import lightshow as PY
-    lights = json.load(open(spec))["lights"]
+    spec = json.load(open(spec))
+    lights = spec["lights"]
+    if spec.get("patterns"):
+        return _check_patterns(lights, which, rec)
     b = open(rec, "rb").read()
     period, nf, nl = struct.unpack_from("<III", b, 8)
     assert b[:8] == b"PADCREC1" and nl == len(lights)

@@ -213,23 +213,43 @@ class Mention:
         self.said = 0               # how many the sentence says there are
 
 
+_PLAIN = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": ", ", "&": " and ", "\u00d7": "x"}
+_SIDE = r"(left|right|top|bottom|cent(?:er|re)|middle|upper|lower)"
+_SIDES = re.compile(r"(?i)\b%s (and|or) (?:the )?%s ([a-z]+?)(s?)\b" % (_SIDE, _SIDE))
+
+
 def _tidy(text):
-    text = str(text or "")
-    for a, b in (("\u2018", "'"), ("\u2019", "'"), ("\u201c", '"'), ("\u201d", '"'), ("\u2013", "-"), ("\u2014", ", "),
-                 ("&", " and "), ("\u00d7", "x")):
-        text = text.replace(a, b)
-    text = " ".join(text.split())
-    # "the left and right ramps": two shots, each with its own words
-    side = r"(left|right|top|bottom|cent(?:er|re)|middle|upper|lower)"
-    return re.sub(r"(?i)\b%s (and|or) (?:the )?%s ([a-z]+?)(s?)\b" % (side, side),
-                  lambda m: "%s %s %s %s %s" % (m[1], m[4], m[2], m[3], m[4]), text)
+    """*text* in plain signs and single spaces, and for each of its letters the place in *text* it came from."""
+    out = []
+    for i, sign in enumerate(str(text or "")):
+        for c in _PLAIN.get(sign, sign):
+            if not c.isspace():
+                out.append((c, i))
+            elif out and out[-1][0] != " ":
+                out.append((" ", i))
+    if out and out[-1][0] == " ":
+        out.pop()
+    flat, done, last = "".join(c for c, _i in out), [], 0
+    for m in _SIDES.finditer(flat):                         # "the left and right ramps": two shots, each with its own words
+        done += out[last:m.start()]
+        for k, group in enumerate((1, 4, 2, 3, 4)):
+            done += [(" ", done[-1][1])] * bool(k) + out[m.start(group):m.end(group)]
+        last = m.end()
+    done += out[last:]
+    return "".join(c for c, _i in done), [i for _c, i in done]
+
+
+def _spot(x):
+    """``(from, to, part)`` of a number, a shot or a token; a tuple is one already."""
+    return x if isinstance(x, tuple) else (x.at, x.end, x.part)
 
 
 class Sentence:
     """The sentence, read: its tokens, numbers, shots and what it asks for."""
 
     def __init__(self, text, shots):
-        self.text = _tidy(text)
+        self.typed_text = str(text or "")
+        self.text, self._from = _tidy(text)
         self.shots = shots
         self.tokens = []
         self.quotes = [(m.start(), m.end(), m[1].strip()) for m in re.finditer(r'"([^"]+)"', self.text)]
@@ -479,6 +499,27 @@ class Sentence:
     def has(self, concept):
         return concept in self.asks
 
+    def spots(self, *concepts):
+        """Where the sentence asks for any of *concepts*."""
+        return [x for c in concepts for x in self.asks.get(c, ())]
+
+    def typed(self, spans):
+        """*spans* (or numbers, shots, tokens) as ``[from, to]`` in the text as it was typed: whole words, in order,
+        those side by side as one."""
+        at, text = set(), self.typed_text
+        for x in spans:
+            a, b = _spot(x)[:2]
+            at.update(i for i, c in zip(self._from[a:b], self.text[a:b]) if c != " ")
+        out = []
+        for i in sorted(at):
+            if out and not text[out[-1][1]:i].strip(" -"):
+                out[-1][1] = i + 1
+            elif not out or i >= out[-1][1]:
+                out.append([i, i + 1])
+            while out[-1][1] < len(text) and text[out[-1][1]].isalnum():
+                out[-1][1] += 1
+        return out
+
     def part_text(self, part):
         ts = [t for t in self.tokens if t.part == part]
         words = self.text[ts[0].at:ts[-1].end] if ts else ""
@@ -501,10 +542,17 @@ class Result:
 
     def __init__(self, plan):
         self.plan, self.missing, self.notes = plan, [], []
+        self.where = {}                                     # a missing part -> the places in the sentence it is about
+        self.lost = []                                      # :meth:`mark`: the words behind what is missing
 
-    def miss(self, text):
+    def miss(self, text, spans=()):
         if text not in self.missing:
             self.missing.append(text)
+        self.where.setdefault(text, []).extend(spans)
+
+    def mark(self, sentence):
+        """Put the words behind what is missing in ``lost``, as ``[from, to]`` in the text as it was typed."""
+        self.lost = sentence.typed([x for text in self.missing for x in self.where.get(text, ())])
 
 
 def _actions(plan, *kinds):
@@ -537,9 +585,9 @@ def check(sentence, plan, default_start, cannot=(), can=None, names=None):
                 t.used = True
             text = s.text[before[0].at if before else m.at:m.end].lower()
             miss("%sSay which %s: %s." % ('There is no "%s" on this game. ' % text if before else "", m.text.lower(),
-                                          listed(m.shots[:8])))
+                                          listed(m.shots[:8])), [(before[0].at if before else m.at, m.end)])
         if m.said and m.said != len(m.shots):
-            miss("This game has %d %s: %s." % (len(m.shots), m.text.lower(), listed(m.shots[:8], "and")))
+            miss("This game has %d %s: %s." % (len(m.shots), m.text.lower(), listed(m.shots[:8], "and")), [m])
     if not s.tokens:
         miss("Say what the mode should do.")
         return out
@@ -652,7 +700,7 @@ def _check_start(s, plan, default_start, out):
         hits = [n for n in s.said("hits") if n.part in _start_parts(s)]
         want = hits[0].value if hits else 1
         if len({x for m in said for x in m.shots}) > len(shots) and not set(start["shots"]) <= set(shots):
-            out.miss("Say one thing that starts the mode.")
+            out.miss("Say one thing that starts the mode.", said)
         start.update(shots=shots, hits=want)
         start["said"] = True
         return
@@ -687,11 +735,13 @@ def _check_clock(s, plan, out):
     gone = [n.value for n in s.said("gone")]
     multi = bool(_actions(plan, "multiball"))
     if len(plain) > 1:
-        out.miss("It has more than one length: %s seconds. Say one." % listed([number(v) for v in plain]))
+        out.miss("It has more than one length: %s seconds. Say one." % listed([number(v) for v in plain]),
+                 s.said("seconds"))
     if plain:
         plan["seconds"] = plain[0]
         if s.has("no_clock"):
-            out.miss("It asks for %s seconds and for no clock. Say one." % number(plain[0]))
+            out.miss("It asks for %s seconds and for no clock. Say one." % number(plain[0]),
+                     s.said("seconds") + s.spots("no_clock"))
     elif s.has("no_clock"):
         plan["seconds"] = 0
         out.notes.append("It has no clock: it runs until %s." % (
@@ -706,11 +756,12 @@ def _check_clock(s, plan, out):
         out.notes.append("You did not say how long it lasts, so it lasts %d seconds." % plan["seconds"])
     secs = plan["seconds"]
     if secs != int(secs) or not 0 <= secs <= SECONDS_MAX or plain and secs < 1:
-        out.miss("A mode lasts 1 to %d seconds." % SECONDS_MAX)
+        out.miss("A mode lasts 1 to %d seconds." % SECONDS_MAX, s.said("seconds"))
         plan["seconds"] = secs = SECONDS
     needs = [a for _r, a in _actions(plan, "add")] or [a for _r, a in _actions(plan, "score") if a.get("how") == "falling"]
     if not secs and (lefts or gone or needs):
-        out.miss("It has no clock, so nothing can count down or happen near its end. Say how long it lasts.")
+        out.miss("It has no clock, so nothing can count down or happen near its end. Say how long it lasts.",
+                 s.said("left", "gone", "add") + s.spots("falling", "no_clock"))
     marks = {r["when"].get(k) for r in plan["rules"] for k in ("after", "before", "seconds") if r["when"].get(k)}
     ok = set(lefts) | {secs - g for g in gone}
     for g in gone:
@@ -721,11 +772,13 @@ def _check_clock(s, plan, out):
                         r["when"][k] = secs - g
             marks = (marks - {g}) | {secs - g}
     for v in sorted(ok - marks):
-        out.miss("It could not work out what happens with %s seconds left." % number(v))
+        out.miss("It could not work out what happens with %s seconds left." % number(v),
+                 [n for n in s.said("left", "gone") if v in (n.value, secs - n.value)])
     if marks - ok:
-        out.miss("It could not work out when each thing should happen.")
+        out.miss("It could not work out when each thing should happen.", s.said("left", "gone"))
     if secs and any(not 0 < v < secs for v in marks):
-        out.miss("The mode lasts %d seconds, so nothing can wait for %s seconds left." % (secs, number(max(marks))))
+        out.miss("The mode lasts %d seconds, so nothing can wait for %s seconds left." % (secs, number(max(marks))),
+                 s.said("left", "gone"))
 
 
 def _check_points(s, plan, out):
@@ -734,11 +787,11 @@ def _check_points(s, plan, out):
     acts = _actions(plan, "score")
     used = {v for _r, a in acts for v in (a["points"], a.get("to"), a.get("step")) if v}
     for v in sorted(said - used):
-        out.miss("It could not work out what scores %s." % number(v))
+        out.miss("It could not work out what scores %s." % number(v), [n for n in s.said("points") if n.value == v])
     for v in sorted(used - said):
         if not any(v == p * t for p in said for t in times):
             if said or not re.search(r"\b(?:scores?|worth|pays?|points|jackpots?|values?|hurry)\b", s.low):
-                out.miss("It could not work out how much each shot scores.")
+                out.miss("It could not work out how much each shot scores.", s.said("points"))
             else:
                 out.miss("Say how many points it is worth.")
             break
@@ -747,13 +800,13 @@ def _check_points(s, plan, out):
             continue
         what = {2: "double", 3: "triple"}.get(t, "pay %s times as much" % t)
         if said:
-            out.miss("It could not work out what should %s." % what)
+            out.miss("It could not work out what should %s." % what, [n for n in s.said("times") if n.value == t])
         else:
-            out.miss("Say how many points there are to %s." % what)
+            out.miss("Say how many points there are to %s." % what, [n for n in s.said("times") if n.value == t])
     if not said and not used and re.search(r"\b(?:scores?|worth|pays?|points|jackpots?|hurry)\b", s.low):
         out.miss("Say how many points it is worth.")
     if used and max(used) > POINTS_MAX or any(v != int(v) for v in used):
-        out.miss("Points are whole numbers up to %s." % number(POINTS_MAX))
+        out.miss("Points are whole numbers up to %s." % number(POINTS_MAX), s.said("points"))
     # each value on its own shot: "1 million on the left ramp and 3 million on the right"
     for part in {n.part for n in s.said("points")}:
         values = [n.value for n in s.said("points") if n.part == part]
@@ -764,7 +817,7 @@ def _check_points(s, plan, out):
             if not any(_covers(r["when"], m) and {a["points"], a.get("to"), a.get("step")} & (
                     set(values) | {v * t for v in values for t in times}) for r, a in acts):
                 out.miss("It could not work out what the %s scores." % m.text.lower() if m.kind != "any"
-                         else "It could not work out what every shot scores.")
+                         else "It could not work out what every shot scores.", [m])
 
 
 def _check_counts(s, plan, out):
@@ -777,29 +830,31 @@ def _check_counts(s, plan, out):
         if r["when"]["on"] == "order":
             have |= {r["when"]["shots"].count(x) for x in r["when"]["shots"]}
     for v in sorted(counts - have):
-        out.miss("It could not work out what happens after %s hits." % number(v))
+        out.miss("It could not work out what happens after %s hits." % number(v),
+                 [n for n in s.said("hits", "nth") if n.value == v])
     for v in sorted((used - counts - nths) | ({start} - counts - {1})):
-        out.miss("It could not work out how many hits it takes.")
+        out.miss("It could not work out how many hits it takes.", s.said("hits", "nth"))
     balls = {n.value for n in s.said("balls") if n.value > 1}
     asked = {a["balls"] for _r, a in _actions(plan, "multiball")}
     if balls and asked != balls:
-        out.miss("It could not work out how many balls the multiball has.")
+        out.miss("It could not work out how many balls the multiball has.", s.said("balls"))
     elif asked - balls - {2}:
         for _r, a in _actions(plan, "multiball"):
             a["balls"] = 2
     if any(not 2 <= b <= 6 for b in balls):
-        out.miss("A multiball has 2 to 6 balls.")
+        out.miss("A multiball has 2 to 6 balls.", s.said("balls"))
     for role, kind, key, words in (("add", "add", "seconds", "adds %s seconds"), ("save", "save", "seconds", "saves the ball for %s seconds")):
         want, got = {n.value for n in s.said(role)}, {a[key] for _r, a in _actions(plan, kind)}
         for v in sorted(want - got):
-            out.miss("It could not work out what %s." % (words % number(v)))
+            out.miss("It could not work out what %s." % (words % number(v)),
+                     [n for n in s.said(role) if n.value == v])
         for v in sorted(got - want):
             if kind == "save" and not want:                 # "a ball saver", no length said
                 for _r, a in _actions(plan, "save"):
                     a["seconds"] = 10
                 out.notes.append("You did not say how long the ball saver lasts, so it lasts 10 seconds.")
             else:
-                out.miss("Say how many seconds are added.")
+                out.miss("Say how many seconds are added.", s.spots("add"))
 
 
 def _check_shots(s, plan, uses, out):
@@ -817,14 +872,14 @@ def _check_shots(s, plan, uses, out):
                 w["shots"] = s.shots.aimed()
                 out.notes.append("Every shot means these %d: %s." % (len(w["shots"]), listed(w["shots"], "and")))
             elif not set(w["shots"]) <= allowed:
-                out.miss("It could not work out which shots have to be made.")
+                out.miss("It could not work out which shots have to be made.", named)
         elif w.get("shots") and not set(w["shots"]) <= allowed:
-            out.miss("It could not work out which shots count.")
+            out.miss("It could not work out which shots count.", named)
     for m in named:
         if not set(m.shots) & used and not m.weak or m.kind == "group" and not m.weak and not set(m.shots) <= used:
-            out.miss("It could not work out what the %s should do." % m.text.lower())
+            out.miss("It could not work out what the %s should do." % m.text.lower(), [m])
     if anys and not any(r["when"]["on"] in ("any", "all") for r in plan["rules"]):
-        out.miss("It could not work out what every shot should do.")
+        out.miss("It could not work out what every shot should do.", anys)
     if anys and re.search(r"\bothers?\b", s.low):
         for t in s.tokens:
             t.used = t.used or t.word in ("other", "others")
@@ -834,21 +889,21 @@ def _check_shots(s, plan, uses, out):
     orders = [r["when"] for r in plan["rules"] if r["when"]["on"] == "order"]
     ordered = pairs or re.search(r"\bin (?:that |this )?order\b", s.low)
     if ordered and not orders:
-        out.miss("It could not work out the order the shots go in.")
+        out.miss("It could not work out the order the shots go in.", named)
     for w in orders:
         want = [m.shots[0] for m in named if m.kind == "one" and not (plan["start"].get("said") and m.part in _start_parts(s))]
         if not ordered:
-            out.miss("It could not work out whether the shots go in an order.")
+            out.miss("It could not work out whether the shots go in an order.", named)
         elif [x for x in w["shots"] if x not in (plan["start"].get("shots") or ())] == want:
             w["shots"] = want                               # it put the shot that starts the mode first
         elif w["shots"] != want:
-            out.miss("It could not work out the order the shots go in.")
+            out.miss("It could not work out the order the shots go in.", named)
     alls = any(r["when"]["on"] == "all" for r in plan["rules"])
     if alls and not re.search(r"\b(?:all|every|each|both|once|complete\w*|collect\w*|clear\w*)\b", s.low):
-        out.miss("It could not work out whether every shot has to be made.")
+        out.miss("It could not work out whether every shot has to be made.", named)
     each = [m for m in s.mentions if m.kind in ("group", "any")] or len(named) > 1
     if each and not alls and _GOAL.search(s.low):
-        out.miss("It could not work out which shots have to be made.")
+        out.miss("It could not work out which shots have to be made.", [m for m in s.mentions if m.kind in ("group", "any")])
 
 
 #: what a concept needs in the plan: (the actions that do it, what to say when it is not there)
@@ -870,7 +925,8 @@ def _check_asks(s, plan, out, can):
         if s.has(concept) and not have:
             if concept == "say" and re.search(r"\bshows?\b", s.low) and not s.quotes:
                 continue                                    # "the ramp shows ..." is left to the words check
-            out.miss(text if can is None or kind in can else "A mode on this game can't %s." % _CAN[kind])
+            out.miss(text if can is None or kind in can else "A mode on this game can't %s." % _CAN[kind],
+                     s.spots(concept) + (s.quotes if concept == "say" else []))
         elif have and not s.has(concept):
             for r in plan["rules"]:
                 r["do"] = [a for a in r["do"] if a["do"] != kind]
@@ -879,28 +935,28 @@ def _check_asks(s, plan, out, can):
             events = [m for m in s.mentions if m.part == part and m.kind != "which"]
             if have and events and part not in _start_parts(s) and concept != "multiball" and not any(
                     _covers(r["when"], m) for r, _x in have for m in events):
-                out.miss(text)
+                out.miss(text, [(_a, _b)])
     falling = any(a.get("how") == "falling" for _r, a in _actions(plan, "score"))
     growing = any(a.get("how") == "growing" for _r, a in _actions(plan, "score"))
     if s.has("falling") != falling:
         if not (falling is False and s.low.count("countdown") and not _actions(plan, "score")):
-            out.miss("It could not work out what counts down.")
+            out.miss("It could not work out what counts down.", s.spots("falling"))
     if s.has("growing") != growing:
-        out.miss("It could not work out what grows.")
+        out.miss("It could not work out what grows.", s.spots("growing"))
     if s.has("add") and s.said("add") and not _actions(plan, "add"):
-        out.miss("It could not work out what adds time.")
+        out.miss("It could not work out what adds time.", s.said("add"))
     ends = [r["when"]["on"] for r in plan["rules"]]
     if s.has("at_end") and "end" not in ends:
-        out.miss("It could not work out what happens at the end.")
+        out.miss("It could not work out what happens at the end.", s.spots("at_end"))
     if "end" in ends and not s.has("at_end"):
-        out.miss("It could not work out what happens at the end.")
+        out.miss("It could not work out what happens at the end.", s.spots("at_end"))
     if s.has("at_start") and "start" not in ends:
-        out.miss("It could not work out what happens at the start.")
+        out.miss("It could not work out what happens at the start.", s.spots("at_start"))
     if s.has("finish") and not _actions(plan, "end") and not s.has("at_end"):
-        out.miss("It could not work out what ends the mode.")
+        out.miss("It could not work out what ends the mode.", s.spots("finish"))
     for r, a in _actions(plan, *_CAN):
         if can is not None and a["do"] not in can:
-            out.miss("A mode on this game can't %s." % _CAN[a["do"]])
+            out.miss("A mode on this game can't %s." % _CAN[a["do"]], s.spots(a["do"]))
 
 
 def _check_conditions(s, out):
@@ -913,7 +969,16 @@ def _check_conditions(s, out):
         about += [x for spans in s.asks.values() for x in spans if a <= x[0] < b]
         about += re.findall(r"\b(?:it|that|one|shot) (?:is|gets|was) (?:hit|made)\b|\bdrains?\b|\b(?:mode|it) (?:starts|begins)\b", m[3])
         if m[1] or not about:
-            out.miss('It does not know how to do this: "%s".' % s.text[m.start():b].strip())
+            out.miss('It does not know how to do this: "%s".' % s.text[m.start():b].strip(), [(m.start(), b)])
+
+
+def _shown(s, text):
+    """The words of the sentence that are the words *text* on the screen."""
+    words, ts, out = re.findall(r"[a-z0-9']+", text.lower()), s.tokens, []
+    for i in range(len(ts) - len(words) + 1):
+        if words and [t.word for t in ts[i:i + len(words)]] == words:
+            out += ts[i:i + len(words)]
+    return out
 
 
 def _check_words(s, plan, cannot, out):
@@ -930,21 +995,16 @@ def _check_words(s, plan, cannot, out):
             s._use(a, b)
     texts = [a["text"] for _r, a in _actions(plan, "say")]
     for r, a in _actions(plan, "say"):
-        want = " ".join(re.findall(r"[a-z0-9']+", a["text"].lower()))
-        flat = [(t.word, t) for t in s.tokens]
-        words, found = want.split(), False
-        for i in range(len(flat) - len(words) + 1):
-            if words and [w for w, _t in flat[i:i + len(words)]] == words:
-                found = True
-                for _w, t in flat[i:i + len(words)]:
-                    t.used = True
+        found = _shown(s, a["text"])
+        for t in found:
+            t.used = True
         if not found:
-            out.miss("It could not work out what words to show.")
+            out.miss("It could not work out what words to show.", s.spots("say"))
         elif len(a["text"]) > TEXT_MAX:
-            out.miss("Words on the screen are up to %d letters." % TEXT_MAX)
+            out.miss("Words on the screen are up to %d letters." % TEXT_MAX, found)
     for a, b, text in s.quotes:
         if text.lower() not in [t.lower() for t in texts] and text != s.name:
-            out.miss('It could not work out what "%s" is for.' % text)
+            out.miss('It could not work out what "%s" is for.' % text, [(a, b)])
         s._use(a, b)
     color = [t for t in s.tokens if not t.used and t.word in COLORS]
     if color and re.search(r"\b(?:lit|light\w*|flash\w*|blink\w*|glow\w*)\b", s.low) and len({t.word for t in color}) == 1:
@@ -967,17 +1027,18 @@ def _check_words(s, plan, cannot, out):
     _check_conditions(s, out)
     for n in s.said("every"):
         if n.part not in parts:
-            out.miss("It can't do something every %s seconds." % number(n.value))
+            out.miss("It can't do something every %s seconds." % number(n.value), [n])
     for n in s.said(""):
         if n.part not in parts:
-            out.miss("It does not know what the %s is for." % number(n.value))
+            out.miss("It does not know what the %s is for." % number(n.value), [n])
     for part in parts:
         words = [t for t in bad if t.part == part]
         said = next((c for c in cannot if any(re.search(r"\b%s\b" % re.escape(t.word), c.lower()) for t in words)
                      and c.lower() in s.low), "")
         phrase = said or s.part_text(part)
         if any(t.word in _NOT for t in words) and len(words) == 1:
-            out.miss('It can\'t do "%s": leave the part with "%s" out.' % (phrase, words[0].word))
+            out.miss('It can\'t do "%s": leave the part with "%s" out.' % (phrase, words[0].word),
+                     [t for t in s.tokens if t.part == part])
         else:
             runs = []                                       # the words it does not know, those side by side together
             for t in words:
@@ -985,8 +1046,120 @@ def _check_words(s, plan, cannot, out):
                     runs[-1][1] = t.end
                 else:
                     runs.append([t.at, t.end])
+            spans = [tuple(r) for r in runs]
             runs = [s.text[a:b] for a, b in runs]
             if phrase in runs:
-                out.miss('It does not know how to do this: "%s".' % phrase)
+                out.miss('It does not know how to do this: "%s".' % phrase, spans)
             else:
-                out.miss('It does not know what to do with %s in "%s".' % (listed(['"%s"' % r for r in runs], "and"), phrase))
+                out.miss('It does not know what to do with %s in "%s".' % (listed(['"%s"' % r for r in runs], "and"), phrase), spans)
+
+
+# ---- which words asked for what ------------------------------------------------------------------------------------
+#: small words that belong to the shot or the number behind them: "worth 5 million", "the left ramp"
+_LEAD = set("worth score scores scoring pay pays paying for give gives award awards add adds a an the every each all any "
+            "both by".split())
+
+
+def joined(lists):
+    """Lists of ``[from, to]`` as one, in order, each once."""
+    return [list(x) for x in sorted({tuple(x) for spans in lists for x in spans or ()})]
+
+
+def trace(s, plan):
+    """Put behind each part of *plan*, one that does what the sentence *s* says, the words that asked for it: ``words``
+    on the start, on every rule and on every action, and ``{"clock", "color"}`` on the plan itself. They are
+    ``[from, to]`` places in the text as it was typed; [] = nobody said it, it was filled in."""
+    starts, secs = _start_parts(s), plan["seconds"]
+
+    def words(spans):
+        out = []
+        for a, b, _p in map(_spot, spans):
+            for t in reversed([t for t in s.tokens if t.end <= a]):
+                if t.word not in _LEAD or s.text[t.end:a].strip(" -"):
+                    break
+                a = t.at
+            out.append((a, b))
+        return s.typed(out)
+
+    def said(values, *roles):
+        return [_spot(n) for n in s.said(*roles) if n.value in values]
+
+    def near(found, parts):
+        return [x for x in found if _spot(x)[2] in parts] or list(found)
+
+    def clock_at(v):
+        return said({v, secs - v}, "left", "gone") if v else []
+
+    def shots(w, parts):
+        """The mentions of the shots of *w*; of two of the same shot, the one beside the rule's own numbers."""
+        want = set(w["shots"]) if w.get("shots") else set()
+        ms = [m for m in s.mentions if m.kind != "which" and _covers(w, m)]
+        exact = [m for m in ms if set(m.shots) == want]
+        inside = [m for m in ms if set(m.shots) <= want]
+        if exact:
+            ms = exact
+        elif want and {x for m in inside for x in m.shots} == want:
+            ms = inside
+        if w["on"] == "order":
+            return [m for m in ms if m.part not in starts] or ms
+        by = {}
+        for m in ms:
+            by.setdefault(tuple(m.shots), []).append(m)
+        return [max(same, key=lambda m: (m.part in parts, m.part not in starts)) for same in by.values()]
+
+    start = plan["start"]
+    start["words"] = []
+    if start.get("said"):
+        ms = [m for m in s.mentions if m.kind in ("one", "group") and set(m.shots) & set(start["shots"])]
+        hits = said({start["hits"]}, "hits") if start["hits"] > 1 else []
+        ms = near(near(ms, {p for _a, _b, p in hits}), starts)[:1]
+        parts = {m.part for m in ms}
+        verbs = [(m.start(), m.end(), s._part(m.start())) for m in _START.finditer(s.low) if s._part(m.start()) in parts & starts]
+        start["words"] = words(ms + near(hits, parts)[:1] + verbs)
+    color = [t for t in s.tokens if COLORS.get(t.word) == plan.get("color") and not s._quoted(t.at)]
+    plan["words"] = {"clock": words(said({secs}, "seconds") or s.spots("no_clock") if secs else s.spots("no_clock")),
+                     "color": words(color + near(s.spots("lamp"), {t.part for t in color})) if color else []}
+    for r in plan["rules"]:
+        w = r["when"]
+        own = {a.get(k) for a in r["do"] for k in ("points", "to", "step", "seconds", "balls")} | {w.get("nth")}
+        beside = {n.part for n in s.numbers if n.value in own}
+        if w["on"] == "start":
+            mine = s.spots("at_start")
+        elif w["on"] == "end":
+            mine = s.spots("at_end")
+        elif w["on"] == "left":
+            mine = clock_at(w["seconds"])
+        else:
+            mine = shots(w, beside)
+        parts = {_spot(x)[2] for x in mine}
+        for v in (w.get("after"), w.get("before")):
+            mine = mine + clock_at(v)
+        if w.get("nth"):
+            mine = mine + near(said({w["nth"]}, "nth", "hits"), parts)[:1]
+        r["words"] = words(mine) or (start["words"] if w["on"] == "start" else [])
+        parts |= {_spot(x)[2] for x in mine}
+        for a in r["do"]:
+            kind, got = a["do"], []
+            if kind == "score":
+                values = {a["points"], a.get("to"), a.get("step")} - {None, 0}
+                got = near(said(values, "points"), parts)
+                if not got:                                 # "double in the last 10 seconds"
+                    for t in s.said("times"):
+                        got += [_spot(n) for n in s.said("points") if n.value * t.value in values] + [_spot(t)]
+                if a.get("how"):
+                    got += near(s.spots(a["how"]), parts)
+            elif kind == "add":
+                got = near(said({a["seconds"]}, "add"), parts)
+            elif kind == "say":
+                says = near(s.spots("say"), parts)
+                got = says + near(_shown(s, a["text"]), {p for _a, _b, p in says})
+            elif kind == "save":
+                got = near(s.spots("save"), parts) + said({a["seconds"]}, "save")
+            elif kind == "multiball":
+                got = near(s.spots("multiball"), parts) + said({a["balls"]}, "balls")
+            elif kind == "end":
+                got = near(s.spots("finish"), parts)
+            else:
+                got = near(s.spots(kind), parts)
+            a["words"] = words(got)
+        r["words"] = r["words"] or joined(a["words"] for a in r["do"])

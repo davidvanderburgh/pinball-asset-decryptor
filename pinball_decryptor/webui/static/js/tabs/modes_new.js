@@ -12,6 +12,7 @@
 // new_code_mode / blocks_example); this only asks.
 
 import { html, useEffect, useRef, useState, Modal, Button, Field, Chip, Note, Icon, Progress, Seg, tip, cx, call, mediaUrl } from "../core/ui.js";
+import { Arrive, Said } from "./modes_arrive.js";   // PAD-2658
 
 // The three ways, in the order they are offered. level: how much it asks of a person (1-3).
 export const KINDS = [
@@ -157,15 +158,20 @@ function BlocksExamples({ s, onExample }) {
 
 // PAD-2607: say what the mode should do, and the app writes it (modes.words_start): in blocks, or in the form on a game
 // whose modes are only that (w.form, PAD-2630). It makes a mode only
-// when it could do all of the sentence; otherwise it says what is missing and the sentence stays for changing.
+// when it could do all of the sentence; otherwise it says what is missing, with those words marked, and the sentence stays
+// for changing. PAD-2658: a mode it made puts itself together under the sentence (w.built; none for a form).
 export function WordsBox({ w, name }) {
   const [text, setText] = useState("");
   if (!w || !w.offered) return null;
   const busy = w.state === "work";
   const go = () => { if (text.trim() && !busy) call("modes.words_start", text, name.trim()); };
   return html`<div class="stack nmw-words">
-    <label class="nmw-sub" for="nmw-words">Or say what it should do</label>
-    ${w.blocked ? html`<${Note} kind="warn">${w.blocked}<//>` : html`
+    ${w.state === "made" && w.text ? null : html`<label class="nmw-sub" for="nmw-words">Or say what it should do</label>`}
+    ${w.state === "made" && w.text ? html`
+      ${w.built ? html`<${Arrive} key=${w.name} text=${w.text} built=${w.built} />` : html`<${Said} text=${w.text} />`}
+      <div class="nmw-made"><${Note} kind="ok">
+          <div>${w.name} is made.</div>${w.notes.map((m) => html`<div>${m}</div>`)}<//></div>`
+    : w.blocked ? html`<${Note} kind="warn">${w.blocked}<//>` : html`
       <textarea id="nmw-words" class="nmw-brief" rows="2" value=${text} disabled=${busy}
         placeholder=${w.example}
         onInput=${(e) => setText(e.currentTarget.value)}
@@ -181,22 +187,20 @@ export function WordsBox({ w, name }) {
       ${busy && w.pct ? html`<${Progress} pct=${w.pct} />` : null}
       ${busy && w.lines ? html`<pre class="nmw-lines">${w.lines}</pre>` : null}
       ${w.state === "missing" ? html`<div class="nmw-missing"><${Note} kind="warn">
-          <div>No mode was made.</div>${w.missing.map((m) => html`<div>${m}</div>`)}<//></div>` : null}
-      ${w.state === "made" ? html`<div class="nmw-made"><${Note} kind="ok">
-          <div>${w.name} is made.</div>${w.notes.map((m) => html`<div>${m}</div>`)}<//></div>` : null}`}
+          <div>No mode was made.</div>${(w.lost || []).length ? html`<${Said} text=${w.text} lost=${w.lost} />` : null}${w.missing.map((m) => html`<div>${m}</div>`)}<//></div>` : null}`}
   </div>`;
 }
 
 function BlocksStep({ s, name, setName, onExample }) {
   return html`<div class="nmw-step">
-    <${NameField} id="nmw-blocks-name" name=${name} setName=${setName} />
+    ${(s.words || {}).state === "made" ? null : html`<${NameField} id="nmw-blocks-name" name=${name} setName=${setName} />`}
     <${WordsBox} w=${s.words} name=${name} />
     ${(s.words || {}).state === "made" ? null : html`<div class="nmw-how">
       <div class="nmw-how-row"><span class="nmw-num">1</span><span>It starts as a small working mode on this card's shots: a shot starts it, every shot scores.</span></div>
       <div class="nmw-how-row"><span class="nmw-num">2</span><span>Drag blocks from the left into its rules: when something happens, do this.</span></div>
       <div class="nmw-how-row"><span class="nmw-num">3</span><span>Try it builds it in and plays it in the emulator.</span></div>
     </div>`}
-    <${BlocksExamples} s=${s} onExample=${onExample} />
+    ${(s.words || {}).state === "made" ? null : html`<${BlocksExamples} s=${s} onExample=${onExample} />`}
   </div>`;
 }
 

@@ -12,7 +12,8 @@ from ..plugins.stern import mode_from_words as MW
 from ..plugins.stern import mode_project as MP
 from .rpc import rpc
 
-_ASK = {"state": "ask", "said": "", "pct": 0, "lines": "", "missing": [], "notes": [], "name": ""}
+_ASK = {"state": "ask", "said": "", "pct": 0, "lines": "", "missing": [], "notes": [], "name": "",
+        "text": "", "lost": [], "built": None}
 
 
 class _Stern:
@@ -41,12 +42,17 @@ class _Stern:
     def writer(self):
         """``write(text, on_text, cancel)``, for the worker's thread."""
         p, taken = self._title(), MP.start_shots_taken(self.tab.project())
-        return lambda text, on_text, cancel: MW.write(text, p, taken, on_text, cancel)
+        return lambda text, on_text, cancel, trace: MW.write(text, p, taken, on_text, cancel, trace=trace)
 
     def save(self, name, made):
         """The mode made and opened -> its name, or ""."""
         slug = self.tab._make_blocks_mode(name or made["name"], program=made)
-        return (BM.load(self.tab.project(), slug) or made)["name"] if slug else ""
+        self.program = BM.load(self.tab.project(), slug) if slug else None
+        return (self.program or made)["name"] if slug else ""
+
+    def built(self, made):
+        """``(the program made, the program as saved, what its blocks can pick from)``."""
+        return made, self.program, self.tab._blocks_choices()
 
 
 class _Maker:
@@ -66,7 +72,7 @@ class _Maker:
         return self.store, self.label
 
     def writer(self):
-        return self.card.write
+        return lambda text, on_text, cancel, trace: self.card.write(text, on_text, cancel, trace=trace)
 
     def save(self, name, made):
         tab, ns = self.tab, self.ns
@@ -77,10 +83,16 @@ class _Maker:
             tab.jjp_build_code()
         return self.card.mod.read_mode(self.label, fn).get("name") or name or made["name"]
 
+    def built(self, made):
+        blocks = (self.tab.get(self.ns) or {}).get("blocks") or {}
+        return made["program"], blocks.get("program"), blocks.get("choices") or {}
+
 
 class ModeWriterMixin:
     """State: the ``words`` key. ``state`` is ask, work, made or missing. ``offered``: the box is there; ``blocked``:
-    why this PC cannot do it; ``size``: what there is to download first."""
+    why this PC cannot do it; ``size``: what there is to download first. Of the sentence worked on (PAD-2658): ``text``; ``lost``, the words behind what is
+    missing, as [from, to]; ``built``, the made mode's ``program``, ``choices`` and ``steps`` (which words each block came
+    from), None on a game whose modes are only a form."""
 
     _mw_job = None              # {"stop", "place"} while a sentence is worked on
 
@@ -114,7 +126,7 @@ class ModeWriterMixin:
         job, self._mw_job = self._mw_job, None
         if job:
             job["stop"].set()
-            self._mw_set(state="ask", said="", lines="", pct=0)
+            self._mw_set(state="ask", said="", lines="", pct=0, text="", lost=[], built=None)
         return bool(job)
 
     @rpc
@@ -127,11 +139,12 @@ class ModeWriterMixin:
         host = self._mw_host()
         why = host.refusal()
         if why:
-            self._mw_set(state="missing", missing=[why])
+            self._mw_set(state="missing", missing=[why], text="", lost=[], built=None)
             return False
         job = self._mw_job = {"stop": threading.Event(), "place": host.place()}
         write = host.writer()
-        self._mw_set(state="work", said="Getting ready…", pct=0, lines="", missing=[], notes=[], name="")
+        self._mw_set(state="work", said="Getting ready…", pct=0, lines="", missing=[], notes=[], name="",
+                     text=text, lost=[], built=None)
         self._say("writing a mode from: %s" % text)
 
         def post(**kw):
@@ -147,21 +160,21 @@ class ModeWriterMixin:
             post(said="Writing the rules…", lines=lines)
 
         def work():
-            made, missing, notes = None, [], []
+            made, missing, notes, trace = None, [], [], {}
             try:
                 mode_writer.ensure(fetched, job["stop"].is_set)
                 post(said="Reading your sentence…", pct=0)
-                made, missing, notes = write(text, written, job["stop"].is_set)
+                made, missing, notes = write(text, written, job["stop"].is_set, trace)
             except mode_writer.Cancelled:
                 return
             except Exception as e:                              # noqa: BLE001 - said in the window
                 missing = [str(e) or type(e).__name__]
-            self.ctx.loop.post(lambda: self._mw_end(job, str(name or "").strip(), made, missing, notes))
+            self.ctx.loop.post(lambda: self._mw_end(job, str(name or "").strip(), made, missing, notes, trace))
         job["thread"] = threading.Thread(target=work, daemon=True, name="pad-write-mode")
         job["thread"].start()
         return True
 
-    def _mw_end(self, job, name, made, missing, notes):
+    def _mw_end(self, job, name, made, missing, notes, trace):
         if self._mw_job is not job:
             return
         self._mw_job = None
@@ -174,8 +187,19 @@ class ModeWriterMixin:
             except (OSError, ValueError) as e:                  # the game's own check of a mode, or the drive
                 missing = [str(e)]
         if saved:
-            self._mw_set(state="made", said="", notes=list(notes), name=saved, size="")
+            self._mw_set(state="made", said="", notes=list(notes), name=saved, size="",
+                         built=self._mw_built(host, made, trace))
         else:
-            self._mw_set(state="missing", said="", size="",
+            self._mw_set(state="missing", said="", size="", lost=trace.get("lost") or [],
                          missing=list(missing) or ["The mode could not be saved."])
             self._say("no mode was made: %s" % " ".join(missing))
+
+    @staticmethod
+    def _mw_built(host, made, trace):
+        """What the window needs to show the mode being put together: the mode as it is saved. ``steps`` is empty when
+        that is not, block for block, the one the words were tied to; it is then shown finished."""
+        program, saved, choices = host.built(made)
+        if program is None or not saved:
+            return None
+        same = saved.get("scripts") == program["scripts"]
+        return {"program": saved, "choices": choices, "steps": trace.get("steps") or [] if same else []}

@@ -143,10 +143,10 @@ def _answer(monkeypatch, lines, gate=None):
     monkeypatch.setattr(mode_writer, "ensure", lambda *_a: "")
     real = MW.Card.write
 
-    def write(self, text, on_text=None, cancel=None, run=None):
+    def write(self, text, on_text=None, cancel=None, run=None, trace=None):
         if gate:
             gate.wait(20)
-        return real(self, text, on_text, cancel, lambda *_a: lines)
+        return real(self, text, on_text, cancel, lambda *_a: lines, trace)
     monkeypatch.setattr(MW.Card, "write", write)
 
 

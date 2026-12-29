@@ -2136,7 +2136,10 @@ HELP_CONTENT = {
             "- **Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each "
             "game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three "
             "initials the same way. On No, nothing is sent. To stop it asking, set **SCORE FEED INITIALS** to No in "
-            "the operator menu's feature adjustments.\n\n"
+            "the operator menu's feature adjustments.\n"
+            "- **Sounds:** the game's own high score music and clicks play while it asks, and a voice says **Enter your "
+            "initials** to each player. Under the tick, pick a file of your own for each sound, or **No sound**. The "
+            "game's own high score page keeps its sounds.\n\n"
             "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
             "but KISS, which uses that port for its topper, and Transformers The Pin.",
         ]),

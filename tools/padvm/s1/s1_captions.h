@@ -42,7 +42,11 @@ static int cap_find(uint64_t off)
 /* on the game's sound thread, its lock held: only remember what starts */
 uint32_t pad_decode_pdi(uint64_t off, uint8_t *dev, uint64_t *out)
 {
-    int k = cap_find(off);
+    int k;
+#if S1_FEED_INITIALS && S1_INI_SWAPS
+    off = ini_swap(off);                                 /* PAD-2695: the initials page's own sounds */
+#endif
+    k = cap_find(off);
     if (k >= 0 || dev == cap_chan) { cap_ask = k; cap_chan = dev; cap_seq = cap_seq + 1; }
     return g_decode_pdi(off, dev, out);
 }

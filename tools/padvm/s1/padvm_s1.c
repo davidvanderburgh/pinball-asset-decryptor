@@ -409,6 +409,12 @@ extern int memcmp(const void *a, const void *b, unsigned n);
 
 #include "padrules_s1.h"          /* PAD-2162: custom modes */
 
+#if S1_FEED_INITIALS && S1_INI_SWAPS && !(defined S1_CAPTIONS && S1_CAPTIONS)
+/* PAD-2695: a sound script starting a recording, as s1_captions.h's when there are captions */
+extern uint32_t g_decode_pdi(uint64_t off, uint8_t *dev, uint64_t *out) __asm__("_Z36sys_flash_memory_decode_location_pdiyRhRy");
+uint32_t pad_decode_pdi(uint64_t off, uint8_t *dev, uint64_t *out) { return g_decode_pdi(ini_swap(off), dev, out); }
+#endif
+
 /* the DMD's 4 bit-planes of 128 x 32 (plane p: 512 bytes, a dot's bit 7 - x % 8 of byte x / 8 of its row), as the
  * display thread writes g_display_packed to /dev/dmd and tools/spike1_emu/s1dmd.py reads it back */
 __attribute__((unused)) static void own_pack4(const uint8_t *sh, uint8_t *dst)

@@ -1077,7 +1077,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
     try:
         return _write_image_inner(original_path, output_path, changed, gains,
                                   log, progress, cancel, phase, text_edits,
-                                  pictures, grow=grow)
+                                  pictures, grow=grow, assets_dir=assets_dir)
     except BaseException:
         try:
             os.remove(_lp(output_path))
@@ -1158,7 +1158,7 @@ def _write_text(disk, reader, game_dir, sidx_path, sidx_node, edits, log,
 
 def _write_image_inner(original_path, output_path, changed, gains, log,
                        progress, cancel, phase, text_edits=None,
-                       pictures=None, grow=None):
+                       pictures=None, grow=None, assets_dir=None):
     import numpy as np
     from .formats import spike1_linux_partitions
 
@@ -1324,7 +1324,10 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
         # ---- refresh the card's own validation manifest ---------------
         # (after the longer sounds go in, when there are any: they change
         # image.bin's size and digests again)
-        if (patched or n_images) and sidx_node is not None and not longer:
+        own = _page_sounds(assets_dir, disk, reader, game_dir, imap, master,
+                           longer, log)
+        if (patched or n_images) and sidx_node is not None \
+                and not longer and not own:
             _refresh_sidx(disk, reader, imap, game_dir, sidx_path,
                           sidx_node, log, progress, total, check)
         elif patched or n_images:
@@ -1337,8 +1340,12 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
             n_text = _write_text(disk, reader, game_dir, sidx_path,
                                  sidx_node, text_edits, log, check)
 
-    if longer:
-        grown = _grow_image_bin(output_path, parts, master, longer, log, check)
+    if longer or own:
+        grown = _grow_image_bin(output_path, parts, master, longer, log, check,
+                                own)
+        if not grown and own and longer:
+            grown = _grow_image_bin(output_path, parts, master, longer, log,
+                                    check)
         with open(_lp(output_path), "r+b") as disk:
             reader, game_dir, image_node, sidx_path, sidx_node = \
                 locate_assets(disk, parts)
@@ -1374,7 +1381,30 @@ def _new_ticks(ticks, frames, nf, div):
     return max(1, ticks + int(round((nf - frames) * div / 6.0)))
 
 
-def _grow_image_bin(output_path, parts, master, longer, log, check):
+def _page_sounds(assets_dir, disk, reader, game_dir, imap, master, longer,
+                 log):
+    """PAD-2695: the sounds of the score feed's initials page that are not the
+    game's own (:func:`.spike1_initials_sounds.wanted`), or None."""
+    from . import spike1_initials_sounds as IS, spike1_score_feed as F
+    from .spike1_room import MODES_ROOM, free_bytes
+    if not assets_dir or not F.wanted(assets_dir) \
+            or not F.initials_on(assets_dir):
+        return None
+    node = _find_game_elf_node(reader, game_dir)
+    if node is None:
+        return None
+    own = IS.wanted(assets_dir, reader.read_file_bytes(node),
+                    _CardWindow(disk, imap), master, log, bool(longer))
+    need = sum(len(b) for _k, b, _c in own or ()) \
+        + sum(len(p["pcm"]) + 16 for p in longer)
+    if own and need + MODES_ROOM > free_bytes(reader):
+        log("  ! the card has no room for the initials page's own sounds, so "
+            "the game's own play there", "warning")
+        return None
+    return own
+
+
+def _grow_image_bin(output_path, parts, master, longer, log, check, own=None):
     """PAD-2161: put the *longer* sounds into the card's ``image.bin`` at
     their own length.  Returns False (nothing changed) when the card can't
     take them, so the caller fits them instead.
@@ -1392,6 +1422,10 @@ def _grow_image_bin(output_path, parts, master, longer, log, check):
     The new file is assembled on the PC and copied over the card's
     (:func:`core.ext4_grow.grow_files`), which checks the partition has room
     for the growth first.
+
+    PAD-2695: *own* is the initials page's sounds
+    (:mod:`.spike1_initials_sounds`), which go behind the longer ones with no
+    record pointing at them. An earlier build's are taken off.
     """
     import shutil
     from ...core import ext4_grow
@@ -1402,6 +1436,11 @@ def _grow_image_bin(output_path, parts, master, longer, log, check):
         size = imap.size
         md, table, h2 = (master["md_start"], master["table_off"],
                          master["h2_off"])
+        cut, held = md, 0                   # the bodies stay up to here
+        if own:
+            from . import spike1_initials_sounds as IS
+            cut = IS.trailer(_CardWindow(disk, imap), master)[1]
+            held = md - cut
         rel = _image_rel(reader, node)
         tail = bytearray(imap.read(disk, md, size - md))
         if _points_into(tail, md, size):
@@ -1416,10 +1455,12 @@ def _grow_image_bin(output_path, parts, master, longer, log, check):
             n += 1
         bodies = bytearray()
         for p in longer:
-            p["new_off"] = md + len(bodies)
+            p["new_off"] = cut + len(bodies)
             bodies += struct.pack("<IHH", p["nf"], p["ch"], p["div"]) + p["pcm"]
             bodies += b"\0" * (-len(bodies) % 8)
-        delta = len(bodies)
+        if own:
+            bodies += IS.lay_out(own, cut + len(bodies), held - len(bodies))
+        delta = len(bodies) - held
         for p in longer:
             r = p["rec"]["off"] - md
             j = tail.find(struct.pack("<Q", p["body_off"]), r + 12,
@@ -1437,10 +1478,10 @@ def _grow_image_bin(output_path, parts, master, longer, log, check):
             host = os.path.join(tmp, "image.bin")
             with open(_lp(host), "wb") as out:
                 pos = 0
-                while pos < md:
+                while pos < cut:
                     if check():
                         raise Spike1Cancelled("cancelled")
-                    k = min(1 << 23, md - pos)
+                    k = min(1 << 23, cut - pos)
                     out.write(imap.read(disk, pos, k))
                     pos += k
                 out.write(bodies)
@@ -1456,16 +1497,22 @@ def _grow_image_bin(output_path, parts, master, longer, log, check):
             _check_grown(host, longer)
             disk.close()
             mb = 1024.0 * 1024.0
-            log("Adding %d longer sound(s) to %s (%.1f MB more)"
-                % (len(longer), rel, delta / mb))
+            if longer:
+                log("Adding %d longer sound(s) to %s (%.1f MB more)"
+                    % (len(longer), rel, delta / mb))
+            if own:
+                log("Adding %d sound(s) for the initials page to %s"
+                    % (len(own), rel))
             try:
                 ext4_grow.grow_files(output_path, reader.base, [(rel, host)],
                                      log=log, cancel=check)
             except ext4_grow.Ext4GrowError as e:
                 if check():
                     raise Spike1Cancelled("cancelled")
-                log("  ! the longer sounds can't go onto this card (%s), so "
-                    "they are cut to the original's length" % e, "warning")
+                log("  ! the %s sounds can't go onto this card (%s)%s"
+                    % ("longer" if longer else "initials page's", e,
+                       ", so they are cut to the original's length"
+                       if longer and not own else ""), "warning")
                 return False
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

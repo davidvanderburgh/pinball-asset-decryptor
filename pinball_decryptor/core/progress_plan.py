@@ -505,13 +505,15 @@ class PhaseAdapter:
     instead of holding at the step's end.  ``total <= 0`` (no count known) pulses.  And a watchdog pulses any step that
     has said nothing for :data:`QUIET_S`, so the bar never sits still while work is done."""
 
-    def __init__(self, plan, watch=True, ranges=None):
+    def __init__(self, plan, watch=True, ranges=None, first=0):
         self.plan = plan
         plan.raw_counts = True
+        #: where chip 0 is in the plan: a Write has the checks and conversions made ahead of its pipeline before it
+        self.first = first
         #: {step index: (lo, hi[, room])}: a step whose caller counts a slice of one old 0-100 bar (the Stern engine
         #: counts the videos as 5-13 of 100, say) has the slice read as the step's own 0-100; *room* is how much of the
         #: step that first job fills, when the step is known to do more after it (the Stern sounds, then the music)
-        self._ranges = {i: tuple(r) for i, r in (ranges or {}).items()}
+        self._ranges = {i + first: tuple(r) for i, r in (ranges or {}).items()}
         self._lock = threading.RLock()
         self._base = 0.0            # the step's progress when the current job started
         self._room = JOB_ROOM       # how much of the step the current job may fill
@@ -531,22 +533,52 @@ class PhaseAdapter:
             self._watch = threading.Thread(target=self._watch_loop, name="progress-watch", daemon=True)
             self._watch.start()
 
+    @property
+    def over(self):
+        return self.plan.over
+
     def phase(self, index):
+        """Chip *index* lit."""
+        if index >= 0:
+            self._start(index + self.first)
+
+    def step(self, key, words=""):
+        """Start the step *key*: one that is not a chip (the checks before a Write, a move after it)."""
+        for i, st in enumerate(self.plan.steps):
+            if st[0] == key:
+                self._start(i, words)
+                return True
+        return False
+
+    def skip(self, *indexes):
+        """Chips that will not light this run: "step N of M" counts without them."""
+        self.plan.skip(*(self.plan.steps[i + self.first][0] for i in indexes
+                         if 0 <= i + self.first < len(self.plan.steps)))
+
+    def _start(self, i, words=""):
         with self._lock:
-            if not 0 <= index < len(self.plan.steps):
+            if not 0 <= i < len(self.plan.steps):
                 return
-            key, label = self.plan.steps[index][0], self.plan.steps[index][1]
-            fresh = index != self.plan.index
-            if not fresh:
+            key, label = self.plan.steps[i][0], self.plan.steps[i][1]
+            if i == self.plan.index:
                 return                                  # the same chip again: the step and its words go on
+            if i < self.plan.index:
+                # PAD-2610: a step gone back to (JJP extracts a second time when its cached image is bad): the bar and
+                # the number stay on the later step, and what it counts is one more job there - not a count from the
+                # step's start, which would hold the bar until it had caught up
+                self._words = str(words or label)
+                self._pulsing = False
+                self._first_live = False
+                self._new_job(0.0)
+                self.plan.say(self._words)
+                self._quiet_since = self.plan._clock()
+                return
             self._close_step()
-            try:
-                # PR #74 review: a new step starts with its own name for words, so a quiet start never shows the last
-                # step's line with a clock running ("Reading image.bin · 0:02" under "Extract video")
-                self.plan.step(key, label)
-            except ValueError:
-                return                                  # a chip lit again out of order: the bar stays
-            self._words = label
+            # PR #74 review: a new step starts with its own name for words, so a quiet start never shows the last
+            # step's line with a clock running ("Reading image.bin · 0:02" under "Extract video")
+            self.plan.step(key, words or label)
+            self._words = str(words or label)
+            self._pulsing = False
             self._new_job(0.0, step_start=True)
             self._quiet_since = self.plan._clock()
 
@@ -597,6 +629,10 @@ class PhaseAdapter:
             span = (f - self._f0) / (1.0 - self._f0) if self._f0 < 1.0 else 0.0
             step = self._base + self._room * max(0.0, span)
             self.plan.count(step * SCALE, SCALE, words if words else None)
+
+    def close(self):
+        """:class:`ProgressPlan`'s name for :meth:`stop`: the app holds either kind."""
+        self.stop()
 
     def stop(self):
         self._stop.set()
@@ -651,3 +687,155 @@ class PhaseAdapter:
             if self.plan._clock() - self._quiet_since >= QUIET_S:
                 self._pulsing = True
                 self.plan.pulse(self._words)
+
+
+#: what the app does before a Write's pipeline runs (App._run_pipeline_with_audio): the steps it names, first in the
+#: plan of every maker's Write
+WRITE_STEPS = (
+    ("preflight", "Checking the build can be made", 2),
+    ("stage_audio", "Converting your sounds", 5),
+    ("stage_video", "Converting your videos", 30),
+    ("stage_images", "Converting your pictures", 5),
+)
+
+
+class PlannedRun:
+    """What puts a pipeline's run on one bar (PAD-2610: every maker's Extract and Write).
+
+    A pipeline names its steps on the class: :attr:`PLAN_KIND` and :attr:`PLAN_PHASES`, a line per step chip.  Its
+    ``run`` calls :meth:`begin_plan` and nothing else changes: the chips it lights are the steps, and the plain
+    ``progress(done, total, words)`` calls count within them.  A base that names its callbacks differently says so in
+    :attr:`PLAN_CALLBACKS`."""
+
+    #: the attributes holding the chip, progress and done callbacks
+    PLAN_CALLBACKS = ("_phase_cb", "_progress", "_done")
+    #: names the kind of run its step times are kept under, "jjp-extract"
+    PLAN_KIND = None
+    #: ``(label, share)`` for each step chip in order, or ``(label, share, (lo, hi))`` for a chip whose code counts
+    #: that slice of one 0-100 bar.  The share is a first guess at the step's time against the others'
+    PLAN_PHASES = ()
+    #: ``(key, label, share)`` steps before the first chip (a Write's: :data:`WRITE_STEPS`) and after the last one
+    PLAN_BEFORE = ()
+    PLAN_AFTER = ()
+    #: the done callback still has work to do (a move to the chosen folder): it calls :meth:`end_plan` itself
+    PLAN_ENDS_LATE = False
+    # PR #74 review: False for a pipeline another one runs inside itself (the flash's "keep my network settings"
+    # Write calls ``_run`` directly, so its ``_done`` never stops a plan's watchdog on a failure, and its step
+    # times would be kept as a whole Write's): it then reports plain progress, as before plans
+    plan_progress = True
+    # DragonRR (2026-12-07, PLAN-progress-bar.md): "step N of M" and the step's own name for the line under the
+    # bar.  None until the App wires it via ``set_step_cb``.
+    _step_cb = None
+    _phase_plan = None
+    _plan_raw = None
+
+    def set_step_cb(self, cb):
+        """Wire the step callback (``cb(step_no, step_of, label, step_pct)``) a :meth:`progress_plan` reports to."""
+        self._step_cb = cb
+
+    def _was_cancelled(self):
+        c = getattr(self, "_cancelled", None)
+        if c is None:
+            c = getattr(self, "cancelled", False)
+        return bool(c.is_set() if hasattr(c, "is_set") else c)
+
+    def progress_plan(self, kind, steps, times="default", watch=False):
+        """A :class:`ProgressPlan` for this run: one bar for the whole run that never goes backwards, "step N of M"
+        under it, and each step's time kept for the next run's estimate.  *steps* is ``[(key, label, share), ...]``."""
+        step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
+        return ProgressPlan(kind, steps, self._raw_callbacks()[1], step_cb=step_cb, times=times, watch=watch)
+
+    def _raw_callbacks(self):
+        """The three callbacks as the pipeline was given them: a run started again gets a new plan over these, not
+        over the last plan's."""
+        if self._plan_raw is None:
+            self._plan_raw = tuple(getattr(self, name) for name in self.PLAN_CALLBACKS)
+        return self._plan_raw
+
+    def begin_plan(self):
+        """Start the plan the class declares, once a run: first thing in ``run``, or before it by the app, for the
+        checks and conversions it makes ahead of a Write.  None for a class that declares none (it names its steps
+        itself, :meth:`use_plan`) and for a run that is part of another's bar."""
+        if not self.PLAN_PHASES or not self.plan_progress:
+            return None
+        if self._phase_plan is None or self._phase_plan.over:
+            try:
+                self.plan_phases(self.PLAN_KIND, self.PLAN_PHASES, before=self.PLAN_BEFORE, after=self.PLAN_AFTER)
+            except Exception:                               # noqa: BLE001 - the bar is never worth a failed run
+                log.exception("starting the progress plan %s", self.PLAN_KIND)
+        return self._phase_plan
+
+    def plan_step(self, key):
+        """Start a step that has no chip (one of :attr:`PLAN_AFTER`)."""
+        if self._phase_plan is not None:
+            self._phase_plan.step(key)
+
+    def plan_skip(self, *chips):
+        """These step chips will not light this run, so "step N of M" leaves them out."""
+        if self._phase_plan is not None:
+            self._phase_plan.skip(*chips)
+
+    def end_plan(self, success):
+        """The run is over: the bar goes to its end and the step times are kept, when it went well.  Once a run; the
+        done callback does it unless :attr:`PLAN_ENDS_LATE`."""
+        adapter = self._phase_plan
+        if adapter is None or adapter.over:
+            return
+        adapter.stop()
+        if success and not self._was_cancelled():
+            adapter.plan.finish(record=True)
+
+    def plan_phases(self, kind, steps, times="default", watch=True, before=(), after=()):
+        """Put this run's step chips and plain progress calls on one plan (:class:`PhaseAdapter`):
+        the bar covers the whole run and never goes back, "step N of M" shows under it, a step that goes quiet keeps
+        moving, and each step's time is kept for the next run.  *steps* is ``[(chip label, share), ...]`` in chip
+        order, or ``(chip label, share, (lo, hi))`` for a chip whose code counts a slice of one old 0-100 bar;
+        *before* and *after* are ``(key, label, share)`` steps with no chip.  It takes over the pipeline's chip,
+        progress and done callbacks.  None, and nothing taken over, when :attr:`plan_progress` is off."""
+        if not self.plan_progress:
+            return None
+        phase_cb, _progress, done_cb = self._raw_callbacks()
+        rows = list(before) + [(str(i), s[0], s[1]) for i, s in enumerate(steps)] + list(after)
+        plan = self.progress_plan(kind, rows, times=times)
+        ranges = {i: s[2] for i, s in enumerate(steps) if len(s) > 2 and s[2]}
+        adapter = PhaseAdapter(plan, watch=watch, ranges=ranges, first=len(before))
+        self._phase_plan = adapter
+
+        def _phase(index):
+            phase_cb(index)
+            adapter.phase(index)
+
+        def _done(success, summary):
+            if success and self.PLAN_ENDS_LATE:
+                done_cb(success, summary)
+                self.end_plan(True)
+                return
+            self.end_plan(success)
+            done_cb(success, summary)
+        for name, cb in zip(self.PLAN_CALLBACKS, (_phase, adapter.progress, _done)):
+            setattr(self, name, cb)
+        return adapter
+
+    def use_plan(self, kind, steps, times="default"):
+        """A run that names its own steps (PLAN-progress-bar.md PR 2): a watched
+        :class:`ProgressPlan` of *steps* ``[(key, label, share), ...]`` in run order.  The step
+        chips stay as they are; the progress callback becomes the plan's ``progress`` (a count on the
+        step running, or a creep), and the end of the run finishes the plan (its times kept when it went well).
+        Steps not run this time are passed over.  Returns the plan; the run calls ``plan.step(key)``.  With
+        :attr:`plan_progress` off (a run that is part of another run's bar) the plan does nothing and the progress
+        and end are left as they are, as :meth:`plan_phases` does."""
+        if not self.plan_progress:
+            self.plan = QuietPlan()
+            return self.plan
+        done_cb = self._raw_callbacks()[2]
+        self.plan = plan = self.progress_plan(kind, steps, times=times, watch=True)
+
+        def _done(success, summary):
+            if success and not self._was_cancelled():
+                plan.finish(record=True)
+            else:
+                plan.close()
+            done_cb(success, summary)
+        for name, cb in zip(self.PLAN_CALLBACKS[1:], (plan.progress, _done)):
+            setattr(self, name, cb)
+        return plan

@@ -258,12 +258,33 @@ def test_other_factories_are_never_wrapped(tmp_path, monkeypatch):
     assert type(p).__name__ == "FakePipeline"
 
 
-def test_plans_are_not_lent_from_the_app_side_copy(tmp_path, monkeypatch):
+def test_the_app_side_counts_the_conversions_and_the_helper_the_card_work(tmp_path, monkeypatch):
+    # PAD-2610: the checks and conversions before the card work are the bar's first steps, counted on this side; from
+    # `run` on the helper's own plan is the only one, and its bar never shows less than where this side got to
     monkeypatch.setattr(ep, "needs_elevated_job", lambda: True)
+    monkeypatch.setattr(ef, "_spawn_elevated_helper", lambda ipc: None)
     calls = _Calls()
     p = _make(calls, tmp_path)
-    p._shadow.begin_plan = lambda: "plan"
-    assert not hasattr(p, "begin_plan")
+
+    class Plan:
+        fraction = 0.4
+
+    class Adapter:
+        over, plan = False, Plan()
+
+        def close(self):
+            self.over = True
+    staging = Adapter()
+    object.__setattr__(p._shadow, "begin_plan", lambda: staging)
+    assert p.begin_plan() is staging
+    for name in ("use_plan", "end_plan", "plan_step", "plan_skip"):
+        assert not hasattr(p, name), "a plan started on the app side's copy never sees the run"
+    p.run()
+    assert staging.over, "its watchdog would creep the bar against the helper's"
+    del calls.progress[:]
+    p._dispatch({"cb": "progress", "a": [10, 100, "a"]})
+    p._dispatch({"cb": "progress", "a": [60, 100, "b"]})
+    assert [c[0] for c in calls.progress] == [40, 60]
 
 
 def test_arguments_cross_as_json():

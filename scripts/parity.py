@@ -594,6 +594,7 @@ CORE_ROWS = [
     ("The game's light shows in a mode", _mode_part("shows")),
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
+    ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3")),      # PAD-2683
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,

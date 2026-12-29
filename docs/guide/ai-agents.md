@@ -141,6 +141,10 @@ the agent** once an agent is connected. Give it to the agent and it writes
 the show in the app itself. There is nothing to paste back. Once you
 have picked an agent in the panel, **Ask in the agent panel** sends the request there.
 
+On Stern Spike 2 and Spike 3 the agent can also set the color of single
+lights, frame by frame. The app keeps those as patterns under **Patterns**,
+where you can edit them.
+
 ## What the agent gets
 
 | Tool | What it does |

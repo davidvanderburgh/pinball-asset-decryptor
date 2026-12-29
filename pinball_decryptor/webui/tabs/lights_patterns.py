@@ -262,7 +262,7 @@ class PatternCalls:
         if bad:
             compat.messagebox.showinfo(title, "\n\n".join("\"%s\" is damaged, so it was left out." % x[:48] for x in bad[:8]))
         if names:
-            self.toast("Loaded %d pattern%s" % (len(names), "" if len(names) == 1 else "s"), "ok")
+            self.toast("Loaded 1 pattern" if len(names) == 1 else "Loaded %d patterns" % len(names), "ok")
             self._paint()
         return -1
 

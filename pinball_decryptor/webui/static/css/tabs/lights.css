@@ -51,6 +51,7 @@ html.bp-1100 .xl-edit { grid-column: 1 / -1; }
 .xl-stock-hd { margin: 12px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); }
 .xl-bar-n { position: absolute; left: 4px; top: 2px; font-size: 10px; color: #fff; text-shadow: 0 0 3px #000; }
 .xl-head { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 4px #000; pointer-events: none; z-index: 2; }
+.xl-tl-sides { gap: 6px 22px; align-items: center; flex-wrap: wrap; margin-left: 104px; }
 .xl-tl-acts { gap: 10px; align-items: center; }
 
 /* the step picked */

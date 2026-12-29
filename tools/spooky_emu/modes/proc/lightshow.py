@@ -153,10 +153,14 @@ def key(name):
     return s[3:] if s.startswith("se_") and len(s) > 3 else s
 
 
+LANES = ("blades", "speakers", "blades_r", "speakers_r")
+
+
 class Show(object):
     def __init__(self, loop, name):
         self.loop, self.name, self.song = loop, name, ""
-        self.steps = ([], [])
+        self.steps = ([], [], [], [])           # blades, speakers, then PAD-2675 the right sides of split ones
+        self.split = [False, False]
 
 
 def parse(text):
@@ -179,11 +183,13 @@ def parse(text):
                 shows.append(cur)
             elif w == "song" and cur is not None:
                 cur.song = key(rest)
-            elif w in ("blades", "speakers") and cur is not None:
+            elif w == "split" and rest in LANES[:2] and cur is not None:
+                cur.split[LANES.index(rest)] = True
+            elif w in LANES and cur is not None:
                 p = rest.split()
                 if len(p) == 6 and p[0] in CX_NAMES:
                     ms = int(p[1]) or 1
-                    cur.steps[w == "speakers"].append((CX_NAMES.index(p[0]), ms, int(p[2], 16) & 0xffffff,
+                    cur.steps[LANES.index(w)].append((CX_NAMES.index(p[0]), ms, int(p[2], 16) & 0xffffff,
                                                        int(p[3], 16) & 0xffffff, int(p[4]), min(int(p[5]), ms)))
         except ValueError:
             continue
@@ -227,6 +233,8 @@ def lane_at(steps, loop, el):
 def show_colour(lights, show, k, el):
     """Light *k*'s colour *el* ms into *show*, or GAME (None): the game's own lights there."""
     lane, side, u, _name = lights[k]
+    if side > 0 and show.split[lane]:
+        lane += 2
     steps = show.steps[lane]
     i, t, over = lane_at(steps, show.loop, el)
     if i < 0 or over:
@@ -235,7 +243,9 @@ def show_colour(lights, show, k, el):
 
 
 def done(show, el):
-    for lane in (0, 1):
+    for lane in range(4):
+        if lane > 1 and not show.split[lane - 2]:
+            continue
         i, _t, over = lane_at(show.steps[lane], show.loop, el)
         if i >= 0 and not over:
             return False

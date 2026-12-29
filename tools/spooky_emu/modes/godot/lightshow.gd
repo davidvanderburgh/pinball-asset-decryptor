@@ -133,7 +133,11 @@ static func key(name: String) -> String:
 	return s.substr(3) if s.begins_with("se_") and s.length() > 3 else s
 
 
-# [lights, shows] of lights.show's text: lights [lane, side, u, name], shows {loop, name, song, steps: [[..], [..]]}
+const LANES := ["blades", "speakers", "blades_r", "speakers_r"]
+
+
+# [lights, shows] of lights.show's text: lights [lane, side, u, name], shows {loop, name, song, steps: [blades, speakers, and
+# PAD-2675 the right sides of the split ones], split: [bool, bool]}
 static func parse(text: String) -> Array:
 	var lights := []
 	var shows := []
@@ -150,17 +154,21 @@ static func parse(text: String) -> Array:
 		elif w == "show":
 			var loop := rest.get_slice(" ", 0)
 			var nm := rest.substr(loop.length() + 1)
-			shows.append({"loop": loop == "1", "name": nm if nm != "" else "Show", "song": "", "steps": [[], []]})
+			shows.append({"loop": loop == "1", "name": nm if nm != "" else "Show", "song": "",
+				"steps": [[], [], [], []], "split": [false, false]})
 		elif shows.is_empty():
 			continue
 		elif w == "song":
 			shows[-1]["song"] = key(rest)
-		elif w == "blades" or w == "speakers":
+		elif w == "split":
+			if rest == "blades" or rest == "speakers":
+				shows[-1]["split"][LANES.find(rest)] = true
+		elif w in LANES:
 			var p := rest.split(" ", false)
 			if p.size() == 6 and p[0] in CX_NAMES and p[1].is_valid_int() and p[2].is_valid_hex_number() \
 					and p[3].is_valid_hex_number() and p[4].is_valid_int() and p[5].is_valid_int():
 				var ms := int(p[1]) if int(p[1]) != 0 else 1
-				shows[-1]["steps"][1 if w == "speakers" else 0].append([CX_NAMES.find(p[0]), ms,
+				shows[-1]["steps"][LANES.find(w)].append([CX_NAMES.find(p[0]), ms,
 					p[2].hex_to_int() & 0xffffff, p[3].hex_to_int() & 0xffffff, int(p[4]), mini(int(p[5]), ms)])
 	return [lights, shows]
 
@@ -187,7 +195,7 @@ static func lane_at(steps: Array, loop: bool, el: int) -> Array:
 
 static func show_colour(p_lights: Array, show: Dictionary, k: int, el: int) -> int:
 	var l: Array = p_lights[k]
-	var steps: Array = show["steps"][l[0]]
+	var steps: Array = show["steps"][l[0] + (2 if l[1] > 0 and show["split"][l[0]] else 0)]
 	var at := lane_at(steps, show["loop"], el)
 	if at[0] < 0 or at[2]:
 		return GAME
@@ -195,7 +203,9 @@ static func show_colour(p_lights: Array, show: Dictionary, k: int, el: int) -> i
 
 
 static func done(show: Dictionary, el: int) -> bool:
-	for lane in 2:
+	for lane in 4:
+		if lane > 1 and not show["split"][lane - 2]:
+			continue
 		var at := lane_at(show["steps"][lane], show["loop"], el)
 		if at[0] >= 0 and not at[2]:
 			return false

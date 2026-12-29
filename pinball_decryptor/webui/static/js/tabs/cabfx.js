@@ -214,18 +214,20 @@ export function laneAt(steps, loop, el) {
   return { i: n, t: 0, over: true };
 }
 
-// Every light's colour `el` ms into the show (`lanes`: [blade steps, speaker steps], compiled); null = the game's
+// Every light's colour `el` ms into the show (`lanes`: [blade steps, speaker steps], compiled,
+// and PAD-2675 the right sides' steps of the lanes that have their own, lanes[2] and lanes[3]); null = the game's
 // (a lane with no steps), 0 = held dark (its steps ran out). `game(st, light, t)`: a game step's colour (PAD-1063,
 // gameColour; none given: dark), blended in as the runtime's cab_blend does.
 export function showColours(lights, lanes, loop, el, game) {
-  const at = [laneAt(lanes[0], loop, el), laneAt(lanes[1], loop, el)];
+  const at = lanes.map((l) => (l ? laneAt(l, loop, el) : null));
   const colour = (st, L, k, t) => (st.fx === CX_GAME || st.fx === CX_REC ? (game ? game(st, L, t, k) : 0)
     : cxColour(st, L.side, L.u, k, t));
   return lights.map((L, k) => {
-    const a = at[L.lane];
+    const lane = L.side > 0 && lanes[L.lane + 2] ? L.lane + 2 : L.lane;
+    const a = at[lane];
     if (a.i < 0) return null;
     if (a.over) return 0;
-    const steps = lanes[L.lane], st = steps[a.i], prev = a.i ? steps[a.i - 1] : null;
+    const steps = lanes[lane], st = steps[a.i], prev = a.i ? steps[a.i - 1] : null;
     let c = colour(st, L, k, a.t);
     if (st.blend && a.t < st.blend) c = cxMix(prev ? colour(prev, L, k, prev.ms) : 0, c, udiv(a.t * 256, st.blend));
     return c;

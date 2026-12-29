@@ -247,6 +247,9 @@ def text(lights, shows):
         if s.get("song"):
             out.append("song %s" % s["song"])
         for lane in CS.LANES:
+            if CS.RIGHT[lane] in CS.lanes_of(s):         # PAD-2675: its right side plays the _r steps
+                out.append("split %s" % lane)
+        for lane in CS.lanes_of(s):
             for st in s.get(lane) or ():
                 if st["fx"] not in FX_KEYS:
                     continue
@@ -280,7 +283,9 @@ def parse(raw):
         elif head == "song" and cur is not None:
             cur["song"] = song_key(rest)
             cur["slot"] = song_slot(cur["song"]) if cur["song"] else None
-        elif head in CS.LANES and cur is not None:
+        elif head == "split" and rest.strip() in CS.LANES and cur is not None:
+            cur.setdefault(CS.RIGHT[rest.strip()], [])
+        elif cur is not None and head in CS.lanes_of(cur):
             p = rest.split()
             if len(p) == 6 and p[0] in FX_KEYS:
                 try:
@@ -330,7 +335,7 @@ def norm_show(show, songs_by_slot):
     """A show from the page, normalized, its ``song`` from its slot (*songs_by_slot*: ``{slot: key}``); the steps
     only of the patterns these runtimes paint."""
     s = CS.norm_show(show)
-    for lane in CS.LANES:
+    for lane in CS.lanes_of(s):
         s[lane] = [st for st in s[lane] if st["fx"] in FX_KEYS]
     s["song"] = songs_by_slot.get(s["slot"], show.get("song") or "") if s["slot"] is not None else ""
     if s["song"] and s["slot"] is None:

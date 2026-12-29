@@ -894,7 +894,7 @@ class LightsTab(TabService):
                                      prof.label if prof is not None else "its game")
         from ...plugins.stern import cab_rec as CR
         for s in copied:                                # PAD-1516: a recording a show plays comes along with it
-            for lane in CS.LANES:
+            for lane in CS.lanes_of(s):
                 for st in s[lane]:
                     if st["fx"] == CS.REC and st.get("rec"):
                         st["rec"] = CR.copy_into(folder, self._project, st["rec"]) or st["rec"]
@@ -1013,11 +1013,18 @@ class LightsTab(TabService):
         if made is None or not 0 <= i < len(self._shows) or self._shows[i]["name"] != name:
             return
         self._keep_old(i)
-        self._shows[i]["blades"], self._shows[i]["speakers"] = made["blades"], made["speakers"]
-        self._shows[i]["loop"] = False
+        self._shows[i] = self._with_steps(self._shows[i], dict(made, loop=False))
         if self._maker():
             self._shows[i] = self._maker_norm(self._shows[i])
         self._save("show \"%s\" made from its song" % name)
+
+    @staticmethod
+    def _with_steps(show, steps):
+        """*show* with every list of steps of *steps* in place of its own, a split lane's right side too (PAD-2675)."""
+        from ...plugins.stern import cab_shows as CS
+        out = {k: v for k, v in show.items() if k not in CS.RIGHT.values()}
+        out.update({k: steps[k] for k in (*CS.lanes_of(steps), "loop")})
+        return out
 
     def _keep_old(self, i):
         """PAD-2625: keep show *i* as it is, about to be written over whole (None: the list has moved, nothing kept)."""
@@ -1030,7 +1037,7 @@ class LightsTab(TabService):
         project, at, old = getattr(self, "_old", None) or ("", -1, None)
         if old is None or project != self._project or int(i) != at or not 0 <= at < len(self._shows):
             return False
-        self._shows[at] = dict(self._shows[at], blades=old["blades"], speakers=old["speakers"], loop=old["loop"])
+        self._shows[at] = self._with_steps(self._shows[at], old)
         self._keep_old(None)
         self.set(auto_note="")
         return self._save("show \"%s\" has its old steps back" % self._shows[at]["name"])
@@ -1058,6 +1065,11 @@ class LightsTab(TabService):
 
     def _ai_lanes(self):
         return tuple(sorted({x["lane"] for x in self.get("lights") or []})) or (0, 1)
+
+    def _ai_sides(self):
+        """PAD-2675: the lanes with lights on both sides, which can have steps for each."""
+        from ...plugins.stern import cab_words as CW
+        return CW.two_sided(self.get("lights") or [])
 
     @rpc
     def ai_start(self, i):
@@ -1196,7 +1208,7 @@ class LightsTab(TabService):
             recs = {x["name"] for x in self.get("recs") or []}
         try:
             show, notes = CW.read(text, base, int(round(((song or {}).get("seconds") or 0) * 1000)), self._ai_lanes(),
-                                  words, fx, reqs, recs)
+                                  words, fx, reqs, recs, self._ai_sides())
         except CW.WordsError as e:
             return no(*e.problems)
         if how != "new":

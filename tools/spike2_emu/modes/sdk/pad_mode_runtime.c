@@ -3339,6 +3339,8 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *                                            and over while the sound plays
  *   blades <fx> <ms> <a> <b> <rate> <blend>  a step of the blades' lane (fx: CX_NAMES; colours 0xRRGGBB)
  *   speakers <fx> <ms> <a> <b> <rate> <blend>   a step of the speaker lights' lane
+ *   split <blades|speakers>                  PAD-2675: this lane's right side has steps of its own, blades_r / speakers_r
+ *                                            lines of the same form; blades / speakers is then the left side's
  *   songs <table> <rows> <pixels>            PAD-1063: the game's own song shows (cab_stock.py): rows of {u16
  *                                            request, u16 0, u32 period ms, u32 frames, u32 ORIGINAL, u32 REMIX
  *                                            frames}, a frame <pixels> RGB triples, blade n = pixel n - 1
@@ -3382,7 +3384,8 @@ static const char *const CABS_FILES[] = { "/usr/local/padmode/cabshow.cfg", "/du
 static const char *const CABS_DIRS[] = { "/usr/local/padmode/", "/dump/" };   /* PAD-1516: its recordings beside it */
 static const char *cabs_dir = "/dump/";
 #define CAB_SIDS     8
-struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, n[2]; struct cx_step st[2][CAB_STEPS]; };
+struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], n[4]; struct cx_step st[4][CAB_STEPS]; };
+/* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675) */
 static struct cab_show cabs[CABS_MAX];
 static int n_cabs, cabs_only, cabs_reqs_done;
 static unsigned char cab_of_req[CABS_REQS];          /* 1 + the show a request plays, 0 = none */
@@ -3693,6 +3696,9 @@ static void cabs_start_at(int show, unsigned request, unsigned long t0)
         say("expression lights: show \"%s\" (%d blade step(s), %d speaker step(s)%s) %s", cabs[show].name,
             cabs[show].n[0], cabs[show].n[1], cabs[show].loop ? ", over and over" : "",
             request ? "with its sound" : "by name");
+    if (cab_run.said < 60 && (cabs[show].split[0] || cabs[show].split[1]))
+        say("expression lights:   left and right apart: %d blade step(s) and %d speaker step(s) for the right side",
+            cabs[show].n[2], cabs[show].n[3]);
 }
 
 static void cabs_start(int show, unsigned request)
@@ -3855,8 +3861,8 @@ static void cabs_tick(void)
     unsigned long el;
     long at;
     unsigned pend;
-    int k, lane, over[2], idx[2];
-    unsigned t[2] = { 0, 0 };
+    int k, lane, live = 0, over[4], idx[4];
+    unsigned t[4] = { 0, 0, 0, 0 };
     if (!n_cabs || !(can & PM_CAN_LAMPS) || !lamps_checked()) return;
     ticks++;
     if (!cabs_reqs_done && ticks % 30 == 1) cabs_requests();
@@ -3878,13 +3884,16 @@ static void cabs_tick(void)
         return;
     }
     el = (unsigned long)at;
-    for (lane = 0; lane < 2; lane++) idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane]);
-    if ((idx[0] < 0 || over[0]) && (idx[1] < 0 || over[1])) {
+    for (lane = 0; lane < 4; lane++) {
+        idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane]);
+        if ((lane < 2 || c->split[lane - 2]) && idx[lane] >= 0 && !over[lane]) live = 1;
+    }
+    if (!live) {
         cabs_stop("its steps are over");
         return;
     }
     for (k = 0; k < n_cab; k++) {
-        int L = cab_lane[k], i = idx[L];
+        int L = cab_lane[k] + (cab_side[k] > 0 && c->split[cab_lane[k]] ? 2 : 0), i = idx[L];
         const struct cx_step *st;
         if (i < 0) continue;                            /* a lane with no steps: the game's */
         if (over[L]) {
@@ -4099,14 +4108,22 @@ static void cabs_arm(void)
             for (e = s; *e && *e != '\r' && *e != '#'; e++) ;
             while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
             str_copy(x->name, sizeof x->name, s, (unsigned)(e - s));
-            x->n[0] = x->n[1] = 0;
+            x->n[0] = x->n[1] = x->n[2] = x->n[3] = x->split[0] = x->split[1] = 0;
             c = n_cabs++;
             continue;
         }
-        if (c >= 0 && (str_starts(s, "blades ") || str_starts(s, "speakers "))) {
+        if (c >= 0 && str_starts(s, "split ")) {         /* PAD-2675 */
+            s += 6;
+            if (str_starts(s, "blades")) cabs[c].split[0] = 1;
+            else if (str_starts(s, "speakers")) cabs[c].split[1] = 1;
+            continue;
+        }
+        if (c >= 0 && (str_starts(s, "blades ") || str_starts(s, "speakers ")
+                       || str_starts(s, "blades_r ") || str_starts(s, "speakers_r "))) {
             int lane = s[0] == 's', f, ok[5];
             struct cx_step st;
-            s += lane ? 9 : 7;
+            s += lane ? 8 : 6;
+            if (*s == '_') { lane += 2; s += 2; }
             while (*s == ' ') s++;
             for (f = 0; f < CX_N; f++) {
                 const char *a = CX_NAMES[f], *b = s;

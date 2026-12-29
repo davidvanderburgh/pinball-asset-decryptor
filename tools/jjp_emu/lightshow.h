@@ -12,7 +12,9 @@
  *   light <lane 0|1> <side -1|0|1> <u 0..999> <lamp name>     the lights, in the order the patterns number them (k)
  *   show <loop 0|1> <name>                                    a show ...
  *   song <song key>                                           ... played whenever the game plays this song
+ *   split <blades|speakers>                                   PAD-2675: this lane's right lights have steps of their own
  *   <blades|speakers> <fx> <ms> <rrggbb> <rrggbb> <rate> <blend>   a step of lane 0 (blades) or 1 (speakers)
+ *   <blades_r|speakers_r> <the same>                          a step of the right side of a split lane
  *
  * A song key is a file's stem, lower case, a JJP sound's "se_" taken off (ls_key): sound/music/BG_Main.ogg and
  * se_BG_Main are both "bg_main".
@@ -169,8 +171,8 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
 typedef struct { int lane, side; unsigned u; char name[LS_NAME]; } ls_light_t;
 typedef struct {
     char name[32], song[LS_NAME];
-    int loop, n[2];
-    struct cx_step st[2][LS_STEPS];
+    int loop, split[2], n[4];                      /* lanes 2, 3: the right sides of split lanes 0, 1 (PAD-2675) */
+    struct cx_step st[4][LS_STEPS];
 } ls_show_t;
 typedef struct {
     ls_light_t L[LS_LIGHTS];
@@ -205,6 +207,14 @@ static int ls_fx(const char *w)
 {
     int i;
     for (i = 0; i < CX_GAME; i++) if (!strcmp(CX_NAMES[i], w)) return i;
+    return -1;
+}
+
+static int ls_lane(const char *w)                               /* a step line's lane, -1 when it is not one */
+{
+    static const char *const names[] = { "blades", "speakers", "blades_r", "speakers_r" };
+    int i;
+    for (i = 0; i < 4; i++) if (!strcmp(names[i], w)) return i;
     return -1;
 }
 
@@ -273,8 +283,11 @@ static int ls_load(ls_t *ls, const char *path)
             }
         } else if (!strcmp(w, "song") && cur) {
             ls_key(cur->song, q);
-        } else if ((!strcmp(w, "blades") || !strcmp(w, "speakers")) && cur) {
-            int lane = w[0] == 's';
+        } else if (!strcmp(w, "split") && cur) {
+            int lane = ls_word(&q, w, sizeof w) ? ls_lane(w) : -1;
+            if (lane == 0 || lane == 1) cur->split[lane] = 1;
+        } else if (ls_lane(w) >= 0 && cur) {
+            int lane = ls_lane(w);
             long l_ms, l_ca, l_cb, l_rate, l_blend;
             unsigned ms = 0, ca = 0, cb = 0, rate = 0, blend = 0;
             int ok = ls_word(&q, fx, sizeof fx) && ls_num(&q, 10, &l_ms) && ls_num(&q, 16, &l_ca)
@@ -330,22 +343,23 @@ static unsigned ls_colour(const ls_t *ls, int si, int k, unsigned long el)
     const ls_show_t *s;
     const ls_light_t *l;
     unsigned t;
-    int over, i;
+    int over, i, lane;
     if (si < 0 || si >= ls->ns || k < 0 || k >= ls->nl) return LS_GAME;
     s = &ls->S[si]; l = &ls->L[k];
-    i = ls_lane_at(s, l->lane, el, &t, &over);
+    lane = l->side > 0 && s->split[l->lane] ? l->lane + 2 : l->lane;
+    i = ls_lane_at(s, lane, el, &t, &over);
     if (i < 0 || over) return LS_GAME;
-    return cx_blend(&s->st[l->lane][i], i ? &s->st[l->lane][i - 1] : NULL, l->side, l->u, (unsigned)k, t);
+    return cx_blend(&s->st[lane][i], i ? &s->st[lane][i - 1] : NULL, l->side, l->u, (unsigned)k, t);
 }
 
-/* the show is over on both lanes (not looping): the game has all its lights back */
+/* the show is over on every lane (not looping): the game has all its lights back */
 static int ls_done(const ls_t *ls, int si, unsigned long el)
 {
     unsigned t;
     int over, lane, live = 0;
     if (si < 0 || si >= ls->ns) return 1;
-    for (lane = 0; lane < 2; lane++)
-        if (ls_lane_at(&ls->S[si], lane, el, &t, &over) >= 0 && !over) live = 1;
+    for (lane = 0; lane < 4; lane++)
+        if ((lane < 2 || ls->S[si].split[lane - 2]) && ls_lane_at(&ls->S[si], lane, el, &t, &over) >= 0 && !over) live = 1;
     return !live;
 }
 #endif

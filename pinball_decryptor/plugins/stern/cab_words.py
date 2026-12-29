@@ -49,6 +49,15 @@ LANE_WORDS = ("Blades", "Speaker lights")
 STERN_KEYS = ("blades", "speakers")
 MAKER_KEYS = ("cabinet", "backbox")
 _LANE_NAMES = {"blades": 0, "blade": 0, "cabinet": 0, "speakers": 1, "speaker": 1, "speakerlights": 1, "backbox": 1}
+#: PAD-2675: a row's right side, when it has steps of its own ("speakers_right"); the row itself is then the left's
+_RIGHT_NAMES = {n: lane for k, lane in _LANE_NAMES.items() for n in (k + "right", "right" + k)}
+_LANE_NAMES.update({n: lane for k, lane in list(_LANE_NAMES.items()) for n in (k + "left", "left" + k)})
+
+
+def two_sided(lights):
+    """The lanes of *lights* (cab_shows.layout's) with lights on the left and on the right."""
+    sides = {(x.get("lane"), x.get("side")) for x in lights or ()}
+    return tuple(lane for lane in (0, 1) if (lane, -1) in sides and (lane, 1) in sides)
 
 
 class WordsError(Exception):
@@ -107,12 +116,16 @@ def show_json(show, lanes=(0, 1), keys=STERN_KEYS):
     rows = ['  "name": %s' % json.dumps(show.get("name") or "Show", ensure_ascii=False),
             '  "loop": %s' % json.dumps(bool(show.get("loop")))]
     for lane in lanes:
-        at, steps = 0, []
-        for st in show.get(CS.LANES[lane]) or []:
-            steps.append("    " + json.dumps(_step_json(st, at), ensure_ascii=False))
-            at += st["ms"]
-        rows.append('  "%s": [%s]' % (keys[lane], "\n" + ",\n".join(steps) + "\n  " if steps else ""))
-        rows.append('  "%s_end": "%s"' % (keys[lane], clock(at)))
+        base = CS.LANES[lane]
+        for field, key in ((base, keys[lane]), (CS.RIGHT[base], keys[lane] + "_right")):
+            if field not in CS.lanes_of(show):
+                continue
+            at, steps = 0, []
+            for st in show.get(field) or []:
+                steps.append("    " + json.dumps(_step_json(st, at), ensure_ascii=False))
+                at += st["ms"]
+            rows.append('  "%s": [%s]' % (key, "\n" + ",\n".join(steps) + "\n  " if steps else ""))
+            rows.append('  "%s_end": "%s"' % (key, clock(at)))
     return "{\n" + ",\n".join(rows) + "\n}"
 
 
@@ -134,6 +147,21 @@ def _lights_words(lights, lanes, keys, maker):
             out.append('- "speakers": the lights round the backbox speakers: %s. They are in circles, so a pattern that '
                        "moves forward turns clockwise and backward turns counterclockwise." % sides)
     return out
+
+
+def _side_words(lights, lanes, keys):
+    """PAD-2675: how the two sides of a row get steps of their own."""
+    out = []
+    for lane in lanes:
+        if lane in two_sided(lights):
+            k = keys[lane]
+            out.append('- To give the left and right of "%s" different steps, add a row "%s_right" with its '
+                       '"%s_right_end". "%s" then lights only the left side and "%s_right" only the right. Without that '
+                       "row both sides play the same steps." % (k, k, k, k, k))
+    if out:
+        out.append("- To make the two sides move opposite ways, use the same pattern forward in one row and backward in "
+                   "the other, such as chase_up and chase_down, with the same times and pace.")
+    return ["", "# Left and right apart", *out] if out else []
 
 
 def _song_words(song, info):
@@ -175,12 +203,13 @@ def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False
     fx = [k for k in FX_WORDS if fx_keys is None or k in fx_keys]
     if song:
         song = {"title": song_title(song), "ms": int(round((song.get("seconds") or 0) * 1000))}
-    used = {st["fx"] for lane in lanes for st in show.get(CS.LANES[lane]) or []}
+    used = {st["fx"] for lane in lanes for k in (CS.LANES[lane], CS.RIGHT[CS.LANES[lane]]) for st in show.get(k) or []}
     wish = str(wish or "").strip()
     out = ["Write a light show for a pinball machine. The show plays with a song and lights the machine's cabinet.", "",
            "# What I want", wish or "Make a show that fits the song.", "",
            "# The lights", *_lights_words(lights, lanes, keys, maker),
-           "Every light of a row plays the same step. A row with no steps is left to the game.", "",
+           "Every light of a row plays the same step. A row with no steps is left to the game.",
+           *_side_words(lights, lanes, keys), "",
            "# The song", *_song_words(song, info), "",
            "# Finding the parts of the song"]
     if song:
@@ -265,7 +294,7 @@ def _as_show(o):
     """The show in a parsed answer: itself, or the only one of its ``shows``; None when it is no show."""
     if not isinstance(o, dict):
         return None
-    if any(_key(k) in _LANE_NAMES for k in o):
+    if any(_key(k) in _LANE_NAMES or _key(k) in _RIGHT_NAMES for k in o):
         return o
     inner = o.get("shows", o.get("show"))
     if isinstance(inner, list) and len(inner) == 1:
@@ -303,10 +332,11 @@ NOTHING = "There is no light show in this text. Paste the AI's whole answer, wit
 CUT_OFF = "The AI's answer stops before its end. Ask it to send the whole JSON again."
 
 
-def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=None, requests=None, recs=None):
+def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=None, requests=None, recs=None,
+         sides=(0, 1)):
     """The show in an AI's answer, as ``(show, notes)``, or :class:`WordsError`. *base*: the show the answer is about: it
     keeps its song, and a row the answer leaves out keeps its steps. *requests* / *recs*: the game's own shows and the
-    recordings this project has (None: not known)."""
+    recordings this project has (None: not known). *sides*: the rows whose left and right can have steps of their own."""
     fx_keys = tuple(CS.FX) if fx_keys is None else tuple(fx_keys)
     text = str(text or "")
     objs, open_end = _objects(text)
@@ -334,19 +364,29 @@ def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=Non
             if names and src[names[0]]:
                 notes.append("%s: left out, as this game has no such lights." % word)
             continue
-        if not names:
-            out[field] = [dict(st) for st in base.get(field) or []]
-            notes.append("%s: not in the answer, so these steps stay as they were." % word)
-            continue
-        raw, end = src[names[0]], src.get(names[0] + "end")
-        if raw is None:
-            raw = []
-        if not isinstance(raw, list):
-            probs.append("%s: this must be a list of steps." % word)
-            continue
-        given += 1
-        out[field] = _lane(raw, end, src.get("length"), word, song_ms, pats, requests, recs, probs, notes)
-    if not probs and given and not any(out[k] for k in CS.LANES):
+        rights = [k for k in src if _RIGHT_NAMES.get(k) == lane and src[k] is not None]
+        if rights and lane not in sides:
+            rights = []
+            notes.append("%s: the right side's steps were left out, as this game has no left and right there." % word)
+        # PAD-2675: a row in the answer without a right side's plays on both sides; a row left out stays as it was
+        rows = [(field, names, word + (", left" if rights else ""))]
+        if rights or (not names and CS.RIGHT[field] in CS.lanes_of(base)):
+            rows.append((CS.RIGHT[field], rights, word + ", right"))
+        if not names and not rights:
+            rows = [(f, [], word) for f, _n, _w in rows]
+        for f, at, w in rows:
+            if not at:
+                out[f] = [dict(st) for st in base.get(f) or []]
+                if f == field:
+                    notes.append("%s: not in the answer, so these steps stay as they were." % w)
+                continue
+            raw = [] if src[at[0]] is None else src[at[0]]
+            if not isinstance(raw, list):
+                probs.append("%s: this must be a list of steps." % w)
+                continue
+            given += 1
+            out[f] = _lane(raw, src.get(at[0] + "end"), src.get("length"), w, song_ms, pats, requests, recs, probs, notes)
+    if not probs and given and not any(out[k] for k in CS.lanes_of(out)):
         probs.append("The show has no steps.")
     if not probs and not given:
         probs.append("The answer has no steps for lights this game has.")
@@ -416,7 +456,7 @@ def _step(raw, where, pats, requests, recs, probs, tame):
 
 def one_set(show):
     """PAD-2643: *show* for a game with one set of shows: no step asks for a Remix it does not have."""
-    for lane in CS.LANES:
+    for lane in CS.lanes_of(show):
         for st in show.get(lane) or ():
             if st.get("fx") == CS.GAME:
                 st["set"] = "original"

@@ -14,7 +14,8 @@ song, and the runtime (pad_mode_runtime.c "SONG SHOWS") plays the show from its 
 of them, over every cabinet light, until the song stops or the show is over. The game's own show comes back after it.
 
 A show is two lanes of steps, one for the blades and one for the speaker lights (an empty lane leaves those lights to
-the game). A step is a pattern of :data:`FX` for some ms, two colours, a pace and a blend-in from the step before. The
+the game; PAD-2675: a lane can have steps for each side, :data:`RIGHT`). A step is a pattern of :data:`FX` for some
+ms, two colours, a pace and a blend-in from the step before. The
 patterns are the runtime's own (the slice "CAB FX"), made for strips: a light is its place along its strip (0 at a
 blade's bottom, 999 at its top; a speaker ring from the top round). The Modes tab's Expression lights page plays a
 show on a drawing of the cabinet with the same arithmetic (webui/static/js/cabfx.js), and under the song's waveform.
@@ -37,6 +38,15 @@ NAME_MAX = 31
 STEP_MS_MIN, STEP_MS_MAX = 20, 600000
 RATE_MAX = 5000
 LANES = ("blades", "speakers")
+#: PAD-2675: a lane whose left and right sides have steps of their own keeps the right side's under this key. The key
+#: being there is what splits the lane (an empty list leaves that side to the game); ``blades`` / ``speakers`` is then
+#: the left side's, and one ring alone's. A lane without it plays its steps on both sides.
+RIGHT = {"blades": "blades_r", "speakers": "speakers_r"}
+
+
+def lanes_of(show):
+    """The keys of *show*'s lists of steps: the two lanes, and the right side of each one that is split."""
+    return LANES + tuple(RIGHT[lane] for lane in LANES if isinstance(show.get(RIGHT[lane]), list))
 
 #: the patterns, in the runtime's order (CX_NAMES): key -> (label, group, what a/b/rate mean)
 FX = {
@@ -138,7 +148,7 @@ def norm_step(st):
 
 def recs_of(show):
     """PAD-1516: the names of the recordings *show*'s steps play."""
-    return sorted({st["rec"] for lane in LANES for st in show.get(lane) or [] if st["fx"] == REC and st.get("rec")})
+    return sorted({st["rec"] for lane in lanes_of(show) for st in show.get(lane) or [] if st["fx"] == REC and st.get("rec")})
 
 
 def game_step(req, ms, which="original", start=0):
@@ -148,7 +158,7 @@ def game_step(req, ms, which="original", start=0):
 
 def uses_game(show):
     """1 when a step of *show* plays one of the game's own shows."""
-    return any(st["fx"] == GAME for lane in LANES for st in show.get(lane) or [])
+    return any(st["fx"] == GAME for lane in lanes_of(show) for st in show.get(lane) or [])
 
 
 def norm_show(s):
@@ -157,7 +167,7 @@ def norm_show(s):
     # a sound-bank record's idx, or PAD-1379 a music bank's song (sound_modes.bank_slot_key: below zero)
     slot = slot if isinstance(slot, int) and not isinstance(slot, bool) and slot >= -(1 << 32) else None
     out = {"name": str(s.get("name") or "").strip()[:NAME_MAX] or "Show", "slot": slot, "loop": bool(s.get("loop"))}
-    for lane in LANES:
+    for lane in lanes_of(s):
         out[lane] = [norm_step(x) for x in (s.get(lane) if isinstance(s.get(lane), list) else [])][:STEPS_MAX]
     ver = s.get("ver")
     if slot is not None and isinstance(ver, str) and _VER_RE.match(ver):    # PAD-2637: a file added to the song
@@ -400,15 +410,15 @@ def copy_shows(shows, same_title, names, room, source_label="its game"):
 
 
 def length_ms(show):
-    """The show's length: its longer lane's."""
-    return max([sum(st["ms"] for st in show.get(lane) or []) for lane in LANES] + [0])
+    """The show's length: its longest lane's."""
+    return max([sum(st["ms"] for st in show.get(lane) or []) for lane in lanes_of(show)] + [0])
 
 
 def problems(show, slots=None, requests=None, files=None):
     """What stops a show playing as the user means it, in words (``slots``: the project's song slots, or None;
     ``requests``: the song requests the game keeps shows for, or None when unknown; *files*: :func:`song_files`)."""
     out = []
-    if not show["blades"] and not show["speakers"]:
+    if not any(show[lane] for lane in lanes_of(show)):
         out.append("It has no steps: the game's own show plays.")
     if show["slot"] is None:
         out.append("It plays with no song: pick the song it goes with.")
@@ -420,7 +430,7 @@ def problems(show, slots=None, requests=None, files=None):
         if not requests:
             out.append("A step plays the game's own show, but this game keeps none the app can read: the card "
                        "leaves the show out.")
-        elif any(st["fx"] == GAME and st["req"] not in requests for lane in LANES for st in show[lane]):
+        elif any(st["fx"] == GAME and st["req"] not in requests for lane in lanes_of(show) for st in show[lane]):
             out.append("A step plays a show of the game's this game does not have: pick its song again.")
     return out
 
@@ -455,9 +465,9 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
     vers = {}                                           # {(slot, ver): its show's number on the card}
     for s in shows:
         sids = list(sids_of.get(s["slot"], ())) if s["slot"] is not None else []
-        game_ok = all(st["req"] in reqs for lane in LANES for st in s[lane] if st["fx"] == GAME)
+        game_ok = all(st["req"] in reqs for lane in lanes_of(s) for st in s[lane] if st["fx"] == GAME)
         rec_ok = all(r in (recs or {}) for r in recs_of(s))
-        if not sids or not (s["blades"] or s["speakers"]) or not game_ok or not rec_ok:
+        if not sids or not any(s[lane] for lane in lanes_of(s)) or not game_ok or not rec_ok:
             skipped.append(s["name"])
             continue
         if s.get("ver"):
@@ -491,6 +501,9 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
         lines.append("show %s %d %s" % ("0" if s.get("ver") else ",".join(str(x) for x in sids), 1 if s["loop"] else 0,
                                         s["name"]))
         for lane in LANES:
+            if RIGHT[lane] in lanes_of(s):               # PAD-2675: its right side plays the _r steps
+                lines.append("split %s" % lane)
+        for lane in lanes_of(s):
             for st in s[lane]:
                 if st["fx"] == GAME:
                     lines.append("%s game %d %d %d %d %d" % (lane, st["ms"], st["req"], 1 if st["set"] == "remix"

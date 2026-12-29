@@ -142,7 +142,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `start_at` | none | switch(es) (PAD-1971): an earned start waits until the ball next hits one, so the mode starts with the ball there (Kiss the Ring: the scoop, whose eject the held ball keeps). Only the player who earned it: another player up drops it; the end of a ball keeps it waiting |
 | `shots` | `start` | switches that score while it runs |
 | `points` | 1000000 | per scoring shot, through the game's own Mode::score_and_total |
-| `seconds` | 20 | the game's own mode timer |
+| `seconds` | 20 | the game's own mode timer. 0: no clock, the mode runs until the ball ends |
 | `ends_on` | drain | what ends the mode (PAD-2493). `drain`: its clock, or the ball draining. `clock`: its clock only, so it runs on into the same player's next ball. `event <name>`: that game event too, beside its clock and the drain. `ball_start`, `first_ball` and `last_ball` are refused: a mode can't be running when they happen |
 | `complete` | 0 | scoring shots that complete the mode (0 = it runs to time) |
 | `complete_points` | 0 | added on completion |

@@ -44,10 +44,9 @@ def test_nothing_is_added_when_nothing_is_asked_for(tmp_path):
         assert AW.card_lines(dict(ln.split(" = ", 1) for ln in title.splitlines())) == b""
 
 
-def test_a_character_is_refused_with_the_reason(tmp_path):
-    modes, problems = AW.check_modes(_folder(tmp_path, TITLE + "characters = on\n"), AW.load_port())
-    assert any("no list on the screen" in p for p in problems), problems
-    assert not AW.check_modes(_folder(tmp_path, TITLE), AW.load_port())[1]
+def test_characters_pass_the_check(tmp_path):
+    """PAD-2621: the players pick with the flippers (tests/test_pad2621_alice_characters.py)."""
+    assert not AW.check_modes(_folder(tmp_path, TITLE + "characters = on\n"), AW.load_port())[1]
 
 
 def test_the_shared_cards_are_one_of_the_prebuilt_librarys_sources():

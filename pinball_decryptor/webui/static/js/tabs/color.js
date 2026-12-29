@@ -39,6 +39,7 @@ import { html, useState, useEffect, useLayoutEffect, useRef, useCallback, PageHe
          Icon, tip, call, cx, mediaUrl } from "../core/ui.js";
 import { useWipe, WipeLine } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
+import { byKeys, freshSeq, useUndoMark } from "../core/undomark.js";   // PAD-2618
 import { profileKeys, sameLook, betweenLooks, mixLines, lookMs, lookClock } from "../core/lookease.js";
 import { themeMs } from "../core/themefade.js";
 
@@ -404,7 +405,7 @@ function NumBox({ value, at = value, min, max, step, onInput, label }) {
 // val: number to track position and back, with the track's own min, max, step).
 // PAD-354: on such a track the arrow keys step the number itself (a track step can round
 // back to the same number, and the key did nothing).
-function Slider({ label, value, at = value, min, max, step, show, onInput, hint, cls, left, right, scale }) {
+function Slider({ cp, label, value, at = value, min, max, step, show, onInput, hint, cls, left, right, scale }) {
   const sc = scale || { pos: (v) => v, val: (x) => x, min, max, step };
   const places = String(step).includes(".") ? String(step).split(".")[1].length : 0;
   const arrow = (e) => {
@@ -415,7 +416,7 @@ function Slider({ label, value, at = value, min, max, step, show, onInput, hint,
     const v = Number(value) + d * Number(step) * (e.shiftKey ? 10 : 1);
     onInput(Number(Math.min(Math.max(v, Number(min)), Number(max)).toFixed(places)));
   };
-  return html`<div class=${cx("cp-slider", cls)}>
+  return html`<div class=${cx("cp-slider", cls)} data-cp=${cp}>
     <div class="cp-sl-hd">
       <span class="cp-sl-name" ...${tip(hint)}>${label}</span>
       <span class="cp-sl-val mono">${show(at)}</span>
@@ -476,7 +477,7 @@ export function Controls({ s, p, update, shown = settled(p) }) {
     </div>
     <div class="cp-row">
       <label class="lbl" for="cp-name">Profile name</label>
-      <${Field} id="cp-name" value=${p.name} onChange=${(v) => update({ name: v })} placeholder="e.g. Godzilla, my machine" />
+      <${Field} id="cp-name" cls="cp-name-f" value=${p.name} onChange=${(v) => update({ name: v })} placeholder="e.g. Godzilla, my machine" />
     </div>
     <${Curves} p=${p} shown=${shown} screen=${s.per_file && s.mode === "screen"} />
 
@@ -485,7 +486,7 @@ export function Controls({ s, p, update, shown = settled(p) }) {
         <span class="small muted">${screen
           ? "How bright this screen shows each color's middle shades. Scenes not blue enough? Turn blue brighter."
           : "The machine shows a color's middle shades too bright? Darken them here."}</span></div>
-      ${CH.map((c) => html`<${Slider} cls=${c.cls} label=${c.name} value=${inv(p.gamma[c.key])} at=${shown.t < 1 ? 1 / now.gamma[c.key] : undefined} min=${inv(ghi)} max=${inv(glo)} step="0.01"
+      ${CH.map((c) => html`<${Slider} cp=${"gamma." + c.key} cls=${c.cls} label=${c.name} value=${inv(p.gamma[c.key])} at=${shown.t < 1 ? 1 / now.gamma[c.key] : undefined} min=${inv(ghi)} max=${inv(glo)} step="0.01"
           scale=${mids} show=${(v) => darker(1 / v)} onInput=${(v) => setCh("gamma", c.key, 1 / v)} left="darker" right="brighter"
           hint=${"How bright the middle shades of " + c.name.toLowerCase() + " come out. Black and full " + c.name.toLowerCase() + " stay where they are."} />`)}
     </div>
@@ -495,27 +496,27 @@ export function Controls({ s, p, update, shown = settled(p) }) {
         <span class="small muted">${screen
           ? "A tint this screen puts on everything, even white."
           : "A tint everywhere, even in white? Turn that color down."}</span></div>
-      ${CH.map((c) => html`<${Slider} cls=${c.cls} label=${c.name} value=${p.gain[c.key]} at=${now.gain[c.key]} min=${klo} max=${khi} step="0.01"
+      ${CH.map((c) => html`<${Slider} cp=${"gain." + c.key} cls=${c.cls} label=${c.name} value=${p.gain[c.key]} at=${now.gain[c.key]} min=${klo} max=${khi} step="0.01"
           show=${pct} onInput=${(v) => setCh("gain", c.key, v)} left="less" right="more"
           hint=${"Turns " + c.name.toLowerCase() + " down or up in every shade, white included."} />`)}
     </div>
 
     <div class="cp-group">
       <div class="cp-group-hd"><span class="h3">Whole picture</span></div>
-      <${Slider} label="Brightness" value=${p.brightness} at=${now.brightness} min=${blo} max=${bhi} step="0.01" show=${pct}
+      <${Slider} cp="brightness" label="Brightness" value=${p.brightness} at=${now.brightness} min=${blo} max=${bhi} step="0.01" show=${pct}
         onInput=${(v) => update({ brightness: v })} left="darker" right="brighter"
         hint=${screen ? "How bright this screen shows everything." : "Every shade darker or brighter. Above 100% the brightest shades turn white."} />
-      <${Slider} label="Contrast" value=${p.contrast} at=${now.contrast} min=${clo} max=${chi} step="0.01" show=${pct}
+      <${Slider} cp="contrast" label="Contrast" value=${p.contrast} at=${now.contrast} min=${clo} max=${chi} step="0.01" show=${pct}
         onInput=${(v) => update({ contrast: v })} left="flatter" right="punchier"
         hint=${screen ? "How far apart this screen pulls dark and bright shades." : "Above 100% pulls dark shades darker and bright shades brighter; below 100% brings them closer. A middle gray stays where it is."} />
       <${Check} checked=${p.saturation === 0} label="Black and white"
         title=${screen ? "A screen that shows everything in grays, the game's own art too. Untick for full color."
           : "Every replaced picture and video in grays, for a black-and-white playfield. Your other settings still apply on top. Untick for full color."}
         onChange=${(v) => update({ saturation: v ? 0 : 1 }, { glide: true })} />
-      <${Slider} label="Color strength" value=${p.saturation} at=${now.saturation} min=${slo} max=${shi} step="0.01" show=${pct}
+      <${Slider} cp="saturation" label="Color strength" value=${p.saturation} at=${now.saturation} min=${slo} max=${shi} step="0.01" show=${pct}
         onInput=${(v) => update({ saturation: v })} left="gray" right="vivid"
         hint="Below 100% calms colors that glow too much on the machine; above makes them stronger." />
-      <${Slider} label="Lift the darkest shades" value=${p.lift} at=${now.lift} min=${llo} max=${lhi} step="0.005"
+      <${Slider} cp="lift" label="Lift the darkest shades" value=${p.lift} at=${now.lift} min=${llo} max=${lhi} step="0.005"
         show=${(v) => (v < 0.002 ? "off" : `black becomes ${Math.round(v * 255)} of 255`)}
         onInput=${(v) => update({ lift: v })} left="off" right="more"
         hint="Raises the darkest shades so detail doesn't vanish into the machine's black. Black itself turns dark gray." />
@@ -571,7 +572,7 @@ export function Ranges({ s, p, update, shown = settled(p) }) {
       ${RANGE_STARTS.map((st) => html`<${Button} size="sm" icon="plus" disabled=${full} onClick=${() => add(st.hue)}
         title=${`A range around ${st.label.toLowerCase()} (${st.hue}°). Move Hue to center it on the color you want.`}>${st.label}<//>`)}
     </div>
-    ${ranges.map((r, i) => html`<div class="cp-group cp-range" key=${i}>
+    ${ranges.map((r, i) => html`<div class="cp-group cp-range" key=${i} data-cp=${"ranges." + i}>
       <div class="row cp-range-hd">
         <span class="h3">${`Range ${i + 1}: ${hueLabel(r[0])}`}</span>
         <span class="sp"></span>
@@ -580,20 +581,20 @@ export function Ranges({ s, p, update, shown = settled(p) }) {
         <${Button} size="sm" icon="trash" onClick=${() => drop(i)} title="Remove this range">Remove<//>
       </div>
       <${RangeBand} r=${on(i)} />
-      <${Slider} label="Hue" value=${r[0]} at=${on(i)[0]} min=${L("hue", [0, 360])[0]} max=${L("hue", [0, 360])[1]} step="1" show=${deg}
+      <${Slider} cp=${`ranges.${i}.0`} label="Hue" value=${r[0]} at=${on(i)[0]} min=${L("hue", [0, 360])[0]} max=${L("hue", [0, 360])[1]} step="1" show=${deg}
         onInput=${(v) => setR(i, "hue", v)} hint="The center of the range on the color wheel: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta." />
-      <${Slider} label="Width" value=${r[1]} at=${on(i)[1]} min=${L("width", [0, 360])[0]} max=${L("width", [0, 360])[1]} step="1" show=${deg}
+      <${Slider} cp=${`ranges.${i}.1`} label="Width" value=${r[1]} at=${on(i)[1]} min=${L("width", [0, 360])[0]} max=${L("width", [0, 360])[1]} step="1" show=${deg}
         onInput=${(v) => setR(i, "width", v)} hint="How many degrees of hue are fully in the range." />
-      <${Slider} label="Soft edge" value=${r[2]} at=${on(i)[2]} min=${L("soft", [0, 180])[0]} max=${L("soft", [0, 180])[1]} step="1" show=${deg}
+      <${Slider} cp=${`ranges.${i}.2`} label="Soft edge" value=${r[2]} at=${on(i)[2]} min=${L("soft", [0, 180])[0]} max=${L("soft", [0, 180])[1]} step="1" show=${deg}
         onInput=${(v) => setR(i, "soft", v)} hint="How gently the range fades out on each side, so there is no hard edge between colors." />
-      <${Slider} label="Hue shift" value=${r[3]} at=${on(i)[3]} min=${L("shift", [-180, 180])[0]} max=${L("shift", [-180, 180])[1]} step="1" show=${signedDeg}
+      <${Slider} cp=${`ranges.${i}.3`} label="Hue shift" value=${r[3]} at=${on(i)[3]} min=${L("shift", [-180, 180])[0]} max=${L("shift", [-180, 180])[1]} step="1" show=${signedDeg}
         onInput=${(v) => setR(i, "shift", v)} left="−180°" right="+180°"
         hint="Turns the colors in the range around the color wheel. A teal sea moves toward blue with a positive shift." />
-      <${Slider} label="Saturation" value=${r[4]} at=${on(i)[4]} min=${L("saturation", [0, 4])[0]} max=${L("saturation", [0, 4])[1]} step="0.01" show=${pct}
+      <${Slider} cp=${`ranges.${i}.4`} label="Saturation" value=${r[4]} at=${on(i)[4]} min=${L("saturation", [0, 4])[0]} max=${L("saturation", [0, 4])[1]} step="0.01" show=${pct}
         onInput=${(v) => setR(i, "saturation", v)} left="gray" right="vivid" hint="How strong the colors in the range are." />
-      <${Slider} label="Brightness" value=${r[5]} at=${on(i)[5]} min=${L("brightness", [0, 4])[0]} max=${L("brightness", [0, 4])[1]} step="0.01" show=${pct}
+      <${Slider} cp=${`ranges.${i}.5`} label="Brightness" value=${r[5]} at=${on(i)[5]} min=${L("brightness", [0, 4])[0]} max=${L("brightness", [0, 4])[1]} step="0.01" show=${pct}
         onInput=${(v) => setR(i, "brightness", v)} left="darker" right="brighter" hint="How bright the colors in the range are." />
-      <${Slider} label="Protect grays" value=${r[6]} at=${on(i)[6]} min=${L("protect", [0, 1])[0]} max=${L("protect", [0, 1])[1]} step="0.01" show=${pct}
+      <${Slider} cp=${`ranges.${i}.6`} label="Protect grays" value=${r[6]} at=${on(i)[6]} min=${L("protect", [0, 1])[0]} max=${L("protect", [0, 1])[1]} step="0.01" show=${pct}
         onInput=${(v) => setR(i, "protect", v)} left="off" right="more"
         hint="How much color a pixel needs before the range touches it fully. Grays and pixels with less color than this are left alone or only partly changed." />
     </div>`)}
@@ -612,6 +613,12 @@ export function CurveEditor({ s, p, update, shown = settled(p) }) {
   const svgRef = useRef(null);
   const drag = useRef(-1);
   const curves = p.curves || {};
+  const news = useRef(null);
+  if (!news.current) news.current = freshSeq();
+  useEffect(() => {                        // PAD-2618: the curve an Undo moved is the one shown
+    const moved = news.current(s.undo_mark) ? s.undo_mark.keys.filter((k) => k.startsWith("curves.")).map((k) => k.slice(7)) : [];
+    if (moved.length && !moved.includes(ch)) setCh(moved[0]);
+  }, [s.undo_mark && s.undo_mark.seq]);
   const pts = (curves[ch] || IDENT).map((q) => q.slice());
   const maxPts = s.max_points || 16;
   const name = CURVE_CH.find((c) => c.value === ch).label;
@@ -945,6 +952,16 @@ export function useProfile(s, delay = 250) {
   return [me.p, update, setMode, send, shown];
 }
 
+// PAD-2618: what an Undo or Redo moved (color.py names the controls), in view and marked: its slider, its range, the curve
+// it is on; a change that shows on no one control marks the whole Adjust card.
+const cardOf = { ranges: ".cp-ranges", curves: ".cp-curve-ed" };
+export const undoneControls = (keys) => {
+  const els = byKeys(document, "data-cp", keys);
+  keys.forEach((k) => { const c = cardOf[k.split(".")[0]]; if (c && (k === "ranges" || k.startsWith("curves"))) els.push(...document.querySelectorAll(c)); });
+  if (keys.includes("name")) els.push(...document.querySelectorAll(".cp-name-f"));
+  return els.length ? els : [...document.querySelectorAll(".cp-controls")];
+};
+
 // PAD-354: Undo / Redo the last changes to the profile on show (each profile keeps its own;
 // one slider dragged is one step).  *flush* saves a move still waiting first.
 export function undoColor(flush, redo = false) {
@@ -952,6 +969,7 @@ export function undoColor(flush, redo = false) {
 }
 
 export function UndoRedo({ s, flush, size = "sm", kind = "ghost" }) {
+  useUndoMark(s.undo_mark, undoneControls);
   // (kind: the Colors bar's tools panel has them as ordinary buttons, greyed like the others when unavailable - Simon)
   return html`<${Button} size=${size} kind=${kind} icon="undo" disabled=${!s.can_undo} onClick=${() => undoColor(flush)}
       title="Undo the last change to this profile (Ctrl+Z)">Undo<//>

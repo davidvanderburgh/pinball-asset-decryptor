@@ -330,11 +330,16 @@ class Ballot:
             out[one] += 1
         return out
 
-    def winner(self, rng=random):
-        """The choice with the most votes, one of the leaders at random on a tie, None when nobody voted."""
+    def leaders(self):
+        """The choices with the most votes: more than one on a tie, none when nobody voted."""
         counts = self.counts()
         most = max(counts, default=0)
-        return rng.choice([i for i, n in enumerate(counts) if n == most]) if most else None
+        return [i for i, n in enumerate(counts) if n == most] if most else []
+
+    def winner(self, rng=random):
+        """The choice with the most votes, one of the leaders at random on a tie, None when nobody voted."""
+        first = self.leaders()
+        return rng.choice(first) if first else None
 
 
 # ------------------------------------------------------------------------------------------------ when, and what
@@ -358,6 +363,7 @@ class Rounds:
         self.state, self.ballot, self.id = "idle", None, 0
         self.until, self.win, self.win_do, self.done = 0.0, None, "", None
         self.opens, self.asked = None, False
+        self.seconds, self.tied = 0, []                     # how long this vote is open; the choices (1 on) a draw decided between
 
     def _machine(self, source, now):
         """Whether *source* is the machine that is played: one at a time."""
@@ -470,19 +476,22 @@ class Rounds:
                     self.asked = False
                     self.next_id += 1
                     self.id, self.state, self.ballot = self.next_id, "open", Ballot(options)
-                    self.until = now + kept["seconds"]
+                    self.seconds, self.until = kept["seconds"], now + kept["seconds"]
                     said.append(("open", {"names": [name for _do, name in options], "seconds": kept["seconds"]}))
         elif self.state == "open" and now >= self.until:
+            first = self.ballot.leaders()
             self.win = self.ballot.winner(self.rng)
             if self.win is None:
                 self.state, self.until = "none", now + SHOWN
                 said.append(("none", {}))
-                self.results = (self.results + [dict(name="", votes=0, ok=None, why="")])[-8:]
+                self.results = (self.results + [dict(name="", votes=0, ok=None, why="", tied=[])])[-8:]
             else:
                 self.win_do, name = self.ballot.options[self.win]
                 self.state, self.until, self.last_key = "won", now + DO_WITHIN, key_of(self.win_do, name)
                 votes = self.ballot.counts()[self.win]
-                self.results = (self.results + [dict(name=name, votes=votes, ok=None, why="")])[-8:]
+                self.tied = [i + 1 for i in first] if len(first) > 1 else []
+                self.results = (self.results + [dict(name=name, votes=votes, ok=None, why="", tied=[
+                    self.ballot.options[i - 1][1] for i in self.tied if i != self.win + 1])])[-8:]
                 said.append(("won", {"name": name, "votes": votes}))
 
     def _answer(self, now):
@@ -498,10 +507,12 @@ class Rounds:
         return out
 
     def view(self):
-        """What the app's page draws."""
+        """What the app's page draws: the machine's answer (its keys are read by every machine's own code, so what only the
+        page needs is added here) with the vote's length, the time left to the millisecond and how a tie was settled."""
         with self.lock:
             now = self.clock()
             out = dict(self._answer(now), game=self.game, playing=self.source is not None,
-                       results=[dict(r) for r in reversed(self.results)])
+                       results=[dict(r) for r in reversed(self.results)], seconds=self.seconds, tied=list(self.tied),
+                       left_ms=max(0, int(1000 * (self.until - now))) if self.state == "open" else 0)
             out["next"] = max(0, int(self.opens - now + 0.999)) if self.state == "idle" and self.source and self.opens else 0
             return out

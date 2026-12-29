@@ -37,6 +37,7 @@ from .. import text_rules as R
 from ..live_extract import LiveExtractMixin
 from ..list_pick import ListPickMixin
 from ..translate import TranslateTextMixin
+from ..undo_steps import NONE, SavedSteps
 from .base import TabService, rpc
 
 EMPTY_NO_FOLDER = "Set the project folder on the Extract tab, then click Scan."
@@ -75,7 +76,8 @@ def reveal_in_file_manager(path):
             raise RuntimeError(err)
 
 
-class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
+class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, SavedSteps, TabService):
+    _u_label = "Replace Text"         # PAD-2618: Undo / Redo (undo_steps.py)
     ns = "text"
     key = "Replace Text"
     label = "Text"
@@ -128,6 +130,8 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
                  empty=EMPTY_NO_FOLDER, folder="", sort={"col": "#0",
                                                         "desc": False},
                  total=0, edited=0, col_widths=self._saved_widths())
+        self._u_dir = ""                  # the project folder the undo steps are of
+        self._u_init()
 
     # ------------------------------------------------------------------
     # the project folder (shared; set on the Extract tab)
@@ -160,6 +164,7 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
         self._tr_offer(mfr)
         self._text_rows = []
         self._text_scan_dir = ""
+        self._u_forget()
         # The Scenes window shows the previous project's scenes: close it
         # (nothing in it is unsaved).  Tk left both tool windows alone on a
         # switch, so a Fonts window holding an import that was fitted but
@@ -236,9 +241,11 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
         if "text" in kinds:
             for r in self._text_rows:
                 r["replacement"] = ""
+            self._u_forget()
 
     def forget_project(self):
         """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._u_forget()
         self.scenes.close()
         self.scenes._thist, self.scenes._tbatches = {}, []
         self.fonts.close(force=True)
@@ -246,6 +253,7 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
 
     def refresh_after_revert(self):
         """The revert wiped the manifest: reload it if it had been scanned."""
+        self._u_forget()
         if self._text_scan_dir:
             self._text_scan_dir = ""
             self._scan_text_strings()
@@ -390,6 +398,11 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
             finally:
                 self._suspend -= 1
         self._text_scan_dir = scan_dir
+        if self._u_dir and _same_folder(scan_dir, self._u_dir):
+            self._u_saw()
+        else:
+            self._u_dir = scan_dir
+            self._u_reset()
         self._clear_edit_panel()
         self._refresh_list(rebuild_rows=True)
         hint = getattr(self.mfr, "text_empty_hint", "") or ""
@@ -735,6 +748,47 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
         self._set_replacements([(rr, eff) for rr in targets])
         return True
 
+    # -- Undo / Redo (PAD-2618, undo_steps.py): a step names its lines by their keys, so a new scan does not matter --
+    def _u_forget(self):
+        self._u_dir = ""
+        self._u_reset()
+
+    def _u_blocked(self):
+        return bool(self.get("scanning")) or not self._text_scan_dir
+
+    def _u_by_key(self):
+        from ...core import asset_marks
+        return dict(zip(asset_marks.text_keys(self._text_rows), range(len(self._text_rows))))
+
+    def _u_picks(self):
+        rows = self._text_rows
+        if not any(r["replacement"] for r in rows):
+            return {"text": {}}
+        return {"text": {k: rows[i]["replacement"] for k, i in self._u_by_key().items() if rows[i]["replacement"]}}
+
+    def _u_name(self, moved):
+        lines = list(dict.fromkeys(k.split("\t")[1] for k in moved["text"]))
+        return 'the text of "%s"' % R.ellipsize(lines[0]) if len(lines) == 1 else "the text of %d lines" % len(lines)
+
+    def _u_rows(self, step):
+        at = self._u_by_key()
+        return {k: at[k] for k in step["slots"]["text"] if k in at}
+
+    def _u_put(self, step, side):
+        rows, moved = self._u_rows(step), step["slots"]["text"]
+        self._set_replacements([(self._text_rows[i], "" if moved[k][side] is NONE else moved[k][side])
+                                for k, i in rows.items()])
+        i, r = self._row(self._current)
+        if i in rows.values():
+            self.text_new_var.set(r["replacement"] or r["original"])
+            self._update_budget()
+
+    def _u_keys(self, step):
+        rows = sorted(self._u_rows(step).values())
+        if rows and not set(rows).intersection(self.get("view") or []):
+            self._show_all()
+        return rows
+
     def _note_dir(self):
         """The project folder the rows came from, for :func:`.game_filled.locked_note` (its clip names)."""
         return self._text_scan_dir or self._assets_path()
@@ -793,7 +847,7 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
                 ('text  "%s"  changed to: "%s"%s%s' % (orig, eff, was, copies))
                 if eff else
                 ('text  "%s"  reverted to original%s%s' % (orig, was, copies)))
-            if eff and not note:
+            if eff and not note and not self._u_busy:        # (an Undo says it in one line of its own)
                 self.log('Replace Text: "%s" → "%s"%s'
                          % (R.ellipsize(orig),
                             R.ellipsize(R.shown_replacement(eff)),
@@ -964,6 +1018,7 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
             return 0
         try:
             text_manifest.save(self._text_scan_dir, self._text_rows)
+            self._u_saved()
             cb = self.window.cb.get("on_folder_state_written")
             if cb is not None:
                 cb(self._text_scan_dir)
@@ -1431,15 +1486,19 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
             return False
         self._pick_reveal(key)
         if i not in (self.get("view") or []):
-            self._suspend += 1
-            try:
-                self.text_change_filter_var.set("All")
-                self.text_scene_filter_var.set(R.SCENE_ALL)
-                self.text_search_var.set("")
-            finally:
-                self._suspend -= 1
-            self._refresh_list()
+            self._show_all()
         return bool(self.select(i))
+
+    def _show_all(self):
+        """Every row in the list: the search and both filters cleared."""
+        self._suspend += 1
+        try:
+            self.text_change_filter_var.set("All")
+            self.text_scene_filter_var.set(R.SCENE_ALL)
+            self.text_search_var.set("")
+        finally:
+            self._suspend -= 1
+        self._refresh_list()
 
     def reveal_text_string(self, text, scene_dir=None, program=False):
         """Scenes window: find one display string on this tab (clearing any

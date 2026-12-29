@@ -72,7 +72,9 @@ def main():
             api("ui.select_tab", "playopts")
             time.sleep(12)                                  # the title probe reads the card's index off the UI thread
             page.screenshot(path=os.path.join(out, "%s_playopts.png" % prefix))
-            if "--r21" in sys.argv:
+            if "--r22" in sys.argv:
+                r22(api, page, project, out, prefix)
+            elif "--r21" in sys.argv:
                 r21(api, page, project, out, prefix)
             elif "--r20" in sys.argv:
                 r20(api, page, project, out, prefix)
@@ -137,6 +139,31 @@ def main():
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def r22(api, page, project, out, prefix):
+    """Round 22: the Allies dialog; after, with an ally's portrait, pictures and sound chosen."""
+    import proof_pad2251_rig as RIG
+    api("playopts.open_sub", "battle")
+    time.sleep(3)
+    if page.locator(".po-opt:has(.hd .h2:has-text('Allies and tournament'))").count() == 0:
+        page.locator("label.chk").first.click()              # the battle is not on in the "before" project
+        time.sleep(3)
+    art = RIG.ally_art(os.path.join(project, "battle"))[0]
+    path = os.path.join(project, ".staged_changes.json")
+    for k, v in ([("name", "MEDIC BOT")] + list(art.items())):
+        if prefix == "after" or k in ("name", "picture", "sound"):
+            api("playopts.battle_set", "allies.0.0." + k, v)
+            time.sleep(0.5)
+    api("playopts.battle_set", "allies_on", True)
+    time.sleep(2)
+    card = page.locator(".po-opt:has(.hd .h2:has-text('Allies and tournament'))").first
+    card.scroll_into_view_if_needed()
+    card.locator("button", has_text="Allies").first.click()
+    time.sleep(2)
+    page.screenshot(path=os.path.join(out, "%s_r22_allies.png" % prefix))
+    st = json.load(open(path, encoding="utf-8"))["battle"]
+    print("staged:", (st.get("allies") or [[{}]])[0][0], flush=True)
 
 
 def r21(api, page, project, out, prefix):

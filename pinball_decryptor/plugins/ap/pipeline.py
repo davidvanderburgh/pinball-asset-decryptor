@@ -9,6 +9,7 @@ import os
 
 from ...core.checksums import NON_ASSET_DIRS, generate_checksums, modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size
 from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import create_zip, detect_game, extract_zip
@@ -20,6 +21,14 @@ from .formats import create_zip, detect_game, extract_zip
 
 class ExtractPipeline(BasePipeline):
     """Decrypt + unzip an American Pinball `.pkg` into the output directory."""
+
+    PLAN_KIND = "ap-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Decrypting the game", 60),
+        ("Taking checksums", 15),
+        ("Finishing", 2),
+    )
 
     def __init__(self, pkg_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -103,6 +112,15 @@ class ExtractPipeline(BasePipeline):
 
 class WritePipeline(BasePipeline):
     """Re-zip a modified asset tree and re-encrypt it into a new `.pkg`."""
+
+    PLAN_KIND = "ap-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 60),
+        ("Finishing", 2),
+    )
 
     def __init__(self, original_pkg, assets_dir, output_pkg,
                  log_cb, phase_cb, progress_cb, done_cb):

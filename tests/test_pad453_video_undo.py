@@ -209,10 +209,12 @@ def test_undo_and_redo_make_and_drop_a_modes_own_clip(tmp_path, monkeypatch):
 
 
 def test_the_page_has_undo_redo_and_their_keys():
-    js = open(os.path.join(os.path.dirname(__file__), os.pardir, "pinball_decryptor", "webui",
-                           "static", "js", "tabs", "video.js"), encoding="utf-8").read()
-    for bit in ('call("video.undo")', 'call("video.undo", true)', 'call("video.undo", redo)',
-                '["Ctrl+Z", undo.undo ? "Undo " + undo.undo : T.undoNone]',
-                'k === "y" || (k === "z" && e.shiftKey)', 'el.closest(".cpd")',
-                'class="cpd-shell" ref=${shellRef}'):
-        assert bit in js, bit
+    # PAD-2618: the buttons and the keys are shared by Video, Images, Text and Audio
+    static = os.path.join(os.path.dirname(__file__), os.pardir, "pinball_decryptor", "webui", "static", "js")
+    shared = open(os.path.join(static, "core", "undobuttons.js"), encoding="utf-8").read()
+    for bit in ('call(ns + ".undo")', 'call(ns + ".undo", true)', 'call(ns + ".undo", redo)',
+                '["Ctrl+Z", undo.undo ? "Undo " + undo.undo : none]',
+                'k === "y" || (k === "z" && e.shiftKey)', 'e.target.closest(".cpd, .toolwin")'):
+        assert bit in shared, bit
+    js = open(os.path.join(static, "tabs", "video.js"), encoding="utf-8").read()
+    assert '<${UndoButtons} ns="video"' in js

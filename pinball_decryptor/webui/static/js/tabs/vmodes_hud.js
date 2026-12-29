@@ -116,7 +116,7 @@ export function HudLayers({ ed }) {
   if (!hud.length) return html`<div class="vme-empty-s">No HUD yet: drag a part from HUD below</div>`;
   return html`<div class="vme-layers">${hud.map((h, i) => {
     const here = !h.phases || !h.phases.length || h.phases.includes(phid);
-    return html`<div class=${cx("vme-lay", ed.hudSel === i && "on", !here && "dim")} role="option" aria-selected=${ed.hudSel === i}
+    return html`<div data-hud=${i} class=${cx("vme-lay", ed.hudSel === i && "on", !here && "dim")} role="option" aria-selected=${ed.hudSel === i}
         tabindex="0" onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); ed.setHud(i); } }}
         onContextMenu=${(e) => { ed.setHud(i); menuAt(e, hudItems(ed, i)); }}
         onClick=${() => ed.setHud(i)} onMouseEnter=${() => { ed.hudHover = i; ed.dirty(); }} onMouseLeave=${() => { ed.hudHover = -1; ed.dirty(); }}

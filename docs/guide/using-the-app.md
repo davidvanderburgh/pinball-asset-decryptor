@@ -612,6 +612,10 @@ Ctrl+Shift+Z) step through your changes: picks, clears, Replace from
 folder, a clip's conversion, length, colors or random clips. The history
 lasts until the app closes or another project opens.
 
+Audio, Images, Text, Color profile and the Modes tab's blocks have the same
+two buttons. After an undo or a redo the tab scrolls to what changed and marks
+it for a moment. A search or filter that would hide it is cleared.
+
 ## Images, Text and the other tabs
 
 ![The Replace Images tab: searching 5,809 on-card images for 'logo' with a preview of the game-logo art](../../docs/screenshots/replace-images.png)

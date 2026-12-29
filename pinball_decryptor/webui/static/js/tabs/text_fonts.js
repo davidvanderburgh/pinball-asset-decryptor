@@ -237,7 +237,7 @@ export function FontsWindow() {
       <div class="fonts-left">
         <${Field} sm value=${s.search} placeholder="Search" onChange=${(v) => call("text_fonts.set_search", v)}
           delay=${200} />
-        <${Table} cls="fonts-list" columns=${FONT_COLS} rows=${s.fonts || []} rowKey=${(r) => r.key}
+        <${Table} cls="fonts-list" mark=${s.undo_mark} columns=${FONT_COLS} rows=${s.fonts || []} rowKey=${(r) => r.key}
           selected=${s.sel} onSelect=${(r) => call("text_fonts.select", r.key)} rowHeight=${30}
           resizable widths=${fontWidths} onResize=${(w) => { fontWidths = w; }} />
         <span class="lbl">Used in scenes:</span>

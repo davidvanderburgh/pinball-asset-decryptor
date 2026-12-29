@@ -24,7 +24,7 @@ export function UndoButtons({ ns, s, disabled, none, noneRedo = "Nothing to redo
   useEffect(() => {
     const onKey = (e) => {
       const redo = undoKeyOf(e);
-      if (redo == null || (e.target && e.target.closest && e.target.closest(".cpd"))) return;
+      if (redo == null || (e.target && e.target.closest && e.target.closest(".cpd, .toolwin"))) return;
       const page = at.current && at.current.closest(".page");
       if (!page || !page.getClientRects().length || document.querySelector(".scrim")) return;
       e.preventDefault();

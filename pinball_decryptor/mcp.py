@@ -86,6 +86,12 @@ that list, from 0. Make a show for a song first if there is none
 3. pad_call lights.ai_apply [i, "<the JSON>", "replace"], or "new" to keep the
    show there is and add one. If "ok" is false, correct what "problems" says
    and call it again.
+The JSON can carry "patterns" of its own: a color for every single light, frame
+by frame. ai_brief explains the form.
+To take part of one of the game's own shows as a pattern ("stock" lists them,
+times in ms): pad_call lights.stock_pattern [req, "original", start, end, "a
+name"]. Any show can then play it by that name, and lights.cut_pattern keeps a
+part of a pattern as another.
 """
 
 

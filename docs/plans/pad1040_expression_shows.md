@@ -72,3 +72,22 @@ David (2026-11-07): "We should have an expression light show creator just like t
       0..23, R-OUT 121..144 = pixels 95 down to 72), proven on the rig. Fallout keeps seven shows in a shape of its
       own (PAD-2643: `songs <table> 7 184` + `songreq`, the outer strips and speakers in the frame). The other Spike 3
       titles keep no shows.
+
+## Light by light patterns (PAD-2683)
+
+A pattern is a cab_rec file (`PADCREC1`: period, frames, lights, then RGB for
+every light of every frame) whose .json says `"kind": "pattern"`. The `rec`
+step plays it, as it plays a recording. Its line in cabshow.cfg is
+
+    <lane> rec <ms> <index> <again> <from ms> <blend>
+
+`again` 1 starts it over until the step ends; 0 is dark after its last frame.
+
+- `cab_stock.bake` runs one of the game's own shows into frames, and
+  `lights_model.js` `bakeStep` does it for a step in the page.
+- `cab_patterns.py` names the lights: speaker light 1 is at the top and they
+  go clockwise, blade light 1 is at the bottom. An AI's frames are read there.
+- `lights_model.js` is the editor's model (paint, copy, paste, time in and
+  out, undo) and has no page in it; `lights_frames.js` draws it.
+- Always the open project's own lights: a pattern or recording of another
+  cabinet is fitted first, and saving makes a new pattern.

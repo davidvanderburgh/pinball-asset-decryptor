@@ -1760,22 +1760,30 @@ def _cab_recs(result, scratch, shows, added, log=None):
     except (OSError, MP.ModeProjectError):
         return {}
     lights = CS.added_layout(port, added) if added and added.get("on") else CS.layout_from_port(port)
-    out = {}
+    out, total = {}, 0
     os.makedirs(scratch, exist_ok=True)
     for name in names:
         r = CR.find(project, name)
         if r is None:
             if log:
-                log("Expression lights: the recording \"%s\" is not in this project any more." % name, "warning")
+                log("Expression lights: the pattern or recording \"%s\" is not in this project any "
+                    "more." % name, "warning")
             continue
         if len(out) >= CS.REC_FILES_MAX:
             if log:
-                log("Expression lights: a card carries %d recordings at most; \"%s\" is left out."
+                log("Expression lights: a card carries %d patterns and recordings at most; \"%s\" is left out."
                     % (CS.REC_FILES_MAX, name), "warning")
             continue
         if os.path.getsize(r["file"]) > CR.BYTES_MAX:
             if log:
-                log("Expression lights: the recording \"%s\" is too long for the card." % name, "warning")
+                log("Expression lights: the pattern or recording \"%s\" is too long for the card." % name, "warning")
+            continue
+        total += os.path.getsize(r["file"])
+        if total > CR.CARD_BYTES_MAX:
+            total -= os.path.getsize(r["file"])
+            if log:
+                log("Expression lights: a card carries %d MB of patterns and recordings at most; \"%s\" is left out."
+                    % (CR.CARD_BYTES_MAX >> 20, name), "warning")
             continue
         fn = "cabrec%d.bin" % len(out)
         dst = os.path.join(scratch, fn)

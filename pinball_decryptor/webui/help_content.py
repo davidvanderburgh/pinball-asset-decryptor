@@ -2715,6 +2715,26 @@ HELP_CONTENT = {
          "them at their full brightness, like its other patterns.\n"
          "- The other games keep no shows of their own the app can read: their cabinet lights are lit by the "
          "game as it goes."),
+        ("Change single lights",                                    # PAD-2683
+         "A pattern is a list of frames with a color for every light: each light down the blades and each light "
+         "around the speakers. Stern Spike 2 and Spike 3.\n\n"
+         "- **Edit its lights**, on one of the game's own shows, makes a copy that is yours and opens it light by "
+         "light. The game's own show stays as it is.\n"
+         "- **Turn into frames**, on a step of your show, does the same for that step.\n"
+         "- **New show**, **Blank pattern, light by light** starts with every light off.\n"
+         "- Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set "
+         "color** paints them and **Make dark** turns them off.\n"
+         "- **Copy** and **Paste** put a stretch at another time or on other lights. **Insert time** and **Remove "
+         "time** move everything after them.\n"
+         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom.\n"
+         "- **Save** keeps your changes. A pattern several shows play changes in all of them."),
+        ("Use a part of a show again",
+         "**Save this part as a pattern**, on one of the game's own shows or on a recording, keeps the part between "
+         "two times. It goes under **Patterns** in the list.\n\n"
+         "- Any show can play it: set a step's pattern to **A pattern of yours or a recording** and pick it.\n"
+         "- **Repeat until the step ends** plays a short pattern over and over. Off by default.\n"
+         "- **Save to file…** saves a pattern for another project. On another game it plays on that cabinet's "
+         "lights."),
         ("Make it from the song",
          "**Make it from the song** listens to the song and makes the show for you: it finds the beat and the "
          "bars, and the song's quiet, building and loud parts. Every step starts on a bar line, every pattern "
@@ -2734,6 +2754,8 @@ HELP_CONTENT = {
          "give it to the agent. There is nothing to paste back.\n"
          "- Paste the AI's whole answer into the last box. **Replace this show** puts its steps in this show. **Add "
          "as a new show** keeps this one and makes another for the same song.\n"
+         "- The AI can also set the color of single lights. Example: \"In the intro, light the left blade one light "
+         "at a time from the bottom up.\" The app keeps those as patterns you can edit.\n"
          "- The app can't tell which part of a song is the chorus. Write its times for the best result.\n"
          "- If the answer has a mistake, the app lists it. **Copy the problems** gives you a text to paste back to "
          "the AI."),

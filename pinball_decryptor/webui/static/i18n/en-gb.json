@@ -1096,5 +1096,15 @@
 "– {}: canceled, left as it was": "– {}: cancelled, left as it was",
 "”) everywhere. Its color switch is not changed: off, nothing is baked in.": "”) everywhere. Its colour switch is not changed: off, nothing is baked in.",
 "• Doing so WILL LIKELY VOID YOUR WARRANTY. Manufacturers are under no obligation to honor warranty claims on machines running unsigned, third-party, or user-modified code.": "• Doing so WILL LIKELY VOID YOUR WARRANTY. Manufacturers are under no obligation to honour warranty claims on machines running unsigned, third-party, or user-modified code.",
-"✓ {} ← the game's own clip, its own colors (No change)": "✓ {} ← the game's own clip, its own colours (No change)"
+"✓ {} ← the game's own clip, its own colors (No change)": "✓ {} ← the game's own clip, its own colours (No change)",
+"A pattern with every light off, to color light by light.": "A pattern with every light off, to colour light by light.",
+"Color of {}": "Colour of {}",
+"Gives the picked lights this color for the picked time.": "Gives the picked lights this colour for the picked time.",
+"Set color": "Set colour",
+"The color Set color paints with.": "The colour Set colour paints with.",
+"This light's color for the picked time.": "This light's colour for the picked time.",
+"A pattern is a list of frames with a color for every light: each light down the blades and each light around the speakers. Stern Spike {} and Spike {}.": "A pattern is a list of frames with a colour for every light: each light down the blades and each light around the speakers. Stern Spike {} and Spike {}.",
+"Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set color** paints them and **Make dark** turns them off.": "Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set colour** paints them and **Make dark** turns them off.",
+"The AI can also set the color of single lights. Example: \"In the intro, light the left blade one light at a time from the bottom up.\" The app keeps those as patterns you can edit.": "The AI can also set the colour of single lights. Example: \"In the intro, light the left blade one light at a time from the bottom up.\" The app keeps those as patterns you can edit.",
+"A step paints a whole row. To choose the color of each light, add \"patterns\" beside the rows, with a name for each pattern and its frames in order:": "A step paints a whole row. To choose the colour of each light, add \"patterns\" beside the rows, with a name for each pattern and its frames in order:"
 }

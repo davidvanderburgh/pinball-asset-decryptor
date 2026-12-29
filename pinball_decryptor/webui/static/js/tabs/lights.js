@@ -23,6 +23,9 @@ import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
 import { compileStep, showColours, gameColour, recColour, CX_REC, srcOf } from "./cabfx.js";
+import { secs, useClock, CabinetDrawing, Wave, ColorBox, NumBox, base64Of } from "./lights_shared.js";
+import { FramesEditor, openFrames, openIn, closeIn } from "./lights_frames.js";
+import { bakeStep } from "./lights_model.js";
 
 const FIND_SONG = { search: "Search the songs", none: "No song matches" };
 
@@ -40,9 +43,23 @@ const TIP = {
   record: "Record what the game in the emulator shows on this cabinet's lights now (attract, or a game): start this project's card with Run in emulator first. The recording stays in this project and plays on any cabinet's lights, this one's or another game's.",
   recPick: "A recording of this game's own lights: play it here, then make it a show of yours.",
   fromRec: "A show of yours that plays this recording, over and over: pick its song, cut it, or copy it to another game's project.",
-  recDel: "Delete this recording from the project (shows that play it go dark).",
-  recName: "The recording this step plays.",
-  recFrom: "Where in the recording the step starts.",
+  recDel: "Takes it out of this project. Shows that play it go dark.",
+  recName: "The pattern or recording this step plays.",
+  recFrom: "Where in it the step starts.",
+  again: "Plays it over and over for as long as the step lasts. Off: the lights are dark once it ends. Off by default.",
+  patPick: "Your own light by light pattern. Press to watch it.",
+  frames: "Opens this pattern so you can change single lights.",
+  framesRec: "Opens a copy of this recording so you can change single lights. The recording stays as it is.",
+  framesStock: "Copies the game's show into a show of yours and opens it, so you can change single lights. The game's own stays as it is.",
+  framesStep: "Turns this step into a pattern of its own and opens it, so you can change single lights. It looks the same until you do.",
+  part: "Keeps this part as a pattern. Any show can play it, once or over and over.",
+  partFrom: "Where the part starts, in ms.", partTo: "Where the part ends, in ms.",
+  partHere: "Use where the playhead is now.",
+  partName: "A name for the pattern.",
+  patName: "The pattern's name. Shows that play it follow a new name.",
+  patShow: "Adds a show that plays this pattern over and over. Then pick its song.",
+  patSave: "Saves this pattern to a .json file, for another project.",
+  newPattern: "A pattern with every light off, to color light by light.",
   del: "Take this show out of the project.",
   name: "The show's name, for you (the log names it too).",
   song: "The song this show plays with: the game starts the show whenever it plays this sound, from the song's start. A song you replaced plays here as you replaced it. Songs you added in the Audio tab, for a music mode or to play in turn, are listed under the song they join, and each can have a show of its own. One without its own plays the original song's show.",
@@ -87,8 +104,6 @@ const TIP = {
   gameFrom: "Where in the game's show this step starts, ms: 0 from its start. The step then plays on from there for as long as it lasts.",
 };
 const SET_WORD = { original: "Original", remix: "Remix" };
-const SWATCHES = ["#ffffff", "#ffd000", "#ffb000", "#ff7800", "#ff3000", "#ff0000", "#ff40a0", "#a040ff", "#4000a0",
-  "#0050ff", "#00a0ff", "#00e0ff", "#00c040", "#00ff60", "#000000"];
 // PAD-2675: a lane split into its two sides keeps the right side's steps in 2 or 3; without one both sides play the same
 // PAD-2677: a Spike 3 cabinet has a small speaker over a big one on each side; a show with steps for each keeps the
 // bottom one's in 4 (the right side's, when that is apart too, in 5), and 1 and 3 are then the top one's
@@ -122,11 +137,6 @@ const makerLaneTip = (s, lane) => lane
   ? `The lights ${s.maker.where}: their steps. A lane with no steps leaves those lights to the game.`
   : "The lights down the cabinet's sides and rails: their steps, one bar each, as wide as the step is long.";
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const secs = (ms) => {
-  const s = Math.max(0, ms) / 1000;
-  return s >= 60 ? `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}` : `${s.toFixed(1)} s`;
-};
-const hexOf = (c) => "#" + (c >>> 0).toString(16).padStart(6, "0");
 const laneLen = (steps) => (steps || []).reduce((a, s) => a + (Number(s.ms) || 0), 0);
 // PAD-2637: a song's id in the list: its slot, and which added file of it ("3|m2t3")
 const songId = (x) => !x || x.slot == null ? "" : x.ver ? `${x.slot}|${x.ver}` : String(x.slot);
@@ -161,101 +171,40 @@ function useFrames(stock) {
   return get;
 }
 
-// ------------------------------------------------------------------ the clock: the song's, or its own
-// PAD-1516: a recording's frames, fetched once, when a show plays it
+// PAD-1516: a recording's frames, fetched once, when a show plays it (PAD-2683: and again when an edit changed them)
 function useRecFrames(recs) {
   const got = useRef({});
   const [, bump] = useState(0);
   return (name) => {
     const x = (recs || []).find((y) => y.name === name);
     if (!x) return null;
-    const key = `${x.name}|${x.frames}|${x.lights}`;
+    const key = `${x.name}|${x.ver}`;
     if (got.current[key] !== undefined) return got.current[key];
     got.current[key] = null;
-    fetch(mediaUrl(x.file)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {
+    fetch(`${mediaUrl(x.file)}&v=${encodeURIComponent(x.ver)}`).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {
       if (b) { got.current[key] = new Uint8Array(b, 20); bump((n) => n + 1); }
     }).catch(() => {});
     return null;
   };
 }
 
-function useClock(total, audioRef, src) {
-  const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const ref = useRef({ t: 0, last: 0, raf: 0 });
-  useEffect(() => {
-    const a = audioRef.current;
-    if (!playing) { if (a) a.pause(); return undefined; }
-    if (a && src) { a.currentTime = ref.current.t / 1000; a.play().catch(() => {}); }
-    ref.current.last = performance.now();
-    const frame = (now) => {
-      const st = ref.current, au = audioRef.current;
-      if (au && src && !au.paused) st.t = au.currentTime * 1000;
-      else st.t += Math.min(100, now - st.last);
-      st.last = now;
-      if (st.t >= total) { st.t = total; setT(total); setPlaying(false); return; }
-      setT(st.t);
-      st.raf = requestAnimationFrame(frame);
-    };
-    ref.current.raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(ref.current.raf);
-  }, [playing, total, src]);
-  const seek = (ms) => {
-    ref.current.t = Math.max(0, Math.min(total, ms));
-    setT(ref.current.t);
-    const a = audioRef.current;
-    if (a && src) a.currentTime = ref.current.t / 1000;
-  };
-  return { t, playing, seek, play: () => { if (ref.current.t >= total) seek(0); setPlaying(true); },
-           pause: () => setPlaying(false), stop: () => { setPlaying(false); seek(0); } };
-}
+// The color a step of the game's show or of a pattern gives light k (showColours' `game`)
+const framesColour = (lights, meta, frames, recs, recFrames) => {
+  const nLeft = lights.filter((l) => /^SPEAKER L /.test(l.name || "")).length;   // PAD-2150
+  return (st, L, at, k) => (st.fx === CX_REC
+    ? recColour(st, k, at, (recs || []).find((r) => r.name === st.rec), recFrames ? recFrames(st.rec) : null)
+    : gameColour(st, srcOf(L.name, nLeft, meta ? meta.pixels : 0), at, meta, frames(st.a, st.b ? "remix" : "original")));
+};
 
 // ------------------------------------------------------------------ the cabinet, playing the show
 function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
   const lanes = LANES.map((k, i) => (show[k] || i < RIGHT ? (show[k] || []).map(compileStep) : null));
-  const nLeft = lights.filter((l) => /^SPEAKER L /.test(l.name || "")).length;   // PAD-2150
-  const game = (st, L, at, k) => (st.fx === CX_REC
-    ? recColour(st, k, at, (recs || []).find((r) => r.name === st.rec), recFrames ? recFrames(st.rec) : null)
-    : gameColour(st, srcOf(L.name, nLeft, meta ? meta.pixels : 0), at, meta, frames(st.a, st.b ? "remix" : "original")));
-  const cols = showColours(lights, lanes, !!show.loop, Math.floor(t), game);
-  const ring = lights.filter((l) => l.lane === 1);
-  const blade = lights.filter((l) => l.lane === 0);
-  const strips = lights.some((l) => l.row !== undefined);     // PAD-2139: a JJP / Spooky / PB game's strips of lamps
-  // the backbox's speakers: a grille under each ring of lights (left and right, top and bottom), centred on its lights
-  const grilles = strips ? [] : [-1, 0, 1].flatMap((side) => [1, 0, -1].map((tier) => [side, tier])).map(([side, tier]) => {
-    const r = ring.filter((l) => l.side === side && (l.tier || 0) === tier);
-    if (!r.length) return null;
-    const x = r.reduce((a, l) => a + l.x, 0) / r.length, y = r.reduce((a, l) => a + l.y, 0) / r.length;
-    return { key: `${side}:${tier}`, x, y, r: Math.max(14, Math.max(...r.map((l) => Math.hypot(l.x - x, l.y - y))) - 7) };
-  }).filter(Boolean);
-  const pitch = blade.length > 1 ? Math.max(4, Math.min(12, (600 - 140) / (blade.length / 2) - 1.5)) : 9;
-  return html`<svg class="xl-cab" viewBox="0 0 300 610" role="img" aria-label="The cabinet's expression lights, playing the show">
-    <rect class="xl-box" x="40" y="2" width="220" height="132" rx="10" />
-    <path class="xl-body" d="M28 150 L272 150 L262 606 L38 606 Z" />
-    ${grilles.map((g) => html`<g key=${g.key}><circle class="xl-grille" cx=${g.x} cy=${g.y} r=${g.r} />
-      <circle class="xl-cone" cx=${g.x} cy=${g.y} r=${g.r * 0.45} /></g>`)}
-    ${lights.map((l, k) => {
-      const c = cols[k];
-      const style = c ? { fill: hexOf(c), color: hexOf(c) } : null;
-      const cls = cx("xl-led", c === null && "game", c && "lit");
-      return l.lane === 1
-        ? html`<circle key=${k} class=${cls} cx=${l.x} cy=${l.y} r=${l.r || 5.5} style=${style} ...${tip({ head: l.name, lines: [c === null ? TIP.game : ""] })} />`
-        : html`<rect key=${k} class=${cls} x=${l.x - 5} y=${l.y - pitch / 2} width="10" height=${pitch} rx="2" style=${style}
-            ...${tip({ head: l.name, lines: [c === null ? TIP.game : ""] })} />`;
-    })}
-    ${!ring.length ? html`<text class="xl-none" x="150" y="72" text-anchor="middle">${strips ? "no backbox lights" : "no speaker lights"}</text>` : null}
-    ${!blade.length ? html`<text class="xl-none" x="150" y="380" text-anchor="middle">${strips ? "no cabinet lights on this game" : "no blades on this game"}</text>` : null}
-  </svg>`;
+  const cols = showColours(lights, lanes, !!show.loop, Math.floor(t), framesColour(lights, meta, frames, recs, recFrames));
+  return html`<${CabinetDrawing} lights=${lights} cols=${cols} label="The cabinet's expression lights, playing the show"
+    tipOf=${(k, c) => ({ head: lights[k].name, lines: [c === null ? TIP.game : ""] })} />`;
 }
 
 // ------------------------------------------------------------------ the timeline: two lanes over the song
-function Wave({ peaks }) {
-  if (!peaks || !peaks.length) return null;
-  const n = peaks.length;
-  const d = peaks.map((v, i) => `M${i} ${32 - (v / 255) * 30}V${32 + (v / 255) * 30}`).join("");
-  return html`<svg class="xl-wave" viewBox=${`0 0 ${n} 64`} preserveAspectRatio="none" aria-hidden="true"><path d=${d} /></svg>`;
-}
-
 function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
   const ref = useRef(null);
   const seekAt = (e) => {
@@ -270,30 +219,17 @@ function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
       const left = (at / total) * 100, w = ((Number(st.ms) || 0) / total) * 100;
       at += Number(st.ms) || 0;
       const g = st.fx === "game" || st.fx === "rec";
-      const head = st.fx === "rec" ? `${i + 1}. the recording ${st.rec}`
+      const head = st.fx === "rec" ? `${i + 1}. ${st.rec}`
         : g ? `${i + 1}. the game's show: ${stockName(s, (s.stock || []).find((x) => x.req === st.req))}${twoSets(s) ? ` (${SET_WORD[st.set] || ""})` : ""}`
         : `${i + 1}. ${st.fx.replace(/_/g, " ")}`;
       return html`<button type="button" key=${i} class=${cx("xl-bar", g && "xl-bar-game", sel && sel.lane === lane && sel.i === i && "sel")}
         style=${{ left: `${left}%`, width: `${w}%`, background: g ? undefined : `linear-gradient(90deg, ${st.a}, ${st.b})` }}
-        onClick=${() => onSel({ lane, i })} ...${tip({ head, lines: [g ? `${secs(st.ms)}, from ${secs(st.from || 0)} into it` : secs(st.ms)] })}>
+        onClick=${() => onSel({ lane, i })} ...${tip({ head, lines: [g ? `${secs(st.ms)}, from ${secs(st.from || 0)} into it${st.again ? ", over and over" : ""}` : secs(st.ms)] })}>
         <span class="xl-bar-n">${i + 1}</span></button>`;
     })}
     ${!steps.length ? html`<span class="xl-lane-empty small muted">the game's own</span>` : null}
     <div class="xl-head" style=${{ left: `${Math.min(100, (t / total) * 100)}%` }}></div>
   </div>`;
-}
-
-function ColorBox({ value, onChange, title }) {
-  return html`<span class="xl-color">
-    <input type="color" value=${value || "#ffffff"} onInput=${(e) => onChange(e.target.value)} ...${tip(title)} />
-    <span class="xl-swatches">${SWATCHES.map((c) => html`<button type="button" key=${c} class=${cx("xl-swatch", value === c && "on")}
-      style=${{ background: c }} aria-label=${c} ...${tip(c)} onClick=${() => onChange(c)}></button>`)}</span>
-  </span>`;
-}
-
-function NumBox({ value, onChange, title, min, max }) {
-  return html`<${Field} sm mono width="76px" value=${String(value ?? "")} title=${title}
-    onChange=${(v) => { const n = Number(String(v).replace(/,/g, "")); if (String(v).trim() !== "" && Number.isInteger(n)) onChange(Math.max(min, Math.min(max, n))); }} />`;
 }
 
 // PAD-1448: the lights the owner's Cabinet Lights board carries, on a game with none of its own
@@ -334,7 +270,7 @@ function AddedBar({ s }) {
   </div>`;
 }
 
-function StepCard({ s, show, sel, edit }) {
+function StepCard({ s, show, sel, edit, onFrames, busy }) {
   const steps = show[LANES[sel.lane]] || [];
   const st = steps[sel.i];
   if (!st) return null;
@@ -355,7 +291,7 @@ function StepCard({ s, show, sel, edit }) {
       Object.assign(x, { req: own.req, set: "original", from: 0 });
     }
     if (v === "rec" && !recs.some((y) => y.name === x.rec) && recs.length) {   // PAD-1516
-      Object.assign(x, { rec: recs[0].name, from: 0, ms: Math.min(600000, recs[0].period * recs[0].frames) });
+      Object.assign(x, { rec: recs[0].name, from: 0, again: false, ms: Math.min(600000, recs[0].period * recs[0].frames) });
     }
   });
   const move = (dir) => edit((d) => { const l = d[LANES[sel.lane]]; const [x] = l.splice(sel.i, 1); l.splice(sel.i + dir, 0, x); }, { lane: sel.lane, i: sel.i + dir });
@@ -384,17 +320,52 @@ function StepCard({ s, show, sel, edit }) {
           options=${[{ value: "original", label: "Original" }, { value: "remix", label: "Remix" }]} onChange=${(v) => setK("set", v)} />` : null}
         <span class="lbl" ...${tip(TIP.gameFrom)}>Starts at</span>
         <span class="row xl-inl"><${NumBox} value=${st.from || 0} min=${0} max=${1200000} title=${TIP.gameFrom} onChange=${(v) => setK("from", v)} /><span class="small muted">ms into the game's show</span></span>` : null}
-      ${st.fx === "rec" ? html`<span class="lbl" ...${tip(TIP.recName)}>Recording</span>
-        <${SearchSelect} value=${st.rec || ""} width=${260} title=${TIP.recName} label="Recording" search="Search the recordings" none="No recording matches"
+      ${st.fx === "rec" ? html`<span class="lbl" ...${tip(TIP.recName)}>Plays</span>
+        <${SearchSelect} value=${st.rec || ""} width=${260} title=${TIP.recName} label="Pattern or recording" search="Search your patterns" none="No pattern matches"
           options=${recs.map((x) => ({ value: x.name, label: `${x.name} (${secs(x.seconds * 1000)})` }))}
           onChange=${(v) => setK("rec", v)} />
         <span class="lbl" ...${tip(TIP.recFrom)}>Starts at</span>
-        <span class="row xl-inl"><${NumBox} value=${st.from || 0} min=${0} max=${1200000} title=${TIP.recFrom} onChange=${(v) => setK("from", v)} /><span class="small muted">ms into the recording</span></span>` : null}
+        <span class="row xl-inl"><${NumBox} value=${st.from || 0} min=${0} max=${1200000} title=${TIP.recFrom} onChange=${(v) => setK("from", v)} /><span class="small muted">ms into it</span></span>
+        <span class="lbl"></span><${Check} checked=${!!st.again} label="Repeat until the step ends" title=${TIP.again} onChange=${(v) => setK("again", !!v)} />` : null}
       ${uses.includes("a") ? html`<span class="lbl" ...${tip(TIP.a)}>Color</span><${ColorBox} value=${st.a} title=${TIP.a} onChange=${(v) => setK("a", v)} />` : null}
       ${uses.includes("b") ? html`<span class="lbl" ...${tip(TIP.b)}>Second color</span><${ColorBox} value=${st.b} title=${TIP.b} onChange=${(v) => setK("b", v)} />` : null}
       ${uses.includes("r") ? html`<span class="lbl" ...${tip(TIP.rate)}>Pace</span>
         <span class="row xl-inl"><${NumBox} value=${st.rate ?? 0} min=${0} max=${lim.rate || 5000} title=${TIP.rate} onChange=${(v) => setK("rate", v)} /><span class="small muted">ms</span></span>` : null}
+      ${s.maker ? null : html`<span class="lbl"></span><span class="row xl-inl">${st.fx === "rec"
+        ? html`<${Button} size="sm" icon="edit" disabled=${busy || !recs.some((x) => x.name === st.rec)} title=${TIP.frames} onClick=${onFrames}>Edit its lights<//>`
+        : html`<${Button} size="sm" icon="edit" disabled=${busy} title=${TIP.framesStep} onClick=${onFrames}>Turn into frames<//>`}
+        ${busy ? html`<${Spinner} />` : null}</span>`}
     </div>
+  </div>`;
+}
+
+// ------------------------------------------------------------------ PAD-2683: a part of a show or pattern, kept
+// `save(from, to, name)`: the call that keeps it, {ok, problem, name}
+function PartPicker({ total, t, save }) {
+  const [from, setFrom] = useState(0);
+  const [to, setTo] = useState(Math.min(total, 2000));
+  const [name, setName] = useState("");
+  const [said, setSaid] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const keep = async () => {
+    setBusy(true);
+    try {
+      const r = await save(from, to, name.trim());
+      setSaid(r && r.ok ? `Kept as “${r.name}”. It is under Patterns, for any show to play.` : (r && r.problem) || "It could not be saved.");
+      if (r && r.ok) setName("");
+    } finally { setBusy(false); }
+  };
+  const box = (v, set, title) => html`<${NumBox} value=${v} min=${0} max=${total} title=${title} onChange=${set} />
+    <${Button} size="xs" title=${TIP.partHere} onClick=${() => set(Math.round(t))}>Playhead<//>`;
+  return html`<div class="xl-part">
+    <div class="h3">Keep a part of it</div>
+    <div class="row xl-inl">
+      <span class="small">From</span>${box(from, setFrom, TIP.partFrom)}
+      <span class="small">to</span>${box(to, setTo, TIP.partTo)}<span class="small muted">ms</span>
+      <${Field} sm width="170px" value=${name} placeholder="Name" title=${TIP.partName} maxLength=${40} onChange=${setName} />
+      <${Button} size="sm" icon="scissors" disabled=${busy || to <= from} title=${TIP.part} onClick=${keep}>Save this part as a pattern<//>
+    </div>
+    ${said ? html`<div class="small muted" role="status">${said}</div>` : null}
   </div>`;
 }
 
@@ -511,6 +482,10 @@ export default function LightsTab() {
   const [draft, setDraft] = useState(null);           // the show being edited, saved a moment after each change
   const [aiOpen, setAiOpen] = useState(false);        // PAD-2625: Write with AI's dialog
   const [aiNotes, setAiNotes] = useState([]);         // what was changed in the AI's answer to fit
+  const [, setOpened] = useState(0);                  // PAD-2683: the light by light editor opened or closed
+  const [want, setWant] = useState(null);             // the pattern to open in it, once the list has it: { name, step }
+  const [baking, setBaking] = useState(false);
+  const [oops, setOops] = useState("");               // why a pattern could not be made, opened or renamed
   const timer = useRef(0);
   const audioRef = useRef(null);
   const si = Math.min(pick, Math.max(0, shows.length - 1));
@@ -522,11 +497,76 @@ export default function LightsTab() {
   // PAD-1516: a recording on the stage: it plays whole on each lane it has lights for here
   const rec = recPick && (s.recs || []).find((x) => x.name === recPick);
   const recLanes = rec ? new Set((s.lights || []).filter((L, k) => (rec.map || [])[k] >= 0).map((L) => L.lane)) : null;
+  const isPattern = !!rec && rec.kind === "pattern";
   const recStep = rec ? { fx: "rec", ms: Math.min(600000, rec.period * rec.frames), rec: rec.name, from: 0, blend: 0 } : null;
   const recShow = !gameShow && rec ? { name: rec.name, slot: null, loop: true, blades: recLanes.has(0) ? [recStep] : [],
     speakers: recLanes.has(1) ? [recStep] : [] } : null;
   const show = gameShow || recShow || (draft && draft.si === si ? draft.show : saved);
   useEffect(() => { setDraft(null); setSel(null); }, [si, shows.length]);
+  useEffect(() => { setOops(""); }, [si, stockPick, recPick, s.project]);
+  // PAD-2683: the editor. A pattern plays with the song of the first show that plays it, from where that step starts
+  const placeOf = (name, step) => {
+    const at = (x, i) => {
+      for (const k of LANES) {
+        let ms = 0;
+        for (const st of x[k] || []) {
+          if (st.fx === "rec" && st.rec === name && songId(x)) return { slot: songId(x), shift: ms - (st.from || 0), i };
+          ms += Number(st.ms) || 0;
+        }
+      }
+      return null;
+    };
+    const own = step && shows[step.si] && at(shows[step.si], step.si);
+    if (own) return own;
+    for (let i = 0; i < shows.length; i++) { const got = at(shows[i], i); if (got) return got; }
+    return null;
+  };
+  useEffect(() => {
+    const x = want && (s.recs || []).find((y) => y.name === want.name);
+    if (!x) return;
+    setWant(null);
+    clock.pause();
+    openFrames(s.project, s.lights || [], x, want.step).then((ok) => {
+      if (ok) setOpened((n) => n + 1); else setOops("The pattern could not be opened.");
+    });
+  }, [want, s.recs]);
+  const made = (r, step) => {                         // a call of lights_patterns.py: open what it made, or say why not
+    if (r && r.ok) { setOops(""); if (r.show >= 0) { setPick(r.show); setStockPick(null); setRecPick(null); } setWant({ name: r.name, step }); }
+    else setOops((r && r.problem) || "It could not be saved.");
+  };
+  const named = (e, name) => {                        // an edited copy was saved: the step it was opened from plays it now
+    const x = e.step && shows[e.step.si], st = x && ((x[e.step.lane] || [])[e.step.i]);
+    if (st && st.fx === "rec" && st.rec === e.from) {
+      const d = clone(x);
+      d[e.step.lane][e.step.i].rec = name;
+      clearTimeout(timer.current); setDraft(null);
+      call("lights.save_show", e.step.si, d);
+    } else if (!e.step) { setRecPick(name); setStockPick(null); }
+  };
+  const editStep = async () => {                      // Edit its lights, or Turn into frames
+    const lane = LANES[sel.lane], st = show[lane][sel.i], step = { si, lane, i: sel.i };
+    await flush();
+    if (st.fx === "rec") { setWant({ name: st.rec, step }); return; }
+    clock.pause();
+    setBaking(true);
+    try {
+      const all = s.lights || [], meta = s.stock_meta;
+      if (st.fx === "game" || (show[lane][sel.i - 1] || {}).fx === "game" || (show[lane][sel.i - 1] || {}).fx === "rec") await loaded(show[lane].slice(Math.max(0, sel.i - 1), sel.i + 1));
+      const px = await bakeStep(all, LANES.map((k, i) => show[k] || (i < RIGHT ? [] : null)), sel.lane, sel.i, framesColour(all, meta, frames, s.recs, recFrames));
+      if (!px) { setOops("That step is too long for one pattern. Split it first."); return; }
+      const r = await call("lights.save_pattern", `${show.name} ${sel.i + 1}`.slice(0, 40), await base64Of(px), 25, false, show.name);
+      if (!r || !r.ok) { made(r); return; }
+      edit((d) => { d[lane][sel.i] = { ...d[lane][sel.i], fx: "rec", rec: r.name, from: 0, blend: 0, again: false }; });
+      made(r, step);
+    } finally { setBaking(false); }
+  };
+  // the frames the steps to be turned into frames play, fetched (they come when a show first plays them)
+  const loaded = async (steps) => {
+    for (let i = 0; i < 100; i++) {
+      if (steps.every((st) => (st.fx === "game" ? frames(st.req, st.set === "remix" ? "remix" : "original") : st.fx === "rec" ? recFrames(st.rec) : true))) return;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+  };
   useEffect(() => { setAiNotes((n) => (n.i === si ? n : [])); }, [si, s.project]);
   const flush = async () => {                         // the edit still waiting to be saved, saved now
     clearTimeout(timer.current);
@@ -608,6 +648,7 @@ export default function LightsTab() {
       ...(s.presets || []).map((p) => ({
         label: p.key === "blank" ? "Blank" : `From “${p.label}”`,
         onClick: () => call("lights.new_show", p.key, show ? songId(show) || null : null).then((i) => { if (i >= 0) setPick(i); }) })),
+      ...(s.maker ? [] : [{ label: "Blank pattern, light by light", title: TIP.newPattern, onClick: () => call("lights.new_pattern", "Pattern", 2000).then((x) => made(x)) }]),
       { sep: true }, ...(s.maker ? [] : [fromOthers(others || [])]),
       { label: "From a file…", title: TIP.fromFile, disabled: shows.length >= s.max,
         onClick: () => flush().then(() => call("lights.load_file")).then((i) => { if (i >= 0) { setPick(i); setStockPick(null); setRecPick(null); } }) }]));
@@ -629,6 +670,14 @@ export default function LightsTab() {
     return html`<div class="page xl-page">${head}<${Empty} title=${s.addable ? "No expression lights of its own" : "Nothing to light here"}
       icon="info" action=${s.addable ? html`<${AddCabinet} s=${s} />` : null}>${s.why}<//></div>`;
   }
+  const editor = openIn(s.project, (s.lights || []).length);
+  if (editor) {                                       // PAD-2683: one pattern, light by light, over the whole page
+    const pageHead = (s.maker && s.maker.page) || "Expression lights";
+    return html`<div class="page xl-page"><${PageHead} title=${pageHead} sub="Change a pattern one light at a time." />
+      <${FramesEditor} key=${s.project} s=${s} e=${editor} at=${placeOf(editor.name, editor.step) || placeOf(editor.from, editor.step)} songs=${(id) => (s.songs || []).find((x) => songId(x) === id) || null}
+        shows=${(name) => ((s.recs || []).find((x) => x.name === name) || {}).shows || 0} onNamed=${named}
+        onClose=${() => { closeIn(s.project); setOpened((n) => n + 1); }} /></div>`;
+  }
   const probs = (s.problems || [])[si] || [];
   return html`<div class="page xl-page">
     ${head}
@@ -640,7 +689,7 @@ export default function LightsTab() {
           ${shows.map((x, i) => {
             const sg = songOf(s, x);
             return html`<button type="button" key=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}
-              onClick=${() => { setPick(i); setStockPick(null); clock.stop(); }}>
+              onClick=${() => { setPick(i); setStockPick(null); setRecPick(null); clock.stop(); }}>
               <span class="xl-li-name ellip">${x.name}</span>
               <span class="small muted ellip">${sg ? sg.name : "no song"} · ${secs(x.length || 0)}</span>
               ${((s.problems || [])[i] || []).length ? html`<span class="warn-ink small">!</span>` : null}
@@ -657,15 +706,17 @@ export default function LightsTab() {
               <span class="small muted ellip">the game's · ${secs(x.ms)}</span>
             </button>`)}
           </div>` : s.stock_why ? html`<div class="small muted xl-stock-hd">${s.stock_why}</div>` : null}
-        ${(s.recs || []).length ? html`<div class="xl-stock-hd small muted">Recorded</div>
-          <div class="list xl-stock" role="listbox" aria-label="Recordings of the game's own lights">
-            ${s.recs.map((x) => html`<button type="button" key=${x.name} role="option" aria-selected=${recPick === x.name}
-              class=${cx("li xl-li xl-li-game", recPick === x.name && "sel")} ...${tip(TIP.recPick)}
+        ${[["pattern", "Patterns", "Your light by light patterns"], ["", "Recorded", "Recordings of the game's own lights"]].map(([kind, head, aria]) => {
+          const got = (s.recs || []).filter((x) => (x.kind === "pattern") === (kind === "pattern"));
+          return got.length ? html`<div class="xl-stock-hd small muted">${head}</div>
+          <div class="list xl-stock" role="listbox" aria-label=${aria}>
+            ${got.map((x) => html`<button type="button" key=${x.name} role="option" aria-selected=${recPick === x.name}
+              class=${cx("li xl-li xl-li-game", recPick === x.name && "sel")} ...${tip(kind ? TIP.patPick : TIP.recPick)}
               onClick=${() => { setRecPick(x.name); setStockPick(null); setSel(null); clock.stop(); }}>
               <span class="xl-li-name ellip">${x.name}</span>
-              <span class="small muted ellip">recorded · ${secs(x.seconds * 1000)}</span>
+              <span class="small muted ellip">${kind ? "pattern" : "recorded"} · ${secs(x.seconds * 1000)}</span>
             </button>`)}
-          </div>` : null}
+          </div>` : null; })}
         ${s.rec_note ? html`<div class="small muted xl-stock-hd">${s.rec_note}</div>` : null}
         <div class="row xl-list-acts">
           <${Button} size="sm" kind="primary" icon="plus" iconRight="down" disabled=${shows.length >= s.max} title=${TIP.newShow} onClick=${newMenu}>New show<//>
@@ -697,9 +748,15 @@ export default function LightsTab() {
           <span class="lbl">Lasts</span><span>${secs(stockShow.ms)}</span>
           <span class="lbl"></span>
           <span class="row xl-inl"><${Button} size="sm" kind="primary" icon="plus" disabled=${shows.length >= s.max} title=${TIP.fromStock}
-            onClick=${() => call("lights.from_stock", stockPick.req, stockPick.set).then((i) => { if (i >= 0) { setStockPick(null); setPick(i); clock.stop(); } })}>Make it a show of mine<//></span>
+            onClick=${() => call("lights.from_stock", stockPick.req, stockPick.set).then((i) => { if (i >= 0) { setStockPick(null); setPick(i); clock.stop(); } })}>Make it a show of mine<//>
+            <${Button} size="sm" icon="edit" disabled=${baking || !!want || shows.length >= s.max} title=${TIP.framesStock}
+              onClick=${() => { setBaking(true); call("lights.stock_pattern", stockPick.req, stockPick.set, 0, null, "", true).then((x) => made(x, x && x.ok ? { si: x.show, lane: null } : null)).finally(() => setBaking(false)); }}>Edit its lights<//>
+            ${baking || want ? html`<${Spinner} />` : null}</span>
         </div>
-        <${Note}>This is the game's own show, as the machine plays it with this song. It cannot be changed here: make it a show of yours to cut it, start it later, put it with another song or mix it with patterns of your own.<//>
+        ${oops ? html`<${Note} kind="warn">${oops}<//>` : null}
+        <${PartPicker} key=${`${stockPick.req}:${stockPick.set}`} total=${stockShow.ms} t=${clock.t}
+          save=${(a, b, name) => call("lights.stock_pattern", stockPick.req, stockPick.set, a, b, name)} />
+        <${Note}>This is the game's own show, as the machine plays it with this song. Everything you make from it is a copy, so the game's own stays as it is.<//>
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} /></div>
           ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
@@ -707,16 +764,25 @@ export default function LightsTab() {
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${null} t=${clock.t} onSel=${() => {}} onSeek=${clock.seek} />
           </div>`)}
         </div>
-      <//>` : recShow ? html`<${Card} title="A recording of the game's lights" cls="xl-edit">
+      <//>` : recShow ? html`<${Card} title=${isPattern ? "A pattern of yours" : "A recording of the game's lights"} cls="xl-edit">
         <div class="xl-grid">
-          <span class="lbl">Recorded</span><span>${rec.source || "the game"}: ${rec.speakers} speaker light(s), ${rec.blades} blade pixel(s)</span>
+          ${isPattern ? html`<span class="lbl" ...${tip(TIP.patName)}>Name</span>
+          <${Field} key=${rec.name} sm value=${rec.name} title=${TIP.patName} maxLength=${40} onCommit=${(v) => { if (v.trim() && v.trim() !== rec.name) flush().then(() => call("lights.rename_pattern", rec.name, v.trim()))
+            .then((x) => { if (x && x.ok) setRecPick(x.name); else setOops((x && x.problem) || "It could not be renamed."); }); }} />
+          ${rec.source ? html`<span class="lbl">Made from</span><span>${rec.source}</span>` : null}
+          <span class="lbl">Played by</span><span>${rec.shows === 1 ? "one show" : rec.shows ? `${rec.shows} shows` : "no show yet"}</span>`
+          : html`<span class="lbl">Recorded</span><span>${rec.source || "the game"}: ${rec.speakers} speaker light(s), ${rec.blades} blade pixel(s)</span>`}
           <span class="lbl">Lasts</span><span>${secs(rec.seconds * 1000)}</span>
           <span class="lbl"></span>
-          <span class="row xl-inl"><${Button} size="sm" kind="primary" icon="plus" disabled=${shows.length >= s.max} title=${TIP.fromRec}
+          <span class="row xl-inl"><${Button} size="sm" kind=${isPattern ? "primary" : ""} icon="edit" disabled=${!!want} title=${isPattern ? TIP.frames : TIP.framesRec} onClick=${() => setWant({ name: rec.name, step: null })}>Edit its lights<//>
+            <${Button} size="sm" kind=${isPattern ? "" : "primary"} icon="plus" disabled=${shows.length >= s.max} title=${isPattern ? TIP.patShow : TIP.fromRec}
             onClick=${() => call("lights.from_rec", rec.name).then((i) => { if (i >= 0) { setRecPick(null); setPick(i); clock.stop(); } })}>Make it a show of mine<//>
+            <${Button} size="sm" icon="save" title=${TIP.patSave} onClick=${() => call("lights.save_pattern_file", rec.name)}>Save to file…<//>
             <${Button} size="sm" kind="ghost" icon="trash" title=${TIP.recDel} onClick=${() => call("lights.delete_rec", rec.name).then(() => setRecPick(null))}>Delete<//></span>
         </div>
-        <${Note}>What the game showed on its cabinet lights while it was recorded in the emulator, played here on this cabinet's lights. Make it a show of yours to put it with a song, cut it or mix it with patterns of your own; copied to another game's project, it plays on that cabinet's lights.<//>
+        ${oops ? html`<${Note} kind="warn">${oops}<//>` : null}
+        <${PartPicker} key=${rec.name} total=${rec.period * rec.frames} t=${clock.t} save=${(a, b, name) => call("lights.cut_pattern", rec.name, a, b, name)} />
+        ${isPattern ? null : html`<${Note}>What the game showed on its cabinet lights while it was recorded in the emulator, played here on this cabinet's lights. Make it a show of yours to put it with a song. Copied to another game's project, it plays on that cabinet's lights.<//>`}
       <//>` : html`<${Card} title="Show" cls="xl-edit">
         <div class="xl-grid">
           <span class="lbl" ...${tip(TIP.name)}>Name</span>
@@ -745,6 +811,7 @@ export default function LightsTab() {
           <${Check} checked=${!!show.loop} label="Start again when its steps are over" title=${TIP.loop} onChange=${(v) => edit((d) => { d.loop = !!v; })} />
         </div>
         ${probs.map((p) => html`<${Note} kind="warn">${p}<//>`)}
+        ${oops ? html`<${Note} kind="warn">${oops}<//>` : null}
         ${aiNotes.length ? html`<${Note}>${aiNotes.map((n) => html`<div>${n}</div>`)}<//>` : null}
         ${s.back && s.back.i === si && s.back.project === s.project ? html`<div class="row xl-inl"><${Button} size="sm" icon="undo" title=${TIP.back}
           onClick=${() => { clearTimeout(timer.current); setDraft(null); setSel(null); setAiNotes([]); call("lights.bring_back", si); }}>Bring back the old steps<//></div>` : null}
@@ -768,7 +835,7 @@ export default function LightsTab() {
             <span class="small muted">${song ? `${song.name}: ${secs(songMs)}` : ""}</span>
           </div>
         </div>
-        ${sel ? html`<${StepCard} s=${s} show=${show} sel=${sel} edit=${edit} />`
+        ${sel ? html`<${StepCard} s=${s} show=${show} sel=${sel} edit=${edit} onFrames=${editStep} busy=${baking || !!want} />`
           : html`<span class="small muted">Press a step to change it, or + to add one.</span>`}
       <//>`}` : html`<${Card} title="The cabinet" cls="xl-stage"><${Cabinet} lights=${s.lights || []} show=${{ blades: [], speakers: [] }} t=${0} meta=${s.stock_meta} frames=${frames} recs=${s.recs} recFrames=${recFrames} /><//>`}
     </div>

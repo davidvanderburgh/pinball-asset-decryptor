@@ -3357,6 +3357,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   songspk <p,p,p,p> ...                    speaker n's colour: the average of those pixels (the game's own)
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
+ *   blades rec <ms> <i> <again> <from> <blend>   PAD-1516, PAD-2683: a step playing recording i (`rec`, `recmap`: a
+ *                                            recording of a game's lights or a pattern of the owner's, light by
+ *                                            light) from <from> ms into it; again 1: it starts over when it runs out
  *
  *   song <g> <sid>[,<sid>...]                PAD-2637: song g, which plays files of the owner's too
  *   file <g> <show|-1> <mode> key <16 hex>   a file song g plays (music mode <mode>, 0 any), by its record's key, and
@@ -3411,8 +3414,8 @@ static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 /* PAD-1516: recordings of a game's own cabinet lights (cab_rec.py: the emulator sampled them), each a file beside
  * cabshow.cfg - "PADCREC1", u32 period ms, u32 frames, u32 lights, then frames x lights x RGB - and each of THIS
  * cabinet's lights' source in it (`recmap`, worked out by the app from both cabinets' places; -1 none: dark) */
-#define CAB_RECS     8
-#define CAB_REC_MAX  (8u << 20)
+#define CAB_RECS     64                              /* PAD-2683: patterns the owner made are such files too */
+#define CAB_REC_MAX  (16u << 20)
 static struct { const unsigned char *px; unsigned period, frames, lights; short map[N_CAB]; } cab_rec[CAB_RECS];
 static volatile unsigned cabs_pending;               /* the request the worker took last (0 = none since) */
 static volatile unsigned long cabs_pending_at;       /* PAD-2637: when (pm_ms) */
@@ -3567,7 +3570,7 @@ static unsigned cab_game_colour(const struct cx_step *st, int k, unsigned t)
 }
 
 /* PAD-1516: light k's colour in recording st->a at st->rate + t ms: its source light's in that frame; 0 (dark) past the
- * recording's end, for a light with no source, or a recording that did not load */
+ * recording's end (PAD-2683: or it starts over, st->b 1), for a light with no source, or a recording that did not load */
 static unsigned cab_rec_colour(const struct cx_step *st, int k, unsigned t)
 {
     unsigned f, at;
@@ -3576,6 +3579,7 @@ static unsigned cab_rec_colour(const struct cx_step *st, int k, unsigned t)
     src = cab_rec[st->a].map[k];
     if (src < 0 || (unsigned)src >= cab_rec[st->a].lights) return 0;
     f = (st->rate + t) / cab_rec[st->a].period;
+    if (st->b) f %= cab_rec[st->a].frames;
     if (f >= cab_rec[st->a].frames) return 0;
     at = (f * cab_rec[st->a].lights + (unsigned)src) * 3u;
     return (unsigned)cab_rec[st->a].px[at] << 16 | (unsigned)cab_rec[st->a].px[at + 1] << 8 | cab_rec[st->a].px[at + 2];

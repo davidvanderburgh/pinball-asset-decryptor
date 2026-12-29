@@ -91,13 +91,15 @@ def main():
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); } catch (e) {}")
-            page.goto(url)
+            page.goto(url + ("&" if "?" in url else "?") + "motion=1")
             page.wait_for_function("window.__padReady === true", timeout=60000)
             api(url, "ui.pick_manufacturer", "stern")
             time.sleep(1)
             api(url, "ui.select_tab", "network")
             api(url, "network.open_sub", "lights")
             time.sleep(2)
+            hint = page.get_by_role("button", name="Got it")
+            hint.count() and hint.first.click()
             page.get_by_role("button", name="Play the game and watch the room").click()
             t0, last = time.time(), None
             while time.time() - t0 < 1500:

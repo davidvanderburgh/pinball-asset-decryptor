@@ -36925,6 +36925,7 @@ static void live_send_step(void)
 #include "room_lights.h"
 #define JACKPOT_IDS    96
 #define JACKPOT_ONE_MS 400ul
+#define JACKPOT_SETTLE_MS 1000ul                 /* none this soon after play began: the game is still setting up */
 #define JACKPOT_GONE_MS 1000ul
 #define LIGHTS_MB_MS   500ul                    /* two balls for this long are a multiball, not a ball save's hand-over */
 #define LIGHTS_ONE_MS  300ul                    /* ... and one ball for this long is its end */
@@ -36937,7 +36938,7 @@ static struct {
     struct site setter;                         /* ... the text setter the app found in this program; no port needed */
     volatile unsigned seen;                     /* added where the game awards one, read on the tick */
     unsigned done, by_audit, by_text;
-    unsigned long ms;
+    unsigned long ms, out_ms;                 /* the last one; when no game was in play */
 } jp;
 
 static struct {
@@ -36998,9 +36999,10 @@ static int jackpot_now(int in_game)
 {
     unsigned n = jp.seen;
     unsigned long now = pm_ms();
+    if (!in_game) jp.out_ms = now;                  /* PAD-2616: AC/DC counts one as it sets a new game up */
     if (n == jp.done) return 0;
     jp.done = n;
-    if (!in_game || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
+    if (!in_game || now - jp.out_ms < JACKPOT_SETTLE_MS || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
     jp.ms = now | 1ul;
     return 1;
 }

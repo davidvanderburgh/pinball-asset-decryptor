@@ -1093,6 +1093,8 @@ card image with every change since the extract, from every session.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.
+- **See it before you buy a light:** the Room lights page draws a room. Click a moment to see its light there.
+  **Play the game and watch the room** starts the game in the emulator, and the drawn room follows it.
 - **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
   It works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball,
   Pinball Brothers and Chicago Gaming games. The page says which moments your game can't tell.

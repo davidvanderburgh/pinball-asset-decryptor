@@ -1061,7 +1061,7 @@ card image with every change since the extract, from every session.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
-- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket.
+- **Knockout:** two play, the higher score goes on and the other is out. The standings page shows the whole bracket, and each winner moves along its line to the next round.
 - **Pin-golf:** every machine has a target score, and the fewest balls to reach them all wins.
   PAD counts the balls when the machine's score feed is set to send during the game too. Otherwise you type them.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.

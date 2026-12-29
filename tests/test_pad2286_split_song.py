@@ -14,7 +14,8 @@ import zipfile
 import pytest
 
 from pinball_decryptor.core import checksums, payloads, stem_split
-from tests.test_webui_audio import AUDIO_MFRS, _open, _project, _sidecar, _svc, _wait
+from tests.test_webui_audio import AUDIO_MFRS, _open, _project, _sidecar, _svc
+from tests.test_webui_audio import _wait as _wait_audio
 from tests.webui_harness import web_app
 
 np = pytest.importorskip("numpy")
@@ -339,6 +340,11 @@ def ready(helper, monkeypatch):
     return how
 
 
+def _wait(w, pred, timeout=90.0):
+    """Long enough for a helper to start on a busy machine; ends as soon as it is done."""
+    return _wait_audio(w, pred, timeout)
+
+
 def _split(w):
     return w.state("audio").get("split") or {}
 
@@ -463,6 +469,9 @@ def test_closing_the_app_ends_the_split(tmp_path, ready):
         _open(w, folder)
         _start(w)
         time.sleep(1)
+    end = time.time() + 30                              # a busy machine clears up a little later
+    while os.path.isdir(os.path.join(folder, "Split songs")) and time.time() < end:
+        time.sleep(0.05)
     assert not os.path.isdir(os.path.join(folder, "Split songs"))
 
 

@@ -630,6 +630,10 @@ tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
+- **Search by content (Audio):** tick it, then type what a sound is, like *explosion*, *bell* or *electric guitar*. PAD listens to the sounds the game came with, once, on your computer, and keeps what it learned in the project folder.
+- **How long it takes:** 3 minutes for the 2,534 sounds of a Godzilla card, on a PC with 16 processor threads.
+- **The sound model:** LAION CLAP, licensed Apache-2.0. PAD downloads it the first time (about 160 MB).
+- **Find sounds like this one (Audio):** right-click a sound to list the 50 nearest to it. **Clear** shows every sound again.
 - **Animations on Images:** a picture that is one frame of an animation says which one. **Play animation** shows the original beside yours. Stern, Barrels of Fun, Looney Tunes and American Pinball games have this.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.

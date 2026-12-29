@@ -20,7 +20,7 @@ import threading
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
-from . import audio_balance, stem_split, video, voice_groups
+from . import audio_balance, pad_temp, stem_split, video, voice_groups
 from .checksums import FILM_LINES_DIR
 from .film_draft import OTHERS, Cancelled, DraftError, FAIR, GOOD, WEAK, _ffmpeg, _name, _stamp, _touch, cache_dir
 
@@ -310,7 +310,7 @@ def _prints(lines, samples, cancelled, progress, tell):
                            cancelled, None)
     out, ear = [None] * len(lines), voice_groups.Listener()
     todo = [i for i, s in enumerate(lines) if s[1] - s[0] >= VOICE_LONG]
-    folder = tempfile.mkdtemp(prefix="pad-lines-")
+    folder = pad_temp.mkdtemp(prefix="pad-lines-")
     try:
         for a in range(0, len(todo), 24):
             if cancelled():
@@ -672,7 +672,7 @@ def make(film, track, rows, project, cancelled=lambda: False, progress=lambda do
     for key, r in rows.items():
         parts.setdefault((r["start"], r["end"]), []).append(key)
     spans = list(parts)
-    folder = tempfile.mkdtemp(prefix="pad-lines-")
+    folder = pad_temp.mkdtemp(prefix="pad-lines-")
     cutting, taking, saving = "Cutting the lines…", "Taking the movie's music out…", "Fitting the lines to their callouts…"
     try:
         def cut(n):

@@ -247,8 +247,10 @@ def test_no_splitter_on_this_computer_is_said(monkeypatch):
 
 
 # ------------------------------------------------------------------- the window
-def test_offered_to_every_maker_with_clips_and_callouts():
+def test_offered_to_every_maker_with_clips_and_callouts(monkeypatch):
     load_plugins()
+    # Stern answers for the era picked last, and an earlier test may have left it on one with no clips
+    monkeypatch.setattr(next(m for m in all_manufacturers() if m.key == "stern"), "_era", "spike2")
     on = {m.key for m in all_manufacturers() if ld.offered(m)}
     assert on == {m.key for m in all_manufacturers() if m.capabilities.replace_audio and m.capabilities.replace_video}
     assert {"stern", "jjp", "spooky"} <= on

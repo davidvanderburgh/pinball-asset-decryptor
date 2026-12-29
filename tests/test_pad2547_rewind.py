@@ -231,4 +231,8 @@ def test_a_load_stops_rewind_before_it_kills_the_old_game():
     and the load failed on it."""
     src = open(os.path.join(RIG, "restorestate.sh"), encoding="utf-8").read()
     assert src.index("pad_rewind_stop") < src.index("pad_pkill -9 -x game")
-    assert src.rstrip().endswith("pad_rewind_again")
+    again = src.rindex("pad_rewind_again")
+    assert again > src.index("pad_pkill -9 -x game")
+    # only the drawn room's follow-up (PAD-2616) comes after it
+    after = [ln for ln in src[again:].splitlines()[1:] if ln.strip() and not ln.startswith("#")]
+    assert len(after) == 1 and "rig_room.sh" in after[0]

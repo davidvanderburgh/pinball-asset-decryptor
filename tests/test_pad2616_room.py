@@ -290,6 +290,7 @@ def test_a_start_reads_the_project_the_modes_tab_never_showed(tmp_path, monkeypa
     settings = {"last_manufacturer": "stern", "manufacturers": {"stern": {"extract_output": folder, "write_assets": folder}}}
     with web_app(tmp_path, mfr="stern", settings=settings) as w:
         modes, net = w.window.service("modes"), w.window.service("network")
+        modes._platform = "win32"                           # on a Mac Try it says no before it gets as far as this
         w.call("ui.select_tab", "network")
         w.call("network.open_sub", "lights")
         tried = []

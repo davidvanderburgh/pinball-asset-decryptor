@@ -536,6 +536,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_rec" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_stock" \
+    --hidden-import "pinball_decryptor.plugins.stern.cab_patterns" \
+    --hidden-import "pinball_decryptor.plugins.stern.unused_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_auto" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_words" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_audits" \

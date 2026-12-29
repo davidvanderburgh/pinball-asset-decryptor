@@ -125,7 +125,7 @@ def preset(key):
 def _int(v, lo, hi, dflt):
     try:
         return max(lo, min(hi, int(v)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return dflt
 
 
@@ -380,13 +380,23 @@ REC_FILES_MAX = 8
 GAME_ONLY = "it plays %s's own show from its program, which another game does not have"
 
 
-def copy_shows(shows, same_title, names, room, source_label="its game"):
+def name_apart(name, taken):
+    """*name*, or it with a number after it, that is not in *taken* (a long name gives up its end for the number)."""
+    out, n = name, 2
+    while out in taken:
+        tail = " %d" % n
+        out = name[:NAME_MAX - len(tail)].rstrip() + tail
+        n += 1
+    return out
+
+
+def copy_shows(shows, same_title, names, room, source_label="its game", most=SHOWS_MAX):
     """PAD-1516 (Jim-Beam: "store/copy those animations to take it to other titles like Iron Maiden"): another
     project's *shows* made ready for this one. ``(copied, left)``: the copies, named apart from *names* (the shows
     this project has) and at most *room* of them, and ``[(name, why)]`` for those left behind. Steps are colours and
     patterns over a lane, so they play on any cabinet; a show's song is its own project's sound, so on another game
     (*same_title* false) a copy plays with no song until one is picked, and a show playing the game's own frames
-    (:func:`uses_game`) cannot go to another game at all."""
+    (:func:`uses_game`) cannot go to another game at all. *most*: how many shows a project of this game takes."""
     copied, left, taken = [], [], set(names)
     for s in shows:
         s = norm_show(json.loads(json.dumps(s)))
@@ -394,16 +404,13 @@ def copy_shows(shows, same_title, names, room, source_label="its game"):
             left.append((s["name"], GAME_ONLY % source_label))
             continue
         if len(copied) >= room:
-            left.append((s["name"], "this project has room for %d shows" % SHOWS_MAX))
+            left.append((s["name"], "this project has room for %d shows" % most))
             continue
         if not same_title:
             s["slot"] = None
             s.pop("ver", None)
             s.pop("file", None)
-        base, n = s["name"], 2
-        while s["name"] in taken:
-            s["name"] = ("%s %d" % (base, n))[:NAME_MAX]
-            n += 1
+        s["name"] = name_apart(s["name"], taken)
         taken.add(s["name"])
         copied.append(s)
     return copied, left

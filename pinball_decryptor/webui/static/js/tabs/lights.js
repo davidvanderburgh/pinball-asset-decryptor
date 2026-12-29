@@ -34,6 +34,9 @@ const TIP = {
   copySame: "A copy of this show in this project, with the song it goes with.",
   copyOther: "A copy of this show in this project. Its song is the other game's, so pick the song it goes with here.",
   noOthers: "None of the other projects the app knows has expression light shows of its own yet.",
+  fromFile: "Adds the shows in a .json file saved with Save to file, from this project or any other. Your own shows stay.",
+  saveFile: "Saves shows to a .json file, to keep as a backup or load into another project.",
+  saveNone: "There are no shows of yours to save yet.",
   record: "Record what the game in the emulator shows on this cabinet's lights now (attract, or a game): start this project's card with Run in emulator first. The recording stays in this project and plays on any cabinet's lights, this one's or another game's.",
   recPick: "A recording of this game's own lights: play it here, then make it a show of yours.",
   fromRec: "A show of yours that plays this recording, over and over: pick its song, cut it, or copy it to another game's project.",
@@ -509,9 +512,12 @@ export default function LightsTab() {
   const show = gameShow || recShow || (draft && draft.si === si ? draft.show : saved);
   useEffect(() => { setDraft(null); setSel(null); }, [si, shows.length]);
   useEffect(() => { setAiNotes((n) => (n.i === si ? n : [])); }, [si, s.project]);
-  const writeWithAi = async () => {                   // the edit still waiting to be saved goes into the text too
+  const flush = async () => {                         // the edit still waiting to be saved, saved now
     clearTimeout(timer.current);
     if (draft && draft.si === si) await call("lights.save_show", si, draft.show);
+  };
+  const writeWithAi = async () => {                   // the edit still waiting goes into the text too
+    await flush();
     setDraft(null); setSel(null); clock.pause(); setAiOpen(true);
   };
   const song = show && songOf(s, show);
@@ -578,8 +584,13 @@ export default function LightsTab() {
       ...(s.presets || []).map((p) => ({
         label: p.key === "blank" ? "Blank" : `From “${p.label}”`,
         onClick: () => call("lights.new_show", p.key, show ? songId(show) || null : null).then((i) => { if (i >= 0) setPick(i); }) })),
-      ...(s.maker ? [] : [{ sep: true }, fromOthers(others || [])])]));
+      { sep: true }, ...(s.maker ? [] : [fromOthers(others || [])]),
+      { label: "From a file…", title: TIP.fromFile, disabled: shows.length >= s.max,
+        onClick: () => flush().then(() => call("lights.load_file")).then((i) => { if (i >= 0) { setPick(i); setStockPick(null); setRecPick(null); } }) }]));
   };
+  const saveMenu = (e) => openMenu(e.currentTarget, [      // PAD-2676
+    { label: "This show", disabled: !saved || !!gameShow || !!recShow, onClick: () => flush().then(() => call("lights.save_file", [si])) },
+    { label: `Every show (${shows.length})`, onClick: () => flush().then(() => call("lights.save_file", null)) }]);
 
   const head = html`<${PageHead} title=${(s.maker && s.maker.page) || "Expression lights"} sub=${s.intro}>
     ${shows.length ? html`<${Chip} kind="acc"><${Roll}>${shows.length} of ${s.max} shows<//><//>` : null}
@@ -637,6 +648,7 @@ export default function LightsTab() {
           ${s.maker ? null : html`<${Button} size="sm" icon=${s.recording ? undefined : "video"} disabled=${!!s.recording || !s.lights || !s.lights.length} title=${TIP.record} onClick=${recMenu}>${s.recording ? html`<${Spinner} /> Recording` : "Record"}<//>`}
           <${Button} size="sm" disabled=${!saved || !!gameShow || !!recShow} title=${TIP.dup} onClick=${() => call("lights.duplicate", si).then((i) => { if (i >= 0) setPick(i); })}>Duplicate<//>
           <${Button} size="sm" kind="ghost" icon="trash" disabled=${!saved || !!gameShow || !!recShow} title=${TIP.del} onClick=${() => call("lights.delete", si)} />
+          <${Button} size="sm" icon="save" iconRight="down" disabled=${!shows.length} title=${shows.length ? TIP.saveFile : TIP.saveNone} onClick=${saveMenu}>Save to file<//>
         </div>
       <//>
       ${show ? html`<${Card} title="The cabinet" cls="xl-stage">

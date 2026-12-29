@@ -36,10 +36,11 @@ def _photo(size=(320, 240)):
 class Finder:
     """In the cutter's place: the subject is what is more red than green."""
     seconds = 0.01
+    card = None
     hold = None                     # an Event the work waits for
     there = threading.Event()
 
-    def __init__(self, files, cancel=None):
+    def __init__(self, files, cancel=None, log=None):
         self.cancel = cancel
 
     def __enter__(self):
@@ -56,6 +57,9 @@ class Finder:
             raise cutout.Cancelled()
         a = np.asarray(im.convert("RGB")).astype(int)
         return (a[..., 0] > a[..., 1]).astype(np.float32)
+
+    def small(self, im):
+        return self.mask(im.convert("RGB").resize((cutout.SIDE, cutout.SIDE), Image.BILINEAR))
 
 
 @pytest.fixture(autouse=True)

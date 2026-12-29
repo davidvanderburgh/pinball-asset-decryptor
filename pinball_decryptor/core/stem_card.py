@@ -35,6 +35,9 @@ MEMORY_MIN = 3.5e9
 PATIENCE = 120
 #: The largest difference from the processor's result a card may show.
 CLOSE = 2e-3
+#: Where it is written down how a card did with songs, see :func:`_started`.
+#: Other work a card does has a file of its own (:mod:`core.cutout_card`).
+NOTE = "stem_split-card.json"
 
 #: Where the model is cut: what each small one hands on, with its shape.  The
 #: names are the ones the model has after onnxruntime's basic clean-up.
@@ -206,8 +209,9 @@ def cards():
     return out
 
 
-def chosen():
-    """The card to split songs on, as in :func:`cards`, or None."""
+def chosen(*notes):
+    """The card to use, as in :func:`cards`, or None.  One that is in use or
+    failed by any of the files *notes* (for songs: :data:`NOTE`) is not."""
     # parity: DirectML is part of Windows only; other systems use the processor
     if sys.platform != "win32" or stem_split.platform_key() != "win-x64" \
             or os.environ.get("PAD_SPLIT_CARD") == "0":
@@ -217,7 +221,8 @@ def chosen():
     except (OSError, AttributeError, ValueError):
         return None
     best = max(able, key=lambda c: c[3], default=None)
-    if best is None or _note().get(_key(best), {}).get("trying"):
+    if best is None or any(_note(n).get(_key(best), {}).get("trying")
+                           for n in notes or (NOTE,)):
         return None
     return best
 
@@ -227,22 +232,22 @@ def _key(card):
     return card[2] + " " + FILES[0][2][:12]     # a new library: a new chance
 
 
-def _note_path():
-    return os.path.join(payloads.cache_root(), "stem_split-card.json")
+def _note_path(name=NOTE):
+    return os.path.join(payloads.cache_root(), name)
 
 
-def _note():
+def _note(name=NOTE):
     try:
-        with open(_note_path(), encoding="utf-8") as f:
+        with open(_note_path(name), encoding="utf-8") as f:
             got = json.load(f)
         return {k: v for k, v in got.items() if isinstance(v, dict)}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
-def _save(note):
+def _save(note, name=NOTE):
     from .audio_slots import replace_with_retry
-    path = _note_path()
+    path = _note_path(name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(note, f, indent=1)
@@ -251,31 +256,37 @@ def _save(note):
     replace_with_retry(path + ".tmp", path)
 
 
-def _started(card):
-    note = _note()
+def _started(card, name=NOTE):
+    note = _note(name)
     note.setdefault(_key(card), {}).update(trying=True, name=card[1])
-    _save(note)
+    _save(note, name)
 
 
-def finished(checked=False):
+def trusted(name=NOTE):
+    """Whether the card in use gave the right result before."""
+    return any(v.get("trying") and v.get("checked")
+               for v in _note(name).values())
+
+
+def finished(checked=False, name=NOTE):
     """The card in use did nothing wrong."""
-    note = _note()
+    note = _note(name)
     for v in note.values():
         if v.get("trying") and not v.get("failed"):
             v["trying"] = False
             if checked:
                 v["checked"] = True
     try:
-        _save(note)
+        _save(note, name)
     except OSError:
         pass
 
 
-def _failed(card, why):
-    note = _note()
+def _failed(card, why, name=NOTE):
+    note = _note(name)
     note.setdefault(_key(card), {}).update(trying=True, failed=str(why)[:300])
     try:
-        _save(note)
+        _save(note, name)
     except OSError:
         pass
 
@@ -291,16 +302,34 @@ def _here():
     return all(stem_split._sized(p, f[1]) for p, f in zip(_paths(), FILES))
 
 
-def download_size():
-    """Bytes to download before a card can be used; 0 without such a card."""
-    if _here() or chosen() is None:
+def library():
+    """The library that uses a card, or None when it is not here, or was
+    damaged (then the next use fetches it again)."""
+    if not _here():
+        return None
+    try:
+        if any(payloads.file_sha256(p) != f[2]
+               for p, f in zip(_paths(), FILES)):
+            for p in _paths():
+                os.remove(p)
+            return None
+    except OSError:
+        return None
+    return _paths()[0]
+
+
+def download_size(*notes):
+    """Bytes to download before a card can be used; 0 without such a card.
+    *notes* as for :func:`chosen`."""
+    if _here() or chosen(*notes) is None:
         return 0
     return payloads.HOST_PAYLOADS[RUNTIME].size
 
 
-def fetch(progress=None, cancel=None, log=None):
+def fetch(progress=None, cancel=None, log=None, what="song splitter",
+          work="the split"):
     """Download what a card needs.  Not having it is no error: the processor
-    does the split then."""
+    does the work then."""
     if os.environ.get("PAD_NO_TOOL_DOWNLOAD"):
         return False
     try:
@@ -314,8 +343,8 @@ def fetch(progress=None, cancel=None, log=None):
         raise stem_split.Cancelled() from None
     except (OSError, RuntimeError) as e:
         if log:
-            log("Could not get the graphics card part of the song splitter, "
-                "so the processor does the split: %s" % e)
+            log("Could not get the graphics card part of the %s, so the "
+                "processor does %s: %s" % (what, work, e))
         return False
     return True
 
@@ -325,22 +354,17 @@ def split(src, tmp, model, progress=None, cancel=None, log=None):
     """Split *src* into the folder *tmp* on the graphics card.  The helper's
     last word, or None when the processor has to do it."""
     card = chosen()
-    if card is None or not _here():
+    lib = library() if card is not None else None
+    if lib is None:
         return None
     say = log or (lambda text: None)
-    library = _paths()[0]
     try:
-        if any(payloads.file_sha256(p) != f[2]
-               for p, f in zip(_paths(), FILES)):
-            for p in _paths():
-                os.remove(p)            # damaged: the next split fetches it
-            return None
         _started(card)
     except OSError:
         return None                     # no note, no card
     say("Splitting on the graphics card (%s)." % card[1])
     try:
-        info = stem_split._run_worker(src, tmp, library, model, progress,
+        info = stem_split._run_worker(src, tmp, lib, model, progress,
                                       cancel, card=card[0], patience=PATIENCE)
     except stem_split.Cancelled as e:
         if e.silent < PATIENCE / 2:
@@ -364,10 +388,10 @@ def split(src, tmp, model, progress=None, cancel=None, log=None):
 
 
 def worth_another_try(e):
-    """Whether *e* says nothing about the card itself: no memory free (a game
-    is open, say), or trouble with a file."""
+    """Whether *e* says nothing about the card itself: no memory free, on the
+    card (a game is open, say) or in the PC, or trouble with a file."""
     return isinstance(e, (MemoryError, OSError)) \
-        or "8007000E" in str(e).upper()
+        or "8007000E" in str(e).upper() or "bad allocation" in str(e)
 
 
 # ------------------------------------------------------------------ the helper
@@ -404,14 +428,7 @@ class Pieces:
 
     def __init__(self, make, model, folder, library):
         """*make(bytes)* opens one small model."""
-        path = os.path.join(folder, "clean.onnx")
-        try:
-            _clean(library, model, path)
-            with open(path, "rb") as f:
-                clean = f.read()
-        finally:
-            if os.path.exists(path):
-                os.remove(path)
+        clean = cleaned(library, model, folder)
         known, self.runs = {b"mix": (1, 2, stem_split.SEGMENT)}, []
         for outs in PIECES:
             piece, ins = stem_split.cut(clean, outs, known)
@@ -426,6 +443,19 @@ class Pieces:
             have.update((name, x) for (name, _shape), x in zip(outs, got))
         return stem_split.joined(have[stem_split.SPECTRUM[0]],
                                  have[stem_split.WAVE[0]])
+
+
+def cleaned(library, model, folder):
+    """*model* (a path, or bytes) after onnxruntime's basic clean-up, bytes.
+    *folder* holds the file it goes through."""
+    path = os.path.join(folder, "clean.onnx")
+    try:
+        _clean(library, model, path)
+        with open(path, "rb") as f:
+            return f.read()
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
 
 
 def _clean(library, model, path):
@@ -443,10 +473,15 @@ def _music():
     return (0.1 * voice + 0.03 * noise).astype(np.float32)
 
 
-def check(card, processor):
-    """Raise unless *card* gives the result *processor* does, and sooner."""
+def _same(got, want):
     import numpy as np
-    x = _music()
+    return np.abs(got - want).max() <= CLOSE
+
+
+def check(card, processor, x=None, same=_same):
+    """Raise unless *card* gives the result *processor* does, and sooner.
+    *x* is what they work on, a piece of sound when it is None."""
+    x = _music() if x is None else x
     times = []
     for infer in (processor, card, card):       # a card's first run is slow
         at = time.perf_counter()
@@ -454,24 +489,28 @@ def check(card, processor):
         times.append(time.perf_counter() - at)
         if infer is processor:
             want = got
-        elif not np.abs(got - want).max() <= CLOSE:     # not a number, too
+        elif not same(got, want):               # not a number, too
             raise RuntimeError("its result is not right")
     if times[2] >= times[0]:
         raise RuntimeError("it is slower than the processor")
 
 
+def on_card(library, number):
+    """What opens a small model (bytes) on card *number*."""
+    ctypes.CDLL(os.path.join(os.path.dirname(library), "DirectML.dll"))
+    _Piece.number = number
+    return lambda piece: _Piece(library, piece, 3)
+
+
 def open_model(library, model, folder, number):
     """The model ready to run on card *number*, checked against the processor
     the first time that card is used."""
-    ctypes.CDLL(os.path.join(os.path.dirname(library), "DirectML.dll"))
+    make = on_card(library, number)
     with open(model, "rb") as f:
         short = stem_split.ending_at(
             f.read(), (stem_split.SPECTRUM, stem_split.WAVE))
-    _Piece.number = number
-    pieces = Pieces(lambda piece: _Piece(library, piece, 3), short, folder,
-                    library)
-    if not any(v.get("trying") and v.get("checked")
-               for v in _note().values()):
+    pieces = Pieces(make, short, folder, library)
+    if not trusted():
         ort = stem_split._Ort(library, short, stem_split._threads())
         ort.short = True
         check(pieces.vocals, ort.vocals)

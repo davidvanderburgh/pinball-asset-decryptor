@@ -746,8 +746,10 @@ class _Ort:
         """:meth:`infer` for several outputs, ``(name, shape)`` each."""
         return self.run([(name, x)], wanted)
 
-    def run(self, feeds, wanted):
-        """:meth:`infer_all` for several inputs, ``(name, array)`` each."""
+    def run(self, feeds, wanted, held=None):
+        """:meth:`infer_all` for several inputs, ``(name, array)`` each.
+        With the list *held* the results are not copied: they stay good until
+        :meth:`let_go` of what this adds to it."""
         import numpy as np
         count = len(wanted)
         C, P, N = self.C, self.C.c_void_p, self.C.c_size_t
@@ -775,12 +777,21 @@ class _Ort:
                 data = P()
                 self._call("data", (P, P), value_out, C.byref(data))
                 got.append(np.ctypeslib.as_array(
-                    C.cast(data, C.POINTER(C.c_float)), shape).copy())
+                    C.cast(data, C.POINTER(C.c_float)), shape))
+            if held is None:
+                return [x.copy() for x in got]
+            held += [value for value in outs]
+            outs = ()
             return got
         finally:
             for value in list(values) + list(outs):
                 if value:
                     self._free("free_value", value)
+
+    def let_go(self, held):
+        """Free the results :meth:`run` left in the list *held*."""
+        while held:
+            self._free("free_value", held.pop())
 
     def vocals(self, mix):
         """The vocals of one segment: float32 (2, SEGMENT) in and out."""

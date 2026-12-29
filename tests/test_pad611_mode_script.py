@@ -32,6 +32,7 @@ EVERY_BLOCK = [
     {"op": "pulse", "what": "sentinel_kick"}, {"op": "device", "what": "UPPER_LOCK", "keep": "hold"}, {"op": "kickback", "to": "on"}, {"op": "toy", "what": "sentinel_head", "action": "up"},
     {"op": "game_wizard", "name": "Spectre", "how": "light"},
     {"op": "hold", "what": "magnet", "ms": num(2000)}, {"op": "scoop_hold", "ms": num(3000), "which": "next"},
+    {"op": "drop", "what": "*", "to": "up"},                                                    # PAD-2681
     {"op": "let_go", "what": "*"}, {"op": "shield", "where": "toward"}, {"op": "gi", "gi": "dark"}, {"op": "building", "floor": "3"},
     {"op": "shake", "ms": num(500), "strength": "hard"}, {"op": "shake_game", "shake": "jackpot"},
     {"op": "score", "points": num(1000000)}, {"op": "set", "var": "combo", "value": num(0)},

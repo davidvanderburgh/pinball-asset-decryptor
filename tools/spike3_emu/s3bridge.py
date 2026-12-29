@@ -866,7 +866,8 @@ def main():
                     plain = unmask(p[0], plain)
                 # one stream per node+command (coil commands per coil too)
                 tk = (p[0] & 0x3F, plain[:2] if plain[:1] and 0x40 <= plain[0] < 0x50 else plain[:1])
-                if trace_last.get(tk) != plain:
+                # a coil's own frame every time: two fires alike are two fires (PAD-2681)
+                if trace_last.get(tk) != plain or plain[:1] == b"\x40":
                     trace_last[tk] = plain
                     trace.write("%9.3f n%-2d %s%s\n" % (
                         now, p[0] & 0x3F, plain.hex(" "), (" -> " + reply.hex()) if reply else ""))

@@ -409,6 +409,7 @@ STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", 
               "pulse",                                                   # PAD-1406: one of the game's one-shot devices
               "device",                                                  # PAD-1406: a lock or scoop keeps its balls / lets go
               "kickback",                                                # PAD-1406: the game's kickbacks on / off
+              "drop",                                                    # PAD-2681: drop targets up again / knocked down
               "toy",                                                     # PAD-1406: a toy's own move (the Sentinel head)
               "hold", "scoop_hold", "let_go", "shield", "building", "game_show", "shake", "shake_game", "game_wizard",
               "music",                                                   # PAD-658: switch to another music bed
@@ -511,6 +512,7 @@ GI = {"keep": "GI: the game's", "dark": "GI: dark", "flash": "GI: flashing"}
 #: PAD-767: a GI block: the playfield's GI held dark until the mode ends (a show's GI steps still play over it), or the
 #: game's again (David, MELTDOWN: "it would be cooler if the lights stayed off for the whole mode")
 #: PAD-1406: the ball device block's choices (pm_device_keep: hold = keep whatever lands, let go = keep none)
+DROP_TO = {"up": "resets", "down": "knocks down"}   # PAD-2681
 DEVICE_KEEP = {"hold": "keeps every ball that lands", "let_go": "lets its balls go"}
 #: PAD-1406: the flippers block's choices (pm_flippers): only in a mode that is the whole game
 FLIPPERS_TO = {"off": "off", "on": "back on"}
@@ -1436,6 +1438,7 @@ def card_checks(p):
         "pulses": dict(getattr(p, "pulse_coils", ()) or ()),                                   # PAD-1406
         "devices": dict(getattr(p, "ball_devices", ()) or ()),                                 # PAD-1406
         "kickbacks": bool(getattr(p, "kickbacks", False)),                                     # PAD-1406
+        "drops": {n: (lab, knock) for n, lab, _t, knock in getattr(p, "drop_targets", ()) or ()},   # PAD-2681
         "toys": list(getattr(p, "toys", ()) or ()),                                            # PAD-1406
         "done": [list(x) for x in getattr(p, "done_modes", ()) or ()] if p.can("done") else [],   # PAD-747: [[id, name]]
         "spare": list(getattr(p, "spare", ()) or ()),       # PAD-826: "in" / "out" ([] = neither)
@@ -1446,7 +1449,7 @@ def card_checks(p):
 def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=None, shield=None, game_shows=None, shaker=None,
              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
              drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
-             pulses=None, devices=None, kickbacks=None, toys=None, show_numbers=None, show_hangs=None, marks=None,
+             pulses=None, devices=None, kickbacks=None, drops=None, toys=None, show_numbers=None, show_hangs=None, marks=None,
              pops=None):
     """Every reason the program cannot be built, as sentences (empty = it can). ``shots`` and
     ``events``, when given, are the card's: a block naming a shot or event the card does not
@@ -1552,6 +1555,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
            "own_mechs": dict(own_mechs) if own_mechs is not None else None,   # PAD-1406: the whole game's coils
            "pulses": dict(pulses) if pulses is not None else None,            # PAD-1406: its one-shot devices
            "devices": dict(devices) if devices is not None else None,         # PAD-1406: its ball devices
+           "drops": drops,                                                    # PAD-2681: {name: (label, has a knock coil)}
            "kickbacks": kickbacks,                                            # PAD-1406: False where it has none
            "toys": {t[0]: list(t[2]) for t in toys} if toys is not None else None,   # PAD-1406: {name: moves}
            "videos": project_videos(folder),          # PAD-1668: the project's video modes (None: not known)
@@ -2356,6 +2360,19 @@ def _check_stack(stack, depth, where, ctx):
                                   "game's own modes: are off: this is the whole game)." % where)
             elif ctx["kickbacks"] is False:
                 ctx["out"].append("%s switches the kickbacks, which this card's game has not got." % where)
+        elif op == "drop":                                                           # PAD-2681
+            what, down = str(b.get("what") or ""), b.get("to") == "down"
+            known = ctx["drops"]
+            if b.get("to") not in DROP_TO:
+                ctx["out"].append("%s moves drop targets: up, or down." % where)
+            elif what != "*" and not HOLD_RE.match(what) or what == "*" and down:
+                ctx["out"].append("%s moves drop targets with none chosen." % where)
+            elif known is not None and not known:
+                ctx["out"].append("%s moves drop targets, which this card's game has not got." % where)
+            elif known is not None and what != "*" and what not in known:
+                ctx["out"].append("%s moves the %s drop targets, which this card's game has not got." % (where, what))
+            elif known is not None and down and not known[what][1]:
+                ctx["out"].append("%s knocks down the %s, but this game has no coil that does that." % (where, known[what][0]))
         elif op == "device":                                                         # PAD-1406
             what = b.get("what")
             if not what or not DEVICE_RE.match(str(what)):
@@ -2792,6 +2809,7 @@ class _Gen:
         self.shows = []                 # the shows the blocks run, in order: SHOW_<n> ({key, steps, name, repeat};
                                         # PAD-646: one of the mode's own, by its key, once however many blocks run it)
         self.holds = []                 # PAD-395: the mechanisms its blocks hold or let go, by the port's name
+        self.drops = False                         # PAD-2681: a block moves drop targets
         self.mech = False               # PAD-395: a block holds or lets go of something (the helpers go in)
         self.game_show = False          # PAD-418: a block plays one of the game's own light shows
         self.gi = False                 # PAD-767: a block holds the GI dark until the mode ends
@@ -3140,6 +3158,12 @@ class _Gen:
                 if b.get("to") in FLIPPERS_TO:
                     out.append(pad + "if (run.on && !pm_kickback(%d)) pm_log(\"the kickbacks stay as they are\");"
                                % (b["to"] == "on"))
+            elif op == "drop":                     # PAD-2681: the game's own reset or knock-down of its drop targets
+                what, down = str(b.get("what") or ""), b.get("to") == "down"
+                if b.get("to") in DROP_TO and (HOLD_RE.match(what) or what == "*" and not down):
+                    self.drops = True
+                    out.append(pad + "if (!pm_drop_%s(%s)) pm_log(\"drop targets %s: not moved\");"
+                               % ("knock" if down else "raise", _c_str(what), what))
             elif op == "device":                   # PAD-1406: a lock or scoop keeps its balls, or lets them go
                 what = str(b.get("what") or "")
                 if DEVICE_RE.match(what) and b.get("keep") in DEVICE_KEEP:
@@ -5061,6 +5085,8 @@ def to_c(program, slug, probes=False, timer=False):
         L.append("    vc_sync();                        /* PAD-2266: where it starts is not a change */")
     if media:
         L.append("    pa_load(&own);")
+    if g.drops:                                     # PAD-2681: found at boot, not in the middle of a ball
+        L.append('    pm_drop_known("");')
     for name in g.wizard_names:                     # PAD-457: the game's own lighting leaves them to this mode
         L.append("    pm_game_wizard_claim_named(%s);" % _c_str(name))
     if challenge_names:                             # PAD-615

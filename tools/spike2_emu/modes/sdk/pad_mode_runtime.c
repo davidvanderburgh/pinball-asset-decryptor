@@ -23814,6 +23814,293 @@ int pm_coil_pulse(const char *name)
     return 1;
 }
 
+/* ---- PAD-2681: the game's drop targets - put back up, or knocked down where the game has a coil for it ------------
+ * Every drop target or bank is an object of a class of its own, and the game resets it by one of that class's methods
+ * (raise(this, 1, 0); James Bond 60th's alone reads the 0: forget which of them were hit) and knocks it down by another.
+ * The methods look at the operator's "disabled" setting first, most of them at the targets too (none down = nothing to do),
+ * and then start the game's own process: its coil, at the operator's power, with the game's retries. So a mode names the
+ * bank, never a coil, and any mode may ask (not only the whole game's).
+ * The port's line for a bank has no address in it (dropbanks.py):
+ *     text drop_left 4 28/29/2666001f - 18LeftDropTargetBank left drop targets
+ * the targets, the reset and the knock-down as slot/instructions/fingerprint ("-" = no such coil fitted), the class, the
+ * name. The class is found by its name in the game's program, then its table of methods, then the object; a method whose
+ * fingerprint is not the line's is never called. Some games make the object only when they first use it, so it is looked
+ * for again until it is there. The limits: in a game, not tilted, DROP_GAP_MS between two moves of one bank,
+ * DROP_PER_MIN a minute. */
+#define DROP_N        4
+#define DROP_GAP_MS   1000ul
+#define DROP_PER_MIN  20u
+#define DROP_SEGS     8
+struct drop_way { unsigned slot, n, sum; pm_addr at; };
+static struct {
+    char name[24], cls[48];
+    unsigned targets, moved, next;
+    struct drop_way way[2];                 /* 0 = put up, 1 = knock down */
+    pm_addr vt, obj;
+    unsigned long last, starts[DROP_PER_MIN];
+} drops[DROP_N];
+static int n_drops, drops_read;
+static struct { unsigned long lo, file, hi; int x, w; } drop_seg[DROP_SEGS];   /* the game program's loads */
+static int n_drop_seg;
+
+/* an instruction without the addresses in it, which move from build to build (dropbanks.masked; tests lift it) */
+static unsigned drop_masked(unsigned x)
+{
+#if PM_A64
+    if ((x & 0x7c000000u) == 0x14000000u) return x & 0xfc000000u;        /* b, bl */
+    if ((x & 0x9f000000u) == 0x90000000u) return x & 0x9f00001fu;        /* adrp */
+    if ((x & 0x7f800000u) == 0x11000000u) return x & 0xffc003ffu;        /* add, an immediate */
+#else
+    if ((x & 0x0e000000u) == 0x0a000000u) return x & 0xff000000u;        /* b, bl */
+    if ((x & 0x0fb00000u) == 0x03000000u) return x & 0xfff0f000u;        /* movw, movt */
+#endif
+    return x;
+}
+
+static unsigned drop_sum(const unsigned *w, unsigned n)
+{
+    unsigned h = 0x811c9dc5u, i;
+    for (i = 0; i < n; i++) h = (h ^ drop_masked(w[i])) * 0x01000193u;
+    return h;
+}
+
+/* "28/29/2666001f": 1 = a method's line, 0 = "-" (no such coil) or not one (tests lift it) */
+static int drop_way_read(const char *s, struct drop_way *w)
+{
+    unsigned *to[3];
+    int i, d, any;
+    to[0] = &w->slot; to[1] = &w->n; to[2] = &w->sum;
+    w->slot = w->n = w->sum = 0;
+    for (i = 0; i < 3; i++) {
+        for (any = 0; (d = hexval(*s)) >= 0 && (i == 2 || d < 10); s++, any = 1)
+            *to[i] = *to[i] * (i == 2 ? 16u : 10u) + (unsigned)d;
+        if (!any || *s != (i < 2 ? '/' : 0)) return w->n = 0;
+        s++;
+    }
+    return w->n > 0 && w->n <= 200u && w->slot < 200u;
+}
+
+/* the program's own loads, from the headers at the start of its first mapping */
+static void drop_segs_read(void)
+{
+    unsigned long want = 0, base, ph, a;
+    unsigned i, n, size;
+    int m;
+    n_drop_seg = 0;
+    for (m = 0; m < port.n_site && !want; m++)
+        if (port.site[m].ok) want = (unsigned long)port.site[m].addr;
+    for (m = 0; want && m < n_maps; m++) {
+        const unsigned char *h = (const unsigned char *)maps[m].lo;
+        if ((maps[m].how & (MAP_R | MAP_GAME)) != (MAP_R | MAP_GAME) || *(const unsigned *)h != 0x464c457fu) continue;
+        n_drop_seg = 0;
+#if PM_A64
+        ph = *(const unsigned long *)(h + 0x20); size = *(const unsigned short *)(h + 0x36); n = *(const unsigned short *)(h + 0x38);
+        base = game_base;
+#else
+        ph = *(const unsigned *)(h + 0x1c); size = *(const unsigned short *)(h + 0x2a); n = *(const unsigned short *)(h + 0x2c);
+        base = 0;
+#endif
+        if (n > 32u || !maps_has((unsigned long)h + ph, (unsigned long)n * size, MAP_R)) continue;
+        for (i = 0; i < n && n_drop_seg < DROP_SEGS; i++) {
+            const unsigned char *p = h + ph + i * size;
+            if (*(const unsigned *)p != 1u) continue;                     /* PT_LOAD */
+#if PM_A64
+            a = *(const unsigned long *)(p + 16) + base;
+            drop_seg[n_drop_seg].file = a + *(const unsigned long *)(p + 32);
+            drop_seg[n_drop_seg].hi = a + *(const unsigned long *)(p + 40);
+            drop_seg[n_drop_seg].x = (int)(*(const unsigned *)(p + 4) & 1u);
+            drop_seg[n_drop_seg].w = (int)(*(const unsigned *)(p + 4) & 2u);
+#else
+            a = *(const unsigned *)(p + 8) + base;
+            drop_seg[n_drop_seg].file = a + *(const unsigned *)(p + 16);
+            drop_seg[n_drop_seg].hi = a + *(const unsigned *)(p + 20);
+            drop_seg[n_drop_seg].x = (int)(*(const unsigned *)(p + 24) & 1u);
+            drop_seg[n_drop_seg].w = (int)(*(const unsigned *)(p + 24) & 2u);
+#endif
+            drop_seg[n_drop_seg++].lo = a;
+        }
+        for (i = 0; i < (unsigned)n_drop_seg; i++)
+            if (drop_seg[i].lo <= want && want < drop_seg[i].file) return;    /* the program with the port's sites */
+    }
+    n_drop_seg = 0;
+}
+
+static int drop_code(pm_addr a)
+{
+    int i;
+    for (i = 0; i < n_drop_seg; i++)
+        if (drop_seg[i].x && drop_seg[i].lo <= a && a + 4 <= drop_seg[i].file) return !(a & 3);
+    return 0;
+}
+
+/* the next word holding `val` after `from` in the program's file part (bss = 0) or in its zero-filled part (bss = 1) */
+static pm_addr drop_word(pm_addr val, pm_addr from, int bss)
+{
+    int i;
+    for (i = 0; i < n_drop_seg; i++) {
+        unsigned long lo = bss ? drop_seg[i].file : drop_seg[i].lo, hi = bss ? drop_seg[i].hi : drop_seg[i].file;
+        if (bss && !drop_seg[i].w) continue;
+        lo = (lo + sizeof(pm_addr) - 1) & ~(unsigned long)(sizeof(pm_addr) - 1);
+        if (from >= lo) lo = from + sizeof(pm_addr);
+        if (lo + sizeof(pm_addr) > hi || !maps_has(lo, hi - lo, MAP_R)) continue;
+        for (; lo + sizeof(pm_addr) <= hi; lo += sizeof(pm_addr))
+            if (*(const volatile pm_addr *)lo == val) return (pm_addr)lo;
+    }
+    return 0;
+}
+
+/* a class's table of methods, by the class's name: the name -> its type record -> the table */
+static pm_addr drop_table(const char *cls)
+{
+    unsigned n = (unsigned)__builtin_strlen(cls) + 1;
+    int i;
+    for (i = 0; i < n_drop_seg; i++) {
+        const char *p = (const char *)drop_seg[i].lo + 1, *e = (const char *)drop_seg[i].file - n;
+        if (!maps_has(drop_seg[i].lo, drop_seg[i].file - drop_seg[i].lo, MAP_R)) continue;
+        for (; p < e; p++) {
+            pm_addr at = 0, vt;
+            if (*p != *cls || p[-1] || __builtin_memcmp(p, cls, n)) continue;
+            while ((at = drop_word((pm_addr)(unsigned long)p, at, 0)))
+                for (vt = 0; (vt = drop_word(at - sizeof(pm_addr), vt, 0)); )
+                    if (!((const pm_addr *)(unsigned long)vt)[-1] && drop_code(((const pm_addr *)(unsigned long)vt)[1]))
+                        return vt + sizeof(pm_addr);
+        }
+    }
+    return 0;
+}
+
+/* the method the line names: at its slot, or (another build's table) at the only slot with its fingerprint */
+static int drop_method(pm_addr vt, struct drop_way *w)
+{
+    const pm_addr *t = (const pm_addr *)(unsigned long)vt;
+    unsigned i, hits = 0;
+    w->at = 0;
+    for (i = 0; i < 200u && maps_has(vt + i * sizeof(pm_addr), sizeof(pm_addr), MAP_R) && drop_code(t[i]); i++) {
+        if (!drop_code(t[i] + (w->n - 1) * 4u)) continue;
+        if (drop_sum((const unsigned *)(unsigned long)t[i], w->n) != w->sum) continue;
+        if (i == w->slot) { w->at = t[i]; return 1; }
+        w->at = t[i];
+        hits++;
+    }
+    if (hits != 1) w->at = 0;
+    return w->at != 0;
+}
+
+static void drops_arm(void)
+{
+    const char *t, *l;
+    char key[48], tok[48];
+    if (drops_read) return;
+    drops_read = 1;
+    if (!(t = pm_port_text("drop_banks"))) return;
+    drop_segs_read();
+    while (*t && n_drops < DROP_N) {
+        int k;
+        t = word(t, drops[n_drops].name, sizeof drops[0].name);
+        if (!drops[n_drops].name[0]) break;
+        pm_snprintf(key, sizeof key, "drop_%s", drops[n_drops].name);
+        if (!(l = pm_port_text(key))) continue;
+        l = word(l, tok, sizeof tok);
+        for (drops[n_drops].targets = 0, k = 0; tok[k] >= '0' && tok[k] <= '9'; k++)
+            drops[n_drops].targets = drops[n_drops].targets * 10u + (unsigned)(tok[k] - '0');
+        for (k = 0; k < 2; k++) {
+            l = word(l, tok, sizeof tok);
+            drop_way_read(tok, &drops[n_drops].way[k]);
+        }
+        word(l, drops[n_drops].cls, sizeof drops[0].cls);
+        if (!(drops[n_drops].vt = drop_table(drops[n_drops].cls))) {
+            say("drop targets: this game has no class %s - %s left alone", drops[n_drops].cls, drops[n_drops].name);
+            continue;
+        }
+        for (k = 0; k < 2; k++)
+            if (drops[n_drops].way[k].n && !drop_method(drops[n_drops].vt, &drops[n_drops].way[k]))
+                say("drop targets: %s's way %s is not the one known - it is not used", drops[n_drops].name,
+                    k ? "down" : "up");
+        if (!drops[n_drops].way[0].at && !drops[n_drops].way[1].at) continue;
+        say("drop targets: %s (%u), up by 0x%08" PMA ", down by 0x%08" PMA, drops[n_drops].name, drops[n_drops].targets,
+            drops[n_drops].way[0].at, drops[n_drops].way[1].at);
+        n_drops++;
+    }
+}
+
+static int drop_index(const char *name)
+{
+    int i;
+    drops_arm();
+    for (i = 0; name && i < n_drops; i++)
+        if (!__builtin_strcmp(drops[i].name, name)) return i;
+    return -1;
+}
+
+static pm_addr drop_object(int i)
+{
+    pm_addr o = drops[i].obj;
+    if (!o || *(const volatile pm_addr *)(unsigned long)o != drops[i].vt) o = drops[i].obj = drop_word(drops[i].vt, 0, 1);
+    return o;
+}
+
+/* the decision, from the state alone (tests lift it): 0 = move it, else why not (1 no such bank, 2 no coil for it, 3 no
+ * game, 4 tilted, 5 the game has not made it, 6 too soon after the last, 7 too many this minute) */
+static int drop_refuses(int known, int way, int in_game, int tilted, int made, unsigned long since_last,
+                        unsigned in_minute)
+{
+    if (!known) return 1;
+    if (!way) return 2;
+    if (!in_game) return 3;
+    if (tilted) return 4;
+    if (!made) return 5;
+    if (since_last < DROP_GAP_MS) return 6;
+    if (in_minute >= DROP_PER_MIN) return 7;
+    return 0;
+}
+
+static int drop_move(const char *name, int down)
+{
+    static const char *const why[] = { "", "this game has no such drop targets", "this game has no coil for that",
+        "no game in play", "the ball is tilted", "the game has not set them up", "too soon after the last (1 s apart)",
+        "too many this minute" };
+    int i = drop_index(name), r;
+    unsigned long now = pm_ms(), since = ~0ul;
+    unsigned recent = 0, k;
+    pm_addr at = i >= 0 ? drops[i].way[down].at : 0, obj = 0;
+    if (i >= 0) {
+        if (at && pm_in_game()) obj = drop_object(i);
+        if (drops[i].moved) since = now - drops[i].last;
+        for (k = 0; k < DROP_PER_MIN; k++)
+            if (drops[i].starts[k] && now - drops[i].starts[k] < 60000ul) recent++;
+    }
+    r = drop_refuses(i >= 0, at != 0, pm_in_game(), og.tilted || ball_tilted(), obj != 0, since, recent);
+    if (r) {
+        say("drop targets: %s asked for %s %s - refused (%s)", current && current->name ? current->name : "a mode",
+            name ? name : "?", down ? "down" : "up", why[r]);
+        return 0;
+    }
+    ((void (*)(void *, unsigned, unsigned))(unsigned long)at)((void *)(unsigned long)obj, 1u, 0u);
+    drops[i].last = now;
+    drops[i].moved++;
+    drops[i].starts[drops[i].next++ % DROP_PER_MIN] = now | 1;
+    say("drop targets: %s asked the game to %s %s", current && current->name ? current->name : "a mode",
+        down ? "knock down" : "put up", name);
+    return 1;
+}
+
+/* "*" = every bank the game has */
+int pm_drop_raise(const char *name)
+{
+    int i, n = 0;
+    if (!name || __builtin_strcmp(name, "*")) return drop_move(name, 0);
+    for (drops_arm(), i = 0; i < n_drops; i++) n += drop_move(drops[i].name, 0);
+    return n > 0;
+}
+int pm_drop_knock(const char *name) { return drop_move(name, 1); }
+
+/* 0 = no such bank here, 1 = it can be put up, 3 = and knocked down */
+int pm_drop_known(const char *name)
+{
+    int i = drop_index(name);
+    return i < 0 ? 0 : (drops[i].way[0].at ? 1 : 0) | (drops[i].way[1].at ? 2 : 0);
+}
+
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------
  * Every Spike 2 framework keeps its ball devices in one table (`data ball_devices`: 40-byte entries, `data
  * ball_device_count` of them; the balls-in-play count walks it): +0 the device's object (+0x19 the balls it KEEPS,

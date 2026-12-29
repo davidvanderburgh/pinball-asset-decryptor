@@ -17867,5 +17867,19 @@
 "{} sets a pop bumper with none chosen.": "{} ajusta un pop bumper sin haber elegido ninguno.",
 "{} sets the pop bumpers from {} to {} percent.": "{} ajusta los pop bumpers: se admite de {} a {} por ciento.",
 "Leaving sounds out of the game": "Dejar sonidos fuera del juego",
-"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Para hacer sitio a tu propio audio (Stern Spike {}), haz clic derecho en un sonido original y elige **Dejar fuera del juego**. El juego no reproduce nada en su lugar, y la carpeta de tu proyecto conserva el sonido."
+"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Para hacer sitio a tu propio audio (Stern Spike {}), haz clic derecho en un sonido original y elige **Dejar fuera del juego**. El juego no reproduce nada en su lugar, y la carpeta de tu proyecto conserva el sonido.",
+"Stands the drop targets back up. The targets of a bank share one coil, so they all come up together. The game's own rules can knock them down again. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.": "Vuelve a levantar los blancos abatibles. Los blancos de un banco comparten una bobina, así que suben todos juntos. Las reglas del propio juego pueden volver a derribarlos. No hace nada en un tilt ni si el operador los ha desactivado. Funciona como máximo una vez por segundo.",
+"Knocks the drop targets down. The targets of a bank share one coil, so they all go down together. The game's own rules can stand them back up. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.": "Derriba los blancos abatibles. Los blancos de un banco comparten una bobina, así que caen todos juntos. Las reglas del propio juego pueden volver a levantarlos. No hace nada en un tilt ni si el operador los ha desactivado. Funciona como máximo una vez por segundo.",
+"Stands drop targets back up. The targets of a bank all come up together.": "Vuelve a levantar los blancos abatibles. Los de un banco suben todos juntos.",
+"Knocks drop targets down. The targets of a bank all go down together.": "Derriba los blancos abatibles. Los de un banco caen todos juntos.",
+"Reset drop targets": "Levantar blancos abatibles",
+"Knock down drop targets": "Derribar blancos abatibles",
+"Reset the": "Levantar:",
+"Knock down the": "Derribar:",
+"drop targets (all)": "blancos abatibles (todos)",
+"left drop targets": "blancos abatibles izquierdos",
+"right drop targets": "blancos abatibles derechos",
+"center drop targets": "blancos abatibles centrales",
+"center drop target": "blanco abatible central",
+"right drop target": "blanco abatible derecho"
 }

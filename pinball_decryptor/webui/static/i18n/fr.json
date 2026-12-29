@@ -17867,5 +17867,19 @@
 "{} sets a pop bumper with none chosen.": "{} règle un pop bumper sans qu'aucun soit choisi.",
 "{} sets the pop bumpers from {} to {} percent.": "{} règle les pop bumpers : de {} à {} pour cent.",
 "Leaving sounds out of the game": "Laisser des sons hors du jeu",
-"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Pour faire de la place à votre propre audio (Stern Spike {}), faites un clic droit sur un son d'origine et choisissez **Laisser hors du jeu**. Le jeu ne joue rien à sa place, et le dossier de votre projet conserve le son."
+"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Pour faire de la place à votre propre audio (Stern Spike {}), faites un clic droit sur un son d'origine et choisissez **Laisser hors du jeu**. Le jeu ne joue rien à sa place, et le dossier de votre projet conserve le son.",
+"Stands the drop targets back up. The targets of a bank share one coil, so they all come up together. The game's own rules can knock them down again. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.": "Redresse les cibles tombantes. Les cibles d'une banque partagent une bobine et remontent donc toutes ensemble. Les règles du jeu peuvent les abattre à nouveau. Ne fait rien lors d'un tilt ou si l'opérateur les a désactivées. Agit au plus une fois par seconde.",
+"Knocks the drop targets down. The targets of a bank share one coil, so they all go down together. The game's own rules can stand them back up. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.": "Abat les cibles tombantes. Les cibles d'une banque partagent une bobine et tombent donc toutes ensemble. Les règles du jeu peuvent les redresser. Ne fait rien lors d'un tilt ou si l'opérateur les a désactivées. Agit au plus une fois par seconde.",
+"Stands drop targets back up. The targets of a bank all come up together.": "Redresse des cibles tombantes. Les cibles d'une banque remontent toutes ensemble.",
+"Knocks drop targets down. The targets of a bank all go down together.": "Abat des cibles tombantes. Les cibles d'une banque tombent toutes ensemble.",
+"Reset drop targets": "Redresser les cibles tombantes",
+"Knock down drop targets": "Abattre les cibles tombantes",
+"Reset the": "Redresser :",
+"Knock down the": "Abattre :",
+"drop targets (all)": "cibles tombantes (toutes)",
+"left drop targets": "cibles tombantes de gauche",
+"right drop targets": "cibles tombantes de droite",
+"center drop targets": "cibles tombantes centrales",
+"center drop target": "cible tombante centrale",
+"right drop target": "cible tombante de droite"
 }

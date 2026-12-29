@@ -1671,6 +1671,16 @@ too. Two routes, both the game's own commands at the operator's adjustments, nev
   `0x337dc`, Pro `0x30148`: coil_fire(12, SENTINEL KICK TARGET DRAW POWER, DRAW TIME)). At most once a second, 20 a
   minute, never when the operator disabled it.
 
+**Drop targets (PAD-2681).** `pm_drop_raise(name)` (the blocks' *Reset the ...*) puts a bank back up and
+`pm_drop_knock(name)` (*Knock down the ...*) knocks it down, in ANY mode, not only the whole game's: both ask the game's own
+object for that bank, which checks the operator's setting and the targets and starts its own process (coil, power,
+retries). `pm_drop_raise("*")` is every bank. The port's lines (`text drop_banks`, `text drop_<name>`) are made by
+`dropbanks.py` (portgen calls it; `dropbanks_map.py <elf dirs>` rewrites the shipped ports) and hold no address: the
+runtime finds the class by name, its methods by fingerprint and the object by its table. A bank has one reset coil for
+all its targets, so a single target of a bank cannot be moved alone. Few games have a knock-down coil:
+Deadpool (Bashpool), Stranger Things, John Wick LE, Aerosmith LE, Guardians, James Bond 60th (inline), The Walking Dead
+Remastered LE (right), Star Wars 2025.
+
 **The game's ball devices (PAD-1406).** With the game's rules off, a ball in a scoop is kicked out at once, but one in a
 lock stays there until ball search (emulator: Godzilla Pro's scoop, Turtles Pro's locks). The framework holds and lets go
 of every lock, scoop and eject through one call, keep(device, n): how many balls the device keeps, the rest ejected its own

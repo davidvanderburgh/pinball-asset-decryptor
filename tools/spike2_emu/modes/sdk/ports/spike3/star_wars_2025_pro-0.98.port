@@ -823,3 +823,7 @@ value show_count           220
 # checked by transcribing the clips): request 97, variant n-1 says n
 callout countdown 97
 text show_hangs            13
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks crumb
+text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target

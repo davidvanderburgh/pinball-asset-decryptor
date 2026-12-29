@@ -639,3 +639,7 @@ rule 51  0x00737de8 Vader Grand Moff Tarkin
 rule 52  0x00738278 Vader Lack Of Faith
 rule 53  0x00737ba0 Vader Lord Vader Arrives
 rule 54  0x00738030 Vader Death Star II Plans
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks crumb
+text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target

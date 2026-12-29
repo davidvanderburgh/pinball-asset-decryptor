@@ -116,6 +116,8 @@ class TitleProfile:
     #                                  the port names `site kickback_set` and `data kickback_count` (Guardians)
     ball_devices: tuple = ()         # PAD-1406: ((name, label), ...) the game's ball devices a whole-game mode may keep balls
     #                                  in or let go of (pm_device_keep): `text ball_device_names` with `site ball_device_keep`
+    drop_targets: tuple = ()         # PAD-2681: ((name, label, targets, knock), ...) the drop targets a mode can reset
+    #                                  (pm_drop_raise), and knock down where knock is True (the game has that coil)
     pulse_coils: tuple = ()          # PAD-1406: ((name, label), ...) the game's own one-shot devices (pm_coil_pulse), the
     #                                  whole game's mode's alone, proven
     pop_bumpers: tuple = ()          # PAD-2682: the names of the pop bumpers a mode may make softer or harder (pm_pop_power):
@@ -2480,6 +2482,15 @@ def _toys(port, key):
     return tuple(out)
 
 
+def _drop_targets(port):
+    """PAD-2681: ``((name, label, targets, knock), ...)``: the port's `text drop_banks` (dropbanks.py). The runtime calls
+    the game's method only when its fingerprint is the one in the line, so every build with the line has them."""
+    from .dropbanks import read
+    text = port["text"] if port else {}
+    banks = [(n, read(text.get("drop_%s" % n))) for n in text.get("drop_banks", "").split()]
+    return tuple((n, b["label"], b["targets"], b["knock"]) for n, b in banks if b)
+
+
 def _pop_bumpers(port):
     """PAD-2682: ``(names, none)``: the port's pop bumpers by name, and whether the game is known to have none. A port
     with the names alone (an older build's) counts: Write reads the two calls from the card's own program."""
@@ -3751,6 +3762,7 @@ def profile_from_port(path):
                              + [n for n, _l in _own_game_coils(port, key)]),   # PAD-420; PAD-1406
         own_game_coils=_own_game_coils(port, key),                           # PAD-1406
         pulse_coils=_pulse_coils(port, key),                                 # PAD-1406
+        drop_targets=_drop_targets(port),                                    # PAD-2681
         ball_devices=_ball_devices(port),                                    # PAD-1406
         toys=_toys(port, key),                                               # PAD-1406
         mode_toys=tuple(t for t in _toys(port, key) if port["value"].get("%s_modes" % t[0])),   # PAD-2074

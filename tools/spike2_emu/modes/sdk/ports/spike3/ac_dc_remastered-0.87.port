@@ -885,3 +885,8 @@ value right_ramp_div_max_ms  12000
 # transcribing the clips): its second clip says one
 callout countdown          394
 value countdown_first      1
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks left center
+text drop_left 5 58/65/1a0c32ad - 18LeftDropTargetBank left drop targets
+text drop_center 3 58/65/1a0c32ad - 20CenterDropTargetBank center drop targets

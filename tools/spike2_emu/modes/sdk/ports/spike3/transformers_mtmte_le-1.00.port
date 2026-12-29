@@ -904,3 +904,7 @@ value combiner_post_max_ms  8000
 
 # ---- PAD-2506: the spoken countdown: request 1479 holds ten clips, one..ten, by number (callout_nth) ------------
 callout countdown           1479
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks top
+text drop_top 3 25/92/3a7b4ac6 - 17TopDropTargetBank top drop targets

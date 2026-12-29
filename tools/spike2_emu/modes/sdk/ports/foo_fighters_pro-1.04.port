@@ -694,6 +694,10 @@ text show_lit            51 54 56 57 58 61 72 80
 # PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
 event mystery_award   site audit_add arg 147
 
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks center
+text drop_center 3 23/29/4737534b - 20CenterDropTargetBank center drop targets
+
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----
 value pop_rows 0

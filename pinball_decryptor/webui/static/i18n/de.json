@@ -17867,5 +17867,19 @@
 "{} sets a pop bumper with none chosen.": "{} stellt einen Pop Bumper ein, aber keiner ist gewählt.",
 "{} sets the pop bumpers from {} to {} percent.": "{} stellt die Pop Bumper ein: erlaubt sind {} bis {} Prozent.",
 "Leaving sounds out of the game": "Sounds aus dem Spiel weglassen",
-"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Um Platz für eigenen Ton zu schaffen (Stern Spike {}), klicke mit der rechten Maustaste auf einen Originalsound und wähle **Aus dem Spiel weglassen**. Das Spiel spielt an seiner Stelle nichts, und dein Projektordner behält den Sound."
+"To make room for your own audio (Stern Spike {}), right-click a stock sound and pick **Leave out of the game**. The game plays nothing in its place, and your project folder keeps the sound.": "Um Platz für eigenen Ton zu schaffen (Stern Spike {}), klicke mit der rechten Maustaste auf einen Originalsound und wähle **Aus dem Spiel weglassen**. Das Spiel spielt an seiner Stelle nichts, und dein Projektordner behält den Sound.",
+"Stands the drop targets back up. The targets of a bank share one coil, so they all come up together. The game's own rules can knock them down again. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.": "Stellt die Drop Targets wieder auf. Die Targets einer Bank teilen sich eine Spule und kommen deshalb alle zusammen hoch. Die eigenen Regeln des Spiels können sie wieder umwerfen. Macht nichts bei einem Tilt oder wenn der Betreiber sie abgeschaltet hat. Wirkt höchstens einmal pro Sekunde.",
+"Knocks the drop targets down. The targets of a bank share one coil, so they all go down together. The game's own rules can stand them back up. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.": "Wirft die Drop Targets um. Die Targets einer Bank teilen sich eine Spule und fallen deshalb alle zusammen. Die eigenen Regeln des Spiels können sie wieder aufstellen. Macht nichts bei einem Tilt oder wenn der Betreiber sie abgeschaltet hat. Wirkt höchstens einmal pro Sekunde.",
+"Stands drop targets back up. The targets of a bank all come up together.": "Stellt Drop Targets wieder auf. Die Targets einer Bank kommen alle zusammen hoch.",
+"Knocks drop targets down. The targets of a bank all go down together.": "Wirft Drop Targets um. Die Targets einer Bank fallen alle zusammen.",
+"Reset drop targets": "Drop Targets aufstellen",
+"Knock down drop targets": "Drop Targets umwerfen",
+"Reset the": "Aufstellen:",
+"Knock down the": "Umwerfen:",
+"drop targets (all)": "Drop Targets (alle)",
+"left drop targets": "linke Drop Targets",
+"right drop targets": "rechte Drop Targets",
+"center drop targets": "mittlere Drop Targets",
+"center drop target": "mittleres Drop Target",
+"right drop target": "rechtes Drop Target"
 }

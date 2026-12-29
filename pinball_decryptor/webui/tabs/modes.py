@@ -5649,6 +5649,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "kickbacks": bool(p is not None and getattr(p, "kickbacks", False)),    # PAD-1406: the Kickbacks block
                 "toys": [{"name": n, "label": lab, "actions": list(acts)}                  # PAD-1406: the Move block
                          for n, lab, acts in (getattr(p, "toys", ()) or ())] if p else [],
+                # PAD-2681: the drop target blocks: what a mode can reset, and which have a coil that knocks them down
+                "drops": [{"name": n, "label": lab, "targets": t, "knock": k}
+                          for n, lab, t, k in (getattr(p, "drop_targets", ()) or ())] if p else [],
                 # PAD-1406: the ball device block: the game's locks and scoops, for a mode that is the whole game
                 "devices": [{"name": n, "label": lab} for n, lab in (getattr(p, "ball_devices", ()) or ())] if p else [],
                 # PAD-1406: the Fire block: the game's own one-shot devices, for a mode that is the whole game

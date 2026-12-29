@@ -780,3 +780,8 @@ value bicycle_ramp_max_ms  8000
 
 # ---- PAD-2506: the spoken countdown: request 543 holds five clips, one..five, by number (callout_nth) -----------
 callout countdown           543
+
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks left right
+text drop_left 3 58/65/1a0c32ad - 12LeftBankDrop left drop targets
+text drop_right 1 37/63/f269e11c 38/65/8fa6f8e4 15RightSingleDrop right drop target

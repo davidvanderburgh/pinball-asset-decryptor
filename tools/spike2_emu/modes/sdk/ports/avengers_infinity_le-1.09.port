@@ -702,6 +702,10 @@ text show_lit            36 105 132 153 154 199 203 204 237 240 245 272 274 276 
 site  audit_add              0x001868a0 0xe92d43f0 0xe2505000
 event mystery_award   site audit_add arg 191
 
+# the drop targets a mode can reset (dropbanks.py)
+text drop_banks left
+text drop_left 3 23/29/4737534b - 18LeftDropTargetBank left drop targets
+
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----
 value pop_rows 3

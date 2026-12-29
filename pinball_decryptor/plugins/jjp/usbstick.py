@@ -13,8 +13,12 @@ Select proper Boot device" on a machine that boots USB in legacy mode (item 119,
 
   1. Check    — sanity: real device (or test dir), ISO present, rough fit.
   2. Format   — one FAT32 primary partition in an MBR table, label JJPUSB
-                (the label JJP's own Mac instructions use).
-  3. Copy     — mount the ISO read-only and copy every file onto the stick,
+                (the label JJP's own Mac instructions use).  On Windows the
+                boot code goes on in the same administrator step, before
+                anything is copied: it used to be a second prompt after the
+                copy, which nobody was there to answer, and Windows closes
+                an unanswered prompt after two minutes (PAD-2694).
+  3. Copy     — copy every file of the ISO (mounted read-only) to the stick,
                 the boot files first so the firmware's reads (loader,
                 kernel, initrd) sit at the start of the volume, not behind
                 13 GB of image pieces (item 121).
@@ -68,7 +72,7 @@ import sys
 import tempfile
 import time
 
-from ...core.admin import is_admin
+from ...core.admin import PS_UTF8, UAC_DECLINED_MARK, is_admin, ps_runas
 from ...core.card_map import CardMap
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.rawdevice import is_device_path
@@ -97,11 +101,11 @@ def _creationflags():
     return subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
-def _run_cmd(args, timeout=120):
+def _run_cmd(args, timeout=120, encoding=None):
     """Run *args*, return (returncode, combined output)."""
     proc = subprocess.run(
         args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, errors="replace", timeout=timeout,
+        text=True, encoding=encoding, errors="replace", timeout=timeout,
         creationflags=_creationflags())
     return proc.returncode, (proc.stdout or "").strip()
 
@@ -109,8 +113,14 @@ def _run_cmd(args, timeout=120):
 def _ps(script, timeout=180):
     """Run a PowerShell script in-process (no elevation)."""
     return _run_cmd(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        timeout=timeout)
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         PS_UTF8 + script],
+        timeout=timeout, encoding="utf-8")
+
+
+def _ps_quote(text):
+    """*text* for inside a single-quoted PowerShell string (Guns N' Roses)."""
+    return text.replace("'", "''")
 
 
 def _ps_elevated(script, timeout=300):
@@ -119,7 +129,8 @@ def _ps_elevated(script, timeout=300):
     The elevated child appends its output to a temp file (stdout of an
     elevated process is invisible to us); we poll for the file.  Returns
     (returncode, output) like :func:`_ps` — returncode 1 with the last
-    output when the child never produced a result (declined UAC, crash).
+    output when the child never produced a result (a crash), or
+    ``_UAC_DECLINED`` when the prompt was not approved.
     """
     # THE CHILD'S RESULT MUST BE READABLE BY THIS (unelevated) PROCESS.  A
     # plain mkdtemp is owner-only, and a file the ELEVATED child creates in
@@ -134,27 +145,31 @@ def _ps_elevated(script, timeout=300):
     # The elevated child's stdout is invisible to us, so the wrapper pipes
     # the script's own output lines into the result file alongside the
     # RC=0/RC=1 marker the parent looks for.
+    to_result = ("Out-File -Append -Encoding utf8 '%s'\n"
+                 % _ps_quote(result_path))
     wrapped = (
         "$ErrorActionPreference = 'Stop'\n"
         "try {\n"
         "  & {\n" + script + "\n"
-        "  } | Out-File -Append -Encoding utf8 '" + result_path + "'\n"
-        "  'RC=0' | Out-File -Append -Encoding utf8 '" + result_path + "'\n"
-        "} catch {\n"
-        "  $_ | Out-String | "
-        "Out-File -Append -Encoding utf8 '" + result_path + "'\n"
-        "  'RC=1' | Out-File -Append -Encoding utf8 '" + result_path + "'\n"
-        "}\n")
-    with open(script_path, "w", encoding="utf-8") as f:
+        "  } | " + to_result
+        + "  'RC=0' | " + to_result
+        + "} catch {\n"
+        "  $_ | Out-String | " + to_result
+        + "  'RC=1' | " + to_result
+        + "}\n")
+    # with a BOM: PowerShell 5.1 reads a script without one in the ANSI code
+    # page, and a user folder with an umlaut in it would come out wrong
+    with open(script_path, "w", encoding="utf-8-sig") as f:
         f.write(wrapped)
     try:
-        rc, out = _ps(
+        rc, out = _ps(ps_runas(
             "Start-Process -FilePath powershell -Verb RunAs -Wait "
             "-WindowStyle Hidden -ArgumentList "
             "'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',"
-            "'-File','%s'" % script_path, timeout=timeout)
+            "'-File','%s'" % _ps_quote(script_path)), timeout=timeout)
         if rc != 0:
-            return 1, out or "Administrator access was not granted."
+            return 1, (_UAC_DECLINED if UAC_DECLINED_MARK in (out or "")
+                       else out or _UAC_DECLINED)
         deadline = time.time() + 10
         while not os.path.isfile(result_path) and time.time() < deadline:
             time.sleep(0.2)
@@ -253,11 +268,14 @@ def _read_manifest(mount_root):
 
 def _write_manifest(mount_root, hashes):
     """*hashes* ``{file: sha256 hex}`` of every file copied.  The files are
-    on the stick itself before the list that vouches for them is."""
+    on the stick itself before the list that vouches for them is.  The boot
+    code's own files are not opened: its tool may mark them read-only."""
     if hasattr(os, "sync"):
         os.sync()
     else:
         for key in hashes:
+            if key.lower() in _BOOT_OWN:
+                continue
             with open(os.path.join(mount_root, *key.split("/")), "rb+") as f:
                 os.fsync(f.fileno())
     files = {}
@@ -437,7 +455,7 @@ def _tree_size(root):
 # plain paths so the pipeline core stays OS-agnostic and unit-testable.
 # ---------------------------------------------------------------------------
 
-def _win_format_script(n):
+def _win_format_script(n, tool=None):
     """The PowerShell that cleans disk *n* and leaves one FAT32 volume.
 
     The storage cmdlets serve a cached view of the disk, and right after
@@ -456,6 +474,9 @@ def _win_format_script(n):
 
     Clear-Disk refuses a disk with no partition table (a new stick, or one the card test left blank, PAD-2605), and
     there is nothing on it to clear.
+
+    With *tool* (the ISO's syslinux64.exe) the boot code goes on in the same
+    run, so the one administrator prompt covers both.
     """
     return (
         "$ErrorActionPreference = 'Stop'\n"
@@ -502,8 +523,10 @@ def _win_format_script(n):
         "  $part = Get-Partition -DiskNumber %(n)d "
         "-PartitionNumber $part.PartitionNumber\n"
         "}\n"
-        "'LETTER=' + $part.DriveLetter\n"
-        % {"n": n, "cap": _WIN_FAT32_MAX, "label": STICK_LABEL})
+        "$letter = [string]$part.DriveLetter\n"
+        "'LETTER=' + $letter\n"
+        % {"n": n, "cap": _WIN_FAT32_MAX, "label": STICK_LABEL}
+        + (_win_boot_script(tool) if tool else ""))
 
 
 # Two failures of the cmdlet script that diskpart can never fix — the
@@ -511,13 +534,17 @@ def _win_format_script(n):
 # prompt again.
 _BOOT_DISK_REFUSAL = "Refusing to format the boot/system disk."
 _UAC_DECLINED = "Administrator access was not granted."
+#: Why, said after it: a prompt that closed by itself looks like nothing
+#: happened to someone who had walked away.
+_UAC_WHY = ("Windows' administrator prompt was answered No, or it closed by "
+            "itself, which it does after about 2 minutes without an answer.")
 
 # diskpart sizes are in MiB; stay comfortably under format.com's 32 GiB
 # FAT32 ceiling while clearing the _WIN_FAT32_USABLE fit-check (~31.4 GiB).
 _DISKPART_CAP_MIB = 32700
 
 
-def _win_diskpart_script(n):
+def _win_diskpart_script(n, tool=None):
     """Fallback: the same clean/MBR/FAT32 job through diskpart.
 
     The Storage-WMI provider behind the cmdlets can keep serving a stale
@@ -531,7 +558,8 @@ def _win_diskpart_script(n):
     ``DriveInfo.GetDrives`` (plain filesystem view).  The letter is
     assigned explicitly so the LETTER= handshake needs no post-format
     query.  The boot/system-disk guard is re-checked here — a fallback
-    must never bypass the safety net.
+    must never bypass the safety net.  *tool* as in
+    :func:`_win_format_script`.
     """
     return (
         "$ErrorActionPreference = 'Stop'\n"
@@ -563,7 +591,8 @@ def _win_diskpart_script(n):
         "{ throw ('diskpart failed:' + \"`n\" + $out) }\n"
         "'LETTER=' + $letter\n"
         % {"n": n, "cap": _WIN_FAT32_MAX, "capmb": _DISKPART_CAP_MIB,
-           "label": STICK_LABEL, "refusal": _BOOT_DISK_REFUSAL})
+           "label": STICK_LABEL, "refusal": _BOOT_DISK_REFUSAL}
+        + (_win_boot_script(tool) if tool else ""))
 
 
 def _first_line(text):
@@ -573,17 +602,32 @@ def _first_line(text):
     return "(no output)"
 
 
-def format_stick_windows(device_path, log):
-    """Clean + MBR + one FAT32 partition; returns the mount root ('E:\\\\')."""
+def format_stick_windows(device_path, log, tool=None):
+    """Clean + MBR + one FAT32 partition; returns the mount root ('E:\\\\').
+    With *tool* (the ISO's syslinux64.exe) the stick's boot code is on it too,
+    and checked, before a single file is copied."""
     n = _disk_number(device_path)
-    rc, out = _ps_admin(_win_format_script(n), timeout=300, log=log)
+    why = ("Formatting the stick and installing its boot code" if tool
+           else "Formatting the stick")
+    rc, out = _ps_admin(_win_format_script(n, tool), timeout=420, log=log,
+                        why=why)
+    if rc != 0 and _UAC_DECLINED in (out or ""):
+        raise PipelineError(
+            PHASES[1],
+            "%s %s Nothing on the stick was changed. Start again and answer "
+            "Yes." % (_UAC_DECLINED, _UAC_WHY))
     m = re.search(r"^LETTER=([A-Za-z])\s*$", out, re.M)
-    if (rc != 0 or not m) and _BOOT_DISK_REFUSAL not in (out or "") \
-            and _UAC_DECLINED not in (out or ""):
+    if (rc != 0 or not m) and _BOOT_DISK_REFUSAL not in (out or ""):
         log("Windows' storage service refused the format (%s) — redoing it "
             "with diskpart, which reaches the disk through a different "
             "service..." % _first_line(out), "info")
-        rc, out = _ps_admin(_win_diskpart_script(n), timeout=300, log=log)
+        rc, out = _ps_admin(_win_diskpart_script(n, tool), timeout=420,
+                            log=log, why=why)
+        if rc != 0 and _UAC_DECLINED in (out or ""):
+            raise PipelineError(
+                PHASES[1],
+                "%s %s The stick is not ready. Start again and answer Yes."
+                % (_UAC_DECLINED, _UAC_WHY))
         m = re.search(r"^LETTER=([A-Za-z])\s*$", out, re.M)
     if rc != 0 or not m:
         raise PipelineError(
@@ -598,6 +642,11 @@ def format_stick_windows(device_path, log):
             PHASES[1],
             "The stick was formatted but its drive letter (%s) never "
             "appeared." % root)
+    if tool:
+        _check_boot_code(root, rc, out, log,
+                         "The installer's files are not on it yet.")
+        if not is_admin():
+            log("There are no more prompts: the rest runs by itself.", "info")
     return root
 
 
@@ -659,18 +708,19 @@ def mount_iso_windows(iso_path, log):
     script = (
         "$null = Mount-DiskImage -ImagePath '%(iso)s' -Access ReadOnly\n"
         "$vol = Get-DiskImage -ImagePath '%(iso)s' | Get-Volume\n"
-        "'LETTER=' + $vol.DriveLetter\n" % {"iso": iso_path})
+        "'LETTER=' + $vol.DriveLetter\n" % {"iso": _ps_quote(iso_path)})
     rc, out = _ps(script, timeout=120)
     m = re.search(r"^LETTER=([A-Za-z])\s*$", out, re.M)
     if rc != 0 or not m:
         raise PipelineError(
-            PHASES[2],
+            PHASES[0],
             "Windows could not mount the ISO to read its files:\n%s"
             % (out or "(no output)"))
     root = "%s:\\" % m.group(1).upper()
 
     def _unmount():
-        _ps("Dismount-DiskImage -ImagePath '%s'" % iso_path, timeout=60)
+        _ps("Dismount-DiskImage -ImagePath '%s'" % _ps_quote(iso_path),
+            timeout=60)
 
     return root, _unmount
 
@@ -680,7 +730,7 @@ def mount_iso_macos(iso_path, log):
         ["hdiutil", "attach", "-readonly", "-nobrowse", "-plist", iso_path],
         timeout=120)
     if rc != 0:
-        raise PipelineError(PHASES[2], "hdiutil attach failed:\n%s" % out)
+        raise PipelineError(PHASES[0], "hdiutil attach failed:\n%s" % out)
     mount = None
     try:
         for ent in plistlib.loads(out.encode()).get("system-entities", []):
@@ -691,7 +741,7 @@ def mount_iso_macos(iso_path, log):
         pass
     if not mount:
         raise PipelineError(
-            PHASES[2], "hdiutil attach returned no mount point:\n%s" % out)
+            PHASES[0], "hdiutil attach returned no mount point:\n%s" % out)
 
     def _unmount():
         _run_cmd(["hdiutil", "detach", mount, "-force"], timeout=60)
@@ -705,14 +755,14 @@ def mount_iso_linux(iso_path, log):
     m = re.search(r"as (/dev/loop\d+)\.?$", out.strip())
     if rc != 0 or not m:
         raise PipelineError(
-            PHASES[2], "udisksctl loop-setup failed:\n%s" % out)
+            PHASES[0], "udisksctl loop-setup failed:\n%s" % out)
     loop = m.group(1)
     rc, out = _run_cmd(["udisksctl", "mount", "-b", loop], timeout=60)
     mp = re.search(r" at (.+?)\.?$", out.strip())
     if rc != 0 or not mp:
         _run_cmd(["udisksctl", "loop-delete", "-b", loop], timeout=30)
         raise PipelineError(
-            PHASES[2], "Mounting the ISO loop device failed:\n%s" % out)
+            PHASES[0], "Mounting the ISO loop device failed:\n%s" % out)
     mount = mp.group(1)
 
     def _unmount():
@@ -751,21 +801,89 @@ def _stick_path(root, *parts):
     return cur
 
 
-def _win_syslinux_script(tool, letter):
+#: The files the boot code's own tool writes on the stick (lower case).  The
+#: loader finds itself by the sectors it was written to and goes with the
+#: ldlinux.c32 of its own build, so an ISO's file of the same name never
+#: replaces them.
+_BOOT_OWN = ("syslinux/ldlinux.sys", "syslinux/ldlinux.c32")
+
+
+def boot_tool(src_root):
+    """The boot-code installer the ISO carries for Windows, or None."""
+    return _stick_path(src_root, "utils", "win64", "syslinux64.exe")
+
+
+def _win_boot_script(tool, letter=None):
     """Clonezilla's own boot-code install - the one command its
     utils\\win64\\makeboot64.bat runs: ``syslinux64.exe -d syslinux -mafi X:``
-    (loader into \\syslinux, MBR boot code, partition active, force).  Run
-    through Start-Process so a line on stderr cannot end the elevated script,
-    and judged by the exit code it prints."""
+    (loader into \\syslinux, MBR boot code, partition active, force), judged by
+    the exit code it prints.
+
+    *letter* None: the drive is ``$letter``, set by the format script this
+    follows.  The loader's folder is made first: the stick is empty then.
+    Tried up to three times, since Windows is often still looking at a volume
+    it has just been given.  Started without the shell, which can stop on a
+    "do you want to run this file" question nobody sees when the ISO was
+    downloaded.  A failure here is printed, not thrown: it must not look like
+    a failed format, which is done again."""
     return (
-        "$p = Start-Process -FilePath '%(tool)s' "
-        "-ArgumentList '-d','syslinux','-mafi','%(l)s:' "
-        "-Wait -PassThru -WindowStyle Hidden\n"
-        "'SYSLINUX_RC=' + $p.ExitCode\n" % {"tool": tool, "l": letter})
+        ("$letter = '%s'\n" % letter if letter else "")
+        + "try {\n"
+        "  $root = $letter + ':\\'\n"
+        "  for ($i = 0; $i -lt 60 -and -not [IO.Directory]::Exists($root); "
+        "$i++) { Start-Sleep -Milliseconds 500 }\n"
+        "  $null = [IO.Directory]::CreateDirectory($root + 'syslinux')\n"
+        "  for ($try = 1; $try -le 3; $try++) {\n"
+        "    $si = New-Object Diagnostics.ProcessStartInfo '%s'\n"
+        "    $si.Arguments = '-d syslinux -mafi ' + $letter + ':'\n"
+        "    $si.UseShellExecute = $false\n"
+        "    $si.CreateNoWindow = $true\n"
+        "    $p = [Diagnostics.Process]::Start($si)\n"
+        "    $p.WaitForExit()\n"
+        "    if ($p.ExitCode -eq 0) { break }\n"
+        "    Start-Sleep -Seconds 2\n"
+        "  }\n"
+        "  'SYSLINUX_RC=' + $p.ExitCode\n"
+        "} catch { 'BOOTCODE_ERROR=' + $_.Exception.Message }\n"
+        % _ps_quote(tool))
 
 
-def make_bootable_windows(mount_root, device_path, log):
-    """Install the stick's legacy-BIOS boot code with the ISO's own tool.
+def _boot_active(mount_root):
+    """Whether the stick's partition is the one a legacy BIOS starts."""
+    _rc, out = _ps("(Get-Partition -DriveLetter %s).IsActive"
+                   % mount_root.rstrip(":\\/"), timeout=60)
+    return (out or "").strip().lower() == "true"
+
+
+def _check_boot_code(mount_root, rc, out, log, files):
+    """Raise unless the boot code is on the stick.  *files* says where the
+    installer's files stand."""
+    m = re.search(r"^SYSLINUX_RC=(-?\d+)\s*$", out or "", re.M)
+    code = int(m.group(1)) if m else None
+    loader = _stick_path(mount_root, "syslinux", "ldlinux.sys")
+    active = _boot_active(mount_root)
+    if rc != 0 or code != 0 or loader is None or not active:
+        m = re.search(r"^BOOTCODE_ERROR=(.*)$", out or "", re.M)
+        why = (m.group(1).strip() if m
+               else _first_line(out) if rc != 0 else "")
+        raise PipelineError(
+            PHASES[1],
+            "The stick's boot code did not install (syslinux64 exit %s, "
+            "syslinux\\ldlinux.sys %s, partition %s). %s Without it a machine "
+            "that boots USB in legacy BIOS mode stops on \"Reboot and Select "
+            "proper Boot device\". Prepare the stick again, or use Rufus in "
+            "ISO Image mode.%s"
+            % (code if code is not None else "unknown",
+               "present" if loader else "missing",
+               "active" if active else "not active", files,
+               "\n\n" + why if why else ""))
+    log("Boot code installed: the stick starts in legacy BIOS mode as well as "
+        "UEFI.", "success")
+
+
+def make_bootable_windows(mount_root, tool, log):
+    """Install the legacy-BIOS boot code on a stick that is kept as it is.  A
+    stick that is formatted gets it from the format's own script.
 
     A JJP machine BOOTS the install stick (Clonezilla live).  The ISO carries
     both ways in: syslinux for legacy BIOS and EFI/boot for UEFI.  A FAT copy
@@ -775,46 +893,23 @@ def make_bootable_windows(mount_root, device_path, log):
     Boot device" on David's machine (item 119, 2026-09-13), where JJP's own
     Windows procedure, Rufus in ISO Image mode, installs that code.  The
     Clonezilla ISO ships the installer for it, matched to its own syslinux
-    version: utils/win64/syslinux64.exe.  Returns True when the code is in.
+    version: utils/win64/syslinux64.exe (*tool*).
     """
-    letter = mount_root.rstrip(":\\/")
-    tool = _stick_path(mount_root, "utils", "win64", "syslinux64.exe")
-    if tool is None:
-        log(UEFI_ONLY_NOTE + " (This ISO carries no utils/win64/syslinux64.exe.)",
-            "info")
-        return False
     log("Installing the stick's boot code with the ISO's own syslinux, so a "
         "machine that boots USB in legacy BIOS mode can start it too...", "info")
-    rc, out = _ps_admin(_win_syslinux_script(tool, letter), timeout=180,
-                        log=log, why="Installing the stick's boot code")
-    m = re.search(r"^SYSLINUX_RC=(-?\d+)\s*$", out or "", re.M)
-    code = int(m.group(1)) if m else None
-    loader = _stick_path(mount_root, "syslinux", "ldlinux.sys")
-    _prc, active = _ps("(Get-Partition -DriveLetter %s).IsActive" % letter,
-                       timeout=60)
-    active = (active or "").strip().lower() == "true"
-    if rc != 0 or code != 0 or loader is None or not active:
+    rc, out = _ps_admin(_win_boot_script(tool, mount_root.rstrip(":\\/")),
+                        timeout=240, log=log,
+                        why="Installing the stick's boot code")
+    if rc != 0 and _UAC_DECLINED in (out or ""):
         raise PipelineError(
-            PHASES[3],
-            "The installer's files are on the stick, but its boot code did not "
-            "install (syslinux64 exit %s, syslinux\\ldlinux.sys %s, partition "
-            "%s). A machine that boots USB in legacy BIOS mode will stop on "
-            "\"Reboot and Select proper Boot device\" with this stick; UEFI "
-            "machines are unaffected. Prepare the stick again, or use Rufus in "
-            "ISO Image mode.%s"
-            % (code if code is not None else "unknown",
-               "present" if loader else "missing",
-               "active" if active else "not active",
-               ("\n\n" + _first_line(out)) if rc != 0 else ""))
-    log("Boot code installed: the stick starts in legacy BIOS mode as well as "
-        "UEFI.", "success")
-    return True
-
-
-def make_bootable_other(mount_root, device_path, log):
-    """macOS / Linux: the copy boots in UEFI mode; say what legacy needs."""
-    log(UEFI_ONLY_NOTE, "info")
-    return False
+            PHASES[1],
+            "%s %s Nothing on the stick was changed. Start again and answer "
+            "Yes." % (_UAC_DECLINED, _UAC_WHY))
+    # the list vouches for a finished stick, and this one is being changed
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(mount_root, MANIFEST))
+    _check_boot_code(mount_root, rc, out, log,
+                     "The files that changed are not on it yet.")
 
 
 def _win_eject_script(letter):
@@ -907,9 +1002,10 @@ class UsbStickPreparePipeline(BasePipeline):
         except Exception:                               # noqa: BLE001
             return None                 # any doubt: format it, as always
 
-    def _format_stick(self):
-        fn = {"win32": format_stick_windows,
-              "darwin": format_stick_macos}.get(sys.platform,
+    def _format_stick(self, tool=None):
+        if sys.platform == "win32":
+            return format_stick_windows(self.device_path, self._log, tool)
+        fn = {"darwin": format_stick_macos}.get(sys.platform,
                                                 format_stick_linux)
         return fn(self.device_path, self._log)
 
@@ -918,10 +1014,20 @@ class UsbStickPreparePipeline(BasePipeline):
               "darwin": mount_iso_macos}.get(sys.platform, mount_iso_linux)
         return fn(self.iso_path, self._log)
 
-    def _make_bootable(self, mount_root):
-        fn = {"win32": make_bootable_windows}.get(sys.platform,
-                                                  make_bootable_other)
-        return fn(mount_root, self.device_path, self._log)
+    def _boot_tool(self, src_root):
+        """The ISO's boot-code installer when this computer can run it."""
+        return boot_tool(src_root) if sys.platform == "win32" else None
+
+    def _make_bootable(self, mount_root, tool):
+        make_bootable_windows(mount_root, tool, self._log)
+
+    @staticmethod
+    def _has_boot_code(mount_root, own):
+        """Whether the stick already starts in legacy BIOS mode: the loader,
+        the ISO's *own* boot files as its tool wrote them, the active flag."""
+        return (all(_stick_path(mount_root, *key.split("/")) is not None
+                    for key in {"syslinux/ldlinux.sys"} | set(own))
+                and _boot_active(mount_root))
 
     def _eject_stick(self, mount_root):
         fn = {"win32": eject_stick_windows,
@@ -933,7 +1039,7 @@ class UsbStickPreparePipeline(BasePipeline):
     def _rel(src, src_root):
         return _rel_key(os.path.relpath(src, src_root))
 
-    def _fresh_stick(self, premounted, iso_size):
+    def _fresh_stick(self, premounted, iso_size, tool=None):
         """Format the stick; returns where it is mounted."""
         self._set_phase(1)  # Format stick
         if premounted:
@@ -947,7 +1053,7 @@ class UsbStickPreparePipeline(BasePipeline):
                       % STICK_LABEL, "info")
             self._set_band(0, 10)
             self._bp(1, 2, "Formatting…")
-            mount_root = self._format_stick()
+            mount_root = self._format_stick(tool)
             self._log("Stick formatted, mounted at %s" % mount_root,
                       "success")
         self._check_cancel()
@@ -961,12 +1067,16 @@ class UsbStickPreparePipeline(BasePipeline):
                 % (iso_size / 1e9, free / 1e9))
         return mount_root
 
-    def _kept_files(self, mount_root, before, files, src_root, hashes):
+    def _kept_files(self, mount_root, before, files, src_root, hashes,
+                    own=()):
         """The files the stick already holds as the ISO has them, each one's
         hash put in *hashes*.  Empty when the stick has to be prepared from
         the start: nothing on it can be kept, there is no room for the rest,
         or NOTHING changed - someone who writes the same ISO again wants the
-        stick written, most likely because it did not work."""
+        stick written, most likely because it did not work.  The files in
+        *own* are the boot code's, and count neither way."""
+        files = [p for p in files if self._rel(p, src_root) not in own]
+        before = {k: v for k, v in before.items() if k not in own}
         there = _untouched(mount_root, before)
         same = [(p, self._rel(p, src_root)) for p in files]
         same = [(p, k) for p, k in same
@@ -1012,7 +1122,8 @@ class UsbStickPreparePipeline(BasePipeline):
         """Take the list off the stick, then the files that changed or that
         the new ISO no longer has.  Files this app did not put there stay
         (the boot code's own among them)."""
-        os.remove(os.path.join(mount_root, MANIFEST))
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(mount_root, MANIFEST))
         for key in sorted(set(before) - kept):
             path = os.path.join(mount_root, *key.split("/"))
             if os.path.lexists(path):
@@ -1068,20 +1179,8 @@ class UsbStickPreparePipeline(BasePipeline):
                   "raw image).", "info")
         self._check_cancel()
 
-        # A stick prepared before keeps the files that have not changed
-        # (PAD-2457): it is not formatted, only updated.
-        mount_root = None
-        before = None
-        if not self.write_all:
-            found = self.device_path if premounted else self._find_stick()
-            before = _read_manifest(found) if found else None
-            if before is not None:
-                mount_root = found
-                self._log("This stick was prepared by this app before: "
-                          "looking for the files that changed.", "info")
-        if mount_root is None:
-            mount_root = self._fresh_stick(premounted, iso_size)
-
+        # Mounted before the stick is touched: the ISO's boot-code installer
+        # runs in the same administrator step as the format.
         if iso_is_dir:
             src_root, unmount = self.iso_path, lambda: None
         else:
@@ -1090,16 +1189,45 @@ class UsbStickPreparePipeline(BasePipeline):
         try:
             files = _copy_order(src_root, _iter_files(src_root))
             total = sum(os.path.getsize(p) for p in files)
+            tool = None if premounted else self._boot_tool(src_root)
+            # the ISO's copies of the files the boot code brings itself
+            own = ({k for k in (self._rel(p, src_root) for p in files)
+                    if k.lower() in _BOOT_OWN} if tool else set())
+
+            # A stick prepared before keeps the files that have not changed
+            # (PAD-2457): it is not formatted, only updated.
+            before = None
             hashes = {}
-            kept = (self._kept_files(mount_root, before, files, src_root,
-                                     hashes) if before is not None else set())
-            if before is not None and not kept:
-                mount_root = self._fresh_stick(premounted, iso_size)
+            kept = set()
+            if not self.write_all:
+                found = self.device_path if premounted else self._find_stick()
+                before = _read_manifest(found) if found else None
+            if before is not None:
+                self._log("This stick was prepared by this app before: "
+                          "looking for the files that changed.", "info")
+                kept = self._kept_files(found, before, files, src_root,
+                                        hashes, own)
+            if kept:
+                mount_root = found
+                if tool:
+                    if (self._rel(tool, src_root) not in kept
+                            or not self._has_boot_code(mount_root, own)):
+                        self._set_phase(1)
+                        self._make_bootable(mount_root, tool)
+                    before = {k: v for k, v in before.items()
+                              if k.lower() not in _BOOT_OWN}
+            else:
                 hashes = {}
+                mount_root = self._fresh_stick(premounted, iso_size, tool)
             self._set_phase(2)  # Copy installer files
+            fresh = not kept
+            # one the tool did not write comes from the ISO like the rest
+            own = {k for k in own
+                   if _stick_path(mount_root, *k.split("/")) is not None}
+            kept = kept | own
             to_copy = total - sum(os.path.getsize(p) for p in files
                                   if self._rel(p, src_root) in kept)
-            if kept:
+            if not fresh:
                 self._log("Copying %d of %d files (%.1f of %.1f GB): the rest "
                           "are on the stick already."
                           % (len(files) - len(kept), len(files),
@@ -1119,6 +1247,10 @@ class UsbStickPreparePipeline(BasePipeline):
                 self._check_cancel()
                 key = self._rel(src, src_root)
                 if key in kept:
+                    if key in own:
+                        with open(src, "rb") as fin:
+                            hashes[key] = hashlib.sha256(
+                                fin.read()).hexdigest()
                     done += os.path.getsize(src)
                     card.fill_to(done, total, held=True)
                     continue
@@ -1154,7 +1286,8 @@ class UsbStickPreparePipeline(BasePipeline):
                 dst = os.path.join(mount_root, rel)
                 if not os.path.isfile(dst):
                     bad.append("%s (missing)" % rel)
-                elif os.path.getsize(dst) != os.path.getsize(src):
+                elif (self._rel(src, src_root) not in own
+                      and os.path.getsize(dst) != os.path.getsize(src)):
                     bad.append("%s (size mismatch)" % rel)
                 if not bad:
                     card.check_to(i + 1, len(files))
@@ -1168,13 +1301,15 @@ class UsbStickPreparePipeline(BasePipeline):
         finally:
             unmount()
 
-        # The boot code, last of the Verify step: the files alone boot only in
-        # UEFI mode (see make_bootable_windows).
+        # On Windows the boot code is on already.  Elsewhere the files alone
+        # start only in UEFI mode (see make_bootable_windows).
         if premounted:
             self._log("Target is a folder — skipping the boot code (test "
                       "mode).", "info")
-        else:
-            self._make_bootable(mount_root)
+        elif tool is None:
+            self._log(UEFI_ONLY_NOTE + (
+                " (This ISO carries no utils/win64/syslinux64.exe.)"
+                if sys.platform == "win32" else ""), "info")
         self._check_cancel()
         try:
             _write_manifest(mount_root, hashes)

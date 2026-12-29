@@ -48,10 +48,14 @@ def _run(tmp_path, monkeypatch, joliet):
     monkeypatch.setattr(usbstick, "is_device_path", lambda p: True)
     formatted = []
 
-    def fmt(self):
+    def fmt(self, tool=None):
         formatted.append(1)
         raise usbstick.PipelineError(usbstick.PHASES[1], "stop after the check")
     monkeypatch.setattr(usbstick.UsbStickPreparePipeline, "_format_stick", fmt)
+    monkeypatch.setattr(usbstick, "mount_iso_windows",
+                        lambda iso, log: (str(tmp_path), lambda: None))
+    monkeypatch.setattr(usbstick.UsbStickPreparePipeline, "_find_stick",
+                        lambda self: None)
     done = {}
     p = usbstick.UsbStickPreparePipeline(
         _iso(tmp_path / "x.iso", joliet), r"\\.\PHYSICALDRIVE9",

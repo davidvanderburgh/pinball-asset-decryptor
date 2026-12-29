@@ -831,13 +831,15 @@ Fun, American Pinball and Dutch Pinball games.
 ### Lamp colors
 
 **Lamp colors**, on the Play options tab, changes the colors of the playfield
-inserts. Every game with color inserts has it. The Chicago Gaming remakes,
-Funhouse 2.0, Spooky's older games (America's Most Haunted, Rob Zombie, Domino's
-and The Jetsons) and Stern's Whoa Nellie, Can Crusher, Primus and Transformers
-Pin don't: each of their inserts has one fixed color. Each of the game's nine colors (red, orange, yellow, green, cyan, blue,
+inserts. Each of the game's nine colors (red, orange, yellow, green, cyan, blue,
 purple, magenta and white) gets the color you pick, and the game's playfield
 picture beside the list shows the result before you Write. Hover over a color to
 see every insert in it.
+
+Every game with color inserts has it. The Chicago Gaming remakes, Funhouse 2.0,
+Spooky's older games (America's Most Haunted, Rob Zombie, Domino's and The
+Jetsons) and Stern's Whoa Nellie, Can Crusher, Primus and Transformers Pin
+don't: each of their inserts has one fixed color.
 
 - A color between two of the game's is blended from your two picks, and a dim
   insert shows a dim version of its color.

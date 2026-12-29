@@ -1327,7 +1327,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(words_cfg, "w", encoding="utf-8", newline="\n") as f:
                 f.write(SMo.cfg_text(0, 0, [], not (modes or code), speak=speak))
     access = ({"cvd": acc_opts["cvd"], "cvd_setting": cvd_setting if acc_opts["cvd"] else 0,
-               "colors": acc_opts["colors"],                                                # PAD-2635
+               "colors": acc_opts.get("colors") or {},                                                # PAD-2635
                "spoken": bool(acc_opts["spoken"]), "spoken_setting": spk_setting if acc_opts["spoken"] else 0,
                "captions": cap_rows, "captions_setting": cap_setting if cap_rows else 0,      # PAD-2399
                "caption_look": AC.caption_look(project) if cap_rows else None,                  # PAD-2410

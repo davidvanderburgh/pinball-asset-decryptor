@@ -858,7 +858,7 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .pa-part[aria-disabled="true"] { cursor: default; }
 .pa-key { fill: var(--panel); stroke: var(--ink-3); stroke-width: 1.5; }
 .pa-sign { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.pa-key, .pa-sign, .pa-part .pa-line { transition: fill .35s var(--ease-out), stroke .35s var(--ease-out); }
+.pa-key, .pa-sign, .pa-part .pa-line { transition: fill var(--dur-slow) var(--ease-out), stroke var(--dur-slow) var(--ease-out); }
 /* .no left out: the pointer or the focus is on the button that was just pressed, and a refusal has to show there */
 .pa-part:hover:not([aria-disabled="true"], .no) .pa-key, .pa-part:focus-visible:not(.no) .pa-key { stroke: var(--accent); }
 .pa-part:focus-visible .pa-key { stroke-width: 3; }

@@ -1141,6 +1141,42 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .tq-vol .tq-in { width: 62px; }
 .tq-same { flex-basis: 100%; color: #e8862a; }
 
+/* Schedules as pictures to drag (js/core/schedule_art.js, PAD-2615) */
+.sa { display: block; user-select: none; -webkit-user-select: none; overflow: visible; }
+.sa-dial { width: 160px; height: 160px; }
+.sa-week { width: 232px; height: 92px; }
+.sa-year { width: 300px; height: 300px; flex: 0 0 auto; }
+.tq .sa-dial { flex: 0 0 160px; margin: 4px calc(100% - 160px) 0 0; }
+.to-start:has(.sa-dial), .pm-start:has(.sa-dial) { align-items: flex-start; }
+.to-start:has(.sa-dial) > .lbl, .pm-start:has(.sa-dial) > .lbl { padding-top: 7px; }
+.sa-t { font-size: 9px; fill: var(--ink-2); }
+.sa-year .sa-t { font-size: 11px; }
+.sa-mid { font-size: 13px; font-weight: 600; fill: var(--ink); }
+.sa-track { fill: none; stroke: var(--panel-3); stroke-width: 12; }
+.sa-on { fill: none; stroke: var(--sc, var(--accent)); stroke-width: 12; cursor: grab; touch-action: none; }
+.sa-on:active, .sa-play:active { cursor: grabbing; }
+.sa-tick { stroke: var(--line-2); stroke-width: 1; pointer-events: none; }
+.sa-knob { fill: var(--ink); stroke: var(--sc, var(--accent)); stroke-width: 3; cursor: grab; touch-action: none; }
+.sa-knob:active { cursor: grabbing; }
+.sa-knob:focus, .sa-edge:focus { outline: none; }
+.sa-knob:focus-visible { stroke: var(--info); stroke-width: 4; }
+.sa-cell { fill: var(--panel-3); }
+.sa-play { fill: var(--accent); cursor: grab; touch-action: none; }
+.sa-edge { cursor: ew-resize; touch-action: none; }
+.sa-hit { fill: transparent; }
+.sa-edge line { stroke: var(--ink); stroke-width: 2; }
+.sa-grip { fill: var(--ink); stroke: var(--accent); stroke-width: 1.5; }
+.sa-edge:focus-visible line, .sa-edge:focus-visible .sa-grip { stroke: var(--info); }
+.sa-say { display: block; font-size: 11px; color: var(--ink-2); }
+.sa-note { color: #e8862a; }
+.sa-year-box { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; }
+.sa-legend { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sa-legend p { margin: 6px 0 0; }
+.sa-leg { display: flex; align-items: baseline; gap: 8px; }
+.sa-dot { flex: 0 0 auto; width: 11px; height: 11px; border-radius: 3px; background: var(--sc); align-self: center; }
+.sa-c0 { --sc: #e8a33d; } .sa-c1 { --sc: #4aa3df; } .sa-c2 { --sc: #d96fb0; } .sa-c3 { --sc: #4fb286; }
+.sa-c4 { --sc: #e2694f; } .sa-c5 { --sc: #9b87e0; } .sa-c6 { --sc: #b3a13a; }
+
 /* PAD-2546: Find anything (js/core/find.js). It hangs from the top so the box stays put as the list grows and shrinks */
 .find-scrim { align-items: flex-start; padding-top: min(11vh, 96px); }
 .modal.find { width: min(720px, 100%); max-height: min(640px, calc(100vh - 120px)); overflow: hidden; }

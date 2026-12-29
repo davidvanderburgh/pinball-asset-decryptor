@@ -1916,6 +1916,8 @@ HELP_CONTENT = {
          "Tick **Show by date** on a theme and pick its first and last day. The machine shows that theme by itself on "
          "those days, every year: Christmas in December, a birthday on the day. After the last day the usual theme "
          "comes back.\n\n"
+         "The ring at the top shows the whole year with every theme's dates on it. Drag a handle to change a first or "
+         "last day, or drag a band to move both.\n\n"
          "- The machine looks at its clock when the game starts, so the look changes at the next power up.\n"
          "- If two themes have the same day, the one with fewer days shows. A birthday shows in the middle of "
          "Christmas.\n"
@@ -2417,6 +2419,8 @@ HELP_CONTENT = {
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
             "switched on in the middle of them. Headphones are not turned down.\n\n"
+            "The dial shows a whole day with the quiet part shaded. Drag either end, or the shaded part to move both. "
+            "Dragging goes in steps of 15 minutes. Type a time for any other minute.\n\n"
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
@@ -2424,6 +2428,8 @@ HELP_CONTENT = {
             "**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits "
             "beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it "
             "is Off by default).\n\n"
+            "The week grid shows the hours shaded. Drag either end, or the shaded part to move both. The hours are the "
+            "same every day.\n\n"
             "Outside the hours, pressing Start asks for the PIN on the screen. The flippers change a digit and Start "
             "takes it. The right PIN starts one game. A game already going when the hours end plays on, but nobody can "
             "join it.\n\n"

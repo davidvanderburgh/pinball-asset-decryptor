@@ -921,17 +921,20 @@ countdown running. The tab's **?** explains each control.
 ### Quiet hours (Stern Spike 2 and Spike 3)
 
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
+- **Drag it on the dial.** The dial shows a whole day with the quiet part shaded. Drag either end in steps of 15 minutes, or type any time in the boxes.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ### Themes by date (Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
 
 - **Dress the machine for a holiday or a birthday.** On the Themes tab, tick Show by date on a theme and pick its first and last day. Then Write.
+- **See the whole year.** The ring at the top of the tab shows every theme's dates. Drag a handle to change a first or last day, or drag a band to move both.
 - **It repeats every year.** The theme goes on at the first start inside its dates, and the usual look comes back at the first start after them. When two themes share a day, the one with fewer days shows.
 - **Pick another at the machine.** On Stern, change THEMES in the operator menu; on Jersey Jack, Theme under SETTINGS, CUSTOM CODE. On the others, hold both flippers for 5 seconds with no game going and change the Theme row. Your pick stays until those dates are over.
 
 ### Quiet hours (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming, Pedretti)
 
 - **Turn the machine down at night.** On the Play Options tab, tick Quiet hours and pick a start time, an end time and a night volume. Then put it on the machine with your custom modes.
+- **Drag it on the dial.** The dial shows a whole day with the quiet part shaded. Drag either end in steps of 15 minutes, or type any time in the boxes.
 - **Switch it on at the machine.** Set Quiet Hours to On on the machine's settings page or menu (Off by default). Inside the hours the knocker and shaker stay off.
 - **No settings page?** Spooky's Rob Zombie, Jetsons and Domino's, Pulp Fiction, Funhouse 2.0 and Alice's Adventures in Wonderland keep quiet hours as you set them in the app.
 - **Alice's Adventures in Wonderland:** the times are in the time zone of the computer you made the update on. The machine gets the time from the internet, so it must be online.
@@ -948,6 +951,7 @@ countdown running. The tab's **?** explains each control.
 ### Play times and a PIN (Stern Spike 2 and Spike 3)
 
 - **Set the hours the machine can be played.** On the Service menu tab, put Play Times in the menu and pick two times and a PIN of four digits. Then Write.
+- **Drag them on the week grid.** The hours are shaded and are the same every day. Drag either end in steps of 15 minutes, or type any time in the boxes.
 - **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
 - **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
 

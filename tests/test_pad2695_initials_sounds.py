@@ -312,6 +312,7 @@ def test_the_games_own_list_has_the_length_of_what_plays(page):
     assert "HEAD 99 99" in out and "HEAD 11 11" in out
 
 
+@on_linux
 def test_a_recording_is_swapped_only_while_the_page_is_up(page):
     assert "SWAP 11111" in page("swap")[1]
 

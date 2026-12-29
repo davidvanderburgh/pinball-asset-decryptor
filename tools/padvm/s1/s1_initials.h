@@ -62,6 +62,7 @@ extern const unsigned g_adj_count __asm__("ADJUSTMENT_TABLE_DATA_ENTRY_COUNT");
 #define S1_INI_SWAPS 0                                   /* the recordings that are swapped, and for what */
 #endif
 #define INI_ASK_MS 20000                                 /* no press at the question: No */
+#define INI_NO_MS 400                                    /* the page stays this long after a No */
 #define INI_TYPE_MS 30000                                /* no press at a player's initials: taken as they are */
 #define INI_COUNT_MS 9999                                /* the seconds left are shown from here */
 #define INI_REPEAT_MS 400
@@ -333,7 +334,15 @@ static int ini_ask(void)
     ini_tune();
     for (;;) {
         b = ini_look(INI_ASK_MS);
-        if (b == 2) { ini_click(g_snd_enter, S1_INI_ENTER); return ini_yes; }
+        if (b == 2) {
+            ini_click(g_snd_enter, S1_INI_ENTER);
+            if (!ini_yes) {                              /* the game goes on at once and stops every sound: the click first */
+                int64_t t = now_ms();
+                ini_quiet();
+                for (; now_ms() - t < INI_NO_MS; ini_beat = (uint32_t)now_ms()) g_sleep(1);
+            }
+            return ini_yes;
+        }
         if (b == -2) { SAY("%s: score feed: nobody answered", S1_SLUG); return 0; }
         if ((b == -1 && !ini_yes) || (b == 1 && ini_yes)) {
             ini_yes = b == -1;

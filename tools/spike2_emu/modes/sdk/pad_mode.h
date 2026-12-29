@@ -458,7 +458,7 @@ int pm_coil_pulse(const char *name);
 int pm_coil_pulse_known(const char *name);
 /* PAD-2681: THE GAME'S DROP TARGETS, for any mode, by the port's name for the bank ("left", "center"): pm_drop_raise puts
  * its targets back up and pm_drop_knock knocks them down, through the game's own routine for it (its coil, the operator's
- * power, its retries; nothing moves when the operator disabled them or they are already there). A bank has one coil for
+ * power, its retries; nothing moves when the operator disabled them, and the game's rules may move them again). A bank has one coil for
  * all of its targets, so they move together; "*" = every bank. 1 = the game was asked; 0 = refused, the reason in mode.log: no such bank,
  * no knock-down coil fitted, no game, a tilt, under 1 s since the last, or 20 this minute. pm_drop_known: 0 = no such
  * bank here, else bit 0 = it can be put up, bit 1 = it can be knocked down. */

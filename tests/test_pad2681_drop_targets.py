@@ -127,8 +127,8 @@ int main(void)
 }""", flags=("-Wno-unused",))
     head, minute = out.split("== minute\n")
     assert [x for x in head.splitlines() if x[:2] in ("W ", "R ", "K ", "UP", "DO")] == [
-        "W 1 28 29 2666001f", "W 0 0 0 0", "R 0", "K 1 3 0", "UP L 1 1", "R 1", "R 0", "UP L 1 1", "UP B 1 1", "R 1",
-        "DOWN B 1 1", "R 1", "R 0", "R 0", "R 0", "R 0", "R 0", "R 0"]
+        "W 1 28 29 2666001f", "W 0 0 0 0", "R 0", "K 1 3 0", "UP L 1 0", "R 1", "R 0", "UP L 1 0", "UP B 1 0", "R 1",
+        "DOWN B 1 0", "R 1", "R 0", "R 0", "R 0", "R 0", "R 0", "R 0"]
     for why in ("too soon after the last", "no coil for that", "no such drop targets", "tilted", "no game in play",
                 "has not set them up"):
         assert why in head, why

@@ -58,6 +58,9 @@ if sh("python3", T + "/s3store.py", "path", CARD).returncode:
 N = sh("bash", T + "/s3slot.sh", "free").stdout.strip()
 SD = "/var/tmp/pad-s3/slot" + N
 X = SD + "/connectivity.up/dump"
+for old in (X + "/mode.log", SD + "/nbtrace.log", SD + "/switches.json"):      # the slot's last run's
+    if os.path.exists(old):
+        os.remove(old)
 env = dict(os.environ, PAD_LABEL="PAD-2681", PAD_HIDDEN="1", PAD_AUDIO="0", PAD_S3_NBTRACE="1",
            PAD_S3_MODE_SO=WORK + "/mode.so", PAD_S3_MODE_FILES=WORK + "/files")
 run = subprocess.Popen(["bash", T + "/s3run.sh", CARD, "--slot", N, "--fresh", "--bus", "--bridge", "--secs", "1100"],

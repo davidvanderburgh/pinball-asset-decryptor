@@ -23576,9 +23576,10 @@ int pm_coil_pulse(const char *name)
 
 /* ---- PAD-2681: the game's drop targets - put back up, or knocked down where the game has a coil for it ------------
  * Every drop target or bank is an object of a class of its own, and the game resets it by one of that class's methods
- * (raise(this, 1, 1)) and knocks it down by another. The methods look at the operator's "disabled" setting and at the
- * targets first (none down = nothing to do), then start the game's own process: its coil, at the operator's power, with
- * the game's retries. So a mode names the bank, never a coil, and any mode may ask (not only the whole game's).
+ * (raise(this, 1, 0); James Bond 60th's alone reads the 0: forget which of them were hit) and knocks it down by another.
+ * The methods look at the operator's "disabled" setting first, most of them at the targets too (none down = nothing to do),
+ * and then start the game's own process: its coil, at the operator's power, with the game's retries. So a mode names the
+ * bank, never a coil, and any mode may ask (not only the whole game's).
  * The port's line for a bank has no address in it (dropbanks.py):
  *     text drop_left 4 28/29/2666001f - 18LeftDropTargetBank left drop targets
  * the targets, the reset and the knock-down as slot/instructions/fingerprint ("-" = no such coil fitted), the class, the
@@ -23834,7 +23835,7 @@ static int drop_move(const char *name, int down)
             name ? name : "?", down ? "down" : "up", why[r]);
         return 0;
     }
-    ((void (*)(void *, unsigned, unsigned))(unsigned long)at)((void *)(unsigned long)obj, 1u, 1u);
+    ((void (*)(void *, unsigned, unsigned))(unsigned long)at)((void *)(unsigned long)obj, 1u, 0u);
     drops[i].last = now;
     drops[i].moved++;
     drops[i].starts[drops[i].next++ % DROP_PER_MIN] = now | 1;

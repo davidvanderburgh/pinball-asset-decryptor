@@ -120,6 +120,33 @@ def _song_id(show):
     return "%d|%s" % (show["slot"], show["ver"]) if show.get("ver") else str(show["slot"])
 
 
+def _twin_rank(audio, row):
+    """PAD-2693: how surely *row*'s file is the one the machine will play, against another of the same song's: the
+    game's own folder (a Spike 3 card's menu sounds, ``audio_spike_menu/``, count from 0 too), then a replacement on
+    the Audio tab, then a file changed on disk (one the extract knows first), as a Write picks."""
+    rel = row["rel"]
+    own = rel.replace("\\", "/").split("/", 1)[0].lower() == "audio"
+    changed = rel in (getattr(audio, "_changed", None) or ())
+    foreign = rel in (getattr(audio, "_foreign", None) or ())
+    replaced = bool(row["file"]) and os.path.basename(row["path"]) == row["file"]     # its file still there
+    return own, replaced, changed and not foreign, changed
+
+
+def _one_each(audio, rows):
+    """PAD-2693: one row a song. A project can hold two files for one (``music_cat38_0000.wav`` beside
+    ``music_cat38_0000 - Yellow Rose of Texas.wav``: a rename, or files brought back from another extract), and the
+    page took the first, the game's own, when the other had the replacement. The row :func:`_twin_rank` puts first
+    stays (the first of equals), under the name the other has when its own is only the number."""
+    best, names = {}, {}
+    for r in rows:
+        k = r["slot"]
+        if " - " in r["name"]:
+            names.setdefault(k, r["name"])
+        if k not in best or _twin_rank(audio, r) > _twin_rank(audio, best[k]):
+            best[k] = r
+    return [r if " - " in r["name"] else dict(r, name=names.get(r["slot"], r["name"])) for r in best.values()]
+
+
 def _songs(audio, keep=(), seen=None, banks=False):
     """The project's songs, from the Audio tab's scan: ``[{slot, rel, name, seconds, path, replaced}]`` - every sound
     of a sound-bank record at least :data:`SONG_MIN_SECONDS` long (its replacement's length and file when it has
@@ -406,7 +433,9 @@ class LightsTab(PatternCalls, TabService):
             if not k:
                 continue
             name = os.path.splitext(os.path.basename(where))[0] if at else s["name"]
-            got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or name)
+            row = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or name)
+            if not got.get(k, {}).get("path") or _twin_rank(audio, row) >= _twin_rank(audio, got[k]):
+                got[k] = row
         songs = [dict(x, id=str(x["slot"])) for x in got.values()]
         files, folder = self._maker_files(mk), self._project_folder()
         if files and audio is not None and getattr(audio, "_scan_dir", "") == folder:
@@ -463,6 +492,17 @@ class LightsTab(PatternCalls, TabService):
         if folder and folder == self._project_folder():
             self._songs_now()
 
+    def on_audio_compared(self, folder):
+        """PAD-2693: the Audio tab knows which files were changed on disk. With two files for one song that says which
+        of them plays, so the list is read again."""
+        from ...plugins.stern import sound_modes as SM
+        if not folder or folder != self._project_folder():
+            return
+        keys = [k for k in (SM.slot_key(s.rel_path) for s in
+                            list(getattr(self.window.service("audio"), "_slots", ()) or ())) if k is not None]
+        if len(keys) != len(set(keys)):
+            self._songs_now()
+
     def _songs_now(self):
         """The song list off the Audio tab's scan (a worker: it reads the length of each sound the scan has not)."""
         audio = self.window.service("audio")
@@ -485,7 +525,7 @@ class LightsTab(PatternCalls, TabService):
         def work():
             seen = set()
             try:
-                songs = _songs(audio, keep, seen, banks=True)     # PAD-1414: Spike 2 cards' too
+                songs = _one_each(audio, _songs(audio, keep, seen, banks=True))     # PAD-1414: Spike 2 cards' too
                 files, names = _project_files(project)
                 songs = _with_added(songs, _added_songs(audio, files, names, {x["slot"] for x in songs}))
             except Exception:                           # noqa: BLE001 - a scan replaced under it: the next one's

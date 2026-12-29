@@ -4743,6 +4743,16 @@ def _changed_listed_images(assets_dir, baseline, manifest_rel):
     return out
 
 
+def _edited_twin(assets_dir, paths, baseline, known):
+    """PAD-2693: the file of *paths*, all of them one sound's, that holds the user's edit, or None. *known*: the
+    md5s the Extract baseline has for that sound under any of its names; a file that is one of those is a plain copy
+    of the card's. Of several edits the one whose own name is in the baseline, so a leftover from another extract
+    never beats the project's own file."""
+    edited = [p for p in paths if _scan_md5(assets_dir, p) not in known]
+    return next((p for p in edited if os.path.relpath(p, assets_dir).replace(os.sep, "/") in baseline),
+                edited[0] if edited else None)
+
+
 def _changed_music_banks(assets_dir, baseline):
     """Per-song music-bank WAVs (``music_catNN_*.wav``) whose bytes differ from
     the Extract baseline — i.e. the user edited/replaced a song.  These live in
@@ -4750,15 +4760,15 @@ def _changed_music_banks(assets_dir, baseline):
     via :func:`_compute_music_patches`; a song whose re-encode isn't bit-exact is
     skipped there with a warning rather than written blind.  The
     ``music_catNN_MMMM`` prefix survives an Auto-transcribe / Music-ID rename, so
-    it's the stable per-song key.  Empty when there's no baseline."""
-    base = {}
+    it's the stable per-song key.  One file a song (:func:`_edited_twin`).
+    Empty when there's no baseline."""
+    base, by_song = {}, {}
     for rel in baseline:
         mm = _MUSIC_WAV_RE.match(os.path.splitext(os.path.basename(rel))[0])
         if mm:
-            base[mm.group(1).lower()] = baseline[rel]
+            base.setdefault(mm.group(1).lower(), set()).add(baseline[rel])
     if not base:
         return []
-    changed = []
     for root, _dirs, files in os.walk(assets_dir):
         _dirs[:] = [d for d in _dirs
                     if not is_other_extract(os.path.join(root, d))]
@@ -4771,10 +4781,10 @@ def _changed_music_banks(assets_dir, baseline):
             mm = _MUSIC_WAV_RE.match(os.path.splitext(fn)[0])
             if not mm:
                 continue
-            path = os.path.join(root, fn)
-            if _scan_md5(assets_dir, path) != base.get(mm.group(1).lower()):
-                changed.append(path)
-    return changed
+            by_song.setdefault(mm.group(1).lower(), []).append(os.path.join(root, fn))
+    changed = (_edited_twin(assets_dir, paths, baseline, base.get(song, ()))
+               for song, paths in by_song.items())
+    return [p for p in changed if p]
 
 
 def _select_changed_idx_wavs(assets_dir, baseline):
@@ -4817,7 +4827,7 @@ def _select_changed_idx_wavs(assets_dir, baseline):
     for rel in baseline:
         idx = _wav_idx(os.path.splitext(os.path.basename(rel))[0])
         if idx is not None:
-            base_by_idx[idx] = baseline[rel]
+            base_by_idx.setdefault(idx, set()).add(baseline[rel])
 
     edits = {}
     for idx, paths in by_idx.items():
@@ -4827,10 +4837,9 @@ def _select_changed_idx_wavs(assets_dir, baseline):
             # file) — treat it as an edit; one representative path is enough.
             edits[idx] = paths[-1]
             continue
-        for path in paths:
-            if _scan_md5(assets_dir, path) != base:
-                edits[idx] = path
-                break
+        path = _edited_twin(assets_dir, paths, baseline, base)
+        if path:
+            edits[idx] = path
     return edits
 
 

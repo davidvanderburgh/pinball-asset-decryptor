@@ -1,15 +1,17 @@
 """PAD-2468: the Replace Video tab's "Draft from a movie" window.
 
-The user picks a movie, songs, or both.  A worker reads them (``core/film_draft.py``, ``core/song_draft.py``) and the
-window lists a proposal for every slot, each to keep, change or drop.  Nothing is anybody's replacement until "Use":
+The user picks a movie, songs, or both.  A worker reads them (``core/film_draft.py``, ``core/song_draft.py``, and
+``core/line_draft.py`` for the callouts, PAD-2654) and the window lists a proposal for every slot, each to keep, change or
+drop.  Nothing is anybody's replacement until "Use":
 then the kept ones are cut at full quality and become the slots' picks, the clips as one Undo step.
 
 Keys of the ``video`` namespace:
 
 - ``film_draft``: the window: ``open``, ``step`` ("pick", "work", "review", "use"), what was picked, how far it is
-- ``fd_rows``, ``fd_songs``: the proposals; ``fd_left``: the slots without one, and why
-- ``fd_keep``: ``{row: "keep" / "drop"}``; a row is a clip's slot, or "song:" and a sound's
-- ``fd_files``: ``{row: small clip or song to play}``, "" when it could not be made
+- ``fd_rows``, ``fd_songs``, ``fd_lines``: the proposals; ``fd_left``: the slots without one, and why
+- ``fd_keep``: ``{row: "keep" / "drop"}``; a row is a clip's slot, or "song:" or "line:" and a sound's
+- ``fd_files``: ``{row: small clip or song to play}``, "" when it could not be made.  A line of the
+  movie that was found by its words is "said:" and its number here
 - ``fd_strip``: PAD-2562, the movie as a strip of film, or None.  ``tiles``: frames along it, None until made.
   ``scenes``: the pieces it is cut into, one for each of the first rows; they fly to their rows once and are gone
   (``draft_landed``).  ``pics``: ``{row: its scene's picture}``, shown until the row has its small clip
@@ -17,20 +19,23 @@ Keys of the ``video`` namespace:
 The draft goes on when the window is closed, and what was decided is kept in the project folder.
 """
 
+import csv
 import os
 import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from ..core import clip_cut, film_draft, picture_search, song_draft, video
+from ..core import clip_cut, film_draft, line_draft, picture_search, song_draft, video
 from ..core.audio import detect_audio_info
+from ..core.transcribe import CALLOUTS_CSV, CalloutsFile
 from ..core.video_slots import pristine_slot
 from . import compat, video_helpers as vh
 from .tabs.base import rpc
 from .video_undo import undoable
 
-SONG = "song:"
+SONG, LINE, SAID = "song:", "line:", "said:"
+FOUND = 300                     # lines of the movie a search shows
 PREVIEWERS = 4                  # small clips made at once
 CUTTERS = 3                     # full ones
 TELL = 0.7                      # seconds between two lots of news for the page
@@ -49,7 +54,8 @@ class _Draft:
         self.film_path, self.songs = "", []
         self.film = None
         self.fmt = "mp4"
-        self.rows, self.tunes = {}, {}          # row -> proposal
+        self.rows, self.tunes, self.lines = {}, {}, {}      # row -> proposal
+        self.heard = None                       # what is said in the movie (line_draft.hear)
         self.stop = threading.Event()           # set: the draft is gone, or its Cancel was pressed
         self.run = 0                            # a new number for every start, so an old one's news is dropped
         self.lock = threading.RLock()
@@ -66,6 +72,16 @@ class _Draft:
             self.run += 1
             self.makers = 0
 
+    def at(self, key):
+        """The proposal of the row *key*, or None."""
+        if key.startswith(SAID):
+            said = self.heard["lines"][int(key[len(SAID):])] if self.heard else None
+            return said and {"start": said[0], "end": said[1]}
+        return (self.tunes if key.startswith(SONG) else self.lines if key.startswith(LINE) else self.rows).get(key)
+
+    def every(self):
+        return [*self.rows, *self.tunes, *self.lines]
+
 
 class FilmDraftMixin:
     _fd = None
@@ -75,10 +91,17 @@ class FilmDraftMixin:
         self.set(film_draft={**(self.get("film_draft") or {}), **values})
 
     def _fd_blank(self):
-        why = picture_search.problem()
+        why, lines = picture_search.problem(), self._fd_audio() is not None and line_draft.offered(self.mfr)
+        no_lines = line_draft.why_not() if lines else ""
         return {"open": True, "step": "pick", "film": None, "songs": [], "redo": False, "pct": 0, "text": "",
                 "error": "", "note": "", "can_songs": self._fd_audio() is not None, "no_film": why,
-                "download": 0 if why else picture_search.download_size(), "made": 0, "of": 0, "songs_back": False}
+                "download": 0 if why else picture_search.download_size(), "made": 0, "of": 0, "songs_back": "",
+                "can_lines": lines, "no_lines": no_lines, "lines_download": line_draft.download_size() if lines and not no_lines else 0,
+                "warn": "", "voices": []}
+
+    @staticmethod
+    def _fd_none():
+        return dict(fd_rows=[], fd_songs=[], fd_lines=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
 
     def _fd_audio(self):
         return self.window.service("audio") if song_draft.offered(self.mfr) else None
@@ -97,7 +120,7 @@ class FilmDraftMixin:
         if d is None:
             return
         d.stop.set()
-        self.set(film_draft=None, fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
+        self.set(film_draft=None, **self._fd_none())
 
     def _fd_post(self, d, run, fn, *args):
         """Run *fn* on the loop if the draft *d* is still on its start number *run*."""
@@ -122,7 +145,7 @@ class FilmDraftMixin:
             return True
         d = self._fd = _Draft(self._cc_project())
         d.fmt = "webm" if fmt == "webm" else "mp4"
-        self.set(film_draft=self._fd_blank(), fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
+        self.set(film_draft=self._fd_blank(), **self._fd_none())
         kept = film_draft.load_draft(d.project)
         if kept:
             self._fd_restore(d, kept)
@@ -205,22 +228,28 @@ class FilmDraftMixin:
         return take, left
 
     @rpc
-    def draft_start(self, redo=False):
-        """Make the draft: True when it started, or why not."""
+    def draft_start(self, redo=False, clips=True, lines=True):
+        """Make the draft: True when it started, or why not.  *clips* and *lines*: what the movie is to be read for."""
         d = self._fd_there()
         if d is None:
             return False
         if not d.film_path and not d.songs:
             return "Choose a movie or some songs first."
+        shown = self.get("film_draft") or {}
+        clips = bool(clips and d.film_path and not shown.get("no_film"))
+        lines = bool(lines and d.film_path and shown.get("can_lines") and not shown.get("no_lines"))
+        if not clips and not lines and not d.songs:
+            return "Tick what the movie is for first: the clips, the callouts or both."
         d.halt()
-        slots, left = self._fd_slots(redo) if d.film_path else ([], [])
-        if d.film_path and not slots and not d.songs:
+        slots, left = self._fd_slots(redo) if clips else ([], [])
+        if clips and not slots and not d.songs and not lines:
             return "Every clip has a replacement already. Tick the box to draft those too."
-        self._fd_show(step="work", pct=0, text="Getting ready…", error="", note="", redo=bool(redo))
-        self.set(fd_rows=[], fd_songs=[], fd_left=[], fd_keep={}, fd_files={}, fd_strip=None)
+        self._fd_show(step="work", pct=0, text="Getting ready…", error="", note="", warn="", voices=[], redo=bool(redo),
+                      clips=clips, lines=lines)
+        self.set(**self._fd_none())
         with d.lock:
-            d.todo, d.news, d.rows, d.tunes = [], {}, {}, {}
-        threading.Thread(target=self._fd_work, args=(d, d.run, d.stop, slots, left, bool(redo)), daemon=True,
+            d.todo, d.news, d.rows, d.tunes, d.lines, d.heard = [], {}, {}, {}, {}, None
+        threading.Thread(target=self._fd_work, args=(d, d.run, d.stop, slots, left, bool(redo), bool(slots), lines), daemon=True,
                          name="pad-draft").start()
         return True
 
@@ -261,26 +290,40 @@ class FilmDraftMixin:
                              "songs": [{"name": os.path.basename(p), "path": p} for p in d.songs]})
         return True
 
-    def _fd_work(self, d, run, stop, slots, left, redo):
+    def _fd_work(self, d, run, stop, slots, left, redo, clips_on, lines_on):
         """The worker behind Start."""
         said = [0.0, ""]
-        both = bool(d.film_path and d.songs)
+        share = {"clips": 9.0 * clips_on, "lines": 3.0 * lines_on, "songs": 1.0 * bool(d.songs)}     # of the time it takes
+        whole, start = sum(share.values()) or 1.0, 0.0
+        for k, v in share.items():
+            share[k], start = (start / whole, v / whole), start + v
 
         def tell(part, text):
             now = time.monotonic()
             if now - said[0] >= 0.3 or text != said[1]:
                 said[:] = [now, text]
                 self._fd_post(d, run, lambda: self._fd_show(pct=round(100 * part), text=text))
+
+        def part(what):
+            first, long = share[what]
+            return lambda v, t: tell(first + long * v, t)
         try:
             film, clips, got, strip = None, [], {}, None
-            if d.film_path:
-                film, clips, got, strip = self._fd_clips(
-                    d, run, stop, slots, left, lambda v, t: tell(v * (0.9 if both else 1.0), t))
+            if clips_on:
+                film, clips, got, strip = self._fd_clips(d, run, stop, slots, left, part("clips"))
+            talk = None
+            if lines_on:
+                try:
+                    talk = self._fd_talk(d, stop, redo, left, part("lines"))
+                except film_draft.DraftError as e:
+                    if not clips and not d.songs:
+                        raise
+                    talk = {"warn": "There are no lines for the callouts. %s" % e}      # the rest of the draft is good
             tunes, songs = [], {}
             if d.songs:
-                tunes, songs = self._fd_tunes(d, stop, redo, left, lambda v, t: tell(0.9 + v * 0.1 if both else v, t))
+                tunes, songs = self._fd_tunes(d, stop, redo, left, part("songs"))
             film_draft.trim_cache()
-            self._fd_post(d, run, self._fd_ready, d, film, clips, got, tunes, songs, left, strip)
+            self._fd_post(d, run, self._fd_ready, d, film, clips, got, tunes, songs, left, strip, talk)
         except (film_draft.Cancelled, picture_search.Cancelled):
             pass
         except Exception as e:                                  # noqa: BLE001
@@ -371,7 +414,7 @@ class FilmDraftMixin:
     def _fd_tunes(self, d, stop, redo, left, tell):
         """``(slots, proposals)`` of the game's music."""
         tell(0.0, "Waiting for the Audio tab's list…")
-        slots = self._fd_music(d, stop, redo, left)
+        slots = self._fd_sounds(d, stop, redo, left, ("music",), SONG)
         heard, n = [], [0]
         every = [(p, p) for p in d.songs] + [(path, rel) for rel, path in slots]
 
@@ -393,18 +436,77 @@ class FilmDraftMixin:
         left += [[SONG + rel, "blank"] for rel in sorted(silent)]
         return tunes, song_draft.propose(tunes, songs, stop.is_set, lambda v: tell(0.9 + 0.1 * v, "Matching the songs…"))
 
-    def _fd_music(self, d, stop, redo, left):
-        """``[(slot, stock file)]`` of the music, once the Audio tab has read this project."""
+    def _fd_talk(self, d, stop, redo, left, tell):
+        """The lines of the movie for the game's callouts, as :meth:`_fd_ready` takes them."""
+        tell(0.0, "Waiting for the Audio tab's list…")
+        self._fd_audio_list(d, stop)            # a transcript finds its sounds in that list
+        written = self._fd_written()
+        slots = self._fd_sounds(d, stop, redo, left, ("callouts", "other"), LINE, written)
+        if not slots:
+            raise film_draft.DraftError("Every callout has a replacement already." if any(
+                r[0].startswith(LINE) for r in left) else "This project has no callouts PAD can find.")
+        audio = self._fd_audio()
+        known = self.ctx.loop.call(lambda: {rel for rel, _path in slots if audio._cats.get(rel) == "callouts"})
+
+        def long(slot):
+            info = None if stop.is_set() else detect_audio_info(slot[1])
+            return info.duration if info else 0.0
+        with ThreadPoolExecutor(8) as pool:
+            seconds = list(pool.map(long, slots))
+        words = [w if sure and rel in written else "" for (rel, _path), (w, sure) in zip(
+            slots, self.ctx.loop.call(audio._vg_words, [rel for rel, _path in slots]))]     # else the name may say what it is
+        ears = line_draft.Ears(lambda text: tell(0.0, text), lambda *a: self.ctx.loop.post(self.log, *a), stop.is_set)
+        film_long = video.probe_video_duration(d.film_path) or 0.0
+        heard = line_draft.hear(d.film_path, film_long, ears, stop.is_set, lambda v, t: tell(0.4 * v, t),
+                                lambda *a: self.ctx.loop.post(self.log, *a))
+        dumb = [i for i, w in enumerate(words) if not w and seconds[i] and (
+            slots[i][0] in known or seconds[i] <= line_draft.CALLOUT_LONGEST)]
+        for i, (w, sure) in zip(dumb, line_draft.callout_words([slots[i][1] for i in dumb], ears, stop.is_set, lambda v: tell(
+                0.4 + 0.55 * v, "Listening to the game's callouts…"))):
+            words[i] = w if slots[i][0] in known or sure >= line_draft.SPEAKS else ""
+        calls, stock = [], {}
+        for (rel, path), sec, w in zip(slots, seconds, words):
+            if sec and w:
+                calls.append(line_draft.Callout(rel, sec, w))
+                stock[rel] = path
+            elif rel in known:
+                left.append([LINE + rel, "wordless" if sec else "unreadable"])
+        if not calls:
+            raise film_draft.DraftError("PAD heard no words in the game's sounds.")
+        got = line_draft.propose(calls, heard["lines"], stop.is_set, lambda v: tell(0.95 + 0.05 * v, "Matching the callouts…"))
+        return {"heard": heard, "calls": calls, "stock": stock, "got": got, "warn": line_draft.warning(heard)}
+
+    def _fd_written(self):
+        """The sounds a transcript (callouts.csv) tells about, speech or not."""
+        path = os.path.join(self._cc_project(), CALLOUTS_CSV)
+
+        def read():
+            got = CalloutsFile(path)
+            find = self._fd_audio()._callout_finder(got)
+            return {find(row) for row in got.rows} - {None}
+        try:
+            return self.ctx.loop.call(read) if os.path.isfile(path) else set()
+        except (OSError, ValueError, csv.Error):
+            return set()
+
+    def _fd_sounds(self, d, stop, redo, left, kinds, mark, written=()):
+        """``[(slot, stock file)]`` of the sounds of some *kinds*, once the Audio tab has read this project.  *mark*: what
+        their rows start with.  "other" is what nobody has sorted yet: not a sound that is in *written*, and none is *left*."""
         audio, listed = self._fd_audio_list(d, stop)
 
-        def music():
+        def sounds():
             key, out = audio._cat_key_fn(), []
             for s in audio._slots:
                 rel = s.rel_path
-                if key(s) != "music" or rel in audio._foreign or (audio._uses and audio._uses.get(rel) == []):
+                kind = key(s)
+                if kind not in kinds or kind == "other" and rel in written or rel in audio._foreign or (audio._uses and audio._uses.get(rel) == []):
                     continue
                 if not redo and (audio._assign.get(rel) or rel in audio._missing or audio._changed_on_disk(rel)):
-                    left.append([SONG + rel, "replaced"])
+                    if kind != "other":
+                        left.append([mark + rel, "replaced"])
+                elif mark == LINE and audio._variants.get(rel):
+                    if kind != "other":
+                        left.append([mark + rel, "takes"])
                 else:
                     out.append((rel, audio._stock_path(rel) or s.abs_path))
             return out
@@ -413,7 +515,7 @@ class FilmDraftMixin:
             infos = list(pool.map(lambda s: s.info or (None if stop.is_set() else detect_audio_info(s.abs_path)), listed))
         for s, info in zip(listed, infos):
             s.info = s.info or info
-        return self.ctx.loop.call(music)
+        return self.ctx.loop.call(sounds)
 
     def _fd_audio_list(self, d, stop):
         """``(the Audio tab, its sounds)``, once it has read this project; asks it to when nobody has."""
@@ -438,10 +540,18 @@ class FilmDraftMixin:
             stop.wait(0.5)
         raise film_draft.Cancelled()
 
-    def _fd_ready(self, d, film, clips, got, tunes, songs, left, strip=None):
+    def _fd_ready(self, d, film, clips, got, tunes, songs, left, strip=None, talk=None):
         d.film = film
         if film is not None:
             self._fd_show(film={"name": os.path.basename(film.path), "path": film.path, "seconds": film.seconds})
+        talk = talk or {}
+        d.heard, d.lines = talk.get("heard"), {}
+        for c in talk.get("calls") or ():
+            row = talk["got"][c.rel]
+            d.lines[LINE + c.rel] = self._fd_line(d, {
+                **row, "n": 0, "stock": talk["stock"][c.rel], "seconds": c.seconds, "words": c.words,
+                "others": [[row["i"], row["j"], row["like"]]] + row["others"]})
+        self._fd_show(warn=talk.get("warn", ""), voices=self._fd_voices(d))
         by = {c.rel: c for c in clips}
         d.rows = {rel: {**got[rel], "n": 0, "stock": by[rel].path, "seconds": by[rel].seconds, "size": list(by[rel].size),
                         "sound": by[rel].sound} for rel in self._by_rel if rel in got}
@@ -460,43 +570,70 @@ class FilmDraftMixin:
         self._fd_review(d, {})
         self._fd_keep_draft(d)
         n = len(d.rows)
-        self.log("Draft from a movie: %d of %d clips%s have a proposal." % (
-            n, n + sum(1 for r in left if not r[0].startswith(SONG) and r[1] != "replaced"),
-            " and %d of the music's sounds" % len(d.tunes) if d.tunes else ""), "success")
+        said = []
+        if film is not None:
+            said.append("%d of %d clips" % (n, n + sum(1 for r in left if not r[0].startswith((SONG, LINE)) and r[1] != "replaced")))
+        if d.lines:
+            said.append("%d callouts" % len(d.lines))
+        if d.tunes:
+            said.append("%d of the music's sounds" % len(d.tunes))
+        self.log("Draft from a movie: %s have a proposal." % (" and ".join(said) or "no slots"), "success")
+
+    @staticmethod
+    def _fd_line(d, row):
+        """The callout's *row* with what its lines i to j are in the movie."""
+        lines, i, j = d.heard["lines"], row["i"], row["j"]
+        start, end = lines[i][0], lines[j][1]
+        row.update(start=start, end=end, film_words=line_draft.joined(lines, i, j), voice=line_draft.voice_of(lines, i, j),
+                   sure=line_draft.sure(row["like"], end - start, row["seconds"]))
+        return row
+
+    @staticmethod
+    def _fd_voices(d):
+        """``[[voice, how many lines]]`` of the movie, the one with the most first."""
+        count = {}
+        for line in d.heard["lines"] if d.heard else ():
+            count[line[3]] = count.get(line[3], 0) + 1
+        return [[v, count[v]] for v in sorted(count) if v]
 
     def _fd_restore(self, d, kept):
         """The draft this project keeps, as far as its slots and files are still there."""
         try:
             path = kept.get("film") or ""
             if path and os.path.isfile(path):
-                d.film_path, d.film = path, film_draft.Film.from_head(path, kept["head"])
+                d.film_path = path
+                d.film = film_draft.Film.from_head(path, kept["head"]) if kept.get("head") else None
+                d.heard = kept.get("heard")
+                d.lines = {k: self._fd_line(d, dict(row, sure="")) | {"sure": row["sure"]}
+                           for k, row in (kept.get("lines") or {}).items() if os.path.isfile(row["stock"])}
                 d.rows = {rel: row for rel, row in kept["rows"].items()
                           if rel in self._by_rel and os.path.isfile(row["stock"])}
             d.songs = [p for p in kept.get("picked") or [] if os.path.isfile(p)]
             d.tunes = {k: row for k, row in kept["songs"].items()
                        if os.path.isfile(row["song"]) and os.path.isfile(row["stock"])}
-            if not d.rows and not d.tunes:
-                if path and not os.path.isfile(path) and kept["rows"]:
+            if not d.every():
+                if path and not os.path.isfile(path) and (kept["rows"] or kept.get("lines")):
                     self._fd_show(error="This project has a draft from %s, but the movie is not where it was. Put it "
                                         "back, or choose a movie to start another draft." % os.path.basename(path))
                 return
-            keep = {k: v for k, v in (kept.get("keep") or {}).items() if k in d.rows or k in d.tunes}
-            self._fd_show(film={"name": os.path.basename(path), "path": path, "seconds": d.film.seconds}
-                          if d.film else None,
+            keep = {k: v for k, v in (kept.get("keep") or {}).items() if d.at(k)}
+            self._fd_show(film={"name": os.path.basename(path), "path": path,
+                                "seconds": d.film.seconds if d.film else d.heard["seconds"]} if d.film or d.heard else None,
+                          warn=line_draft.warning(d.heard) if d.heard else "", voices=self._fd_voices(d),
                           songs=[{"name": os.path.basename(p), "path": p} for p in d.songs])
             self.set(fd_left=[r for r in kept.get("left") or []])
             self._fd_review(d, keep)
-        except (KeyError, TypeError, ValueError, AttributeError):       # damaged: the pick step is there already
-            d.film_path, d.songs, d.film, d.rows, d.tunes = "", [], None, {}, {}
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError):       # damaged: the pick step is there already
+            d.film_path, d.songs, d.film, d.rows, d.tunes, d.lines, d.heard = "", [], None, {}, {}, {}, None
             self.set(film_draft=self._fd_blank(), fd_left=[])
 
     def _fd_keep_draft(self, d):
         """Keep the draft and what was decided in the project folder."""
         try:
             film_draft.save_draft(d.project, {
-                "film": d.film_path if d.film else "", "head": d.film.head() if d.film else None, "picked": d.songs,
+                "film": d.film_path if d.film or d.heard else "", "lines": d.lines, "heard": d.heard, "head": d.film.head() if d.film else None, "picked": d.songs,
                 "rows": d.rows, "songs": d.tunes, "keep": self.get("fd_keep") or {}, "left": self.get("fd_left") or []}
-                if d.rows or d.tunes else None)
+                if d.every() else None)
         except OSError as e:
             self.log("The draft could not be kept in the project folder: %s" % (e.strerror or e), "warning")
 
@@ -519,21 +656,23 @@ class FilmDraftMixin:
                "of": len(row["others"])}
         if "song" in row:
             out.update(song=row["song"], song_name=os.path.splitext(os.path.basename(row["song"]))[0])
+        elif "words" in row:
+            out.update(words=row["words"], film_words=row["film_words"], voice=row["voice"])
         else:
             out.update(w=row["size"][0], h=row["size"][1], sound=row["sound"])
         return out
 
-    def _fd_publish(self, d, which="both"):
-        if which != "songs":
-            self.set(fd_rows=[self._fd_row(k, r) for k, r in d.rows.items()])
-        if which != "rows":
-            self.set(fd_songs=[self._fd_row(k, r) for k, r in d.tunes.items()])
+    def _fd_publish(self, d, key=None):
+        """Show the proposals: all, or the list the row *key* is in."""
+        for name, rows in (("fd_rows", d.rows), ("fd_songs", d.tunes), ("fd_lines", d.lines)):
+            if key is None or key in rows:
+                self.set(**{name: [self._fd_row(k, r) for k, r in rows.items()]})
 
     def _fd_review(self, d, keep):
         self._fd_publish(d)
         self.set(fd_keep=keep, fd_files={})
         with d.lock:
-            d.todo = list(d.rows) + list(d.tunes)
+            d.todo = list(d.rows) + list(d.tunes)               # a line is quick to cut: it is when it is looked at
             d.news = {}
         self._fd_show(step="review", pct=0, text="", error="", made=0, of=len(d.todo))
         self._fd_makers(d)
@@ -563,13 +702,15 @@ class FilmDraftMixin:
                 key = self._fd_next(d)
                 if key is None:
                     return
-                row = d.tunes.get(key) if key.startswith(SONG) else d.rows.get(key)
+                row = d.at(key)
                 if row is None:
                     continue
                 at = (row["start"], row["end"], row.get("song"), row.get("box"))
                 try:
                     if key.startswith(SONG):
                         path = song_draft.preview(row["song"], row["start"], row["end"], stop.is_set)
+                    elif key.startswith((LINE, SAID)):
+                        path = line_draft.preview(d.film_path, d.heard["track"], row["start"], row["end"], stop.is_set)
                     else:
                         path = film_draft.preview(d.film, row["start"], row["end"] - row["start"], tuple(row["size"]),
                                                   d.fmt, stop.is_set, row.get("box"))
@@ -579,7 +720,7 @@ class FilmDraftMixin:
                     with d.lock:
                         d.todo.insert(0, key)
                     return
-                now = d.tunes.get(key) if key.startswith(SONG) else d.rows.get(key)
+                now = d.at(key)
                 if now is None or at != (now["start"], now["end"], now.get("song"), now.get("box")):
                     continue                                    # it was changed meanwhile, and is on the list again
                 with d.lock:
@@ -600,7 +741,20 @@ class FilmDraftMixin:
         d.told = time.monotonic()
         files = {**(self.get("fd_files") or {}), **news}
         self.set(fd_files=files)
-        self._fd_show(made=len(files))
+        self._fd_show(made=self._fd_made(files))
+
+    @staticmethod
+    def _fd_made(files):
+        return sum(1 for k in files if not k.startswith((LINE, SAID)))
+
+    def _fd_want(self, d, keys):
+        """Cut the lines *keys* that are not cut yet."""
+        files = self.get("fd_files") or {}
+        with d.lock:
+            new = [k for k in keys if k not in files and k not in d.news and k not in d.todo and d.at(k)]
+            d.todo[:0] = new
+        if new and not self._fd_busy():
+            self._fd_makers(d)
 
     def _fd_again(self, d, key):
         """The row *key* is another proposal now: its small clip is made first."""
@@ -616,7 +770,7 @@ class FilmDraftMixin:
         strip = self.get("fd_strip")
         if strip and key in strip["pics"]:                      # the picture of the other proposal
             self.set(fd_strip={**strip, "pics": {k: v for k, v in strip["pics"].items() if k != key}})
-        self._fd_publish(d, "songs" if key.startswith(SONG) else "rows")
+        self._fd_publish(d, key)
         self._fd_makers(d)
         self._fd_later(d)
 
@@ -627,6 +781,7 @@ class FilmDraftMixin:
         if d is not None and isinstance(keys, list):
             with d.lock:
                 d.first = [k for k in keys if isinstance(k, str)][:200]
+            self._fd_want(d, [k for k in d.first if k in d.lines])
         return True
 
     @rpc
@@ -641,7 +796,7 @@ class FilmDraftMixin:
     def draft_stock(self, key, fmt="mp4"):
         """The page cannot play the game's own clip as it is: a copy it can play, or None."""
         d = self._fd_there()
-        row = d and (d.rows.get(key) or d.tunes.get(key))
+        row = d and d.at(key)
         if not row:
             return False
 
@@ -663,7 +818,7 @@ class FilmDraftMixin:
             return False
         keep = dict(self.get("fd_keep") or {})
         for k in keys:
-            if k in d.rows or k in d.tunes:
+            if d.at(k):
                 if choice is None:
                     keep.pop(k, None)
                 else:
@@ -676,13 +831,16 @@ class FilmDraftMixin:
     def draft_another(self, key):
         """The next best proposal for a row, and round to the first again."""
         d = self._fd_there()
-        row = d and (d.rows.get(key) or d.tunes.get(key))
+        row = d and d.at(key)
         if not row or self._fd_busy() or len(row["others"]) < 2:
             return False
         row["n"] = (row["n"] + 1) % len(row["others"])
         other = row["others"][row["n"]]
         if key in d.tunes:
             row.update(song=other[0], start=other[1], end=other[2], like=other[3], sure=song_draft.sure(-other[3]))
+        elif key in d.lines:
+            row.update(i=other[0], j=other[1], like=other[2])
+            self._fd_line(d, row)
         else:
             long = row.get("long", row["end"] - row["start"])
             row.pop("box", None)
@@ -702,6 +860,47 @@ class FilmDraftMixin:
         long = min(row["seconds"], total or row["seconds"])
         start = max(0.0, min(float(start), max(0.0, total - long)))
         row.update(song=song, start=round(start, 3), end=round(start + long, 3), sure="own")
+        self.draft_keep([key], KEEP)
+        self._fd_again(d, key)
+        return True
+
+    # ---- the lines of the movie, by their words
+    @rpc
+    def draft_line_find(self, text, voice=0):
+        """``{"total", "hits"}``: every line of the movie with the words *text*, of one *voice* when it is given."""
+        d = self._fd_there()
+        if d is None or not d.heard:
+            return {"total": 0, "hits": []}
+        lines = d.heard["lines"]
+        got = line_draft.find(lines, str(text or ""), int(voice or 0))
+        return {"total": len(got), "hits": [{"key": SAID + str(i), "start": lines[i][0], "end": lines[i][1], "words": lines[i][2],
+                                             "voice": lines[i][3]} for i in got[:FOUND]]}
+
+    def _fd_said(self, d, key):
+        """The number of the found line *key*, or None."""
+        n = key[len(SAID):] if isinstance(key, str) and key.startswith(SAID) else ""
+        return int(n) if d is not None and d.heard and n.isdigit() and int(n) < len(d.heard["lines"]) else None
+
+    @rpc
+    def draft_line_play(self, key):
+        """Cut a line that was found, to be played: it is in ``fd_files`` in a moment."""
+        d = self._fd_there()
+        if self._fd_said(d, key) is None or self._fd_busy():
+            return False
+        with d.lock:
+            d.first = [key] + [k for k in d.first if k != key]
+        self._fd_want(d, [key])
+        return True
+
+    @rpc
+    def draft_line_set(self, key, said):
+        """The user's own choice for a callout: the line *said* that was found."""
+        d = self._fd_there()
+        row, n = d and d.lines.get(key), self._fd_said(d, said)
+        if not row or n is None or self._fd_busy():
+            return False
+        row.update(i=n, j=n)
+        self._fd_line(d, row)["sure"] = "own"
         self.draft_keep([key], KEEP)
         self._fd_again(d, key)
         return True
@@ -789,10 +988,12 @@ class FilmDraftMixin:
         keep = self.get("fd_keep") or {}
         rows = {k: dict(r) for k, r in d.rows.items() if keep.get(k) == KEEP and k in self._by_rel}
         tunes = {k: dict(r) for k, r in d.tunes.items() if keep.get(k) == KEEP}
-        if not rows and not tunes:
+        lines = {k: dict(r) for k, r in d.lines.items() if keep.get(k) == KEEP}
+        if not rows and not tunes and not lines:
             return "Keep at least one proposal first."
         need = sum((r["end"] - r["start"]) * r["size"][0] * r["size"][1] for r in rows.values()) * 1.5 \
-            + sum((r["end"] - r["start"]) * 192000 for r in tunes.values()) + (200 << 20)
+            + sum((r["end"] - r["start"]) * 192000 for r in tunes.values()) \
+            + sum((r["end"] - r["start"]) * 192000 for r in lines.values()) + (200 << 20)
         try:
             free = shutil.disk_usage(d.project).free
         except OSError:
@@ -801,17 +1002,19 @@ class FilmDraftMixin:
             return "The project's drive needs about %.1f GB free for these, and has %.1f GB." % (need / 1e9, free / 1e9)
         # the small clips wait: the full ones have the processor
         d.halt()
-        self._fd_show(step="use", pct=0, text="Cutting the clips…" if rows else "Cutting the songs…", error="", note="")
-        threading.Thread(target=self._fd_cut, args=(d, d.run, d.stop, rows, tunes), daemon=True,
+        self._fd_show(step="use", pct=0, text="Cutting the clips…" if rows else "Cutting the songs…" if tunes else "Cutting the lines…", error="", note="")
+        threading.Thread(target=self._fd_cut, args=(d, d.run, d.stop, rows, tunes, lines), daemon=True,
                          name="pad-draft-use").start()
         return True
 
-    def _fd_cut(self, d, run, stop, rows, tunes):
-        made, failed, songs = {}, [], {}
+    def _fd_cut(self, d, run, stop, rows, tunes, lines):
+        made, failed, songs, spoken, raw = {}, [], {}, {}, 0
         same = {}
         for k, r in rows.items():               # the same clip in two slots is cut once
             same.setdefault((r["start"], r["end"], str(r.get("box")), tuple(r["size"]), r["sound"]), []).append(k)
-        total = sum(k[1] - k[0] for k in same) + sum(r["end"] - r["start"] for r in tunes.values()) / 50.0 or 1.0
+        total = sum(k[1] - k[0] for k in same) + sum(r["end"] - r["start"] for r in tunes.values()) / 50.0
+        talk = sum(r["end"] - r["start"] + 2 for r in lines.values()) / 5.0
+        total = total + talk or 1.0
         done, lock, told = {}, threading.Lock(), [0.0]
 
         def tell(key, value, text):
@@ -855,35 +1058,51 @@ class FilmDraftMixin:
                 pass
             except Exception as e:                              # noqa: BLE001
                 why = str(e) or e.__class__.__name__
+        if lines and not stop.is_set():
+            try:
+                got = line_draft.make(d.film_path, d.heard["track"], lines, d.project, stop.is_set, lambda p, t="": tell(
+                    LINE, p * talk, t or "Cutting the lines…"), lambda *a: self.ctx.loop.post(self.log, *a))
+                spoken, raw = got or ({}, 0)
+                self._fd_audio_list(d, stop)
+            except film_draft.Cancelled:
+                pass
+            except Exception as e:                              # noqa: BLE001
+                why = str(e) or e.__class__.__name__
 
         def _done():
             if self._fd is d and d.run == run and not stop.is_set() and vh.same_dir(d.project, self._cc_project()):
-                self._fd_used(d, made, songs, failed, why)
+                self._fd_used(d, made, songs, failed, why, spoken, raw)
                 return
-            for path in set(made.values()) | set(songs.values()):       # stopped: nothing uses them
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
+            self._fd_drop({**made, **songs, **spoken})              # stopped: nothing uses them
         self.ctx.loop.post(_done)
 
-    def _fd_used(self, d, made, songs, failed, why):
+    @staticmethod
+    def _fd_drop(made):
+        for path in set(made.values()):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def _fd_used(self, d, made, songs, failed, why, spoken, raw):
         made = {k: p for k, p in made.items() if k in self._by_rel and k not in self._m_virtual}
         if made:
             self._fd_assign(made)
-        put, audio = {}, self._fd_audio()
-        if songs and audio is not None:
-            d.earlier = audio.assign_many({k[len(SONG):]: p for k, p in songs.items()})
+        put, audio, sounds = {}, self._fd_audio(), {**songs, **spoken}
+        what = " and ".join(w for w, there in (("songs", songs), ("lines", spoken)) if there)
+        if sounds and audio is not None:                        # all at once, so one press takes them all back
+            d.earlier = audio.assign_many({k.partition(":")[2]: p for k, p in sounds.items()})
             if d.earlier is None:
-                why = "The Audio tab is busy, so the songs were not used. Try again in a moment."
+                why = "The Audio tab is busy, so the %s were not used. Try again in a moment." % what
+                self._fd_drop(sounds)
             else:
-                put = songs
+                put = sounds
         for k in made:
             d.rows.pop(k, None)
         for k in put:
-            d.tunes.pop(k, None)
-        keep = {k: v for k, v in (self.get("fd_keep") or {}).items() if k in d.rows or k in d.tunes}
-        files = {k: v for k, v in (self.get("fd_files") or {}).items() if k in d.rows or k in d.tunes}
+            (d.lines if k.startswith(LINE) else d.tunes).pop(k, None)
+        keep = {k: v for k, v in (self.get("fd_keep") or {}).items() if d.at(k)}
+        files = {k: v for k, v in (self.get("fd_files") or {}).items() if d.at(k)}
         self._fd_publish(d)
         self.set(fd_keep=keep, fd_files=files)
         for rel, e in failed:
@@ -892,15 +1111,19 @@ class FilmDraftMixin:
         if made:
             said.append("%d %s now in %s. Undo on this tab takes them all back." % (
                 len(made), "clip is" if len(made) == 1 else "clips are", "its slot" if len(made) == 1 else "their slots"))
-        if put:
-            said.append("%d %s now in %s on the Audio tab." % (
-                len(put), "song is" if len(put) == 1 else "songs are", "its slot" if len(put) == 1 else "their slots"))
+        for some, one, many in ((songs, "song is", "songs are"), (spoken, "line is", "lines are")):
+            if put and some:
+                said.append("%d %s now in %s on the Audio tab." % (
+                    len(some), one if len(some) == 1 else many, "its slot" if len(some) == 1 else "their slots"))
+        if put and raw:
+            said.append("%s the movie's own sound under the voice, as PAD could not take it out." % (
+                "All of the lines still have" if raw == len(spoken) else "%d of them still %s" % (raw, "has" if raw == 1 else "have")))
         if failed:
             why = "%d %s could not be cut: %s" % (len(failed), "clip" if len(failed) == 1 else "clips", failed[0][1])
         with d.lock:
-            d.todo = [k for k in d.todo if k in d.rows or k in d.tunes]
-        self._fd_show(step="review", pct=0, text="", note=" ".join(said), error=why, songs_back=bool(put),
-                      of=len(d.rows) + len(d.tunes), made=len(files))
+            d.todo = [k for k in d.todo if d.at(k)]
+        self._fd_show(step="review", pct=0, text="", note=" ".join(said), error=why, songs_back=what if put else "",
+                      of=len(d.rows) + len(d.tunes), made=self._fd_made(files))
         self._fd_keep_draft(d)
         self._fd_makers(d)
         if said:
@@ -921,7 +1144,7 @@ class FilmDraftMixin:
 
     @rpc
     def draft_songs_back(self):
-        """Take the songs of the last Use out of their slots, and put back what was there."""
+        """Take the songs and lines of the last Use out of their slots, and put back what was there."""
         d = self._fd_there()
         audio = self._fd_audio()
         if d is None or not d.earlier or audio is None:
@@ -929,5 +1152,6 @@ class FilmDraftMixin:
         if audio.assign_many(d.earlier) is None:
             return False
         d.earlier = {}
-        self._fd_show(songs_back=False, note="The songs are out of their slots again.")
+        what = (self.get("film_draft") or {}).get("songs_back") or "songs"
+        self._fd_show(songs_back="", note="The %s are out of their slots again." % what)
         return True

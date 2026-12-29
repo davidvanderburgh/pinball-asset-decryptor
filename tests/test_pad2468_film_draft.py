@@ -1,5 +1,4 @@
 """PAD-2468 "Draft from a movie": a stretch of the user's movie, and of their songs, proposed for every slot."""
-import json
 import os
 import subprocess
 import threading
@@ -363,7 +362,7 @@ def test_the_draft_is_still_there_after_the_app_was_closed(open_draft, project):
     st = _make(w)
     w.call("video.draft_keep", [rels["cyan"]], "keep")
     end = time.time() + 15
-    while "keep\": {}" in json.dumps(fd.load_draft(str(project))["keep"]) or not fd.load_draft(str(project))["keep"]:
+    while not (fd.load_draft(str(project)) or {}).get("keep"):        # None while it is being written
         assert time.time() < end
         time.sleep(0.1)
     w.run(tab._fd_end)

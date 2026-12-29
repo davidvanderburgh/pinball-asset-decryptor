@@ -1482,9 +1482,15 @@ static uint32_t ac_pb(uint32_t rgb)
 {
     int preset = AC.cvd_on ? AC.cvd : 0;
     if (!preset && !lc_on) return rgb;                            /* the map waits while a preset is on */
-    unsigned r = (rgb >> 16 & 15u) * 17u, g = (rgb >> 8 & 15u) * 17u, b = (rgb & 15u) * 17u;
+    unsigned r = rgb >> 16 & 255u, g = rgb >> 8 & 255u, b = rgb & 255u, top = 15u;
+    /* 15 is full, but a game's own colours go over it (Predator's white is 121212, Queen has 1e1a0e): the board clamps
+       each channel after the lamp's brightness, so the brightest one is the scale and the lamp stays as bright */
+    if (r > top) top = r;
+    if (g > top) top = g;
+    if (b > top) top = b;
+    r = r * 255u / top; g = g * 255u / top; b = b * 255u / top;
     unsigned o = preset ? acc_remap(r << 16 | g << 8 | b, preset) : lc_remap(r << 16 | g << 8 | b);
-    r = ((o >> 16 & 255u) * 15u + 127u) / 255u; g = ((o >> 8 & 255u) * 15u + 127u) / 255u; b = ((o & 255u) * 15u + 127u) / 255u;
+    r = ((o >> 16 & 255u) * top + 127u) / 255u; g = ((o >> 8 & 255u) * top + 127u) / 255u; b = ((o & 255u) * top + 127u) / 255u;
     return (rgb & 0xff000000u) | r << 16 | g << 8 | b;
 }
 

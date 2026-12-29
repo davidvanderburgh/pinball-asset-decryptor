@@ -8887,6 +8887,7 @@ const LC_GAME := [0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x
 const LC_HUES := [0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600]
 var lc_to := []             # the nine colours; empty: the game's own
 var lc_ours := {}           # the LEDs we hold
+var lc_kept := {}          # the LEDs of ours the log has named
 
 
 # the nine colours title.cfg's lamp_colours asks for, or [] (off, nothing changed, not readable)
@@ -9074,6 +9075,9 @@ func ac_put(row: Array, i: int) -> void:
 func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 	var p := ac_cvd
 	if p == 0 and (lc_to.is_empty() or lc_ours.has(int(num))):
+		if not lc_to.is_empty() and lc_kept.size() < 8 and not lc_kept.has(int(num)):
+			lc_kept[int(num)] = true
+			plog("lamp colours: led %s keeps our own %s" % [str(num), str([r, g, b])])
 		return [r, g, b]
 	var k := 1 if top == 255 else 17
 	if top != 255 and (int(r) > 15 or int(g) > 15 or int(b) > 15):

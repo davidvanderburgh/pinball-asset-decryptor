@@ -2395,7 +2395,7 @@ def ac_any():
 LC_NAMES = ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "white")
 LC_GAME = (0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00ff, 0xffffff)
 LC_HUES = (0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600)
-LC = {"to": None, "ours": set()}         # the nine colours, or None; the names of the LEDs we hold
+LC = {"to": None, "ours": set(), "kept": set()}      # the nine colours, or None; the LEDs we hold, and those logged
 
 
 def lc_parse(value):
@@ -2441,11 +2441,13 @@ def lc_remap(rgb, to):
 def _lc_hold(ctl):
     """Keep LC["ours"]: every light of ours goes on and off through the game's LED controller at our priority."""
     def wrap(fn, on):
-        def run(name, *a, **k):
-            pri = k.get("priority", 0)
+        def run(*a, **k):                       # the games name the light by position or as LEDname=
+            name, pri = a[0] if a else k.get("LEDname"), k.get("priority", 0)
             if isinstance(pri, int) and PRIORITY <= pri < PRIORITY + 100:
                 (LC["ours"].add if on else LC["ours"].discard)(name)
-            return fn(name, *a, **k)
+            elif not on and k.get("clear_all"):
+                LC["ours"].discard(name)
+            return fn(*a, **k)
         return run
     for nm, on in (("enable", True), ("run_script", True), ("stop_script", False), ("disable", False)):
         fn = getattr(ctl, nm, None)
@@ -2583,6 +2585,9 @@ def _ac_colour(c, name):
     """One colour on its way to an LED (a hex text or [r, g, b]), remapped; the same kind back."""
     p, to = ACCESS["cvd"], LC["to"]
     if not p and (not to or name in LC["ours"]):
+        if to and name not in LC["kept"] and len(LC["kept"]) < 8:
+            LC["kept"].add(name)
+            log("lamp colours: led %s keeps our own %s" % (name, c))
         return c
     if isinstance(c, basestring if sys.version_info[0] < 3 else str):
         s = c.strip().lstrip("#")

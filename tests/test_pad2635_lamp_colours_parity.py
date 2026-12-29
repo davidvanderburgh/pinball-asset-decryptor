@@ -161,6 +161,39 @@ def test_proc_a_preset_wins_and_a_modes_lamp_keeps_its_colour(tmp_path):
     assert got.pop() == ("ours", "%06x" % AC.remap(0xff0000, "red_green"))
 
 
+def test_proc_the_games_own_light_calls_still_work():
+    """Houdini and Rick and Morty turn their lights off by keyword as a game starts: disable(LEDname=...)."""
+    P, got = A._proc(), []
+
+    class Ctl(object):
+        def enable(self, LEDname, priority=0, color=None):
+            got.append(("on", LEDname, priority))
+
+        def disable(self, LEDname, priority=0, clear_all=False):
+            got.append(("off", LEDname, clear_all))
+    c = Ctl()
+    P._lc_hold(c)
+    c.disable(LEDname="a")
+    c.enable("a", 3)
+    c.enable(LEDname="b", priority=P.PRIORITY)
+    assert got == [("off", "a", False), ("on", "a", 3), ("on", "b", P.PRIORITY)] and P.LC["ours"] == {"b"}
+    c.disable("b", priority=P.PRIORITY)
+    c.enable("b", priority=P.PRIORITY)
+    c.disable(LEDname="b", clear_all=True)
+    assert P.LC["ours"] == set()
+
+
+def test_pb_a_colour_over_full_keeps_its_brightness(tmp_path):
+    """15 is full on these boards and the games go over it: Predator's white is 121212."""
+    from test_pad2138_accessibility import _lift, _run_c, _src, _stern_remap
+    body = ("static struct { int cvd_on, cvd; } AC;\n" + _stern_remap() + "\n" + _src("tools", "padvm", "lamp_map.h")
+            + _lift(_src("tools", "padvm", "pbmodes.h"), "static uint32_t ac_pb(uint32_t rgb)"))
+    calls = "".join('    printf("%%06x\\n", (unsigned)ac_pb(%s));\n' % v for v in ("0x121212", "0x1e0000", "0x0f0f0f", "0x070000"))
+    got = _run_c(tmp_path, body, '    lc_parse("red 00ff00, white ff8000");\n' + calls
+                 + '    AC.cvd_on = AC.cvd = 1;\n    printf("%06x\\n", (unsigned)ac_pb(0x121212));')
+    assert got == ["120900", "001e00", "0f0800", "000700", "121212"]
+
+
 def test_a_map_adds_no_operator_row(tmp_path):
     P = A._proc()
     P.load_access({"lamp_colours": VALUES[0]}, str(tmp_path))

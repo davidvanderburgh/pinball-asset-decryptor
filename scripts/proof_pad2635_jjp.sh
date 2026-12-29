@@ -45,7 +45,7 @@ for row in 0 1; do
     say "booted, game pid $pid"
     {
         printf 'wait game state 2 -> 4 300\nsleep 8\n'
-        [ $row = 0 ] && printf 'press dswitch_start\nsleep 6\npress dswitch_launch\nsleep 8\npress switch_bumper_left\nsleep 1\npress switch_target_jam\nsleep 8\n'
+        [ $row = 0 ] && printf 'press dswitch_start\nsleep 12\npress switch_bumper_left\nsleep 1\npress switch_target_jam\nsleep 8\n'
     } > "$OUT/steps_$row.txt"
     (cd "$T" && python3 jjpdrive.py "$OUT/steps_$row.txt") > "$OUT/drive_$row.log" 2>&1; say "drive: rc=$?"
     cp -f "$LOG" "$OUT/jjpmodes_$row.log" 2>/dev/null

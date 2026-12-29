@@ -467,8 +467,8 @@ def runtime_files(port):
     if (port or {}).get("rom") in LEFT_OUT:
         raise Refused(LEFT_OUT[port["rom"]])
     if is_pf(port):
-        return rules().CORE_H, HOST_PF_C, rules().QUIET_SDL_H, VOTES_H                 # no settings page: PF_NOT_HERE
-    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, rules().QUIET_SDL_H, HOST_PAGE_H, VOTES_H) + rules().PAGE_FILES
+        return rules().CORE_H, HOST_PF_C, rules().LAMP_MAP_H, rules().QUIET_SDL_H, VOTES_H                 # no settings page: PF_NOT_HERE
+    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C, rules().LAMP_MAP_H, rules().QUIET_SDL_H, HOST_PAGE_H, VOTES_H) + rules().PAGE_FILES
 
 
 # ============================================================================ check and build

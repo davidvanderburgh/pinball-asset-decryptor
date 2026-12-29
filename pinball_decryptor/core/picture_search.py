@@ -80,12 +80,12 @@ def problem():
 
 
 # ---------------------------------------------------------------- the download
-def download_size():
+def download_size(models=MODELS):
     """Bytes the first use would download; 0 once everything is here."""
     key = stem_split.platform_key()
     if key is None:
         return 0
-    size = sum(p.size for p in map(payloads.HOST_PAYLOADS.get, MODELS)
+    size = sum(p.size for p in map(payloads.HOST_PAYLOADS.get, models)
                if not stem_split._sized(payloads.cache_path(p), p.size))
     if not stem_split._sized(stem_split.library_path(key),
                              stem_split.LIBRARIES[key][1]):
@@ -93,19 +93,20 @@ def download_size():
     return size
 
 
-def ensure(progress=None, cancel=None, log=None):
+def ensure(progress=None, cancel=None, log=None, models=MODELS,
+           what="picture search"):
     """The files :class:`Helper` needs, exactly the pinned ones, downloading
     what is missing: ``(library, picture model, word model, tokenizer)``."""
     key = stem_split.platform_key()
     if key is None:
         raise SearchError(problem())
     try:
-        lib, models = stem_split.fetch(
-            [payloads.HOST_PAYLOADS[k] for k in MODELS], key,
-            "picture search", progress, cancel, log)
+        lib, paths = stem_split.fetch(
+            [payloads.HOST_PAYLOADS[k] for k in models], key,
+            what, progress, cancel, log)
     except stem_split.SplitError as e:
         raise SearchError(str(e)) from e
-    return (lib,) + tuple(models)
+    return (lib,) + tuple(paths)
 
 
 # -------------------------------------------------------- what the model reads
@@ -213,6 +214,11 @@ def phrase(query):
     return "a picture of " + " ".join(query.lower().split())
 
 
+def word_vector(helper, key):
+    """The numbers of a :func:`phrase`."""
+    return helper.words([key])[0]
+
+
 # ------------------------------------------------------------------- the index
 def _key(size, mtime):
     return "%d-%d" % (size, mtime)
@@ -233,18 +239,25 @@ def content_hash(path, size):
 
 class Index:
     """The numbers of a project's pictures and clips: ``files`` is
-    ``{rel_path: (stamp, hash, vectors)}``, vectors float16 (n, 768)."""
+    ``{rel_path: (stamp, hash, vectors)}``, vectors float16 (n, 768).
+
+    ``core.sound_search`` keeps its own kind of numbers in one of these."""
+
+    NAME = INDEX_NAME
+    DIM = DIM
+    MODEL = MODELS[0]
+    WHAT = "picture"
 
     def __init__(self, project):
         self.project = project
-        self.path = os.path.join(project, INDEX_NAME)
+        self.path = os.path.join(project, self.NAME)
         self.files = {}
         self.lock = threading.Lock()
         self._flat = None
 
-    @staticmethod
-    def _model():
-        return payloads.HOST_PAYLOADS[MODELS[0]].sha256[:12]
+    @classmethod
+    def _model(cls):
+        return payloads.HOST_PAYLOADS[cls.MODEL].sha256[:12]
 
     def load(self):
         """Read the kept index; a damaged or older one starts empty."""
@@ -254,7 +267,7 @@ class Index:
                 head = json.loads(z["head"].tobytes().decode("utf-8"))
                 vecs = z["vecs"]
             if (head["format"], head["model"]) != (FORMAT, self._model()) \
-                    or vecs.ndim != 2 or vecs.shape[1] != DIM \
+                    or vecs.ndim != 2 or vecs.shape[1] != self.DIM \
                     or vecs.dtype != np.float16:
                 return self
             files, at = {}, 0
@@ -282,15 +295,15 @@ class Index:
             with open(tmp, "wb") as f:
                 np.savez(f, head=np.frombuffer(head.encode("utf-8"), np.uint8),
                          vecs=np.concatenate(vecs) if vecs
-                         else np.zeros((0, DIM), np.float16))
+                         else np.zeros((0, self.DIM), np.float16))
             replace_with_retry(tmp, self.path)
         except OSError as e:
             try:
                 os.remove(tmp)
             except OSError:
                 pass
-            raise SearchError("The picture index could not be saved in the "
-                              "project: %s" % e) from e
+            raise SearchError("The %s index could not be saved in the "
+                              "project: %s" % (self.WHAT, e)) from e
 
     def put(self, rel, stamp, sha, vecs):
         with self.lock:
@@ -309,7 +322,7 @@ class Index:
                 owner = np.repeat(np.arange(len(items)),
                                   [len(v) for _r, v in items])
                 vecs = np.concatenate([v for _r, v in items]).astype(
-                    np.float32) if items else np.zeros((0, DIM), np.float32)
+                    np.float32) if items else np.zeros((0, self.DIM), np.float32)
                 base = vecs @ everyday.T
                 self._flat = (rels, owner, vecs, base.mean(1),
                               np.maximum(base.std(1), 1e-6))
@@ -331,14 +344,16 @@ class Index:
         return out
 
 
-def update(index, files, embed, progress=None, cancel=None, workers=None):
+def update(index, files, embed, progress=None, cancel=None, workers=None,
+           read=None, batch=BATCH):
     """Bring *index* up to date with *files*, ``[(rel, path, kind)]``.
 
     *embed(pictures)* turns uint8 (n, 224, 224, 3) into float32 (n, 768).
     Only files that are new or changed are looked at, and one that is a copy
     of a known file (or was only renamed or touched) is not looked at again.
-    *progress(done, total)* counts the files that needed something.  Returns
-    how many files the model looked at."""
+    *progress(done, total)* counts the files that needed something.  *read*
+    is what turns a file into what *embed* takes, :func:`look` unless given.
+    Returns how many files the model looked at."""
     import numpy as np
     todo = []
     for rel, path, kind in files:
@@ -371,17 +386,17 @@ def update(index, files, embed, progress=None, cancel=None, workers=None):
             sha = content_hash(path, size)
         except OSError:
             return None
-        return sha, None if sha in known else look(path, kind)
+        return sha, None if sha in known else (read or look)(path, kind)
 
     looked = done = unsaved = 0
     waiting = []                    # [(rel, stamp, sha, pictures)]
-    empty = np.zeros((0, DIM), np.float16)
+    empty = np.zeros((0, index.DIM), np.float16)
 
     def _flush():
         nonlocal looked
         pics = [p for w in waiting for p in w[3]]
-        got = [embed(np.stack(pics[i:i + BATCH]))
-               for i in range(0, len(pics), BATCH)]
+        got = [embed(np.stack(pics[i:i + batch]))
+               for i in range(0, len(pics), batch)]
         table = np.concatenate(got).astype(np.float16) if got else empty
         at = 0
         for rel, stamp, sha, mine in waiting:
@@ -416,7 +431,7 @@ def update(index, files, embed, progress=None, cancel=None, workers=None):
                     index.put(rel, stamp, sha, known[sha])
                 else:
                     waiting.append((rel, stamp, sha, pics))
-                    if sum(len(w[3]) for w in waiting) >= BATCH:
+                    if sum(len(w[3]) for w in waiting) >= batch:
                         _flush()
             if unsaved >= SAVE_EVERY:
                 _flush()
@@ -446,12 +461,19 @@ class Helper:
     """The process the model runs in.  Not for two threads at once, but
     :meth:`close` may come from any."""
 
+    DIM = DIM
+    WHAT = "picture"
+
+    @staticmethod
+    def _command():
+        return _worker_command()
+
     def __init__(self, files):
         flags = 0
         if sys.platform == "win32":
             flags = (subprocess.CREATE_NO_WINDOW
                      | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
-        cmd, cwd = _worker_command()
+        cmd, cwd = self._command()
         self.err = tempfile.TemporaryFile()
         try:
             self.proc = subprocess.Popen(
@@ -460,8 +482,8 @@ class Helper:
                 creationflags=flags)
         except OSError as e:
             self.err.close()
-            raise SearchError("The picture search did not start: %s" % e) \
-                from e
+            raise SearchError("The %s search did not start: %s"
+                              % (self.WHAT, e)) from e
 
     def _ask(self, head, data=b""):
         import numpy as np
@@ -475,15 +497,15 @@ class Helper:
             reply = json.loads(line) if line else {}
             if "error" in reply:
                 raise SearchError(reply["error"])
-            want = reply["n"] * DIM * 4
+            want = reply["n"] * self.DIM * 4
             raw = self.proc.stdout.read(want)
             if len(raw) != want:
                 raise ValueError("cut short")
         except (OSError, ValueError, KeyError) as e:
             raise SearchError(
-                "The picture search stopped before it was done. This PC may "
-                "be short of memory.%s" % self._said()) from e
-        return np.frombuffer(raw, "<f4").reshape(-1, DIM)
+                "The %s search stopped before it was done. This PC may "
+                "be short of memory.%s" % (self.WHAT, self._said())) from e
+        return np.frombuffer(raw, "<f4").reshape(-1, self.DIM)
 
     def _said(self):
         try:
@@ -517,19 +539,24 @@ class Helper:
 
 def everyday_vectors(helper):
     """The table of :data:`EVERYDAY` vectors, kept beside the library."""
-    import numpy as np
     stamp = hashlib.sha256("|".join(
         [payloads.HOST_PAYLOADS["picture-words"].sha256, phrase("x")]
         + EVERYDAY).encode()).hexdigest()[:12]
-    path = os.path.join(payloads.cache_root(), "picture_search-" + stamp,
-                        "everyday.npy")
+    return kept_table("picture_search-" + stamp, (len(EVERYDAY), DIM),
+                      lambda: helper.words([phrase(w) for w in EVERYDAY]))
+
+
+def kept_table(name, shape, make):
+    """The table *make()* gives, made once on this PC."""
+    import numpy as np
+    path = os.path.join(payloads.cache_root(), name, "everyday.npy")
     try:
         got = np.load(path, allow_pickle=False)
-        if got.shape == (len(EVERYDAY), DIM):
+        if got.shape == shape:
             return got
     except (OSError, ValueError, EOFError):
         pass
-    got = helper.words([phrase(w) for w in EVERYDAY])
+    got = make()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         part = "%s.%d.part.npy" % (path, os.getpid())
@@ -541,60 +568,78 @@ def everyday_vectors(helper):
 
 
 def worker_main(argv):
-    """The helper process: ``library picture-model word-model tokenizer``.
+    """The helper process: ``library picture-model word-model tokenizer``."""
+    import numpy as np
+    library, vision, text, tokenizer = argv
+    get = Once()
 
-    One line of JSON per request, the pixels after it; answered the same way.
+    def _numbers(ask, asks):
+        if "pictures" in ask:
+            n = ask["pictures"]
+            raw = asks.read(n * _PIXELS)
+            if len(raw) != n * _PIXELS:
+                return None
+            x = np.frombuffer(raw, np.uint8).reshape(n, SIZE, SIZE, 3)
+            x = (x.astype(np.float32) / 127.5 - 1).transpose(0, 3, 1, 2)
+            model = get("vision", lambda: stem_split._Ort(library, vision, 1))
+            name = b"pixel_values"
+        else:
+            tok = get("tokenizer", lambda: Tokenizer(tokenizer))
+            x = np.array([tok.row(t) for t in ask["words"]], np.int64)
+            model = get("text", lambda: stem_split._Ort(
+                library, text, stem_split._threads()))
+            name = b"input_ids"
+        return one_by_one(model, name, [x[i:i + 1] for i in range(len(x))],
+                          b"pooler_output", DIM)
+    return serve(_numbers)
+
+
+class Once(dict):
+    """What is made the first time it is asked for."""
+
+    def __call__(self, name, make):
+        if name not in self:
+            self[name] = make()
+        return self[name]
+
+
+def one_by_one(model, name, inputs, output, dim):
+    """The model's numbers for each of *inputs*, in one table."""
+    import numpy as np
+    # each on its own: the small model rounds a batch as a whole, so a
+    # picture's numbers would depend on its neighbours.  Several side by side,
+    # a thread each, take half the time of one after another on all threads,
+    # and give the same numbers (PAD-2334).
+    with ThreadPoolExecutor(stem_split._threads()) as pool:
+        return np.concatenate(list(pool.map(
+            lambda one: model.infer(name, one, output, (1, dim)), inputs)))
+
+
+def serve(numbers):
+    """A helper process: *numbers(ask, stdin)* answers each request with a
+    table, or None when the app went away in the middle of one.
+
+    One line of JSON per request, its data after it; answered the same way.
     Ends when the app closes our stdin, or goes away."""
     import numpy as np
     # the answers get a stdout of their own: libraries print
     out = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     asks = sys.stdin.buffer
-    library, vision, text, tokenizer = argv
     if hasattr(os, "nice"):
         try:
             os.nice(5)
         except OSError:
             pass
-    ready = {}
-
-    def _get(name, make):
-        if name not in ready:
-            ready[name] = make()
-        return ready[name]
-
-    def _model(path, threads=0):
-        return stem_split._Ort(library, path, threads or stem_split._threads())
-
     while True:
         line = asks.readline()
         if not line:
             return 0
         ask = json.loads(line)
         try:
-            if "pictures" in ask:
-                n = ask["pictures"]
-                raw = asks.read(n * _PIXELS)
-                if len(raw) != n * _PIXELS:
-                    return 0
-                x = np.frombuffer(raw, np.uint8).reshape(n, SIZE, SIZE, 3)
-                x = (x.astype(np.float32) / 127.5 - 1).transpose(0, 3, 1, 2)
-                model = _get("vision", lambda: _model(vision, 1))
-                name = b"pixel_values"
-            else:
-                tok = _get("tokenizer", lambda: Tokenizer(tokenizer))
-                x = np.array([tok.row(t) for t in ask["words"]], np.int64)
-                model = _get("text", lambda: _model(text))
-                name = b"input_ids"
-            # each on its own: the small model rounds a batch as a whole, so a
-            # picture's numbers would depend on its neighbours.  Several side
-            # by side, a thread each, take half the time of one after another
-            # on all threads, and give the same numbers (PAD-2334).
-            with ThreadPoolExecutor(stem_split._threads()) as pool:
-                got = np.concatenate(list(pool.map(
-                    lambda one: model.infer(name, one, b"pooler_output",
-                                            (1, DIM)),
-                    [x[i:i + 1] for i in range(len(x))])))
+            got = numbers(ask, asks)
+            if got is None:
+                return 0
             got /= np.maximum(np.linalg.norm(got, axis=1, keepdims=True), 1e-9)
             if not np.isfinite(got).all():
                 raise RuntimeError("the model gave no usable result")

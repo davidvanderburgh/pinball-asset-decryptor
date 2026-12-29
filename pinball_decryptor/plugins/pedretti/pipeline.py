@@ -26,6 +26,7 @@ from ...core import pad_temp
 from ...core.checksums import generate_checksums, modified_files, read_checksums
 from ...core.image_videos import extract_tar_videos
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size, safe_member, truncation_hint
 from . import assetcheck, pspack
 from .formats import GAME_DISPLAY, NAME_PREFIX, is_code_update, pack_members
@@ -119,6 +120,15 @@ def _pack_stem(member_name):
 
 
 class ExtractPipeline(BasePipeline):
+    PLAN_KIND = "pedretti-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Unpacking the game", 60),
+        ("Decoding the sounds", 60),
+        ("Decoding the pictures", 10),
+        ("Taking checksums", 15),
+        ("Finishing", 2),
+    )
 
     def __init__(self, code_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -176,6 +186,7 @@ class ExtractPipeline(BasePipeline):
         except OSError as e:
             raise PipelineError("Unpack", f"Filesystem error: {e}")
 
+        self.plan_skip(3)
         self._set_phase(4)          # no pictures to decode: phase 3 skipped
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(self.output_dir, log_cb=self._log,
@@ -212,6 +223,14 @@ class _Assets:
 
 
 class WritePipeline(BasePipeline):
+    PLAN_KIND = "pedretti-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 60),
+        ("Finishing", 2),
+    )
 
     def __init__(self, original_code, assets_dir, output_code,
                  log_cb, phase_cb, progress_cb, done_cb):

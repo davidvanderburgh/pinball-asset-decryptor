@@ -12,6 +12,15 @@ _WORDS = (("the feed goes", "the lights go"), ("The score feed does not work on"
           ("so it can't send a score feed", "so it can't tell lights what to do"))
 
 
+def room_into(maker, label, folder):
+    """PAD-2616: Try it's staged *folder* of *label*, told how the app's drawn room knows this game's jackpots. A game that
+    cannot be told (a pinHeck one: its Try it is one file) plays as it is."""
+    import importlib
+    import os
+    if os.path.isdir(folder):
+        importlib.import_module("%s.%s.room_lights" % (__package__, maker)).room_into(label, folder)
+
+
 class FolderLights:
     """*feed()* returns the maker's ``score_feed`` module."""
 
@@ -30,6 +39,10 @@ class FolderLights:
     def wanted(self, label):
         """The record when *label*'s machine should drive a light, else None."""
         return self._feed()._F.lights_wanted(label) if label else None
+
+    def room_into(self, label, folder):
+        """PAD-2616: an emulator run's own copy of the modes, *folder*, told what the app's drawn room needs."""
+        self._feed()._F.room_into(label, folder)
 
     def refusal(self, label):
         """Why *label*'s machine cannot drive room lights, or ``""``: it takes what the score feed takes."""

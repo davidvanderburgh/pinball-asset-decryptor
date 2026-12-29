@@ -13,6 +13,12 @@ Saved in <out>: result.json, mode.log, frames.
 out in round 1 (ko=1), or three 12 s rounds run out (ko=0); the balls are drained during the finale, the ending filmed
 (film=1: slow motion, frames with their game times in film/), both flippers pressed once the victory screen is up
 (skip=1). The order of mode.log's lines and the GI lamps before, during and after are checked.
+
+--r22 win=112,how=kkt,film=1 (PAD-2078 round 22): a tournament with allies that have their own pictures and sound. The
+player to win each round (win) and how, by knockout or on time (how), is steered through whose shots are pressed; every
+round must be played, at 2-0 too. Filmed (film=1) in slow motion: the VS screen, an ally coming in, the victory.
+p1=48+76,p2=89+90 name the switches (Spike 3: their names) that count for each player; without them every playfield
+switch is tried in turn. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
 """
 import json
 import os
@@ -44,8 +50,19 @@ cd "$S" || exit 9
 case "$1" in
     shot)    f=$(ls "$SD/frames" 2>/dev/null | sed 's/[^0-9]//g' | sort -n | tail -2 | head -1)
              [ -n "$f" ] && cp "$SD/frames/frame_$f.png" "$2" ;;
-    coin)    python3 -c 'import sys, s3press as P; f = P.newest_frame(int(sys.argv[1])); sys.exit(0 if f and P.is_guided_setup(f) else 1)' %(slot)s \
-                 && { python3 s3press.py guided %(slot)s; sleep 5; }
+    coin)    python3 - %(slot)s <<'PY'
+import sys, time, s3press as P
+slot = int(sys.argv[1])
+for _ in range(8):                       # Guided Setup, or a page of it the walk opened by mistake: out of it
+    f = P.newest_frame(slot)
+    if f and P.is_guided_setup(f):
+        P.guided(slot)
+    elif f and P.highlighted_row(f) is not None:
+        P.press(slot, P.BACK)
+    else:
+        break
+    time.sleep(6)
+PY
              python3 s3press.py gamesetup %(slot)s >/dev/null 2>&1; python3 s3press.py coin %(slot)s 4 ;;
     plunge)  python3 s3press.py plunge %(slot)s && echo launched ;;
     drain)   python3 s3press.py drain %(slot)s ;;
@@ -100,6 +117,11 @@ R21 = None
 if "--r21" in sys.argv:
     R21 = dict(ko=1, balls=3, wait=2, speed=100, skip=0, film=1, tour=0)
     R21.update((k, int(v)) for k, v in (x.split("=") for x in sys.argv[sys.argv.index("--r21") + 1].split(",") if x))
+R22 = None
+if "--r22" in sys.argv:
+    R22 = dict(win="112", how="kkt", film="1", p1="", p2="")
+    R22.update(x.split("=") for x in sys.argv[sys.argv.index("--r22") + 1].split(",") if x)
+TOUR = bool(R22 or (R21 and R21["tour"]))
 SLOW = 0.25                                          # the film's game speed
 
 
@@ -206,6 +228,164 @@ def r21_end(rig, find, wait, shot, say, result, sws, L, R, out):
     return 0 if all(c[1] for c in checks) else 1
 
 
+def ally_art(folder):
+    """Drawn here (nothing of anyone's): for each side's first ally a portrait, a standing GIF, a special move GIF, a sound."""
+    import math
+    import wave
+    from PIL import Image, ImageDraw
+    os.makedirs(folder, exist_ok=True)
+
+    def bot(col, ang, glow):
+        im = Image.new("RGBA", (300, 420), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        dark = tuple(c // 2 for c in col)
+        if glow:
+            for r in range(5):
+                d.ellipse((150 - 60 - r * 22 * glow, 40 - r * 14 * glow, 150 + 60 + r * 22 * glow, 330 + r * 14 * glow),
+                          outline=(255, 255, 160, 230 - r * 40), width=7)
+        for x in (100, 170):
+            d.rounded_rectangle((x, 290, x + 34, 405), 10, fill=dark, outline="black", width=4)
+        d.rounded_rectangle((80, 150, 220, 300), 24, fill=col, outline="black", width=5)
+        d.rounded_rectangle((105, 50, 195, 135), 20, fill=col, outline="black", width=5)
+        d.rounded_rectangle((118, 76, 182, 100), 8, fill=(255, 255, 160) if glow else (30, 40, 60))
+        d.rectangle((138, 190, 162, 250), fill="white")
+        d.rectangle((120, 208, 180, 232), fill="white")
+        for sx, s in ((80, -1), (220, 1)):
+            a = math.radians(ang)
+            d.line((sx, 175, sx + s * 75 * math.cos(a), 175 - 95 * math.sin(a)), fill=dark, width=26)
+        return im
+    got = []
+    for n, col in ((1, (70, 210, 130)), (2, (80, 150, 240))):
+        bot(col, -30, 0).crop((60, 30, 240, 260)).save(os.path.join(folder, "ally%d_portrait.png" % n))
+        for tag, frames in (("stand", [bot(col, -60 + 12 * math.sin(k * math.pi / 4), 0) for k in range(8)]),
+                            ("special", [bot(col, 20 + 60 * k / 7, 0.3 + k / 7) for k in range(8)])):
+            frames[0].save(os.path.join(folder, "ally%d_%s.gif" % (n, tag)), save_all=True, append_images=frames[1:],
+                           duration=100, loop=0, disposal=2)
+        with wave.open(os.path.join(folder, "ally%d.wav" % n), "wb") as w:
+            w.setparams((1, 2, 44100, 0, "NONE", ""))
+            w.writeframes(b"".join(int(9000 * math.sin(k / 44100 * 6.283 * (400 + 300 * n + k / 60))).to_bytes(2, "little", signed=True)
+                                   for k in range(22050)))
+        got.append(dict(picture="battle/ally%d_portrait.png" % n, stand="battle/ally%d_stand.gif" % n,
+                        special="battle/ally%d_special.gif" % n, sound="battle/ally%d.wav" % n))
+    for s, cols in enumerate((((220, 90, 60), (90, 120, 230), (160, 90, 210), (60, 170, 180)),
+                              ((230, 180, 50), (230, 120, 180), (200, 80, 40), (140, 150, 160)))):
+        for i, col in enumerate(cols):                   # the fighters picked, so the pictures tell them apart
+            bot(col, -40, 0).crop((40, 30, 260, 300)).save(os.path.join(folder, "f%d_%d.png" % (s, i)))
+            bot(col, -40, 0).save(os.path.join(folder, "f%d_%d_idle.png" % (s, i)))
+            bot(col, 60, 0.8).save(os.path.join(folder, "f%d_%d_special.png" % (s, i)))
+    return got
+
+
+def r22_play(rig, find, wait, shot, film, result, sws, out):
+    """PAD-2078 round 22: the tournament, each round to the player it is meant for, then its victory."""
+    checks = result["checks"] = []
+    say, whose, played = P.say, {}, []
+    for by in (1, 2):
+        whose.update((int(x) if x.isdigit() else x.upper(), by) for x in R22["p%d" % by].split("+") if x)
+    sws = list(whose) or sws
+    for rnd in (1, 2, 3):
+        ln, m = find(r"battle: round %d - \d+ s|battle: the end" % rnd, 120)
+        if not ln or "the end" in ln:
+            say("  round %d is not played: %s" % (rnd, (ln or "").strip()[-120:]))
+            break
+        played.append(rnd)
+        time.sleep(2)
+        for _ in range(3):
+            if "launched" in rig("plunge"):
+                break
+            time.sleep(2)
+        want, how = int(R22["win"][rnd - 1]), R22["how"][rnd - 1]
+        hits, over, health, ally = 0, None, None, rnd != 1
+        t0, k = time.time(), 0
+        while time.time() - t0 < 150 and not over:
+            sw = sws[k % len(sws)]
+            k += 1
+            if sw in whose and whose[sw] != want:
+                continue
+            if how == "t" and hits >= 3 or rnd == 1 and hits >= 2 and not ally:
+                time.sleep(0.5)
+            else:
+                rig("press", sw, 120)
+            while True:
+                ln, m = find(r"battle: (.+) loses \d+ \((a .*hit)\) - health (\d+) / (\d+)|battle: round %d (?:goes to|is a draw)|"
+                             r"battle: the end|battle: player (\d)'s ally .+ comes in" % rnd, 0.3)
+                if not ln:
+                    break
+                if m.group(5):
+                    if not ally and R22["film"] == "1":
+                        time.sleep(7)                    # it comes in every 10 s: the next time is filmed
+                        rig("speed", SLOW)
+                        film("ally", 24)
+                        rig("speed", 1)
+                    elif not ally:
+                        time.sleep(0.6)
+                        shot("ally")
+                    ally = True
+                elif m.group(3):
+                    now = (int(m.group(3)), int(m.group(4)))
+                    by = 1 if now[1] < (health or (10 ** 6, 10 ** 6))[1] and (health is None and now[0] > now[1]
+                                                                              or health and now[0] == health[0]) else 2
+                    whose[sw], health = by, now
+                    hits += by == want
+                else:
+                    over = ln
+                    break
+            if hits == 2 and rnd == 1 and not result.get("fight_shot"):
+                result["fight_shot"] = True
+                shot("fight")
+        result["round%d_over" % rnd] = over
+        say("  round %d: %s" % (rnd, (over or "(not over)").strip()[-110:]))
+        if over and "the end" in over:
+            break
+        if rnd < 3:
+            t0 = time.time()
+            while time.time() - t0 < 120:
+                rig("drain")
+                ln, m = find(r"battle: tournament round %d - |battle: the end" % (rnd + 1), 0.6)
+                if ln:
+                    if "the end" in ln:
+                        result["end"] = ln
+                    break
+            if result.get("end"):
+                break
+            time.sleep(1.2)
+            shot("card%d" % (rnd + 1))
+    result["played"] = played
+    checks.append(("all three rounds played", played == [1, 2, 3]))
+    if not result.get("end"):
+        result["end"] = wait(r"battle: the end", 60)[0]
+    for _ in range(40):
+        rig("drain")
+        if find(r"battle: the balls are home", 0.5)[0]:
+            break
+    if R22["film"] == "1":
+        rig("speed", SLOW)
+    result["victory"] = wait(r"battle: the victory screen", 90)[0]
+    if R22["film"] == "1":
+        film("victory", 50)
+        rig("speed", 1)
+    else:
+        for k in range(8):
+            shot("victory%d" % k)
+            time.sleep(0.4)
+    result["over"] = wait(r"battle: over", 150)[0]
+    log = rig("modelog")
+    log = log[log.rfind("[pad] port "):]
+    wins = [R22["win"].count(x) for x in "12"]
+    for i, x in enumerate(R22["win"]):
+        checks.append(("round %d is player %s's" % (i + 1, x),
+                       bool(re.search(r"tournament round %d - .+: player %s's" % (i + 1, x), log))))
+    checks.append(("won %d-%d on rounds" % tuple(wins), "wins the tournament (rounds %d-%d)" % tuple(wins) in log))
+    checks.append(("three buildings", "three buildings, a loser through each" in log))
+    checks.append(("the allies came in", "'s ally" in log and "comes in" in log))
+    checks.append(("the game is over", bool(result["over"]) and "did not end" not in result["over"]))
+    time.sleep(8)
+    shot("after")
+    for c in checks:
+        say("  %-28s %s" % (c[0], "ok" if c[1] else "FAILED"))
+    return 0 if all(c[1] for c in checks) else 1
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
     slot = sys.argv[sys.argv.index("--slot") + 1] if "--slot" in sys.argv else ""
@@ -228,6 +408,9 @@ def main():
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": ver}, f)
     from pinball_decryptor.plugins.stern import battle_build as BB, split_battle as SB
+    if "--before" in sys.argv:
+        old = os.path.abspath(sys.argv[sys.argv.index("--before") + 1])
+        BB.source_file = lambda: old
     SB.set_on(project, True)
     game, port_text = BB.game_and_port(project)
     d = SB.load(project, game, port_text)
@@ -241,6 +424,18 @@ def main():
         d["combo"]["on"] = False
         for r in d["rounds"]:
             r.update(seconds=75 if R21["ko"] else 12, balls=R21["balls"], add_balls=0)
+    if R22:
+        d.update(damage=50, health=300, power=1, tournament=True, allies_on=True)
+        d["combo"]["on"] = False
+        for r in d["rounds"]:
+            r.update(seconds=45, balls=1, add_balls=0, lit="all", swap=[], bonus=0, bonus3=0, bonus4=0)
+        for side, art in zip(d["allies"], ally_art(os.path.join(project, "battle"))):
+            side[0].update(art, trigger="time", tvalue=10, kind="drain", uses=3)
+        for k, side in enumerate(d["fighters"]):
+            for i, f in enumerate(side[:4]):
+                f["picture"] = "battle/f%d_%d.png" % (k, i)
+                f["sprite"] = dict(f.get("sprite") or {}, idle="battle/f%d_%d_idle.png" % (k, i),
+                                   special="battle/f%d_%d_special.png" % (k, i))
     SB.save(project, d)
     if R21:
         d = SB.load(project, game, port_text)
@@ -254,7 +449,12 @@ def main():
         codes = json.load(f).get("preview_codes", [])
     launcher = os.path.join(scratch, "launch2251.py")
     with open(launcher, "w", encoding="utf-8") as f:
-        f.write(P.LAUNCHER % REPO)
+        text = P.LAUNCHER % REPO
+        if "--before" in sys.argv:                       # the app builds the battle again as Try it starts
+            text = text.replace("sys.exit(host.main())", "from pinball_decryptor.plugins.stern import battle_build as _bb\n"
+                                "_bb.source_file = lambda: %r\nsys.exit(host.main())" % old)
+            assert "_bb.source_file" in text
+        f.write(text)
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes,
@@ -277,6 +477,9 @@ def main():
     def shot(tag):
         n_shot[0] += 1
         rig.shot("%02d_%s.png" % (n_shot[0], tag))
+
+    def film(tag, secs):
+        return rig("film", P.win_to_wsl(os.path.join(out, "film_" + tag)), secs, timeout=secs + 90, tries=1)
 
     def find(pat, secs):
         t0 = time.time()
@@ -350,8 +553,11 @@ def main():
             time.sleep(0.6)
             shot("menu_idle%d" % (k + 1))
         shown, seen = None, set()
-        entry = "SPLIT FLIPPER" if R21 and R21["tour"] else name       # with a tournament, the folder of the two
+        entry = "SPLIT FLIPPER" if TOUR else name       # with a tournament, the folder of the two
         for k in range(60):
+            if k in (9, 20, 35) and not seen:            # no menu yet (its first boot's setup page): asked again
+                time.sleep(6)
+                rig("both", L, R, 3500)
             rig("press", L, 150)
             time.sleep(1.2)
             if k in (0, 3, 8):
@@ -373,7 +579,7 @@ def main():
         shot("menu")
         if (shown or "").upper() != entry:
             return 1
-        if R21 and R21["tour"]:                          # the tournament: Action opens, a flipper moves, Action takes it
+        if TOUR:                                         # the tournament: Action opens, a flipper moves, Action takes it
             for sw in (b["action"], R, b["action"]):
                 rig("press", sw, 150)
                 time.sleep(1.2)
@@ -385,22 +591,49 @@ def main():
         rig("press", R, 150)
         time.sleep(1)
         shot("select_p1_moved")
-        for _ in range(2 if R21 and R21["tour"] else 0):  # three fighters each, in order
+        for _ in range(2 if TOUR else 0):  # three fighters each, in order
             rig("press", S, 150)
             time.sleep(1.2)
         rig("press", S, 150)
         result["p1"] = wait(r"battle: player 1 picks", 40)[0]
         time.sleep(1.5)
+        if R22:
+            shot("ally_pick")
+            rig("press", S, 150)
+            wait(r"battle: player 1's ally|battle: player 1 .*ally", 20)
+            time.sleep(1)
         shot("select_p2")
-        for _ in range(2 if R21 and R21["tour"] else 0):
+        for _ in range(2 if TOUR else 0):
             rig("press", S, 150)
             time.sleep(1.2)
         rig("press", S, 150)
         result["p2"] = wait(r"battle: player 2 picks", 40)[0]
         time.sleep(1.5)
+        if R22:
+            rig("press", S, 150)
+            wait(r"battle: player 2's ally|battle: player 2 .*ally", 20)
+            time.sleep(1)
         shot("place")
-        rig("press", S, 150)
+        if R22 and R22["film"] == "1":
+            rig("speed", SLOW)
+        vs = None
+        if R22 and R22["film"] == "1":
+            import threading
+            vs = threading.Thread(target=film, args=("vs", 30))
+            vs.start()
+            time.sleep(1.5)
+        rig("press", S, 500 if vs else 150)
         result["place"] = wait(r"battle: the fight is at|battle: .*intro", 40)[0]
+        if R22:
+            if R22["film"] == "1":
+                vs.join()
+                rig("speed", 1)
+            else:
+                for k in range(3):
+                    time.sleep(1)
+                    shot("vs%d" % k)
+            rc = r22_play(rig, find, wait, shot, film, result, sws, out)
+            return rc
         time.sleep(3)
         shot("intro")
         if R21:

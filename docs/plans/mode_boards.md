@@ -90,3 +90,19 @@ A week is the number of whole weeks since Monday 1969-12-29; it begins on Monday
 - **A mode that takes the place of a game's own challenge** has it only in its week. In the others the challenge is the
   game's own again. Venom LE 1.07, John Wick LE 1.01 and Metallica 1.03 cannot rename a challenge: the mode plays in its
   week under the game's name for it.
+
+### The other makers (PAD-2629)
+
+The card's lines, the week's sums, the post, `week.txt` and the log's lines (`weekly challenge: ...`) are the same on
+every runtime.
+
+- **Where the code is:** `tools/jjp_emu/jjp_week.h` (JJP and Pinball Brothers), `padmodes_proc.py` (Rick and Morty,
+  American Pinball, Dutch Pinball), `pad_modes.gd` (Looney Tunes, Barrels of Fun), `PadModes.cs` (Spooky's Unity games).
+- **A waiting mode** does not start and is not on the start menu. A practice game may still start it.
+- **Shown:** one attract card a board, for 8 seconds: this week's mode and its leader, then last week's winner.
+- **Kept:** the last scores are in a small file (`pad_weekly`) beside the runtime's other kept files, so they are there with
+  the server off.
+- **Spike 3:** the Spike 2 runtime. Star Wars ELG and The Walking Dead have champion pages. The others name last week's
+  winner on the start menu.
+- **Not on:** the pinHeck titles (no network), Alice Cooper (its rules engine sends nothing) and AC/DC Remastered (no
+  challenges on its start menu).

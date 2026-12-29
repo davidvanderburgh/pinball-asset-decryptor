@@ -23,6 +23,7 @@ from . import text as pb_text
 _NOT_GAME_DIRS = frozenset(NON_ASSET_DIRS | {ORIG_DIR, TEXT_DIR})
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size, safe_member, truncation_hint
 from .formats import (detect_assets_game, detect_game, detect_iso_game,
                       update_name_for)
@@ -35,6 +36,14 @@ from .games import GAME_DB
 
 class ExtractPipeline(BasePipeline):
     """Decompress + untar a `.upd` file into the output directory."""
+
+    PLAN_KIND = "pb-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Unpacking the game", 30),
+        ("Taking checksums", 15),
+        ("Finishing", 2),
+    )
 
     def __init__(self, upd_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -115,6 +124,14 @@ class ExtractPipeline(BasePipeline):
 
 class IsoExtractPipeline(BasePipeline):
     """Extract game files from a Pinball Brothers Clonezilla ISO."""
+
+    PLAN_KIND = "pb-iso-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Reading the restore image", 300),
+        ("Taking checksums", 15),
+        ("Finishing", 2),
+    )
 
     def __init__(self, iso_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -251,6 +268,15 @@ def theme_path(rel):
 
 class WritePipeline(BasePipeline):
     """Re-pack assets into a new `.upd`, preserving the original layout."""
+
+    PLAN_KIND = "pb-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 60),
+        ("Finishing", 2),
+    )
 
     def __init__(self, original_upd, assets_dir, output_upd,
                  log_cb, phase_cb, progress_cb, done_cb):

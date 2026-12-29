@@ -932,10 +932,29 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
 
     @rpc
     def jjp_try(self):
+        """The Modes tab's Try it (:meth:`_jjp_try_start`)."""
+        return self._jjp_try_start()
+
+    def _jjp_room_lines(self, label, runtime):
+        """PAD-2616: the file with how the drawn room knows this title's jackpots, or ``""``: beside the built runtime, as
+        the rig takes the title's own folder, which is what an install disc carries too."""
+        folder = runtime + ".room"
+        path = os.path.join(folder, "scorefeed.cfg")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            if os.path.isfile(path):
+                os.remove(path)
+            JRL.room_into(label, folder)
+        except OSError as e:
+            self.log("JJP modes: the drawn room will not see this run's jackpots: %s" % e, "warning")
+        return path if os.path.isfile(path) else ""
+
+    def _jjp_try_start(self, room=False):
         """These modes in the Emulate tab: the stock ISO (Build's) started there with the mode
         runtime and the mode folder preloaded, for that start only, as on Spike 2 and Spooky.
         The runtime is built for the ISO first when it has not been (the stick's, kept per ISO).
-        -> True when the start was handed over, False while the runtime is being built."""
+        -> True when the start was handed over, False while the runtime is being built.
+        *room*: the Room lights page's start (PAD-2616), which needs no mode."""
         self._jjp_need_a_pc()
         label = self._jjp_need()
         if self._jjp_proc is not None:
@@ -950,7 +969,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         from ..plugins import mode_clips as _MC, mode_themes as _MT
-        if not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
+        if not room and not modes and not _has_stock(label) and not JSF.wanted(label) and not JRL.wanted(label) and not seeded and not _has_lights(label) \
                 and not _MC.wanted(CM.title_dir(label, seed=False)) and not _MT.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows, PAD-2529 room lights: each alone goes too
             raise ValueError("Make a mode or a light show first. Or turn on the score feed or the room lights on the Network tab, or add random clips on the Video tab or a theme on the Themes tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
@@ -998,7 +1017,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         if watch.modes:
             watch.mark(CM.watch_dir(label), self._bot_fast)
             modes += (CM.watch_dir(label),)
-        ok = bool(emu.launch_iso(iso, modes=modes))
+        room = self._jjp_room_lines(label, runtime)
+        ok = bool(emu.launch_iso(iso, modes=modes, **({"room": room} if room else {})))
         if ok:
             self._watch_begin("jjp", label, watch, rig_helper(jjpc, watch.run))
         self._jjp_try = {"done": True, "ok": ok, "lines": [],

@@ -1,6 +1,9 @@
 // PAD-2555: Twitch chat (webui/twitch_host.py; the votes are core/twitch_votes.py). The channel, the vote going on, what
 // chat may pick, and an optional sign-in that lets PAD post in the chat.
-import { html, Card, Check, Field, Button, Note, call } from "../core/ui.js";
+import { html, cx, Card, Check, Field, Button, Note, call, pageZoom, useEffect, useLayoutEffect, useRef, useState } from "../core/ui.js";
+import { DmdReveal, missing } from "../core/dmd.js";
+import { EASE_OUT, OVERLAYS, dur, still } from "../core/motion.js";
+import { MOMENT, MOMENT_TIE, SOON, drawSteps, endsAt, follow, lead, momentDue, share } from "../core/voteshow.js";
 import { Said, LetIn, ScoresHere } from "./home_page.js";
 
 const go = (what, ...args) => call("network.twitch_do", what, ...args);
@@ -34,17 +37,143 @@ function result(r) {
   return r.ok === null ? "On its way" : r.ok ? "It happened" : r.why ? `Not this time: ${r.why}` : "The machine did not answer";
 }
 
+// The time left and the line beside it: a ring that runs down with the seconds in it (PAD-2619). The app says the time once a second; between two
+// words of it the page goes by its own clock.
+function TimeLeft({ v }) {
+  const arc = useRef(null), clock = useRef({ told: -1, ends: 0 }), c = clock.current;
+  if (c.told !== v.left_ms) { c.ends = endsAt(c.ends, performance.now(), v.left_ms); c.told = v.left_ms; }
+  const secs = () => Math.ceil(Math.max(0, c.ends - performance.now()) / 1000);
+  const [, setShown] = useState(-1);
+  const n = Math.min(v.seconds, secs()), calm = still();
+  useEffect(() => { const every = setInterval(() => setShown(secs()), 100); return () => clearInterval(every); }, []);
+  useLayoutEffect(() => {
+    const el = arc.current, left = Math.max(0, c.ends - performance.now());
+    const gone = 100 * (1 - (calm ? n / v.seconds : share(left, v.seconds)));
+    el.style.strokeDashoffset = calm ? gone : 100;
+    if (calm || !left || !el.animate) return undefined;
+    const run = el.animate([{ strokeDashoffset: gone }, { strokeDashoffset: 100 }], { duration: left });
+    return () => run.cancel();
+  }, [c.ends, calm ? n : 0]);
+  return html`<div class=${cx("tw-ring", n <= SOON && "soon")} role="timer" aria-label=${`${n} seconds left`}>
+    <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" />
+      <circle class="arc" ref=${arc} cx="26" cy="26" r="22" pathLength="100" /></svg><span aria-hidden="true">${n}</span></div>
+    <b>${n ? "Chat is voting" : "Counting the votes"}</b>`;
+}
+
+// The choices, never sorted: viewers type a row's number. hop: the row the draw's light is on, null when nothing is drawn.
+function Choices({ v, hop, over }) {
+  const opts = v.opts, most = Math.max(1, ...opts.map((o) => o[1])), front = lead(opts);
+  const board = useRef(null), mark = useRef(null), was = useRef({});
+  const drawing = hop != null;
+  const on = over ? v.win - 1 : !drawing && front.first.length === 1 ? front.first[0] : -1;
+  const level = (i) => !over && front.tied && front.first.includes(i);
+  useLayoutEffect(() => {
+    const place = () => {
+      const m = mark.current, row = board.current.querySelectorAll("li")[on];
+      if (row) {
+        if (!m.classList.contains("on")) m.style.transition = "none";      // it comes up on its row, and slides from there on
+        m.style.transform = `translateY(${row.offsetTop}px)`;
+        m.style.height = row.offsetHeight + "px";
+        void m.offsetWidth;
+        m.style.transition = "";
+      }
+      m.classList.toggle("on", !!row);
+    };
+    place();
+    const ro = window.ResizeObserver ? new ResizeObserver(place) : null;
+    if (ro) ro.observe(board.current);
+    return () => { if (ro) ro.disconnect(); };
+  }, [on, opts.length]);
+  useLayoutEffect(() => {
+    if (was.current.id !== v.id) was.current = { id: v.id };
+    const now = follow(was.current, front);
+    was.current = { id: v.id, sole: now.sole };
+    const row = board.current.querySelectorAll("li")[now.took];
+    if (!row || over || !row.animate || still()) return;
+    row.animate([{ backgroundColor: getComputedStyle(row).getPropertyValue("--accent-line").trim() }, { backgroundColor: "transparent" }],
+      { duration: 900, easing: EASE_OUT });
+  });
+  return html`<div class="tw-board" ref=${board}><div class="tw-mark" ref=${mark} aria-hidden="true"></div>
+    <ol class="tw-opts">${opts.map((o, i) => html`<li key=${i} class=${cx(over && on === i && "win", level(i) && "level", hop === i && "hop")}>
+      <span class="tw-no">${i + 1}</span><span class="tw-name">${o[0]}</span>
+      <span class="tw-bar"><i style=${`width:${Math.round(100 * o[1] / most)}%`}></i></span><span class="tw-n">${o[1]}</span>
+      <span class="tw-say">${level(i) ? "Tied" : on === i ? (over ? "Winner" : "In the lead") : ""}</span></li>`)}</ol></div>`;
+}
+
+// The winner has the page for a moment. The streamer may be in the middle of something, so it takes no focus, and clicks go
+// through it to the page.
+function Moment({ m, out, onClose }) {
+  const el = useRef(null), n = m.votes;
+  useLayoutEffect(() => {
+    const page = el.current.closest(".page");
+    const place = () => {
+      const b = page.getBoundingClientRect(), z = pageZoom();
+      Object.assign(el.current.style, { left: b.left / z + "px", top: b.top / z + "px", width: b.width / z + "px", height: b.height / z + "px" });
+    };
+    place();
+    const ro = window.ResizeObserver ? new ResizeObserver(place) : null;
+    if (ro) ro.observe(page);
+    const key = (e) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(OVERLAYS + ", .menu")) onClose();
+    };
+    window.addEventListener("keydown", key);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("keydown", key); };
+  }, []);
+  return html`<div class=${cx("tw-moment", out && "out")} ref=${el}><div class="tw-moment-in">
+    <div class="tw-moment-top">Chat picked</div>
+    <${DmdReveal} text=${m.name} cls="tw-dmd" pitches=${BIG} />
+    <b class=${missing(m.name).length ? "tw-moment-name" : "tw-unseen"}>${m.name}</b>
+    <div class="tw-moment-n">${n === 1 ? "1 vote" : `${n} votes`}</div>
+    ${m.tied.length ? html`<p>${n === 1 ? `Tied with ${both(m.tied)} at 1 vote each.` : `Tied with ${both(m.tied)} at ${n} votes each.`}</p>
+      <p>PAD drew the winner at random.</p>` : null}
+    <${Button} onClick=${onClose}>Close<//></div></div>`;
+}
+
+const BIG = [9, 8, 7, 6, 5, 4, 3, 2];     // the dot sizes of the winner's name
+const both = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+
+// The end of a vote on this page: {hop, m, out}. hop: the row the draw's light is on (null: no draw), m: the winner's moment.
+function useEnding(v) {
+  const seen = useRef({ open: 0, shown: 0 }), timers = useRef([]);
+  const [end, setEnd] = useState({ hop: null, m: null, out: false });
+  const later = (ms, fn) => timers.current.push(setTimeout(fn, ms));
+  const stop = () => { timers.current.forEach(clearTimeout); timers.current = []; };
+  const close = () => {
+    stop();
+    setEnd((e) => ({ ...e, out: true }));
+    later(dur("--dur-slow"), () => setEnd({ hop: null, m: null, out: false }));
+  };
+  useLayoutEffect(() => {
+    if (v.state === "open" && seen.current.open !== v.id) { stop(); setEnd({ hop: null, m: null, out: false }); }
+    if (!momentDue(seen.current, v.id, v.state)) return;
+    const tied = v.tied || [], [name, votes] = v.opts[v.win - 1];
+    const m = { name, votes, tied: tied.filter((i) => i !== v.win).map((i) => v.opts[i - 1][0]) };
+    const show = () => { setEnd({ hop: null, m, out: false }); later(m.tied.length ? MOMENT_TIE : MOMENT, close); };
+    const steps = still() ? [] : drawSteps(tied, v.win);
+    if (!steps.length) { show(); return; }
+    let at = 0;
+    for (const s of steps) {
+      if (at) later(at, () => setEnd({ hop: s.at - 1, m: null, out: false }));
+      else setEnd({ hop: s.at - 1, m: null, out: false });
+      at += s.ms;
+    }
+    later(at + 250, show);
+  }, [v.id, v.state]);
+  useEffect(() => stop, []);
+  return [end, close];
+}
+
 function VoteNow({ t }) {
   const v = t.vote || {}, opts = v.opts || [];
-  const most = Math.max(1, ...opts.map((o) => o[1]));
   const on = t.on && t.state === "on";
+  const [end, close] = useEnding(v);
+  const drawing = v.state === "won" && end.hop != null;
+  const results = (v.results || []).slice(drawing ? 1 : 0);      // the list doesn't give the draw away
   return html`<${Card} cls="net-opt goto-net-twitch-vote" title="The vote">
     ${v.state === "open" || v.state === "won" ? html`
-      <div class="tw-head"><b>${v.state === "open" ? "Chat is voting" : `Chat picked ${opts[v.win - 1][0]}`}</b>
-        ${v.state === "open" ? html`<span class="tw-left">${v.left} s</span>` : null}</div>
-      <ol class="tw-opts">${opts.map((o, i) => html`<li key=${i} class=${v.win === i + 1 ? "win" : ""}>
-        <span class="tw-no">${i + 1}</span><span class="tw-name">${o[0]}</span>
-        <span class="tw-bar"><i style=${`width:${Math.round(100 * o[1] / most)}%`}></i></span><span class="tw-n">${o[1]}</span></li>`)}</ol>`
+      <div class="tw-head">${v.state === "open" ? html`<${TimeLeft} key=${v.id} v=${v} />`
+        : html`<b>${drawing ? "It's a tie. PAD draws the winner." : `Chat picked ${opts[v.win - 1][0]}`}</b>`}</div>
+      <${Choices} v=${v} hop=${drawing ? end.hop : null} over=${v.state === "won" && !drawing} />`
       : html`<p class="net-does">${!t.on ? "Turn on the votes above first."
         : v.state === "none" ? "Nobody voted, so nothing happens."
         : !v.playing ? "Votes start by themselves once a game is played on the machine."
@@ -52,9 +181,11 @@ function VoteNow({ t }) {
     <div class="row"><${Button} kind="primary" disabled=${!on || v.state === "open" || v.state === "won"} onClick=${() => go("vote_now")}
       title="Opens a vote now, without waiting for the next one.">Start a vote now<//>
       <${Said} text=${t.note} kind="err" /></div>
-    ${(v.results || []).length ? html`<div class="lbl">Last votes</div>
-      <ul class="tw-last">${v.results.map((r, i) => html`<li key=${i}><span class="tw-name">${r.name || "No votes"}</span>
-        <span class="muted small">${r.name ? `${r.votes} ${r.votes === 1 ? "vote" : "votes"} · ` : ""}${result(r)}</span></li>`)}</ul>` : null}
+    ${results.length ? html`<div class="lbl">Last votes</div>
+      <ul class="tw-last">${results.map((r, i) => html`<li key=${i}><span class="tw-name">${r.name || "No votes"}</span>
+        <span class="muted small">${r.name ? `${r.votes} ${r.votes === 1 ? "vote" : "votes"} · ` : ""}${result(r)}</span>
+        ${(r.tied || []).length ? html`<span class="muted small">Drawn from a tie</span>` : null}</li>`)}</ul>` : null}
+    <div class="tw-moment-at" role="status">${end.m ? html`<${Moment} m=${end.m} out=${end.out} onClose=${close} />` : null}</div>
   <//>`;
 }
 

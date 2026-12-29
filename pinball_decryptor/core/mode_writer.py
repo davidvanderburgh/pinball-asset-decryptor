@@ -8,7 +8,7 @@ The model only proposes. :mod:`.mode_words` reads the sentence by itself and hol
 only made when every word and number of the sentence is in it and nothing else is. When it is not, the model gets one
 more go with the complaints, and after that the person is told what is missing.
 
-Nothing here knows a maker. A maker with a Blocks page hands in its card's shot names and what its modes can do, and
+Nothing here knows a maker. A maker hands in its card's shot names and what its modes can do, and
 turns the plan (:mod:`.mode_words` has its shape) into its own program."""
 from __future__ import annotations
 
@@ -27,6 +27,9 @@ FILES = ("config", "vocabulary", "tokenizer", "model")
 LEAST = 7.5e9
 #: The model is let go when nobody asked for a mode for this long, seconds.
 IDLE = 300
+#: The makers whose modes live in the title's own folder (plugins/mode_from_words.Card writes them).
+MODE_CAPS = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes",
+             "pedretti_modes")
 LONGEST = 260                   # tokens; the longest sensible answer is about half
 SENTENCE_MAX = 400
 #: What a mode can be asked to do beyond scoring, adding time and ending.
@@ -46,9 +49,12 @@ class Cancelled(Exception):
 
 def offered(mfr):
     """Whether *mfr*'s modes can be written from a sentence."""
-    # parity: each maker's Blocks program is its own, and only Stern has a builder for the plan so far. Spike 1's modes
-    # are forms, and older Sterns have no modes
-    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
+    # parity: dispatch, Stern's Spike 2 and 3 modes live in the card project. A game with no modes of its own has nothing
+    # to write (the ROM machines, older Sterns)
+    if getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3"):
+        return True
+    caps = getattr(mfr, "capabilities", None)
+    return any(getattr(caps, c, False) is True for c in MODE_CAPS)
 
 
 def _engine():
@@ -287,6 +293,9 @@ def _read_when(text, shots, bad):
         m = re.fullmatch(r"(.+?)\s*#\s*(\d+)", t)
         if m:
             t, when["nth"] = m[1], int(m[2])
+        m = re.fullmatch(r"(?i)(?:the )?([a-z]+)(?: hit (?:on|of))?(?: the)? (.+)", t)
+        if m and m[1].lower() in W._NTH and not shots.find(t):  # "ON third Left ramp"
+            t, when["nth"] = m[2], W._NTH[m[1].lower()]
         when.update(on="shots", shots=_shot_list(t, shots, bad))
     if "shots" in when:
         when["shots"] = when["shots"] if when["on"] == "order" else list(dict.fromkeys(when["shots"]))

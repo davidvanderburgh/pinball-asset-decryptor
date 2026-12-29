@@ -81,7 +81,8 @@ def test_pick_installer_asset_linux_gets_the_appimage():
     assert got == {
         "name": "Pinball_Asset_Decryptor_v9.0.0_Linux_x86_64.AppImage",
         "url": "https://example.com/linux",
-        "size": 1, "sha256": None, "kind": "appimage"}
+        "size": 1, "sha256": None, "kind": "appimage",
+        "delta": None}
 
 
 def test_pick_installer_asset_linux_wont_hand_over_a_foreign_arch():
@@ -102,7 +103,8 @@ def test_pick_installer_asset_macos_gets_its_own_arch_dmg():
                                         machine="arm64")
     assert arm == {"name": "Pinball_Asset_Decryptor_v9.0.0_macOS_AppleSilicon.dmg",
                    "url": "https://example.com/mac_arm.dmg",
-                   "size": 1, "sha256": None, "kind": "macos-dmg"}
+                   "size": 1, "sha256": None, "kind": "macos-dmg",
+        "delta": None}
     intel = updater._pick_installer_asset(ASSETS, platform="darwin",
                                           machine="x86_64")
     assert intel["url"] == "https://example.com/mac_intel.dmg"

@@ -7,7 +7,12 @@
 .aud-folder a:hover { text-decoration: underline; }
 .aud-profiles { gap: 8px; align-items: center; min-width: 0; }
 
-.aud-card { flex: 1 1 auto; min-height: 440px; }
+.aud-card { flex: 1 1 auto; min-height: 500px; }   /* the list over the players, never under them */
+.aud-card:has(.pick-bar) { min-height: 545px; }   /* the bar above the list takes its own room, not the list's */
+@media (max-width: 1360px) {   /* the players' buttons take two rows */
+  .aud-card { min-height: 536px; }
+  .aud-card:has(.pick-bar) { min-height: 581px; }
+}
 .aud-card > .bd.aud-body { flex: 1 1 auto; min-height: 0; gap: 0; }
 .aud-tools { gap: 8px 12px; }
 .aud-tools .search { flex: 0 1 240px; }
@@ -16,7 +21,7 @@
 .aud-seg .seg button { padding: 5px 10px; font-size: 13px; }
 
 /* the slot table */
-.aud-tblwrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.aud-tblwrap { flex: 1 1 auto; min-height: 160px; display: flex; flex-direction: column; }
 .aud-tblwrap:focus-within .tbl .tr.sel { background: var(--sel); }
 .aud-tbl { flex: 1 1 auto; min-height: 160px; font-size: 13px; }
 .aud-tbl .tr { gap: 10px; padding: 0 12px 0 8px; }
@@ -106,8 +111,12 @@
 /* was @media (max-width: 1020px) */
 html.bp-1020 .aud-panes { flex-direction: column; gap: 14px; }
 html.bp-1020 .aud-vsep { display: none; }
-html.bp-1280 .aud-card { min-height: 540px; }   /* the filters take two rows: room for the list above the players */
-html.bp-1020 .aud-card { min-height: 584px; }
+html.bp-1280 .aud-card { min-height: 640px; }   /* the filters take two rows: room for the list above the players */
+html.bp-1020 .aud-card { min-height: 700px; }   /* the players stack */
+html.bp-900 .aud-card { min-height: 740px; }
+html.bp-1280 .aud-card:has(.pick-bar) { min-height: 685px; }
+html.bp-1020 .aud-card:has(.pick-bar) { min-height: 745px; }
+html.bp-900 .aud-card:has(.pick-bar) { min-height: 785px; }
 /* was @media (max-width: 760px) */
 html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 /* PAD-685: the Jukebox window's song list */

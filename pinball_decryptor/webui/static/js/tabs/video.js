@@ -12,6 +12,8 @@ import { rowMin } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { follow } from "../core/follow.js";
+import { UndoButtons } from "../core/undobuttons.js";
+import { useBoxMark } from "../core/undomark.js";
 import { letGo } from "../core/letgo.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
@@ -1142,7 +1144,6 @@ export default function VideoTab() {
   const rep = pv.rep || {};
   const q = s.quality || {};
   const best = s.best || {};
-  const undo = s.undo || {};
   useEffect(() => { call("video.gpu_check"); }, []);
   const [sel, setSel] = useState(() => new Set());
   const anchor = useRef(null);
@@ -1201,28 +1202,8 @@ export default function VideoTab() {
     if (first) loadRow(first);
   }, [s.select && s.select.seq]);
   useEffect(() => () => { clearTimeout(selectJob.current); pauseAll(); stopSound(); }, []);
-  // PAD-453: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z anywhere on the tab undo or redo a change to the
-  // picks.  A text box keeps its own undo, the Colors bar its profile's, and a dialog or
-  // another tab is left alone.
-  const shellRef = useRef(null);
-  useEffect(() => {
-    const onKey = (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const k = (e.key || "").toLowerCase();
-      const redo = k === "y" || (k === "z" && e.shiftKey);
-      if (k !== "z" && !redo) return;
-      const el = e.target;
-      if (el && (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT"
-          || (el.tagName === "INPUT" && !/^(range|checkbox|radio|button)$/.test(el.type)))) return;
-      if (el && el.closest && el.closest(".cpd")) return;
-      const box = shellRef.current;
-      if (!box || !box.getClientRects().length || document.querySelector(".scrim")) return;
-      e.preventDefault();
-      call("video.undo", redo);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // PAD-2618: a box over the list that an undo moved (the rows are the Table's)
+  useBoxMark(s.undo_mark, ".vid-page .vid-box-");
 
   const onSelect = (r, i, e) => {
     if (!r) return;
@@ -1578,7 +1559,7 @@ export default function VideoTab() {
   // ▶ on an empty pane: load the highlighted row and play that pane
   const emptyPlay = (side) => { if (currentRel) call("video.activate_pane", currentRel, side); };
 
-  const withBar = (page) => html`<div class="cpd-shell" ref=${shellRef}>${page}${colorNs.has_project ? html`<${ColorBar} host="video" startMode="assets"
+  const withBar = (page) => html`<div class="cpd-shell">${page}${colorNs.has_project ? html`<${ColorBar} host="video" startMode="assets"
     open=${colors} setOpen=${setColors} file=${colorFile} picked=${picked} />` : null}</div>`;
   if (cmpOpen) {
     return withBar(html`<${CompareView} cmp=${cmp} byRel=${byRel} cs=${colorNs} look=${look}
@@ -1594,10 +1575,7 @@ export default function VideoTab() {
       <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("video.colour_save_cancel")}>Cancel save<//>` : null}
-      <${Button} kind="ghost" icon="undo" cls="vid-undo" disabled=${!undo.undo || running} onClick=${() => call("video.undo")}
-        title=${{ head: "Undo", lines: [["Ctrl+Z", undo.undo ? "Undo " + undo.undo : T.undoNone]] }}>Undo<//>
-      <${Button} kind="ghost" icon="redo" cls="vid-redo" disabled=${!undo.redo || running} onClick=${() => call("video.undo", true)}
-        title=${{ head: "Redo", lines: [["Ctrl+Y", undo.redo ? "Redo " + undo.redo : T.redoNone], ["Ctrl+Shift+Z", "Redo as well"]] }}>Redo<//>
+      <${UndoButtons} ns="video" s=${s} disabled=${running} none=${T.undoNone} noneRedo=${T.redoNone} cls="vid" />
       <${Button} icon=${s.scanning ? "x" : "refresh"} onClick=${() => call(s.scanning ? "video.cancel_scan" : "video.scan")}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} icon="compare" cls="vid-cmp-open" onClick=${() => openCompare(compareRels())} disabled=${!currentRel}
         title=${T.compare}>Compare<//>
@@ -1657,18 +1635,18 @@ export default function VideoTab() {
         <span class="sp"></span>
         <span class="vid-opts">
           <${Check} cls="small" ns="video" k="play_through" checked=${s.play_through} label="Play sequentially" title=${T.seq} />
-          <${Check} checked=${s.no_conversion} label=${T.noconv} title=${T.noconvTip} cls="small"
+          <${Check} checked=${s.no_conversion} label=${T.noconv} title=${T.noconvTip} cls="small vid-box-no_conversion"
             onChange=${(v) => call("video.set_no_conversion", v)} />
-          ${s.own_offer ? html`<${Check} checked=${s.own_sound} label="Use my clips' own sound" title=${T.ownSound} cls="small vid-ownsound" disabled=${running}
+          ${s.own_offer ? html`<${Check} checked=${s.own_sound} label="Use my clips' own sound" title=${T.ownSound} cls="small vid-ownsound vid-box-own_sound" disabled=${running}
             onChange=${(v) => call("video.set_own_sound", v)} />` : null}
           ${s.keep_all ? html`<${Check} checked=${s.keep_all.on} label="Keep original size" cls="small vid-keepall" disabled=${!!s.keep_all.why || running}
             title=${s.keep_all.why ? { head: T.keepAll, lines: [{ text: s.keep_all.why, tone: "warn" }] } : T.keepAll}
             onChange=${async (v) => {                  // No to the warning: the tick goes back
               if (await call("video.set_keep_all", v) !== true) { const el = document.querySelector(".vid-keepall input"); if (el) el.checked = !v; }
             }} />` : null}
-          <${Check} checked=${s.trim} label=${T.trim} title=${s.trim_tip} cls="small" disabled=${!s.trim_enabled}
+          <${Check} checked=${s.trim} label=${T.trim} title=${s.trim_tip} cls="small vid-box-trim" disabled=${!s.trim_enabled}
             onChange=${(v) => call("video.set_trim", v)} />
-          ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
+          ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small vid-box-best_quality"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
           ${s.full_frame ? html`<${Check} checked=${s.full_frame.on} label="Full frame for all clips" title=${T.fullFrame} cls="small" disabled=${running}
             onChange=${(v) => call("video.set_full_frame", v)} />` : null}
@@ -1678,7 +1656,7 @@ export default function VideoTab() {
       </div>
       <${SetStrip} what="clips" />
       <div class="vid-tblwrap" ref=${scrubRef}>
-        <${Table} cls="vid-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
+        <${Table} cls="vid-tbl" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable keepOthers widths=${tuned} onResize=${onResize} style=${`--vid-minw:${rowMin(columns, tuned)}px`}

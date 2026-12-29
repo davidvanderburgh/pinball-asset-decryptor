@@ -24,6 +24,7 @@ Store namespace ``audio`` (what ``static/js/tabs/audio.js`` renders):
   ...and the capability gates (col, level_cap, dups_cap, adv_cap, trim_visible)
 """
 
+import copy
 import csv
 import os
 import re
@@ -253,9 +254,11 @@ from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
 from ..list_pick import ListPickMixin
+from ..picture_index import ContentSearchMixin, SoundIndex
 from ..voice_studio import VoiceStudioMixin
 from ..translate import TranslateCalloutsMixin
 from ..voices import VoicesMixin
+from ..undo_steps import NONE, SavedSteps, names_of, pick_words, put_entries
 
 #: The tail the count line wears while the change diff runs.
 _CHANGE_SCAN_NOTE = "  ·  still checking…"
@@ -468,8 +471,13 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
-               TabService):
+class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
+               SavedSteps, TabService):
+    _u_label = "Replace Audio"        # PAD-2618: Undo / Redo (undo_steps.py)
+    #: a sound's loudness and EQ, a set for each audio profile: the part of a step -> its key in audio_profiles.snapshot
+    _U_PROFILE = {"level": "levels", "eq": "eq", "mode_levels": "mode_levels", "turn_levels": "turn_levels",
+                  "mode_turn_levels": "mode_turn_levels", "mode_eqs": "mode_eqs"}
+    _u_sliders = tuple(_U_PROFILE)
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -493,6 +501,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     def __init__(self, window):
         super().__init__(window)
+        self._ci_init()                 # PAD-2653: Search by content
         # Tk variables (same names and defaults as MainWindow's)
         self.audio_trim_var = self.var("trim", "bool", False)
         # PAD-1741: where every replacement plays at its own length (Stern
@@ -518,7 +527,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             "write", lambda *a: self._remember_pref(
                 "audio_play_subst", bool(self.audio_play_subst_var.get())))
         self.audio_search_var.trace_add("write",
-                                        lambda *a: self._refresh_list())
+                                        lambda *a: self._on_search())
         self.audio_change_filter_var.trace_add(
             "write", lambda *a: self._refresh_list())
         self.audio_hide_unused_var.trace_add(
@@ -646,6 +655,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                  prefix="", sort={"key": "#0", "desc": False},
                  panes=dict(self._panes), dup_scanning=False,
                  widths=self._saved_widths(), pex=False, modes_share=False, mixer=False, mixer_busy=False, attract=None, mem=None)
+        self._u_dir = ""            # PAD-2618: the project folder the undo steps are of
+        self._bal_undo = self._bal_step = None      # what the last Auto balance changed, and its Undo step
+        self._u_init()
 
     # ------------------------------------------------------------------
     # small helpers
@@ -670,6 +682,141 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     def _running(self):
         return bool(getattr(self.window, "_running", False))
+
+    # ------------------------------------------------------------------
+    # Undo / Redo (PAD-2618, undo_steps.py): the replacements, the files for the music modes and the files in turn,
+    # each sound's own settings and the length boxes.  The attract sounds, the shots' and the jukebox's have windows of
+    # their own and are no steps.
+    # ------------------------------------------------------------------
+    #: the parts kept by sound: (part, attribute)
+    _U_DICTS = (("assign", "_assign"), ("missing", "_missing"), ("loop", "_loop"), ("keep", "_keep"), ("modes", "_modes"),
+                ("turns", "_turns"), ("mode_turns", "_mode_turns"), ("mode_random", "_mode_random"), ("random", "_random"))
+    _U_LISTS = (("whole", "_keep_whole"), ("cut", "_cut_rels"))
+    _U_BOXES = {"trim": ("audio_trim_var", "Trim / pad"), "cut": ("audio_cut_var", "Cut to the original's length")}
+
+    def _u_forget(self):
+        """The picks are gone or read anew: no step reaches back over that."""
+        self._u_dir = ""
+        self._u_reset()
+
+    def _u_rescan(self):
+        self._u_forget()
+        self._scan_async()
+
+    def _u_blocked(self):
+        return self._running() or self._scanning or not (
+            self._scan_dir and self._norm(self._scan_dir) == self._norm(self._assets()))
+
+    def _u_sets(self):
+        """``{profile: {"levels", "eq", ...}}``, the shown profile's own dicts and the waiting ones'."""
+        pr = self._profiles or {"shown": 1, "sets": {}}
+        live = {key: getattr(self, "_level" if key == "levels" else "_" + key) for key in self._U_PROFILE.values()}
+        return {**pr["sets"], pr["shown"]: live}
+
+    def _u_picks(self):
+        out = {part: dict.fromkeys(have, True) if isinstance(have, set) else copy.deepcopy(have)
+               for part, have in ((part, getattr(self, attr)) for part, attr in self._U_DICTS)}
+        for part, attr in self._U_LISTS:
+            out[part] = dict.fromkeys(getattr(self, attr), True)
+        sets = self._u_sets()
+        for part, key in self._U_PROFILE.items():
+            out[part] = {(p, rel): copy.deepcopy(v) for p, held in sets.items() for rel, v in held[key].items() if v}
+        out["box"] = {box: bool(getattr(self, var).get()) for box, (var, _word) in self._U_BOXES.items()}
+        return out
+
+    def _u_saw(self):
+        self._u_profiles = len((self._profiles or {}).get("names") or ()) or 1
+        super()._u_saw()
+
+    def _u_saved(self):
+        now, was = len((self._profiles or {}).get("names") or ()) or 1, self._u_profiles
+        if now < was:
+            self._u_reset()                 # a profile was deleted, its settings with it, and those after it moved up
+        elif now > was:
+            self._u_saw()
+        else:
+            super()._u_saved()
+
+    def _u_applied(self, rels):
+        return self._applied_rels(rels)
+
+    @staticmethod
+    def _u_rels(moved):
+        """The sounds *moved* (a step's slots) is about."""
+        return list(dict.fromkeys(k[1] if isinstance(k, tuple) else k for part, m in moved.items() if part != "box" for k in m))
+
+    def _u_name(self, moved):
+        said = pick_words(moved)
+        if said:
+            return said
+        if moved.get("box"):
+            return self._U_BOXES[next(iter(moved["box"]))][1]
+        for parts, what in ((("missing",), "the replacement"), (("modes", "mode_turns", "mode_random"), "the music mode files"),
+                            (("turns", "random"), "the files in turn"), (("eq", "mode_eqs"), "the EQ"),
+                            (("level", "mode_levels", "turn_levels", "mode_turn_levels"), "the loudness"),
+                            (("loop",), "Loop"), (("keep", "whole", "cut"), "the length setting")):
+            if any(moved.get(part) for part in parts):
+                return names_of(self._u_rels(moved), what + " of %s", what + " of %d sounds")
+        return "the last change"
+
+    def _u_put(self, step, side):
+        slots = step["slots"]
+        here = self._by_rel.__contains__
+        for part, attr in self._U_DICTS:
+            put_entries(getattr(self, attr), slots.get(part) or {}, side, here)
+        for part, attr in self._U_LISTS:
+            have = dict.fromkeys(getattr(self, attr), True)
+            put_entries(have, slots.get(part) or {}, side, here)
+            setattr(self, attr, list(have))
+        sets, touched = self._u_sets(), set()
+        for part, key in self._U_PROFILE.items():
+            for (p, rel), pair in (slots.get(part) or {}).items():
+                if p in sets:
+                    touched.add(p)
+                    put_entries(sets[p][key], {rel: pair}, side, here)
+        shown = (self._profiles or {"shown": 1})["shown"]
+        if touched and shown not in touched:
+            self._profile_show(min(touched))            # what changed is another profile's: show that one
+            self.set(profiles=self._profiles_state())
+        for box, pair in (slots.get("box") or {}).items():
+            getattr(self, self._U_BOXES[box][0]).set(pair[side])
+        bare = self._u_bare(step, side)
+        back = self._put_back_originals(self._applied_rels(bare)) if bare else []
+        self._save_staged_changes()
+        self._refresh_list()
+        rels = self._u_rels(slots)
+        cur = self._current_rel
+        if cur is not None and (cur in rels or slots.get("box")):
+            if self._rep_mode and not self._key_file(cur, self._eq_key(self._rep_mode[1])):
+                self._rep_mode = None                   # the mode's file it was playing went with the step
+            self._load_rep_pane(cur)
+        self._level_sync()
+        self._update_clear_all()
+        self._memory_soon()
+        return back
+
+    def _u_keys(self, step):
+        rels = sorted(rel for rel in self._u_rels(step["slots"]) if rel in self._by_rel)
+        if rels and not set(rels).intersection(self._visible_rels or ()):
+            self._show_all()
+        if rels and self.audio_group_dups_var.get():
+            moved = set(rels)
+            self._open_groups |= {_GROUP + str(i) for i, g in enumerate(self._dup_groups or ()) if moved.intersection(g[2])}
+            self._refresh_list()
+        return rels + ["box:" + box for box in step["slots"].get("box") or ()]
+
+    def _u_rename(self, renames, folder):
+        """The steps follow sounds that got new names, as everything else held about them does."""
+        from ...core import slot_rename
+        named = lambda k: (k[0], renames.get(k[1], k[1])) if isinstance(k, tuple) else renames.get(k, k)    # noqa: E731
+        paths = lambda v: v if v is NONE else slot_rename.move_paths(v, folder, renames)                    # noqa: E731
+        for step in self._u_undo + self._u_redo:
+            step["slots"] = {part: moved if part == "box" else {named(k): tuple(map(paths, pair)) for k, pair in moved.items()}
+                             for part, moved in step["slots"].items()}
+            step["built"] = {named(k) for k in step.get("built", ())}
+        if self._u_last:
+            self._u_last = {part: held if part == "box" else {named(k): paths(v) for k, v in held.items()}
+                            for part, held in self._u_last.items()}
 
     def _post(self, fn, *args):
         self.ctx.loop.post(fn, *args)
@@ -736,6 +883,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._tr_offer(mfr)
         self._vg_forget()
         self.cut_close()
+        self._ci.forget()
+        self._like = None
         self._watch_assets()
         # the Tk apply_manufacturer's clean slate
         self._slots = []
@@ -750,6 +899,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._uses = None
         self.set(mixer=False)
         self._rep_mode = None
+        self._u_forget()
         self._scan_dir = ""
         self._dup_groups = None
         self._dup_scan_dir = ""
@@ -812,8 +962,94 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def on_running(self, running, mode):
         self.set(running=bool(running))
         self._update_clear_all()
+        self._ci.set_running(running)
+
+    # PAD-2653: Search by content (picture_index.py), and "Find sounds like
+    # this one"
+    _CI = SoundIndex
+    _LIKE_MOST = 50                     # the sounds "like" one, itself included
+    _like = None                        # the sound the list is "like"
+
+    def _ci_project(self):
+        return self._scan_dir if self._slots else ""
+
+    def _ci_files(self):
+        # the sound the game came with, also once a Write has replaced it
+        from ...core import staged_originals
+        return [(s.rel_path, staged_originals.snapshot_path(
+                    self._scan_dir, s.rel_path) or s.abs_path, "audio")
+                for s in self._slots]
+
+    def _ci_relist(self):
+        if self._like or (self.audio_search_var.get() or "").strip():
+            self._refresh_list()
+
+    def _ci_query(self):
+        """What the list is searched by, for :meth:`_ci_click`."""
+        return "like\n" + self._like if self._like \
+            else (self.audio_search_var.get() or "").strip().lower()
+
+    def _on_search(self):
+        if (self.audio_search_var.get() or "").strip():
+            self._like = None           # typed words take the list over
+        self._refresh_list()
+
+    def _like_start(self, rel):
+        """List the sounds nearest to *rel*, turning the tick on if need be."""
+        if rel not in self._by_rel or not self.get("content")["offered"] \
+                or self.get("content")["why"]:
+            return False
+        self._like = None
+        self.audio_search_var.set("")
+        self._like = rel
+        self._sort = ("#0", False)
+        self._ci_sorted = None
+        if not self._ci.on or self._ci.stopped:
+            self._ci.turn(True, self)
+        self._refresh_list()
+        return True
+
+    @rpc
+    def clear_like(self):
+        """Every sound again."""
+        self._like = None
+        self._refresh_list()
+        return True
+
+    def _like_order(self, slots):
+        """The nearest of *slots* to the picked sound, and their sort key."""
+        near = self._ci.like(self._like, self._ci_project())
+        slots = sorted((s for s in slots if s.rel_path in near),
+                       key=lambda s: -near[s.rel_path])[:self._LIKE_MOST]
+        self._ci_ranked = self._sort == ("#0", False) \
+            and self._ci_sorted != self._ci_query()
+        return slots, (lambda s: (-near[s.rel_path], s.rel_path.lower())) \
+            if self._ci_ranked else None
+
+    def _like_hint(self):
+        """Why a "Sounds like" list is empty."""
+        ci = self._ci
+        if ci.heard(self._like, self._ci_project()):
+            return ("No sound like this one matches the Show / Type filters."
+                    if ci.like(self._like, self._ci_project()) else
+                    "PAD hears nothing in this sound, so there is nothing to "
+                    "compare.")
+        if ci.running:
+            return "The list fills once Extract or Write has finished."
+        if ci.error:
+            return ci.error
+        if not ci.on:
+            return "Tick Search by content to list the sounds like this one."
+        if ci.stopped:
+            return ("PAD has not listened to this sound yet. Press Continue "
+                    "to go on.")
+        if ci.job:
+            return ("PAD is listening to the sounds. The list fills once it "
+                    "gets to this one.")
+        return "This sound could not be read."
 
     def on_close(self):
+        self._ci.close()
         self._split_quit()
         self.stop_all_preview_playback()
         self.voice_close()
@@ -892,6 +1128,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         from ...core import staged_changes
         self._assign = {}
         self._missing = {}
+        self._u_forget()
         kept = {}
         try:
             from ...plugins.stern import stock_modes
@@ -916,9 +1153,11 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             self._keep_whole = []
             self._cut_rels = []
             self._modes = {}
+        self._u_forget()
 
     def forget_project(self):
         """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._u_forget()
         self._dup_groups, self._dup_scan_dir = None, ""
 
     def refresh_after_revert(self):
@@ -1308,10 +1547,18 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._keep_whole = [r for r in keep_whole if r in self._by_rel]
         cut_rels = self._cut_rels if saved_cut_rels is None else saved_cut_rels
         self._cut_rels = [r for r in cut_rels if r in self._by_rel]
+        if self._like not in self._by_rel or scan_dir != self._scan_dir_prev \
+                and scan_dir != self._scan_dir:
+            self._like = None
         self._scan_dir = scan_dir
         self._apply_trim_lock(self.mfr, scan_dir,
                               persisted_trim=persisted_trim)
         self.audio_cut_var.set(persisted_cut)
+        if self._norm(scan_dir) == self._u_dir:
+            self._u_saw()
+        else:
+            self._u_dir = self._norm(scan_dir)
+            self._u_reset()
         self.set(cut_visible=self._audio_grow_active())
         self._changed = set()
         self._foreign = set()
@@ -1327,6 +1574,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if self.audio_group_dups_var.get():
             self._ensure_dup_groups(quiet=True)
         self._refresh_list()
+        self._ci.kick(self)
         rel, self._reveal_rel = self._reveal_rel, None
         if rel not in self._by_rel or not self._reveal_now(rel):
             if not (quiet and self._sel and self._sel[0] in self._row_index):
@@ -1427,6 +1675,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 return
         if self._settle_in(folder, lost, yes if lost["sounds"] else None, asked) and yes:
             self._scan_dir = ""                 # read the project again
+            self._u_forget()
             self._scan_async()
 
     def _lost_modes_from_folder(self, log):
@@ -1445,6 +1694,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 % (len(lost["sounds"]) if lost else 0, left))
         if put and self._scan_dir == folder:
             self._scan_dir = ""                 # read the project again
+            self._u_forget()
             self._scan_async()
 
     def _settle_in(self, folder, lost, put_back, asked=False):
@@ -1509,6 +1759,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                      "_shots", "_juke"):
             setattr(self, name, slot_rename.move_paths(getattr(self, name), self._scan_dir,
                                                        renames))
+        self._u_rename(renames, self._scan_dir)
 
     def _common_prefix(self):
         """The folder most slots share ("audio/" on a Stern extract), so the
@@ -1540,16 +1791,21 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def _pick_landed(self):
         self._select_first_row()
 
+    def _show_all(self):
+        """Every sound in the list: the search and the filters cleared."""
+        self._vg_pick = None
+        self._like = None
+        self.audio_search_var.set("")
+        self.audio_type_var.set("All types")
+        self.audio_change_filter_var.set("All")
+        self.audio_hide_unused_var.set(False)
+        self._refresh_list()
+
     def _reveal_now(self, rel):
         self._pick_reveal(rel)
         if rel not in (self._visible_rels or ()) or self.audio_group_dups_var.get():
-            self._vg_pick = None
-            self.audio_search_var.set("")
-            self.audio_type_var.set("All types")
-            self.audio_change_filter_var.set("All")
-            self.audio_hide_unused_var.set(False)
             self.audio_group_dups_var.set(False)
-            self._refresh_list()
+            self._show_all()
         if rel not in (self._visible_rels or ()):
             return False
         self._sel = [rel]
@@ -1922,6 +2178,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if names:
             data["replacement_names"] = names
         staged_changes.save(assets_dir, data)
+        self._u_saved()                     # PAD-2618
         history_log.record(assets_dir, [h for h in hist if h])
         cb = self.window.cb.get("on_folder_state_written")
         if cb is not None:
@@ -2115,9 +2372,6 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         def _passes(s):
             if not self._pick_ok(s.rel_path):
                 return False
-            if query and query not in s.rel_path.lower() and query not in (
-                    comments.get(s.rel_path) or "").lower():
-                return False
             if change_ok is not None and not change_ok(s.rel_path):
                 return False
             if not self._vg_ok(s.rel_path):
@@ -2128,7 +2382,17 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 return True
             return _cat_key(s) == type_key
 
+        def _named(s):
+            return query in s.rel_path.lower() or query in (
+                comments.get(s.rel_path) or "").lower()
+
         slots = [s for s in self._slots if _passes(s)]
+        hits = {}
+        if self._like:
+            slots, rank = self._like_order(slots)
+        else:
+            slots, hits, rank = self._ci_order(query, slots, _named)
+        listed = {s.rel_path for s in slots}
         col, desc = self._sort
         changed = self._changed
         self._origins()
@@ -2170,14 +2434,15 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return (s.rel_path.lower(),)
 
         rows, visible = [], []
-        grouped = (bool(self.audio_group_dups_var.get())
+        # best first is an order of its own: a group would pull copies out
+        grouped = (rank is None and bool(self.audio_group_dups_var.get())
                    and self._dup_groups is not None
                    and self._dup_scan_dir == self._scan_dir)
         if grouped:
             in_groups = set()
             for gidx, (label, dur_str, rels) in enumerate(self._dup_groups):
                 members = [self._by_rel[r] for r in rels if r in self._by_rel]
-                shown = [m for m in members if _passes(m)]
+                shown = [m for m in members if m.rel_path in listed]
                 if len(members) < 2 or not shown:
                     continue
                 in_groups.update(m.rel_path for m in shown)
@@ -2207,7 +2472,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 visible.append(s.rel_path)
                 rows.append(self._row(s, _cat_disp(s)))
         else:
-            slots.sort(key=_key, reverse=desc)
+            slots.sort(key=rank or _key, reverse=desc)
             for s in slots:
                 visible.append(s.rel_path)
                 rows.append(self._row(s, _cat_disp(s)))
@@ -2220,14 +2485,17 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             status = ""
             hint = self._idle_hint()
         else:
-            extra = "  (%d shown)" % shown_n if shown_n != total else ""
+            extra = self._ci_shown(slots, hits) if hits else \
+                "  (%d shown)" % shown_n if shown_n != total else ""
             status = "%d of %d slots changed%s" % (changed_total, total,
                                                    extra)
             hint = ""
             if shown_n == 0:
                 hint = ("Nothing matches the Search / Show / Type filters%s."
                         % (" or Show unused" if uses_map else ""))
-                if self._vg_pick is not None:
+                if self._like:
+                    hint = self._like_hint()
+                elif self._vg_pick is not None:
                     hint = "No line of this voice matches the other filters."
                 elif not query and type_key == "callouts":
                     hint = ("No call-outs identified in this folder yet.\n"
@@ -2269,6 +2537,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if shown is None:
             shown = bool(comments)
         self.set(rows=rows, empty=hint, sel=list(self._sel),
+                 like=self._like and {
+                     "rel": self._like,
+                     "name": os.path.basename(self._like)},
                  sort={"key": col, "desc": desc}, comments=shown,
                  dup_scanning=self._dup_scanning, attract=self._attract_state(),
                  jukebox=self._jukebox_state(), shots=self._shots_state())
@@ -2416,6 +2687,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if col not in _SORT_DEFAULT_DESC:
             return False
         cur = self._sort
+        if self._ci_click(col, self._ci_query()):
+            cur = None
         if cur and cur[0] == col:
             self._sort = (col, not cur[1])
         else:
@@ -4146,7 +4419,12 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 self._level_sync()
                 if self._current_rel:
                     self._level_preview_soon(self._current_rel)
+                self._u_moved_at = 0.0                  # never the same step as a loudness typed a moment ago
                 self._save_staged_changes()
+                self._bal_step = self._u_undo[-1] if self._u_undo else None
+                if self._bal_step is not None:
+                    self._bal_step["what"] = "balancing the loudness of %d file%s" % (len(changes), "" if len(changes) == 1 else "s")
+                    self._u_publish()
             self._bal_undo = before
             text = "Balanced %d file(s) to %s: %d turned up, %d turned down, %d already there." % (
                 len(jobs) - 1 - len(skipped), ref["label"], up, down,
@@ -4162,14 +4440,16 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     @rpc
     def balance_undo(self):
         """Put back the loudness the last Auto balance loudness changed."""
-        before = getattr(self, "_bal_undo", None)
+        before, step = self._bal_undo, self._bal_step
         if not before:
             return False
+        self._bal_undo = self._bal_step = None
+        if step is not None and self._u_undo and self._u_undo[-1] is step and self.undo():
+            return True
         for k, db in before.items():
             rel, _c, m = k.rpartition("|")
             if rel in self._by_rel:
                 self._bal_put(rel, int(m), db)
-        self._bal_undo = None
         self._refresh_list()
         self._level_sync()
         if self._current_rel:
@@ -4288,6 +4568,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def take_clip_sounds(self, put, drop):
         """PAD-2661: the Video tab's clips play their own sound: *put* ``{rel: file}`` are replacements now, and
         *drop* no longer are. The sound shown stays the one shown."""
+        with self._u_quiet():               # the Video tab has an Undo of its own
+            self._take_clip_sounds(put, drop)
+
+    def _take_clip_sounds(self, put, drop):
         gone = [rel for rel in drop if rel in self._assign or rel in self._missing]
         if gone:
             self._clear_picks(gone, reselect=False)
@@ -4775,6 +5059,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             items.append({"label": "Comment…", "action": "props",
                           "kbd": "F2", "icon": "edit"})
         items += [m for m in (self._type_menu([rel]), self._voice_menu([rel])) if m]
+        why = self.get("content")["why"]
+        items.append({"label": "Find sounds like this one", "action": "like",
+                      "icon": "search", "disabled": bool(why),
+                      "title": why or "Lists the sounds nearest to this one."})
         has_assignment = bool(self._assign.get(rel))
         is_built = rel in self._changed
         if has_assignment:
@@ -4847,6 +5135,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def menu_action(self, action, rel, sel=None):
         if action == "clear_selection":
             return self._clear_selected(list(sel or self._sel))
+        if action == "like":                        # PAD-2653
+            return self._like_start(rel)
         if action == "cut_one":
             # PAD-1741: the whole selection when the click was inside it
             sel = [r for r in (sel or []) if r in self._by_rel]
@@ -6518,6 +6808,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return None
         n = MS.put_music(project, rec)
         self._load_modes(staged_changes.load(project))
+        self._u_saved()
         self.set(modes_share=True)
         self._refresh_list()
         self.log("Replace Audio: loaded the music modes of %s: %d sound(s), their files in the "
@@ -7620,7 +7911,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         return tab_settings_ui.load_media(
             self, "audio", self._settings_dir(), set(self._by_rel),
             self._running(), self._save_staged_changes,
-            self._scan_async, path)
+            self._u_rescan, path)
 
     # ------------------------------------------------------------------
     # Export CSV

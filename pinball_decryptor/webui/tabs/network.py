@@ -22,6 +22,7 @@ from ...core.one_look import one_look
 from .base import TabService, rpc
 from .network_boards import BoardsCard
 from .network_lights import LightsPage
+from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
 from ...core import card_extras, live_pages, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
@@ -267,7 +268,7 @@ def _careful_note(count):
             "more slowly, at the %d addresses that didn't answer (%s)..." % (count, when))
 
 
-class NetworkTab(BoardsCard, LightsPage, TabService):
+class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
     ns = 'network'
     key = 'Network'
     label = 'Network'
@@ -285,7 +286,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                  cards=[], cards_state='', card='', setup_busy=False, setup_note='', setup_kind='', setup_pct=0,
                  scanning=False, scan_pct=0, scan_note='', scan_kind='', found=[],
                  machine_game=_game_name(pad_ssh_key.machine()['game']), machines=_machines_state())
-        self.set(lights=None, lights_busy='')                   # PAD-2465
+        self.set(lights=None, lights_busy='', room=None)        # PAD-2465, PAD-2616
+        self.set(duel=None)                                     # PAD-2600
         self._card_seq = 0
         self._scan_cancel = False
         self._found = {}
@@ -423,7 +425,8 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
                 if not feed and not self.get('online_missing'):
                     continue
                 co_op = online.get('on') and (online.get('title') or not by_modes)
-                row['on'] = feed and bool(st('feed_on') or co_op or (self.get('boards') or {}).get('joined'))
+                row['on'] = feed and bool(st('feed_on') or co_op or (self.get('boards') or {}).get('joined')
+                                         or (self.get('duel') or {}).get('on'))
                 if by_modes:
                     row['note'] = ''
             elif key == 'lights':                           # PAD-2465
@@ -495,6 +498,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             self.set(sub=key)
             if key in ('phone', 'league', 'live', 'twitch'):
                 self.phone.shown()
+        self._room_sync()               # PAD-2616
         return True
 
     def _publish_feed(self):
@@ -518,6 +522,7 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
             self._publish_online(project)                   # PAD-1479
             self._publish_boards()                          # PAD-2293
             self._publish_lights()                          # PAD-2465
+            self._publish_duel()                            # PAD-2600
         info = self._inspect()
         # PAD-1531: the key box starts empty for a project that never saved one, never with the card's own keys:
         # those may be another person's computer (an image they built with remote access on), and the first tick
@@ -720,6 +725,43 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
         self._publish_online(project)
         self._publish_feed()
         self.refresh_subs()
+        return True
+
+    # ---- PAD-2600: Duel, two machines of one game racing each other over the network ------------------------------
+    def _publish_duel(self):
+        """The Duel card: ``{on, name, max, row}``; None where the platform or the page has none."""
+        from ...plugins.stern import duel, service_menu
+        project = self._project()
+        if not (project and os.path.isdir(project) and duel.offered(self.mfr)):
+            self.set(duel=None)
+            return
+        self.set(duel=dict(on=duel.KEY in service_menu.load(project)['on'], name=duel.load_name(project),
+                           max=duel.NAME_MAX))
+
+    @rpc
+    def duel_on(self, on):
+        """PAD-2600: the DUEL row on the card or not, the Service menu tab's own tick."""
+        from ...plugins.stern import duel
+        svc = self.window.service('svcmenu')
+        ok = bool(svc is not None and svc.set_row(duel.KEY, bool(on)))
+        self.publish()
+        return ok
+
+    @rpc
+    def duel_name(self, name):
+        """PAD-2600: what the other machine calls this one."""
+        from ...core import history_log
+        from ...plugins.stern import duel
+        project = self._project()
+        if not (project and os.path.isdir(project) and duel.offered(self.mfr)):
+            return False
+        was = duel.save_name(project, name)
+        now = duel.load_name(project)
+        if was != now:
+            hist = history_log.diff_scalar("duel: this machine's name", was, now)
+            history_log.record(project, [hist] if hist else [])
+            self.log('[duel] this machine is called %s - the card gets it at the next Write' % (now or 'by its title'))
+        self.publish()
         return True
 
     @rpc
@@ -2483,11 +2525,13 @@ class NetworkTab(BoardsCard, LightsPage, TabService):
 
     def on_show(self):
         self.publish()
+        self._room_sync()               # PAD-2616
         self._show_machine()
         if not self.get('cards_state') and _maker(self.mfr) not in BY_INSTALL:   # no SD card there
             self.refresh_cards()
 
     def on_hide(self):
+        self._room_sync(False)      # PAD-2616
         self.stop_live()            # PAD-1467: a live view nobody is looking at stops loading the machine
         self.close_health()         # PAD-1791: and so does the Machine health page
         self._follow = None

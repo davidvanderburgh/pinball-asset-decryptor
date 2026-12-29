@@ -17,13 +17,16 @@
  */
 #define AT_MAX 16
 #define AT_TEXT_LINES 6
+#define WK_CARDS 4                 /* PAD-2629: jjp_week.h, a card a mode board */
+static int wk_cards(void), wk_card(int k, char (*line)[64]);
 static struct at_item {
     int kind;                      /* 0 picture, 1 clip, 2 text card */
     char file[160];
     char text[AT_TEXT_LINES][64]; int nlines;
     int ms;                        /* 0 on a clip: to its end */
+    int week;                      /* PAD-2629: challenge of the week card, 1 up: its words are made as it goes up */
     void *bmp; int bw, bh, bad;
-} at_items[AT_MAX];
+} at_items[AT_MAX + WK_CARDS];
 static int nat_items, at_every_s = 60, at_champions = 1, at_loaded, at_hook;
 static int at_cur = -1, at_in, at_l, at_r;
 static long at_next_at, at_until, at_started;
@@ -86,6 +89,12 @@ static int at_attract(void)
 /* the install: the game's attract and service-menu hooks (shared with the game type menu) and its flipper buttons */
 static void at_install(void)
 {
+    int own = nat_items;
+    for (int k = 0; k < wk_cards(); k++) {                       /* PAD-2629: a card a weekly board, after the owner's items */
+        struct at_item *it = &at_items[nat_items++];
+        memset(it, 0, sizeof *it);
+        it->kind = 2; it->ms = 8000; it->week = k + 1;
+    }
     if (!nat_items && at_champions) return;
     if (!state_get) state_get = (int_fn_t)sym("_Z14jjpe_state_getv");
     if (!ball_flag) ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
@@ -100,7 +109,7 @@ static void at_install(void)
     }
     if (attract_st == -1 && state_get) attract_st = state_get();
     if (nat_items)
-        lg("attract items: %d, a round every %d s of the game's attract%s", nat_items, at_every_s,
+        lg("attract items: %d%s, a round every %d s of the game's attract%s", nat_items, nat_items > own ? " with the challenge of the week" : "", at_every_s,
            btn_l && btn_r ? "; a flipper button takes one down" : "");
     if (!at_champions) lg("attract items: the challenge tables stay out of attract (attract_champions = off)");
 }
@@ -137,6 +146,7 @@ static int at_begin(int i, long t)                   /* item i up, or 0 when it 
 {
     struct at_item *it = &at_items[i];
     if (it->bad) return 0;
+    if (it->week && !(it->nlines = wk_card(it->week - 1, it->text))) return 0;
     if (it->kind == 0 && !it->bmp) return 0;
     if (it->kind == 1) {
         if (!av.ok) return 0;

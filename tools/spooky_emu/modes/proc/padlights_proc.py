@@ -8,6 +8,8 @@ first look and put back at the game's end.  scorefeed.cfg's lines, which core/ro
 
     light <n> wled|post <url>          look <n> <moment> <ms> <JSON>          jackpot sound <name>
 
+room, a line by itself, says each moment in the log as "room: <moment>", with lights or none (PAD-2616).
+
 The game's thread only notes what goes on (game, over, tick, jackpot, tilt): each light has a thread of its own for
 the network, so one that does not answer holds up neither the game nor the other lights.
 
@@ -103,8 +105,8 @@ class Light(object):
 
 
 class Lights(object):
-    def __init__(self, log, lights, sounds):
-        self.log, self.lights, self.sounds = log, lights, sounds
+    def __init__(self, log, lights, sounds, room=False):
+        self.log, self.lights, self.sounds, self.room = log, lights, sounds, room
         self.playing = self.mb = False
         self.shot, self.shot_seq, self.shot_at, self.base_at = None, 0, 0.0, 0.0
         self.jp_at, self.mb_since = -1e9, None
@@ -114,11 +116,16 @@ class Lights(object):
             th.daemon = True
             th.start()
 
+    def _room(self, what):
+        if self.room:                   # PAD-2616: the app's drawn room follows the log
+            self.log("room: " + what)
+
     # ------------------------------------------------------------------ the game's thread
     def game(self):
         """A game starts (or one going on is started over)."""
         with self.cv:
             self.playing, self.mb, self.shot, self.base_at, self.mb_since = True, False, None, _clock(), None
+            self._room("playing")
             for l in self.lights:
                 if l.touched:           # still as the last game left it: what was kept holds
                     continue
@@ -131,6 +138,7 @@ class Lights(object):
             if not self.playing:
                 return
             self.playing, self.mb, self.shot, self.base_at = False, False, None, _clock()
+            self._room("over")
             for l in self.lights:
                 l.over_at = self.base_at
                 if not l.touched:
@@ -152,6 +160,7 @@ class Lights(object):
         elif now - self.mb_since >= (MB_ON if many else MB_OFF):
             with self.cv:
                 self.mb, self.mb_since, self.base_at = many, None, now
+                self._room("multiball on" if many else "multiball off")
                 self.cv.notify_all()
 
     def tilt(self):
@@ -177,6 +186,7 @@ class Lights(object):
                 return
             self.shot, self.shot_at = look, _clock()
             self.shot_seq += 1
+            self._room(look)
             self.cv.notify_all()
 
     # ------------------------------------------------------------------ a light's thread
@@ -370,10 +380,13 @@ class Lights(object):
 
 
 def read(text, log):
-    """([Light], the jackpot sounds) of scorefeed.cfg's lines."""
-    lights, sounds = {}, set()
+    """([Light], the jackpot sounds, whether the moments are said in the log) of scorefeed.cfg's lines."""
+    lights, sounds, room = {}, set(), False
     for raw in text.splitlines():
         ln, w = raw.strip(), raw.strip().split(None, 4)
+        if ln == "room":
+            room = True
+            continue
         if ln.startswith("jackpot sound "):
             if len(sounds) < SOUNDS:
                 sounds.add(ln[14:].strip())
@@ -405,7 +418,7 @@ def read(text, log):
             lights[no].looks[w[2]] = (secs, bodies)
         if bad:
             log("room lights: %s - %s" % (ln[:60], bad))
-    return [lights[n] for n in sorted(lights)], sounds
+    return [lights[n] for n in sorted(lights)], sounds, room
 
 
 def make(folder, log):
@@ -414,8 +427,10 @@ def make(folder, log):
     if not os.path.isfile(path):
         return None
     with open(path) as f:
-        lights, sounds = read(f.read(), log)
-    if not lights:
+        lights, sounds, room = read(f.read(), log)
+    if not lights and not room:
         return None
     log("room lights: armed - %d light(s), %d jackpot sound(s)" % (len(lights), len(sounds)))
-    return Lights(log, lights, sounds)
+    if room:
+        log("room: ready")
+    return Lights(log, lights, sounds, room)

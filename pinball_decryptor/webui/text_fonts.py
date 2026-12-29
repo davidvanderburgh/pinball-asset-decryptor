@@ -840,10 +840,10 @@ class TextFontsService:
             snap = fr.snapshot_fonts(uniq, progress=tick if noisy else None)
         except Exception:                            # noqa: BLE001
             return
-        self._undo.append((label, snap))
+        self._undo.append((label, snap, [fo["key"] for fo in uniq]))
         while len(self._undo) > _UNDO_STEPS or (
                 len(self._undo) > 1
-                and sum(fr.snapshot_bytes(s) for _l, s in self._undo)
+                and sum(fr.snapshot_bytes(s) for _l, s, _k in self._undo)
                 > _UNDO_BYTES):
             self._undo.pop(0)
         self._sync_undo()
@@ -858,7 +858,7 @@ class TextFontsService:
         if not self._undo:
             return False
         from ..plugins.stern import fontrender as fr
-        label, snap = self._undo.pop()
+        label, snap, keys = self._undo.pop()
         self.set(busy=True)
         try:
             n = fr.restore_snapshot(snap)
@@ -867,7 +867,12 @@ class TextFontsService:
         self._pending.clear()
         self._sync_undo()
         self._sync_show_combo()
-        self._refresh_font_list(self._sel)
+        # PAD-2618: the fonts it changed, in view and marked
+        if self._search and not set(keys) & {f["key"] for f in self.store.get(self.ns, "fonts") or ()}:
+            self._search = ""
+        self._refresh_font_list(self._sel if self._sel in keys or len(keys) > 1 else keys[0])
+        self._u_seq = getattr(self, "_u_seq", 0) + 1
+        self.set(undo_mark={"seq": self._u_seq, "keys": keys, "redo": False})
         self._notify_changed()
         self.set(status="Undid %s — %d letter file(s) put back." % (label, n))
         return True

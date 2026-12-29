@@ -80,7 +80,7 @@ def _plain(d):
 
 def _show(raw):
     s = _plain(raw)
-    for lane in CS.LANES + tuple(CS.RIGHT.values()):
+    for lane in CS.STEP_KEYS:
         if isinstance(raw.get(lane), list):
             s[lane] = [_plain(st) for st in raw[lane][:CS.STEPS_MAX] if isinstance(st, dict)]
     out = CS.norm_show(s)

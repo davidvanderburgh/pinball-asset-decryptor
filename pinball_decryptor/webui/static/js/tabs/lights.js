@@ -54,6 +54,8 @@ const TIP = {
           1: "The backbox speaker lights: their steps. A lane with no steps leaves those lights to the game." },
   side: ["These steps play on the left side only.", "These steps play on the right side only."],
   apart: "Gives the left and right sides steps of their own, so they can turn opposite ways or use other colors. Off: both sides play the same steps. Turning it off keeps the left side's steps.",
+  tierLane: ["These steps play on the top speakers only.", "These steps play on the bottom speakers only."],
+  tiers: "Gives the top and bottom speakers steps of their own, so they can use different colors or turn opposite ways. Off: both play the same steps. Turning it off keeps the top speakers' steps.",
   addStep: "A new step at the end of this lane (a copy of its last).",
   split: "Cut the step under the playhead in two at the playhead: the way to start a new step on a beat.",
   fx: "The pattern this step paints over the lane's lights.",
@@ -88,16 +90,28 @@ const SET_WORD = { original: "Original", remix: "Remix" };
 const SWATCHES = ["#ffffff", "#ffd000", "#ffb000", "#ff7800", "#ff3000", "#ff0000", "#ff40a0", "#a040ff", "#4000a0",
   "#0050ff", "#00a0ff", "#00e0ff", "#00c040", "#00ff60", "#000000"];
 // PAD-2675: a lane split into its two sides keeps the right side's steps in 2 or 3; without one both sides play the same
-const LANES = ["blades", "speakers", "blades_r", "speakers_r"];
+// PAD-2677: a Spike 3 cabinet has a small speaker over a big one on each side; a show with steps for each keeps the
+// bottom one's in 4 (the right side's, when that is apart too, in 5), and 1 and 3 are then the top one's
+const LANES = ["blades", "speakers", "blades_r", "speakers_r", "speakers_b", "speakers_rb"];
 const RIGHT = 2;
-const isSplit = (show, lane) => Array.isArray(show && show[LANES[lane % RIGHT + RIGHT]]);
+const BOTTOM = 4;
+const baseOf = (lane) => (lane >= BOTTOM ? 1 : lane % RIGHT);
+const isRight = (lane) => (lane >= BOTTOM ? lane === BOTTOM + 1 : lane >= RIGHT);
+const isSplit = (show, lane) => Array.isArray(show && show[LANES[baseOf(lane) + RIGHT]]);
+const isTiered = (show, lane = 1) => baseOf(lane) === 1 && Array.isArray(show && show[LANES[BOTTOM]]);
+// whether this cabinet has top and bottom speakers, or the show already has steps for them
+const hasTiers = (s, show) => isTiered(show) || [-1, 1].every((t) => (s.lights || []).some((l) => l.tier === t));
 const LANE_WORD = ["Blades", "Speaker lights"];
 // PAD-2139: a JJP, Spooky or Pinball Brothers game's two lanes are its cabinet's lights and its backbox's
-const laneWord = (s, lane, show) => (s && s.maker ? s.maker.lanes[lane % RIGHT] : LANE_WORD[lane % RIGHT])
-  + (isSplit(show, lane) ? (lane < RIGHT ? ": left" : ": right") : "");
+const laneWord = (s, lane, show) => {
+  const part = [isSplit(show, lane) ? (isRight(lane) ? "right" : "left") : "",
+                isTiered(show, lane) ? (lane >= BOTTOM ? "bottom" : "top") : ""].filter(Boolean).join(" ");
+  return (s && s.maker ? s.maker.lanes[baseOf(lane)] : LANE_WORD[baseOf(lane)]) + (part ? `: ${part}` : "");
+};
 // PAD-2358: only the rows the game has lights for (Barrels of Fun: its backbox alone)
 const lanesOf = (s, show) => [0, 1].filter((lane) => !s.maker || !(s.lights || []).length || s.lights.some((l) => l.lane === lane))
-  .flatMap((lane) => (isSplit(show, lane) ? [lane, lane + RIGHT] : [lane])).map((lane) => [LANES[lane], lane]);
+  .flatMap((lane) => (isSplit(show, lane) ? [lane, lane + RIGHT] : [lane]))
+  .flatMap((lane) => (isTiered(show, lane) ? [lane, isRight(lane) ? BOTTOM + 1 : BOTTOM] : [lane])).map((lane) => [LANES[lane], lane]);
 // the lanes with lights on both sides, and any already split
 const sidesOf = (s, show) => [0, 1].filter((lane) => isSplit(show, lane)
   || [-1, 1].every((side) => (s.lights || []).some((l) => l.lane === lane && l.side === side)));
@@ -206,18 +220,18 @@ function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
   const ring = lights.filter((l) => l.lane === 1);
   const blade = lights.filter((l) => l.lane === 0);
   const strips = lights.some((l) => l.row !== undefined);     // PAD-2139: a JJP / Spooky / PB game's strips of lamps
-  // the backbox's speakers: a grille under each ring of lights (left and right), centred on its lights
-  const grilles = strips ? [] : [-1, 0, 1].map((side) => {
-    const r = ring.filter((l) => l.side === side);
+  // the backbox's speakers: a grille under each ring of lights (left and right, top and bottom), centred on its lights
+  const grilles = strips ? [] : [-1, 0, 1].flatMap((side) => [1, 0, -1].map((tier) => [side, tier])).map(([side, tier]) => {
+    const r = ring.filter((l) => l.side === side && (l.tier || 0) === tier);
     if (!r.length) return null;
     const x = r.reduce((a, l) => a + l.x, 0) / r.length, y = r.reduce((a, l) => a + l.y, 0) / r.length;
-    return { side, x, y, r: Math.max(14, Math.max(...r.map((l) => Math.hypot(l.x - x, l.y - y))) - 7) };
+    return { key: `${side}:${tier}`, x, y, r: Math.max(14, Math.max(...r.map((l) => Math.hypot(l.x - x, l.y - y))) - 7) };
   }).filter(Boolean);
   const pitch = blade.length > 1 ? Math.max(4, Math.min(12, (600 - 140) / (blade.length / 2) - 1.5)) : 9;
   return html`<svg class="xl-cab" viewBox="0 0 300 610" role="img" aria-label="The cabinet's expression lights, playing the show">
     <rect class="xl-box" x="40" y="2" width="220" height="132" rx="10" />
     <path class="xl-body" d="M28 150 L272 150 L262 606 L38 606 Z" />
-    ${grilles.map((g) => html`<g key=${g.side}><circle class="xl-grille" cx=${g.x} cy=${g.y} r=${g.r} />
+    ${grilles.map((g) => html`<g key=${g.key}><circle class="xl-grille" cx=${g.x} cy=${g.y} r=${g.r} />
       <circle class="xl-cone" cx=${g.x} cy=${g.y} r=${g.r * 0.45} /></g>`)}
     ${lights.map((l, k) => {
       const c = cols[k];
@@ -249,7 +263,8 @@ function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
     onSeek(((e.clientX - r.left) / r.width) * total);
   };
   let at = 0;
-  return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip({ lines: [isSplit(show, lane) ? TIP.side[lane < RIGHT ? 0 : 1] : "", (s && s.maker ? MAKER_TIP : TIP).lane[lane % RIGHT]] })}>
+  return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip({ lines: [isSplit(show, lane) ? TIP.side[isRight(lane) ? 1 : 0] : "", isTiered(show, lane) ? TIP.tierLane[lane >= BOTTOM ? 1 : 0] : "",
+    (s && s.maker ? MAKER_TIP : TIP).lane[baseOf(lane)]] })}>
     ${steps.map((st, i) => {
       const left = (at / total) * 100, w = ((Number(st.ms) || 0) / total) * 100;
       at += Number(st.ms) || 0;
@@ -544,7 +559,15 @@ export default function LightsTab() {
   const apart = (lane, on) => edit((d) => {
     if (on) d[LANES[lane + RIGHT]] = clone(d[LANES[lane]] || []);
     else delete d[LANES[lane + RIGHT]];
-  }, !on && sel && sel.lane === lane + RIGHT ? null : undefined);
+    if (isTiered(d, lane)) { if (on) d[LANES[BOTTOM + 1]] = clone(d[LANES[BOTTOM]]); else delete d[LANES[BOTTOM + 1]]; }
+  }, !on && sel && isRight(sel.lane) && baseOf(sel.lane) === lane ? null : undefined);
+  // PAD-2677: the bottom speakers start as the top ones' steps, on each side that is apart
+  const tiers = (on) => edit((d) => {
+    for (const [top, bottom] of [[1, BOTTOM], [1 + RIGHT, BOTTOM + 1]]) {
+      if (on && Array.isArray(d[LANES[top]])) d[LANES[bottom]] = clone(d[LANES[top]]);
+      else delete d[LANES[bottom]];
+    }
+  }, !on && sel && sel.lane >= BOTTOM ? null : undefined);
   const split = () => {
     if (!sel) return;
     const l = show[LANES[sel.lane]] || [];
@@ -733,9 +756,11 @@ export default function LightsTab() {
             <${Button} size="xs" kind="ghost" icon="plus" title=${TIP.addStep}
               disabled=${(show[k] || []).length >= (s.limits || {}).steps} onClick=${() => addStep(lane)} />
           </div>`)}
-          ${sidesOf(s, show).length ? html`<div class="row xl-tl-sides">
+          ${sidesOf(s, show).length || hasTiers(s, show) ? html`<div class="row xl-tl-sides">
             ${sidesOf(s, show).map((lane) => html`<${Check} key=${lane} checked=${isSplit(show, lane)} title=${TIP.apart}
               label=${`${laneWord(s, lane)}: left and right apart`} onChange=${(v) => apart(lane, !!v)} />`)}
+            ${hasTiers(s, show) ? html`<${Check} checked=${isTiered(show)} title=${TIP.tiers}
+              label=${`${laneWord(s, 1)}: top and bottom apart`} onChange=${(v) => tiers(!!v)} />` : null}
           </div>` : null}
           <div class="row xl-tl-acts">
             <${Button} size="sm" icon="edit" disabled=${!sel} title=${TIP.split} onClick=${split}>Split at the playhead<//>

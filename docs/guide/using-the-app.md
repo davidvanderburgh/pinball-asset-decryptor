@@ -68,8 +68,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
-- **Plays and coins** (Spike 2): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
-  PAD reads the counts with each settings backup, or with **Read now**. This needs remote access, and the latest games can be missing until the machine saves them.
+- **Plays and coins** (Stern Spike 2 and 3, Jersey Jack, Pinball Brothers, Barrels of Fun, Spooky, American Pinball and Dutch Pinball): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
+  PAD reads the counts over remote access, with each settings backup or with **Read now**. On a Stern, the latest games or coins can be missing until the machine saves them.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -1108,7 +1108,7 @@ card image with every change since the extract, from every session.
 - **Posting in your chat** is optional. Sign in to Twitch and PAD posts the choices and the winner in your chat.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
-- **Challenge of the week:** a mode board can have a different mode each week, on Stern Spike 2.
+- **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.

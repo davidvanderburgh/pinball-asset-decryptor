@@ -44,6 +44,7 @@ def sources(name):
              os.path.join(HERE, "pb_repaint.h"), os.path.join(HERE, "pbtypes.h"), os.path.join(HERE, "pbtypes_draw.h"),
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
              os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
+             os.path.join(HERE, "..", "jjp_emu", "jjp_week.h"),     # PAD-2629
              os.path.join(HERE, "..", "jjp_emu", "jjp_room_lights.h"),   # PAD-2529
              os.path.join(HERE, "..", "spike2_emu", "modes", "sdk", "room_lights.h"),
              os.path.join(HERE, "..", "jjp_emu", "pad_names.h"),    # PAD-2467

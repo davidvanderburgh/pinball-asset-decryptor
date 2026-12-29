@@ -1575,10 +1575,10 @@ def attract_items(title, port):
     return out
 
 
-def attract_lines(title, port):
+def attract_lines(title, port, week=False):
     """PAD-2136: padmodes.cfg's attract lines (pbmodes.h pa_cfg): the items, their round, look and buttons."""
     items = attract_items(title, port)
-    if not items:
+    if not items and not week:                  # PAD-2629: a challenge of the week shows a card of its own
         return []
     MJ = ms().MJ
     every = (title.get("attract_every") or "").strip()
@@ -2045,7 +2045,18 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134
         f.write("".join(ln + "\n" for ln in stock_lines(mode_dir, port)))                 # PAD-2368
         f.write("".join(ln + "\n" for ln in vote_lines(mode_dir, port, modes)))           # PAD-2580
+        if weekly(mode_dir) and not attract_items(title or {}, port):                     # PAD-2629
+            f.write("".join(ln + "\n" for ln in attract_lines(title or {}, port, True)))
     return p, modes
+
+
+def weekly(mode_dir):
+    """PAD-2629: whether the folder's score feed has a challenge of the week, which shows a card in attract."""
+    feed = os.path.join(mode_dir, FEED_CFG)
+    if not os.path.isfile(feed):
+        return False
+    with open(feed, encoding="utf-8") as f:
+        return any(ln.startswith("weekly ") for ln in f)
 
 
 def vote_lines(mode_dir, port, modes):

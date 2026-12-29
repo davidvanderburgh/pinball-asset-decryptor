@@ -199,6 +199,10 @@ case "${1:-}" in
         SLOT=${2:?usage: s3launch.sh --cabrec SLOT OUT SECONDS PERIOD MAP}
         exec python3 "$S/../spike2_emu/cabrec.py" "/var/tmp/pad-s3/slot$SLOT/dump/padled" "${@:3}"
         ;;
+    --menushot)
+        # PAD-2627: a picture of the game's own service menu: --menushot CARD SLOT OUT PAGE ROW ... (s3menushot.sh)
+        exec bash "$S/s3menushot.sh" "${@:2}"
+        ;;
     --slots)
         shift
         PAD_S3_SAVES_LIST=1 exec bash "$S/../spike2_emu/slots.sh" "$@"

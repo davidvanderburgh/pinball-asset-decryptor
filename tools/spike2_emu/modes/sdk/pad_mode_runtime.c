@@ -3341,6 +3341,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   speakers <fx> <ms> <a> <b> <rate> <blend>   a step of the speaker lights' lane
  *   split <blades|speakers>                  PAD-2675: this lane's right side has steps of its own, blades_r / speakers_r
  *                                            lines of the same form; blades / speakers is then the left side's
+ *   tiers speakers                           PAD-2677: a Spike 3 cabinet's bottom speakers have steps of their own,
+ *                                            speakers_b (split: the right one's speakers_rb) lines of the same form;
+ *                                            speakers / speakers_r is then the top ones'
  *   songs <table> <rows> <pixels>            PAD-1063: the game's own song shows (cab_stock.py): rows of {u16
  *                                            request, u16 0, u32 period ms, u32 frames, u32 ORIGINAL, u32 REMIX
  *                                            frames}, a frame <pixels> RGB triples, blade n = pixel n - 1
@@ -3384,12 +3387,15 @@ static const char *const CABS_FILES[] = { "/usr/local/padmode/cabshow.cfg", "/du
 static const char *const CABS_DIRS[] = { "/usr/local/padmode/", "/dump/" };   /* PAD-1516: its recordings beside it */
 static const char *cabs_dir = "/dump/";
 #define CAB_SIDS     8
-struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], n[4]; struct cx_step st[4][CAB_STEPS]; };
-/* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675) */
+#define CAB_LANES    6
+struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], tiers, n[CAB_LANES]; struct cx_step st[CAB_LANES][CAB_STEPS]; };
+/* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675), 4 and 5 the bottom speakers of lanes 1 and 3
+ * when they are apart from the top ones (PAD-2677) */
 static struct cab_show cabs[CABS_MAX];
 static int n_cabs, cabs_only, cabs_reqs_done;
 static unsigned char cab_of_req[CABS_REQS];          /* 1 + the show a request plays, 0 = none */
 static int cab_side[N_CAB], cab_lane[N_CAB];         /* -1 left blade, 1 right, 0 a speaker; lane 0 blades, 1 speakers */
+static int cab_tier[N_CAB];                          /* PAD-2677: 1 round a top speaker, -1 a bottom one, 0 any other */
 /* PAD-1063: the game's own song shows (`songs`, `songspk`); each cabinet light's source in a frame: its pixel (a
  * blade), -2 - n (speaker n + 1's group), -1 none */
 #define CAB_SPK_MAX  48                       /* PAD-2150: AC/DC Remastered has 40 */
@@ -3575,8 +3581,19 @@ static unsigned cab_rec_colour(const struct cx_step *st, int k, unsigned t)
     return (unsigned)cab_rec[st->a].px[at] << 16 | (unsigned)cab_rec[st->a].px[at + 1] << 8 | cab_rec[st->a].px[at + 2];
 }
 
+/* PAD-2677: a chase has 8 dots over a lane. Round a Spike 3 speaker's own ring it has two, at the same speed: with 8, a
+ * ring of 8 lights only blinks and the dots of one of 12 seem to turn the wrong way. Two dots over the ring are the 8
+ * over four times its length, at a quarter of the pace */
+static unsigned cab_ring_chase(const struct cx_step *st, int k, unsigned t)
+{
+    struct cx_step slow = *st;
+    slow.rate = (st->rate ? st->rate : 100) * 4u;
+    return cx_colour(&slow, cab_side[k], cab_u[k] / 4u, (unsigned)k, t);
+}
+
 static unsigned cab_colour(const struct cx_step *st, int k, unsigned t)
 {
+    if (cab_tier[k] && (st->fx == CX_CHASE_UP || st->fx == CX_CHASE_DOWN)) return cab_ring_chase(st, k, t);
     return st->fx == CX_GAME ? cab_game_colour(st, k, t) : st->fx == CX_REC ? cab_rec_colour(st, k, t)
            : cx_colour(st, cab_side[k], cab_u[k], (unsigned)k, t);
 }
@@ -3585,7 +3602,7 @@ static unsigned cab_colour(const struct cx_step *st, int k, unsigned t)
 static unsigned cab_blend(const struct cx_step *st, const struct cx_step *prev, int k, unsigned t)
 {
     unsigned c;
-    if (st->fx != CX_GAME && st->fx != CX_REC && (!prev || (prev->fx != CX_GAME && prev->fx != CX_REC)))
+    if (!cab_tier[k] && st->fx != CX_GAME && st->fx != CX_REC && (!prev || (prev->fx != CX_GAME && prev->fx != CX_REC)))
         return cx_blend(st, prev, cab_side[k], cab_u[k], (unsigned)k, t);
     c = cab_colour(st, k, t);
     if (st->blend && t < st->blend)
@@ -3699,6 +3716,9 @@ static void cabs_start_at(int show, unsigned request, unsigned long t0)
     if (cab_run.said < 60 && (cabs[show].split[0] || cabs[show].split[1]))
         say("expression lights:   left and right apart: %d blade step(s) and %d speaker step(s) for the right side",
             cabs[show].n[2], cabs[show].n[3]);
+    if (cab_run.said < 60 && cabs[show].tiers)
+        say("expression lights:   top and bottom speakers apart: %d step(s) for the bottom, %d for the right bottom",
+            cabs[show].n[4], cabs[show].n[5]);
 }
 
 static void cabs_start(int show, unsigned request)
@@ -3861,8 +3881,8 @@ static void cabs_tick(void)
     unsigned long el;
     long at;
     unsigned pend;
-    int k, lane, live = 0, over[4], idx[4];
-    unsigned t[4] = { 0, 0, 0, 0 };
+    int k, lane, live = 0, over[CAB_LANES], idx[CAB_LANES];
+    unsigned t[CAB_LANES] = { 0 };
     if (!n_cabs || !(can & PM_CAN_LAMPS) || !lamps_checked()) return;
     ticks++;
     if (!cabs_reqs_done && ticks % 30 == 1) cabs_requests();
@@ -3884,16 +3904,18 @@ static void cabs_tick(void)
         return;
     }
     el = (unsigned long)at;
-    for (lane = 0; lane < 4; lane++) {
+    for (lane = 0; lane < CAB_LANES; lane++) {
+        int used = lane < 2 || (lane < 4 ? c->split[lane - 2] : c->tiers && (lane == 4 || c->split[1]));
         idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane]);
-        if ((lane < 2 || c->split[lane - 2]) && idx[lane] >= 0 && !over[lane]) live = 1;
+        if (used && idx[lane] >= 0 && !over[lane]) live = 1;
     }
     if (!live) {
         cabs_stop("its steps are over");
         return;
     }
     for (k = 0; k < n_cab; k++) {
-        int L = cab_lane[k] + (cab_side[k] > 0 && c->split[cab_lane[k]] ? 2 : 0), i = idx[L];
+        int right = cab_side[k] > 0 && c->split[cab_lane[k]],
+            L = c->tiers && cab_tier[k] < 0 ? 4 + right : cab_lane[k] + (right ? 2 : 0), i = idx[L];
         const struct cx_step *st;
         if (i < 0) continue;                            /* a lane with no steps: the game's */
         if (over[L]) {
@@ -3951,10 +3973,23 @@ static void cab_rec_load(unsigned r, unsigned per, unsigned fr, unsigned li, con
     say("expression lights: recording %u, %u frame(s) of %u light(s) every %u ms (%s)", r, fr, li, per, path);
 }
 
+/* PAD-2677: which of a Spike 3 side's two speakers a light is round, by its name (lampmap.speaker_tier): "SPEAKER L 1"
+ * to 12 the bottom one (-1), 13 to 20 the top one (1); 0 any other light */
+static int cab_tier_of(const char *name)
+{
+    const char *s;
+    int ok;
+    unsigned n;
+    if (!str_starts(name, "SPEAKER L ") && !str_starts(name, "SPEAKER R ")) return 0;
+    s = name + 10;
+    n = (unsigned)number(&s, &ok);
+    return !ok || n < 1 || n > 20 ? 0 : n > 12 ? 1 : -1;
+}
+
 /* cabshow.cfg, read before the gate; the lights' sides and lanes from their places */
 static void cabs_arm(void)
 {
-    static char raw[1u << 21];                           /* PAD-2637: every show full of steps fits */
+    static char raw[5u << 20];                           /* PAD-2637: every show full of steps fits */
     long n = -1, i, start = 0;
     unsigned k;
     int c = -1;
@@ -4091,7 +4126,7 @@ static void cabs_arm(void)
             continue;
         }
         if (str_starts(s, "show ") && n_cabs < CABS_MAX) {
-            int ok1 = 0, ok2 = 0;
+            int ok1 = 0, ok2 = 0, f;
             struct cab_show *x = &cabs[n_cabs];
             unsigned sid;
             s += 5;
@@ -4108,7 +4143,8 @@ static void cabs_arm(void)
             for (e = s; *e && *e != '\r' && *e != '#'; e++) ;
             while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
             str_copy(x->name, sizeof x->name, s, (unsigned)(e - s));
-            x->n[0] = x->n[1] = x->n[2] = x->n[3] = x->split[0] = x->split[1] = 0;
+            for (f = 0; f < CAB_LANES; f++) x->n[f] = 0;
+            x->split[0] = x->split[1] = x->tiers = 0;
             c = n_cabs++;
             continue;
         }
@@ -4118,12 +4154,16 @@ static void cabs_arm(void)
             else if (str_starts(s, "speakers")) cabs[c].split[1] = 1;
             continue;
         }
+        if (c >= 0 && str_starts(s, "tiers speakers")) { cabs[c].tiers = 1; continue; }     /* PAD-2677 */
         if (c >= 0 && (str_starts(s, "blades ") || str_starts(s, "speakers ")
-                       || str_starts(s, "blades_r ") || str_starts(s, "speakers_r "))) {
+                       || str_starts(s, "blades_r ") || str_starts(s, "speakers_r ")
+                       || str_starts(s, "speakers_b ") || str_starts(s, "speakers_rb "))) {
             int lane = s[0] == 's', f, ok[5];
             struct cx_step st;
             s += lane ? 8 : 6;
-            if (*s == '_') { lane += 2; s += 2; }
+            if (str_starts(s, "_rb")) { lane = 5; s += 3; }
+            else if (str_starts(s, "_b")) { lane = 4; s += 2; }
+            else if (*s == '_') { lane += 2; s += 2; }
             while (*s == ' ') s++;
             for (f = 0; f < CX_N; f++) {
                 const char *a = CX_NAMES[f], *b = s;
@@ -4148,6 +4188,7 @@ static void cabs_arm(void)
         const struct lamp *x = &lamps[CAB0 + k];
         cab_lane[k] = x->y >= 0 && x->y < 140;          /* the backbox's speaker ring(s), above the blades */
         cab_side[k] = x->x < 0 ? 0 : x->x < 150 ? -1 : x->x > 150 ? 1 : 0;   /* a blade's or a speaker's side */
+        cab_tier[k] = cab_tier_of(x->name);
         cab_src[k] = cab_src_of(x->name, (int)i, cab_songs_px >= CAB_WIDE_PX);     /* PAD-1063 */
     }
     if (!n_cabs) return;
@@ -16849,6 +16890,7 @@ static unsigned char own_base[N_OWN_CHALLENGE];
 static int week_hides(int k);                   /* PAD-2604, below: a challenge of the week waiting for its week */
 static const char *week_menu_name(int k);       /* ... and the name the start menu's list shows for entry k */
 static int week_menu_is(int k, pm_addr name);
+static const char *week_menu_won(int k);        /* the winner's words alone, " " with none */
 static int week_slot_waits(unsigned n);         /* ... one in the place of the game's challenge n waiting for its week */
 static const char *week_slot_name(unsigned n);
 static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
@@ -21538,6 +21580,7 @@ static void challenge_menu_frame(pm_reg *r)
                 ct[k] = 0;
                 hp[k] = items[k] < 0 ? flist_box_of(frame_path, nm[k])         /* Simon (2026-12-14): its help */
                       : flist_box_of(own_challenge[own[items[k]]].folder, nm[k]);   /* (2026-12-18: its two lines) */
+                if (items[k] >= 0) nm[k] = week_menu_name(own[items[k]]);     /* PAD-2629: last week's winner after it */
                 if (items[k] < 0) {                          /* Simon (2026-12-14): a folder says what it holds */
                     if (frame_path[0]) pm_snprintf(sub_path, sizeof sub_path, "%s/%s", frame_path, nm[k]);
                     else str_copy(sub_path, sizeof sub_path, nm[k], 40);   /* Simon (2026-12-17): a top folder */
@@ -21549,7 +21592,7 @@ static void challenge_menu_frame(pm_reg *r)
                 if (fver.open || fver.taken || !hp[frame_sub] || !hp[frame_sub][0])
                     hp[frame_sub] = sty_hint_words(fver.open, fver.taken);
             }
-            if (fpick_shown) nm[frame_sub] = own_challenge[fpick].name;   /* Simon (2026-12-24): the entry chosen */
+            if (fpick_shown) nm[frame_sub] = week_menu_name(fpick);   /* Simon (2026-12-24): the entry chosen */
             if (lone) kd[frame_sub] = 0;
             nm[m] = pw_word(PW_BACK, "BACK");
             kd[m] = 3;
@@ -21566,7 +21609,7 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) pm_message_set((unsigned)msg, " ");   /* under the list: blank */
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
-                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : name);
+                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : item >= 0 && !back_row ? week_menu_name(own[item]) : name);
         if (msel_takeover && frame_overlay) shelp_show(0);   /* 2026-12-24: nor its help */
         else
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
@@ -21578,17 +21621,19 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) ;
         else if (msg > 0 && msel_takeover && frame_path[0]) ;   /* (set above) */
         else if (msg > 0 && msel_takeover && item < 0 && !back_row)   /* 2026-12-18: a folder, its first option under */
-            pm_message_set((unsigned)msg, fpick_shown ? own_challenge[fpick].name
+            pm_message_set((unsigned)msg, fpick_shown ? week_menu_name(fpick)
                            : !lone && falt_open_now(name) ? falt_open_now(name)   /* (2026-12-23: its turns) */
-                           : play >= 0 ? own_challenge[play].name     /* Simon (2026-12-24): what Start plays */
+                           : play >= 0 ? week_menu_name(play)     /* Simon (2026-12-24): what Start plays */
                            : frame_first_in(n, own, folders, name));
         else if (msg > 0 && msel_takeover) {                 /* 2026-12-18: nothing under an entry (its help is its own */
-            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : " ");   /* line, shelp_show) */
+            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : back_row ? " " : week_menu_won(own[item])); /* line, shelp_show) */
             frame_help_now = 0;                              /* (the hint line keeps the buttons' words) */
         } else if (msg > 0 && fver.base)                     /* PAD-2078 round 20 */
             pm_message_set((unsigned)msg, frame_ver_line(phrase_now(own_challenge[own[item]].folder, name)));
-        else if (msg > 0) pm_message_set((unsigned)msg, back_row ? name   /* Simon (2026-12-15): its phrases swap */
-                                         : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name));
+        else if (msg > 0) {                                  /* Simon (2026-12-15): its phrases swap */
+            const char *now = back_row ? name : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name);
+            pm_message_set((unsigned)msg, now == name && item >= 0 && !back_row ? week_menu_name(own[item]) : now);
+        }
         /* PAD-2004 (DoomWalrus666: "the category Challenge should be called Practice"): the game's own modes PRACTICE
          * MODE put on the entry are lettered PRACTICE, a pack's challenges the game's CHALLENGE; leaving, its own */
         frame_folder_word = msel_takeover && frame_path[0] ? frame_open_word()   /* 2026-12-18: the open folder's name */
@@ -21684,11 +21729,11 @@ static void challenge_menu_frame(pm_reg *r)
             pm_message_set((unsigned)msg, frame_first_in(n, own, folders, frame_comp_top[own[-1 - top[frame_sub]]]));
             frame_help_now = 0;
         } else if (frame_moving && msg > 0 && msel_takeover) {      /* 2026-12-18: its help on its own line */
-            pm_message_set((unsigned)msg, " ");
+            pm_message_set((unsigned)msg, week_menu_won(own[top[frame_sub]]));
             frame_help_now = 0;
         } else if (frame_moving && msg > 0)
             pm_message_set((unsigned)msg, top[frame_sub] < 0 ? frame_comp_top[own[-1 - top[frame_sub]]]
-                                                             : own_challenge[own[top[frame_sub]]].name);
+                                                             : week_menu_name(own[top[frame_sub]]));
         /* PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): an arrival made ready above that
          * did not happen (the press went elsewhere) left the mode's name on the shared message, so the game's own
          * challenge entry read VIDEO MODES and Action there started the game's challenge. Off our entry, with no
@@ -57687,6 +57732,15 @@ static const char *week_named(char *out, unsigned cap, int most, const char *nam
 static const char *week_menu_name(int k)
 {
     return week_named(wk.menu[k], sizeof wk.menu[k], WK_MENU_MAX, own_challenge[k].name, own_key_of(k));
+}
+
+/* the winner's words alone, "LAST WEEK <WHO>", for the menu that shows an entry's name as its heading; " " with none */
+static const char *week_menu_won(int k)
+{
+    const char *all = week_menu_name(k), *name = own_challenge[k].name;
+    if (all == name) return " ";
+    while (*name) { all++; name++; }
+    return all + 3;                                                   /* past " - " */
 }
 
 /* a mode in the place of the game's challenge n, the only way in on a menu that takes no new ones (Venom, Jaws, John

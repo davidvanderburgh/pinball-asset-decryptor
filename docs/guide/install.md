@@ -275,6 +275,8 @@ seconds:
   Restart to update swaps them.
 - **Linux**: the downloaded AppImage *is* the new version, so Restart to
   update starts it.
+- **macOS and Linux fetch only what changed,** so most updates are a few
+  MB. If that can't be done, the whole app is downloaded instead.
 - **A second PAD window** on Windows has to be closed first. PAD asks you to
   save your work there, close it and press **Retry**.
 

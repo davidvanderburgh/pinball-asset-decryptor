@@ -1041,6 +1041,9 @@ def _join(main):
     pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows
     pm.AT_CLIPS = ("cdmd",)                         # PAD-2358: a clip is one of the game's own kind
     at = pm.load_attract(title, pm.MODE_DIR)
+    bd = pm.make_boards(pm.MODE_DIR)                # PAD-2293: the mode boards; none started here before PAD-2629
+    if bd is not None and bd.weeks is not None:
+        at["items"] += bd.weeks.items()             # PAD-2629: the week's mode, its leader, last week's winner
     cfg = pm.SND["cfg"]
     extras = bool(at["items"] or cfg is not None or pm.CLIPS["slots"] or pm.CC.C.on)
     pm.ACCESS["volume"] = _voice_volume
@@ -1055,7 +1058,7 @@ def _join(main):
     import dp
     rl = pm.join_room(getattr(dp.SoundController, "instance", None) or getattr(g, "sound", None), pm.MODE_DIR)  # PAD-2529
     tr = _make_trace(main, title)
-    if not modes and not port and fd is None and rl is None and not page and not extras and tr is None:
+    if not modes and not port and fd is None and bd is None and rl is None and not page and not extras and tr is None:
         _state["rt"] = False
         log("no custom modes, no settings and no port report asked for: the game runs stock")
         return

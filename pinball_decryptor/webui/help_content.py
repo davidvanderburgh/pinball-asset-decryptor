@@ -2123,7 +2123,8 @@ HELP_CONTENT = {
             "- The start menu offers only the week's mode. It changes on Monday, by the machine's clock.\n"
             "- Each week has its own scores. The attract screens show the week's leader and last week's winner. "
             "Some games have no screen for that. They show last week's winner on the start menu, when the name fits.\n"
-            "- It works on Stern Spike 2 games.",
+            "- It does not work on AC/DC Remastered, Alice Cooper or Spooky's older games (Domino's, Jetsons, "
+            "Rob Zombie).",
             "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
@@ -2482,6 +2483,7 @@ HELP_CONTENT = {
             "The first page can take a minute or more while the game starts. The game then waits, so the next pages "
             "take a few seconds. It stops after 3 minutes without a read, when you untick the box, or when you start "
             "the emulator. An edit to the project makes the next read start the game again.",
+            "A Spike 3 game hides some rows until they are needed. The app says so when you pick one of those.",
             "It is off by default. Stop the emulator first if it is running. **Read the real menu** reads the page "
             "again.",
         ]),
@@ -2666,6 +2668,9 @@ HELP_CONTENT = {
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
          "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
+         "- **Top and bottom apart** (Spike 3 games) gives the small top speakers and the big bottom ones steps of "
+         "their own. With **Left and right apart** ticked too, all four speakers have their own row. The bottom starts "
+         "with a copy of the top's steps.\n"
          "- A lane with no steps leaves those lights to the game. After the last step the game's own lights "
          "come back, unless **Start again when its steps are over** is ticked.\n"
          "- **Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into "

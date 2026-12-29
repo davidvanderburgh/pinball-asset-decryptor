@@ -434,19 +434,27 @@ def _mac_emulator(mfr):
         return bool(core.platform_ok())
 
 
+
+def _audits(mfr):
+    from pinball_decryptor.core import machine_audits
+    if mfr.key == "stern":                      # parity: dispatch, Stern's reader is Spike 2 and Spike 3's
+        return _on(mfr, "spike2", "spike3")
+    return machine_audits.offered(mfr.key)
+
+
 CORE_ROWS = [
     ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
-    ("Plays and coins report", lambda m: _on(m, "spike2")),       # PAD-2603
+    ("Plays and coins report", _audits),       # PAD-2603 Spike 2, PAD-2628 Spike 3 and six makers
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
-    ("Challenge of the week", lambda mfr: _on(mfr, "spike2")),      # PAD-2604
+    ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
@@ -656,11 +664,17 @@ CANT = [
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
     ("Emulator starts without a boot after an edit", {"JJP"},
-     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
-     "licence from its USB key, so its boot can't be frozen and kept (PAD-2591)"),
+     "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
+     "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),
+    ("Plays and coins report", {"CGC"},
+     "the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628)"),
+    ("Plays and coins report", {"Spike 1"},
+     "the machine has no network, so its counts can't be read over remote access (PAD-2628)"),
+    ("Plays and coins report", {"Pedretti"},
+     "the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628)"),
     ("Remote buttons", {"Pedretti"},
      "their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a "
      "press to the game (PAD-2373)"),

@@ -57,14 +57,14 @@ The last row is how much of what could apply each platform has.
 | Build for a bigger SD card | · | · | · |  | · | · | · | · | · | · |  | ✓ | ✓ |  | · | · | · | · |
 | Overnight updates | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Plays and coins report |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Plays and coins report | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · | · |
 | Remote buttons | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Challenge of the week |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Challenge of the week | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Shots light up on the playfield | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Room lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Room on the card checked before a build starts | · |  | · |  | · |  |  | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
@@ -195,7 +195,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 89% | 88% | 33% | 72% | 21% | 89% | 90% | 60% | 90% | 21% | 89% | 96% | 100% | 65% | 97% | 21% | 77% | 40% |
+| **Share of what applies** | 90% | 89% | 33% | 73% | 21% | 91% | 91% | 60% | 91% | 21% | 91% | 98% | 100% | 66% | 97% | 21% | 77% | 40% |
 
 Why a cell is · (can't apply there):
 
@@ -217,8 +217,11 @@ Why a cell is · (can't apply there):
 - **Emulate on a Mac** (Capcom, DE, Sega, Whitestar, WPC): the app has no Emulate tab for these games, so there is nothing to run.
 - **Emulate on a Mac** (JJP): the games only run with their purple USB key, which Docker on a Mac can't reach, and their copy protection needs a debugger that Intel programs don't have on Apple silicon.
 - **Emulator save states** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so a running game can't be frozen (PAD-2523).
-- **Emulator starts without a boot after an edit** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live licence from its USB key, so its boot can't be frozen and kept (PAD-2591).
+- **Emulator starts without a boot after an edit** (JJP): the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626).
 - **Rewind in the emulator** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be kept (PAD-2547).
+- **Plays and coins report** (CGC): the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628).
+- **Plays and coins report** (Spike 1): the machine has no network, so its counts can't be read over remote access (PAD-2628).
+- **Plays and coins report** (Pedretti): the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628).
 - **Remote buttons** (Pedretti): their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a press to the game (PAD-2373).
 - **Co-op awards** (CGC, Pedretti, Spike 1): their games keep the screen once a game is over, so nothing can show the awards (PAD-2496).
 - **Co-op characters** (CGC, Pedretti, Spike 1): our code there has no list on the screen for a player to pick from (PAD-2496).

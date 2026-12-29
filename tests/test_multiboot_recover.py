@@ -223,5 +223,6 @@ def test_extract_args_name_the_card_the_folder_the_images_and_the_media(monkeypa
 def test_the_recovered_media_dir_is_named_for_the_card_and_is_never_plain_media():
     assert recovered_media_dirname("D:/x/Godzilla V1.6.multi.raw") == "Godzilla V1.6.multi.menu-media"
     assert recovered_media_dirname("card.img") == "card.menu-media"
+    assert recovered_media_dirname("D:/x/Sonic.multi.iso") == "Sonic.multi.menu-media"
     assert recovered_media_dirname("") == "card.menu-media"
     assert os.path.basename(recovered_media_dirname("media.raw")) != "media"

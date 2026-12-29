@@ -21,7 +21,7 @@ import shutil
 from ...core.ext4_grow import LOOP_PROBE
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               PartitionImages, Prerequisite)
-from . import config, usbstick
+from . import config, multiiso, usbstick
 from .games import GAME_DB, detect_iso_game
 from .pipeline import (DecryptionPipeline, DirectSSDDecryptPipeline,
                        DirectSSDModPipeline, StandaloneDecryptPipeline,
@@ -543,6 +543,12 @@ class JJPManufacturer(Manufacturer):
         return _WriteWrapper(original_path, assets_dir, output_path,
                              log_cb, phase_cb, progress_cb, done_cb,
                              keep_full_length_paths=keep_full_length_names)
+
+    source_note_title = "Multi-boot ISO"
+
+    def source_note(self, path):
+        # PAD-2698: a multi-boot ISO holds two games and Extract and Build work on the first
+        return multiiso.note_for_path(path)
 
     def make_flash_pipeline(self, image_path, device_path,
                             log_cb, phase_cb, progress_cb, done_cb,

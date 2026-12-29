@@ -88,7 +88,8 @@ def test_jjp_words_and_gating(tmp_path):
         assert w_["out_label"] == "Multi-boot install ISO:"
         assert w_["build_text"] == "Build / make stick…"
         assert w_["add_text"] == "Add the second ISO…"
-        assert not (w_["read_card"] or w_["extract"] or w_["compact"]
+        assert w_["extract"] and "install ISO" in w_["recover_tip"]     # PAD-2698
+        assert not (w_["read_card"] or w_["compact"]
                     or w_["groups"] or w_["machine_volume"])
         assert w_["volume_max"] == 100          # 0-100 like Stern (PAD-219)
         assert [c["label"] for c in s["checks"]] == [

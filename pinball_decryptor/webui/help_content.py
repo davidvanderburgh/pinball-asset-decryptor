@@ -4644,10 +4644,12 @@ HELP_CONTENT = {
          "can run.\n\n"
          "**Recover images…** fixes that:\n\n"
          "1. Pick a folder. Each image is written there as a normal card image of "
-         "its own, with the boot menu taken out.\n"
+         "its own, with the boot menu taken out. On Jersey Jack each game is written "
+         "as a normal install ISO.\n"
          "2. The card's pictures and sounds are copied out beside them.\n"
          "3. The rows point at those files, and the card now works like one you "
          "built.\n\n"
+         "Pick a recovered image on the **Extract** tab to work on that game alone.\n\n"
          "It only reads the card. It is grayed when every image is already on this "
          "PC, and for a card read as its menu only (read the whole card)."),
         ("The images table",

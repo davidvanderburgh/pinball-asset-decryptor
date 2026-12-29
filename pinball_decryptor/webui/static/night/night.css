@@ -33,7 +33,7 @@ td.points { color: var(--ink); font-weight: 700; font-size: 1.15em; }
 .out { opacity: .5; }
 
 /* PAD-2549: the bracket. Every match sits in the middle of its spot, so the lines need no measuring. */
-#bracket { --gap: 1.6em; display: flex; gap: var(--gap); overflow-x: auto; }
+#bracket { --gap: 1.6em; position: relative; display: flex; gap: var(--gap); overflow-x: auto; }
 .level { flex: 1 0 9.5em; min-width: 0; display: flex; flex-direction: column; }
 .level h3 { margin: 0 0 .3em; font-size: .85em; font-weight: 500; color: var(--dim); }
 .spot { flex: 1; position: relative; display: flex; align-items: center; padding: .2em 0; }
@@ -46,15 +46,22 @@ td.points { color: var(--ink); font-weight: 700; font-size: 1.15em; }
 .tie .won .who { font-weight: 700; }
 .tie .won .score { color: var(--accent); }
 .tie .lost { color: var(--dim); }
-.level:not(:last-child) > .spot::after { content: ""; position: absolute; left: 100%; width: calc(var(--gap) / 2); height: 50%;
+.level:not(:last-of-type) > .spot::after { content: ""; position: absolute; left: 100%; width: calc(var(--gap) / 2); height: 50%;
   border-right: 1px solid #59626b; }
-.level:not(:last-child) > .spot:nth-child(even)::after { top: 50%; border-top: 1px solid #59626b; }
-.level:not(:last-child) > .spot:nth-child(odd)::after { bottom: 50%; border-bottom: 1px solid #59626b; }
+.level:not(:last-of-type) > .spot:nth-child(even)::after { top: 50%; border-top: 1px solid #59626b; }
+.level:not(:last-of-type) > .spot:nth-child(odd)::after { bottom: 50%; border-bottom: 1px solid #59626b; }
 .level:not(:first-child) > .spot::before { content: ""; position: absolute; right: 100%; width: calc(var(--gap) / 2); top: 50%;
   border-top: 1px solid #59626b; }
 
 .target { color: var(--dim); font-size: .85em; font-variant-numeric: tabular-nums; }
 .golf .player { grid-template-columns: 1em minmax(0, 1fr) auto 4.6em; }
+/* PAD-2614: a winner on the way to the next round (js/core/bracketmove.js) */
+.trip { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: none; }
+.trip svg { position: absolute; left: 0; top: 0; }
+.trip polyline { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+.trip-name { position: absolute; left: 0; top: 0; padding: 0 .4em; border-radius: 4px; white-space: nowrap; font-weight: 700; box-sizing: content-box;
+  overflow: hidden; text-overflow: ellipsis;
+  color: var(--accent); background: #1b1e22; }
 .golf .won .got { color: var(--accent); }
 #cards { display: grid; gap: .7em; }
 .match { border: 1px solid var(--line); border-radius: 8px; padding: .55em .7em; background: #1b1e22; }

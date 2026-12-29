@@ -16,7 +16,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     GET  /names/voice/<rev>/<player>       a player's spoken name, for the machine    (no key: the same)
     GET  /champions?game=..&scores=..      the photos a machine shows in attract     (no key: the same)
     GET  /champions/<id>/<W>x<H>.<kind>    one of them, drawn for its screen         (no key: the same)
-    GET  /night, /night/night.js, /night/listmove.js, /night/night.css, /night/state
+    GET  /night, /night/night.js, /night/night.css, /night/<shared file>, /night/state
                                            League night's standings (static/night)   (no key: typed in on a TV)
     GET  /tv, /overlay, /live/<file>       the scoreboard for a TV and the one for a stream (static/live)   (no key: the same)
     GET  /live/state?after=N               what those two show, at once when it is not state N any more
@@ -83,7 +83,7 @@ LIVE = os.path.join(os.path.dirname(STATIC), "live")
 MOMENT_TEXT = ("Round {} winner", "Round {} winners", "Winner of the night", "Winners of the night")
 #: the app's own files that a page loads too, and the kind of each
 _JS = "text/javascript; charset=utf-8"
-SHARED = {"listmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": "text/css; charset=utf-8"}
+SHARED = {"listmove.js": _JS, "bracketmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": "text/css; charset=utf-8"}
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
     "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",

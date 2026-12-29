@@ -1,7 +1,9 @@
 // PAD-2340: League night (webui/league_host.py; the night itself is core/league.py). Setting it up, the matches as the
 // scores come in, what had to be put right by hand, and the page for a TV or a phone.
-import { html, useState, Card, Field, Check, Note, Button, Select, call, cx, Twist, Icon } from "../core/ui.js";
+import { html, useState, useRef, useLayoutEffect, Card, Field, Check, Note, Button, Select, call, cx, Twist, Icon } from "../core/ui.js";
 import { MoveList } from "../core/movelist.js";
+import { moves, travel } from "../core/bracketmove.js";
+import { still } from "../core/motion.js";
 import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 const go = (what, ...args) => call("network.league_do", what, ...args);
@@ -211,7 +213,14 @@ function Matches({ g }) {
 const LAST = ["Final", "Semi-finals", "Quarter-finals"];
 
 function Bracket({ rounds }) {
-  return html`<div class="lg-bracket"><div class="lg-tree">${rounds.map((ties, r) => html`<div key=${r} class="lg-level">
+  const tree = useRef(null), was = useRef(null);
+  useLayoutEffect(() => {                                    // a winner's name travels along its line (PAD-2614)
+    const on = moves(was.current, rounds);
+    was.current = rounds;
+    const spot = (r, i) => tree.current.querySelectorAll(".lg-level")[r].querySelectorAll(".lg-tie")[i];
+    travel(tree.current, on, (r, i) => ({ tie: spot(r, i), names: [...spot(r, i).querySelectorAll(".ellip")] }), { still: still() });
+  }, [rounds]);
+  return html`<div class="lg-bracket"><div class="lg-tree" ref=${tree}>${rounds.map((ties, r) => html`<div key=${r} class="lg-level">
     <div class="lbl">${LAST[rounds.length - 1 - r] || `Round ${r + 1}`}</div>
     ${ties.map((tie, i) => html`<div key=${i} class="lg-spot"><div class=${cx("lg-tie", tie.state, tie.bye && "bye")}>
       ${tie.players.map((p, j) => html`<div key=${j} class=${cx(p.won && "won", p.lost && "lost")}>
@@ -224,9 +233,10 @@ const COLUMNS = { golf: ["Balls", "Targets", "Machines"] };
 
 function Standings({ g }) {
   const [points, wins, games] = COLUMNS[g.format] || ["Points", "Wins", "Games"];
-  const over = g.state === "done", winners = g.winners || [];
+  const over = g.state === "done", winners = g.winners || [], late = useRef(over);
+  if (!over) late.current = false;               // the winner's line comes in only when the night ends while the page is open
   return html`<${Card} cls="net-opt" title=${g.format === "knockout" ? "Bracket" : over ? "Final standings" : "Standings"}>
-    ${over && winners.length ? html`<div class="lg-winner"><${Icon} name="trophy" />
+    ${over && winners.length ? html`<div class=${cx("lg-winner", !late.current && "came")}><${Icon} name="trophy" />
       <b>${winners.length === 1 ? `Winner: ${winners[0]}` : `Winners: ${winners.join(", ")}`}</b></div>` : null}
     ${g.format === "knockout" ? html`<${Bracket} rounds=${g.bracket || []} />` : html`
     <table class="net-fields lg-table"><thead><tr><th></th><th>Player</th><th>${points}</th><th>${wins}</th><th>${games}</th></tr></thead>

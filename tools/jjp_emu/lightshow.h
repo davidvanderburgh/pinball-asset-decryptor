@@ -12,6 +12,8 @@
  *   light <lane 0|1> <side -1|0|1> <u 0..999> <lamp name>     the lights, in the order the patterns number them (k)
  *   show <loop 0|1> <name>                                    a show ...
  *   song <song key>                                           ... played whenever the game plays this song
+ *   added <ver> <the owner's file name>                       PAD-2639: ... only with this file, added to the song
+ *   play <music mode> <file>                                  the file as the machine has it, in sounds/ (mode 0: any)
  *   split <blades|speakers>                                   PAD-2675: this lane's right lights have steps of their own
  *   <blades|speakers> <fx> <ms> <rrggbb> <rrggbb> <rate> <blend>   a step of lane 0 (blades) or 1 (speakers)
  *   <blades_r|speakers_r> <the same>                          a step of the right side of a split lane
@@ -19,7 +21,8 @@
  * A song key is a file's stem, lower case, a JJP sound's "se_" taken off (ls_key): sound/music/BG_Main.ogg and
  * se_BG_Main are both "bg_main".
  *
- * The runtime: ls_load() the file; when the game starts a sound, ls_find() its name -> the show to start (or -1);
+ * The runtime: ls_load() the file; when the game starts a sound, ls_find() its name, and the file of ours that plays in
+ * its place (NULL: the game's own recording) with the music mode it was picked in -> the show to start (or -1);
  * then each frame ls_colour() each light `el` ms into the show -> its colour, or LS_GAME when the game's own
  * lights are to show there (its lane has no steps, or its steps ran out and the show does not loop). */
 #ifndef PAD_LIGHTSHOW_H
@@ -163,7 +166,7 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
 /* ---- CAB FX END */
 
 #define LS_LIGHTS 1024
-#define LS_SHOWS 32
+#define LS_SHOWS 128
 #define LS_STEPS 128
 #define LS_NAME 96
 #define LS_GAME 0xffffffffu            /* ls_colour: the game's own lights here */
@@ -171,6 +174,8 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
 typedef struct { int lane, side; unsigned u; char name[LS_NAME]; } ls_light_t;
 typedef struct {
     char name[32], song[LS_NAME];
+    char file[64];                                 /* PAD-2639: the added file it is for, "" none on this machine */
+    int added, mode;                               /* it is for an added file; the music mode that one is for, 0 any */
     int loop, split[2], n[4];                      /* lanes 2, 3: the right sides of split lanes 0, 1 (PAD-2675) */
     struct cx_step st[4][LS_STEPS];
 } ls_show_t;
@@ -283,6 +288,10 @@ static int ls_load(ls_t *ls, const char *path)
             }
         } else if (!strcmp(w, "song") && cur) {
             ls_key(cur->song, q);
+        } else if (!strcmp(w, "added") && cur) {
+            cur->added = 1;
+        } else if (!strcmp(w, "play") && cur) {
+            if (ls_num(&q, 10, &a) && *(q = ls_skip(q))) { cur->mode = (int)a; snprintf(cur->file, sizeof cur->file, "%s", q); }
         } else if (!strcmp(w, "split") && cur) {
             int lane = ls_word(&q, w, sizeof w) ? ls_lane(w) : -1;
             if (lane == 0 || lane == 1) cur->split[lane] = 1;
@@ -305,15 +314,34 @@ static int ls_load(ls_t *ls, const char *path)
     return ls->ns;
 }
 
-/* the show that plays with the sound or file `name` (any form ls_key reads), or -1 */
-static int ls_find(const ls_t *ls, const char *name)
+/* the show that plays with the sound or file `name` (any form ls_key reads), or -1. `file`: the added file that plays
+ * in its place (its name in sounds/), picked in music mode `mode`; NULL or "": the game's own recording. The file's own
+ * show, else the song's (PAD-2639) */
+static int ls_find(const ls_t *ls, const char *name, int mode, const char *file)
+{
+    char k[LS_NAME];
+    int i, any = -1, song = -1;
+    ls_key(k, name);
+    if (!*k) return -1;
+    for (i = 0; i < ls->ns; i++) {
+        const ls_show_t *s = &ls->S[i];
+        if (!s->song[0] || strcmp(s->song, k)) continue;
+        if (!s->added) { if (song < 0) song = i; continue; }
+        if (!file || !*file || strcmp(s->file, file)) continue;
+        if (s->mode == mode) return i;
+        if (!s->mode && any < 0) any = i;
+    }
+    return any >= 0 ? any : song;
+}
+
+/* a show of any kind has the song `name` (any form ls_key reads) */
+static int ls_song(const ls_t *ls, const char *name)
 {
     char k[LS_NAME];
     int i;
     ls_key(k, name);
-    if (!*k) return -1;
-    for (i = 0; i < ls->ns; i++) if (ls->S[i].song[0] && !strcmp(ls->S[i].song, k)) return i;
-    return -1;
+    for (i = 0; *k && i < ls->ns; i++) if (!strcmp(ls->S[i].song, k)) return 1;
+    return 0;
 }
 
 /* one lane `el` ms into its show: the step (-1: none) and the ms into it; *over: its steps ran out */

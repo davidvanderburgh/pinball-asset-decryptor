@@ -73,21 +73,24 @@ def _added_name(ver, names):
     return ", ".join(out)
 
 
-def _added_songs(audio, files, names, listed=()):
+def _added_songs(audio, files, names, listed=(), sounds=None):
     """PAD-2637: the songs the owner added to the game's (*files*: cab_shows.song_files), each a row of its own like
     :func:`_songs`'s, ``ver`` saying which file of its slot it is. *listed*: the slots :func:`_songs` lists - a file
-    added to one of those is offered however short it is, or when its length cannot be read."""
+    added to one of those is offered however short it is, or when its length cannot be read. *sounds*: ``{slot: (rel,
+    name)}``, the game's sounds (PAD-2639: another maker's, whose songs go by name; None: a Stern scan's)."""
     from concurrent.futures import ThreadPoolExecutor
     from ...plugins.stern import sound_modes as SM
-    rels = {SM.slot_key(s.rel_path): s.rel_path for s in list(getattr(audio, "_slots", ()) or ())} if files else {}
+    if sounds is None:
+        sounds = {SM.slot_key(s.rel_path): (s.rel_path, os.path.splitext(os.path.basename(s.rel_path))[0])
+                  for s in list(getattr(audio, "_slots", ()) or ())} if files else {}
     out = []
-    paths = sorted({p for slot, by in files.items() if slot in rels for p in by.values() if os.path.isfile(p)})
+    paths = sorted({p for slot, by in files.items() if slot in sounds for p in by.values() if os.path.isfile(p)})
     with ThreadPoolExecutor(max_workers=4) as pool:     # an MP3's length is a process of its own: a few at once
         lengths = dict(zip(paths, pool.map(_file_seconds, paths)))
     for slot, by in files.items():
-        if slot not in rels:
+        if slot not in sounds:
             continue
-        name = os.path.splitext(os.path.basename(rels[slot]))[0]
+        rel, name = sounds[slot]
         for ver, path in by.items():
             if path not in lengths:                     # the file is gone
                 continue
@@ -96,7 +99,7 @@ def _added_songs(audio, files, names, listed=()):
                 continue
             base = os.path.basename(path)
             stem, what = os.path.splitext(base)[0], _added_name(ver, names)
-            out.append({"id": "%d|%s" % (slot, ver), "slot": slot, "ver": ver, "rel": rels[slot],
+            out.append({"id": "%d|%s" % (slot, ver), "slot": slot, "ver": ver, "rel": rel,
                         "name": "%s - %s" % (name, what if what.lower() == stem.lower() else "%s: %s" % (what, stem)),
                         "seconds": round(secs, 3), "path": path, "replaced": False, "file": base})
     return out
@@ -156,12 +159,13 @@ def _songs(audio, keep=(), seen=None, banks=False):
     return out
 
 
-def _project_files(project):
-    """``(files, names)``: cab_shows.song_files of *project* and what its music modes are called."""
+def _project_files(project, files=None):
+    """``(files, names)``: cab_shows.song_files of *project* (*files*: another maker's, read already) and what its music
+    modes are called."""
     from ...core import staged_changes
     from ...plugins.stern import cab_shows as CS
     from ...plugins.stern import sound_modes as SM
-    files, names = CS.song_files(project), []
+    files, names = CS.song_files(project) if files is None else files, []
     if files:
         raw = staged_changes.load(project).get(SM.STAGED_KEY)
         raw = raw.get("names") if isinstance(raw, dict) else None
@@ -347,6 +351,8 @@ class LightsTab(TabService):
         self._maker_lights = lights
         self._maker_port = port
         self._shows = ML.load(folder) if folder and not why else []
+        self._files = self._maker_files(mk) or {}
+        self._follow_files()
         self._added = {}
         backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
         self.set(intro=BACKBOX_INTRO if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
@@ -357,10 +363,27 @@ class LightsTab(TabService):
         self._paint()
         self._songs_now()
 
+    def _maker_at(self, mk):
+        """A project path -> the end of the game's own path where the two differ, else None (PAD-2358: a BoF
+        project's files carry a code after the song's name)."""
+        if mk != "bof":
+            return None
+        from ...plugins import mode_extras
+        return mode_extras.game_path(mk, getattr(self, "_maker_label", ""), self._project_folder())
+
+    def _maker_files(self, mk):
+        """PAD-2639: the songs the project adds (:func:`.maker_lights.song_files`), or None with no project open."""
+        from ...plugins import maker_lights as ML
+        folder = self._project_folder()
+        if not folder or not os.path.isdir(folder):
+            return None
+        return ML.song_files(folder, self._maker_at(mk))
+
     def _maker_songs(self, mk):
         """PAD-2139: the title's songs - the music its port names, and every sound at least
         :data:`SONG_MIN_SECONDS` long of the project the Audio tab has open (its file to hear and to make a show
-        from), one entry a :func:`.maker_lights.song_key`."""
+        from), one entry a :func:`.maker_lights.song_key`. PAD-2639: the songs the owner added to one follow it, each
+        an entry of its own. ``(songs, files)``: the list, and the project's added files."""
         from ...plugins import maker_lights as ML
         got = {}
         for x in ML.port_songs(mk, getattr(self, "_maker_port", None)):
@@ -374,10 +397,7 @@ class LightsTab(TabService):
             scanned = []
         if not scanned and audio is not None and getattr(audio, "_scan_dir", "") == self._project_folder():
             scanned = _plain_songs(audio)
-        at = None
-        if mk == "bof" and scanned:             # PAD-2358: its project's files carry a code after the song's name
-            from ...plugins import mode_extras
-            at = mode_extras.game_path(mk, getattr(self, "_maker_label", ""), self._project_folder())
+        at = self._maker_at(mk) if scanned else None
         for s in scanned:
             where = at(s["rel"]) if at else s["rel"]
             k = ML.song_key(where)
@@ -385,7 +405,24 @@ class LightsTab(TabService):
                 continue
             name = os.path.splitext(os.path.basename(where))[0] if at else s["name"]
             got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or name)
-        return sorted(got.values(), key=lambda r: r["name"].lower())
+        songs = [dict(x, id=str(x["slot"])) for x in got.values()]
+        files, folder = self._maker_files(mk), self._project_folder()
+        if files and audio is not None and getattr(audio, "_scan_dir", "") == folder:
+            sounds, keys = {}, {}
+            for s in list(getattr(audio, "_slots", ()) or ()):      # a short sound can have a long file added to it
+                where = at(s.rel_path) if at else s.rel_path
+                slot = ML.song_slot(where)
+                sounds[slot] = (s.rel_path, os.path.splitext(os.path.basename(where))[0])
+                keys[slot] = ML.song_key(where)
+            listed = {x["slot"] for x in songs}
+            for x in songs:
+                sounds[x["slot"]], keys[x["slot"]] = (x["rel"], x["name"]), x["key"]
+            for x in _added_songs(audio, files, _project_files(folder, files)[1], listed, sounds):
+                songs.append(dict(x, key=keys[x["slot"]], under=sounds[x["slot"]][1]))
+        songs.sort(key=lambda r: (r.get("under", r["name"]).lower(), r["slot"], bool(r.get("ver"))))
+        for x in songs:
+            x.pop("under", None)
+        return songs, files
 
     def forget_project(self):
         """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
@@ -433,10 +470,10 @@ class LightsTab(TabService):
         if mk:                                          # PAD-2139: songs by name
             def mwork():
                 try:
-                    songs = self._maker_songs(mk)
+                    songs, files = self._maker_songs(mk)
                 except Exception:                       # noqa: BLE001 - a scan replaced under it: the next one's
                     return
-                self.ctx.loop.post(lambda: self._songs_done(sid, songs, {}))
+                self.ctx.loop.post(lambda: self._songs_done(sid, songs, {}, files))
             threading.Thread(target=mwork, daemon=True, name="lights-songs").start()
             return
         keep = {x.get("slot") for x in self.get("stock") or []} - {None}
@@ -539,7 +576,8 @@ class LightsTab(TabService):
         slots = {s["slot"] for s in (songs if songs is not None else self.get("songs") or [])}
         reqs = ({x["req"] for x in self.get("stock") or []} if self.get("stock") or self.get("stock_why")
                 else None)
-        files = None if self._maker() else self._files
+        # a maker's shows are the title's, there with no project open: whose added songs is not known then
+        files = None if self._maker() and not os.path.isdir(self._project_folder()) else self._files
         self.set(shows=[dict(s, length=CS.length_ms(s)) for s in self._shows], max=self._max(),
                  problems=[CS.problems(s, slots if slots else None, reqs, files) + self._rec_problems(s) for s in self._shows],
                  recs=self._recs())

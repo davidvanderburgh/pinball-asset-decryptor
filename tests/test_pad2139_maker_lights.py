@@ -113,7 +113,8 @@ def _c_driver(path, nl, ns):
         '    static const unsigned long times[] = { %s };' % ", ".join(str(t) for t in _TIMES),
         '    int s, k; unsigned t;',
         '    if (ls_load(&ls, "%s") != %d || ls.nl != %d) return 2;' % (path.replace("\\", "/"), ns, nl),
-        '    printf("%d %d %d\\n", ls_find(&ls, "se_SONG_3"), ls_find(&ls, "music/song_4.ogg"), ls_find(&ls, "x"));',
+        '    printf("%d %d %d\\n", ls_find(&ls, "se_SONG_3", 1, 0), '
+        'ls_find(&ls, "music/song_4.ogg", 1, ""), ls_find(&ls, "x", 1, 0));',
         "    for (s = 0; s < ls.ns; s++) for (t = 0; t < sizeof times / sizeof times[0]; t++) {",
         '        printf("%d\\n", ls_done(&ls, s, times[t]));',
         "        for (k = 0; k < ls.nl; k++) {",
@@ -161,7 +162,7 @@ public static class Run {
         var L = new List<LsCore.Light>(); var S = new List<LsCore.Show>();
         LsCore.Parse(File.ReadAllText(a[0]), L, S);
         ulong[] times = { %s };
-        Console.Write(LsCore.Find(S, "se_SONG_3") + " " + LsCore.Find(S, "music/song_4.ogg") + " " + LsCore.Find(S, "x") + "\\n");
+        Console.Write(LsCore.Find(S, "se_SONG_3", 1, "") + " " + LsCore.Find(S, "music/song_4.ogg", 1, null) + " " + LsCore.Find(S, "x", 1, "") + "\\n");
         foreach (var s in S) foreach (var t in times) {
             Console.Write((LsCore.Done(s, t) ? "1" : "0") + "\\n");
             for (int k = 0; k < L.Count; k++) {
@@ -209,7 +210,7 @@ def test_each_makers_build_carries_the_shows():
                 ("tools", "pb_modes", "mkpbmodes.py")):
         src = _read(os.path.join(ROOT, *rel))
         assert 'LIGHTS_FILE = "lights.show"' in src, rel
-    assert ML.SHOWS_MAX == 32 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
+    assert ML.SHOWS_MAX == CS.SHOWS_MAX == 128 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
 
 
 def test_proc_player_wraps_each_music_call_on_its_own(tmp_path):

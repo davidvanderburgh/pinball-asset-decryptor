@@ -8170,7 +8170,7 @@ var snd_flips := []
 var snd_att_k := 0
 var snd_att_t := -1000000.0
 var snd_voice := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
-var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
+var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0, "file": "", "mode": 1}
 
 
 static func snd_parse(text: String) -> Dictionary:
@@ -8599,19 +8599,27 @@ func _snd_watch(p, st: Dictionary, music: bool) -> void:
 	p.play()
 	st["ours"] = s
 	st["seen"] = s
+	st["file"] = got[0].get_file()
+	st["mode"] = snd_mode
 	plog("sounds: %s -> %s (music mode %d, %s)" % [own.resource_path.get_file(), got[0].get_file(), snd_mode, got[1]])
 
 
 func snd_tick() -> void:
 	if ls != null:
 		ls.hear()           # PAD-2358: the game's song, before ours takes its place
-	if snd.is_empty():
-		return
-	_snd_watch(_Audio.voice_player, snd_voice, false)
-	if host == "cooper":
-		_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
-	_snd_watch(_Audio.music_player, snd_music, true)
-	_cm_watch()
+	if not snd.is_empty():
+		_snd_watch(_Audio.voice_player, snd_voice, false)
+		if host == "cooper":
+			_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
+		_snd_watch(_Audio.music_player, snd_music, true)
+		_cm_watch()
+	if ls != null:
+		if cm_ours != null:
+			ls.play(cm_file.get_file(), cm_mode, cm_ours.get_instance_id())
+		elif snd_music["ours"] != null:
+			ls.play(snd_music["file"], snd_music["mode"], 0)
+		else:
+			ls.play("", 1, 0)
 
 
 # ---- PAD-2358: a game whose songs are clips of one stream (Winchester's Music autoload, an AudioStreamInteractive).
@@ -8620,6 +8628,7 @@ func snd_tick() -> void:
 var cm_down := false      # a mode's own music is playing
 var cm_ours = null        # our player
 var cm_file := ""         # and what it plays
+var cm_mode := 1          # picked in this music mode
 var cm_seen := []         # [which play, clip, the game's name for the song]
 var cm_db0 = null         # the game's own level while it is turned down
 var cm_at := []           # clip_song()'s
@@ -8732,6 +8741,7 @@ func _cm_watch() -> void:
 	cm_ours.stream = s
 	cm_ours.bus = _Music.bus
 	cm_file = got[0]
+	cm_mode = snd_mode
 	add_child(cm_ours)
 	_cm_level()
 	cm_ours.play()

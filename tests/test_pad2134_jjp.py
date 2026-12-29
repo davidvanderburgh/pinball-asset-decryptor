@@ -245,6 +245,16 @@ def test_loudness_gain(harness):
 
 
 @needs_gcc
+def test_the_light_shows_are_told_which_file_a_voice_plays(harness):
+    """PAD-2639: by voice, with the music mode; the game's own is none, and a full table drops its oldest."""
+    _, out, _ = harness("on 1", "plays 1 music/main.ogg 2", "on 1", "plays 2 music/main.ogg 3", "on 2", "on 1",
+                        "plays 1 music/main.ogg 1", "on 1", "own 2", "on 2")
+    assert [x for x in out if x != "ok"] == ["- 0", "s001.ogg 2", "s002.ogg 3", "s001.ogg 2", "- 0", "- 0"]
+    _, out, _ = harness(*["plays %d music/main.ogg 2" % i for i in range(1, 131)], "on 1", "on 2", "on 3", "on 130")
+    assert [x for x in out if x != "ok"] == ["- 0", "- 0", "s001.ogg 2", "s001.ogg 2"]
+
+
+@needs_gcc
 def test_sticky_stream_pick_drop_and_stem(harness):
     _, out, _ = harness("sticky sfx/hit.wav 1", "sticky sfx/hit.wav 1", "pick sfx/hit.wav 1",
                         "sample music/main.ogg 7", "drop 7", "of 1007", "stem music/main.ogg")

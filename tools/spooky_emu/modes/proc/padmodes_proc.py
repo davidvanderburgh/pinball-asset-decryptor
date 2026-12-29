@@ -702,7 +702,8 @@ SND_DB = 12                     # the LOUDNESS rows: -12 .. +12 dB
 SND_LAST = 5                    # a jukebox song: none of the last five again
 SND_ROW = "Music Mode"
 SND = {"cfg": None, "mode": 1, "loud": [0] * (SND_MAX + 1), "keys": {}, "bags": {}, "songs": [], "hooked": False,
-       "busy": 0, "orig": {}, "rand": None, "att_t": -1e9, "att_k": 0, "mode_obj": None}
+       "busy": 0, "orig": {}, "rand": None, "att_t": -1e9, "att_k": 0, "mode_obj": None,
+       "now": None, "paths": {}}      # PAD-2639, for the light shows: our file on as the music, a music key's own file
 
 
 def parse_sounds(text):
@@ -966,6 +967,8 @@ def _snd_swap(snd, n, a, k):
     if alt is None:
         return a, k
     log("sounds: %s -> %s (music mode %d, %s)" % (key, os.path.basename(full), SND["mode"], what))
+    if n == "play_music":
+        SND["now"] = (os.path.basename(full), SND["mode"])
     if a:
         return (alt,) + tuple(a[1:]), k
     k = dict(k)
@@ -979,7 +982,8 @@ def hook_sounds(mode_dir=None):
         return
     SND["hooked"] = True
     SND["cfg"] = load_sounds(mode_dir or MODE_DIR)
-    if SND["cfg"] is None or SND["cfg"]["player"]:      # an apiav title: another program plays them (pl_links)
+    bare = SND["cfg"] is None or SND["cfg"]["player"]   # an apiav title: another program plays them (pl_links)
+    if bare and not os.path.isfile(os.path.join(mode_dir or MODE_DIR, "lights.show")):
         return
     from procgame import sound as pg_sound
     cls = pg_sound.SoundController
@@ -991,11 +995,15 @@ def hook_sounds(mode_dir=None):
                 try:
                     key = a[0] if a else k.get("key")
                     path = a[1] if len(a) > 1 else k.get("music_file" if n == "register_music" else "sound_file")
-                    if path:
+                    if path and n == "register_music":
+                        SND["paths"][key] = path
+                    if path and not bare:
                         _snd_note(self, "music" if n == "register_music" else "sound", key, path)
                 except Exception:
                     log("sounds: %s: %s" % (n, traceback.format_exc()))
                 return r
+            if n == "play_music" and not SND["busy"]:
+                SND["now"] = None
             if not SND["busy"]:         # play() hands a voice to play_voice(): one pick a play
                 try:
                     a, k = _snd_swap(self, n, a, k)
@@ -1007,7 +1015,7 @@ def hook_sounds(mode_dir=None):
             finally:
                 SND["busy"] -= 1
         return wrap
-    for nm in ("register_sound", "register_music", "play", "play_voice", "play_music"):
+    for nm in ("register_music",) if bare else ("register_sound", "register_music", "play", "play_voice", "play_music"):
         orig = cls.__dict__.get(nm) or getattr(cls, nm, None)
         if orig is None:
             log("sounds: this game's SoundController has no %s" % nm)
@@ -1383,14 +1391,22 @@ class LightShows(object):
             return orig_tick(*a, **k)
         self.game.tick = tick           # run_loop calls self.tick() every pass
         for s in self.shows:
-            if s.song and s.song not in [self.ls.key(m) for m in (getattr(snd, "music", {}) or {})]:
+            if s.song and s.song not in [self.ls.key(n) for m in (getattr(snd, "music", {}) or {}) for n in self.names(m)]:
                 log("light show \"%s\": this game has no music %s" % (s.name, s.song))
             elif s.song:
                 log("light show \"%s\" plays with %s" % (s.name, s.song))
 
+    def names(self, key):
+        """What a show may call the song: the game's name for it, then its file (the tab lists the game's files)."""
+        path = SND["paths"].get(key)
+        return [key] + ([os.path.basename(path)] if path else [])
+
     def music(self, what, key):
         if what == "play_music":
-            i = self.ls.find(self.shows, key)
+            played, mode = SND["now"] or ("", 1)        # PAD-2639: our file in its place, and its music mode
+            i = -1
+            for n in self.names(key):
+                i = self.ls.find(self.shows, n, mode, played) if i < 0 else i
             if i < 0 and self.heard < 12:
                 self.heard += 1
                 log("light shows: the game plays %s, a song no show has" % key)
@@ -1398,7 +1414,8 @@ class LightShows(object):
                 self.stop("its song played again" if i == self.cur else "another song began")
             if i >= 0:
                 self.cur, self.t0, self.logged = i, time.time(), 0
-                log("light show \"%s\" on: its song started (%s)" % (self.shows[i].name, key))
+                log("light show \"%s\" on: its song started (%s%s)" % (self.shows[i].name, key,
+                                                                            " as " + played if played else ""))
         elif self.cur >= 0:
             self.stop("the game stopped its song")
 

@@ -144,6 +144,9 @@ TIMER_ENDS = ("_TIMER", "_TIME", "_TIME_BONUS", "_ADD_TIME")
 NOT_PLAY = ("NET_", "TARGET_GAME", "TIMED_PLUNGER", "INACTIVE", "SOFTWARE_UPDATE", "FIXTURE", "ATTRACT", "SPEECH",
             "CALLOUT", "MUSIC", "SOUND", "DISPLAY", "REDEMPTION", "LOGIN", "HSTD", "HIGH_SCORE", "LAMP", "LIGHT_SHOW",
             "IDLE", "KNOCKER", "COIN", "CREDIT", "TOURNAMENT", "PLAY_AGAIN", "SHOW_", "MATCH", "VIDEO", "TILT")
+#: a coil's, a magnet's or a motor's own time, not a player's: how long it is powered is the operator's to set, never a level's
+HARDWARE = ("MAGNET", "COIL", "DRAW_", "RESET_", "TRIP_", "DIVERTER", "KICK_", "EJECT_", "PULSE_", "FLING", "MOTOR", "SERVO",
+            "SOLENOID", "SHAKER")
 DIFF_NOTE = ("On the card: GAME DIFFICULTY in the service menu sets how hard the game is for every player. Medium by "
              "default, which is the game's own settings. A player's handicap goes on top of it.")
 
@@ -435,7 +438,7 @@ def is_timer(name, lo, hi):
     the easier; the ball save itself is a level's own."""
     w = name[3:] if name.startswith("AD_") else name
     return (name != BALL_SAVE and w.endswith(TIMER_ENDS) and hi - lo >= 2
-            and not any("_" + bad in "_" + w for bad in NOT_PLAY))    # by whole words: PLANET_X is no NET_
+            and not any("_" + bad in "_" + w for bad in NOT_PLAY + (() if "BALL_SAVE_TIM" in w else HARDWARE)))    # by whole words: PLANET_X is no NET_
 
 
 def _preset_rows(ranges, title_key):

@@ -223,3 +223,17 @@ def test_the_runtime_holds_as_many_changes_as_the_app_writes():
     src = _src()
     assert int(re.search(r"#define HAND_CHANGES (\d+)", src).group(1)) == HC.MAX_CHANGES
     assert int(re.search(r"static char raw\[(\d+)\];\s+/\* six levels", src).group(1)) >= 10 * HC.MAX_CHANGES * 24
+
+
+def test_no_coil_or_magnet_time_is_a_play_timer():
+    """PAD-2655: a level or a game difficulty never changes how long a coil or a magnet is powered."""
+    from pinball_decryptor.plugins.stern import handicap as HC
+    for name, lo, hi in (("AD_LEFT_RAMP_DIVERTER_DRAW_TIME", 32, 200), ("AD_CENTER_DROP_BANK_RESET_TIME", 32, 128),
+                         ("AD_MAGNET_GRAB_DRAW_TIME", 10, 400), ("AD_GODZILLA_MAGNET_RELEASE_EXTRA_HOLD_TIME", 0, 5000),
+                         ("AD_JEDI_MAGNET_PULSE_TIME", 8, 128), ("AD_DROP_TARGET_TRIP_TIME", 32, 128),
+                         ("AD_RIGHT_EJECT_KICK_TIME", 8, 64), ("AD_WELL_WALKER_COIL_DRAW_TIME", 16, 128),
+                         ("AD_RAMP_MAGNET_DIVERTER_HOLD_TIME", 500, 2000), ("AD_PRISON_DOORS_DRAW_TIME", 16, 128)):
+        assert not HC.is_timer(name, lo, hi), name
+    for name in ("AD_LEFT_EJECT_BALL_SAVE_TIMER", "AD_BATTLE_VS_GIGAN_TIMER", "AD_ELECTRIC_MAGIC_BALL_SAVE_TIME",
+                 "AD_PLAYFIELD_X_TIME", "AD_FLIP_LOCK_TIMER"):
+        assert HC.is_timer(name, 0, 60), name

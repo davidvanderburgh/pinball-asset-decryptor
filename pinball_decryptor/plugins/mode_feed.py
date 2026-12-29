@@ -283,6 +283,21 @@ class ModeFolderFeed:
         port = self._cm().load_port(label) or {}
         return _JS.lines(_JS.pick(port.get("sounds"))) + _RL.cfg_lines(rec, self.light_moments(label))
 
+    def room_into(self, label, folder):
+        """PAD-2616: *folder* is the copy of *label*'s modes an emulator run plays from: which sounds say a jackpot, for the
+        app's drawn room, when its ``scorefeed.cfg`` does not say already. The title's own folder never gets them so."""
+        path = os.path.join(folder, CFG_NAME)
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except FileNotFoundError:
+            text = ""
+        lines = _JS.lines(_JS.pick((self._cm().load_port(label) or {}).get("sounds")))
+        if not lines or any(ln.startswith("jackpot ") for ln in text.splitlines()):
+            return
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text + ("\n" if text and not text.endswith("\n") else "") + "".join(ln + "\n" for ln in lines))
+
     def cfg_text(self, label, on, url, live, initials=False):
         """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``initials``, ``off``
         when unticked."""
@@ -360,6 +375,24 @@ def refresh_boards(module, label):
     if new != was:
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new)
+
+
+#: PAD-2633: the live events every maker but Stern sends, in Stern's names and the order a game sends them
+LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "mode_start", "mode_end", "ball_end", "game_end")
+_CARD_MODES = {"mode_start": "one of the modes you added started: mode is its name", "mode_end": "it ended",
+               "mode": "mode_start and mode_end only: the mode's name",
+               "kind": 'mode_start and mode_end only: always "card", a mode you added'}
+
+
+def live_events_text():
+    """Those events with Stern's words for each. Only the modes PAD put in the game are told, not the game's own."""
+    return tuple((n, _CARD_MODES.get(n, w)) for n, w in _SF.LIVE_EVENTS if n in LIVE_EVENTS)
+
+
+def live_fields():
+    """The fields of a live event, as :func:`contract` takes them."""
+    return tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else _CARD_MODES.get(n, w))
+                 for n, t, w in _SF.LIVE_FIELDS)
 
 
 def contract(url, sample, fields, live_sample, live_fields, live_events_text, live_answer):

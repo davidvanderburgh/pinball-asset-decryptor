@@ -523,6 +523,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
         vm = PM.stage_try(label, self._pb_try_base(), watch=watch)
+        from ..plugins.mode_lights import room_into
+        room_into("pb", label, vm)                # PAD-2616
         watch.mark(vm, self._bot_fast)
         emu = self.window.service("emulate_pb")
         if emu is None or not hasattr(emu, "launch_file"):

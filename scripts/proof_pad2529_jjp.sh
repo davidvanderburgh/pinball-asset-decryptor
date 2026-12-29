@@ -35,6 +35,7 @@ if [ -z "$PID" ] || grep -q "H0007\|KEY NOT" /var/tmp/jjp_game.log 2>/dev/null; 
 fi
 say "booted, game pid $PID"
 python3 -u "$HERE/proof_pad2529_clock.py" "$LOG" > "$OUT/clocked.log" & KIDS="$KIDS $!"
+python3 "$HERE/proof_pad2616_follow.py" "$OUT/room.txt" bash "$T/roomwatch.sh" follow & KIDS="$KIDS $!"      # PAD-2616
 TILT="press dswitch_plumb_tilt
 sleep 2
 press dswitch_plumb_tilt

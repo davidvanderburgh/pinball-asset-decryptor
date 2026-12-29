@@ -406,18 +406,22 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
-### A mode from a sentence (Stern Spike 2 and Spike 3)
+### A mode from a sentence
 
 Type what a mode should do, such as "a 30 second hurry-up on the left ramp
-worth 5 million", and get a normal Blocks mode you can change by hand.
+worth 5 million", and get a normal mode you can change by hand. It works on every
+game PAD makes modes for.
 
 - **Where:** **Modes > New mode > Blocks**, then **Write it**.
+- **Games with no Blocks** (Spike 1, Chicago Gaming, Pedretti, Alice's
+  Adventures in Wonderland): **Modes > New mode**. It fills in the mode's
+  settings. These modes can't do hurry-ups, shots in order or multiballs.
 - **What to say:** what starts it, what scores, how much and for how long.
   English only.
-- **When it can't:** if the game has no such shot, or the blocks can't do a
+- **When it can't:** if the game has no such shot, or its modes can't do a
   part, it says which part and makes nothing.
-- **Check it:** read the blocks and play it with **Try it** before you put it
-  on a card.
+- **Check it:** read the mode through and play it with **Try it**, where the
+  game has it, before you put it on a machine.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs
   on this PC's processor, needs 8 GB of memory, and your words never leave
   the PC.
@@ -1120,6 +1124,8 @@ card image with every change since the extract, from every session.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.
+- **See it before you buy a light:** the Room lights page draws a room. Click a moment to see its light there.
+  **Play the game and watch the room** starts the game in the emulator, and the drawn room follows it.
 - **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
   It works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun, American Pinball, Dutch Pinball,
   Pinball Brothers and Chicago Gaming games. The page says which moments your game can't tell.

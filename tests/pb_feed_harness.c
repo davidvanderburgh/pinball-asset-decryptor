@@ -4,7 +4,7 @@
  *
  * The folder holds scorefeed.cfg.  The script, one step a line, sets what pm_tick reads and ticks:
  *   tick <in_game> <in_tilt> <in_bonus> <player_up> <ball_up> <valid_playfield> | score <player> <points>
- *   | sleep <ms>
+ *   | sleep <ms> | modes [<name>|<name>...] (PAD-2633: the modes that run now)
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -74,6 +74,12 @@ int main(int argc, char **argv)
             g_up = (uint8_t)up;
             pb_feed_tick(g, t, bo, up, bu, pf);
         } else if (sscanf(ln, "score %d %ld", &p, &v) == 2) set_score(p, v);
+        else if (!strncmp(ln, "modes", 5)) {
+            const char *on[16]; int k = 0;
+            ln[strcspn(ln, "\n")] = 0;
+            for (char *m = strtok(ln[5] ? ln + 6 : ln + 5, "|"); m && k < 16; m = strtok(NULL, "|")) on[k++] = m;
+            feed_modes(on, k);
+        }
         else if (wkh_step(ln)) PR.open = wkh_menu;
         else if (!strncmp(ln, "result ", 7)) {               /* PAD-2293: a mode ended */
             char name[64] = ""; int won = 0; long ms = 0;

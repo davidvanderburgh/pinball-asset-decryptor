@@ -2668,6 +2668,9 @@ HELP_CONTENT = {
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
          "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
+         "- **Top and bottom apart** (Spike 3 games) gives the small top speakers and the big bottom ones steps of "
+         "their own. With **Left and right apart** ticked too, all four speakers have their own row. The bottom starts "
+         "with a copy of the top's steps.\n"
          "- A lane with no steps leaves those lights to the game. After the last step the game's own lights "
          "come back, unless **Start again when its steps are over** is ticked.\n"
          "- **Save to file** saves this show, or every show, to a .json file. Keep it as a backup or load it into "
@@ -6004,6 +6007,27 @@ def _own_modes_help(points="", more="", jjp=False):
     return ("Changing the game's own modes", out)
 
 
+def _sentence_help(blocks=True, form=False, does="multiballs, words on screen and light shows"):
+    """PAD-2630: New mode's box that takes a sentence, on the makers' own Modes tabs."""
+    out = ["In **New mode%s**, type what the mode should do and press **Write it**. You get a normal mode, ready to "
+           "change by hand." % (" > Blocks" if blocks and not form else "")]
+    say = ["- Say what starts it, what scores, how much and for how long: \"%s\". English only."
+           % ("a 30 second hurry-up on the left ramp worth 5 million" if blocks
+              else "30 seconds, the left ramp scores 5 million")]
+    if blocks:
+        say.append("- %s can do points, hurry-ups, shots in order, ball saves, extra time, %s, where the game has them."
+                   % ("A Blocks mode" if form else "It", does))
+    if form:
+        say.append("- %s can do points for each shot, points that grow, a number of hits that ends it with a bonus, and "
+                   "a ball save where the game has one. It can't do hurry-ups, shots in order or multiballs."
+                   % ("A mode made with the form" if blocks else "It"))
+    say += ["- If a part cannot be done, it says which part and makes nothing. Change the sentence and try again.",
+            "- Check the mode before you build it.",
+            "- The first time, it downloads the writer (about 4 GB, once). After that it works without the internet, and "
+            "your words never leave this PC. It needs 8 GB of memory."]
+    return ("A mode from a sentence", out + ["\n".join(say)])
+
+
 #: PAD-2495: a mode written in the game's own language (webui/modes_code.py)
 CODE_MODES_HELP = ("Writing a mode in code", [
     "Where the game can run your own code, **New mode** also offers its language: Python, GDScript, C or C#.\n\n"
@@ -6055,6 +6079,7 @@ JJP_MODES_HELP = [
         "**Every mode of this game** holds defaults for all of them (the fonts, the "
         "colours, where the panel sits).",
     ]),
+    _sentence_help(),
     _own_modes_help(jjp=True),
     ("Hearing the sounds", [
         "Extract the game once (the Extract tab) and point **Hear sounds from** at "
@@ -6168,6 +6193,7 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The player gets that number: the game does not multiply it again. Awards come out in whole tens."),
     MODES_MORE_HELP,
     ("Trying and building", [
@@ -6231,6 +6257,7 @@ def _proc_modes_help(key):
             "is no panel: the mode plays and scores without one.",
             "**Check** runs after every change and lists anything the game would not take.",
         ]),
+        _sentence_help(form=key == "dp"),
         _own_modes_help(),
         ("Difficulty and handicap", [
             "A `difficulty =` line in the folder's **title.cfg** makes every mode's time longer or shorter. The "
@@ -6285,6 +6312,7 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The game's own multipliers still apply."),
     MODES_MORE_HELP,
     ("Trying and installing", [
@@ -6329,6 +6357,7 @@ SPOOKY_MODES_HELP = [
         "points, as for its own awards.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(),
     _own_modes_help(points="The game's own multipliers still apply. Domino's pays a fixed number as it is.",
                     more="Domino's, Rob Zombie and Jetsons can change the points only."),
     ("Starts, lamps, balls, coils and your own files", [
@@ -6407,6 +6436,7 @@ S1_MODES_HELP = [
         "out, and **Check** says why when a mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Trying and installing", [
         "**Try it** starts the card in the Emulate Spike 1 tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
@@ -6441,6 +6471,7 @@ CGC_MODES_HELP = [
         "mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Trying them", [
         "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
         "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
@@ -6478,6 +6509,7 @@ PEDRETTI_MODES_HELP = [
         "**Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    _sentence_help(blocks=False),
     ("Putting them on the machine", [
         "The Write tab puts your modes into the update it builds. Install that update from a USB drive.",
         "**Try it** runs Tales of the Arabian Nights in the emulator. The emulator can't run Funhouse 2.0.",

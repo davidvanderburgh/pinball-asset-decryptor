@@ -381,46 +381,46 @@ site  player_advance      0x00362740 0xaa0003e1 0xb4000080
 
 # ---- cabinet: cablamp <light ids R,G,B | one> <u> <name> - the expression lights, read off the 64-bit device and light tables (PAD-1328) ----
 # 96 blade pixel(s), 40 speaker light(s), placed on the cabinet drawing (PAD-1040)
-cablamp 3,4,5        25  SPEAKER L 1  # lamp 3, I/O group 3 index 1, at 95,28, speaker L
-cablamp 6,7,8        75  SPEAKER L 2  # lamp 4, I/O group 3 index 4, at 108,30, speaker L
-cablamp 9,10,11      125 SPEAKER L 3  # lamp 5, I/O group 3 index 7, at 120,36, speaker L
-cablamp 12,13,14     175 SPEAKER L 4  # lamp 6, I/O group 3 index 10, at 129,45, speaker L
-cablamp 15,16,17     225 SPEAKER L 5  # lamp 7, I/O group 3 index 13, at 135,57, speaker L
-cablamp 18,19,20     275 SPEAKER L 6  # lamp 8, I/O group 3 index 16, at 137,70, speaker L
-cablamp 21,22,23     325 SPEAKER L 7  # lamp 9, I/O group 3 index 19, at 135,83, speaker L
-cablamp 24,25,26     375 SPEAKER L 8  # lamp 10, I/O group 3 index 22, at 129,95, speaker L
-cablamp 27,28,29     425 SPEAKER L 9  # lamp 11, I/O group 3 index 25, at 120,104, speaker L
-cablamp 30,31,32     475 SPEAKER L 10  # lamp 12, I/O group 3 index 28, at 108,110, speaker L
-cablamp 33,34,35     525 SPEAKER L 11  # lamp 13, I/O group 3 index 31, at 95,112, speaker L
-cablamp 36,37,38     575 SPEAKER L 12  # lamp 14, I/O group 3 index 34, at 82,110, speaker L
-cablamp 39,40,41     625 SPEAKER L 13  # lamp 15, I/O group 3 index 37, at 70,104, speaker L
-cablamp 42,43,44     675 SPEAKER L 14  # lamp 16, I/O group 3 index 40, at 61,95, speaker L
-cablamp 45,46,47     725 SPEAKER L 15  # lamp 17, I/O group 3 index 43, at 55,83, speaker L
-cablamp 48,49,50     775 SPEAKER L 16  # lamp 18, I/O group 3 index 46, at 53,70, speaker L
-cablamp 51,52,53     825 SPEAKER L 17  # lamp 19, I/O group 3 index 49, at 55,57, speaker L
-cablamp 54,55,56     875 SPEAKER L 18  # lamp 20, I/O group 3 index 52, at 61,45, speaker L
-cablamp 57,58,59     925 SPEAKER L 19  # lamp 21, I/O group 3 index 55, at 70,36, speaker L
-cablamp 60,61,62     975 SPEAKER L 20  # lamp 22, I/O group 3 index 58, at 82,30, speaker L
-cablamp 63,64,65     25  SPEAKER R 1  # lamp 23, I/O group 3 index 61, at 205,28, speaker R
-cablamp 66,67,68     75  SPEAKER R 2  # lamp 24, I/O group 3 index 64, at 218,30, speaker R
-cablamp 69,70,71     125 SPEAKER R 3  # lamp 25, I/O group 3 index 67, at 230,36, speaker R
-cablamp 72,73,74     175 SPEAKER R 4  # lamp 26, I/O group 3 index 70, at 239,45, speaker R
-cablamp 75,76,77     225 SPEAKER R 5  # lamp 27, I/O group 3 index 73, at 245,57, speaker R
-cablamp 78,79,80     275 SPEAKER R 6  # lamp 28, I/O group 3 index 76, at 247,70, speaker R
-cablamp 81,82,83     325 SPEAKER R 7  # lamp 29, I/O group 3 index 79, at 245,83, speaker R
-cablamp 84,85,86     375 SPEAKER R 8  # lamp 30, I/O group 3 index 82, at 239,95, speaker R
-cablamp 87,88,89     425 SPEAKER R 9  # lamp 31, I/O group 3 index 85, at 230,104, speaker R
-cablamp 90,91,92     475 SPEAKER R 10  # lamp 32, I/O group 3 index 88, at 218,110, speaker R
-cablamp 93,94,95     525 SPEAKER R 11  # lamp 33, I/O group 3 index 91, at 205,112, speaker R
-cablamp 96,97,98     575 SPEAKER R 12  # lamp 34, I/O group 3 index 94, at 192,110, speaker R
-cablamp 99,100,101   625 SPEAKER R 13  # lamp 35, I/O group 3 index 97, at 180,104, speaker R
-cablamp 102,103,104  675 SPEAKER R 14  # lamp 36, I/O group 3 index 100, at 171,95, speaker R
-cablamp 105,106,107  725 SPEAKER R 15  # lamp 37, I/O group 3 index 103, at 165,83, speaker R
-cablamp 108,109,110  775 SPEAKER R 16  # lamp 38, I/O group 3 index 106, at 163,70, speaker R
-cablamp 111,112,113  825 SPEAKER R 17  # lamp 39, I/O group 3 index 109, at 165,57, speaker R
-cablamp 114,115,116  875 SPEAKER R 18  # lamp 40, I/O group 3 index 112, at 171,45, speaker R
-cablamp 117,118,119  925 SPEAKER R 19  # lamp 41, I/O group 3 index 115, at 180,36, speaker R
-cablamp 120,121,122  975 SPEAKER R 20  # lamp 42, I/O group 3 index 118, at 192,30, speaker R
+cablamp 3,4,5        791 SPEAKER L 1  # lamp 3, I/O group 3 index 1, at 65,95, speaker L bottom
+cablamp 6,7,8        708 SPEAKER L 2  # lamp 4, I/O group 3 index 4, at 69,110, speaker L bottom
+cablamp 9,10,11      625 SPEAKER L 3  # lamp 5, I/O group 3 index 7, at 80,121, speaker L bottom
+cablamp 12,13,14     541 SPEAKER L 4  # lamp 6, I/O group 3 index 10, at 95,125, speaker L bottom
+cablamp 15,16,17     458 SPEAKER L 5  # lamp 7, I/O group 3 index 13, at 110,121, speaker L bottom
+cablamp 18,19,20     375 SPEAKER L 6  # lamp 8, I/O group 3 index 16, at 121,110, speaker L bottom
+cablamp 21,22,23     291 SPEAKER L 7  # lamp 9, I/O group 3 index 19, at 125,95, speaker L bottom
+cablamp 24,25,26     208 SPEAKER L 8  # lamp 10, I/O group 3 index 22, at 121,80, speaker L bottom
+cablamp 27,28,29     125 SPEAKER L 9  # lamp 11, I/O group 3 index 25, at 110,69, speaker L bottom
+cablamp 30,31,32     41  SPEAKER L 10  # lamp 12, I/O group 3 index 28, at 95,65, speaker L bottom
+cablamp 33,34,35     958 SPEAKER L 11  # lamp 13, I/O group 3 index 31, at 80,69, speaker L bottom
+cablamp 36,37,38     875 SPEAKER L 12  # lamp 14, I/O group 3 index 34, at 69,80, speaker L bottom
+cablamp 39,40,41     812 SPEAKER L 13  # lamp 15, I/O group 3 index 37, at 76,32, speaker L top
+cablamp 42,43,44     687 SPEAKER L 14  # lamp 16, I/O group 3 index 40, at 82,45, speaker L top
+cablamp 45,46,47     562 SPEAKER L 15  # lamp 17, I/O group 3 index 43, at 95,51, speaker L top
+cablamp 48,49,50     437 SPEAKER L 16  # lamp 18, I/O group 3 index 46, at 108,45, speaker L top
+cablamp 51,52,53     312 SPEAKER L 17  # lamp 19, I/O group 3 index 49, at 114,32, speaker L top
+cablamp 54,55,56     187 SPEAKER L 18  # lamp 20, I/O group 3 index 52, at 108,19, speaker L top
+cablamp 57,58,59     62  SPEAKER L 19  # lamp 21, I/O group 3 index 55, at 95,13, speaker L top
+cablamp 60,61,62     937 SPEAKER L 20  # lamp 22, I/O group 3 index 58, at 82,19, speaker L top
+cablamp 63,64,65     791 SPEAKER R 1  # lamp 23, I/O group 3 index 61, at 175,95, speaker R bottom
+cablamp 66,67,68     708 SPEAKER R 2  # lamp 24, I/O group 3 index 64, at 179,110, speaker R bottom
+cablamp 69,70,71     625 SPEAKER R 3  # lamp 25, I/O group 3 index 67, at 190,121, speaker R bottom
+cablamp 72,73,74     541 SPEAKER R 4  # lamp 26, I/O group 3 index 70, at 205,125, speaker R bottom
+cablamp 75,76,77     458 SPEAKER R 5  # lamp 27, I/O group 3 index 73, at 220,121, speaker R bottom
+cablamp 78,79,80     375 SPEAKER R 6  # lamp 28, I/O group 3 index 76, at 231,110, speaker R bottom
+cablamp 81,82,83     291 SPEAKER R 7  # lamp 29, I/O group 3 index 79, at 235,95, speaker R bottom
+cablamp 84,85,86     208 SPEAKER R 8  # lamp 30, I/O group 3 index 82, at 231,80, speaker R bottom
+cablamp 87,88,89     125 SPEAKER R 9  # lamp 31, I/O group 3 index 85, at 220,69, speaker R bottom
+cablamp 90,91,92     41  SPEAKER R 10  # lamp 32, I/O group 3 index 88, at 205,65, speaker R bottom
+cablamp 93,94,95     958 SPEAKER R 11  # lamp 33, I/O group 3 index 91, at 190,69, speaker R bottom
+cablamp 96,97,98     875 SPEAKER R 12  # lamp 34, I/O group 3 index 94, at 179,80, speaker R bottom
+cablamp 99,100,101   812 SPEAKER R 13  # lamp 35, I/O group 3 index 97, at 186,32, speaker R top
+cablamp 102,103,104  687 SPEAKER R 14  # lamp 36, I/O group 3 index 100, at 192,45, speaker R top
+cablamp 105,106,107  562 SPEAKER R 15  # lamp 37, I/O group 3 index 103, at 205,51, speaker R top
+cablamp 108,109,110  437 SPEAKER R 16  # lamp 38, I/O group 3 index 106, at 218,45, speaker R top
+cablamp 111,112,113  312 SPEAKER R 17  # lamp 39, I/O group 3 index 109, at 224,32, speaker R top
+cablamp 114,115,116  187 SPEAKER R 18  # lamp 40, I/O group 3 index 112, at 218,19, speaker R top
+cablamp 117,118,119  62  SPEAKER R 19  # lamp 41, I/O group 3 index 115, at 205,13, speaker R top
+cablamp 120,121,122  937 SPEAKER R 20  # lamp 42, I/O group 3 index 118, at 192,19, speaker R top
 cablamp 551,552,553  10  EXPRESSION LIGHTING L 1  # lamp 237, I/O group 1 index 1, at 12,595, blade L
 cablamp 554,555,556  31  EXPRESSION LIGHTING L 2  # lamp 238, I/O group 1 index 4, at 12,586, blade L
 cablamp 557,558,559  52  EXPRESSION LIGHTING L 3  # lamp 239, I/O group 1 index 7, at 12,576, blade L

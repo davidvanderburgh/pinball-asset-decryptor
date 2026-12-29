@@ -2013,6 +2013,12 @@ func _process(delta: float) -> void:
 	if not at_items.is_empty():      # PAD-2136
 		at_tick()
 	if feed_http != null:
+		if feed_live and feed_in_game:      # PAD-2633
+			var on := []
+			for m in all:
+				if m["running"] and not m["carried"]:
+					on.append(str(m["name"]))
+			_feed_modes(on)
 		_feed_tick()
 	if ph_http != null:
 		ph_tick()           # PAD-2466
@@ -6320,6 +6326,8 @@ var feed_players := 0
 var feed_player := 0
 var feed_ball := 0
 var feed_score_at := 0
+var feed_sent := []           # PAD-2633: the players and scores last sent live
+var feed_running := []        # PAD-2633: the modes said to run
 var feed_hold_until := 0
 var feed_queue := []          # [kind ("report" / "live"), game number or event, body]
 var feed_item = null          # the one being sent: [kind, what, body, tries]
@@ -6418,6 +6426,7 @@ func _feed_game_start() -> void:
 	feed_players = 1
 	feed_player = 0
 	feed_ball = 0
+	feed_running = []
 	feed_counts = []      # PAD-2137: each game counts from nothing
 	feed_counts_full_said = false
 	nm_game_start()      # PAD-2467
@@ -6446,13 +6455,13 @@ func _feed_ball_end() -> void:
 func _feed_game_end() -> void:
 	if not feed_in_game:
 		return
-	if pr_game != null:      # PAD-2132
-		feed_in_game = false
-		plog("score feed: game %d was a practice game - not posted" % feed_games)
-		return
 	_feed_read()
+	_feed_modes([])      # PAD-2633: a mode's end goes out before the game's
 	feed_in_game = false
 	_feed_live("game_end")
+	if pr_game != null:      # PAD-2132
+		plog("score feed: game %d was a practice game - not posted" % feed_games)
+		return
 	if not feed_counts.is_empty():
 		plog("score feed: game %d online counts: %d" % [feed_games, feed_counts.size()])
 	_feed_put(["report", feed_games, _feed_report_json()])
@@ -6519,16 +6528,32 @@ func feed_count(name: String, n: int):
 	return null
 
 
-func _feed_live(event: String) -> void:
+# PAD-2633: the names of our modes running now: a live event for each that started or ended since
+func _feed_modes(names: Array) -> void:
+	if not feed_in_game or not feed_live:
+		return
+	for n in feed_running.duplicate():
+		if not names.has(n):
+			feed_running.erase(n)
+			_feed_live("mode_end", n)
+	for n in names:
+		if not feed_running.has(n):
+			feed_running.append(n)
+			_feed_live("mode_start", n)
+
+
+func _feed_live(event: String, mode := "") -> void:
 	if not feed_live:
 		return
 	if event == "score":
 		feed_score_at = Time.get_ticks_msec()
+	feed_sent = [feed_players, feed_scores.duplicate()]
 	feed_seq += 1
 	_feed_put(["live", event, ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,' +
-		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s}') % [event, feed_seq,
+		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}') % [event, feed_seq,
 		JSON.stringify(feed_title), feed_games, Time.get_ticks_msec(), _feed_time(), maxi(1, feed_players),
-		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json()]])
+		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json(),
+		',"mode":%s,"kind":"card"' % JSON.stringify(mode) if event.begins_with("mode_") else ""]])
 
 
 func _feed_put(item: Array) -> void:
@@ -6546,8 +6571,11 @@ func _feed_put(item: Array) -> void:
 
 
 func _feed_tick() -> void:
-	if feed_in_game and _feed_read() and feed_live and Time.get_ticks_msec() - feed_score_at >= 500:
-		_feed_live("score")
+	if feed_in_game:
+		_feed_read()
+		# PAD-2633: against what was sent, so a score the half second held back goes out when it is over
+		if feed_live and feed_sent != [feed_players, feed_scores] and Time.get_ticks_msec() - feed_score_at >= 500:
+			_feed_live("score")
 	if nm_http != null:
 		nm_tick()      # PAD-2467
 	if feed_busy:

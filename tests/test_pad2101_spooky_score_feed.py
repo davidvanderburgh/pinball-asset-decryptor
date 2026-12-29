@@ -92,7 +92,7 @@ def test_contract_is_sterns_shape():
 
 
 def _nameless(fields):
-    return [f[0] for f in fields if f[0] != "names"]             # PAD-2467: only once names are typed
+    return [f[0] for f in fields if f[0] not in ("names", "mode", "kind")]    # PAD-2467, PAD-2633: not in every post
 
 
 def _keys(src):
@@ -106,9 +106,9 @@ def test_godot_and_unity_post_the_contract_fields_in_order():
     gd_report = gd.split("func _feed_report_json()")[1].split("\nfunc ")[0]
     gd_live = gd.split("func _feed_live(")[1].split("\nfunc ")[0]
     cs_report = cs.split("public string ReportJson()")[1].split("\n    }")[0]
-    cs_live = cs.split("void Live(string ev)")[1].split("\n    }")[0]
+    cs_live = cs.split("void Live(string ev, string mode = null)")[1].split("\n    }")[0]
     assert _keys(gd_report) == report and _keys(cs_report) == report
-    assert _keys(gd_live) == live and _keys(cs_live) == live
+    assert _keys(gd_live) == _keys(cs_live) == live + ["mode", "kind"]   # PAD-2633: the last two, on a mode's events
     # hooked where the game says so, whether or not there are modes
     ready = gd.split("func _ready()")[1].split("\nfunc ")[0]
     assert ready.index("_feed_join()") < ready.index("_trace_join()")

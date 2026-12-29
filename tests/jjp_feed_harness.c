@@ -6,6 +6,7 @@
  *   start | ball <player> | players <n> | score <player> <points> | scorehook | ballend | attract | diag | zero | left <n>
  *   | sleep <ms> | noattract (before anything: the title has no attract list, so the state says it) | state <n>
  *   | inplay <0|1> | result <player> <points> <won> <ms> <mode> (PAD-2293: a mode ended) | nocount <the same>
+ *   | modes [<name>|<name>...] (PAD-2633: the host's modes that run now)
  *   | names <1|plain> (before anything, PAD-2467: this host shows and speaks the names; what it would is on stdout)
  *   | chat (PAD-2580, after the first step that is not a setting: this host can take a vote; what it does is on stdout)
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
@@ -167,6 +168,13 @@ int main(int argc, char **argv)
             chat_host.can = c_can; chat_host.act = c_act; chat_host.dark = c_dark;
             printf("ON %d\n", chat_on()); fflush(stdout);
             pthread_create(&t, NULL, chat_steps, NULL);
+            continue;
+        }
+        if (!strcmp(w, "modes")) {
+            const char *on[16]; int k = 0;
+            line[strcspn(line, "\n")] = 0;
+            for (char *m = strtok(line[5] ? line + 6 : line + 5, "|"); m && k < 16; m = strtok(NULL, "|")) on[k++] = m;
+            feed_modes(on, k);
             continue;
         }
         if (wkh_step(line)) continue;                       /* PAD-2629 */

@@ -161,3 +161,12 @@ def test_the_shots_lamps_have_their_own_pattern(play):
     assert "2 lamp(s) in #ff0000, chase" in log
     for s in ("LAMP lamp_a ff0000", "LAMP lamp_a 000000", "LAMP lamp_b ff0000", "LAMP lamp_c 0000ff"):
         assert s in log, s
+
+
+@needs_gcc
+def test_no_seconds_is_no_clock(play):
+    """PAD-2630: seconds = 0 runs until the ball ends, on a mode without a multiball too (it was one second)."""
+    log = play({"A": ("0", "start = switch_ramp_enter\n")},
+               "state 5; wait 50; sw switch_ramp_enter; wait 2500; sw switch_lane; wait 100; state 4; wait 200")
+    _in_order(log, '"A" STARTED (no clock: the ball\'s end ends it)', "> sw switch_lane", "1000", "> state 4")
+    assert "ENDED" not in log[:log.index("> state 4")].upper(), log

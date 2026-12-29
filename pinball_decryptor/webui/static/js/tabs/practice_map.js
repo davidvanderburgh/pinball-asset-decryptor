@@ -13,6 +13,7 @@
 import { html, useState, useEffect, useRef, Button, Card, Icon, Seg, Modal, call, cx } from "../core/ui.js";
 import { PAGE_COLOURS, FolderIcon, MapName, jumpTo, nameWidth, useFit } from "./svcmenu.js";
 import { goTo } from "../core/goto.js";
+import { changedPaths, markChanged } from "../core/undomark.js";
 import { StartMenuTips, closeTips } from "./startmenu_tips.js";
 import { useStill, STILL_WORDS } from "../core/playline.js";
 
@@ -81,6 +82,17 @@ const KIND_TIP = {
 
 const nameOf = (t, max) => String(t || "").replace(/[/|]/g, " ").split(/\s+/).filter(Boolean).join(" ").toUpperCase().slice(0, max);
 const copy = (t) => JSON.parse(JSON.stringify(t || []));
+// the path (numbers: a place in the top list, then in each folder's items) of the box a changedPaths() path is in
+export function nodePath(tree, path) {
+  const out = [];
+  let list = tree;
+  for (let i = 0; i < path.length && list && list[path[i]]; i += 2) {
+    out.push(path[i]);
+    if (path[i + 1] !== "items") break;
+    list = list[path[i]].items;
+  }
+  return out;
+}
 
 // the entries PAD puts in a filled folder (what the machine lists in it)
 // Simon (2026-12-14): each with the owner's name for it (a game mode's) and its help line, kept on the folder by the
@@ -1464,6 +1476,15 @@ export function PracticeMap({ m }) {
   const back = (from, to) => {
     if (!hist[from].length) return;
     const was = hist[from][hist[from].length - 1];
+    // PAD-2618: what it changed, in view and marked: boxes on the map, entries put in Not used, or the Start menu's own box
+    const paths = changedPaths(tree, was.t), had = new Set(unused.map((u) => JSON.stringify(u)));
+    const off = was.u.filter((u) => !had.has(JSON.stringify(u)));
+    markChanged(() => {
+      const all = (sel) => [...document.querySelectorAll(".pm-board " + sel)];
+      const at = paths.filter((p) => !(p.gone && off.length)).map((p) => JSON.stringify(nodePath(was.t, p)));
+      const got = all("[data-pm]").filter((el) => at.includes(el.dataset.pm)).concat(all("[data-pm-off]").filter((el) => off.some((u) => JSON.stringify(u) === el.dataset.pmOff)));
+      return got.length ? got : all(".pm-tk-root");
+    });
     setHist({ [from]: hist[from].slice(0, -1), [to]: [...hist[to], snap()] });
     setTree(was.t); setUnused(was.u); setSel(null); setNav({ folders: [], i: 0 });
     sent.current = JSON.stringify([was.t, was.u]);
@@ -1995,7 +2016,7 @@ export function PracticeMap({ m }) {
   (function walk(list) { for (const n of list) { onMap.push(n); walk(n.items || []); } })(tree);
   const dockTile = (u, key) => {
     const twice = [...unused, ...onMap].filter((x) => playsKey(x) === playsKey(u)).length > 1;
-    return html`<div key=${key} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
+    return html`<div key=${key} data-pm-off=${JSON.stringify(u)} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
         title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
           : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
           : u.kind === "folder" ? "Your folder, with its own text. Drag it onto the map to use it again."
@@ -2157,7 +2178,7 @@ export function PracticeMap({ m }) {
           </div>
           ${nodes.map((q) => {
             const n = q.node, d = depthOf(n), col = colOf(n), bad = problems[fullOf(n)];
-            return html`<div key=${"p" + fullOf(n)} draggable=${edit !== n}
+            return html`<div key=${"p" + fullOf(n)} data-pm=${JSON.stringify(pathOf(tree, n))} draggable=${edit !== n}
                 class=${cx("mm-node mm-page", d > 1 && "mm-sub", ring(n), flash === n && "flash", drag && drag.node === n && "dragging", isSel(n) && "pm-picked", bad && "pm-bad", !listed(n, m) && "pm-unlisted")}
                 style=${{ left: colX[col] + "px", top: q.y + "px", width: colW[col] + "px", "--pc": q.c }}
                 title=${bad || (!listed(n, m) ? notOnTip(n, m) || "It is empty, so the machine does not show it." : KIND_TIP[n.kind])}
@@ -2182,7 +2203,7 @@ export function PracticeMap({ m }) {
           ${tiles.map((t) => {
             const style = { left: tileX + "px", top: t.y + "px", width: tW + "px", "--pc": t.parent ? t.c : ROOT_COLOUR };
             const n = t.node, bad = problems[fullOf(n)];
-            return html`<div key=${t.id} draggable=${edit !== n}
+            return html`<div key=${t.id} data-pm=${JSON.stringify(pathOf(tree, n))} draggable=${edit !== n}
                 class=${cx("mm-tile", flash === n && "flash", drag && drag.node === n && "dragging", ring(n), isSel(n) && "pm-picked", bad && "pm-bad", needsOf(n, m) && "pm-unlisted")}
                 style=${style} title=${bad || (needsOf(n, m) ? notOnTip(n, m) : n.kind !== "hold" ? boxTip(n, scr) : (n.times || []).length ? "A timed practice. The player picks a length and gets a ball save for it." : KIND_TIP.hold)}
                 onClick=${() => show(n)} ...${grab({ kind: "node", node: n })} ...${target(n)} ...${hoverOn({ node: n })}>

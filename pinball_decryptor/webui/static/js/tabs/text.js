@@ -8,6 +8,7 @@ import { html, Roll, useState, useEffect, useRef, useMemo, PageHead, Card, Butto
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { UndoButtons } from "../core/undobuttons.js";
 import { TranslateButton, TranslateModal } from "./translate.js";
 
 export const css = true;
@@ -152,6 +153,7 @@ export default function TextTab() {
   return html`<div class="page text-page">
     <${PageHead} title="Text" sub=${html`${INTRO_HEAD} <${InfoBadge} text=${INTRO} />`}>
       ${total ? html`<${Chip} kind=${s.edited ? "acc" : ""}><${Roll}>${s.status}<//><//>` : null}
+      <${UndoButtons} ns="text" s=${s} disabled=${s.scanning} none="Nothing to undo yet. Each change to the words can be undone." cls="text" />
       <${Button} onClick=${() => call(s.scanning ? "text.cancel_scan" : "text.scan")}
         icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} kind="ghost" title=${TIP_REPLACE} onClick=${() => openReplace(null)}>Replace everywhere…<//>
@@ -202,7 +204,7 @@ export default function TextTab() {
           onChange=${(v) => call("text.set_scene", v)} />
         <span class="sp"></span>
       </div>
-      <${Table} cls="text-table" columns=${columns} rows=${shown} rowKey=${(r) => r.i} selected=${s.sel}
+      <${Table} cls="text-table" mark=${s.undo_mark} columns=${columns} rows=${shown} rowKey=${(r) => r.i} selected=${s.sel}
         onSelect=${(r) => call("text.select", r.i)} onActivate=${(r) => call("text.select", r.i).then(() => setTimeout(focusEditor, 30))}
         onContext=${rowMenu} sort=${{ key: (s.sort || {}).col, desc: (s.sort || {}).desc }}
         onSort=${(k) => call("text.sort_by", k)} empty=${empty}

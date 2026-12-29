@@ -188,6 +188,11 @@ def _race_best(mfr):
     return race_best.offered(mfr)
 
 
+def _duel(mfr):
+    from pinball_decryptor.plugins.stern import duel
+    return duel.offered(mfr)
+
+
 def _boot_steps(mfr):
     from pinball_decryptor.core import boot_steps
     return boot_steps.offered(mfr)
@@ -502,6 +507,7 @@ CORE_ROWS = [
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3, PAD-2488 the mode-file makers, PAD-2545 Spike 1, CGC, Pedretti
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
+    ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -658,8 +664,8 @@ CANT = [
      "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
      "licence from its USB key, so a running game can't be frozen (PAD-2523)"),
     ("Emulator starts without a boot after an edit", {"JJP"},
-     "the game watches itself with the system's debugger and stops when anything else looks in, and it holds a live "
-     "licence from its USB key, so its boot can't be frozen and kept (PAD-2591)"),
+     "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
+     "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),

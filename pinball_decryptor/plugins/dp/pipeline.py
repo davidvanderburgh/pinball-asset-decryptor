@@ -13,6 +13,7 @@ from ...core.checksums import (generate_checksums, modified_files,
                                note_extract_files, read_checksums)
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.progress_plan import WRITE_STEPS
 from ...core.project_carrier import NAME, is_ours
 from ...core.tar_utils import format_size
 from . import aaiw, cdmd, ssd
@@ -52,6 +53,14 @@ def _safe_zip_targets(zf, dest_dir):
 
 class TblExtractPipeline(BasePipeline):
     """Unzip a TBL update and decode its ``.cdmd`` videos to MP4/PNG."""
+
+    PLAN_KIND = "dp-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Unpacking the game", 60),
+        ("Decoding the files", 60),
+        ("Finishing", 2),
+    )
 
     def __init__(self, zip_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb, dmd=False,
@@ -195,6 +204,14 @@ class TblExtractPipeline(BasePipeline):
 class AaiwExtractPipeline(BasePipeline):
     """Reconstruct the AAIW SSD image and copy its asset subtree out."""
 
+    PLAN_KIND = "dp-aaiw-extract"
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Reading the game image", 200),
+        ("Decoding the files", 60),
+        ("Taking checksums", 15),
+    )
+
     def __init__(self, img_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb, convert_video=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
@@ -269,6 +286,12 @@ class AaiwExtractPipeline(BasePipeline):
 class DpDirectSsdExtractPipeline(BasePipeline):
     """Copy the game asset subtree directly off a connected game SSD."""
 
+    PLAN_KIND = "dp-ssd-extract"
+    PLAN_PHASES = (
+        ("Copying the files off the SSD", 200),
+        ("Taking checksums", 15),
+    )
+
     def __init__(self, device_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  partition_override=None):
@@ -327,6 +350,14 @@ SSD_ONLY_FILES = ("Write to SSD puts replaced files on the drive, and nothing el
 
 class DpDirectSsdWritePipeline(BasePipeline):
     """Write modified asset files directly back onto a connected game SSD."""
+
+    PLAN_KIND = "dp-ssd-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Finding what you changed", 10),
+        ("Writing your files to the SSD", 60),
+    )
+
     _apply_text = _apply_text
 
     def __init__(self, device_path, assets_dir,
@@ -385,6 +416,16 @@ class DpDirectSsdWritePipeline(BasePipeline):
 
 class TblWritePipeline(BasePipeline):
     """Rebuild a TBL update zip, swapping in modified files from the folder."""
+
+    PLAN_KIND = "dp-write"
+    PLAN_BEFORE = WRITE_STEPS
+    PLAN_PHASES = (
+        ("Checking the game file", 2),
+        ("Finding what you changed", 10),
+        ("Building the update", 60),
+        ("Finishing", 2),
+    )
+
     _apply_text = _apply_text
 
     def __init__(self, original_zip, assets_dir, output_zip,

@@ -445,3 +445,37 @@ def test_spooky_clock_menu_kept_scores_and_bad_lines(runtime, league):
     assert "has a mode this machine does not have" in out and "THIS WEEK: SCOOP DASH / SHOP" in out, out
     assert "a weekly line was left out - its board is not on the line before" in out
     assert "a weekmode line was left out - the line is not one the app writes" in out
+
+
+# ---- the app --------------------------------------------------------------------------------------------------------------
+def test_a_rebuilt_card_has_the_weekly_lines_once(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins import mode_feed as MF
+    joined = MB.join(None, MB.check_invite(MB.invite(MB.new_weekly_board("Friday league", ROWS, URL, SUNDAY), "Shop")))
+    cfg = tmp_path / "scorefeed.cfg"
+    (tmp_path / "boards.json").write_text("{}")
+    for name, got in (("cfg_path", str(cfg)), ("boards_path", str(tmp_path / "boards.json")),
+                      ("lights_path", str(tmp_path / "none.json")), ("board_lines", MB.cfg_lines(joined, ROWS, True))):
+        monkeypatch.setattr(MF.ModeFolderFeed, name, lambda self, label, got=got: got)
+    cfg.write_text("off\ntitle T 1.0\n")
+    MF.refresh_boards({}, "T")
+    once = cfg.read_text()
+    assert [ln.split(" ")[0] for ln in once.splitlines()] == ["off", "title", "board", "weekly", "weekmode", "weekmode"]
+    MF.refresh_boards({}, "T")
+    assert cfg.read_text() == once
+
+
+@pytest.mark.parametrize("engine,yes", [(None, True), ("proc", True), ("pinheck", False), ("padrules", False)])
+def test_which_makers_machines_know_weeks(engine, yes):
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.mode_feed import ModeFolderFeed
+    feed = ModeFolderFeed(lambda: SimpleNamespace(load_port=lambda label: {"engine": engine}), None)
+    assert feed.knows_weeks("T") is yes
+
+
+def test_spike_3_knows_weeks_when_its_start_menu_has_challenges(monkeypatch):
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.stern import mode_boards as SB
+    monkeypatch.setattr("pinball_decryptor.plugins.stern.accessibility.is_spike3", lambda prof: prof.s3)
+    assert SB.weekly_on(None) and SB.weekly_on(SimpleNamespace(s3=False))
+    assert SB.weekly_on(SimpleNamespace(s3=True, challenge_menu=1, challenges=()))
+    assert not SB.weekly_on(SimpleNamespace(s3=True, challenge_menu=0, challenges=()))

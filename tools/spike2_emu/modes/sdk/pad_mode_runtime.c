@@ -16849,6 +16849,7 @@ static unsigned char own_base[N_OWN_CHALLENGE];
 static int week_hides(int k);                   /* PAD-2604, below: a challenge of the week waiting for its week */
 static const char *week_menu_name(int k);       /* ... and the name the start menu's list shows for entry k */
 static int week_menu_is(int k, pm_addr name);
+static const char *week_menu_won(int k);        /* the winner's words alone, " " with none */
 static int week_slot_waits(unsigned n);         /* ... one in the place of the game's challenge n waiting for its week */
 static const char *week_slot_name(unsigned n);
 static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
@@ -21538,6 +21539,7 @@ static void challenge_menu_frame(pm_reg *r)
                 ct[k] = 0;
                 hp[k] = items[k] < 0 ? flist_box_of(frame_path, nm[k])         /* Simon (2026-12-14): its help */
                       : flist_box_of(own_challenge[own[items[k]]].folder, nm[k]);   /* (2026-12-18: its two lines) */
+                if (items[k] >= 0) nm[k] = week_menu_name(own[items[k]]);     /* PAD-2629: last week's winner after it */
                 if (items[k] < 0) {                          /* Simon (2026-12-14): a folder says what it holds */
                     if (frame_path[0]) pm_snprintf(sub_path, sizeof sub_path, "%s/%s", frame_path, nm[k]);
                     else str_copy(sub_path, sizeof sub_path, nm[k], 40);   /* Simon (2026-12-17): a top folder */
@@ -21549,7 +21551,7 @@ static void challenge_menu_frame(pm_reg *r)
                 if (fver.open || fver.taken || !hp[frame_sub] || !hp[frame_sub][0])
                     hp[frame_sub] = sty_hint_words(fver.open, fver.taken);
             }
-            if (fpick_shown) nm[frame_sub] = own_challenge[fpick].name;   /* Simon (2026-12-24): the entry chosen */
+            if (fpick_shown) nm[frame_sub] = week_menu_name(fpick);   /* Simon (2026-12-24): the entry chosen */
             if (lone) kd[frame_sub] = 0;
             nm[m] = pw_word(PW_BACK, "BACK");
             kd[m] = 3;
@@ -21566,7 +21568,7 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) pm_message_set((unsigned)msg, " ");   /* under the list: blank */
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
-                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : name);
+                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : item >= 0 && !back_row ? week_menu_name(own[item]) : name);
         if (msel_takeover && frame_overlay) shelp_show(0);   /* 2026-12-24: nor its help */
         else
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
@@ -21578,17 +21580,19 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) ;
         else if (msg > 0 && msel_takeover && frame_path[0]) ;   /* (set above) */
         else if (msg > 0 && msel_takeover && item < 0 && !back_row)   /* 2026-12-18: a folder, its first option under */
-            pm_message_set((unsigned)msg, fpick_shown ? own_challenge[fpick].name
+            pm_message_set((unsigned)msg, fpick_shown ? week_menu_name(fpick)
                            : !lone && falt_open_now(name) ? falt_open_now(name)   /* (2026-12-23: its turns) */
-                           : play >= 0 ? own_challenge[play].name     /* Simon (2026-12-24): what Start plays */
+                           : play >= 0 ? week_menu_name(play)     /* Simon (2026-12-24): what Start plays */
                            : frame_first_in(n, own, folders, name));
         else if (msg > 0 && msel_takeover) {                 /* 2026-12-18: nothing under an entry (its help is its own */
-            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : " ");   /* line, shelp_show) */
+            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : back_row ? " " : week_menu_won(own[item])); /* line, shelp_show) */
             frame_help_now = 0;                              /* (the hint line keeps the buttons' words) */
         } else if (msg > 0 && fver.base)                     /* PAD-2078 round 20 */
             pm_message_set((unsigned)msg, frame_ver_line(phrase_now(own_challenge[own[item]].folder, name)));
-        else if (msg > 0) pm_message_set((unsigned)msg, back_row ? name   /* Simon (2026-12-15): its phrases swap */
-                                         : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name));
+        else if (msg > 0) {                                  /* Simon (2026-12-15): its phrases swap */
+            const char *now = back_row ? name : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name);
+            pm_message_set((unsigned)msg, now == name && item >= 0 && !back_row ? week_menu_name(own[item]) : now);
+        }
         /* PAD-2004 (DoomWalrus666: "the category Challenge should be called Practice"): the game's own modes PRACTICE
          * MODE put on the entry are lettered PRACTICE, a pack's challenges the game's CHALLENGE; leaving, its own */
         frame_folder_word = msel_takeover && frame_path[0] ? frame_open_word()   /* 2026-12-18: the open folder's name */
@@ -21684,11 +21688,11 @@ static void challenge_menu_frame(pm_reg *r)
             pm_message_set((unsigned)msg, frame_first_in(n, own, folders, frame_comp_top[own[-1 - top[frame_sub]]]));
             frame_help_now = 0;
         } else if (frame_moving && msg > 0 && msel_takeover) {      /* 2026-12-18: its help on its own line */
-            pm_message_set((unsigned)msg, " ");
+            pm_message_set((unsigned)msg, week_menu_won(own[top[frame_sub]]));
             frame_help_now = 0;
         } else if (frame_moving && msg > 0)
             pm_message_set((unsigned)msg, top[frame_sub] < 0 ? frame_comp_top[own[-1 - top[frame_sub]]]
-                                                             : own_challenge[own[top[frame_sub]]].name);
+                                                             : week_menu_name(own[top[frame_sub]]));
         /* PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): an arrival made ready above that
          * did not happen (the press went elsewhere) left the mode's name on the shared message, so the game's own
          * challenge entry read VIDEO MODES and Action there started the game's challenge. Off our entry, with no
@@ -57436,6 +57440,15 @@ static const char *week_named(char *out, unsigned cap, int most, const char *nam
 static const char *week_menu_name(int k)
 {
     return week_named(wk.menu[k], sizeof wk.menu[k], WK_MENU_MAX, own_challenge[k].name, own_key_of(k));
+}
+
+/* the winner's words alone, "LAST WEEK <WHO>", for the menu that shows an entry's name as its heading; " " with none */
+static const char *week_menu_won(int k)
+{
+    const char *all = week_menu_name(k), *name = own_challenge[k].name;
+    if (all == name) return " ";
+    while (*name) { all++; name++; }
+    return all + 3;                                                   /* past " - " */
 }
 
 /* a mode in the place of the game's challenge n, the only way in on a menu that takes no new ones (Venom, Jaws, John

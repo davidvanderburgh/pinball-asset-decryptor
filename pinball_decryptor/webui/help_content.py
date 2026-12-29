@@ -2111,7 +2111,8 @@ HELP_CONTENT = {
             "- The start menu offers only the week's mode. It changes on Monday, by the machine's clock.\n"
             "- Each week has its own scores. The attract screens show the week's leader and last week's winner. "
             "Some games have no screen for that. They show last week's winner on the start menu, when the name fits.\n"
-            "- It works on Stern Spike 2 games.",
+            "- It does not work on AC/DC Remastered, Alice Cooper or Spooky's older games (Domino's, Jetsons, "
+            "Rob Zombie).",
             "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "

@@ -2217,6 +2217,15 @@ This works with the score feed off. Not posted: a player with a handicap, a Cust
 co-op, teams and practice games. The log's lines start with `mode boards:`. pinHeck titles have no network connection,
 so they have no boards.
 
+A board with a different mode each week (PAD-2629) has two more kinds of line after its own:
+
+    weekly <board id>|<the first week>|<how many modes>
+    weekmode <board id>|<its turn, from 0>|<the mode's rules>|<the mode's name>
+
+Only the week's mode starts; the others wait for their week, and leave the start menu. The week begins on Monday, by the
+machine's clock, and never turns in a game. An attract card names the week's leader and last week's winner. The log's
+lines start with `weekly challenge:`.
+
 ## Light shows (PAD-2139)
 
 `lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,

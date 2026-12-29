@@ -1716,7 +1716,7 @@ export default function VideoTab() {
     ${q.open ? html`<${QualityWindow} q=${q} w=${s.words || {}} />` : null}
     ${best.open ? html`<${BestWindow} b=${best} w=${s.words || {}} />` : null}
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="video" />` : null}
-    ${s.film_draft && s.film_draft.open ? html`<${FilmDraftModal} d=${s.film_draft} rows=${s.fd_rows} songs=${s.fd_songs} left=${s.fd_left} keep=${s.fd_keep || {}}
+    ${s.film_draft && s.film_draft.open ? html`<${FilmDraftModal} d=${s.film_draft} rows=${s.fd_rows} songs=${s.fd_songs} lines=${s.fd_lines} left=${s.fd_left} keep=${s.fd_keep || {}}
       files=${s.fd_files} strip=${s.fd_strip} proxyFormat=${proxyFormat} />` : null}
     ${s.still_clip ? html`<${StillClipModal} key=${`still ${s.still_clip.rel}`} v=${s.still_clip} />` : null}
     ${s.record ? html`<${VideoRecordModal} key=${`record ${s.record.id}`} v=${s.record} />` : null}

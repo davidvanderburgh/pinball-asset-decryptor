@@ -690,6 +690,15 @@ def best_scores(names):
     return out
 
 
+def played(mid):
+    """Every game of machine *mid* as ``(title, start, [(who, score or None, [a ball's ms, ...]), ...])``, by player:
+    what core/players.py works a suggested handicap out of. A game cut short has no scores."""
+    return [(g["title"], g["start"],
+             [(name, g["scores"][p - 1] if g["finished"] and p <= len(g["scores"]) else None,
+               [ms for q, ms in g["balls"] if q == p]) for p, (_who, name) in enumerate(g["seats"], 1)])
+            for g in _games(mid, recordings(mid)[0])]
+
+
 def rename(mid, person, name):
     """Call *person* (a page's ``people`` id) *name* from now on, in every game.  Returns their new id."""
     name, book = _clean(name), _book(mid)

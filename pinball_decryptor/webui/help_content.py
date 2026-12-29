@@ -423,6 +423,18 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds sounds by what "
+         "they are: type *explosion*, *bell* or *electric guitar*. Sounds whose "
+         "name or comment matches come first, then the clearest matches.\n\n"
+         "The first time, PAD downloads a search model (about 160 MB) and listens "
+         "to every sound once. That takes a few minutes, and you can keep working. "
+         "What it learned is kept in the project folder, so next time it is ready "
+         "at once and only new sounds are listened to. Everything stays on your "
+         "computer. It searches the sounds the game came with, not your "
+         "replacements.\n\n"
+         "Right-click a sound and pick **Find sounds like this one** to list the "
+         "50 nearest to it. **Clear** shows every sound again."),
         ("See it in the game",
          "Right-click a sound > **See it in the game** starts the emulator and plays it "
          "in a running game. No card is built.\n\n"
@@ -703,15 +715,19 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
+            "piece of music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
             "- On the keyboard, K keeps, D drops and A shows another.\n"
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
+            "lists every line with a word you type.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
-            "them all back.\n"
-            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "the clips back. The window has a button that takes back the songs and lines.\n"
+            "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
+            "- A whole movie takes 10 to 20 minutes for the clips, and about 7 for the callouts. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",
@@ -2006,6 +2022,10 @@ HELP_CONTENT = {
             "click the drawn buttons too.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
+            "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
+            "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
+            "decide. The levels need a Stern Spike 2 or Spike 3 card written with **Handicap per player** ticked.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2503,8 +2523,8 @@ HELP_CONTENT = {
             "the game ends.\n\n"
             "- **0** is the game's own settings, as the operator set them.\n"
             "- A level reads the game's own settings easier or harder for that player only: a longer or "
-            "shorter ball save, and the game's difficulty settings (how hard its modes and multiballs "
-            "are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
+            "shorter ball save, more or less time in its modes, and the game's difficulty settings (how hard "
+            "its modes and multiballs are to light) a step at a time, more of them at each level. On Godzilla: +1 lights battles "
             "easier with a longer ball save, +2 adds an easier heat ray and Building Multiball, +3 easier "
             "tanks, bridge, powerline and jets as well; -1 to -3 the same the other way, and -3 has no "
             "ball save.\n"
@@ -2517,7 +2537,8 @@ HELP_CONTENT = {
             "are up.\n"
             "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Special Settings, "
             "or at the end of Standard Adjustments), Off to start with: set it to **On** to play with "
-            "handicaps. Off: no player is asked and the game plays as it always has. When a card has more "
+            "handicaps picked on the machine. Off: no player is asked. Names from the phone page's Players list "
+            "bring their own level either way. When a card has more "
             "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
             "**MORE SETTINGS** and the row under it becomes HANDICAP (the card keeps each one's value). A "
             "game that cannot give even those has handicaps always on.\n"
@@ -2699,6 +2720,26 @@ HELP_CONTENT = {
          "them at their full brightness, like its other patterns.\n"
          "- The other games keep no shows of their own the app can read: their cabinet lights are lit by the "
          "game as it goes."),
+        ("Change single lights",                                    # PAD-2683
+         "A pattern is a list of frames with a color for every light: each light down the blades and each light "
+         "around the speakers. Stern Spike 2 and Spike 3.\n\n"
+         "- **Edit its lights**, on one of the game's own shows, makes a copy that is yours and opens it light by "
+         "light. The game's own show stays as it is.\n"
+         "- **Turn into frames**, on a step of your show, does the same for that step.\n"
+         "- **New show**, **Blank pattern, light by light** starts with every light off.\n"
+         "- Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set "
+         "color** paints them and **Make dark** turns them off.\n"
+         "- **Copy** and **Paste** put a stretch at another time or on other lights. **Insert time** and **Remove "
+         "time** move everything after them.\n"
+         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom.\n"
+         "- **Save** keeps your changes. A pattern several shows play changes in all of them."),
+        ("Use a part of a show again",
+         "**Save this part as a pattern**, on one of the game's own shows or on a recording, keeps the part between "
+         "two times. It goes under **Patterns** in the list.\n\n"
+         "- Any show can play it: set a step's pattern to **A pattern of yours or a recording** and pick it.\n"
+         "- **Repeat until the step ends** plays a short pattern over and over. Off by default.\n"
+         "- **Save to file…** saves a pattern for another project. On another game it plays on that cabinet's "
+         "lights."),
         ("Make it from the song",
          "**Make it from the song** listens to the song and makes the show for you: it finds the beat and the "
          "bars, and the song's quiet, building and loud parts. Every step starts on a bar line, every pattern "
@@ -2718,6 +2759,8 @@ HELP_CONTENT = {
          "give it to the agent. There is nothing to paste back.\n"
          "- Paste the AI's whole answer into the last box. **Replace this show** puts its steps in this show. **Add "
          "as a new show** keeps this one and makes another for the same song.\n"
+         "- The AI can also set the color of single lights. Example: \"In the intro, light the left blade one light "
+         "at a time from the bottom up.\" The app keeps those as patterns you can edit.\n"
          "- The app can't tell which part of a song is the chorus. Write its times for the best result.\n"
          "- If the answer has a mistake, the app lists it. **Copy the problems** gives you a text to paste back to "
          "the AI."),
@@ -2730,8 +2773,13 @@ HELP_CONTENT = {
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
         ("Jersey Jack, Spooky, Pinball Brothers and Barrels of Fun",
-         "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
-         "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
+         "The page makes shows for these games' cabinet and backbox lights too, under each maker's own words "
+         "for them:\n\n"
+         "- **Hot rails** on Jersey Jack games.\n"
+         "- **Backboard lights** on Spooky games.\n"
+         "- **Speaker lights** on Barrels of Fun games.\n"
+         "- **Backbox lights** on Pinball Brothers games.\n\n"
+         "The shows are kept with the "
          "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
     ],
     "Write": [
@@ -5961,7 +6009,7 @@ def _lamp_colors_help():
     """Play Options' Lamp colors: it names the modes only while the mode maker is on, as the intro does."""
     from ..core import preview
     return [
-        "**Lamp colors** changes the colors of the playfield inserts on Stern Spike 2 games. Pick a color "
+        "**Lamp colors** changes the colors of the playfield inserts. Pick a color "
         "for each of the game's nine, then Write. The playfield picture shows the result first.\n\n"
         "- A color between two of the game's is blended from your two picks.\n"
         "- An insert that can't show every color stays as it is%s."
@@ -6654,6 +6702,18 @@ GENERAL_CONTENT = [
      "game's official card image in **Original clips from** and they are read from "
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
+    ("Print the apron cards",
+     "**Project menu > Apron cards…** makes the two printed cards beside the flippers.\n\n"
+     "- **Left card**: the rules. Your custom modes are filled in, each with how to start it. Add lines of your own, "
+     "and untick a mode to leave it off.\n"
+     "- **Right card**: free play or your price, and the scores to beat. **Fill in starting scores** reads the "
+     "scores the game starts with.\n"
+     "- **Background**: a picture from the project, a file, one from **Make a picture…**, or a plain color.\n"
+     "- **Card size**: filled in for Stern, Williams and Bally, Data East, Sega and Capcom. For other makers, measure "
+     "a card from your machine and type its size.\n\n"
+     "Text that does not fit is made smaller. If it still does not fit, the window names what was left out.\n\n"
+     "**Save as PDF…** puts both cards on one sheet with cut marks. Print it at 100% (actual size), then measure the "
+     "ruler on the sheet: it should be 50 mm. The cards are saved with the project and go into its mod pack."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game: "
      "pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"

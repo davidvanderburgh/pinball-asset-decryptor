@@ -59,6 +59,22 @@ main.away { opacity: .5; }
 #names-boxes input { width: 100%; min-width: 0; min-height: 46px; padding: 6px 12px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 600; }
 #names-boxes input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#names-boxes.levels label { grid-template-columns: 76px 1fr 30px; }
+#names-boxes .level { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+#names-saved { margin-bottom: 12px; }
+#names-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; max-height: 164px; overflow-y: auto; }
+#names-picks button { width: auto; min-height: 42px; padding: 6px 12px; overflow-wrap: anywhere; }
+#names-picks button.in { border-color: var(--accent); color: var(--accent); }
+
+#players-rows { display: grid; gap: 10px; margin-bottom: 10px; }
+.person { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.person img, .person .face { width: 44px; height: 44px; border-radius: 8px; flex: none; background: var(--line);
+  display: grid; place-items: center; font-weight: 700; color: var(--dim); }
+.person .name { flex: 1; min-width: 90px; min-height: 44px; padding: 2px 4px; border: 0; background: none; text-align: left;
+  overflow-wrap: anywhere; }
+.person .name small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
+.person .step { width: 46px; min-height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+.person .more { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #names-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 
 .plug { display: flex; align-items: center; gap: 12px; }

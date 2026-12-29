@@ -113,7 +113,8 @@ def _c_driver(path, nl, ns):
         '    static const unsigned long times[] = { %s };' % ", ".join(str(t) for t in _TIMES),
         '    int s, k; unsigned t;',
         '    if (ls_load(&ls, "%s") != %d || ls.nl != %d) return 2;' % (path.replace("\\", "/"), ns, nl),
-        '    printf("%d %d %d\\n", ls_find(&ls, "se_SONG_3"), ls_find(&ls, "music/song_4.ogg"), ls_find(&ls, "x"));',
+        '    printf("%d %d %d\\n", ls_find(&ls, "se_SONG_3", 1, 0), '
+        'ls_find(&ls, "music/song_4.ogg", 1, ""), ls_find(&ls, "x", 1, 0));',
         "    for (s = 0; s < ls.ns; s++) for (t = 0; t < sizeof times / sizeof times[0]; t++) {",
         '        printf("%d\\n", ls_done(&ls, s, times[t]));',
         "        for (k = 0; k < ls.nl; k++) {",
@@ -161,7 +162,7 @@ public static class Run {
         var L = new List<LsCore.Light>(); var S = new List<LsCore.Show>();
         LsCore.Parse(File.ReadAllText(a[0]), L, S);
         ulong[] times = { %s };
-        Console.Write(LsCore.Find(S, "se_SONG_3") + " " + LsCore.Find(S, "music/song_4.ogg") + " " + LsCore.Find(S, "x") + "\\n");
+        Console.Write(LsCore.Find(S, "se_SONG_3", 1, "") + " " + LsCore.Find(S, "music/song_4.ogg", 1, null) + " " + LsCore.Find(S, "x", 1, "") + "\\n");
         foreach (var s in S) foreach (var t in times) {
             Console.Write((LsCore.Done(s, t) ? "1" : "0") + "\\n");
             for (int k = 0; k < L.Count; k++) {
@@ -209,7 +210,7 @@ def test_each_makers_build_carries_the_shows():
                 ("tools", "pb_modes", "mkpbmodes.py")):
         src = _read(os.path.join(ROOT, *rel))
         assert 'LIGHTS_FILE = "lights.show"' in src, rel
-    assert ML.SHOWS_MAX == 32 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
+    assert ML.SHOWS_MAX == CS.SHOWS_MAX == 128 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
 
 
 def test_proc_player_wraps_each_music_call_on_its_own(tmp_path):
@@ -276,7 +277,13 @@ def test_the_page_is_named_as_the_maker_names_it():
     """JJP calls its cabinet light strips Hot Rails; "Expression lights" is Stern's name."""
     from pinball_decryptor.plugins import maker_lights as ML
     assert ML.page_name("jjp") == "Hot rails"
-    assert ML.page_name("spooky") == ML.page_name("pb") == ML.page_name("") == "Expression lights"
+    assert ML.page_name("spooky") == "Backboard lights" and ML.page_name("bof") == "Speaker lights"
+    assert ML.page_name("pb") == "Backbox lights" and ML.page_name("") == "Expression lights"
+    assert set(ML.PAGE_NAMES) == set(ML.MAKERS)             # no maker falls back to Stern's name
+    assert ML.lane_words("spooky")[1] == "Backboard" and ML.lane_words("bof")[1] == "Speakers"
+    assert ML.where("bof", [{"name": "SPEAKER_LEFT1"}]) == "around the game's speakers"
+    assert ML.where("bof", [{"name": "TOPPER_ROW1_1"}]) == "around the game's speakers and on its topper"
+    assert ML.lane_lights("bof", 1) == "speaker lights" and ML.lane_lights("jjp", 1) == "backbox lights"
     web = os.path.join(ROOT, "pinball_decryptor", "webui")
     with open(os.path.join(web, "window.py"), encoding="utf-8") as f:
         assert "svc.rail_label()" in f.read()

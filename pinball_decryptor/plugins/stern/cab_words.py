@@ -129,6 +129,8 @@ def _step_json(st, at):
         out.update({"show": st.get("req", 0), "set": st.get("set", "original"), "from": clock(st.get("from", 0))})
     elif st["fx"] == CS.REC:
         out.update({"recording": st.get("rec", ""), "from": clock(st.get("from", 0))})
+        if st.get("again"):
+            out["repeat"] = True
     else:
         uses = CS.FX[st["fx"]][2]
         if "a" in uses:
@@ -142,8 +144,9 @@ def _step_json(st, at):
     return out
 
 
-def show_json(show, lanes=(0, 1), keys=STERN_KEYS):
-    """*show* in the answer's form, as text: a step a line."""
+def show_json(show, lanes=(0, 1), keys=STERN_KEYS, patterns=None):
+    """*show* in the answer's form, as text: a step a line. PAD-2683 *patterns*: ``{name: {"frames": [...]}}``, the light
+    by light patterns to write out with it, a frame a line."""
     rows = ['  "name": %s' % json.dumps(show.get("name") or "Show", ensure_ascii=False),
             '  "loop": %s' % json.dumps(bool(show.get("loop")))]
     for lane in lanes:
@@ -154,6 +157,10 @@ def show_json(show, lanes=(0, 1), keys=STERN_KEYS):
                 at += st["ms"]
             rows.append('  "%s": [%s]' % (key, "\n" + ",\n".join(steps) + "\n  " if steps else ""))
             rows.append('  "%s_end": "%s"' % (key, clock(at)))
+    if patterns:
+        rows.append('  "patterns": {\n%s\n  }' % ",\n".join('    %s: {"frames": [\n%s\n    ]}' % (
+            json.dumps(n, ensure_ascii=False), ",\n".join("      " + json.dumps(f) for f in p["frames"]))
+            for n, p in patterns.items()))
     return "{\n" + ",\n".join(rows) + "\n}"
 
 
@@ -206,6 +213,31 @@ def _side_words(lights, lanes, keys):
     return out
 
 
+def _pattern_words(lights):
+    """PAD-2683: how a pattern sets lights one by one."""
+    from . import cab_patterns as CP
+    rows = CP.strips(lights)
+    if not rows:
+        return []
+    k = next((r for r in rows if r["lane"] == 1), rows[0])["key"]
+    out = ["", "# Setting lights one by one",
+           'A step paints a whole row. To choose the color of each light, add "patterns" beside the rows, with a name for '
+           "each pattern and its frames in order:",
+           '  "patterns": {"My spin": {"frames": [{"ms": 100, "%s": {"1-3": "#ff0000", "4": "#ff8000"}}, '
+           '{"ms": 100, "%s": {"2-4": "#ff0000", "5": "#ff8000"}}]}}' % (k, k),
+           'Then play it with a step: {"at": "0:12.000", "pattern": "rec", "recording": "My spin", "from": "0:00.000", '
+           '"repeat": true}.',
+           '- "ms" is how long a frame shows, in steps of 25. Lights a frame does not name are dark.',
+           '- Lights go by number, one ("4") or a range ("1-3"). "%s": "#ff0000" colors the whole row.' % k,
+           "- A pattern can light the blades and the speakers. A step plays only its own row's part, so give each row a step "
+           "that plays it.",
+           '- "repeat" true starts the pattern again until the step ends. Without it the lights are dark after its last '
+           "frame. Keep patterns short and repeat them.",
+           "- The rows and their lights. Blade light 1 is at the bottom. Speaker light 1 is at the top of its circle, and the "
+           "numbers go clockwise:"]
+    return out + ['  "%s": 1 to %d' % (r["key"], len(r["idx"])) for r in rows]
+
+
 def _song_words(song, info):
     if not song:
         return ["No song is picked for this show, so its times are unknown. Use the times in my request."]
@@ -238,8 +270,9 @@ def song_title(song):
     return re.sub(r"^(?:idx\d+|music_cat\d+_\d+)(?: - (?:music - )?|(?= *$))", "", name).strip() or "unknown"
 
 
-def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False, fx_keys=None):
-    """The text for the AI. *song*: the page's song (``name``, ``file``, ``seconds``); *info*: cab_auto.analyse's."""
+def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False, fx_keys=None, recs=(), patterns=None):
+    """The text for the AI. *song*: the page's song (``name``, ``file``, ``seconds``); *info*: cab_auto.analyse's. PAD-2683
+    *recs*: the names of the project's patterns and recordings; *patterns*: :func:`show_json`'s."""
     keys = MAKER_KEYS if maker else STERN_KEYS
     lanes = tuple(lanes)
     fx = [k for k in FX_WORDS if fx_keys is None or k in fx_keys]
@@ -250,7 +283,7 @@ def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False
     out = ["Write a light show for a pinball machine. The show plays with a song and lights the machine's cabinet.", "",
            "# What I want", wish or "Make a show that fits the song.", "",
            "# The lights", *_lights_words(lights, lanes, keys, maker),
-           "Every light of a row plays the same step. A row with no steps is left to the game.",
+           "A step paints every light of its row. A row with no steps is left to the game.",
            *_side_words(lights, lanes, keys), "",
            "# The song", *_song_words(song, info), "",
            "# Finding the parts of the song"]
@@ -265,9 +298,11 @@ def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False
     out += ["- %s: %s" % (k, FX_WORDS[k]) for k in fx]
     if CS.GAME in used:
         out.append("- game: the game's own show. Copy these steps from my show, with their \"show\", \"set\" and \"from\".")
-    if CS.REC in used:
-        out.append("- rec: a recording of a game's lights. Copy these steps from my show, with their \"recording\" and "
-                   "\"from\".")
+    if not maker:
+        out.append('- rec: plays a pattern of your own, light by light (explained under Setting lights one by one), or one '
+                   'that I have. "recording" is its name and "from" where in it the step starts.'
+                   + (" I have: %s." % ", ".join('"%s"' % n for n in recs) if recs else ""))
+        out += _pattern_words(lights)
     ends = " and ".join('"%s_end"' % n for lane in lanes for _k, n in rows_of(show, lane, keys[lane])
                         if CS.has_tiers(lights) or n == keys[lane])
     out += ["", "# The answer",
@@ -285,7 +320,7 @@ def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False
             "- Keep steps at least a second long unless I ask for something faster.",
             '- "loop" true starts the show again when its steps are over.',
             "- No comments inside the JSON.", "",
-            "# My show now", "```json", show_json(show, lanes, keys), "```", ""]
+            "# My show now", "```json", show_json(show, lanes, keys, patterns), "```", ""]
     return "\n".join(out)
 
 
@@ -376,11 +411,12 @@ CUT_OFF = "The AI's answer stops before its end. Ask it to send the whole JSON a
 
 
 def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=None, requests=None, recs=None,
-         sides=(0, 1), tiers=True):
+         sides=(0, 1), tiers=True, lights=None, made=None):
     """The show in an AI's answer, as ``(show, notes)``, or :class:`WordsError`. *base*: the show the answer is about: it
     keeps its song, and a row the answer leaves out keeps its steps. *requests* / *recs*: the game's own shows and the
     recordings this project has (None: not known). *sides*: the rows whose left and right can have steps of their own. *tiers*:
-    whether the cabinet has a top and a bottom speaker on each side (PAD-2677)."""
+    whether the cabinet has a top and a bottom speaker on each side (PAD-2677). PAD-2683 *lights*: the cabinet's, for the
+    answer's own light by light patterns; those its steps play go into *made*, ``{name: the file's bytes}``."""
     fx_keys = tuple(CS.FX) if fx_keys is None else tuple(fx_keys)
     text = str(text or "")
     objs, open_end = _objects(text)
@@ -399,7 +435,12 @@ def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=Non
     out.update({k: base[k] for k in ("ver", "file") if base.get(k)})      # PAD-2637: which added file it is for
     if "song" in base:
         out["song"] = base["song"]
-    given = 0
+    given, own = 0, {}
+    if made is not None and lights:
+        outer = next((p for p in reversed(parsed) if _as_show(p) is shows[-1]), {})
+        own = _own_patterns(src.get("patterns") or next((v for k, v in outer.items() if _key(k) == "patterns"), None),
+                            lights, probs)
+        recs = set(recs or ()) | set(own)
     for lane, field in enumerate(CS.LANES):
         word = lane_words[lane]
         names = {k: _row(k)[1:] for k in src if _row(k) and _row(k)[0] == lane}
@@ -458,7 +499,30 @@ def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=Non
         probs.append("The answer has no steps for lights this game has.")
     if probs:
         raise WordsError(probs)
+    played = set(CS.recs_of(out))
+    for name, data in own.items():
+        if name in played:
+            made[name] = data
+        else:
+            notes.append('The pattern "%s" was left out, as no step plays it.' % name)
     return out, notes
+
+
+def _own_patterns(raw, lights, probs):
+    """PAD-2683: the answer's light by light patterns, ``{name: bytes}``; a faulty one is there with None."""
+    from . import cab_patterns as CP
+    if raw is None:
+        return {}
+    if isinstance(raw, list):                               # [{"name": ..., "frames": ...}]
+        raw = {x.get("name"): x for x in raw if isinstance(x, dict)}
+    if not isinstance(raw, dict):
+        probs.append('"patterns" must be an object with a name for each pattern.')
+        return {}
+    out = {}
+    for name, x in raw.items():
+        out[str(name)], bad = CP.from_words(str(name), x, lights)
+        probs += bad
+    return out
 
 
 def _step(raw, where, pats, requests, recs, probs, tame):
@@ -469,6 +533,9 @@ def _step(raw, where, pats, requests, recs, probs, tame):
         probs.append('%s has no "pattern".' % where)
         return None
     fx = pats.get(_key(name))
+    if fx is None and recs and str(name) in recs and CS.REC in pats.values():       # PAD-2683: called by its own name
+        fx = CS.REC
+        s["recording"] = name
     if fx is None:
         probs.append('%s: there is no pattern "%s". The patterns are %s.' % (
             where, str(name)[:40], ", ".join(k for k in dict.fromkeys(pats.values()) if k not in (CS.GAME, CS.REC))))
@@ -514,9 +581,10 @@ def _step(raw, where, pats, requests, recs, probs, tame):
     if fx == CS.REC:
         name = str(s.get("recording") or "")
         if not name or (recs is not None and name not in recs):
-            probs.append('%s: this project has no recording "%s".' % (where, name[:48]))
+            probs.append('%s: this project has no recording or pattern "%s".' % (where, name[:48]))
             return None
         st["rec"] = name
+        st["again"] = s.get("repeat") is True
     return st
 
 

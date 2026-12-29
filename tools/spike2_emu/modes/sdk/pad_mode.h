@@ -430,6 +430,16 @@ int pm_no_new_players(int on);
  * (`site flippers_off` / `flippers_on`: every newest Spike 2 build). pm_flippers_off: 1 while a mode has them off. */
 int pm_flippers(int on);
 int pm_flippers_off(void);
+/* PAD-2682: the pop bumpers, softer or harder while this mode runs: `which` is one the port names (`text pop_bumpers`:
+ * "Left pop bumper") or "all", `percent` 25 to 150 of the machine's own strength (the operator's setting, when the game
+ * has one; anything outside is brought inside). pm_pop_normal: the machine's own again. What changes is how long the coil is on: 8 ms at least, 48 at most (or the
+ * operator's own, when that is longer). The game's own table and its own way to send it; the board fires them as ever.
+ * They go back when the mode or the ball ends, on a tilt and at the end of the game. Two modes at once: the last one
+ * asked wins, and the other's comes back when it ends. 1 = done; 0 = refused, the reason in mode.log.
+ * pm_pop_known: 1 when this game has pop bumpers a mode can change. */
+int pm_pop_power(const char *which, long long percent);
+int pm_pop_normal(const char *which);
+int pm_pop_known(void);
 /* PAD-2078: single flippers kept off, by the framework's flipper index (bit 0 = the first flipper the game lists, on
  * Godzilla the lower left; bit 1 the lower right): pm_flipper_freeze(1u << 1) kills the right flipper alone, 0 gives
  * every frozen one back. The same limits as pm_flippers (the mode that has the whole game, in a game, not tilted, not

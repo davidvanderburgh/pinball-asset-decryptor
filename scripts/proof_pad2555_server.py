@@ -139,7 +139,7 @@ class Hub:
     def score_posted(self, address, doc):
         log(post=doc)
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
         return None
 
     def voice(self, rev, player):

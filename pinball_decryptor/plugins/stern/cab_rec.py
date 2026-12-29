@@ -15,6 +15,9 @@ their own PC and stays in their project; the app ships none.
 
 A recording is ``<project>/cab_rec/<name>.bin`` (``PADCREC1``, u32 period ms, u32 frames, u32 lights, then frames x
 lights x R,G,B) and ``<name>.json`` (its source game, and each recorded light's name, lane, side and place u).
+
+PAD-2683: a PATTERN is the same file with ``"kind": "pattern"`` in its .json: frames the owner made or changed light by
+light, or a part of a game's own show or of a recording kept to use again.
 """
 import json
 import os
@@ -28,11 +31,16 @@ PERIOD = 25
 SECONDS_MAX = 300
 DIR = "cab_rec"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,47}$")
-#: the runtime's limit on one recording's bytes (pad_mode_runtime.c CAB_REC_MAX)
-BYTES_MAX = 8 << 20
+#: the runtime's limit on one recording's bytes (pad_mode_runtime.c CAB_REC_MAX), and what a card carries of them all
+BYTES_MAX = 16 << 20
+CARD_BYTES_MAX = 64 << 20
+#: PAD-2683: the kind of a file the owner made or changed ("" is a recording)
+PATTERN = "pattern"
+#: names Windows keeps for devices
+_DEVICE_RE = re.compile(r"^(?:con|prn|aux|nul|com\d|lpt\d) *(?:\.|$)", re.I)
 
 
-class RecError(Exception):
+class RecError(ValueError):
     """A recording that cannot be made or read, in words for the page."""
 
 
@@ -53,6 +61,22 @@ def unpack_head(b):
     return per, n, li
 
 
+def cut(data, first, end):
+    """PAD-2683: frames *first* up to (not with) *end* of a recording's bytes, as a recording's bytes."""
+    head = unpack_head(data)
+    if head is None:
+        raise RecError("the file is damaged")
+    per, n, li = head
+    first, end = max(0, int(first)), min(n, int(end))
+    if end <= first:
+        raise RecError("that part has no frames in it")
+    return pack(per, li, [data[HEAD + f * li * 3:HEAD + (f + 1) * li * 3] for f in range(first, end)])
+
+
+def valid_name(name):
+    return isinstance(name, str) and bool(NAME_RE.match(name)) and not _DEVICE_RE.match(name)
+
+
 # ---- a project's recordings --------------------------------------------------------------------------------------
 def folder(project):
     return os.path.join(project, DIR)
@@ -64,8 +88,8 @@ def paths(project, name):
 
 
 def listing(project):
-    """The project's recordings: ``[{name, source, period, frames, lights, seconds, file, places}]`` (``places``: each
-    recorded light's {name, lane, side, u}), by name; a broken pair is left out."""
+    """The project's recordings: ``[{name, kind, source, period, frames, lights, seconds, file, places}]`` (``places``:
+    each recorded light's {name, lane, side, u}; ``kind``: :data:`PATTERN` or ""), by name; a broken pair is left out."""
     out = []
     d = folder(project) if project else ""
     if not d or not os.path.isdir(d):
@@ -88,7 +112,8 @@ def listing(project):
         per, n, li = head
         if os.path.getsize(b) != HEAD + n * li * 3 or len(meta.get("places") or []) != li:
             continue
-        out.append({"name": name, "source": str(meta.get("source") or ""), "period": per, "frames": n, "lights": li,
+        out.append({"name": name, "kind": PATTERN if meta.get("kind") == PATTERN else "",
+                    "source": str(meta.get("source") or ""), "period": per, "frames": n, "lights": li,
                     "seconds": round(per * n / 1000.0, 1), "file": b, "places": meta["places"]})
     return out
 
@@ -110,22 +135,57 @@ def free_name(project, base):
     return name
 
 
-def save(project, name, source, places, data):
+def save(project, name, source, places, data, kind=""):
     """The recording *data* (:func:`pack`'s bytes) as *name* in *project*, with its source game and its lights'
-    *places* ([{name, lane, side, u}], one a recorded light)."""
+    *places* ([{name, lane, side, u}], one a recorded light); *kind* :data:`PATTERN` for one the owner made. Each file is
+    replaced whole or not at all."""
     head = unpack_head(data)
     if head is None or head[2] != len(places):
         raise RecError("the recording came back cut short or for other lights")
-    if not NAME_RE.match(name):
+    if not valid_name(name):
         raise RecError("%r is not a name a recording can have" % name)
     os.makedirs(folder(project), exist_ok=True)
     b, j = paths(project, name)
-    with open(b, "wb") as f:
-        f.write(data)
-    with open(j, "w", encoding="utf-8") as f:
-        json.dump({"source": source, "places": [{k: p[k] for k in ("name", "lane", "side", "u")} for p in places]},
-                  f, indent=1)
+    meta = {"source": source, "places": [{k: p[k] for k in ("name", "lane", "side", "u")} for p in places]}
+    if kind:
+        meta["kind"] = kind
+    _replace(b, data)
+    _replace(j, json.dumps(meta, indent=1).encode("utf-8"))
     return find(project, name)
+
+
+def _replace(path, data):
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def rename(project, name, new):
+    """PAD-2683: recording *name* called *new* from now on. The shows that play it are the caller's to change."""
+    if find(project, name) is None:
+        raise RecError("\"%s\" is not in this project any more" % name)
+    if not valid_name(new):
+        raise RecError("a name has letters, numbers, spaces and _ . ( ) - in it, 48 at most, and starts with a "
+                       "letter or a number")
+    if new == name:
+        return
+    if new.lower() != name.lower() and any(os.path.exists(p) for p in paths(project, new)):
+        raise RecError("\"%s\" is taken: pick another name" % new)
+    (b, j), (b2, j2) = paths(project, name), paths(project, new)
+    os.rename(b, b2)
+    try:
+        os.rename(j, j2)
+    except OSError:
+        os.rename(b2, b)
+        raise
 
 
 def remove(project, name):
@@ -143,10 +203,10 @@ def copy_into(src_project, dst_project, name):
     if r is None:
         return ""
     with open(r["file"], "rb") as f:
-        return bring(dst_project, name, r["source"], r["places"], f.read())
+        return bring(dst_project, name, r["source"], r["places"], f.read(), r["kind"])
 
 
-def bring(project, name, source, places, data):
+def bring(project, name, source, places, data, kind=""):
     """PAD-2676: a recording from outside *project* put into it, as *name* or, when that is another recording's, a name
     beside it; one the project already has is not added twice. Returns its name there."""
     head = unpack_head(data)
@@ -157,7 +217,7 @@ def bring(project, name, source, places, data):
                     return r["name"]
     if os.path.exists(paths(project, name)[0]):
         name = free_name(project, name)
-    save(project, name, source, places, data)
+    save(project, name, source, places, data, kind)
     return name
 
 

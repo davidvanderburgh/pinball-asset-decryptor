@@ -202,3 +202,16 @@ Mandalorian) keeps the game's colours: a blue pick would leave it dark. Measured
 (lamp_watch, red > teal, yellow > pink, white > amber): every value logged is `lamp_colours.remap`'s, and an insert the game
 lights shows the game's colour for one 18 ms tick at most before the layer covers it, as with the presets. The Action
 button keeps the game's colours, as with the presets.
+
+### On the other makers and Spike 3 (PAD-2635)
+
+- **Spike 3**: the 64-bit runtime already carried the map, the Write left it out. What was missing is the light under every
+  layer: `data lamp_base` / `lamp_base_blink` on all 17 ports, read off each program by `s3port.py lamp_base` (the
+  compositor is the one caller of the active list's head getter, the record's first word the base slots, the blink flag
+  +0x824..0x834) and written by `lampbase_map.py`. A port drafted later gets them with the lamp layer.
+- **The makers with a title.cfg**: one key, `lamp_colours` (`tools/jjp_emu/MODES.md`, "The project's own lamp colours"), used
+  where each runtime already recolored for color blind. A mode's own colors stay, a preset wins, no operator row.
+- **Alice's Adventures in Wonderland**: the presets reached only a mode's lamps. The three getters the board sender reads
+  a lamp's red, green and blue through are taken over now, so the game's own lamps take the map and the presets.
+- **Cannot**: the Chicago Gaming remakes, Funhouse 2.0, Spooky's pinHeck titles and Spike 1's Whoa Nellie, Can Crusher, Primus
+  and Transformers Pin have only one-color inserts.

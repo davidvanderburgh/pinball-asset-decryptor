@@ -1,5 +1,5 @@
-// PAD-2468 Draft from a movie: a proposal for every clip and every piece of music of a game, out of the user's own movie
-// and songs. Python (webui/film_draft.py) makes the proposals and the small clips; this shows them beside the game's own
+// PAD-2468 Draft from a movie: a proposal for every clip, every callout (PAD-2654) and every piece of music of a game, out
+// of the user's own movie and songs. Python (webui/film_draft.py) makes the proposals and the small clips; this shows them beside the game's own
 // and takes the decisions. It is open while the video tab's "film_draft" key (d) says so, and goes on when it is closed.
 import { html, useEffect, useMemo, useRef, useState, Button, Check, Chip, Icon, Modal, Note, Progress, Seg, Select, Spinner,
          Table, Twist, tip, call, cx, mediaUrl } from "../core/ui.js";
@@ -17,13 +17,15 @@ for (const href of ["/static/css/tabs/film_draft.css"]) {
   }
 }
 
-export const DRAFT_TIP = "Finds a part of your own movie for every clip, and one of your songs for every piece of music. You choose which ones to use.";
+export const DRAFT_TIP = "Finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. You choose which ones to use.";
 
 const T = {
   film: "Opens a movie of your own. It is only read, never changed.",
   songs: "Opens one or more songs. PAD finds a part of them for every piece of the game's music.",
-  redo: "Also makes proposals for clips and music that you have replaced already. Nothing is replaced until you say so.",
-  start: "Reads the movie and finds a part of it for every clip. This can take 10 to 20 minutes for a whole movie.",
+  clips: "Finds a part of the movie for every clip. A whole movie takes 10 to 20 minutes.",
+  lines: "Listens to the movie and finds a spoken line for every callout. The first time, a whole movie and all the callouts of a game take about 7 minutes.",
+  redo: "Also makes proposals for clips, callouts and music that you have replaced already. Nothing is replaced until you say so.",
+  start: "Reads what you chose and makes the proposals. Nothing in the game is changed yet.",
   back: "Closes this window. The draft goes on, and the button on the tab shows how far it is.",
   keep: "Marks this one to be used, and goes on to the next. Shortcut: K.",
   drop: "Leaves the game's own in place, and goes on to the next. Shortcut: D.",
@@ -31,8 +33,12 @@ const T = {
   change: "Opens the movie at this part, so you can pick another moment, another length or another piece of the picture.",
   all: "Marks every row in the list below that you have not decided on yet.",
   again: "Forgets these proposals so you can choose another movie or other songs. Clips you already used stay in their slots.",
-  use: "Cuts the ones you kept at full quality and puts them in their slots. Undo on the tab takes the clips back.",
-  songsBack: "Takes the songs out of their slots on the Audio tab and puts back what was there.",
+  use: "Cuts the ones you kept at full quality and puts them in their slots. Undo on the tab takes the clips back, and a button here takes back the songs and lines.",
+  songsBack: "Takes them out of their slots on the Audio tab and puts back what was there.",
+  finder: "Lists every line of the movie that has a word you type, so you can pick one yourself.",
+  toList: "Shows the callouts again.",
+  who: "Shows only the lines of one speaker. PAD tells the speakers apart by their voices and numbers them.",
+  useThis: "Puts this line beside the callout above and marks it to be used.",
   loud: "Plays the sound of your movie with the picture.",
   songStart: "Where the part starts in the song, in minutes and seconds, such as 1:05.5.",
 };
@@ -48,12 +54,20 @@ const SONG_SURE = {
   weak: { ...SURE.weak, title: "None of your songs sounds much like the game's music. This part is the nearest." },
   own: SURE.own,
 };
+const LINE_SURE = {
+  good: { ...SURE.good, title: "The line says much the same as the callout, in about the same time." },
+  fair: { ...SURE.fair, title: "The words are alike or the length fits, but not both." },
+  weak: { ...SURE.weak, title: "No line of the movie fits the callout well. This one is the nearest." },
+  own: { ...SURE.own, title: "You picked this line." },
+};
 const WHY = {
   replaced: "Already replaced",
   mode: "Belongs to a custom mode",
   unreadable: "Could not be read",
   clear: "Has see-through parts, which a movie cannot fill",
   blank: "Empty: it shows or plays nothing",
+  wordless: "PAD heard no words in it",
+  takes: "Holds several takes in one file",
 };
 const SHOW = [{ value: "all", label: "All" }, { value: "open", label: "To decide" }, { value: "good", label: "Good" }, { value: "kept", label: "Kept" }];
 const LEFT_SHOWN = 200;
@@ -76,23 +90,33 @@ export function nextOpen(rows, key, keep) {
 export function shown(rows, keep, show, find) {
   const word = find.trim().toLowerCase();
   return rows.filter((r) => (show === "all" || (show === "open" ? !keep[r.key] : show === "good" ? r.sure === "good" : keep[r.key] === "keep"))
-    && (!word || r.key.toLowerCase().includes(word)));
+    && (!word || `${r.key} ${r.words || ""} ${r.film_words || ""}`.toLowerCase().includes(word)));
 }
+// what a row belongs to: the clips, the music or the callouts
+const partOf = (key) => (key.startsWith("song:") ? "songs" : key.startsWith("line:") ? "lines" : "clips");
+const bare = (key) => key.replace(/^(song|line):/, "");
+// a line that is more than a tenth longer than its callout is not said faster to fit it
+export const tooLong = (r) => Math.max(0, r.end - r.start > r.seconds * 1.1 + 0.05 ? r.end - r.start - r.seconds : 0);
 
 // ---------------------------------------------------------------- choosing the movie and the songs
-function Pick({ d, redo, setRedo }) {
+function Pick({ d, redo, setRedo, want, setWant }) {
   const songs = d.songs || [];
   const gone = (path) => call("video.draft_unpick", path);
+  const load = (want.clips && !d.no_film ? d.download || 0 : 0) + (want.lines && d.can_lines ? d.lines_download || 0 : 0);
   return html`<div class="fd-pick">
     <section class="fd-src">
       <div class="fd-head"><${Icon} name="video" cls="lg" /><b>Your movie</b></div>
       ${d.film ? html`<div class="fd-file"><span class="grow fd-name">${d.film.name}</span>
           ${d.film.seconds ? html`<span class="mono muted nw">${filmTime(d.film.seconds)}</span>` : null}
           <${Button} kind="ghost" size="sm" icon="x" title="Take the movie off" onClick=${() => gone(d.film.path)} /></div>`
-        : html`<div class="muted">Every clip of the game gets a part of it with the same length, picked by what the clip shows.</div>`}
-      ${d.no_film ? html`<${Note} kind="warn">${d.no_film}<//>`
-        : html`<${Button} drop icon="folder" title=${T.film} onClick=${() => call("video.draft_pick_film")}>${d.film ? "Choose another movie…" : "Choose a movie…"}<//>`}
-      ${d.download ? html`<div class="small muted">${`The first draft downloads ${Math.round(d.download / 1000000)} MB, which PAD needs to see what a picture shows. The movie itself stays on this computer.`}</div>` : null}
+        : html`<div class="muted">Every clip of the game gets a part of it with the same length, picked by what the clip shows.${d.can_lines ? " Every callout gets a line somebody says in it." : ""}</div>`}
+      ${d.no_film ? html`<${Note} kind="warn">${d.no_film}<//>` : null}
+      ${d.no_lines ? html`<${Note} kind="warn">${d.no_lines}<//>` : null}
+      ${d.no_film && (!d.can_lines || d.no_lines) ? null : html`<${Button} drop icon="folder" title=${T.film} onClick=${() => call("video.draft_pick_film")}>${d.film ? "Choose another movie…" : "Choose a movie…"}<//>`}
+      ${d.can_lines ? html`<div class="fd-want"><span class="lbl">Use it for</span>
+          <${Check} checked=${want.clips && !d.no_film} disabled=${!!d.no_film} onChange=${(v) => setWant({ ...want, clips: v })} title=${T.clips} label="Clips" />
+          <${Check} checked=${want.lines && !d.no_lines} disabled=${!!d.no_lines} onChange=${(v) => setWant({ ...want, lines: v })} title=${T.lines} label="Callouts" /></div>` : null}
+      ${load ? html`<div class="small muted">${`The first draft downloads ${Math.round(load / 1000000)} MB, which PAD needs to understand ${want.lines && d.can_lines ? (want.clips ? "what a picture shows and what is said" : "what is said") : "what a picture shows"}. The movie itself stays on this computer.`}</div>` : null}
     </section>
     ${d.can_songs ? html`<section class="fd-src">
       <div class="fd-head"><${Icon} name="music" cls="lg" /><b>Your songs</b></div>
@@ -140,7 +164,7 @@ function ClipPair({ d, row, file, proxyFormat, loud, hold }) {
   </div>`;
 }
 
-function Tune({ label, sub, path, wait, id, on, setOn }) {
+function Tune({ label, sub, path, wait, id, on, setOn, words, chip }) {
   const el = useRef(null);
   const [at, setAt] = useState(0);
   const playing = on === id;
@@ -150,7 +174,8 @@ function Tune({ label, sub, path, wait, id, on, setOn }) {
     if (playing) { const p = a.play(); if (p) p.catch(() => setOn("")); } else a.pause();
   }, [playing, path]);
   return html`<div class="fd-tune"><${Button} icon=${playing ? "stop" : "play"} disabled=${!path} title=${playing ? "Stop" : "Play"} onClick=${() => setOn(playing ? "" : id)} />
-    <div class="grow fd-tunebox"><div class="row"><b>${label}</b><span class="grow muted fd-name">${sub}</span>${wait ? html`<span class="small muted nw">${wait}</span>` : null}</div>
+    <div class="grow fd-tunebox"><div class="row"><b>${label}</b><span class="grow muted fd-name">${sub}</span>${chip || null}${wait ? html`<span class="small muted nw">${wait}</span>` : null}</div>
+      ${words ? html`<div class="fd-words">${words}</div>` : null}
       <div class="fd-line"><i style=${`width:${at * 100}%`}></i></div></div>
     ${path ? html`<audio key=${path} ref=${el} src=${mediaUrl(path)} preload="metadata" onEnded=${() => { setOn(""); setAt(0); }}
       onTimeUpdate=${(e) => setAt(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}></audio>` : null}</div>`;
@@ -171,7 +196,63 @@ function SongPair({ d, row, file }) {
     </div></div>`;
 }
 
+const Voice = ({ v }) => (v ? html`<${Chip} sm>${`Voice ${v}`}<//>` : html`<span class="muted" ...${tip("PAD could not tell who says this.")}>–</span>`);
+
+function LinePair({ row, file }) {
+  const [on, setOn] = useState("");
+  const over = tooLong(row);
+  return html`<div class="fd-tunes">
+    <${Tune} id="stock" label="The game's callout" sub=${showTime(row.seconds)} path=${row.stock} on=${on} setOn=${setOn} words=${row.words} />
+    <${Tune} id="line" label="From your movie" sub=${`${filmTime(row.start)}, ${showTime(row.end - row.start)}`} path=${file} on=${on} setOn=${setOn} words=${row.film_words}
+      chip=${row.voice ? html`<${Voice} v=${row.voice} />` : null} wait=${file == null ? "Cutting this line…" : file === "" ? "This line could not be cut." : ""} />
+    <div class="small muted">${over ? `This line is ${over.toFixed(1)} s longer than the callout, so the game may cut its end off.`
+      : "This plays the movie as it is. PAD takes the music out from under the line when you use it."}</div></div>`;
+}
+
+// Every line of the movie with a word in it, to put one beside the callout above.
+function Finder({ d, row, files, saving }) {
+  const [text, setText] = useState("");
+  const [who, setWho] = useState("0");
+  const [got, setGot] = useState({ total: 0, hits: NONE });
+  const [on, setOn] = useState("");
+  const sound = useRef(null), asked = useRef(0);
+  useEffect(() => {
+    const n = ++asked.current;
+    const t = setTimeout(async () => { const found = await call("video.draft_line_find", text, Number(who)); if (n === asked.current && found) setGot(found); }, 150);
+    return () => clearTimeout(t);
+  }, [text, who]);
+  const path = on && files[on];
+  useEffect(() => {
+    if (path === "") { setOn(""); return; }
+    if (path && sound.current) { const p = sound.current.play(); if (p) p.catch(() => setOn("")); }
+  }, [path, on]);
+  const play = (key) => { if (on === key) { setOn(""); return; } setOn(key); call("video.draft_line_play", key); };
+  const speakers = [{ value: "0", label: "Anyone" }, ...(d.voices || []).map(([v, n]) => ({ value: String(v), label: `Voice ${v} (${n})` }))];
+  const columns = [
+    { key: "play", label: "", width: "44px", render: (h) => html`<${Button} size="sm" kind="ghost" icon=${on === h.key ? "stop" : "play"} title=${on === h.key ? "Stop" : "Play"} onClick=${() => play(h.key)} />` },
+    { key: "words", label: "Line in the movie", width: "minmax(0,1fr)", render: (h) => html`<span class="fd-name" ...${tip(h.words)}>${h.words}</span>` },
+    { key: "voice", label: "Voice", width: "84px", render: (h) => html`<${Voice} v=${h.voice} />` },
+    { key: "at", label: "In the movie", width: "96px", render: (h) => html`<span class="mono">${filmTime(h.start)}</span>` },
+    { key: "long", label: "Length", width: "80px", render: (h) => html`<span class="mono">${showTime(h.end - h.start)}</span>` },
+    { key: "do", label: "", width: "128px", render: (h) => html`<${Button} size="sm" icon="check" title=${T.useThis} disabled=${saving || !row} onClick=${() => call("video.draft_line_set", row.key, h.key)}>Use this one<//>` },
+  ];
+  const asks = text.trim() || who !== "0";
+  return html`<div class="row fd-bar">
+      <span class="field sm fd-find wide"><${Icon} name="search" /><input type="text" autofocus placeholder="Type a word somebody says" aria-label="Find a word in the movie" spellcheck="false" value=${text} onInput=${(e) => setText(e.currentTarget.value)} /></span>
+      ${speakers.length > 1 ? html`<label class="lbl nw" for="fd-who">Said by</label><${Select} id="fd-who" sm label="Said by" title=${T.who} value=${who} options=${speakers} onChange=${setWho} />` : null}
+      <span class="grow"></span>
+      <span class="small muted nw">${asks ? (got.total > got.hits.length ? `The first ${got.hits.length} of ${got.total} lines` : got.total === 1 ? "1 line" : `${got.total} lines`) : ""}</span></div>
+    <${Table} cls="fd-tbl" columns=${columns} rows=${got.hits} rowKey=${(h) => h.key} rowHeight=${40}
+      empty=${html`<div class="fd-none muted">${asks ? "Nobody says this in the movie." : "Type a word to see every line that has it."}</div>`} />
+    ${path ? html`<audio key=${on} ref=${sound} src=${mediaUrl(path)} onEnded=${() => setOn("")}></audio>` : null}`;
+}
+
 // ---------------------------------------------------------------- the list
+// A cell that tells Python its row is drawn.
+function Drawn({ k, seen, children }) {
+  useEffect(() => seen(k), [k]);
+  return children;
+}
 // A still in the list. The rows that are drawn tell Python, so theirs are cut first. The movie's shows the scene that flew
 // to it (pic) until its small clip is there; hold: that scene is still on its way.
 function Still({ path, at, k, seen, movie, pic, hold }) {
@@ -185,11 +266,11 @@ function Still({ path, at, k, seen, movie, pic, hold }) {
     : html`<${Icon} name="video" />`}</span>`;
 }
 
-function Left({ left, song }) {
+function Left({ left, part }) {
   const [open, setOpen] = useState(false);
-  const mine = left.filter(([k]) => k.startsWith("song:") === song);
+  const mine = left.filter(([k]) => partOf(k) === part);
   const by = {};
-  for (const [k, why] of mine) (by[why] = by[why] || []).push(k.replace(/^song:/, ""));
+  for (const [k, why] of mine) (by[why] = by[why] || []).push(bare(k));
   if (!mine.length) return null;
   return html`<div class="fd-left"><button type="button" class="fd-more" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>
       <${Twist} open=${open} /><span>${`Without a proposal: ${mine.length}`}</span></button>
@@ -204,25 +285,27 @@ function FilmStrip({ tiles, pct }) {
     <i class="fc-unread" style=${`transform:scaleX(${1 - Math.min(100, pct || 0) / 100})`}></i></div>`;
 }
 
-function Review({ d, rows, songs, left, keep, files, strip, proxyFormat, saving }) {
-  const [part, setPart] = useState(rows.length || !songs.length ? "clips" : "songs");
+function Review({ d, rows, songs, lines, left, keep, files, strip, proxyFormat, saving }) {
+  const [part, setPart] = useState(rows.length ? "clips" : lines.length ? "lines" : songs.length ? "songs" : "clips");
+  const [finder, setFinder] = useState(false);
   const [show, setShow] = useState("all");
   const [find, setFind] = useState("");
   const [cur, setCur] = useState({});
   const [loud, setLoud] = useState(false);
-  const song = part === "songs", every = song ? songs : rows;
+  const song = part === "songs", talk = part === "lines", every = song ? songs : talk ? lines : rows;
   const list = useMemo(() => shown(every, keep, show, find), [every, keep, show, find]);
   const row = every.find((r) => r.key === cur[part]) || list[0] || every[0];
   const pick = (key) => setCur((c) => ({ ...c, [part]: key }));
   const open = list.filter((r) => !keep[r.key]);
 
-  const there = useRef(new Set()), due = useRef(0);
+  const there = useRef(new Set()), due = useRef(0), top = useRef("");
   const seen = (key) => {
-    const tell = () => { clearTimeout(due.current); due.current = setTimeout(() => call("video.draft_seen", [...there.current]), 200); };
+    const tell = () => { clearTimeout(due.current); due.current = setTimeout(() => call("video.draft_seen", [...new Set([top.current, ...there.current])].filter(Boolean)), 200); };
     there.current.add(key); tell();
     return () => { there.current.delete(key); tell(); };
   };
   useEffect(() => () => clearTimeout(due.current), []);
+  useEffect(() => { if (talk && row) { top.current = row.key; seen(row.key)(); } else top.current = ""; }, [talk, row && row.key]);
 
   // PAD-2562: a new draft arrives as the movie, cut up. Until it is over the pair waits, and a row waits for its scene.
   const root = useRef(null), stage = useRef(null);
@@ -252,12 +335,19 @@ function Review({ d, rows, songs, left, keep, files, strip, proxyFormat, saving 
   const marks = (r) => html`<span class="fd-acts" onClick=${(e) => e.stopPropagation()}>
     <${Button} size="sm" icon="check" cls=${cx(keep[r.key] === "keep" && "fd-on")} title=${T.keep} onClick=${() => decide(r, "keep")}>Keep<//>
     <${Button} size="sm" kind="ghost" icon="x" cls=${cx(keep[r.key] === "drop" && "fd-off")} title=${T.drop} onClick=${() => decide(r, "drop")}>Drop<//></span>`;
-  const match = (r) => { const s = (song ? SONG_SURE : SURE)[r.sure] || SURE.weak; return html`<${Chip} sm kind=${s.kind} title=${s.title}>${s.label}<//>`; };
+  const match = (r) => { const s = (song ? SONG_SURE : talk ? LINE_SURE : SURE)[r.sure] || SURE.weak; return html`<${Chip} sm kind=${s.kind} title=${s.title}>${s.label}<//>`; };
   const columns = song ? [
     { key: "name", label: "Music", width: "minmax(0,1.3fr)", render: (r) => html`<span class="fd-name" ...${tip(r.key.slice(5))}>${r.name}</span>` },
     { key: "long", label: "Length", width: "80px", render: (r) => html`<span class="mono">${showTime(r.seconds)}</span>` },
     { key: "song", label: "Your song", width: "minmax(0,1fr)", render: (r) => html`<span class="fd-name">${r.song_name}</span>` },
     { key: "at", label: "From", width: "80px", render: (r) => html`<span class="mono">${filmTime(r.start)}</span>` },
+    { key: "sure", label: "Match", width: "74px", render: match },
+    { key: "do", label: "", width: "176px", render: marks },
+  ] : talk ? [
+    { key: "words", label: "The game says", width: "minmax(0,1fr)", render: (r) => html`<${Drawn} k=${r.key} seen=${seen}><span class="fd-two"><span class="fd-name">${r.words}</span><span class="fd-name small muted" ...${tip(bare(r.key))}>${r.name}</span></span><//>` },
+    { key: "film", label: "Your movie says", width: "minmax(0,1fr)", render: (r) => html`<span class="fd-two"><span class="fd-name" ...${tip(r.film_words)}>${r.film_words}</span><span class="small muted mono">${filmTime(r.start)}</span></span>` },
+    { key: "voice", label: "Voice", width: "84px", render: (r) => html`<${Voice} v=${r.voice} />` },
+    { key: "long", label: "Lengths", width: "112px", render: (r) => html`<span class="mono nw" ...${tip("The callout's length, and the line's.")}>${`${r.seconds.toFixed(1)} / ${(r.end - r.start).toFixed(1)} s`}</span>` },
     { key: "sure", label: "Match", width: "74px", render: match },
     { key: "do", label: "", width: "176px", render: marks },
   ] : [
@@ -269,41 +359,48 @@ function Review({ d, rows, songs, left, keep, files, strip, proxyFormat, saving 
     { key: "sure", label: "Match", width: "74px", render: match },
     { key: "do", label: "", width: "176px", render: marks },
   ];
+  const parts = [["clips", "Clips", rows], ["lines", "Callouts", lines], ["songs", "Music", songs]].filter((p) => p[2].length || p[0] === part)
+    .map(([value, label, some]) => ({ value, label: `${label} ${some.length}` }));
+  const finding = talk && finder && !!row;
   const kept = every.filter((r) => keep[r.key] === "keep").length;
   return html`<div class=${cx("fd-review", saving && "fd-busy")} ref=${root} onKeyDown=${keys}>
     ${row ? html`<div class=${cx("fd-top", hold && "fc-hold")}>
       ${hold ? html`<div class="fc-stage" aria-hidden="true"><b class="fc-cap">Cutting your movie into the game</b><div class="fc-play" ref=${stage}></div></div>` : null}
       <div class="fd-main">${song ? html`<${SongPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} />`
+        : talk ? html`<${LinePair} key=${row.key} row=${row} file=${files[row.key]} />`
         : html`<${ClipPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} proxyFormat=${proxyFormat} loud=${loud} hold=${hold} />`}</div>
       <div class="fd-side2">
-        <div class="fd-title" ...${tip(row.key.replace(/^song:/, ""))}>${row.name}</div>
+        <div class="fd-title" ...${tip(bare(row.key))}>${row.name}</div>
         <div class="row">${match(row)}${row.of > 1 && row.sure !== "own" ? html`<span class="small muted nw">${`${row.n + 1} of ${row.of}`}</span>` : null}</div>
         <div class="fd-big">
           <${Button} kind=${keep[row.key] === "keep" ? "" : "primary"} icon="check" cls=${cx(keep[row.key] === "keep" && "fd-on")} title=${T.keep} onClick=${() => decide(row, "keep")}>${keep[row.key] === "keep" ? "Kept" : "Keep"}<//>
           <${Button} icon="x" cls=${cx(keep[row.key] === "drop" && "fd-off")} title=${T.drop} onClick=${() => decide(row, "drop")}>${keep[row.key] === "drop" ? "Dropped" : "Drop"}<//>
           <${Button} icon="refresh" title=${T.another} disabled=${row.of < 2} onClick=${() => another(row)}>Another<//>
-          ${song ? null : html`<${Button} icon="edit" title=${T.change} onClick=${() => call("video.draft_change", row.key)}>Change…<//>`}
+          ${song || talk ? null : html`<${Button} icon="edit" title=${T.change} onClick=${() => call("video.draft_change", row.key)}>Change…<//>`}
         </div>
-        ${song ? null : html`<${Check} checked=${loud} onChange=${setLoud} title=${T.loud} label="Sound" />`}
+        ${song || talk ? null : html`<${Check} checked=${loud} onChange=${setLoud} title=${T.loud} label="Sound" />`}
       </div></div>` : null}
     <div class="row fd-bar">
-      ${rows.length && songs.length ? html`<${Seg} value=${part} onChange=${setPart} options=${[{ value: "clips", label: `Clips ${rows.length}` }, { value: "songs", label: `Music ${songs.length}` }]} />` : null}
-      <${Seg} value=${show} options=${SHOW} onChange=${setShow} />
-      <span class="field sm fd-find"><${Icon} name="search" /><input type="text" placeholder="Find a name" aria-label="Find a name" spellcheck="false" value=${find} onInput=${(e) => setFind(e.currentTarget.value)} /></span>
+      ${parts.length > 1 ? html`<${Seg} value=${part} onChange=${setPart} options=${parts} />` : null}
+      ${talk ? html`<${Button} size="sm" icon=${finding ? "undo" : "search"} title=${finding ? T.toList : T.finder} onClick=${() => setFinder(!finder)}>${finding ? "Back to the callouts" : "Find a line in the movie…"}<//>` : null}
+      ${finding ? null : html`<${Seg} value=${show} options=${SHOW} onChange=${setShow} />`}
+      ${finding ? null : html`<span class="field sm fd-find"><${Icon} name="search" /><input type="text" placeholder=${talk ? "Find in this list" : "Find a name"} aria-label=${talk ? "Find in this list" : "Find a name"} spellcheck="false" value=${find} onInput=${(e) => setFind(e.currentTarget.value)} /></span>`}
       <span class="grow"></span>
       <span class="small muted nw">${`${kept} of ${every.length} kept`}</span>
-      <${Button} size="sm" title=${T.all} disabled=${!open.length} onClick=${() => call("video.draft_keep", open.map((r) => r.key), "keep")}>${`Keep these ${open.length}`}<//>
+      ${finding ? null : html`<${Button} size="sm" title=${T.all} disabled=${!open.length} onClick=${() => call("video.draft_keep", open.map((r) => r.key), "keep")}>${`Keep these ${open.length}`}<//>`}
     </div>
-    <${Table} cls="fd-tbl" marked columns=${columns} rows=${list} rowKey=${(r) => r.key} rowHeight=${song ? 40 : 60} selected=${row && row.key}
+    ${talk && d.warn ? html`<${Note} kind="warn">${d.warn}<//>` : null}
+    ${finding ? html`<${Finder} d=${d} row=${row} files=${files} saving=${saving} />` : html`<${Table} cls="fd-tbl" marked columns=${columns} rows=${list} rowKey=${(r) => r.key} rowHeight=${song ? 40 : talk ? 48 : 60} selected=${row && row.key}
       onSelect=${(r) => pick(r.key)} onActivate=${(r) => decide(r, "keep")} rowClass=${(r) => (keep[r.key] === "drop" ? "fd-dropped" : "")}
       empty=${html`<div class="fd-none muted">Nothing here.</div>`} />
-    <${Left} left=${left} song=${song} />
+    <${Left} left=${left} part=${part} />`}
   </div>`;
 }
 
 // ---------------------------------------------------------------- the window
-export function FilmDraftModal({ d, rows, songs, left, keep, files, strip, proxyFormat }) {
+export function FilmDraftModal({ d, rows, songs, lines, left, keep, files, strip, proxyFormat }) {
   const [redo, setRedo] = useState(!!d.redo);
+  const [want, setWant] = useState({ clips: d.clips !== false, lines: d.lines !== false });
   const [err, setErr] = useState("");
   const [sure, setSure] = useState(false);          // "Start another draft" was pressed once
   const step = d.step, saving = step === "use", review = step === "review" || saving;
@@ -314,8 +411,9 @@ export function FilmDraftModal({ d, rows, songs, left, keep, files, strip, proxy
     const got = await call(what, ...args);
     if (got !== true && got) setErr(got);
   };
-  const clips = (rows || []).filter((r) => keep[r.key] === "keep").length, tunes = (songs || []).filter((r) => keep[r.key] === "keep").length;
-  const use = clips && tunes ? `Use what I kept: ${clips + tunes}` : tunes ? `Use the songs I kept: ${tunes}` : `Use the clips I kept: ${clips}`;
+  const kept = [["clips", rows], ["songs", songs], ["lines", lines]].map(([what, some]) => [what, (some || []).filter((r) => keep[r.key] === "keep").length]).filter((k) => k[1]);
+  const all = kept.reduce((n, k) => n + k[1], 0), use = `Use ${kept.length > 1 ? "what" : `the ${kept.length ? kept[0][0] : (rows || []).length ? "clips" : (lines || []).length ? "lines" : "songs"}`} I kept: ${all}`;
+  const film = d.film && !(d.can_lines && !want.clips && !want.lines);
   let footer;
   if (step === "work") {
     footer = html`<span class="grow"></span><${Button} onClick=${() => call("video.draft_cancel")}>Cancel<//>
@@ -326,23 +424,23 @@ export function FilmDraftModal({ d, rows, songs, left, keep, files, strip, proxy
       : sure ? html`<span class="grow">Forget these proposals and what you kept?</span><${Button} onClick=${() => setSure(false)}>No<//>
         <${Button} kind="primary" onClick=${() => call("video.draft_restart")}>Start another draft<//>`
       : html`<${Button} kind="ghost" icon="refresh" title=${T.again} onClick=${() => setSure(true)}>Start another draft…<//>
-        ${d.songs_back ? html`<${Button} kind="ghost" icon="undo" title=${T.songsBack} onClick=${() => call("video.draft_songs_back")}>Take the songs back<//>` : null}
+        ${d.songs_back ? html`<${Button} kind="ghost" icon="undo" title=${T.songsBack} onClick=${() => call("video.draft_songs_back")}>${`Take the ${d.songs_back} back`}<//>` : null}
         <span class="grow">${d.made < d.of ? html`<div class="row"><span class="small muted nw">${`Cutting previews: ${d.made} of ${d.of}`}</span><${Progress} pct=${(100 * d.made) / d.of} /></div>` : null}</span>
         <${Button} onClick=${hide}>Close<//>
-        <${Button} kind="primary" title=${T.use} disabled=${!clips && !tunes} onClick=${() => go("video.draft_use")}>${use}<//>`;
+        <${Button} kind="primary" title=${T.use} disabled=${!all} onClick=${() => go("video.draft_use")}>${use}<//>`;
   } else {
     footer = html`<span class="grow"></span><${Button} onClick=${hide}>Cancel<//>
-      <${Button} kind="primary" title=${T.start} disabled=${!d.film && !(d.songs || []).length} onClick=${() => go("video.draft_start", redo)}>Make the draft<//>`;
+      <${Button} kind="primary" title=${T.start} disabled=${!film && !(d.songs || []).length} onClick=${() => go("video.draft_start", redo, want.clips, want.lines)}>Make the draft<//>`;
   }
   const error = err || d.error;
   return html`<${Modal} title="Draft from a movie" icon="video" cls=${cx("fd-modal", review && "fd-full")} xwide sticky onClose=${hide} footer=${footer}>
     ${error ? html`<${Note} kind="err">${error}<//>` : null}
     ${d.note ? html`<${Note} kind="ok">${d.note}<//>` : null}
-    ${step === "work" ? html`<div class="fd-work">${d.film ? html`<${FilmStrip} tiles=${(strip && strip.tiles) || NONE} pct=${d.pct} />` : null}
+    ${step === "work" ? html`<div class="fd-work">${d.film && d.clips !== false ? html`<${FilmStrip} tiles=${(strip && strip.tiles) || NONE} pct=${d.pct} />` : null}
         <div class="row"><${Spinner} /><b class="grow">${d.text}</b><span class="mono">${`${d.pct}%`}</span></div>
         <${Progress} pct=${d.pct} />
-        <div class="muted">A whole movie takes 10 to 20 minutes. You can close this window and go on with something else in PAD.</div></div>`
-      : review ? html`<${Review} d=${d} rows=${rows || []} songs=${songs || []} left=${left || []} keep=${keep} files=${files || {}} strip=${strip} proxyFormat=${proxyFormat} saving=${saving} />`
-      : html`<${Pick} d=${d} redo=${redo} setRedo=${setRedo} />`}
+        <div class="muted">${d.clips === false ? "" : "A whole movie takes 10 to 20 minutes. "}You can close this window and go on with something else in PAD.</div></div>`
+      : review ? html`<${Review} d=${d} rows=${rows || []} songs=${songs || []} lines=${lines || []} left=${left || []} keep=${keep} files=${files || {}} strip=${strip} proxyFormat=${proxyFormat} saving=${saving} />`
+      : html`<${Pick} d=${d} redo=${redo} setRedo=${setRedo} want=${want} setWant=${setWant} />`}
   <//>`;
 }

@@ -6,16 +6,20 @@ import { useNs } from "../core/store.js";
 import { Starting, hasStarting, startWords } from "../core/title_options.js";
 import { MoreButton } from "../core/title_dialogs.js";
 import { CaptionWordsDialog } from "./caption_words.js";
+import { LampColourRows } from "./lamp_colours.js";
 
 export const css = true;
 
-function Option({ o, words, onWords, page, error }) {
+function Option({ o, title, words, onWords, page, error }) {
   const put = (v) => call("titleopts.set_option", o.key, v);
-  return html`<${Card} cls=${"to-opt goto-opt-" + o.key} title=${o.name}>
+  return html`<${Card} cls=${"to-opt goto-opt-" + o.key + (o.key === "lamp_colours" && o.on ? " lampc-wide" : "")} title=${o.name}>
     <p class="to-does">${o.does}</p>
     <${Check} checked=${o.on} wrap label=${o.name} onChange=${(v) => put(v ? o.ticked : "")} />
     ${o.on && hasStarting(o.key, o.look) ? html`<div class="to-start"><span class="lbl">${startWords(o.key, o.rows)}</span>
       <${Starting} k=${o.key} value=${o.value} quiet=${o.quiet} look=${o.look} put=${put} /></div>` : null}
+    ${o.said ? html`<span class="small muted">${o.said}</span>` : null}
+    ${o.key === "lamp_colours" && o.on ? html`<${LampColourRows} map=${o.map} slug=${title} rpc="titleopts.lamp_playfield"
+      set=${(k, v) => call("titleopts.set_lamp_colour", k, v)} reset=${() => call("titleopts.reset_lamp_colours")} />` : null}
     ${o.on ? html`<div class="to-start to-more"><${MoreButton} o=${o} put=${put} putAll=${(v) => call("titleopts.set_options", v)} error=${error} /></div>` : null}
     ${o.key === "captions" && o.on ? html`<div class="to-start"><span class=${"small " + (words.why ? "err-ink" : "muted")}>${words.why || words.said}</span>
       ${words.why ? null : html`<${Button} size="sm" icon="list" onClick=${onWords}
@@ -44,7 +48,7 @@ export default function TitleOptions() {
         ? "The operator can change these at the machine. A value saved there stays until you write the card again."
         : "The operator can change these at the machine. A value saved there stays, even if you change where it starts here."
       : "This game has no settings page for them, so they stay as you set them here until you update the machine again."}<//>
-    <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} page=${s.has_page} error=${s.error} words=${s.words || {}} onWords=${() => setChecking(true)} />`)}</div>
+    <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} title=${s.label} page=${s.has_page} error=${s.error} words=${s.words || {}} onWords=${() => setChecking(true)} />`)}</div>
     ${checking ? html`<${CaptionWordsDialog} ns="titleopts" looks=${s.cap_looks} look=${s.cap_look} onClose=${() => setChecking(false)} />` : null}
   </div>`;
 }

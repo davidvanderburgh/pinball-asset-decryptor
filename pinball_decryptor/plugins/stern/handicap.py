@@ -13,9 +13,11 @@ the flippers at their first ball. Like the operator's own settings, a handicap l
 
 The levels are worked out of the card's own program (:func:`levels`): the ball save time, and every adjustment the game
 names ``..._DIFFICULTY`` (the lowest value the easiest, as every Spike 2 game's menu has them: "EASY allows ...",
-"Easy = carryover ..."), a step a level; Godzilla's follow the reporter's list (:data:`GODZILLA`). The Modes tab's tick
+"Easy = carryover ..."), a step a level; Godzilla's follow the reporter's list (:data:`GODZILLA`). Every timer of the
+game's modes goes with them (PAD-2655): 10 % more time a level, as on the other makers' machines. The Modes tab's tick
 (the sidecar's ``handicap: {"on": true}``) puts ``handicap.cfg`` beside the runtime, and the service menu gets a
-HANDICAP row (Off/On, :mod:`.menu_settings`) when a spare setting is left for it."""
+HANDICAP row (Off/On, :mod:`.menu_settings`) when a spare setting is left for it. The row is about the flipper pick: a
+player picked from the app's Players list has the level saved with their name either way (core/players.py)."""
 import struct
 
 from . import sound_modes as _SMo
@@ -31,8 +33,8 @@ PORT_DATA = ("coop_player", "cur_player")
 LEVELS = (-3, -2, -1, 1, 2, 3)
 #: the same, as the customization keys them
 LEVEL_KEYS = tuple("%+d" % lv for lv in LEVELS)
-#: the runtime's most changes a level (HAND_CHANGES; 64 since PAD-2061 round 2: Godzilla's presets change 50)
-MAX_CHANGES = 64
+#: the runtime's most changes a level (HAND_CHANGES; 96 since PAD-2655: with every mode timer Jurassic Park's levels change 67)
+MAX_CHANGES = 96
 #: the most values a setting may offer to be customized per level (a timer's seconds, a difficulty's steps), counted
 #: in the game's own steps (King of the Monsters Time Attack: 180 to 480 s by 15; Hedorah: 50 to 150 switches)
 MAX_CHOICES = 121
@@ -59,7 +61,8 @@ HOW = ("at each player's first ball the top of the screen shows P1 HANDICAP 0: t
 
 #: the Modes tab's line under the tick
 NOTE = ("On the card: each player picks -3 to +3 at their first ball with the flippers, while HANDICAP in the "
-        "service menu is On (it starts Off).")
+        "service menu is On (it starts Off). A name from the Players list on the phone page brings its own handicap, "
+        "On or Off.")
 
 #: Godzilla (Pro, Premium/LE): the reporter's levels - battles first, then the heat ray and Building Multiball, then
 #: tanks, the bridge, the powerline and the jets; harder the same way round. ``(adjustment, (level -> change))`` where a
@@ -78,6 +81,10 @@ GODZILLA = (
     ("AD_MECHAGODZILLA_SPINS_DIFFICULTY", {-3: ("+", 1), 3: ("-", 1)}),
     ("AD_MECHAGODZILLA_SHIELD_DIFFICULTY", {-3: ("+", 1), 3: ("-", 1)}),
 )
+#: PAD-2655: what a level makes of the time a mode gives (:func:`is_timer`), as docs/plans/pad2130_handicap.md has it for
+#: the other makers' machines
+TIMER_PCT = {lv: 100 + 10 * lv for lv in LEVELS}
+
 #: a title's own levels in place of the worked-out ones, by its title key's stem
 PRESETS = {"godzilla_": GODZILLA}
 
@@ -137,6 +144,9 @@ TIMER_ENDS = ("_TIMER", "_TIME", "_TIME_BONUS", "_ADD_TIME")
 NOT_PLAY = ("NET_", "TARGET_GAME", "TIMED_PLUNGER", "INACTIVE", "SOFTWARE_UPDATE", "FIXTURE", "ATTRACT", "SPEECH",
             "CALLOUT", "MUSIC", "SOUND", "DISPLAY", "REDEMPTION", "LOGIN", "HSTD", "HIGH_SCORE", "LAMP", "LIGHT_SHOW",
             "IDLE", "KNOCKER", "COIN", "CREDIT", "TOURNAMENT", "PLAY_AGAIN", "SHOW_", "MATCH", "VIDEO", "TILT")
+#: a coil's, a magnet's or a motor's own time, not a player's: how long it is powered is the operator's to set, never a level's
+HARDWARE = ("MAGNET", "COIL", "DRAW_", "RESET_", "TRIP_", "DIVERTER", "KICK_", "EJECT_", "PULSE_", "FLING", "MOTOR", "SERVO",
+            "SOLENOID", "SHAKER")
 DIFF_NOTE = ("On the card: GAME DIFFICULTY in the service menu sets how hard the game is for every player. Medium by "
              "default, which is the game's own settings. A player's handicap goes on top of it.")
 
@@ -428,7 +438,7 @@ def is_timer(name, lo, hi):
     the easier; the ball save itself is a level's own."""
     w = name[3:] if name.startswith("AD_") else name
     return (name != BALL_SAVE and w.endswith(TIMER_ENDS) and hi - lo >= 2
-            and not any("_" + bad in "_" + w for bad in NOT_PLAY))    # by whole words: PLANET_X is no NET_
+            and not any("_" + bad in "_" + w for bad in NOT_PLAY + (() if "BALL_SAVE_TIM" in w else HARDWARE)))    # by whole words: PLANET_X is no NET_
 
 
 def _preset_rows(ranges, title_key):
@@ -453,6 +463,10 @@ def facts(game_elf, title_key=""):
     ranges = {n: (tuple(v) + (1,))[:4] for n, v in _ranges(game_elf).items()}    # (id, lo, hi[, step])
     rows = next((p for stem, p in PRESETS.items() if title_key.startswith(stem)), None) or _worked_out(ranges)
     prows = _preset_rows(ranges, title_key)
+    own = {name for name, _per in rows}
+    rows = tuple(rows) + tuple((n, {lv: ("x", pct) for lv, pct in TIMER_PCT.items()})
+                               for n in sorted(ranges, key=lambda n: ranges[n][0])
+                               if n not in own and is_timer(n, *ranges[n][1:3]))
     ok = {n for n, (_i, lo, hi, step) in ranges.items() if 0 <= lo < hi and (hi - lo) // step < MAX_CHOICES}
     want = {name for name, _per in rows} | {name for name, _per in prows} | {
         n for n in ok if n == BALL_SAVE or n.endswith(("_DIFFICULTY", "_BALL_SAVE_TIME", "_BALL_SAVE_TIMER"))}
@@ -611,7 +625,12 @@ def describe_levels(lv):
     """:func:`describe` of levels already worked out."""
     out = []
     for level, changes in sorted(lv.items()):
-        out.append((level, [change_words(name, op, n) for name, _i, op, n, _lo, _hi in changes]))
+        times = [c for c in changes if c[2:4] == ("x", TIMER_PCT.get(level)) and is_timer(c[0], *c[4:6])]
+        said = [change_words(name, op, n) for name, _i, op, n, _lo, _hi in changes
+                if len(times) < 2 or name not in {c[0] for c in times}]
+        if len(times) > 1:                              # dozens on some games: one word for them all
+            said.append("mode times %+d%%" % (TIMER_PCT[level] - 100))
+        out.append((level, said))
     return out
 
 
@@ -638,7 +657,7 @@ def project_facts(project):
     try:
         with open(cache, encoding="utf-8") as f:
             raw = json.load(f)
-        if raw.get("key") == key and raw.get("v") == 3:
+        if raw.get("key") == key and raw.get("v") == 4:
             return "", raw["facts"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -650,7 +669,7 @@ def project_facts(project):
         return "The game program could not be read from the card: %s" % e, None
     try:
         with open(cache, "w", encoding="utf-8") as f:
-            json.dump({"v": 3, "key": key, "facts": fx}, f)
+            json.dump({"v": 4, "key": key, "facts": fx}, f)
     except OSError:
         pass
     return "", fx

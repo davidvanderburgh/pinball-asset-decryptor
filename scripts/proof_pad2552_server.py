@@ -75,7 +75,7 @@ class Hub:
     def alerts_on(self):
         return alerts.on
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
         return None
 
     def score_posted(self, address, doc):

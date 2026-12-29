@@ -20,6 +20,7 @@ import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
 import { SayModal, VoiceTools } from "./voices.js";
 import { TranslateButton, TranslateModal } from "./translate.js";
+import { ContentSearch } from "../core/content_search.js";
 import { testCol } from "../core/testtick.js";
 import { compareCells, nextSort } from "../core/colsort.js";
 
@@ -1507,8 +1508,15 @@ export default function AudioTab() {
           extra=${s.level_cap ? html`<${Loudness} s=${s} selRel=${selRel} onBalance=${openBal} />` : null} />
       </div>`}>
       <${PickBar} ns="audio" s=${s} />
+      ${s.like ? html`<div class="pick-bar">
+        <span>Sounds like</span> <b class="notr" ...${tip(s.like.rel)}>${s.like.name}</b>
+        <span class="muted">nearest first</span>
+        <span class="grow"></span>
+        <${Button} kind="ghost" icon="x" title="Shows every sound again." onClick=${() => call("audio.clear_like")}>Clear<//>
+      </div>` : null}
       <div class="toolbar aud-tools">
         <${Field} cls="search" ns="audio" k="search" value=${s.search} placeholder="Search" prefix=${html`<${Icon} name="search" />`} />
+        <${ContentSearch} ns="audio" content=${s.content} />
         ${s.type_useful ? html`<span class="row aud-seg" ...${tip(T.type)}><span class="lbl">Type</span>
           <${Seg} value=${s.type} options=${TYPES} onChange=${(v) => call("audio.set_type", v)} /></span>` : null}
         <${VoiceTools} s=${s} onSay=${setSay} />

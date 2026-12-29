@@ -262,11 +262,12 @@ public static class Glue {
     public static bool LampSet(string l, Color32 c) {
         var led = Led(l);
         if (led == null) return false;
+        PadAccess.Own(led.number, true);      // sent later, on the game's serial thread
         led.SetColor((Color)c, Layer, 1f);
         return true;
     }
 
-    public static void LampRelease(string l) { var led = Led(l); if (led != null) led.Off(Layer); }
+    public static void LampRelease(string l) { var led = Led(l); if (led != null) { led.Off(Layer); PadAccess.Own(led.number, false); } }
 
     static Coil CoilOf(string c) {
         string t = PadRuntime.Tok(c);
@@ -409,7 +410,7 @@ public static class Glue {
             Color c = light.rendered_color;
             byte r0 = (byte)Mathf.Clamp(Mathf.RoundToInt(c.r * 255f), 0, 255), g0 = (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * 255f), 0, 255),
                  b0 = (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * 255f), 0, 255), r = r0, g = g0, b = b0;
-            PadAccess.Colour(light.number, ref r, ref g, ref b);
+            PadAccess.Colour(light.number, PadAccess.Held(light.number), ref r, ref g, ref b);
             if (r != r0 || g != g0 || b != b0) c = new Color(r / 255f, g / 255f, b / 255f, c.a);
             byte n = (byte)light.number;
             switch (light.rendered_firmware_effect.type) {

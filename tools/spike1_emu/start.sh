@@ -184,7 +184,7 @@ if [ -e "$S1_WORK/game/game" ]; then
     # nothing".
     #
     # Two sources, in this order:
-    #   1. a sweep-verified curated map for this card (switchmaps/<CARD>.json),
+    #   1. a sweep-verified curated map for this card (switchmaps/<TITLE>.json),
     #      which also carries the "_trough_coils" the keeper serves on;
     #   2. otherwise the LIVE registry walk (s1swmap.py), started with the game
     #      below and written as soon as the game has registered its switches.
@@ -197,8 +197,15 @@ if [ -e "$S1_WORK/game/game" ]; then
     # every other card (including the Pro build of a title whose LE is curated)
     # played with every click, key and trough slot pointed somewhere else.
     # That was PAD-101: "switches not working on any spike 1 game".
-    _title=$(basename "$(dirname "$(readlink -f "$S1_WORK/game")")")
-    _title=${_title%-*}
+    # The title is the game's own folder on the card, which build_rootfs.py
+    # keeps beside every extraction, and only without it the card's FILE NAME:
+    # a card built with PAD is GOT_LE-1_37-modified.iso and people rename their
+    # images, and by name neither found its map (PAD-2684).
+    _title=$(cat "$S1_WORK/game/.game_name" 2>/dev/null)
+    if [ -z "$_title" ]; then
+        _title=$(basename "$(dirname "$(readlink -f "$S1_WORK/game")")")
+        _title=${_title%-*}
+    fi
     S1_SWMAP_LIVE=0
     if [ -e "$HERE/switchmaps/$_title.json" ]; then
         cp "$HERE/switchmaps/$_title.json" "$S1_WORK/s1switches.json"

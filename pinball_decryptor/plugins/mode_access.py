@@ -27,7 +27,7 @@ CACHE_NAME = ".speak_cache"
 
 #: title.cfg keys that do something with no .mode file (tools/dp_emu/mkdpmulti.py keeps the same list)
 ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours", "captions")
+              "quiet_hours", "captions", "lamp_colours")
 
 
 def _title_cfg(mode_dir):
@@ -48,7 +48,9 @@ def _title_cfg(mode_dir):
 def settings_on(mode_dir):
     """True when *mode_dir*'s title.cfg turns on a feature that needs no mode, so the folder is worth a card."""
     t = _title_cfg(mode_dir)
-    return any(t.get(k, "").lower() not in ("", "off", "no", "none", "0") for k in ALONE_KEYS)
+    # "off, red ff8800": the lamp colors of an unticked option, and "on" one with none changed
+    return any(t.get(k, "").lower().split(",")[0].strip() not in ("", "off", "no", "none", "0")
+               and not (k == "lamp_colours" and t[k].lower() in ("on", "yes")) for k in ALONE_KEYS)
 
 
 def wanted(mode_dir):

@@ -169,11 +169,19 @@ func _multiplier():
 
 # our colour [r, g, b] on an LED at LED_PRI: Looney's Leds takes the board's opcode and the bytes, BoF's a Color
 func _led_on(n: int, c: Array, pri: int = LED_PRI) -> void:
+	if pri <= LED_PRI:      # the chat's lights out are over ours, and black either way
+		lc_ours[n] = true
 	if host == "gdtoons":
 		_Leds.enable(n, pri, _Hw.OPCODE_SET_LED, c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2]), 0, false)
 	else:
 		var k = c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])      # hooked: remapped on its way out
 		_Leds.enable(n, pri, Color8(int(k[0]), int(k[1]), int(k[2])), false)
+
+
+# an LED of ours handed back
+func _led_off(n: int, pri: int, deep: bool) -> void:
+	lc_ours.erase(n)
+	_Leds.disable(n, pri, deep)
 
 
 # a coil's own pulse, in ms (Looney: its item's pulse_ms; BoF: its FAST param_1)
@@ -1682,7 +1690,7 @@ func _lamp_set(m: Dictionary, g: Dictionary, now: float) -> void:
 func _lamps_off(m: Dictionary) -> void:
 	for g in m["lamp_sets"]:
 		for n in g["lamps"]:
-			_Leds.disable(n, LED_PRI, true)
+			_led_off(n, LED_PRI, true)
 	if not (m["lamps"].is_empty() and m["shot_lamps"].is_empty()):
 		plog("%s: lamps handed back to the game" % m["name"])
 
@@ -5101,7 +5109,7 @@ func b_paint(name, rgb: int) -> void:
 		return
 	if rgb < 0:
 		b_lit.erase(n)
-		_Leds.disable(n, LED_PRI, true)
+		_led_off(n, LED_PRI, true)
 		return
 	b_lit[n] = rgb
 	_led_on(n, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255])
@@ -8499,7 +8507,7 @@ var snd_flips := []
 var snd_att_k := 0
 var snd_att_t := -1000000.0
 var snd_voice := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
-var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
+var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0, "file": "", "mode": 1}
 
 
 static func snd_parse(text: String) -> Dictionary:
@@ -8928,19 +8936,27 @@ func _snd_watch(p, st: Dictionary, music: bool) -> void:
 	p.play()
 	st["ours"] = s
 	st["seen"] = s
+	st["file"] = got[0].get_file()
+	st["mode"] = snd_mode
 	plog("sounds: %s -> %s (music mode %d, %s)" % [own.resource_path.get_file(), got[0].get_file(), snd_mode, got[1]])
 
 
 func snd_tick() -> void:
 	if ls != null:
 		ls.hear()           # PAD-2358: the game's song, before ours takes its place
-	if snd.is_empty():
-		return
-	_snd_watch(_Audio.voice_player, snd_voice, false)
-	if host == "cooper":
-		_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
-	_snd_watch(_Audio.music_player, snd_music, true)
-	_cm_watch()
+	if not snd.is_empty():
+		_snd_watch(_Audio.voice_player, snd_voice, false)
+		if host == "cooper":
+			_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
+		_snd_watch(_Audio.music_player, snd_music, true)
+		_cm_watch()
+	if ls != null:
+		if cm_ours != null:
+			ls.play(cm_file.get_file(), cm_mode, cm_ours.get_instance_id())
+		elif snd_music["ours"] != null:
+			ls.play(snd_music["file"], snd_music["mode"], 0)
+		else:
+			ls.play("", 1, 0)
 
 
 # ---- PAD-2358: a game whose songs are clips of one stream (Winchester's Music autoload, an AudioStreamInteractive).
@@ -8949,6 +8965,7 @@ func snd_tick() -> void:
 var cm_down := false      # a mode's own music is playing
 var cm_ours = null        # our player
 var cm_file := ""         # and what it plays
+var cm_mode := 1          # picked in this music mode
 var cm_seen := []         # [which play, clip, the game's name for the song]
 var cm_db0 = null         # the game's own level while it is turned down
 var cm_at := []           # clip_song()'s
@@ -9061,6 +9078,7 @@ func _cm_watch() -> void:
 	cm_ours.stream = s
 	cm_ours.bus = _Music.bus
 	cm_file = got[0]
+	cm_mode = snd_mode
 	add_child(cm_ours)
 	_cm_level()
 	cm_ours.play()
@@ -9181,7 +9199,7 @@ var pad_rng := RandomNumberGenerator.new()      # our own draws (a new one start
 # our colours; the game keeps the colour it asked for as the lamp's (current_color)
 const AC_BOF_LEDS := """
 func generate_command(_board: String) -> PackedByteArray:
-	if _pad_rt == null or _pad_rt.ac_cvd == 0:
+	if _pad_rt == null or (_pad_rt.ac_cvd == 0 and _pad_rt.lc_to.is_empty()):
 		return super(_board)
 	var theirs = board_dict[_board]
 	var ours = theirs.duplicate()
@@ -9199,6 +9217,60 @@ func generate_command(_board: String) -> PackedByteArray:
 
 func ac_any() -> bool:
 	return ac_cvd_on or ac_sp_on
+
+
+# title.cfg `lamp_colours = red ff8800, blue 00ff40` (PAD-2635): the game's nine colours as the project shows them, no
+# row.  It waits while a colour-blind preset is on, and an LED one of our modes or shows holds keeps their colour.
+const LC_NAMES := ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "white"]
+const LC_GAME := [0xff0000, 0xff6000, 0xffd000, 0x00ff00, 0x00ffff, 0x0000ff, 0x8000ff, 0xff00ff, 0xffffff]
+const LC_HUES := [0, 225, 489, 1200, 1800, 2400, 2701, 3000, 3600]
+var lc_to := []             # the nine colours; empty: the game's own
+var lc_ours := {}           # the LEDs we hold
+var lc_kept := {}          # the LEDs of ours the log has named
+
+
+# the nine colours title.cfg's lamp_colours asks for, or [] (off, nothing changed, not readable)
+static func lc_parse(value: String) -> Array:
+	var to := LC_GAME.duplicate()
+	for part in value.split(","):
+		var w := part.strip_edges().to_lower().split(" ", false)
+		if w.size() == 0 or (w.size() == 1 and (w[0] == "on" or w[0] == "yes")):
+			continue
+		if w.size() != 2 or not w[0] in LC_NAMES or not w[1].trim_prefix("#").is_valid_hex_number():
+			return []
+		to[LC_NAMES.find(w[0])] = w[1].trim_prefix("#").hex_to_int() & 0xffffff
+	return [] if to == LC_GAME else to
+
+
+# rgb (0xRRGGBB) with the nine colours changed to `to`; core/lamp_colours.py remap_to
+static func lc_remap(rgb: int, to: Array) -> int:
+	var r := (rgb >> 16) & 255
+	var g := (rgb >> 8) & 255
+	var b := rgb & 255
+	var mx := maxi(r, maxi(g, b))
+	var mn := mini(r, mini(g, b))
+	var d := mx - mn
+	var h := 0
+	if d > 0:
+		if mx == r:
+			h = 600 * (g - b) / d
+		elif mx == g:
+			h = 600 * (b - r) / d + 1200
+		else:
+			h = 600 * (r - g) / d + 2400
+		h = posmod(h, 3600)
+	var i := 0
+	while i < 7 and h >= LC_HUES[i + 1]:
+		i += 1
+	var j := (i + 1) % 8
+	var out := 0
+	for sh in [16, 8, 0]:
+		var di: int = ((int(to[i]) >> sh) & 255) - ((int(LC_GAME[i]) >> sh) & 255)
+		var dj: int = ((int(to[j]) >> sh) & 255) - ((int(LC_GAME[j]) >> sh) & 255)
+		var dw: int = ((int(to[8]) >> sh) & 255) - ((int(LC_GAME[8]) >> sh) & 255)
+		var a: int = di + (dj - di) * (h - int(LC_HUES[i])) / (int(LC_HUES[i + 1]) - int(LC_HUES[i]))
+		out |= clampi(((rgb >> sh) & 255) + (d * a + mn * dw) / 255, 0, 255) << sh
+	return out
 
 
 # rgb (0xRRGGBB) as colour-blind preset 1 (red-green) or 2 (blue-yellow) shows it
@@ -9281,6 +9353,13 @@ func ac_load(title: Dictionary) -> void:
 	ac_cvd_on = ac_cvd != 0
 	ac_sp_on = str(title.get("spoken_scores", "off")).strip_edges().to_lower() in ["on", "yes", "1"]
 	ac_sp = 0
+	lc_to = lc_parse(str(title.get("lamp_colours", "")))
+	if not lc_to.is_empty():
+		var changed := []
+		for i in range(9):
+			if lc_to[i] != LC_GAME[i]:
+				changed.append("%s %06x" % [LC_NAMES[i], lc_to[i]])
+		plog("lamp colours: " + ", ".join(changed))
 	if not ac_any():
 		return
 	var got := {}
@@ -9334,13 +9413,16 @@ func ac_put(row: Array, i: int) -> void:
 # one colour on its way to the board, remapped: [r, g, b] back; top = 255 (bytes) or 15 (the 12-bit write)
 func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 	var p := ac_cvd
-	if p == 0:
+	if p == 0 and (lc_to.is_empty() or lc_ours.has(int(num))):
+		if not lc_to.is_empty() and lc_kept.size() < 8 and not lc_kept.has(int(num)):
+			lc_kept[int(num)] = true
+			plog("lamp colours: led %s keeps our own %s" % [str(num), str([r, g, b])])
 		return [r, g, b]
 	var k := 1 if top == 255 else 17
 	if top != 255 and (int(r) > 15 or int(g) > 15 or int(b) > 15):
 		k = 1
 	var v := ((int(r) * k) & 255) << 16 | ((int(g) * k) & 255) << 8 | ((int(b) * k) & 255)
-	var o := ac_remap(v, p)
+	var o := ac_remap(v, p) if p != 0 else lc_remap(v, lc_to)
 	if o == v:
 		return [r, g, b]
 	if not ac_seen.has(v):
@@ -9348,7 +9430,7 @@ func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 		ac_count += 1
 	if ac_said < 8:
 		ac_said += 1
-		plog("colour-blind inserts: led %s shown %06x for the game's %06x" % [str(num), o, v])
+		plog("%s: led %s shown %06x for the game's %06x" % ["colour-blind inserts" if p != 0 else "lamp colours", str(num), o, v])
 	if k == 17:
 		return [roundi((o >> 16 & 255) / 17.0), roundi((o >> 8 & 255) / 17.0), roundi((o & 255) / 17.0)]
 	return [o >> 16 & 255, o >> 8 & 255, o & 255]
@@ -9357,11 +9439,12 @@ func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 # The game's Leds script swapped for a subclass that remaps its colour writes; its state kept. Looney Tunes writes each
 # colour with a call of its own; Barrels of Fun's Leds gathers them and builds one command a board (PAD-2357)
 func ac_hook_leds() -> void:
-	if not ac_cvd_on or ac_hooked:
+	if ac_hooked or not (ac_cvd_on or not lc_to.is_empty()):
 		return
+	var what := "colour-blind inserts" if ac_cvd_on else "lamp colours"
 	var base = _Leds.get_script()
 	if base == null or str(base.resource_path) == "":
-		plog("colour-blind inserts: the game's Leds has no script file; only ours are remapped")
+		plog("%s: the game's Leds has no script file; only ours are remapped" % what)
 		return
 	var have := {}
 	for m in base.get_script_method_list():
@@ -9380,13 +9463,13 @@ func ac_hook_leds() -> void:
 		src += AC_BOF_LEDS
 		done.append("generate_command")
 	if done.is_empty():
-		plog("colour-blind inserts: the game's Leds has none of its colour writes; only ours are remapped")
+		plog("%s: the game's Leds has none of its colour writes; only ours are remapped" % what)
 		return
 	var s := GDScript.new()
 	s.source_code = src
 	var err := s.reload()
 	if err != OK:
-		plog("colour-blind inserts: the Leds subclass did not compile (%s); only ours are remapped" % error_string(err))
+		plog("%s: the Leds subclass did not compile (%s); only ours are remapped" % [what, error_string(err)])
 		return
 	var keep := {}
 	for p in _Leds.get_property_list():
@@ -9397,7 +9480,7 @@ func ac_hook_leds() -> void:
 		_Leds.set(n, keep[n])
 	_Leds.set("_pad_rt", self)
 	ac_hooked = true
-	plog("colour-blind inserts: %s's %s remapped (%d values kept)" % [base.resource_path, "/".join(done), keep.size()])
+	plog("%s: %s's %s remapped (%d values kept)" % [what, base.resource_path, "/".join(done), keep.size()])
 
 
 func ac_ball_end() -> void:

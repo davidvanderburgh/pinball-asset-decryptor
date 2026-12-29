@@ -1182,7 +1182,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         else if (k[9] == 't') ml_copy(ml_title, sizeof ml_title, v, strlen(v));
         else ml_copy(ml_normal, sizeof ml_normal, v, strlen(v));
     }
-    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores")) {   /* PAD-2138: rows of CUSTOM CODE */
+    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores") || !strcmp(k, "lamp_colours")) {   /* PAD-2138, PAD-2635 */
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
         else ac_cfg(k, v);
     }
@@ -3146,6 +3146,7 @@ static void ps_swap(void *v)
     if (!ps_on || !ps_nkeys || !ps_real_get) return;
     if (!ps_real_set) ps_real_set = gs_real("al_set_sample");
     if (!ps_real_set || (sga.inst_playing && sga.inst_playing(v))) return;   /* al_set_sample would stop a play that is on */
+    ps_played(v, -1, 0);                                    /* PAD-2639: the game's own until one of ours is in it */
     void *cur = ps_real_get(v), *curdat = ps_data(cur), *gsmp = NULL;
     int k = -1;
     pthread_mutex_lock(&ps_vmu);
@@ -3167,10 +3168,12 @@ static void ps_swap(void *v)
         set_to = e->base * g;
     }
     pthread_mutex_unlock(&ps_vmu);
+    int in = 1;
     if (ps_data(want) != curdat) {
-        if (ps_real_set(v, want)) ps_log_swap(k, pick, m);
+        if ((in = ps_real_set(v, want))) ps_log_swap(k, pick, m);
         else lg("sounds: %s could not take %s; the game's own plays", ps_keys[k].key, pick >= 0 ? ps_files[pick].name : "its own");
     }
+    if (in && pick >= 0) ps_played(v, pick, m);
     if (set_to >= 0 && sga.set_inst_gain) sga.set_inst_gain(v, set_to);
 }
 /* a stream starting: one of ours (al_load_audio_stream below) at its mode's loudness */
@@ -3185,6 +3188,7 @@ static void ps_stream_start(void *st)
 }
 static void ps_forget(void *v)
 {
+    if (ps_on) ps_played(v, -1, 0);
     pthread_mutex_lock(&ps_vmu);
     ps_voice_t *e = ps_nv ? ps_voice(v, 0) : NULL;
     if (e) *e = ps_v[--ps_nv];
@@ -3786,6 +3790,7 @@ static void *ps_stream_for(int k, size_t bufc, unsigned samples)
     if (pick >= 0 && !st) lg("sounds: Allegro could not read %s; the game's own plays", ps_files[pick].path);
     if (!st) { ps_log_swap(k, -1, m); return NULL; }   /* known, and the game's own this time */
     ps_log_swap(k, pick, m);
+    ps_played(st, pick, m);
     float g = ps_mode_gain(m);
     if (g != 1) {
         pthread_mutex_lock(&ps_vmu);

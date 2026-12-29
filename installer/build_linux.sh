@@ -455,6 +455,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.ic_notice" \
     --hidden-import "pinball_decryptor.plugins.stern.wifi_qr" \
     --hidden-import "pinball_decryptor.plugins.stern.portwifi" \
+    --hidden-import "pinball_decryptor.plugins.stern.portpops" \
     --hidden-import "pinball_decryptor.plugins.stern.handicap" \
     --hidden-import "pinball_decryptor.plugins.stern.accessibility" \
     --hidden-import "pinball_decryptor.plugins.stern.captions" \

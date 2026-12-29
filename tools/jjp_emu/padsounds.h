@@ -347,6 +347,35 @@ static int ps_pick_within(int k, int m, long long ms)
     pthread_mutex_unlock(&ps_mx);
     return got;
 }
+/* PAD-2639: which of our files each voice or stream plays, and in which music mode it was picked: what the light shows
+ * go by (a voice not here, or with file -1, plays the game's own) */
+#define PS_PLAYS 128
+static struct { void *v; int file, m; } ps_plays[PS_PLAYS];
+static int ps_nplays;
+static void ps_played(void *v, int file, int m)
+{
+    pthread_mutex_lock(&ps_mx);
+    int i = 0;
+    while (i < ps_nplays && ps_plays[i].v != v) i++;
+    if (i == ps_nplays && file >= 0) {
+        if (ps_nplays == PS_PLAYS) { memmove(ps_plays, ps_plays + 1, (PS_PLAYS - 1) * sizeof *ps_plays); i = --ps_nplays; }
+        ps_nplays++;
+    }
+    if (i < ps_nplays) {
+        if (file < 0) ps_plays[i] = ps_plays[--ps_nplays];
+        else { ps_plays[i].v = v; ps_plays[i].file = file; ps_plays[i].m = m; }
+    }
+    pthread_mutex_unlock(&ps_mx);
+}
+/* the file (its name in sounds/) voice or stream v plays, *m its music mode; NULL: the game's own */
+static const char *ps_playing(void *v, int *m)
+{
+    const char *got = NULL;
+    pthread_mutex_lock(&ps_mx);
+    for (int i = 0; i < ps_nplays; i++) if (ps_plays[i].v == v) { got = ps_files[ps_plays[i].file].name; *m = ps_plays[i].m; }
+    pthread_mutex_unlock(&ps_mx);
+    return got;
+}
 /* a stream's pick: the same within PS_STICKY_MS */
 static int ps_pick_sticky(int k, int m) { return ps_pick_within(k, m, PS_STICKY_MS); }
 

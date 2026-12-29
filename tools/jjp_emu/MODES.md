@@ -867,6 +867,8 @@ title settings write them), and both work with no `.mode` file at all.
   blue-yellow (tritanopia) players can tell the shots apart. It is the hue remap of
   `core/accessibility.py` (`remap`): the brightest and dimmest channel are kept, so fades stay, and white,
   grey and dark inserts are left as they are.
+- `lamp_colours = red ff8800, blue 00ff40`, off by default (PAD-2635). The project's own colours for the game's lit
+  inserts, the changed ones only. See "The project's own lamp colours" below.
 - `spoken_scores = on | off`, `off` by default. At each ball's end it says "player N" and the score, in
   words. In attract, holding the left flipper alone for 2 s says every player's last score again (not
   while a menu of ours is open). The same player at the same score within 30 s is said once, since a
@@ -918,6 +920,23 @@ Where it runs:
   as it is. On The Big Lebowski the words play at the game's own voice volume.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
   sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.
+
+### The project's own lamp colours (PAD-2635)
+
+Stern's Lamp colors (PAD-2609) on the other makers. The key names any of the game's nine colours (`red`, `orange`,
+`yellow`, `green`, `cyan`, `blue`, `purple`, `magenta`, `white`) with the colour to show for it. `on` is the option ticked
+with nothing changed yet. `off, red ff8800` keeps the picks of an unticked one.
+
+- The maths is `core/lamp_colours.py` `remap_to`: a colour between two of the nine is blended from both picks, and a dim
+  insert shows a dim version. `tools/padvm/lamp_map.h` and `tools/jjp_emu/jjp_access.c` carry it for C, and the P-ROC, Godot
+  and Unity runtimes their own copy. `tests/test_pad2635_lamp_colours_parity.py` holds them to one answer.
+- It works on the game's own colours, at the same place as `colour_blind`, on the same titles. A lamp of one colour stays as
+  it is. A lamp a mode holds keeps the mode's colour.
+- With a `colour_blind` preset on, the preset is shown and the map waits.
+- There is no operator row, and a title with only this key still gets the runtime. Stern Spike 1, Tales of the Arabian
+  Nights and Alice's Adventures in Wonderland are the exceptions: their runtime is only added with a mode.
+- The runtime log names the first lamps: `lamp colours: lamp 12 shown ff8800 for the game's ff0000`, and
+  `lamp 40 keeps the mode's own ff2000`.
 
 ## Your photos, clips and text cards in attract (PAD-2136)
 
@@ -1119,6 +1138,7 @@ not run `penalty`: a mode there can only add points.
 | `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky and Pinball Brothers only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
 | `colour_blind` | off | title.cfg: `red_green` or `blue_yellow` recolours the game's RGB inserts and ours (Spike 2's COLOR BLIND row). See Accessibility (PAD-2138). Not on pinHeck |
+| `lamp_colours` | off | title.cfg: `red ff8800, blue 00ff40` shows the game's lit inserts in your colours. See Accessibility (PAD-2635). Not on pinHeck |
 | `spoken_scores` | off | title.cfg: `on` says each player's score at ball end in the computer's voice (Spike 2's SPOKEN SCORES row). Not on pinHeck |
 | `quiet_hours` | off | title.cfg: two times and a volume, for a quieter machine at night. See Quiet hours (PAD-2488). Not on pinHeck |
 
@@ -1568,7 +1588,7 @@ saved value being read back.
 
 *The rest of Spike 2's blocks* are not in this list, because each works through a part of Stern's own system:
 `battle`, `building`, `challenge`, `completed`, `device`, `drain_to_one`, `event`, `fade`, `game_wizard`, `gi`,
-`hold`, `kickback`, `let_go`, `light_shot`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
+`hold`, `kickback`, `let_go`, `light_shot`, `pop_power`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
 `shield`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
 job: `jjp_lamp_fade` for `fade`, `jjp_coil` for `pulse`, `shake` and `hold`, `hold_ball` for `scoop_hold`.
 
@@ -2232,7 +2252,7 @@ lines start with `weekly challenge:`.
 
 ## Light shows (PAD-2139)
 
-`lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,
+`lights.show` in a title's folder (the Hot rails page writes it; the page is Backboard lights on Spooky, Speaker lights on Barrels of Fun and Backbox lights on Pinball Brothers) holds shows for the cabinet lights: rails,
 cabinet sides, back panel and topper. Each show belongs to one of the game's songs (`se_BG_Main` is the song
 `bg_main`). While the game plays that song, the runtime paints the show's lights over the game's own, at 50 frames a
 second, with Stern's patterns (`lightshow.h`, copied from Stern's cabinet code). When the song stops or the show
@@ -2243,6 +2263,17 @@ The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) a
 (`tools/padvm/pb_lights.h`), and on Barrels of Fun (`godot/lightshow.gd`, PAD-2358): the lights in the speaker panel, and
 on Dune the topper's too. On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles, Houdini, The Big
 Lebowski) the tab says so.
+
+A show can be for a song the owner added (a music mode's file, or a file played in turn, PAD-2639). Its `song` is the
+game's song the file plays in place of, and two more lines follow it:
+
+    added <version> <the owner's file name>    `2` is Music Mode 2's file, `t3` the third file in turn, `m2t3` both
+    play  <m> <file>                           plays with this file of `sounds/` in music mode m (0: in any)
+
+The app works out the `play` lines from the `# added` notes the Write leaves in `sounds.cfg`, when it saves the shows
+and again at the Write. While an added file plays, the runtime takes its show for this music mode, else its show for
+any mode, else the song's own show. A show with `added` and no `play` never plays: its file is not on the machine.
+A folder holds up to 128 shows.
 
 ## Random clips (PAD-2135)
 
@@ -2310,6 +2341,7 @@ ignored, as `clips.cfg` is. The lines:
     agap    <s>                         at most one flipper sound every <s> seconds
     jpool   songs <key> <key> ...       the game sounds the person marked as songs
     jsong   songs <weight> <file>       a song: weight 3 Common, 2 Normal, 1 Rare; none of the last five again
+    # added <version> <key> <file> <owner's file name>    a note for the app's light shows; the runtimes skip it
 
 The levels are baked into the files; the LOUDNESS rows move a whole music mode up or down on the machine. Off
 Stern the jukebox has no song modes to ride, so the person marks the game sounds it plays in place of (the row menu's

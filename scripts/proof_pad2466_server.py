@@ -54,7 +54,7 @@ class Hub:
     def league_on(self):
         return False
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
         return None
 
     def voice(self, rev, player):

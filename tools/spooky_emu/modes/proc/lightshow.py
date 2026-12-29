@@ -159,6 +159,7 @@ LANES = ("blades", "speakers", "blades_r", "speakers_r")
 class Show(object):
     def __init__(self, loop, name):
         self.loop, self.name, self.song = loop, name, ""
+        self.added, self.mode, self.file = False, 0, ""     # PAD-2639: for a file added to the song, not the song
         self.steps = ([], [], [], [])           # blades, speakers, then PAD-2675 the right sides of split ones
         self.split = [False, False]
 
@@ -183,6 +184,11 @@ def parse(text):
                 shows.append(cur)
             elif w == "song" and cur is not None:
                 cur.song = key(rest)
+            elif w == "added" and cur is not None:
+                cur.added = True
+            elif w == "play" and cur is not None:
+                m, _, name = rest.partition(" ")
+                cur.mode, cur.file = int(m), name.strip()
             elif w == "split" and rest in LANES[:2] and cur is not None:
                 cur.split[LANES.index(rest)] = True
             elif w in LANES and cur is not None:
@@ -204,12 +210,21 @@ def load(path):
         return [], []
 
 
-def find(shows, name):
+def find(shows, name, mode=1, played=""):
+    """The show that plays with the sound or file *name*, or -1. *played*: the added file that plays in its place (its
+    name in sounds/), picked in music mode *mode*, "" the game's own recording: the file's own show, else the song's."""
     k = key(name)
+    whole = song = -1
     for i, s in enumerate(shows):
-        if k and s.song == k:
-            return i
-    return -1
+        if not k or s.song != k:
+            continue
+        if not s.added:
+            song = i if song < 0 else song
+        elif played and s.file == played:
+            if s.mode == mode:
+                return i
+            whole = i if whole < 0 and not s.mode else whole
+    return whole if whole >= 0 else song
 
 
 def lane_at(steps, loop, el):

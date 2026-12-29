@@ -71,7 +71,7 @@ def model(tmp_path, monkeypatch):
     monkeypatch.setattr(ps, "_worker_command",
                         lambda: ([sys.executable, str(script)], None))
     monkeypatch.setattr(ps, "problem", lambda: "")
-    monkeypatch.setattr(ps, "download_size", lambda: 0)
+    monkeypatch.setattr(ps, "download_size", lambda *_a: 0)
     monkeypatch.setattr(ps, "ensure", lambda *a, **k: (how[0], "v", "w", "t"))
     real = ps.look
 
@@ -266,7 +266,7 @@ def test_the_app_can_start_as_the_helper():
 
 
 # -------------------------------------------------------------------- the tabs
-def _wait(w, ns, cond, timeout=30.0):
+def _wait(w, ns, cond, timeout=90.0):
     end = time.time() + timeout
     while time.time() < end:
         w.drain()

@@ -103,8 +103,8 @@ def test_a_level_holds_from_the_players_first_ball():
     the ball is served, before the pick shows), and the operator's own before it: what the game reads for everyone
     before then never carries a level, and a level never reaches another player."""
     up = R._lift(_src(), "static int hand_level_up(void)")
-    assert "if (!(hand.picked & (1u << p))) {" in up and "if (hand_ball() != 1u || !pm_in_game()) return 0;" in up
-    assert "!hand_switched_on()" in up
+    assert "if (!(hand.picked & (1u << p))) {" in up and "if ((hand_ball() != 1u && !(hand.named & (1u << p))) || !pm_in_game()) return 0;" in up
+    assert "!hand_in_force(p)" in up and "hand_switched_on() || (hand.named" in _src()          # or it came with the name
     tick = R._lift(_src(), "static void hand_pick_tick(void)\n{")
     assert "hand_game_check();" in tick and "hand_game_check();" in up                  # a new game: afresh
     assert "hand.picked = hand.asked = 0;" in R._lift(_src(), "static void hand_game_check(void)")
@@ -114,7 +114,7 @@ def test_a_level_holds_from_the_players_first_ball():
     # round 3: a new game is the game's own game_start (Start + L ends a game inside player 1's first ball)
     check = R._lift(_src(), "static void hand_game_check(void)\n{")
     assert "fresh = g != hand.game;" in check and "hand_line_back();" in check
-    assert "for (k = 1; k <= 4; k++) hand.level[k] = 0;" in check                     # round 4: a reset zeroes them all
+    assert "for (k = 1; k <= 4; k++) hand.level[k] = hand.from[k] = 0;" in check                     # round 4: a reset zeroes them all
     assert "switch_held(hand.start) && switch_held(hand.left)" in tick
     arm = R._lift(_src(), "static void hand_arm(void)")
     assert arm.index("events_arm();") < arm.index('pm_event("game_start")')
@@ -195,14 +195,18 @@ def test_godzillas_levels_follow_the_reporters_list():
     from pinball_decryptor.plugins.stern import handicap as HC
     elf = open(GZ["le"], "rb").read()
     lv = {k: {c[0]: c[2:] for c in v} for k, v in HC.levels(elf, "godzilla_le-1.16").items()}
+    times = {k: {n: v.pop(n) for n in list(v) if n.endswith(HC.TIMER_ENDS) and n != HC.BALL_SAVE} for k, v in lv.items()}
     assert lv[1] == {"AD_BALL_SAVE_TIME": ("+", 2, 0, 15), "AD_LIGHT_BATTLE_DIFFICULTY": ("-", 1, 0, 2)}
     assert set(lv[2]) == {"AD_BALL_SAVE_TIME", "AD_LIGHT_BATTLE_DIFFICULTY", "AD_HEAT_RAY_SPINS_PER_LEVEL",
                           "AD_BUILDING_DIFFICULTY"}
     assert lv[2]["AD_HEAT_RAY_SPINS_PER_LEVEL"] == ("x", 60, 4, 30)
     assert {"AD_TANK_ATTACK_QUALIFY_DIFFICULTY", "AD_BRIDGE_ATTACK_MULTIBALL_DIFFICULTY"} <= set(lv[3])
     assert lv[-3]["AD_BALL_SAVE_TIME"] == ("-", 15, 0, 15) and set(lv[-1]) == set(lv[1])
+    # PAD-2655: every mode timer goes with them, 10 % more time a level
+    assert len(times[1]) >= 30 and {v[:2] for v in times[2].values()} == {("x", 120)}
+    assert times[-3]["AD_BATTLE_VS_GIGAN_TIMER"][:2] == ("x", 70)
     said = dict(HC.describe(elf, "godzilla_le-1.16"))
-    assert said[1] == ["ball save +2 s", "Light Battle Difficulty easier"] and said[-3][0] == "ball save off"
+    assert said[1] == ["ball save +2 s", "Light Battle Difficulty easier", "mode times +10%"] and said[-3][0] == "ball save off"
     assert HC._SMo.flipper_buttons(elf) == [60, 59] and HC.start_button(elf) == 36
 
 
@@ -320,7 +324,7 @@ def test_the_owners_levels(tmp_path, monkeypatch):
               "-2": {"AD_A_DIFFICULTY": 9}}                                    # out of its range: left out
     lv = HC.levels_from(fx, custom)
     assert HC.level_line(1, lv[1]) == "level +1 adj:180=0,adj:200=30"         # the runtime's `=`: no range after it
-    assert HC.level_line(-2, lv[-2]) == "level -2 adj:94-2:0:15"
+    assert HC.level_line(-2, lv[-2]) == "level -2 adj:94-2:0:15,adj:200x80:5:30"
     assert dict(HC.describe_levels(lv))[1] == ["A Difficulty 0", "X Ball Save Timer 30"]
     # the project keeps only the cells changed; the tick keeps them when it is unticked
     assert HC.save(str(tmp_path), True) is False

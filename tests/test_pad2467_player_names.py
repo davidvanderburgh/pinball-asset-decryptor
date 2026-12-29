@@ -116,7 +116,7 @@ class NamesHub(Hub):
     def phone_on(self):
         return self.on
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
         return self.book.answer(self.book.typed, plain) if self.book.typed else None
 
     def type_names(self, names):

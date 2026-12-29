@@ -508,6 +508,33 @@ def with_wifi_qr(port, elf, scratch):
     return out
 
 
+def with_pops(port, elf, scratch):
+    """PAD-2682: a port that names pop bumpers without the game's two calls for them (a shipped port of an older build)
+    gets them from THIS card's program (portpops.py), in a copy beside the build (the port itself is left as it is).
+    The port as it was when it has them already, the game has no pop bumpers, or the program cannot be read."""
+    from . import portpops
+    try:
+        with open(port, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return port
+    if re.search(r"^site pop_set\s|^value pop_rows 0\s*$", text, re.M):
+        return port
+    try:
+        with open(elf, "rb") as f:
+            lines, _why = portpops.lines(f.read())
+    except Exception:                                   # noqa: BLE001 - a program it cannot read: the port as it was
+        return port
+    if not lines:
+        return port
+    text = re.sub(r"^(?:value pop_rows|text pop_bumpers)\b.*\n?", "", text, flags=re.M)
+    os.makedirs(scratch, exist_ok=True)
+    out = os.path.join(scratch, "game.pops.port")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.rstrip("\n") + "\n\n# ---- PAD-2682: the pop bumpers (portpops.py) ----\n" + "\n".join(lines) + "\n")
+    return out
+
+
 def request_table(game_elf, image_head):
     """``(count, table offset)`` of the program's sound-request table, for :func:`request_sids`."""
     from .info import container_counts
@@ -1152,6 +1179,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     except MP.ModeProjectError as e:
         raise ModeWriteError(str(e)) from None
     port = with_framework(find_port(prof, game_elf), game_elf, scratch)
+    port = with_pops(port, game_elf, scratch)        # PAD-2682: an older build's pop bumpers
     if wifi_qr:                                      # PAD-1894: an older build's port gets its scan store
         port = with_wifi_qr(port, game_elf, scratch)
     if (any(spec.clip != "none" for _s, spec in modes) or any(c.clip_list() for _s, c in code)) and not ffmpeg:
@@ -1732,22 +1760,30 @@ def _cab_recs(result, scratch, shows, added, log=None):
     except (OSError, MP.ModeProjectError):
         return {}
     lights = CS.added_layout(port, added) if added and added.get("on") else CS.layout_from_port(port)
-    out = {}
+    out, total = {}, 0
     os.makedirs(scratch, exist_ok=True)
     for name in names:
         r = CR.find(project, name)
         if r is None:
             if log:
-                log("Expression lights: the recording \"%s\" is not in this project any more." % name, "warning")
+                log("Expression lights: the pattern or recording \"%s\" is not in this project any "
+                    "more." % name, "warning")
             continue
         if len(out) >= CS.REC_FILES_MAX:
             if log:
-                log("Expression lights: a card carries %d recordings at most; \"%s\" is left out."
+                log("Expression lights: a card carries %d patterns and recordings at most; \"%s\" is left out."
                     % (CS.REC_FILES_MAX, name), "warning")
             continue
         if os.path.getsize(r["file"]) > CR.BYTES_MAX:
             if log:
-                log("Expression lights: the recording \"%s\" is too long for the card." % name, "warning")
+                log("Expression lights: the pattern or recording \"%s\" is too long for the card." % name, "warning")
+            continue
+        total += os.path.getsize(r["file"])
+        if total > CR.CARD_BYTES_MAX:
+            total -= os.path.getsize(r["file"])
+            if log:
+                log("Expression lights: a card carries %d MB of patterns and recordings at most; \"%s\" is left out."
+                    % (CR.CARD_BYTES_MAX >> 20, name), "warning")
             continue
         fn = "cabrec%d.bin" % len(out)
         dst = os.path.join(scratch, fn)

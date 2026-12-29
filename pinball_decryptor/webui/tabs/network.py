@@ -2600,6 +2600,31 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             self.log("The photo could not be removed. Try again.", "error")
         return gone
 
+    # ------------------------------------------------------------------ PAD-2655: the Players list (core/players.py)
+    @rpc
+    def player_add(self, name):
+        """'' when the name is in the list now, else why not."""
+        return self.phone.add_player(name)
+
+    @rpc
+    def player_level(self, one, level):
+        return self.phone.change_player(one, "level", level)
+
+    @rpc
+    def player_rename(self, one, name):
+        return self.phone.change_player(one, "name", name)
+
+    @rpc
+    def player_remove(self, one):
+        """Take a player off the list. Their photo and their games in Play statistics stay."""
+        who = next((e["name"] for e in self.phone.players.all() if e["id"] == one), "")
+        if not who or not compat.messagebox.askyesno(
+                "Remove the player", "Remove %s from the Players list? Their handicap is forgotten. Their photo and their games "
+                "in Play statistics stay." % who, icon="warning"):
+            return False
+        self.phone.change_player(one, "remove")
+        return True
+
     # ------------------------------------------------------------------ PAD-2552: phone alerts (webui/alerts_host.py)
     @rpc
     def alerts_do(self, what, *args):

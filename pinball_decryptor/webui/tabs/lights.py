@@ -24,6 +24,7 @@ import re
 import threading
 
 from .base import TabService, rpc
+from .lights_patterns import PatternCalls
 
 INTRO = ("Light shows of your own for the cabinet's expression lights - the blades down its sides and the speaker "
          "lights - each played with the song it goes with, so a song you replaced gets lights that follow it.")
@@ -33,8 +34,8 @@ INSIDER = ("These shows change only the cabinet's lights, not the game or its sc
 MAKER_INTRO = ("Light shows of your own for the cabinet's lights - the strips down its sides and rails and the lights "
                "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
                "game's modes.")
-#: PAD-2358: a game whose only such lights are on its backbox (every Barrels of Fun game so far)
-BACKBOX_INTRO = ("Light shows of your own for the lights on the game's backbox. Each show plays whenever the game plays "
+#: PAD-2358: a game with no lights down its cabinet; %s: maker_lights.where (PAD-2639: the maker's own word for the place)
+BACKBOX_INTRO = ("Light shows of your own for the lights %s. Each show plays whenever the game plays "
                  "its song, and goes onto the machine with this game's modes.")
 #: PAD-2139: a JJP game's intro: JJP calls the cabinet's light strips its Hot Rails
 JJP_INTRO = ("Light shows of your own for the game's hot rails, the light strips along its cabinet, and the lights "
@@ -73,21 +74,24 @@ def _added_name(ver, names):
     return ", ".join(out)
 
 
-def _added_songs(audio, files, names, listed=()):
+def _added_songs(audio, files, names, listed=(), sounds=None):
     """PAD-2637: the songs the owner added to the game's (*files*: cab_shows.song_files), each a row of its own like
     :func:`_songs`'s, ``ver`` saying which file of its slot it is. *listed*: the slots :func:`_songs` lists - a file
-    added to one of those is offered however short it is, or when its length cannot be read."""
+    added to one of those is offered however short it is, or when its length cannot be read. *sounds*: ``{slot: (rel,
+    name)}``, the game's sounds (PAD-2639: another maker's, whose songs go by name; None: a Stern scan's)."""
     from concurrent.futures import ThreadPoolExecutor
     from ...plugins.stern import sound_modes as SM
-    rels = {SM.slot_key(s.rel_path): s.rel_path for s in list(getattr(audio, "_slots", ()) or ())} if files else {}
+    if sounds is None:
+        sounds = {SM.slot_key(s.rel_path): (s.rel_path, os.path.splitext(os.path.basename(s.rel_path))[0])
+                  for s in list(getattr(audio, "_slots", ()) or ())} if files else {}
     out = []
-    paths = sorted({p for slot, by in files.items() if slot in rels for p in by.values() if os.path.isfile(p)})
+    paths = sorted({p for slot, by in files.items() if slot in sounds for p in by.values() if os.path.isfile(p)})
     with ThreadPoolExecutor(max_workers=4) as pool:     # an MP3's length is a process of its own: a few at once
         lengths = dict(zip(paths, pool.map(_file_seconds, paths)))
     for slot, by in files.items():
-        if slot not in rels:
+        if slot not in sounds:
             continue
-        name = os.path.splitext(os.path.basename(rels[slot]))[0]
+        rel, name = sounds[slot]
         for ver, path in by.items():
             if path not in lengths:                     # the file is gone
                 continue
@@ -96,7 +100,7 @@ def _added_songs(audio, files, names, listed=()):
                 continue
             base = os.path.basename(path)
             stem, what = os.path.splitext(base)[0], _added_name(ver, names)
-            out.append({"id": "%d|%s" % (slot, ver), "slot": slot, "ver": ver, "rel": rels[slot],
+            out.append({"id": "%d|%s" % (slot, ver), "slot": slot, "ver": ver, "rel": rel,
                         "name": "%s - %s" % (name, what if what.lower() == stem.lower() else "%s: %s" % (what, stem)),
                         "seconds": round(secs, 3), "path": path, "replaced": False, "file": base})
     return out
@@ -156,12 +160,13 @@ def _songs(audio, keep=(), seen=None, banks=False):
     return out
 
 
-def _project_files(project):
-    """``(files, names)``: cab_shows.song_files of *project* and what its music modes are called."""
+def _project_files(project, files=None):
+    """``(files, names)``: cab_shows.song_files of *project* (*files*: another maker's, read already) and what its music
+    modes are called."""
     from ...core import staged_changes
     from ...plugins.stern import cab_shows as CS
     from ...plugins.stern import sound_modes as SM
-    files, names = CS.song_files(project), []
+    files, names = CS.song_files(project) if files is None else files, []
     if files:
         raw = staged_changes.load(project).get(SM.STAGED_KEY)
         raw = raw.get("names") if isinstance(raw, dict) else None
@@ -228,7 +233,7 @@ def _auto_styles():
 AI_FILE_MAX = 2000000
 
 
-class LightsTab(TabService):
+class LightsTab(PatternCalls, TabService):
     ns = "lights"
     key = "Expression Lights"
     label = "Expression lights"
@@ -243,7 +248,7 @@ class LightsTab(TabService):
         self._songs_id = 0
         self._files = {}                                # PAD-2637: cab_shows.song_files of the project
         from ...plugins.stern import cab_shows as CS
-        self.set(project="", available=False, why="", reading=False, lights=[], songs=[], shows=[], intro=INTRO,
+        self.set(project="", available=False, why="", reading=False, lights=[], rows=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
                  stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", maker=None,
                  ai={"busy": False, "note": ""}, back=None,
@@ -254,7 +259,7 @@ class LightsTab(TabService):
                          "name": CS.NAME_MAX})
 
     def rail_label(self):
-        """PAD-2139: the rail's name for the page, the maker's own (JJP: Hot rails)."""
+        """PAD-2139: the rail's name for the page, the maker's own (JJP: Hot rails, Spooky: Backboard lights)."""
         from ...plugins import maker_lights as ML
         return ML.page_name(self._maker()) if self._maker() else self.label
 
@@ -347,20 +352,40 @@ class LightsTab(TabService):
         self._maker_lights = lights
         self._maker_port = port
         self._shows = ML.load(folder) if folder and not why else []
+        self._files = self._maker_files(mk) or {}
+        self._follow_files()
         self._added = {}
         backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
-        self.set(intro=BACKBOX_INTRO if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
+        self.set(intro=BACKBOX_INTRO % ML.where(mk, lights) if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, rows=[], stock=[],
                  stock_meta={}, stock_why="", addable=False, added={}, recs=[],
                  maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
-                        "lanes": list(ML.LANE_WORDS), "fx": list(ML.FX_KEYS)})
+                        "lanes": list(ML.lane_words(mk)), "where": ML.where(mk, lights),
+                        "fx": list(ML.FX_KEYS)})
         self._paint()
         self._songs_now()
+
+    def _maker_at(self, mk):
+        """A project path -> the end of the game's own path where the two differ, else None (PAD-2358: a BoF
+        project's files carry a code after the song's name)."""
+        if mk != "bof":
+            return None
+        from ...plugins import mode_extras
+        return mode_extras.game_path(mk, getattr(self, "_maker_label", ""), self._project_folder())
+
+    def _maker_files(self, mk):
+        """PAD-2639: the songs the project adds (:func:`.maker_lights.song_files`), or None with no project open."""
+        from ...plugins import maker_lights as ML
+        folder = self._project_folder()
+        if not folder or not os.path.isdir(folder):
+            return None
+        return ML.song_files(folder, self._maker_at(mk))
 
     def _maker_songs(self, mk):
         """PAD-2139: the title's songs - the music its port names, and every sound at least
         :data:`SONG_MIN_SECONDS` long of the project the Audio tab has open (its file to hear and to make a show
-        from), one entry a :func:`.maker_lights.song_key`."""
+        from), one entry a :func:`.maker_lights.song_key`. PAD-2639: the songs the owner added to one follow it, each
+        an entry of its own. ``(songs, files)``: the list, and the project's added files."""
         from ...plugins import maker_lights as ML
         got = {}
         for x in ML.port_songs(mk, getattr(self, "_maker_port", None)):
@@ -374,10 +399,7 @@ class LightsTab(TabService):
             scanned = []
         if not scanned and audio is not None and getattr(audio, "_scan_dir", "") == self._project_folder():
             scanned = _plain_songs(audio)
-        at = None
-        if mk == "bof" and scanned:             # PAD-2358: its project's files carry a code after the song's name
-            from ...plugins import mode_extras
-            at = mode_extras.game_path(mk, getattr(self, "_maker_label", ""), self._project_folder())
+        at = self._maker_at(mk) if scanned else None
         for s in scanned:
             where = at(s["rel"]) if at else s["rel"]
             k = ML.song_key(where)
@@ -385,7 +407,24 @@ class LightsTab(TabService):
                 continue
             name = os.path.splitext(os.path.basename(where))[0] if at else s["name"]
             got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or name)
-        return sorted(got.values(), key=lambda r: r["name"].lower())
+        songs = [dict(x, id=str(x["slot"])) for x in got.values()]
+        files, folder = self._maker_files(mk), self._project_folder()
+        if files and audio is not None and getattr(audio, "_scan_dir", "") == folder:
+            sounds, keys = {}, {}
+            for s in list(getattr(audio, "_slots", ()) or ()):      # a short sound can have a long file added to it
+                where = at(s.rel_path) if at else s.rel_path
+                slot = ML.song_slot(where)
+                sounds[slot] = (s.rel_path, os.path.splitext(os.path.basename(where))[0])
+                keys[slot] = ML.song_key(where)
+            listed = {x["slot"] for x in songs}
+            for x in songs:
+                sounds[x["slot"]], keys[x["slot"]] = (x["rel"], x["name"]), x["key"]
+            for x in _added_songs(audio, files, _project_files(folder, files)[1], listed, sounds):
+                songs.append(dict(x, key=keys[x["slot"]], under=sounds[x["slot"]][1]))
+        songs.sort(key=lambda r: (r.get("under", r["name"]).lower(), r["slot"], bool(r.get("ver"))))
+        for x in songs:
+            x.pop("under", None)
+        return songs, files
 
     def forget_project(self):
         """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
@@ -433,10 +472,10 @@ class LightsTab(TabService):
         if mk:                                          # PAD-2139: songs by name
             def mwork():
                 try:
-                    songs = self._maker_songs(mk)
+                    songs, files = self._maker_songs(mk)
                 except Exception:                       # noqa: BLE001 - a scan replaced under it: the next one's
                     return
-                self.ctx.loop.post(lambda: self._songs_done(sid, songs, {}))
+                self.ctx.loop.post(lambda: self._songs_done(sid, songs, {}, files))
             threading.Thread(target=mwork, daemon=True, name="lights-songs").start()
             return
         keep = {x.get("slot") for x in self.get("stock") or []} - {None}
@@ -481,7 +520,7 @@ class LightsTab(TabService):
         rid = self._read_id
         if not folder:
             self._shows = []
-            self.set(project="", available=False, reading=False, lights=[],
+            self.set(project="", available=False, reading=False, lights=[], rows=[],
                      why="Set the project folder on the Extract tab first: the shows are the project's.")
             return
         try:
@@ -513,7 +552,8 @@ class LightsTab(TabService):
     def _read_done(self, rid, lights, why, addable=False):
         if rid != self._read_id:
             return
-        self.set(reading=False, available=not why, why=why, lights=lights, stock=[], stock_meta={}, stock_why="",
+        from ...plugins.stern import cab_patterns as CP
+        self.set(reading=False, available=not why, why=why, lights=lights, rows=CP.strips(lights), stock=[], stock_meta={}, stock_why="",
                  addable=addable, added=dict(self._added))
         self._paint()
         self._songs_now()
@@ -539,7 +579,8 @@ class LightsTab(TabService):
         slots = {s["slot"] for s in (songs if songs is not None else self.get("songs") or [])}
         reqs = ({x["req"] for x in self.get("stock") or []} if self.get("stock") or self.get("stock_why")
                 else None)
-        files = None if self._maker() else self._files
+        # a maker's shows are the title's, there with no project open: whose added songs is not known then
+        files = None if self._maker() and not os.path.isdir(self._project_folder()) else self._files
         self.set(shows=[dict(s, length=CS.length_ms(s)) for s in self._shows], max=self._max(),
                  problems=[CS.problems(s, slots if slots else None, reqs, files) + self._rec_problems(s) for s in self._shows],
                  recs=self._recs())
@@ -553,17 +594,19 @@ class LightsTab(TabService):
         if self._maker():
             return out
         for r in CR.listing(self._project):
-            out.append({"name": r["name"], "source": r["source"], "seconds": r["seconds"], "period": r["period"],
+            ver = self._rec_ver(r["file"])
+            out.append({"name": r["name"], "kind": r["kind"], "ver": ver, "shows": self._played_by(r["name"]),
+                        "source": r["source"], "seconds": r["seconds"], "period": r["period"],
                         "frames": r["frames"], "lights": r["lights"], "file": r["file"],
                         "speakers": sum(1 for p in r["places"] if p.get("lane") == 1),
                         "blades": sum(1 for p in r["places"] if p.get("lane") == 0),
-                        "map": CR.source_map(r["places"], lights)})
+                        "map": self._rec_map(r, ver, lights)})
         return out
 
     def _rec_problems(self, show):
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
-        return ["It plays the recording \"%s\", which this project no longer has." % n
+        return ["It plays \"%s\", a pattern or recording this project no longer has." % n
                 for n in CS.recs_of(show) if CR.find(self._project, n) is None]
 
     @rpc
@@ -687,7 +730,7 @@ class LightsTab(TabService):
         s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
         _ = cur
         self._shows.append(s)
-        self._save("show \"%s\" added from the recording" % s["name"])
+        self._save("show \"%s\" added from the %s" % (s["name"], r["kind"] or "recording"))
         return len(self._shows) - 1
 
     @rpc
@@ -695,10 +738,11 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_rec as CR
         if self._maker():                           # PAD-2139: Stern's only
             return False
-        if not self._project or CR.find(self._project, str(name)) is None:
+        r = CR.find(self._project, str(name)) if self._project else None
+        if r is None:
             return False
         CR.remove(self._project, str(name))
-        self.log("Expression lights: recording \"%s\" deleted." % name, "info")
+        self.log("Expression lights: %s \"%s\" deleted." % (r["kind"] or "recording", name), "info")
         self._paint()
         return True
 
@@ -728,8 +772,8 @@ class LightsTab(TabService):
             data.pop(CS.STAGED_KEY, None)
         staged_changes.save(self._project, data)
         if what and before != json.dumps(data.get(CS.STAGED_KEY), sort_keys=True):
-            history_log.record(self._project, ["expression lights  %s" % what])
-            self.log("Expression lights: %s." % what, "info")
+            history_log.record(self._project, ["%s  %s" % (self.rail_label().lower(), what)])
+            self.log("%s: %s." % (self.rail_label(), what), "info")
         self._paint()
         return True
 
@@ -885,7 +929,7 @@ class LightsTab(TabService):
                                     "%%d show(s) copied from %s%s" % (src.replace("%", "%%"), "" if same else
                                                                       ", each to have its song picked here"))
         for name, why in left:
-            self.log("Expression lights: \"%s\" from %s was not copied: %s." % (name, src, why), "warning")
+            self.log("%s: \"%s\" from %s was not copied: %s." % (self.rail_label(), name, src, why), "warning")
         return first
 
     def _take_in(self, shows, same, label, bring, what):
@@ -896,12 +940,12 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_shows as CS
         mk = self._maker()
         left = []
-        if mk:                                          # its player has no recordings and no shows of a game's program
+        if mk:                                          # its player has no recordings or patterns and no shows of a game's program
             from ...plugins import maker_lights as ML
             fit, songs = [], {}
             for s in shows:
                 if CS.recs_of(s):
-                    left.append((s["name"], "it plays a recording, which only Stern games can"))
+                    left.append((s["name"], "it plays a pattern or a recording light by light, which only Stern games can"))
                 elif same and CS.uses_game(s):
                     left.append((s["name"], CS.GAME_ONLY % label))
                 else:                                   # its song goes by name: the slot is made from it
@@ -930,7 +974,7 @@ class LightsTab(TabService):
                         s[k] = []
                         s.pop(CS.RIGHT[k], None)
                 if had and not any(s[k] for k in CS.lanes_of(s)):
-                    left.append((s["name"], "this game has no %s lights" % ML.LANE_WORDS[0 if 1 in have else 1].lower()))
+                    left.append((s["name"], "this game has no %s" % ML.lane_lights(self._maker(), 0 if 1 in have else 1)))
                 else:
                     copied.append(s)
         names = {}                                      # a recording comes along once, however many steps play it
@@ -985,7 +1029,7 @@ class LightsTab(TabService):
                     gone.append(n)
                     continue
                 with open(r["file"], "rb") as f:
-                    recs[n] = (r["source"], r["places"], f.read())
+                    recs[n] = (r["source"], r["places"], f.read(), r["kind"])
         name = shows[0]["name"] if which is not None and len(shows) == 1 else "%s light shows" % (
             game["label"] if self._maker() else os.path.basename(os.path.normpath(self._project)))
         try:
@@ -1040,13 +1084,15 @@ class LightsTab(TabService):
                 pass
             bad.append(name)
             return ""
+        if not got["shows"]:                            # PAD-2683: patterns saved on their own
+            return self._patterns_in(got, bring, bad, src, title)
         first, left = self._take_in(got["shows"], same, game["label"] or "its game", bring,
                                     "%%d show(s) loaded from %s" % src.replace("%", "%%"))
         stayed = {name for name, _why in left}
         for name, why in left:
             self.log("%s: \"%s\" in %s was not loaded: %s." % (self._page(), name, src, why), "warning")
         for name in bad:
-            self.log("%s: %s has no usable copy of the recording \"%s\"." % (self._page(), src, name), "warning")
+            self.log("%s: %s has no usable copy of \"%s\"." % (self._page(), src, name), "warning")
         if not same:
             for s in got["shows"]:
                 if s["song_name"] and s["name"] not in stayed:
@@ -1058,7 +1104,7 @@ class LightsTab(TabService):
             lines += ["\"%s\" was left out: %s." % x for x in left[:8]]
             if len(left) > 8:
                 lines.append("%d more were left out. The log lists them all." % (len(left) - 8))
-            lines += ["The recording \"%s\" is missing from the file or damaged." % x for x in bad[:8]]
+            lines += ["The pattern or recording \"%s\" is missing from the file or damaged." % x for x in bad[:8]]
             compat.messagebox.showinfo(title, "\n\n".join(lines))
         else:
             self.toast("Loaded %d show%s%s" % (n, "" if n == 1 else "s",
@@ -1282,7 +1328,8 @@ class LightsTab(TabService):
         if self._maker():
             from ...plugins import maker_lights as ML
             fx = ML.FX_KEYS
-        return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx)
+        return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx,
+                        [r["name"] for r in self.get("recs") or []], {} if self._maker() else self._pattern_texts(show))
 
     @rpc
     def ai_agent(self, i, wish=""):
@@ -1292,7 +1339,7 @@ class LightsTab(TabService):
             return ""
         wish = str(wish or "").strip() or "Ask me what the show should do before you start."
         return ("Use the pinball-asset-decryptor tools (PAD, open on this PC) to write a light show for me.\n\n"
-                "The show: \"%s\", number %d in the list on the Expression lights tab (i = %d in the calls below).\n\n"
+                "The show: \"%s\", number %d in the list on the %s tab (i = %d in the calls below).\n\n"
                 "What I want:\n%s\n\n"
                 "How:\n"
                 "1. pad_call lights.ai_start with args [%d]. Read pad_state namespace \"lights\" keys [\"ai\"] until "
@@ -1302,7 +1349,7 @@ class LightsTab(TabService):
                 "3. Write the show and pad_call lights.ai_apply with args [%d, the JSON as text, \"replace\"]. If ok is "
                 "false, correct the problems it lists and call it again.\n"
                 "4. Tell me in a few sentences what the show does.\n"
-                % (show["name"], int(i) + 1, int(i), wish, int(i), int(i), int(i)))
+                % (show["name"], int(i) + 1, self.rail_label(), int(i), wish, int(i), int(i), int(i)))
 
     @rpc
     def ai_save(self, i, wish=""):
@@ -1358,16 +1405,23 @@ class LightsTab(TabService):
         fx, words, reqs, recs = None, CW.LANE_WORDS, None, None
         if mk:
             from ...plugins import maker_lights as ML
-            fx, words = ML.FX_KEYS, ML.LANE_WORDS
+            fx, words = ML.FX_KEYS, ML.lane_words(mk)
         else:
             if self.get("stock") or self.get("stock_why"):
                 reqs = {x["req"] for x in self.get("stock") or []}
             recs = {x["name"] for x in self.get("recs") or []}
+        made = {}
         try:
             show, notes = CW.read(text, base, int(round(((song or {}).get("seconds") or 0) * 1000)), self._ai_lanes(),
-                                  words, fx, reqs, recs, self._ai_sides(), CS.has_tiers(self.get("lights") or []))
+                                  words, fx, reqs, recs, self._ai_sides(), CS.has_tiers(self.get("lights") or []),
+                                  None if mk else self.get("lights") or [], made)
         except CW.WordsError as e:
             return no(*e.problems)
+        if made:
+            try:
+                self._made_patterns(show, made)
+            except (OSError, ValueError) as e:
+                return no("The patterns could not be saved: %s" % e)
         if how != "new":
             show["name"] = base["name"]
         show = self._maker_norm(show) if mk else CS.norm_show(show)

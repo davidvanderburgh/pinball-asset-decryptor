@@ -222,16 +222,17 @@ class CutoutMixin:
             else:
                 im = cutout.open_upright(job["source"])
             job["im"] = im
-            with cutout.Running(files, job["stop"].is_set) as helper:
-                mask = cutout.settled(helper.mask(im))
-                took = helper.seconds
+            with cutout.Running(files, job["stop"].is_set, self._cut_log) as helper:
+                small = helper.small(im)
+                mask = cutout.settled(cutout.grown(small, im.size))
+                took = cutout.each_frame(helper, im, small) if job["kind"] == "clip" else 0
             return self._cut_pictures(job, im, mask), took
 
         def _done(got):
             pic, took = got
             if job["kind"] == "clip":
                 n = job["plan"]["frames"]
-                self._cut_show(state="try", pic=pic, clip={"frames": n, "minutes": max(1, round(n * (took + 0.2) / 60)),
+                self._cut_show(state="try", pic=pic, clip={"frames": n, "minutes": max(1, round(n * took / 60)),
                                                            "w": job["plan"]["w"], "h": job["plan"]["h"]})
             else:
                 self._cut_show(state="edit", pic=pic)
@@ -296,7 +297,7 @@ class CutoutMixin:
 
         def _work():
             return cutout.cut_clip(job["source"], job["project"], job["plan"], job["files"], _progress,
-                                   job["stop"].is_set)
+                                   job["stop"].is_set, self._cut_log)
         self._cut_run(job, _work, lambda path: self._cut_finish(job, path))
         return True
 

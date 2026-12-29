@@ -198,7 +198,7 @@
 "Has see-through parts, which a movie cannot fill": "Hat durchsichtige Teile, die ein Film nicht füllen kann",
 "In the movie": "Im Film",
 "In the slot{}": "Im Slot{}",
-"It takes about five seconds a frame, and you can close the window while it works.": "Das dauert etwa fünf Sekunden pro Bild, und du kannst das Fenster währenddessen schließen.",
+"It takes about three seconds a frame on a fast processor, and under half a second on a fast graphics card. You can close the window while it works.": "Das dauert mit einem schnellen Prozessor etwa drei Sekunden pro Bild, mit einer schnellen Grafikkarte weniger als eine halbe Sekunde. Du kannst das Fenster währenddessen schließen.",
 "**Cut out…** beside **Choose…** removes your picture's background. The subject stays and everything around it turns see-through.": "**Freistellen…** neben **Wählen …** entfernt den Hintergrund deines Bildes. Das Motiv bleibt, alles darum herum wird durchsichtig.",
 "**Use as replacement** puts the cut picture in the slot. Your own file is not changed.": "**Als Ersatz verwenden** legt das freigestellte Bild in den Platz. Deine eigene Datei wird nicht verändert.",
 "A disk image: .img, .raw or .bin": "Ein Disk-Image: .img, .raw oder .bin",

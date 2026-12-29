@@ -1,8 +1,9 @@
 """PAD-2462 Cut out a subject: everything but the subject of a picture made see-through.
 
-BiRefNet lite (Zheng et al., MIT) says for every pixel how much of it belongs to the subject.  It runs on the
-processor, in a helper process of its own, on the same pinned onnxruntime the song splitter uses: it needs about 6 GB
-of memory while it works, and ending the process gives all of it back at once, whatever it was doing.
+BiRefNet lite (Zheng et al., MIT) says for every pixel how much of it belongs to the subject.  It runs in a helper
+process of its own, on the same pinned onnxruntime the song splitter uses: on the processor it needs about 6 GB of
+memory while it works, and ending the process gives all of it back at once, whatever it was doing.  A graphics card
+does the work where there is one that can (:mod:`core.cutout_card`, PAD-2650).
 
 What the model gives is a *mask* (0 to 1).  :func:`matte` puts it on the picture: a pixel at the edge of hair or a
 sleeve is part subject, part background, so its background share is worked out and taken off, or the old background
@@ -12,15 +13,18 @@ see-through part must not bring the old background back.
 A clip is cut frame by frame, piped from one ffmpeg through the model into another, and never held whole in memory.
 """
 
+import collections
+import concurrent.futures
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 
-from . import payloads, stem_split, video
+from . import cutout_card, payloads, stem_card, stem_split, video
 from .checksums import CUTOUTS_DIR
 
 MODEL = "cutout-model"
@@ -30,6 +34,8 @@ MAX_SIDE = 2048                 # a bigger picture is made this big first: no ma
 SOLID_EXTS = (".jpg", ".jpeg", ".bmp")          # picture files with no see-through part
 _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
+#: Frames of a clip that are finished at the same time, while the model looks at the next one
+WORKERS = min(4, max(1, (os.cpu_count() or 2) // 2))
 
 Cancelled = stem_split.Cancelled
 
@@ -68,18 +74,27 @@ def download_size():
     size = 0 if stem_split._sized(payloads.cache_path(model), model.size) else model.size
     if not stem_split._sized(stem_split.library_path(key), stem_split.LIBRARIES[key][1]):
         size += payloads.HOST_PAYLOADS["onnxruntime-" + key].size
-    return size
+    return size + cutout_card.download_size()
 
 
 def ensure(progress=None, cancel=None, log=None):
-    """The files :class:`Helper` needs, exactly the pinned ones, downloading what is missing: ``(library, model)``."""
+    """The files :class:`Helper` needs, exactly the pinned ones, downloading what is missing: ``(library, model)``.
+    What a graphics card needs is fetched too, when this PC has one that can help."""
     key = stem_split.platform_key()
     if key is None:
         raise CutoutError(problem())
+    extra, before = cutout_card.download_size(), [0]
+
+    def _step(done, total):
+        before[0] = total
+        if progress:
+            progress(done, total + (extra if total > 1 else 0))
     try:
-        lib, models = stem_split.fetch([payloads.HOST_PAYLOADS[MODEL]], key, "subject cutter", progress, cancel, log)
+        lib, models = stem_split.fetch([payloads.HOST_PAYLOADS[MODEL]], key, "subject cutter", _step, cancel, log)
     except stem_split.SplitError as e:
         raise CutoutError(str(e)) from e
+    if extra:
+        cutout_card.fetch(lambda done, _size: progress and progress(before[0] + done, before[0] + extra), cancel, log)
     return lib, models[0]
 
 
@@ -92,49 +107,128 @@ def _worker_command():
 
 
 class Helper:
-    """The process the model runs in.  Not for two threads at once, but :meth:`close` may come from any."""
+    """The process the model runs in.  Not for two threads at once, but :meth:`stop` may come from any.
 
-    def __init__(self, files):
+    It works on the graphics card when one can.  Should the card fail, the processor does that picture and the ones
+    after it, and *log* is told."""
+
+    def __init__(self, files, log=None):
+        self.files, self.log = files, log or (lambda text: None)
+        self.seconds = 0.0                      # what the last picture took
+        self.answered = self.closed = False
+        self.card = self.proc = self.err = None
+        self._asked = None                      # when the card was asked for the picture it works on
+        self._hung = False
+        self._lock = threading.Lock()           # stop() against a new process
+        use = cutout_card.begin()
+        if use:
+            self.card, library = use
+            self.log("Cutting out on the graphics card (%s)." % self.card[1])
+            try:
+                self._start([library, files[1], str(self.card[0])])
+            except CutoutError as e:
+                self._card_over(e, True)
+        else:
+            self._start(files)
+
+    def _start(self, args):
         flags = 0
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
         cmd, cwd = _worker_command()
-        self.seconds = 0.0                      # what the last picture took
-        self.closed = False
-        self.err = tempfile.TemporaryFile()
-        try:
-            self.proc = subprocess.Popen(cmd + list(files), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=self.err, cwd=cwd, creationflags=flags)
-        except OSError as e:
-            self.err.close()
-            raise CutoutError("The subject cutter did not start: %s" % e) from e
+        err = tempfile.TemporaryFile()
+        with self._lock:
+            if self.closed:
+                err.close()
+                raise Cancelled()
+            try:
+                self.proc = subprocess.Popen(cmd + list(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                             stderr=err, cwd=cwd, creationflags=flags)
+            except OSError as e:
+                err.close()
+                raise CutoutError("The subject cutter did not start: %s" % e) from e
+            self.err = err
+
+    def _card_over(self, why, again):
+        """The card could not do it; the processor's helper starts.  *again*: it was not the card's fault."""
+        card, self.card = self.card, None
+        if again:
+            cutout_card.finished()
+            self.log("The graphics card could not cut out the subject this time, so the processor does it: %s" % why)
+        else:
+            cutout_card.failed(card, why)
+            self.log("The graphics card could not cut out the subject, so the processor does it, now and from now on: "
+                     "%s" % why)
+        self._end()
+        self._start(self.files)
 
     def mask(self, im):
         """How much of every pixel of the RGB picture *im* is the subject: float32 (height, width), 0 to 1."""
+        return grown(self.small(im), im.size)
+
+    def small(self, im):
+        """:meth:`mask` at the size the model works in; :func:`grown` makes it the picture's."""
         import numpy as np
         from PIL import Image
-        small = im.convert("RGB").resize((SIDE, SIDE), Image.BILINEAR)
+        raw = im.convert("RGB").resize((SIDE, SIDE), Image.BILINEAR).tobytes()
+        if self.card:
+            try:
+                got = self._ask_card(raw)
+            except stem_split.CardFailed as e:
+                self._card_over(e, e.again)
+                got = self._ask(raw)
+        else:
+            got = self._ask(raw)
+        return np.frombuffer(got, "<f4").reshape(SIDE, SIDE)
+
+    def _ask_card(self, raw):
+        """:meth:`_ask`, but the card has a time limit and what goes wrong is a :class:`stem_split.CardFailed`."""
+        proc, limit = self.proc, stem_card.PATIENCE
+        self._hung = False
+
+        def _late():
+            self._hung = True
+            proc.kill()
+        timer = threading.Timer(limit, _late)
+        timer.daemon = True
+        self._asked = time.monotonic()
+        timer.start()
+        try:
+            got = self._ask(raw)
+            self._asked, self.answered = None, True
+            return got
+        except CutoutError as e:
+            if self._hung:
+                raise stem_split.CardFailed("no answer for %d seconds" % limit) from e
+            code = proc.poll()
+            raise stem_split.CardFailed(str(e) if code is None else "the helper stopped (exit %s)" % code) from e
+        finally:
+            timer.cancel()
+
+    def _ask(self, raw):
+        """The model's answer for the pixels *raw*: the bytes of SIDE x SIDE numbers."""
         try:
             self.proc.stdin.write(b'{"picture": 1}\n')
-            self.proc.stdin.write(small.tobytes())
+            self.proc.stdin.write(raw)
             self.proc.stdin.flush()
             line = self.proc.stdout.readline()
             while line and not line.startswith(b"{"):       # a library said hello
                 line = self.proc.stdout.readline()
             reply = json.loads(line) if line else {}
+            if "card" in reply:
+                raise stem_split.CardFailed(reply["card"], bool(reply.get("again")))
             if "error" in reply:
                 raise CutoutError(reply["error"])
             self.seconds = float(reply["seconds"])
-            raw = self.proc.stdout.read(SIDE * SIDE * 4)
-            if len(raw) != SIDE * SIDE * 4:
+            got = self.proc.stdout.read(SIDE * SIDE * 4)
+            if len(got) != SIDE * SIDE * 4:
                 raise ValueError("cut short")
+            return got
         except (OSError, ValueError, KeyError) as e:
             if self.closed:
                 raise Cancelled() from e
             raise CutoutError("The subject cutter stopped before it was done. This PC may be short of memory: it needs "
                               "about 6 GB free.%s" % self._said()) from e
-        got = Image.fromarray(np.frombuffer(raw, "<f4").reshape(SIDE, SIDE)).resize(im.size, Image.BICUBIC)
-        return np.clip(np.asarray(got, np.float32), 0, 1)
 
     def _said(self):
         try:
@@ -147,27 +241,45 @@ class Helper:
 
     def stop(self):
         """End the process, whatever it is doing; a :meth:`mask` at work raises :class:`Cancelled`."""
-        self.closed = True
+        with self._lock:
+            self.closed = True
+            proc = self.proc
         try:
-            self.proc.kill()
+            if proc:
+                proc.kill()
         except OSError:
             pass
 
-    def close(self):
-        self.stop()
-        self.proc.wait()
-        for f in (self.proc.stdin, self.proc.stdout, self.err):
+    def _end(self):
+        """The process is gone, and its files with it."""
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        proc.wait()
+        for f in (proc.stdin, proc.stdout, self.err):
             try:
                 f.close()
             except (OSError, ValueError):
                 pass
 
+    def close(self):
+        self.stop()
+        self._end()
+        card, self.card = self.card, None
+        # stopped while the card had not answered for long: it may well hang, so its note stays
+        if card and (self._asked is None or time.monotonic() - self._asked < stem_card.PATIENCE / 2):
+            cutout_card.finished(checked=self.answered)
+
 
 class Running:
-    """``with Running(files, cancel) as helper``: a helper that is ended the moment *cancel* says so."""
+    """``with Running(files, cancel, log) as helper``: a helper that is ended the moment *cancel* says so."""
 
-    def __init__(self, files, cancel=None):
-        self.helper = Helper(files)
+    def __init__(self, files, cancel=None, log=None):
+        self.helper = Helper(files, log)
         self._over = threading.Event()
         if cancel is not None:
             threading.Thread(target=self._watch, args=(cancel,), daemon=True, name="pad-cutout-stop").start()
@@ -186,8 +298,23 @@ class Running:
         self.helper.close()
 
 
+def _ready(pixels):
+    """The model's input for a SIDE x SIDE picture's *pixels*."""
+    import numpy as np
+    mean, std = (np.array(v, np.float32) for v in (_MEAN, _STD))
+    x = np.asarray(pixels, np.uint8).reshape(1, SIDE, SIDE, 3).astype(np.float32) / 255
+    return np.ascontiguousarray(((x - mean) / std).transpose(0, 3, 1, 2))
+
+
+def _open_model(library, path, card):
+    if card is None:
+        return stem_split._Ort(library, path, stem_split._threads())
+    with tempfile.TemporaryDirectory(prefix="pad-cutout-") as folder:
+        return cutout_card.open_model(library, path, folder, card, _ready)
+
+
 def worker_main(argv):
-    """The helper process: ``library model``.
+    """The helper process: ``library model``, and the graphics card's number when one does the work.
 
     One line of JSON per picture, its 1024 x 1024 RGB pixels after it; answered the same way.  Ends when the app closes
     our stdin, or goes away."""
@@ -195,40 +322,50 @@ def worker_main(argv):
     out = os.fdopen(os.dup(1), "wb")            # the answers get a stdout of their own: libraries print
     os.dup2(2, 1)
     asks = sys.stdin.buffer
-    library, path = argv
+    library, path = argv[:2]
+    card = int(argv[2]) if len(argv) > 2 else None
     if hasattr(os, "nice"):
         try:
             os.nice(5)
         except OSError:
             pass
     model = None
-    mean, std = (np.array(v, np.float32) for v in (_MEAN, _STD))
     while True:
-        if not asks.readline():
-            return 0
-        raw = asks.read(_PIXELS)
+        raw = asks.read(_PIXELS) if asks.readline() else b""
         if len(raw) != _PIXELS:
-            return 0
+            return _app_gone(card)
         got = None
         try:
             if model is None:
-                model = stem_split._Ort(library, path, stem_split._threads())
+                model = _open_model(library, path, card)
             t0 = time.monotonic()
-            x = np.frombuffer(raw, np.uint8).reshape(1, SIDE, SIDE, 3).astype(np.float32) / 255
-            x = np.ascontiguousarray(((x - mean) / std).transpose(0, 3, 1, 2))
-            got = model.infer(b"input_image", x, b"output_image", (1, 1, SIDE, SIDE))
+            got = model.infer(b"input_image", _ready(np.frombuffer(raw, np.uint8)), b"output_image", (1, 1, SIDE, SIDE))
             if not np.isfinite(got).all():
                 raise RuntimeError("the model gave no usable result")
             got = 1 / (1 + np.exp(-np.clip(got, -40, 40)))
             reply = {"seconds": round(time.monotonic() - t0, 3)}
-        except MemoryError:
-            reply, got = {"error": "This PC does not have enough free memory to cut out a subject. It needs about 6 GB."}, None
         except Exception as e:                              # noqa: BLE001
-            reply, got = {"error": "Cutting out the subject failed: %s" % e}, None
-        out.write(json.dumps(reply).encode("ascii") + b"\n")
-        if got is not None:
-            out.write(got.astype("<f4").tobytes())
-        out.flush()
+            got = None
+            if card is not None:
+                reply = {"card": str(e) or type(e).__name__, "again": stem_card.worth_another_try(e)}
+            elif isinstance(e, MemoryError):
+                reply = {"error": "This PC does not have enough free memory to cut out a subject. It needs about 6 GB."}
+            else:
+                reply = {"error": "Cutting out the subject failed: %s" % e}
+        try:
+            out.write(json.dumps(reply).encode("ascii") + b"\n")
+            if got is not None:
+                out.write(got.astype("<f4").tobytes())
+            out.flush()
+        except OSError:
+            return _app_gone(card)
+
+
+def _app_gone(card):
+    """The app was closed while the helper was up: no fault of the card."""
+    if card is not None:
+        cutout_card.finished()
+    return 0
 
 
 # ----------------------------------------------------------------- the picture
@@ -280,6 +417,24 @@ def _own_colours(rgb, mask):
     where = part[box]
     out[box][where] = np.rint(front[where] * 255).astype(np.uint8)
     return out
+
+
+def grown(mask, size):
+    """The model's *mask* at the *size* (width, height) of its picture, 0 to 1."""
+    import numpy as np
+    from PIL import Image
+    return np.clip(np.asarray(Image.fromarray(mask).resize(size, Image.BICUBIC), np.float32), 0, 1)
+
+
+def each_frame(helper, im, small):
+    """About how many seconds a frame of a clip like *im* takes, once *helper* gave its mask *small*."""
+    t0 = time.monotonic()
+    if helper.card:                             # a card's first picture is slow
+        helper.small(im)
+    model = time.monotonic() - t0 if helper.card else helper.seconds
+    t0 = time.monotonic()
+    _finished(im, small)
+    return max(model, (time.monotonic() - t0) / WORKERS)
 
 
 def settled(mask):
@@ -410,19 +565,77 @@ def clip_frame(source, plan, share=0.5):
     raise CutoutError("This file has no picture PAD can read.")
 
 
-def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False):
+def _finished(im, small):
+    """The bytes of the frame *im* cut with the model's mask *small*."""
+    return matte(im, settled(grown(small, im.size))).tobytes()
+
+
+class _Writing:
+    """Finishes the frames of a clip on threads of its own and writes them to *pipe* in their order, a few at a time,
+    so the model does not wait for either.  *told(frames written)* is called after each."""
+
+    def __init__(self, pipe, told):
+        self.pool = concurrent.futures.ThreadPoolExecutor(WORKERS, "pad-cutout-frame")
+        self.frames = queue.Queue(WORKERS + 1)      # bounded: a frame is up to 30 MB
+        self.n, self.error, self.over = 0, None, False
+        self.thread = threading.Thread(target=self._write, args=(pipe, told), daemon=True, name="pad-cutout-write")
+        self.thread.start()
+
+    def _write(self, pipe, told):
+        while True:
+            frame = self.frames.get()
+            if frame is None:
+                return
+            if self.over:
+                continue                            # emptied, so that nobody waits to put one in
+            try:
+                pipe.write(frame.result())
+                self.n += 1
+                told(self.n)
+            except BaseException as e:              # noqa: BLE001 - done() raises it
+                self.error, self.over = e, True
+
+    def work(self, im, small):
+        """The frame *im*, cut with *small*: something for :meth:`add`."""
+        return self.pool.submit(_finished, im, small)
+
+    def add(self, frame):
+        self.frames.put(frame)
+
+    def done(self):
+        """Every frame is written, or this raises why not."""
+        self.frames.put(None)
+        self.thread.join()
+        if self.error is not None and not isinstance(self.error, OSError):  # the writing ffmpeg says why it closed
+            raise self.error
+
+    def stop(self):
+        self.over = True
+        if self.thread.is_alive():
+            self.frames.put(None)
+            self.thread.join()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False, log=None):
     """Cut the subject out of every frame of the clip *source*: the new see-through .mov in *project*, with the clip's
     own sound and timing.  Raises :class:`Cancelled` when *cancel* says so, and then leaves no file.  *progress* is
-    told ``(frames done, seconds a frame takes)``."""
+    told ``(frames done, seconds a frame takes)``, on a thread of its own.  *log* is told which graphics card does it,
+    and when the processor takes over."""
     from PIL import Image
     size, want = (plan["w"], plan["h"]), plan["w"] * plan["h"] * 4
     path = claim(project, source, ".mov")
     part = path + ".part.mov"
-    reader = writer = None
-    done, n, last, cut, took = False, 0, None, None, []
+    reader = writer = writing = None
+    done, n, last, cut, took = False, 0, None, None, collections.deque(maxlen=8)
+
+    def _told(at):
+        each = list(took)
+        if progress and each:
+            progress(at, sum(each) / len(each))
     err = tempfile.TemporaryFile()
     try:
-        with Running(files, cancel) as helper:
+        with Running(files, cancel, log) as helper:
             reader = _frames(source, plan)
             writer = subprocess.Popen(
                 [_ffmpeg(), "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % size,
@@ -430,7 +643,9 @@ def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False):
                  "-map_metadata", "-1", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le",
                  "-alpha_bits", "16", "-c:a", "pcm_s16le", part],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err, creationflags=video._CREATE_FLAGS)
-            while True:
+            writing = _Writing(writer.stdin, _told)
+            first = True
+            while not writing.over:
                 raw = reader.stdout.read(want)
                 if len(raw) < want:
                     break
@@ -439,17 +654,17 @@ def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False):
                 if raw != last:                 # a still stretch is worked out once
                     im = Image.frombytes("RGBA", size, raw)
                     t0 = time.monotonic()
-                    cut = matte(im, settled(helper.mask(im))).tobytes()
-                    took = (took + [time.monotonic() - t0])[-8:]
-                    last = raw
-                try:
-                    writer.stdin.write(cut)
-                except OSError:
-                    break                       # the writer says why, below
-                n += 1
-                if progress:
-                    progress(n, sum(took) / len(took))
-            if reader.wait(30) and n < plan["frames"] - 2:
+                    cut = writing.work(im, helper.small(im))
+                    writing.add(cut)
+                    if not first and len(took) == 1 and took[0] > 3 * (time.monotonic() - t0):
+                        took.clear()            # the first one had the model to open
+                    took.append(time.monotonic() - t0)
+                    last, first = raw, False
+                else:
+                    writing.add(cut)
+            writing.done()
+            n = writing.n
+            if not writing.over and reader.wait(30) and n < plan["frames"] - 2:
                 raise CutoutError("The clip could not be read to its end.")
             try:
                 writer.stdin.close()
@@ -467,10 +682,13 @@ def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False):
         done = True
     finally:
         for p in (reader, writer):
+            if p is not None and p.poll() is None:
+                p.kill()
+                p.wait()
+        if writing is not None:
+            writing.stop()
+        for p in (reader, writer):
             if p is not None:
-                if p.poll() is None:
-                    p.kill()
-                    p.wait()
                 for f in (p.stdin, p.stdout):
                     try:
                         if f is not None:

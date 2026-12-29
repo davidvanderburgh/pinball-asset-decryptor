@@ -183,6 +183,19 @@ def test_a_film_is_heard_once_and_its_times_are_right(film, monkeypatch):
 
 
 @needs_ffmpeg
+def test_voices_that_failed_are_tried_again_without_listening_again(film, monkeypatch):
+    good = ld._prints
+    monkeypatch.setattr(ld, "_prints", lambda *a: (_ for _ in ()).throw(OSError("busy")))
+    told = []
+    first = ld.hear(film, 21.0, ld.Ears(), log=lambda *a: told.append(a))
+    assert {s[3] for s in first["lines"]} == {0} and "busy" in told[0][0]
+    monkeypatch.setattr(ld, "_prints", good)
+    monkeypatch.setattr(ld.Ears, "words", lambda *a: pytest.fail("heard again"))
+    again = ld.hear(film, 21.0, ld.Ears())
+    assert {s[3] for s in again["lines"]} == {1, 2} and [s[:3] for s in again["lines"]] == [s[:3] for s in first["lines"]]
+
+
+@needs_ffmpeg
 def test_the_lines_come_out_as_loud_and_as_long_as_their_callouts(film, tmp_path):
     track = ld.track_of(film)
     rows = {"a": {"start": 1.0, "end": 2.5, "seconds": 1.4, "stock": _tones(tmp_path / "a.wav", [500], 1.4, 0, 0.03), "film_words": "Open: the door?"},

@@ -356,17 +356,18 @@ def hear(path, seconds, ears, cancelled=lambda: False, progress=lambda done, tex
     """What is said in the film *path*, *seconds* long: ``{"lines": [[start, end, words, voice], ...], "track",
     "read": seconds of sound there were, "seconds"}``."""
     kept = _load(_heard_file(path))
-    if isinstance(kept, dict) and kept.get("lines"):
+    kept = kept if isinstance(kept, dict) and kept.get("lines") else None
+    if kept and kept.get("told", True):
         return kept
     said = "Listening to the movie…"
     progress(0.0, said)
-    track = track_of(path)
+    track = kept["track"] if kept else track_of(path)
     x = sound(path, track, cancelled, lambda v: progress(0.12 * v, said), seconds)
     words, total = [], len(x)
-    for a, b in pieces(x):
+    for a, b in pieces(x) if not kept else ():                  # kept without its voices: only they are still to do
         words += [(s + a / RATE, e + a / RATE, w, p) for s, e, w, p in ears.words(
             x[a:b], lambda v, a=a, b=b: progress(0.12 + 0.76 * (a + v * (b - a)) / total, said))]
-    lines = snap(to_lines(words), x)
+    lines = [s[:3] for s in kept["lines"]] if kept else snap(to_lines(words), x)
     if not lines:
         raise DraftError("PAD heard nobody speak English in this movie, so it has no lines for the callouts.")
     who, told = [0] * len(lines), False
@@ -382,9 +383,8 @@ def hear(path, seconds, ears, cancelled=lambda: False, progress=lambda done, tex
             raise Cancelled() from e
         log("The voices of the movie could not be told apart: %s" % e, "warning")
     out = {"lines": [s + [v] for s, v in zip(lines, who)], "track": track, "read": round(total / RATE, 1),
-           "seconds": round(float(seconds or 0), 1)}
-    if told:                                                    # else the next draft tries the voices again
-        _save(_heard_file(path), out)
+           "seconds": round(float(seconds or 0), 1), "told": told}      # not told: the next draft tries the voices again
+    _save(_heard_file(path), out)
     return out
 
 

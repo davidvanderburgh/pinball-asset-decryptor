@@ -1112,6 +1112,10 @@ card image with every change since the extract, from every session.
 - **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
+- **Players list** (Phone page, Stern Spike 2 and Spike 3): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
+  Pick saved names on the phone before a game, and each player gets their own level on their turns. The card needs **Handicap per player**.
+- **Changing the Players list:** add, rename or remove names in the app or on the phone. Removing a name keeps that player's photo and scores.
+- **Suggested handicap:** after five games against other players, the app can suggest a level. It changes only when you say so.
 - **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.

@@ -7704,12 +7704,21 @@ card's own program):
     level +1 adj:94+2:0:15,adj:173-1:0:2
 
 A change is `adj:<id>=<v>`, `adj:<id>+<n>:<lo>:<hi>`, `adj:<id>-<n>:<lo>:<hi>` or `adj:<id>x<pct>:<lo>:<hi>` (the
-operator's value set, raised, lowered or scaled, held to the adjustment's own range); up to 24 a level.
+operator's value set, raised, lowered or scaled, held to the adjustment's own range); up to 96 a level.
+
+**A saved player's level (PAD-2655).** The app's Players list keeps a level for each name, and the names answer
+("The players' names" below) carries it: `"levels":[2,-2]`. The player it belongs to starts at that level with the
+HANDICAP row Off or On, with no pick to make. A pick on the flipper buttons wins for the rest of that game. A name put
+right mid-game changes the level at once. Challenge, competition and tournament games take none. With no levels in the
+answer nothing here runs. A game reads its ball save and mode times as Start is pressed (Godzilla
+LE 1.17 some of them 4 ms before its own game_start), so between games a card with handicaps asks every 3 s who plays
+next: `GET /names?game=<title>` with the headers `X-PAD-Names: 1` and `X-PAD-Levels: 1`, answered as the live events are
+(204: nobody). Those levels hold until the answer to the game's start confirms or corrects them. `/dump/handlog.on` on the emulator logs every adjustment a level changes as the game reads it.
 
 **The levels.** Godzilla's follow the reporter's list (+1 battles and a longer ball save, +2 the heat ray and
 Building Multiball too, +3 tanks, the bridge, the powerline, the jets and Mechagodzilla too; the harder ones the same
 way round, -3 with no ball save). Any other game's are worked out of its program: the ball save 2 s a level (none at
--3), and every adjustment it names `..._DIFFICULTY` with at most 10 steps (each game's menu has the easiest lowest)
+-3), every mode and hurry-up time it names, and every adjustment it names `..._DIFFICULTY` with at most 10 steps (each game's menu has the easiest lowest)
 in by thirds - level 1 the first third a step, level 2 two thirds two steps, level 3 all of them three steps.
 
 **The pick.** At each player's first ball (the ball byte is 1, the player's pick not yet shown this game) the game's
@@ -8033,6 +8042,10 @@ phone page, or a league night) answers with the names typed there; any other ser
 them, and nothing changes. The answer is one line of JSON, headers and all under 1536 bytes:
 
     {"rev":7,"names":["Ann","Zoë"],"show":["Ann","Zoë"],"voice":"/names/voice/7/"}
+
+A card with Handicap per player also sends `X-PAD-Levels: 1`, and the answer then has `"levels":[2,-2]`, one per name
+from -3 to 3, but only when some level isn't 0 (PAD-2655). `rev` covers the levels then. In every other case the answer
+is the same bytes as before.
 
 `rev` changes whenever a name does. `show` is each name in the letters the card's font has ("" when it has none of
 them: the banner then says only PLAYER 2). `voice` comes once the computer has spoken the names: `GET` that path with

@@ -34082,7 +34082,7 @@ static void coop_arm(void)
  * (hand_value of the preset's value); a record written at the pick starts from the preset's value too. */
 #define HAND_LEVEL_MAX 3
 #define DIFF_PRESETS 5
-#define HAND_CHANGES 64                     /* handicap.py MAX_CHANGES: a level or preset (Godzilla presets: 51) */
+#define HAND_CHANGES 96                     /* handicap.py MAX_CHANGES: a level or preset (Jurassic Park: 67) */
 #define HAND_CACHES 16
 #define HAND_MSG_ID 0xC0091u             /* our borrow of the top line (COOP_MSG_ID + 1) */
 static const char *const HAND_FILES[] = { "/usr/local/padmode/handicap.cfg", "/dump/handicap.cfg" };
@@ -34117,6 +34117,11 @@ static struct {
     unsigned action, lane;               /* PAD-2378: handicap.cfg's Action button and shooter lane (hand_pick_first) */
     int first, was_action, lane_seen;    /* the pick has the game's own ball-start buttons; the ball has been in the lane */
     unsigned long lane_ms;               /* ... and left it then (| 1) */
+    int from[5];                         /* PAD-2655: player (1-4) -> the level their name brought to this game */
+    unsigned named;                      /* ... a bit per player: that is their level now, whatever HANDICAP says */
+    unsigned own;                        /* ... a bit per player: they walked the pick in this game, which wins */
+    int ranked;                              /* PAD-2655: a game for a ranking: no level comes with a name */
+    unsigned long rank_ms;                   /* ... looked at then */
 } hand;
 static unsigned (*hand_adj_game)(unsigned);
 #define HAND_CENSUS_IDS 1024u
@@ -34259,6 +34264,18 @@ static int hand_switched_on(void)
     return !hand.setting || *(volatile const unsigned *)(unsigned long)hand.setting == 1u;
 }
 
+/* PAD-2655: player p's level counts: the row says On, or the level came with their name (tests lift it verbatim) */
+static int hand_in_force(unsigned p)
+{
+    return hand_switched_on() || (hand.named & (1u << p));
+}
+
+/* the level player p (1-4) plays with, 0 none */
+static int hand_level_of(unsigned p)
+{
+    return hand.on && !hand.nopick && hand_in_force(p) ? hand.level[p] : 0;
+}
+
 /* the player the handicap is of now: a co-op teammate in their turn, else the game's player up (0: none) */
 static unsigned hand_player(void)
 {
@@ -34310,7 +34327,10 @@ static void hand_game_check(void)
     if (hand_was_reset(hand.reset_seen, (int)hand.reset_over, over))
         say("handicap: the last game was reset with Start + left flipper (player %u ball %u, no game over)",
             hand.reset_up >> 8, hand.reset_up & 0xffu);
-    for (k = 1; k <= 4; k++) hand.level[k] = 0;              /* PAD-1449 round 5: never carried to the next game */
+    for (k = 1; k <= 4; k++) hand.level[k] = hand.from[k] = 0;   /* PAD-1449 round 5: never carried to the next game */
+    hand.named = hand.own = 0;
+    hand.ranked = 0;
+    hand.rank_ms = 0;
     hand.fresh_ms = pm_ms() | 1ul;
     hand.reset_seen = 0;
     if (hand.open) {                             /* the last game's pick, never taken */
@@ -34323,16 +34343,65 @@ static void hand_game_check(void)
     hand.wait_said = 0;
 }
 
+static int nm_level(unsigned p);             /* PAD-2655: the names, far below */
+static int nm_levels_hold(unsigned game, unsigned long since);
+static int nm_game_ranked(void);
+static void hand_records(unsigned p, int lv);
+static void hand_line_show(unsigned p);
+
+/* PAD-2655: the levels the players' names came with. A name in the app's Players list has a level, and the answer that
+ * brings the names brings it (nm_read); it is the player's for this game, with the service menu's HANDICAP row On or
+ * Off: the owner set it, and level 0 is how to have none. Names changed during a game change it at once. A player who
+ * walks the flipper pick keeps what they picked. Not in a challenge, competition or tournament game.
+ * A game reads its ball save and mode times as Start is pressed, some of them before its own game_start (Godzilla LE 1.17:
+ * 4 ms before), so the levels are the ones the app gave between games (nm_early_step) until this game's own answer is
+ * in; without either, the last game's names may still be here and nobody has a level. */
+static void hand_names_check(void)
+{
+    unsigned p;
+    int lv;
+    unsigned long now;
+    if (!hand.on || hand.nopick || !pm_in_game()) return;
+    if (!nm_levels_hold(hand.game_event ? hand.game : ~0u, hand.fresh_ms)) return;
+    now = pm_ms();
+    if (!hand.ranked && (!hand.rank_ms || now - hand.rank_ms >= 250)) {     /* a game's type can be set after its start */
+        hand.rank_ms = now ? now : 1;
+        hand.ranked = nm_game_ranked();
+    }
+    for (p = 1; p <= 4; p++) {
+        lv = hand.ranked ? 0 : nm_level(p);
+        if (lv == hand.from[p] || (hand.own & (1u << p))) continue;
+        hand.from[p] = hand.level[p] = lv;
+        if (lv) hand.named |= 1u << p;
+        else hand.named &= ~(1u << p);
+        say("handicap: player %u at %+d, with the name", p, lv);
+        hand_records(p, lv);
+        if (hand.open == p) hand_line_show(p);
+    }
+}
+
+/* between games: the last game's levels are over (the next one's first reads come before its game_start says so) */
+static void hand_game_gone(void)
+{
+    int k;
+    if (hand.open) return;
+    for (k = 1; k <= 4; k++) hand.level[k] = hand.from[k] = 0;
+    hand.named = hand.own = 0;
+    hand.ranked = 0;
+    hand.rank_ms = 0;
+}
+
 /* the level that holds for the player up: theirs from the game's first read in their first ball, else 0 */
 static int hand_level_up(void)
 {
     unsigned p;
     if (!hand.on || hand.nopick) return 0;
     hand_game_check();
+    hand_names_check();
     p = hand_player();
-    if (!p || p > 4 || !hand_switched_on()) return 0;
+    if (!p || p > 4 || !hand_in_force(p)) return 0;
     if (!(hand.picked & (1u << p))) {
-        if (hand_ball() != 1u || !pm_in_game()) return 0;
+        if ((hand_ball() != 1u && !(hand.named & (1u << p))) || !pm_in_game()) return 0;   /* a name may come later */
         hand.picked |= 1u << p;                  /* the player's first ball has begun: their level from now on */
     }
     return hand.level[p];
@@ -34379,9 +34448,11 @@ static unsigned hand_adj_answer(unsigned id, unsigned own)
     const struct hand_change *c;
     if (hand.census && pm_player() && id < HAND_CENSUS_IDS) {   /* /dump/handlog.on: who reads what when (the proof) */
         unsigned p = hand_player() & 7u, b = hand_ball();
-        if (hand_seen[id][p] != (unsigned char)(b + 1)) {         /* each id once a player and ball */
-            hand_seen[id][p] = (unsigned char)(b + 1);
-            say("handicap census: adjustment %u read %u (player %u up, ball %u, level %+d)", id, own, p, b, lv);
+        unsigned char at = (unsigned char)((b + 1) * 2 + (pm_in_game() ? 1 : 0));
+        if (hand_seen[id][p] != at) {                             /* each id once a player and ball, and out of a game */
+            hand_seen[id][p] = at;
+            say("handicap census: adjustment %u read %u (player %u up, ball %u, level %+d%s)", id, own, p, b, lv,
+                pm_in_game() ? "" : ", no game");
         }
     }
     own = diff_answer(id, own);                  /* PAD-2061: the preset for everyone, a handicap on top of it */
@@ -34612,6 +34683,7 @@ static void hand_pick_tick(void)
     }
     if (hand.open && hand_ball() != 1u) hand_close("the next ball");
     hand_game_check();
+    hand_names_check();
     if (pm_event("game_over") >= 0 && event_count(pm_event("game_over")) != hand.over_said) {
         hand.over_said = event_count(pm_event("game_over"));
         say("handicap: the game is over (its game_over, %u so far) - the next game starts everyone at 0", hand.over_said);
@@ -34681,6 +34753,7 @@ static void hand_pick_tick(void)
     if ((l && !hand.was_left && hand.level[p] > -HAND_LEVEL_MAX) || (r && !hand.was_right
                                                                      && hand.level[p] < HAND_LEVEL_MAX)) {
         hand.level[p] += l && !hand.was_left ? -1 : 1;
+        hand.own |= 1u << p;                              /* PAD-2655: over the one their name brought */
         say("handicap: player %u's pick %+d", p, hand.level[p]);
         hand_line_show(p);
     }
@@ -34745,7 +34818,7 @@ static int hand_cfg_only(void)
 
 static void hand_arm(void)
 {
-    static char raw[32768];                  /* six levels and four presets of up to 64 changes, and the records */
+    static char raw[32768];                  /* six levels and four presets of up to 96 changes, and the records */
     static const hook_fn seen[HAND_CACHES] = {
         hand_cache_seen0, hand_cache_seen1, hand_cache_seen2, hand_cache_seen3, hand_cache_seen4, hand_cache_seen5,
         hand_cache_seen6, hand_cache_seen7, hand_cache_seen8, hand_cache_seen9, hand_cache_seen10, hand_cache_seen11,
@@ -35807,6 +35880,7 @@ struct nm_set {
     unsigned rev;                               /* 0: no names */
     char name[4][NM_NAME_MAX], show[4][NM_NAME_MAX];
     char voice[NM_VOICE_MAX];                   /* "" until they are spoken */
+    signed char level[4];                       /* PAD-2655: each one's handicap, 0 none */
 };
 
 static const char *nm_ws(const char *p, const char *end)
@@ -35894,6 +35968,35 @@ static const char *nm_list(const char *p, const char *end, char out[4][NM_NAME_M
     }
 }
 
+/* PAD-2655: a list of whole numbers into out, the first four, held to -3..3; anything else in the list counts as 0 and
+ * is passed over */
+static const char *nm_levels(const char *p, const char *end, signed char out[4])
+{
+    unsigned n = 0;
+    for (n = 0; n < 4; n++) out[n] = 0;
+    if (p >= end || *p != '[') return nm_skip(p, end);
+    p = nm_ws(p + 1, end);
+    if (p < end && *p == ']') return p + 1;
+    for (n = 0;; n++) {
+        const char *q = nm_ws(p, end), *d;
+        int minus = q < end && *q == '-', v = 0;
+        d = q += minus;
+        while (q < end && *q >= '0' && *q <= '9') {
+            if (v < 100) v = v * 10 + (*q - '0');
+            q++;
+        }
+        q = q == d ? 0 : nm_ws(q, end);
+        if (q && q < end && (*q == ',' || *q == ']')) {
+            if (n < 4) out[n] = (signed char)(v > 3 ? (minus ? -3 : 3) : minus ? -v : v);
+            p = q;
+        } else if (!(p = nm_skip(p, end))) return 0;
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == ']') return p + 1;
+        if (*p++ != ',') return 0;
+    }
+}
+
 /* The app's answer into *o: 1, or 0 when it is not one (*o then holds no names). (tests lift these verbatim) */
 static int nm_read(const char *body, unsigned len, struct nm_set *o)
 {
@@ -35903,7 +36006,7 @@ static int nm_read(const char *body, unsigned len, struct nm_set *o)
     unsigned i, any = 0;
     o->rev = 0;
     o->voice[0] = 0;
-    for (i = 0; i < 4; i++) o->name[i][0] = o->show[i][0] = 0;
+    for (i = 0; i < 4; i++) o->name[i][0] = o->show[i][0] = 0, o->level[i] = 0;
     p = nm_ws(p, end);
     if (p >= end || *p++ != 0x7b) return 0;
     for (;;) {
@@ -35921,6 +36024,7 @@ static int nm_read(const char *body, unsigned len, struct nm_set *o)
         } else if (str_eq(key, "names")) p = nm_list(p, end, o->name);
         else if (str_eq(key, "show")) p = nm_list(p, end, o->show);
         else if (str_eq(key, "voice")) p = nm_str(p, end, o->voice, sizeof o->voice);
+        else if (str_eq(key, "levels")) p = nm_levels(p, end, o->level);
         else p = nm_skip(p, end);
         if (!p) return 0;
         p = nm_ws(p, end);
@@ -35998,6 +36102,9 @@ static struct {
     struct nm_set s;
     unsigned start_seq;                         /* the game_start whose answer says whether names still hold (0: none) */
     unsigned long start_ms;
+    unsigned game;                              /* PAD-2655: the game_start count that game_start was for */
+    unsigned long ans_ms;                       /* ... the last answer with or without names came then (| 1) */
+    unsigned long early_ms;                     /* ... and the last one to a question asked between games (| 1) */
     unsigned last_p;                            /* whose turn it was at the last tick (0: a game to come) */
     unsigned turn;                              /* the turn being announced, 0 none */
     unsigned long turn_ms;
@@ -36924,6 +37031,7 @@ static void live_ring(int to_next_game)
             live_emit("game_start", 0, 0);
             nm.start_seq = lv.seq;                      /* PAD-2467: its answer says whose game it is */
             nm.start_ms = pm_ms();
+            nm.game = chg_game_now();
             nm.last_p = 0;
             break;
         case LV_BALL:
@@ -37073,8 +37181,8 @@ static void live_send_step(void)
                                        feed.host, feed.port);
         if (m > 0 && (unsigned)m < sizeof lv.req) {
             int w = feed_fmt(lv.req + m, sizeof lv.req - (unsigned)m, "User-Agent: PAD-score-feed\r\nContent-Type: "
-                             "application/json\r\nX-PAD-Names: 1\r\nX-PAD-Chat: 1\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", lv.q.len[i],
-                             lv.q.body[i]);
+                             "application/json\r\nX-PAD-Names: 1\r\n%sX-PAD-Chat: 1\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s",
+                             hand.on && !hand.nopick ? "X-PAD-Levels: 1\r\n" : "", lv.q.len[i], lv.q.body[i]);
             m = w > 0 && (unsigned)w < sizeof lv.req - (unsigned)m ? m + w : 0;
         } else
             m = 0;
@@ -37473,7 +37581,7 @@ int pm_board_result(const char *mode, unsigned player, long long points, int won
     if (feed.reported) return 0;                        /* the game it belongs to is posted already */
     preset = diff_preset();
     if (player < 1 || player > 4) return 0;
-    if (hand.on && !hand.nopick && hand_switched_on() && hand.level[player]) no = "the player has a handicap";
+    if (hand_level_of(player)) no = "the player has a handicap";
     else if (preset >= 0 && preset != 2) no = "GAME DIFFICULTY is not Normal";
     else if (coop_game_now()) no = "it is a co-op game";
     if (no) {
@@ -53902,7 +54010,7 @@ static void race_kind(void)
                                              : "it is not a standard game";
     else if (coop_game_now()) race.no = "it is a co-op game";
     else if (msel_practice_now()) race.no = "it is a practice game";
-    if (hand.on && !hand.nopick && hand_switched_on() && hand.level[race.p]) race.helped |= 1u << race.p;
+    if (hand_level_of(race.p)) race.helped |= 1u << race.p;
     if (race.no && !race.no_said) {
         race.no_said = 1;
         race.panel = 0;
@@ -56083,6 +56191,40 @@ static void nm_forget(const char *why)
     nm_voices_new();
 }
 
+/* PAD-2655: the level player p's name brings, 0 none */
+static int nm_level(unsigned p)
+{
+    return nm.s.rev && p >= 1 && p <= 4 && nm.s.name[p - 1][0] ? nm.s.level[p - 1] : 0;
+}
+
+/* PAD-2655: a game played for a ranking (a challenge, a competition, a tournament): no level comes with a name there.
+ * rank: feed.rank. Head to head and team games take them. (tests lift it verbatim) */
+static int nm_ranked(int rank, char (*names)[16], unsigned n)
+{
+    unsigned k = (unsigned)(FEED_TYPES + 1 - rank);         /* game_type_now's */
+    if (rank >= FEED_RANK_CHALLENGE) return 1;
+    return rank > FEED_RANK_STANDARD && k < n && (str_eq(names[k], "competition") || str_eq(names[k], "tournament"));
+}
+
+/* PAD-2655: is the game now on one for a ranking? Read from the game's own flags, as the score feed does */
+static int nm_game_ranked(void)
+{
+    const char *type = 0;
+    int seen = 0;
+    return nm_ranked(game_type_now(feed.type_flag, feed.type_name, feed.n_types, &type, &seen), feed.type_name, feed.n_types);
+}
+
+/* PAD-2655: what the app last said of the players holds for game number `game` (the game_start count; ~0u: this game has
+ * no such event, and an answer since `since` will do): it is the answer to that game's start, or - while that one is on
+ * its way - under NM_EARLY_MS old */
+#define NM_EARLY_MS  30000l
+static int nm_levels_hold(unsigned game, unsigned long since)
+{
+    if (!nm.on || !nm.ans_ms) return 0;
+    if (!nm.start_seq && (game != ~0u ? nm.game == game : (long)(nm.ans_ms - since) >= 0)) return 1;
+    return (long)(pm_ms() - nm.ans_ms) < NM_EARLY_MS;
+}
+
 /* the app's answer to live event `seq` */
 static void nm_answer(const char *resp, unsigned len, int status, unsigned seq)
 {
@@ -56090,6 +56232,7 @@ static void nm_answer(const char *resp, unsigned len, int status, unsigned seq)
     unsigned at, want;
     if (!nm.on) return;
     if (seq == nm.start_seq) nm.start_seq = 0;
+    nm.ans_ms = pm_ms() | 1ul;
     at = nm_body(resp, len, &want);
     if (status == 204 || !at || !nm_read(resp + at, len - at, &got)) {
         nm_forget("the app has none now");
@@ -56105,13 +56248,20 @@ static void nm_answer(const char *resp, unsigned len, int status, unsigned seq)
         got.voice[0] ? ", spoken" : "");
 }
 
-/* the post of event `seq` failed. A game that starts with the app out of reach has nobody's names: they may be the last
- * game's */
+/* the game's start got no answer. A game that starts with the app out of reach has nobody's names: they may be the last
+ * game's - but not when the app gave them just before it, between the games (PAD-2655) */
+static void nm_start_lost(void)
+{
+    nm.start_seq = 0;
+    if (nm.early_ms && (long)(nm.start_ms - nm.early_ms) < NM_EARLY_MS) return;
+    nm_forget("the app did not answer when the game started");
+}
+
+/* the post of event `seq` failed */
 static void nm_no_answer(unsigned seq)
 {
     if (!nm.on || !nm.start_seq || seq != nm.start_seq) return;
-    nm.start_seq = 0;
-    nm_forget("the app did not answer when the game started");
+    nm_start_lost();
 }
 
 static void nmf_failed(const char *why)
@@ -56221,6 +56371,114 @@ static void nm_fetch_step(void)
     }
 }
 
+/* PAD-2655: who plays next, asked between games. On a card with handicaps the names bring levels, and those must be here
+ * before Start is pressed: the game reads its ball save and mode times at that moment. One small question every
+ * NM_ASK_MS, answered as the live events are; never waits (as nm_fetch_step). Without handicaps on the card: no question */
+#define NM_ASK_MS    3000ul
+#define NM_GONE_MS   5000ul                     /* the app is out of reach: asked again this much later */
+#define NM_LATE_MS   4000ul                     /* no answer by then: nothing waits for it, so a slow network may be slow */
+static struct {
+    int state, fd;                              /* FEED_*: idle, connecting, sending, reading */
+    unsigned sent, len, got;
+    unsigned long ms, next_ms;
+    char req[640], resp[sizeof lv.resp];
+} nme;
+
+static int ph_attract(int in_game, unsigned long now);              /* the photos', below */
+static unsigned ph_escape(char *out, unsigned cap, const char *s);
+
+static void nme_close(unsigned long wait)
+{
+    if (nme.state != FEED_IDLE) close(nme.fd);
+    nme.state = FEED_IDLE;
+    nme.next_ms = (pm_ms() + wait) | 1ul;
+}
+
+static void nme_failed(void)
+{
+    nme_close(NM_GONE_MS);
+    if (!nm.ans_ms || (long)(pm_ms() - nm.ans_ms) >= NM_EARLY_MS) nm_forget("the app is out of reach");
+}
+
+static void nm_early_step(int in_game)
+{
+    unsigned char sa[16];
+    unsigned long now = pm_ms();
+    unsigned k;
+    char t[320];
+    long got;
+    int e, m;
+    if (!hand.on || hand.nopick) return;
+    if (!ph_attract(in_game, now)) {                        /* a game, or its menu: its own start asks */
+        if (nme.state != FEED_IDLE) nme_close(0);
+        return;
+    }
+    hand_game_gone();
+    switch (nme.state) {
+    case FEED_IDLE:
+        if (nme.next_ms && (long)(now - nme.next_ms) < 0) return;
+        ph_escape(t, sizeof t, feed.title);
+        m = feed_fmt(nme.req, sizeof nme.req, "GET /names?game=%s HTTP/1.0\r\nHost: %s:%u\r\nUser-Agent: PAD-score-feed\r\n"
+                     "X-PAD-Names: 1\r\nX-PAD-Levels: 1\r\nConnection: close\r\n\r\n", t, feed.host, feed.port);
+        if (m <= 0 || (unsigned)m >= sizeof nme.req) { nme_close(3600000ul); return; }
+        nme.len = (unsigned)m;
+        nme.sent = nme.got = 0;
+        nme.fd = socket(2 /* AF_INET */, 1 | 0x800 | 0x80000 /* SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC */, 0);
+        if (nme.fd < 0) { nme_failed(); return; }
+        nme.state = FEED_CONNECTING;
+        nme.ms = now;
+        /* fall through - the first connect */
+    case FEED_CONNECTING:
+        for (k = 0; k < 16; k++) sa[k] = 0;
+        sa[0] = 2;
+        sa[2] = (unsigned char)(feed.port >> 8);
+        sa[3] = (unsigned char)(feed.port & 255u);
+        for (k = 0; k < 4; k++) sa[4 + k] = feed.ip[k];
+        if (connect(nme.fd, sa, 16) != 0) {
+            e = feed_errno();
+            if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
+                if (now - nme.ms >= NM_LATE_MS) nme_failed();
+                return;
+            }
+            if (e != FEED_EISCONN) { nme_failed(); return; }
+        }
+        nme.state = FEED_SENDING;
+        nme.ms = now;
+        /* fall through */
+    case FEED_SENDING:
+        while (nme.sent < nme.len) {
+            got = send(nme.fd, nme.req + nme.sent, (unsigned long)(nme.len - nme.sent), 0x4000 | 0x40);
+            if (got > 0) { nme.sent += (unsigned)got; continue; }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < NM_LATE_MS) return;
+            nme_failed();
+            return;
+        }
+        nme.state = FEED_READING;
+        nme.ms = now;
+        /* fall through */
+    case FEED_READING:
+        while (nme.got + 1 < sizeof nme.resp) {
+            got = read(nme.fd, nme.resp + nme.got, sizeof nme.resp - 1 - nme.got);
+            if (got > 0) {
+                nme.got += (unsigned)got;
+                if (nm_whole(nme.resp, nme.got, sizeof nme.resp)) break;
+                continue;
+            }
+            e = feed_errno();
+            if (got < 0 && (e == FEED_EAGAIN || e == FEED_EINTR) && now - nme.ms < NM_LATE_MS) return;
+            break;
+        }
+        nme.resp[nme.got] = 0;
+        e = feed_status(nme.resp, nme.got);
+        if (e != 200 && e != 204) { nme_failed(); return; }     /* 404: an app from before this question */
+        nme_close(NM_ASK_MS);
+        nm_answer(nme.resp, nme.got, e, 0);
+        nm.early_ms = nm.ans_ms;
+        return;
+    }
+}
+
 /* the banner's list, a (0 to 1) there; a < 0: none. 0 when a mode is building its own: the next tick */
 static int nm_draw(float a)
 {
@@ -56310,10 +56568,8 @@ static void nm_tick(int in_game)
     unsigned long now = pm_ms();
     unsigned p = pm_player(), k;
     if (!nm.on) return;
-    if (nm.start_seq && now - nm.start_ms > NM_TURN_MS) {
-        nm.start_seq = 0;
-        nm_forget("the app did not answer when the game started");
-    }
+    if (nm.start_seq && now - nm.start_ms > NM_TURN_MS) nm_start_lost();
+    nm_early_step(in_game);
     nm_fetch_step();
     if (feed.reported && !in_game) nm.last_p = 0;
     if (in_game && p >= 1 && p <= 4 && p != nm.last_p) {

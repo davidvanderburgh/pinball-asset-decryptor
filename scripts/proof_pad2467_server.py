@@ -60,7 +60,7 @@ class Hub:
     def score_posted(self, address, doc):
         log(post=doc)
 
-    def names_for(self, address, game, plain=False):
+    def names_for(self, address, game, plain=False, levels=False):
         got = self.book.answer(self.book.typed, plain) if self.book.typed else None
         log(answer=got, plain=plain)
         return got

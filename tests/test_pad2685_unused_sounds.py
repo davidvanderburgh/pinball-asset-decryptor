@@ -9,6 +9,7 @@ import collections
 import json
 import os
 import random
+import sys
 import types
 
 import pytest
@@ -220,3 +221,42 @@ def test_the_audio_tab_leaves_sounds_out(tmp_path):
         _open(w, folder)
         assert w.state("audio")["leave_out"] is False and _menu_item(w, rels[0]) is None
         assert w.state("audio")["left_out"] is None
+
+
+@pytest.mark.parametrize("channels", (1, 2))
+def test_the_silence_gets_no_audible_tone_from_the_encoder(channels):
+    """The encoder mixes a 150 Hz hum into a sound it finds too quiet to store: the silent
+    recording is just over that level, at a pitch nobody hears, and starts and ends at zero."""
+    np = pytest.importorskip("numpy")
+    a = np.frombuffer(US.silence_pcm(channels), "<i2").reshape(-1, channels)
+    assert len(a) == int(44100 * US.SILENCE_SECONDS)
+    peak = int(np.abs(a).max())
+    assert E._pathA_seed_peak() <= peak < 2 * E._pathA_seed_peak()
+    assert not a[0].any() and not a[-1].any() and (a == a[:, :1]).all()
+    s = np.abs(np.fft.rfft(a[:, 0].astype(float)))
+    assert np.argmax(s) * 44100 / len(a) == pytest.approx(20, abs=2)
+
+
+def test_the_silence_is_stored_as_it_is(tmp_path):
+    """Matched to a sound's loudness, as any replacement is, its faint tone played as loud as a
+    callout on the machine: the build hands it over as the card's own sounds are."""
+    import inspect
+    import wave
+    np = pytest.importorskip("numpy")
+    path = str(tmp_path / "s.wav")
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(US.silence_pcm(1))
+
+    class Heard(Exception):
+        pass
+
+    class Codec:
+        def encode_sound(self, p, target, blocks=None):
+            raise Heard(int(np.abs(target).max()))
+    with pytest.raises(Heard) as got:
+        E._encode_mono(None, Codec(), {"idx": 1, "length": 22464, "chan": 1}, path, np, orig=E._AS_IS)
+    assert got.value.args[0] == US.SILENCE_PEAK
+    assert "_carried[_i] = _card_own[_i] = _w" in inspect.getsource(sys.modules[E.__name__])

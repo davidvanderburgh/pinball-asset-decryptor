@@ -10887,10 +10887,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             if _drop_layout is not None:
                                 _sites_key = None       # its play tables moved
                                 desc_sites = _card_descriptor_sites(gr_path, img_path, log)
-                            # (the silence is a forced grow, level as it is: as _carried)
+                            # (the silence is a forced grow, as _carried, and stored as it is, as
+                            # _card_own: matched to a sound's loudness, its faint tone would roar)
                             from .spike2.emulator import emitted_length as _eml
                             for _i, _w in sorted(_sil_wavs.items()):
-                                audio_edits[_i] = _carried[_i] = _w
+                                audio_edits[_i] = _carried[_i] = _card_own[_i] = _w
                                 slot_gains[_i] = 0.0
                                 grows[_i] = (_eml(int(next(
                                     p["length"] for p in params if p["idx"] == _i))),
@@ -23770,6 +23771,14 @@ _ENCODER_KEY_CARRIED = {
         {"mine": "a3b924d8777b77b6bdab2e63c3a29808"},
     "ab201b692b3b9b5a805b88dd9f8204f581b629d9":
         {"mine": "b9673f00c611bb1e93f0fd9ed2f24f7d"},
+    # PAD-2685: this release to v2.200.0, 3.12 then 3.14: a sound left out of the game no
+    # longer settles another's codec; every kept sound encodes to the same bytes
+    "d134ed081195426541c9e034db305a37a7697f47":
+        {"files": {"spike2/emulator.py": "6d82201664b0c15d88c1bfa4c70b30d28adfbbdb"},
+         "mine": "042420c5011789f821f16567198683a7"},
+    "6a245aeaeff5d6970385a9c9878a6e94d6505dc3":
+        {"files": {"spike2/emulator.py": "0545f6e22e2d8b974e682958c9ab6653db4592f9"},
+         "mine": "cf30d62a399a3210316682b9189e6779"},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -23890,6 +23899,11 @@ _CHAIN_KEY_CARRIED = {
         {"me": "e5ca420183b4aeded0258560a3941b23"},
     "16f12f1ef2c2e3b5dbe1fc4324156db31f4b4346":
         {"me": "2e61ce281f146f22ea75c401e79227c5"},
+    # PAD-2685: this release to v2.200.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "c7a2cdcb14c5f78f0f196ac703cdbf3524da24a5":
+        {"files": {"spike2/emulator.py": "5194080656c91d1160c1a84992d50f92c376986e"}},
+    "905066a5b8e5a24e938c9965d5295fb1f84244eb":
+        {"files": {"spike2/emulator.py": "e4e4c137dbb141296cc37a3323eb2a706a732f70"}},
 }
 
 
@@ -29137,7 +29151,7 @@ def _drop_unused(gr_path, img_path, params, sites, marks, replaced, used, work, 
             w.setnchannels(ch)
             w.setsampwidth(2)
             w.setframerate(44100)
-            w.writeframes(bytes(2 * ch * n))
+            w.writeframes(US.silence_pcm(ch))
         if i in out_of:
             # real audio of the card's, from a sound that stays
             live = sorted((p for j, p in now.items() if j not in out_of

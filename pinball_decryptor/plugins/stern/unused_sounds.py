@@ -21,6 +21,8 @@ KEY = "audio_unused"
 #: The silent recording's length.  A looping music request plays it over and over: long enough
 #: that the game is not starting a voice every few ms.
 SILENCE_SECONDS = 0.5
+#: ... and how loud its 20 Hz tone is, in counts of 32,768 (:func:`silence_pcm`)
+SILENCE_PEAK = 200
 
 
 def _idx(rel):
@@ -257,6 +259,20 @@ def _bytes_of(p):
 #: The derive reads two windows of this many bytes from a body, a quarter and three quarters of
 #: the way in: they stay (:mod:`.image_compact`).
 WINDOW = 512
+
+
+def silence_pcm(channels):
+    """The silent recording's samples (16-bit, *channels* interleaved), :data:`SILENCE_SECONDS` long.
+
+    The codec can't store digital silence: it decodes to loud noise, so the encoder mixes a 150 Hz
+    tone into any sound quieter than about 184 counts (``_encode_seed_for``). One such sound is
+    fine; one at every request of hundreds is a hum that comes and goes. A 20 Hz tone just above
+    that level keeps the codec the same company and is some 40 dB under what an ear can hear."""
+    import numpy as np
+    n = int(44100 * SILENCE_SECONDS)
+    fade = np.minimum(1.0, np.minimum(np.arange(n), np.arange(n)[::-1]) / (0.05 * 44100))
+    tone = np.round(SILENCE_PEAK * fade * np.sin(2 * np.pi * 20.0 * np.arange(n) / 44100)).astype("<i2")
+    return np.repeat(tone, channels).tobytes()
 
 
 def freed_bytes(sizes):

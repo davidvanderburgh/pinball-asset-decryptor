@@ -1127,10 +1127,13 @@ card image with every change since the extract, from every session.
   It has no key and can't change anything.
 - **TV and stream** (Network tab, machines with **Score feed**) gives you two pages with your machines' live scores.
   Turn them on, press **Send scores here**, and copy the links. There is no file to save and no script to run.
+  Players stand in the order of their scores, and swap places when the lead changes.
 - **Scoreboard for a TV:** open its link in the browser of a TV, a tablet or a phone on your home network.
   It shows the games being played, today's best scores and the champions.
+  When a game ends, its score flies to its place in today's best. A new champion fills the whole screen for a few seconds.
 - **Overlay for a stream:** in OBS, add its link as a Browser source, 1280 wide and 300 high.
   It shows the scores, the player up, the ball and the running modes on a see-through background, and nothing while nobody plays.
+  A new champion gets a line across the top for six seconds.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.

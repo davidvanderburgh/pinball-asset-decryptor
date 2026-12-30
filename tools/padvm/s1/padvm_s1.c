@@ -409,6 +409,9 @@ extern int memcmp(const void *a, const void *b, unsigned n);
 #else
 #define ASKING 0
 #endif
+#ifndef INI_LIT
+#define INI_LIT(id) 0
+#endif
 
 #include "padrules_s1.h"          /* PAD-2162: custom modes */
 
@@ -497,6 +500,7 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
 #if S1_FEED_INITIALS
     feed_tick();                     /* the game draws no new picture while the players are asked */
     if (ini_page(sh)) page = 1;
+    ini_lights();                    /* after it: a game that ended the asking took the page down in there */
 #endif
     if (!page) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
     memcpy(out, buf, n);

@@ -34,22 +34,7 @@
 
 #define PR_SNPRINTF g_snprintf
 
-struct led_layer_s;
-struct light_entry { const uint16_t *leds; uint8_t type; };
-#if S1_LED4              /* Ghostbusters LE: the layer's render callback takes 3 arguments and there is no 5th */
-extern struct led_layer_s *g_layer_alloc4(unsigned short s, unsigned char prio, unsigned x, void *cb)
-    __asm__("_Z19sys_led_layer_allocthjPFvP17led_render_data_sPK11led_layer_sxE");
-#define LAYER_ALLOC(prio) g_layer_alloc4(0, (prio), 0, 0)
-#else
-extern struct led_layer_s *g_layer_alloc(unsigned short s, unsigned char prio, unsigned x, void *cb, unsigned y)
-    __asm__("_Z19sys_led_layer_allocthjPFvjEj");
-#define LAYER_ALLOC(prio) g_layer_alloc(0, (prio), 0, 0, 0)
-#endif
-extern void g_leda(unsigned short led, struct led_layer_s *l, unsigned char level, unsigned char alpha, unsigned char x)
-    __asm__("_Z24sys_led_set_leda_requesttP11led_layer_shhh");
-extern void g_alpha(unsigned short led, struct led_layer_s *l, unsigned char alpha)
-    __asm__("_Z25sys_led_set_alpha_requesttP11led_layer_sh");
-extern const struct light_entry *g_light(unsigned char n) __asm__("_Z25sys_light_table_get_entryh");
+#include "s1_lamps.h"
 extern unsigned g_fire(unsigned char coil, unsigned short ms, void *a, void *b, void *c, int d)
     __asm__("_Z23sys_coil_fire_immediatehtPFvPvEPFbP15coil_irq_data_sS_ES_b");
 extern void g_coil_on(unsigned char coil) __asm__("_Z11sys_coil_onh");
@@ -369,6 +354,7 @@ const unsigned char *pad_led_data(unsigned short led)
     else {                                       /* PAD-2635: the project's own colours; a mode's lamp keeps the mode's */
         int id = led_rgb[led] - 1;
         if (pr_lamp_state(id) > 0) { pr_lamp_kept(id, rgb); return d; }
+        if (INI_LIT(id)) return d;               /* PAD-2700: and the initials page's lights keep theirs */
         rgb = pr_lamp_map(id, rgb);
     }
     memcpy(copy, d, sizeof copy);

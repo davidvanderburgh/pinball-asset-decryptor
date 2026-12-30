@@ -1316,20 +1316,25 @@ def lamp_mode(m):
     return 1 if pat == "solid" else blink_mode(rate or 4) if pat == "blink" else blink_mode(rate)
 
 
+def carrier(modes, title):
+    """The keys of title.cfg an option is read from: every mode carries them; with no mode, title.cfg itself (PAD-2745)."""
+    return modes[0] if modes else title or {}
+
+
 def level_lines(modes, port, title=None):
     """PAD-2130: title.cfg's handicap and difficulty (every mode carries the title's keys) and the flipper buttons
     that drive the operator's page (pbmodes.h pl_tick)."""
     MJ = ms().MJ
-    t = modes[0] if modes else {}
+    t = carrier(modes, title)
     _p, (hc_on, hc) = MJ.parse_handicap(t.get("handicap", ""))
     _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
     _p, (co_on, _co) = MJ.parse_coop(t.get("coop", ""))      # PAD-2137: the page's co-op row needs the buttons too
     sv_on = bool(saved_lines(modes))                            # PAD-2133: so does Saved Progress
-    cp_on = bool(comp_lines(modes))                             # PAD-2131: so does Prolonged Competition
-    pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
-    ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
+    cp_on = bool(comp_lines(modes, title))                             # PAD-2131: so does Prolonged Competition
+    pr_on = bool(practice_lines(modes, {}, title))                     # PAD-2132: and practice, its menu and rows
+    ip_on = bool(idle_lines(modes, title))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
-    qh_on = bool(quiet_lines(modes))                            # PAD-2488: and Quiet Hours
+    qh_on = bool(quiet_lines(modes, title))                            # PAD-2488: and Quiet Hours
     cc_on = bool(caption_lines(modes, title))                    # PAD-2489: and Captions
     # PAD-2367: the modes' own rows, game types; PAD-2491: a table's initials
     st_on = any(m.get("setting") or m.get("game_type") or table_places(m) for m in modes)
@@ -1346,10 +1351,10 @@ def level_lines(modes, port, title=None):
     return out
 
 
-def coop_lines(modes):
+def coop_lines(modes, title=None):
     """PAD-2137: title.cfg's coop (every mode carries the title's keys): ``coop 1`` the Co-op Play row with Co-op by
     default, ``coop 2`` with Teams; nothing when it is off (pbmodes.h has no row then)."""
-    t = modes[0] if modes else {}
+    t = carrier(modes, title)
     _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
     if not on:
         return []
@@ -1504,7 +1509,7 @@ def practice_lines(modes, port, title=None):
     """PAD-2132: title.cfg's practice (every mode carries the title's keys): ``practice 1``, then a ``prgame`` line for
     each of the game's own modes the practice menu offers: ``prgame t|m <hex> <NAME>``. PAD-2372: *title*'s
     ``practice_row`` lines (``prow``), countdown (``pcount``) and words (``ptitle``, ``pnormal``), when it has them."""
-    t = modes[0] if modes else {}
+    t = carrier(modes, title)
     _p, on = ms().MJ.parse_practice(t.get("practice", ""))
     if not on:
         return []
@@ -1629,10 +1634,10 @@ def setting_rows(modes, title):
     return lines, at
 
 
-def list_buttons(modes, port):
+def list_buttons(modes, port, title=None):
     """PAD-2493: the buttons the list of modes is driven with, when a mode is picked from one."""
     btn = pb().menu_buttons(port)
-    chars = bool(coop_lines(modes)) and bool(ms().MJ.characters_of(modes[0]))    # PAD-2496: the list players pick from too
+    chars = bool(coop_lines(modes, title)) and bool(ms().MJ.characters_of(carrier(modes, title)))    # PAD-2496: the list players pick from too
     if None in btn or not (chars or any(ms().MJ.TIES.is_select(m) for m in modes)):
         return []
     return ["select_buttons %s" % " ".join(str(b) for b in btn)]
@@ -1845,7 +1850,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     gm = port.get("game_mode_addr") or {}
     index = {m.get("name"): k for k, m in enumerate(modes)}
     out += level_lines(modes, port, title)          # PAD-2130
-    out += coop_lines(modes)                        # PAD-2137
+    out += coop_lines(modes, title)                        # PAD-2137
     out += saved_lines(modes)                       # PAD-2133
     out += comp_lines(modes, title)                 # PAD-2131
     out += idle_lines(modes, title, port)           # PAD-2164
@@ -1858,7 +1863,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += caption_lines(modes, title)              # PAD-2489: after them, whose places the modes keep
     out += menu_lines(modes, title)                 # PAD-2367
     out += hold_lines(port)                         # PAD-2487
-    out += list_buttons(modes, port)                # PAD-2493
+    out += list_buttons(modes, port, title)                # PAD-2493
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -2050,7 +2055,7 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134
         f.write("".join(ln + "\n" for ln in stock_lines(mode_dir, port)))                 # PAD-2368
-        f.write("".join(ln + "\n" for ln in vote_lines(mode_dir, port, modes)))           # PAD-2580
+        f.write("".join(ln + "\n" for ln in vote_lines(mode_dir, port, modes, title)))           # PAD-2580
         if weekly(mode_dir) and not attract_items(title or {}, port):                     # PAD-2629
             f.write("".join(ln + "\n" for ln in attract_lines(title or {}, port, True)))
     return p, modes
@@ -2065,7 +2070,7 @@ def weekly(mode_dir):
         return any(ln.startswith("weekly ") for ln in f)
 
 
-def vote_lines(mode_dir, port, modes):
+def vote_lines(mode_dir, port, modes, title=None):
     """PAD-2580: what tools/padvm/pb_chat.h needs for a chat's votes, with a live score feed in the folder: how many lamps
     the game has, and its own modes (practice's ``prgame`` lines, when the menu has not written them)."""
     feed = os.path.join(mode_dir, FEED_CFG)
@@ -2075,7 +2080,7 @@ def vote_lines(mode_dir, port, modes):
         if "live" not in f.read().split("\n"):
             return []
     ids = [int(v) for v in dict(port.get("lamp_ids") or {}).values()]
-    games = [] if practice_lines(modes, {}) else practice_lines([{"practice": "on"}], port)[1:]
+    games = [] if practice_lines(modes, {}, title) else practice_lines([{"practice": "on"}], port)[1:]
     return (["votelamps %d" % (max(ids) + 1)] if ids else []) + [ln for ln in games if ln.startswith("prgame ")]
 
 

@@ -2379,7 +2379,9 @@ HELP_CONTENT = {
             "To open the menu at the machine, hold both flipper buttons with no game on, for about 1.5 seconds. The "
             "flippers choose a line and Start plays it. Pressing both flippers opens a folder, and pressing them "
             "again goes back.",
-            "It needs custom modes, and **Practice menu** ticked. Rob Zombie, Jetsons and Domino's have no such menu.",
+            "Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the "
+            "game's own modes, so you need no custom modes. The Wizard of Oz and the other makers' games list custom "
+            "modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
         ]),
         ("The lines", [
             "Drag a line to move it. Drop it right under a folder to put it in. The arrow buttons do the same.",
@@ -2403,11 +2405,12 @@ HELP_CONTENT = {
     ],
     "Play Options Title": [
         ("What it's for", [
-            "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
+            "Ways to play you can add to the machine: handicaps, custom mode difficulty, co-op, "
             "co-op awards and characters, competition games, practice, timers that wait, quiet hours, color blind inserts, "
             "spoken scores and captions. Each "
             "game shows "
             "the ones it can do. All are off until you tick them.",
+            "Most go on the machine even if you have no custom modes. An option that needs one says so in red under it.",
         ]),
         ("What the operator sees", [
             "Each option you tick adds its rows to the machine's settings page, so the operator can change it later. "

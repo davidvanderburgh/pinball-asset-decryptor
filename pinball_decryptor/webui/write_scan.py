@@ -29,6 +29,7 @@ TEXT_STATUSES = (PENDING_TEXT, PENDING_TEXT_GROWS, PENDING_TEXT_GROWS_SCENE,
                  PENDING_TEXT_GROW_OFF)
 PENDING_MODE = "Pending (Modes)"
 PENDING_ATTRACT = "Pending (Attract)"
+PENDING_PLAY = "Pending (Play options)"
 PENDING_MODE_FOLDER = "Pending (Modes: in a folder for the Multi-boot tab)"
 PENDING_MODE_OFF = "Pending (left out: this machine can't take modes yet)"
 PENDING_STOCK_MODES = "Pending (game's own modes)"
@@ -1011,6 +1012,7 @@ def title_extra_rows(mfr, assets_path, source):
         return []
     from ..core import staged_modes
     named = {"attract": ("Attract: ", PENDING_ATTRACT), "access": ("Accessibility: ", PENDING_MODE),
+             "play": ("Play options: ", PENDING_PLAY),
              "service": ("Service menu: ", PENDING_SERVICE_MENU)}
     try:
         extras = staged_modes.pending_extras(mfr, source, assets_path)

@@ -17,6 +17,7 @@ captions.cfg (:mod:`..core.captions`), so every place that packs a title's folde
 import filecmp
 import importlib
 import os
+import re
 import shutil
 
 from ..core import accessibility as AC
@@ -26,8 +27,9 @@ DIR_NAME = "speak"
 CACHE_NAME = ".speak_cache"
 
 #: title.cfg keys that do something with no .mode file (tools/dp_emu/mkdpmulti.py keeps the same list)
-ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours", "captions", "lamp_colours")
+#: PAD-2745: on The Big Lebowski the practice menu, the difficulty and the paused timers are PAD's own modes' only, and
+#: a handicap counts with ball save seconds set
+ALONE_KEYS = ("colour_blind", "spoken_scores", "coop", "competition", "handicap", "quiet_hours", "captions", "lamp_colours")
 
 
 def _title_cfg(mode_dir):
@@ -50,7 +52,8 @@ def settings_on(mode_dir):
     t = _title_cfg(mode_dir)
     # "off, red ff8800": the lamp colors of an unticked option, and "on" one with none changed
     return any(t.get(k, "").lower().split(",")[0].strip() not in ("", "off", "no", "none", "0")
-               and not (k == "lamp_colours" and t[k].lower() in ("on", "yes")) for k in ALONE_KEYS)
+               and not (k == "lamp_colours" and t[k].lower() in ("on", "yes"))
+               and not (k == "handicap" and not re.search("[1-9]", t.get("handicap_ball_save", ""))) for k in ALONE_KEYS)
 
 
 def wanted(mode_dir):

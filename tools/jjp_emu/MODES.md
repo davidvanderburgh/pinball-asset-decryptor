@@ -674,7 +674,8 @@ the game's. The runtime takes back only the pause it made, so the game's own pau
 
 The game's own timers, per runtime:
 
-- JJP: the game's `game_timers_paused()` reads true while paused, so its timers and hurry-ups wait.
+- JJP: The Godfather's `game_timers_paused()` reads true while paused, so its timers and hurry-ups wait. On the other
+  JJP games only PAD's mode clocks wait; the log says so (GNR 3.03 on the rig).
 - Pinball Brothers: the program's `timer_lock_count`, the count its own `timer_lock()` adds to. The
   runtime adds one and takes it back. The count is found by its code shape when the program loads
   (ABBA, Alien, Predator, Queen). An old build without it pauses PAD's mode clocks only; the log says so.
@@ -785,6 +786,21 @@ Left out:
 
 Practice mode lets a player play one mode again and again, one ball at a time, without a full game.
 `practice = on` in title.cfg turns it on (the Modes tab's Practice Mode tick box writes it).
+
+Which play options need no mode of ours (PAD-2745). `play_alone()` in mkjjpmodes.py holds these rules, and the
+builders, the Write tab and the Play options tab all ask it:
+
+| Option | Goes on with no custom mode |
+|---|---|
+| `practice` | JJP and Pinball Brothers, whose menu lists the game's own modes. Not The Wizard of Oz: no mode of its own can be started there |
+| `idle_pause` | where the game's own timers wait: on JJP only The Godfather, and not The Big Lebowski or Alice Cooper |
+| `coop` | everywhere |
+| `competition` | everywhere but Barrels of Fun, whose own draws are not seeded |
+| `handicap` | with `handicap_ball_save` seconds set: they change the game's own ball save |
+| `difficulty` | never: it changes our modes only |
+
+None go alone on pinHeck titles, Spike 1, Chicago Gaming, Pedretti or Alice's Adventures in Wonderland, or on a JJP
+title where custom modes can't run yet.
 
 In attract, hold both flipper buttons about a second and a half (one second on JJP): a PRACTICE menu opens. The flipper
 buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start

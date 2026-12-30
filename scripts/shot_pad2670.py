@@ -1,6 +1,6 @@
 """PAD-2670 screenshots, GIFs and checks: the phone page during a game, from a recorded one.
 
-    python scripts/shot_pad2670.py <repo> <out-dir> <before|after> [stills] [motion] [game] [still-motion] [speed] [others]
+    python scripts/shot_pad2670.py <repo> <out-dir> <before|after> [stills] [motion] [game] [still-motion] [speed] [others] [tab]
 
 The game is PAD-2657's (tests/data/pad2657_game.json, a Godzilla LE in the emulator, two players), posted to the app as the
 machine did. stills: the page at four moments. motion: a GIF of each. game: a GIF of the whole game with the long waits cut.
@@ -109,7 +109,7 @@ def motion(app, out, prefix):
         r, page = app.at(i, low, dpr=2)
         page.evaluate(SEEN)
         times = [900 + 250 * k for k in range(n)]
-        S.film(page, long, M.actor(times, r.post), os.path.join(out, "%s_%s-motion.gif" % (prefix, name)), 0.55)
+        S.film(page, long, M.actor(times, r.post), os.path.join(out, "%s_%s-motion.gif" % (prefix, name)), 0.42 if long > 9000 else 0.55)
         print(name, page.evaluate("seen"), page.evaluate(FITS), flush=True)
         page.context.browser.close()
 
@@ -125,7 +125,7 @@ def game(app, out, prefix):
             if r.posts[k - 1][1].get("event") in ("ball_start", "mode_start"):
                 at += 1500
         times.append(at)
-    S.film(page, times[-1] + 13000, M.actor(times, r.post), os.path.join(out, prefix + "_phone-whole-game-motion.gif"), 0.42)
+    S.film(page, times[-1] + 13000, M.actor(times, r.post), os.path.join(out, prefix + "_phone-whole-game-motion.gif"), 0.34)
     print("game", page.evaluate("seen"), page.evaluate(FITS), flush=True)
     page.context.browser.close()
 
@@ -242,6 +242,21 @@ def others(app, out):
             page.context.browser.close()
 
 
+def tab(app, out, prefix):
+    """The app's TV and stream page with the pages off and scores kept."""
+    app.api("network.live_do", "turn", True)
+    time.sleep(3)
+    app.fresh()
+    app.api("network.live_do", "turn", False)
+    page = S.app_page(app.p, app.url)
+    app.api("ui.select_tab", "network")
+    app.api("network.open_sub", "live")
+    page.wait_for_selector(".goto-net-live")
+    page.wait_for_timeout(1000)
+    page.screenshot(path=os.path.join(out, "%s_tv-and-stream-off.png" % prefix))
+    page.context.browser.close()
+
+
 def main():
     sys.stdout.reconfigure(errors="replace")
     repo, out, prefix = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]
@@ -254,7 +269,8 @@ def main():
         with sync_playwright() as p:
             app = App(p, repo, scratch)
             for name, do in (("stills", lambda: stills(app, out, prefix)), ("motion", lambda: motion(app, out, prefix)), ("game", lambda: game(app, out, prefix)),
-                             ("still-motion", lambda: still_motion(app)), ("speed", lambda: speed(app)), ("others", lambda: others(app, out))):
+                             ("still-motion", lambda: still_motion(app)), ("speed", lambda: speed(app)), ("others", lambda: others(app, out)),
+                             ("tab", lambda: tab(app, out, prefix))):
                 if name in what:
                     do()
     finally:

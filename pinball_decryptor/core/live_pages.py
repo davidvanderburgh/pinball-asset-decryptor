@@ -1,7 +1,7 @@
 """The live pages' memory (PAD-2608): the best score each game has sent this app, and today's best three.
 
 The pages themselves are static/live, served by core/phone_page.py's server: /tv is a scoreboard for a TV in the room,
-/overlay a see-through one for a stream. What is being played comes from that server's ScoreBoard. A machine's score feed
+/overlay a see-through one for a stream (/topper, clips for a screen on the machine, is core/topper.py's). What is being played comes from that server's ScoreBoard. A machine's score feed
 carries no high score table, so champions are the best of the games this app heard, not the machine's own list.
 
 A game counts by its report (the post without ``event``): every maker's feed sends one for every game, and only it says
@@ -81,6 +81,12 @@ class Records:
     def any(self):
         with self._lock:
             return bool(self._titles)
+
+    def best(self, game):
+        """The champion's score on *game*, as a post names it; 0 when there is none yet."""
+        with self._lock:
+            t = self._titles.get(title_of(_words(game)))
+            return t["best"]["score"] if t else 0
 
     def heard(self, address, doc, names=()):
         """A machine posted *doc* (the server checked it is a score feed's); *names* were typed for the game it played.

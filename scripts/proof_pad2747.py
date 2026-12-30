@@ -172,7 +172,11 @@ class Rig:
 
     def plunge(self):
         if self.kind in ("spk", "bof"):       # Launch first: Scooby-Doo waits for it at its characters
-            self.tap("launch", 200), time.sleep(1), self.ctl("plunge")
+            self.tap("launch", 200), time.sleep(1)
+            for _ in range(8):                # the ball can still be on its way to the lane
+                if "ok" in str(self.ctl("plunge")):
+                    break
+                time.sleep(1)
         elif self.kind == "ap":
             self.sh(self.T + "/ctl.sh", "plunge")
         elif self.kind == "dp":
@@ -185,7 +189,8 @@ class Rig:
             if self.kind == "bof":            # its ball saver serves a drained ball back, so tilt it first
                 for _ in range(3):
                     self.tap("tilt", 200), time.sleep(4.5)
-            self.ctl("drain")
+            if "ok" not in str(self.ctl("drain")):    # a ball served back waits in the lane: send it out first
+                self.ctl("plunge"), time.sleep(1), self.ctl("drain")
         elif self.kind == "ap":
             self.sh(self.T + "/ctl.sh", "drain")
         elif self.kind == "dp":

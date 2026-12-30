@@ -25,7 +25,11 @@ public static class OwnModes {
     }
 
     // once the practice ball drains: a mode of the game's that saves every ball would never end
-    public static void SaveOff() { if (Glue.BallSaveLeft() > 0) Glue.BallSaveSet(0); }
+    public static void SaveOff() {
+        var b = Glue.G.ballsavemode;
+        if (b.standardSaveActive) b.disable_save();
+        if (b.multiballSaveActive) b.disable_multiball_save();
+    }
 
     public static void Start(string id) {
         var g = Glue.G;

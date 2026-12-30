@@ -1046,7 +1046,7 @@ countdown running. The tab's **?** explains each control.
 
 ### Practice menu (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
 
-- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the game's own modes, so you need no custom modes; The Wizard of Oz and the other makers' games list custom modes only.
+- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. Tick **Practice menu** to put it on the machine. It lists the game's own modes, so you need no custom modes. The Wizard of Oz lists custom modes only.
 - **Try it first.** The preview works like the menu on the machine, and nothing you do there is saved.
 - **Open it at the machine.** With no game on, hold both flipper buttons for about 1.5 seconds (1 second on Jersey Jack).
 

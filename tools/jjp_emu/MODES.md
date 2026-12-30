@@ -792,7 +792,7 @@ builders, the Write tab and the Play options tab all ask it:
 
 | Option | Goes on with no custom mode |
 |---|---|
-| `practice` | JJP and Pinball Brothers, whose menu lists the game's own modes. Not The Wizard of Oz: no mode of its own can be started there |
+| `practice` | every title whose menu lists the game's own modes: JJP, Pinball Brothers, and (PAD-2747) Spooky, Barrels of Fun, American Pinball and Dutch Pinball, from `tools/spooky_emu/modes/practice_games.py`. Not The Wizard of Oz: no mode of its own can be started there. The pinHeck games and Alice's Adventures in Wonderland have no practice menu |
 | `idle_pause` | where the game's own timers wait: on JJP only The Godfather, and not The Big Lebowski or Alice Cooper |
 | `coop` | everywhere |
 | `competition` | everywhere but Barrels of Fun, whose own draws are not seeded |

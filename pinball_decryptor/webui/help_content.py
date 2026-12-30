@@ -2383,9 +2383,8 @@ HELP_CONTENT = {
             "To open the menu at the machine, hold both flipper buttons with no game on, for about 1.5 seconds. The "
             "flippers choose a line and Start plays it. Pressing both flippers opens a folder, and pressing them "
             "again goes back.",
-            "Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the "
-            "game's own modes, so you need no custom modes. The Wizard of Oz and the other makers' games list custom "
-            "modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
+            "Tick **Practice menu** to put it on the machine. It lists the game's own modes, so you "
+            "need no custom modes. The Wizard of Oz lists custom modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
         ]),
         ("The lines", [
             "Drag a line to move it. Drop it right under a folder to put it in. The arrow buttons do the same.",

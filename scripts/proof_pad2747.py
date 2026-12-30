@@ -24,9 +24,27 @@ TITLES = {      # key: (kind, port label, the switch that says the ball is on th
     "tbl": ("dp", "big_lebowski-1.15", "leftInlane", os.environ.get("DP_BUILD", "TBL_justin_113_v10+TBL-v1.15")),
     "ac": ("rm", "alice_cooper-1.1.0.5", "slingl", IM + "Spooky/ac-gamecode.pkg"),
     "rm": ("rm", "rick_and_morty-2022.09.02", "leftInlane", IM + "Spooky/rm-gamecode-20220902.pkg"),
+    "h78": ("spk", "halloween_78-1.18.1", "slingl", IM + "Spooky/code_H78.pkg"),
+    "um": ("spk", "ultraman-1.18", "slingl", IM + "Spooky/code_UM.pkg"),
+    "tcm": ("spk", "texas_chainsaw-1.00", "left_inlane", IM + "Spooky/tcm-1_00.pkg"),
+    "bj": ("spk", "beetlejuice-2026.09.15.11", "left_inlane", IM + "Spooky/v2026.09.15.11.beetlejuice"),
+    "ed": ("spk", "evil_dead-2026.07.15", "left_inlane", IM + "Spooky/2026.07.15.ed"),
+    "scooby": ("spk", "scooby_doo-2025.12.01.09", "left_inlane", IM + "Spooky/v2025.12.01.09.scooby"),
+    "looney": ("spk", "legends_of_tera-2025.10.08", "inlane_left", IM + "Spooky/2025.10.08.looney"),
+    "looney0301": ("spk", "legends_of_tera-2025.03.01", "inlane_left", IM + "Spooky/2025.03.01.looney"),
+    "bof_labyrinth": ("bof", "labyrinth-2026.01.30", "inlane_left", IM + "BoF/lab.fun"),
+    "bof_dune": ("bof", "dune-2026.11.10", "inlane_left", IM + "BoF/dune.fun"),
+    "bof_winchester": ("bof", "winchester-2026.04.29", "inlane_left", IM + "BoF/winchester.fun"),
+    "bof_bonjovi": ("bof", "bonjovi-2026.10.01", "inlane_left", IM + "BoF/bon-jovi_2026.10.01.fun"),
 }
-FORMS = {"ap": "ap_emu/appath.sh", "dp": "dp_emu/dppath.sh", "rm": "spooky_emu/spkpath.sh"}
-BALL = r"ball_start \(|ball_started \(|ball starting \("
+# what the numbered boards (spk, bof) call the switches the sweep needs, first match first
+NAMES = {"coin1": ("coin_1", "coinLeft", "coin", "coin_drop", "right_coin"), "startButton": ("start", "startButton", "start_button"),
+         "launch": ("launch", "launchbutton", "launch_button"), "tilt": ("tilt",),
+         "flipperLwL": ("flipper_button_ll", "leftFlipper", "left_flipper_button"),
+         "flipperLwR": ("flipper_button_lr", "rightFlipper", "right_flipper_button")}
+FORMS = {"ap": "ap_emu/appath.sh", "dp": "dp_emu/dppath.sh", "rm": "spooky_emu/spkpath.sh", "spk": "spooky_emu/spkpath.sh",
+         "bof": "bof_emu/bofpath.sh"}
+BALL = r"new_game_started|ball_start \(|ball_started \(|ball starting \("
 
 
 def run(cmd, **k):
@@ -73,17 +91,19 @@ class Rig:
             sys.exit("no free rig")
         self.env = dict(os.environ, PAD_SLOT=self.slot, PAD_LABEL=WHO, PAD_HIDDEN="1", PAD_VISIBLE="0", PAD_AUDIO="0",
                         PADMODES_DIR=self.pad + ("/modes" if self.kind == "dp" else ""), SPK_PAD_OVERLAY=self.pad)
+        if self.kind == "bof":
+            self.env.update(BOF_TITLE=self.key[4:], BOF_PAD_OVERLAY=self.pad)
         self.paths()
         self.keep = subprocess.Popen(["bash", "-c", 'while sleep 60; do bash "$0" use "$1" "$2" "$3"; done', self.lock, self.slot,
                                       WHO, "practice " + self.key], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def paths(self):
         T = REPO + "/tools/"
-        var = {"ap": "AP_RIG", "dp": "DP_RIG", "rm": "SPP_RIG"}[self.kind]
+        var = {"ap": "AP_RIG", "dp": "DP_RIG", "rm": "SPP_RIG", "spk": "SPK_RIG", "bof": "BOF_RIG"}[self.kind]
         src = '. "%s"' % (T + FORMS[self.kind]) + ('; . "%sspooky_emu/proc/sppath.sh"' % T if self.kind == "rm" else "")
         rig = run(["bash", "-c", src + '; echo "RIG=$%s"' % var], env=self.env).split("RIG=")[-1].strip()
-        self.T = T + {"ap": "ap_emu", "dp": "dp_emu", "rm": "spooky_emu"}[self.kind]
-        self.log = rig + {"ap": "/padmodes.log", "dp": "/vm/padmodes.log",
+        self.T = T + {"ap": "ap_emu", "dp": "dp_emu", "rm": "spooky_emu", "spk": "spooky_emu", "bof": "bof_emu"}[self.kind]
+        self.log = rig + {"bof": "/pad/pad_modes.log", "spk": "/tmp/pad_modes.log" if self.key.startswith("looney") else "/logs/padunity.log", "ap": "/padmodes.log", "dp": "/vm/padmodes.log",
                           "rm": "/game/%s/pad/padmodes.log" % ("RickAndMorty" if self.key == "rm" else "code")}[self.kind]
         self.rig = rig
         self.shotsh = self.T + ("/proc/shot.sh" if self.kind == "rm" else "/shot.sh")
@@ -116,15 +136,27 @@ class Rig:
     def sh(self, *a):
         return run(["bash"] + [str(x) for x in a], env=self.env, cwd=self.T)
 
+    def num(self, n):
+        ids = self.port["switch_ids"]
+        return next((ids[k] for k in NAMES.get(n, (n,)) if k in ids), None)
+
+    def ctl(self, *a):
+        return self.sh(self.T + "/ctl.sh", *a)
+
     def tap(self, n, ms=150):
-        if self.kind == "rm":
+        if self.kind in ("spk", "bof"):
+            if self.num(n) is not None:
+                self.ctl("tap", self.num(n), ms)
+        elif self.kind == "rm":
             self.sh(self.T + "/proc/sw.sh", "tap", n, ms)
         else:
             run(["python3", "sw.py", n, "tap", str(ms)], env=self.env, cwd=self.T)
 
     def flip(self, side, on):
         n = "flipperLwL" if side == "l" else "flipperLwR"
-        if self.kind == "rm":
+        if self.kind in ("spk", "bof"):
+            self.ctl("sw", self.num(n), 1 if on else 0)
+        elif self.kind == "rm":
             self.sh(self.T + "/proc/sw.sh", "sw", n, 1 if on else 0)
         else:
             w = ("close", "open") if self.kind == "ap" else ("down", "up")
@@ -135,11 +167,13 @@ class Rig:
 
     def coin(self):
         self.tap("credit1" if self.kind == "dp" else "coin1")
-        if self.kind == "ap":
+        if self.kind in ("ap", "bof"):
             time.sleep(0.4), self.tap("coin1")
 
     def plunge(self):
-        if self.kind == "ap":
+        if self.kind in ("spk", "bof"):       # Launch first: Scooby-Doo waits for it at its characters
+            self.tap("launch", 200), time.sleep(1), self.ctl("plunge")
+        elif self.kind == "ap":
             self.sh(self.T + "/ctl.sh", "plunge")
         elif self.kind == "dp":
             self.tap("launchButton", 200), time.sleep(1), self.tap("shooterLaneExit")
@@ -147,7 +181,12 @@ class Rig:
             self.tap("launchBall" if self.key == "rm" else "launchBallButton", 200)
 
     def drain(self):
-        if self.kind == "ap":
+        if self.kind in ("spk", "bof"):
+            if self.kind == "bof":            # its ball saver serves a drained ball back, so tilt it first
+                for _ in range(3):
+                    self.tap("tilt", 200), time.sleep(4.5)
+            self.ctl("drain")
+        elif self.kind == "ap":
             self.sh(self.T + "/ctl.sh", "drain")
         elif self.kind == "dp":
             for k in range(1, 7):
@@ -247,9 +286,9 @@ class Rig:
             def hits():
                 self.click(random.choice("lr"))
                 self.tap(random.choice(own), 90)
-            self.until(re.escape(name) + r" of the game's own ENDED|flippers are off|ball_ended|ball ending", at, a.secs, hits)
+            self.until(re.escape(name) + r" of the game's own ENDED|flippers are off|flippers off, |ball_ended|ball ending", at, a.secs, hits)
             took = time.time() - t0
-        off = self.until(r"the flippers are off|practice game is over", at, 45)
+        off = self.until(r"the flippers are off|flippers off, the ball drains|practice game is over", at, 45)
         for _ in range(14):
             if self.until(r"practice game is over|menu OPEN", at, 0.4):
                 break
@@ -262,7 +301,7 @@ class Rig:
         log = self.text(at)
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]
         v = "ok" if runs and back and not bad else "FAILED"
-        end = re.search(r"practice: (.*) - the flippers are off", log)
+        end = re.search(r"practice: (.*) - (?:the flippers are off|flippers off, )", log)
         v += " runs=%d ended=%d off=%s over=%d menu=%s" % (
             runs, "own ENDED" in log, end.group(1) if end else bool(off), "practice game is over" in log,
             back.group(1).strip() if back else None)

@@ -78,6 +78,11 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "over")) { feed_live_end(); feed_game_end(); }
         else if (!strcmp(a, "start")) feed_live_start();
         else if (!strncmp(a, "mode=", 5)) feed_l_mode = a[5] ? a + 5 : 0;
+        else if (!strncmp(a, "ended=", 6)) {                 /* PAD-2750: ended=<player> <won> <points> <mode> */
+            unsigned pl = 0; int won = 0, at = 0; unsigned long long pts = 0;
+            sscanf(a + 6, "%u %d %llu %n", &pl, &won, &pts, &at);
+            feed_live_ended(a + 6 + at, pl, won, pts);
+        }
 #endif
         else if (!strcmp(a, "over")) feed_game_end();
         else if (!strcmp(a, "read")) {

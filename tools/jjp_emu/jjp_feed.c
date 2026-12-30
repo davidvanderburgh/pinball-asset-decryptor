@@ -600,16 +600,22 @@ static void feed_read(void)
     }
 }
 
-static void feed_live_mode(const char *event, const char *mode)
+/* *player*: whose event it is, 0 for the player up.  *run*: how a mode's run went, as JSON fields, or NULL */
+static void feed_live_as(const char *event, const char *mode, int player, const char *run)
 {
     char body[FEED_BODY];
     if (!feed.live) return;
     int pl = feed.players < 1 ? 1 : feed.players;
     size_t n = feed_live_json(body, sizeof body, event, ++feed.seq, feed.title, feed.games, now_ms(), feed_unix(), pl,
-                              feed.in_game ? feed.player : 0, feed.player >= 1 ? feed.ball[feed.player] : 0, feed.scores);
+                              player ? player : feed.in_game ? feed.player : 0,
+                              feed.player >= 1 ? feed.ball[player ? player : feed.player] : 0, feed.scores);
     if (n) {
         n = names_json(body, n, sizeof body, pl);             /* PAD-2467 */
         if (mode) n = feed_mode_json(body, n, sizeof body, mode);
+        if (n && run) {
+            int k = snprintf(body + n - 1, sizeof body - n + 1, "%s}", run);
+            n = k > 0 && (size_t)k < sizeof body - n + 1 ? n - 1 + (size_t)k : 0;
+        }
         if (n) feed_push(body, 0, feed.games);
     }
     memcpy(feed.sent_scores, feed.scores, sizeof feed.scores);
@@ -617,7 +623,29 @@ static void feed_live_mode(const char *event, const char *mode)
     if (!strcmp(event, "score")) feed.score_ms = now_ms();   /* the limit (FEED_SCORE_MS) is the score events' own */
 }
 
+static void feed_live_mode(const char *event, const char *mode) { feed_live_as(event, mode, 0, NULL); }
 static void feed_live(const char *event) { feed_live_mode(event, NULL); }
+
+/* a mode's name as the live events say it: FEED_MODE_MAX - 1 bytes of it, not cut in mid-character */
+static void feed_mode_cut(char out[FEED_MODE_MAX], const char *name)
+{
+    size_t k = strnlen(name, FEED_MODE_MAX - 1);
+    if (name[k]) while (k && ((unsigned char)name[k] & 0xc0) == 0x80) k--;
+    memcpy(out, name, k); out[k] = 0;
+}
+
+/* PAD-2750: a run of a mode of ours ended (feed_mu): whose it was, whether it was won, and its points.  Goes out before
+ * the run's mode_end, board or no board, handicap or not.  A practice game's runs are nobody's. */
+static void feed_live_result(const char *name, int player, long long points, int won)
+{
+    char cut[FEED_MODE_MAX], run[64], type[32] = "", chal[64] = "";
+    if (!feed.live || !feed.in_game || !name || !*name || player > FEED_PLAYERS) return;
+    feed_game_type(type, sizeof type, chal, sizeof chal);
+    if (!strcmp(type, "practice")) return;
+    feed_mode_cut(cut, name);
+    snprintf(run, sizeof run, ",\"won\":%s,\"points\":%lld", won ? "true" : "false", points > 0 ? points : 0);
+    feed_live_as("mode_result", cut, player < 1 ? 1 : player, run);
+}
 
 /* a score to send: one changed or a player joined, and the last was FEED_SCORE_MS ago */
 static int feed_score_due(void)
@@ -633,11 +661,7 @@ static void feed_modes_are(const char *const *names, int n)
     int i, j;
     if (!feed.live || !feed.in_game) return;
     if (n > FEED_MODES) n = FEED_MODES;
-    for (j = 0; j < n; j++) {
-        size_t k = strnlen(names[j], FEED_MODE_MAX - 1);
-        if (names[j][k]) while (k && ((unsigned char)names[j][k] & 0xc0) == 0x80) k--;     /* not in mid-character */
-        memcpy(cut[j], names[j], k); cut[j][k] = 0;
-    }
+    for (j = 0; j < n; j++) feed_mode_cut(cut[j], names[j]);
     for (i = 0; i < feed.n_modes; i++) {
         for (j = 0; j < n && strcmp(cut[j], feed.mode[i]); j++) ;
         if (j < n) continue;
@@ -702,7 +726,11 @@ static int feed_board_result(const char *name, size_t cap, int player, long long
 {
     static unsigned said;                                     /* the game whose refusal was logged */
     int ok = 0;
-    if (!feed.armed || !mb.n || !name) return 0;
+    if (!feed.armed || !name) return 0;
+    pthread_mutex_lock(&feed_mu);
+    feed_live_result(name, player, points, won);              /* PAD-2750: for the app, on a board or not */
+    pthread_mutex_unlock(&feed_mu);
+    if (!mb.n) return 0;
     if (strlen(name) + 1 >= cap)
         for (unsigned b = 0; b < mb.n; b++)
             if (!strncmp(mb.b[b].mode, name, cap - 1)) { name = mb.b[b].mode; break; }

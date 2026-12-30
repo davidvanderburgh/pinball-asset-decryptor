@@ -6261,7 +6261,7 @@ static void starts_tick(const char *via, int force)
     const char *live_on[MAX_MODES];           /* PAD-2633: for the live events */
     int n_live = 0;
     for (int k = 0; k < npm; k++)
-        if (running(&pms[k]) && !pms[k].carried) live_on[n_live++] = pms[k].name;
+        if ((running(&pms[k]) || pms[k].running_seen) && !pms[k].carried) live_on[n_live++] = pms[k].name;   /* until mode_over has told its result (PAD-2750) */
     feed_modes(live_on, n_live);
     ticking = 0;
     pthread_mutex_unlock(&mu);

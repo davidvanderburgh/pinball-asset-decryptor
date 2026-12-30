@@ -418,11 +418,23 @@ static void room_arm(void)
 
 /* PAD-2633: the mode of the modes' library that runs now, for the live events (it runs one at a time); and to that
  * library the handicap that came with each player's name */
-static void mode_look(void)
+static void mode_look(int playing)
 {
+    static uint32_t told;                                 /* PAD-2750: the runs seen to */
     struct pad_votes *v = cv_modes();
     int i = v ? v->active : 0;
     const char *name = v && i >= 1 && i <= v->n && i <= PV_MODES ? v->name[i - 1] : NULL;
+    __sync_synchronize();                                 /* `active` was read first: a run it has over is in `ends` */
+    if (v && !playing) told = v->ends;
+    for (; v && told != v->ends; told++) {
+        if (v->ends - told > PV_ENDS) told = v->ends - PV_ENDS;
+        i = v->end[told % PV_ENDS].mode;
+        if (i < 0 || i >= v->n || i >= PV_MODES) continue;
+        pthread_mutex_lock(&feed_mu);
+        feed_live_result(v->name[i], v->end[told % PV_ENDS].player, v->end[told % PV_ENDS].points, v->end[told % PV_ENDS].won);
+        pthread_mutex_unlock(&feed_mu);
+    }
+    if (!playing) return;
     feed_modes(&name, name != NULL);
     names_take_levels(v && v->levels);                    /* PAD-2690: the modes play at the level a name brings */
     for (i = 0; v && i < 4; i++) v->level[i] = (signed char)names_level(i + 1);
@@ -457,7 +469,7 @@ static void *watch(void *arg)
                g.players, g.up, g.ball, g.balls, g.score[1], g.score[2], g.score[3], g.score[4]);
         was = g;
         cv_step(&g, live);
-        if (live) mode_look();
+        mode_look(live);
         if (!live) {
             if (!sane(&g)) { on = 0; continue; }
             if (!on) on = now;

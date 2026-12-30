@@ -6426,6 +6426,8 @@ def _runtime_class(base):
                 if result is not None:
                     self.blocks.video_done(m, *result)
                 self.blocks.ended(m, ow)
+            if _state.get("feed") is not None:     # PAD-2750
+                _state["feed"].result(m["name"], m.get("run_player", 0) + 1, m["total"], won)
             self.pad_board(m, won)
             self.mix.stopped(m)                    # PAD-2367
             self.pad_lamps(m, False)
@@ -8428,6 +8430,13 @@ class Feed(object):
                 self.running.append(n)
                 self._live("mode_start", n)
 
+    def result(self, name, player, points, won):
+        """PAD-2750: a run of a mode of ours ended: whose it was (1 to 4), its points, and whether it was won. Sent before
+        the run's mode_end, on a board or not, with a handicap or not. A practice game's runs are nobody's."""
+        if self.in_game and PRACTICE["game"] is None:
+            self._live("mode_result", name, max(1, min(4, player)), ',"won":%s,"points":%d' % (
+                "true" if won else "false", max(0, int(points))))
+
     def game_end(self, scores, players):
         if not self.in_game:
             return
@@ -8498,21 +8507,22 @@ class Feed(object):
         self.counts[name] += int(n)
         return True
 
-    def live_json(self, event, mode=None):
+    def live_json(self, event, mode=None, player=0, run=""):
         self.seq += 1
         return ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,"ms":%d,"time":%s,'
                 '"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}' % (
                     event, self.seq, _json_str(self.title), self.games, int((time.time() - self.t0) * 1000),
-                    self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores(),
-                    self._names(), "" if mode is None else ',"mode":%s,"kind":"card"' % _json_str(mode)))
+                    self._time(), max(1, self.players), player or max(1, self.player), self.ball, self._scores(),
+                    self._names(), "" if mode is None else ',"mode":%s,"kind":"card"%s' % (_json_str(mode), run)))
 
-    def _live(self, event, mode=None):
+    def _live(self, event, mode=None, player=0, run=""):
+        """*player*: whose event it is, 0 for the player up. *run*: how a mode's run went, as JSON fields."""
         if not self.live:
             return
         if event == "score":
             self.score_at = time.time()
         self.sent = (self.players, list(self.scores))
-        self._put(("live", event, self.live_json(event, mode)))
+        self._put(("live", event, self.live_json(event, mode, player, run)))
 
     def _put(self, item):
         with self.cv:

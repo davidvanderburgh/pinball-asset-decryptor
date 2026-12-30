@@ -102,7 +102,7 @@ def test_a_mode_played_to_its_end_also_where_the_feed_only_says_it_ended(shelf):
     shelf.make("mode", mode="Hedorah", won=False)
     assert shelf.play(result(1, won=False), wait=1) == ["Ann"]
     assert shelf.play(result(2, event="mode_end"), wait=60) == []               # the same end again, with the next player up
-    assert shelf.play(result(2, event="mode_end")) == ["Bob"]                   # another maker's: the plain end is all there is
+    assert shelf.play(result(2, event="mode_end")) == ["Bob"]                   # the game's own mode: the plain end is all there is
 
 
 def test_a_win_like_an_earlier_one_still_counts(shelf):
@@ -111,6 +111,28 @@ def test_a_win_like_an_earlier_one_still_counts(shelf):
     shelf.make("mode", mode="Hedorah")
     assert shelf.play(result(2)) == ["Bob"]
     assert shelf.t.remove(other)
+
+
+def test_two_modes_that_end_together(shelf):
+    """PAD-2750: both results go out first, then both plain ends."""
+    shelf.make("mode", mode="Hedorah", won=False), shelf.make("mode", mode="Biollante", won=False)
+    assert shelf.play(result(1, won=False), result(1, mode="Biollante", won=False), result(2, event="mode_end"),
+                      result(2, mode="Biollante", event="mode_end"), wait=1) == [["Ann"], ["Ann"], [], []]
+
+
+def test_a_run_whose_player_has_a_name_only_on_the_report(shelf):
+    """PAD-2750: Spike 1 and every machine that asks for initials after the game."""
+    shelf.make("mode", mode="Hedorah")
+    none = dict(names=(), game_number=1)
+    assert shelf.play(result(2, **none), report([5, 9])) == [[], ["Bob"]]
+    assert shelf.play(result(1, names=(), game_number=3), report([5, 9], number=4)) == [[], []]              # another game's report
+    assert shelf.play(result(1, names=(), game_number=5), result(1, event="game_start", names=()), report([5, 9], number=5)) == [[], [], []]
+
+
+def test_a_run_told_after_its_games_report(shelf):
+    """PAD-2750: Spike 1 sends the report first, whatever still waits."""
+    shelf.make("mode", mode="Hedorah")
+    assert shelf.play(report([5, 9]), result(2, names=(), game_number=2), result(1, names=(), game_number=1)) == [[], [], ["Ann"]]
 
 
 def test_a_modes_board(shelf):

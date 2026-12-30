@@ -160,6 +160,7 @@ static struct {
     uint64_t co_total;
     uint32_t play_ms, idle_at;          /* the last sign of play; when the clocks stopped (idle) */
     uint8_t idle;
+    int8_t up;                          /* who was up as the running mode started, 0..3: the run is theirs */
 } PR;
 
 #define PRD (PR.d->mode)
@@ -508,6 +509,15 @@ static int pr_lamp_state(int id)
 static void prh_mode_started(void) {}
 static void prh_mode_won(void) {}
 #endif
+#ifndef PR_ENDED                        /* PAD-2750: a host with a score feed tells it how each run went */
+#define PR_ENDED(i, player, won, points) ((void)(i), (void)(player), (void)(won), (void)(points))
+#endif
+/* won: completed, its end shot made, or its time run out when it has neither to reach (as every maker's modes) */
+static int pr_won(int i, const char *why)
+{
+    return *why == 'c' || *why == 'e' || (why[0] == 't' && why[1] == 'i' && why[2] == 'm'
+                                          && !pr_complete(i) && !PRD[i].end_shots.n);
+}
 static void pr_stop(const char *why)
 {
     int i = PR.active;
@@ -523,6 +533,8 @@ static void pr_stop(const char *why)
     if (*why == 'c')
         prh_mode_won();
     PR_SAY("[pad] %s ended (%s): %lu points from %u shots", m->name, why, (unsigned long)PR.total, PR.made);
+    if (PR.in_game)
+        PR_ENDED(i, PR.up, pr_won(i, why), PR.total);
     PR.active = PR_NONE;
 }
 
@@ -532,6 +544,7 @@ static void pr_start(int i, const char *how)
     struct pr_mst *s = &PR.st[PR.side = pr_side_of(prh_player())][i];
     uint32_t now = prh_ms(), secs = pr_seconds(i);
     PR.active = i;
+    PR.up = (int8_t)(prh_player() & 3);
     prh_mode_started();
     PR.started = PR.play_ms = now;
     PR.ends_at = secs ? now + secs * 1000 : 0;

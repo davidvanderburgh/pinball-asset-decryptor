@@ -4,7 +4,7 @@
  "pad_video_modes.c": "98b7c750602d9cc00736e8e8eed8f74babd5c1db14cb2d8b3c752a9335eb0c38",
  "padpage.h": "deac3b392aa318fa85ad8ad54c03b4489bcbe2ca39b26eea25cc483809f9fe43",
  "padquiet_sdl.h": "760e456d3cccca2c49934052b356e6b0aa12eca6fdfbd6fa826f911182e51aae",
- "padrules.h": "48322c46b615d2f8a00514aa109c1ee14b6abac5628a7789c9feb991f7d9af8d",
+ "padrules.h": "645f80d0351dc2af91c67e51610b28ce5b31ea502c06ac590e680d3ed55cd202",
  "padrules_page.h": "8e43827c9e3e4363af34c20c05325144ce379ef2141d9d431f12e1f90fc48bf9",
  "padrules_z5.c": "2c86e61f81a6e1856b6f237ef0d1bffb14d0d0c9c6038c3769cc38388425ff89",
  "totan_stub.c": "d9a9e6d36b4ed28399ed70cca0da719dc37609c2c530b13711c6c25d9dfb58a6",

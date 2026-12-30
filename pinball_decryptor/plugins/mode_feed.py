@@ -378,10 +378,10 @@ def refresh_boards(module, label):
 
 
 #: PAD-2633: the live events every maker but Stern sends, in Stern's names and the order a game sends them
-LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "mode_start", "mode_end", "ball_end", "game_end")
+LIVE_EVENTS = ("game_start", "ball_start", "player_change", "score", "mode_start", "mode_result", "mode_end", "ball_end", "game_end")
 _CARD_MODES = {"mode_start": "one of the modes you added started: mode is its name", "mode_end": "it ended",
-               "mode": "mode_start and mode_end only: the mode's name",
-               "kind": 'mode_start and mode_end only: always "card", a mode you added'}
+               "mode": "mode_start, mode_result and mode_end only: the mode's name",
+               "kind": 'mode_start, mode_result and mode_end only: always "card", a mode you added'}
 
 
 def live_events_text():

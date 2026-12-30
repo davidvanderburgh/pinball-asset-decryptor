@@ -83,7 +83,7 @@ def test_contract_is_sterns_shape_without_insider_logins():
     assert list(sample) == [n for n, _t, _w in JF.FIELDS] == [n for n, _t, _w in SF.FIELDS][:10] + ["names"]
     assert sample["insider"] is None
     assert [e["name"] for e in c["live"]["events"]] == list(JF.LIVE_EVENTS)
-    assert [f["name"] for f in c["live"]["fields"]][-2:] == ["mode", "kind"]       # PAD-2633
+    assert [f["name"] for f in c["live"]["fields"]][-4:] == ["mode", "kind", "won", "points"]       # PAD-2633, PAD-2750
     for text in (JF.TIP, JF.LIVE_TIP, JF.NOTE, JF.OVERLAY_TIP, c["answer"], c["live"]["answer"]):
         assert "Insider" not in text and "Stern" not in text and "Write puts" not in text
 
@@ -100,7 +100,7 @@ def test_runtime_hash_covers_the_feed_source():
     assert any(os.path.basename(p) == "jjp_feed.c" for p in CM.runtime_sources())
     jm = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
     assert '#include "jjp_feed.c"' in jm and "feed_install(moddir);" in jm
-    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh && !pr_on && !ac_wanted()) { watch_only(); return NULL; }")  # PAD-2132: practice keeps the thread
+    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh && !pr_on && !ac_wanted() && !play_wanted()) { watch_only(); return NULL; }")  # PAD-2132: practice keeps the thread
 
 
 # ---- the machine side: jjp_feed.c around a fake game -------------------------------------------------------------

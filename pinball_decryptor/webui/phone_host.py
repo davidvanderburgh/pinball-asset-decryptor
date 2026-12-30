@@ -313,7 +313,7 @@ class PhoneHost:
                           no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
-        if (net.get("trophies") or {}).get("won") != trophies.tells_won(mfr):
+        if not net.get("trophies"):
             self.trophies.publish()
         live = self._live
         if live is not None:

@@ -1880,6 +1880,7 @@ func _stop(m: Dictionary, why: String) -> void:
 	cd_count("mode_points", m["run_player"], m["total"])      # PAD-2496: with its end blocks' points
 	if won:
 		cd_count("modes_won", m["run_player"], 1)
+	_feed_result(m, won)      # PAD-2750
 	if board_http != null:
 		_board_result(m, won)      # PAD-2293
 	_lamps_off(m)
@@ -6662,7 +6663,16 @@ func _feed_modes(names: Array) -> void:
 			_feed_live("mode_start", n)
 
 
-func _feed_live(event: String, mode := "") -> void:
+# PAD-2750: a run of mode m ended: whose it was, whether it was won, and its points. It goes out before the run's
+# mode_end, on a board or not, with a handicap or not. A practice game's runs are nobody's.
+func _feed_result(m: Dictionary, won: bool) -> void:
+	if feed_in_game and pr_game == null:
+		_feed_live("mode_result", m["name"], clampi(int(m.get("run_player", 0)), 0, 3) + 1,
+			',"won":%s,"points":%d' % ["true" if won else "false", maxi(0, int(m["total"]))])
+
+
+# player: whose event it is, 0 for the player up
+func _feed_live(event: String, mode := "", player := 0, run := "") -> void:
 	if not feed_live:
 		return
 	if event == "score":
@@ -6672,8 +6682,8 @@ func _feed_live(event: String, mode := "") -> void:
 	_feed_put(["live", event, ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,' +
 		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}') % [event, feed_seq,
 		JSON.stringify(feed_title), feed_games, Time.get_ticks_msec(), _feed_time(), maxi(1, feed_players),
-		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json(),
-		',"mode":%s,"kind":"card"' % JSON.stringify(mode) if event.begins_with("mode_") else ""]])
+		player if player > 0 else maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json(),
+		(',"mode":%s,"kind":"card"' % JSON.stringify(mode)) + run if event.begins_with("mode_") else ""]])
 
 
 func _feed_put(item: Array) -> void:

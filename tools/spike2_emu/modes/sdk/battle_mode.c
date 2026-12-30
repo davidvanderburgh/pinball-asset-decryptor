@@ -18,7 +18,7 @@
  *             button fires it). The ball save lasts the round. At its end the flippers go dead and the next screen
  *             (the next round's card, the combos, the ending) comes at once: the balls drain behind it, the last
  *             one back to the shooter lane (or the scoop), held, and the next round waits only for that.
- *   combo     between rounds 2 and 3: button combos (L R A). Both players' portraits first (round 6), then before
+ *   combo     right before the last round played: button combos (L R A). Both players' portraits first (round 6), then before
  *             each turn the next player's, a pause to change places. Player 1's is shown a few seconds and hidden,
  *             then they enter it against the clock; then player 2's, a different one; and so on, each pair longer.
  *             Whoever makes more gets back a part of their health.

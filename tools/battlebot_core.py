@@ -24,7 +24,8 @@ import re
 import time
 
 LINE_RE = re.compile(r"^\s*(\d+) \[[^\]]*\] battle: (.*)$")
-PAD_RE = re.compile(r"^\s*(\d+) \[[^\]]*\] (challenge menu: .*)$")
+PAD_RE = re.compile(r"^\s*(\d+) \[[^\]]*\] (challenge (?:menu|scores): .*)$")
+SCORE_RE = re.compile(r"^challenge scores: .*'s (?:(own high score \()|(high score stands|new high score \d))")
 GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
 SHOWS_RE = re.compile(r"challenge menu: MODE CHALLENGE shows (.+?)(, a folder.*|, its only.*|, Start plays.*| - Action.*)?"
                       r" \((\d+) of (\d+)")
@@ -165,6 +166,7 @@ class Battle:
         self.rounds = 1
         self.places, self.allies, self.quiet_s = 1, False, 0.0
         self.shown = None
+        self.letters = None             # a high score waits for its letters; None: this game's log never says
         self.ok = "action" if field is None or field.has("action") else "start"      # few games' ports name the Start button
 
     def go(self, match):
@@ -176,6 +178,9 @@ class Battle:
         now = self.f.now()
         for ms, kind, text in self.log.read():
             if kind == "menu":
+                m = SCORE_RE.match(text)
+                if m:                               # the last game beat the score, or did not, or has its letters
+                    self.letters = bool(m.group(1))
                 m = SHOWS_RE.search(text) or ON_MENU_RE.search(text)
                 if m:
                     self.shown = m.group(1).strip().upper()
@@ -345,9 +350,9 @@ class Battle:
         goals = self.titles[:1] if len(self.titles) == 1 else [self.titles[1 if self.tour else 0]]
         for k in range(MENU_TAPS):
             if k % 10 == 0 and not seen:
-                if k > 30:
+                if k > 40:
                     return False                    # nothing answers: a page of the game's own is up
-                if k == 20:                         # a high score's letters, that came up late: they keep the menu away
+                if self.letters or self.letters is None and k == 20:    # they keep the menu away
                     yield from self._letters()
                 yield from self._both(3.5, 4.5)
             yield from self._tap("left", 1.2)
@@ -447,6 +452,8 @@ class Battle:
                 break
             yield (0.5, 0.1)
         yield (4.0, 1.0)
+        if self.letters:
+            yield from self._letters()
 
     def _over(self):
         """A game of the title's own that is on is let run out: Action starts one where no letters are asked for."""
@@ -456,8 +463,11 @@ class Battle:
             yield (0.5, 0.1)
 
     def _letters(self):
-        """Three letters and END. A slow computer misses a press now and then."""
-        for _i in range(6):
+        """Three letters and END; a slow computer misses a press now and then. Not one press too many where the log
+        tells: Action begins a game of the title's own on some."""
+        for _i in range(4 if self.letters is None else 10):
+            if self.letters is False:
+                break
             yield from self._tap("action", 1.2)
 
     def _play(self):

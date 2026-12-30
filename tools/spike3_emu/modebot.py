@@ -108,7 +108,7 @@ class Rig(C.Rig):
     def drain(self):
         self._move("drain")
 
-    def _past_guided(self):
+    def past_setup(self):
         """Guided Setup is up at every boot of a card, and a window run leaves it to the person (s3press.watchguide):
         coins and Start only walk its menu."""
         try:
@@ -119,7 +119,7 @@ class Rig(C.Rig):
             pass
 
     def start_game(self):
-        self._past_guided()
+        self.past_setup()
         for _i in range(COINS):
             self._tap("LEFT COIN", 0.15)
             self._nap(COIN_GAP_S)

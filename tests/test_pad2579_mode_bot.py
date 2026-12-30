@@ -214,7 +214,7 @@ def test_spike_3_gets_past_guided_setup_before_the_coins():
     with open(os.path.join(ROOT, "tools", "spike3_emu", "modebot.py"), encoding="utf-8") as f:
         text = f.read()
     body = text.split("def start_game(self):", 1)[1]
-    assert body.index("self._past_guided()") < body.index("LEFT COIN")
+    assert body.index("self.past_setup()") < body.index("LEFT COIN")
 
 
 def test_american_pinballs_switches_are_read_once_the_game_wrote_them(tmp_path):

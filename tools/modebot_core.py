@@ -163,6 +163,9 @@ class Rig:
     def buttons(self):
         """{"left", "right", "action", "start"} -> switch, for the Split Flipper Battle; None: it has no battle."""
 
+    def past_setup(self):
+        """A setup page the game shows as it starts is left behind. It may wait."""
+
     def coin(self):
         """One coin (with ``buttons``)."""
 
@@ -288,6 +291,7 @@ class Bot:
         buttons = self.r.buttons()
         if not buttons or self.tail is None:
             raise ValueError("the battle cannot be played by itself here")
+        self.r.past_setup()
         import battlebot_core as B
         want = json.loads(arg)
         self.playing = False

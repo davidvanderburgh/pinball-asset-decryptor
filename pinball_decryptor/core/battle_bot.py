@@ -110,7 +110,7 @@ class Match:
             self.on["left"], self.on = list(self.health), None
         m = _END.match(text)
         if m:
-            self.ended = True
+            self.ended = m[1] != "the ball drained for good"       # cut short: rounds are left to play
             if not self.crowned:
                 self.winner = int(m[4]) - 1 if m[4] else None
         m = _CROWN.match(text)

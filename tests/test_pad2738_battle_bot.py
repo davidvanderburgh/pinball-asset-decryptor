@@ -18,7 +18,7 @@ FOLDER = ["ONE", "SPLIT FLIPPER", "TWO"]
 class Game:
     """The start menu, the picks, two rounds with a combo between, and the end, as battle_mode.c writes them."""
 
-    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False, letters=0, own=False):
+    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False, letters=0, own=False, stands=False, deaf=0):
         self.path, self.menu, self.inside = path, menu, list(inside)
         self.places, self.tour, self.freeze = places, tour, freeze
         self.t, self.down, self.at, self.phase, self.hold = 0.0, set(), 0, "attract", None
@@ -26,7 +26,7 @@ class Game:
         self.hits, self.keys, self.moves, self.picked = [], "", 0, []
         self.balls_out, self.lane, self.matches, self.since = 0, False, 0, 0.0
         self.own = 0
-        self.begin = own
+        self.begin, self.stands, self.deaf = own, stands, deaf      # deaf: holds of both flippers it misses
         open(path, "w").close()
 
     def log(self, text, tag="[BATTLE] battle: "):
@@ -106,6 +106,7 @@ class Game:
         elif p == "letters" and sw == "action":
             self.letters -= 1
             if not self.letters:
+                self.log("challenge scores: BATTLE's new high score 10, AAA", "[pad] ")
                 self._go("attract")
         elif p == "enter":
             self.keys += {"left": "L", "right": "R", "action": "A"}.get(sw, "")
@@ -121,7 +122,9 @@ class Game:
         if self.begin and self.t > 1:
             self.begin = False
             self._pressed("action")
-        if self.phase == "attract" and self.hold and self.t - self.hold > 3 and self.t > 5:
+        if self.phase == "attract" and self.hold and self.t - self.hold > 3 and self.deaf:
+            self.deaf, self.hold = self.deaf - 1, self.t + 99
+        elif self.phase == "attract" and self.hold and self.t - self.hold > 3 and self.t > 5:
             self._go("menu")
             self.at = 0
         elif self.phase == "attract" and self.matches and self.letters and on > 15:
@@ -151,6 +154,11 @@ class Game:
             self._go("ready")
         elif self.phase == "over" and on > 9:
             self.log("over (the ending is over)")
+            if self.letters or self.stands:
+                self.log("challenge scores: BATTLE's own high score (9, AAA) in category 1's place for the game's end",
+                         "[pad] ")
+            if self.stands:
+                self.log("challenge scores: BATTLE's high score stands", "[pad] ")
             self.log("game: in_game 1 -> 0", "[mode] ")
             self.round, self.matches = 0, self.matches + 1
             self._go("attract")
@@ -193,6 +201,15 @@ def test_a_high_score_that_asks_for_its_letters_late(tmp_path):
 def test_no_game_of_the_titles_own_is_started(tmp_path):
     g, _bot, _said = play(tmp_path, matches=3, menu=["ONE", "BATTLE", "TWO"])
     assert g.own == 0
+
+
+def test_a_menu_that_is_slow_to_open_starts_no_game(tmp_path):
+    g, bot, _said = play(tmp_path, matches=1, menu=["ONE", "BATTLE", "TWO"], stands=True)
+    g.deaf = 3
+    while g.matches < 2 and g.t < 2000:
+        g.step(0.02)
+        bot.tick()
+    assert g.matches == 2 and g.own == 0
 
 
 def test_a_game_of_the_titles_own_runs_out(tmp_path):
@@ -301,6 +318,13 @@ def test_a_ball_comes_back_to_either_player():
     for _ in range(400):
         f.shoot(0, 1, "Left ramp")
     assert set(went) == {"left", "right"} and min(went.values()) > 160
+
+
+def test_the_setup_page_is_left_before_the_coins():
+    """AC/DC sat on its Guided Setup while the bot tapped through the start menu it could not see."""
+    text = open(os.path.join(TOOLS, "modebot_core.py"), encoding="utf-8").read()
+    body = text.split("def _battle(self", 1)[1].split("\n    def ", 1)[0]
+    assert body.index("self.r.past_setup()") < body.index("B.Battle(")
 
 
 def test_a_spike3_run_is_ready_without_a_watched_mode():

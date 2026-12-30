@@ -99,6 +99,11 @@ def test_a_match_cut_short_is_played_again():
     assert len(run(g, 1)) == 1 and g.asked == ["battle", "battle go 0"]
 
 
+def test_a_match_the_ball_ended_is_not_whole():
+    cut = NORMAL[:7] + [(62000, "the end (the ball drained for good) - health 40.0 / 36.0, player 1 wins")]
+    assert match(NORMAL).whole() and not match(cut).whole()
+
+
 def test_a_battle_that_never_ends_is_said():
     with pytest.raises(MR.BotError):
         run(Game(cut=99), 1)

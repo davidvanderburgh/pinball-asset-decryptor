@@ -60,6 +60,16 @@ def test_the_phone_page_alone_keeps_the_scores_and_gets_them(host):             
     assert h.live.records.of(GAME)["champion"]["score"] == "900"
 
 
+def test_the_topper_hears_a_game_only_while_its_own_pages_are_on(host):                     # noqa: F811
+    h = host()
+    h.kept["on"] = True
+    h.score_posted(A, report([500, 900]))
+    assert h.live.records.any() and h.live.topper.games() == []
+    h.live.do("turn", True)
+    h.score_posted(A, report([700], 2))
+    assert len(h.live.topper.games()) == 1
+
+
 # ------------------------------------------------------------------------------------------------ the page's side
 @pytest.fixture(scope="module")
 def js(tmp_path_factory):

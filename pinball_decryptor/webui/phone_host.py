@@ -509,12 +509,13 @@ class PhoneHost:
             if game["playing"]:
                 game["names"] = who["names"]
             del game["source"], game["takes"], game["levels"]
+        best = self.live.records.of(game["game"]) if game else None
         night = self.league.shown_state if self.league_on() else None       # replaced whole, so one look at it is enough
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
                 "power": self._power_state(),
-                "scores": game, "names": who, "players": self._listed[0], "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
+                "scores": game, "best": best, "names": who, "players": self._listed[0], "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
                 "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
                 "night": night and {k: night[k] for k in ("state", "won", "winners")}}

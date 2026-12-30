@@ -90,7 +90,9 @@ LIVE = os.path.join(os.path.dirname(STATIC), "live")
 MOMENT_TEXT = ("Round {} winner", "Round {} winners", "Winner of the night", "Winners of the night")
 #: the app's own files that a page loads too, and the kind of each
 _JS = "text/javascript; charset=utf-8"
-SHARED = {"listmove.js": _JS, "bracketmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": "text/css; charset=utf-8"}
+_CSS = "text/css; charset=utf-8"
+SHARED = {"listmove.js": _JS, "bracketmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": _CSS,
+          "moments.js": _JS, "moments.css": _CSS, "gamemoments.js": _JS}
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
     "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",
@@ -111,6 +113,7 @@ PAGE_TEXT = (
     "New high score", "Take a photo", "Take another", "Use this photo", "No photo", "Your initials", "Sending the photo…",
     "Sent. The machine shows it between games.", "The photo could not be sent.", "That photo could not be opened.",
     "The machine shows your photo beside your score between games. It stays on your home network.",
+    "Today's best", "Champion", "Game over",
 ) + MOMENT_TEXT
 #: everything static/night/night.js says
 NIGHT_TEXT = (
@@ -128,8 +131,7 @@ LIVE_TEXT = (
     "Nothing to play yet. Pick a clip for the topper screen in the app.",
 )
 LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html", "/topper": "topper.html"}
-_CSS = "text/css; charset=utf-8"
-LIVE_FILES = {"live.js": _JS, "moments.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS,
+LIVE_FILES = {"live.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS,
               "topper.js": _JS, "topper.css": _CSS}
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
@@ -313,7 +315,8 @@ class ScoreBoard:
 
     def view(self, prefer=""):
         """What the page draws, or None before the first post: the game of the machine at *prefer* when it has
-        posted, else of the one heard last. Scores are text: a phone's numbers lose the last digits of big ones."""
+        posted, else of the one heard last. Scores are text: a phone's numbers lose the last digits of big ones. *id* is the
+        machine and the number of the game the scores are of, as in live_pages.Records."""
         with self._lock:
             if not self._games:
                 return None
@@ -331,7 +334,8 @@ class ScoreBoard:
         g = self._games[source]
         silent = self._clock() - g["at"]
         playing = g["playing"] and silent < GAME_SILENT
-        return {"game": g["game"], "playing": playing, "player": g["player"] if playing else 0,
+        number = g["ended"][0] if g["ended"] and not playing else g["number"]
+        return {"id": "%s/%s" % (source, number), "game": g["game"], "playing": playing, "player": g["player"] if playing else 0,
                 "ball": g["ball"] if playing else 0,
                 "scores": [str(v) for v in (g["scores"][:g["players"] or 8] if playing else [])],
                 "modes": list(g["modes"]) if playing else [], "last": [str(v) for v in g["last"]],

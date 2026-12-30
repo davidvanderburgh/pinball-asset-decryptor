@@ -766,6 +766,11 @@ def merge(drafts, refs, tgt, game, version, family):
     pops = portpops.lines(b)[0] if b else []
     if pops:
         body += ["", "# ---- PAD-2682: the pop bumpers (portpops.py) ----"] + pops
+    # PAD-2743: the game's own ball save - its record, and the call that gives each ball back
+    from . import portsaver
+    saver = portsaver.missing("\n".join(body), portsaver.lines(b)[0]) if b else []
+    if saver:
+        body += ["", portsaver.HEAD] + saver
     slings = portpops.sling_lines(b)[0] if b else []
     if slings:
         body += ["", "# ---- PAD-2741: the slingshots (portpops.py) ----"] + slings

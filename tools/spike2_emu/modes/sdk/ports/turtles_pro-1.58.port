@@ -318,3 +318,8 @@ text disc_procs            333
 text disc_still            3 4
 value disc_on_adj          143
 text disc_magnet           pizza_magnet
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x006149d0
+site ball_save_serve      0x001892c8 0xebfff5f1 0xe59d3008
+value ball_save_launch_flag 13

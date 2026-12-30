@@ -311,6 +311,12 @@ class DpBallSave(object):
     def disable(self):
         self._bs().disable()
 
+    def set_time(self, secs):
+        """PAD-2743: *secs* seconds from now, shorter or longer: its own enable() only ever makes it longer."""
+        if self.time_remaining() > secs:
+            self._bs().disable()
+        self._bs().enable(secs)
+
 
 def _tilt_mode():
     t = sys.modules.get("game.modes.tilt")
@@ -1472,6 +1478,18 @@ def _hook_game(main, rt):
     wrap("ball_starting", after=rt.evt_ball_starting)
     wrap("ball_ended", before=ball_over)
     wrap("game_ended", before=rt.evt_game_ending)
+    bs = getattr(sys.modules.get("game.modes.ballsave"), "BallSave", None)
+    if bs is not None and hasattr(bs, "ball_saved"):       # PAD-2743: the trough's one call per ball its save gives back
+        orig_saved = bs.ball_saved
+
+        def ball_saved(self, *a, **k):
+            r = orig_saved(self, *a, **k)
+            try:
+                rt.evt_ball_saved()
+            except Exception:
+                log("ball_saved: %s" % traceback.format_exc())
+            return r
+        bs.ball_saved = ball_saved
     _practice_balls(cls, main)
     t = sys.modules.get("game.modes.tilt")
     tc = getattr(t, "Tilt", None) if t is not None else None

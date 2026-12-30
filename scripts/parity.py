@@ -625,6 +625,8 @@ CORE_ROWS = [
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
     ("Drop targets in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True, bof=True, ap=True)),     # PAD-2691
+    ("Ball save with its light, grace and limit in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True,
+                                                                          bof=True, ap=True, dp=True)),      # PAD-2743
     ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3", jjp=True, spooky=True, bof=True,
                                                                     pb=True)),       # PAD-2683, PAD-2688
     # the emulator
@@ -690,6 +692,8 @@ _NO_CARD = "a build there is an update file or a drive image, not an SD card tha
 CANT = [
     ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
     ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
+    ("Ball save with its light, grace and limit in a mode", {"CGC", "Pedretti", "Spike 1"},
+     "it is a block, and a mode there is made of rules, not blocks"),
     ("Leave a sound out of the game", {"Spike 3"},
      "its sounds have no size limit to make room under, so there is nothing to gain"),
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),

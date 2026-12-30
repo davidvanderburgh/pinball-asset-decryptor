@@ -521,6 +521,7 @@ static long vm_kick_gate(void *self, int n)
            hb.on ? ", kept while the ball is held" : vmp.on && vmp.holder == self ? ", kept for the video mode's play" : "",
            balls_in_play ? balls_in_play() : -1);
     if (hb.on && hb_keep(self, n)) { dw_kept(self); return 1; }    /* PAD-1971: no ball moves */
+    if (bsv_kick(self)) return 1;                       /* PAD-2743: a saved ball the player launches */
     if (vmp.on && vmp.holder == self) {
         vmp.kicks_kept++;
         if (n > vmp.kick_n) vmp.kick_n = n;
@@ -962,6 +963,7 @@ static void vm_watch(void)
 /* the third button's switch dispatch (its wrapper): while a play is on, the play's and not the game's */
 static int vm_swallow(int si, unsigned a)
 {
+    bsv_press(si);                            /* PAD-2743: watched only, never taken */
     if (hb.on && si == hb.act_si) {           /* PAD-1971: a held ball: its launch button is the mode's */
         if (++hb.presses <= 8) lg("\"%s\": %s pressed while the ball is held: not the game's (dispatch %u)", hb.m->name, wsw[si].name, a);
         return 1;
@@ -1625,7 +1627,7 @@ static void mbw_tick(void)
     if (!running(m)) { mbw_stop("the mode is over"); return; }
     long at = mbw.lane_at, t = now_ms();
     if (!at) { mbw.tries = 0; mbw.fault = 0; mbw.launched_at = 0; return; }
-    if (!m->auto_launch || hb.on || vmp.on || !mbw.plunger) return;      /* a held ball, a video mode's play: the lane is theirs */
+    if (!m->auto_launch || hb.on || vmp.on || bsv_waiting() || !mbw.plunger) return;      /* a held ball, a video mode's play: the lane is theirs */
     if (!lane_due(t, at, mbw.launched_at, mbw.tries)) return;
     mbw.launches++;
     lane_launch(mbw.name, t, at);

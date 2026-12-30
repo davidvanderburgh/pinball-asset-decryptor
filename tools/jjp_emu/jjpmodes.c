@@ -4840,6 +4840,8 @@ static void mb_kicks_mark(void);
 static void mb_check(pm_t *m);
 static void mbw_start(pm_t *m), mbw_tick(void);   /* PAD-2070: the multiball watched */
 static void mbw_stop(const char *why);
+static void bsv_tick(void), bsv_saved(void), bsv_press(int si);   /* PAD-2743: jjp_ballsave.c */
+static int bsv_kick(void *self), bsv_running(void), bsv_waiting(void);
 static void drain_tick(void);
 static long drain_at;                         /* PAD-2437: when the balls of an ended challenge or practice began to drain */
 static void award_sync(void), ex_sync(void);
@@ -4913,6 +4915,7 @@ static void saver_release(pm_t *m, const char *why)
     if (!m->saver_ours) return;
     m->saver_ours = 0;
     if (!saver_running || !mb_kill_saver || !saver_running()) return;
+    if (bsv_running()) return;                       /* PAD-2743: a Ball save block's runs on, with that time in it */
     int t = saver_now();
     if (t > m->saver_cs) {
         lg("\"%s\": the ball save was raised since ours (%d.%02d s left, %d.%02d after ours): the game's, left to run",
@@ -6220,6 +6223,7 @@ static void starts_tick(const char *via, int force)
     fl_tick();                    /* PAD-2437: the flippers kept off */
     drain_tick();                 /* PAD-2437: an ended challenge's balls: none comes back */
     mbw_tick();                   /* PAD-2070: a ball left in the shooter lane in a mode's multiball */
+    bsv_tick();                   /* PAD-2743: the ball save's light, limit and launch */
     ch_tick();                    /* PAD-2070: no balls left shown while a challenge ball plays */
     hb_tick();                    /* PAD-1971: a held ball: the ball search waits, and the hold's own limits */
     sel_tick(ig);                 /* PAD-2493: the mode list's buttons, pick and time */
@@ -6289,6 +6293,7 @@ static void on_event(int e)
         if (!multiball_seen) { lg("  (no multiball ran: not a multiball end)"); pthread_mutex_unlock(&mu); return; }
         multiball_seen = 0;
     }
+    if (!strcmp(EVENTS[e].word, "ball_saved")) bsv_saved();       /* PAD-2743 */
     unsigned char ended[MAX_MODES] = { 0 };
     for (int k = 0; k < npm; k++) {               /* PAD-2493: ends_on = event; the same one does not start it again */
         static char why[NEVENTS][48];
@@ -6383,7 +6388,7 @@ static void install_rules(void)
     player_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
     done_balls = (int (*)(int))sym("_Z25score_get_balls_completedi");
     unsigned want = 0; int score = 0;
-    for (int k = 0; k < npm; k++) { want |= pms[k].start_on | pms[k].ends_ev; if (pms[k].start_score > 0) score = 1; }
+    for (int k = 0; k < npm; k++) { want |= pms[k].start_on | pms[k].ends_ev; if (pms[k].cm && pms[k].cm->api >= 20) { want |= 1u << 4; rules_on = 1; } if (pms[k].start_score > 0) score = 1; }
     want_events = want;
     hook_add("HookGameStart_", (void *)hk_game_start, "pad game start");
     hook_add("HookBallStart_", (void *)hk_ball_start, "pad ball start");
@@ -10109,6 +10114,7 @@ static void gs_frame(void)
 }
 
 #include "jjp_vmode.c"                    /* PAD-1674: video modes */
+#include "jjp_ballsave.c"                 /* PAD-2743: a mode's own ball save, light and all */
 #include "jjp_trace.c"                    /* PAD-1805: the input trace, for a replay */
 #include "jjp_rules.c"                    /* PAD-2493: ends_on, light_shots, starts_on = select */
 

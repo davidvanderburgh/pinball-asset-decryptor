@@ -525,6 +525,7 @@ def blocks_names(port, folder):
             "own_sounds": names_for(port, "sound_file", folder),
             "own_clips": videos_to_pick(port, folder) + names_for(port, "picture_file", folder),
             "strips": lamp_strips(lamps), "has": has, "places": places}
+    names["ball_save_opts"] = list(mk().spk().SAVE_OPTS.get(mk().spk()._engine(port), ()))            # PAD-2743
     # PAD-2369: a drawn light show's pieces where the lamps have places, the game's own shows by name
     if "show" in has["ops"]:
         import importlib

@@ -22,6 +22,11 @@
 #                                  [a-z0-9_] only: a code mode reads only its own trigger)
 #   tryit.sh push <file> <K>       an edited mode file in as slot K while the game runs; the
 #                                  runtime re-reads its files twice a second (hot reload)
+#   tryit.sh live <so> <slug> <n>  PAD-2704: one blocks mode compiled again (build_mode.sh -s) into the running game,
+#                                  serial <n>. Waits up to 8 s for the runtime's answer and prints it: "@@live ok",
+#                                  "@@live wait" (it goes in when the mode's run is over) or "@@live no <why>".
+#                                  "@@busy" and exit 4 while the boot is being saved or loaded
+#   tryit.sh livesaid <slug> <n>   what became of that one since, the same way, without waiting
 #   tryit.sh startmode <route> <n> PAD-1988, the Emulate tab's Start a mode: the game's OWN mode n started now by its
 #                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go, block or gmode - the port row
 #                                  that names it). Only a run with startmode.on (soundlog.sh) answers; it waits for a
@@ -152,7 +157,8 @@ case "$cmd" in
         rm -f "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/mode.start "$DUMP"/mode[1-7].start \
               "$DUMP"/mode.stop "$DUMP"/mode.clip "$DUMP"/mode.log "$DUMP"/cardmodes.from \
               "$DUMP"/blk_* "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/icnotice.cfg "$DUMP"/playtimes.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/captions.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/quiet.cfg "$DUMP"/race.cfg "$DUMP"/duel.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on \
-              "$DUMP"/census.mark "$DUMP"/soundlog.only
+              "$DUMP"/census.mark "$DUMP"/soundlog.only "$DUMP"/live_*.swap "$DUMP"/live_*.done "$DUMP"/live_*.tmp \
+              "$LIB"/pad_live_*.so
         put "$S/pad_mode.so" "$LIB/pad_mode.so" || die "could not copy the mode object into $LIB"
         put "$S/game.port" "$DUMP/game.port" || die "could not copy the port into $DUMP"
         # the Modes tab's Check this game: the object logs what the game sends (mode_file.c)
@@ -378,6 +384,41 @@ case "$cmd" in
         touch "$DUMP/$n.start" || die "could not write $DUMP/$n.start"
         echo "[tryit] $n.start"
         ;;
+    live)
+        so=${2:-}; n=${3:-}; serial=${4:-}
+        code_mode_name "$n"
+        case "$serial" in ""|*[!0-9]*) die "a change's number is a number, not '$serial'" ;; esac
+        [ -f "$so" ] || die "no changed mode at $so"
+        # as startmode: a boot saved now would keep the object open and ask for a file that is gone later
+        if warming; then
+            echo "@@busy"
+            exit 4
+        fi
+        put "$so" "$LIB/pad_live_${n}_$serial.so" && chmod 755 "$LIB/pad_live_${n}_$serial.so" \
+            || die "could not copy the changed mode into $LIB"
+        rm -f "$DUMP/live_$n.done"
+        echo "$serial /lib/pad_live_${n}_$serial.so" > "$DUMP/live_$n.tmp" && chmod 666 "$DUMP/live_$n.tmp" \
+            && mv -f "$DUMP/live_$n.tmp" "$DUMP/live_$n.swap" || die "could not write $DUMP/live_$n.swap"
+        if [ "$(id -u)" = 0 ]; then
+            pad_give_back "$LIB/pad_live_${n}_$serial.so" "$DUMP/live_$n.swap"
+        fi
+        for _ in $(seq 80); do
+            got=; said=
+            { read -r got said < "$DUMP/live_$n.done"; } 2>/dev/null
+            if [ "$got" = "$serial" ]; then
+                echo "@@live $said"
+                exit 0
+            fi
+            sleep 0.1
+        done
+        echo "@@live quiet"
+        ;;
+    livesaid)
+        n=${2:-}; serial=${3:-}; got=; said=
+        code_mode_name "$n"
+        { read -r got said < "$DUMP/live_$n.done"; } 2>/dev/null
+        if [ -n "$got" ] && [ "$got" = "$serial" ]; then echo "@@live $said"; else echo "@@live quiet"; fi
+        ;;
     startmode)
         r=${2:-}; n=${3:-}; k=${4:-}
         case "$r" in rule|wizard|go|block|gmode|sound|clip) ;;
@@ -501,6 +542,6 @@ case "$cmd" in
         exit 2
         ;;
     *)
-        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | watch | modelog [BYTES]"
+        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | live <so> <slug> <n> | livesaid <slug> <n> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | watch | modelog [BYTES]"
         ;;
 esac

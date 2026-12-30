@@ -94,7 +94,7 @@ const T = {
   clip2Title: "The second title card's words. Empty uses the mode's name.",
   callouts: "One of the game's own callouts, by number, when that many seconds are left. Pick names the ones measured to play on this game; the countdown under Sound adds its own.",
   restore: "How long the mode's own screen (Screen, above) shows its total after the mode ends. With no screen of its own this does nothing.",
-  tryit: "Try it builds this project's modes as Write puts them on a card (their screens, clips and own sounds, from the card itself) and starts the card in the Emulate tab with them. Then start a game: a mode starts on its shots, or at once with Start mode now. Edits you make while the game runs reach it within a second.",
+  tryit: "Try it builds this project's modes as Write puts them on a card (their screens, clips and own sounds, from the card itself) and starts the card in the Emulate tab with them. Then start a game: a mode starts on its shots, or at once with Start mode now. Edits you make while the game runs reach it within a second, and a Blocks mode's new rules within a few seconds. A new clip or screen needs Try it again.",
   ownSoundCost: " Change a mode's sound file while the game runs and the game plays the new one a few seconds later. A longer sound needs Try it again.",
   startNow: "Start the mode open on the left in the running game, without its starting shots. A game must be in play.",
   endNow: "End whichever of this project's modes is running.",
@@ -1204,7 +1204,8 @@ function BlocksViews({ s, c, full, onFull }) {
         ${BLOCKS_PAGES.map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""}
           title=${t} onClick=${() => setPage(k)}>${l}</button>`)}
       </div>
-      <${ProgramBar} pg=${pg} c=${c} name=${c.name} full=${full} onFull=${onFull} />
+      <${ProgramBar} pg=${pg} c=${c} name=${c.name} full=${full} onFull=${onFull}
+        saved=${(s.tryit || {}).takes ? "Saved · the running game gets it" : undefined} />
     </div>
     <div class="bd modes-editor-bd bk-pane-bd" ref=${pane}>
       ${View ? html`<${View} s=${s} c=${c} pg=${pg} />` : html`<${BlocksCode} c=${c} View=${CodeView} />`}

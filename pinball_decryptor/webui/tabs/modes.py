@@ -49,6 +49,7 @@ from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
+from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
 from ..modes_bot import BotMixin   # PAD-2554
 from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
 from .. import modes_s3_layout as S3L
@@ -271,7 +272,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -466,6 +467,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._init_tryit()
         self._init_bot()
         self._init_blockwatch()
+        self._init_liveblocks()
         self._init_check()
         self._init_reading()
         self._init_sheet()
@@ -5959,6 +5961,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}
+        self._live_blocks_saved(project, slug)          # PAD-2704: into the running game with it
         return {"problems": b.get("problems", []), "notes": b.get("notes", [])}
 
     @rpc

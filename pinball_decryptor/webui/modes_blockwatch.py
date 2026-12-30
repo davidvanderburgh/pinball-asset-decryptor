@@ -19,6 +19,7 @@ import time
 from ..core import block_watch as BW
 from ..plugins.stern import block_modes as BM
 from ..plugins.stern import mode_tryit as MT
+from .modes_liveblocks import keep_base
 from .tabs.base import rpc
 
 SHOW_MS = 80
@@ -139,10 +140,15 @@ class BlockWatchMixin:
         if not modes:
             return None
         made = os.path.join(stage, "watched_" + MT.OBJECT_NAME)
-        ok, out = self._run(self.compile_cmd(made, sources, **({"arch": arch} if arch != "arm" else {})), cancel=self._tryit_cancelled)
+        # parity: only the Spike 2 rig hands a change to the game that is up (tryit.sh live); Spike 3's has no such step
+        live = arch == "arm"
+        ok, out = self._run(self.compile_cmd(made, sources, **({"live": True} if live else {"arch": arch})),
+                            cancel=self._tryit_cancelled)
         if ok:
             try:
                 os.replace(made, os.path.join(stage, MT.OBJECT_NAME))
+                if live:
+                    self._live_blocks_built(keep_base(stage, self._tryit_base), modes)
                 return modes
             except OSError as e:
                 out = str(e)

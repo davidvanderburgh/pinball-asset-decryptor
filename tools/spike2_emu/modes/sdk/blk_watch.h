@@ -139,4 +139,24 @@ static void blk_tick_end(void)
     blk_write(fd);
     close(fd);
 }
+
+#ifdef PM_LIVE
+/* PAD-2704: this mode can be given to the running game again. In the build the game started with it is listed for the
+ * runtime (lswap_tick); compiled by itself (PM_LIVE_SWAP) it is what the runtime takes from the new object. */
+static int blk_busy(void);              /* the mode's own: 2 = it runs, 1 = it is finishing */
+#undef PM_REGISTER
+#ifdef PM_LIVE_SWAP
+#define PM_REGISTER(m)                                                                 \
+    extern const struct pm_live_id pad_live_offer;                                    \
+    __attribute__((used, visibility("default")))                                      \
+    const struct pm_live_id pad_live_offer = { &(m), BLK_SLUG, blk_busy }
+#else
+#define PM_REGISTER(m)                                                                 \
+    static const struct pm_mode *const pm__register_##m                               \
+        __attribute__((used, section("pm_modes"))) = &(m);                            \
+    static const struct pm_live_id pm__live_##m = { &(m), BLK_SLUG, blk_busy };       \
+    static const struct pm_live_id *const pm__live_at_##m                             \
+        __attribute__((used, section("pm_live_ids"))) = &pm__live_##m
+#endif
+#endif
 #endif

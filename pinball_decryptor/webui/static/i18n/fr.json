@@ -18163,5 +18163,16 @@
 "How bright the pattern is, from {} to {} %. {} is dark. This game's lights have one color each.": "L'intensité du motif, de {} à {} %. {} : éteint. Les lumières de ce jeu ont chacune une seule couleur.",
 "How bright the rest of the inserts are, from {} to {} %. {} is dark.": "L'intensité des autres inserts, de {} à {} %. {} : éteint.",
 "This light has one color of its own. Turn it on or off here.": "Cette lumière a une seule couleur. Allumez-la ou éteignez-la ici.",
-"The rest": "Le reste"
+"The rest": "Le reste",
+"Makes the slingshots kick softer or harder while this mode runs. {} is the machine's normal strength, {} the softest and {} the hardest. They never go past the machine's own top setting, so on a machine already set that high more than {} changes nothing. They go back to normal when the mode or the ball ends.": "Fait frapper les slingshots moins fort ou plus fort tant que ce mode tourne. {} est la force normale de la machine, {} la plus douce et {} la plus forte. Ils ne dépassent jamais le réglage maximal de la machine : si elle y est déjà, plus de {} ne change rien. Ils reviennent à la normale à la fin du mode ou de la bille.",
+"Makes the slingshots kick softer or harder while this mode runs. {} is the machine's normal strength.": "Fait frapper les slingshots moins fort ou plus fort tant que ce mode tourne. {} est la force normale de la machine.",
+"Puts the slingshots back to the machine's normal strength. This also happens by itself when the mode or the ball ends.": "Remet les slingshots à la force normale de la machine. Cela se fait aussi tout seul à la fin du mode ou de la bille.",
+"Set slingshot power": "Régler la force des slingshots",
+"Slingshots back to normal": "Slingshots à la normale",
+"all slingshots": "tous les slingshots",
+"Not on this game yet: the app has not found how {} fires its slingshots.": "Pas encore sur ce jeu : l'application n'a pas trouvé comment {} déclenche ses slingshots.",
+"The slingshots change only while the mode runs: Set the slingshots in When the mode ends, When the ball drains or a script for while it is not running does nothing.": "Les slingshots ne changent que tant que le mode tourne : le bloc ne fait rien dans « Quand le mode se termine », « Quand la bille est perdue » ou un script prévu quand il ne tourne pas.",
+"{} sets the slingshots, which a mode cannot do on this card's game.": "{} règle les slingshots, ce qu'un mode ne peut pas faire sur le jeu de cette carte.",
+"{} sets a slingshot with none chosen.": "{} règle un slingshot sans qu'aucun soit choisi.",
+"{} sets the slingshots from {} to {} percent.": "{} règle les slingshots : de {} à {} pour cent."
 }

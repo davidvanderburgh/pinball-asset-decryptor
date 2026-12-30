@@ -3074,6 +3074,10 @@ def program_lines(tgt, body, placed, missing, scenes=()):
     found += pops
     if no:
         why.append("# the pop bumpers: %s" % no)
+    slings, no = portpops.sling_lines(raw)               # PAD-2741
+    found += slings
+    if no:
+        why.append("# the slingshots: %s" % no)
     prog = s3menu.Program(raw)
     got = s3menu.find(prog)
     if got:

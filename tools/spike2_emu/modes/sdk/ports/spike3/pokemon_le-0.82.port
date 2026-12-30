@@ -673,6 +673,14 @@ site  start_menu_count         0x0064fb50 0xd2800121 0x52800020
 site  start_menu_count_press   0x006501c0 0xd2800120 0xf9005a60
 value start_menu_secs_at       440
 
-# ---- PAD-2687: the pop bumpers, as pokemon_le-0.88 has them; Write reads the two calls off the card's own program ----
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x0070f9e0 0x72001c00 0x54000280
+site pop_set              0x0070fa40 0x72001c00 0x12001c21
 value pop_rows 2
 text pop_bumpers 0x2=Top pop bumper, 0x4=Bottom pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x0070ff70 0x72001c00 0x54000280
+site sling_set            0x0070ffd0 0x72001c00 0x12001c21
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

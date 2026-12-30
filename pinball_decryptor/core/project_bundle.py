@@ -117,7 +117,8 @@ def assemble(project, out_dir, replaced=(), log=None, keep=None):
     log("Project for the card: %d file(s) of the project and %d picked file(s), %s."
         % (len(files), len(outside.entries), _size_words(pieces.total)), "info")
     if keep is not None and keep.had:
-        log("%d of them changed since the last build and were packed again." % again if again else
+        log(("1 of them changed since the last build and was packed again." if again == 1 else
+             "%d of them changed since the last build and were packed again." % again) if again else
             "None of them changed since the last build, so none was packed again.", "info")
     return manifest
 

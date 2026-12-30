@@ -35,12 +35,18 @@ srcsum() {
 if [ "${1:-}" = --sum ]; then srcsum; exit 0; fi
 OUT=${1:-${PAD_S3_BUILD:-${PAD_S3_HOME:-/var/lib/pad-s3}/build}}
 mkdir -p "$OUT"
-CC=$(bash "$S/xgcc.sh")
-STORE=${PAD_SPIKE3_STORE:-$(python3 "$S/s3store.py" where)}
-ROOTFS=$(ls -d "$STORE"/cards/*/rootfs 2>/dev/null | head -1)
-[ -n "$ROOTFS" ] || { echo "s3build: no card in the Spike 3 store to link against (s3store.py build)" >&2; exit 1; }
-LIBC=$ROOTFS/lib
-
+# SHIPPED BUILT (PAD-2706): the app carries every file below, made from these sources by
+# build_prebuilt.sh, and each group whose sources still match is only put in place: no cross
+# compiler to fetch, no FFmpeg headers. A group that does not match is compiled, as it always was.
+. "$S2/prebuilt.sh"
+PRE=$S/prebuilt
+shipped() {         # <group> <file>...
+    local g=$1 f
+    shift
+    pad_prebuilt_ok "$PRE" "$g" || return 1
+    for f in "$@"; do pad_prebuilt_put "$PRE" "$f" "$OUT/$f" || return 1; done
+    echo "s3build: $g: the files that ship with the app"
+}
 # the video ring's slot: Spike 3 clips run to 1940x1100 (padvid.h; s3vidhost.py matches)
 # and 16 slots a stream, not 4: the game keeps several decoded frames queued
 # ahead of display (a V4L2 decoder has a deep pool), and with 4 it held every
@@ -48,6 +54,13 @@ LIBC=$ROOTFS/lib
 VIDMAX="-DPADVID_MAX_W=2048 -DPADVID_MAX_H=1152 -DPADVID_SLOTS=16"
 # GL programs: Godot 4 builds well past the Spike 2 bridge's 128 (glbridge.c/padglhost.c must agree)
 GLMAX="-DMAXPROG=1024"
+build_guest() {
+CC=$(bash "$S/xgcc.sh")
+STORE=${PAD_SPIKE3_STORE:-$(python3 "$S/s3store.py" where)}
+ROOTFS=$(ls -d "$STORE"/cards/*/rootfs 2>/dev/null | head -1)
+[ -n "$ROOTFS" ] || { echo "s3build: no card in the Spike 3 store to link against (s3store.py build)" >&2; exit 1; }
+LIBC=$ROOTFS/lib
+
 # -static-libgcc (PAD-1340): gcc links a -shared object against libgcc_s.so.1 by
 # default, and the pinned kit (xgcc.pins, PAD-1295) deliberately carries none, so
 # s3kms/s3alsa/s3dev/s3vid failed to link ("cannot find libgcc_s.so.1") and no
@@ -86,13 +99,21 @@ if [ ! -e "$FFINC/libavutil/avconfig.h" ] || [ ! -e "$FFINC/libavformat/avformat
 ' > "$FFINC/libavutil/avconfig.h"
 fi
 "$CC" $CF $VIDMAX -I"$FFINC" -I"$S2" -Wl,-soname,s3vid.so -o "$OUT/s3vid.so" "$S/s3vid.c" -ldl -lpthread
+}
+# (an if, not `||`: that would switch set -e off inside build_guest, and a failed compile would go on)
+if ! shipped guest libGLESv2.so.2 libEGL.so.1 s3kms.so s3alsa.so s3dev.so s3speed.so s3vid.so pad_nosync.so; then
+    build_guest
+fi
+
 # s3spid: only the old CUSE path (PAD_S3_DEV=0) uses it, so no fuse3 = no s3spid
-if pkg-config --exists fuse3 2>/dev/null; then
+if ! shipped spid s3spid && pkg-config --exists fuse3 2>/dev/null; then
     gcc -std=gnu17 -O2 -Wall -o "$OUT/s3spid" "$S/s3spid.c" $(pkg-config --cflags --libs fuse3)
 fi
 
-gcc -std=gnu17 -O2 -pthread -Wall -Werror=implicit-function-declaration $VIDMAX $GLMAX -I"$S2" \
-    -o "$OUT/padglhost" "$S2/padglhost.c" -l:libEGL.so.1 -l:libX11.so.6
+if ! shipped glhost padglhost; then
+    gcc -std=gnu17 -O2 -pthread -Wall -Werror=implicit-function-declaration $VIDMAX $GLMAX -I"$S2" \
+        -o "$OUT/padglhost" "$S2/padglhost.c" -l:libEGL.so.1 -l:libX11.so.6
+fi
 
 srcsum > "$OUT/.srcsum"
 for f in libGLESv2.so.2 libEGL.so.1 s3kms.so s3alsa.so s3dev.so s3vid.so s3speed.so pad_nosync.so s3spid padglhost; do

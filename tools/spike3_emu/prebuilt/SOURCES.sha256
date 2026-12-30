@@ -1,0 +1,39 @@
+# The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
+group guest guest 92005c906e8d0223be6be827ef31231f704bae7b09609973392a1351b9b3d1b2
+src guest s3build.sh
+src guest s3gl.c
+src guest s3egl.c
+src guest s3kms.c
+src guest s3alsa.c
+src guest s3dev.c
+src guest s3vid.c
+src guest s3vid.h
+src guest ../replay/padspeed.c
+src guest ../spike2_emu/glbridge.c
+src guest ../spike2_emu/padgl.h
+src guest ../spike2_emu/padvid.h
+src guest ../spike2_emu/pad_nosync.c
+bin guest c9c941ac4e2420f1609cc5b666578a50c0f4a6237c639805b18c481686bcc2fc libGLESv2.so.2
+bin guest b1419e44d2f41d04d98ed01520dac1cad50b597a9ac536054753217a2103ce2e libEGL.so.1
+bin guest f35f08be02214b47c79c2a6bbefe82afe4aa511ff93bfde5fc277c495831f0b5 s3kms.so
+bin guest 0da2d11d0c216835d23f0e8697788956abc0c9171a355de89f684a37ca5dc721 s3alsa.so
+bin guest 243faf354610fd7af7b43c33cfa1ab245ec4159a9f630e9666f5584e1fbfc69a s3dev.so
+bin guest b38c9ca702445e3c5bd058a18330ae5c48cc9b9454e8c439a28e9226d362a235 s3speed.so
+bin guest 4df9512e960d98241bc676f0700a9573e40a4728b400f4bec9c07db304c9338b s3vid.so
+bin guest 8b64e3bcf3e0978a3103af838f1fad1b12113af5b8cc3f8efd0aec72b751a7a4 pad_nosync.so
+group glhost x86_64 549e0037b4daef063e744042fd13bdccf5957e4f9c4c1b299a1a1b90aa2d831a
+src glhost s3build.sh
+src glhost ../spike2_emu/padglhost.c
+src glhost ../spike2_emu/padgl.h
+src glhost ../spike2_emu/padvid.h
+src glhost ../spike2_emu/padvidhd.h
+src glhost ../spike2_emu/padsw.h
+src glhost ../spike2_emu/i420.h
+src glhost ../spike2_emu/padicon.h
+bin glhost ebe3542cb2f3cfa089969f9d8e986e5c7abed8225ca982792827a26f34024f17 padglhost
+group spid x86_64 cb5fb0fe87fd25d2d94d7d56c719df4939620f7f6ab04028b5fdff94c0717787
+src spid s3build.sh
+src spid s3spid.c
+bin spid 9058f364f45c303fd839448bdcd7c4f66902068f7d002f77eb4a8e8e83efd831 s3spid
+compiler guest aarch64-linux-gnu-gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

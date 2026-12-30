@@ -246,7 +246,7 @@ def test_stopped_before_the_first_setup_warns_of_the_download(rig, tmp_path):
         s = w.state(NS)
         assert not s["up"] and s["state_label"] == "Stopped"
         # said once, in the Set up emulator… notice, not also in the headline
-        assert "1 GB" in s["setup_msg"] and s["setup_btn"]
+        assert "600 MB" in s["setup_msg"] and s["setup_btn"]
         assert s["state_hint"] == "" and s["go_label"] == "Start"
         _svc(w)._apply({"wsl": "1", "running": "0", "ready": "1"})
         assert w.state(NS)["state_hint"] == ""
@@ -509,7 +509,7 @@ def test_setup_notice_rules():
     assert btn and "older version" in msg
     assert core.setup_notice(ok, "absent", can_install=False) == ("", False)
     msg, btn = core.setup_notice(fresh, "ready")
-    assert btn and "1 GB" in msg
+    assert btn and "600 MB" in msg
     assert core.setup_notice(ok, "ready") == ("", False)
     assert core.setup_notice(ok, "unknown") == ("", False)
     msg, btn = core.setup_notice(ok, "foreign")
@@ -536,7 +536,7 @@ def test_setup_installs_the_runtime_then_the_python(rig, monkeypatch, tmp_path):
         s = w.state(NS)
         assert s["setup_btn"] and "not on this PC yet" in s["setup_msg"]
         assert w.call(NS + ".setup")
-        assert "PAD-Runtime" in asked[0] and "1 GB" in asked[0]
+        assert "PAD-Runtime" in asked[0] and "600 MB" in asked[0]
         end = time.time() + 5
         while len(order) < 2 and time.time() < end:
             time.sleep(0.02)

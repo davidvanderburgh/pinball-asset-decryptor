@@ -13,7 +13,7 @@ def _unpacking(pct):
 class ApBoot(LineBoot):
     MIDDLE = (Step("game", "Game", "Starting the game…", 60),
               Step("check", "Check", "Checking that the game stays up…", 85))
-    RULES = ((r"note: first start", SETUP, "Setting up the emulator (once, a few minutes)…"),
+    RULES = ((r"note: first start", SETUP, "Setting up the emulator (once, a minute or two)…"),
              (r"decrypting ", UNPACK, "Decrypting the game…"),
              (r"progress (?P<pct>\d+)", UNPACK, _unpacking),
              (r"== Game ==", "game", ""),

@@ -2418,11 +2418,14 @@ def test_the_tab_and_the_run_agree_on_what_a_usable_compiler_is():
     check = _rig_text("setupcheck.sh")
     ensure = _rig_text("ensurebuild.sh")
     assert "_pad_cc_works" in ensure, "the run's own test has to be a function"
-    assert "@_pad_cc_works" in check, "setupcheck must call it, not re-ask"
+    assert "@_pad_nativecc_ok" in check, "setupcheck must call it, not re-ask"
+    # PAD-2706: only asked when a program that ships with the app cannot be used as it is
+    ok = ensure.split("_pad_can_get() {", 1)[1].split("\n}", 1)[0]
+    assert "_pad_cc_works" in ok and "_pad_nativecc_ok() { _pad_can_get " in ensure
     bridge = ensure.split("pad_ensure_bridge() {", 1)[1].split("\n}", 1)[0]
     assert "command -v gcc" not in bridge, (
         "the renderer's guard is back to a PATH lookup")
-    assert bridge.count("_pad_cc_works") == 3, (          # and Rewind's helper, PAD-2547
+    assert bridge.count("_pad_can_get glhost native") + bridge.count("_pad_can_get rewind native") == 3, (          # and Rewind's helper, PAD-2547
         "both the missing and the stale branch decide it the same way")
     assert "_pad_binfmt_arm" in check
     assert "_pad_binfmt_advice" in check

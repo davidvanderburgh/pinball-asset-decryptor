@@ -39,7 +39,7 @@ case "${1:-}" in
             echo "entry=$n kind=build kb=$(du -sk "$b" 2>/dev/null | cut -f1) used=$used src=$src"
         done
         if [ -d "$PB_ENV" ]; then
-            kb=$(du -sk "$PB_ENV" "$PB_ROOT/mamba" "$PB_ROOT/bin" 2>/dev/null | awk '{s += $1} END {print s}')
+            kb=$(du -sk "$PB_ENV" "$PB_ROOT"/mamba* "$PB_ROOT/bin" 2>/dev/null | awk '{s += $1} END {print s}')
             echo "entry=setup kind=setup kb=$kb used=$(stat -c %Y "$PB_ENV/.ready" 2>/dev/null || echo 0) src="
         fi
         mkdir -p "$PB_ROOT"
@@ -54,7 +54,8 @@ case "${1:-}" in
             echo "$used" | grep -qx "$e" && { echo "refused=$e in use"; continue; }
             if [ "$e" = setup ]; then
                 [ -d "$PB_ENV" ] || { echo "refused=$e not a cache entry"; continue; }
-                rm -rf --one-file-system "$PB_ENV" "$PB_ROOT/mamba" "$PB_ROOT/gst-registry.bin"
+                flock -n "$PB_ROOT/setup.lock" true || { echo "refused=$e in use"; continue; }   # being set up now
+                rm -rf --one-file-system "$PB_ENV" "$PB_ROOT"/mamba* "$PB_ROOT/gst-registry.bin"
             else
                 [ -d "$PB_CACHE/$e" ] || { echo "refused=$e not a cache entry"; continue; }
                 rm -rf --one-file-system "$PB_CACHE/$e"

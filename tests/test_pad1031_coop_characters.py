@@ -13,6 +13,7 @@ import pathlib
 import pytest
 
 from pinball_decryptor.plugins.stern import coop_play as CP
+from tests import coop_cast
 from tests import test_pad1028_coop_awards as T28
 from tests import test_spike2_mode_roster as R
 
@@ -476,16 +477,10 @@ def test_the_project_keeps_its_characters_beside_its_awards(tmp_path):
     assert CP.load_characters(project) == {"pick": False, "time": CP.PICK_TIME, "list": []}
 
 
-def test_the_godzilla_customization_file_ships_beside_the_module():
-    path = CP.presets()["godzilla"]
-    got = CP.read_preset(path)
-    assert got["game"] == "Godzilla"
-    names = [c["name"] for c in got["characters"]["list"]]
-    assert len(names) == 11 and len(set(names)) == 11               # the reporter's eleven abilities, one each
-    assert all(len(n) <= CP.MAX_NAME for n in names)
-    raw = json.load(open(path, encoding="utf-8"))
-    assert all(set(c) <= {"name", "sub", "ability", "powers", "header", "picture"} for c in raw["characters"])
-    assert all(c["powers"] and set(c["powers"]) <= {p[0] for p in CP.POWERS} for c in raw["characters"])   # round 6
+def test_an_owners_characters_file_is_read(tmp_path):
+    got = CP.read_preset(coop_cast.write(tmp_path / "mine.json"))
+    assert got["game"] == "Test" and got["characters"] == coop_cast.characters()
+    assert got["characters"]["theme"]["title"] == "PICK ONE" and len(got["characters"]["list"]) == 11
 
 
 def test_a_file_that_is_not_one_says_so(tmp_path):
@@ -515,10 +510,10 @@ def test_godzillas_abilities_and_lines_read_off_its_program():
     assert full["spot"] == ("spot:0x7f000,adj:212+10:30:80,adj:213+10:30:80,adj:214+10:30:80,adj:215+10:30:80,"
                             "adj:216+10:30:100,adj:218+10:30:100")
     assert CP.action_button(elf) == 34
-    lines = CP.character_lines(elf, CP.read_preset(CP.presets()["godzilla"])["characters"])
+    lines = CP.character_lines(elf, coop_cast.characters())
     assert lines[:7] == ["pick on", "pick_time 30", "left 60", "action 34", "lane 62",
                          "intro_start 36",    # PAD-1215: a Start while a pick holds a first ball back is a join
-                         "character %s SHODAIGOJI|LONGER BALL SAVE, LONGER TIMERS" % LONGER_SAVE]
+                         "character %s PLAYER A|LONGER BALL SAVE, LONGER TIMERS" % LONGER_SAVE]
     assert all(len(ln.split(" ")[1]) <= CP.MAX_CFG for ln in lines if ln.startswith("character "))   # the runtime's token
     text = CP.cfg_text(elf, None, {"pick": True, "list": [{"name": "A", "ability": "heat_ray"}]},
                        sites=port["site"], values=port["value"])
@@ -673,29 +668,10 @@ def test_godzilla_offers_all_eleven_abilities_from_its_ports():
         assert got["addball"] == "addball:1" and got["maser"].startswith("lit:maser=0x8000000,yes:maser")
         assert got["longer_save"] == LONGER_SAVE
         assert got["bridge"] == "adj:176=0,double:tanks,double:jets"
-    sets = [tuple(c["powers"]) for c in CP.read_preset(CP.presets()["godzilla"])["characters"]["list"]]
-    assert len(set(sets)) == 11 and all(set(s) <= {p[0] for p in CP.POWERS} for s in sets)   # eleven different
-    assert {"addball", "maser_lit", "easy_bridge"} <= {k for s in sets for k in s}   # round 2: the three he asked for
 
 
-def test_godzillas_set_is_doomwalrus666s_list():
-    """PAD-1075: his spreadsheet - each character's name, its film under it and its ability, in his order."""
-    got = [(c["name"], c["sub"], c["ability"], c["powers"])
-           for c in CP.read_preset(CP.presets()["godzilla"])["characters"]["list"]]
-    B = CP.ABILITY_POWERS
-    assert got == [                        # round 6: each a list of powers; his two asks of 2026-11-08 on SOSHINGEKI and BIOGOJI
-        ("SHODAIGOJI", "Godzilla (1954)", "longer_save", B["longer_save"]),
-        ("KINGOJI", "Godzilla vs King Kong (1962)", "powerups", B["powerups"]),
-        ("SOSHINGEKI", "Destroy All Monsters (1968)", "ally", ["ally_lit", "rodan_x2", "hedorah", "addball_save_x2"]),
-        ("MEGAROGOJI", "Godzilla vs Mechagodzilla (1974)", "bridge", B["bridge"]),
-        ("84GOJI", "Return of Godzilla (1984)", "addball", ["addball"]),
-        ("BIOGOJI", "Godzilla vs Biollante (1989)", "", B["maser"] + ["perk_loop_2x"]),
-        ("BATOGOJI", "Godzilla and Mothra: The Battle for Peace (1992)", "building", B["building"]),
-        ("DESUGOJI", "Godzilla vs. Destoroyah (1995)", "spot", ["spot", "battle_timers_10"]),
-        ("MIREGOJI", "Godzilla 2000: Millennium (1999)", "action_save", ["action_save"]),
-        ("SOKOGEKIGOJI", "Godzilla, Mothra and King Ghidorah: Giant Monsters All-Out Attack (2001)", "heat_ray",
-         ["heat_ray", "train_lit"]),
-        ("FINALGOJI", "Godzilla: Final Wars (2004)", "tier2", ["tier2"])]
+def test_the_old_abilities_words():
+    """PAD-1075's abilities, kept for the projects made with them."""
     words = {a[0]: a[1] for a in CP.ABILITIES}
     assert words["ally"] == "AN ALLY EVERY BALL, LONGER RODAN, HEDORAH STARTS"
     assert words["maser"] == "MASER, MAGNA GRAB, AND DESTRUCTION JACKPOT LIT, DOUBLE POWERLINES AND POP HITS"
@@ -727,7 +703,7 @@ def test_no_character_asks_the_runtime_for_more_than_it_keeps():
         sites, values = set(port["site"]) | set(port["data"]), port["value"]
         parts = {p["key"]: p for p in CP.powers(elf, "Godzilla", sites, values)}
         cfgs = [(a["key"], a["cfg"]) for a in CP.abilities(elf, "Godzilla", sites, values)]
-        for c in CP.read_preset(CP.presets()["godzilla"])["characters"]["list"]:
+        for c in coop_cast.characters()["list"]:
             got = CP.compose(c["powers"], parts)
             assert got["cfg"] and not got["missing"] and not got["over"], (key, c["name"], got)
             cfgs.append((c["name"], got["cfg"]))
@@ -771,8 +747,6 @@ def test_tags_name_what_sets_a_character_apart():
     assert [CP.tag_of(n, names) for n in names] == ["1954", "GMK", "DAM", "KK", "MECHA"]
     assert CP.theme_of({"title": "choose your godzilla", "accent": "#38c8ff", "bogus": 1}) == dict(
         CP.THEME, title="CHOOSE YOUR GODZILLA", accent="#38c8ff")                 # PAD-1079: the rest stock
-    preset = CP.read_preset(CP.presets()["godzilla"])["characters"]
-    assert preset["theme"]["title"] == "CHOOSE YOUR GODZILLA"
     assert set(CP.CARD_LINES) == {a[0] for a in CP.ABILITIES}         # every ability has the player's words
 
 

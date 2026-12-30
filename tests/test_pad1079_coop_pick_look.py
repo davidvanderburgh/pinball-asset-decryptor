@@ -124,16 +124,14 @@ def test_a_background_picture_goes_behind_every_card_darkened(tmp_path):
         CP.save_backdrop(project, str(tmp_path / "no.png"))
 
 
-def test_default_look_is_the_games_set_again(tmp_path, monkeypatch):
+def test_default_look_is_the_apps_own_again(tmp_path, monkeypatch):
     project = _project(tmp_path)
     monkeypatch.setattr(CP, "project_title", lambda project, probe=False: object())
-    monkeypatch.setattr(CP, "preset_for", lambda prof: CP.presets()["godzilla"])
     CP.save_look(project, "name", "#123456")
     _png(tmp_path / "bg.png", (1, 2, 3))
     CP.save_backdrop(project, str(tmp_path / "bg.png"))
     CP.save_look_default(project)
-    th = CP.load_characters(project)["theme"]
-    assert th == CP.read_preset(CP.presets()["godzilla"])["characters"]["theme"]
+    assert not CP.load_characters(project).get("theme")
 
 
 def test_the_settings_file_carries_the_look_and_its_background(tmp_path, monkeypatch):
@@ -172,7 +170,6 @@ def test_the_dialog_sets_the_look(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "project", lambda: project, raising=False)
     monkeypatch.setattr(svc, "_say", lambda w, *a, **k: said.append(w), raising=False)
     monkeypatch.setattr(CP, "project_powers", lambda project: ("", []))
-    monkeypatch.setattr(CP, "project_abilities", lambda project: ("", []))
     monkeypatch.setattr(CP, "project_title", lambda project, probe=False: None)
     monkeypatch.setattr(svc, "_coop_preview", lambda project, chars: None, raising=False)
     assert svc.coop_chars_look("name", "#ffd400")

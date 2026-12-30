@@ -191,6 +191,8 @@ def r23(api, page, project, out, prefix):
                         ("fonts", "Fonts and readability" if prefix == "after" else "Fonts")):
         shoot(name, title)
     if prefix == "after":
+        mine = st()["fighters"]
+        put("fighters", [mine[0], mine[1][:5]])             # fewer than the seven rounds: the page warns
         page.locator(".po-opt:has(.hd .h2:has-text('Fight settings')) select").first.select_option("tour")
         time.sleep(2)
         shoot("tournament", "The fight")

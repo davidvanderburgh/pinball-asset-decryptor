@@ -2033,3 +2033,17 @@ def test_r23_engine_source():
     assert "picks[2][NROUND]" in src
     rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
     assert "flippers: the board dropped flipper" in rt
+
+
+def test_r23_the_rounds_rows_fit_every_menu():
+    """Round 23: a game whose menu has no room for "Number of Rounds: Tournament" gets the longest name that fits, never one
+    cut short, and a card an earlier version wrote is still known by its old name."""
+    from pinball_decryptor.plugins.stern import menu_settings as ms, split_battle as sb
+    assert ms.shown_caption("battle_trounds") == ms.shown_caption("battle_trounds", 28) == "Number of Rounds: Tournament"
+    assert ms.shown_caption("battle_trounds", 27) == ms.shown_caption("battle_trounds", 23) == "# of Rounds: Tournament"
+    assert ms.shown_caption("battle_trounds", 20) == "Rounds: Tournament"
+    assert ms.shown_caption("battle_rounds", 24) == "Number of Rounds: Normal"
+    assert ms.shown_caption("battle_rounds", 23) == "# of Rounds: Normal"
+    assert "BATTLE ROUNDS" in ms.our_labels()
+    # MORE SETTINGS holds every row of the battle's at once
+    assert len(sb.ROW_KEYS) + 1 <= ms.MAX_SHARED == ms.CEILINGS[ms.MORE_SELECT] <= ms.MSET_MAX

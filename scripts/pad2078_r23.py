@@ -5,13 +5,15 @@ tour=1        the tournament (0: the normal battle)          n=5     rounds to s
 min=2         the minimum number of rounds                   play=4  the operator's row (0: not touched)
 secs=30       seconds a round; long=1 makes round 1 last 150 s and drains balls after the save would have run out
 mind=1        fighters with Mind Control, fired in each round's last seconds; the node bus is traced for the flipper rules
+menu=1        after the game: pictures of the operator menu page the two rounds rows are on (menu1.png, menu2.png)
 fill=1        his example: ramp 2, spinner 0.2, everything else 1, power bar 10: when does the ability fire
 var=1         health by round 10,13,10,11,15,5               film=1  slow motion of the VS screen and the victory
 """
+import os
 import re
 import time
 
-R = dict(tour=1, n=3, min=0, play=0, secs=30, long=0, mind=0, fill=0, var=0, film=0, wins="12112")
+R = dict(tour=1, n=3, min=0, play=0, secs=30, long=0, mind=0, fill=0, var=0, film=0, wins="12112", menu=0)
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
 SWITCH = {"Maser target": r"MASER", "Powerline left": r"POWER ?LINE.*(LEFT|LT|\bL\b)|LEFT POWER ?LINE",
@@ -173,6 +175,15 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
         rig("press", L, 80)
         time.sleep(0.4)
     shot("after")
+    if R["menu"]:                                            # the real operator menu: the battle's rounds page
+        import proof_pad1668_rig as P
+        time.sleep(20)
+        for row in (2, 1):
+            steps = ["25", "w2", "25", "w2"] + ["26"] * 4 + ["25", "w1.5"] + ["26"] * 2 + ["25", "w1.5"]
+            steps += ["26"] * 7 + ["25", "w2", "26", "25", "w2"] + ["26"] * row + ["w1"]
+            say("  menu row %d: %s" % (row, 
+                rig("menu", P.win_to_wsl(os.path.join(rig.out, "menu%d.png" % row)), " ".join(steps), timeout=240,
+                    tries=1).strip()[-200:]))
     n = R["play"] or R["n"]
     checks.append(("all %d rounds played" % n, played == n))
     checks.append(("the game is over", bool(result["over"])))

@@ -39,6 +39,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    both)    python3 swpoke.py "$2" "$4" & python3 swpoke.py "$3" "$4"; wait ;;\n'
     '    gi)      python3 ' + P.win_to_wsl(HERE) + '/pad2078_leds.py "$ROOT/dump/padled" 8 GI ;;\n'
     '    speed)   python3 padspeed.py "$2" ;;\n'
+    '    menu)    ROOT="$ROOT" JOB_WPID=0 python3 menuwalk.py "$2" $3 2>&1 ;;\n'
     '    film)    bash ' + P.win_to_wsl(HERE) + '/pad2078_film.sh "$ROOT" "$2" "$3" ;;\n'
     '    rules)   grep -a "^.nbts.*cmd=41" "$PAD_LOGDIR/gzwatch.log" ;;\n'
     '    swlist)  cat "$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')" ;;\n'

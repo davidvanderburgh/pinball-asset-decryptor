@@ -273,6 +273,21 @@ NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONT
                             BATTLE_SIMPLE, BATTLE_HELPER) + tuple(gain_key(_m) for _m in range(1, 9)))
 
 
+#: names an earlier version gave a setting of ours: a card it wrote still has them
+OLD_LABELS = frozenset(("BATTLE ROUNDS",))
+
+
+def our_labels():
+    """Every name a Write of ours gives, or gave, one of the game's settings."""
+    return {v[1] for v in SETTINGS.values()} | OLD_LABELS
+
+
+#: PAD-2078 round 23: the shorter names a row can get, longest first, in a game whose menu has no room for its own
+#: (Godzilla's sub-pages, Aerosmith, Elvira and Turtles give a row 23 to 27 letters)
+SHORT_ROWS = {BATTLE_ROUNDS: ("# of Rounds: Normal", "Rounds: Normal"),
+              BATTLE_TROUNDS: ("# of Rounds: Tournament", "Rounds: Tournament")}
+
+
 def caption_of(key):
     """The menu's caption of setting *key* ("CO-OP PLAY"), for the Write's words about it."""
     got = SETTINGS.get(key)
@@ -342,10 +357,13 @@ OWN_HELP_POWER_UP = ("Settings added by custom code. Items with (*) take effect 
 
 def shown_caption(key, room=None):
     """Setting *key*'s row caption as the menu shows it: a :data:`POWER_UP` one marked "Image Set (*)" when *room*
-    (characters, None: any) holds the mark, else its plain caption."""
+    (characters, None: any) holds the mark, else its plain caption. One of :data:`SHORT_ROWS` is its shorter name when the plain one
+    does not fit."""
     plain = SETTINGS[key][2]
     if key in POWER_UP and (room is None or len(plain) + len(POWER_UP_MARK) <= room):
         return plain + POWER_UP_MARK
+    if room is not None and len(plain) > room:
+        plain = next((n for n in SHORT_ROWS.get(key, ()) if len(n) <= room), plain)
     return plain if room is None else plain[:room]
 #: the firmware's own word for an adjustment nothing reads any more
 DEPRECATED = "DEPRECATED"
@@ -355,6 +373,9 @@ MAX_VALUES = 8
 VALUES_CEILING = 9
 #: PAD-1909: the settings that offer more (a music mode's loudness: -12..+12)
 CEILINGS = {k: GAIN_VALUES for k in MUSIC_GAINS}
+#: PAD-2078 round 23: how many settings MORE SETTINGS picks from. It was 8, and the battle has nine rows of its own
+MAX_SHARED = 16
+CEILINGS[MORE_SELECT] = MAX_SHARED
 #: PAD-2068: PRACTICE BALL SAVE, 0 to 120 seconds in steps of 5 (mode_select.SAVE_CEILING)
 CEILINGS[PRACTICE_SAVE] = 120 // 5 + 1
 #: PAD-2069: PRACTICE AUTO QUIT, 0 to 120 seconds in steps of 5 (mode_select.IDLE_VALUES)
@@ -436,7 +457,7 @@ def stale_rows(table, cat, settings=()):
     of those captions: the 60 Spike 2 cards of the library, read), unless one of *settings* is on that row - on that
     page, where the menu has pages (a setting moved to another page leaves its old record behind too).
     ``[(category, id)]``."""
-    ours = {v[1] for v in SETTINGS.values()}
+    ours = our_labels()
     keep_ids = {s.id for s in settings}
     keep = {(s.category, s.id) for s in settings}
     out = []
@@ -1364,7 +1385,7 @@ def spare(table, taken=()):
     """The adjustments a setting of ours may take (PAD-537): every one the game captions as
     DEPRECATED, and every one a previous Write already gave a caption of ours, by name, highest id
     first, less the ids in *taken*."""
-    ours = {v[1] for v in SETTINGS.values()}
+    ours = our_labels()
     out = []
     for name, i in sorted(table.by_name.items(), key=lambda kv: -kv[1]):
         if i in taken:
@@ -1489,7 +1510,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
     wide = getattr(table, "wide", False)
     label = menu_label(table, i)
     # a previous Write's caption of ours (PAD-537: a spare one may have held another of ours)
-    ours = label in {v[1] for v in SETTINGS.values()}
+    ours = label in our_labels()
     if not ours and not label.upper().startswith(DEPRECATED):
         raise MenuSettingError("the game's %s is \"%s\", not a setting it says it no longer uses"
                                % (ad, label))
@@ -1528,7 +1549,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
     row_room = _room(table, row_va, consts)
     if owner_name:                                  # Simon (2026-12-02): the owner's name for it
         row_caption = owner_caption(key, owner_name, row_room)
-    elif row_room >= len(row_caption):
+    elif row_room >= len(row_caption) or key in SHORT_ROWS:
         row_caption = shown_caption(key, row_room)  # "Image Set (*)": a change shows from the next power-up
     if cap_room < len(caption) or row_room < len(row_caption):
         raise MenuSettingError("%s's caption has no room for \"%s\"" % (ad, row_caption))
@@ -1659,7 +1680,7 @@ def own_page(table, starred=False, name=None):
     cat = menu_table(table)
     if not isinstance(cat, CategoryTable):
         raise MenuSettingError("the game's menu has no pages of categories")
-    ours = {v[1] for v in SETTINGS.values()}
+    ours = our_labels()
     for i in _category_rows(table, cat, OWN_CATEGORY):
         if menu_label(table, i) not in ours:
             raise MenuSettingError("the game lists its own %s on that page" % menu_label(table, i))
@@ -1938,7 +1959,7 @@ def _plan_many(table, wanted, share=True):
 
     def best(subs):
         # PAD-1861: sub-pages that had to leave settings off for room against the two shared rows (MORE SETTINGS, up to
-        # MAX_VALUES settings) - whichever leaves fewer off, the sub-pages when it is a tie
+        # MAX_SHARED settings) - whichever leaves fewer off, the sub-pages when it is a tie
         if not any(str(v).startswith(ROOM_REFUSAL) for v in subs[3].values()):
             return subs
         other = rows_or_shared()
@@ -2016,7 +2037,7 @@ def _plan_rows(table, wanted):
             # setting is wanted on this card too; one this Write no longer wants is free (a card the app wrote with
             # MUSIC MODE, EDITION and HANDICAP had no spare left for IMAGE SET once HANDICAP and EDITION were off).
             # Tried after the DEPRECATED ones, so the old caption is kept while there is room.
-            ours = {v[1] for v in SETTINGS.values()}
+            ours = our_labels()
             others = {SETTINGS[r[0]][1] for r in rows if r[0] != key and r[0] in SETTINGS}
             labels = {n: menu_label(table, table.by_name[n]) for n in free}
             free = (mine + [n for n in free if labels[n] not in ours]
@@ -2104,8 +2125,8 @@ def plan_shared(table, rows):
         share.append((key, values, names, opts, kind))
     if len(share) < 2:
         raise MenuSettingError("fewer than two of them can be shown there")
-    if len(share) > MAX_VALUES:
-        raise MenuSettingError("more than %d settings of ours cannot share them" % MAX_VALUES)
+    if len(share) > MAX_SHARED:
+        raise MenuSettingError("more than %d settings of ours cannot share them" % MAX_SHARED)
     first = share[0]
     picks = [SETTINGS[k][2] for k, *_ in share]
     on = {"category": first[3]["category"]} if "category" in first[3] else {}      # the page of our own
@@ -2258,7 +2279,7 @@ def free_pages(table, cat=None):
         if c == OWN_CATEGORY or parents[c] not in (home, OWN_CATEGORY) or c in parents[1:c] + parents[c + 1:]:
             continue
         if any(i for i in _category_rows(table, cat, c) if menu_label(table, i) not in
-               {v[1] for v in SETTINGS.values()}):
+               our_labels()):
             continue
         out.append(c)
     return out

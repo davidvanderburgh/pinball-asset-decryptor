@@ -508,6 +508,28 @@ def with_wifi_qr(port, elf, scratch):
     return out
 
 
+def with_saver(port, elf, scratch):
+    """PAD-2743: a port without the game's own ball save record and call gets them from THIS card's program
+    (portsaver.py), in a copy beside the build. The port as it was when it has them, or the program cannot be read."""
+    from . import portsaver
+    try:
+        with open(port, encoding="utf-8") as f:
+            text = f.read()
+        if not portsaver.lacks(text):
+            return port
+        with open(elf, "rb") as f:
+            lines = portsaver.missing(text, portsaver.lines(f.read())[0])
+    except Exception:                                   # noqa: BLE001 - a program it cannot read: the port as it was
+        return port
+    if not lines:
+        return port
+    os.makedirs(scratch, exist_ok=True)
+    out = os.path.join(scratch, "game.saver.port")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.rstrip("\n") + "\n\n" + portsaver.HEAD + "\n" + "\n".join(lines) + "\n")
+    return out
+
+
 def with_pops(port, elf, scratch):
     """PAD-2682, PAD-2741: a port without the game's two calls for its pop bumpers or its slingshots (a port of an older
     build, or one made before these were read) gets them from THIS card's program (portpops.py), in a copy beside the
@@ -1189,6 +1211,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     except MP.ModeProjectError as e:
         raise ModeWriteError(str(e)) from None
     port = with_framework(find_port(prof, game_elf), game_elf, scratch)
+    port = with_saver(port, game_elf, scratch)       # PAD-2743: an older build's ball save
     port = with_pops(port, game_elf, scratch)        # PAD-2682: an older build's pop bumpers and slingshots
     if wifi_qr:                                      # PAD-1894: an older build's port gets its scan store
         port = with_wifi_qr(port, game_elf, scratch)

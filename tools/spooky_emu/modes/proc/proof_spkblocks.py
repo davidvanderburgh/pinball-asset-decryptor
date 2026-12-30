@@ -90,7 +90,7 @@ def spots(port):
         return None
     got = {"A": pick("leftinlane", "leftinlane*", "inlane*", "leftspinner"),
            "B": pick("rightinlane", "rightinlane*", "inlane*", "rightspinner"),
-           "C": pick("leftorbit", "leftouterorbit", "leftorbit*", "orbit*"),
+           "C": pick("leftorbit", "leftouterorbit", "leftorbit*", "orbit*", "rughit"),
            "D": pick("spinner", "spinner*", "rightorbit*", "target*")}
     got["ramps"] = [x for x in sws if "ramp" in _k(x) and x not in used and ("make" in _k(x) or "exit" in _k(x))][:2] \
         or [x for x in sws if "ramp" in _k(x) and x not in used][:2]

@@ -16,7 +16,9 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
+import sys
 import threading
 import time
 
@@ -50,6 +52,10 @@ BUSY_S = 12
 #: how long after an agent's last call the page goes on telling whether the user is busy
 WATCH_S = 60
 
+#: what the agent is told when its folders changed while it worked (Codex has to start again for them)
+GO_ON = "The folders you can work in without asking are now: %s. Go on with what you were doing."
+GO_ON_NONE = "There are no folders any more that you can work in without asking. Go on with what you were doing."
+
 PROMPT = """\
 You are in the agent panel of Pinball Asset Decryptor (PAD): a chat at the side of the app's own window. The person you
 are talking to sees the app next to this chat and watches your changes appear there.
@@ -74,6 +80,54 @@ def panel_dir(*parts):
     return os.path.join(os.path.dirname(config.SETTINGS_FILE), "agent-panel", *parts)
 
 
+def _within(path, top):
+    path, top = (os.path.normcase(os.path.realpath(p)) for p in (path, top))
+    return path == top or path.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def work_folder(path):
+    """*path* as a folder agents may work in without asking (PAD-2752), its links followed. RpcError says why it can't be one: with
+    these an agent could give itself more leave, or change what the PC itself runs."""
+    path = os.path.expanduser(str(path or "").strip().strip('"'))
+    if not os.path.isabs(path) or not os.path.isdir(path):
+        raise RpcError("PAD can't find that folder. Pick one that is on this PC.")
+    path = os.path.realpath(path)
+    if os.path.dirname(path) == path:
+        raise RpcError("That is a whole drive. Pick a folder on it.")
+    home = os.path.expanduser("~")
+    if _within(home, path):
+        raise RpcError("That folder holds all your own files. Pick a folder inside it.")
+    env = os.environ.get
+    system = [env("SystemRoot"), env("ProgramFiles"), env("ProgramFiles(x86)"), env("ProgramData")] if os.name == "nt" else [
+        "/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/sbin", "/sys", "/usr", "/System", "/Library", "/Applications"]
+    # PAD's settings and program, and the agents' own settings: what an agent may do is decided in them
+    system += [os.path.dirname(config.SETTINGS_FILE), os.path.dirname(os.path.dirname(os.path.abspath(agent_link.__file__))), sys.prefix,
+               env("CODEX_HOME"), env("CLAUDE_CONFIG_DIR"), os.path.join(home, ".codex"), os.path.join(home, ".claude"),
+               os.path.join(home, ".ssh")]
+    if any(p and (_within(path, p) or _within(p, path)) for p in system):
+        raise RpcError("Windows, a program or PAD itself uses that folder. Pick one with your own files." if os.name == "nt" else
+                       "The system, a program or PAD itself uses that folder. Pick one with your own files.")
+    return path
+
+
+_ABS = r"(?:[A-Za-z]:[\\/]|\\\\)" if os.name == "nt" else "/"
+# "file_path: C:\\My mods\\a.wav" on a line of its own, in quotes, or up to a space
+_PATHS = re.compile(r"""^\w+: (%s.*)$|'(%s[^'\n]*)'|"(%s[^"\n]*)"|(%s[^\s"',;)]*)""" % ((_ABS,) * 4), re.M)
+
+
+def folder_named(text):
+    """The folder the first path in *text* that could be a work folder is in, or ""."""
+    for m in list(_PATHS.finditer(str(text or "")))[:20]:
+        path = next(g for g in m.groups() if g)
+        while path and not os.path.isdir(path) and os.path.dirname(path) != path:
+            path = os.path.dirname(path)
+        try:
+            return work_folder(path)
+        except RpcError:
+            continue
+    return ""
+
+
 class AgentPanel(TabService):
     ns = "agentpanel"
     key = ""
@@ -94,6 +148,7 @@ class AgentPanel(TabService):
         self._dirty = set()
         self._stop_timer = None
         self._resuming = False
+        self._stale = ""                    # "go": the program is stopping only to start again with other folders; "drop": it ends
         self._deeds, self._deed_n, self._mark_n = {}, 0, 0      # PAD-2671: what agents changed, by number
         self._loose = []                    # those whose line in the chat is still to come: (when, deed)
         self._busy_at = 0.0
@@ -110,7 +165,8 @@ class AgentPanel(TabService):
                  command=self._pref("agent_panel_command", str) or "", agents=[],
                  names={k: a["label"] for k, a in agent_setup.PANEL_AGENTS.items() if k != "other"}, items=[], queue=[], status="idle",
                  error="", signin=None, since=0, kept="", hint="", watching=False, outside={"n": 0, "open": ""},
-                 mark={"seq": 0, "ns": "", "keys": []})
+                 mark={"seq": 0, "ns": "", "keys": []}, allow_all=bool(self._pref("agent_panel_allow_all", bool)),
+                 folders=[p for p in self._pref("agent_panel_work_folders", list) or [] if isinstance(p, str)], folders_off=False)
         kept = self._pref("agent_panel_folders", dict) or {}
         agent_setup.POINTED = {n: p for n, p in kept.items() if isinstance(n, str) and isinstance(p, str)}
         if on:
@@ -368,6 +424,91 @@ class AgentPanel(TabService):
         return done
 
     @rpc
+    def allow_all(self, on):
+        """Always allow everything: answer yes to whatever any agent in the panel asks leave for, or ask the user again."""
+        self._remember_pref("agent_panel_allow_all", bool(on))
+        self.set(allow_all=bool(on))
+        sx = self.window.service("shellx")
+        if sx is not None:
+            sx.publish_settings_items()
+        if on:
+            for row in [r for r in self._items if r["k"] == "ask" and r.get("state") == "open"]:
+                self._allow(row)
+        return True
+
+    def _allow(self, row):
+        """Yes to the card *row* without the user, once where the agent offers that. Never after a Stop."""
+        if not self.get("allow_all") or self.get("status") != "working":
+            return
+        yes = [o for o in row.get("options") or () if o.get("yes")]
+        if yes:
+            row["auto"] = True
+            self.answer(row["id"], next((o for o in yes if o.get("once")), yes[0])["id"])
+
+    # -- folders the agents may work in without asking (PAD-2752) --------------------
+    @rpc
+    def pick_folder(self, start=""):
+        """Ask for a folder. It only fills the dialog's box: an agent could answer this question, and allows nothing by it."""
+        start = str(start or "")
+        return compat.filedialog.askdirectory(title="Choose a folder agents can work in", initialdir=start if os.path.isdir(start) else None) or ""
+
+    @rpc
+    def folder_of(self, ask):
+        """The folder the question *ask* is about, or ""."""
+        i = next((i for i, r in enumerate(self._items) if r["id"] == ask), None)
+        if i is None:
+            return ""
+        row, step = self._items[i], self._items[i - 1] if i else {}     # a change of files names them in the step above it
+        return folder_named("%s\n%s" % (row.get("detail") or "", step.get("arg") or "" if step.get("k") == "tool" else ""))
+
+    @rpc
+    def add_folder(self, path):
+        """Let every agent in the panel work in the folder *path* without asking."""
+        path, had = work_folder(path), self.get("folders") or []
+        if not any(_within(path, f) for f in had):
+            self._set_folders([f for f in had if not _within(f, path)] + [path])
+        return True
+
+    @rpc
+    def remove_folder(self, path):
+        """Ask again about what agents do in the folder *path*."""
+        self._set_folders([f for f in self.get("folders") or [] if f != path])
+        return True
+
+    def _set_folders(self, folders):
+        self._remember_pref("agent_panel_work_folders", folders)
+        self.set(folders=folders, folders_off=False)
+        d, status = self._driver, self.get("status")
+        if d is None:
+            return
+        if d.LIVE_FOLDERS:
+            d.folders = self._folders_now()
+            for row in [r for r in self._items if r["k"] == "ask" and r.get("state") == "open"]:
+                option = status == "working" and d.in_folders(row["ref"])
+                if option:
+                    row["auto"] = True
+                    self.answer(row["id"], option)
+        elif status == "starting":
+            self._start()
+        elif status == "working":
+            if self.stop():
+                self._stale = "go"
+        elif status == "stopping":
+            self._stale = self._stale or "drop"
+        else:
+            self._drop_driver()             # the next message starts it again, in the same chat
+
+    def _folders_now(self):
+        """Those that are still there and still what they were."""
+        out = []
+        for f in self.get("folders") or []:
+            try:
+                out.append(work_folder(f))
+            except RpcError:
+                log.info("agent panel: a folder agents may work in is not usable now")
+        return out
+
+    @rpc
     def new_chat(self):
         """Start again with an empty chat."""
         self._halt()
@@ -569,7 +710,8 @@ class AgentPanel(TabService):
                 self.ctx.loop.post(self._event, gen, what, data)
 
             self._driver = agent_drivers.DRIVERS[kind](
-                emit, argv, cwd, entry, PROMPT, resume=self._session, env=agent_setup.panel_env(), files=self._run)
+                emit, argv, cwd, entry, PROMPT, resume=self._session, env=agent_setup.panel_env(), files=self._run,
+                folders=self._folders_now())
             self._driver.start()
         except agent_setup.SetupError as e:
             self._fail(str(e))
@@ -612,7 +754,10 @@ class AgentPanel(TabService):
             self._item(data["item"])
         elif what == "turn":
             self._turn_over(data["error"])
+        elif what == "folders":
+            self.set(folders_off=not data["ok"])
         elif what == "signin":
+            self._stale = ""
             self._settle()
             self.set(status="signin", signin=dict(agent_setup.panel_signin(self.get("agent")), said=data["text"][:400]))
             self._save()
@@ -630,6 +775,8 @@ class AgentPanel(TabService):
             self._add(row)
             self._at[iid] = len(self._items) - 1
             self._claim(row)
+            if row["k"] == "ask":
+                self._allow(row)
         else:
             old = self._items[place]
             if old["k"] == "ask" and old.get("state") != "open":
@@ -650,7 +797,18 @@ class AgentPanel(TabService):
             self._add({"k": "note", "text": error[:2000]})
         self.set(status="idle")
         self._save()
-        self._next()
+        self._go_on()
+
+    def _go_on(self):
+        """The turn is over. The next message goes out, after a new start when the folders changed meanwhile."""
+        stale, self._stale = self._stale, ""
+        if stale:
+            self._drop_driver()
+        if stale == "go":
+            folders = self.get("folders")
+            self._say(GO_ON % ", ".join(folders) if folders else GO_ON_NONE)
+        else:
+            self._next()
 
     def _next(self):
         if self._queue and self.get("status") == "idle":
@@ -680,7 +838,7 @@ class AgentPanel(TabService):
         if stopping:
             self.set(status="idle")
             self._save()
-            self._next()
+            self._go_on()
             return
         self._fail(text)
 
@@ -717,6 +875,7 @@ class AgentPanel(TabService):
         """End the agent's program; the chat stays."""
         self._drop_driver()
         self._settle()
+        self._stale = ""
         self._pending = self._sent = None
         if not keep_queue:
             self._queue = []

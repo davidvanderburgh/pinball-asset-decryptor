@@ -1652,6 +1652,34 @@ own multiball; two players.
 
 `mode_project.BALL_SAVE_PROVEN` lists the proven builds, and the tab greys Ball save on any other build.
 
+## A ball save, light and all (PAD-2743)
+
+`pm_ball_saver(&s)` is a ball save with everything about it said: how long, its light, its grace, who launches a saved
+ball, how many it saves. The blocks have it as **Ball save** (section Ball), with **Stop the ball save**, the hat
+**When a ball is saved** and the condition **ball save is on**.
+
+```c
+struct pm_ball_saver s = { .seconds = 15, .flash_ms = 3000, .grace_ms = 3000 };   /* the rest 0: the game's own light, */
+pm_ball_saver(&s);                                                             /* launched for the player, no limit */
+if (pm_ball_save_on()) pm_ball_saver_stop();                                  /* it flashes and ends as by itself */
+```
+
+It is the game's own save (`site multiball_serve`), so the trough and the launcher do the rest. On top of it the runtime
+keeps:
+
+- **Its time.** The game's rules can hold its countdown still: on Godzilla one does as long as a mode keeps the shots
+  from the game, and a 10 s save lasted 285 s. The runtime then counts by the clock, except while the ball is held, waits
+  in the shooter lane or is being served.
+- **More than one ball.** With one ball in play the game's save ends with the first ball it gives back. The runtime asks
+  for the rest of the time once that ball is out again.
+- **The light, the limit, the launch.** The light is the game's shoot again insert unless one is named. `site
+  ball_save_serve` is the call the game makes for each ball it serves back: it counts them, and a saved ball the player
+  is to launch goes to the shooter lane as at the start of a ball (`value ball_save_launch_flag`).
+
+A save the game itself gave is never cut short: ours runs beside it, and the longer one stands. One of ours goes on after
+its mode ends, until its time is up, a stop, a tilt or the ball's end. `scripts/proof_pad2743_rig.py` proves every option
+of it on the rig.
+
 ## The flippers, in a mode that is the whole game (PAD-1406)
 
 A mode that is the whole game (`pm_own_game`, above) has switched off the rules that would kill the flippers - a

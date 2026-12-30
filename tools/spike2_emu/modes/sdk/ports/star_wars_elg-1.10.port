@@ -729,3 +729,15 @@ text slingshots 0x6=Left and right slingshots
 data multiball_record     0x0058ba9c
 site ball_save_serve      0x00108508 0xebfff5f6 0xe59d3008
 value ball_save_launch_flag 14
+
+# PAD-2745: the game's own modes, as Practice mode and the chat start them (`gmode_*`, pad_mode_runtime.c): each start
+# takes nothing and raises the flag the mode runs by, the same three with the same flags as the Spike 3 build's
+site gmode_start_0      0x0006bcc0 0xe92d4038 0xebfff7ce
+text gmode_name_0       Inner Loop
+value gmode_flag_0      86
+site gmode_start_1      0x0006ad3c 0xe92d4038 0xebfffbaf
+text gmode_name_1       Orbits
+value gmode_flag_1      88
+site gmode_start_2      0x0005eff0 0xe92d4010 0xeb002b02
+text gmode_name_2       Ramps
+value gmode_flag_2      87

@@ -1,0 +1,70 @@
+"""PAD-2745 emulator proof: Practice Mode on James Bond 1.06, whose modes are plain C (the port's `gmode_*` rows).
+
+    python scripts/proof_pad2745_rig.py <out> --slot N --title james_bond_le|james_bond_pro [--step-to "Aston Martin"]
+
+The app's own Try it (proof_pad2004_rig.py's run) puts the card on the rig; coins, Start, and a mode is picked on the
+BALL line as ball 1 waits, then launched: mode.log must say the game's own start ran, and later that the mode ended and
+the ball with it. Then, in the game that goes on, every mode the port names is started once (`startmode.go`, the runtime's
+own request file), and asked for again a while later: "it is running already" there is a mode whose end was not seen.
+Saved in <out>: result.json, mode.log, frames.
+"""
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import proof_pad2004_rig as M  # noqa: E402
+
+P, say = M.P, M.say
+IMAGES = r"E:\D-drive backup 2026-12-23\Pinball\images\Stern\spike2"
+TITLE = sys.argv[sys.argv.index("--title") + 1]
+M.CARD = os.path.join(IMAGES, TITLE + "-1_06_0.Release.16G.sdcard.raw")
+M.VER, M.LABEL, M.BALL, M.SHOT = "1.06", "James Bond %s 1.06" % TITLE[-3:].strip("_").upper(), True, "Right ramp"
+M.PORT = os.path.join(M.REPO, "tools", "spike2_emu", "modes", "sdk", "ports", TITLE + "-1.06.port")
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2004", "PAD-2745")
+the_pick = M.ball_way
+
+
+def ask(rig, out, keep, n):
+    """The runtime's answer to a start of the game's mode *n*."""
+    path = os.path.join(out, "startmode.txt")
+    with open(path, "w", newline="\n") as f:
+        f.write("gmode %d\n" % n)
+    rig.put(path, "startmode.go")
+    ln, _m = P.wait_line(rig, r"start a mode: .+(started|not started|running already|not )", 40, keep)
+    return (ln or "NO ANSWER").split("start a mode: ")[-1].strip()
+
+
+def ball_way(rig, result, keep, stock, want):
+    rc = the_pick(rig, result, keep, stock, want)
+    if rc:
+        return rc
+    ln, _m = P.wait_line(rig, r"practice mode: .+(is over|ended|ends)", 150, keep)
+    result["mode_over"] = ln
+    say("over:", ln)
+    rig.shot("5_over.png")
+    if "--walk" not in sys.argv:
+        return 0 if ln else 1
+    with open(M.PORT, encoding="utf-8") as f:
+        names = {int(n): t for n, t in re.findall(r"^text\s+gmode_name_(\d+)\s+(.+)$", f.read(), re.M)}
+    rows = result["walk"] = {}
+    for turn in ("first", "again"):
+        for n, name in sorted(names.items()):
+            log = rig("modelog")
+            if log.count("practice mode") and "in a game 0" in log[-200:]:
+                rig("game")
+            got = ask(rig, rig.out, keep, n)
+            rows.setdefault(name, {})[turn] = got
+            say("%s %2d %s: %s" % (turn, n, name, got[:140]))
+            if turn == "first" and n % 4 == 0:
+                rig.shot("walk_%02d.png" % n)
+        if turn == "first":
+            time.sleep(60)
+    return 0
+
+
+M.ball_way = ball_way
+if __name__ == "__main__":
+    sys.exit(M.main())

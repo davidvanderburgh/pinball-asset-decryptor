@@ -19,7 +19,7 @@ function Screen({ page, row, at }) {
     <div class="pm-vals">${page.choices
       ? around(row.values, at, page.choices).map((x) => html`<div class=${cx("pm-val", x.on && "on")}>${x.v}</div>`)
       : html`<div class="pm-val on">${row.values[at]}</div>`}</div>
-    <div class="pm-hint">${page.hint.map((l) => html`<div>${l}</div>`)}</div>
+    <div class="pm-hint">${(row.hints ? [row.hints[at ? 1 : 0]] : page.hint).map((l) => html`<div>${l}</div>`)}</div>
   </div>`;
 }
 

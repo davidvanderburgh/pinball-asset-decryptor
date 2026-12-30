@@ -792,15 +792,15 @@ builders, the Write tab and the Play options tab all ask it:
 
 | Option | Goes on with no custom mode |
 |---|---|
-| `practice` | JJP and Pinball Brothers, whose menu lists the game's own modes. Not The Wizard of Oz: no mode of its own can be started there |
+| `practice` | JJP and Pinball Brothers, whose menu lists the game's own modes. Not The Wizard of Oz: no mode of its own can be started there. Spike 1: Game of Thrones, Ghostbusters, KISS and WWE, whose port lists the game's own modes |
 | `idle_pause` | where the game's own timers wait: on JJP only The Godfather, and not The Big Lebowski or Alice Cooper |
 | `coop` | everywhere |
 | `competition` | everywhere but Barrels of Fun, whose own draws are not seeded |
 | `handicap` | with `handicap_ball_save` seconds set: they change the game's own ball save |
 | `difficulty` | never: it changes our modes only |
 
-None go alone on pinHeck titles, Spike 1, Chicago Gaming, Pedretti or Alice's Adventures in Wonderland, or on a JJP
-title where custom modes can't run yet.
+Nothing else goes alone on Spike 1. None go alone on pinHeck titles, Chicago Gaming, Pedretti or Alice's Adventures in
+Wonderland, or on a JJP title where custom modes can't run yet.
 
 In attract, hold both flipper buttons about a second and a half (one second on JJP): a PRACTICE menu opens. The flipper
 buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start
@@ -838,6 +838,14 @@ Where it runs:
   The game's own high score table still takes a practice score. On The Big Lebowski Balls Per Game reads 1
   while a practice game runs, except in the game's bowling and wizard games, which set their own. That
   game turns the flippers on by itself at the next ball.
+- Stern Spike 1: every game with a dot matrix display (PAD-2745). There is no menu of its own: the modes are the top row
+  of PAD's settings page (both flippers for 5 s in attract), with Practice Ball Save and Practice Auto Quit under it. The
+  right flipper steps through the modes, the game's own first and then ours, and Start plays the one shown. The pick
+  starts once the game counts the ball as in play. Extra balls are off and the high score tables and the score feed are
+  passed over. `tools/padvm/s1/practice_modes.py` names each game's modes; a mode whose code is not in a program is left
+  out. Not on Transformers The Pin, which has no display to pick a mode on. `practice_row` and the other menu keys
+  below do nothing here, so they are refused.
+- Not on Chicago Gaming and Pedretti titles: a mode there starts only during a game a player started.
 - Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
   `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
 

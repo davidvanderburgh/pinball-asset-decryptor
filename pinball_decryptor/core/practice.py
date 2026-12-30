@@ -8,6 +8,8 @@ off the game's high scores and the score feed.
 The numbers every runtime shares live here. Each maker's rows are drawn by its own code:
 
 * Stern Spike 2 and Spike 3: ``plugins/stern/mode_select.py`` (modeselect.cfg, the runtime's PRACTICE rows);
+* Stern Spike 1: title.cfg ``practice = on``, the top row of the settings page (``tools/padvm/padpage.h``) and
+  ``tools/padvm/s1/s1_practice.h`` (PAD-2745);
 * the other makers: title.cfg ``practice = on`` in the shared mode-file format
   (``tools/jjp_emu/MODES.md`` "Practice mode"), rows from ``tools/jjp_emu/mkjjpmodes.py`` ``practice_rows``, which
   carries the same numbers (``tests/test_pad2132_practice.py`` pins them together).
@@ -51,5 +53,5 @@ def offered(mfr):
     """Whether *mfr*'s current platform can play practice games."""
     key = getattr(mfr, "key", "") if mfr is not None else ""
     if key == "stern":      # parity: each Stern era has its own mode runtime
-        return getattr(mfr, "_era", "") in ("spike2", "spike3")  # parity: Stern's PRACTICE rows ride its mode runtimes
+        return getattr(mfr, "_era", "") in ("spike1", "spike2", "spike3")  # parity: the eras before have no mode runtime
     return key in MODE_FILE_MAKERS

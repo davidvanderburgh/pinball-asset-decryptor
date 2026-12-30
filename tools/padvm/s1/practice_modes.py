@@ -14,7 +14,8 @@ Whoa Nellie, Can Crusher and Primus score like the old reel games and have no mo
 person's own custom modes. Transformers The Pin has no display to pick a mode on.
 """
 
-#: game -> kind -> (start, running or grace, is it lit), bytes into the object's table of calls (0: it has none)
+#: game -> kind -> (start, running or grace, is it lit), bytes into the object's table of calls (0: it has none). A mode
+#: whose own class keeps the last elsewhere says so in its line of GAMES (Battle for the Wall).
 CALLS = {
     "GOT_LE": {"mode": (104, 40, 44), "multiball": (12, 24, 0)},
     "ghostbusters_le": {"mode": (20, 48, 52), "multiball": (28, 40, 0)},
@@ -35,7 +36,7 @@ GAMES = {
         ("House Baratheon", ("mode", "baratheon")), ("House Greyjoy", ("mode", "greyjoy")),
         ("House Tyrell", ("mode", "tyrell")), ("House Martell", ("mode", "martell")),
         ("House Targaryen", ("mode", "targaryen")), ("Winter Is Coming", ("mode", "winter")),
-        ("Blackwater", ("multiball", "blackwater")), ("Battle for the Wall", ("multiball", "wall")),
+        ("Blackwater", ("multiball", "blackwater")), ("Battle for the Wall", ("multiball", "wall", 72)),
         ("Castle Multiball", ("multiball", "castle_mball")), ("Hand of the King", ("multiball", "hand")),
         ("Winter Has Come", ("multiball", "winter_mball")), ("Iron Throne", ("multiball", "iron_throne")),
         ("Midnight Madness", ("multiball", "madness")),
@@ -102,7 +103,7 @@ def rows(game, symbols):
         if how[0] in ("mode", "multiball"):
             start, running, lit = CALLS[game][how[0]]
             if how[1] in symbols:
-                out.append({"name": name, "object": how[1], "start": start, "running": running, "lit": lit})
+                out.append({"name": name, "object": how[1], "start": start, "running": running, "lit": how[2] if len(how) > 2 else lit})
         elif all(s in symbols for s in how):
             out.append(dict(zip(("name", "go", "run", "may"), (name,) + tuple(how))))
     return out

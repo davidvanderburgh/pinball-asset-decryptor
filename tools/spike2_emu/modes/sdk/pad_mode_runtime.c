@@ -41742,7 +41742,10 @@ static int s3rule_start(pm_addr obj, pm_addr f, const char **why)
     return 1;
 }
 
-/* PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
+#endif
+
+/* PAD-2745: on Spike 2 too, for James Bond, whose modes are plain C the same way.
+ * PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
  * `gmode_*_<n>` rows (plugins/stern/spike3_c_modes.py reads them from the game program):
  *   site  gmode_start_<n>   the mode's start function, called with
  *   data  gmode_obj_<n>     its one object, or
@@ -41786,6 +41789,7 @@ static int gmode_running(unsigned n)
     return -1;
 }
 
+#if PM_A64
 /* PAD-2506: the game's mode `id` of the block lines (block_start_<id>) runs: 1, 0, -1 cannot tell. On a C++ title the
  * id is its `rule` row's; on a plain-C one it is the `gmode` row with the same start (Star Wars ELG numbers them apart) */
 static int gm_running64(unsigned id)
@@ -41804,6 +41808,8 @@ static int gm_running64(unsigned id)
     }
     return row[id] > 1 ? gmode_running(row[id] - 2u) : -1;
 }
+
+#endif
 
 /* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 2 = called and not seen running yet
  * (Star Wars ELG's starts launch a process that raises the flag a moment later: on_startm_tick watches), 0 with `why` */
@@ -41853,6 +41859,7 @@ static int gmode_start(unsigned n, const char **why)
     return gmode_running(n) == 0 ? 2 : 1;
 }
 
+#if PM_A64
 /* a mode of the game's by its id - a `rule` row's, else a gmode number - runs for the player up: 1, 0, -1 cannot tell */
 static int s3mode_running(unsigned id)
 {
@@ -48785,8 +48792,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
         if (!s3rule_start(obj, f, why)) return 0;            /* Start(this) */
         return s3rule_running(n) == 0 ? 2 : 1;               /* PAD-2530: 2 = called, not seen running yet */
     }
-    if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
 #endif
+    if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
         long s = pm_port_value("stock_slot_start", -1);
@@ -48883,9 +48890,13 @@ static void on_startm_tick(pm_reg *regs)
     prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     ftq_tick();                                               /* Simon (2026-12-12): FLIPPER TECHNIQUES */
     if (!startm.pending) return;
-#if PM_A64
     if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
-        if (s3mode_running(startm.n) == 1)
+#if PM_A64
+        int up = s3mode_running(startm.n);
+#else
+        int up = gmode_running(startm.n);
+#endif
+        if (up == 1)
             say("start a mode: %s started (the game's own start, %s %u, player %u)",
                 startm_name(startm.route, startm.n, nm, sizeof nm), startm.route, startm.n, pm_player());
         else if (pm_ms() - startm.at > STARTM_SEEN_MS)
@@ -48896,7 +48907,6 @@ static void on_startm_tick(pm_reg *regs)
         startm.pending = startm.called = 0;
         return;
     }
-#endif
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
         if (!startm.waited) {
@@ -49817,10 +49827,8 @@ static int prc_running(int i)
         struct pm_stock_rule *x = pm_stock_rule(n);
         k = x ? pm_stock_active(x) : -1;
 #endif
-#if PM_A64
     } else if (str_eq(r, "gmode")) {
         k = gmode_running(n);
-#endif
     } else if (str_eq(r, "wizard")) {
         const unsigned *o = wizm_obj((int)n, 0);
         k = o ? wizm_active(o) : -1;

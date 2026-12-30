@@ -82,6 +82,14 @@ def problem(MJ, key, value):
     return parse(value or "")[0] or ""
 
 
+#: PAD-2745: practice on Spike 1, where the mode is picked on the settings page itself
+ON_THE_PAGE = {
+    "rows": "Practice, Practice Ball Save and Practice Auto Quit", "starts": "",
+    "does": "Lets a player pick one mode before a game and play one ball of just that mode. With no game on, hold both "
+            "flippers for 5 seconds, pick the mode with the right flipper and press Start. Practice scores stay off "
+            "the high score tables."}
+
+
 def is_on(MJ, key, value):
     """Whether *value* turns *key* on (a value the runtime refuses does not)."""
     if problem(MJ, key, value):
@@ -154,6 +162,8 @@ def offered(MJ, form, title_cfg, page=True, engine="", volume=None, zoned=False,
             continue
         v = str(title_cfg.get(k) or "").strip()
         plain = not page or (k == "idle_pause" and engine in OWN_TIMERS_ONLY)
+        if k == "practice" and engine == "spike1":        # parity: Spike 1's menu is the settings page's top line
+            o = dict(o, **ON_THE_PAGE)
         out.append({"key": k, "name": o["name"], "does": FIXED.get(k, o["does"]) if plain else o["does"],
                     "rows": o["rows"] if page else "", "starts": o.get("starts", ""), "value": v,
                     "on": is_on(MJ, k, v), "problem": problem(MJ, k, v), "ticked": TICKED.get(k, "on")})

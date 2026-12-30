@@ -55,7 +55,7 @@ def test_the_options_that_do_nothing_alone_are_left_out(MJ):
     assert "idle_pause" not in _alone(MJ, "dp", "big_lebowski") and "idle_pause" not in _alone(MJ, "spooky", "alice")
     assert "idle_pause" in _alone(MJ, "jjp", "Godfather") and "idle_pause" not in _alone(MJ, "jjp", "GunsNRoses")
     assert "idle_pause" in _alone(MJ, "ap", "houdini") and "idle_pause" in _alone(MJ, "bof", "dune")
-    for key, start in (("jjp", "Avatar"), ("spooky", "rob_zombie"), ("dp", "AAIW"), ("s1m", "KISS"), ("cgm", "MM"), ("pgm", "FH2")):
+    for key, start in (("jjp", "Avatar"), ("spooky", "rob_zombie"), ("dp", "AAIW"), ("s1m", "WN"), ("cgm", "MM"), ("pgm", "FH2")):
         assert not _alone(MJ, key, start), start
     assert MJ.play_alone({"handicap": "on"}) == []                      # no ball save seconds: custom modes only
     assert MJ.play_alone({"handicap": "on", "handicap_ball_save": "0 0 0 0 0 0"}) == []

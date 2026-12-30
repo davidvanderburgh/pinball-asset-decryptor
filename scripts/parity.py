@@ -816,7 +816,7 @@ CANT = [
      "the inserts on these remakes light in one color each, so there is no color to change (PAD-2609)"),
     ("Attract", {"CGC", "Pedretti", "Spike 1"},
      "a mode of ours only runs while a ball is in play there, so it can't add a screen between games"),
-    ("Practice mode", {"CGC", "Pedretti", "Spike 1"},
+    ("Practice mode", {"CGC", "Pedretti"},
      "a practice game stops after its one mode, and our modes can't end a ball or a game there"),
     ("Competition", {"CGC", "Pedretti", "Spike 1"},
      "our modes can't switch the game's own random awards to a fixed order there"),

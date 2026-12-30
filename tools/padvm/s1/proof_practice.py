@@ -7,10 +7,12 @@ next mode, Start, the ball plunged, the mode watched until it is over, the ball 
 that was played. The first mode is played with the flippers going, so it ends by its own rules; the others by Auto
 Quit. Then the page is closed and one normal game is played to its end, counting its balls.
 
-PROOF_FROM / PROOF_COUNT: only that part of the list. PROOF_NORMAL=0: no normal game. PROOF_KEEP=1: leave the rig up
+PROOF_FROM / PROOF_COUNT: only that part of the list. PROOF_NORMAL=0: no normal game. PROOF_FLIP=0: no mode is
+played with the flippers. PROOF_KEEP=1: leave the rig up
 (stop.sh ends every Spike 1 run in this WSL, so runs side by side set it)."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -61,7 +63,9 @@ def buttons():
         sw = json.load(f)
     def find(*names):
         return next(k.replace(",", ":") for k, v in sw.items() if v in names)
-    return find("L. FLIPPER BUTTON"), find("R. FLIPPER BUTTON")
+    plain = [k.replace(",", ":") for k, v in sw.items() 
+             if isinstance(v, str) and re.search("SLING|BUMPER$", v)]      # no spinner: Thrones' mystery reels hold its timers
+    return find("L. FLIPPER BUTTON"), find("R. FLIPPER BUTTON"), plain
 
 
 def both(secs):
@@ -101,13 +105,29 @@ def serve():
         ball("plunge")
 
 
+def bounce(test, secs):
+    """The ball in play: a sling or a bumper now and then (the games wait for one), until *test* says so."""
+    end, i = time.time() + secs, 0
+    while time.time() < end and not test():
+        ball("press", BUMPS[i % len(BUMPS)], "0.1")
+        i += 1
+        until(test, 0.6)
+    return test()
+
+
+def games():
+    """Games started so far, by whichever of the log's two lines about it is ahead (a busy PC can lose one)."""
+    got = log()
+    return max(got.count("a game starts"), got.count("rules: game started"))
+
+
 def start():
-    n = log().count("a game starts")
+    n = games()
     for _ in range(4):
         ball("trough", str(keeper()["nballs"]))
         time.sleep(1)
         ball("start")
-        if until(lambda: log().count("a game starts") > n, 8):
+        if until(lambda: games() > n, 15):
             return True
         ball("coin", "4")
         time.sleep(6)
@@ -125,7 +145,7 @@ def game(name, flip):
     if "practice: a game of %s\n" % name.upper() not in new():
         return "WRONG GAME " + " / ".join(x for x in new().splitlines() if "practice" in x)
     serve()
-    ran = until(lambda: (" runs" in new() and "runs") or ("did NOT" in new() and "NOT STARTED"), 40)
+    ran = bounce(lambda: (" runs" in new() and "runs") or ("did NOT" in new() and "NOT STARTED"), 40)
     if not ran:
         say("  " + " / ".join(new().splitlines()[-4:]))
         home()
@@ -138,13 +158,14 @@ def game(name, flip):
     while time.time() < end and "is over (" not in new():
         if flip:
             ball("press", RIGHT, "0.1")
-            time.sleep(3)
+            bounce(lambda: "is over (" in new(), 3)
         time.sleep(0.3)
         if ran != "runs":
             break
     secs = time.time() - t
     why = next((x.split("is over (")[1].split(")")[0] for x in new().splitlines() if "is over (" in x), "still on")
     for _ in range(12):
+        bounce(lambda: False, 1.3)                          # a ball that touches nothing is served again
         home()
         if until(lambda: log().count("the game is over") > overs, 5):
             break
@@ -168,7 +189,7 @@ try:
     if not until(lambda: os.path.exists(CAP) and os.path.getsize(CAP) > 2048 * 400 and log(), 240):
         raise SystemExit("no boot")
     say("booted")
-    LEFT, RIGHT = buttons()
+    LEFT, RIGHT, BUMPS = buttons()
     time.sleep(20)
     ball("coin", "8")
     time.sleep(12)
@@ -183,12 +204,12 @@ try:
     for i, name in list(enumerate(MODES))[first:first + count]:
         ball("press", RIGHT, "0.15")
         time.sleep(1)
-        got = game(name, i == 0)
+        got = game(name, i == 0 and os.environ.get("PROOF_FLIP", "1") == "1")
         good += got.startswith("runs") and "back on the page" in got
         say("%2d %s: %s" % (i + 1, name, got))
         if "NO GAME" in got or "NO PAGE" in got or "DID NOT END" in got:
             break
-        ball("coin", "4")
+        ball("coin", "10")
     say("%d of %d good" % (good, len(MODES[first:first + count])))
     if os.environ.get("PROOF_NORMAL", "1") == "1":
         both(6)
@@ -200,7 +221,7 @@ try:
             raise SystemExit("no normal game")
         while log().count("the game is over") == overs and drains < 14:
             serve()
-            time.sleep(16)                                                            # past the ball save
+            bounce(lambda: False, 13)                                                 # past the ball save
             shots.append(dots())
             home()
             drains += 1

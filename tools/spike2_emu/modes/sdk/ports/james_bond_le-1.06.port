@@ -1234,3 +1234,92 @@ text slingshots 0x2=Left slingshot, 0x4=Right slingshot
 data multiball_record     0x0089b4d4
 site ball_save_serve      0x003f81ac 0xebfff5f6 0xe59d3008
 value ball_save_launch_flag 14
+
+# PAD-2745: the game's own modes, as Practice mode and the chat start them (`gmode_*`, pad_mode_runtime.c): plain-C
+# starts that take nothing (the villain modes' second argument, 0, is a first start), each running while its own
+# process is there: the one its start makes, or the first number of the record a villain mode's start hands over.
+# Ahoy Mr Bond is its game flag's (85). The two multiballs' rows above are lock checks, no starts: left out.
+site gmode_start_0      0x0005be50 0xe92d4010 0xe30001ad
+text gmode_name_0       Bullshit Scoring
+value gmode_proc_0      429
+site gmode_start_1      0x000b1b90 0xe3011648 0xe300019f
+text gmode_name_1       Geiger Counter
+value gmode_proc_1      415
+site gmode_start_2      0x00033cb8 0xe30316b4 0xe30001a1
+text gmode_name_2       Attache Case
+value gmode_proc_2      417
+site gmode_start_3      0x0002a860 0xe92d40f8 0xe30a1268
+text gmode_name_3       Aston Martin
+value gmode_proc_3      419
+site gmode_start_4      0x001c2818 0xe30211e8 0xe30001a5
+text gmode_name_4       Under Water Powerpack
+value gmode_proc_4      421
+site gmode_start_5      0x000ffbb8 0xe30f14c4 0xe30001a7
+text gmode_name_5       Little Nellie
+value gmode_proc_5      423
+site gmode_start_6      0x00020530 0xe92d40f0 0xe24dd00c
+text gmode_name_6       Ahoy Mr Bond Wizard Mode
+value gmode_flag_6      85
+site gmode_start_7      0x001c7df0 0xe92d40f8 0xe3061ddc
+text gmode_name_7       Upside Down Hurry-Up
+value gmode_proc_7      398
+site gmode_start_8      0x001c9f60 0xe92d40f8 0xe3081ec8
+text gmode_name_8       Upside Down 2 Hurry-Up
+value gmode_proc_8      400
+site gmode_start_9      0x001b2638 0xe92d40f8 0xe3001650
+text gmode_name_9       Tarantula Hurry-Up
+value gmode_proc_9      402
+site gmode_start_10     0x000f2ef0 0xe92d40f8 0xe3021014
+text gmode_name_10      Knife Shoe Hurry-Up
+value gmode_proc_10     405
+site gmode_start_11     0x00145340 0xe92d40f8 0xe30412c8
+text gmode_name_11      Oddjob Hat Hurry-Up
+value gmode_proc_11     407
+site gmode_start_12     0x0018c4dc 0xe92d43f8 0xe30e4938
+text gmode_name_12      Shark Hurry-Up
+value gmode_proc_12     409
+site gmode_start_13     0x000496d8 0xe92d40f8 0xe3081eb4
+text gmode_name_13      Bird One Hurry-Up
+value gmode_proc_13     411
+site gmode_start_14     0x00047ff4 0xe92d43f8 0xe3041d2c
+text gmode_name_14      Bath-O-Sub Hurry-Up
+value gmode_proc_14     413
+site gmode_start_15     0x0008cb88 0xe92d4008 0xe30001ab
+text gmode_name_15      Double Scoring
+value gmode_proc_15     427
+site gmode_start_16     0x00111928 0xe92d41f0 0xe3a00003
+text gmode_name_16      Dr No's Lair
+value gmode_proc_16     510
+site gmode_start_17     0x0011b8f8 0xe92d40f8 0xe1a05001
+text gmode_name_17      Orient Express
+value gmode_proc_17     499
+site gmode_start_18     0x00116fc0 0xe92d41f0 0xe3a00003
+text gmode_name_18      Oddjob Battles Bond
+value gmode_proc_18     516
+site gmode_start_19     0x0012d4dc 0xe92d41f0 0xe3a00003
+text gmode_name_19      Cut Bond in Half
+value gmode_proc_19     506
+site gmode_start_20     0x00123f84 0xe92d41f0 0xe3a00003
+text gmode_name_20      Mr Osato
+value gmode_proc_20     490
+site gmode_start_21     0x001277f4 0xe92d41f0 0xe3a00003
+text gmode_name_21      Professor Dent
+value gmode_proc_21     522
+site gmode_start_22     0x00119368 0xe92d40f8 0xe1a05001
+text gmode_name_22      Mr Wint & Mr Kidd
+value gmode_proc_22     525
+site gmode_start_23     0x00114810 0xe92d41f0 0xe3a00003
+text gmode_name_23      Feeding Frenzy
+value gmode_proc_23     518
+site gmode_start_24     0x0011ef9c 0xe92d41f0 0xe3a00003
+text gmode_name_24      Fiona Volpe
+value gmode_proc_24     504
+site gmode_start_25     0x0012f8f0 0xe92d40f8 0xe3a00003
+text gmode_name_25      Under Water Fight
+value gmode_proc_25     495
+site gmode_start_26     0x0012aa04 0xe92d40f8 0xe3a00003
+text gmode_name_26      Training Grounds
+value gmode_proc_26     508
+site gmode_start_27     0x00132194 0xe92d40f8 0xe3a00003
+text gmode_name_27      Diamond Death Ray
+value gmode_proc_27     512

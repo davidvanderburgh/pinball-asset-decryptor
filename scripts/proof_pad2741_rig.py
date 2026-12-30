@@ -258,7 +258,7 @@ def main():
             result["started_2"] = start_mode("STEP all 50")
             time.sleep(3)
             say("tilt", rig("tilt").strip()[-120:])
-            time.sleep(20)
+            wait_for(r"in_game 0 -> 1", 60, 2, 2)            # hands off till the next ball: Elvira stays tilted while switches are hit
             for _ in range(3):
                 say("plunge", rig("plunge").strip()[-80:])
                 time.sleep(8)

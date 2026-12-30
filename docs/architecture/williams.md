@@ -1,12 +1,12 @@
 # Williams (`williams`) — Architecture
 
-> The Williams plugin handles WPC/WPC-S/WPC-95-era Williams & Bally pinball ROMs supplied as MAME-format `.zip` files. It is **extract-only** — there is no Write/repack path. It exposes two complementary extraction paths: a **static** decode that walks the WPC master tables directly out of the game ROM to emit DMD scene PNGs, animation MP4s, and font sheets (and, for DCS-era titles, per-track audio WAVs), and a **runtime-capture** path that boots the game under libpinmame (PinMAME), scripts an attract-mode/gameplay tour, and records the composed DMD display + real audio into per-cinematic MP4s. An optional Whisper-based transcribe path emits `callouts.csv` for DCS-era audio.
+> The Williams plugin handles WPC/WPC-S/WPC-95-era Williams & Bally pinball ROMs supplied as MAME-format `.zip` files. Games with the **DCS sound board** can have their sounds replaced and written back as new sound chip files (PAD-2668); nothing writes the game ROM, and older sound boards are extract-only. It exposes two complementary extraction paths: a **static** decode that walks the WPC master tables directly out of the game ROM to emit DMD scene PNGs, animation MP4s, and font sheets (and, for DCS-era titles, per-track audio WAVs), and a **runtime-capture** path that boots the game under libpinmame (PinMAME), scripts an attract-mode/gameplay tour, and records the composed DMD display + real audio into per-cinematic MP4s. An optional Whisper-based transcribe path emits `callouts.csv` for DCS-era audio.
 
 ## At a glance
 
 - **Plugin dir:** `pinball_decryptor/plugins/williams/`
 - **Key / display:** `key = "williams"`, `display = "Williams"` ([manufacturer.py:22](../../pinball_decryptor/plugins/williams/manufacturer.py#L22))
-- **Badge:** `"EXTRACT ONLY"` — takes precedence over the default beta badge ([manufacturer.py:28](../../pinball_decryptor/plugins/williams/manufacturer.py#L28))
+- **Badge:** none
 
 ### Supported games
 
@@ -79,10 +79,10 @@ Declared at [manufacturer.py:29](../../pinball_decryptor/plugins/williams/manufa
 | `extract` | **True** | Static asset-extract pipeline (WPC master-table decode) |
 | `capture` | **True** | Runtime-capture pipeline via libpinmame — boots the game, records composed DMD frames + audio, emits per-cinematic MP4s |
 | `transcribe` | **True** | faster-whisper over extracted WAVs → `callouts.csv` |
-| `write` | **False** | No write/repack — ROM is read-only, the source of truth is the user's MAME zip |
-| `modpack`, `apply_delta`, `iso`, `direct_ssd`, `asset_filters`, `write_version_date`, `decode_dmd`, `chain_deltas`, `replace_audio` | False | Not used |
+| `write`, `replace_audio`, `modpack`, `audio_level_offset` | **True** | DCS games only: changed sounds go back onto the sound chips, see [Replace Audio and Write](#replace-audio-and-write-dcs-games) |
+| `apply_delta`, `iso`, `direct_ssd`, `asset_filters`, `write_version_date`, `decode_dmd`, `chain_deltas` | False | Not used |
 
-Note: although `transcribe=True` is declared statically, the per-path visibility is overridden by `audio_export_supported()` so the Auto-transcribe control and the "Extract audio" phase only appear for DCS-era ROMs ([manufacturer.py:142](../../pinball_decryptor/plugins/williams/manufacturer.py#L142)). There is **no Replace-Audio tab** — `replace_audio` is unset because the audio is ROM-resident (not loose editable `.wav`/`.ogg`), and there is no Write pipeline to repack into.
+Note: although `transcribe=True` is declared statically, the per-path visibility is overridden by `audio_export_supported()` so the Auto-transcribe control and the "Extract audio" phase only appear for DCS-era ROMs ([manufacturer.py:142](../../pinball_decryptor/plugins/williams/manufacturer.py#L142)).
 
 ### Prerequisites
 
@@ -141,8 +141,8 @@ Pre-DCS games (~1990–1992, YM2151 sound board) cannot be decoded statically �
 0. **Detect** — `detect_game(zip)` scores each `GAME_DB` entry by how many of its ROM filenames appear inside the zip (+1 for a filename hint) and returns the highest-scoring key, or raises `PipelineError` with a list of known games ([pipeline.py:55](../../pinball_decryptor/plugins/williams/pipeline.py#L55), [formats.py:26](../../pinball_decryptor/plugins/williams/formats.py#L26)).
 1. **Unzip** — `list_game_roms` resolves which contained files are game vs sound ROMs (catalogue match, with a fallback that picks the largest 256K/512K/1M `.rom`/`.bin` as the game ROM and treats leftover `.l1`/`.rom`/`.512`/`.bin` as sound ROMs) ([formats.py:57](../../pinball_decryptor/plugins/williams/formats.py#L57)). Selected ROMs are extracted into `<game_key>/roms/` ([pipeline.py:89](../../pinball_decryptor/plugins/williams/pipeline.py#L89)).
 2. **Find tables / 3. Decode scenes / 4. Render animations** — the first game ROM's bytes are handed to `wpc_extract.extract_dmd_assets`, which bumps phases 3 and 4 via callbacks ([pipeline.py:100](../../pinball_decryptor/plugins/williams/pipeline.py#L100)). A `WpcDecodeError` (no font/graphics table) becomes a friendly `PipelineError` ([pipeline.py:111](../../pinball_decryptor/plugins/williams/pipeline.py#L111)).
-5. **Extract audio** — DCS games only: `_extract_dcs_audio` calls `dcs_decode.extract_dcs` into `<game_key>/sounds/`; pre-DCS games skip the phase entirely (and the GUI omits it) ([pipeline.py:135](../../pinball_decryptor/plugins/williams/pipeline.py#L135)).
-6. **Cleanup** — `generate_checksums` over the game dir; emits a rich done-summary ([pipeline.py:146](../../pinball_decryptor/plugins/williams/pipeline.py#L146)).
+5. **Extract audio** — DCS games only: `_extract_dcs_audio` calls `dcs_decode.extract_dcs` into `<game_key>/sounds/`, and `dcs_pipeline.extract_sounds` writes every single sound to `<game_key>/audio/`; pre-DCS games skip the phase entirely (and the GUI omits it) ([pipeline.py:135](../../pinball_decryptor/plugins/williams/pipeline.py#L135)).
+6. **Cleanup** — `take_baseline` writes the checksums at the project root (Write compares with them); emits a rich done-summary ([pipeline.py:146](../../pinball_decryptor/plugins/williams/pipeline.py#L146)).
 
 ### `wpc_extract.extract_dmd_assets`
 
@@ -161,7 +161,8 @@ Pre-DCS games (~1990–1992, YM2151 sound board) cannot be decoded statically �
   dmd_scenes/  scene_NNNN_encXX_OFFSET.png, pairs/pair_NNNN.png, browse.mp4, scenes.json
   animations/  anim_*.mp4 (scene-sequences + sub-table animations)
   fonts/       font_*.png
-  sounds/      track_*.wav, manifest.json     (DCS games only)
+  sounds/      track_*.wav, manifest.json     (DCS games only: whole tracks, to listen to)
+  audio/       u3_04e6be_track0002.wav       (DCS games only: single sounds, to replace)
   roms/        <extracted game + sound ROMs>
   scan_summary.txt
 ```
@@ -235,7 +236,17 @@ Three audio facets, all read-only:
 - **Capture audio slices** — the runtime path records 48 kHz int16 PCM from libpinmame's audio callback and slices a WAV per cinematic, muxed into each clip's MP4. This is the **only** way to recover audio for pre-DCS YM2151 games ([dcs_decode.py:23](../../pinball_decryptor/plugins/williams/dcs_decode.py#L23)).
 - **Transcribe** — `make_transcribe_pipeline` builds the shared `core.transcribe.TranscribePipeline` over the extracted WAVs → `callouts.csv` ([manufacturer.py:135](../../pinball_decryptor/plugins/williams/manufacturer.py#L135)). Visibility is DCS-gated via `audio_export_supported`.
 
-**No Replace-Audio.** `replace_audio` is unset and there is no Write pipeline. The audio is ROM-resident (decoded out of the sound ROMs or captured at runtime), not loose editable files staged for repacking — so the Replace-Audio tab (used by JJP/Spooky/AP/PB/DP) does not apply. Williams is fundamentally extract-only.
+### Replace Audio and Write (DCS games)
+
+`dcs_chips.py` reads the chips and places sounds on them; `dcs_pipeline.py` is the extract step, `WritePipeline`, `RevertPipeline` and the room note. The codec is the Pinball 2000 one (`pinball2000/dcs95.py`): the sound format is the same.
+
+- **Finding the chips.** U2 holds a catalog at `0x4000` (first DCS board) or `0x6000` (DCS-95): size, place and checksum of every chip. Chips are told by checksum, whatever their file names. A missing or damaged chip stops Extract's `audio/` step and Write with its number.
+- **Finding the sounds.** U2's track index leads to small programs of timed steps; step code 1 plays a sound at a 24-bit address. One sound can be played by many steps, and all of them are remembered (`Sound.refs`).
+- **Which games.** Indiana Jones, Judge Dredd and Star Trek: The Next Generation have the 1993 sound program, whose format differs. They extract to `sounds/` as before but have no `audio/`.
+- **Room.** The changed sounds share their own old places and the unused bytes (runs of 16 or more `0xff`) on all chips. `plan()` stores all of them at one quality: the originals' own if they fit, otherwise the best that does. A sound that no longer fits where it was moves, and every address in U2 that names it is changed. A sound's 18-byte header has to start on an even address and lie inside one 2 KB window.
+- **Checksums.** Two spare bytes a chip keep its checksum what the catalog says.
+- **Read-back.** Before the zip is written, the new chips are read again: every sound has to be where its tracks look for it, and the unchanged ones byte for byte as they were.
+- **Length.** Every sound keeps its length, because the tracks time what comes next by it.
 
 ## Detection
 
@@ -245,7 +256,7 @@ Williams is registered **second-to-last** in the plugin load order, before `dp` 
 
 ## Gotchas & non-obvious details
 
-- **Extract-only, no repack.** `write=False`, no `make_write_pipeline`, no Replace-Audio. The user's MAME zip is the source of truth; nothing is written back. The card shows an `"EXTRACT ONLY"` badge.
+- **Only the sound chips are written.** The game ROM and every other file in the zip are copied as they are.
 - **DCS-only audio & transcribe.** Pre-DCS YM2151 titles have no statically decodable audio; `audio_export_supported` hides the audio phase + transcribe controls for them, and the static pipeline renumbers its phases when audio is skipped. The `platform` string in `GAME_DB` is reference-only and does *not* gate DCS — the runtime DCSExplorer probe does.
 - **libpinmame licensing.** BSD-3-Clause, invoked as a shared library (no source bundled, no redistribution); MAME ROMs are never shipped ([pinmame_capture.py:17](../../pinball_decryptor/plugins/williams/pinmame_capture.py#L17)). DCSExplorer is likewise BSD-3-Clause.
 - **Capture timing/overhead.** First-run NVRAM priming adds a ~20 s throwaway boot; the real capture defaults to 180 s; Start acceptance is detected heuristically by mechanism-solenoid firings; ctypes display/audio callbacks must never throw (they'd corrupt the C stack).
@@ -261,6 +272,8 @@ Williams is registered **second-to-last** in the plugin load order, before `dp` 
 - [`games.py`](../../pinball_decryptor/plugins/williams/games.py) — `GAME_DB`: per-title ROM filename patterns, sound ROMs, filename hints, platform/year.
 - [`formats.py`](../../pinball_decryptor/plugins/williams/formats.py) — `is_williams_zip`, `detect_game` (scoring), `list_game_roms`.
 - [`pipeline.py`](../../pinball_decryptor/plugins/williams/pipeline.py) — `ExtractPipeline` (static), DCS-audio sub-phase, output layout.
+- [dcs_chips.py](../../pinball_decryptor/plugins/williams/dcs_chips.py) — DCS sound chips: catalog, tracks, sounds, room, placing
+- [dcs_pipeline.py](../../pinball_decryptor/plugins/williams/dcs_pipeline.py) — single-sound extract, Write, Revert, the room note
 - [`wpc_extract.py`](../../pinball_decryptor/plugins/williams/wpc_extract.py) — `extract_dmd_assets`: scenes/pairs/scene-sequences/sub-table animations/fonts (shared with CGC).
 - [`wpc_decode.py`](../../pinball_decryptor/plugins/williams/wpc_decode.py) — WPC ROM model, master-table signature scan, address conversion, image-encoding decoders (port of wpcedit.js).
 - [`dmd_render.py`](../../pinball_decryptor/plugins/williams/dmd_render.py) — plane → PNG / PNG-sequence → MP4 rasterizer, amber tint, ffmpeg glue.

@@ -483,6 +483,27 @@ def test_an_attract_clip_is_converted_once(tmp_path, monkeypatch):
     assert run() == str(out) and len(made) == 1          # the next build keeps it
 
 
+def test_an_attract_clip_kept_at_another_size_is_made_again(tmp_path, monkeypatch):
+    """PAD-2680: clips an older build made at a bigger replacement's size stayed on every card after it."""
+    from types import SimpleNamespace
+    from pinball_decryptor.core import video as V
+    from pinball_decryptor.plugins.stern import attract_items as AI
+    _run, made, src, out = _attract_rig(tmp_path, monkeypatch)
+    slot = SimpleNamespace(width=1360, height=768)
+    real = {"size": (1794, 1012)}
+    monkeypatch.setattr(V, "detect_video_info", lambda p: SimpleNamespace(width=real["size"][0],
+                                                                          height=real["size"][1]))
+
+    def run():
+        return AI._stage(str(tmp_path / "proj"), "video/attract.mp4", slot, str(src), str(out))
+    run()
+    run()
+    assert len(made) == 2                                # the kept clip is too big: made again
+    real["size"] = (1360, 768)
+    run()
+    assert len(made) == 2                                # the right size: kept
+
+
 def test_a_changed_attract_clip_is_converted_again(tmp_path, monkeypatch):
     import os
     import time

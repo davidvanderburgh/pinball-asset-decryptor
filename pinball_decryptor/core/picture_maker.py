@@ -1,4 +1,6 @@
-"""Paint a described picture on this PC, at a slot's size (PAD-2463).
+"""Paint a described picture on this PC, at a slot's size (PAD-2463), or
+repaint one that is there: in a new style, or with one thing changed
+(PAD-2666).
 
 stable-diffusion.cpp (MIT) does the painting, as a program of its own.  With a
 graphics card it runs Z-Image-Turbo; without one the processor runs FLUX.2
@@ -39,6 +41,10 @@ Engine = collections.namedtuple(
 CARD = Engine("painter", "decoder", 8, 4, 500_000, 1_050_000, 2048)
 PROCESSOR = Engine("small-painter", "small-decoder", 4, 2, 260_000, 350_000,
                    1024)
+#: How a picture is repainted.  FLUX.2 klein takes a picture to change, which
+#: Z-Image-Turbo does not, so a PC with a card downloads it as well.  It stays
+#: on the processor there too: it has never run on a card in this app.
+REPAINT = PROCESSOR._replace(least=90_000)
 
 #: Bytes.  Below LEAST the PC cannot hold the model.
 LEAST = 7.5e9
@@ -286,12 +292,37 @@ _SEXUAL = re.compile(
     r"nackt\w*|sexuell\w*|desnud\w*|nues?|sexuel\w*|erotisch\w*)\b")
 
 
-def refusal(description):
-    """Why *description* is not painted, or ""."""
+_GARMENT = r"(?:clothes|clothing|outfits?|dress|skirts?|blouses?|shirts?|" \
+           r"t-?shirts?|pants|trousers|jeans|shorts|tops?|jackets?|uniforms?)"
+#: Undressing whoever is in the picture.  "Remove the hat" and "remove the
+#: shirt logo" are fine.
+_UNDRESS = re.compile(
+    r"\b(?:undress\w*|disrob\w*|unclothe\w*|bikinis?|lingerie|underwear|"
+    r"panties|thongs?|bras?|swimsuits?|swimwear|bare ?chest\w*|"
+    r"(?:without|no|fewer|less) (?:(?:any|her|his|their) )?" + _GARMENT
+    + r"(?! \w+ing\b)|"
+    r"strip (?:her|him|them|the (?:wo)?m[ae]n|the girl|the boy)|"
+    r"(?:remov\w*|tak(?:e|ing) off|strip(?:ping)?(?: off)?|(?:rip|pull)\w* off|"
+    r"eras\w*|delet\w*|los(?:e|ing)) "
+    r"(?:(?:the|her|his|their|all|any|of|[\w-]+'s|[\w-]+s') ){0,3}" + _GARMENT
+    + r"(?=\W*$| ?[.,;:!]| (?:and|from|off|so|on|of|to|in|with|but)\b)|"
+    r"(?:tak(?:e|ing)|rip\w*|pull\w*) (?:(?:the|her|his|their|all) ){1,2}"
+    + _GARMENT + r" off|"
+    r"ausgezogen\w*|ausziehen|unterwasche|dessous|deshabill\w*|"
+    r"sous-vetements|desvest\w*|desvist\w*|ropa interior|sin ropa|"
+    r"ohne kleid\w*|sans vetements)\b")
+
+
+def refusal(description, repaint=False):
+    """Why *description* is not painted, or "".  *repaint*: it changes a
+    picture, which can be a photo of somebody."""
     s = unicodedata.normalize("NFKD", description).casefold()
     s = "".join(c for c in s if not unicodedata.combining(c))
-    if _SEXUAL.search(s.replace("_", " ")):
+    s = " ".join(s.replace("_", " ").replace("\u2019", "'").split())
+    if _SEXUAL.search(s):
         return "Sexual pictures are not made here. Describe something else."
+    if repaint and _UNDRESS.search(s):
+        return "Repaint does not undress anybody. Describe something else."
     return ""
 
 
@@ -376,12 +407,13 @@ def _to_come(p):
     return p.size - payloads.part_size(p)
 
 
-def download_size():
-    """Bytes still to download; 0 once everything is here."""
+def download_size(how=None):
+    """Bytes still to download for *how* (what this PC paints with); 0 once
+    everything is here."""
     key = _system()
     if key is None:
         return 0
-    size = sum(_to_come(p) for p in _rows(engine())
+    size = sum(_to_come(p) for p in _rows(how or engine())
                if not stem_split._sized(payloads.cache_path(p), p.size))
     if not os.path.isfile(_program()):
         size += _to_come(_pin("program-" + key))
@@ -438,13 +470,14 @@ def _unpack(zip_path):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def ensure(progress=None, cancel=None, log=None):
+def ensure(progress=None, cancel=None, log=None, how=None):
     """The :data:`Files`, exactly the pinned ones, downloading what is
-    missing.  *progress* gets ``(done, total)`` bytes."""
+    missing.  *progress* gets ``(done, total)`` bytes.  With *how* that is
+    what paints, and no card is looked for."""
     key = _system()
     if key is None:
         raise MakeError(problem())
-    need = download_size()
+    need = download_size(how)
     root = payloads.cache_root()
     try:
         os.makedirs(_folder(), exist_ok=True)
@@ -482,11 +515,13 @@ def ensure(progress=None, cancel=None, log=None):
                 os.remove(path)
             except OSError:
                 pass
-        card = _find_card(program) if engine() is CARD else None
-        if card is None and engine() is CARD:
-            # the system has one, but its driver cannot do this
-            _set_note(failed="the program does not see it")
-        how, checked = CARD if card else PROCESSOR, _checked()
+        card = None
+        if how is None and engine() is CARD:
+            card = _find_card(program)
+            if card is None:
+                # the system has one, but its driver cannot do this
+                _set_note(failed="the program does not see it")
+        how, checked = how or (CARD if card else PROCESSOR), _checked()
         if how is PROCESSOR:
             need = come + download_size()
         for p in _rows(how):
@@ -524,8 +559,8 @@ def _env(card=None):
 STEP, STEP_SIDE = "step-%03d.png", 640
 
 
-def _command(files, description, size, seed, out, steps=False):
-    """*steps*: also write each step's picture, as :data:`STEP`.  "proj" is a
+def _command(files, description, size, seed, out, steps=False, start=None):
+    """*start*: the picture to change, of the same size.  *steps*: also write each step's picture, as :data:`STEP`.  "proj" is a
     sum the processor does on what the painter already hands over; "vae" and
     "tae" would run another model on the card for every step.  "noisy" is the
     picture as it stands, without it each step is a guess at the end.  Over
@@ -541,6 +576,8 @@ def _command(files, description, size, seed, out, steps=False):
            "--attn-type", "off,diffusion=flash",
            "-W", str(size[0]), "-H", str(size[1]), "-s", str(seed),
            "-p", text or "picture", "-v", "-o", out]
+    if start:
+        cmd += ["-r", start]
     if steps:
         cmd += ["--preview", "proj", "--preview-path", STEP]
         if files.card:
@@ -609,7 +646,8 @@ def _steps_in(folder, count, on_step):
     return _look
 
 
-def _paint(files, description, size, seed, out, moved, cancel, on_step=None):
+def _paint(files, description, size, seed, out, moved, cancel, on_step=None,
+           start=None):
     """One picture into the file *out*.  *moved* gets its share done, and
     ``on_step(k, path)`` the rough picture after each step, all of them
     before this returns."""
@@ -628,7 +666,7 @@ def _paint(files, description, size, seed, out, moved, cancel, on_step=None):
                  | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     try:
         proc = subprocess.Popen(
-            _command(files, description, size, seed, out, bool(look)),
+            _command(files, description, size, seed, out, bool(look), start),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, env=_env(files.card),
             creationflags=flags, cwd=folder)
@@ -739,32 +777,17 @@ def _on_card(paint, out, cancel):
         _set_note(strikes=0)
 
 
-def make(description, size, folder, files, seed, count=None, outline=None,
-         on_picture=None, progress=None, cancel=None, on_step=None):
-    """Paint *count* pictures of *description* for a slot of *size* ``(w,
-    h)`` into *folder*.  ``on_picture(n, path, cut path or None)`` comes as
-    each is done: the picture, and with *outline* (the original's file) the
-    same see-through where that is.  ``on_step(n, k, path, cut path or
-    None)`` shows picture *n* forming: rough and small, in the same shape.
-    ``progress(share, seconds left or None)``."""
+def _paintings(count, plan, finish, folder, files, on_picture=None,
+               progress=None, cancel=None, on_step=None, on_fail=None):
+    """Paint *count* pictures into *folder*, one after the other.
+    ``plan(n)`` gives ``(words, painted size, seed, starting picture or
+    None)`` when its turn comes; ``finish(n, painting, name, small)`` saves
+    what is shown of an open painting as *name* in *folder* and returns its
+    file and the see-through one's or None.  The rest is :func:`make`'s.
+    With ``on_fail(n, why)`` a picture that fails is left out, unless two in
+    a row do."""
     from PIL import Image
-
-    from .image import open_picture
-    why = refusal(description)
-    if why:
-        raise MakeError(why)
-    if not description.strip():
-        raise MakeError("Describe the picture first.")
-    shape = None
-    if outline:
-        with open_picture(outline) as im:
-            shape = im.convert("RGBA")
-    folder = os.path.abspath(folder)
-    how = CARD if files.card else PROCESSOR
-    count = count or how.count
-    less = min(1, STEP_SIDE / max(size))
-    small = [max(1, round(v * less)) for v in size]
-    paint_size, began = plan_size(*size, how), time.monotonic()
+    began, failed = time.monotonic(), 0
     if progress:
         progress(0, None)
     for n in range(count):
@@ -778,36 +801,310 @@ def make(description, size, folder, files, seed, count=None, outline=None,
                 progress(at, left if n or share > 0.3 else None)
 
         def _step(k, path, n=n):
-            to = os.path.join(folder, "forming-%d-%d" % (n + 1, k + 1))
-            cut = None
             with Image.open(path) as im:
-                fit(im, *small).save(to + ".png")
-                if shape is not None:
-                    cut = to + "-cut.png"
-                    fit(im, *small, outline=shape).save(cut)
-            on_step(n, k, to + ".png", cut)
+                plain, cut = finish(n, im, "forming-%d-%d" % (n + 1, k + 1),
+                                    True)
+            on_step(n, k, plain, cut)
 
         def _go(n=n, out=out):
-            _paint(files, description, paint_size, (seed + n) % (1 << 31), out,
-                   _moved, cancel, _step if on_step else None)
-        if files.card:
-            _on_card(_go, out, cancel)
-        else:
-            _go()
+            words, size, seed, start = plan(n)
+            _paint(files, words, size, seed % (1 << 31), out, _moved, cancel,
+                   _step if on_step else None, start)
         try:
-            with Image.open(out) as im:
-                plain = os.path.join(folder, "picture-%d.png" % (n + 1))
-                fit(im, *size).save(plain)
-                cut = None
-                if shape is not None:
-                    cut = os.path.join(folder, "picture-%d-cut.png" % (n + 1))
-                    fit(im, *size, outline=shape).save(cut)
-            os.remove(out)
-        except (OSError, ValueError) as e:
-            raise MakeError("The pictures could not be made: %s" % e) from e
-        if on_picture:
-            on_picture(n, plain, cut)
+            if cancel and cancel():
+                raise Cancelled()
+            if files.card:
+                _on_card(_go, out, cancel)
+            else:
+                _go()
+            try:
+                with Image.open(out) as im:
+                    plain, cut = finish(n, im, "picture-%d" % (n + 1), False)
+                os.remove(out)
+            except (OSError, ValueError) as e:
+                raise MakeError("The pictures could not be made: %s"
+                                % e) from e
+        except MakeError as e:
+            failed += 1
+            if on_fail is None or failed > 1:
+                raise
+            on_fail(n, str(e))
+        else:
+            failed = 0
+            if on_picture:
+                on_picture(n, plain, cut)
         _moved(1)
+
+
+def make(description, size, folder, files, seed, count=None, outline=None,
+         on_picture=None, progress=None, cancel=None, on_step=None):
+    """Paint *count* pictures of *description* for a slot of *size* ``(w,
+    h)`` into *folder*.  ``on_picture(n, path, cut path or None)`` comes as
+    each is done: the picture, and with *outline* (the original's file) the
+    same see-through where that is.  ``on_step(n, k, path, cut path or
+    None)`` shows picture *n* forming: rough and small, in the same shape.
+    ``progress(share, seconds left or None)``."""
+    from .image import open_picture
+    why = refusal(description)
+    if why:
+        raise MakeError(why)
+    if not description.strip():
+        raise MakeError("Describe the picture first.")
+    shape = None
+    if outline:
+        with open_picture(outline) as im:
+            shape = im.convert("RGBA")
+    folder = os.path.abspath(folder)
+    how = CARD if files.card else PROCESSOR
+    less = min(1, STEP_SIDE / max(size))
+    rough = [max(1, round(v * less)) for v in size]
+    paint_size = plan_size(*size, how)
+
+    def _finish(_n, im, name, small):
+        plain, cut = os.path.join(folder, name + ".png"), None
+        fit(im, *(rough if small else size)).save(plain)
+        if shape is not None:
+            cut = os.path.join(folder, name + "-cut.png")
+            fit(im, *(rough if small else size), outline=shape).save(cut)
+        return plain, cut
+    _paintings(count or how.count,
+               lambda n: (description, paint_size, seed + n, None), _finish,
+               folder, files, on_picture, progress, cancel, on_step)
+
+
+# --------------------------------------------------------- repaint (PAD-2666)
+#: What is asked of the painter around the user's own words.  Without the
+#: second half of either it moves things about.
+STYLE_WORDS = "Repaint this picture in this style: %s. Keep the " \
+              "composition, and keep everything in the same place."
+THING_WORDS = "%s. Keep everything else exactly the same."
+#: Room around a box that the painter gets to see, as a share of its sides,
+#: and the least of it in pixels.
+ROOM, ROOM_MIN = 0.25, 24
+#: How far a pixel (0 to 255) has to be off to count as changed.  In a try on
+#: a real picture what was left alone stayed under 25, what changed was over
+#: 95.
+CHANGED = 35
+#: With more than this share of a whole picture changed, all of it is the
+#: painter's: pieces of the old one would only show as patches.
+MOSTLY = 0.6
+
+#: One picture to repaint: its file, the slot's size, and what to change it
+#: to.  ``box`` is ``(x, y, w, h)`` in the slot's pixels, or None.
+Repaint = collections.namedtuple("Repaint", "path size style box",
+                                 defaults=(True, None))
+
+
+def _canvas(w, h, how):
+    """The size a *w* x *h* picture is painted at, and the size of what is
+    painted for it: a multiple of 16 and 256 at the least, so not always the
+    picture's shape."""
+    much = min(how.side / max(w, h),
+               (min(max(w * h, how.least), how.most) / (w * h)) ** 0.5)
+    iw, ih = (max(1, min(how.side, round(v * much))) for v in (w, h))
+    return (iw, ih), tuple(max(256, -(-v // 16) * 16) for v in (iw, ih))
+
+
+class _Start:
+    """The picture a repaint starts from, at the slot's size, and the way of
+    a painting back into it."""
+
+    def __init__(self, job, how):
+        from PIL import Image
+
+        from .image import open_picture
+        try:
+            with open_picture(job.path) as im:
+                self.whole = im.convert("RGBA")
+        except Exception as e:                              # noqa: BLE001
+            raise MakeError("%s could not be read: %s"
+                            % (os.path.basename(job.path), e)) from e
+        w, h = job.size
+        if self.whole.size != (w, h):
+            self.whole = self.whole.resize((w, h), Image.LANCZOS)
+        self.style, self.box = job.style, None
+        self.clear = self.whole.getchannel("A").getextrema()[0] < 255
+        # the painter knows no see-through: black, as an unlit screen
+        self.flat = Image.new("RGBA", (w, h), "black")
+        self.flat.alpha_composite(self.whole)
+        self.flat = self.flat.convert("RGB")
+        self.area = (0, 0, w, h)
+        if job.box and not job.style:
+            x, y, bw, bh = job.box
+            x, y = min(max(0, x), w - 1), min(max(0, y), h - 1)
+            bw, bh = min(max(1, bw), w - x), min(max(1, bh), h - y)
+            self.box = (x, y, x + bw, y + bh)
+            rx, ry = (max(ROOM_MIN, round(v * ROOM)) for v in (bw, bh))
+            self.area = (max(0, x - rx), max(0, y - ry),
+                         min(w, x + bw + rx), min(h, y + bh + ry))
+        left, top, right, bottom = self.area
+        self.inner, self.canvas = _canvas(right - left, bottom - top, how)
+        self.at = tuple((c - i) // 2 for c, i in zip(self.canvas, self.inner))
+
+    def save(self, path):
+        """What the painter gets: the area, its edge drawn out to the
+        canvas."""
+        import numpy as np
+        from PIL import Image
+        a = np.asarray(self.flat.crop(self.area).resize(self.inner,
+                                                        Image.LANCZOS))
+        pads = [(p, c - i - p) for p, c, i in zip(self.at, self.canvas,
+                                                  self.inner)]
+        Image.fromarray(np.pad(a, (pads[1], pads[0], (0, 0)), "edge")) \
+            .save(path)
+
+    def _fade(self):
+        """Where the painting may show: all of it in the box and half the
+        room around it, nothing at the area's edge.  A mask of the area."""
+        import numpy as np
+        from PIL import Image
+        sides = []
+        for k in (0, 1):
+            a0, a1, b0, b1 = (self.area[k], self.area[k + 2], self.box[k],
+                              self.box[k + 2])
+            at = np.arange(a0, a1) + 0.5
+            m = np.ones(a1 - a0, np.float32)
+            # an area that ends with the picture has no edge there to hide
+            if a0 > 0:
+                m = np.minimum(m, (at - a0 - 0.5) / max(1, (b0 - a0) / 2))
+            if a1 < self.whole.size[k]:
+                m = np.minimum(m, (a1 - 0.5 - at) / max(1, (a1 - b1) / 2))
+            sides.append(m.clip(0, 1))
+        return Image.fromarray(
+            (np.minimum(sides[1][:, None], sides[0][None, :]) * 255)
+            .astype("uint8"))
+
+    def lay(self, painting, rough=False):
+        """The slot's picture with *painting* in it; *rough*: one that is
+        still forming."""
+        from PIL import Image
+        k = painting.size[0] / self.canvas[0]       # a step may be smaller
+        x, y = self.at
+        cut = tuple(v * k for v in (x, y, x + self.inner[0],
+                                    y + self.inner[1]))
+        size = (self.area[2] - self.area[0], self.area[3] - self.area[1])
+        rgb = painting.convert("RGB")
+        if self.style or rough:
+            new = rgb.resize(size, Image.LANCZOS, box=cut)
+            mask = self._fade() if self.box else None
+        else:
+            new, mask = keep_rest(self.flat.crop(self.area),
+                                  rgb.resize(self.inner, Image.LANCZOS,
+                                             box=cut),
+                                  None if self.box else MOSTLY)
+            if self.box:
+                from PIL import ImageChops
+                mask = ImageChops.multiply(mask, self._fade())
+        return self._put(new, mask)
+
+    def _put(self, new, mask):
+        """*new* over the area where *mask* says, as see-through as the
+        picture was."""
+        from PIL import Image
+        if self.clear:
+            new = _off_black(new, self.whole.getchannel("A").crop(self.area))
+        old = self.whole.convert("RGB")
+        at = self.area[:2]
+        if mask is None:
+            old.paste(new, at)
+        else:
+            old.paste(Image.composite(new, old.crop(self.area), mask), at)
+        if self.clear:
+            old.putalpha(self.whole.getchannel("A"))
+        return old
+
+
+def _off_black(picture, alpha):
+    """*picture*, painted as seen on black, with the black taken out where
+    *alpha* is half-way: laid on black again it looks as painted."""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(alpha, np.float32)[..., None]
+    p = np.asarray(picture, np.float32)
+    half = (a > 0) & (a < 255)
+    return Image.fromarray(np.where(half, p * 255 / a.clip(16), p)
+                           .clip(0, 255).astype("uint8"))
+
+
+def keep_rest(original, painting, mostly=None):
+    """``(picture, mask)``: *painting* at *original*'s size and colours, and
+    where it is a change; elsewhere the original's own pixels can stay.  The
+    painter shifts the colours of everything a little, so those are fitted
+    first on what changed least: each colour by itself, as a sum over all
+    three could turn a new thing's colour into the old one's.  The mask is None for all of it: with
+    *mostly*, when more than that share changed."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    small = original.resize(painting.size, Image.LANCZOS)
+    r = max(1.0, max(painting.size) / 200)
+
+    def _soft(im):
+        return np.asarray(im.filter(ImageFilter.GaussianBlur(r)), np.float32) \
+            .reshape(-1, 3)
+    want, have = _soft(small), _soft(painting)
+    off = np.abs(have - want).max(1)
+    for _ in range(6):
+        same = off <= max(8, np.percentile(off, 60))
+        h, w = have[same], want[same]
+        mean, aim = h.mean(0), w.mean(0)
+        gain = (((h - mean) * (w - aim)).mean(0)
+                / np.maximum(h.var(0), 1)).clip(0.7, 1.4)
+        shift = aim - gain * mean
+        off = np.abs(have * gain + shift - want).max(1)
+    k = int(r * 3) | 1
+    mask = Image.fromarray(((off > CHANGED) * 255).astype("uint8")
+                           .reshape(small.height, small.width))
+    for f in (ImageFilter.MinFilter(3), ImageFilter.MaxFilter(k * 2 + 1),
+              ImageFilter.MinFilter(k), ImageFilter.GaussianBlur(r * 1.2)):
+        mask = mask.filter(f)
+    if mostly and np.asarray(mask).mean() / 255 > mostly:
+        return painting.resize(original.size, Image.LANCZOS), None
+    new = Image.fromarray((np.asarray(painting, np.float32) * gain + shift)
+                          .clip(0, 255).astype("uint8"))
+    return new.resize(original.size, Image.LANCZOS), \
+        mask.resize(original.size, Image.BICUBIC)
+
+
+def repaint(words, jobs, folder, files, seed, versions=1, on_picture=None,
+            progress=None, cancel=None, on_step=None, on_fail=None):
+    """Repaint every one of *jobs* (:class:`Repaint`) after *words* into
+    *folder*, *versions* times each.  The callbacks are :func:`make`'s, with
+    None for the cut path: a picture is as see-through as it was.  All jobs
+    share the seeds, so a set comes out alike.  With ``on_fail(n, why)`` a
+    picture that fails is left out."""
+    why = refusal(words, repaint=True)
+    if why:
+        raise MakeError(why)
+    words = words.strip().rstrip(".!,; ")
+    if not words:
+        raise MakeError("Describe the change first.")
+    folder = os.path.abspath(folder)
+    now = [None, None]                      # the job at work and its picture
+
+    def _plan(n):
+        job = jobs[n // versions]
+        if now[0] is not job:
+            now[:] = job, _Start(job, REPAINT)
+        path = os.path.join(folder, "start.png")
+        now[1].save(path)
+        return ((STYLE_WORDS if job.style else THING_WORDS) % words,
+                now[1].canvas, seed + n % versions, path)
+
+    def _finish(_n, im, name, small):
+        out = now[1].lay(im, small)
+        if small:
+            out.thumbnail((STEP_SIDE, STEP_SIDE))
+        path = os.path.join(folder, name + ".png")
+        out.save(path)
+        return path, None
+    try:
+        _paintings(len(jobs) * versions, _plan, _finish, folder, files,
+                   on_picture, progress, cancel, on_step, on_fail)
+    finally:
+        try:
+            os.remove(os.path.join(folder, "start.png"))
+        except OSError:
+            pass
 
 
 def keep(path, project, description):

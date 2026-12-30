@@ -8,6 +8,7 @@ import os
 import numpy as np
 
 from pinball_decryptor.plugins.stern import coop_play as CP
+from tests import coop_cast
 
 SIX = ["maser_lit", "magna_grab", "powerlines_x2", "saucer_x2", "dj_lit", "perk_loop_2x"]
 MAGENTA = (255, 0, 255)
@@ -41,13 +42,9 @@ def test_a_badge_that_fits_is_left_alone():
         assert not cut and got == (CP.character_words(c) or "NO SPECIAL ABILITY")
 
 
-def test_every_shipped_set_fits_its_cards():
-    for stem, path in CP.presets().items():
-        for c in CP.read_preset(path)["characters"]["list"]:
-            assert not CP.badge_on_card(c)[1], (stem, c["name"], CP.character_words(c))
-    bio = next(c for c in CP.read_preset(CP.presets()["godzilla"])["characters"]["list"] if c["name"] == "BIOGOJI")
-    assert bio["powers"] == SIX
-    assert bio["header"] == "MASER, MAGNA GRAB, DESTRUCTION JACKPOT LIT, DOUBLE POWERLINES, POPS AND LOOPS"
+def test_every_old_ability_fits_its_card():
+    for c in coop_cast.characters()["list"]:
+        assert not CP.badge_on_card(c)[1], (c["name"], CP.character_words(c))
 
 
 def test_the_badge_stays_inside_the_card(tmp_path):
@@ -77,7 +74,6 @@ def test_the_dialog_says_a_badge_is_cut_and_what_shows(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "set", lambda **kw: state.update(kw), raising=False)
     monkeypatch.setattr(svc, "get", lambda k, d=None: state.get(k, d), raising=False)
     monkeypatch.setattr(CP, "project_powers", lambda project: ("", []))
-    monkeypatch.setattr(CP, "project_abilities", lambda project: ("", []))
     monkeypatch.setattr(CP, "project_title", lambda project, probe=False: None)
     monkeypatch.setattr(svc, "_coop_preview", lambda project, chars: None, raising=False)
     monkeypatch.setattr(svc, "_coop_look", lambda project, chars: None, raising=False)

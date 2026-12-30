@@ -731,13 +731,15 @@ def main():
             time.sleep(0.3 if R17 else 2.0)
             if not R17:
                 result["ko_drain"] = rig("drain").strip()[-200:]
+            if R17:                                          # the balls drain under K.O.!, then the victory screen
+                shot("ko_finale")
+                result["ko_drain"] = rig("drain").strip()[-200:]
+                result["ko_victory"] = wait(r"battle: the victory screen", 60)[0]
             t0 = time.monotonic()
             for k in range(14 if R17 else 12):
                 shot("ko_%02d" % k)
                 result["ko_%02d_s" % k] = round(time.monotonic() - t0, 1)
                 time.sleep(0.25 if R17 and k < 8 else 1.2)
-            if R17:
-                result["ko_drain"] = rig("drain").strip()[-200:]
             result["ko_over"] = wait(r"battle: over", 60)[0]
             time.sleep(3)
             shot("ko_after")

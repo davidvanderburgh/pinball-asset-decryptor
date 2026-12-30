@@ -1099,8 +1099,10 @@ def reference_slot(project, prof):
     """``(slot rel, info)``: the bank clip of the project whose picture is the biggest - the format every item is
     made into - or ``(None, None)``. PAD-1415: the clips of the scene the items go in (the port's attract_bank, where
     it has one: Walking Dead Remastered's play bank clips are a mid-screen box, and an item made in their shape was
-    squeezed into a pillar on its full-screen attract bank); the bank's when the project has none of those."""
+    squeezed into a pillar on its full-screen attract bank); the bank's when the project has none of those. PAD-2680:
+    the game's own clip is measured, not a replacement of it: one that went on bigger made every item that big."""
     from . import clip_variants as CV
+    from ...core import staged_originals
     from ...core.video import detect_video_info
     best = (None, None, 0)
     scene = CV.attract_scene(prof)
@@ -1113,7 +1115,7 @@ def reference_slot(project, prof):
         path = os.path.join(project, *rel.split("/"))
         if not os.path.isfile(path):
             continue
-        info = detect_video_info(path)
+        info = detect_video_info(staged_originals.snapshot_path(project, rel) or path)
         if not info:
             continue
         area = int(getattr(info, "width", 0) or 0) * int(getattr(info, "height", 0) or 0)
@@ -1386,7 +1388,7 @@ def _stage(project, rel, info, src, out, cancel=None):
                                    **({"sharpen": want.rev} if want else {}))
     kept = _staged_kept(project)
     key = os.path.basename(out)
-    if recipe and _staged_fresh(kept.get(key), recipe, out):
+    if recipe and _staged_fresh(kept.get(key), recipe, out) and _slot_sized(out, info):
         return out
     ok, detail = VS.stage_replacement(target, src, trim_to_length=False, no_conversion=False, cancel_cb=cancel,
                                       match_bitrate=rate, **({"colour": colour} if colour is not None else {}),
@@ -1432,6 +1434,16 @@ def _staged_fresh(entry, recipe, out):
     except OSError:
         return False
     return st.st_size == entry.get("size") and st.st_mtime_ns == entry.get("mtime_ns")
+
+
+def _slot_sized(out, info):
+    """Whether the kept clip *out* has the slot's picture size. PAD-2680: a build that measured a bigger replacement
+    left clips at 1794x1012, and the recipe is the same for them: a real Spike 2 ran out of video memory on that size."""
+    if not info:
+        return True
+    from ...core.video import detect_video_info
+    own = detect_video_info(out)
+    return bool(own) and abs(int(own.width) - int(info.width)) < 2 and abs(int(own.height) - int(info.height)) < 2
 
 
 def _staged_save(project, kept):

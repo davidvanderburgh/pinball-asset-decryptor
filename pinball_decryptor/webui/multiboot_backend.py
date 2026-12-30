@@ -99,6 +99,8 @@ class MultibootBackend:
     #: machine.  Only a Stern game can be adjusted (its colors are in its own
     #: drawing shaders), so only Stern offers the tick.
     settings_tile: bool = False
+    #: Recover images…'s tooltip where the tab's own words (a card's) don't fit
+    recover_tip: str = ""
     #: EDITIONS, NO MENU (PAD-495): every image an edition of one game and the
     #: game's own EDITION setting picks at power-up.  A Stern game program is the
     #: only one that takes the setting.
@@ -451,11 +453,16 @@ JJP = MultibootBackend(
     max_cards=2, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
     # PAD-2454: mkjjpmulti's update writes a changed game's pieces into the finished ISO, in place
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=(
+        "Writes each game on the loaded ISO back out as an install ISO of its own. Use it when someone else built "
+        "the ISO and you don't have the games it was made from. You can then extract, change or install each game "
+        "like any other. The menu's pictures and sounds are copied out beside them. Grayed out while every game's "
+        "own ISO is already on this computer."),
     selector_default="/var/tmp/jjpselect",
     selector_suffix="/jjpe/gen1/padselect", selector_binary="jjpe/gen1/padselect/jjpselect",
     preview_native=True, conf_font="/var/tmp/jjpselect/jjpe/gen1/padselect/font.ttf",
-    root_steps=frozenset(("selector", "prepare", "build", "verify", "inject", "update")),
+    root_steps=frozenset(("selector", "prepare", "build", "verify", "inject", "update", "extract")),
     tab_sub=("Two game installs on one USB install stick, with a boot menu the "
              "machine shows on power-up."))
 

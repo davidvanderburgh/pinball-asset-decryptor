@@ -554,6 +554,9 @@ then work much as they do on Spike 2.
   signing.
 - **Extract names the sounds** the game's Sound Test menu names, and
   Auto-transcribe names the rest.
+- **Replace Text** lists the lines the game program draws itself, such as
+  award and mode lines, and they can grow longer. An older project gains them
+  when you open it.
 - **The card in a reader** can be extracted in place or saved as an image.
   Writing straight onto it is not offered: Write builds an image, and
   Build / flash puts it on the card.
@@ -696,10 +699,17 @@ Needs libpinmame and ffmpeg; you supply the ROMs.
 
 - **Games:** 44 WPC titles (Attack From Mars, Medieval Madness, Twilight Zone, Theatre of Magic, Fish Tales, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe
 
 Two extract paths, each with its own checkbox on the Extract tab.
+
+### Changing sounds (DCS games)
+
+- **Which games:** those with the DCS sound board (1993 to 1998), except Indiana Jones, Judge Dredd and Star Trek: The Next Generation.
+- **Replace:** Extract writes every sound as its own WAV. Each replacement keeps the original length.
+- **Write:** saves a zip of the game's ROMs with your sounds in it. The log names the sound chips to burn.
+- **Room on the chips:** the Audio tab shows what is left. When the chips are full, sounds are stored at a lower quality.
 
 ### Static extract (decoded from the ROM)
 

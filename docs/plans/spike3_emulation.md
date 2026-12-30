@@ -33,9 +33,14 @@ contract as Spike 2.
 encrypted zeros that cannot be compressed or shared, so the store keeps only
 the FILES, decrypted, each one once:
 
-- the kernel opens each LUKS partition read-only straight off the original
-  (`losetup -r`, `cryptsetup open --readonly`, key on stdin, `mount -o ro,noload`);
-  WSL's kernel has dm-crypt and cryptsetup 2.7 - no Python AES in the hot path;
+- the app's own LUKS/ext4 reader opens each partition read-only straight off
+  the original, on every host (PAD-2663). `s3read.py` plans the reads in disk
+  order, and up to 8 worker processes read, decrypt, hash and write the files,
+  4 of them reading at once. In WSL a card on a Windows drive is read by a
+  Windows Python over a pipe (`winbytes.py`), not through 9p
+  (`PAD_WINDOWS_PYTHON=off` goes back to 9p);
+- `PAD_S3_STORE_MODE=kernel` still opens it the old way (`losetup -r`,
+  `cryptsetup open --readonly`, `mount -o ro,noload`), for comparing the two;
 - every regular file goes into `objects/<sha256>-<mode>-<uid>-<gid>` (sparse
   aware), and the card's tree under `cards/<card-id>/<role>/` is hardlinks into
   it; dirs, symlinks and device nodes are recreated;
@@ -48,7 +53,8 @@ the FILES, decrypted, each one once:
 Measured on pokemon_le 0.82.0: **61.9 GB image -> 2.89 GB of files -> 2.35 GB
 on disk**, 151 s from the D: drive. Within the one card the dedup already saves
 0.5 GB (the seven Mesa `*_dri.so` are one 12 MB file). All six cards on hand,
-built in this order from D: (2026-11-09):
+built in this order from D: (2026-11-09, before PAD-2663, so the build times
+are the old ones):
 
 | card | files | added to the store | build |
 |---|---|---|---|
@@ -62,9 +68,26 @@ built in this order from D: (2026-11-09):
 
 against **371.5 GB of images**. Every card after the first shares ~0.9 GB of
 rootfs; the Star Wars 2025 Pro added 1.3 GB on top of the LE's 12.3. A rebuild
-of a card already in the store adds nothing (re-reads, links, done). The cost is
-the read: ~15-20 MB/s off a Windows drive through 9p + dm-crypt, so a big title
-takes 10-15 minutes once.
+of a card already in the store adds nothing (re-reads, links, done).
+
+**PAD-2663 (2026-12-29)** made that one-time read several times faster. Fallout
+LE 0.83 into an empty store, on a PC that was also doing other work:
+
+| card on | before | now |
+|---|---|---|
+| hard disk | 230, 303 and 440 s | 75 s |
+| SSD | 203 s | 36 s (62 s with the PC very busy) |
+
+That hard disk needs about 64 s just to read the card's data. Tried on it, as
+piece size / readers at once: 4 MB / 4 took 88 s, 16 MB / 2 took 78-80 s,
+16 MB / 4 took 75 s. On the SSD 4 and 16 MB took the same time.
+
+Both builders leave the same store: names, owners, modes, sizes, dates, links
+and object checksums were compared. The SSD "before" run was held up by the
+processor, not the disk, and its cache was not checked. To time a build again,
+check that Windows' file cache really is empty: opening the card unbuffered
+does not always drop it, and a warm run looks several times faster than a real
+one. Reading an empty sparse file bigger than the PC's memory, twice, does.
 
 ## Stage 1 - the boot harness (done: the game runs)
 
@@ -615,8 +638,8 @@ own, so the emulator works for everyone who does. What that took:
   the game runs under the distro's own qemu-aarch64-static (binfmt, F flag).
   The `kernel=` line in .wslconfig is no longer needed.
 - **No dm-crypt.** s3store.py decrypts in user space with the app's own
-  LUKS/ext4 reader (spike3.py, luks_otp.py, `cryptography`) when the kernel
-  has no dm-crypt: bit-identical rootfs, pokemon_le in 278 s.
+  LUKS/ext4 reader (spike3.py, luks_otp.py, `cryptography`): bit-identical
+  rootfs. Since PAD-2663 every host does it this way.
 - **The user's own key.** The Extract tab's Spike 3 unlock saves padkeys.json;
   the Emulate tab finds it (spike3_keyfile) and hands its PATH to
   s3launch.sh --keyfile. Used once per card, to build the store. No key: the

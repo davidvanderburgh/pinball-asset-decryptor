@@ -130,18 +130,19 @@ BEHIND = """document.documentElement.style.background =
  + 'repeating-linear-gradient(115deg, #2b6f8f 0 90px, #d9ecf2 90px 150px, #7a2f86 150px 230px)'"""
 
 
-def film(page, ms, act, path, scale):
-    """*ms* of the page at real speed as a GIF, *act(t)* called through it."""
+def film(page, ms, act, path, scale, gap=0, colours=192):
+    """*ms* of the page at real speed as a GIF, *act(t)* called through it; *gap*: at least so many ms between two frames."""
     import io
     from PIL import Image
     frames, start = [], time.time()
     while (t := (time.time() - start) * 1000) < ms:
         act(t)
+        time.sleep(max(0, frames[-1][0] + gap / 1000 - time.time()) if frames else 0)
         at = time.time()
         im = Image.open(io.BytesIO(page.screenshot(animations="allow", type="jpeg", quality=88))).convert("RGB")
         frames.append((at, im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)))
     took = [max(20, round((b[0] - a[0]) * 100) * 10) for a, b in zip(frames, frames[1:])] + [900]
-    ims = [f[1].quantize(192, dither=Image.Dither.NONE) for f in frames]
+    ims = [f[1].quantize(colours, dither=Image.Dither.NONE) for f in frames]
     ims[0].save(path, save_all=True, append_images=ims[1:], duration=took, loop=0, optimize=True)
     print(path, len(ims), "frames", sum(took), "ms", os.path.getsize(path) // 1024, "KB", flush=True)
 

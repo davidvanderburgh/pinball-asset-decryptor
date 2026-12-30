@@ -7,6 +7,7 @@ import { html, useState, useRef, Button, Check, Chip, Field, Modal, Note, Progre
 import { useNs } from "../core/store.js";
 import { registerDialog, openDialog } from "../core/dialogs.js";
 import { BotGames, useBotField } from "./modes_bot_field.js";
+import { Balance, BalanceNow, balancing } from "./modes_balance.js";   // PAD-2665
 
 const BOT_TIP = "A bot plays this mode in the emulator many times. It says how often the mode was finished, the scores it gave and any shot that never counted.";
 const WATCH_TIP = "Plays at normal speed and brings the game and the playfield to the front, where you see the ball the bot shoots. Off by default: the bot plays 4 times as fast.";
@@ -27,7 +28,7 @@ const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) %
 export function BotButton({ slug }) {
   const b = useNs("modes").bot;
   if (!b || !b.offer || b.open !== slug) return null;
-  return html`<${Button} title=${BOT_TIP} onClick=${openBot}>${b.busy ? "Bot is playing…" : "Let a bot play it"}<//>`;
+  return html`<${Button} title=${BOT_TIP} onClick=${openBot}>${!b.busy ? "Let a bot play it" : balancing(b) ? "Bot is balancing…" : "Bot is playing…"}<//>`;
 }
 
 function shotWords(r) {
@@ -89,7 +90,7 @@ function BotDialog({ close }) {
   const r = b.report;
   const got = r ? r.plays : 0;
   const many = b.games > 1 && b.state === "playing";     // PAD-2664: what one of them is at says little then
-  const title = b.name && (b.busy || r) ? `A bot plays ${b.name}` : "Let a bot play it";
+  const title = b.name && balancing(b) ? `Balancing ${b.name}` : b.name && (b.busy || r) ? `A bot plays ${b.name}` : "Let a bot play it";
   const start = () => call("modes.bot_start", Number(plays) || 20, skill, watch);
   const look = (on) => { setWatch(on); if (b.busy) call("modes.bot_watch", on); };
   return html`<${Modal} title=${title} icon="play" wide onClose=${close} cls="bot-dlg"
@@ -102,17 +103,19 @@ function BotDialog({ close }) {
         <span class="lbl nw">Player</span><${Seg} value=${skill} options=${SKILLS} disabled=${b.busy} onChange=${setSkill} />
         <${Check} label="Watch it play" title=${WATCH_TIP} checked=${watch} disabled=${b.state === "stopping"} onChange=${look} />
       </div>
-      ${b.busy ? html`<div class="stack bot-now" role="status">
+      ${balancing(b) ? html`<${BalanceNow} b=${b} other=${other} />`
+        : b.busy ? html`<div class="stack bot-now" role="status">
           ${other ? html`<div class="small dim">The bot is busy with another mode, ${b.name}.</div>` : null}
           <div class="row"><b class="nw">${many ? `${got} of ${b.plays} played` : b.n ? `Play ${b.n} of ${b.plays}` : "Getting ready"}</b><span class="dim ellip">${many ? `${b.games} games at once` : b.text}</span></div>
           <${Progress} busy=${!b.n} pct=${(100 * got) / (b.plays || 1)} />
           ${b.watch && b.note ? html`<${Note} kind="info">${b.note}<//>` : null}</div>`
         : b.state === "failed" ? html`<${Note} kind="err">${b.text}<//>`
-        : b.state === "stopped" ? html`<${Note} kind="info">${got ? `Stopped after ${got} of ${b.plays} plays.` : "Stopped before the first play was over."}<//>`
+        : b.state === "stopped" ? html`<${Note} kind="info">${b.balance ? "Stopped." : got ? `Stopped after ${got} of ${b.plays} plays.` : "Stopped before the first play was over."}<//>`
         : !r ? html`<p class="dim bot-intro">${b.several
           ? "The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed."
           : "The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed."}</p>` : null}
-      ${r && b.changed ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
+      ${r && !b.busy ? html`<${Balance} key=${`bal ${b.slug}`} b=${b} skill=${skill} watch=${watch} />` : null}
+      ${r && b.changed && !(b.balance && (b.balance.kind === "accepted" || b.balance.kind === "offer")) ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
       ${r && got ? html`<${Report} key=${b.slug} r=${r} b=${b} />` : null}
     </div>
   <//>`;

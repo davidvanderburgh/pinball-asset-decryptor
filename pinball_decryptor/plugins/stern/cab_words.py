@@ -213,7 +213,7 @@ def _side_words(lights, lanes, keys):
     return out
 
 
-def _pattern_words(lights):
+def _pattern_words(lights, maker=False):
     """PAD-2683: how a pattern sets lights one by one."""
     from . import cab_patterns as CP
     rows = CP.strips(lights)
@@ -229,10 +229,13 @@ def _pattern_words(lights):
            '"repeat": true}.',
            '- "ms" is how long a frame shows, in steps of 25. Lights a frame does not name are dark.',
            '- Lights go by number, one ("4") or a range ("1-3"). "%s": "#ff0000" colors the whole row.' % k,
-           "- A pattern can light the blades and the speakers. A step plays only its own row's part, so give each row a step "
+           "- A pattern can light the %s and the %s. A step" % (("cabinet", "backbox") if maker else ("blades", "speakers")) +
+           "  plays only its own row's part, so give each row a step "
            "that plays it.",
            '- "repeat" true starts the pattern again until the step ends. Without it the lights are dark after its last '
            "frame. Keep patterns short and repeat them.",
+           "- The rows and their lights. A cabinet row's light 1 is at the front, a backbox row's at the left. Rows with a "
+           "number are counted from the outside in on the cabinet and from the top down on the backbox:" if maker else
            "- The rows and their lights. Blade light 1 is at the bottom. Speaker light 1 is at the top of its circle, and the "
            "numbers go clockwise:"]
     return out + ['  "%s": 1 to %d' % (r["key"], len(r["idx"])) for r in rows]
@@ -298,11 +301,11 @@ def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False
     out += ["- %s: %s" % (k, FX_WORDS[k]) for k in fx]
     if CS.GAME in used:
         out.append("- game: the game's own show. Copy these steps from my show, with their \"show\", \"set\" and \"from\".")
-    if not maker:
+    if fx_keys is None or CS.REC in fx_keys:
         out.append('- rec: plays a pattern of your own, light by light (explained under Setting lights one by one), or one '
                    'that I have. "recording" is its name and "from" where in it the step starts.'
                    + (" I have: %s." % ", ".join('"%s"' % n for n in recs) if recs else ""))
-        out += _pattern_words(lights)
+        out += _pattern_words(lights, maker)
     ends = " and ".join('"%s_end"' % n for lane in lanes for _k, n in rows_of(show, lane, keys[lane])
                         if CS.has_tiers(lights) or n == keys[lane])
     out += ["", "# The answer",

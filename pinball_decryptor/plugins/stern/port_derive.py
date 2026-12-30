@@ -766,6 +766,9 @@ def merge(drafts, refs, tgt, game, version, family):
     pops = portpops.lines(b)[0] if b else []
     if pops:
         body += ["", "# ---- PAD-2682: the pop bumpers (portpops.py) ----"] + pops
+    slings = portpops.sling_lines(b)[0] if b else []
+    if slings:
+        body += ["", "# ---- PAD-2741: the slingshots (portpops.py) ----"] + slings
     # PAD-710: the game's own mode framework, read off this build's program (a mode in the place of one of the game's
     # modes counts as it)
     from . import mode_framework

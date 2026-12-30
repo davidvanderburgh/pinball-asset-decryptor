@@ -90,9 +90,13 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
     result["switches"] = {k: str(v) for k, v in sw.items()}
     say("switches", sw)
     mine = [[sw[x] for x in side if x in sw] for side in sides]
-    ends, played, minds = r"battle: the end|battle: the ball drained|battle: over", 0, []
+    ends, played, minds, combos = r"battle: the end|battle: the ball drained|battle: over", 0, [], []
     for rnd in range(1, 10):
-        ln, m = find(r"battle: round %d - (\d+) s|battle: the end" % rnd, 200)       # the combo phase comes first, 6 s a turn
+        ln, m = find(r"battle: round %d - (\d+) s|battle: the end|the combo battle's intro" % rnd, 200)
+        if ln and "intro" in ln:                             # the combo phase comes first, 6 s a turn
+            combos.append(rnd)
+            shot("combos_before_round%d" % rnd)
+            ln, m = find(r"battle: round %d - (\d+) s|battle: the end" % rnd, 200)
         if not ln or "the end" in ln:
             break
         played, t0 = rnd, time.time()
@@ -143,10 +147,13 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
         while time.time() - t1 < 60:
             rig("press", L, 80)
             rig("drain")
-            ln, m = find(r"battle: tournament round %d - |battle: the combo|battle: round %d begins|battle: the end"
-                         % (rnd + 1, rnd + 1), 0.4)
+            ln, m = find(r"battle: tournament round %d - |battle: the combo|%sbattle: the end"
+                         % (rnd + 1, "" if R["tour"] else "battle: the ball is home|"), 0.4)
             if ln:
                 break
+        if ln and "intro" in ln:
+            combos.append(rnd + 1)
+            shot("combos_before_round%d" % (rnd + 1))
         if ln and "the end" in ln:
             result["end"] = ln
             break
@@ -186,6 +193,8 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
                     tries=1).strip()[-200:]))
     n = R["play"] or R["n"]
     checks.append(("all %d rounds played" % n, played == n))
+    if n > 1:                                                # DoomWalrus666: always right before the last round
+        checks.append(("the combos came once, right before round %d" % n, combos == [n]))
     checks.append(("the game is over", bool(result["over"])))
     if R["mind"]:
         checks.append(("Mind Control came in each round", len([x for x in minds if x]) == played))

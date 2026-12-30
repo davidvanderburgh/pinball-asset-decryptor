@@ -16,13 +16,47 @@ using UnityEngine;
 public static class LsCore {
     public const int SOLID = 0, FADE_IN = 1, FADE_OUT = 2, CROSSFADE = 3, PULSE = 4, STROBE = 5, SWEEP_UP = 6,
         SWEEP_DOWN = 7, FILL_UP = 8, FILL_DOWN = 9, CHASE_UP = 10, CHASE_DOWN = 11, BOUNCE = 12, CENTER_OUT = 13,
-        CENTER_IN = 14, ALTERNATE = 15, RAINBOW = 16, SPARKLE = 17, FIRE = 18, METER = 19, GAME_FX = 20;
+        CENTER_IN = 14, ALTERNATE = 15, RAINBOW = 16, SPARKLE = 17, FIRE = 18, METER = 19, GAME_FX = 20,
+        REC = 21;
     public static readonly string[] Names = { "solid", "fade_in", "fade_out", "crossfade", "pulse", "strobe",
         "sweep_up", "sweep_down", "fill_up", "fill_down", "chase_up", "chase_down", "bounce", "center_out",
         "center_in", "alternate", "rainbow", "sparkle", "fire", "meter" };
     public const uint GAME = 0xffffffffu;
 
-    public class Step { public int Fx; public uint Ms, A, B, Rate, Blend; }
+    public class Step { public int Fx; public uint Ms, A, B, Rate, Blend; public Rec R; }
+
+    // PAD-2688: a light by light pattern, cab_rec/<File> beside lights.show: "PADCREC1", period ms, frames, lights, then
+    // the frames (Px has the whole file).  One that is not whole stays out, and its steps are dark.
+    public class Rec {
+        public string File = "";
+        public uint Period, Frames, Lights;
+        public byte[] Px;
+        public Dictionary<int, int> Map;
+
+        static uint U32(byte[] b, int at) { return (uint)(b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24); }
+
+        public void Take(byte[] b) {
+            const string magic = "PADCREC1";
+            if (b.Length < 20) return;
+            for (int i = 0; i < 8; i++) if (b[i] != magic[i]) return;
+            uint per = U32(b, 8), n = U32(b, 12), li = U32(b, 16);
+            if (per == 0 || n == 0 || li == 0 || li > 1024 || (ulong)b.Length != 20ul + (ulong)n * li * 3) return;
+            Period = per; Frames = n; Lights = li; Px = b;
+        }
+
+        // light k's colour `at` ms in: dark past the end (again: it starts over) and for a light it has nothing for
+        public uint Colour(uint k, uint at, bool again) {
+            if (Px == null) return 0;
+            int src = (int)k;
+            if (Map != null && !Map.TryGetValue((int)k, out src)) return 0;
+            if (src < 0 || src >= Lights) return 0;
+            uint f = at / Period;
+            if (again) f %= Frames;
+            if (f >= Frames) return 0;
+            int p = (int)(20 + (f * Lights + (uint)src) * 3);
+            return (uint)(Px[p] << 16 | Px[p + 1] << 8 | Px[p + 2]);
+        }
+    }
     public class Light { public int Lane, Side; public uint U; public string Name; }
     public class Show {
         public string Name = "Show", Song = "", File = "";
@@ -77,6 +111,7 @@ public static class LsCore {
             int f = st.Ms != 0 ? (int)(t >= st.Ms ? 256u : t * 256u / st.Ms) : 256;
             int p, d, v, up = (int)u, down = 999 - (int)u;
             switch (st.Fx) {
+            case REC: return st.R != null ? st.R.Colour(k, st.Rate + t, st.B != 0) : 0u;
             case SOLID: return st.A;
             case FADE_IN: return Scale(st.A, f);
             case FADE_OUT: return Scale(st.A, 256 - f);
@@ -152,11 +187,23 @@ public static class LsCore {
         return b.ToLowerInvariant();
     }
 
-    static int Fx(string w) { return Array.IndexOf(Names, w); }
+    static int Fx(string w) { return w == "rec" ? REC : Array.IndexOf(Names, w); }
 
     static readonly string[] Lanes = { "blades", "speakers", "blades_r", "speakers_r" };
 
     public static void Parse(string text, List<Light> lights, List<Show> shows) {
+        Parse(text, lights, shows, new Dictionary<int, Rec>());
+    }
+
+    // the patterns' files, in cab_rec under dir
+    public static void LoadRecs(Dictionary<int, Rec> recs, string dir) {
+        foreach (var r in recs.Values) {
+            string p = Path.Combine(Path.Combine(dir, "cab_rec"), Path.GetFileName(r.File));
+            try { if (File.Exists(p)) r.Take(File.ReadAllBytes(p)); } catch (IOException) { }
+        }
+    }
+
+    public static void Parse(string text, List<Light> lights, List<Show> shows, Dictionary<int, Rec> recs) {
         Show cur = null;
         foreach (var raw in text.Split('\n')) {
             string line = raw.TrimEnd('\r', ' ', '\t');
@@ -173,6 +220,11 @@ public static class LsCore {
                     lights.Add(new Light { Lane = a != 0 ? 1 : 0, Side = b < 0 ? -1 : (b > 0 ? 1 : 0),
                                            U = (uint)(c < 0 ? 0 : (c > 999 ? 999 : c)), Name = nm });
                 }
+            } else if (w == "rec" && f.Length >= 2 && int.TryParse(f[0], out a)) {
+                recs[a] = new Rec { File = rest.Substring(rest.IndexOfAny(new[] { ' ', '\t' })).TrimStart() };
+            } else if (w == "recmap" && f.Length >= 2 && int.TryParse(f[0], out a) && int.TryParse(f[1], out b) && recs.ContainsKey(a)) {
+                if (recs[a].Map == null) recs[a].Map = new Dictionary<int, int>();
+                for (int i = 2; i < f.Length; i++) if (int.TryParse(f[i], out c)) recs[a].Map[b + i - 2] = c;
             } else if (w == "show") {
                 cur = null;
                 if (shows.Count < 128 && f.Length >= 1 && int.TryParse(f[0], out a)) {
@@ -198,6 +250,7 @@ public static class LsCore {
                     && uint.TryParse(f[4], out rate) && uint.TryParse(f[5], out blend) && cur.St[lane].Count < 128) {
                     var s = new Step { Fx = Fx(f[0]), Ms = ms != 0 ? ms : 1, A = ca & 0xffffffu, B = cb & 0xffffffu, Rate = rate };
                     s.Blend = blend < s.Ms ? blend : s.Ms;
+                    if (s.Fx == REC) recs.TryGetValue((int)s.A, out s.R);
                     cur.St[lane].Add(s);
                 }
             }
@@ -276,10 +329,15 @@ public static class PadLights {
         string p = Path.Combine(dir, "lights.show");
         if (!File.Exists(p)) return;
         try {
-            LsCore.Parse(File.ReadAllText(p), lights, shows);
+            var recs = new Dictionary<int, LsCore.Rec>();
+            LsCore.Parse(File.ReadAllText(p), lights, shows, recs);
+            LsCore.LoadRecs(recs, dir);
             Loader.Log("light shows: " + shows.Count + " from " + p + ", " + lights.Count + " lights");
             foreach (var s in shows)
                 Loader.Log("  show \"" + s.Name + "\" song " + (s.Song.Length > 0 ? s.Song : "(none)") + (s.Loop ? ", looped" : ""));
+            foreach (var r in recs)
+                Loader.Log("light pattern " + r.Key + " \"" + r.Value.File + "\": " + (r.Value.Px == null
+                    ? "not loaded, its steps are dark" : r.Value.Frames + " frames of " + r.Value.Lights + " lights"));
             on = shows.Count > 0 && lights.Count > 0;
         } catch (Exception e) { Loader.Log("light shows: off - " + e.Message); }
     }

@@ -2158,6 +2158,8 @@ def check_modes(mode_dir, port=None):
 CODE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 #: string literals in a mode's C++ that name the game's things, by prefix -> (what, port check)
 _CODE_LITERAL = re.compile(r'"((?:switch|dswitch|coil|lp|ls|se)_[A-Za-z0-9_]+)"')
+#: PAD-2691: the switches jm_drop looks at: checked as names, but a hit on one is not a shot of the mode's for that
+_CODE_DROP = re.compile(r'(jm_drop\(\s*[^,;]+,\s*"[^"]*"\s*,\s*)"([^"]*)"')
 #: a picture or video its code shows (jm_picture / jm_video / jm_layer, PAD-1948): a file of the mode folder
 _CODE_MEDIA_NAME = re.compile(r'"([^"\/\s]+\.(?:webm|mp4|png|jpg|jpeg))"', re.I)
 _CODE_MEDIA = re.compile(r'(?:jm_(?:picture|video)\(\s*|jm_layer\(\s*\w+\s*,\s*)"([^"]+)"')
@@ -2193,7 +2195,7 @@ def modes_started_by_code(mode_dir):
 
 
 def code_names(src):
-    return sorted(set(_CODE_LITERAL.findall(src or "")))
+    return sorted(set(_CODE_LITERAL.findall(_CODE_DROP.sub(r'\1""', src or ""))))
 
 
 def code_problems(mode_dir, fn, code, port, shot_switches):
@@ -2218,6 +2220,10 @@ def code_problems(mode_dir, fn, code, port, shot_switches):
             p = check_value("lamps", name, port)
         else:
             p = check_value("sound", name, port)
+        if p:
+            out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
+    for name in sorted({n for m in _CODE_DROP.finditer(src or "") for n in m.group(2).split()}):
+        p = check_value("switches", name, port)
         if p:
             out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
     # ...and any file it names by a picture's or a video's ending, wherever its code keeps the name
@@ -2353,6 +2359,7 @@ def video_problems(mode_dir, fn, m):
 # ============================================================================= build
 BUTTONS_CFG = "buttons.cfg"                  # PAD-2373: remote buttons, read by jjp_buttons.c
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
+PATTERNS_DIR = "cab_rec"                     # PAD-2688: the light by light patterns those shows play
 LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
 CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.h), their files in clips/
 CLIPS_DIR = "clips"
@@ -2419,6 +2426,7 @@ def folder_files(mode_dir):
     if os.path.isfile(p) and any(fn in (CLIPS_CFG, THEMES_CFG) for fn, _p in out):
         out.append((GAMEFILES_CFG, p))
     out += speak_files(mode_dir)                       # PAD-2138: the spoken scores' words
+    out += light_files(mode_dir)                       # PAD-2688: the light shows' patterns
     return out
 
 
@@ -2430,6 +2438,19 @@ def theme_files(mode_dir):
     return [(THEMES_CFG, os.path.join(mode_dir, THEMES_CFG))] + [
         (THEMES_DIR + "/" + fn, os.path.join(d, fn)) for fn in (sorted(os.listdir(d)) if os.path.isdir(d) else ())
         if os.path.isfile(os.path.join(d, fn))]
+
+
+def light_files(mode_dir):
+    """PAD-2688: ``[(path in the mode folder, file)]`` of the light by light patterns the light shows play: the files
+    in cab_rec/ that lights.show names (``rec <i> <file>``). A pattern no show plays stays home."""
+    try:
+        with open(os.path.join(mode_dir, LIGHTS_FILE), encoding="utf-8", errors="replace") as f:
+            names = [ln.rstrip("\r\n").split(" ", 2)[2] for ln in f if ln.startswith("rec ") and ln.count(" ") > 1]
+    except OSError:
+        return []
+    out = [(PATTERNS_DIR + "/" + n, os.path.join(mode_dir, PATTERNS_DIR, n)) for n in dict.fromkeys(names)
+           if n == os.path.basename(n.replace("\\", "/"))]
+    return [(n, p) for n, p in out if os.path.isfile(p)]
 
 
 def speak_files(mode_dir):

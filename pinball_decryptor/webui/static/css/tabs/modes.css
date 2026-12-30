@@ -1010,6 +1010,7 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
    drawn; only the shot being drawn (.now) moves. */
 .bf-game { display: flex; gap: 16px; align-items: stretch; height: 492px; }
 .bf-svg { flex: 0 0 auto; height: 100%; max-width: 50%; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.bf-place { fill: var(--line-2); }
 .bf-side { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .bf-head { display: flex; flex-direction: column; gap: 8px; }
 .bf-nav { gap: 6px; }

@@ -13916,8 +13916,8 @@ static void dto_tick(void);               /* PAD-733 */
 static void dto_ball_end(void);           /* PAD-733 */
 static void fl_tick(void);                /* PAD-1406 */
 static void fl_done(const char *why, int back);   /* PAD-1406 */
-static void pop_tick(void);               /* PAD-2682 */
-static void pop_done(const char *why);    /* PAD-2682 */
+static void kick_tick(void);              /* PAD-2682 */
+static void kick_done(const char *why);   /* PAD-2682 */
 static void fz_done(const char *why, int back);   /* PAD-2078 */
 static void bd_give_back(const char *why);        /* PAD-1406 */
 static void more_tick(void);              /* PAD-707 */
@@ -13994,7 +13994,7 @@ static void on_tick(pm_reg *r)
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
     dto_tick();                               /* PAD-733: dead flippers until the balls drain to one */
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
-    pop_tick();                               /* PAD-2682: the pop bumpers a mode made softer or harder */
+    kick_tick();                              /* PAD-2682: the pop bumpers and slings a mode made softer or harder */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
@@ -14226,7 +14226,7 @@ static void on_ball_end(pm_reg *r)
     toy_put_back("the ball ended");           /* PAD-2074 */
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
-    pop_done("the ball ended");               /* PAD-2682 */
+    kick_done("the ball ended");              /* PAD-2682 */
     fz_done("the ball ended", 0);             /* PAD-2078 */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
@@ -23262,53 +23262,62 @@ static void dto_ball_end(void)
     dto_done("the ball ended", 0);
 }
 
-/* ---- PAD-2682: the pop bumpers, softer or harder while a mode runs ---------------------------------------------
- * The node board fires a pop from its own switch, under the one rule the game sent it: no command goes by for a hit, so
- * the RULE is what a mode can change. Every Spike 2 framework keeps its pops in a table and has a pair for it (`site
- * pop_get(i, u8 *power, u16 *ms)` / `site pop_set(i, power, ms)`, i from 1 to `value pop_rows`), the pair the
- * operator's POP BUMPER POWER goes through: pop_set marks the row changed only when it is, and the game's coil service
- * sends that pop's rule again. The service clears the mark before it reads the row, so nothing set here is lost.
- * The power is full on every game, so the pulse's LENGTH is what changes, as the operator's setting does.
- * `text pop_bumpers 0x2=Left pop bumper, ...`: the rows' names (bit i = row i; two bits = two switches on one coil). */
-#define POP_ROWS 16
-#define POP_ASKS (LAYERS_MAX + 2)
-#define POP_PCT_MIN 25
-#define POP_PCT_MAX 150
-#define POP_MS_MIN 8u
+/* ---- PAD-2682 / PAD-2741: the pop bumpers and the slingshots, softer or harder while a mode runs ----------------
+ * The node board fires a pop or a sling from its own switch, under the one rule the game sent it: no command goes by for
+ * a hit, so the RULE is what a mode can change. The framework keeps its pops in one table and its slings in another, and
+ * has a pair for each (`site pop_get(i, u8 *power, u16 *ms)` / `site pop_set(i, power, ms)`, i from 1 to `value
+ * pop_rows`; `sling_get`, `sling_set`, `sling_rows`), the pair the operator's POP BUMPER POWER and SLINGSHOT POWER go
+ * through: the set marks the row changed only when it is, and the game's coil service sends that coil's rule again. The
+ * service clears the mark before it reads the row, so nothing set here is lost. A mode leaves the power as it is: the
+ * pulse's LENGTH is what changes, as the operator's setting does.
+ * Here the two tables are one list of rows: 1 to 15 the slings', 17 to 31 the pops' (KICK_POPS + the row). The names:
+ * `text slingshots 0x2=Left slingshot, ...` (bit i = row i of the list: 0x80000 is a sling the game keeps in its pops'
+ * table, Star Wars) and `text pop_bumpers 0x2=Left pop bumper, ...` (bit i = row i of the pops' own table); two bits =
+ * two switches on one coil. */
+#define KICK_POPS 16u
+#define KICK_ROWS 32
+#define KICK_ASKS (LAYERS_MAX + 2)
+#define KICK_PCT_MIN 25
+#define KICK_PCT_MAX 150
+#define KICK_MS_MIN 8u
 #define POP_MS_MAX 48u                    /* 150 % of the 32 ms every game ships with; an operator's own longer one stays */
-#define POP_GAP_MS 250ul                  /* one change per pop in this long: the last asked is what it gets */
+#define SLING_MS_MAX 64u                  /* the operator's own setting goes to 64 on every game */
+#define KICK_GAP_MS 250ul                 /* one change per coil in this long: the last asked is what it gets */
 static struct {
     unsigned stock, set;                  /* the game's own pulse ms / ours (0 = the game has this one) */
     unsigned long at;                     /* when it was last changed */
     int timed;                            /* `at` is set */
-} pops[POP_ROWS];
+} kicks[KICK_ROWS];
 static struct {
     const struct pm_mode *m;
-    unsigned char pct[POP_ROWS];          /* 0 = this mode asks nothing of that pop */
-    unsigned seq[POP_ROWS];               /* the latest asked wins */
-} pop_asks[POP_ASKS];
-static unsigned pop_seq;
-static int pop_live;                      /* a pop is ours or asked for: the tick has something to do */
+    unsigned char pct[KICK_ROWS];         /* 0 = this mode asks nothing of that coil */
+    unsigned seq[KICK_ROWS];              /* the latest asked wins */
+} kick_asks[KICK_ASKS];
+static unsigned kick_seq;
+static int kick_live;                     /* a coil is ours or asked for: the tick has something to do */
 
-/* the pulse for a percent of the game's own (tests lift it) */
-static unsigned pop_ms_for(unsigned stock, int percent)
+/* the pulse for a percent of the game's own, up to `hi` ms (tests lift it) */
+static unsigned kick_ms_for(unsigned stock, int percent, unsigned hi)
 {
-    unsigned hi = stock > POP_MS_MAX ? stock : POP_MS_MAX, ms;
-    if (percent < POP_PCT_MIN) percent = POP_PCT_MIN;
-    if (percent > POP_PCT_MAX) percent = POP_PCT_MAX;
+    unsigned ms;
+    if (stock > hi) hi = stock;
+    if (percent < KICK_PCT_MIN) percent = KICK_PCT_MIN;
+    if (percent > KICK_PCT_MAX) percent = KICK_PCT_MAX;
     ms = (stock * (unsigned)percent + 50u) / 100u;
-    if (ms < POP_MS_MIN) ms = stock < POP_MS_MIN ? stock : POP_MS_MIN;
+    if (ms < KICK_MS_MIN) ms = stock < KICK_MS_MIN ? stock : KICK_MS_MIN;
     return ms > hi ? hi : ms;
 }
 
-static unsigned pop_rows(void)
+/* how many rows one of the two tables has; 0 = the port has not got its pair */
+static unsigned kick_rows(int slings)
 {
-    long n = pm_port_value("pop_rows", 0);
-    return !fn("pop_get") || !fn("pop_set") || n < 1 ? 0 : n >= POP_ROWS ? POP_ROWS - 1 : (unsigned)n;
+    long n = pm_port_value(slings ? "sling_rows" : "pop_rows", 0);
+    if (!fn(slings ? "sling_get" : "pop_get") || !fn(slings ? "sling_set" : "pop_set") || n < 1) return 0;
+    return n >= (long)KICK_POPS ? KICK_POPS - 1 : (unsigned)n;
 }
 
-/* the rows a name stands for ("" / "all" = every pop bumper), as bits; 0 = no such pop bumper (tests lift it) */
-static unsigned pop_mask(const char *t, const char *which)
+/* the rows a name stands for ("" / "all" = every one named), as bits; 0 = no such one (tests lift it) */
+static unsigned kick_mask(const char *t, const char *which)
 {
     unsigned all = 0;
     int every = !which || !which[0] || !__builtin_strcmp(which, "all");
@@ -23329,82 +23338,96 @@ static unsigned pop_mask(const char *t, const char *which)
     return every ? all : 0;
 }
 
-static int pop_read(unsigned i, unsigned *power, unsigned *ms)
+static unsigned sling_mask(const char *which) { return kick_mask(pm_port_text("slingshots"), which); }
+
+static int kick_read(unsigned i, unsigned *power, unsigned *ms)
 {
     unsigned char p = 0;
     unsigned short v = 0;
-    ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn("pop_get"))(i, &p, &v);
+    ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn(i < KICK_POPS ? "sling_get" : "pop_get"))(
+        i % KICK_POPS, &p, &v);
     *power = p, *ms = v;
     return v != 0;                        /* the table is not up yet, or no such row */
 }
 
-static void pop_write(unsigned i, unsigned power, unsigned ms)
+static void kick_write(unsigned i, unsigned power, unsigned ms)
 {
-    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn("pop_set"))(i, power, ms);
+    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn(i < KICK_POPS ? "sling_set" : "pop_set"))(
+        i % KICK_POPS, power, ms);
 }
 
 /* the percent row i is asked to have now (0 = the game's own): the latest asked by a mode that still runs */
-static int pop_asked(unsigned i)
+static int kick_asked(unsigned i)
 {
     unsigned k, best = 0;
     int pct = 0;
-    for (k = 0; k < POP_ASKS; k++)
-        if (pop_asks[k].m && pop_asks[k].pct[i] && pop_asks[k].seq[i] > best)
-            best = pop_asks[k].seq[i], pct = pop_asks[k].pct[i];
+    for (k = 0; k < KICK_ASKS; k++)
+        if (kick_asks[k].m && kick_asks[k].pct[i] && kick_asks[k].seq[i] > best)
+            best = kick_asks[k].seq[i], pct = kick_asks[k].pct[i];
     return pct;
 }
 
-/* every pop bumper is what the modes ask of it, or the game's own again; `why` = why one goes back */
-static void pop_apply(const char *why)
+/* every pop bumper and sling is what the modes ask of it, or the game's own again; `why` = why one goes back */
+static void kick_apply(const char *why)
 {
-    unsigned i, n = pop_rows(), power, ms, want, live = 0;
-    for (i = 1; i <= n; i++) {
-        int pct = pop_asked(i);
-        if (!pct && !pops[i].set) continue;
+    unsigned i, power, ms, want, live = 0, rows[2];
+    rows[0] = kick_rows(1), rows[1] = kick_rows(0);
+    for (i = 1; i < KICK_ROWS; i++) {
+        int pct = kick_asked(i), sling;
+        const char *what;
+        if (i % KICK_POPS < 1 || i % KICK_POPS > rows[i / KICK_POPS]) continue;
+        if (!pct && !kicks[i].set) continue;
         live = 1;
-        if (!pop_read(i, &power, &ms)) continue;
-        if (!pops[i].set || ms != pops[i].set) {      /* first change, or the game set its own (the operator's) since */
-            pops[i].stock = ms;
-            if (!pct) { pops[i].set = 0; continue; }
+        if (!kick_read(i, &power, &ms)) continue;
+        if (!kicks[i].set || ms != kicks[i].set) {    /* first change, or the game set its own (the operator's) since */
+            kicks[i].stock = ms;
+            if (!pct) { kicks[i].set = 0; continue; }
         }
+        sling = i < KICK_POPS || sling_mask("all") >> i & 1u;
+        what = sling ? "slings: slingshot" : "pops: pop bumper";
         if (!pct) {
-            if (ms == pops[i].stock) { pops[i].set = 0; continue; }      /* it was at the game's own all along */
-            pop_write(i, power, pops[i].stock);
-            say("pops: pop bumper %u back to %u ms (%s)", i, pops[i].stock, why);
-            pops[i].set = 0, pops[i].at = pm_ms(), pops[i].timed = 1;
+            if (ms == kicks[i].stock) { kicks[i].set = 0; continue; }    /* it was at the game's own all along */
+            kick_write(i, power, kicks[i].stock);
+            say("%s %u back to %u ms (%s)", what, i % KICK_POPS, kicks[i].stock, why);
+            kicks[i].set = 0, kicks[i].at = pm_ms(), kicks[i].timed = 1;
             continue;
         }
-        want = pop_ms_for(pops[i].stock, pct);
-        if (want == ms) { pops[i].set = want; continue; }
-        if (pops[i].timed && pm_ms() - pops[i].at < POP_GAP_MS) continue;   /* the tick does it when its time is up */
-        pop_write(i, power, want);
-        pops[i].set = want, pops[i].at = pm_ms(), pops[i].timed = 1;
-        say("pops: pop bumper %u to %u ms (%d%% of the game's %u ms)", i, want, pct, pops[i].stock);
+        want = kick_ms_for(kicks[i].stock, pct, i < KICK_POPS ? SLING_MS_MAX : POP_MS_MAX);
+        if (want == ms) {
+            if (pct > 100 && kicks[i].set != want)
+                say("%s %u stays at %u ms (%d%% asked): that is the most a mode gives it", what, i % KICK_POPS, ms, pct);
+            kicks[i].set = want;
+            continue;
+        }
+        if (kicks[i].timed && pm_ms() - kicks[i].at < KICK_GAP_MS) continue;    /* the tick does it when its time is up */
+        kick_write(i, power, want);
+        kicks[i].set = want, kicks[i].at = pm_ms(), kicks[i].timed = 1;
+        say("%s %u to %u ms (%d%% of the game's %u ms)", what, i % KICK_POPS, want, pct, kicks[i].stock);
     }
-    pop_live = (int)live;
+    kick_live = (int)live;
 }
 
-/* nobody asks any more: every pop bumper is the game's own again */
-static void pop_done(const char *why)
+/* nobody asks any more: every pop bumper and sling is the game's own again */
+static void kick_done(const char *why)
 {
-    if (!pop_live) return;
-    __builtin_memset(pop_asks, 0, sizeof pop_asks);
-    pop_apply(why);
+    if (!kick_live) return;
+    __builtin_memset(kick_asks, 0, sizeof kick_asks);
+    kick_apply(why);
 }
 
-static void pop_tick(void)
+static void kick_tick(void)
 {
     unsigned k;
-    if (!pop_live) return;
-    if (!pm_in_game()) { pop_done("the game ended"); return; }
-    if (og.tilted || ball_tilted()) { pop_done("the ball was tilted"); return; }
-    for (k = 0; k < POP_ASKS; k++)
-        if (pop_asks[k].m && !runs_now(pop_asks[k].m)) __builtin_memset(&pop_asks[k], 0, sizeof pop_asks[k]);
-    pop_apply("the mode ended");
+    if (!kick_live) return;
+    if (!pm_in_game()) { kick_done("the game ended"); return; }
+    if (og.tilted || ball_tilted()) { kick_done("the ball was tilted"); return; }
+    for (k = 0; k < KICK_ASKS; k++)
+        if (kick_asks[k].m && !runs_now(kick_asks[k].m)) __builtin_memset(&kick_asks[k], 0, sizeof kick_asks[k]);
+    kick_apply("the mode ended");
 }
 
 /* the decision, from the state alone (tests lift it): 0 = may, else why not */
-static int pop_refuses(unsigned rows, unsigned mask, int running_now, int in_game, int tilted)
+static int kick_refuses(unsigned rows, unsigned mask, int running_now, int in_game, int tilted)
 {
     if (!rows) return 1;
     if (!mask) return 2;
@@ -23414,40 +23437,45 @@ static int pop_refuses(unsigned rows, unsigned mask, int running_now, int in_gam
     return 0;
 }
 
-int pm_pop_known(void) { return pop_rows() != 0; }
-
-static int pop_ask(const char *which, int percent)   /* 0 = the game's own again */
+static int kick_ask(int slings, const char *which, int percent)   /* 0 = the game's own again */
 {
-    static const char *const why[] = { "", "this game's port names no pop bumpers", "this game has no pop bumper of "
-        "that name", "the mode is not running", "no game in play", "the ball is tilted" };
-    unsigned mask = pop_mask(pm_port_text("pop_bumpers"), which), i, k, at = POP_ASKS;
-    int r = pop_refuses(pop_rows(), mask, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted());
+    static const char *const why[] = { "", "this game's port names none", "this game has none of that name",
+                                       "the mode is not running", "no game in play", "the ball is tilted" };
+    unsigned mask = slings ? sling_mask(which) : kick_mask(pm_port_text("pop_bumpers"), which) << KICK_POPS;
+    unsigned i, k, at = KICK_ASKS;
+    int r = kick_refuses(kick_rows(slings), mask, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted());
     if (r) {
-        say("pops: %s asked for %s - refused (%s)", current && current->name ? current->name : "a mode",
-            which && which[0] ? which : "all", why[r]);
+        say("%s: %s asked for %s - refused (%s)", slings ? "slings" : "pops", current && current->name ? current->name :
+            "a mode", which && which[0] ? which : "all", why[r]);
         return 0;
     }
-    for (k = 0; k < POP_ASKS; k++) {
-        if (pop_asks[k].m == current) { at = k; break; }
-        if (at == POP_ASKS && (!pop_asks[k].m || !runs_now(pop_asks[k].m))) at = k;
+    for (k = 0; k < KICK_ASKS; k++) {
+        if (kick_asks[k].m == current) { at = k; break; }
+        if (at == KICK_ASKS && (!kick_asks[k].m || !runs_now(kick_asks[k].m))) at = k;
     }
-    if (at == POP_ASKS) return 0;                      /* more modes than can run at once */
-    if (pop_asks[at].m != current) __builtin_memset(&pop_asks[at], 0, sizeof pop_asks[at]), pop_asks[at].m = current;
-    for (i = 1; i < POP_ROWS; i++)
+    if (at == KICK_ASKS) return 0;                     /* more modes than can run at once */
+    if (kick_asks[at].m != current) __builtin_memset(&kick_asks[at], 0, sizeof kick_asks[at]), kick_asks[at].m = current;
+    for (i = 1; i < KICK_ROWS; i++)
         if (mask >> i & 1u) {
-            pop_asks[at].pct[i] = (unsigned char)percent;
-            pop_asks[at].seq[i] = ++pop_seq;
+            kick_asks[at].pct[i] = (unsigned char)percent;
+            kick_asks[at].seq[i] = ++kick_seq;
         }
-    pop_apply("the mode put it back");
+    kick_apply("the mode put it back");
     return 1;
 }
 
-int pm_pop_power(const char *which, long long percent)
+static int kick_percent(long long percent)
 {
-    return pop_ask(which, percent < POP_PCT_MIN ? POP_PCT_MIN : percent > POP_PCT_MAX ? POP_PCT_MAX : (int)percent);
+    return percent < KICK_PCT_MIN ? KICK_PCT_MIN : percent > KICK_PCT_MAX ? KICK_PCT_MAX : (int)percent;
 }
 
-int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
+int pm_pop_known(void) { return kick_rows(0) != 0; }
+int pm_pop_power(const char *which, long long percent) { return kick_ask(0, which, kick_percent(percent)); }
+int pm_pop_normal(const char *which) { return kick_ask(0, which, 0); }
+
+int pm_sling_known(void) { return kick_rows(1) != 0; }
+int pm_sling_power(const char *which, long long percent) { return kick_ask(1, which, kick_percent(percent)); }
+int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
 
 /* ---- PAD-1406: the flippers, for a mode that is the whole game (pm_flippers) ------------------------------------
  * A mode that is the whole game (pm_own_game) replaces the rules that would kill the flippers (a "dead flippers"

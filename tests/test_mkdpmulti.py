@@ -176,3 +176,48 @@ def test_refusals(inputs, tmp_path):
     nostart = _zip(tmp_path / "TBL-v1.0.zip", "1.0", {"assets/x": b"x"})
     with pytest.raises(Refused, match="no program"):
         md._inputs(type("A", (), {"primary": inputs["stock"], "extra": [nostart], "version": "9.1"})())
+
+
+# ------------------------------------------------------------------ extract (PAD-2699)
+def _held(path):
+    with zipfile.ZipFile(path) as z:
+        return {i.filename: (z.read(i), i.filename.endswith("/start") and (i.external_attr >> 16) & 0o777)
+                for i in z.infolist() if not i.is_dir()}
+
+
+def test_extract_gives_the_added_builds_back(inputs, tmp_path, capsys):
+    out = _build(inputs)
+    was = {k: _held(inputs[k]) for k in ("mod", "whole")}
+    assert [im["recoverable"] for im in md.inspect_zip(out)["images"]] == [False, True, True]
+    capsys.readouterr()
+    to = tmp_path / "rec"
+    assert md.main(["extract", "--zip", out, "--out-dir", str(to), "--media-out", str(to / "m")]) == 0
+    said = capsys.readouterr().out
+    assert "[extract] image 1: %s\n" % (to / "My mod.zip") in said and "[extract] done: 2 image(s)" in said
+    assert "[extract] image 0" not in said
+    assert _held(to / "My mod.zip") == was["mod"] and _held(to / "TBL-v1.10.zip") == was["whole"]
+    assert md.TblZip(str(to / "My mod.zip")).id == md.TblZip(inputs["mod"]).id
+    # nothing is ever written over: a second run goes into a folder of the game's own, with its name kept
+    assert md.main(["extract", "--zip", out, "--out-dir", str(to), "--image", "1"]) == 0
+    assert _held(to / "Game 2" / "My mod.zip") == was["mod"]
+    assert not list(to.rglob("*.part"))
+
+
+def test_extract_says_why_the_stock_game_cannot_come(inputs, tmp_path, capsys):
+    out = _build(inputs)
+    assert md.main(["extract", "--zip", out, "--out-dir", str(tmp_path / "r"), "--image", "0"]) == 2
+    assert "get its update from Dutch Pinball" in capsys.readouterr().out
+    assert not (tmp_path / "r").exists()
+
+
+def test_extract_leaves_no_half_file_of_a_damaged_build(inputs, tmp_path):
+    out = _build(inputs)
+    with zipfile.ZipFile(out) as z:
+        i = z.getinfo("9.1234/pad/b2/start")
+        at = i.header_offset + 30 + len(i.filename)
+    with open(out, "r+b") as f:
+        f.seek(at)
+        f.write(b"XX")
+    to = tmp_path / "r"
+    assert md.main(["extract", "--zip", out, "--out-dir", str(to), "--image", "2"]) == 2
+    assert list(to.iterdir()) == []

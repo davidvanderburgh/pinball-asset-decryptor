@@ -456,6 +456,12 @@ int pm_flippers_off(void);
 int pm_pop_power(const char *which, long long percent);
 int pm_pop_normal(const char *which);
 int pm_pop_known(void);
+/* PAD-2741: the slingshots, the same way: `which` is one the port names (`text slingshots`: "Left slingshot") or "all".
+ * 8 ms at least, 64 at most (the operator's own setting goes that far on every game). Star Wars Pro and LE keep their
+ * third slingshot among the pop bumpers: it is a slingshot here too, 48 ms at most. */
+int pm_sling_power(const char *which, long long percent);
+int pm_sling_normal(const char *which);
+int pm_sling_known(void);
 /* PAD-2078: single flippers kept off, by the framework's flipper index (bit 0 = the first flipper the game lists, on
  * Godzilla the lower left; bit 1 the lower right): pm_flipper_freeze(1u << 1) kills the right flipper alone, 0 gives
  * every frozen one back. The same limits as pm_flippers (the mode that has the whole game, in a game, not tilted, not

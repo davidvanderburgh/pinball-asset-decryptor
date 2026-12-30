@@ -835,7 +835,14 @@ text show_lit            170 175 176 181 182
 text drop_banks dance_floor
 text drop_dance_floor 1 32/29/aee0cc33 33/29/ade8539d 20DanceFloorDropTarget dance floor drop target
 
-# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
-# the card's own program (portpops.py) ----
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00305868 0xe92d4038 0xe1a05001
+site pop_set              0x0030589c 0xe92d4038 0xe1a04001
 value pop_rows 1
 text pop_bumpers 0x2=Pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x00305bf4 0xe92d4038 0xe1a05001
+site sling_set            0x00305c28 0xe92d4038 0xe1a04001
+value sling_rows 3
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot, 0x8=Top slingshot

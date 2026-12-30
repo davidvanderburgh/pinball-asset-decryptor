@@ -29,13 +29,14 @@ export const nameOf = (names, i) => names[i] || t("Player {}", i + 1);
 
 // Asks for the state for ever. The server answers at once when a machine has sent something, else after a few seconds.
 // draw(state) gets each answer, lost(seconds) how long there has been none.
-export async function follow(draw, lost) {
+// where: the address to ask, with its own question or not.
+export async function follow(draw, lost, where = "/live/state") {
   let rev = 0, since = performance.now();
   for (;;) {
     const asked = performance.now(), stop = new AbortController(), timer = setTimeout(() => stop.abort(), 9000);
     let state = null;
     try {
-      const res = await fetch(`/live/state?after=${rev}`, { cache: "no-store", signal: stop.signal });
+      const res = await fetch(`${where}${where.includes("?") ? "&" : "?"}after=${rev}`, { cache: "no-store", signal: stop.signal });
       if (res.ok) state = await res.json();
     } catch { /* told to lost() */ }
     clearTimeout(timer);

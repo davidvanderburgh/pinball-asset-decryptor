@@ -29,7 +29,7 @@ def partclone(raw, bs=1024, bpc=7, csize=4, fs=b"EXTFS"):
     head += fs.ljust(16, b"\0") + struct.pack(
         "<4QI", total * bs, total, len(used), len(used), bs)
     head += struct.pack("<IHHHHIBB", 18, 2, 64, 0x20, csize, bpc, 1, 1)
-    out = [head + b"HCRC", bytes(bitmap), b"B" * csize]
+    out = [head + b"HCRC", bytes(bitmap), b"BCRC"]    # the bitmap's own is always there
     for n, i in enumerate(used, 1):
         out.append(blocks[i])
         if n % bpc == 0:

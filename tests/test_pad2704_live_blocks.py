@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -170,6 +171,36 @@ def test_a_save_that_changes_nothing_sends_nothing(tab):
     _save(tab, tab.slugs[0])
     assert tab.T._wait(tab.w, lambda: not tab.svc._tryit_live["blocks"]["working"])
     assert not tab.rig.lives()
+
+
+def test_a_change_waits_until_the_bot_has_played(tab):
+    """What the bot reports on is one program: a change saved meanwhile goes in after its last play."""
+    tab.svc._bot_busy = lambda: True
+    _save(tab, tab.slugs[0], points=7000000)
+    tab.w.run(tab.svc._live_blocks_tick)
+    lb = tab.svc._tryit_live["blocks"]
+    assert lb["dirty"] == [tab.slugs[0]] and not lb["working"] and not tab.rig.lives()
+    del tab.svc._bot_busy
+    assert _said(tab, "Test Mode: the new rules are in the running game.", tick=True), tab.T._line(tab.w)
+
+
+def test_a_trials_game_never_gets_the_saved_mode(tab):
+    """Balance my mode (PAD-2665) plays other values than the saved ones: its game is not changed while it runs."""
+    svc, (slug, _other) = tab.svc, tab.slugs
+    trial = BM.load(tab.project, slug)
+    trial["scripts"][3]["do"][0]["points"]["v"] = 9000000
+    svc._trial = (tab.project, slug, trial)
+    svc._live_blocks_begin(tab.project)
+    _src, modes = SBW.watched_sources(tab.project, MT.code_mode_sources(tab.project), svc._tryit_base,
+                                      trial=svc._trial_modes(tab.project))
+    assert modes[slug]["program"] != BM.load(tab.project, slug)
+    svc._live_blocks_built("base.so", modes)
+    svc._tryit_live["blocks"] = svc._live_blocks_take(modes)
+    assert svc._tryit_live["blocks"] is None
+    tab.w.run(svc._live_blocks_tick, True)
+    _save(tab, slug, points=7000000)
+    time.sleep(0.3)
+    assert not tab.rig.ran
 
 
 def test_a_mode_being_played_takes_it_when_it_is_over(tab):

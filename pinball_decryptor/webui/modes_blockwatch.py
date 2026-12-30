@@ -133,7 +133,7 @@ class BlockWatchMixin:
         stage is as it was: a mode that cannot be watched still plays."""
         from ..plugins.stern import block_watch as SBW
         try:
-            sources, modes = SBW.watched_sources(project, codes, self._tryit_base)
+            sources, modes = SBW.watched_sources(project, codes, self._tryit_base, self._trial_modes(project))
         except Exception as e:                                  # noqa: BLE001
             self._say("Try it: the running blocks will not light up: %s" % e)
             return None
@@ -189,16 +189,17 @@ class BlockWatchMixin:
         """The rig a Spike 3 run is on, None when the run is not one."""
         return getattr(self._emu(), "_s3_slot", None)
 
-    def _watch_begin(self, page, label, watched, cmd):
+    def _watch_begin(self, page, label, watched, cmd, clocks=None):
         """PAD-2392: another maker's Try it was handed over: the helper waits for that run and stays with it. *page*:
         its page state's key, *watched*: the :class:`core.block_watch.Watched` its build was made with, *cmd*: the
-        helper's command, or a function that gives a :class:`SocketHelper`."""
+        helper's command, or a function that gives a :class:`SocketHelper`.
+        *clocks*: ``{file: seconds}`` its modes started with (PAD-2665)."""
         self._watch_stop()
         for name in watched.left_out:
             self._say("Try it: %s plays, but its running blocks will not light up: it is too big to watch" % name)
         if not watched.modes:
             return
-        self._watch_other = {"page": page, "label": label, "watched": watched, "cmd": cmd}
+        self._watch_other = {"page": page, "label": label, "watched": watched, "cmd": cmd, "clocks": clocks}
         self._watch = BW.Watch(watched.modes)
         self._watch_gen += 1
         threading.Thread(target=self._watch_run, args=(self._watch_gen, cmd), daemon=True, name="modes-watch").start()

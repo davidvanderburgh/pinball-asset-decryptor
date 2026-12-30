@@ -1298,3 +1298,24 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .walk.live .walk-spot.ok::after { animation: none; opacity: 0; }
 @keyframes walk-ring { from { transform: none; opacity: .8; } to { transform: scale(1.06, 1.22); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .walk.live .walk-spot::after { animation: none; opacity: 0; } }
+
+/* PAD-2671: what an AI agent does, shown where it is (js/core/agentmark.js): the dot that goes from its line in the chat to the
+   tab, the tab's button while something waits there, and the old value turning into the new. */
+.am-dot { position: fixed; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; z-index: 4000; pointer-events: none;
+  background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), 0 0 14px 2px var(--accent); }
+.am-dot.read { background: var(--ink-3); box-shadow: 0 0 0 3px var(--panel); }
+.rail .item.am-lit { color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent-line); position: relative; }
+.rail .item .am-new { margin-left: auto; flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.rail .item .am-n { margin-left: auto; font-family: var(--mono); font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 10px;
+  color: var(--accent); background: var(--accent-soft); font-variant-numeric: tabular-nums; }
+.rail .item .am-fill { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; border-radius: 1px; background: var(--line); overflow: hidden; }
+.rail .item .am-fill i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .18s linear; }
+.am-flip { position: fixed; z-index: 3900; pointer-events: none; display: grid; align-items: center; overflow: hidden; border-radius: 4px;
+  background: var(--panel); color: var(--ink); }
+.am-flip > span { grid-area: 1 / 1; padding: 0 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; backface-visibility: hidden; }
+.am-flip > .was { color: var(--ink-3); }
+.am-flip > .now { color: var(--accent); }
+html.w-rail .rail .item .am-new, html.w-rail .rail .item .am-n { position: absolute; right: 3px; top: 3px; }
+html.w-rail .rail .item .am-n { right: 1px; top: 1px; padding: 0 3px; font-size: 9.5px; line-height: 13px; background: var(--accent); color: var(--bg-2); }
+html.still .am-fill i { transition: none; }
+@media (prefers-reduced-motion: reduce) { .rail .item .am-fill i { transition: none; } }

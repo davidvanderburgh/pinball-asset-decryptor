@@ -3055,12 +3055,12 @@ def spike3_switches(tgt, ids=None, unseen=None):
 
 def program_lines(tgt, body, placed, missing, scenes=()):
     """PAD-2378: the lines the app's own finders read off this program (co-op, the message table, the phone Wi-Fi scan,
-    the start menu, the lamps) and the reference's scenes this program names too, for whatever `body` lacks"""
+    the pop bumpers, the start menu, the lamps) and the reference's scenes this program names too, for whatever `body` lacks"""
     here = os.path.dirname(os.path.abspath(__file__))
     for p in (os.path.abspath(os.path.join(here, "..", "..")), here):
         if p not in sys.path:
             sys.path.insert(0, p)
-    from pinball_decryptor.plugins.stern import portcoop, portwifi
+    from pinball_decryptor.plugins.stern import portcoop, portpops, portwifi
     import s3menu
     raw, found, why = bytes(tgt.b), [], []
     player = placed.get("data:cur_player")
@@ -3070,6 +3070,14 @@ def program_lines(tgt, body, placed, missing, scenes=()):
     found += wifi
     if no:
         why.append("# the phone Wi-Fi scan: %s" % no)
+    pops, no = portpops.lines(raw)                       # PAD-2687
+    found += pops
+    if no:
+        why.append("# the pop bumpers: %s" % no)
+    slings, no = portpops.sling_lines(raw)               # PAD-2741
+    found += slings
+    if no:
+        why.append("# the slingshots: %s" % no)
     prog = s3menu.Program(raw)
     got = s3menu.find(prog)
     if got:
@@ -3096,8 +3104,8 @@ def program_lines(tgt, body, placed, missing, scenes=()):
         if key[0] in ("site", "data"):
             placed.setdefault(name, int(l.split()[2], 16))
     if out or why:
-        out = ["# ---- read off this program by the app's own finders (co-op, messages, phone Wi-Fi, start menu, "
-               "scenes) ----"] + out + why
+        out = ["# ---- read off this program by the app's own finders (co-op, messages, phone Wi-Fi, pop bumpers, "
+               "start menu, scenes) ----"] + out + why
     lamps = [] if any(l.startswith("lamp ") for l in body) else lamp_lines_a64(tgt, placed, body)
     return out + ([""] if out and lamps else []) + lamps
 

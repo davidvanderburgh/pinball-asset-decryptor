@@ -28,7 +28,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"at",                               # PAD-2392: Try it: this block runs now
 	"st", "ap",
 	"hold", "hear", "duck",                         # PAD-2367: a setting row of the mode's, its start_all modes played
-	"vchg", "vdone", "vres", "vplay", "onadd", "flip"]     # PAD-2369
+	"vchg", "vdone", "vres", "vplay", "onadd", "flip",     # PAD-2369
+	"drop"]                                         # PAD-2691
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -227,6 +228,23 @@ static func _stmt(rd: Dictionary):
 	if w in ["tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear", "duck",
 			"mopen", "mclose", "gshow", "flip"]:
 		return [w, _int(rd)]
+	if w == "drop":                     # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
+		var dup := _int(rd)
+		var units := []
+		var many := _int(rd)
+		for i in range(many):
+			if rd["err"] != "":
+				return null
+			var dc := _int(rd)
+			var dis := _int(rd)
+			var dn := _int(rd)
+			var dsw := []
+			for j in range(dn):
+				if rd["err"] != "":
+					return null
+				dsw.append(_int(rd))
+			units.append([dc, dis, dsw])
+		return [w, dup, units]
 	if w in ["set", "chg", "sethits", "tstart"]:
 		var k := _int(rd)
 		return [w, k, _val(rd)]
@@ -898,6 +916,14 @@ func stmt(m: Dictionary, s: Array) -> void:
 		var n = name_of(b, "bcoil", s[1])
 		if n != null and n != "":
 			h.b_coil(m, n, s[2])
+	elif w == "drop":                   # PAD-2691
+		for u in s[2]:
+			var dn = name_of(b, "bcoil", u[0])
+			if dn != null and dn != "":
+				var sws := []
+				for k in u[2]:
+					sws.append(name_of(b, "bsw", k))
+				drop_ask(m, s[1] != 0, dn, u[1] != 0, sws)
 	elif w == "log":
 		h.b_log("%s says: %s" % [m["name"], s[1]])
 	elif w == "logn":
@@ -1599,6 +1625,73 @@ func game_start() -> void:
 		code(m, "ball", ["game"])
 
 
+# PAD-2691: drop targets stood up, or knocked down.  One entry a coil, fired a third of a second apart so two never pull
+# at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did not get
+# there is tried again, three times in all.  Only with a ball in play and no tilt.
+var drops := []             # [{m, up, coil, down_is, sw, tries, due}]
+var drop_last := {}         # coil -> when it last fired
+var drop_gap := 0.0
+
+
+func drop_ask(m: Dictionary, up: bool, coil: String, down_is: bool, sw: Array) -> void:
+	var left := []
+	for d in drops:         # the newest word on a target is the one that counts
+		var same: bool = d["coil"] == coil
+		for k in sw:
+			if k in d["sw"]:
+				same = true
+		if not same:
+			left.append(d)
+	left.append({"m": m, "up": up, "coil": coil, "down_is": down_is, "sw": sw, "tries": 0, "due": 0.0})
+	drops = left
+
+
+# 1 its targets are where they were asked to be, 0 not, -1 nothing can tell
+func drop_there(d: Dictionary) -> int:
+	if d["sw"].is_empty():
+		return -1
+	var got := 1
+	for n in d["sw"]:
+		var on: int = host.b_switch_on(str(n)) if n != null else -1
+		if on < 0:
+			return -1
+		if ((on == 1) == d["down_is"]) == d["up"]:
+			got = 0
+	return got
+
+
+func drop_tick(now: float) -> void:
+	if drops.is_empty():
+		return
+	var live: bool = host.b_playing()
+	var left := []
+	for d in drops:
+		var who := "%s: drop targets, coil %s: " % [d["m"]["name"], d["coil"]]
+		var way := "up" if d["up"] else "down"
+		if not live:
+			host.b_log(who + "left alone (no ball in play)")
+			continue
+		if now < d["due"] or now < drop_gap:
+			left.append(d)
+			continue
+		var there := drop_there(d)
+		if there == 1 or (there < 0 and d["tries"] > 0):
+			host.b_log(who + ("asked " if there < 0 else "" if d["tries"] > 0 else "already ") + way)
+			continue
+		if d["tries"] >= 3:
+			host.b_log(who + "not %s after 3 tries" % way)
+			continue
+		left.append(d)
+		if now - drop_last.get(d["coil"], -9.0) < 1.0:
+			continue
+		d["tries"] += 1
+		d["due"] = now + 1.0
+		drop_gap = now + 0.3
+		drop_last[d["coil"]] = now
+		host.b_coil(d["m"], d["coil"], 0)
+	drops = left
+
+
 func tick() -> void:
 	var now: float = host.b_now()
 	if now - painted_at < 0.02:
@@ -1612,6 +1705,7 @@ func tick() -> void:
 			hat(m, "drain")
 			code(m, "ball", ["drain"])
 	last_balls = balls
+	drop_tick(now)              # PAD-2691
 	if in_game and now - polled >= 0.1:
 		polled = now
 		poll_game_modes()

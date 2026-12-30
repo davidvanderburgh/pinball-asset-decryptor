@@ -15,15 +15,17 @@ import threading
 import time
 
 from . import mode_bot as MB
+from . import shot_ways
 
 SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
 READY_S = 150.0                 # real: the game boots its first screens
 BALL_S = 150.0                  # game: a ball on a flipper, from anywhere (a game over and a new game between)
 LOAD_S = 90.0                   # real: and the first one, whose game still loads: slowed down it would only load longer
 LATE_S = 30.0                   # real: a ball that takes longer has a game that cannot keep up
-BALL_REAL_S = 150.0             # and real: a big game loads for a minute or two, which no fast clock hurries
+BALL_REAL_S = 300.0             # and real: a big game loads for minutes, or sits in its attract show on a busy computer
 START_S = 3.0                   # game: the mode's start is in the log, after asking
 START_TRIES = 6
+HEAR_REAL_S = 3.0               # and real: the log comes late from a busy computer, whose game's clock runs on
 END_S = 10.0                    # game: its end, after asking for it
 AIM_S = (0.5, 1.4)              # game: from the ball at rest to the flip
 SEEN_S = 0.3                    # real: until what a shot did has been told
@@ -73,21 +75,29 @@ def path_of(d):
 
 
 def field_of(d):
-    """``{"size": [w, h], "at": {shot: [x, y]}}`` off a "can" line, or None: the picture the paths are measured on."""
+    """``{"size": [w, h], "at": {shot: [x, y]}}`` off a "can" line, or None: the picture the paths are measured on.
+    With ``art``, the picture itself (PAD-2679), it comes from a rig that knows where its switches are and rolls no ball:
+    there are no paths then."""
     f = d.get("field")
     if not isinstance(f, dict) or not _point(f.get("size")) or min(f["size"]) <= 0:
         return None
     at = f.get("at")
-    return {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
+    out = {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
+    if "art" in f:
+        art = f["art"]
+        if not isinstance(art, str) or len(art) > shot_ways.ART_MAX or not shot_ways.ART_RE.match(art):
+            return None
+        out["art"] = art
+    return out
 
 
 class Numbers:
     """The plays still to be played, handed out one at a time to the games that share them (PAD-2664). Every one handed
     out is played to its end: starting spare ones and keeping the first to finish would favour the short ones."""
 
-    def __init__(self, wanted):
+    def __init__(self, wanted, had=()):
         self.lock = threading.Lock()
-        self.left, self.out = list(range(1, wanted + 1)), set()
+        self.left, self.out = [n for n in range(1, wanted + 1) if n not in had], set()
         self.free = -9.0                        # when a game with a ball on a flipper last found nothing to play
 
     def take(self, ready=False):
@@ -141,7 +151,7 @@ class Hands:
         self.shared = lambda: False             # other games play beside this one: it is kept at a pace it can hold
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
-        self.field = None                       # :func:`field_of`; None: this helper flies no path it could show
+        self.field = None                       # :func:`field_of`; None: this helper has no picture
         self.logs, self.done, self.error, self.ready, self.games = [], None, "", False, 0
         self.heard = time.monotonic()
         threading.Thread(target=self._read, daemon=True, name="mode-bot-read").start()
@@ -328,7 +338,7 @@ class Player:
             before = self._hits()
             self.tell(n, "Starting the mode")
             self.h.tell("start " + self.slug)
-            self.h.until(lambda: self._peek(START_RE) or self._peek(NOT_RE), START_S, None)
+            self.h.until(lambda: self._peek(START_RE) or self._peek(NOT_RE), START_S, None, HEAR_REAL_S)
             got = self._log(START_RE)
             if got:
                 return got[0], before
@@ -396,7 +406,7 @@ class Player:
                 brain.flew(made, bool(fresh & self.ids))
         if why:
             h.tell("stop " + self.slug)
-        h.until(over, END_S, None)
+        h.until(over, END_S, None, HEAR_REAL_S)
         got = self._log(END_RE)
         h.wait(0.2, SEEN_S)
         fresh = play.count(self._hits())

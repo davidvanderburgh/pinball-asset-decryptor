@@ -405,6 +405,9 @@ def _host(tmp_path, compiles=True):
         def _tryit_cancelled(self):
             return False
 
+        def _trial_modes(self, where):                  # PAD-2665: no other values are being tried
+            return None
+
         def _rig_cmd(self, *a):
             return list(a)
 

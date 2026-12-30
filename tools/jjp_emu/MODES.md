@@ -471,6 +471,13 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games have no operator menu for us
 to add rows to. They get a page of their own for the same rows (docs/plans/pad2130_handicap.md).
 
+A name can bring its own level (PAD-2690). Players typed or picked on the app's phone page each have a handicap in the
+Players list, and with `handicap` in title.cfg the machine takes it with the names. A level that is not 0 is played instead
+of that player's row, which stays as the operator set it. At 0, or with no name, the row counts. In a competition game
+nobody has a handicap. The game's own ball save waits up to 4 s at the start of a game for the names to come. The log says
+`handicap: player 1 (Ann) at +2, with the name`. Every maker whose machine takes player names does this; Stern Spike 1,
+Pedretti, pinHeck games and Alice in Wonderland take none.
+
 The levels can be the owner's own (PAD-2496). Six numbers each, for -3 -2 -1 +1 +2 +3:
 
 ```
@@ -1545,7 +1552,8 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `JM_HEARS_EVERY_SWITCH;` (once, at file scope: its `shot()` and `idle()` hear every switch of the game, not only the ones its code names; a Blocks "when any switch is hit" script writes it) (PAD-2040),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
-form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
+form's limits), `jm_drop(1, "coil_...", "switch_...")` (API 20, PAD-2691: stands drop targets up, or with `0` knocks them
+down; the switches are the ones made while they are down), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`), and (API 8, PAD-1982) `jm_music_duck(70)` (how much of the music a callout keeps, as `music_duck`; `-1` is back to the form's). Each acts on the mode
 whose callback is running, on the game's proc thread.
@@ -1589,7 +1597,7 @@ saved value being read back.
 *The rest of Spike 2's blocks* are not in this list, because each works through a part of Stern's own system:
 `battle`, `building`, `challenge`, `completed`, `device`, `drain_to_one`, `event`, `fade`, `game_wizard`, `gi`,
 `hold`, `kickback`, `let_go`, `light_shot`, `pop_power`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
-`shield`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
+`shield`, `sling_power`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
 job: `jjp_lamp_fade` for `fade`, `jjp_coil` for `pulse`, `shake` and `hold`, `hold_ball` for `scoop_hold`.
 
 In C++ (API 19) the same are `jm_show`, `jm_game_show`, `jm_gauge` and `jm_progress` (`modes/sdk/jjp_mode.h`).
@@ -2263,6 +2271,18 @@ The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) a
 (`tools/padvm/pb_lights.h`), and on Barrels of Fun (`godot/lightshow.gd`, PAD-2358): the lights in the speaker panel, and
 on Dune the topper's too. On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles, Houdini, The Big
 Lebowski) the tab says so.
+
+A step can also play a light by light pattern (PAD-2688): a file in `cab_rec/` beside `lights.show`, with a color for
+every light in every frame. Three lines say how:
+
+    rec <i> <file>                                 pattern i is `cab_rec/<file>`
+    recmap <i> <first> <n> <n> ...                 light <first> plays the pattern's light n, the next light the next n;
+                                                   -1 is dark. Left out when light k plays light k
+    <lane> rec <ms> <i> <again> <from ms> <blend>  `i` and `again` are six hex digits, in the places of the two colors
+
+`again` 1 starts the pattern over until the step ends. 0 is dark after its last frame. The file is `PADCREC1`, then
+the period in ms, the frames and the lights (32 bit, low byte first), then red, green and blue for each light, frame
+after frame. A pattern whose file is missing or damaged leaves its steps dark, and the log says so.
 
 A show can be for a song the owner added (a music mode's file, or a file played in turn, PAD-2639). Its `song` is the
 game's song the file plays in place of, and two more lines follow it:

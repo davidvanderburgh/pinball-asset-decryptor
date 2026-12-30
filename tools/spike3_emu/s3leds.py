@@ -58,7 +58,7 @@ DRIVE_HOLD_T = 6320
 DRIVE_PULSE_PWR = 6832
 DRIVE_HOLD_PWR = 7088
 DRIVE_FIRES, DRIVE_OFFS, DRIVE_RULE_FIRES = 7344, 7348, 7352
-TICKS_PER_S = 100                           # s3nodes.HWID: what every node claims
+TICKS_PER_S = int(os.environ.get("PAD_S3_TICKS") or 100)     # s3nodes.HWID: what every node claims
 HI = 7356                                   # hi[16][4 * 96], padled.h v6
 HI_BANKS = 4
 

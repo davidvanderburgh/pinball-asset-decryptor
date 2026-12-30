@@ -2244,6 +2244,9 @@ func level_of(p: int) -> Array:
 	if cp_game:      # PAD-2131: a competition game: no handicap, Medium
 		return [0, DF_MEDIUM]
 	var h: int = lv_hc[p] if lv_hc_on and p >= 0 and p < HC_PLAYERS else 0
+	var named := nm_level(p)      # PAD-2690: the level that came with the player's name goes before the operator's
+	if named != 0:
+		h = named
 	return [h, lv_df if lv_df_on else DF_MEDIUM]
 
 
@@ -5082,6 +5085,12 @@ func b_music(m: Dictionary, name: String) -> void:
 
 
 # ms 0: a pulse; else held (only the port's hold-safe coils reach here held) and let go after ms
+# PAD-2691: is the switch made: 1, 0, or -1 not one of this game's
+func b_switch_on(name: String) -> int:
+	var n := find_switch(name)
+	return -1 if n < 0 else 1 if al_closed(n) else 0
+
+
 func b_coil(m: Dictionary, name: String, ms: int) -> void:
 	var c := _const_of(_Coils, name.replace(" ", "_"))
 	if c < 0:
@@ -6597,6 +6606,8 @@ func _feed_tick() -> void:
 	var heads := PackedStringArray(["Content-Type: application/json", "User-Agent: PAD-score-feed"])
 	if feed_item[0] == "live":
 		heads.append("X-PAD-Names: 1")      # PAD-2467: the answer may carry the players' names
+		if lv_hc_on:
+			heads.append("X-PAD-Levels: 1")      # PAD-2690: ... and each one's handicap
 		if chat != null:
 			heads.append("X-PAD-Chat: 1")      # PAD-2580: ... and that chat's votes are on
 	var err := feed_http.request(feed_url, heads, HTTPClient.METHOD_POST, feed_item[2])
@@ -6663,6 +6674,7 @@ const NM_BAN_MS := 3500
 var nm_http: HTTPRequest = null
 var nm_rev := 0
 var nm_names := []            # as typed, for the feed and the banner; "" for a player with none
+var nm_levels := []           # PAD-2690: the handicap that comes with each name, -3 to 3; 0 none
 var nm_path := ""             # "" until they are spoken
 var nm_wavs := {}             # player -> AudioStreamWAV, or null: this one has none
 var nm_getting := 0           # the player whose voice is being fetched
@@ -6698,6 +6710,7 @@ func nm_forget(why: String) -> void:
 		plog("names: gone - %s" % why)
 	nm_rev = 0
 	nm_names = []
+	nm_levels = []
 	nm_path = ""
 	nm_wavs = {}
 
@@ -6728,10 +6741,30 @@ func nm_answered(event: String, ok: bool, code: int, body: PackedByteArray) -> v
 		nm_wavs = {}
 	nm_rev = got["rev"]
 	nm_names = got["names"]
+	nm_levels = got["levels"] if lv_hc_on else []
 	nm_path = got["voice"]
 	nm_get_at = 0
 	plog("names: %s (revision %d%s)" % [", ".join(nm_names.map(func(n): return '"%s"' % n)), nm_rev,
 		", spoken" if nm_path != "" else ""])
+	for i in range(nm_levels.size()):
+		if nm_levels[i] != 0:
+			plog("handicap: player %d (%s) at %+d, with the name" % [i + 1, nm_names[i], nm_levels[i]])
+
+
+# PAD-2690: the handicap that came with the name of player index p (0 = player 1); 0 none, and the operator's holds.
+# None while the start of this game has no answer: the names here may be the last game's.
+func nm_level(p: int) -> int:
+	return nm_levels[p] if lv_hc_on and nm_start_at == 0 and p >= 0 and p < nm_levels.size() else 0
+
+
+# 1 to 4 whole numbers for the names, held to -3..3; anything else counts as 0
+static func nm_read_levels(v, names: Array) -> Array:
+	var out := []
+	for i in range(names.size()):
+		var n = v[i] if v is Array and i < v.size() else 0
+		var whole: bool = n is int or (n is float and n == floorf(n))
+		out.append(int(clampf(float(n), -3.0, 3.0)) if whole and names[i] != "" else 0)
+	return out
 
 
 # The answer's body -> {rev, names, voice}, or null: anything that is not one is no names at all
@@ -6755,7 +6788,7 @@ static func nm_read(body: PackedByteArray):
 	var re := RegEx.new()
 	re.compile("^/names/voice/[0-9]+/$")      # a path of the app's own, never another address
 	var v = d.get("voice", "")
-	return {"rev": int(d["rev"]), "names": names, "voice": v if v is String and re.search(v) != null else ""}
+	return {"rev": int(d["rev"]), "names": names, "levels": nm_read_levels(d.get("levels"), names), "voice": v if v is String and re.search(v) != null else ""}
 
 
 # ,"names":[..] for the players of this game; "" when none of them has a name
@@ -7320,6 +7353,8 @@ func _cd_took(at: int, p: int, rows: Array) -> void:
 func cd_own_save() -> void:
 	if cd_saved or not playing() or pr_game != null:
 		return
+	if lv_hc_on and nm_start_at != 0 and Time.get_ticks_msec() - nm_start_at <= NM_TURN_MS:
+		return      # PAD-2690: a player's name may bring their level
 	var p: int = _Game.current_player_index
 	var add: int = hc_save[level_of(p)[0] + 3] + (CD_SAVE if cd_ability(p) == "ball_save" else 0)
 	if add == 0:

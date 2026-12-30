@@ -402,7 +402,7 @@ def _quick_multi_boot(mfr):
 
 def _recover_images(mfr):
     """Recover images... on the Multi-boot tab: each game written back out as a file of its own (PAD-2148 Spike 3,
-    PAD-2698 JJP)."""
+    PAD-2698 JJP, PAD-2699 the rest)."""
     from pinball_decryptor.webui.multiboot_backend import BACKENDS
     from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
     return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].extract)
@@ -480,10 +480,11 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
-    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern Spike 2 and Spike 3
+    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
-    ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
+    ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed, its moments too (PAD-2686)
+    ("Topper screen", _core("live_pages")),              # PAD-2669 the same
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
     ("Leave a sound out of the game", lambda m: bool(m.audio_unused(None))),     # PAD-2685
@@ -523,8 +524,9 @@ CORE_ROWS = [
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
+    ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
     ("The bot plays several games at once", _core("mode_bot_fleet")),     # PAD-2664: a rig that runs copies side by side
-    ("The bot's games on the playfield", lambda m: _on(m, "spike2")),    # PAD-2613: the one helper that flies real paths
+    ("The bot's games on the playfield", _core("shot_ways")),     # PAD-2613 Spike 2, PAD-2679 the others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3, PAD-2577 the makers with a mode runtime
@@ -620,7 +622,9 @@ CORE_ROWS = [
     ("The game's light shows in a mode", _mode_part("shows")),
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
-    ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3")),      # PAD-2683
+    ("Drop targets in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True, bof=True, ap=True)),     # PAD-2691
+    ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3", jjp=True, spooky=True, bof=True,
+                                                                    pb=True)),       # PAD-2683, PAD-2688
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
@@ -682,6 +686,8 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
               "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
+    ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
     ("Leave a sound out of the game", {"Spike 3"},
      "its sounds have no size limit to make room under, so there is nothing to gain"),
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
@@ -727,6 +733,8 @@ CANT = [
      "from a USB stick (PAD-2504)"),
     ("TV and stream pages", {"Pedretti"},
      "their games have no Score feed, and that is where the pages get the scores (PAD-2633)"),
+    ("Topper screen", {"Pedretti"},
+     "their games have no Score feed, and that is what says when a game or a mode starts (PAD-2669)"),
     ("Twitch chat votes", {"Pedretti"},
      "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
     ("Twitch chat votes", {"Spike 1"},
@@ -786,7 +794,11 @@ CANT = [
      "their modes are made from a form, not from blocks (PAD-2704)"),
     ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, and the bot reads the blocks to know what to shoot (PAD-2554)"),
+    ("The bot balances a mode", {"CGC", "Pedretti", "Spike 1"},
+     "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
     ("The bot plays several games at once", {"CGC", "Pedretti", "Spike 1"},
+     "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
+    ("The bot's games on the playfield", {"CGC", "Pedretti", "Spike 1"},
      "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
     ("The bot plays several games at once", {"JJP"},
      "the game runs only with its USB key, and the emulator never runs two copies of one title (PAD-2664)"),
@@ -812,6 +824,8 @@ CANT = [
     ("Save card as image", {"BoF", "PB"},
      "the game is on a drive built into the machine's computer, not on a card you can pull and copy"),
     ("Expression Lights", {"AP", "DP"},
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("Light by light patterns in a light show", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("A light show for each song you added", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),

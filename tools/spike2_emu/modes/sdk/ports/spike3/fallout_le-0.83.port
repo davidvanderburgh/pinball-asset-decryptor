@@ -947,3 +947,15 @@ value up_post_max_ms  8000
 
 # ---- PAD-2506: the spoken countdown: request 1315 holds ten clips, one..ten, by number (callout_nth) ------------
 callout countdown           1315
+
+# ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00753970 0x72001c00 0x54000280
+site pop_set              0x007539d0 0x72001c00 0x12001c21
+value pop_rows 1
+text pop_bumpers 0x2=Left pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x00753f00 0x72001c00 0x54000280
+site sling_set            0x00753f60 0x72001c00 0x12001c21
+value sling_rows 1
+text slingshots 0x2=Right slingshot

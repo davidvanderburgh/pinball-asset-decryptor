@@ -14,6 +14,7 @@ import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio,
          InfoBadge, Icon, Progress, tip, cx, Twist, call, setField, openMenu, mediaUrl, fmtClock, useEnter } from "../core/ui.js";
 import { ListBones, ModeBones } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { rowsOf, turnTo, useTurn } from "../core/agentmark.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog, ScreenLayoutDialog } from "./modes_dialogs.js";
 import { NewModeWizard, KindTiles } from "./modes_new.js";
@@ -247,7 +248,7 @@ function ListRow({ r, i, selIdx, isSel, more }) {
     : r.kind === "code" ? "modes/" + r.slug + "/" + r.slug + ".c"
     : r.kind === "video" ? "modes/" + r.slug + "/video_mode.json"
     : r.kind === "game" ? "One of the game's own modes: its timers and awards" : "modes/" + r.slug;
-  return html`<button type="button" role="option" key=${r.kind + r.slug}
+  return html`<button type="button" role="option" key=${r.kind + r.slug} data-ak=${r.slug}
       aria-selected=${isSel(r)} tabindex=${i === Math.max(0, selIdx) ? 0 : -1}
       class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare")}
       onClick=${() => call("modes.select", r.slug, r.kind)} ...${more || {}}
@@ -1119,6 +1120,7 @@ function ScoringPage({ s, f, off }) {
 function Editor({ s, showClip }) {
   const [page, setPage] = useStored("pad.modes.page", "mode");
   const pane = useEnter(page);
+  useTurn((token) => !token.blocks && turnTo(PAGES.map(([k]) => k), page, setPage, () => rowsOf("modes", token.keys).length));   // PAD-2671
   const f = s.form || {};
   const off = !s.editor_on;
   const dis = s.dis || {};
@@ -1199,6 +1201,7 @@ function BlocksViews({ s, c, full, onFull }) {
   const View = BLOCKS_PAGES.find(([k]) => k === page)[3];
   const pg = useModeProgram(c, s.project || "");
   const pane = useEnter(page);
+  useTurn((token) => token.blocks && setPage("blocks"));             // PAD-2671
   return html`<div class="bk-views row">
       <div class="pages" role="tablist">
         ${BLOCKS_PAGES.map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""}

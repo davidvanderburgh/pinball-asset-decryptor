@@ -11,7 +11,9 @@ import time
 from ..core import mode_bot as MB
 from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
+from ..core import shot_places as SP
 from ..plugins.stern import block_modes as BM
+from ..plugins.stern.accessibility import is_spike3
 from ..plugins.stern import mode_tryit as MT
 
 TRY_WAIT_S = 45 * 60
@@ -23,6 +25,36 @@ CHANGED = "The bot cannot follow this mode in the game: it is too big to watch, 
 #: helper finds a shot's switch by its name
 MAKERS = {"jjp": ("emulate_jjp", None), "spk": ("emulate_spooky", "spooky"), "pb": ("emulate_pb", "pb"),
           "bof": ("emulate_bof", "bof"), "apm": ("emulate_ap", None), "dpm": ("emulate_dp", None)}
+
+#: page state -> whose mode module knows its ports, for :meth:`MakerPage.aimed`
+PORTS_OF = {"jjp": "jjp", "spk": "spooky", "pb": "pb", "bof": "bof", "apm": "ap", "dpm": "dp"}
+
+
+def modes_of(page):
+    if page in ("apm", "dpm"):          # these two share one module, made for each maker
+        from ..plugins import proc_modes
+        return proc_modes.maker(PORTS_OF[page])
+    return importlib.import_module("..plugins.%s.custom_modes" % PORTS_OF[page], __package__)
+
+
+FORM_SECONDS = 20               # a maker's runtime takes this when the mode's form gives none
+
+
+def with_clock(program, form):
+    """A maker's program with its clock, which is in the mode's form there and not in its blocks (PAD-2665)."""
+    try:
+        seconds = int(float(str(form.get("seconds") or "").strip()))
+    except (ValueError, OverflowError):
+        seconds = FORM_SECONDS
+    return dict(program, seconds=max(0, seconds))
+
+
+def clock_into(path, seconds):
+    """The seconds in a copy of a mode's form, whose other lines stay as they are."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = [ln for ln in f.read().splitlines() if ln.partition("=")[0].strip() != "seconds"]
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines + ["seconds = %d" % seconds]) + "\n")
 
 
 def log_title(program, slug):
@@ -70,6 +102,16 @@ class SternPage:
 
     def picture(self, job):
         return self.tab._playfield_of(job["profile"])
+
+    def aimed(self, job):
+        """The title's shots and flippers, for a helper that rolls no ball (core/shot_ways.py)."""
+        prof = job["profile"]
+        # parity: dispatch, Spike 2's helper sends the way its ball really rolled
+        if prof is None or not is_spike3(prof):
+            return None
+        got = self.tab._playfield_marks(prof)
+        size = SP.places(prof.game_dir).get("size")
+        return dict(got, w=size[0], h=size[1]) if size and got.get("aim") else None
 
     def shots(self):
         t = self.tab
@@ -247,7 +289,7 @@ class MakerPage:
         program = (st.get("blocks") or {}).get("program")
         if not st.get("on") or st.get("kind") != "blocks" or not st.get("open") or not program:
             return None
-        return st["open"], program, (self.page, st.get("label"))
+        return st["open"], with_clock(program, st.get("form") or {}), (self.page, st.get("label"))
 
     def name(self, slug):
         return next((m.get("name") for m in self._state().get("modes") or [] if m.get("file") == slug), None)
@@ -262,11 +304,18 @@ class MakerPage:
         return True
 
     def profile(self):
-        return None
+        return self._state().get("label")
 
     def picture(self, _job):
-        """These makers' helper makes the switches and flies no path, so there is nothing to draw."""
+        """The app has no picture of these makers' playfields: the helper sends the game's own, where it has one."""
         return None
+
+    def aimed(self, job):
+        """As :meth:`SternPage.aimed`: the shots at the places the Playfield page has them."""
+        label = job["profile"]
+        modes = modes_of(self.page)
+        port = modes.load_port(label) if label else None
+        return SP.field(port, modes.read_title(label).get("shot_lamp", "")) if port else None
 
     def shots(self):
         """``{shot: [its switch's number]}``, or the names for the helper to look up."""
@@ -297,6 +346,9 @@ class MakerPage:
         key = next((k for k, f in watched.files.items() if f == job["slug"]), None)
         if key is None or watched.modes[key]["program"] != watched.normalize(copy.deepcopy(job["program"])):
             return None
+        clocks = run.get("clocks")
+        if clocks is not None and clocks.get(job["slug"]) != job["program"].get("seconds"):
+            return None                         # the same blocks, started with another clock
         return run
 
     def _asked(self, emu, job):

@@ -39,6 +39,7 @@ from ..plugins.stern import mode_sounds as MS
 from ..plugins.stern import mode_tryit as MT
 from ..plugins.stern import mode_write as MW
 from . import emulate_rig
+from .modes_balance import TRIAL_UNBUILT
 from .tabs import emulate as _emulate_tab
 
 #: what a refused rig command says in a session with the rig switched off (the Emulate
@@ -766,7 +767,9 @@ class TryItMixin:
         watch = self._watch_build(project, codes, ts.stage_dir)
         if self._tryit_cancelled():
             return self._tryit_cancelled_refuse()
-        if codes and not watch and not getattr(ts, "code_object", False):
+        if self._trial_unbuilt(project, watch):         # PAD-2665: never the saved mode in place of the trial
+            return self._tryit_refuse(TRIAL_UNBUILT)
+        if codes and not watch and (self._trial_was or not getattr(ts, "code_object", False)):
             ok, out = self._run(self.compile_cmd(os.path.join(ts.stage_dir, MT.OBJECT_NAME),
                                                  [p for _s, p in codes]),
                                 cancel=self._tryit_cancelled)
@@ -776,6 +779,7 @@ class TryItMixin:
                 return self._tryit_refuse("the code modes did not build: %s" % out[-400:])
             self._say("Try it: built %d code mode(s) with the mode files: %s"
                       % (len(codes), ", ".join(s for s, _p in codes)))
+        self._trial_built(project)
         for line in MT.room_into_stage(project, card, ts.stage_dir):        # PAD-2616
             self._say("Try it: " + line)
         self._tryit_set("installing")
@@ -902,6 +906,8 @@ class TryItMixin:
             project, [(s, CM.source_path(project, s)) for s, _c in (getattr(mplan.result, "code", None) or ())], stage, arch="a64")
         if self._tryit_cancelled():
             return self._tryit_cancelled_refuse()
+        if self._trial_unbuilt(project, self._watch_s3):        # PAD-2665
+            return self._tryit_refuse(TRIAL_UNBUILT)
         if self._watch_s3:
             so = os.path.join(stage, MT.OBJECT_NAME)
         note = ("%d mode(s) ready (%s). Start a game, then play the starting shots."
@@ -963,6 +969,8 @@ class TryItMixin:
             self._say("Try it: " + line)
         if codes:
             watch = self._watch_build(project, codes, stage)        # PAD-2338
+            if self._trial_unbuilt(project, watch):                 # PAD-2665
+                return self._tryit_refuse(TRIAL_UNBUILT)
             ok, out = (True, "") if watch else self._run(
                 self.compile_cmd(os.path.join(stage, MT.OBJECT_NAME), [p for _s, p in codes]),
                 cancel=self._tryit_cancelled)

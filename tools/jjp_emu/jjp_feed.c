@@ -444,7 +444,7 @@ static int feed_talk(const struct sockaddr_in *sa, const char *req, size_t m, lo
  * whole (PAD-2467); NULL: the status is enough. */
 static int feed_post(int board, const char *body, long timeout_ms, char *answer, size_t *alen, const char **why)
 {
-    char req[FEED_BODY + 768], resp[64], sign[96] = "";
+    char req[FEED_BODY + 768], resp[64], sign[128] = "";
     const struct mb_board *b = board ? &mb.b[board - 1] : NULL;
     const char *host = b ? b->host : feed.host, *path = b ? b->path : feed.path;
     unsigned port = b ? b->port : feed.port;
@@ -457,8 +457,9 @@ static int feed_post(int board, const char *body, long timeout_ms, char *answer,
         mb_sign((unsigned)board - 1, body, blen, hex);
         snprintf(sign, sizeof sign, "X-PAD-Sign: %s\r\n", hex);
     } else if (answer) {
-        if (names.ask) snprintf(sign, sizeof sign, "X-PAD-Names: %s\r\n", names.ask);
-        if (chat_wanted()) strcat(sign, "X-PAD-Chat: 1\r\n");     /* PAD-2580 */
+        snprintf(sign, sizeof sign, "%s%s%s%s%s", names.ask ? "X-PAD-Names: " : "", names.ask ? names.ask : "",
+                 names.ask ? "\r\n" : "", names.ask && names.levels ? "X-PAD-Levels: 1\r\n" : "",       /* PAD-2690 */
+                 chat_wanted() ? "X-PAD-Chat: 1\r\n" : "");       /* PAD-2580 */
     }
     m += snprintf(req + m, sizeof req - (size_t)m, "User-Agent: PAD-score-feed\r\n%sContent-Type: application/json\r\n"
                   "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", sign, blen, body);

@@ -366,6 +366,7 @@ class LightsTab(PatternCalls, TabService):
     def _maker_read(self, mk):
         """PAD-2139: the title's shows (its mode folder's ``lights.show``) and its cabinet lights (its port's)."""
         from ...plugins import maker_lights as ML
+        from ...plugins.stern import cab_patterns as CP
         CM = ML.maker_module(mk)
         label, folder = self._maker_title()
         port = (CM.load_port(label) or {}) if label else {}
@@ -383,8 +384,8 @@ class LightsTab(PatternCalls, TabService):
         self._follow_files()
         self._added = {}
         backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
-        self.set(intro=BACKBOX_INTRO % ML.where(mk, lights) if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, rows=[], stock=[],
-                 stock_meta={}, stock_why="", addable=False, added={}, recs=[],
+        self.set(intro=BACKBOX_INTRO % ML.where(mk, lights) if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, rows=CP.strips(lights), stock=[],
+                 stock_meta={}, stock_why="", addable=False, added={},
                  maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
                         "lanes": list(ML.lane_words(mk)), "where": ML.where(mk, lights),
@@ -631,8 +632,6 @@ class LightsTab(PatternCalls, TabService):
         from ...plugins.stern import cab_rec as CR
         lights = self.get("lights") or []
         out = []
-        if self._maker():
-            return out
         for r in CR.listing(self._project):
             ver = self._rec_ver(r["file"])
             out.append({"name": r["name"], "kind": r["kind"], "ver": ver, "shows": self._played_by(r["name"]),
@@ -653,7 +652,7 @@ class LightsTab(PatternCalls, TabService):
     def record(self, seconds=60):
         """Record what the game in the emulator shows on its cabinet lights now, for *seconds*, as a recording of
         this project's: the card's own lights (its program's), sampled beside the game (cab_rec, cabrec.sh)."""
-        if self._maker():                           # PAD-2139: Stern's only
+        if self._maker():  # parity: cabrec.sh reads Stern's node boards on Stern's rig; the others' games drive theirs by code
             return False
         from ...plugins.stern import cab_rec as CR
         if not self._project or self.get("recording"):
@@ -753,8 +752,6 @@ class LightsTab(PatternCalls, TabService):
     def from_rec(self, name):
         """A new show of the project's that plays recording *name* whole, over and over, on each lane it has
         lights for here; returns its index."""
-        if self._maker():                           # PAD-2139: Stern's only
-            return False
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         r = CR.find(self._project, str(name)) if self._project else None
@@ -769,6 +766,8 @@ class LightsTab(PatternCalls, TabService):
                           "blades": [st] if 0 in lanes else [], "speakers": [st] if 1 in lanes else []})
         s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
         _ = cur
+        if self._maker():
+            s = self._maker_norm(s)
         self._shows.append(s)
         self._save("show \"%s\" added from the %s" % (s["name"], r["kind"] or "recording"))
         return len(self._shows) - 1
@@ -776,14 +775,12 @@ class LightsTab(PatternCalls, TabService):
     @rpc
     def delete_rec(self, name):
         from ...plugins.stern import cab_rec as CR
-        if self._maker():                           # PAD-2139: Stern's only
-            return False
         r = CR.find(self._project, str(name)) if self._project else None
         if r is None:
             return False
         CR.remove(self._project, str(name))
-        self.log("Expression lights: %s \"%s\" deleted." % (r["kind"] or "recording", name), "info")
-        self._paint()
+        self.log("%s: %s \"%s\" deleted." % (self._page(), r["kind"] or "recording", name), "info")
+        self._rec_changed(str(name))
         return True
 
     def _save(self, what=""):
@@ -980,13 +977,11 @@ class LightsTab(PatternCalls, TabService):
         from ...plugins.stern import cab_shows as CS
         mk = self._maker()
         left = []
-        if mk:                                          # its player has no recordings or patterns and no shows of a game's program
+        if mk:                                          # its player has no shows of a game's program
             from ...plugins import maker_lights as ML
             fit, songs = [], {}
             for s in shows:
-                if CS.recs_of(s):
-                    left.append((s["name"], "it plays a pattern or a recording light by light, which only Stern games can"))
-                elif same and CS.uses_game(s):
+                if same and CS.uses_game(s):
                     left.append((s["name"], CS.GAME_ONLY % label))
                 else:                                   # its song goes by name: the slot is made from it
                     key = ML.song_key(s.get("song")) if same else ""
@@ -1369,7 +1364,7 @@ class LightsTab(PatternCalls, TabService):
             from ...plugins import maker_lights as ML
             fx = ML.FX_KEYS
         return CW.brief(show, self.get("lights") or [], wish, song, info, self._ai_lanes(), bool(self._maker()), fx,
-                        [r["name"] for r in self.get("recs") or []], {} if self._maker() else self._pattern_texts(show))
+                        [r["name"] for r in self.get("recs") or []], self._pattern_texts(show))
 
     @rpc
     def ai_agent(self, i, wish=""):
@@ -1442,19 +1437,18 @@ class LightsTab(PatternCalls, TabService):
         if how == "new" and len(self._shows) >= self._max():
             return no("There is room for %d shows and all are used. Delete one first." % self._max())
         i, mk = int(i), self._maker()
-        fx, words, reqs, recs = None, CW.LANE_WORDS, None, None
+        fx, words, reqs = None, CW.LANE_WORDS, None
         if mk:
             from ...plugins import maker_lights as ML
             fx, words = ML.FX_KEYS, ML.lane_words(mk)
-        else:
-            if self.get("stock") or self.get("stock_why"):
-                reqs = {x["req"] for x in self.get("stock") or []}
-            recs = {x["name"] for x in self.get("recs") or []}
+        elif self.get("stock") or self.get("stock_why"):
+            reqs = {x["req"] for x in self.get("stock") or []}
+        recs = {x["name"] for x in self.get("recs") or []}
         made = {}
         try:
             show, notes = CW.read(text, base, int(round(((song or {}).get("seconds") or 0) * 1000)), self._ai_lanes(),
                                   words, fx, reqs, recs, self._ai_sides(), CS.has_tiers(self.get("lights") or []),
-                                  None if mk else self.get("lights") or [], made)
+                                  self.get("lights") or [], made)
         except CW.WordsError as e:
             return no(*e.problems)
         if made:

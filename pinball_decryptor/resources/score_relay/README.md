@@ -64,6 +64,10 @@ With **Ask players for their initials** ticked in the app, a game sends one POST
 game. A player's has `"event": "player_score"`, `player`, `score` and `initials`. The whole game's has no `event`, and
 its `names` lists everyone's initials. When the players pick No, nothing is sent.
 
+With **Also during the game** ticked in the app, the machine also sends a line when a game starts and ends, when one of
+your own modes starts and ends, and every 2 seconds while the scores change. Each has an `event`: `game_start`,
+`mode_start`, `mode_end`, `score` or `game_end`. The relay tries each of these once and does not keep them.
+
 ## If no scores arrive
 
 The relay prints what it does. On an ESP32, Thonny shows it. An ESP8266 shows it with its blue light.

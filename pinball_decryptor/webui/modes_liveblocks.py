@@ -63,9 +63,10 @@ class LiveBlocksMixin:
             self._lb_built.update(object=base_object, has={s: m["program"] for s, m in modes.items()})
 
     def _live_blocks_take(self, watch):
-        """The record of the run being started: the build's, or None when it cannot be changed while it runs."""
+        """The record of the run being started: the build's, or None when it cannot be changed while it runs. A trial's
+        game (PAD-2665) keeps the values it was started with: the saved mode must not go in over them."""
         built, self._lb_built = self._lb_built, None
-        return built if watch and built and built["object"] else None
+        return built if watch and built and built["object"] and self._trial is None else None
 
     # ---- a saved change -----------------------------------------------------------------
     def _live_blocks_saved(self, project, slug):
@@ -83,7 +84,7 @@ class LiveBlocksMixin:
             for s in slugs:
                 if s not in lb["dirty"]:
                     lb["dirty"].append(s)
-            if lb["working"] or not lb["dirty"]:
+            if lb["working"] or not lb["dirty"] or self._bot_busy():        # the bot's plays are all of one program
                 return
             lb["working"] = True
         threading.Thread(target=self._live_blocks_work, args=(live,), daemon=True, name="modes-liveblocks").start()
@@ -92,8 +93,8 @@ class LiveBlocksMixin:
         lb, later = live["blocks"], []
         while True:
             with self._lb_lock:
-                if not lb["dirty"] or self._tryit_live_now() is not live:
-                    lb["dirty"] = later
+                if not lb["dirty"] or self._tryit_live_now() is not live or self._bot_busy():
+                    lb["dirty"] = later + [s for s in lb["dirty"] if s not in later]
                     lb["retry"] = time.monotonic() + ASK_S
                     lb["working"] = False
                     return

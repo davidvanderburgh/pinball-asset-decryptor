@@ -51,6 +51,7 @@ from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
 from ..modes_bot import BotMixin   # PAD-2554
+from ..modes_balance import BalanceMixin   # PAD-2665
 from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
 from .. import modes_s3_layout as S3L
 from ..modes_s3_layout import S3LayoutMixin   # PAD-2507: a Spike 3 mode's screen laid out
@@ -272,7 +273,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -465,6 +466,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._title_key = None         # PAD-434: the card the shown title came from (_card_key)
         self._title_files = None       # PAD-434: what that card was read from (_title_files_sig)
         self._init_tryit()
+        self._init_balance()
         self._init_bot()
         self._init_blockwatch()
         self._init_liveblocks()
@@ -5695,6 +5697,10 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "pops_off": ("" if p is None or getattr(p, "pop_bumpers", ()) else
                              "This game has no pop bumpers." if getattr(p, "no_pops", False) else
                              "Not on this game yet: the app has not found how %s fires its pop bumpers." % p.label),
+                # PAD-2741: the Slingshots block, the same way (every game has slingshots)
+                "slings": list(getattr(p, "slingshots", ()) or ()) if p is not None else [],
+                "slings_off": ("" if p is None or getattr(p, "slingshots", ()) else
+                               "Not on this game yet: the app has not found how %s fires its slingshots." % p.label),
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),
@@ -5943,6 +5949,27 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         first = [spec.start_shot] + [s for s in spec.scoring_shots if s != spec.start_shot]
         return bool(self.new_blocks_mode(name, shots=first + [n for n, _m in p.shots if n not in first]))
 
+    def show_changed(self, keys, deed):
+        """PAD-2671: the mode an agent changed, opened. False: it is not there any more."""
+        sel = deed.get("sel") or {}
+        if sel.get("maker"):
+            m = self.get(sel["maker"]) or {}
+            if m.get("open") == sel["file"]:
+                return True
+            if not any(r.get("file") == sel["file"] for r in m.get("modes") or []):
+                return False
+            getattr(self, sel["maker"] + "_open")(sel["file"])
+            return True
+        if not sel:
+            return True
+        now = self.get("sel") or {}
+        if (now.get("slug"), now.get("kind")) == (sel["slug"], sel["kind"]):
+            return True
+        if not any(r.get("slug") == sel["slug"] for r in self.get("rows") or []):
+            return False
+        self.select(sel["slug"], sel["kind"])
+        return True
+
     @rpc
     def blocks_save(self, slug, program):
         """The block editor changed the program of ``slug``: save it, write its C again, and
@@ -5980,15 +6007,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         if p is None:
             out["why"] = "No card picked yet."
             return out
-        port = p.port if os.path.isabs(p.port) else os.path.join(MP.PORTS_DIR, p.port)
-        for i in PA.insert_places(port):
-            # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
-            # sets one (PAD-1144); "" = white
-            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
-                                   "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
-                                   "shots": PA.insert_shots(p, i["shot"])})
+        out.update(self._playfield_marks(p))
         game = p.game_dir
-        out["aim"] = PA.shot_flippers(game)             # PAD-2564: the flippers, for the path to a picked shot
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()
@@ -6011,6 +6031,20 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             out["why"] = "The project's card is another game's (%s)." % (card.game_dir or "not read")
         else:
             out["why"] = "No playfield picture: %s." % str(where).rstrip(".")
+        return out
+
+    def _playfield_marks(self, p):
+        """The inserts of a title's playfield with the shots they mark, and where its shots are made from."""
+        from pinball_decryptor.plugins.stern import playfield_art as PA
+        port = p.port if os.path.isabs(p.port) else os.path.join(MP.PORTS_DIR, p.port)
+        out = {"inserts": []}
+        for i in PA.insert_places(port):
+            # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
+            # sets one (PAD-1144); "" = white
+            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
+                                   "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
+                                   "shots": PA.insert_shots(p, i["shot"])})
+        out["aim"] = PA.shot_flippers(p.game_dir)       # PAD-2564: the flippers, for the path to a picked shot
         return out
 
     @rpc

@@ -138,6 +138,7 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
                     used["values" if v.get("k") in cat["values"] else "conds"].add(v.get("k"))
             J._walk(s["do"], st, [])
     place = {"game_mode", "place_pass"}      # PAD-2042's place proof plays these (tests/test_pad2042_jjp_spooky_place.py)
+    place.add("drop")                        # PAD-2691's plays it: proc/proof_pad2691.py
     for k in used:
         assert used[k] == set(cat[k]) - place, k
 

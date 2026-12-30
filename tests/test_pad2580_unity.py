@@ -60,7 +60,7 @@ namespace TMPro {
 }
 public static class Loader { public static void Log(string s) { Console.WriteLine("LOG " + s); } }
 public static class Panel { public static void Plain(object t) {} public static Color Colour(string s) { return new Color(); } }
-public static class PadLevels { public static int CpGame; }
+public static class PadLevels { public static int CpGame; public static bool HcOn; public static string Signed(int v) { return v.ToString("+0;-0;0"); } }
 public static class PadVideo { public static bool On; public static bool Any() { return On; } }
 public static class Practice { public static object Game; }
 public static class Coop { public static int Game; public static bool CountNameOk(string s) { return true; } }

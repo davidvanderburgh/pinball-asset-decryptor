@@ -801,13 +801,23 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
 
     def _u_keys(self, step):
         rels = sorted(rel for rel in self._u_rels(step["slots"]) if rel in self._by_rel)
+        self._put_in_list(rels)
+        return rels + ["box:" + box for box in step["slots"].get("box") or ()]
+
+    def show_changed(self, keys, _deed=None):
+        """PAD-2671: the rows an agent changed, in the list. False: none of them is in this project."""
+        rels = [k for k in keys if k in self._by_rel]
+        self._put_in_list(rels)
+        return bool(rels)
+
+    def _put_in_list(self, rels):
+        """The filters cleared and the group opened when they hide every one of *rels*."""
         if rels and not set(rels).intersection(self._visible_rels or ()):
             self._show_all()
         if rels and self.audio_group_dups_var.get():
             moved = set(rels)
             self._open_groups |= {_GROUP + str(i) for i, g in enumerate(self._dup_groups or ()) if moved.intersection(g[2])}
             self._refresh_list()
-        return rels + ["box:" + box for box in step["slots"].get("box") or ()]
 
     def _u_rename(self, renames, folder):
         """The steps follow sounds that got new names, as everything else held about them does."""

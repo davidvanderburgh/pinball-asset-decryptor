@@ -75,6 +75,23 @@ The robot button in the top bar opens and closes the panel. The agent goes on
 while it is closed, and a dot on the button means it is waiting for an answer.
 The chat is still there the next time you open the app. **+** starts a new one.
 
+### Watching it work
+
+What the agent changes is shown on its own tab. The tab opens, the row lights
+up, and the new value takes the place of the old one.
+
+- **You are busy?** While you type or click in a tab, PAD leaves you there. The
+  other tab's button lights up instead, and the changes are shown when you open
+  that tab.
+- **Many changes at once** are counted on the tab's button.
+- **Click a line in the chat** to go back to what that step changed or looked
+  at.
+- **A mode you have open** takes in the blocks the agent adds. **Undo** in the
+  block editor takes them out again.
+
+With reduced motion on in your system, the row is lit without the movement.
+An agent you connected yourself is shown the same way.
+
 ### Asking it for help
 
 Ask it how something is done, or why something went wrong. It looks in PAD's

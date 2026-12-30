@@ -10,6 +10,7 @@ import { call, setField, holdUnsent, dropUnsent } from "./rpc.js";
 import { byHand, rowSlider } from "./rowslide.js";
 import { arrivals, shiftOf } from "./arrivals.js";
 import { freshSeq, MARK_MS, scrollFor, scrollWay, whenLanded } from "./undomark.js";
+import { revealsRows } from "./agentmark.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
@@ -470,7 +471,7 @@ export function Field({ ns, k, value, onChange, onCommit, placeholder, mono, sm,
     await send(v, true);
     if (onCommit) onCommit(v);
   };
-  return html`<div class=${cx("field", mono && "mono", sm && "sm", readOnly && "ro", disabled && "disabled", bad && "bad", cls)}
+  return html`<div data-ak=${ns && k || undefined} class=${cx("field", mono && "mono", sm && "sm", readOnly && "ro", disabled && "disabled", bad && "bad", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
     ${prefix}
     <input id=${id} ref=${ref} type=${type} class=${inputCls} value=${local} placeholder=${placeholder} readOnly=${!!readOnly}
@@ -512,7 +513,7 @@ export function Select({ value, options, onChange, ns, k, sm, disabled, width, c
     if (last && o.group && last.group === o.group) last.items.push(o);
     else runs.push({ group: o.group, items: [o] });
   }
-  return html`<div class=${cx("field", sm && "sm", disabled && "disabled", cls)}
+  return html`<div data-ak=${ns && k || undefined} class=${cx("field", sm && "sm", disabled && "disabled", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
     <select id=${id} aria-label=${label} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
       ${runs.map((r) => (r.group ? html`<optgroup label=${r.group}>${r.items.map(one)}</optgroup>` : r.items.map(one)))}
@@ -527,7 +528,7 @@ export function Seg({ value, options, onChange, ns, k, disabled }) {
     if (onChange) onChange(v);
     else if (ns && k) setField(ns, k, v, { flush: true });
   };
-  return html`<div class="seg" role="radiogroup">
+  return html`<div class="seg" role="radiogroup" data-ak=${ns && k || undefined}>
     ${opts.map((o) => html`<button type="button" role="radio" aria-checked=${o.value === value}
       class=${o.value === value ? "on" : ""} disabled=${disabled || o.disabled}
       onClick=${() => pick(o.value)} ...${tip(o.title)}>${o.label}</button>`)}
@@ -540,7 +541,7 @@ export function Check({ checked, onChange, ns, k, label, disabled, title, wrap, 
     if (onChange) onChange(v);
     else if (ns && k) setField(ns, k, v, { flush: true });
   };
-  return html`<label class=${cx("chk", wrap && "wrap-ok", disabled && "disabled", cls)} ...${tip(title)}>
+  return html`<label data-ak=${ns && k || undefined} class=${cx("chk", wrap && "wrap-ok", disabled && "disabled", cls)} ...${tip(title)}>
     <input type="checkbox" checked=${!!checked} disabled=${!!disabled} onChange=${change} />
     <span>${label}${children}</span>
   </label>`;
@@ -694,12 +695,13 @@ window.addEventListener("drop", async (e) => {
 // the row is swept once its replacement is set.
 // waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
 // the top of the view stays where it is when others come in above it.
+// agent: the tab this list is of; what an agent changed in it is found by it (agentmark.js, PAD-2671).
 // mark: {seq, keys} of the last Undo or Redo (undomark.js): the first of those rows is scrolled into view and all of them flash.
 // marked: each row carries its key (data-rk).  flown: the keys of rows that leave the list by their own flight (rowflight.js).
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize, keepOthers,
-                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark }) {
+                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark, agent }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -840,6 +842,16 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     nw.off = () => { cancelAnimationFrame(raf); if (land) land(); clearTimeout(timer); };
   }, [mark && mark.seq, rows]);
   useEffect(() => () => { if (news.current.off) news.current.off(); }, []);
+  // PAD-2671: a row an agent changed may be one that is not drawn: the list goes to it
+  const has = useRef(null);
+  has.current = (keys) => {
+    const el = scroller.current, want = new Set(keys.map(String));
+    const idx = rows && el ? rows.findIndex((r, i) => want.has(String(rowKey(r, i)))) : -1;
+    if (idx < 0) return;
+    const to = scrollFor(idx * rowHeight, rowHeight, el.scrollTop, el.clientHeight, headRef.current ? headRef.current.offsetHeight : 0);
+    if (to != null) el.scrollTop = to;
+  };
+  useEffect(() => (agent ? revealsRows(agent, (keys) => has.current(keys)) : undefined), [agent]);
   // the row last clicked or stepped to: with several rows selected the arrows go on from it
   // (PAD-508: they went back to the top row)
   const atRef = useRef(null);
@@ -884,7 +896,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           const land = landed && landed.get(id);
           return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on",
               takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", land && "row-landed", rowClass && rowClass(r, i))}
-            data-rk=${landing || marked ? id : undefined} data-undone=${undone && undone.has(id) ? "" : undefined}
+            data-ak=${agent ? id : undefined} data-rk=${landing || marked ? id : undefined} data-undone=${undone && undone.has(id) ? "" : undefined}
             style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px${land ? `;--land:${land.delay}ms` : ""}`}
             onClick=${(e) => { atRef.current = id; if (onSelect) onSelect(r, i, e); }}
             onDblClick=${() => onActivate && onActivate(r, i)}

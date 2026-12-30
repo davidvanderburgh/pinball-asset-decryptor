@@ -1,12 +1,15 @@
 // Modes: the games the bot played, drawn on the title's playfield picture (PAD-2613).
 //
-// The paths are the ones the ball really rolled: the emulator's helper sends each with its shot (tools/spike2_emu/
-// modebot.py), in the pixels of the title's picture. A helper that sends none, or a title without a picture, leaves the
-// report as it is without this file.
+// On Spike 2 the paths are the ones the ball really rolled: the emulator's helper sends each with its shot (tools/spike2_emu/
+// modebot.py), in the pixels of the title's picture. The other emulators make the shots' switches and roll no ball: there
+// field.aimed is set, each path goes from the flipper to the shot (core/shot_ways.py), and the page says so (PAD-2679).
+// field.art "" = nobody has a picture of this playfield: an outline with field.marks, the places of its shots. A game whose
+// shots have no known place keeps the report as it is without this file.
 
 import { html, useEffect, useMemo, useRef, useState, Button, Chip, cx, call } from "../core/ui.js";
 import { still } from "../core/motion.js";
 
+const AIMED = "This emulator doesn't roll the ball, so each line goes from the flipper to the shot.";
 const SHOT_MS = 500, GAME_MS = 12000, LAST_MS = 900;
 const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 
@@ -47,7 +50,7 @@ export function placeOf(field, name, step) {
   return pts.length ? pts.reduce((a, p) => (p[1] < a[1] ? p : a)) : null;
 }
 
-// The picture for the job on the page, asked for once its helper has said that it flies paths
+// The picture for the job on the page, asked for once its helper has said where its shots go
 export function useBotField(b) {
   const [field, setField] = useState(null);
   useEffect(() => {
@@ -93,7 +96,9 @@ function Picture({ field, g, at, ms, pick, playing }) {
   const drawn = g.steps.map((s, i) => [s, i]).filter(([, i]) => !playing || pick != null || i <= at);
   if (pick != null) drawn.push(drawn.splice(pick, 1)[0]);                     // on top of the others
   return html`<svg class="bf-svg" viewBox=${`0 0 ${field.w} ${field.h}`} role="img" aria-label=${`Game ${g.n} on the playfield. ${gameWords(g)}`}>
-    <image class="pf-art" href=${field.art} width=${field.w} height=${field.h} preserveAspectRatio="none" />
+    ${field.art ? html`<image class="pf-art" href=${field.art} width=${field.w} height=${field.h} preserveAspectRatio="none" />`
+      : html`<rect class="pf-outline" x="3" y="3" width=${field.w - 6} height=${field.h - 6} rx=${field.w * 0.16} />
+        ${(field.marks || []).map(([x, y], i) => html`<circle key=${i} class="bf-place" cx=${x} cy=${y} r=${field.w / 90} />`)}`}
     ${drawn.map(([s, i]) => html`<${Way} key=${i} s=${s} state=${state(i)} ms=${ms(i)} />`)}
     ${one && (one.made || field.at[one.aim]) ? html`<${Mark} field=${field} at=${placeOf(field, one.made || one.aim, one)} kind="one" label=${one.made || one.aim} />` : null}
     ${over && last ? html`<${Mark} field=${field} at=${placeOf(field, last.made, last)} kind="done" label="Finished here" />` : null}
@@ -135,7 +140,7 @@ function Game({ field, g, head }) {
             onMouseEnter=${() => { if (!playing) setOver(i); }} onClick=${() => { setAt(n); setOver(null); setKept(kept === i ? null : i); }}>
           <span class="bf-n">${i + 1}</span><span class="bf-name">${shotLine(s)}</span><${Chip} kind=${chip} dot>${says}<//></button></li>`;
       })}</ol>
-      <div class="small dim">Pick a shot to see only its path.</div>` : html`<div class="dim">The bot took no shot in this game.</div>`}
+      <div class="small dim">Pick a shot to see only its path.${field.aimed ? html` <span>${AIMED}</span>` : null}</div>` : html`<div class="dim">The bot took no shot in this game.</div>`}
     </div>
   </div>`;
 }

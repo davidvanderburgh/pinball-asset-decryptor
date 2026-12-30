@@ -39,13 +39,13 @@ def project(tmp_path):
 def machine(tmp_path_factory):
     made = {}
 
-    def run(effect, *words, rate=2):
-        if (effect, rate) not in made:
-            exe = made[effect, rate] = str(tmp_path_factory.mktemp("lights") / "harness")
+    def run(effect, *words, rate=2, lamps=None):
+        if (effect, rate, lamps) not in made:
+            exe = made[effect, rate, lamps] = str(tmp_path_factory.mktemp("lights") / "harness")
             subprocess.run(["gcc", "-O1", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-variable", "-I", S1, "-I", ENGINE,
-                            "-DSHOW=%d" % EFFECT[effect], "-DRATE=%d" % rate, "-o", exe,
+                            "-DSHOW=%d" % EFFECT[effect], "-DRATE=%d" % rate, *(["-DLAMPS=" + lamps] if lamps else []), "-o", exe,
                             os.path.join(REPO, "tests", "s1_initials_harness.c"), "-lutil"], check=True)
-        out = subprocess.run([made[effect, rate], *words], check=True, capture_output=True, text=True, timeout=60,
+        out = subprocess.run([made[effect, rate, lamps], *words], check=True, capture_output=True, text=True, timeout=60,
                              cwd=str(tmp_path_factory.mktemp("run"))).stdout
         assert "BAD " not in out and "KEPT" not in out and "TWICE" not in out and "LEAKS 0" in out, out
         head = re.search(r"LIGHTS layers (\d+) calls (\d+) held (\d+)", out)
@@ -96,6 +96,17 @@ def test_the_speed_changes_how_fast_it_goes(machine):
     def moves(rate):
         return machine("chase", "s=500", "k=----------", "lights", "over", rate=rate)[2][18][0]
     assert moves(1) * 1.7 < moves(2) and moves(2) * 1.7 < moves(4)
+
+
+@on_linux
+@pytest.mark.parametrize("rate", [2, 4])
+@pytest.mark.parametrize("effect", ["fire", "sparkle", "pulse", "chase", "rainbow"])
+def test_a_playfield_of_color_lamps_never_floods_the_node_bus(machine, effect, rate):
+    """70 RGB lamps: at most what the game's own busiest shows send (Game of Thrones: 680 to 790 a second), and every lamp gets its turn."""
+    lamps = [n for n in range(3, 143, 2)]
+    out, _head, leds = machine(effect, "s=500", "k=----------", "lights", "over", rate=rate, lamps=",".join(map(str, lamps)))
+    assert int(re.search(r"BUSIEST (\d+)", out)[1]) <= 760
+    assert all(max(leds[3 * n + k][0] for k in range(3)) >= 8 for n in lamps)
 
 
 def test_no_lights_leave_the_lamp_calls_out():

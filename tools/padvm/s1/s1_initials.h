@@ -538,7 +538,8 @@ static int ini_page(uint8_t *sh)
 #define INI_CHASE 4
 #define INI_RAINBOW 5
 #define INI_LAYER 249                                    /* a custom mode's lamps are at 250, the tilt warning at 251 */
-#define INI_TICK_MS 50
+#define INI_TICK_MS 66
+#define INI_LED_SENDS 45                                 /* LEDs told a tick: 680 a second, what the busiest of the game's own shows send */
 static const uint8_t ini_lamps[] = S1_INI_SHOW_LAMPS;    /* light table numbers; flashers and Start are not in it */
 #define INI_LAMPS (sizeof ini_lamps / sizeof ini_lamps[0])
 static uint8_t ini_lit[32];                              /* a bit a light: it is ours now */
@@ -569,7 +570,7 @@ static uint32_t ini_hue(unsigned h)                      /* 0-1535 round the whe
     default: return 0xFF0000u | down;
     }
 }
-/* lamp i at step n of the effect (20 a second at the normal speed): its color, and in *one what a lamp of one color shows */
+/* lamp i at step n of the effect (15 a second at the normal speed): its color, and in *one what a lamp of one color shows */
 static uint32_t ini_effect(unsigned i, unsigned n, unsigned *one)
 {
     static uint8_t heat[INI_LAMPS];
@@ -590,15 +591,15 @@ static uint32_t ini_effect(unsigned i, unsigned n, unsigned *one)
         heat[i] = (uint8_t)h;
         v = (unsigned)h;
     } else if (S1_INI_SHOW == INI_PULSE) {               /* 2.6 seconds a breath */
-        v = ini_wave(n * 10);
+        v = ini_wave(n * 13);
         v = 12 + v * v * 243 / 65025;
     } else if (S1_INI_SHOW == INI_CHASE) {               /* every sixth lamp, with a tail */
         unsigned d = (n / 2 + 6 - i % 6) % 6;
         v = d == 0 ? 255 : d == 1 ? 60 : 0;
     } else {
-        v = ini_wave(n * 10 + i * 512 / INI_LAMPS);
+        v = ini_wave(n * 13 + i * 512 / INI_LAMPS);
         *one = 12 + v * v * 243 / 65025;
-        return ini_hue((n * 16 + i * 1536 / INI_LAMPS) % 1536u);
+        return ini_hue((n * 21 + i * 1536 / INI_LAMPS) % 1536u);
     }
     *one = v;
     return ini_scale(S1_INI_SHOW_RGB, v);
@@ -608,7 +609,8 @@ static void ini_lights(void)
 {
     static struct led_layer_s *layer;
     static int tried;
-    static uint32_t next, part, step, was[INI_LAMPS];    /* was: what we asked for last */
+    static uint32_t next, part, step, from, want[INI_LAMPS], was[INI_LAMPS];    /* was: what we asked for last */
+    int left = INI_LED_SENDS;
     uint32_t now;
     if (ini_up == INI_SHUT) {
         if (!next) return;
@@ -619,6 +621,7 @@ static void ini_lights(void)
             for (int k = 0; k < (e->type == 2 ? 3 : 1); k++) g_alpha(e->leds[k], layer, 0);
         }
         memset(ini_lit, 0, sizeof ini_lit);
+        SAY("%s: score feed: the lamps are the game's again", S1_SLUG);
         return;
     }
     if (!layer) {
@@ -635,23 +638,28 @@ static void ini_lights(void)
     for (; part >= 2; part -= 2) {
         step++;
         for (unsigned i = 0; i < INI_LAMPS; i++) {
-            const struct light_entry *e;
+            const struct light_entry *e = g_light(ini_lamps[i]);
             unsigned one;
             uint32_t v;
-            if (S1_INI_SHOW == INI_FIRE && ((i ^ step) & 1) && INI_LIT(ini_lamps[i])) continue;      /* half of them a step: flames are not in time */
-            e = g_light(ini_lamps[i]);
-            if (!e || !e->leds || e->type < 1 || e->type > 4) continue;
+            if (S1_INI_SHOW == INI_FIRE && ((i ^ step) & 1) && step > 1) continue;      /* half of them a step: flames are not in time */
             v = ini_effect(i, step, &one);
-            if (e->type != 2) v = one;
-            if (INI_LIT(ini_lamps[i]) && v == was[i]) continue;
-            for (int k = 0; k < (e->type == 2 ? 3 : 1); k++) {
-                int sh = e->type == 2 ? 16 - 8 * k : 0;
-                if (INI_LIT(ini_lamps[i]) && (v >> sh & 255) == (was[i] >> sh & 255)) continue;
-                g_leda(e->leds[k], layer, (unsigned char)(v >> sh), 255, 0);
-            }
-            was[i] = v;
-            ini_lit[ini_lamps[i] >> 3] |= (uint8_t)(1u << (ini_lamps[i] & 7));
+            want[i] = e && e->type == 2 ? v : one;
         }
+    }
+    if (!step) return;
+    for (unsigned n = 0; n < INI_LAMPS && left > 0; n++, from = (from + 1) % INI_LAMPS) {      /* on from the lamp the last tick ended at */
+        const struct light_entry *e = g_light(ini_lamps[from]);
+        int lit = INI_LIT(ini_lamps[from]);
+        uint32_t v = want[from];
+        if (!e || !e->leds || e->type < 1 || e->type > 4) continue;
+        for (int k = 0; k < (e->type == 2 ? 3 : 1); k++) {
+            int sh = e->type == 2 ? 16 - 8 * k : 0;
+            if (lit && (v >> sh & 255) == (was[from] >> sh & 255)) continue;
+            g_leda(e->leds[k], layer, (unsigned char)(v >> sh), 255, 0);
+            left--;
+        }
+        was[from] = v;
+        ini_lit[ini_lamps[from] >> 3] |= (uint8_t)(1u << (ini_lamps[from] & 7));
     }
 }
 #else

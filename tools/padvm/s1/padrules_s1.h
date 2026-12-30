@@ -35,6 +35,9 @@
 #define PR_SNPRINTF g_snprintf
 
 #include "s1_lamps.h"
+#ifndef INI_LIT
+#define INI_LIT(id) 0                                    /* s1_initials.h, when it is in: a light its page plays with */
+#endif
 extern unsigned g_fire(unsigned char coil, unsigned short ms, void *a, void *b, void *c, int d)
     __asm__("_Z23sys_coil_fire_immediatehtPFvPvEPFbP15coil_irq_data_sS_ES_b");
 extern void g_coil_on(unsigned char coil) __asm__("_Z11sys_coil_onh");

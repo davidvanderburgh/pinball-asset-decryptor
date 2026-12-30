@@ -409,9 +409,6 @@ extern int memcmp(const void *a, const void *b, unsigned n);
 #else
 #define ASKING 0
 #endif
-#ifndef INI_LIT
-#define INI_LIT(id) 0
-#endif
 
 #include "padrules_s1.h"          /* PAD-2162: custom modes */
 

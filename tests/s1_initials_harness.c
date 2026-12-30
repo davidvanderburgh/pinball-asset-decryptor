@@ -49,7 +49,10 @@ static const unsigned long long S1_INI_SWAP[1][2] = {{0x100, 0x900}};
 #define S1_INI_SHOW SHOW
 #define S1_INI_SHOW_RGB 0x2080FF
 #define S1_INI_SHOW_SPEED RATE
-#define S1_INI_SHOW_LAMPS {3,5,6,8,11,12,13,200}
+#ifndef LAMPS
+#define LAMPS 3,5,6,8,11,12,13,200
+#endif
+#define S1_INI_SHOW_LAMPS {LAMPS}
 #endif
 static char tty_path[64] = "/dev/no-adapter-here";
 #define S1_FEED_TTY tty_path
@@ -120,7 +123,8 @@ void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short
 
 /* ---- the lamps: light n has LEDs 3n and on, RGB when n is odd; 200 has none ---- */
 static struct { int alpha, level, asks, changes, low, high; } led[1024];
-static int lights_log, no_layer, layers, lamp_calls;
+static int lights_log, no_layer, layers, lamp_calls, lamp_rate, lamp_busiest;
+static int64_t lamp_second;
 #ifdef SHOW
 static uint16_t led_ids[256][3];
 static struct light_entry table[256];
@@ -141,6 +145,8 @@ void g_leda(unsigned short n, struct led_layer_s *l, unsigned char level, unsign
 {
     if (l != (struct led_layer_s *)table || !ini_up || x) printf("BAD LAMP CALL %u\n", n);
     lamp_calls++;
+    if (now_ms() / 1000 != lamp_second) { lamp_second = now_ms() / 1000; lamp_rate = 0; }
+    if (++lamp_rate > lamp_busiest) lamp_busiest = lamp_rate;
     if (!led[n].asks++) led[n].low = led[n].high = level;
     if (led[n].alpha != alpha || led[n].level != level) led[n].changes++; else printf("SAID TWICE %u\n", n);
     led[n].alpha = alpha; led[n].level = level;
@@ -157,7 +163,7 @@ static void lights_line(void)
 {
     int held = 0;
     for (int i = 0; i < 1024; i++) held += led[i].alpha != 0;
-    printf("LIGHTS layers %d calls %d held %d\n", layers, lamp_calls, held);
+    printf("LIGHTS layers %d calls %d held %d\nBUSIEST %d\n", layers, lamp_calls, held, lamp_busiest);
     for (int i = 0; i < 1024; i++) if (led[i].asks) printf("LED %d changes %d from %d to %d\n", i, led[i].changes, led[i].low, led[i].high);
 }
 

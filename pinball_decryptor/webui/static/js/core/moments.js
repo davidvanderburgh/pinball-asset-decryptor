@@ -1,5 +1,5 @@
 // PAD-2657: what a room looks up for, shown as a moment: a game's score goes to its place in Today's best, a new champion
-// forms from dots. Which moments there are is decided first (plain functions, no page), then come the dot-matrix pictures.
+// forms from dots. The TV page, the stream overlay and the phone page (PAD-2670) share it. Which moments there are is decided first (plain functions, no page), then come the dot-matrix pictures.
 //
 // Nothing here waits for a frame: a page nobody sees, and OBS, may get none.
 import { REVEAL, layout, litAt, missing } from "./dots.js";
@@ -127,7 +127,7 @@ export function edge(cols, rows, step) {
 const BACK = "#0d0905", OFF = "#2b1a09", ON = "#ffa22b";
 const MOST = 1920;                        // a 4K screen gets the picture of a full HD one: its browser is no faster
 
-function canvas(cls, w, h) {
+export function canvas(cls, w, h) {
   const el = document.createElement("canvas");
   el.className = cls;
   el.setAttribute("aria-hidden", "true");
@@ -136,7 +136,7 @@ function canvas(cls, w, h) {
   return el;
 }
 
-function dot(p, color, back) {
+export function dot(p, color, back) {
   const el = canvas("", p, p), ctx = el.getContext("2d");
   if (back) { ctx.fillStyle = back; ctx.fillRect(0, 0, p, p); }
   ctx.fillStyle = color;
@@ -145,7 +145,7 @@ function dot(p, color, back) {
   return el;
 }
 
-function darkDots(el, p) {
+export function darkDots(el, p) {
   const ctx = el.getContext("2d");
   ctx.fillStyle = ctx.createPattern(dot(p, OFF, BACK), "repeat");
   ctx.fillRect(0, 0, el.width, el.height);
@@ -153,7 +153,7 @@ function darkDots(el, p) {
 }
 
 // Calls paint(age) some 30 times a second until ms are over. The end comes from a timer, not from the last frame.
-async function run(ms, paint) {
+export async function run(ms, paint) {
   const start = performance.now();
   let raf = 0, drawn = -100;
   const frame = () => {
@@ -167,18 +167,19 @@ async function run(ms, paint) {
   paint(ms);
 }
 
-const fade = (el, ms) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards", easing: "ease-in" });
+export const fade = (el, ms) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: "forwards", easing: "ease-in" });
 const slow = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
 
 const STANDS = 2300, SETTLE = 900, SPREAD = 250;
 
 // A new champion over the whole page. words: {head, game, who, score}. land() draws the champion into its list, out of
-// sight, and returns {who, score: the two texts' rects, show()}, or null when there is no place to go to on this screen.
-export async function champion(words, land) {
+// sight, and returns {who, score: the two texts' rects, show()}, or null when there is no place to go to on this screen. most:
+// the picture's width in its own pixels.
+export async function champion(words, land, most = MOST) {
   const over = document.createElement("div"), said = document.createElement("p");
-  over.className = "moment";
+  over.className = "crown-moment";
   said.setAttribute("role", "status");
-  const w = Math.min(MOST, Math.round(innerWidth * (devicePixelRatio || 1))), scale = innerWidth / w;
+  const w = Math.min(most, Math.round(innerWidth * (devicePixelRatio || 1))), scale = innerWidth / w;
   const h = Math.round(innerHeight / scale), s = scene(words, w, h);
   for (const text of [words.head, words.game, words.who, words.score]) said.append(Object.assign(document.createElement("span"), { textContent: text }));
   said.className = s ? "said" : "";
@@ -270,6 +271,33 @@ export async function fly(text, from, to, delay) {
   await wait(delay + FLIGHT);
   fade(el, 180);
   setTimeout(() => el.remove(), 200);
+}
+
+export const onScreen = (r) => r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1;
+
+// row, about to be taken out of its list, drops out of sight: the one that is out of the best three.
+export function leaves(row) {
+  const r = row.getBoundingClientRect(), over = document.createElement("div");
+  if (!onScreen(r)) return;
+  over.className = "gone";
+  over.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;font-size:${getComputedStyle(row).fontSize}`;
+  over.append(row.cloneNode(true));
+  document.body.append(over);
+  over.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${r.height}px)` }], { duration: 450, fill: "forwards", easing: "ease-in" });
+  setTimeout(() => over.remove(), 460);
+}
+
+// The score text flies from a place on the page to its new row, whose last part shows it; the row is out of sight until then.
+export function arrives(row, text, from, delay) {
+  const to = row && row.lastElementChild.getBoundingClientRect();
+  if (!to || !from || !onScreen(to) || !onScreen(from)) return;
+  row.style.visibility = "hidden";
+  fly(text, from, to, delay);
+  setTimeout(() => {
+    row.style.visibility = "";
+    row.classList.add("glow");
+    setTimeout(() => row.classList.remove("glow"), 1300);
+  }, delay + FLIGHT - 20);
 }
 
 // A new champion on the stream overlay: one line in box, from the left on and from the left off again.

@@ -1186,6 +1186,11 @@ card image with every change since the extract, from every session.
 - **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
   It shows the scores of the game being played, the machine's screen (all but Chicago Gaming) and the remote buttons (Stern Spike 2 and Spike 3, Chicago Gaming except Pulp Fiction and Cactus Canyon 1.1.7, and the Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games that have remote access).
   It works on your home network only, while PAD is open, and only for phones that have the code.
+- **During a game on the phone page:** scores count up, and the player who is up stands on top.
+  A new ball, a mode start, a game over and a new high score each show for a moment in dot-matrix letters.
+- **Today's best on the phone page:** the three best scores of the day and the champion of the game being played.
+  They count from the games sent while the phone page or the TV page is on. **Clear the scores…** under **TV and topper** empties both.
+- **No motion:** a phone set to reduce motion gets every change at once.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
 - **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
@@ -1275,6 +1280,8 @@ card image with every change since the extract, from every session.
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
+- **A second Jersey Jack Write is faster.** It packs only what changed and updates the last ISO built for
+  the project. If that ISO can't be reused, a whole new one is written and the log says why.
 - **Chicago Gaming** can write straight onto the card in your reader: pick
   **Write to card** under Destination. No image file is made.
 - **Spooky's pinHeck games** (Rob Zombie, Domino's, The Jetsons and America's

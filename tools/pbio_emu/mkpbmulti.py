@@ -125,6 +125,18 @@ class TarOut:
         if size % 512:
             self.z.write(b"\0" * (512 - size % 512))
 
+    def member_of(self, tf, m, name):
+        """The member *m* of the open tar *tf* under *name*, with its rights and its time"""
+        ti = tarfile.TarInfo(name)
+        for k in ("size", "mode", "mtime", "type", "linkname", "uid", "gid", "uname", "gname", "devmajor", "devminor"):
+            setattr(ti, k, getattr(m, k))
+        self.z.write(ti.tobuf(tarfile.GNU_FORMAT, "utf-8", "surrogateescape"))
+        if m.isreg():
+            f = tf.extractfile(m)
+            for data in iter(lambda: f.read(CHUNK), b""):
+                self.z.write(data)
+            self.pad(m.size)
+
     def raw(self, src, at, size):
         """*size* bytes of the open file *src* from *at* as they are"""
         self.z.copy(src, at, size, PROGRESS)
@@ -412,6 +424,67 @@ class PbMulti(DiffMulti):
                 t.raw(f, n, size)
         finally:
             t.close()
+
+    # ------------------------------------------------------------ the games written out again
+    def file_name(self, title, version):
+        n = re.sub(r"[^0-9A-Za-z]", "", str(version))
+        return "pbq" + n if title == "queen" else "pbap" + n
+
+    def _primary_at(self, path, n_versions):
+        """Where the first game's own update starts: after the menu and one gzip member a version"""
+        keyed = pu.pieces(path)
+        if len(keyed) > n_versions:
+            return keyed[n_versions].at + keyed[n_versions].size
+        at = 0
+        with open(path, "rb") as f:
+            for _n in range(1 + n_versions):
+                z = zlib.decompressobj(31)
+                f.seek(at)
+                while not z.eof:
+                    data = f.read(CHUNK)
+                    if not data:
+                        raise Refused("%s is cut short" % os.path.basename(path))
+                    at += len(data)
+                    try:
+                        z.decompress(data)
+                    except zlib.error:
+                        raise Refused("%s is damaged" % os.path.basename(path))
+                at -= len(z.unused_data)
+        return at
+
+    def write_one(self, path, got, rows, i, part):
+        if not i:                               # the first game's update is in here byte for byte
+            at = self._primary_at(path, len(rows) - 1)
+            with open(path, "rb") as f, open(part, "wb") as w:
+                pu.copy_range(f, at, os.path.getsize(path) - at, w, PROGRESS)
+            if rows[0].get("source_id") not in (None, pu.quick_id(part)):
+                raise Refused("game 1 isn't what it was when this multi-boot was made: the file is damaged")
+            for _tf, m in walk(part):           # the whole of it reads (gzip checks every byte)
+                if tar_rel(m.name, path).startswith(BOOT + "/"):
+                    raise Refused("game 1 could not be told apart from the boot menu in this file")
+            return
+        title, _conf, menu, _n = self._menu(path)
+        root, slug = "game/%s/" % title, rows[i].get("folder")
+        top = "%s/files/%s/" % (BOOT, slug)
+        gone = {root + r for r in menu.get("removed/%s.txt" % slug, b"").decode("utf-8").splitlines()}
+        t, n, size, put = TarOut(part), 0, 0, set()
+        try:
+            t.member("game", 6)
+            for tf, m in walk(path):            # its own files come before the first game's
+                rel = tar_rel(m.name, path)
+                if rel.startswith(top) and m.isreg():
+                    rel, n, size = root + rel[len(top):], n + 1, size + m.size
+                elif rel == CONF or rel == BOOT or rel.startswith(BOOT + "/") or rel in gone or rel in put \
+                        or rel.startswith(root) and self.own(rel[len(root):]):
+                    continue
+                put.add(rel)
+                t.member_of(tf, m, rel)
+            t.z.write(b"\0" * 1024)             # the tar's end
+            t.end()
+        finally:
+            t.close()
+        if (n, size) != (rows[i].get("changed", n), rows[i].get("changed_size", size)):
+            raise Refused("game %d's files are not whole in this multi-boot: the file is damaged" % (i + 1))
 
     def verify_files(self, path, bad):
         title, _conf, menu, _n = self._menu(path)

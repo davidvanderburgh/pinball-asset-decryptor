@@ -1,0 +1,13 @@
+/* PAD-2657: the moments of moments.js, on the TV page and the phone page. Everything that moves is a transform or an opacity,
+   or a picture of dots. The page has --panel and --accent. */
+.glow { animation: glow 1.3s ease-out; }
+@keyframes glow { from { background-color: #6b4a16; } }
+.flight, .gone { position: fixed; z-index: 5; pointer-events: none; }
+.flight { transform-origin: 100% 0; border-radius: 6px; }
+.crown-moment { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+.crown-moment canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.crown-moment p { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3em;
+  padding: 4vw; background: #0d0905; color: var(--accent); font-size: min(3vw, 5vh); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.crown-moment p :nth-child(n+3) { font-size: 2.2em; line-height: 1.15; max-width: 100%; }
+.crown-moment .said { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .glow { animation: none; } }

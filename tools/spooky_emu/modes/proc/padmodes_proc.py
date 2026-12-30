@@ -1490,8 +1490,12 @@ def make_lights(game, d):
             pass
         ls = _LS()
         ls.__dict__.update(ns)
-        lights, shows = ls.load(p)
+        recs = {}
+        lights, shows = ls.load(p, recs)
         log("light shows: %d from %s, %d lights" % (len(shows), p, len(lights)))
+        for i, r in sorted(recs.items()):
+            log("light pattern %d \"%s\": %s" % (i, r.name, "%d frames of %d lights" % (r.frames, r.lights) if r.px
+                                                else "not loaded, its steps are dark"))
         if not shows or not lights:
             return None
         for s in shows:

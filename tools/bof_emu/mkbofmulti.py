@@ -75,6 +75,7 @@ for _p in (SPIKE2_EMU, REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
+import recover                                                       # noqa: E402  the games back out of one
 import packupdate as pu                                             # noqa: E402
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 
@@ -489,7 +490,7 @@ def write_delta(ops, a_path, b_path, out_path, meter=None):
     os.replace(out_path + ".part", out_path)
 
 
-def apply_delta_md5(a_path, delta_path, meter=None):
+def apply_delta_md5(a_path, delta_path, meter=None, out=None):
     """What paddelta would write, as an md5 and a size - read, never written."""
     h = hashlib.md5()
     total = 0
@@ -512,6 +513,8 @@ def apply_delta_md5(a_path, delta_path, meter=None):
                     if not b:
                         raise Refused("%s: a copy runs past the end of the source" % delta_path)
                     h.update(b)
+                    if out:
+                        out.write(b)
                     left -= len(b)
                     total += len(b)
                     if meter:
@@ -524,6 +527,8 @@ def apply_delta_md5(a_path, delta_path, meter=None):
                     if not b:
                         raise Refused("%s: a data block is cut short" % delta_path)
                     h.update(b)
+                    if out:
+                        out.write(b)
                     left -= len(b)
                     total += len(b)
                     if meter:
@@ -619,6 +624,37 @@ def patch_updatecode(text):
                       "this updater has not been read")
     at = 1 if lines and lines[0].startswith("#!") else 0
     lines[at:at] = [""] + GUARD_BLOCK
+    return nl.join(lines)
+
+
+def unpatch_profile(text):
+    """patch_profile undone, by its marks: an older build's hook had other lines"""
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    hook = [i for i, ln in enumerate(lines) if HOOK_MARK in ln]
+    loop = [i for i, ln in enumerate(lines) if WHILE_RE.match(ln)]
+    if len(hook) != 1 or len(loop) != 1 or loop[0] < hook[0]:
+        raise Refused("update/.bash_profile does not carry the menu's lines where PAD puts them")
+    del lines[hook[0]:loop[0]]
+    return nl.join(ln.replace(HEAL_RM, "", 1) if HEAL_RE.match(ln.replace(HEAL_RM, "", 1)) else ln for ln in lines)
+
+
+def unpatch_update_sh(text):
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    hook = [i for i, ln in enumerate(lines) if HOOK_MARK in ln]
+    if len(hook) != 1 or INSTALL_LINE not in lines[hook[0]:hook[0] + 4]:
+        raise Refused("update/update.sh does not carry the install step where PAD puts it")
+    del lines[hook[0] - 1:lines.index(INSTALL_LINE) + 1]        # the empty line above it too
+    return nl.join(lines)
+
+
+def unpatch_updatecode(text):
+    """An update made before the guard (PAD-1585) carries none"""
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    if GUARD_BEGIN in lines:
+        del lines[lines.index(GUARD_BEGIN) - 1:lines.index(GUARD_END) + 1]
     return nl.join(lines)
 
 
@@ -918,8 +954,11 @@ def _patch_scripts(stage):
     """The update's own scripts, as image 0 brings them, with the menu's lines in them"""
     for junk in [n for n in os.listdir(os.path.join(stage, "update")) if n.startswith("._")]:
         os.unlink(os.path.join(stage, "update", junk))
-    for n, fn in ((".bash_profile", patch_profile), ("update.sh", patch_update_sh),
-                  ("updatecode.sh", patch_updatecode)):
+    _edit_scripts(stage, patch_profile, patch_update_sh, patch_updatecode)
+
+
+def _edit_scripts(stage, profile, update_sh, updatecode):
+    for n, fn in ((".bash_profile", profile), ("update.sh", update_sh), ("updatecode.sh", updatecode)):
         p = os.path.join(stage, "update", n)
         if n == "updatecode.sh" and not os.path.isfile(p):
             continue                       # an update that does not replace the updater: nothing to guard
@@ -1327,7 +1366,8 @@ def inspect_fun(fun, media_out=None):
             ("source", src), ("source_exists", bool(src) and os.path.isfile(src)),
             ("name", b.get("source_program")), ("version", b.get("game_version")),
             ("game_version", b.get("game_version")),
-            ("size", b.get("size")), ("md5", b.get("md5")), ("delta", b.get("delta"))]))
+            ("size", b.get("size")), ("md5", b.get("md5")), ("delta", b.get("delta")),
+            ("recoverable", _recoverable(build, i))]))
     media_files = sorted(n.split("/", 2)[2] for n in got if n.startswith(PADSELECT + "/media/"))
     profile = got.get("update/.bash_profile", b"").decode("utf-8", errors="replace")
     upd = got.get("update/update.sh", b"").decode("utf-8", errors="replace")
@@ -1464,6 +1504,93 @@ def verify_fun(a):
         say("verify: " + b)
     say("verify: %s" % ("FAILED" if bad else "OK"))
     return 0 if not bad else 1
+
+
+# ============================================================================== the games back out (PAD-2699)
+def _recoverable(build, i):
+    """Is game *i* known well enough to be written out and checked?"""
+    r = next((r for r in pu.old_rows(build) if r.get("index") == i), {})
+    return bool(r.get("md5") and r.get("source_program") and (not i or r.get("delta")))
+
+
+def extract_fun(a):
+    """`extract`: the games of a multi-boot as updates of their own.  The multi-boot keeps the first game's whole
+    update, and of every other game its program: that one comes back in the first game's update."""
+    need_tools("gpg", "tar")
+    fun = os.path.abspath(a.fun)
+    title, pw = identify(fun)
+    got, _names = read_front(fun, pw, {PADSELECT})
+    if PADSELECT + "/images.conf" not in got:
+        raise Refused("%s carries no boot menu (no padselect/images.conf): it is not a multi-boot update"
+                      % os.path.basename(fun))
+    conf = parse_conf(got[PADSELECT + "/images.conf"].decode("utf-8", errors="replace"))
+    try:
+        build = json.loads(got.get(PADSELECT + "/" + mkc.BUILD_MANIFEST, b"{}").decode("utf-8"))
+    except ValueError:
+        build = {}
+    rows = {r.get("index"): r for r in pu.old_rows(build)}
+    games = []
+    for i in range(len(conf["images"])):
+        ok = _recoverable(build, i)
+        name = recover.name_from((rows.get(i) or {}).get("source"), ".fun", TITLES[title]["fun_name"][:-len(".fun")])
+        games.append(recover.Game(i, name, os.path.getsize(fun), None if ok else
+                                  "the update does not say what it was built from"))
+    want = recover.wanted(a, games)
+    base = a.workdir or a.cache_dir or CACHE_DIR_DEFAULT
+    os.makedirs(base, exist_ok=True)
+    with recover.interruptible():
+        work = tempfile.mkdtemp(prefix="bofextract.", dir=base)
+        try:
+            # the whole update and one more program at a time
+            need = 2 * os.path.getsize(fun) + max(rows[g.index].get("size") or 0 for g in want)
+            free = shutil.disk_usage(base).free
+            if need > free:
+                raise Refused("reading the games takes %s and %s has %s free" % (_gb(need), base, _gb(free)))
+            root = os.path.join(work, "all")
+            PROGRESS.start(os.path.getsize(fun), "unpack")
+            unpack(fun, pw, root, PROGRESS.add)
+            _edit_scripts(root, unpatch_profile, unpatch_update_sh, unpatch_updatecode)
+            shutil.move(os.path.join(root, PADSELECT), os.path.join(work, PADSELECT))
+            for n in [n for n in os.listdir(root) if re.match(r"^pad_image\d+\.delta$", n)]:
+                os.rename(os.path.join(root, n), os.path.join(work, n))
+            PROGRESS.finish()
+            u0 = Unpacked(fun, title, root)
+            first = md5_file(u0.program)
+            if first != rows[0]["md5"]:
+                raise Refused("the first game isn't what it was when this multi-boot was made: the file is damaged")
+            if rows[0].get("content") not in (None, first, first_content(u0, first)):
+                # every byte in here has gzip's checksum, so nothing is damaged
+                say("note: small files a Mac had added to the first game's update were not kept in the multi-boot")
+
+            def write_one(i, part):
+                stage = os.path.join(work, "game")
+                shutil.rmtree(stage, ignore_errors=True)
+                try:
+                    os.makedirs(stage)
+                    for n in u0.members():
+                        if n != u0.program_name or not i:
+                            _stage_member(u0, n, stage)
+                    row = rows[i]
+                    if i:
+                        program = os.path.basename(row["source_program"])
+                        with open(os.path.join(stage, program), "wb") as f:
+                            md5, size = apply_delta_md5(u0.program, os.path.join(work, os.path.basename(row["delta"])),
+                                                        out=f)
+                        if md5 != row["md5"] or size != row["size"]:
+                            raise Refused("game %d isn't what it was when this multi-boot was made: the file is damaged"
+                                          % (i + 1))
+                        shutil.copystat(u0.program, os.path.join(stage, program))
+                    else:
+                        program = u0.program_name
+                    rest = [n for n in sorted(os.listdir(stage)) if n not in ("update", program)]
+                    pack(stage, [("game", ["update"] + rest + [program])], part, pw)
+                    PROGRESS.add(os.path.getsize(fun))
+                finally:
+                    shutil.rmtree(stage, ignore_errors=True)
+            media = {n[len(PADSELECT) + 1:]: d for n, d in got.items() if n.startswith(PADSELECT + "/")}
+            return recover.run(a, fun, games, write_one, recover.media_of(media))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 # ============================================================================== inject
@@ -2211,6 +2338,11 @@ def main(argv=None):
     s.add_argument("--extra", action="append", default=[], metavar="FUN")
     s.add_argument("--quick", action="store_true", help="the scripts and the menu only; nothing unpacked")
     s.add_argument("--workdir")
+    s = sub.add_parser("extract", help="write the games of a multi-boot .fun back out as .fun files")
+    s.add_argument("--fun", required=True)
+    s.add_argument("--workdir")
+    s.add_argument("--cache-dir")
+    recover.add_flags(s)
     s = sub.add_parser("inspect", help="read a multi-boot .fun's menu back")
     s.add_argument("--fun", required=True)
     s.add_argument("--json", action="store_true", dest="as_json", help="print ONE JSON object")
@@ -2258,6 +2390,8 @@ def main(argv=None):
             return update_fun(a)
         if a.cmd == "inject":
             return inject_fun(a)
+        if a.cmd == "extract":
+            return extract_fun(a)
         if a.cmd == "verify":
             return verify_fun(a)
         if a.cmd == "inspect":

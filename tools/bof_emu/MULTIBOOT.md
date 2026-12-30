@@ -191,3 +191,9 @@ build.json) is unchanged keeps its packed delta from the old file, even when its
 The first game can be read back out of the old file, so a changed other game does not need it on
 disk. A changed first game needs every game's own file. The new file is written as `.part` and
 replaces the old one at the end. `--dry-run` lists what would be written.
+
+## Giving the games back (PAD-2699)
+
+`mkbofmulti.py extract --fun MULTI --out-dir DIR [--image N ...] [--media-out DIR]` writes each game back out as a `.fun`,
+checked against the id the build noted for it. A file is never renamed or written over (a clash goes into `Game N`),
+and a game that does not check out is refused with nothing left behind. An added game is put on a copy of the first game's update, so what lies outside the game itself is the first game's.

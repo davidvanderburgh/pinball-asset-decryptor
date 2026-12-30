@@ -82,7 +82,7 @@ def main():
                         page.wait_for_timeout(1300)
                         todo = [d for _t, d in rest]
                         if kind == "stills":
-                            page.evaluate("""() => { window.saw = new Set(); const look = () => { for (const q of ['.flight', '.moment', '.rise',
+                            page.evaluate("""() => { window.saw = new Set(); const look = () => { for (const q of ['.flight', '.crown-moment', '.rise',
                                 '#banner:not([hidden])', '#game:not([hidden])']) if (document.querySelector(q)) saw.add(q); requestAnimationFrame(look); }; look(); }""")
                             for doc in todo:
                                 post(doc)

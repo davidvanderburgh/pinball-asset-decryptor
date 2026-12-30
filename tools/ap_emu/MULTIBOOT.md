@@ -65,3 +65,9 @@ file the machine has no network with a single game either. Read from the machine
 from the old file, even when its own file is gone. A changed game needs the first game's own file,
 and a changed first game needs every game's. The new file is written beside the old one and
 replaces it at the end. `--dry-run` lists what would be written.
+
+## Giving the games back (PAD-2699)
+
+`mkapmulti.py extract --pkg MULTI --out-dir DIR [--image N ...] [--media-out DIR]` writes each game back out as a `.pkg`,
+checked against the id the build noted for it. A file is never renamed or written over (a clash goes into `Game N`),
+and a game that does not check out is refused with nothing left behind.

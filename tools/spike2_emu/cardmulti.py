@@ -11,8 +11,12 @@ machine's dot display, so it shows words: no pictures, no sound, no colours.
 others stay. The card says in its build.json that it is being updated until all is in, so one that was cut short is
 known, and the next update finishes it. Another first game is another card, so that one is built anew.
 
-plan / verify / inspect read the cards with core/ext4_reader.py and need no rights. build, update and inject mount the
-card's partition, so they run as root on Linux, in a mount namespace of their own: a run that is killed leaves nothing
+`extract` (PAD-2699) writes a game back out as a card of its own: a copy of the multi-boot with the menu and the other
+versions taken off, and that game in the first one's place. What a card holds outside the game's folder is the first
+card's. The game is compared with what the build recorded of it, before and after.
+
+plan / verify / inspect read the cards with core/ext4_reader.py and need no rights. build, update, inject and extract
+mount the card's partition, so they run as root on Linux, in a mount namespace of their own: a run that is killed leaves nothing
 mounted.
 """
 import collections
@@ -74,6 +78,32 @@ def lookup(reader, path):
         if ino is None:
             return None
     return ino
+
+
+def dress(node):
+    """The rights and the owner of a file or a folder"""
+    return "%o" % node["mode"], node["uid"], node["gid"]
+
+
+def same_file(entry):
+    """What makes two versions' files one file on the card: a shared one has one set of rights too"""
+    return entry[:2] + dress(entry.ref)
+
+
+def copy_card(path, part):
+    """*path* copied to *part*, its runs of zeros left out"""
+    size = os.path.getsize(path)
+    with open(path, "rb") as src, open(part, "wb") as dst:
+        while True:
+            data = src.read(CHUNK)
+            if not data:
+                break
+            if data.count(0) == len(data):
+                dst.seek(len(data), 1)
+            else:
+                dst.write(data)
+            PROGRESS.add(len(data))
+        dst.truncate(size)
 
 
 def walk(reader, ino):
@@ -279,16 +309,20 @@ class CardMulti(DiffMulti):
             return self.open(path)
         reader, boot, first = self.read_card(self.old.path)
         folder = first if row is self.old.rows[0] else "%s/%s" % (self.place(boot), row["folder"])
-        ino = lookup(reader, folder)
-        if ino is None:
+        if lookup(reader, folder) is None:
             raise Refused("%s is not in this multi-boot any more, and its own card is not on this computer"
                           % os.path.basename(path))
-        nodes, dirs, links = walk(reader, ino)
-        digests = Digests.read(reader, nodes)
-        p = Card(row["source"], self.old.build.get("title"), self.old.build.get("title_name"), row.get("game_version"),
-                 {r: Entry(n["size"], digests[r], n) for r, (_i, n) in nodes.items()}, reader, dirs, links, folder)
+        p = self.on_card(reader, folder, row, self.old.build)
         p.kept = row
         return p
+
+    @staticmethod
+    def on_card(reader, folder, row, build):
+        """The game in *folder* of a multi-boot, opened like a card of its own; *row* is what build.json has of it"""
+        nodes, dirs, links = walk(reader, lookup(reader, folder))
+        digests = Digests.read(reader, nodes)
+        return Card(row.get("source") or folder, build.get("title"), build.get("title_name"), row.get("game_version"),
+                    {r: Entry(n["size"], digests[r], n) for r, (_i, n) in nodes.items()}, reader, dirs, links, folder)
 
     def place(self, boot):
         """The folder the versions' folders sit in, by the menu's"""
@@ -311,8 +345,6 @@ class CardMulti(DiffMulti):
 
     def content(self, pkg):
         """Its files with their owners and rights, its folders and its links"""
-        def dress(node):
-            return "%o" % node["mode"], node["uid"], node["gid"]
         return pu.content_id([(r, e.size, e.digest) + dress(e.ref) for r, e in pkg.files.items()]
                              + [(r + "/",) + dress(n) for r, n in pkg.dirs.items()]
                              + [(r, "->", t) for r, t in pkg.links.items()])
@@ -352,7 +384,7 @@ class CardMulti(DiffMulti):
     def shares(self, pkgs):
         """For each version after the first: the files that need bytes of their own. A file is kept once however many
         versions have it; one that is on the card already needs nothing."""
-        have = {e[:2] for i, p in enumerate(pkgs) if i == 0 or i in self.staying
+        have = {same_file(e) for i, p in enumerate(pkgs) if i == 0 or i in self.staying
                 for r, e in p.files.items() if self.linkable(r, e)}
         out = []
         for i, p in enumerate(pkgs[1:], 1):
@@ -362,9 +394,9 @@ class CardMulti(DiffMulti):
                 continue
             for r, e in sorted(p.files.items()):
                 if self.linkable(r, e):
-                    if e[:2] in have:
+                    if same_file(e) in have:
                         continue
-                    have.add(e[:2])
+                    have.add(same_file(e))
                 fresh.append(r)
             out.append(fresh)
         return out
@@ -438,17 +470,7 @@ class CardMulti(DiffMulti):
             raise Refused("%s has %s free, and the card image takes %s" % (os.path.dirname(part), gb(left), gb(size)))
         fresh = sum(p.files[r].size for p, rels in zip(pkgs[1:], self.shares(pkgs)) for r in rels)
         PROGRESS.start(size + fresh, "copying %s" % pkgs[0].base)
-        with open(first, "rb") as src, open(part, "wb") as dst:
-            while True:
-                data = src.read(CHUNK)
-                if not data:
-                    break
-                if data.count(0) == len(data):
-                    dst.seek(len(data), 1)
-                else:
-                    dst.write(data)
-                PROGRESS.add(len(data))
-            dst.truncate(size)
+        copy_card(first, part)
         with self.games(part, need) as root:
             home = os.path.join(root, self.beside(pkgs[0]))
             boot = os.path.join(home, self.boot)
@@ -457,7 +479,7 @@ class CardMulti(DiffMulti):
             placed = {}
             for r, e in pkgs[0].files.items():
                 if self.linkable(r, e):
-                    placed.setdefault(e[:2], os.path.join(root, pkgs[0].folder, r))
+                    placed.setdefault(same_file(e), os.path.join(root, pkgs[0].folder, r))
             for p, slug in zip(pkgs[1:], slugs):
                 PROGRESS.step("adding %s" % p.base)
                 self.lay_version(p, os.path.join(home, self.versions, slug), placed)
@@ -527,7 +549,7 @@ class CardMulti(DiffMulti):
                     where = os.path.join(root, first) if i == 0 else os.path.join(vers, slugs[i - 1])
                     for r, e in p.files.items():
                         if self.linkable(r, e):
-                            placed.setdefault(e[:2], os.path.join(where, r))
+                            placed.setdefault(same_file(e), os.path.join(where, r))
             for _i, p, s in comes:
                 PROGRESS.step("adding %s" % p.base)
                 self.lay_version(p, os.path.join(vers, s), placed)
@@ -552,28 +574,28 @@ class CardMulti(DiffMulti):
             os.replace(out + ".new", out)
 
     def lay_version(self, pkg, dest, placed):
-        def dress(out, node):
+        def wear(out, node):
             os.chown(out, node["uid"], node["gid"], follow_symlinks=False)
             os.chmod(out, stat.S_IMODE(node["mode"]))
 
         os.mkdir(dest)
-        dress(dest, pkg.reader.read_inode(lookup(pkg.reader, pkg.folder)))
+        wear(dest, pkg.reader.read_inode(lookup(pkg.reader, pkg.folder)))
         for rel in sorted(pkg.dirs):
             os.mkdir(os.path.join(dest, rel))
         for rel, e in sorted(pkg.files.items()):
             out, link = os.path.join(dest, rel), self.linkable(rel, e)
-            if link and e[:2] in placed:
-                os.link(placed[e[:2]], out)
+            if link and same_file(e) in placed:
+                os.link(placed[same_file(e)], out)
                 continue
             pkg.reader.extract_file(e.ref, out)
-            dress(out, e.ref)
+            wear(out, e.ref)
             PROGRESS.add(e.size)
             if link:
-                placed[e[:2]] = out
+                placed[same_file(e)] = out
         for rel, target in sorted(pkg.links.items()):
             os.symlink(target, os.path.join(dest, rel))
         for rel, node in pkg.dirs.items():
-            dress(os.path.join(dest, rel), node)
+            wear(os.path.join(dest, rel), node)
 
     # ---------------------------------------------------------------- read back
     def read_menu(self, path):
@@ -629,6 +651,58 @@ class CardMulti(DiffMulti):
         rep["install_step"] = False
         return rep
 
+    # ---------------------------------------------------------------- the games written out again
+    def whole(self, row, builds):
+        """A card has each version whole: what build.json counts is only what differs"""
+        return bool(builds.get(row.get("folder")))
+
+    def put_back(self, game, row):
+        """{file: bytes} of what the menu changed in the first version's own folder"""
+        return {}
+
+    def lone_card(self, root, first, folder, row):
+        """The maker's own steps: the mounted *root* is *folder*'s card again, that game now in *first*"""
+
+    def write_one(self, path, got, rows, i, part):
+        build, row = diffmulti._json(got.get(mkc.BUILD_MANIFEST)) or {}, rows[i]
+        reader, boot, first = self.read_card(path)
+        folder = "%s/%s" % (self.place(boot), row["folder"]) if i else first
+        try:
+            game = self.on_card(reader, folder, row, build)
+            back = {} if i else self.put_back(game, row)
+        except Ext4Error as e:
+            raise Refused("game %d can't be recovered, because the card is damaged (%s)" % (i + 1, e)) from None
+        for r, data in back.items():
+            game.files[r] = Entry(len(data), hashlib.sha1(data).hexdigest(), game.files[r].ref)
+        ident = self.content(game)
+        if row.get("id") not in (None, ident):
+            raise Refused("game %d isn't what it was when this multi-boot was made, so it was not written out" % (i + 1))
+        copy_card(path, part)
+        with self.games(part, 0) as root:
+            home = os.path.join(root, first)
+            for r, data in back.items():
+                out = os.path.join(home, r)
+                was = os.stat(out)
+                with open(out + ".new", "wb") as f:
+                    f.write(data)
+                os.chown(out + ".new", was.st_uid, was.st_gid)
+                os.chmod(out + ".new", stat.S_IMODE(was.st_mode))
+                os.replace(out + ".new", out)
+            if i:
+                shutil.rmtree(home)
+                os.rename(os.path.join(root, folder), home)
+            self.lone_card(root, first, folder, row)
+            shutil.rmtree(os.path.join(root, boot))
+        with tempfile.TemporaryDirectory(prefix="pad_card_digests_") as work:
+            kept, self.kept = self.kept, Digests(work)
+            try:
+                if self.content(self.open_card(part)) != ident:
+                    raise Refused("game %d did not come out the way it went in: nothing was kept" % (i + 1))
+            finally:
+                self.kept = kept
+        if i:
+            say("note: game %d is on a copy of the first game's card, with its own game files" % (i + 1))
+
     # ---------------------------------------------------------------- a new menu on a built card
     def put_menu(self, path, part, menu):
         """In place: only the list and the build's record change"""
@@ -656,7 +730,7 @@ class CardMulti(DiffMulti):
     def main(self, argv=None):
         a = self.parser().parse_args(list(sys.argv[1:]) if argv is None else list(argv))
         try:
-            if a.cmd in ("build", "inject") or a.cmd == "update" and not a.dry_run:
+            if a.cmd in ("build", "inject", "extract") or a.cmd == "update" and not a.dry_run:
                 own_mounts()
         except Refused as e:
             say("error: %s" % e)

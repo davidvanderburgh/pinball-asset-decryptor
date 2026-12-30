@@ -1,7 +1,7 @@
 // PAD-2608: the scoreboard for a TV: the games being played, today's best and the champions.
 import { $, t, say, node, digits, countScore, nameOf, follow, LANG } from "./live.js";
 import { places, glide } from "./listmove.js";
-import { FLIGHT, champion, crowning, fly, goesOn, ranked, watcher } from "./moments.js";
+import { arrives, champion, crowning, goesOn, leaves, onScreen, ranked, watcher } from "./moments.js";
 
 // PAD-2657: a browser that asks for less motion gets every change at once
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
@@ -152,8 +152,6 @@ function drawLists(today, champions) {
   drawChampions(shown);
 }
 
-const onScreen = (r) => r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1;
-
 // The new champion takes its place in the list, unseen: the dots go there.
 function settle(c) {
   held.set(c.key, last.champions.find((x) => x.id === c.id) || c);
@@ -170,30 +168,6 @@ function settle(c) {
 function cardScore(p) {
   const c = cards.get(p.from), line = c && [...c.lines.children].find((el) => Number(el.dataset.player) === p.player - 1);
   return line && c.drawn.scores[p.player - 1] === p.score ? line.lastChild.getBoundingClientRect() : null;
-}
-
-function leaves(row) {                    // the one that is out of the best three
-  const r = row.getBoundingClientRect(), el = row.cloneNode(true);
-  if (!onScreen(r)) return;
-  const over = node("div", "gone");
-  over.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;font-size:${getComputedStyle(row).fontSize}`;
-  over.append(el);
-  document.body.append(over);
-  over.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${r.height}px)` }], { duration: 450, fill: "forwards", easing: "ease-in" });
-  setTimeout(() => over.remove(), 460);
-}
-
-function land(p, from, n) {
-  const row = games.get(p.key)?.lines.get(p.id), to = row && row.lastChild.getBoundingClientRect();
-  if (!to || !from || !onScreen(to) || !onScreen(from)) return;
-  row.style.visibility = "hidden";
-  const text = digits(p.score), delay = n * 160;
-  fly(text, from, to, delay);
-  setTimeout(() => {
-    row.style.visibility = "";
-    row.classList.add("glow");
-    setTimeout(() => row.classList.remove("glow"), 1300);
-  }, delay + FLIGHT - 20);
 }
 
 // ---------------------------------------------------------------- a TV shows all of it: the biggest letters that fit
@@ -310,7 +284,7 @@ function draw(state) {
   $("main").className = list.length && any ? "" : "alone";
   say($("empty"), $("main").hidden ? t("No scores yet. They show here once a machine sends its first game to this computer.") : "");
   if (!$("main").hidden) fit(list);
-  coming.forEach(([p, from], n) => land(p, from || cardScore(p), n));        // measured before anything glides
+  coming.forEach(([p, from], n) => arrives(games.get(p.key)?.lines.get(p.id), digits(p.score), from || cardScore(p), n * 160));        // measured before anything glides
   for (const [box, from] of slides) glide(from, box, SLIDE);
 }
 

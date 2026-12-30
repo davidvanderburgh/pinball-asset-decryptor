@@ -391,7 +391,9 @@ class MakerPage:
         got = MF.Recipe(launch, lambda n, e: env(watch, e), lambda n, e: env(bot, e),
                         lambda n, e: env(beside(argv, "watch.sh", "stop.sh"), e),
                         kinds=(emu.replace("_emu", ""),), but=(first,))
-        got.set_room(emu.replace("_emu", ""), beside(argv, "watch.sh", "../bot_rig.sh", "room"))
+        # parity: AP's games with a player of their own (Hot Wheels and later) reach it at one fixed port: one at a time
+        port = ["16726"] if emu == "ap_emu" else []
+        got.set_room(emu.replace("_emu", ""), beside(argv, "watch.sh", "../bot_rig.sh", "room") + port)
         return got
 
     def facts(self, job):

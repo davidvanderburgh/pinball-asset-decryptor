@@ -111,6 +111,12 @@ class Numbers:
             return not self.left and not self.out
 
 
+#: a game that keeps up goes round this often in a minute of its clock; the part of it under which its speed is
+#: lowered, over which it is raised again, and the part a new speed aims for
+LOOPS = 3600.0
+LOOPS_LOW, LOOPS_HIGH, LOOPS_AIM = 0.5, 0.85, 0.65
+
+
 class Hands:
     """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them. ``speed()`` = how fast the
     game is to run now; it may change while the bot plays."""
@@ -118,6 +124,7 @@ class Hands:
     def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED, gone=lambda: False):
         self.proc, self.stopped, self.speed, self.gone = proc, stopped, speed, gone
         self.told_speed = None
+        self.shared = lambda: False             # other games play beside this one: it is kept at a pace it can hold
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
         self.field = None                       # :func:`field_of`; None: this helper flies no path it could show
@@ -185,6 +192,8 @@ class Hands:
             self.games = d["game"]
         if "log" in d:
             self.logs.append(d["log"])
+        if isinstance(d.get("loops"), int):
+            self._keep_up(d["loops"])
         if "done" in d:
             self.done = d
         if "error" in d:
@@ -210,9 +219,23 @@ class Hands:
 
     pace = 99.0         # the most this game keeps up with (:meth:`Player._on_flipper`)
 
+    held = 99.0         # the most it keeps its own time with, beside the other games (:meth:`_keep_up`)
+    _settle = False     # the speed changed within the minute the next count is about
+
+    def _keep_up(self, loops):
+        """``loops`` = the game's rounds in the last minute of its clock, :data:`LOOPS` when it keeps up. Its ball saver
+        counts rounds, not time: a game that falls behind saves balls for longer, and the report would be too good."""
+        settle, self._settle = self._settle, False
+        if settle or not self.shared() or self.told_speed is None:
+            return
+        part = loops / LOOPS
+        if part < LOOPS_LOW or part > LOOPS_HIGH and self.held < self.speed():
+            self.held = max(1.0, round(self.told_speed * part / LOOPS_AIM, 1))
+
     def _tell_speed(self):
-        k = min(self.speed(), self.pace)
+        k = min(self.speed(), self.pace, self.held)
         if k != self.told_speed:
+            self._settle = self.told_speed is not None
             self.told_speed = k
             self.tell("speed %s" % k)
 

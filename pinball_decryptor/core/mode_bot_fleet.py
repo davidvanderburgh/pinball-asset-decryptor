@@ -36,12 +36,33 @@ QUIET = ("PAD_HIDDEN=1", "PAD_VISIBLE=0", "PAD_AUDIO=0", "PAD_SELECT=0", "PAD_WA
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def games_for(cost, cores, free_gb, plays, busy=0):
+def idle_cores(sample=1.0):
+    """The PC's processors that had nothing to do just now, as a number of cores; None where that cannot be asked."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    def idle():
+        ft = wintypes.FILETIME()
+        if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(ft), None, None):
+            return None
+        return (ft.dwHighDateTime << 32 | ft.dwLowDateTime) / 1e7
+    a, at = idle(), time.monotonic()
+    time.sleep(sample)
+    b = idle()
+    return None if a is None or b is None else max(0.0, (b - a) / (time.monotonic() - at))
+
+
+def games_for(cost, cores, free_gb, plays, busy=0, idle=None):
     """How many games play at once. ``cores`` and ``free_gb`` are those of the Linux the games run in, ``cost`` one of
-    :data:`COST` (None: one game), ``busy`` the games of others that run there now."""
+    :data:`COST` (None: one game), ``busy`` the games of others that run there now, ``idle`` :func:`idle_cores`: a PC
+    with other work gets fewer games, but a second one always helps."""
     if cost is None or cores < SMALL:
         return 1
     by_cores = (cores - KEEP_CORES) / cost[0] - busy
+    if idle is not None:
+        by_cores = min(by_cores, max(2, 1 + idle / cost[0]))
     by_memory = (free_gb - KEEP_GB) / cost[1]
     return max(1, min(int(by_cores), int(by_memory), plays, 1 + rigslot.SLOTS_MAX))
 
@@ -87,7 +108,7 @@ class Recipe:
 
     def set_room(self, emulator, room):
         """``emulator``: its line in :data:`COST`; ``room``: the command that says what its Linux has (bot_rig.sh)."""
-        self.cost, self.room, self.leash = COST.get(emulator), room, room[-2]
+        self.cost, self.room, self.leash = COST.get(emulator), room, room[room.index("room") - 1]
 
 
 class Fleet:
@@ -285,6 +306,7 @@ class Extra:
             proc = self._pipe(self.recipe.bot(self.slot, self._env()))
             hands = MR.Hands(proc, self._gone, lambda: MB.SPEED,
                              lambda: self.recipe.stays and self.game.poll() is not None)
+            hands.shared = lambda: True
             try:
                 hands.begin(self.fleet.shots)
                 return proc, hands

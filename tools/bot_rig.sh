@@ -1,7 +1,8 @@
 #!/bin/bash
 # bot_rig.sh - the Linux side of the bot's extra games (PAD-2664, core/mode_bot_fleet.py).
 #
-#   bot_rig.sh room             "room CORES FREE_MB": what this Linux has for games
+#   bot_rig.sh room [PORT]      "room CORES FREE_MB": what this Linux has for games. No cores when the game that runs
+#                               listens on PORT, which a second one would need too
 #   bot_rig.sh leash SCRIPT...  waits until stdin ends, then runs SCRIPT with its arguments: the game's own stop script.
 #                               The app holds the other end, so the game goes whichever way the app does
 #   bot_rig.sh settings FROM    Spike 2: the rig PAD_SLOT gets rig FROM's game settings (its NVRAM), so every game of one
@@ -9,6 +10,9 @@
 set -u
 case "${1:-}" in
     room)
+        if [ -n "${2:-}" ] && awk -v p=":$(printf '%04X' "$2")\$" '$4 == "0A" && $2 ~ p {f=1} END {exit !f}' /proc/net/tcp; then
+            echo "room 0 0"; exit 0
+        fi
         echo "room $(nproc) $(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)" ;;
     settings)
         root_of() { PAD_SLOT=$1 PAD_ROOT= PAD_TABLES= PAD_STAGE= PAD_LOGDIR= PAD_CARDS= bash -c '. "$0"; echo "$ROOT"' "$HERE/spike2_emu/padpath.sh"; }
@@ -24,5 +28,5 @@ case "${1:-}" in
         cat > /dev/null
         # the app may be gone: nobody reads what the stop says, and its session ends under it
         exec setsid -w bash "$@" < /dev/null > /dev/null 2>&1 ;;
-    *)  sed -n '2,10p' "$0"; exit 2 ;;
+    *)  sed -n '2,11p' "$0"; exit 2 ;;
 esac

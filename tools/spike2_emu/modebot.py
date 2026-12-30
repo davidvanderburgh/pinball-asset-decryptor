@@ -270,6 +270,9 @@ class Bot:
             self._log_at = time.monotonic()
             for row in self.tail.lines():
                 self.say({"log": row})
+            if self.tail.loops is not None:
+                self.say({"loops": self.tail.loops})
+                self.tail.loops = None
 
     def _tally(self, now):
         """The game's count is the judge: the trough can read one less for a moment as a ball rolls home into it, and the

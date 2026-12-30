@@ -232,7 +232,7 @@ class BotMixin:
         if job["plays"] < 2 or sys.platform != "win32":
             return      # a Mac's container holds one game, and a Linux desktop gives no root to set up a second rig
         try:
-            recipe = None
+            idle, recipe = MF.idle_cores(), None
             while recipe is None:
                 if over():
                     return
@@ -244,7 +244,7 @@ class BotMixin:
             flags = {"creationflags": subprocess.CREATE_NO_WINDOW}
             got = subprocess.run(recipe.room, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60, **flags)
             cores, free = MF.room_of(got.stdout.decode("utf-8", "replace"))
-            games = MF.games_for(recipe.cost, cores, free, job["plays"], rigslot.running(recipe.but))
+            games = MF.games_for(recipe.cost, cores, free, job["plays"], rigslot.running(recipe.but), idle)
             forced = os.environ.get("PAD_BOT_GAMES", "")            # for timing one number of games against another
             games = int(forced) if forced.isdigit() else games
             if games > 1:
@@ -274,6 +274,7 @@ class BotMixin:
             stays = not page.ended()
             hands = MR.Hands(proc, lambda: job["stop"], lambda: MB.WATCH_SPEED if job["watch"] else MB.SPEED,
                              lambda: stays and page.ended())
+            hands.shared = fleet.alive
             hands.begin(job["shots"])
             slug, there, title, others = self._bot_ui(lambda: page.facts(job))
             self._bot_wait(job, lambda: self._bot_live(slug) is not None, WATCH_WAIT_S,

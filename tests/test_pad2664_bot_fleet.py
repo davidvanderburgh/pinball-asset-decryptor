@@ -1,6 +1,7 @@
 """PAD-2664: the bot shares its plays between several hidden games."""
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -37,6 +38,47 @@ RIG = os.path.join(REPO, "tools", "bot_rig.sh")
 ])
 def test_as_many_games_as_the_computer_carries(cost, cores, free, plays, busy, games):
     assert MF.games_for(cost, cores, free, plays, busy) == games
+
+
+@pytest.mark.parametrize("idle,games", [(14, 4), (6, 3), (0, 2), (None, 4)])
+def test_a_pc_with_other_work_gets_fewer_games(idle, games):
+    assert MF.games_for((2.25, 2.4), 10, 28, 20, 0, idle) == games
+    assert MF.games_for((2.25, 2.4), 4, 28, 20, 0, idle) == 1
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="asked of Windows")
+def test_the_idle_processors_of_this_pc():
+    assert 0 <= MF.idle_cores(0.2) <= os.cpu_count() + 1
+
+
+def test_a_game_that_falls_behind_beside_others_is_slowed_until_it_keeps_up():
+    said, h = [], MR.Hands.__new__(MR.Hands)
+    h.told_speed, h.speed, h.tell, h.shared = None, lambda: 4.0, said.append, lambda: True
+
+    def minute(loops):
+        h._keep_up(loops)
+        h._tell_speed()
+    h._tell_speed()
+    minute(2400)                            # two thirds of its rounds: as one game alone does on a busy PC
+    minute(1170)
+    minute(1000)                            # half of this minute was still at the old speed
+    minute(2300)
+    minute(3500)
+    assert said == ["speed 4.0", "speed 2.0", "speed 3.0"]
+    minute(0), minute(300), minute(3500), minute(100)
+    assert said[-1] == "speed 1.0"          # never slower than the machine itself
+    h.shared, h.held = lambda: False, 99.0
+    minute(500), minute(500)
+    assert said[-1] == "speed 4.0"          # a game alone plays as it always has
+
+
+def test_the_log_says_how_often_the_game_went_round(tmp_path):
+    from tools.modebot_core import LogTail
+    p = tmp_path / "mode.log"
+    p.write_text("")
+    tail = LogTail(str(p))
+    p.write_text("  120022 [pad] frames: the game built 478 of 2037 frame(s) in the last minute (7.9 a second)\n")
+    assert tail.lines() == [] and tail.loops == 2037
 
 
 def test_what_the_room_command_says():
@@ -256,6 +298,12 @@ def test_the_leash_stops_the_game_when_the_app_dies(tmp_path):
 def test_the_room_of_this_linux():
     cores, free = MF.room_of(subprocess.run(["bash", RIG, "room"], capture_output=True, text=True).stdout)
     assert cores >= 1 and free > 0
+    with socket.socket() as s:                      # the game that is up holds a port the next one would need
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = str(s.getsockname()[1])
+        assert "room 0 0" in subprocess.run(["bash", RIG, "room", port], capture_output=True, text=True).stdout
+    assert "room 0 0" not in subprocess.run(["bash", RIG, "room", port], capture_output=True, text=True).stdout
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")

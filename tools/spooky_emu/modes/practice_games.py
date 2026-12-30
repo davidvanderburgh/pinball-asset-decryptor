@@ -131,7 +131,7 @@ GAMES = {
         ("mode39", "SINGING IN THE STAIRWELL"), ("mode40", "'TIL DEATH"), ("mode41", "HEAD SHRINK"),
         ("mode42", "BEETLE SNAKE"), ("mode43", "DAY-O DINNER"), ("mode32", "INFERNO ROOM"),
         ("mode36", "IT'S SHOWTIME"), ("mode56", "NOW SERVING MULTIBALL"), ("mode68", "GHOSTS IN SHEETS"),
-        ("mode72", "SANDWORM MULTIBALL"), ("mode73", "HUNGRY HUNGRY SANDWORMS"), ("mode46", "MEDDLING REMODELING"),
+        ("mode72", "SANDWORM MULTIBALL"), ("mode73", "HUNGRY HUNGRY SANDWORMS"),
         ("mode67", "SCARE THE DEETZ"), ("mode45", "NO FEET"), ("mode69", "GUT PUNCH"), ("mode70", "WALK WITH RHYTHM"),
         ("mode71", "SHARP SHOOTER"), ("mode58", "WONDROUS WANDA"), ("mode59", "CHARRED CHARLIE"),
         ("mode60", "SID SLITHER"), ("mode61", "HARRY THE HUNTER"), ("mode62", "REVEREND RIGHTEOUS"),

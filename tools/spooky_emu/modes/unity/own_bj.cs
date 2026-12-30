@@ -19,6 +19,10 @@ public static class OwnModes {
             var j = Modes.Get<JunoModeSelection>().juno_mode_jackpot_player_value;
             if (j.PlayerValue <= 0) j.PlayerValue = 1000000;
         }
+        if (n >= 35 && n <= 43) {                        // as the mode start scoop: the model town they draw on comes up
+            Game.ModelCanvas.SetActive(true);            // (GRAVE DIG crashes the game without it)
+            Game.WaitingRoomCanvas.SetActive(false);
+        }
         Machine.append_message(0, 0, Messages.Event.start_mode, n, "pad");
     }
 }

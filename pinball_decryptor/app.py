@@ -9689,7 +9689,10 @@ class App:
             tr = translator(ctx.store.get("shell", "lang"))
         except Exception:                                   # noqa: BLE001
             pass
-        ok, info = update_splash.start_splash(version, tr=tr)
+        # PAD-2751: it grows out of this window, so the eye follows the
+        # app into the small card (None when minimised: it fades in)
+        ok, info = update_splash.start_splash(
+            version, tr=tr, from_rect=update_splash.window_rect())
         if not ok:
             log.debug("no update splash: %s", info)
 

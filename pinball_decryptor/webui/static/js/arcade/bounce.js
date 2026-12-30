@@ -4,6 +4,10 @@
 // play: the app is ready too soon for that. It runs in a worker of its own, started by bootfield.js, so the page is free to load the app. Everything is
 // drawn on a small see-through canvas and blown up whole pixels at a time, so the app's own background shows through in
 // a light theme too. Plain 2D canvas only.
+//
+// The window shown while an update installs (core/update_splash.py, PAD-2751) wears the same look: it carries its own
+// copy of the sprite recipes below and of the ball's rules, in Python and PowerShell, because it runs with the app
+// closed. A change to how a part is painted here is made there too.
 
 import { THEMES } from "./themes.js";
 import { WIPE, Wipe } from "./wipe.js";

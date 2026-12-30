@@ -2773,17 +2773,20 @@ HELP_CONTENT = {
          "- The other games keep no shows of their own the app can read: their cabinet lights are lit by the "
          "game as it goes."),
         ("Change single lights",                                    # PAD-2683
-         "A pattern is a list of frames with a color for every light: each light down the blades and each light "
-         "around the speakers. Stern Spike 2 and Spike 3.\n\n"
+         "A pattern is a list of frames with a color for every light: each light of the cabinet and each light "
+         "of the backbox. Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun and Pinball Brothers.\n\n"
          "- **Edit its lights**, on one of the game's own shows, makes a copy that is yours and opens it light by "
-         "light. The game's own show stays as it is.\n"
+         "light. The game's own show stays as it is. Stern only: the other makers' shows are part of the game's "
+         "program.\n"
          "- **Turn into frames**, on a step of your show, does the same for that step.\n"
          "- **New show**, **Blank pattern, light by light** starts with every light off.\n"
          "- Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set "
          "color** paints them and **Make dark** turns them off.\n"
          "- **Copy** and **Paste** put a stretch at another time or on other lights. **Insert time** and **Remove "
          "time** move everything after them.\n"
-         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom.\n"
+         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom. On other "
+         "makers' games, light 1 of a cabinet row is at the bottom of the drawing and light 1 of a backbox row is at the "
+         "left.\n"
          "- **Save** keeps your changes. A pattern several shows play changes in all of them."),
         ("Use a part of a show again",
          "**Save this part as a pattern**, on one of the game's own shows or on a recording, keeps the part between "
@@ -4683,11 +4686,14 @@ HELP_CONTENT = {
          "**Recover images…** fixes that:\n\n"
          "1. Pick a folder. Each image is written there as a normal card image of "
          "its own, with the boot menu taken out. On Jersey Jack each game is written "
-         "as a normal install ISO.\n"
+         "as a normal install ISO, and on makers that install from a USB stick as a "
+         "normal update.\n"
          "2. The card's pictures and sounds are copied out beside them.\n"
          "3. The rows point at those files, and the card now works like one you "
          "built.\n\n"
          "Pick a recovered image on the **Extract** tab to work on that game alone.\n\n"
+         "On The Big Lebowski only the added games can be written out. The stock game "
+         "isn't in the file, so get that one from Dutch Pinball.\n\n"
          "It only reads the card. It is grayed when every image is already on this "
          "PC, and for a card read as its menu only (read the whole card)."),
         ("The images table",
@@ -5592,8 +5598,8 @@ PREVIEW_HELP = {
                 "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
-                "many times and says how often it was finished. On Spike 2 it also draws each game "
-                "on the playfield picture, where the game has one. On a fast Windows PC several games play at once, "
+                "many times and says how often it was finished. It draws each game on the playfield: "
+                "on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. On a fast Windows PC several games play at once, "
                 "so the report is ready sooner.",
             ]),
             ("Several modes",
@@ -6078,7 +6084,8 @@ WATCH_TIP = (
 
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
-    "often the mode was finished, the scores it gave and any shot that never counted.")
+    "often the mode was finished, the scores it gave and any shot that never counted. "
+    "It draws each game on the playfield, with a line from the flipper to each shot.")
 BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 

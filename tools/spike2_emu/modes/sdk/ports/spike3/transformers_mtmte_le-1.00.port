@@ -908,3 +908,9 @@ callout countdown           1479
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks top
 text drop_top 3 25/92/3a7b4ac6 - 17TopDropTargetBank top drop targets
+
+# ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x006c0290 0x72001c00 0x54000280
+site pop_set              0x006c02f0 0x72001c00 0x12001c21
+value pop_rows 1
+text pop_bumpers 0x2=Right pop bumper

@@ -39,7 +39,7 @@ def test_the_python_player_names_the_patterns_in_the_runtimes_order():
     names = names[names.index("CX_NAMES[CX_N] = {"):]
     want = [w.strip(' "') for w in names[names.index("{") + 1:names.index("}")].replace("\n", " ").split(",")]
     assert list(PY.CX_NAMES) == want[:len(PY.CX_NAMES)] and want[len(PY.CX_NAMES):] == ["game", "rec"]
-    assert set(ML.FX_KEYS) == set(PY.CX_NAMES)
+    assert set(ML.FX_KEYS) == set(PY.CX_NAMES) | {CS.REC}         # PAD-2688: a light by light pattern is a file, not a name
 
 
 # ---- a title's lights --------------------------------------------------------------------------------------------
@@ -80,7 +80,7 @@ def test_song_keys_match_a_jjp_sound_and_its_file():
 
 def _shows():
     out = []
-    for i, fx in enumerate(ML.FX_KEYS):
+    for i, fx in enumerate(k for k in ML.FX_KEYS if k != CS.REC):      # that one: tests/test_pad2688_maker_patterns.py
         st = dict(fx=fx, ms=1000, a=0xff8040, b=0x102030, rate=130, blend=300)
         prev = dict(fx="rainbow", ms=700, a=0x20ff80, b=0, rate=90, blend=0)
         out.append(dict(name="Show %d" % i, loop=bool(i % 2), song="song_%d" % i, blades=[prev, st],

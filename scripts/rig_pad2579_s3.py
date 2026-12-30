@@ -86,8 +86,7 @@ def main():
                 if bot.get("state") in ("done", "failed", "stopped"):
                     break
                 time.sleep(1)
-            with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:
-                json.dump(bot, f, indent=1)
+            Q.keep_bot(url, out, key, bot)
             rep = bot.get("report") or {}
             say(key, "report:", json.dumps(rep)[:1500])
             ok = bot.get("state") == "done" and (bool(rep.get("finished")) if key == "a" else rep.get("finished") == 0)

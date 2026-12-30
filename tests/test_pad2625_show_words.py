@@ -84,7 +84,7 @@ def test_a_full_show_of_every_pattern_comes_back_the_same():
 
 # ---- the text ----------------------------------------------------------------------------------------------------
 def test_every_pattern_is_described():
-    assert set(CW.FX_WORDS) == set(CS.FX) - {CS.GAME, CS.REC} == set(ML.FX_KEYS)
+    assert set(CW.FX_WORDS) == set(CS.FX) - {CS.GAME, CS.REC} == set(ML.FX_KEYS) - {CS.REC}
 
 
 def test_the_text_holds_the_request_the_song_and_the_show_and_no_folder():

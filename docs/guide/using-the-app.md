@@ -1280,6 +1280,8 @@ card image with every change since the extract, from every session.
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
+- **A second Jersey Jack Write is faster.** It packs only what changed and updates the last ISO built for
+  the project. If that ISO can't be reused, a whole new one is written and the log says why.
 - **Chicago Gaming** can write straight onto the card in your reader: pick
   **Write to card** under Destination. No image file is made.
 - **Spooky's pinHeck games** (Rob Zombie, Domino's, The Jetsons and America's

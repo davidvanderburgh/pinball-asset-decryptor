@@ -2353,6 +2353,7 @@ def video_problems(mode_dir, fn, m):
 # ============================================================================= build
 BUTTONS_CFG = "buttons.cfg"                  # PAD-2373: remote buttons, read by jjp_buttons.c
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
+PATTERNS_DIR = "cab_rec"                     # PAD-2688: the light by light patterns those shows play
 LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
 CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.h), their files in clips/
 CLIPS_DIR = "clips"
@@ -2419,6 +2420,7 @@ def folder_files(mode_dir):
     if os.path.isfile(p) and any(fn in (CLIPS_CFG, THEMES_CFG) for fn, _p in out):
         out.append((GAMEFILES_CFG, p))
     out += speak_files(mode_dir)                       # PAD-2138: the spoken scores' words
+    out += light_files(mode_dir)                       # PAD-2688: the light shows' patterns
     return out
 
 
@@ -2430,6 +2432,19 @@ def theme_files(mode_dir):
     return [(THEMES_CFG, os.path.join(mode_dir, THEMES_CFG))] + [
         (THEMES_DIR + "/" + fn, os.path.join(d, fn)) for fn in (sorted(os.listdir(d)) if os.path.isdir(d) else ())
         if os.path.isfile(os.path.join(d, fn))]
+
+
+def light_files(mode_dir):
+    """PAD-2688: ``[(path in the mode folder, file)]`` of the light by light patterns the light shows play: the files
+    in cab_rec/ that lights.show names (``rec <i> <file>``). A pattern no show plays stays home."""
+    try:
+        with open(os.path.join(mode_dir, LIGHTS_FILE), encoding="utf-8", errors="replace") as f:
+            names = [ln.rstrip("\r\n").split(" ", 2)[2] for ln in f if ln.startswith("rec ") and ln.count(" ") > 1]
+    except OSError:
+        return []
+    out = [(PATTERNS_DIR + "/" + n, os.path.join(mode_dir, PATTERNS_DIR, n)) for n in dict.fromkeys(names)
+           if n == os.path.basename(n.replace("\\", "/"))]
+    return [(n, p) for n, p in out if os.path.isfile(p)]
 
 
 def speak_files(mode_dir):

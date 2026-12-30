@@ -257,6 +257,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/stern/progreloc.py",
                   "pinball_decryptor/plugins/stern/shader_profile.py",
                   "pinball_decryptor/plugins/stern/sidx.py",
+                  "pinball_decryptor/plugins/stern/sidx_append.py",
                   # explorer.CardImage asks every card whether it is a Spike 3
                   # one as it opens it (a function-level import): without
                   # these two every Stern size check, preview and build on a

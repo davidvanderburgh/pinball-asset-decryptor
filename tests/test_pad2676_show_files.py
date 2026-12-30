@@ -149,8 +149,8 @@ def test_stern_shows_on_a_jjp_title(world):
     _full(world).save_file()
     b = world.tab("B", "gnr", "jjp")
     assert b.load_file() == 0
-    assert [s["name"] for s in ML.load(b._project)] == ["Circles é", "Added"]
-    assert "recording" in world.said[0] and "Kashmir" in world.said[0]
+    assert [s["name"] for s in ML.load(b._project)] == ["Circles é", "Added", "Bond"]
+    assert CR.find(b._project, "Bond") and "Kashmir" in world.said[0]
 
 
 def test_a_title_without_backbox_lights_gets_no_steps_for_them(world):

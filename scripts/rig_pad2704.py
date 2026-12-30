@@ -1,6 +1,6 @@
 """PAD-2704 emulator proof: a changed Blocks rule goes into the game Try it is running.
 
-    python scripts/rig_pad2704.py serve <out dir> [--slot N] [--card <raw image>] [--ver 1.17]
+    python scripts/rig_pad2704.py serve <out dir> [--slot N] [--rewind] [--card <raw image>] [--ver 1.17]
     python scripts/rig_pad2704.py do <out dir> <step> [args] [-- <step> [args]] ...
 
 ``serve`` serves the app from this tree on scratch settings, with a scratch project of two Blocks modes, on a rig slot of
@@ -19,6 +19,7 @@ game, a step after another, and says when each was done (seconds since the first
     hit NAME               that shot's switch pressed
     stop                   the Emulate tab's Stop, until the run is down
     restart                the Emulate tab's Restart game, until another game process is up
+    rewind | rwlog         ten seconds back (serve --rewind); what Rewind said
     warm                   what the saved boots of this game are made of (the modes in each)
     drain | sleep S | png NAME | page NAME | line | mark | pid | tail N
 """
@@ -43,6 +44,8 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", WHO).replace("    modelog) cat",
     show)    . ./gamestate.sh; gs_show_up "$PAD_LOGDIR/gzwatch.log" && echo SHOW ;;
     switches) cat "$ROOT"/dump/tables/godzilla_pro/switch_list.txt ;;
     gamepid) . ./padslot.sh; p=$(pad_pids -x game | head -1); [ -z "$p" ] || ps -o pid=,lstart= -p $p ;;
+    rewind)  python3 -c 'import mmap,sys,padsw; f=open(sys.argv[1],"r+b"); m=mmap.mmap(f.fileno(),0); padsw.request_rewind(m)' "$ROOT/dump/padsw" ;;
+    rwlog)   grep -a '\[rewind\]' "$PAD_LOGDIR/padglhost.log" | tail -12 ;;
     warm)    head -c 60000 "$ROOT"/saves/godzilla_pro/.boot/record.json; tail -5 "$PAD_LOGDIR"/padwarm.log 2>/dev/null ;;
     modelog) cat""")
 say = P.say
@@ -110,7 +113,7 @@ def serve(out):
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(P.LAUNCHER % P.REPO)
     with open(settings, "w", encoding="utf-8") as f:
-        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes, "emulate_card": card, "emulate_rewind": False,
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes, "emulate_card": card, "emulate_rewind": "--rewind" in sys.argv,
                    "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
     cfg = os.path.join(scratch, "cfg", "pinball_decryptor")
     os.makedirs(cfg, exist_ok=True)
@@ -267,6 +270,12 @@ class Steps:
     def warm(self):
         got = self.rig("warm")
         return "\n" + "\n".join(sorted(set(re.findall(r'"[^"]*(?:pad_mode|live_|pad_live)[^"]*": "[0-9a-f]{8}', got)))) + "\n" + got[-500:]
+
+    def rewind(self):
+        return self.rig("rewind").strip()[-300:]
+
+    def rwlog(self):
+        return "\n" + self.rig("rwlog")
 
     def drain(self):
         return self.rig("drain").strip()[-100:]

@@ -93,17 +93,28 @@ HELP_CONTENT = {
         ("Save card as image",
          "**Save card as image…** copies the whole card into one file as big as the "
          "card. Nothing on the card is changed. For Stern it is in **From SD card** "
-         "mode, for Chicago Gaming beside the file box.\n\n"
+         "mode, for Chicago Gaming in **From card** mode, and for Spooky beside the "
+         "file box.\n\n"
          "- Back a stock card up before modding it.\n"
          "- Save a card before and after a change on the machine, then diff the two on "
          "the Compare tab."),
         ("Save machine logs",
-         "**Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine keeps "
-         "on its SD card into one small zip. It is on the **Select card** tab, under "
-         "**From SD card**. Nothing on the card is changed.\n\n"
-         "- Use it when a machine freezes or restarts, and attach the zip to a problem "
-         "report.\n"
-         "- Do it before you flash the card again. Flashing erases the logs."),
+         "**Save machine logs…** saves the logs a machine keeps on its SD card or SSD into "
+         "one small zip. Nothing on the card or SSD is changed.\n\n"
+         "- Use it when a machine freezes, restarts or won't start, and attach the zip to "
+         "a problem report.\n"
+         "- Switch the machine off, take the card or SSD out and plug it into this PC with a "
+         "reader or a USB adapter.\n"
+         "- **Where the button is:** on the **Select card** tab. Stern, Jersey Jack, Dutch "
+         "Pinball and Chicago Gaming have it beside the drive list, once you pick **From SD "
+         "card**, **From SSD** or **From card**. Pinball Brothers, Spooky, American Pinball, "
+         "Barrels of Fun and Pedretti have it beside the file box.\n"
+         "- **Stern Spike 3:** the card is locked, so add its OTP key first.\n"
+         "- **Spooky:** Rob Zombie, America's Most Haunted, Domino's and Jetsons keep no "
+         "logs on their cards.\n"
+         "- **Chicago Gaming:** a machine that runs from the storage on its board keeps its "
+         "logs there. Use **Save the logs** on the Network tab for those.\n"
+         "- Do it before you write a new image to the card or SSD. That erases the logs."),
         ("Multi-boot cards",
          "On a card with a boot menu, Extract and Build work on the **first** game. A "
          "notice says so and lists the games; a Build copies the others and the menu "

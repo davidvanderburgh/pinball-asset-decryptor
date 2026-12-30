@@ -188,4 +188,4 @@ def test_the_button_saves_a_zip_through_the_card_dialog(tmp_path, monkeypatch):
 def test_every_stern_card_that_can_be_read_offers_it():
     from pinball_decryptor.plugins.stern import manufacturer as M
     assert M._SPIKE1_CAPS.card_logs and M.SternManufacturer().capabilities.card_logs
-    assert not M._SPIKE3_CAPS.card_logs
+    assert M._SPIKE3_CAPS.card_logs                 # PAD-2734

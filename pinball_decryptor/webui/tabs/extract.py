@@ -154,6 +154,12 @@ def _is_admin():
         return False
 
 
+
+def _logs_noun(mfr):
+    """What Save machine logs reads for this maker: "SD card", "SSD"…"""
+    return (getattr(mfr, "logs_medium_noun", "")
+            or getattr(mfr, "direct_medium_noun", "") or "SD card")
+
 class ExtractTab(TabService):
     ns = "extract"
     key = "Extract"
@@ -327,6 +333,8 @@ class ExtractTab(TabService):
                            and self.window.cb.get("on_read_card")),
             card_logs=bool(getattr(caps, "card_logs", False)
                            and self.window.cb.get("on_read_card")),
+            logs_noun=_logs_noun(mfr),
+            card_logs_help=getattr(mfr, "card_logs_help", "") or "",
             image_ext=getattr(mfr, "card_image_ext", ".raw"),
             read_card_help=getattr(mfr, "read_card_help", "") or "",
             compare_cap=bool(getattr(caps, "compare", False)),
@@ -2036,7 +2044,7 @@ class ExtractTab(TabService):
         if not (initial_dir and os.path.isdir(initial_dir)):
             card = (self.extract_input_var.get() or "").strip()
             initial_dir = os.path.dirname(card) if card else ""
-        noun = getattr(mfr, "direct_medium_noun", "SD card")
+        noun = _logs_noun(mfr) if logs else getattr(mfr, "direct_medium_noun", "SD card")
         if _is_admin():
             admin_note = ""
         else:
@@ -2047,6 +2055,9 @@ class ExtractTab(TabService):
                 elevates = False
             admin_note = ("You may be asked to approve administrator access "
                           "when the read starts." if elevates
+                          else "Reading a drive needs administrator access. "
+                               "Re-launch the app as an administrator, then "
+                               "reopen this dialog." if logs
                           else "Reading a card needs administrator access. "
                                "Re-launch the app as an administrator, then "
                                "reopen this dialog.")
@@ -2056,7 +2067,8 @@ class ExtractTab(TabService):
                     "logs": bool(logs),
                     "ext": ("-machine-logs.zip" if logs
                             else getattr(mfr, "card_image_ext", ".raw")),
-                    "kind": getattr(mfr, "direct_target_kind", "sd_card"),
+                    "kind": ((logs and getattr(mfr, "logs_target_kind", ""))
+                             or getattr(mfr, "direct_target_kind", "sd_card")),
                     "drives": [], "selected": None, "named_for": None}
         self.set(rc={"open": True, "logs": bool(logs), "noun": noun, "drives": [],
                      "drive": "", "detecting": True, "readout": "",

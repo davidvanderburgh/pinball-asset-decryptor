@@ -54,7 +54,10 @@ class CardImage(PartitionImage):
 
     KEEPS_RECORD = True             # the Spike 2 .sidx, Spike 1 checksums
 
-    def __init__(self, source, logical=False):
+    def __init__(self, source, logical=False, keyfile=None):
+        # PAD-2734: the key file to open a Spike 3 card with, for a caller whose
+        # home folder isn't the user's (the elevated read); None = look for it
+        self._keyfile = keyfile
         # PAD-1586: a Spike 3 card (LUKS2 over ext4) unlocks with the card's
         # key; *spike3_locked* says why its partitions could not be opened.
         self.spike3 = False
@@ -105,11 +108,11 @@ class CardImage(PartitionImage):
             return None
         self.spike3 = True
         ks = None
+        image_id = (os.path.basename(self._source_path).split(".", 1)[0]
+                    if self._source_path else None)
         try:
-            ks = Spike3KeySource.discover(
-                image_path=self._source_path,
-                image_id=(os.path.basename(self._source_path).split(".", 1)[0]
-                          if self._source_path else None))
+            ks = (Spike3KeySource.from_keyfile(self._keyfile, image_id=image_id) if self._keyfile
+                  else Spike3KeySource.discover(image_path=self._source_path, image_id=image_id))
         except Exception as e:                       # noqa: BLE001
             self.spike3_locked = "the key file could not be read (%s)" % e
         if ks is None or not ks.has_any():

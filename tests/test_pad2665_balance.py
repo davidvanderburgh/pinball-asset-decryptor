@@ -315,6 +315,38 @@ def test_a_first_part_that_ended_early_is_enough_to_go_on(tmp_path, preview_on, 
     assert not tab._enough("failed", few) and not tab._enough("stopped", SimpleNamespace(plays=[1] * 40))
 
 
+def test_a_game_that_sticks_is_started_once_more_and_its_plays_count(tmp_path, preview_on, monkeypatch, quick):
+    with web_app(tmp_path, mfr="stern") as w:
+        _proj, slug, tab = open_mode(tmp_path, w, ramps(14))
+        Rig(w, monkeypatch, tab, slug)
+        session, asked, always = tab._bot_session, [], []
+
+        def sticks(run):
+            asked.append(run["plays"])
+            run["tried"] = True
+            if always:
+                rep = MB.Report(run["program"], None, "average", run["plays"])
+                rep.plays = [SimpleNamespace(n=n, how="time", finished=False) for n in range(1, 8)]
+                return "failed", "The game puts no ball on a flipper.", rep
+            state, why, rep = session(run)
+            if len(asked) == 1:
+                rep.plays = rep.plays[:7]
+                return "failed", "The game puts no ball on a flipper.", rep
+            return state, why, rep
+        monkeypatch.setattr(tab, "_bot_session", sticks)
+        assert w.call("modes.bot_balance", 50, "average")
+        assert _wait(w, lambda: not bot(w)["busy"], 110)
+        b = bot(w)
+        assert b["state"] == "done" and b["balance"]["kind"] == "offer"
+        assert asked[:2] == [40, 33] and b["balance"]["before"][1] == 40
+        w.call("modes.bot_leave")
+        asked.clear()
+        always.append(1)                                    # stuck again: said, not tried for ever
+        job = dict(tab._bot, stop=False, slug=slug, program=ramps(13))
+        state, _why, rep = tab._balance_play(job, ramps(13))
+        assert state == "failed" and asked == [40, 33] and [p.n for p in rep.plays] == list(range(1, 15))
+
+
 @pytest.mark.parametrize("how", ["stop", "failure"])
 def test_stop_and_a_failure_leave_the_mode_and_no_trial(tmp_path, preview_on, monkeypatch, quick, how):
     with web_app(tmp_path, mfr="stern") as w:

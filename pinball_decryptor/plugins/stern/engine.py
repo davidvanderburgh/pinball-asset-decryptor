@@ -2223,6 +2223,9 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
                         fw_cands[base] = (path, node)
                 except Exception:
                     pass
+    spike3_fw = _spike3_program_node(reader)     # PAD-2732: None off a Spike 3 card
+    if spike3_fw is not None:
+        fw_cands = {"game": spike3_fw}
     if not rads:
         log("No .radium scene files found.", "info")
         return 0
@@ -2335,7 +2338,8 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
         text_manifest.save(output_dir, all_rows)
         if prog_rows:
             _program_modes_read(output_dir, prog_ctx.get("scenes"),
-                                prog_ctx.get("boxes"), prog_ctx.get("paths"))
+                                prog_ctx.get("boxes"), prog_ctx.get("paths"),
+                                era="spike3" if spike3_fw is not None else None)
     except Exception as e:
         log("Couldn't write display-text manifest (%s)." % e, "warning")
         return 0
@@ -2448,6 +2452,18 @@ def program_mode_scenes(assets_dir):
         return {}
 
 
+def _spike3_program_node(reader):
+    """``(card path, inode)`` of a Spike 3 card's own game program (the one ``/games/game``
+    links to: the service menu has a program of the same name), or None on any other card."""
+    from . import progtext64, spike3_settings
+    try:
+        rel, node = spike3_settings.programs(reader)[0]
+        head = reader.read_range(node, 0, 0x48)
+    except Exception:                                       # noqa: BLE001 - not a Spike 3 card
+        return None
+    return ("/" + rel.lstrip("/"), node) if progtext64.is_elf64(head) else None
+
+
 def _program_row(text_manifest, fw_path, e):
     """The manifest row of game-program string *e* (a
     :func:`.progtext.enumerate_program_strings` entry) of the program at
@@ -2479,28 +2495,83 @@ def program_text_needs_refresh(assets_dir, rows):
     no limit flag (extracted before they were measured), or game-program
     rows whose modes were read by an older build (PAD-470), or before the
     screens each mode names were noted (PAD-485).  Never for a Spike 1
-    project (PAD-869): its program has no modes to read."""
+    project (PAD-869): its program has no modes to read.  A Spike 3 project
+    with no game-program rows was extracted before they were offered
+    (PAD-2732), and gets them."""
     import json
     from . import text_modes
     from ...core import text_manifest
     prog = [r for r in rows
             if not (r.get("path") or "").lower().endswith(_RADIUM_EXT)]
     if not prog:
-        return False
+        return bool(rows) and _spike3_project(assets_dir)
     if any(not r.get("grow") and not r.get("fixed") for r in prog):
         return True
     try:
         with open(os.path.join(assets_dir, text_manifest.RELDIR,
                                _PROGRAM_MODES_FILE), encoding="utf-8") as f:
             got = json.load(f)
-        # parity: a Spike 1 program has no game modes to read
-        if got.get("era") == "spike1":
+        # parity: a Spike 1 or Spike 3 program has no numbered line table to read modes from
+        if got.get("era") in ("spike1", "spike3"):
             return False
         rev = int(got.get("rev") or 0)
         scenes_rev = int(got.get("scenes_rev") or 0)
     except (OSError, ValueError, TypeError, AttributeError):
         rev = scenes_rev = 0
     return rev < text_modes.READ_REV or scenes_rev < SCENES_REV
+
+
+def spike3_program_edits(assets_dir):
+    """``{original: replacement}``: the edits of a project's game-program rows, for a Spike 3
+    Write (:func:`.spike3_write._text_pass`).  ``{}`` when text writing is off or none is."""
+    out = {}
+    for path, pairs in _changed_radium_text(assets_dir).items():
+        if not path.lower().endswith(_RADIUM_EXT):
+            out.update((o, n) for o, n in pairs if o != n)
+    return out
+
+
+def _spike3_project(assets_dir):
+    """Whether the card this project came out of is there and is a Spike 3 one."""
+    card, ok = _project_card(assets_dir)
+    if not ok:
+        return False
+    try:
+        from . import spike3
+        # parity: dispatch, each era has its own program reader
+        return bool(spike3.is_spike3_card(card))
+    except Exception:                                       # noqa: BLE001
+        return False
+
+
+def _add_spike3_program_rows(assets_dir, rows, log, cancel, card):
+    """PAD-2732: the game-program rows of a Spike 3 project extracted before the app read them,
+    added after its scene rows (which stay as they are, edits and all).  Returns how many."""
+    from ...core import text_manifest
+    from . import line_groups, progtext, spike3_card
+    from .ext4 import Ext4Reader
+    try:
+        vol = spike3_card.open_games(card)
+        try:
+            reader = Ext4Reader(vol, 0, vol.size)
+            path, node = _spike3_program_node(reader)
+            raw = bytes(reader.read_file_bytes(node))
+        finally:
+            vol.close()
+        prog = [_program_row(text_manifest, path, e)
+                for e in progtext.enumerate_program_strings(raw, modes=True, ctx={})]
+        if not prog or cancel():
+            return 0
+        text_manifest.save(assets_dir, rows + prog)
+        _program_modes_read(assets_dir, era="spike3")
+        line_groups.keep(raw, assets_dir, log)
+    except Exception as e:                                  # noqa: BLE001
+        log("Couldn't read the game program's text off the card (%s); extract the card again "
+            "to list it." % e, "info")
+        return 0
+    log("Added %d game-program string(s) to the Text tab, read from the card this project "
+        "came from." % len(prog), "info")
+    return len(prog)
 
 
 def _project_card(assets_dir, card=None):
@@ -2570,8 +2641,13 @@ def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
         return 0
     prog = [r for r in rows
             if not (r.get("path") or "").lower().endswith(_RADIUM_EXT)]
-    if not prog or cancel():
+    if cancel() or not rows:
         return 0
+    if not prog:
+        if not _spike3_project(assets_dir):
+            return 0
+        return _add_spike3_program_rows(assets_dir, rows, log, cancel,
+                                        card or _project_card(assets_dir)[0])
 
     card, ok = _project_card(assets_dir, card)
     if card is None:
@@ -6337,6 +6413,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     if not edits:
         return [], 0, {}, {}, grown
     nodes = _resolve_card_nodes(reader, list(edits.keys()), cancel)
+    spike3_fw = _spike3_program_node(reader)
     # PAD-2336: a program word that is also a text box's name may be how the game finds that box
     from .scene_render import box_names as _box_names
     _named = _box_names(assets_dir)
@@ -6376,6 +6453,9 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
         if node is None:
             log("Display text: radium %s wasn't found on the card; %d edit(s) "
                 "skipped." % (card_path, len(pairs)), "warning")
+            continue
+        # parity: dispatch, a Spike 3 program's words go in after the rest of its Write (spike3_write._text_pass)
+        if spike3_fw is not None and not card_path.lower().endswith(_RADIUM_EXT):
             continue
         try:
             is_fw = reader.is_arm_elf(node)

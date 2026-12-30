@@ -70,7 +70,7 @@ import re
 import struct
 
 from ...core import text_manifest
-from . import progreloc
+from . import progreloc, progtext64
 from .radium import _has_letter, _is_identifier_like
 
 # Longest string offered for editing.  Longer runs are EULA / service-menu
@@ -169,6 +169,8 @@ def is_display_string(s):
 def _load_ranges(raw):
     """``[(file_lo, file_hi)]`` of the PT_LOAD segments, or ``None`` when the
     ELF doesn't parse (callers then yield nothing)."""
+    if progtext64.is_elf64(raw):
+        return progtext64.load_ranges(raw) or None
     try:
         from .spike2.elf import parse_elf
         segs, _relocs = parse_elf(raw)
@@ -180,6 +182,8 @@ def _load_ranges(raw):
 
 def _seg_funcs(raw):
     """(off2va, va2off) closures over the PT_LOAD segments."""
+    if progtext64.is_elf64(raw):
+        return progtext64.seg_funcs(raw)
     from .spike2.elf import parse_elf
     from .spike2.sfx_names import _seg_maps
     segs, _relocs = parse_elf(raw)
@@ -191,7 +195,8 @@ def _display_spans(raw, ranges):
     *ranges* is the sorted PT_LOAD list from :func:`_load_ranges`.  The
     header of a text extension segment (:data:`progreloc.EXT_MAGIC`) is not
     a string, however printable it looks."""
-    ext = progreloc.extension_segment(raw)
+    # parity: dispatch, longer text in a 64-bit program has no segment of its own
+    ext = None if progtext64.is_elf64(raw) else progreloc.extension_segment(raw)
     hdr = ((ext["seg_off"], ext["seg_off"] + progreloc.EXT_HEADER_LEN)
            if ext else None)
     out = []
@@ -228,10 +233,28 @@ def _census(raw, spans):
     """:func:`progreloc.reference_census` over *raw*, ``{}`` when the ELF's
     program headers don't parse."""
     try:
+        if progtext64.is_elf64(raw):
+            return progtext64.census(raw, spans)
         segs = progreloc.load_segments(raw)
         return progreloc.reference_census(raw, spans, segs)
     except Exception:
         return {}
+
+
+def _spans_and_census(raw, ranges):
+    """``(spans, census)`` of the program's display strings.  In a 64-bit program only the
+    strings something refers to: every reference there is visible, and what is left over is
+    data that happens to read as text (PAD-2732)."""
+    spans = _display_spans(raw, ranges)
+    census = _census(raw, spans)
+    if progtext64.is_elf64(raw):
+        spans = [(o, t) for o, t in spans if o in census]
+    return spans, census
+
+
+def _movable(refs):
+    """Whether every one of a string's references can be pointed at a longer copy."""
+    return bool(refs) and not any(r.get("fixed") for r in refs)
 
 
 def _tail_map(raw, spans, census=None):
@@ -287,25 +310,25 @@ def enumerate_program_strings(raw, modes=False, ctx=None):
     ranges = _load_ranges(raw)
     if not ranges:
         return []
-    spans = _display_spans(raw, ranges)
-    census = _census(raw, spans)
+    spans, census = _spans_and_census(raw, ranges)
     tails = _tail_map(raw, spans, census)
     by_off = dict(spans)
     rows = []
     seen = {}
     for off, text in spans:
         n = len(census.get(off, []))
+        movable = _movable(census.get(off))
         r = seen.get(text)
         if r is None:
             r = {"text": encode_text(text), "budget": len(text),
-                 "tail_of": None, "growable": n > 0, "refs": n}
+                 "tail_of": None, "growable": movable, "refs": n}
             seen[text] = r
             rows.append(r)
         else:
             # A duplicate span of the same text: an edit patches every copy,
             # so the row is growable only when each copy can be repointed.
             r["refs"] += n
-            if n == 0:
+            if not movable:
                 r["growable"] = False
         if ctx is not None and any(c["kind"] == progreloc.KIND_GROUP for c in census.get(off, ())):
             ctx.setdefault("shown", set()).add(text)
@@ -331,7 +354,8 @@ def enumerate_program_strings(raw, modes=False, ctx=None):
                 # Also exists standalone: keep the standalone budget (an edit
                 # patches both forms; the smaller budget is the safe one).
                 pass
-    if modes:
+    # parity: which mode shows a line is read from the 32-bit program's numbered line table (text_modes)
+    if modes and not progtext64.is_elf64(raw):
         rows = _with_mode_rows(raw, spans, census, rows, ctx)
     return rows
 
@@ -595,8 +619,7 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
             captions = {}
     if captions:
         edits = _drop_caption_collisions(captions, edits, log)
-    spans = _display_spans(raw, ranges)
-    census = _census(raw, spans)
+    spans, census = _spans_and_census(raw, ranges)
     tails = _tail_map(raw, spans, census)
     try:
         off2va, _va2off = _seg_funcs(raw)
@@ -604,6 +627,7 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
         return [], 0, b""
     blob = _Blob(reloc) if reloc is not None else None
 
+    a64 = progtext64.is_elf64(raw)
     applied = set()
     found = set()          # edit keys some span matched, applied or skipped
     writes = []
@@ -625,6 +649,11 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
     def _retarget(ref, new_va):
         """Writes moving *ref* to *new_va*, provided it still encodes the
         address the census saw (defensive: it always should)."""
+        # parity: dispatch, a 64-bit program is referred to in its own way (progtext64)
+        if a64:
+            if ref["fixed"] or progtext64.reference_value(raw, ref) != ref["va"]:
+                return []
+            return progtext64.retarget_writes(raw, ref, new_va)
         if progreloc.reference_value(raw, ref) != ref["va"]:
             return []
         return progreloc.retarget_writes(raw, ref, new_va)
@@ -727,10 +756,10 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
                     followed.append((tt, full_new[d:]))
         budget = len(text)
         refs = census.get(off, [])
-        growable = blob is not None and longer and bool(refs)
+        growable = blob is not None and longer and _movable(refs)
         # The string is fine and the WRITE is what can't take it: the two
         # halves of "not growable" get opposite advice, so never merge them.
-        write_blocked = (blob is None or not longer) and bool(refs)
+        write_blocked = (blob is None or not longer) and _movable(refs)
         if full_new is not None:
             found.add(text)
         for _d, _tt, _p, _tn in tail_edits:
@@ -818,6 +847,12 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
                     else:
                         own_copies.append((trefs, tn, tt))
                     continue
+                # parity: a 32-bit program keeps its rule that both rows are edited (the Text tab help says so)
+                if a64 and blob is not None and longer and _movable(trefs):
+                    # the line stays where it is and the words that shared its end
+                    # move out: "Free Play" ends in a "y" something else shows
+                    own_copies.append((trefs, want, tt))
+                    continue
                 why = (" This write can't place text in new space%s, which "
                        "would let the two differ." % why_write
                        if write_blocked else "")
@@ -831,7 +866,7 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
             suffix_tails.append((trefs, len(new_full) - len(want), d))
         if not ok:
             continue
-        relocate = len(new_full) > budget or bool(kept or own_copies)
+        relocate = len(new_full) > budget or (growable and bool(kept or own_copies))
         tail_moves = [(r, nd) for trefs, nd, d in suffix_tails
                       if relocate or nd != d for r in trefs]
 
@@ -864,13 +899,28 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
             span_writes = []
             if new_full != text:
                 span_writes.append((off, new_full.encode("latin1", "replace")
-                                    .ljust(budget, b"\x00")))
+                                    .ljust(budget, b" " if any(r.get("counted") for r in refs)
+                                           else b"\x00")))
             if tail_moves and va is None:
+                continue
+            if any(r.get("fixed") for r, _nd in tail_moves):
+                log('Program text: "%s" -> "%s" moves the name at its end, and the game reads '
+                    "that name in a way the tool can't follow; skipped. Keep the part before "
+                    "the name the same length." % (enc(text), enc(new_full)), "warning")
                 continue
             for r, nd in tail_moves:
                 ws = _retarget(r, va + nd)
                 span_writes.extend(ws)
                 moved += len(ws)
+            name_vas = [blob.place(tn) for _trefs, tn, _tt in own_copies]
+            if None in name_vas:
+                log('Program text: "%s" -> "%s" needs new space for the words that share its '
+                    "end, and the free space for longer text (%d KB) is used up; skipped."
+                    % (enc(text), enc(new_full), (blob.capacity + 1023) // 1024), "warning")
+                continue
+            for (trefs, _tn, _tt), nva in zip(own_copies, name_vas):
+                for r in trefs:
+                    span_writes.extend(_retarget(r, nva))
 
         writes.extend(span_writes)
         if part:
@@ -902,6 +952,8 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
                 '"%s"; only the full line changed.' % (enc(tt), enc(tt)),
                 "info")
         for _trefs, tn, tt in own_copies:
+            if tn == tt:
+                continue                         # moved out of the way, still the same words
             log('Program text: "%s" (the game also shows it on its own) -> '
                 '"%s", placed on its own.' % (enc(tt), enc(tn)), "info")
 

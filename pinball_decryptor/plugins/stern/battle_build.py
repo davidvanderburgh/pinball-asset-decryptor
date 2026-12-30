@@ -102,7 +102,10 @@ def music_plan(project, cfg):
     PAD-2078 round 6's other music modes' (key ``<slot>@<mode>``, bed ``<slot>_m<mode>``): the first is the mode's own
     bed (``music``), each other a bed named after its key."""
     out = []
+    played = SB.music_slots_of(cfg) if "n_rounds" in cfg else SB.MUSIC_SLOTS      # round 23: a round not played: no bed
     for key in SB.MUSIC_KEYS:
+        if key.split("@")[0] not in played:
+            continue
         src = SB.asset_path(project, (cfg.get("music") or {}).get(key, ""))
         if src and src.lower().endswith(".wav"):
             out.append((key, "music" if not out else key.replace("@", "_m"), src))
@@ -890,7 +893,7 @@ def playfield_maps(port_text, cfg):
     """``[(name, PIL image)]``: the VS screen's playfield diagram (MAP_NAMES), [] when no shot has a place."""
     from PIL import Image, ImageDraw
     spots = shot_spots(port_text)
-    swap = {s for r in cfg.get("rounds") or [] for s in r.get("swap") or []}
+    swap = {s for r in (cfg.get("rounds") or [])[:cfg.get("n_rounds", 3)] for s in r.get("swap") or []}
     side = [[s for s in (cfg["sides"][k].get("shots") or []) if s in spots and s not in swap] for k in range(2)]
     swap = [s for s in swap if s in spots]
     if not (side[0] or side[1] or swap):
@@ -1230,16 +1233,20 @@ def outline_rgb(cfg):
     return _hex(hexes.get((cfg or {}).get("outline"), hexes[SB.OUTLINE_DEFAULT]))
 
 
-def _luma(rgb):
-    return (rgb[0] * 30 + rgb[1] * 59 + rgb[2] * 11) // 100
+def word_rgb(cfg, color):
+    """Round 23: how the battle draws words picked in *color* (split_battle word_colour)."""
+    return _hex(SB.word_colour(cfg, color if str(color or "").startswith("#") else "#%02x%02x%02x" % tuple(_hex(color))))
 
 
-def rim_of(cfg, fill, px, always=False):
-    """The PIL stroke battle_mode.c text() gives words of colour *fill* at *px*: the outline colour, 1.5 to 4 px,
-    none when the words are near that colour already (unless *always*, its otext())."""
-    rim = outline_rgb(cfg)
-    if not always and abs(_luma(fill[:3]) - _luma(rim)) <= 60:
-        return {}
+def small_px(cfg, px):
+    """Round 23: battle_mode.c sm(): words under 30 px in the owner's Small words size."""
+    return px if px >= 30 or (cfg or {}).get("text_small") != "large" else min(30, px * 1.25)
+
+
+def rim_of(cfg, px, player=False):
+    """The PIL stroke battle_mode.c gives words at *px*, 1.5 to 4 px wide: the owner's outline round a *player*'s
+    words, black round every other word (round 23: those are white)."""
+    rim = outline_rgb(cfg) if player else (0, 0, 0)
     return {"stroke_width": round(min(4, max(1.5, px / 18))), "stroke_fill": rim + (255,)}
 
 
@@ -1252,9 +1259,9 @@ def font_preview(project, cfg):
     sides = [(s or [{}])[0] for s in (cfg.get("fighters") or [])] + [{}, {}]
     vs = "  VS  ".join((f.get("name") or n).upper() for f, n in zip(sides[:2], ("PLAYER 1", "PLAYER 2")))
     samples = {"title": ("ROUND 1  -  FIGHT!", 64, (255, 255, 255)),
-               "name": (vs, 52, _hex(sides[0].get("color") or "#ff3030")),
-               "text": ("Hit your lit shots to land a blow. Fill the power bar for your special move.", 26,
-                        (230, 230, 240))}
+               "name": (vs, 52, word_rgb(cfg, sides[0].get("color") or "#ff3030")),
+               "text": ("Hit your lit shots to land a blow. Fill the power bar for your special move.",
+                        round(small_px(cfg, 26)), (255, 255, 255))}
     rows = [(part, label) + samples[part] for part, label in SB.FONT_PARTS]
     W, H = 1000, 70 + sum(px + 58 for *_x, px, _c in rows)
     canvas = Image.new("RGB", (W, H), (8, 8, 20))
@@ -1273,7 +1280,7 @@ def font_preview(project, cfg):
         while d.textlength(sample, font=f) > W - 48 and px > 12:
             px -= 2
             f = ImageFont.truetype(face, px) if face else f
-        d.text((24, y), sample, font=f, fill=fill, **rim_of(cfg, fill, px, always=part == "name"))
+        d.text((24, y), sample, font=f, fill=fill, **rim_of(cfg, px, player=part == "name"))
         y += px + 30
     out = io.BytesIO()
     canvas.save(out, "PNG")
@@ -1305,12 +1312,16 @@ def select_preview(project, cfg, side, index):
         canvas.alpha_composite(im, (round(cx - im.width / 2), round(cy - im.height / 2)))
 
     cur = fighters[index]
-    col = _hex(cur.get("color"))
+    col, word = _hex(cur.get("color")), word_rgb(cfg, cur.get("color"))
+    white = (255, 255, 255)
+
+    def sm(px):
+        return small_px(cfg, px)
     d = ImageDraw.Draw(canvas)
-    d.text((40, 24), "PLAYER %d - CHOOSE YOUR FIGHTER" % (side + 1), font=font(44), fill=col + (255,),
-           **rim_of(cfg, col, 44))
-    d.text((40, 78), str((cfg.get("sides") or [{}, {}])[side].get("title") or ""), font=font(26),
-           fill=(200, 200, 210, 255), **rim_of(cfg, (200, 200, 210), 26))
+    d.text((40, 24), "PLAYER %d - CHOOSE YOUR FIGHTER" % (side + 1), font=font(44), fill=word + (255,),
+           **rim_of(cfg, 44, player=True))
+    d.text((40, 78), str((cfg.get("sides") or [{}, {}])[side].get("title") or ""), font=font(sm(26)),
+           fill=white + (255,), **rim_of(cfg, 26))
     cols, _rows, cw, chh, x0, y0 = select_grid(len(fighters))
     ts = min(max(cw / 8.0, 18), 28)
     for i, f in enumerate(fighters):
@@ -1320,7 +1331,7 @@ def select_preview(project, cfg, side, index):
         d = ImageDraw.Draw(canvas)
         d.rectangle([x, y, x + cw, y + chh], outline=_hex(f.get("color")) + (255,), width=6 if on else 3)
         d.text((x + cw / 2, y + chh + 4), str(f.get("name") or ""), font=font(ts), anchor="ma",
-               fill=(255, 255, 255, 255 if on else 180), **rim_of(cfg, (255, 255, 255), ts))
+               fill=(255, 255, 255, 255 if on else 180), **rim_of(cfg, ts))
     over = Image.new("RGBA", SCREEN, (0, 0, 0, 0))
     ImageDraw.Draw(over).rectangle([860, 130, 1320, 730], fill=col + (46,))
     canvas.alpha_composite(over)
@@ -1335,27 +1346,26 @@ def select_preview(project, cfg, side, index):
         return max(least, px * w / tw) if tw > w else px
     name, sub = str(cur.get("name") or ""), str(cur.get("sub") or "")
     px = fit(name, 40, 430, 20)
-    d.text((bx, 460), name, font=font(px), anchor="ma", fill=col + (255,), **rim_of(cfg, col, px, always=True))
-    spx = fit(sub, 22, 430, 14)
-    d.text((bx, 506), sub, font=font(spx), anchor="ma", fill=(220, 220, 230, 255), **rim_of(cfg, (220, 220, 230), spx))
+    d.text((bx, 460), name, font=font(px), anchor="ma", fill=word + (255,), **rim_of(cfg, px, player=True))
+    spx = fit(sub, sm(22), 430, 14)
+    d.text((bx, 506), sub, font=font(spx), anchor="ma", fill=white + (255,), **rim_of(cfg, spx))
     ab = cur.get("ability") or {}
     ability = str(ab.get("name") or "")
     width = (lambda t, q: d.textlength(t, font=font(q)))
-    gold, pale, bio_c = (255, 230, 90), (255, 236, 150), (230, 230, 240)
     if ab.get("kind"):                  # round 16: the ability's name, what it does under it, then the bio
-        apx = fit(ability, 26, 430, 16)
-        d.text((bx, 540), ability, font=font(apx), anchor="ma", fill=gold + (255,), **rim_of(cfg, gold, apx))
-        for k, (line, lpx) in enumerate(bio_lines(SB.does_text(ab["kind"], ab.get("value", 0)), width, 420, 50, 19)):
-            d.text((bx, 572 + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=pale + (255,),
-                   **rim_of(cfg, pale, lpx))
-        bio_top, bio_h, bio_px = 628, 96, 20
+        apx = fit(ability, sm(26), 430, 16)
+        d.text((bx, 540), ability, font=font(apx), anchor="ma", fill=white + (255,), **rim_of(cfg, apx))
+        for k, (line, lpx) in enumerate(bio_lines(SB.does_text(ab["kind"], ab.get("value", 0)), width, 420, 50, sm(19))):
+            d.text((bx, 572 + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=white + (255,),
+                   **rim_of(cfg, lpx))
+        bio_top, bio_h, bio_px = 628, 96, sm(20)
     else:
-        apx = fit(ability, 28, 430, 16)
-        d.text((bx, 548), ability, font=font(apx), anchor="ma", fill=gold + (255,), **rim_of(cfg, gold, apx))
-        bio_top, bio_h, bio_px = 594, 128, 22
+        apx = fit(ability, sm(28), 430, 16)
+        d.text((bx, 548), ability, font=font(apx), anchor="ma", fill=white + (255,), **rim_of(cfg, apx))
+        bio_top, bio_h, bio_px = 594, 128, sm(22)
     for k, (line, lpx) in enumerate(bio_lines(str(cur.get("bio") or ""), width, 420, bio_h, bio_px)):
-        d.text((bx, bio_top + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=bio_c + (255,),
-               **rim_of(cfg, bio_c, lpx))
+        d.text((bx, bio_top + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=white + (255,),
+               **rim_of(cfg, lpx))
     out = io.BytesIO()
     canvas.convert("RGB").save(out, "PNG")
     return out.getvalue()

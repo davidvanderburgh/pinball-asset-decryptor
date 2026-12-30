@@ -136,7 +136,7 @@ def wanted(project, honour_off=True):
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
-                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "themes", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS,
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "themes", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_trounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS,
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "quiet_hours", "play_times", "race_best", "duel", "mode_select", "practice_save", "practice_idle", "coop_awards", "coop_pick_time",
                 "prolonged_comp", "menu_countdown", "custom_menus")
 
@@ -328,7 +328,7 @@ DEFAULT_FOLDERS = (
     ("Accessibility", ("colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
     ("Extras", ("video_modes", "game_history", "quiet_hours", "play_times", "race_best", "duel", "mode_select", "practice_save", "practice_idle"),
-     (("Split Flipper Battle", ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "battle_idle")),)),
+     (("Split Flipper Battle", ("battle_menu", "battle_rounds", "battle_trounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "battle_idle")),)),
     ("Start Menu", ("custom_menus", "menu_countdown"), ()),                                    # Simon (2026-12-14)
 )
 

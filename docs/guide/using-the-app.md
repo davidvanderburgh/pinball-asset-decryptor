@@ -1022,8 +1022,10 @@ countdown running. The tab's **?** explains each control.
   everything this game can have. It switches nothing on, and **Undo** brings
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
-  tournament as separate entries. A tournament always plays all three rounds,
-  so every fighter picked gets a fight.
+  tournament as separate entries. Each can have its own number
+  of rounds, from 1 to 9. A tournament plays every one of its rounds, with a
+  fighter picked for each. To let the operator pick fewer, set a lower
+  **Minimum number of rounds** on the Split Flipper Battle page.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 

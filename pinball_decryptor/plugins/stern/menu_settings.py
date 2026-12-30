@@ -148,9 +148,11 @@ BATTLE_IDLE = "battle_idle"
 BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER = "battle_menu", "battle_rounds", "battle_combo", "battle_power"
 #: PAD-2078 round 18: BATTLE ALLIES and BATTLE TOURNAMENT (Off / On), shown only when the battle carries them
 BATTLE_ALLIES, BATTLE_TOURNEY = "battle_allies", "battle_tourney"
+#: round 23: NUMBER OF ROUNDS: TOURNAMENT, beside BATTLE_ROUNDS' NUMBER OF ROUNDS: NORMAL (the owner's fewest to all)
+BATTLE_TROUNDS = "battle_trounds"
 #: round 20: BATTLE SIMPLE COLORS and BATTLE HELPER TEXT (Off / On), the same way
 BATTLE_SIMPLE, BATTLE_HELPER = "battle_simple", "battle_helper"
-BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES, BATTLE_TOURNEY,
+BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_TROUNDS, BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES, BATTLE_TOURNEY,
                BATTLE_SIMPLE, BATTLE_HELPER)
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
@@ -231,7 +233,8 @@ SETTINGS = {
     PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
     BATTLE_IDLE: (None, "BATTLE AUTO QUIT", "Battle Auto Quit", 16),                # PAD-2078 round 6
     BATTLE_MENU: (None, "SPLIT FLIPPER BATTLE", "Split Flipper Battle", 16),        # PAD-2169
-    BATTLE_ROUNDS: (None, "BATTLE ROUNDS", "Battle Rounds", 16),
+    BATTLE_ROUNDS: (None, "NUMBER OF ROUNDS: NORMAL", "Number of Rounds: Normal", 16),       # round 23
+    BATTLE_TROUNDS: (None, "NUMBER OF ROUNDS: TOURNAMENT", "Number of Rounds: Tournament", 16),
     BATTLE_COMBO: (None, "BATTLE COMBO PHASE", "Battle Combo Phase", 16),
     BATTLE_POWER: (None, "BATTLE ABILITIES", "Battle Abilities", 16),
     BATTLE_ALLIES: (None, "BATTLE ALLIES", "Battle Allies", 16),                    # PAD-2078 round 18
@@ -265,7 +268,7 @@ START_MENU = {
 NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONTRAST, SATURATION, HANDICAP, DIFFICULTY,
                             IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, CAPTIONS, *CAPTION_LOOKS, BOOT_FLIP,
                             BOOT_SHOW,
-                            BOOT_TIMER, GAME_HISTORY, QUIET_HOURS, PLAY_TIMES, RACE_BEST, DUEL, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
+                            BOOT_TIMER, GAME_HISTORY, QUIET_HOURS, PLAY_TIMES, RACE_BEST, DUEL, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS, BATTLE_TROUNDS,
                             BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES,
                             BATTLE_SIMPLE, BATTLE_HELPER) + tuple(gain_key(_m) for _m in range(1, 9)))
 

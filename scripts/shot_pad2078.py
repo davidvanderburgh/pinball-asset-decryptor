@@ -70,9 +70,18 @@ def main():
             api("ui.set_era", "spike2")
             time.sleep(2)
             api("ui.select_tab", "playopts")
-            time.sleep(12)                                  # the title probe reads the card's index off the UI thread
+            if "--r23" in sys.argv:                         # wait for the title probe itself, not a fixed time
+                page.locator(".goto-battle, .po-sub-list, .po-opt").first.wait_for(timeout=30000)
+                for _ in range(24):
+                    if (api("playopts.open_sub", "battle"), page.locator(".goto-battle").count())[1]:
+                        break
+                    time.sleep(0.5)
+            else:
+                time.sleep(12)                              # the title probe reads the card's index off the UI thread
             page.screenshot(path=os.path.join(out, "%s_playopts.png" % prefix))
-            if "--r22" in sys.argv:
+            if "--r23" in sys.argv:
+                r23(api, page, project, out, prefix)
+            elif "--r22" in sys.argv:
                 r22(api, page, project, out, prefix)
             elif "--r21" in sys.argv:
                 r21(api, page, project, out, prefix)
@@ -139,6 +148,68 @@ def main():
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def r23(api, page, project, out, prefix):
+    """Round 23: The fight, Rounds, Fonts and Whose shots, then the Service menu tab's battle rows. After: the
+    reporter's own examples set (health per round, harm per shot, seven tournament rounds)."""
+    st = lambda: json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))["battle"]   # noqa: E731
+    page.set_viewport_size({"width": W, "height": 1250})
+    api("playopts.open_sub", "battle")
+    time.sleep(3)
+    if page.locator(".po-opt:has(.hd .h2:has-text('Allies and tournament'))").count() == 0:
+        page.locator("label.chk").first.click()
+        time.sleep(3)
+    hint = page.locator(".sx-hint-x")                       # the "My machines" callout lies over the card
+    if hint.count():
+        hint.first.click()
+    put = lambda k, v: (api("playopts.battle_set", k, v), time.sleep(0.4))                                 # noqa: E731
+    put("tournament", True)
+    if prefix == "after":
+        put("n_rounds", 6)
+        put("min_rounds", 2)
+        put("tour.n_rounds", 7)
+        put("tour.min_rounds", 3)
+        put("health_var", True)
+        for i, v in enumerate((10, 13, 10, 11, 15, 5)):
+            put("round_health.%d" % i, v)
+        put("harm_var", True)
+        mine = st()["sides"]
+        ramp = [n for s in mine for n in s["shots"] if "ramp" in n.lower()][:1]
+        spin = [n for s in mine for n in s["shots"] if "spinner" in n.lower() or "loop" in n.lower()][:1]
+        for n, v in zip(ramp + spin, (2, 0.3)):
+            put("shot_harm." + n, v)
+        put("power_fill", 10)
+    time.sleep(1)
+
+    def shoot(name, title):
+        card = page.locator(".po-opt:has(.hd .h2:text-is('%s'))" % title).first
+        card.evaluate("e => e.scrollIntoView({block: 'start'})")
+        time.sleep(1)
+        page.screenshot(path=os.path.join(out, "%s_r23_%s.png" % (prefix, name)))
+    for name, title in (("fight", "The fight"), ("rounds", "Rounds"), ("fonts", "Fonts")):
+        shoot(name, title)
+    if prefix == "after":
+        page.locator(".po-opt:has(.hd .h2:has-text('Fight settings')) select").first.select_option("tour")
+        time.sleep(2)
+        shoot("tournament", "The fight")
+    b = st()
+    print("staged:", {k: b.get(k) for k in ("n_rounds", "min_rounds", "health_var", "round_health", "harm_var",
+                                            "shot_harm", "power_fill", "tour_set")}, flush=True)
+    api("ui.select_tab", "svcmenu")
+    time.sleep(3)
+    want = "NUMBER OF ROUNDS" if prefix == "after" else "BATTLE ROUNDS"
+    try:                                                     # the game's menu is read from the card
+        page.wait_for_function("!document.querySelector('.sm-wait')", timeout=150000)
+        page.get_by_text(want).first.wait_for(timeout=20000)
+    except Exception as e:                                   # noqa: BLE001
+        print("rows:", str(e)[:200], flush=True)
+    row = page.get_by_text(want).first
+    print("rows:", page.get_by_text(want).count(), flush=True)
+    if row.count():
+        row.evaluate("e => e.scrollIntoView({block: 'center'})")
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "%s_r23_rows.png" % prefix))
 
 
 def r22(api, page, project, out, prefix):

@@ -18,7 +18,7 @@ out in round 1 (ko=1), or three 12 s rounds run out (ko=0); the balls are draine
 player to win each round (win) and how, by knockout or on time (how), is steered through whose shots are pressed; every
 round must be played, at 2-0 too. Filmed (film=1) in slow motion: the VS screen, an ally coming in, the victory.
 p1=48+76,p2=89+90 name the switches (Spike 3: their names) that count for each player; without them every playfield
-switch is tried in turn. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
+switch is tried in turn. --r23 <key=value,...>: round 23's scenarios, see pad2078_r23.py. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
 """
 import json
 import os
@@ -40,6 +40,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    gi)      python3 ' + P.win_to_wsl(HERE) + '/pad2078_leds.py "$ROOT/dump/padled" 8 GI ;;\n'
     '    speed)   python3 padspeed.py "$2" ;;\n'
     '    film)    bash ' + P.win_to_wsl(HERE) + '/pad2078_film.sh "$ROOT" "$2" "$3" ;;\n'
+    '    rules)   grep -a "^.nbts.*cmd=41" "$PAD_LOGDIR/gzwatch.log" ;;\n'
     '    swlist)  cat "$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 
@@ -121,7 +122,11 @@ R22 = None
 if "--r22" in sys.argv:
     R22 = dict(win="112", how="kkt", film="1", p1="", p2="")
     R22.update(x.split("=") for x in sys.argv[sys.argv.index("--r22") + 1].split(",") if x)
-TOUR = bool(R22 or (R21 and R21["tour"]))
+R23 = "--r23" in sys.argv
+if R23:
+    import pad2078_r23 as R23M
+    R23M.args(sys.argv[sys.argv.index("--r23") + 1])
+TOUR = bool(R23 and R23M.R["tour"] or R22 or (R21 and R21["tour"]))
 SLOW = 0.25                                          # the film's game speed
 
 
@@ -436,6 +441,10 @@ def main():
                 f["picture"] = "battle/f%d_%d.png" % (k, i)
                 f["sprite"] = dict(f.get("sprite") or {}, idle="battle/f%d_%d_idle.png" % (k, i),
                                    special="battle/f%d_%d_special.png" % (k, i))
+    if R23:
+        sides23 = R23M.setup(SB, d, [n for n, _ in SB.port_shots(port_text)])
+        if R23M.R["play"]:                           # the operator's row, as the machine keeps it
+            os.environ["PAD_R23_PLAY"] = "%d" % R23M.R["play"]
     SB.save(project, d)
     if R21:
         d = SB.load(project, game, port_text)
@@ -469,6 +478,8 @@ def main():
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
            "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": TICKET,
            "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
+    if R23:                                          # the node bus's flipper rules, in the slot's own log
+        env.update(PAD_NB_TRACE="1", WSLENV="PAD_NB_TRACE")
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
     rc, keep, pos, n_shot = 1, [], [0], [0]
@@ -588,10 +599,12 @@ def main():
         result["begins"] = wait(r"battle: .+ begins", 120)[0]
         time.sleep(4)
         shot("select_p1")
-        rig("press", R, 150)
-        time.sleep(1)
-        shot("select_p1_moved")
-        for _ in range(2 if TOUR else 0):  # three fighters each, in order
+        more = 0 if not TOUR else (R23M.R["play"] or R23M.R["n"]) - 1 if R23 else 2
+        if not R23:                                      # (round 23 plays the first fighters, its dark names)
+            rig("press", R, 150)
+            time.sleep(1)
+            shot("select_p1_moved")
+        for _ in range(more):  # a tournament: one fighter a round each, in order
             rig("press", S, 150)
             time.sleep(1.2)
         rig("press", S, 150)
@@ -603,7 +616,7 @@ def main():
             wait(r"battle: player 1's ally|battle: player 1 .*ally", 20)
             time.sleep(1)
         shot("select_p2")
-        for _ in range(2 if TOUR else 0):
+        for _ in range(more):
             rig("press", S, 150)
             time.sleep(1.2)
         rig("press", S, 150)
@@ -614,24 +627,28 @@ def main():
             wait(r"battle: player 2's ally|battle: player 2 .*ally", 20)
             time.sleep(1)
         shot("place")
-        if R22 and R22["film"] == "1":
+        filmed = R22 and R22["film"] == "1" or R23 and R23M.R["film"]
+        if filmed:
             rig("speed", SLOW)
         vs = None
-        if R22 and R22["film"] == "1":
+        if filmed:
             import threading
             vs = threading.Thread(target=film, args=("vs", 30))
             vs.start()
             time.sleep(1.5)
         rig("press", S, 500 if vs else 150)
         result["place"] = wait(r"battle: the fight is at|battle: .*intro", 40)[0]
-        if R22:
-            if R22["film"] == "1":
+        if R22 or R23:
+            if filmed:
                 vs.join()
                 rig("speed", 1)
             else:
                 for k in range(3):
                     time.sleep(1)
                     shot("vs%d" % k)
+            if R23:
+                rc = R23M.play(rig, find, wait, shot, film, result, swl, L, S, say, sides23, SLOW)
+                return rc
             rc = r22_play(rig, find, wait, shot, film, result, sws, out)
             return rc
         time.sleep(3)

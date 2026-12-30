@@ -42,7 +42,7 @@
 #include "pad_mode_assets.h"
 
 #ifndef BATTLE_CFG
-#define BATTLE_CFG "battle on\ntitle KAIJU BATTLE\ngfx kaiju_battle.padgfx\nnumbers 100 5 20\n" \
+#define BATTLE_CFG "battle on\ntitle KAIJU BATTLE\ngfx kaiju_battle.padgfx\nnumbers 1000 50 250\n" \
     "round 1 75 all 0 0 0 1 0 0 2 blink hit 10\nround 2 60 rotate 2 10 0 1 2 30 2 blink hit 10\n" \
     "round 3 30 random 2 0 1 3 0 0 2 blink hit 10\nidle 60\ncombo 1 3 3 1 3 3 20 4 3\nside 1 0x00600000 PLAYER 1\nside 2 0x08180000 PLAYER 2\n" \
     "fighter 1 3c8cff blast 15 0 f1_1 GODZILLA|1954|ATOMIC BREATH|The first.\n" \
@@ -104,12 +104,19 @@ static const char *const trig_word[T_N] = { "time", "health", "action", "hits", 
 struct ally { unsigned rgb; char kind[10]; unsigned value; int trig; unsigned tval, uses; char pic[12], snd[16];
               char name[16]; char does[100]; char when[80]; unsigned own; };
 #define NMUSIC 8                             /* music modes with music of their own (split_battle.MUSIC_MODES_MAX) */
-#define NSLOT 7                              /* the music parts; SLOTS */
+#define NSLOT 13                             /* the music parts; SLOTS */
+#define NROUND 9                             /* round 23: the most rounds a battle has (split_battle.ROUNDS_MAX) */
+#define NHARM 48                             /* ... and the most shots with a harm of their own */
+struct hshot { uint64_t mask; unsigned harm; };
 static struct {
     int on;
     char title[32], gfx[48];
-    unsigned health, damage, power;
-    struct round r[3];
+    /* round 23 (DoomWalrus666: "Left Spinner = 0.3 harm per spin"): health, harm and the power bar are in TENTHS */
+    unsigned health, damage, power;          /* power: the harm lit shots deal to fill the bar */
+    unsigned n_rounds, min_rounds;           /* round 23: the rounds set up, the fewest the operator may pick */
+    unsigned healths[NROUND];                /* round 23: each round's health (variable health), [0] 0 = off */
+    struct hshot hs[NHARM]; int nh;          /* round 23: the shots with a harm of their own */
+    struct round r[NROUND];
     unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
     unsigned combo_intro, combo_pause;       /* round 6: both portraits first; the next player's before each turn */
     unsigned idle;                           /* round 6: seconds with no flipper before the battle quits, 0 never */
@@ -129,7 +136,7 @@ static struct {
     unsigned outline;                        /* round 16: the rim round words in a fighter's colour (white, black) */
     char place_pic[NPLACE][12], place[NPLACE][24];
     int nplace;
-    char music[NMUSIC][NSLOT][16];           /* [music mode - 1][intro round1 round2 combo round3 ending select]: a bed */
+    char music[NMUSIC][NSLOT][16];           /* [music mode - 1][SLOTS]: a bed */
     unsigned flipper[2];                     /* each player's flipper(s), the framework's indexes as bits */
     struct ally al[2][NA];                   /* round 18: each side's allies ("ally" lines) */
     int na[2], allies_on;                    /* ... how many; "allies on" (the owner's Allies tick box) */
@@ -138,11 +145,14 @@ static struct {
     int simple_on; unsigned simple[2];       /* round 20: "simple <rgb1> <rgb2>" - one colour for all of a player's */
     char helper[2][164];                     /* round 20: "helper <side> <words>" - the message under each name */
     char simple_word[2][68];                 /* PAD-2257: "simpleword <side> <word>" - the word for simple[side] */
+    unsigned back, small;                    /* round 23: "back 1" a dark plate behind the small words of the fight;
+                                              * "small <percent>" their size */
 } cfg;
 /* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
  * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
  * tournament plays by the normal set). cfg holds the fight's own set: on_pick loads it. */
-struct play { unsigned health, damage, power, card, end_s, win_wait, win_speed; struct round r[3];
+struct play { unsigned health, damage, power, card, end_s, win_wait, win_speed; struct round r[NROUND];
+              unsigned n_rounds, min_rounds, healths[NROUND]; struct hshot hs[NHARM]; int nh;
               unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
               unsigned combo_intro, combo_pause; };
 static struct play play_norm, play_tour;
@@ -151,6 +161,9 @@ static void play_save(struct play *p)
     p->health = cfg.health; p->damage = cfg.damage; p->power = cfg.power; p->card = cfg.card; p->end_s = cfg.end_s;
     p->win_wait = cfg.win_wait; p->win_speed = cfg.win_speed;
     __builtin_memcpy(p->r, cfg.r, sizeof p->r);
+    p->n_rounds = cfg.n_rounds; p->min_rounds = cfg.min_rounds; p->nh = cfg.nh;
+    __builtin_memcpy(p->healths, cfg.healths, sizeof p->healths);
+    __builtin_memcpy(p->hs, cfg.hs, sizeof p->hs);
     p->combo_on = cfg.combo_on; p->combo_count = cfg.combo_count; p->combo_first = cfg.combo_first;
     p->combo_grow = cfg.combo_grow; p->combo_secs = cfg.combo_secs; p->combo_show = cfg.combo_show;
     p->combo_heal = cfg.combo_heal; p->combo_intro = cfg.combo_intro; p->combo_pause = cfg.combo_pause;
@@ -160,13 +173,17 @@ static void play_load(const struct play *p)
     cfg.health = p->health; cfg.damage = p->damage; cfg.power = p->power; cfg.card = p->card; cfg.end_s = p->end_s;
     cfg.win_wait = p->win_wait; cfg.win_speed = p->win_speed;
     __builtin_memcpy(cfg.r, p->r, sizeof cfg.r);
+    cfg.n_rounds = p->n_rounds; cfg.min_rounds = p->min_rounds; cfg.nh = p->nh;
+    __builtin_memcpy(cfg.healths, p->healths, sizeof cfg.healths);
+    __builtin_memcpy(cfg.hs, p->hs, sizeof cfg.hs);
     cfg.combo_on = p->combo_on; cfg.combo_count = p->combo_count; cfg.combo_first = p->combo_first;
     cfg.combo_grow = p->combo_grow; cfg.combo_secs = p->combo_secs; cfg.combo_show = p->combo_show;
     cfg.combo_heal = p->combo_heal; cfg.combo_intro = p->combo_intro; cfg.combo_pause = p->combo_pause;
 }
 static unsigned char drawn_f[2][NF];   /* PAD-2169: fighters whose card the app drew (battle.cfg `drawn` lines) */
 
-static const char *const SLOTS[NSLOT] = { "intro", "round1", "round2", "combo", "round3", "ending", "select" };
+static const char *const SLOTS[NSLOT] = { "intro", "round1", "round2", "combo", "round3", "ending", "select",
+                                           "round4", "round5", "round6", "round7", "round8", "round9" };   /* round 23 */
 #define M_SELECT 6                           /* round 7: the fighter select's music, till the intros */
 
 static int s_eq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
@@ -261,12 +278,19 @@ static void flips_by_button(void)
     pm_log("battle: flippers by button - player 1 0x%x, player 2 0x%x (of %d)", m0, m1, n);
 }
 
+/* round 23 (DoomWalrus666: a dark gray MECHAGODZILLA cannot be read): the words of a picked colour in one that can be
+ * (split_battle.readable, worked out as the card is built); lights, frames and bars keep the picked one */
+#define N_INKS 40
+static struct { unsigned from, to; } inks[N_INKS];
+static int n_inks;
+
 static void parse(void)
 {
     const char *s = BATTLE_CFG;
     char w[64];
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
-    cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60; cfg.size = 200; cfg.card = 3;
+    cfg.health = 1000; cfg.damage = 50; cfg.power = 250; cfg.n_rounds = cfg.min_rounds = 3; cfg.small = 100;
+    cfg.idle = 60; cfg.size = 200; cfg.card = 3;
     cfg.end_s = 8; cfg.win_wait = 2; cfg.win_speed = 100;
     cfg.load_s = -1;
     cfg.outline = PM_RGB(255, 255, 255);
@@ -291,6 +315,34 @@ static void parse(void)
             s = word(s, w, sizeof w); cfg.health = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.damage = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.power = (unsigned)num(w);
+            if (!cfg.power) cfg.power = 1;
+        } else if (s_eq(w, "rounds")) {    /* round 23: rounds <how many> <the operator's fewest> */
+            s = word(s, w, sizeof w); cfg.n_rounds = (unsigned)num(w);
+            word(s, w, sizeof w); cfg.min_rounds = (unsigned)num(w);
+            if (cfg.n_rounds < 1) cfg.n_rounds = 1;
+            if (cfg.n_rounds > NROUND) cfg.n_rounds = NROUND;
+            if (cfg.min_rounds < 1) cfg.min_rounds = 1;
+            if (cfg.min_rounds > cfg.n_rounds) cfg.min_rounds = cfg.n_rounds;
+        } else if (s_eq(w, "healths")) {   /* round 23: healths <round 1's> ... - none after it: one health for all */
+            unsigned k;
+            for (k = 0; k < NROUND; k++) { s = word(s, w, sizeof w); cfg.healths[k] = *w ? (unsigned)num(w) : 0; }
+        } else if (s_eq(w, "harm")) {      /* round 23: harm <mask> <tenths>; harm 0 0 - none (the set starts over) */
+            uint64_t m;
+            s = word(s, w, sizeof w); m = num64(w);
+            word(s, w, sizeof w);
+            if (!m) cfg.nh = 0;
+            else if (cfg.nh < NHARM) { cfg.hs[cfg.nh].mask = m; cfg.hs[cfg.nh++].harm = (unsigned)num(w); }
+        } else if (s_eq(w, "ink")) {       /* round 23: ink <rgb> <rgb> - words picked in the first drawn in the second */
+            if (n_inks < N_INKS) {
+                s = word(s, w, sizeof w); inks[n_inks].from = (unsigned)num64(w) & 0xffffffu;
+                word(s, w, sizeof w); inks[n_inks++].to = (unsigned)num64(w) & 0xffffffu;
+            }
+        } else if (s_eq(w, "back")) {      /* round 23: back <0|1> */
+            word(s, w, sizeof w); cfg.back = num(w) != 0;
+        } else if (s_eq(w, "small")) {     /* round 23: small <percent> */
+            word(s, w, sizeof w); cfg.small = (unsigned)num(w);
+            if (cfg.small < 100) cfg.small = 100;
+            if (cfg.small > 150) cfg.small = 150;
         } else if (s_eq(w, "size")) {      /* round 10: size <percent> */
             word(s, w, sizeof w); cfg.size = (unsigned)num(w);
             if (cfg.size < 100) cfg.size = 100;
@@ -320,7 +372,7 @@ static void parse(void)
             unsigned k;
             struct round *r;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
-            if (k >= 1 && k <= 3) {
+            if (k >= 1 && k <= NROUND) {
                 r = &cfg.r[k - 1];
                 s = word(s, w, sizeof w); r->secs = (unsigned)num(w);
                 s = word(s, r->lit, sizeof r->lit);
@@ -351,7 +403,7 @@ static void parse(void)
         } else if (s_eq(w, "swap")) {             /* round 9: swap <round> <mask> <seconds> <first player> */
             unsigned k;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
-            if (k >= 1 && k <= 3) {
+            if (k >= 1 && k <= NROUND) {
                 struct round *r = &cfg.r[k - 1];
                 s = word(s, w, sizeof w); r->swap = num64(w);
                 s = word(s, w, sizeof w); r->swap_secs = (unsigned)num(w);
@@ -618,8 +670,11 @@ static struct {
     int allies;                              /* this fight has allies (the owner's and BATTLE ALLIES) */
     /* round 18: the tournament - each player's 3 fighters in order, one a round; the rounds won; the health left at
      * each round's end, added up (the tie break); the combo winner's power head start for the last round */
-    int tourney, npick, picks[2][3], wins[2], tot_health[2], head[2], hits0[2], round_won;
-    int res[3];                              /* round 22: who won each tournament round: 0 not played, 1, 2, 3 a draw */
+    int tourney, npick, picks[2][NROUND], wins[2], tot_health[2], head[2], hits0[2], round_won;
+    int full;                                /* round 23: a whole health bar, in tenths (this round's in a tournament) */
+    int guard;                               /* round 23: the trough holds a drain with no save, while a round plays */
+    unsigned long guard_at, kept_at, save_until;
+    int res[NROUND];                              /* round 22: who won each tournament round: 0 not played, 1, 2, 3 a draw */
 } b;
 
 static int pic_dot;                             /* round 20: the helper text's circle, "dot" (white: tinted) */
@@ -692,6 +747,14 @@ static const char *bed_of(int slot)
 {
     unsigned m = pm_music_mode();
     return m >= 2 && m <= NMUSIC && cfg.music[m - 1][slot][0] ? cfg.music[m - 1][slot] : cfg.music[0][slot];
+}
+/* round 23: a round's music slot; rounds 4 to 9 with none of their own go on with the round's before them */
+static int round_bed(int r)
+{
+    static const int at[NROUND] = { 1, 2, 4, 7, 8, 9, 10, 11, 12 };
+    int k = r < 0 ? 0 : r >= NROUND ? NROUND - 1 : r;
+    while (k > 2 && !bed_of(at[k])[0]) k--;
+    return at[k];
 }
 static void music(int slot)
 {
@@ -956,20 +1019,24 @@ static void act(int s, int what)
 }
 
 static void ally_come(int s, const char *why);
-static void harm(int to, int amount, const char *why)
+#define D1 "%d.%d"                            /* tenths, as a number with one decimal */
+#define T1(x) (int)(x) / 10, (int)(x) % 10
+static int harm(int to, int amount, const char *why)      /* (tenths) the harm done: none through a shield */
 {
-    if (amount <= 0) return;
-    if (b.until_shield[to] > now_ms()) { note("SHIELDED!", fig(to)->rgb, 900); return; }
+    if (amount <= 0) return 0;
+    if (b.until_shield[to] > now_ms()) { note("SHIELDED!", fig(to)->rgb, 900); return 0; }
     b.health[to] -= amount;
     if (b.health[to] < 0) b.health[to] = 0;
     b.flash_until[to] = now_ms() + 400;
-    pm_log("battle: %s loses %d (%s) - health %d / %d", fig(to)->name, amount, why, b.health[0], b.health[1]);
+    pm_log("battle: %s loses " D1 " (%s) - health " D1 " / " D1, fig(to)->name, T1(amount), why, T1(b.health[0]),
+           T1(b.health[1]));
     /* round 18: an ally that comes in on a knockout keeps its player in, with 1 health, then does its ability */
     if (b.health[to] <= 0 && b.phase == P_ROUND && b.ally[to] >= 0 && b.ally_left[to] > 0
         && cfg.al[to][b.ally[to]].trig == T_KO) {
-        b.health[to] = 1;
+        b.health[to] = b.full < 10 ? b.full : 10;
         ally_come(to, "a knockout");
     }
+    return amount;
 }
 
 static void power_up(int s, int amount);
@@ -978,13 +1045,19 @@ static void power_up(int s, int amount);
 static void flipper_ability_refused(int s, const char *kind, unsigned value)
 {
     pm_log("battle: player %d's %s hits instead (the game keeps its flippers)", s + 1, kind);
-    harm(!s, (int)(cfg.health * value * 2u / 100u), kind);
+    harm(!s, b.full * (int)value * 2 / 100, kind);
 }
 /* what an ability of *kind* and *value* does for player s (a fighter's special, or (round 18) an ally's) */
 static void apply_kind(int s, const char *kind, unsigned value)
 {
     unsigned long until = now_ms() + (unsigned long)value * 1000u;
-    if (s_eq(kind, "blast")) harm(!s, (int)(cfg.health * value / 100u), "blast");
+    /* round 23 (DoomWalrus666: the button went on firing the rival's flipper after the round): no flipper is taken
+     * but while a round plays */
+    if (b.phase != P_ROUND && (s_eq(kind, "freeze") || s_eq(kind, "mind"))) {
+        pm_log("battle: player %d's %s has no round to play in", s + 1, kind);
+        return;
+    }
+    if (s_eq(kind, "blast")) harm(!s, b.full * (int)value / 100, "blast");
     else if (s_eq(kind, "freeze")) {
         b.until_freeze[s] = until;
         if (freeze_apply()) { b.until_freeze[s] = 0; flipper_ability_refused(s, kind, value); }
@@ -998,12 +1071,12 @@ static void apply_kind(int s, const char *kind, unsigned value)
     else if (s_eq(kind, "steal")) b.until_steal[s] = until;
     else if (s_eq(kind, "shield")) b.until_shield[s] = until;
     else if (s_eq(kind, "heal")) {
-        b.health[s] += (int)(cfg.health * value / 100u);
-        if (b.health[s] > (int)cfg.health) b.health[s] = (int)cfg.health;
+        b.health[s] += b.full * (int)value / 100;
+        if (b.health[s] > b.full) b.health[s] = b.full;
     } else if (s_eq(kind, "double")) b.until_double[s] = until;
     else if (s_eq(kind, "drain")) { b.power[!s] = 0; b.ready[!s] = 0; }
     else if (s_eq(kind, "lightall")) b.until_all[s] = until;
-    else if (s_eq(kind, "power")) power_up(s, (int)value);                          /* round 18: allies only */
+    else if (s_eq(kind, "power")) power_up(s, (int)(cfg.power * value / 100u));                     /* round 18: allies only */
     else if (s_eq(kind, "addball")) {
         if (!pm_multiball_add(value ? value : 1, 15))
             pm_log("battle: the added ball was refused");
@@ -1050,7 +1123,7 @@ static void ally_come(int s, const char *why)
 static void ally_check(int s, const struct pm_input *in)
 {
     struct ally *a;
-    int full = (int)(cfg.health ? cfg.health : 100), want = 0, cond;
+    int full = b.full ? b.full : 1000, want = 0, cond;
     const char *why = "";
     if (b.ally[s] < 0 || b.ally_left[s] <= 0 || now_ms() - b.ally_t[s] < ALLY_GAP_MS) return;
     a = &cfg.al[s][b.ally[s]];
@@ -1075,12 +1148,14 @@ static void ally_check(int s, const struct pm_input *in)
     ally_come(s, why);
 }
 
+/* round 23 (DoomWalrus666: "Power Bar Damage to Fill"): the bar fills by the harm lit shots do (tenths); cfg.power
+ * fills it. An ally's power and the combos' head start are a share of that */
 static void power_up(int s, int amount)
 {
-    if (!b.powers || b.ready[s]) return;           /* PAD-2169: BATTLE ABILITIES Off - no bar, no ability */
+    if (!b.powers || b.ready[s] || amount <= 0) return;     /* PAD-2169: BATTLE ABILITIES Off - no bar, no ability */
     b.power[s] += amount;
-    if (b.power[s] >= 100) {
-        b.power[s] = 100;
+    if (b.power[s] >= (int)cfg.power) {
+        b.power[s] = (int)cfg.power;
         b.ready[s] = 1;
         pm_log("battle: player %d's power is full - %s ready", s + 1, fig(s)->ability);
         fire(s);                                    /* by itself: both players may be full at once */
@@ -1088,14 +1163,31 @@ static void power_up(int s, int amount)
 }
 
 /* PAD-2078 round 10 (DoomWalrus666: "add the pop bumper as a shot"): a shot counts at most once every REPEAT_MS -
- * a pop bumper kicks the ball back three or four times a second, a spinner spins on */
+ * a pop bumper kicks the ball back three or four times a second, a spinner spins on. Round 23: one with a harm of its
+ * own (DoomWalrus666: "Left Spinner = 0.3 harm per spin") counts every time */
 #define REPEAT_MS 500u
+static uint64_t own_harm(void)
+{
+    uint64_t m = 0;
+    int i;
+    for (i = 0; i < cfg.nh; i++) m |= cfg.hs[i].mask;
+    return m;
+}
+/* a hit's harm: the most of its shots' */
+static int hit_harm(uint64_t hit)
+{
+    unsigned most = hit & ~own_harm() ? cfg.damage : 0;
+    int i;
+    for (i = 0; i < cfg.nh; i++) if ((cfg.hs[i].mask & hit) && cfg.hs[i].harm > most) most = cfg.hs[i].harm;
+    return (int)most;
+}
 static uint64_t repeat_cut(uint64_t shot)
 {
     static unsigned long last[64];
     unsigned long now = now_ms();
-    uint64_t keep = 0;
+    uint64_t keep = shot & own_harm();
     unsigned i;
+    shot &= ~keep;
     for (i = 0; i < 64; i++) {
         if (!((shot >> i) & 1u)) continue;
         if (last[i] && now - last[i] < REPEAT_MS) continue;
@@ -1131,8 +1223,7 @@ static void on_shot(uint64_t shot)
                 note(line, fig(by)->rgb, 1000);
                 pm_log("battle: player %d hits a bonus shot (%dx, %s)", by + 1, bx, look_word[r->g[g].look % LK_N]);
             }
-            harm(!by, (int)cfg.damage * x, bonus ? "a bonus hit" : x > 1 ? "a double hit" : "a lit hit");
-            power_up(by, (int)cfg.power * bx);
+            power_up(by, harm(!by, hit_harm(hit) * x, bonus ? "a bonus hit" : x > 1 ? "a double hit" : "a lit hit"));
             if (s_eq(r->lit, "random")) { pick_lit(s, 0); changed = 1; }
             if (bonus && (r->g[g].move & 1u)) {                        /* moves on */
                 pick_group(s, g, b.bon[s][g] & hit, 0);
@@ -1170,6 +1261,52 @@ static void flips_tick(void)
     if (pm_flippers(0)) pm_log("battle: the flippers are off (no round playing)");
 }
 
+/* round 23 (DoomWalrus666: a tournament over after two rounds): a ball save lasts 120 s at most and a round up to 300,
+ * so a drain late in a long round ended the ball, and the match with it. The save is asked again before it runs out,
+ * and (Spike 2) the trough keeps a ball that drains with none: it is served again */
+#define SAVE_AHEAD_MS 30000u
+static int round_save(unsigned secs)
+{
+    if (secs > 120u) secs = 120u;
+    if (secs < 1u) secs = 1u;
+    if (!pm_ball_save(secs)) return 0;
+    b.save_until = now_ms() + secs * 1000u;
+    return 1;
+}
+static void guard_off(void)
+{
+    if (!b.guard) return;
+    b.guard = 0;
+    b.kept_at = 0;
+    pm_trough_hold(0);
+}
+static void guard_tick(void)
+{
+    unsigned long now = now_ms(), end = b.round_t0 + b.round_ms, stop = cfg.r[b.round].balls >= 2 || b.added
+                                                                      ? SERVE_STOP_MS : 0;
+    if (now >= end) return;
+    if (now + SAVE_AHEAD_MS >= b.save_until && b.save_until + 500u + stop < end && now >= b.guard_at) {
+        b.guard_at = now + 5000u;
+        pm_log("battle: round %d - the ball save is renewed (%s)", b.round + 1,
+               round_save((unsigned)((end - now - (end - now > stop ? stop : 0) + 999u) / 1000u)) ? "on" : "refused");
+        return;
+    }
+    if (!b.guard) {
+        if (b.guard_at < now && now - b.round_t0 > 3000u && pm_balls_in_play() > 0) {
+            b.guard_at = now + 10000u;
+            b.guard = pm_trough_hold(1);
+        }
+        return;
+    }
+    if (!pm_trough_kept()) { b.kept_at = 0; return; }
+    if (!b.kept_at) { b.kept_at = now; return; }
+    if (now - b.kept_at < 500u) return;
+    guard_off();
+    b.guard_at = now + 3000u;
+    pm_log("battle: round %d - a ball drained with no save: it is served again (%s)", b.round + 1,
+           round_save((unsigned)((end - now + 999u) / 1000u)) ? "on" : "refused");
+}
+
 static void round_begin(void)
 {
     struct round *r = &cfg.r[b.round];
@@ -1200,12 +1337,16 @@ static void round_begin(void)
     hold(0);                                       /* the ball is let go: the game kicks it out */
     if (pm_flippers_off() && !pm_flippers(1)) pm_log("battle: round %d - the flippers did not come back", b.round + 1);
     pm_gfx_cover(1, PM_RGB(6, 6, 14));             /* the fight screen all round: none of the game's own screen */
+    b.guard = 0;
+    b.guard_at = b.kept_at = 0;
+    b.save_until = now_ms();
     if (r->balls >= 2) {
         if (!pm_multiball_start(r->balls, serve_secs(r->secs)))
             pm_log("battle: round %d's multiball was refused", b.round + 1);
-    } else if (!pm_ball_save(r->secs > 120 ? 120 : r->secs))
+        b.save_until = now_ms() + serve_secs(r->secs) * 1000u;
+    } else if (!round_save(r->secs))
         pm_log("battle: round %d's ball save was refused", b.round + 1);
-    music(b.round == 0 ? 1 : b.round == 1 ? 2 : 4);
+    music(round_bed(b.round));
     light();
     phase(P_ROUND);
     pm_log("battle: round %d - %u s, %s lit", b.round + 1, r->secs, r->lit);
@@ -1249,20 +1390,33 @@ static void drain_tick(void)
     }
 }
 
+/* round 23: a whole health bar - one health for the fight, or (variable health) the sum of the rounds played; in a
+ * tournament each character's is its own round's */
+static int full_health(void)
+{
+    unsigned k, sum = 0;
+    if (!cfg.healths[0]) return (int)cfg.health;
+    if (b.tourney) return (int)(cfg.healths[b.round] ? cfg.healths[b.round] : cfg.health);
+    for (k = 0; k < b.nrounds && k < NROUND; k++) sum += cfg.healths[k];
+    return (int)sum;
+}
+static int head_start(int s) { return (int)cfg.power * (b.head[s] > 99 ? 99 : b.head[s]) / 100; }
+
 /* round 18 (DoomWalrus666: "1 character per round ... health refreshed each round"): the tournament's next round -
  * each player's next fighter in their order, full health, an empty power bar (but for the combo winner's head start) */
 static void tourney_round(void)
 {
     int s;
+    b.full = full_health();
     for (s = 0; s < 2; s++) {
-        b.pick[s] = b.picks[s][b.round < 3 ? b.round : 2];
-        b.health[s] = (int)cfg.health;
-        b.power[s] = b.head[s] > 99 ? 99 : b.head[s];
+        b.pick[s] = b.picks[s][b.round < NROUND ? b.round : NROUND - 1];
+        b.health[s] = b.full;
+        b.power[s] = head_start(s);
         b.ready[s] = 0;
         b.head[s] = 0;
         b.act[s] = A_IDLE;
     }
-    pm_log("battle: tournament round %d - %s vs %s", b.round + 1, fig(0)->name, fig(1)->name);
+    pm_log("battle: tournament round %d - %s vs %s, health " D1, b.round + 1, fig(0)->name, fig(1)->name, T1(b.full));
 }
 
 /* round 18: the tournament's round is over - it goes to more health, then more hits in it; 1 when the match is over.
@@ -1274,9 +1428,9 @@ static int tourney_round_over(void)
     char line[40];
     w = b.health[0] > b.health[1] ? 0 : b.health[1] > b.health[0] ? 1 : h0 > h1 ? 0 : h1 > h0 ? 1 : -1;
     b.round_won = w;
-    b.res[b.round < 3 ? b.round : 2] = w < 0 ? 3 : w + 1;
-    b.tot_health[0] += b.health[0];
-    b.tot_health[1] += b.health[1];
+    b.res[b.round < NROUND ? b.round : NROUND - 1] = w < 0 ? 3 : w + 1;
+    b.tot_health[0] += b.health[0] * 100 / (b.full > 0 ? b.full : 1);    /* round 23: in percent, rounds may differ */
+    b.tot_health[1] += b.health[1] * 100 / (b.full > 0 ? b.full : 1);
     if (w >= 0) b.wins[w]++;
     if (w >= 0) {
         pm_log("battle: round %d goes to player %d (wins %d-%d)", b.round + 1, w + 1, b.wins[0], b.wins[1]);
@@ -1285,22 +1439,28 @@ static int tourney_round_over(void)
     } else {
         pm_log("battle: round %d is a draw (wins %d-%d)", b.round + 1, b.wins[0], b.wins[1]);
         pm_snprintf(line, sizeof line, "ROUND %d IS A DRAW", b.round + 1);
-        note(line, PM_RGB(255, 255, 255), 3500);
+        note(line, 0, 3500);
     }
     return b.round + 1u >= b.nrounds;
 }
 
 static void round_end(void)
 {
-    int n = pm_balls_in_play(), over, out = 0;
+    int n, over, out = 0;
     clear_timed();
+    if (b.guard && pm_trough_kept()) {             /* round 23: home with no save, this very moment: out again first */
+        guard_off();
+        pm_ball_save(5);
+    }
+    guard_off();
+    n = pm_balls_in_play();
     lamps_off();
     b.draining = 1;
     b.home = 0;
     b.drain_t0 = now_ms();
     over = b.tourney ? tourney_round_over() : b.health[0] <= 0 || b.health[1] <= 0 || b.round + 1u >= b.nrounds;
     /* round 13 (DoomWalrus666: "A ball should not be put into the shooter Lane during the combo battle"): before the
-     * combos the drained ball stays in the trough (no ball save, the drain handled), served as round 3 begins */
+     * combos the drained ball stays in the trough (no ball save, the drain handled), served as the last round begins */
     if (!over && b.round + 2u == b.nrounds && b.combo) {
         b.trough = pm_trough_hold(1);
         pm_log("battle: the combos come next - the ball %s", b.trough ? "waits in the trough"
@@ -1322,7 +1482,7 @@ static void round_end(void)
     pm_gfx_cover(1, PM_RGB(6, 6, 14));
     if (over) { ending(b.tourney ? "every round is played" : "the last round is over"); return; }
     b.round++;
-    /* the combos come before the last round (PAD-2169: of the rounds BATTLE ROUNDS plays; round 3 of the three) */
+    /* the combos come before the last round played (PAD-2169) */
     if (b.round + 1u == b.nrounds && b.combo) { combo_start(); return; }
     if (b.tourney) tourney_round();                /* round 18: the next fighters, fresh */
     phase(P_READY);                                /* the next round's card; the round waits for the ball */
@@ -1332,7 +1492,8 @@ static void round_end(void)
 static void ready_first(void)
 {
     phase(P_READY);
-    if (b.tourney && b.round == 0) pm_log("battle: tournament round 1 - %s vs %s", fig(0)->name, fig(1)->name);
+    if (b.tourney && b.round == 0)
+        pm_log("battle: tournament round 1 - %s vs %s, health " D1, fig(0)->name, fig(1)->name, T1(b.full));
     if (b.served) return;
     b.served = 1;
     if (pm_challenge_serve_owed())
@@ -1417,7 +1578,7 @@ static void combo_over(void)
         return;
     }
     if (w >= 0) {
-        int full = (int)cfg.health, add = (int)(cfg.health * cfg.combo_heal / 100u);
+        int full = b.full, add = b.full * (int)cfg.combo_heal / 100;
         b.who = w;
         if (b.health[w] + add > full) add = full - b.health[w];
         if (add < 0) add = 0;
@@ -1427,8 +1588,8 @@ static void combo_over(void)
     }
     pm_log("battle: the combos are over - %d / %d made, %s", b.combo_won[0], b.combo_won[1],
            w < 0 ? "a tie: no health back" : w ? "player 2 gets health back" : "player 1 gets health back");
-    if (w >= 0) pm_log("battle: player %d gets back %d (%u%%) - health %d / %d", w + 1, b.combo_healed,
-                       cfg.combo_heal, b.health[0], b.health[1]);
+    if (w >= 0) pm_log("battle: player %d gets back " D1 " (%u%%) - health " D1 " / " D1, w + 1, T1(b.combo_healed),
+                       cfg.combo_heal, T1(b.health[0]), T1(b.health[1]));
 }
 
 /* round 10 (DoomWalrus666: "the final victory screen freezes with no way back"): the ending and the auto quit's
@@ -1436,7 +1597,15 @@ static void combo_over(void)
 #define END_MS (cfg.end_s * 1000u)           /* round 15: the owner's seconds (8 on a card before them) */
 /* round 21: the victory screen's count - the owner's seconds, but never so few that a slowed push is cut off */
 #define PUSH_MS 4000u                        /* the push's own length at 100 %: the blow, the fall, the special move */
-#define TOUR_PUSH_MS 7800u                   /* round 22: ... the tournament's: three blows, then three special moves */
+/* round 22: the tournament's victory: a blow for every pair, T_GAP s apart, then (T_GROW) every winner's special move,
+ * T_NEXT s apart. Round 23: up to nine of them, closer together, so the whole of it stays within about 11 s */
+static float t_gap(void) { return b.nrounds <= 5 ? 0.7f : 2.8f / (float)(b.nrounds - 1); }
+static float t_next(void) { return b.nrounds <= 6 ? 0.55f : 3.0f / (float)(b.nrounds - 1); }
+static float t_grow(void) { return 2.9f + t_gap() * (float)(b.nrounds - 1); }
+#define T_GAP  t_gap()
+#define T_NEXT t_next()
+#define T_GROW t_grow()
+#define TOUR_PUSH_MS ((unsigned long)(1000.0f * (T_GROW + 2.4f + T_NEXT * (float)(b.nrounds - 1))))
 static unsigned long win_ms(void)
 {
     unsigned long push = cfg.win_speed && cfg.win_speed < 100u ? PUSH_MS * 100u / cfg.win_speed : 0;
@@ -1454,19 +1623,20 @@ static int skip_pressed(const struct pm_input *in)
 static void ending(const char *why)
 {
     clear_timed();
+    guard_off();
     lamps_off();
     b.winner = b.health[0] > b.health[1] ? 0 : b.health[1] > b.health[0] ? 1
              : b.hits[0] > b.hits[1] ? 0 : b.hits[1] > b.hits[0] ? 1 : -1;
     if (b.tourney)                                 /* round 18: most rounds won, then the health left, added up */
         b.winner = b.wins[0] > b.wins[1] ? 0 : b.wins[1] > b.wins[0] ? 1
                  : b.tot_health[0] > b.tot_health[1] ? 0 : b.tot_health[1] > b.tot_health[0] ? 1 : -1;
-    pm_log("battle: the end (%s) - health %d / %d, %s", why, b.health[0], b.health[1],
+    pm_log("battle: the end (%s) - health " D1 " / " D1 ", %s", why, T1(b.health[0]), T1(b.health[1]),
            b.winner < 0 ? "a draw" : b.winner ? "player 2 wins" : "player 1 wins");
     if (b.tourney && b.winner >= 0)
         pm_log("battle: player %d wins the tournament (rounds %d-%d)", b.winner + 1, b.wins[0], b.wins[1]);
     if (b.tourney) {                               /* round 22: each character's round */
         int r;
-        for (r = 0; r < 3; r++)
+        for (r = 0; r < (int)b.nrounds; r++)
             pm_log("battle: tournament round %d - %s vs %s: %s", r + 1, cfg.f[0][b.picks[0][r]].name,
                    cfg.f[1][b.picks[1][r]].name, b.res[r] == 1 ? "player 1's" : b.res[r] == 2 ? "player 2's" : "a draw");
     }
@@ -1476,7 +1646,7 @@ static void ending(const char *why)
     b.cheer = 0;
     b.bld_said = 0;
     if (b.winner >= 0) {                           /* round 6: the winner's score, for the game's high score entry */
-        uint64_t pts = 1000000ull + 10000ull * (uint64_t)(b.health[b.winner] > 0 ? b.health[b.winner] : 0)
+        uint64_t pts = 1000000ull + 1000ull * (uint64_t)(b.health[b.winner] > 0 ? b.health[b.winner] : 0)
                      + 1000ull * (uint64_t)b.hits[b.winner];
         unsigned p = pm_player();
         pm_log("battle: player %d wins %llu points", b.winner + 1,
@@ -1596,14 +1766,37 @@ static int rim_left = RIM_QUADS;
 /* a quad's tint 0 is "none, the picture's own colours" (pad_mode_runtime.c), and a font's own colour is white: black
  * (PM_RGB(0, 0, 0) is 0) is drawn as the nearest black there is, or black rims came out white */
 static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }
+/* round 23: a picked colour as its words are drawn (battle.cfg's `ink` lines) */
+static unsigned word_rgb(unsigned rgb)
+{
+    int i;
+    for (i = 0; i < n_inks; i++) if (inks[i].from == (rgb & 0xffffffu)) return PM_RGB(inks[i].to >> 16 & 255, inks[i].to >> 8 & 255, inks[i].to & 255);
+    return rgb;
+}
+/* round 23: "Small text: Large" - words under 30 px a quarter bigger, never past 30 */
+static float sm(float size)
+{
+    float v = size * (float)cfg.small / 100.0f;
+    return size >= SMALL_BELOW || cfg.small <= 100 ? size : v > SMALL_BELOW ? SMALL_BELOW : v;
+}
+/* round 23: tenths as the players read them: "5", "5.5" */
+static const char *num1(char out[16], int v)
+{
+    if (v % 10) pm_snprintf(out, 16, D1, T1(v));
+    else pm_snprintf(out, 16, "%d", v / 10);
+    return out;
+}
 static int glyphs(const char *s) { int n = 0; for (; *s; s++) if (*s != ' ' && (*s & 0xC0) != 0x80) n++; return n; }
 static void rtext(const char *s, float x, float y, float size, int align, unsigned rgb, unsigned rim, float a, float d)
 {
     static const float ox[4] = { 0.7071f, -0.7071f, -0.7071f, 0.7071f };
     static const float oy[4] = { 0.7071f, 0.7071f, -0.7071f, -0.7071f };
-    float t = clampf(size / 18.0f, 1.5f, 4.0f) * 1.2f;
-    int k, f = fnt(size), cost;
+    float t;
+    int k, f, cost;
     if (!font || !s || !*s) return;
+    size = sm(size);
+    t = clampf(size / 18.0f, 1.5f, 4.0f) * 1.2f;
+    f = fnt(size);
     cost = 4 * glyphs(s);
     if (size >= RIM_LEAST && cost <= rim_left) {
         rim_left -= cost;
@@ -1614,27 +1807,37 @@ static void rtext(const char *s, float x, float y, float size, int align, unsign
 }
 static void otext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
-    rtext(s, x, y, size, align, rgb, cfg.outline, a, d);
+    rtext(s, x, y, size, align, word_rgb(rgb), cfg.outline, a, d);
 }
-/* round 16 (DoomWalrus666: "Have black or white outlines on text, author's choice"): every word gets the owner's
- * rim, but for words already near its colour (white words in a white rim would only smear) */
+/* round 16 (DoomWalrus666: "Have black or white outlines on text, author's choice"): a player's words get the owner's
+ * rim (otext, notext). Round 23 ("text that is not player specific should be white with a black outline"): every other
+ * word is that, whatever the rim; *rgb* only says which are the dark words on a light plate, drawn as they are */
 static void text(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
-    int gap = luma(rgb) - luma(cfg.outline);
-    if (gap > 60 || gap < -60) { otext(s, x, y, size, align, rgb, a, d); return; }
-    if (font) pm_gfx_text(fnt(size), s, x, y, size, align, ink(rgb), a, d);
+    if (luma(rgb) >= 60) { rtext(s, x, y, size, align, PM_RGB(255, 255, 255), 0, a, d); return; }
+    if (font) pm_gfx_text(fnt(sm(size)), s, x, y, sm(size), align, ink(rgb), a, d);
 }
 /* round 14: *size*, made smaller (to *least*) when *s* would be wider than *w* */
 static float fit(const char *s, float size, float w, float least)
 {
-    float tw = font && s && *s ? pm_gfx_text_width(fnt(size), s, size) : 0;
+    float tw = font && s && *s ? pm_gfx_text_width(fnt(sm(size)), s, sm(size)) : 0;
     if (tw > w) size = size * w / tw;
+    while (tw > w && size > least && pm_gfx_text_width(fnt(sm(size)), s, sm(size)) > w + 1) size *= 0.94f;   /* (sm) */
     return size < least ? least : size;
+}
+/* round 23: "Dark backing behind text" - the small words of the fight on a part-solid plate of their own */
+static void plated(const char *s, float x, float y, float size, int align, unsigned rgb, int player, float d)
+{
+    float w = font && cfg.back && s && *s ? pm_gfx_text_width(fnt(sm(size)), s, sm(size)) + 24 : 0;
+    if (w > 0) box(align == PM_ALIGN_CENTER ? x - w / 2 : align == PM_ALIGN_RIGHT ? x - w + 12 : x - 12, y - 4, w,
+                   sm(size) * 1.2f + 8, PM_RGB(0, 0, 0), 0.62f, d - 0.05f);
+    if (player) otext(s, x, y, size, align, rgb, 1, d);
+    else text(s, x, y, size, align, PM_RGB(255, 255, 255), 1, d);
 }
 /* round 15: a fighter's name, in the names' font */
 static void ntext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
-    use_f = font_n; text(s, x, y, size, align, rgb, a, d); use_f = 0;
+    use_f = font_n; otext(s, x, y, size, align, rgb, a, d); use_f = 0;
 }
 static void notext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
@@ -1660,7 +1863,7 @@ static int wrap(const char *s, float size, float w, char out[WRAP_LINES][96], in
         for (k = 0; *s && *s != ' '; s++) if (k < 95) word_[k++] = *s;
         word_[k] = 0;
         pm_snprintf(t, sizeof t, cur[0] ? "%s %s" : "%s%s", cur, word_);
-        if (cur[0] && pm_gfx_text_width(fnt(size), t, size) > w) {
+        if (cur[0] && pm_gfx_text_width(fnt(sm(size)), t, sm(size)) > w) {
             if (n >= max) return max + 1;
             pm_snprintf(out[n++], 96, "%s", cur);
             pm_snprintf(cur, sizeof cur, "%s", word_);
@@ -1679,11 +1882,11 @@ static void text_box(const char *s, float x, float y, float w, float h, float si
     int n = 0, i;
     if (!font || !s || !*s) return;
     for (; size >= 12; size -= 2) {
-        n = wrap(s, size, w, ln, (int)(h / (size * 1.2f)));
-        if (n <= (int)(h / (size * 1.2f))) break;
+        n = wrap(s, size, w, ln, (int)(h / (sm(size) * 1.2f)));
+        if (n <= (int)(h / (sm(size) * 1.2f))) break;
     }
     if (size < 12) { size = 12; n = wrap(s, size, w, ln, WRAP_LINES); if (n > WRAP_LINES) n = WRAP_LINES; }
-    for (i = 0; i < n; i++) text(ln[i], x, y + (float)i * size * 1.2f, size, PM_ALIGN_CENTER, rgb, a, d);
+    for (i = 0; i < n; i++) text(ln[i], x, y + (float)i * sm(size) * 1.2f, size, PM_ALIGN_CENTER, rgb, a, d);
 }
 /* PAD-2169: a card the app drew for a fighter with no picture gets its ability written across the bottom, where the
  * app used to print it into the picture - only while BATTLE ABILITIES is On (a small card has no room for it) */
@@ -1744,8 +1947,8 @@ static void draw_select(void)
     struct fighter *f;
     char line[64];
     box(0, 0, SW, SH, PM_RGB(8, 8, 20), 1, 0);
-    if (b.tourney)                                 /* round 18: three fighters, in order */
-        pm_snprintf(line, sizeof line, "PLAYER %d - PICK FIGHTER %d OF 3", s + 1, b.npick + 1);
+    if (b.tourney)                                 /* round 18: a fighter a round, in order */
+        pm_snprintf(line, sizeof line, "PLAYER %d - PICK FIGHTER %d OF %u", s + 1, b.npick + 1, b.nrounds);
     else
         pm_snprintf(line, sizeof line, "PLAYER %d - CHOOSE YOUR FIGHTER", s + 1);
     otext(line, 40, 24, 44, PM_ALIGN_LEFT, cfg.f[s][0].rgb ? cfg.f[s][b.cur[s]].rgb : PM_RGB(255, 255, 255), 1, 2);
@@ -1898,14 +2101,40 @@ static void skip_hint(float a)
     box(SW / 2 - 230, SH - 44, 460, 36, PM_RGB(0, 0, 0), 0.6f * a, 6);
     text("PRESS BOTH FLIPPERS TO SKIP", SW / 2, SH - 40, 24, PM_ALIGN_CENTER, PM_RGB(220, 220, 230), a, 6.1f);
 }
+/* round 23: 4 to 9 a side - a grid of up to three across and three down each side of the VS, each fighter under its
+ * round's number; every one is in within two seconds */
+static void draw_lineup_grid(float t, int n)
+{
+    int cols = n <= 4 ? 2 : 3, rows = (n + cols - 1) / cols, s, i;
+    float z = rows > 2 ? 1.0f : 1.3f, px = cols == 2 ? 200 : 152, py = rows > 2 ? 204 : 250, pw = 108 * z, ph = 132 * z;
+    char line[8];
+    for (i = 0; i < n; i++) {
+        float k = clamp01((t - 1.2f * (float)i / (float)(n - 1)) / 0.6f), y = 402 + ((float)(i / cols) - (float)(rows - 1) / 2) * py - 14;
+        int c = i % cols, last = n - (n - 1) / cols * cols, in_row = i / cols == rows - 1 ? last : cols;
+        k = k * k * (3 - 2 * k);
+        for (s = 0; s < 2; s++) {
+            float mid = s ? SW - 242 : 242, x = mid + ((float)c - (float)(in_row - 1) / 2) * px + (s ? 520 : -520) * (1 - k);
+            struct fighter *f = &cfg.f[s][b.picks[s][i]];
+            box(x - pw / 2 - 5, y - ph / 2 - 5, pw + 10, ph + 40, PM_RGB(0, 0, 0), 0.6f, 0.8f);
+            portrait(s, b.picks[s][i], x, y, pw, ph, 1, 0, 1);
+            frame(x - pw / 2 - 2, y - ph / 2 - 2, pw + 4, ph + 4, 4, f->rgb, 1, 1.2f);
+            pm_snprintf(line, sizeof line, "%d", i + 1);
+            box(x - pw / 2, y - ph / 2, 30, 32, PM_RGB(0, 0, 0), 0.75f, 1.3f);
+            text(line, x - pw / 2 + 15, y - ph / 2 + 2, 26, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), k, 2);
+            notext(f->name, x, y + ph / 2 + 6, nfit(f->name, 26, px - 6, 15), PM_ALIGN_CENTER, f->rgb, k, 2);
+        }
+    }
+}
 /* round 22 (DoomWalrus666: "The VS sequence in Tournament version should show all three characters selected for each
  * side"): a row a round, its two fighters facing each other across the playfield, coming in one row after another */
 static void draw_lineup(float t)
 {
     int s, i;
     char line[16];
-    for (i = 0; i < 3; i++) {
-        float k = clamp01((t - 0.35f * (float)i) / 0.8f), y = 202 + 190 * (float)i;
+    int n = (int)b.nrounds;
+    if (n > 3) { draw_lineup_grid(t, n); return; }
+    for (i = 0; i < n; i++) {
+        float k = clamp01((t - 0.35f * (float)i) / 0.8f), y = 392 + 190 * ((float)i - (float)(n - 1) / 2);
         for (s = 0; s < 2; s++) {
             float dir = s ? -1.0f : 1.0f, x = (s ? SW + 200 : -200) + dir * 325 * k, tx = x + dir * 88;
             struct fighter *f = &cfg.f[s][b.picks[s][i]];
@@ -1916,7 +2145,7 @@ static void draw_lineup(float t)
             pm_snprintf(line, sizeof line, "ROUND %d", i + 1);
             text(line, tx, y - 66, 24, al, PM_RGB(255, 230, 90), k, 2);
             notext(f->name, tx, y - 32, nfit(f->name, 46, 368, 18), al, f->rgb, k, 2);
-            text(f->sub, tx, y + 26, fit(f->sub, 20, 368, 12), al, PM_RGB(230, 230, 230), k, 2);
+            text(f->sub, tx, y + 26, fit(f->sub, 22, 368, 14), al, PM_RGB(230, 230, 230), k, 2);
         }
     }
 }
@@ -1987,7 +2216,7 @@ static float big(int s)
     float k = (float)(cfg.size ? cfg.size : 200) / 100.0f, top = (FEET - 6) / FIGHTER_H, most;
     unsigned hi = 0, i, j;
     for (j = 0; j < 2; j++)
-        for (i = 0; i < cfg.nf[j]; i++)
+        for (i = 0; i < (unsigned)cfg.nf[j]; i++)
             if (fsize(&cfg.f[j][i]) > hi) hi = fsize(&cfg.f[j][i]);
     if (!hi) hi = 100;
     k = k < 1 ? 1 : k;
@@ -2041,14 +2270,26 @@ static int as_kept;
 static void as_fighter(int s, int n) { as_kept = b.pick[s]; b.pick[s] = b.picks[s][n]; }
 static void as_was(int s) { b.pick[s] = as_kept; }
 
-/* round 22 (DoomWalrus666: "track how many rounds have been won by each character"): side s's three fighters in the
+/* round 22 (DoomWalrus666: "track how many rounds have been won by each character"): side s's fighters in the
  * order they fight, each with how its round went; x the middle of the first, y the top */
 static void draw_tally(int s, float y, float a, float d)
 {
-    int i;
-    for (i = 0; i < 3; i++) {
+    int i, n = (int)b.nrounds;
+    for (i = 0; i < n && n > 3; i++) {             /* round 23: 4 to 9, smaller, five to a row */
         int won = b.res[i] == s + 1, lost = b.res[i] == 2 - s, now = !b.res[i] && i == b.round;
-        float x = s ? SW - 262 + (float)i * 74 : 114 + (float)i * 74;
+        float x = (s ? SW - 90 - 56 * (float)((n < 5 ? n : 5) - 1) : 90) + (float)(i % 5) * 56, ty = y + (float)(i / 5) * 86;
+        char line[12];
+        box(x - 27, ty - 3, 54, 84, PM_RGB(8, 8, 20), 0.85f * a, d - 0.05f);
+        portrait(s, b.picks[s][i], x, ty + 28, 46, 56, lost ? 0.4f * a : a, 0, d);
+        frame(x - 25, ty, 50, 58, won || now ? 4 : 2, won ? PM_RGB(255, 210, 40) : now ? PM_RGB(255, 255, 255)
+              : PM_RGB(120, 120, 135), a, d + 0.1f);
+        if (b.res[i]) pm_snprintf(line, sizeof line, "%s", won ? "WON" : lost ? "LOST" : "DRAW");
+        else pm_snprintf(line, sizeof line, "%d", i + 1);
+        text(line, x, ty + 60, fit(line, 20, 52, 14), PM_ALIGN_CENTER, PM_RGB(255, 255, 255), a, d + 0.1f);
+    }
+    for (i = 0; i < n && n <= 3; i++) {
+        int won = b.res[i] == s + 1, lost = b.res[i] == 2 - s, now = !b.res[i] && i == b.round;
+        float x = s ? SW - 114 + (float)(i - n + 1) * 74 : 114 + (float)i * 74;
         char line[12];
         box(x - 35, y - 3, 70, 108, PM_RGB(8, 8, 20), 0.85f * a, d - 0.05f);
         portrait(s, b.picks[s][i], x, y + 38, 60, 73, lost ? 0.4f * a : a, 0, d);
@@ -2056,7 +2297,7 @@ static void draw_tally(int s, float y, float a, float d)
               : PM_RGB(120, 120, 135), a, d + 0.1f);
         if (b.res[i]) pm_snprintf(line, sizeof line, "%s", won ? "WON" : lost ? "LOST" : "DRAW");
         else pm_snprintf(line, sizeof line, "ROUND %d", i + 1);
-        text(line, x, y + 80, b.res[i] ? 20 : 16, PM_ALIGN_CENTER, won ? PM_RGB(255, 220, 60) : lost ? PM_RGB(255, 110, 90)
+        text(line, x, y + 80, fit(line, 20, 68, 14), PM_ALIGN_CENTER, won ? PM_RGB(255, 220, 60) : lost ? PM_RGB(255, 110, 90)
              : PM_RGB(230, 230, 240), a, d + 0.1f);
     }
 }
@@ -2107,7 +2348,7 @@ static void draw_fighter(int s)
     /* the ground: a shadow and the fighter's colour under its feet */
     box(fighter_x(s) - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1);
     box(fighter_x(s) - 110 * z, FEET + 8, 220 * z, 5, f->rgb, 0.95f, 1.05f);
-    otext(s ? "P2" : "P1", fighter_x(s) + dir * (110 * z + 30), FEET - 12, 18, PM_ALIGN_CENTER, f->rgb, 1, 1.05f);
+    otext(s ? "P2" : "P1", fighter_x(s) + dir * (110 * z + 30), FEET - 14, 20, PM_ALIGN_CENTER, f->rgb, 1, 1.05f);
     /* auras of what holds: a shield round it, a glow for double / steal / all lit */
     if (b.until_shield[s] > now)
         frame(x - 170 * z, y - FIGHTER_H * sc - 30, 340 * z, FIGHTER_H * sc + 40, 6, PM_RGB(120, 220, 255),
@@ -2146,7 +2387,8 @@ static void draw_fighter(int s)
                   s_eq(f->kind, "freeze") ? PM_RGB(150, 220, 255) : f->rgb, 0.9f * (1 - k), 3.3f);
         }
         if (s_eq(f->kind, "heal"))
-            text("+", x + 60 * z * wave(now, 600), y - (300 + 200 * k) * z, 90 * z, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 1 - k, 3.3f);
+            rtext("+", x + 60 * z * wave(now, 600), y - (300 + 200 * k) * z, 90 * z, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 0,
+                  1 - k, 3.3f);
     }
     if (b.until_freeze[!s] > now)                       /* the frozen fighter's ice */
         spark(fighter_x(s), FEET - 190 * z, 320 * z, 390 * z, 0, PM_RGB(60, 120, 200), 0.35f, 2.6f);
@@ -2230,12 +2472,13 @@ static void draw_helper(int s)
     char t[HELPER_CAP], ln[WRAP_LINES][96];
     if (!helper_text(s, t, sizeof t)[0]) return;
     size = fit(t, 26, 366, 13);
-    if (size < RIM_LEAST && (n = wrap(t, RIM_LEAST, 366, ln, 2)) == 2) {     /* PAD-2257: long with its word: two lines */
-        size = RIM_LEAST;
-        for (k = 0; k < 2; k++)
-            rtext(ln[k], tx, 124 + 18 * (float)k, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255),
-                  PM_RGB(0, 0, 0), 1, 5.3f);
-    } else rtext(t, tx, 130, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255), PM_RGB(0, 0, 0), 1, 5.3f);
+    if (cfg.back) box(s ? SW - 470 : 74, 125, 396, 44, PM_RGB(0, 0, 0), 0.62f, 5.2f);
+    if (size < 20) {                               /* PAD-2257: long with its word: two lines (round 23: 20 px of them) */
+        for (size = 20; size > 13 && (n = wrap(t, size, 366, ln, 2)) > 2; size -= 1) ;
+        if (n > 2) n = 2;
+        for (k = 0; k < n; k++)
+            text(ln[k], tx, 125 + 21 * (float)k, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255), 1, 5.3f);
+    } else text(t, tx, 130, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255), 1, 5.3f);
     if (!pic_dot || !pm_gfx_picture_size(pic_dot, &pw, &ph) || !pw || !ph) return;
     cy = 130 + size * 0.56f;
     for (k = 0; k < 2; k++) {                      /* its black rim, then the player's colour */
@@ -2260,19 +2503,19 @@ static void draw_hud(void)
         struct fighter *f = fig(s);
         float x = s ? SW - 470 : 10, ix = s ? SW - 80 : 10, nx = s ? SW - 90 : 90;
         int fl = b.flash_until[s] > now_ms();
-        box(x, 6, 460, 118, PM_RGB(0, 0, 0), 0.55f, 5);
+        box(x, 6, 460, 118, PM_RGB(0, 0, 0), cfg.back ? 0.78f : 0.55f, 5);
         frame(x, 6, 460, 118, 3, f->rgb, 1, 5.1f);
         portrait(s, b.pick[s], ix + 35, 52, 64, 80, 1, 0, 5.2f);
         notext(f->name, nx, 12, 30, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, f->rgb, 1, 5.3f);
-        bar(s ? SW - 460 : 90, 50, 370, 24, (float)b.health[s] / (float)(cfg.health ? cfg.health : 100),
+        bar(s ? SW - 460 : 90, 50, 370, 24, (float)b.health[s] / (float)(b.full ? b.full : 1000),
             fl ? PM_RGB(255, 255, 255) : PM_RGB(60, 220, 90), s, 5.3f);
         if (!b.powers) continue;                   /* PAD-2169: BATTLE ABILITIES Off - no power bar */
-        bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / 100.0f,
+        bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / (float)(cfg.power ? cfg.power : 1),
             b.ready[s] && blink(150) ? PM_RGB(255, 255, 255) : f->rgb, s, 5.3f);
         /* round 16 (DoomWalrus666: "special ability name ... gets covered up by the P2 power bar"): its own line
          * under the power bar, inside the panel, made smaller to fit */
         pm_snprintf(line, sizeof line, "%s", f->ability);
-        text(line, s ? SW - 90 : 90, 101, fit(line, 19, 370, 12), s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT,
+        text(line, s ? SW - 90 : 90, 100, fit(line, 20, 370, 20), s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT,
              b.ready[s] ? PM_RGB(255, 230, 90) : PM_RGB(200, 200, 210), 1, 5.3f);
     }
     box(SW / 2 - 110, 6, 220, 118, PM_RGB(0, 0, 0), 0.65f, 5);
@@ -2291,18 +2534,17 @@ static void draw_hud(void)
     if (b.phase == P_ROUND && cfg.r[b.round].swap && b.next_swap > now_ms()       /* round 9: the swap's clock */
         && b.next_swap < b.round_t0 + b.round_ms) {
         pm_snprintf(line, sizeof line, "SWAP IN %lu", (b.next_swap - now_ms() + 999) / 1000);
-        otext(line, SW / 2, 186 + dn, 26, PM_ALIGN_CENTER, b.swap_warn && blink(250) ? PM_RGB(255, 255, 255)
-             : fig(!b.swap_who)->rgb, 1, 5.3f);
+        plated(line, SW / 2, 188 + dn, b.swap_warn && blink(250) ? 40 : 34, PM_ALIGN_CENTER, 0, 0, 5.3f);
     }
     if (b.note_until > now_ms())
-        otext(b.note, SW / 2, 140 + dn, 40, PM_ALIGN_CENTER, b.note_rgb ? b.note_rgb : PM_RGB(255, 255, 255), 1, 5.4f);
+        plated(b.note, SW / 2, 136 + dn, 40, PM_ALIGN_CENTER, b.note_rgb, b.note_rgb != 0, 5.4f);
     for (s = 0; s < 2; s++)
         if (b.until_freeze[!s] > now_ms())
-            text(s ? "RIGHT FLIPPER FROZEN" : "LEFT FLIPPER FROZEN", s ? SW - 240 : 240, 140 + dn, 26,
-                 PM_ALIGN_CENTER, PM_RGB(120, 200, 255), 1, 5.4f);
+            plated(s ? "RIGHT FLIPPER FROZEN" : "LEFT FLIPPER FROZEN", s ? SW - 240 : 240, 140 + dn, 26,
+                   PM_ALIGN_CENTER, 0, 0, 5.4f);
         else if (b.until_mind[!s] > now_ms())      /* round 18 */
-            text(s ? "RIGHT FLIPPER MIND CONTROLLED" : "LEFT FLIPPER MIND CONTROLLED", s ? SW - 240 : 240, 140 + dn, 24,
-                 PM_ALIGN_CENTER, PM_RGB(220, 120, 255), 1, 5.4f);
+            plated(s ? "RIGHT FLIPPER MIND CONTROLLED" : "LEFT FLIPPER MIND CONTROLLED", s ? SW - 240 : 240, 140 + dn, 24,
+                   PM_ALIGN_CENTER, 0, 0, 5.4f);
     if (dn > 0) for (s = 0; s < 2; s++) draw_helper(s);
     for (s = 0; s < 2; s++) {                      /* round 18: the ally's chip, a pip for each time it can still come */
         int a = b.ally[s], j;
@@ -2326,7 +2568,7 @@ static void draw_ready(void)
     text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, D_TITLE);
     if (b.tourney) {                               /* round 18: this round's fighters */
         pm_snprintf(line, sizeof line, "%s  VS  %s", fig(0)->name, fig(1)->name);
-        otext(line, 680, 366, fit(line, 30, 900, 16), PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.0f);
+        text(line, 680, 366, fit(line, 30, 900, 16), PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.0f);
         draw_tally(0, 132, 1, 5.2f);                /* round 22 */
         draw_tally(1, 132, 1, 5.2f);
     }
@@ -2411,7 +2653,8 @@ static void draw_combo(void)
                 pm_snprintf(line, sizeof line, "+%d%% POWER NEXT ROUND", b.head[w]);
                 text(line, 680, 380, 56, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6);
             } else if (b.combo_healed > 0) {
-                pm_snprintf(line, sizeof line, "+%d HEALTH", b.combo_healed);
+                char h0[16];
+                pm_snprintf(line, sizeof line, "+%s HEALTH", num1(h0, b.combo_healed));
                 text(line, 680, 380, 64, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 1, 6);
             }
         }
@@ -2464,8 +2707,9 @@ static void draw_count(void)
  * hits it at B_HIT s: the pieces burst out from the blow, spin, and come down in a heap with the loser in it (some in
  * front of it), a broken stump left standing; then it burns: flames ("flame", FLAME_FRAMES frames side by side) over
  * the heap and the loser, a glow, smoke ("smoke") and embers rising */
-#define B_COLS 5
-#define B_ROWS 10
+static int b_cols = 5, b_rows = 10, fire_step = 1;     /* round 23: fewer pieces and flames for many buildings */
+#define B_COLS b_cols
+#define B_ROWS b_rows
 #define B_HIT 2.2f
 #define B_FIRE 2.9f
 #define FLAME_FRAMES 6
@@ -2567,7 +2811,7 @@ static void draw_fire(float cx, float t, float ix, float iy, float lx, float ly)
             0.95f, PM_GFX_ADD);
         cut(pic_smoke, 0, 0, (float)sw, (float)sh, cx, FEET - 110 * bk, 4.0f * bk, 0.5f, 90, 0.25f * g * fl, PM_RGB(255, 150, 60),
             1.45f, PM_GFX_ADD);
-        for (i = 0; i < 8; i++) {               /* smoke: puffs rising, growing and thinning, one after another */
+        for (i = 0; i < 8; i += fire_step) {    /* smoke: puffs rising, growing and thinning, one after another */
             unsigned per = 3200u, at = (unsigned)((now + (unsigned long)i * 400u) % per);
             float a = (float)at / (float)per, fade = a < 0.15f ? a / 0.15f : 1 - (a - 0.15f) / 0.85f;
             cut(pic_smoke, 0, 0, (float)sw, (float)sh, cx + (((float)i - 3.5f) * 40 + 70 * a * wave(at + (unsigned)i * 300u, 3200)) * bk,
@@ -2577,7 +2821,7 @@ static void draw_fire(float cx, float t, float ix, float iy, float lx, float ly)
     }
     if (pic_flame && pm_gfx_picture_size(pic_flame, &fw, &fh) && fw && fh) {
         float w1 = (float)fw / FLAME_FRAMES;
-        for (i = 0; i < 12; i++) {              /* 9 over the heap, 3 on the loser */
+        for (i = 0; i < 12; i += fire_step) {   /* 9 over the heap, 3 on the loser */
             int on = i >= 9;
             unsigned fr = (unsigned)((now / 70u + (unsigned)i * 2u) % FLAME_FRAMES);
             float x = on ? lx + ((float)i - 10) * 55 * bk : cx + (((float)i - 4) * 58 + (hash01((unsigned)i + 90) - 0.5f) * 24) * bk;
@@ -2589,7 +2833,7 @@ static void draw_fire(float cx, float t, float ix, float iy, float lx, float ly)
             cut(pic_flame, (float)fr * w1, 0, w1, (float)fh, x, y + 6, sc * 1.35f, 0.93f, 0, 0.35f, 0, d + 0.01f, PM_GFX_ADD);
         }
     }
-    for (i = 0; i < 12; i++) {                  /* embers */
+    for (i = 0; i < 12; i += fire_step) {       /* embers */
         unsigned per = 1800u + 150u * (unsigned)(i % 4), at = (unsigned)((now + (unsigned long)i * 233u) % per);
         float a = (float)at / (float)per;
         spark(cx + (((float)i - 5.5f) * 45 + 40 * wave(at + (unsigned)i * 500u, 1400)) * bk, FEET - (120 + 380 * a) * bk, 5, 5,
@@ -2605,10 +2849,10 @@ static void draw_finale(void)
     draw_stage(b.fin_t0 ? 0.55f : 0.25f);
     draw_hud();
     if (!b.fin_t0) {
-        otext(b.ko ? "K.O.!" : "TIME'S UP!", SW / 2, 230, 130 + 70 * (1 - k), PM_ALIGN_CENTER, PM_RGB(255, 60, 40), k, 6);
+        text(b.ko ? "K.O.!" : "TIME'S UP!", SW / 2, 230, 130 + 70 * (1 - k), PM_ALIGN_CENTER, PM_RGB(255, 60, 40), k, 6);
         return;
     }
-    if (b.winner < 0) { otext("A DRAW!", SW / 2, 170, 90, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 6); return; }
+    if (b.winner < 0) { text("A DRAW!", SW / 2, 170, 90, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 6); return; }
     if (b.tourney) pm_snprintf(line, sizeof line, "PLAYER %d WINS!", b.winner + 1);   /* its last fighter may have lost */
     else pm_snprintf(line, sizeof line, "%s WINS!", fig(b.winner)->name);
     otext(line, SW / 2, 150, fit(line, 80, 1200, 30), PM_ALIGN_CENTER, fig(b.winner)->rgb, 1, 6);
@@ -2616,25 +2860,27 @@ static void draw_finale(void)
 
 /* round 22 (DoomWalrus666: "The losing characters should all get knocked through an individual building each. The
  * winning characters should all grow large and perform their special move"): the tournament's victory, t s into the push.
- * Winner n knocks loser n through building n (the first through the farthest), T_GAP s apart; then the three winners
+ * Winner n knocks loser n through building n (the first through the farthest), T_GAP s apart; then the winners
  * grow, and each does its special move in front of the others */
-#define T_GAP  0.7f
-#define T_GROW 4.3f
-#define T_SIZE 0.62f                           /* a building's size there */
+#define T_SIZE (b.nrounds <= 3 ? 0.62f : b.nrounds <= 5 ? 0.48f : 0.36f)      /* a building's size there */
+#define T_MAN  (b.nrounds <= 3 ? 1.0f : b.nrounds <= 5 ? 0.82f : 0.64f)       /* round 23: ... the fighters', of three's */
 static void draw_ending_tour(float t, unsigned bph)
 {
     int w = b.winner, l = !w, n, j;
     float dir = w ? -1.0f : 1.0f, g = clamp01((t - T_GROW) / 0.7f);
     unsigned long now = now_ms();
     char line[48];
+    int N = (int)b.nrounds, many = N > 5;
+    float at = N > 1 ? 1.0f / (float)(N - 1) : 0;  /* n * at: 0 for the first, 1 for the last */
     g = g * g * (3 - 2 * g);
     bk = T_SIZE;
-    for (n = 0; n < 3; n++) {                      /* the buildings, the losers through them, their fires */
+    if (many) { b_cols = 3; b_rows = 6; fire_step = 2; }   /* round 23: a frame has 2048 quads for all of it */
+    for (n = 0; n < N; n++) {                      /* the buildings, the losers through them, their fires */
         float tn = t - T_GAP * (float)n, k = clamp01((tn - 1.0f) / 1.5f), z, sc, y0, ly;
-        float cx = SW / 2 + dir * (540 - 185 * (float)n), iy = FEET - (float)bph * bk * 0.55f;
-        float lx0 = SW / 2 + dir * (-140 + 95 * (float)n), lx = lx0 + (cx - lx0) * k, rest = FEET - 85 * bk;
+        float u = (float)n * at, cx = SW / 2 + dir * (N > 3 ? 590 - 490 * u : 540 - 370 * u), iy = FEET - (float)bph * bk * 0.55f;
+        float lx0 = SW / 2 + dir * (-140 + 190 * u), lx = lx0 + (cx - lx0) * k, rest = FEET - 85 * bk;
         as_fighter(l, n);
-        z = big(l); sc = 0.32f * z;
+        z = big(l); sc = 0.32f * z * T_MAN;
         y0 = FEET - FIGHTER_H * sc / 2;
         ly = y0 + (iy - y0) * k - 150 * arc(k * 0.9f);
         if (tn > 2.5f) {
@@ -2655,29 +2901,31 @@ static void draw_ending_tour(float t, unsigned bph)
         }
     }
     bk = 1.0f;
-    for (n = 0; n < 3; n++) {                      /* the winners */
-        float ta = t - 1.0f - T_GAP * (float)n, ts = t - T_GROW - 0.5f - 0.55f * (float)n;
-        float x0 = SW / 2 - dir * (580 - 165 * (float)n), x1 = SW / 2 - dir * (420 - 420 * (float)n);
+    b_cols = 5; b_rows = 10; fire_step = 1;
+    for (n = 0; n < N; n++) {                      /* the winners */
+        float ta = t - 1.0f - T_GAP * (float)n, ts = t - T_GROW - 0.5f - T_NEXT * (float)n, u = (float)n * at;
+        float x0 = SW / 2 - dir * (580 - 330 * u), x1 = SW / 2 - dir * (N > 3 ? 540 - 1080 * u : N > 1 ? 420 - 840 * u : 0);
         float x = x0 + (x1 - x0) * g, y = FEET + 6 * wave(now + (unsigned long)n * 430u, 1300), z, sc, ka, d;
         int what = A_IDLE;
         unsigned long age = now - b.t0, len;
         as_fighter(w, n);
         z = big(w);
-        sc = z * (0.34f + 0.30f * g);
-        d = 2.2f + 0.04f * (float)n;
+        sc = z * (0.34f + 0.30f * g) * T_MAN;
+        d = 2.2f + 0.02f * (float)n;
+        if (many && !(n & 1)) { y -= 150 * g; d = 2.0f + 0.02f * (float)n; }     /* round 23: two rows, none hidden */
         if (ta > 0 && ta < 0.7f) {                 /* its blow */
             what = A_HIT; age = (unsigned long)(ta * 1000.0f);
-            x += dir * (330 - 110 * (float)n) * arc(ta / 0.7f); y -= 30 * arc(ta / 0.7f);
+            x += dir * (330 - 220 * u) * arc(ta / 0.7f); y -= 30 * arc(ta / 0.7f);
             d = 2.4f;
         } else if (ts > 0) {
             len = act_len(w, A_SPECIAL);
             age = (unsigned long)(ts * 100000.0f / (float)(cfg.win_speed ? cfg.win_speed : 100u));
-            if (age < len) {                       /* its special move, in front of the other two */
+            if (age < len) {                       /* its special move, in front of the others */
                 what = A_SPECIAL;
                 ka = (float)age / (float)len;
                 sc += 0.14f * z * arc(ka); y -= 30 * arc(ka);
                 x += special_shake(w, now, z * 0.7f, 0); y += special_shake(w, now, z * 0.7f, 1);
-                d = 2.6f + 0.04f * (float)n;
+                d = 2.6f + 0.02f * (float)n;
                 spark(SW / 2, SH / 2, SW, SH, 0, fig(w)->rgb, 0.16f * (1 - ka), 1.8f);
                 for (j = 0; j < 3; j++) {
                     float r = (80 + 420 * clamp01(ka * 1.4f - (float)j * 0.15f)) * z * 0.7f;
@@ -2692,7 +2940,7 @@ static void draw_ending_tour(float t, unsigned bph)
         as_was(w);
     }
     pm_snprintf(line, sizeof line, "PLAYER %d WINS THE TOURNAMENT", w + 1);
-    otext(line, SW / 2, 26, fit(line, 60, 800, 30), PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 1.0f), D_TITLE);
+    otext(line, SW / 2, 26, fit(line, 60, N > 3 ? 640 : 800, 30), PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 1.0f), D_TITLE);
     if (b.wins[0] != b.wins[1]) {
         pm_snprintf(line, sizeof line, "%d ROUND%s TO %d", b.wins[w], b.wins[w] == 1 ? "" : "S", b.wins[l]);
         text(line, SW / 2, 100, 40, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), clamp01(t - 1.0f), D_TITLE);
@@ -2719,7 +2967,7 @@ static void draw_ending(void)
         else if (real) pm_log("battle: the ending - the building picture (%ux%u)%s%s", bpw, bph,
                               pic_flame ? ", its fire" : "", pic_smoke ? ", its smoke" : "");
         else pm_log("battle: the ending - no building picture in the set (%d), the plain one", set_h);
-        if (b.tourney && b.winner >= 0 && real) pm_log("battle: the ending - three buildings, a loser through each");
+        if (b.tourney && b.winner >= 0 && real) pm_log("battle: the ending - %u buildings, a loser through each", b.nrounds);
     }
     box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
     picture_fill(pic_place[b.place], 0, 0, SW, SH, 0.4f, 0.5f);
@@ -2775,7 +3023,10 @@ static void draw_ending(void)
         text("A DRAW!", 680, 60, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, D_TITLE);
     }
     if (b.tourney) pm_snprintf(line, sizeof line, "ROUNDS WON  %d  -  %d", b.wins[0], b.wins[1]);
-    else pm_snprintf(line, sizeof line, "HEALTH LEFT  %d  -  %d", b.health[0], b.health[1]);   /* PAD-2702: said, not bare */
+    else {                                         /* PAD-2702: said, not bare */
+        char h0[16], h1[16];
+        pm_snprintf(line, sizeof line, "HEALTH LEFT  %s  -  %s", num1(h0, b.health[0]), num1(h1, b.health[1]));
+    }
     /* up here: at the bottom it ran into the fighter's ability and the fire */
     text(line, 680, 180, 36, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, D_TITLE);
     draw_count();
@@ -2870,15 +3121,15 @@ static void begin_fight(void)
     pa_start(&own);
     music(bed_of(M_SELECT)[0] ? M_SELECT : 0);     /* round 7: the fighter select's own, else the intro's */
     for (s = 0; s < 2; s++) {
-        b.health[s] = (int)cfg.health; b.power[s] = 0; b.ready[s] = 0; b.hits[s] = 0; b.cur[s] = 0;
+        b.power[s] = 0; b.ready[s] = 0; b.hits[s] = 0; b.cur[s] = 0;
         b.combo_won[s] = 0;
         b.wins[s] = b.tot_health[s] = b.head[s] = b.hits0[s] = 0;     /* round 18 */
         b.ally[s] = -1; b.ally_left[s] = 0; b.ally_armed[s] = 1; b.ally_t[s] = b.ally_next[s] = 0;
-        b.picks[s][0] = b.picks[s][1] = b.picks[s][2] = 0;
+        for (i = 0; i < NROUND; i++) b.picks[s][i] = 0;
     }
     b.npick = 0;
     b.round_won = 0;
-    b.res[0] = b.res[1] = b.res[2] = 0;
+    for (i = 0; i < NROUND; i++) b.res[i] = 0;
     b.allies = cfg.allies_on && (cfg.na[0] || cfg.na[1]) && pm_cfg_setting("battleallies.cfg", 1) != 0;
     for (s = 0; s < 2; s++)
         for (i = 0; i < NA; i++)
@@ -2895,19 +3146,26 @@ static void begin_fight(void)
     b.idle_secs = (unsigned)pm_cfg_setting("battleidle.cfg", (int)cfg.idle);    /* round 6: BATTLE AUTO QUIT */
     if (b.idle_secs > 600u) b.idle_secs = 600u;
     pm_log("battle: auto quit after %u s with no flipper%s", b.idle_secs, b.idle_secs ? "" : " (off)");
-    /* PAD-2169 (DoomWalrus666): the operator's BATTLE ROUNDS, BATTLE COMBO PHASE and BATTLE ABILITIES rows, as the
-     * fight starts; with no row, the battle as the owner made it (three rounds, its combos, its power bars) */
-    b.nrounds = (unsigned)pm_cfg_setting("battlerounds.cfg", 3);
-    if (b.nrounds < 1u || b.nrounds > 3u) b.nrounds = 3u;
-    if (b.tourney) b.nrounds = 3u;                 /* round 22: a round for each of a player's three fighters */
+    /* PAD-2169 (DoomWalrus666): the operator's NUMBER OF ROUNDS (round 23: one row each for the normal battle and the
+     * tournament, from the owner's fewest rounds to all of them), BATTLE COMBO PHASE and BATTLE ABILITIES rows, as the
+     * fight starts; with no row, the battle as the owner made it (all its rounds, its combos, its power bars) */
+    {
+        int n = pm_cfg_setting(b.tourney ? "battletrounds.cfg" : "battlerounds.cfg", (int)cfg.n_rounds);
+        b.nrounds = n < (int)cfg.min_rounds ? cfg.min_rounds : n > (int)cfg.n_rounds ? cfg.n_rounds : (unsigned)n;
+    }
     b.combo = cfg.combo_on && cfg.combo_count && b.nrounds >= 2u && pm_cfg_setting("battlecombo.cfg", 1) != 0;
     b.powers = pm_cfg_setting("battlepower.cfg", 1) != 0;
     pm_log("battle: %u round%s, combo phase %s, power bars and abilities %s", b.nrounds, b.nrounds == 1u ? "" : "s",
            b.combo ? "on" : "off", b.powers ? "on" : "off");
-    pm_log("battle: %s, allies %s", b.tourney ? "the tournament - three fighters each, one a round" : "one fighter each",
+    b.round = 0;
+    b.full = full_health();
+    b.health[0] = b.health[1] = b.full;
+    pm_log("battle: full health " D1 "%s, a lit hit " D1 ", " D1 " harm fills the power bar, %d shot(s) with their own",
+           T1(b.full), cfg.healths[0] ? " (by round)" : "", T1(cfg.damage), T1(cfg.power), cfg.nh);
+    pm_log("battle: %s, allies %s", b.tourney ? "the tournament - a fighter for each round" : "one fighter each",
            b.allies ? "on" : "off");
     clear_timed();
-    b.round = 0;
+    b.guard = 0;
     b.place = 0;
     b.who = 0;
     rng ^= (unsigned)now_ms();
@@ -2932,8 +3190,8 @@ static int on_pick(unsigned slot)
     b.tourney = slot_tourney >= 0 && slot == (unsigned)slot_tourney;    /* round 18 */
     pm_log("battle: picked (challenge %u)%s", slot, b.tourney ? " - the tournament" : "");
     play_load(b.tourney ? &play_tour : &play_norm);   /* round 19: the fight's own numbers */
-    pm_log("battle: %s set - health %u, lit hit %u, power %u, rounds %u/%u/%u s, combo %s", b.tourney ? "tournament"
-           : "normal", cfg.health, cfg.damage, cfg.power, cfg.r[0].secs, cfg.r[1].secs, cfg.r[2].secs,
+    pm_log("battle: %s set - health " D1 ", lit hit " D1 ", power " D1 ", %u rounds (%u at least), combo %s", b.tourney
+           ? "tournament" : "normal", T1(cfg.health), T1(cfg.damage), T1(cfg.power), cfg.n_rounds, cfg.min_rounds,
            cfg.combo_on ? "on" : "off");
     b.phase = P_WAIT;
     return 1;
@@ -3004,13 +3262,19 @@ static void step_load(void)
     phase(P_SELECT);
 }
 
-/* round 18: the tournament's picks so far for player s include fighter i (no repeats when the side has 3 or more) */
+/* round 18: the tournament's picks so far for player s include fighter i. Round 23: a side with fewer fighters than
+ * rounds may pick one again once every one of them has fought as often */
 static int picked(int s, int i)
 {
-    int j;
-    if (!b.tourney || cfg.nf[s] < 3) return 0;
-    for (j = 0; j < b.npick; j++) if (b.picks[s][j] == i) return 1;
-    return 0;
+    int j, k, mine = 0, least = NROUND + 1;
+    if (!b.tourney) return 0;
+    for (k = 0; k < cfg.nf[s]; k++) {
+        int c = 0;
+        for (j = 0; j < b.npick; j++) if (b.picks[s][j] == k) c++;
+        if (k == i) mine = c;
+        if (c < least) least = c;
+    }
+    return mine > least;
 }
 
 static void ally_take(int s, int i);
@@ -3045,10 +3309,10 @@ static void step_select(const struct pm_input *in)
         pm_log("battle: player %d picks %s (%s %s %u)", s + 1, cfg.f[s][b.cur[s]].name, cfg.f[s][b.cur[s]].ability,
                cfg.f[s][b.cur[s]].kind, cfg.f[s][b.cur[s]].value);
         fighter_sound(s, 2);                        /* round 17: the fighter's own pick sound */
-        if (b.tourney) {                            /* round 18: three, in the order they fight */
+        if (b.tourney) {                            /* round 18: one for each round, in the order they fight */
             b.picks[s][b.npick++] = b.cur[s];
-            pm_log("battle: player %d's fighter %d of 3 is %s", s + 1, b.npick, cfg.f[s][b.cur[s]].name);
-            if (b.npick < 3) {
+            pm_log("battle: player %d's fighter %d of %u is %s", s + 1, b.npick, b.nrounds, cfg.f[s][b.cur[s]].name);
+            if (b.npick < (int)b.nrounds) {
                 for (k = 0; k < n && picked(s, b.cur[s]); k++) b.cur[s] = (b.cur[s] + 1) % n;
                 phase(P_SELECT);
                 return;
@@ -3209,7 +3473,7 @@ static void step_round(const struct pm_input *in)
     if (r->add_balls && !b.added && el >= (unsigned long)r->add_at * 1000u) {
         unsigned long rest = b.round_ms > el ? (b.round_ms - el) / 1000u : 5u;
         b.added = 1;
-        note("MORE BALLS!", PM_RGB(255, 160, 60), 1500);
+        note("MORE BALLS!", 0, 1500);
         if (!pm_multiball_add(r->add_balls, serve_secs((unsigned)rest)))
             pm_log("battle: round %d's added balls were refused", b.round + 1);
         else pm_log("battle: round %d - %u balls added at %lu s", b.round + 1, r->add_balls, el / 1000u);
@@ -3222,7 +3486,8 @@ static void step_round(const struct pm_input *in)
         pm_log("battle: round %d - one ball left as the serves end: its own save %s", b.round + 1,
                pm_ball_save(5) ? "is on" : "was refused");
     }
-    if (el >= b.round_ms || b.health[0] <= 0 || b.health[1] <= 0) round_end();
+    if (el >= b.round_ms || b.health[0] <= 0 || b.health[1] <= 0) { round_end(); return; }
+    guard_tick();
 }
 
 static void step_combo(const struct pm_input *in)
@@ -3462,8 +3727,8 @@ static void on_init(void)
     if (slot_claimed >= 0)                         /* round 6: no ball in the shooter lane until round 1 */
         pm_log("battle: the challenge's ball %s", pm_challenge_hold_serve((unsigned)slot_claimed, 1)
                ? "waits for round 1" : "is served at once (no hold on this card)");
-    pm_log("battle: %s on the Challenge list (slot %d): %d + %d fighters, %d places, rounds %u/%u/%u s", t,
-           slot_claimed, cfg.nf[0], cfg.nf[1], cfg.nplace, cfg.r[0].secs, cfg.r[1].secs, cfg.r[2].secs);
+    pm_log("battle: %s on the Challenge list (slot %d): %d + %d fighters, %d places, %u rounds, first %u s", t,
+           slot_claimed, cfg.nf[0], cfg.nf[1], cfg.nplace, cfg.n_rounds, cfg.r[0].secs);
     b.mind_by[0] = b.mind_by[1] = -1;
     b.ally[0] = b.ally[1] = -1;
     if (menu_ok) tourney_sync(pm_cfg_setting("battlemenu.cfg", 1) != 0);

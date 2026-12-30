@@ -387,7 +387,7 @@ def more_rows(project, raw=None):
 
 
 def battle_rows(project):
-    """PAD-2251: the Split Flipper Battle's rows (BATTLE AUTO QUIT, then SPLIT FLIPPER BATTLE, BATTLE ROUNDS and the
+    """PAD-2251: the Split Flipper Battle's rows (BATTLE AUTO QUIT, then SPLIT FLIPPER BATTLE, NUMBER OF ROUNDS and the
     rest the project's battle has), when the battle goes on the card, as the engine's _BattleIdleMenu and
     _BattleRowMenu put them on a Spike 2 card. Each keeps its value in its own cfg file for the battle."""
     from . import battle_build as BB
@@ -398,7 +398,7 @@ def battle_rows(project):
     rows = [(SB.IDLE_KEY, SB.IDLE_VALUES, (), {"default": secs // SB.IDLE_STEP + 1, "help_text": SB.IDLE_HELP,
                                                 "from_zero": True})]
     for k in SB.row_keys_of(project):
-        _cap, _label, _cfg, n, default, opts, help_text, _where = SB.ROWS[k]
+        _cap, _label, _cfg, n, default, opts, help_text, _where = SB.row_spec(k, project)
         rows.append((k, n, (), dict(opts, default=default, help_text=help_text)))
     return rows
 

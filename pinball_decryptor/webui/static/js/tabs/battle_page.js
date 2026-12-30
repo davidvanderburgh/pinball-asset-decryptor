@@ -1,5 +1,5 @@
 // PAD-2078 (DoomWalrus666): the Split Flipper Battle page under Play options. Two players at one machine, player 1 on
-// the left flipper and player 2 on the right, each picks a fighter and they fight three timed rounds. Everything here
+// the left flipper and player 2 on the right, each picks a fighter and they fight one to nine timed rounds. Everything here
 // is the owner's to change: fighters (names, colours, abilities, bios, portraits), places, rounds, the combo phase,
 // which shots are whose, and the music. The state is playopts.battle (plugins/stern/split_battle.py page_state).
 import { html, useState, useEffect, Card, Button, Check, Note, Select, Field, Modal, call, cx } from "../core/ui.js";
@@ -12,6 +12,17 @@ function NumField({ value, path, width = 64, title, min, max }) {
     onCommit=${(v) => { if (num(v) !== value) set(path, num(v)); }} />`;
 }
 
+// round 23: a number in tenths (0.1, 0.2 ...)
+const dec = (v) => { const n = Math.round(parseFloat(String(v).replace(",", ".")) * 10) / 10; return Number.isFinite(n) ? n : null; };
+
+function DecField({ value, path, width = 64, title, min, max }) {
+  return html`<${Field} sm type="number" width=${width} value=${String(value)} min=${min} max=${max} step="0.1" title=${title}
+    onCommit=${(v) => { const n = dec(v); if (n !== null && n !== value) set(path, n); }} />`;
+}
+
+// round 23: the settings keep all nine rounds and play the first n_rounds of them
+const playedRounds = (c) => ({ ...c, rounds: c.rounds.slice(0, c.n_rounds || 3) });
+
 function FileBtn({ path, kind, file, label, tip }) {
   const name = file ? file.split("/").pop() : "";
   return html`<span class="row bt-file">
@@ -23,7 +34,7 @@ function FileBtn({ path, kind, file, label, tip }) {
 }
 
 function RoundsCard({ b, pre = "" }) {
-  const c = b.cfg;
+  const c = playedRounds(b.cfg);
   return html`<${Card} cls="po-opt" title="Rounds">
     <p class="po-does">A lit shot hurts the rival and fills your power bar. When a round's time is up the flippers stop
       and the balls drain. Ball save is on all round.</p>
@@ -41,8 +52,8 @@ function RoundsCard({ b, pre = "" }) {
       <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`${pre}rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
     </tr>`)}</tbody></table>
     <h4 class="bt-h">Bonus shots</h4>
-    <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x or 3x the harm and
-      fills more of the power bar. A round can have 2x, 3x and 4x shots lit at the same time, each with its own look and
+    <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x, 3x or 4x the harm, and
+      fills the power bar by as much. A round can have 2x, 3x and 4x shots lit at the same time, each with its own look and
       movement.</p>
     <table class="bt-rounds"><thead><tr><th></th><th>Worth</th><th>How many</th><th>Look</th><th>Moves</th>
       <th>Move every</th></tr></thead>
@@ -71,7 +82,7 @@ function RoundsCard({ b, pre = "" }) {
 
 // PAD-2078 round 9 (DoomWalrus666): shots that belong to player 1 for a while, then player 2, back and forth
 function SwapRows({ b, pre = "" }) {
-  const c = b.cfg;
+  const c = playedRounds(b.cfg);
   const first = [{ value: "1", label: "Player 1" }, { value: "2", label: "Player 2" }];
   const toggle = (i, r, n, on) => set(`${pre}rounds.${i}.swap`, on ? [...r.swap, n] : r.swap.filter((x) => x !== n));
   return html`<h4 class="bt-h">Shots that change hands</h4>
@@ -91,14 +102,55 @@ function SwapRows({ b, pre = "" }) {
     </tr>`)}</tbody></table>`;
 }
 
+// round 23 (DoomWalrus666: "a VARIABLE HARM tick box ... tick boxes next to each shot that has been assigned to a
+// player"): the shots with a harm of their own
+function HarmRows({ b, pre }) {
+  const c = b.cfg;
+  const own = c.shot_harm || {};
+  const shots = (pre ? b.tour_harm_shots : b.harm_shots) || [];
+  return html`<div class="bt-sub">
+    <p class="po-does">Tick a shot to give it its own harm. Every hit on a ticked shot counts, so a spinner does its harm
+      on each spin. The other shots do the Lit shot harm, at most twice a second.</p>
+    <div class="po-kvs bt-shots">${shots.map(([n, who]) => html`
+      <span class="k" key=${n + "k"}><${Check} label=${n} checked=${n in own} title="Tick to give this shot its own harm."
+        onChange=${(v) => set(`${pre}shot_harm.${n}`, v ? c.damage : null)} /></span>
+      <span key=${n + "v"}>${n in own ? html`<${DecField} value=${own[n]} path=${`${pre}shot_harm.${n}`}
+        min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses each time this shot is hit while it is lit." />` : null}
+        <span class="small muted"> ${who}</span></span>`)}</div>
+    ${shots.length ? null : html`<p class="small muted">No shot belongs to a player yet. Give them out under Whose shots.</p>`}
+  </div>`;
+}
+
 function FightCard({ b, pre = "" }) {
   const c = b.cfg;
   const k = c.combo;
+  const nums = Array.from({ length: b.rounds_max || 9 }, (_x, i) => ({ value: String(i + 1), label: String(i + 1) }));
+  const n = c.n_rounds;
+  const total = (c.round_health || []).slice(0, n).reduce((a, v) => a + v, 0);
+  const row = pre ? "Number of Rounds: Tournament" : "Number of Rounds: Normal";
   return html`<${Card} cls="po-opt" title="The fight">
     <div class="po-kvs bt-kvs">
-      <span class="k">Health</span><span><${NumField} value=${c.health} path=${pre + "health"} min=20 max=1000 title=${pre ? "Each fighter's health at the start of every round. In the tournament, health is full again each round." : "Each fighter's health at the start. Health carries from round to round."} /></span>
-      <span class="k">Lit shot harm</span><span><${NumField} value=${c.damage} path=${pre + "damage"} min=1 max=50 title="Health the rival loses for each lit shot you hit." /></span>
-      <span class="k">Power per shot</span><span><${NumField} value=${c.power} path=${pre + "power"} min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar fires the ability by itself." /></span>
+      <span class="k">Number of rounds</span><span><${Select} sm width=${70} value=${String(n)} options=${nums}
+        title=${pre ? "How many rounds the tournament has. Each player picks a fighter for every round. 3 by default." : "How many rounds the battle has. Every round gets its own settings under Rounds. 3 by default."}
+        onChange=${(v) => set(pre + "n_rounds", num(v))} /></span>
+      <span class="k">Minimum number of rounds</span><span><${Select} sm width=${70} value=${String(c.min_rounds)} options=${nums.slice(0, n)}
+        title=${`The fewest rounds the operator can choose. When it is lower than Number of rounds, the operator menu gets a ${row} row that goes from this number up to all of them. 3 by default.`}
+        onChange=${(v) => set(pre + "min_rounds", num(v))} /></span>
+      <span class="k">Health</span><span class="row" style="gap:10px"><${Field} sm type="number" width=${64} value=${String(c.health)} min=${b.health_min || 1} max=${b.health_max || 1000} disabled=${!!c.health_var}
+        title=${pre ? "Each fighter's health at the start of every round. In the tournament, health is full again each round." : "Each fighter's health at the start. Health carries from round to round."}
+        onCommit=${(v) => { if (num(v) !== c.health) set(pre + "health", num(v)); }} />
+        <${Check} checked=${c.health_var} label="Variable" title=${pre ? "Gives each round its own health. Fighters start a round with that round's health. Off by default." : "Makes health depend on how many rounds are played. The health of every round played is added up, and each fighter starts with the total. Off by default."}
+          onChange=${(v) => set(pre + "health_var", v)} /></span>
+      ${c.health_var ? (c.round_health || []).slice(0, n).map((v, i) => html`<span class="k bt-in" key=${`rh${i}k`}>Round ${i + 1} health</span>
+        <span key=${`rh${i}v`}><${NumField} value=${v} path=${`${pre}round_health.${i}`} min=${b.health_min || 1} max=${b.health_max || 1000}
+          title=${pre ? "The health both fighters start this round with." : "The health this round adds to each fighter's total when it is played."} /></span>`) : null}
+      ${c.health_var && !pre ? html`<span class="k bt-in">Total</span><span class="small muted">${total} with all ${n} round${n === 1 ? "" : "s"}${c.min_rounds < n
+        ? `, ${(c.round_health || []).slice(0, c.min_rounds).reduce((a, v) => a + v, 0)} with ${c.min_rounds}` : ""}</span>` : null}
+      <span class="k">Lit shot harm</span><span class="row" style="gap:10px"><${DecField} value=${c.damage} path=${pre + "damage"} min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses for each lit shot you hit." />
+        <${Check} checked=${c.harm_var} label="Variable harm" title="Lets you give single shots their own harm, like a little for each spin of a spinner and more for a ramp. Off by default."
+          onChange=${(v) => set(pre + "harm_var", v)} /></span>
+      <span class="k">Power bar damage to fill</span><span><${DecField} value=${c.power_fill} path=${pre + "power_fill"} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
+        title="How much harm a player's lit shots must do to fill their power bar. A full bar fires the ability by itself, then starts again. 25 by default." /></span>
       <span class="k">Auto quit</span><span><${NumField} value=${c.idle} path="idle" min=0 max=${b.idle_max || 120}
         title="Ends the battle and the game when no flipper is pressed for this many seconds. 0 never ends it. The card gets a Battle Auto Quit row in the operator menu, starting at this value, so the operator can change it." />
         <span class="small muted"> seconds</span></span>
@@ -109,6 +161,8 @@ function FightCard({ b, pre = "" }) {
         title="How long each round's objectives stay on screen before the round starts: its time, its bonus shots and its balls. 5 seconds by default." />
         <span class="small muted"> seconds</span></span>
     </div>
+    ${c.harm_var ? html`<h4 class="bt-h">Harm of each shot</h4><${HarmRows} b=${b} pre=${pre} />` : null}
+    ${(pre || !b.tour_own) && (b.warnings || []).length ? b.warnings.map((w) => html`<${Note} kind="warn" key=${w}>${w}<//>`) : null}
     <h4 class="bt-h">Victory sequence</h4>
     <p class="small muted">When the battle is over the flippers go dead, the playfield turns red and the balls drain. Then the winner glows and shakes, and the victory screen plays.</p>
     <div class="po-kvs bt-kvs">
@@ -119,10 +173,10 @@ function FightCard({ b, pre = "" }) {
         title="How fast the winner knocks the loser through the building. 50 plays it at half speed, 200 at double. 100 by default. A slow push keeps the victory screen up until it has finished." />
         <span class="small muted"> %</span></span>
       <span class="k">Countdown to the match</span><span><${NumField} value=${c.victory} path=${pre + "victory"} min=${b.victory_min || 3} max=${b.victory_max || 30}
-        title="How long the victory screen stays up before the game goes on to the match and the start menu. Pressing both flippers or Action skips the wait. 8 seconds by default. A tournament's victory takes about 8 seconds to play, so a shorter time waits for it." />
+        title="How long the victory screen stays up before the game goes on to the match and the start menu. Pressing both flippers or Action skips the wait. 8 seconds by default. A tournament's victory takes 8 seconds or more to play, so a shorter time waits for it." />
         <span class="small muted"> seconds</span></span>
     </div>
-    <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
+    <h4 class="bt-h">Combo phase, before the last round</h4>
     <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."
       onChange=${(v) => set(pre + "combo.on", v)} />
     ${k.on ? html`<div class="po-kvs bt-kvs">
@@ -143,7 +197,7 @@ function FightCard({ b, pre = "" }) {
 function FontsCard({ b }) {
   const fonts = b.cfg.fonts || {};
   const [png, setPng] = useState(null);
-  const key = JSON.stringify([fonts, b.cfg.outline, (b.cfg.fighters[0][0] || {}).color]);
+  const key = JSON.stringify([fonts, b.cfg.outline, b.cfg.text_colors, b.cfg.text_small, b.cfg.text_back, (b.cfg.fighters[0][0] || {}).color]);
   useEffect(() => {
     let live = true;
     call("playopts.battle_font_preview").then((r) => { if (live) setPng(r || {}); });
@@ -154,7 +208,7 @@ function FontsCard({ b }) {
     name: "The font of the fighters' names on every screen.",
     text: "The font of everything else: bios, abilities, the round's objectives and the hints.",
   };
-  return html`<${Card} cls="po-opt" title="Fonts">
+  return html`<${Card} cls="po-opt" title="Fonts and readability">
     <div class="po-kvs bt-kvs">${(b.font_parts || []).map((part) => {
       const v = fonts[part.key] || "";
       const own = v.startsWith("battle/");
@@ -167,8 +221,17 @@ function FontsCard({ b }) {
       </span>`;
     })}
       <span class="k">Outline</span><span><${Select} sm width=${220} value=${b.cfg.outline || "black"} options=${b.outlines || []}
-        title="The color of the thin edge drawn round the words on the screen, so they stand out from the pictures behind them. Black by default."
+        title="The color of the thin edge drawn round the words on the screen, so they stand out from the pictures behind them. Words that belong to no player are always white with a black outline. Black by default."
         onChange=${(x) => set("outline", x)} /></span>
+      <span class="k">Colored words</span><span><${Select} sm width=${220} value=${b.cfg.text_colors || "easy"} options=${b.text_colors || []}
+        title="Easy to read makes a dark color lighter for the fighters' names and other words, so they stand out from the outline. The lights and borders keep your color. Easy to read by default."
+        onChange=${(x) => set("text_colors", x)} /></span>
+      <span class="k">Small words</span><span><${Select} sm width=${220} value=${b.cfg.text_small || "normal"} options=${b.text_smalls || []}
+        title="Large makes the small words on the screen a quarter bigger. Normal by default."
+        onChange=${(x) => set("text_small", x)} /></span>
+      <span class="k">Dark backing</span><span><${Check} checked=${b.cfg.text_back !== false} label="Behind the small words of the fight"
+        title="Puts a see-through dark plate behind the names, the swap countdown and the messages, so a bright picture can't hide them. On by default."
+        onChange=${(v) => set("text_back", v)} /></span>
     </div>
     <p class="hint">Fonts listed are the ones on this computer. Impact is the default for titles and names.</p>
     ${png && png.png ? html`<img class="bt-fontprev" src=${png.png} alt="The fonts as the battle shows them"
@@ -421,7 +484,7 @@ function SetPicker({ b, view, onView }) {
       ${view === "tour" && b.tour_own ? html`<${Button} size="xs" kind="ghost" icon="undo" onClick=${() => set("tour", null)}
         title="Gives the tournament the normal battle's health, rounds and other fight settings again.">Same as the normal battle<//>` : null}
     </div>
-    <p class="po-does">The Battle Tournament can have its own health, round lengths, combo phase and other fight
+    <p class="po-does">The Battle Tournament can have its own number of rounds, health, round lengths, combo phase and other fight
       settings. Until you change one, it plays by the normal battle's. Auto quit, fighter size, fighters, allies,
       places, fonts and music are the same for both.</p>
   <//>`;
@@ -439,7 +502,7 @@ function ExtrasCard({ b, onAllies }) {
       <span class="small muted">${c.allies[0].length} for player 1, ${c.allies[1].length} for player 2</span>
     </div>` : null}
     <${Check} checked=${c.tournament} wrap label="Tournament"
-      title="Adds a tournament to the battle. The start menu gets a Split Flipper folder with the normal battle and the tournament in it. You can move and rename them on the Start menu tab. Each player picks 3 fighters in order and uses one per round. All 3 rounds are always played, with full health each round. The player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
+      title="Adds a tournament to the battle. The start menu gets a Split Flipper folder with the normal battle and the tournament in it. You can move and rename them on the Start menu tab. Each player picks a fighter for every round. All the rounds are always played, with full health each round. The player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
       onChange=${(v) => set("tournament", v)} />
   <//>`;
 }
@@ -580,10 +643,11 @@ export function BattlePage({ p }) {
   return html`<div class="po-sub-grid">
     <div class="po-col">
       <${Card} cls="po-opt goto-battle" title="Split Flipper Battle">
-        <p class="po-does">Two players share one game, one flipper each, and fight as the game's heroes and villains over three rounds. It is a
+        <p class="po-does">Two players share one game, one flipper each, and fight as the game's heroes and villains over ${c.n_rounds === 1 ? "one round" : `${c.n_rounds} rounds`}. It is a
           new entry on the start menu's Challenge list.</p>
         <${Check} checked=${b.on} wrap label="Split Flipper Battle on the card" onChange=${(v) => call("playopts.battle_set_on", v)} />
-        ${b.on && (b.problems || []).length ? html`<${Note} kind="warn">${b.problems[0]}<//>` : null}
+        ${b.on && (b.problems || []).length ? b.problems.map((w) => html`<${Note} kind="warn" key=${w}>${w}<//>`) : null}
+        ${(b.warnings || []).map((w) => html`<${Note} kind="warn" key=${w}>${w}<//>`)}
         <div class="row" style="gap:8px;margin-top:6px">
           <span class="small muted">Name on the Challenge list</span>
           <${Field} sm width=${220} value=${c.title} maxLength=${28} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />

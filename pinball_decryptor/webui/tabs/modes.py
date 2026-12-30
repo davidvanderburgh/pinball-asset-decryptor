@@ -5695,6 +5695,10 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "pops_off": ("" if p is None or getattr(p, "pop_bumpers", ()) else
                              "This game has no pop bumpers." if getattr(p, "no_pops", False) else
                              "Not on this game yet: the app has not found how %s fires its pop bumpers." % p.label),
+                # PAD-2741: the Slingshots block, the same way (every game has slingshots)
+                "slings": list(getattr(p, "slingshots", ()) or ()) if p is not None else [],
+                "slings_off": ("" if p is None or getattr(p, "slingshots", ()) else
+                               "Not on this game yet: the app has not found how %s fires its slingshots." % p.label),
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),

@@ -203,6 +203,7 @@ const TIP = {
   device: "Only in a mode that is the whole game (The game's own modes: are off). A lock, scoop or eject of the game's: keeps every ball that lands in it, or lets them go - kicked out the game's own way, at its own power, with its own retries (the call the game's own lock rules make). The game keeps what it kept before when the mode ends.",   // PAD-1406
   pulse: "Only in a mode that is the whole game (The game's own modes: are off). Fires one of the game's own devices once, through the game's own code for it, at the power and time the operator set for it (X-Men: the Sentinel's kicking target). At most once a second.",   // PAD-1406
   popPower: "Makes the pop bumpers kick softer or harder while this mode runs. 100 is the machine's normal strength, 25 the softest and 150 the hardest. They go back to normal when the mode or the ball ends.",
+  slingPower: "Makes the slingshots kick softer or harder while this mode runs. 100 is the machine's normal strength, 25 the softest and 150 the hardest. They go back to normal when the mode or the ball ends.",
   flippers: "Only in a mode that is the whole game (The game's own modes: are off). Off: the flippers go dead for the rest of the ball (the flippers alone: slingshots, pop bumpers and the ball devices play on), through the game's own switch for them. Back on: only flippers a mode switched off; a tilt stays the game's. They come back by themselves when the mode ends and at the next ball.",   // PAD-1406
   gi: "Puts the playfield's general illumination out and keeps it out while the mode runs, so only the mode's own lights and light shows light the playfield; a light show's own GI steps still play. The game's again: back on now. It comes back by itself when the mode ends.",   // PAD-767
   shield: "Turns the platform the shield targets sit on (about a second) and keeps it there while the mode runs: the game's ball search swings it, and it is turned back after. Where they are: stop keeping them. Only while the mode runs, never while one of the game's own modes runs, 1.5 s between moves, 12 a minute at most; the mode ending, the ball draining or a tilt turns them back where they were. They stay turned only while the game's modes cannot start and its own shield feature does not keep counting.",
@@ -415,6 +416,7 @@ export function stmtTemplates(ch, vars, prog = {}) {
       ...((ch.drops || []).length ? [{ op: "drop", what: ch.drops.length > 1 ? "*" : ch.drops[0].name, to: "up" }] : []),   // PAD-2681
       ...(ch.drops || []).filter((m) => m.knock).slice(0, 1).map((m) => ({ op: "drop", what: m.name, to: "down" })),   // PAD-2681
       { op: "pop_power", which: "all", to: "set", percent: num(150) }, { op: "pop_power", which: "all", to: "normal" },   // PAD-2682
+      { op: "sling_power", which: "all", to: "set", percent: num(150) }, { op: "sling_power", which: "all", to: "normal" },   // PAD-2741
       ...((ch.pulses || []).length ? [{ op: "pulse", what: ch.pulses[0].name }] : []),   // PAD-1406: the game's one-shot devices
       ...((ch.toys || []).length ? ch.toys[0].actions.map((a) => ({ op: "toy", what: ch.toys[0].name, action: a })) : []),   // PAD-1406
       ...(ch.kickbacks ? [{ op: "kickback", to: "on" }, { op: "kickback", to: "off" }] : []),   // PAD-1406: Guardians
@@ -488,7 +490,7 @@ export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: 
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
-  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
+  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", sling_power: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
@@ -996,8 +998,8 @@ function StmtBody({ b, path, ed }) {
       <${Pick} value=${b.keep || "hold"} options=${DEVICE_KEEP} onChange=${(v) => set("keep", v)} />`;   // PAD-1406
     case "pulse": return html`<span class="bk-w" ...${tip(TIP.pulse)}>Fire the</span><${Pick} value=${b.what}
         options=${az(ed.ch.pulses, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />`;   // PAD-1406
-    case "pop_power": return html`<span class="bk-w" ...${tip(TIP.popPower)}>Set</span><${Pick} value=${b.which || "all"}
-        options=${[["all", "all pop bumpers"], ...(ed.ch.pops || []).map((n) => [n, n])]} missing="(not on this game)" onChange=${(v) => set("which", v)} />
+    case "pop_power": case "sling_power": return html`<span class="bk-w" ...${tip(b.op === "sling_power" ? TIP.slingPower : TIP.popPower)}>Set</span><${Pick} value=${b.which || "all"}
+        options=${b.op === "sling_power" ? [["all", "all slingshots"], ...(ed.ch.slings || []).map((n) => [n, n])] : [["all", "all pop bumpers"], ...(ed.ch.pops || []).map((n) => [n, n])]} missing="(not on this game)" onChange=${(v) => set("which", v)} />
       <${Pick} value=${b.to || "set"} options=${POP_TO} onChange=${(v) => set("to", v)} />
       ${b.to === "normal" ? null : html`<${Slot} kind="num" value=${b.percent} path=${[...path, "percent"]} ed=${ed} /><span class="bk-w">% power</span>`}`;   // PAD-2682
     case "flippers": return html`<span class="bk-w" ...${tip(TIP.flippers)}>Flippers</span><${Pick} value=${b.to || "off"} options=${FLIPPERS_TO} onChange=${(v) => set("to", v)} />`;   // PAD-1406
@@ -1765,7 +1767,7 @@ export function stmtLabel(b) {
     hud_text: "Show on the HUD", hud_counter: "Set a counter", hud_gauge: "Fill the gauge", hud_award: "Award line",
     hud_progress: "Progress panel number", roster_progress: "Selection screen count",
     timer_start: "Start a timer", timer_stop: "Stop a timer",
-    hold: "Hold a mechanism", scoop_hold: "Hold a ball in the scoop", let_go: "Let go", shield: "Turn the shield targets", flippers: b.to === "on" ? "Flippers back on" : "Flippers off", drop: b.to === "down" ? "Knock down drop targets" : "Reset drop targets", pop_power: b.to === "normal" ? "Pop bumpers back to normal" : "Set pop bumper power", pulse: "Fire a device", device: b.keep === "let_go" ? "Let go of the balls in" : "Hold the balls in", kickback: b.to === "off" ? "Kickbacks off" : "Kickbacks on", toy: "Move a toy", building: "Move the building to",
+    hold: "Hold a mechanism", scoop_hold: "Hold a ball in the scoop", let_go: "Let go", shield: "Turn the shield targets", flippers: b.to === "on" ? "Flippers back on" : "Flippers off", drop: b.to === "down" ? "Knock down drop targets" : "Reset drop targets", pop_power: b.to === "normal" ? "Pop bumpers back to normal" : "Set pop bumper power", sling_power: b.to === "normal" ? "Slingshots back to normal" : "Set slingshot power", pulse: "Fire a device", device: b.keep === "let_go" ? "Let go of the balls in" : "Hold the balls in", kickback: b.to === "off" ? "Kickbacks off" : "Kickbacks on", toy: "Move a toy", building: "Move the building to",
     online_add: "Add to an online count",
     shake: "Shake the cabinet for", shake_game: "Shake it the game's way", game_wizard: "The game's mini-wizard",
     spare_drive: "Drive a spare output", menu_open: "Open the menu", menu_close: "Close the menu",
@@ -1800,6 +1802,7 @@ function whyOff(t, ch) {
   if (t.op === "shield") return ch.shield_off || "";
   if (t.op === "flippers") return ch.flippers_off || "";   // PAD-1406
   if (t.op === "pop_power") return ch.pops_off || "";   // PAD-2682
+  if (t.op === "sling_power") return ch.slings_off || "";   // PAD-2741
   if (t.op === "building") return ch.building_off || "";   // PAD-589
   if (t.op === "shake" || t.op === "shake_game") return ch.shaker_off || "";   // PAD-414
   if (t.op === "game_show") return ch.game_shows_off || "";   // PAD-418

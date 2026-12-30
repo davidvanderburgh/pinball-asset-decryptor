@@ -1055,3 +1055,9 @@ site pop_get              0x003c757c 0xe92d4038 0xe1a05001
 site pop_set              0x003c75b0 0xe92d4038 0xe1a04001
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x003c7914 0xe92d4038 0xe1a05001
+site sling_set            0x003c7948 0xe92d4038 0xe1a04001
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

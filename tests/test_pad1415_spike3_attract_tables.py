@@ -140,3 +140,18 @@ def test_wdr_items_are_sized_like_its_attract_clips(tmp_path, monkeypatch):
     assert AI.reference_slot(str(tmp_path), wdr)[0] == "video/bank/b.mp4"
     (tmp_path / "video" / "manifest.txt").write_text("bank/a.mp4\t/%s1.asset\n" % play)
     assert AI.reference_slot(str(tmp_path), wdr)[0] == "video/bank/a.mp4"   # none of its attract clips: the bank's
+
+
+def test_an_item_is_measured_by_the_games_own_clip_not_its_replacement(tmp_path, monkeypatch):
+    # PAD-2680: the clip measured had a replacement at 1794x1012, and every attract item was made that big
+    from types import SimpleNamespace
+    from pinball_decryptor.core import staged_originals, video as V
+    wdr = MP.profiles()[WDR]
+    (tmp_path / "video").mkdir()
+    (tmp_path / "video" / "a.mp4").write_bytes(b"x")
+    (tmp_path / "video" / "manifest.txt").write_text("a.mp4\t/%s1.asset\n" % CV.bank_assets(wdr))
+    stock = str(tmp_path / "stock.mp4")
+    monkeypatch.setattr(staged_originals, "snapshot_path", lambda p, rel: stock)
+    monkeypatch.setattr(V, "detect_video_info", lambda p: SimpleNamespace(
+        width=1360 if p == stock else 1794, height=768 if p == stock else 1012))
+    assert AI.reference_slot(str(tmp_path), wdr)[1].width == 1360

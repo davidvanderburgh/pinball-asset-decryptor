@@ -441,3 +441,11 @@ def test_a_rig_that_is_set_up_downloads_nothing(tab):
     svc._apply(dict(STATUS, ready="0"))
     time.sleep(0.1)
     assert ran == []
+
+
+def test_spike3_run_fills_its_build_folder_before_it_looks_in_it():
+    """s3run.sh picks its device path by whether $B/s3dev.so is there: on a
+    first run the folder is empty, and the game aborted in its amplifier."""
+    with open(os.path.join(ROOT, "tools", "spike3_emu", "s3run.sh"), encoding="utf-8") as f:
+        body = f.read()
+    assert body.index('bash "$S/s3build.sh" "$B"') < body.index('[ ! -e "$B/s3dev.so" ]')

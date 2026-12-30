@@ -12086,6 +12086,14 @@ static void nmj_frame(void)
     gx_end();
 }
 
+/* PAD-2745: a play option that does something to the game itself, so it installs with no mode of ours */
+static int play_wanted(void)
+{
+    if (ip_on || co_on || cp_on) return 1;
+    for (int i = 0; hc_on && i < 7; i++) if (hc_save[i]) return 1;
+    return 0;
+}
+
 #include "jjp_chat.c"                     /* PAD-2580: the vote in the streamer's Twitch chat */
 
 static void *installer(void *arg)
@@ -12111,7 +12119,7 @@ static void *installer(void *arg)
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
     if (!ps_on)                        /* PAD-2134: a card of only sound options installs too */
-        if (!npm && !nst && !lsh && !pr_on && !ac_wanted()) { watch_only(); return NULL; }   /* PAD-2132: practice of the game's own modes */
+        if (!npm && !nst && !lsh && !pr_on && !ac_wanted() && !play_wanted()) { watch_only(); return NULL; }   /* PAD-2132: practice of the game's own modes */
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {

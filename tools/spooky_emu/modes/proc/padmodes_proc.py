@@ -1519,6 +1519,12 @@ def page_wanted():
                 or IDLE["on"] or QUIET["on"] or SETTINGS["rows"] or snd_rows_on() or th_rows_on() or ac_any() or TYPES["items"] or TYPES["tables"] or CC.C.on)
 
 
+def plays_alone():
+    """Whether title.cfg asks for a play option that does something to the game itself, so it needs no custom mode:
+    co-op, competition, the pause of the timers, a handicap on the game's own ball save (PAD-2745)."""
+    return bool(COOP["on"] or COMP["on"] or IDLE["on"] or LEVELS["hc_on"] and any(HC["save"]))
+
+
 def join(game, mode_dir=None):
     """Read the mode files and add PadRuntime to the game (once)."""
     if _state["made"]:
@@ -1563,7 +1569,8 @@ def join(game, mode_dir=None):
             _state["captions"] = make_captions(game)
         except Exception:
             log("captions: FAIL - %s" % traceback.format_exc())
-    if not modes and not port and tr is None and fd is None and bd is None and rl is None and not at["items"]:
+    if not modes and not port and tr is None and fd is None and bd is None and rl is None and not at["items"] \
+            and not plays_alone():                       # PAD-2745: PadRuntime plays these with no mode of ours
         if snd_rows_on() or th_rows_on() or ac_any() or CC.C.on:         # PAD-2489, PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)

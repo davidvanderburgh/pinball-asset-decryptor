@@ -706,3 +706,14 @@ event mystery_award   site audit_add arg 191
 text drop_banks left
 text drop_left 3 23/29/4737534b - 18LeftDropTargetBank left drop targets
 text drop_left_sw n 3_BANK_DROP-BOTTOM,3_BANK_DROP-MID,3_BANK_DROP-TOP bottom,middle,top
+
+# ---- PAD-2744: the pop bumpers and slingshots (portpops.py): the older framework, whose records are written under its lock ----
+site kick_lock            0x00347314 0xe92d4010 0xe30a4380
+site kick_unlock          0x00347384 0xe92d4038 0xe30a4380
+data kick_service         0x006bd1c4
+data pop_table            0x0072ae28
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+data sling_table          0x0072ae2c
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

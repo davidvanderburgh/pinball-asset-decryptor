@@ -23338,6 +23338,10 @@ static void dto_ball_end(void)
  * service clears the mark before it reads the row, so nothing set here is lost. A mode leaves the power as it is: the
  * pulse's LENGTH is what changes, as the operator's setting does.
  * Here the two tables are one list of rows: 1 to 15 the slings', 17 to 31 the pops' (KICK_POPS + the row). The names:
+ * The older framework (PAD-2744) has no such pair, and its records are read and written here as its own setting does it:
+ * under `site kick_lock` / `kick_unlock`, which the coil service holds for a pass. `data pop_table` and `sling_table` point
+ * at the records. The service sends a rule while its coil's flag byte has bit 2 clear, then sets it: clearing it after a
+ * new pulse has the rule sent again (`data kick_service`: the coils' rows at +0x8c, each board's flags from +0xc).
  * `text slingshots 0x2=Left slingshot, ...` (bit i = row i of the list: 0x80000 is a sling the game keeps in its pops'
  * table, Star Wars) and `text pop_bumpers 0x2=Left pop bumper, ...` (bit i = row i of the pops' own table); two bits =
  * two switches on one coil. */
@@ -23375,11 +23379,47 @@ static unsigned kick_ms_for(unsigned stock, int percent, unsigned hi)
     return ms > hi ? hi : ms;
 }
 
+/* PAD-2744: is this the older framework, whose records are written here? */
+static int kick_old(int slings)
+{
+    return data(slings ? "sling_table" : "pop_table") && data("kick_service") && fn("kick_lock") && fn("kick_unlock");
+}
+
+#define KICK_AT(at) (*(volatile unsigned *)(unsigned long)(at))
+#define KICK_COILS 40u
+
+/* row i's record there, 0 = the table is not up yet: ms at +0x12, its coil at `*coil` */
+static pm_addr kick_record(unsigned i, unsigned *coil)
+{
+    int sling = i < KICK_POPS;
+    pm_addr table = KICK_AT(data(sling ? "sling_table" : "pop_table"));
+    *coil = sling ? 0x1fu : 0x1bu;
+    return table ? table + (sling ? 0x24u : 0x20u) * (i % KICK_POPS) : 0;
+}
+
+static void kick_write_old(unsigned i, unsigned ms)
+{
+    unsigned at, coil, held;
+    pm_addr rec = kick_record(i, &at), service = data("kick_service"), rows, flags;
+    if (!rec) return;
+    held = ((unsigned (*)(void))(unsigned long)fn("kick_lock"))();
+    *(volatile unsigned short *)(unsigned long)(rec + 0x12) = (unsigned short)ms;
+    coil = *(volatile unsigned char *)(unsigned long)(rec + at);
+    rows = KICK_AT(service + 0x8c);
+    if (rows && coil >= 1 && coil <= KICK_COILS) {
+        volatile unsigned char *row = (volatile unsigned char *)(unsigned long)(rows + 54u * (coil - 1));
+        flags = KICK_AT(service + 0xc + 4u * (row[0] & 15u));
+        if (flags) *(volatile unsigned char *)(unsigned long)(flags + row[1] + 1u) &= (unsigned char)~4u;
+    }
+    ((void (*)(unsigned))(unsigned long)fn("kick_unlock"))(held);
+}
+
 /* how many rows one of the two tables has; 0 = the port has not got its pair */
 static unsigned kick_rows(int slings)
 {
     long n = pm_port_value(slings ? "sling_rows" : "pop_rows", 0);
-    if (!fn(slings ? "sling_get" : "pop_get") || !fn(slings ? "sling_set" : "pop_set") || n < 1) return 0;
+    if (n < 1 || (!kick_old(slings) && (!fn(slings ? "sling_get" : "pop_get") || !fn(slings ? "sling_set" : "pop_set"))))
+        return 0;
     return n >= (long)KICK_POPS ? KICK_POPS - 1 : (unsigned)n;
 }
 
@@ -23411,6 +23451,12 @@ static int kick_read(unsigned i, unsigned *power, unsigned *ms)
 {
     unsigned char p = 0;
     unsigned short v = 0;
+    if (kick_old(i < KICK_POPS)) {
+        unsigned coil;
+        pm_addr rec = kick_record(i, &coil);
+        *power = 0, *ms = rec ? *(volatile unsigned short *)(unsigned long)(rec + 0x12) : 0;
+        return *ms != 0;
+    }
     ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn(i < KICK_POPS ? "sling_get" : "pop_get"))(
         i % KICK_POPS, &p, &v);
     *power = p, *ms = v;
@@ -23419,6 +23465,7 @@ static int kick_read(unsigned i, unsigned *power, unsigned *ms)
 
 static void kick_write(unsigned i, unsigned power, unsigned ms)
 {
+    if (kick_old(i < KICK_POPS)) { kick_write_old(i, ms); return; }
     ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn(i < KICK_POPS ? "sling_set" : "pop_set"))(
         i % KICK_POPS, power, ms);
 }

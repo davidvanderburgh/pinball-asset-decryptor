@@ -543,3 +543,14 @@ text show_hangs          293
 text show_lit            113 114 115 117 118 119 132 133 134 135 137 138 150 152 153 155 167 168 169 170 172 185 187 198 200 202 216 221 222 235 236 237 238 240 255 256 257 258 270 271 273 295 296 449 450
 # PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
 event mystery_award   site audit_add arg 201
+
+# ---- PAD-2744: the pop bumpers and slingshots (portpops.py): the older framework, whose records are written under its lock ----
+site kick_lock            0x00387d14 0xe92d4010 0xe30144ac
+site kick_unlock          0x00387d84 0xe92d4038 0xe30144ac
+data kick_service         0x0076acd4
+data pop_table            0x007fc210
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+data sling_table          0x007fc214
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

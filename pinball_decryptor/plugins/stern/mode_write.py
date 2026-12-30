@@ -509,7 +509,7 @@ def with_wifi_qr(port, elf, scratch):
 
 
 def with_pops(port, elf, scratch):
-    """PAD-2682, PAD-2741: a port without the game's two calls for its pop bumpers or its slingshots (a port of an older
+    """PAD-2682, PAD-2741: a port without the game's own controls for its pop bumpers or its slingshots (a port of an older
     build, or one made before these were read) gets them from THIS card's program (portpops.py), in a copy beside the
     build (the port itself is left as it is). The port as it was when it has them already, the game has none, or the
     program cannot be read."""
@@ -519,10 +519,10 @@ def with_pops(port, elf, scratch):
             text = f.read()
     except OSError:
         return port
-    kinds = [(names, rows, reader) for setter, names, rows, reader in (
-        (portpops.SET, portpops.NAMES, portpops.ROWS, portpops.lines),
-        (portpops.SLING_SET, portpops.SLING_NAMES, portpops.SLING_ROWS, portpops.sling_lines))
-        if not re.search(r"^site %s\s|^value %s 0\s*$" % (setter, rows), text, re.M)]
+    kinds = [(names, rows, reader) for setter, table, names, rows, reader in (
+        (portpops.SET, portpops.TABLE, portpops.NAMES, portpops.ROWS, portpops.lines),
+        (portpops.SLING_SET, portpops.SLING_TABLE, portpops.SLING_NAMES, portpops.SLING_ROWS, portpops.sling_lines))
+        if not re.search(r"^site %s\s|^data %s\s|^value %s 0\s*$" % (setter, table, rows), text, re.M)]
     if not kinds:
         return port
     new = []
@@ -533,7 +533,7 @@ def with_pops(port, elf, scratch):
             lines = reader(program)[0]
             if lines:
                 text = re.sub(r"^(?:value %s|text %s)\b.*\n?" % (rows, names), "", text, flags=re.M)
-                new += lines
+                new += [line for line in lines if line not in new and line not in text]     # both may name the lock
     except Exception:                                   # noqa: BLE001 - a program it cannot read: the port as it was
         return port
     if not new:

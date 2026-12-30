@@ -58,6 +58,7 @@ static unsigned long pm_ms(void) { return now; }
 static int pm_in_game(void) { return in_game; }
 static int ball_tilted(void) { return tilted; }
 static int runs_now(const struct pm_mode *m) { return m && m->runs; }
+static pm_addr data(const char *n) { (void)n; return 0; }           /* no older table: PAD-2744 has its own test */
 static unsigned ms_of[8] = { 0, 32, 32, 32, 32 }, power_of[8] = { 0, 255, 235, 255, 255 }, writes;
 static void g_get(unsigned i, unsigned char *p, unsigned short *m) { *p = power_of[i]; *m = ms_of[i]; }
 static void g_set(unsigned i, unsigned p, unsigned m) { power_of[i] = p; ms_of[i] = m; writes++; }
@@ -125,13 +126,19 @@ def test_the_section_on_the_host(tmp_path):
         assert t in lines, t
 
 
+def has_the_way(kind, text):
+    """Does a port say how its pops (*kind* "pop") or slings change: by the pair, or in an older build's table (PAD-2744),
+    never both and never half of one?"""
+    pair = [bool(re.search(r"^site %s_%s\s+0x" % (kind, w), text, re.M)) for w in ("get", "set")]
+    old = [len(re.findall(r"^%s\s+0x" % w, text, re.M)) for w in
+           ("site kick_lock", "site kick_unlock", "data kick_service", "data %s_table" % kind)]
+    return (pair, old[3]) == ([True, True], 0) or (pair, old) == ([False, False], [1, 1, 1, 1])
+
+
 @pytest.mark.parametrize("path", PORTS + PORTS64, ids=lambda p: p.stem)
 def test_every_port_says_what_pops_it_has(path):
     text = path.read_text(encoding="utf-8")
     rows = re.findall(r"^value pop_rows\s+(\d+)\s*$", text, re.M)
-    if not rows:
-        assert path not in PORTS64                                   # every Spike 3 title has pops
-        pytest.skip("not a port with pop lines")
     names = portpops.parse_names("".join(re.findall(r"^text pop_bumpers\s+(.*)$", text, re.M)))
     assert len(rows) == 1
     if path.stem.startswith(NO_POPS):
@@ -145,8 +152,7 @@ def test_every_port_says_what_pops_it_has(path):
         seen |= mask
         assert name[0].isupper() and "," not in name and "=" not in name
     assert len({n for _m, n in names}) == len(names)
-    assert ("site pop_get" in text) == ("site pop_set" in text)
-    assert "site pop_get" in text                                    # PAD-2741: no names without the calls
+    assert has_the_way("pop", text)                                  # PAD-2741: no names without the calls
 
 
 def test_the_lines_come_from_the_programs():
@@ -160,9 +166,7 @@ def test_the_lines_come_from_the_programs():
         if not port or not port.exists():
             continue
         lines, why = portpops.lines(p.read_bytes())
-        if not lines:                                                    # an older build without the pair: no lines at all
-            assert "pop_rows" not in port.read_text(encoding="utf-8"), (p.name, why)
-            continue
+        assert lines, (p.name, why)
         text = [" ".join(ln.split()) for ln in port.read_text(encoding="utf-8").splitlines()]
         for ln in lines:
             assert " ".join(ln.split()) in text, (p.name, ln)

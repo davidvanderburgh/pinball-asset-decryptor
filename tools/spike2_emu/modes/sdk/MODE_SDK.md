@@ -1748,6 +1748,10 @@ pop bumper power* / *Pop bumpers back to normal*). The coil's power is already a
 the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
 bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
 Every Spike 3 title has the same pair in 64-bit code (PAD-2687), with the same usual 32 ms and the same range.
+The older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have no such pair (PAD-2744). There the runtime changes
+the pulse in the game's own record (`data pop_table`, `data sling_table`) under the game's own lock (`site kick_lock` /
+`kick_unlock`), then clears the "rule sent" mark of that coil (`data kick_service`), so the game sends the rule again. The
+blocks, the calls and the limits are the same.
 
 **Slingshots (PAD-2741).** The same for the slingshots: `pm_sling_power("all", 150)` or `pm_sling_power("Left
 slingshot", 50)`, and `pm_sling_normal(...)` (the blocks: *Set slingshot power* / *Slingshots back to normal*). The
@@ -1756,8 +1760,7 @@ Their usual pulse differs by game and the operator's slingshot setting changes i
 the percent is always of what the machine has now; a mode stays within 8 to 64 ms. AC/DC Remastered ships at 64, so there
 more than 100 changes nothing (the mode log says "stays at 64 ms"). Star Wars Pro and LE keep their third
 slingshot in the pop bumpers' table: `text slingshots` names it 16 bits up (`0x80000`, row 3 of that table), and it
-counts as a slingshot, not as a pop bumper. A dozen older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have
-neither pair: both blocks are greyed there, with the reason.
+counts as a slingshot, not as a pop bumper. The older Spike 2 builds work here too, the way told above for the pops.
 
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.

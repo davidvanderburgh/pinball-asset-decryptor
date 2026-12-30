@@ -32,6 +32,18 @@ at 8, the coil at 9), or 14 on Metallica and most of Spike 3 (the switch's id, t
   text  slingshots             ``0x2=Left slingshot, 0x4=Right slingshot``: bit i = row i. Bit 16 + i = row i of the POPS'
                                table: Star Wars Pro and LE keep their third sling there.
 
+The older framework (PAD-2744: Turtles Pro 1.58, Batman 1.13, Rush 1.18 ...; :func:`find_old`) has the same two tables
+and no such pair: the operator's setting writes a record's ms itself, under the game's lock, and the coil service reads it
+when it next sends the rule, which is while the coil's own flag "rule sent" is clear. A port of one names the parts:
+
+  site  kick_lock, kick_unlock   ``prev = lock()`` and ``unlock(prev)``: the service holds the same lock for a pass
+  data  kick_service             the service's base: +0x8c the coils' rows (54 bytes: board, index), +0xc the boards' flags
+  data  pop_table, sling_table   where the pointer to a table's records is. The pops': 0x20 bytes each, ms at 0x12, coil at
+                                 0x1b. The slings': 0x24 bytes, ms at 0x12, coil at 0x1f
+
+and ``pop_rows``, ``pop_bumpers``, ``sling_rows`` and ``slingshots`` as above. Venom LE 1.06 is between the two: it has the
+pair, in a shape of its own (the power at 0xa).
+
 Read-only (bytes in, lines out).
 """
 import re
@@ -74,6 +86,43 @@ _NEW = {0x15D0300B: 0x15D0300C, 0x11D030BC: 0x11D030BE, 0xE5D0300B: 0xE5D0300C, 
         0xE1C050BC: 0xE1C050BE, 0xE1D030BC: 0xE1D030BE}
 _NEW64 = {0x39402C60: 0x39403060, 0x79401860: 0x79401C60, 0x39402C03: 0x39403003, 0x39002C01: 0x39003001,
           0x79001802: 0x79001C02, 0x79401803: 0x79401C03}
+#: Venom LE 1.06's pair: the power a byte sooner, and a set that only marks the record
+_GET_A = tuple(0x15D0300A if w == 0x15D0300B else w for w in _GET)
+_SET_A = (0xE92D4038, 0xE1A04001, 0xE1A05002, 0xEB000000, 0xE3500000, 0x08BD8038, 0xE5D0300A, 0xE1530004, 0x0A000000,
+          0xE3A03001, 0xE5C0400A, 0xE1C050BC, 0xE5C03001, 0xE8BD8038, 0xE1D030BC, 0xE1530005, 0x1A000000, 0xE8BD8038)
+KICK_LOCK, KICK_UNLOCK, KICK_SERVICE = "kick_lock", "kick_unlock", "kick_service"
+TABLE, SLING_TABLE = "pop_table", "sling_table"
+#: the older framework's code (:func:`find_old`), as Turtles Pro 1.58 has it: the branches and the addresses are masked
+#: the lock and the unlock
+_LOCK = (0xE92D4010, 0xE3004000, 0xE3404000, 0xE5D40000, 0xE3500000, 0x08BD8010, 0xE3000000, 0xE3400000, 0xEB000000,
+         0xE3A03000, 0xE3A00001, 0xE5C43000, 0xE8BD8010)
+_UNLOCK = (0xE92D4038, 0xE3004000, 0xE3404000, 0xE2905000, 0xE5D43000, 0x13A05001, 0xE3530000, 0x0A000000, 0xE3550000,
+           0x0A000000, 0xE5C45000, 0xE8BD8038)
+#: the coil service's pass over the pops, from the table's pointer to the read of a row's ms (its base is in [sp, #0x1c]):
+#: the slings' is the same code but for a row's size, its coil, its "on" and the way round of one compare
+_SERVE = (0xE3003000, 0xE3403000, 0xE58D3030, 0xE5933000, 0xE3530000, 0x0A000000, 0xE59D301C, 0xE593308C, 0xE3530000,
+          0x0A000000, 0xE3003000, 0xE3403000, 0xE5D33000, 0xE3530000, 0x0A000000, 0xE3002000, 0xE3A03000, 0xE3402000,
+          0xE5CD3064, 0xE5922000, 0xE1CD36B6, 0xE3520001, 0xE1CD36B8, 0x9A000000, 0xE3A03002, 0xE58D3020, 0xE3A03020,
+          0xE1A06002, 0xE1A05003, 0xE59D3030, 0xE3A00036, 0xE3E04035, 0xE59D101C, 0xE5932000, 0xE3A03000, 0xE591808C,
+          0xE082A005, 0xE792C005, 0xE5DA201B, 0xE1DAE0B4, 0xE1024280, 0xE0887002, 0xE7D80002, 0xE5D79001, 0xE200200F,
+          0xE58D2028, 0xE0812102, 0xE5921090, 0xE592400C, 0xE1A02001, 0xEA000000, 0xE2833001, 0xE2822008, 0xE3530040,
+          0x0A000000, 0xE7910183, 0xE15C0000, 0x1A000000, 0xE1D200B4, 0xE150000E, 0x1A000000, 0xE5CD9060, 0xE5DAC01C,
+          0xE35C0000, 0x0A000000, 0xE0842009, 0xE58D2038, 0xE5D22001, 0xE2022004, 0xE21220FF, 0x1A000000, 0xE1D700B2,
+          0xE3833040, 0xE59DC020, 0xE5CD0061, 0xE15C0006, 0xE1DA01B2)
+_SERVE_SLINGS = {0xE3A03020: 0xE3A03024, 0xE5DA201B: 0xE5DA201F, 0xE5DAC01C: 0xE5DAC020, 0xE15C0006: 0xE156000C}
+#: the service taking its base
+_BASE = (0xE3003000, 0xE3403000, 0xE58D301C, 0xE593308C, 0xE3530000)
+#: the loops that make the records from the rows (10 bytes: ms at 0; the pops' switch and coil at 6 and 7, the slings' at 8 and 9)
+_BUILD = (0xE3540001, 0x9A000000, 0xE3A0A001, 0xE3009000, 0xE1A0400A, 0xE1A0B00A, 0xE3409000, 0xEA000000, 0xE59737E8,
+          0xE5D6E006, 0xE083328A, 0xE59D000C, 0xE5C3E01A, 0xE200C00F, 0xE597E7E8, 0xE1A00220, 0xE1A0CC1B, 0xE78E028A,
+          0xE583C004, 0xE5D60007, 0xE5832008, 0xE583100C, 0xE5C3001B, 0xE5D62008, 0xE5C32019, 0xE5C32018, 0xE19920B5,
+          0xE1C321B2)
+_BUILD_SLINGS = (0xE3540001, 0x83A0A001, 0x8300B000, 0x81A0400A, 0x8340B000, 0x8A000000, 0xEA000000, 0xE59737EC, 0xE5D6E008,
+                 0xE083310A, 0xE59D000C, 0xE5C3E01E, 0xE200C00F, 0xE3A0E001, 0xE1A00220, 0xE1A0CC1E, 0xE597E7EC, 0xE78E010A,
+                 0xE583C004, 0xE5D90001, 0xE5832008, 0xE583100C, 0xE5C3001F, 0xE19B20B5, 0xE1C321B2)
+#: the lookup of a switch by its own number (:func:`_number_names`)
+_NUMBER = (0xE92D4008, 0xE3003000, 0xE3403000, 0xE5933000, 0xE1500003, 0x2A000000, 0xE2402001, 0xE352007F, 0x8A000000,
+           0xE3003000, 0xE5812000, 0xE3403000, 0xE0830280, 0xE8BD8008)
 _ERROR64, _SLING_ERROR64 = 0x528009C0, 0x52800A00
 #: in ``text slingshots``, bit 16 + i = row i of the pops' table
 POP_BIT = 16
@@ -154,7 +203,22 @@ def _switch_names(e, numbers, size):
                 got.setdefault(n, s["name"])
         if len(got) > len(best):
             best = got
-    return best
+    return best if best.keys() >= set(numbers) else _number_names(e, numbers) or best
+
+
+def _number_names(e, numbers):
+    """:func:`_switch_names` of an older build, by the framework's own table of the numbers: 32 bytes each, its name's cell
+    (a pointer per language, English first) at +8. It says LEFT BUMPER where a newer build's switch says LEFT POP BUMPER."""
+    from .portswitch import _text
+    at = _find(_masked_old(e.arr), _NUMBER)
+    if len(at) != 1:
+        return {}
+    tab, out = _movs(e, at[0], 9, 11), {}
+    for n in numbers:
+        name = _text(e, e.word(e.word(tab + 32 * n + 8) or 0) or 0)
+        if name:
+            out[n] = re.sub(r"(?<!POP )\bBUMPER$", "POP BUMPER", name.upper())
+    return out
 
 
 def _entry_name(names, what="POP BUMPER"):
@@ -196,12 +260,14 @@ def _with_names(out, rows, names):
 def find(e):
     """(dict(get, set, rows, pops=[(mask, name)]), "") for a parsed :class:`.portgen.Elf`, or (None, why)."""
     m = _masked(e.arr)
-    gets = [(i, *_table(e.arr, i)) for i in _find(m, _GET)]
-    gets = [(i, at) for i, at, which in gets if which == 1]
+    gets = [(i, at, put) for get, put in ((_GET, _SET), (_GET_A, _SET_A)) for i in _find(m, get)
+            for at, which in (_table(e.arr, i),) if which == 1]
+    if not gets:
+        return find_old(e, False)
     if len(gets) != 1:
         return None, "the pops' settings are not one function (%d)" % len(gets)
-    i, count_at = gets[0]
-    sets = [j for j in _find(m, _SET) if _bl(e.arr, j + 3) == _bl(e.arr, i + 3)]
+    i, count_at, put = gets[0]
+    sets = [j for j in _find(m, put) if _bl(e.arr, j + 3) == _bl(e.arr, i + 3)]
     if len(sets) != 1:
         return None, "the pops' set function is not one (%d)" % len(sets)
     count = e.word(count_at)
@@ -211,6 +277,8 @@ def find(e):
     if count == 1:
         return out, ""
     at, size = _config(e, i, count_at)
+    if put is _SET_A:                                    # 18-byte records, as Metallica's, but the rows are 10
+        size = 10
     if not at:
         return None, "the pops' build data was not found"
     rows = []
@@ -220,6 +288,69 @@ def find(e):
         rows.append((r, raw[6], raw[7]) if size == 10 else (r,) + struct.unpack_from("<HH", raw, 0))
     names = _switch_names(e, {n for _r, n, _c in rows}, size)
     return _with_names(out, rows, names)
+
+
+def _masked_old(a):
+    """:func:`_masked`, and the numbers of every movw / movt."""
+    a = _masked(a)
+    top = a & np.uint32(0x0FF00000)
+    return np.where((top == 0x03000000) | (top == 0x03400000), a & np.uint32(0xFFF0F000), a)
+
+
+def _movs(e, i, k, j):
+    """The address that the movw at word *i* + *k* and the movt at *i* + *j* load."""
+    w, t = int(e.arr[i + k]), int(e.arr[i + j])
+    return ((t >> 4) & 0xF000 | t & 0xFFF) << 16 | (w >> 4) & 0xF000 | w & 0xFFF
+
+
+def find_old(e, slings):
+    """:func:`find` (*slings*: :func:`find_slings`) for a build of the older framework, which has no pair for them:
+    ``lock``, ``unlock``, ``service`` and ``table`` in place of ``get`` and ``set``."""
+    m = _masked_old(e.arr)
+    what = "slings" if slings else "pops"
+    serve = [i for i in _find(m, tuple(_SERVE_SLINGS.get(w, w) if slings else w for w in _SERVE))]
+    locks, unlocks = _find(m, _LOCK), _find(m, _UNLOCK)
+    if (len(serve), len(locks), len(unlocks)) != (1, 1, 1):
+        return None, "the %s' settings are neither a pair of functions nor the older framework's (%d, %d, %d)" % (
+            what, len(serve), len(locks), len(unlocks))
+    i, lock, unlock = serve[0], locks[0], unlocks[0]
+    if not _movs(e, i, 10, 11) == _movs(e, lock, 1, 2) == _movs(e, unlock, 1, 2):
+        return None, "the coil service does not go by the lock found"
+    bases = {_movs(e, j, 0, 1) for j in _find(m, _BASE) if 0 < i - j < 0x800}
+    if len(bases) != 1:
+        return None, "the coil service's base was not found (%d)" % len(bases)
+    count = e.word(_movs(e, i, 15, 17))
+    if not count or count - 1 > MAX_ROWS:
+        return None, "the %s' table has no size" % what
+    out = dict(lock=e.va(lock), unlock=e.va(unlock), service=bases.pop(), table=_movs(e, i, 0, 1), rows=count - 1,
+               pops=[], slings=[])
+    if count == 1:
+        return out, ""
+    loops = _find(m, _BUILD_SLINGS if slings else _BUILD)
+    if len(loops) != 1:
+        return None, "the %s' build data was not found (%d)" % (what, len(loops))
+    at, col = _movs(e, loops[0], 2, 4) if slings else _movs(e, loops[0], 3, 6), 8 if slings else 6
+    raws = [_raw(e, at + 10 * r, 10) for r in range(1, count)]
+    if None in raws:
+        return None, "the %s' build data was not found" % what
+    rows = [(r, raw[col], raw[col + 1]) for r, raw in enumerate(raws, 1)]
+    names = _switch_names(e, {n for _r, n, _c in rows}, 10)
+    if not slings:
+        return _with_names(out, rows, names)
+    why = _not_slings(rows, names)
+    if why:
+        return None, why
+    out["slings"] = [(mask, _sling_entry(n)) for mask, n in _by_coil(rows, names, True)]
+    return out, ""
+
+
+def _not_slings(rows, names):
+    """Why the *rows* of a table are not believed to be the slings', or ""."""
+    if any(n not in names for _r, n, _c in rows):
+        return "a sling's switch has no name"
+    if any("SLING" not in names[n].upper() for _r, n, _c in rows):
+        return "a row of the slings' table is not a sling"
+    return ""
 
 
 def _mask_a64(w):
@@ -340,19 +471,23 @@ def find_slings(e):
     from .screen_time import _Elf64
     wide = isinstance(e, _Elf64)
     pairs = []
-    for words in ({}, _NEW64 if wide else _NEW):
+    shapes = ((_GET64, _SET64, {}), (_GET64, _SET64, _NEW64)) if wide else (
+        (_GET, _SET, {}), (_GET, _SET, _NEW), (_GET_A, _SET_A, {}))
+    for get, put, words in shapes:
         if wide:
-            get, put = (tuple(words.get(w, _SLING_ERROR64 if w == _ERROR64 else w) for w in p) for p in (_GET64, _SET64))
+            get, put = (tuple(words.get(w, _SLING_ERROR64 if w == _ERROR64 else w) for w in p) for p in (get, put))
             pairs += [(e.tva + 4 * i, e.tva + 4 * j, i, _slot_a64(e, i + 2)) for i in _find_a64(e.arr, get)
                       for j in _find_a64(e.arr, put) if _slot_a64(e, i + 2) == _slot_a64(e, j + 4)]
         else:
             m = _masked(e.arr)
-            get, put = (tuple(words.get(w, w) for w in p) for p in (_GET, _SET))
+            get, put = (tuple(words.get(w, w) for w in p) for p in (get, put))
             sets = _find(m, put)
             for i in _find(m, get):
                 at, which = _table(e.arr, i)
                 if which == 2:
                     pairs += [(e.va(i), e.va(j), i, at) for j in sets if _bl(e.arr, j + 3) == _bl(e.arr, i + 3)]
+    if not pairs and not wide:
+        return find_old(e, True)
     if len(pairs) != 1:
         return None, "the slings' settings are not one pair of functions (%d)" % len(pairs)
     get, put, i, count_at = pairs[0]
@@ -376,10 +511,9 @@ def find_slings(e):
             names = _numbers_a64(e)
         else:
             names = _switch_names(e, {n for _r, n, _c in rows}, 10)
-        if any(n not in names for _r, n, _c in rows):
-            return None, "a sling's switch has no name"
-        if any("SLING" not in names[n].upper() for _r, n, _c in rows):
-            return None, "a row of the slings' table is not a sling"
+        why = _not_slings(rows, names)
+        if why:
+            return None, why
         out["slings"] = [(mask, _sling_entry(n)) for mask, n in _by_coil(rows, names, True)]
     pops, _why = (find_a64 if wide else find)(e)
     out["slings"] += (pops or {}).get("slings", [])      # Star Wars: the third sling is in the pops' table
@@ -410,7 +544,7 @@ def parsed(data):
         raise ValueError(exc)
 
 
-def _lines(data, finder, what, get, put, rows, names):
+def _lines(data, finder, what, get, put, table, rows, names):
     try:
         data = parsed(data)
         got, why = finder(data)
@@ -421,8 +555,11 @@ def _lines(data, finder, what, get, put, rows, names):
     if not got[what]:
         return ["value %s 0" % rows], ""
     word = getattr(data, "word", None) or data.u32
-    out = ["site %-20s 0x%08x 0x%08x 0x%08x" % (n, va, word(va), word(va + 4))
-           for n, va in ((get, got["get"]), (put, got["set"]))]
+    old = "table" in got
+    sites = ((KICK_LOCK, got["lock"]), (KICK_UNLOCK, got["unlock"])) if old else ((get, got["get"]), (put, got["set"]))
+    out = ["site %-20s 0x%08x 0x%08x 0x%08x" % (n, va, word(va), word(va + 4)) for n, va in sites]
+    if old:
+        out += ["data %-20s 0x%08x" % p for p in ((KICK_SERVICE, got["service"]), (table, got["table"]))]
     return out + ["value %s %d" % (rows, got["rows"]),
                   "text %s %s" % (names, ", ".join("0x%x=%s" % p for p in got[what]))], ""
 
@@ -432,12 +569,12 @@ def lines(data):
     :class:`.screen_time._Elf64`."""
     from .screen_time import _Elf64
     return _lines(data, lambda e: (find_a64 if isinstance(e, _Elf64) else find)(e),            # each era has its own reader
-                  "pops", GET, SET, ROWS, NAMES)
+                  "pops", GET, SET, TABLE, ROWS, NAMES)
 
 
 def sling_lines(data):
     """:func:`lines` for the slings (PAD-2741)."""
-    return _lines(data, find_slings, "slings", SLING_GET, SLING_SET, SLING_ROWS, SLING_NAMES)
+    return _lines(data, find_slings, "slings", SLING_GET, SLING_SET, SLING_TABLE, SLING_ROWS, SLING_NAMES)
 
 
 def parse_names(text):

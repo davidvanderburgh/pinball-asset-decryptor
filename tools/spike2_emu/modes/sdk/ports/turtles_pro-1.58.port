@@ -318,3 +318,14 @@ text disc_procs            333
 text disc_still            3 4
 value disc_on_adj          143
 text disc_magnet           pizza_magnet
+
+# ---- PAD-2744: the pop bumpers and slingshots (portpops.py): the older framework, whose records are written under its lock ----
+site kick_lock            0x001e6968 0xe92d4010 0xe306413c
+site kick_unlock          0x001e69d8 0xe92d4038 0xe306413c
+data kick_service         0x006c3f64
+data pop_table            0x00636014
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+data sling_table          0x00636018
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

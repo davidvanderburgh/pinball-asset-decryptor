@@ -25,21 +25,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import proof_pad1668_rig as P  # noqa: E402
 
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2741").replace(
+TICKET = os.environ.get("PAD_PROOF_TICKET", "PAD-2741")            # who holds the rig
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     "    modelog) cat",
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    rules)   for f in "$PAD_HOME/padslots/%(slot)s/gzwatch.log" "$PAD_HOME/padslots/%(slot)s/root/dump/gzwatch.log"; do '
     '[ -f "$f" ] && { grep -aE "^\\[nbts\\] .*cmd=41 " "$f"; break; }; done ;;\n'
     '    slings)  grep -hiE "sling" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" ;;\n'
     '    logs)    find "$PAD_HOME/padslots/%(slot)s" -maxdepth 2 -name "*.log" | head -20 ;;\n'
-    "    modelog) bash riglock.sh use %(slot)s PAD-2741 slingshot proof >/dev/null 2>&1; cat")
+    "    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' slingshot proof >/dev/null 2>&1; cat")
 REPO, say, webui_shot, rig_scratch = P.REPO, P.say, P.webui_shot, P.rig_scratch
 
 
-def program(first, has_pops, drain=False):
+def program(first, pop, drain=False):                              # pop: the name of the first pop bumper, "" = none
     n = lambda v: {"k": "num", "v": v}                                                     # noqa: E731
     var = lambda name: {"k": "var", "name": name}                                          # noqa: E731
     slings = lambda which, v, op="sling_power": {"op": op, "which": which, "to": "set", "percent": n(v)}   # noqa: E731
+    pops = lambda which, v: [slings(which, v, "pop_power")] if pop else []                 # noqa: E731
     log = lambda t: {"op": "log", "text": t}                                               # noqa: E731
     wait = {"op": "timer_start", "timer": "t", "ms": n(3000)}
     step = lambda k, do: {"op": "if", "cond": {"k": "cmp", "op": "=", "a": var("step"), "b": n(k)},   # noqa: E731
@@ -48,7 +50,7 @@ def program(first, has_pops, drain=False):
         return {"name": "SLINGS", "seconds": 0, "ends_on_drain": True, "game_modes": "stack", "scripts": [
             {"hat": {"kind": "switch", "when": "idle"}, "do": [{"op": "start_mode"}]},
             {"hat": {"kind": "any_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
-            {"hat": {"kind": "mode_start"}, "do": [log("STEP all 50"), slings("all", 50)]}]}
+            {"hat": {"kind": "mode_start"}, "do": [log("STEP all 50"), slings("all", 50), *pops("all", 50)]}]}
     return {
         "name": "SLINGS", "seconds": 0, "ends_on_drain": True, "game_modes": "block",
         "vars": [{"name": "step", "reset": "mode"}, {"name": "ran", "reset": "game"}], "timers": [{"name": "t"}],
@@ -57,14 +59,14 @@ def program(first, has_pops, drain=False):
             {"hat": {"kind": "any_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": "=", "a": var("ran"), "b": n(0)},
-                 "then": [log("STEP all 150"), slings("all", 150), wait],
-                 "else": [log("STEP all 50"), slings("all", 50)]},
+                 "then": [log("STEP all 150"), slings("all", 150), *pops("all", 150), wait],
+                 "else": [log("STEP all 50"), slings("all", 50), *pops("all", 50)]},
                 {"op": "change", "var": "ran", "how": "add", "by": n(1)}]},
             {"hat": {"kind": "timer_done", "timer": "t"}, "do": [
                 {"op": "change", "var": "step", "how": "add", "by": n(1)},
-                step(1, [log("STEP one 25"), slings(first, 25), wait]),
+                step(1, [log("STEP one 25"), slings(first, 25), *pops(pop, 25), wait]),
                 step(2, [log("STEP normal"), {"op": "sling_power", "which": "all", "to": "normal"},
-                         *([slings("all", 75, "pop_power")] if has_pops else []), wait]),
+                         *pops("all", 75), wait]),
                 step(3, [log("STEP all 150 again"), slings("all", 150), wait]),
                 step(4, [log("STEP mode ends"), {"op": "end_mode"}])]}]}
 
@@ -117,12 +119,18 @@ def main():
     drain_only = "--drain" in sys.argv
     held = subprocess.run([r"C:\Program Files\Git\bin\bash.exe", "tools/spike2_emu/riglock.sh", "list"], cwd=REPO,
                           capture_output=True, text=True).stdout
-    if not re.search(r"^%s\s+PAD-2741\b" % slot, held, re.M):
-        print("refused: slot %s is not held by PAD-2741:\n%s" % (slot, held))
+    if not re.search(r"^%s\s+%s\b" % (slot, TICKET), held, re.M):
+        print("refused: slot %s is not held by %s:\n%s" % (slot, TICKET, held))
         return 2
     os.makedirs(out, exist_ok=True)
     from pinball_decryptor.plugins.stern import block_modes as BM, mode_project as MP
-    prof = MP.profiles()[re.sub(r"[-.]", "_", key)]
+    want = re.sub(r"[-.]", "_", key)
+    if want not in MP.profiles():                          # no shipped port: the one the app works out for itself
+        from pinball_decryptor.plugins.stern import port_derive, title_reader
+        game, version, elf = title_reader.game_program(card)
+        got = port_derive.ensure_port(elf, game, version)
+        say("derived", got.path or got.missing)
+    prof = MP.profiles()[want]
     result = {"title": prof.label, "slings": list(prof.slingshots), "pops": list(prof.pop_bumpers)}
     rig = P.Rig(slot, out)
     scratch = rig_scratch.make("pad2741rig-")
@@ -132,7 +140,7 @@ def main():
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": key.rsplit("-", 1)[1]}, f)
     with open(os.path.join(bdir, "blocks.json"), "w", encoding="utf-8") as f:
-        json.dump(program(prof.slingshots[0], bool(prof.pop_bumpers), drain_only), f, indent=1)
+        json.dump(program(prof.slingshots[0], (prof.pop_bumpers or ("",))[0], drain_only), f, indent=1)
     BM.save(project, "slings", BM.load(project, "slings"))
     result["problems"] = BM.problems(BM.load(project, "slings"), **BM.card_checks(prof))
     say("problems", result["problems"])
@@ -150,7 +158,7 @@ def main():
     with open(os.path.join(cfgdir, "audio_ctl.json"), "w", encoding="utf-8") as f:
         json.dump({"gain": 0.0, "muted": True}, f)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_UI_NO_PREREQS": "1",
-           "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2741", "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
+           "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": TICKET, "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
            "PAD_PWLIB": r"C:\tmp\pwlib", "PAD_NB_TRACE": "1", "PAD_NB_HWID": "3e8",
            "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u").lstrip(":")}
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)

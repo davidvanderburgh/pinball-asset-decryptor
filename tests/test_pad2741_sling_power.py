@@ -13,9 +13,6 @@ from tests import test_pad2682_pop_power as POPS
 from tests.test_spike2_mode_roster import _host_run
 
 PORTS, PORTS64 = POPS.PORTS, POPS.PORTS64
-#: the builds whose program has neither pair, the pops' nor the slings'
-NEITHER = {"aerosmith_le-1.15", "avengers_infinity_le-1.09", "batman-1.13", "guardians_le-1.14", "iron_maiden_le-1.16",
-           "mando_le-1.44", "rush_le-1.18", "stranger_things_le-1.12", "sword_of_rage_le-1.18", "turtles_pro-1.58"}
 #: its program was not at hand: the calls come off the card at Write
 NAMES_ONLY = {"pokemon_le-0.87"}
 
@@ -94,9 +91,6 @@ def test_the_api():
 def test_every_port_says_what_slings_it_has(path):
     text = path.read_text(encoding="utf-8")
     rows = re.findall(r"^value sling_rows\s+(\d+)\s*$", text, re.M)
-    if path in PORTS and path.stem in NEITHER:
-        assert not rows and "slingshots 0x" not in text and "pop_rows" not in text      # nor a pop block that does nothing
-        return
     assert len(rows) == 1
     names = portpops.parse_names("".join(re.findall(r"^text slingshots\s+(.*)$", text, re.M)))
     assert names and all("lingshot" in n and n[0].isupper() for _m, n in names)
@@ -109,8 +103,7 @@ def test_every_port_says_what_slings_it_has(path):
         assert not mask >> 16 & pops, name                           # a pop or a sling, not both
         seen |= mask
     assert (seen >> 16 != 0) == (path in PORTS and path.stem.startswith(("star_wars_le-", "star_wars_pro-")))
-    for site in ("site sling_get", "site sling_set"):
-        assert (site in text) == (path.stem not in NAMES_ONLY)
+    assert POPS.has_the_way("sling", text) == (path.stem not in NAMES_ONLY)
 
 
 def test_the_lines_come_from_the_programs():
@@ -121,7 +114,7 @@ def test_the_lines_come_from_the_programs():
         if not port.exists():
             continue
         lines, _why = portpops.sling_lines(p.read_bytes())
-        assert bool(lines) == (port.stem not in NEITHER), p.name
+        assert lines, p.name
         text = port.read_text(encoding="utf-8").splitlines()
         assert not [ln for ln in lines if ln not in text], p.name
         n += 1
@@ -157,5 +150,5 @@ def test_a_profile_knows_its_slings():
     assert BM.card_checks(P["godzilla_pro_1_17"])["slings"] == ["Left slingshot", "Right slingshot"]
     assert P["star_wars_le_1_31"].slingshots[2] == "Upper slingshot"
     assert P["john_wick_le_1_02"].slingshots[2] == "Top slingshot"
-    old = P["turtles_pro_1_58"]
-    assert not old.slingshots and not old.pop_bumpers and not old.no_pops
+    old = P["turtles_pro_1_58"]                                      # PAD-2744: an older build has the same
+    assert old.slingshots == P["turtles_pro_1_59"].slingshots and old.pop_bumpers == P["turtles_pro_1_59"].pop_bumpers

@@ -543,3 +543,14 @@ site show_stop_number     0x0020900c 0xe92d4070 0xe3086978   # (n): every show n
 value show_count          232
 # the show reel (emulator): the shows above seen lighting the playfield on their own
 text show_lit            53 55 56 75 76 77 78 80 81 82 83 84 85 86 87 88 89 92 98 99 102 103 104 105 122 123 124 137 140 141 167 168 169 170 171 172 174 175 176 179 180 181 182 183 184 192 194 195 196 197 198 199 200 202 210 229 230
+
+# ---- PAD-2744: the pop bumpers and slingshots (portpops.py): the older framework, whose records are written under its lock ----
+site kick_lock            0x001fc668 0xe92d4010 0xe3084428
+site kick_unlock          0x001fc6d8 0xe92d4038 0xe3084428
+data kick_service         0x00743fb0
+data pop_table            0x0074491c
+value pop_rows 2
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper
+data sling_table          0x00744920
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

@@ -462,3 +462,14 @@ text show_lit            50 51 52 57 89 94 101 107 108 110 125 128 129 130 131 1
 text drop_banks center
 text drop_center 1 22/39/adcaf2eb 21/38/d64c6d19 16CenterDropTarget center drop target
 text drop_center_sw n CENTER_DROP_TARGET target
+
+# ---- PAD-2744: the pop bumpers and slingshots (portpops.py): the older framework, whose records are written under its lock ----
+site kick_lock            0x001a4c80 0xe92d4010 0xe3084e2c
+site kick_unlock          0x001a4cf0 0xe92d4038 0xe3084e2c
+data kick_service         0x00655edc
+data pop_table            0x00698aec
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper
+data sling_table          0x00698af0
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

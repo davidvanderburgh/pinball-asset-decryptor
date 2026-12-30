@@ -28,6 +28,7 @@ class Game:
         self.balls_out, self.lane, self.matches, self.since = 0, False, 0, 0.0
         self.own = 0
         self.begin, self.stands, self.deaf = own, stands, deaf      # deaf: holds of both flippers it misses
+        self.setups = 0                             # how often a setup page was looked for
         self.shuts = shuts                          # how often the folder closes at a flipper
         open(path, "w").close()
 
@@ -44,6 +45,9 @@ class Game:
 
     def plunge(self):
         self.lane, self.balls_out = False, self.balls_out + 1
+
+    def past_setup(self):
+        self.setups += 1
 
     def drain(self):
         if self.balls_out:

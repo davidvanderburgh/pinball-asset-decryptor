@@ -24,6 +24,8 @@ rolled, in the picture's pixels), or {"error": TEXT, "do": COMMAND};
 {"log": [MS, TITLE, TEXT]} for each start, end and refusal in the mode log; {"game": N} each time Start is pressed;
 {"now": S} twice a second, for what the app times itself.
 
+A title with no ball paths is played by switchbot.py, over ../modebot_core.py, with the same commands (PAD-2738).
+
 When stdin ends the speed is put back and every switch let go.
 """
 import json
@@ -143,7 +145,8 @@ class Bot:
         self.still = None               # in play, and nothing has moved since then
         self._log_at = self._beat_at = 0.0
         self.battle = None              # PAD-2738: a battlebot_core.Battle while it plays the Split Flipper Battle
-        self.hands = None               # ... with what it needs of the cabinet: (start's switch id, one coin, the log)
+        self.hands = None               # ... with what it needs of the cabinet: (start's switch id, one coin, the log,
+                                        # what leaves a setup page)
 
     # ---- what is there
     def _feed_has(self):
@@ -207,8 +210,9 @@ class Bot:
         self.playing = False
         self.command("can " + json.dumps(sorted(want.get("shots") or {})))
         fly = {n: w["fly"] for n, w in self.can.items() if "fly" in w}
-        start, coin, log = self.hands
-        self.battle = battle_core.Battle(FlightField(self, fly, start, coin), battle_core.Lines(log), want, fly,
+        start, coin, log, past_setup = self.hands
+        past_setup()
+        self.battle = battle_core.Battle(FlightField(self, fly, start, coin, past_setup), battle_core.Lines(log), want, fly,
                                          self.say, self.rng)
 
     def _field(self):
@@ -396,7 +400,8 @@ class Bot:
 class FlightField(battle_core.Field):
     """PAD-2738: the Split Flipper Battle's balls, each flown along the title's own paths, several at once."""
 
-    def __init__(self, bot, fly, start, coin):
+    def __init__(self, bot, fly, start, coin, stuck=lambda: None):
+        self.stuck = stuck
         self.b, self.t, self.d, self.fly = bot, bot.t, bot.d, fly
         self.coin, self.rng = coin, bot.rng
         flip = self.t.r.flippers
@@ -502,6 +507,7 @@ def main():
     import padpath
     import padsw
     import plunge
+    import setupwalk
 
     def say(d):
         sys.stdout.write(json.dumps(d) + "\n")
@@ -510,11 +516,11 @@ def main():
     game = gameinfo.active(None)
     tdir = gameinfo.table_dir(game)
     rp = balldrive.routes_path(game, tdir)
-    if not rp:
-        say({"fatal": "There are no ball paths for this game (%s) yet, so the bot cannot aim." % game})
+    tb = ballpath.spike2_tables(tdir) if tdir else {"ids": {}, "switches": {}}
+    if not rp and not tb["ids"]:
+        say({"fatal": "PAD does not know this game's switches, so the bot cannot play it."})
         return 2
-    tb = ballpath.spike2_tables(tdir)
-    routes = ballpath.Routes.load(rp, tb["switches"])
+    routes = ballpath.Routes.load(rp, tb["switches"]) if rp else None
     # PAD-2664: what the last run left on this rig looks like a game that is up, for as long as the card is copied
     end = time.monotonic() + GAME_S
     while not game_up() and time.monotonic() < end:
@@ -530,7 +536,16 @@ def main():
     nap = lambda s: time.sleep(s / max(0.25, padsw.speed(m)))               # noqa: E731
     plan = os.path.join(dump, ballpath.SPIKE2_PLAN)
 
+    def past_setup():
+        def tap(sid):
+            padsw.take(m, (sid,))
+            padsw.set_held(m, sid, 1)
+            padsw.game_sleep(m, 0.3)
+            padsw.set_held(m, sid, 0)
+        setupwalk.leave(tb["ids"], tap, lambda s: padsw.game_sleep(m, s), lambda n: setupwalk.row(dump, n))
+
     def start_game():
+        past_setup()
         plunge.do_coin(m, plunge.GAME_COINS)
         padsw.game_sleep(m, 1.5)
         plunge.do_start(m)
@@ -552,6 +567,14 @@ def main():
         time.sleep(0.5)
         tail.lines()
 
+    if routes is None:
+        import modebot_core
+        import switchbot
+        # the core takes stdout for itself, as this did
+        sys.stdout = out
+        rig = switchbot.Rig(game, tb["ids"], m, padsw, plunge, feed, clock, dump, game_up)
+        return modebot_core.main(lambda: (rig, os.path.join(dump, "mode.log")))
+
     drv = balldrive.Driver(routes, tb["ids"], m=m, padsw=padsw, feed=feed, plan=plan,
                            log=lambda s: print(s, file=sys.stderr, flush=True), now=clock.now, sleep=nap,
                            start=start_game)
@@ -561,7 +584,7 @@ def main():
     bot = Bot(drv, own=routes.data.get("shots"), tail=tail, say=say,
               speed=lambda k: padsw.request_speed(m, k),
               touch=lambda n: open(os.path.join(dump, n), "a").close())
-    bot.hands = (plunge.START, lambda: plunge.do_coin(m, 1), os.path.join(dump, "mode.log"))
+    bot.hands = (plunge.START, lambda: plunge.do_coin(m, 1), os.path.join(dump, "mode.log"), past_setup)
 
     def over(*_a):
         raise SystemExit(0)

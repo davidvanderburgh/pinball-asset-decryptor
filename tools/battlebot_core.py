@@ -56,6 +56,7 @@ TAP_S, TAP_REAL_S = 0.15, 0.09  # a button
 MENU_TAPS = 60
 TRIES = 8                       # walks to the start menu before it is given up
 COMBO_KEY_S = 0.45
+WAITS_S = 12.0     # game seconds a stray game has no ball out before it gets a button press
 HOME_S, HOME_REAL_S = 1.5, 0.4  # between two balls that go home
 
 
@@ -135,6 +136,9 @@ class Field:
 
     def lose(self, ball, side):
         """The ball drains."""
+
+    def stuck(self):
+        """The start menu does not come up: a setup page the game may be showing is left behind."""
 
 
 class Battle:
@@ -454,9 +458,14 @@ class Battle:
 
     def _over(self):
         """A game of the title's own that is on is let run out: Action starts one where no letters are asked for."""
-        end = self.f.now() + 400
+        end, idle = self.f.now() + 400, self.f.now()
         while self.log.on and self.f.now() < end:
             self._clear(self.f.now())
+            if self.f.out():
+                idle = self.f.now()
+            elif self.f.now() - idle > WAITS_S:     # it waits for the player: a choice of character
+                yield from self._tap("action")
+                idle = self.f.now()
             yield (0.5, 0.1)
 
     def _letters(self):
@@ -492,6 +501,7 @@ class Battle:
             if failed >= TRIES:
                 self.say({"error": "The battle did not start from the start menu.", "do": "battle"})
                 failed = 0
+            self.f.stuck()
             self._tell("wait")                      # what is out rolls down, then again
             yield (12.0, 4.0)
 
@@ -527,6 +537,9 @@ class SwitchField(Field):
 
     def out(self):
         return len(self.balls)
+
+    def stuck(self):
+        self.r.past_setup()
 
     def _in(self, secs, call, real_s=0.0):
         self.todo.append((self.now() + secs, self.real() + real_s, call))

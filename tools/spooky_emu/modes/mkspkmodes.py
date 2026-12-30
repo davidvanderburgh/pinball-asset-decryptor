@@ -114,15 +114,16 @@ def _jjp():
 MJ = _jjp()
 
 
-def _holds():
-    """game_holds.py beside this file (PAD-2487)."""
-    spec = importlib.util.spec_from_file_location("pad_game_holds", os.path.join(HERE, "game_holds.py"))
+def _beside(name):
+    """The file *name* beside this one: game_holds.py (PAD-2487), practice_games.py (PAD-2747)."""
+    spec = importlib.util.spec_from_file_location("pad_" + name, os.path.join(HERE, name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-GH = _holds()
+GH = _beside("game_holds")
+PG = _beside("practice_games")
 
 
 def _codemodes():
@@ -383,7 +384,7 @@ ATTRACT_KEYS = ("attract_item", "attract_every")
 TRACE_MAKERS = ("ap", "bof", "dp", "pb")
 #: what the build writes into the staged title.cfg (never the person's)
 BUILD_TITLE_KEYS = ("character_buttons", "points_scale", "trace_game", "trace_version", "trace_maker", "saved", "hud_at", "held_game", "held_modes",
-                    "held_multiballs")    # held_*: PAD-2487, saved: PAD-2133, hud_at: PAD-2367
+                    "held_multiballs", "practice_game")    # held_*: PAD-2487, saved: PAD-2133, hud_at: PAD-2367
 #: PAD-2367: the JJP keys no other runtime has, each with why: they name parts of JJP's own engine
 JJP_ONLY = {
     "sound_files": "it lists sounds for JJP's C++ code; a mode's code here plays a file by its name",
@@ -1400,6 +1401,8 @@ def title_cfg_text(mode_dir, port, modes=()):
     if hud_at(port):
         text += "hud_at = %s\n" % hud_at(port)                          # PAD-2367
     text += "".join("%s\n" % l for l in GH.cfg_lines(port))             # PAD-2487
+    if re.search(r"(?m)^\s*practice\s*=\s*(on|yes)", text):
+        text += "".join("%s\n" % l for l in PG.cfg_lines(port))         # PAD-2747: the game's own modes on its menu
     return text
 
 
@@ -1547,6 +1550,8 @@ def pad_files(mode_dir, port, watch=None):
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
         if GH.offered(port):                           # PAD-2487: the game's own modes held off
             out.append(("pad_hold.gd", os.path.join(GODOT, "pad_hold.gd"), 0o644))
+        if "\npractice_game = " in title_cfg_text(mode_dir, port, modes):      # PAD-2747: its own modes to practise
+            out.append(("pad_own.gd", os.path.join(GODOT, "pad_own.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2529: room lights, whose lines are in that file
             out += [("pad_lights.gd", os.path.join(GODOT, "pad_lights.gd"), 0o644),
                     ("pad_chat.gd", os.path.join(GODOT, "pad_chat.gd"), 0o644)]      # PAD-2580: chat's vote, asked at the feed's server
@@ -1560,6 +1565,7 @@ def pad_files(mode_dir, port, watch=None):
                ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
                ("padmix_proc.py", os.path.join(PROC, "padmix_proc.py"), 0o644),         # PAD-2367: sounds and balls
                ("padhold_proc.py", os.path.join(PROC, "padhold_proc.py"), 0o644),       # PAD-2487: the game's modes held off
+               ("padown_proc.py", os.path.join(PROC, "padown_proc.py"), 0o644),         # PAD-2747: practice of the game's own
                ("padcode_proc.py", os.path.join(PROC, "padcode_proc.py"), 0o644),       # PAD-2495: a mode's own code
                ("padlights_proc.py", os.path.join(PROC, "padlights_proc.py"), 0o644),   # PAD-2529: room lights
                ("padchat_proc.py", os.path.join(PROC, "padchat_proc.py"), 0o644),       # PAD-2580: the chat's vote

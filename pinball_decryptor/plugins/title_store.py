@@ -172,5 +172,7 @@ def practice_menu(key, label, cfg):
     if key == "jjp":                                        # parity: dispatch, the names of a JJP game's modes are live
         # parity: The Wizard of Oz has no mode of its own our runtime can start (PAD-2745)
         return "", ours, port.get("engine") != "proc"
-    game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})]
+    # parity: dispatch, PB's port report names the game's modes; the others' are in practice_games.py (PAD-2747)
+    game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})] or [
+        n for _id, n in checker().own_modes(port)]
     return "", ours + [("game", n, pre + n[:31 - len(pre)]) for n in game if n not in names], False

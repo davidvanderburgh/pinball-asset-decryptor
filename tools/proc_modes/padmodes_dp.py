@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padchat_proc.py  padcaptions.py  padapiav.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padown_proc.py  padlights_proc.py  padchat_proc.py  padcaptions.py  padapiav.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and

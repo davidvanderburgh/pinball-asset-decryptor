@@ -1189,6 +1189,23 @@ def _holds_game_timers(port):
     return port.get("maker") != "dp" and port.get("game_class") != "ACGame"
 
 
+_PRACTICE_GAMES = []
+
+
+def own_modes(port):
+    """``[(id, NAME)]``: the game's own modes on the practice menu of title *port* on the Spooky, BoF, American Pinball
+    and Dutch Pinball runtimes (PAD-2747, tools/spooky_emu/modes/practice_games.py)."""
+    if not _PRACTICE_GAMES:
+        import importlib.util
+        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spooky_emu", "modes",
+                         "practice_games.py")
+        spec = importlib.util.spec_from_file_location("pad_practice_games", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PRACTICE_GAMES.append(mod)
+    return _PRACTICE_GAMES[0].of(port)
+
+
 def play_alone(title_cfg, port=None):
     """The play options (PLAY_WORDS' keys) *title_cfg* (a dict) turns on that change the game itself, so they go on
     title *port*'s machine with no mode of ours. No port: whatever is on. Difficulty is about our modes only."""
@@ -1197,8 +1214,8 @@ def play_alone(title_cfg, port=None):
     if port.get("can_run_modes") is False or engine in ("padrules", "pinheck"):
         return []                                           # parity: the runtime there is built into our modes
     on = {k for k in ("practice", "idle_pause", "competition") if parse_practice(title_cfg.get(k, ""))[1]}
-    # parity: PAD-2745, only these two runtimes put the game's own modes on the practice menu
-    if engine and engine not in ("mode", "freewpc"):
+    # parity: dispatch, JJP's and PB's menus ask the game for its own modes; the others list theirs in practice_games.py
+    if engine and engine not in ("mode", "freewpc") and not own_modes(port):
         on.discard("practice")
     if not _holds_game_timers(port):
         on.discard("idle_pause")

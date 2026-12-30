@@ -62,6 +62,7 @@ var video = null           # PAD-1675: the video mode playing (pad_video.gd), if
 var PadVideo = null
 var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
 var hold = null            # PAD-2487: the game's own modes held off while ours run (pad_hold.gd), when the title can
+var own = null             # PAD-2747: the game's own modes on the practice menu (pad_own.gd), when practice is on
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
 var PadCode = null         # PAD-2495: a mode's own code (pad_code.gd), loaded when a mode has one
 var blocks = null          # its player over every blocks mode
@@ -429,6 +430,9 @@ func load_modes() -> void:
 	if FileAccess.file_exists(here.path_join("pad_hold.gd")):      # PAD-2487
 		hold = load(here.path_join("pad_hold.gd")).new()
 		hold.setup(self, title)
+	if FileAccess.file_exists(here.path_join("pad_own.gd")):      # PAD-2747
+		own = load(here.path_join("pad_own.gd")).new()
+		own.setup(self, title)
 	if (blocks != null and blocks.claims()) or (hold != null and hold.on) \
 			or all.any(func(x): return not x["in_place"].is_empty()):
 		_place_install()
@@ -974,7 +978,7 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128,
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128, "practice_game": 64,
 	"progress": 32, "setting": 16, "sound_by_mode": 16}     # online: PAD-2137; progress, setting: PAD-2367; the last: PAD-2492
 
 
@@ -3537,6 +3541,7 @@ var pr_last := 0.0
 var pr_ball_at := -1.0
 var pr_flip_at := 0.0       # the last flipper press (or the ball's start)
 var pr_end_at := -1.0
+var pr_own_at := -1.0       # PAD-2747: when the game's own mode had its start
 var pr_started := false
 var pr_flip_off := false
 var pr_balls_old := -1
@@ -3748,6 +3753,11 @@ func pr_lay_out() -> void:
 	if pr_active():
 		for m in all:
 			pr_menu.offer("mode", m, str(m["file"]).get_basename(), ("PRACTICE: " if types else "") + pr_label(m))
+		if own != null:      # PAD-2747: the game's own, but one a mode of ours is named after
+			var ours := all.map(func(x): return pr_label(x))
+			for m in own.all:
+				if not pr_label(m) in ours:
+					pr_menu.offer("game", m, m["name"], ("PRACTICE: " if types else "") + pr_label(m))
 	pr_menu.build()
 
 
@@ -3828,11 +3838,12 @@ func pr_secs_left() -> int:
 func pr_show(on, why: String) -> void:
 	pr_lay_out()
 	if on != null:
-		pr_menu.go_to(on, "mode")
+		pr_menu.go_to(on, "game" if on.has("own") else "mode")
 	pr_armed = null
 	pr_open = true
 	pr_last = b_now()
-	plog("practice: menu OPEN (%s), %d of ours: %s" % [why, pr_menu.plays(), pr_name()])
+	var games: int = pr_menu.items.filter(func(i): return i["kind"] == "game").size()
+	plog("practice: menu OPEN (%s), %d of ours, %d of the game's: %s" % [why, pr_menu.plays() - games, games, pr_name()])
 	pr_draw()
 
 
@@ -3877,8 +3888,11 @@ func pr_game_start() -> void:
 	st_game_start()
 	var pick = pr_menu.chosen() if pr_open else pr_armed
 	pr_armed = null
-	if pick != null and pick["kind"] == "mode" and pr_active():
+	pr_own_at = -1.0
+	if pick != null and pick["kind"] in ["mode", "game"] and pr_active():
 		pr_game = pick["ref"]
+		if pr_game.has("own"):
+			pr_game["running"] = false
 	elif pick != null and pick["kind"] == "type":      # PAD-2367
 		gt_game = pick["ref"]
 		gt_over = gt_game["cfg"].get("game_over", "no").strip_edges().to_lower() == "yes"
@@ -3908,21 +3922,57 @@ func pr_ball_start() -> void:
 		pr_balls_old = _Game.balls_per_game
 	_Game.balls_per_game = _Game.ball
 	plog("practice: the player's last ball (ball %s of %s)" % [_Game.ball, _Game.balls_per_game])
-	if not plays["running"]:
+	if plays.has("own"):      # PAD-2747: once the ball is on the playfield (pr_own_play)
+		pr_own_at = -1.0
+		plays["running"] = false
+	elif not plays["running"]:
 		_start(plays)
 	if pr_save > 0 and pr_game != null:
 		_save(pr_game, pr_save)
 
 
+# PAD-2747: a mode of the game's own, the way the game starts it -> whether it has had its start
+func pr_own_play(m: Dictionary, now: float) -> bool:
+	if pr_own_at < 0.0:
+		var in_lane: bool = own.lane(m) if not valid_seen else false
+		if not own.running(m):
+			if not valid_seen and now - pr_ball_at < own.LANE:
+				pr_flip_at = now      # the ball waits in the lane: the auto quit has not begun
+				return false
+			plog("practice: %s of the game's own is started (%s)" % [m["name"], "the ball is on the playfield" if valid_seen else "%d s in the lane" % int(own.LANE)])
+			own.start(m)
+		elif not in_lane and not valid_seen:
+			return false
+		else:
+			plog("practice: %s of the game's own is started (the game did it on the plunge)" % m["name"])
+		pr_own_at = now
+		pr_flip_at = now
+	var on: bool = own.running(m)
+	if on != m["running"]:
+		m["running"] = on
+		plog("practice: %s of the game's own %s" % [m["name"], "RUNS" if on else "ENDED"])
+	return true
+
+
 func pr_play(now: float, edge: bool) -> void:
 	if edge:
 		pr_flip_at = now
-	if pr_ball_at < 0.0 or pr_flip_off:
+	if pr_ball_at < 0.0:
 		return
 	var plays = gt_game if gt_over else pr_game
+	if pr_flip_off:
+		if plays.has("own") and _Flippers != null and _Flippers.get("enabled") == true:      # the game's mode had them put on again
+			_Flippers.disable()
+		return
+	var owns: bool = plays.has("own")
+	if owns and not pr_own_play(plays, now):
+		return
 	if plays["running"]:
 		pr_started = true
-	if pr_end_at < 0.0 and ((pr_started and not plays["running"]) or (not pr_started and now - pr_ball_at >= PR_START_WAIT)):
+		if owns:
+			pr_end_at = -1.0      # one in two parts: the next one began
+	if pr_end_at < 0.0 and ((pr_started and not plays["running"]) or (not pr_started
+			and (now - pr_own_at >= own.WAIT if owns else now - pr_ball_at >= PR_START_WAIT))):
 		pr_end_at = now
 		plog("practice: %s %s - the flippers go off in %s s" % [pr_label(plays), "is over" if pr_started else "did not start", PR_END_QUIET])
 	var why := ""

@@ -484,6 +484,7 @@ CORE_ROWS = [
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
+    ("Topper screen", _core("live_pages")),              # PAD-2669 the same
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
     ("Leave a sound out of the game", lambda m: bool(m.audio_unused(None))),     # PAD-2685
@@ -726,6 +727,8 @@ CANT = [
      "from a USB stick (PAD-2504)"),
     ("TV and stream pages", {"Pedretti"},
      "their games have no Score feed, and that is where the pages get the scores (PAD-2633)"),
+    ("Topper screen", {"Pedretti"},
+     "their games have no Score feed, and that is what says when a game or a mode starts (PAD-2669)"),
     ("Twitch chat votes", {"Pedretti"},
      "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
     ("Twitch chat votes", {"Spike 1"},

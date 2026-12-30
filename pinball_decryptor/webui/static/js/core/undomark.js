@@ -55,8 +55,9 @@ export const scrollWay = () => (still() ? "auto" : "smooth");
 
 let stop = null;                 // calls off the mark that is showing
 
-/** Marks what *find()* gives (an element, a list of them, or nothing yet), once it is in the page. */
-export function markChanged(find, { scroll = true } = {}) {
+/** Marks what *find()* gives (an element, a list of them, or nothing yet), once it is in the page. *wait*: how long that may
+ *  take. *jump()*: true to go there without a scroll. *then(els)*: once they are in view and marked. */
+export function markChanged(find, { scroll = true, wait = WAIT_MS, jump = null, then = null } = {}) {
   if (stop) stop();
   let off = false, timer = 0, land = null;
   const on = new Set();
@@ -80,15 +81,15 @@ export function markChanged(find, { scroll = true } = {}) {
     if (off) return;
     const els = list();
     if (!els.length) {
-      if (performance.now() - begin > WAIT_MS) return mine();
+      if (performance.now() - begin > wait) return mine();
       timer = setTimeout(look, 40);
       return;
     }
     const first = els[0];
     const box = first.getBoundingClientRect();
-    if (scroll) first.scrollIntoView({ behavior: scrollWay(), block: box.height > innerHeight * .6 ? "nearest" : "center", inline: "nearest" });
+    if (scroll) first.scrollIntoView({ behavior: jump && jump() ? "auto" : scrollWay(), block: box.height > innerHeight * .6 ? "nearest" : "center", inline: "nearest" });
     land = whenLanded(() => { const r = first.getBoundingClientRect(); return r.top + "," + r.left; },
-      () => { land = null; show(performance.now() + MARK_MS); });
+      () => { land = null; show(performance.now() + MARK_MS); if (then && !off) then(list()); });
   };
   look();
   return mine;

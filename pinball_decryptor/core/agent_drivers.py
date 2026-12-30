@@ -24,6 +24,7 @@ Everything an agent sends is untrusted: unknown messages are skipped, and only c
 through without asking (:func:`own_tool`).
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -62,6 +63,29 @@ def tool_arg(tool, args):
         return ""
     key = {"pad_call": "method", "pad_state": "namespace", "pad_search": "query", "pad_help": "query", "pad_find_calls": "query"}.get(tool)
     return str(args.get(key) or "")[:120] if key else ""
+
+
+def call_digest(method, args=None, kwargs=None):
+    """A short name for one call into PAD, the same for the chat's line and for the call when it arrives (PAD-2671)."""
+    text = json.dumps([str(method or ""), list(args or []), dict(kwargs or {})], sort_keys=True, default=str)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def tool_digest(tool, args):
+    """:func:`call_digest` of the call that PAD's *tool* makes of *args* (mcp.py ``Server.tool``); "" for the tools that
+    touch no tab."""
+    a = args if isinstance(args, dict) else {}
+    try:
+        if tool == "pad_call" and a.get("method"):
+            return call_digest(a["method"], a.get("args"), a.get("kwargs"))
+        if tool == "pad_state":
+            return call_digest("agent.state", [a.get("namespace") or "", a.get("keys") or None])
+        if tool == "pad_search":
+            return call_digest("agent.search", [a.get("namespace") or "", a.get("query") or "", a.get("key") or "",
+                                                int(a.get("limit") or 50)])
+    except (TypeError, ValueError):
+        pass
+    return ""
 
 
 def child_env(env=None):
@@ -294,8 +318,11 @@ class Driver:
             return                                      # Claude looking up its own tools: nothing the user asked for
         own = own_tool(name) if own is None else own
         arg = tool_arg(own, args) if own else _brief(args)
-        self.emit("item", item={"id": iid, "k": "tool", "tool": own or str(name or "")[:200], "arg": arg,
-                                "pad": bool(own), "state": state})
+        item = {"id": iid, "k": "tool", "tool": own or str(name or "")[:200], "arg": arg, "pad": bool(own), "state": state}
+        digest = tool_digest(own, args) if own else ""
+        if digest:
+            item["call"] = digest
+        self.emit("item", item=item)
 
     def tool_state(self, iid, ok):
         self.emit("item", item={"id": iid, "k": "tool", "state": "ok" if ok else "err"})

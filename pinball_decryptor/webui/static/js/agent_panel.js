@@ -124,9 +124,21 @@ const TOOL_END = { err: "This did not work", gone: "This was not finished" };
 
 function Tool({ it }) {
   const words = it.pad && PAD_TOOLS[it.tool];
-  return html`<div class=${cx("ap-tool", it.state)}>
-    ${it.state === "run" ? html`<${Spinner} />` : html`<${Icon} name=${it.state === "ok" ? "check" : "x"} title=${TOOL_END[it.state]} />`}
-    <span class="ap-tool-t">${words ? words(it) : html`<span class="notr">${it.tool}${it.arg && it.arg !== it.tool ? html` <code>${it.arg}</code>` : null}</span>`}</span></div>`;
+  // PAD-2671: a step that read or changed something leads back to it
+  const d = it.deed, tab = d && (((state.shell || {}).tabs || []).find((t) => t.ns === d.ns) || {}).label;
+  const body = html`<span class="ap-tool-i">${it.state === "run" ? html`<${Spinner} />` : html`<${Icon} name=${it.state === "ok" ? "check" : "x"} title=${TOOL_END[it.state]} />`}</span>
+    <span class="ap-tool-t">${words ? words(it) : html`<span class="notr">${it.tool}${it.arg && it.arg !== it.tool ? html` <code>${it.arg}</code>` : null}</span>`}${tab && d.kind === "change" ? html`<${Changed} d=${d} />` : null}</span>`;
+  return tab ? html`<button type="button" class=${cx("ap-tool ap-go", it.state)} data-ap-row=${it.id} onClick=${() => call("agentpanel.go", it.id)}
+      ...${tip(d.kind === "change" ? "Shows what this step changed, on its tab." : "Opens the tab this step looked at.")}>
+      ${body}<span class="ap-where"><span>${tab}</span><${Icon} name="right" /></span></button>`
+    : html`<div class=${cx("ap-tool", it.state)} data-ap-row=${it.id}>${body}</div>`;
+}
+
+const OWN = new Set(["On", "Off", "Original"]);        // the app's own words among the values: those are translated
+const Val = ({ v }) => html`<span class=${OWN.has(v) ? "" : "notr"}>${v || "–"}</span>`;
+function Changed({ d }) {
+  return html`<span class="ap-chg">${d.n > 1 ? html`<span>${d.n} changes</span>` : html`<span class="notr">${d.label}</span>`}${d.n === 1 && d.was !== d.now
+    ? html`<span class="ap-vals">${" "}<${Val} v=${d.was} /> <span class="ap-to">→</span> <${Val} v=${d.now} /></span>` : null}</span>`;
 }
 
 const ANSWERED = { yes: "Allowed", no: "Not allowed", gone: "No longer needed" };

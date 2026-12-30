@@ -324,7 +324,7 @@ def r19(api, page, project, out, prefix):
     card.scroll_into_view_if_needed()
     card.locator("label.chk:has-text('Tournament')").first.click()
     time.sleep(2)
-    rounds = page.locator(".po-opt:has-text('Lit shot harm')").first
+    rounds = page.locator(".po-opt:has-text('Lit shot damage')").first
     rounds.scroll_into_view_if_needed()
     picker = page.locator(".po-opt:has(.hd .h2:has-text('Fight settings'))")
     print("picker cards:", picker.count(), "staged:", json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8")).get("battle", {}).get("tournament"),
@@ -346,7 +346,7 @@ def r19(api, page, project, out, prefix):
     picker.first.scroll_into_view_if_needed()
     time.sleep(1)
     page.screenshot(path=os.path.join(out, "after_r19_tournament.png"))
-    page.locator(".po-opt:has-text('Lit shot harm')").first.scroll_into_view_if_needed()
+    page.locator(".po-opt:has-text('Lit shot damage')").first.scroll_into_view_if_needed()
     time.sleep(1)
     page.screenshot(path=os.path.join(out, "after_r19_tournament_fight.png"))
     st = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))["battle"]

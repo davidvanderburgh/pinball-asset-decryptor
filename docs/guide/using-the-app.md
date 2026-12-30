@@ -1215,7 +1215,7 @@ card image with every change since the extract, from every session.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
-- **TV and stream** (Network tab, machines with **Score feed**) gives you two pages with your machines' live scores.
+- **TV and topper** (Network tab, machines with **Score feed**) gives you pages for other screens on your home network.
   Turn them on, press **Send scores here**, and copy the links. There is no file to save and no script to run.
 - **Scoreboard for a TV:** open its link in the browser of a TV, a tablet or a phone on your home network.
   It shows the games being played, today's best scores and the champions.
@@ -1224,6 +1224,15 @@ card image with every change since the extract, from every session.
 - **Moments on both pages:** players swap places when the lead changes.
   On the TV, a finished game's score flies into today's best and a new champion fills the screen for a few seconds.
   On the stream overlay, a new champion gets a banner for six seconds.
+- **Topper screen:** a screen on top of the machine plays your own clips with the game.
+  Pick a video, a GIF or a picture for each moment: waiting for a game, game start, each of your modes, game over and a new high score.
+- **Set up the topper screen:** open its link there and tap the page once to fill the screen. **Try it** plays a clip there without a game.
+- **Topper clips:** a moment's clip plays once and the waiting clip comes back. A picture stays for eight seconds.
+  Clips fill the screen from edge to edge, so a wide strip shows the middle part of a normal video.
+- **Topper clip files:** PAD keeps its own copy of each clip, so you can move or delete the file you picked.
+- **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
+- **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
+- **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.

@@ -34,6 +34,7 @@ import { CardPicture } from "./core/cardpicture.js";
 import { SendPicture } from "./core/sendpicture.js";
 import { CardTip, showsTip } from "./core/cardtip.js";
 import { AgentPanel, AgentBtn, agentSpace } from "./agent_panel.js";
+import { AgentMotion, RailNews, useNews } from "./core/agentmark.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS, viewIn } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
@@ -659,7 +660,7 @@ function Rail({ shell }) {
     const items = tabs.filter((t) => t.group === g);
     if (items.length) groups.push([g, items]);
   }
-  const nav = useRef(null);
+  const nav = useRef(null), news = useNews();      // PAD-2671: what an agent changed on a tab not looked at yet
   useRailMark(nav);
   return html`<nav class="rail" aria-label="Tabs" ref=${nav}>
     ${groups.map(([g, items], gi) => html`
@@ -672,13 +673,14 @@ function Rail({ shell }) {
         const p = pages[t.ns] || {};
         const subs = !lock && p.subs || [];
         const onSub = subs.length && shell.tab === t.ns ? p.sub : "";
-        return html`<button type="button" data-ns=${t.ns} class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
+        return html`<button type="button" data-ns=${t.ns} class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked", news[t.ns] && "am-lit")}
           aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
           onClick=${() => isPaged(t.ns) && !lock ? openPlace(t.ns, "") : call("ui.select_tab", t.ns)}
-          ...${tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })}>
+          ...${tip(lock ? t.label + ": " + lock.short : news[t.ns] ? `${t.label}: ${news[t.ns].n} changed by your agent` : t.label, { open: lock ? lock.short : "" })}>
           <${Icon} name=${t.icon} /><span class="lbl">${t.label}</span>
           ${lock ? html`<span class="lk"><${Icon} name="lock" /></span>`
-            : t.badge != null && t.badge !== "" ? html`<span class="n">${t.badge}</span>` : null}
+            : news[t.ns] ? null : t.badge != null && t.badge !== "" ? html`<span class="n">${t.badge}</span>` : null}
+          <${RailNews} x=${news[t.ns]} />
         </button>
         ${/* Simon (2026-12-01): "Use the layout style you mocked up" - the tab's own pages hung under it on a guide
             line, each with a dot that says whether its option is on (Mockups/play-options-subtabs.html). A page with
@@ -2154,6 +2156,7 @@ export function Shell() {
         </main>
       </div>`}
     </div><${AgentPanel} onSize=${applyBreakpoints} /></div>
+    <${AgentMotion} />
     ${machOpen && !gsOpen ? html`<${MyMachines} shell=${shell} />` : null}
     <${Toasts} shell=${shell} />
     <${ShellxOverlays} />

@@ -27,7 +27,8 @@ export function ScoresHere({ n, s, p, off, missing }) {
     : s.feed_modes ? "It goes on the machine the next time you send this game's modes."
     : "It goes on the card the next time you write it.";
   return set ? html`<${Said} text="The score feed is set to send to this computer." kind="ok" />
-      <span class="small muted">${goes}</span>`
+      <span class="small muted">${goes}</span>
+      ${s.feed_serial && !s.feed_live ? html`<span class="small muted">This machine sends finished games only. To follow a game live, tick "Also during the game" on the Score feed page.</span>` : null}`
     : !s.feed_shown ? html`<${Said} text=${missing} kind="" />`
     : !can ? html`<${Said} text="Open this game's project first. The setting is saved with it." kind="" />`
     : html`${s.feed_on && ours && here && s.feed_url !== here ? html`<${Said} kind="err"

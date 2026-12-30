@@ -54,7 +54,8 @@ FAULT_WHAT = {1: 'no answer', 2: 'short answer', 3: 'bad checksum', 4: 'error st
 #: K_MARK's node byte: what the mode runtime marked
 MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'tilt', 6: 'slam tilt',
          7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up',
-         12: 'crash', 13: 'hang', 14: 'hang over', 15: 'seed', 16: 'player'}
+         12: 'crash', 13: 'hang', 14: 'hang over', 15: 'seed', 16: 'player',
+         17: 'mode result', 18: 'game type'}
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
 MARK_PLAYER_UP = 11
 #: PAD-1824: the seed of a game's random picks (id), at its start (a = 1) or a new one in it
@@ -63,6 +64,9 @@ MARK_SEED = 15
 #: they entered for a high score (after the game over), or the login's own name
 MARK_PLAYER = 16
 PLAYER_LOGIN, PLAYER_INITIALS, PLAYER_NAME = 0, 1, 2
+#: PAD-2718: how a run of a mode of the card's own went (the mark's text is its name): :func:`mode_result`; and what kind
+#: of game it was (the text: the score feed's game_type), written as the game ends
+MARK_MODE_RESULT, MARK_GAME_TYPE = 17, 18
 STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED, STAT_HISTORY = 1, 2, 3, 4, 5
 #: STAT_HISTORY's b: whether the history is written (a: the records skipped while it is not)
 HISTORY_STATE = {0: 'recording', 1: 'off', 2: 'paused: the card is nearly full', 3: 'paused: no history folder'}
@@ -227,6 +231,17 @@ def player_said(e: Event) -> str:
     if e.a == PLAYER_LOGIN:
         return 'signed in to Insider Connected'
     return ('initials entered: %s' if e.a == PLAYER_INITIALS else 'name typed on the phone: %s') % e.text
+
+
+def mode_result(e: Event) -> tuple:
+    """``(player, won, points)`` of a :data:`MARK_MODE_RESULT` record."""
+    return e.id & 0xff, bool(e.id & 0x100), e.a | e.b << 32
+
+
+def result_said(e: Event) -> str:
+    """A :data:`MARK_MODE_RESULT` record in words."""
+    player, won, points = mode_result(e)
+    return 'player %d %s %s: %s points' % (player, 'won' if won else 'did not win', e.text or 'a mode', f'{points:,}')
 
 
 def switch_ids(session: Session) -> dict:

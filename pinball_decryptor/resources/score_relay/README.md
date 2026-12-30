@@ -66,7 +66,7 @@ its `names` lists everyone's initials. When the players pick No, nothing is sent
 
 With **Also during the game** ticked in the app, the machine also sends a line when a game starts and ends, when one of
 your own modes starts and ends, and every 2 seconds while the scores change. Each has an `event`: `game_start`,
-`mode_start`, `mode_end`, `score` or `game_end`. The relay tries each of these once and does not keep them.
+`mode_start`, `mode_result`, `mode_end`, `score` or `game_end`. The relay tries each of these once and does not keep them.
 
 ## If no scores arrive
 

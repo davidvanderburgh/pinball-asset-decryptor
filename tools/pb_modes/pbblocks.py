@@ -476,6 +476,10 @@ class _Cfg:
             return "o %d %s %s" % (ARITH.index(op), self.val(v.get("a")), self.val(v.get("b")))
         return "n 0"
 
+    def save_lamps(self):
+        """The game's own ball save lights, for a block that names none."""
+        return self.J.BS.inserts(self.lamp_names())
+
     def lamp_names(self):
         """The game's lamps' names, for its ball save light (PAD-2743)."""
         return sorted((self.port or {}).get("lamp_ids") or ())
@@ -561,7 +565,7 @@ class _Cfg:
             return "mb %d %d" % (max(2, min(6, J._int(b.get("balls"), 2))), max(0, J._int(b.get("save"), 10)))
         if op == "ball_save" and J.BS.is_full(b):        # PAD-2743: ms but for the first; its lamps; how many, 0: all
             f = J.BS.filled(b)
-            lamps = [] if f["insert"] == "none" else [f["insert"]] if f["insert"] else J.BS.inserts(self.lamp_names())
+            lamps = [] if f["insert"] == "none" else [f["insert"]] if f["insert"] else self.save_lamps()
             ids = [i for i in map(nm.lamp_id, lamps) if i is not None]
             return " ".join(str(v) for v in ["saver", f["seconds"], f["flash_ms"], f["grace_ms"], int(f["launch"] == "manual"),
                                              int(f["again"] == "keep"), f["max_saves"], len(ids)] + ids)

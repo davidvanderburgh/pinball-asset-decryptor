@@ -74,9 +74,9 @@ _PROC = {
 #: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played; nor can it
 #: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
 #: PAD-2369: it hears a variable change, and draws the gauge as a line of its text
-_PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed",),
+_PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed", "ball_saved"),
                 ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck"))
-                + ("hud_gauge",),
+                + ("hud_gauge", "ball_save_stop"), conds=_PROC["conds"] + ("ball_save_on",),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 #: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
 #: the gauge, clips and the flippers
@@ -90,7 +90,8 @@ _UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "s
 #: not among the options: these games launch it themselves, with nothing of theirs found that holds it back
 SAVE_OPTS = {"proc": ("flash_ms", "grace_ms", "again", "max_saves", "insert"),
              "unity": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert"),
-             "godot": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")}
+             "godot": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert"),
+             "pinheck": ("flash_ms", "grace_ms", "again", "max_saves", "insert")}
 _SAVER = {"hats": ("ball_saved",), "ops": ("ball_save_stop",), "values": (), "conds": ("ball_save_on",)}
 ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] + _SAVER[k] for k in _PROC},
               "unity": {k: _PROC[k] + _UNITY_MORE[k] + _SAVER[k] for k in _PROC},
@@ -312,6 +313,10 @@ def _cfg_class():
         def __init__(self, prog, port, files):
             P._Cfg.__init__(self, prog, port, files)
             self.nm = _Names(port)
+
+        def save_lamps(self):
+            """By their names; pinHeck's lamps have only numbers, so its ports say which (PAD-2743)."""
+            return list(self.port.get("save_lamps") or P._Cfg.save_lamps(self))
 
         def lamp_names(self):
             return list(self.port.get("lamps") or ())

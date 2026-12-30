@@ -23321,8 +23321,16 @@ int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
  * For each ball it serves, that process makes one call (`site ball_save_serve`, portsaver.py) that arms the auto
  * plunger when `value ball_save_launch_flag` is set. Our wrap there counts the ball, and for a manual launch clears
  * the flag and leaves the call unmade: the ball is then the player's, as at the start of a ball. A multiball's own
- * balls come the same way, and are told apart by the balls the record asks for (+0xa) going up. */
+ * balls come the same way, and are told apart by the balls the record asks for (+0xa) going up.
+ * The game asks its own rules before each step of the countdown (message 0x6c), and any of them may say no: on Godzilla
+ * one does for as long as a mode keeps the shots from the game, and a 10 s save lasted 285. So a countdown the game leaves
+ * standing goes on by the clock (bsv_clock), except while the ball is held or in the shooter lane, or being served.
+ * With one ball in play the game's save is over once it has given that ball back: ours asks for the rest of its time
+ * (bsv_ask) as soon as the ball is out again. */
 #define BSV_TPS 62u
+#define BSV_STOOD_MS 500ul                    /* the game counts every few ticks: longer than this, it stands */
+#define BSV_SERVE_MS 2000ul
+#define BSV_ASK_MS 8000ul                      /* the longest a ball given back takes to be out again */
 #define BSV_GRACE_MAX 10000u
 #define BSV_BLINK_MS 125ul
 #define BSV_LAMPS 8
@@ -23335,6 +23343,9 @@ static struct {
     int lamp[BSV_LAMPS], n;
     int phase;                     /* what the log said of the light: 0 on, 1 blinking, 2 out */
     int lit;                                  /* -1 = the insert is not ours; 0 dark, 1 lit */
+    unsigned long moved, served;              /* ms: up to when its time is taken; the last ball it gave back */
+    int stood;                                /* said in the log */
+    int asking;                               /* the game ended the save with the ball it gave back: ask again */
     struct bsv_span ours, rest, last;          /* ours; every other save's; the record as we left it */
 } bsv = { .lit = -1 };
 static pm_addr bsv_arm_game;                   /* the call's own target; 0 = not hooked */
@@ -23367,6 +23378,18 @@ static void bsv_follow(struct bsv_span *ours, struct bsv_span *rest, struct bsv_
     last->c = c;
     last->g = g;
     if (!c && !g) ours->c = ours->g = rest->c = rest->g = 0;
+}
+
+/* the ticks to take off a save the game's countdown leaves standing, `*moved` being the ms its time is taken up to
+ * (tests lift it) */
+static unsigned bsv_clock(unsigned long now, unsigned long *moved, int went, int waits)
+{
+    unsigned d;
+    if (went || waits) { *moved = now; return 0; }
+    if (now - *moved < BSV_STOOD_MS) return 0;
+    d = (unsigned)((now - *moved) * BSV_TPS / 1000ul);
+    *moved += d * 1000ul / BSV_TPS;
+    return d;
 }
 
 static volatile unsigned *bsv_record(void)
@@ -23402,6 +23425,33 @@ static void bsv_owed_look(const volatile unsigned *r)
 
 static int bsv_live(void) { return bsv.on && (bsv.ours.c || bsv.ours.g); }
 
+/* the record looked at; one the game emptied as it gave a ball back is not our save's end */
+static void bsv_look(const volatile unsigned *r)
+{
+    if (bsv.asking) return;
+    if (bsv.on && bsv_live() && !r[0] && !r[1] && (bsv.last.c || bsv.last.g) && bsv.saves
+        && pm_ms() - bsv.served < BSV_ASK_MS) {
+        bsv.asking = 1;
+        bsv.rest.c = bsv.rest.g = bsv.last.c = bsv.last.g = 0;
+        return;
+    }
+    bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
+}
+
+/* the game's own save asked for, `c` ticks and `g` of grace */
+static int bsv_ask(volatile unsigned *r, unsigned c, unsigned g)
+{
+    unsigned ok;
+    int now = pm_balls_in_play();
+    if (now < 1) now = 1;
+    OG_SELF(ok = ((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
+                  fn("multiball_serve"))((unsigned)now, 0, c, g, 0, 0));
+    if (!(ok & 0xffu)) return 0;
+    bsv.asking = 0;
+    bsv.last.c = r[0], bsv.last.g = r[1];
+    return 1;
+}
+
 static unsigned bsv_serve_wrap(unsigned a, unsigned b, unsigned c, unsigned d)
 {
     unsigned (*game)(unsigned, unsigned, unsigned, unsigned) =
@@ -23412,9 +23462,10 @@ static unsigned bsv_serve_wrap(unsigned a, unsigned b, unsigned c, unsigned d)
     bsv_owed_look(r);
     if (bsv_owed > 0) { bsv_owed--; return game(a, b, c, d); }
     bsv_saves++;
-    bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
+    bsv_look(r);
     if (!bsv_live()) return game(a, b, c, d);
     bsv.saves++;
+    bsv.served = pm_ms();
     if (bsv.max && bsv.saves >= bsv.max) {        /* the last one: ours is over, and the process ends with this serve */
         bsv.ours.c = bsv.ours.g = 0;
         bsv_put(r);
@@ -23459,13 +23510,14 @@ static void bsv_over(const char *why)
 {
     if (!bsv.on) return;
     bsv_show(-1);
-    bsv.on = 0;
+    bsv.on = bsv.asking = 0;
     say("ball save: over (%s), %u ball(s) saved", why, bsv.saves);
 }
 
 static void bsv_tick(void)
 {
     volatile unsigned *r;
+    unsigned was, d;
     int phase;
     if (!bsv_arm_game && !bsv.on) return;
     if (!(r = bsv_record())) return;
@@ -23478,7 +23530,24 @@ static void bsv_tick(void)
     }
     if (!bsv.on) return;
     if (og.tilted || ball_tilted()) { bsv_over("the ball was tilted"); return; }
-    bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
+    was = bsv.ours.c + bsv.ours.g;
+    bsv_look(r);
+    if (bsv.asking && bsv_live()) {                                  /* its time waits for the ball */
+        bsv.moved = pm_ms();
+        if (pm_ball_held() > 0) bsv.served = bsv.moved;
+        else if (bsv.moved - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
+                 && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g))
+            say("ball save: the ball is out again - it goes on, %u ms left", pm_ball_saver_left());
+        else if (bsv.moved - bsv.served >= BSV_ASK_MS) { bsv_over("the game would not go on with it"); return; }
+    }
+    d = bsv_clock(pm_ms(), &bsv.moved, bsv.ours.c + bsv.ours.g != was,
+                  pm_ball_held() > 0 || pm_ms() - bsv.served < BSV_SERVE_MS);
+    if (d) {
+        if (!bsv.stood) say("ball save: the game's countdown stands still - its time goes on by the clock");
+        bsv.stood = 1;
+        bsv_run(&bsv.ours, d);
+        bsv_put(r);
+    }
     bsv_show(bsv_light(bsv.ours.c, bsv.flash, pm_ms()));
     phase = !bsv.ours.c ? 2 : bsv.ours.c <= bsv.flash;
     if (phase != bsv.phase) {
@@ -23515,15 +23584,13 @@ int pm_ball_saver(const struct pm_ball_saver *s)
 {
     volatile unsigned *r = bsv_record();
     struct bsv_span want, old;
-    unsigned ok;
-    int now = pm_balls_in_play();
     if (!s || !s->seconds || !multiball_ok()) return 0;
     if (!pm_in_game() || og.tilted || ball_tilted()) {
         say("ball save: refused (%s)", pm_in_game() ? "the ball is tilted" : "no game in play");
         return 0;
     }
     if (!r) return pm_ball_save(s->seconds);          /* no record to read: the plain save, its light the game's */
-    if (bsv.on) bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
+    if (bsv.on) bsv_look(r);
     if (bsv_live() && s->keep) {
         say("ball save: one is running already (%u ms left) - it keeps its time", pm_ball_saver_left());
         return 1;
@@ -23536,22 +23603,21 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     } else {
         old = bsv.ours;
         bsv.ours.c = bsv.ours.g = 0;
-        bsv_put(r);                                    /* the serve only raises: ours goes first */
+        if (!bsv.asking) bsv_put(r);                   /* the serve only raises: ours goes first */
     }
-    if (now < 1) now = 1;
     insider_taint("a mode of ours gives a ball save", 0);
-    OG_SELF(ok = ((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
-                  fn("multiball_serve"))((unsigned)now, 0, want.c, want.g, 0, 0));
-    if (!(ok & 0xffu)) {
-        if (bsv.on) { bsv.ours = old; bsv_put(r); }
+    if (!bsv_ask(r, want.c, want.g)) {
+        if (bsv.on) { bsv.ours = old; if (!bsv.asking) bsv_put(r); }
         say("ball save: the game refused");
         return 0;
     }
     bsv_show(-1);                                      /* a restart may name another insert */
     bsv.on = 1;
     bsv.ours = want;
-    bsv.last.c = r[0], bsv.last.g = r[1];
     bsv.phase = 0;
+    bsv.stood = 0;
+    bsv.moved = pm_ms();
+    bsv.served = bsv.moved - BSV_SERVE_MS;
     bsv.manual = s->manual != 0;
     bsv.flash = (s->flash_ms > 120000u ? 120000u : s->flash_ms) * BSV_TPS / 1000u;
     bsv.max = s->max_saves;
@@ -23569,11 +23635,11 @@ int pm_ball_saver_stop(void)
 {
     volatile unsigned *r = bsv_record();
     if (!r || !bsv.on) return 0;
-    bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
+    bsv_look(r);
     if (!bsv_live()) return 0;
     if (bsv.ours.c > bsv.flash) {
         bsv.ours.c = bsv.flash;
-        bsv_put(r);
+        if (!bsv.asking) bsv_put(r);
     }
     say("ball save: stopped - its last %u ms, then the grace", pm_ball_saver_left());
     return 1;
@@ -23584,7 +23650,7 @@ unsigned pm_ball_saver_left(void) { return bsv.on ? bsv.ours.c * 1000u / BSV_TPS
 int pm_ball_save_on(void)
 {
     volatile unsigned *r = bsv_record();
-    return r && pm_in_game() && (r[0] || r[1]);
+    return r && pm_in_game() && (r[0] || r[1] || bsv_live());
 }
 
 unsigned pm_ball_saves(void) { return bsv_saves; }

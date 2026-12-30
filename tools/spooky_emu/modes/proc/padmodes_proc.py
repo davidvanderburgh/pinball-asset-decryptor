@@ -9218,6 +9218,8 @@ def own_save_set(game, secs):
         bs.timer = secs
         if getattr(bs, "mode_begin", 0):
             bs.timer_hold = secs
+    elif hasattr(bs, "set_time"):                                                  # The Big Lebowski's (padmodes_dp.py)
+        bs.set_time(secs)
     elif hasattr(game, "enable_ball_saver"):
         game.enable_ball_saver(num_balls_to_save=1, time=secs, now=True, allow_multiple_saves=False)
     else:

@@ -1770,6 +1770,7 @@ The calls are the same in every language. C writes `m->score(1000)`, the others 
 | `game_show(name)` | one of the game's own light shows |
 | `coil(name, ms)` | pulses a coil |
 | `multiball(balls, save)`, `ball_save(seconds)`, `hold_ball(on)`, `flippers(on)`, `balls()` | the playfield |
+| `jm_ball_saver(&s)`, `jm_ball_saver_stop()`, `jm_ball_saver_left()`, `jm_ball_save_on()`, `jm_ball_saves()` | C on Jersey Jack only (PAD-2743): a ball save with its light, its flash, a grace time, who launches a saved ball and a limit on the balls it saves (`jjp_mode.h`). In Blocks every maker has it as **Ball save** |
 | `player()`, `played(mode)` | who is up, 1 to 4; whether they have played one of the game's modes |
 | `saved_get(key, player, none)`, `saved_put(key, value, player)` | a number kept between games. Player 0 is everyone's |
 | `log(text)` | a line in the log |

@@ -158,7 +158,7 @@ def main():
     result = {"title": prof.label, "slings": list(prof.slingshots), "pops": list(prof.pop_bumpers)}
     rig = OurRig(slot, out)
     scratch = rig_scratch.make("pad2741rig-")
-    project = os.path.join(scratch, "%s Extract" % prof.label)
+    project = os.path.join(scratch, "%s Extract" % prof.label.replace(":", ""))
     bdir = os.path.join(project, "modes", "slings")
     os.makedirs(bdir)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:

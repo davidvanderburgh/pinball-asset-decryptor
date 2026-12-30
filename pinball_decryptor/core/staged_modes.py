@@ -42,7 +42,8 @@ TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "
 #: PAD-2489: Spike 1 grows the game for the captions with no mode; its other options go on with a mode only.
 # parity: the runtime there is linked in with the modes (tools/padvm/padrules.h), the captions are its one other user
 _ONLY_CAPTIONS = ("spike1_modes",)
-_TITLE_KEYS = (b"attract_item", b"colour_blind", b"lamp_colours", b"spoken_scores", b"quiet_hours", b"captions", b"stock_setting")
+_TITLE_KEYS = (b"practice", b"idle_pause", b"coop", b"competition", b"handicap",             # PAD-2745
+               b"attract_item", b"colour_blind", b"lamp_colours", b"spoken_scores", b"quiet_hours", b"captions", b"stock_setting")
 
 
 def capability(mfr):
@@ -108,7 +109,7 @@ def staged(mod, label, examples=False):
 
 def title_extras(mod, label):
     """PAD-2438: what *label*'s title.cfg puts on the machine with no mode, in words: ``[(kind, words)]``, kind
-    "attract", "access" or "service". A Write of four attract clips and nothing else left them off without a word."""
+    "attract", "access", "play" (PAD-2745) or "service". A Write of four attract clips and nothing else left them off without a word."""
     folder = mod.title_dir(label, seed=False) if label else ""
     raw = _read(os.path.join(folder, "title.cfg")) if folder else None
     if not raw or not any(k in raw for k in _TITLE_KEYS) or not any(mod is module(c) for c in TITLE_CFG):
@@ -138,6 +139,10 @@ def title_extras(mod, label):
         (checker.captions_on(last), "captions")) if on]
     if access and (captions_only or getattr(mod, "has_access", lambda _l: True)(label)):
         out.append(("access", ", ".join(access[:-1]) + " and " * (len(access) > 1) + access[-1]))
+    if not captions_only:
+        play = [dict(checker.PLAY_WORDS)[k] for k in checker.play_alone(last, mod.load_port(label))]
+        if play:
+            out.append(("play", _joined(play)))
     rows = {v.split("|")[0].strip() for k, v in lines if k == "stock_setting"}
     if rows and maker_attract.is_jjp(mod):               # parity: only the JJP runtime adds rows for the stock game
         out.append(("service", "%d changed setting%s" % (len(rows), "" if len(rows) == 1 else "s")))

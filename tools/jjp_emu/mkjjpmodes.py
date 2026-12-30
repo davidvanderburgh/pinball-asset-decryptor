@@ -265,6 +265,7 @@ def stick(a):
                 and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \
                 and not os.path.isfile(os.path.join(a.modes, SEED_FILE)) \
                 and not access_on(a.modes) \
+                and not folder_play_alone(a.modes, port) \
                 and not attract_items(a.modes):     # PAD-2138 accessibility, PAD-2135 clips, PAD-2139 light shows, PAD-2140 default settings, PAD-2136 attract items: alone too
             raise Refused("no .mode files or .stock files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
@@ -273,7 +274,9 @@ def stick(a):
                 game = next((v for _n, k, v in parse_cfg(f.read()) if k == "game"), "")
         names = ", ".join(m.get("name") or m["file"] for m in modes) or (
             "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else
-            "remote buttons" if os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) else "random clips")
+            "remote buttons" if os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) else
+            "random clips" if os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) else
+            ", ".join(dict(PLAY_WORDS)[k] for k in folder_play_alone(a.modes, port)) or "no modes, only options")
         versions = content_version(a.modes, getattr(a, "pad_version", None))
     if not re.match(r"^[A-Za-z0-9_.-]*$", game):
         raise Refused("game %r: letters, digits, _ . - only" % game)
@@ -1172,6 +1175,53 @@ def access_on(mode_dir):
                 or quiet_on(t) or captions_on(t))
 
 
+#: PAD-2745: the play options that do something with no mode of ours in the build, as a sentence names them
+PLAY_WORDS = (("practice", "practice mode"), ("idle_pause", "inactivity pauses timers"), ("coop", "co-op play"),
+              ("competition", "prolonged competition"), ("handicap", "handicap"))
+
+
+def _holds_game_timers(port):
+    """Whether title *port*'s runtime pauses the game's own timers; elsewhere only PAD's mode clocks wait."""
+    # parity: of the JJP games only The Godfather's timers are held (jjpmodes.c cc_hook_timers knows its code alone)
+    if port.get("engine") in ("mode", "proc") and "exported_symbols" in port:
+        return port.get("game") == "Godfather"
+    # parity: The Big Lebowski and Alice Cooper have no call that pauses their timers
+    return port.get("maker") != "dp" and port.get("game_class") != "ACGame"
+
+
+def play_alone(title_cfg, port=None):
+    """The play options (PLAY_WORDS' keys) *title_cfg* (a dict) turns on that change the game itself, so they go on
+    title *port*'s machine with no mode of ours. No port: whatever is on. Difficulty is about our modes only."""
+    port = port or {}
+    engine = port.get("engine")
+    if port.get("can_run_modes") is False or engine in ("padrules", "pinheck"):
+        return []                                           # parity: the runtime there is built into our modes
+    on = {k for k in ("practice", "idle_pause", "competition") if parse_practice(title_cfg.get(k, ""))[1]}
+    # parity: PAD-2745, only these two runtimes put the game's own modes on the practice menu
+    if engine and engine not in ("mode", "freewpc"):
+        on.discard("practice")
+    if not _holds_game_timers(port):
+        on.discard("idle_pause")
+    if port.get("maker") == "bof":                          # parity: the game's own draws can't be seeded from outside
+        on.discard("competition")
+    bad, coop = parse_coop(title_cfg.get("coop", ""))
+    if not bad and coop[0]:
+        on.add("coop")
+    bad, hc = parse_handicap(title_cfg.get("handicap", ""))
+    if not bad and hc[0] and any(level_saves(title_cfg)):   # with no seconds set it changes our modes only
+        on.add("handicap")
+    return [k for k, _said in PLAY_WORDS if k in on]
+
+
+def folder_play_alone(mode_dir, port=None):
+    """:func:`play_alone` of *mode_dir*'s title.cfg."""
+    p = os.path.join(mode_dir, "title.cfg")
+    if not os.path.isfile(p):
+        return []
+    with open(p, encoding="utf-8", errors="replace") as f:
+        return play_alone({k: v for _n, k, v in parse_cfg(f.read())}, port)
+
+
 def access_rows(title_cfg):
     """[{key, label, values, default, help}]: the Color Blind row (starting on title.cfg's preset) and the Spoken
     Scores row (Off by default) when *title_cfg* (a dict) asks for them."""
@@ -2021,6 +2071,7 @@ def check_modes(mode_dir, port=None):
     alone = (SEED_FILE, CLIPS_CFG, THEMES_CFG, SOUNDS_CFG, FEED_CFG, BUTTONS_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
     # ... and so do attract items, the access options and the stock game's own rows (PAD-2438)
     if not files and not stocks and not attract and not stock_rows and not access_on(mode_dir) \
+            and not folder_play_alone(mode_dir, port) \
             and not any(os.path.isfile(os.path.join(mode_dir, n)) for n in alone):
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:

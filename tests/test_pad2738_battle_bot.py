@@ -217,3 +217,41 @@ def test_a_spinner_spins_and_a_ramp_does_not():
     rng = random.Random(2)
     assert min(B.closures("switch_left_spinner", rng) for _ in range(50)) >= 4
     assert B.closures("Left ramp", rng) == 1
+
+
+def test_a_ball_comes_back_to_either_player():
+    """Most of Godzilla's paths are drawn to end on the left flipper: player 1 won every match."""
+    import collections
+    import sys
+    emu = os.path.join(TOOLS, "spike2_emu")
+    if emu not in sys.path:
+        sys.path.insert(0, emu)
+    import modebot
+    went = collections.Counter()
+
+    class Routes:
+        routes, data = {}, {"plunge": {"path": [], "to": "left"}}
+
+        def route(self, _to):
+            return {"from": "right", "path": [], "to": "left"}
+
+    class Table:
+        r, balls = Routes(), []
+
+        def shoot(self, name, bid=None):
+            went[self.r.routes[name]["to"]] += 1
+    f = modebot.FlightField.__new__(modebot.FlightField)
+    f.t, f.rng, f.fly = Table(), random.Random(1), {"Left ramp": "left_ramp"}
+    for _ in range(400):
+        f.shoot(0, 1, "Left ramp")
+    assert set(went) == {"left", "right"} and min(went.values()) > 160
+
+
+def test_a_spike3_run_is_ready_without_a_watched_mode():
+    """The battle is a program, not blocks: a Spike 3 run has no watch for it, and the bot waited for one for ever."""
+    from types import SimpleNamespace
+
+    from pinball_decryptor.webui.battle_bot import BattlePage
+    page = BattlePage(SimpleNamespace(_watch_s3=None, _s3_slot=lambda: 2, _tryit_live_now=lambda: None))
+    assert page.has({"tried": True}) and page.has({"tried": False}) is None
+    assert "2" in " ".join(page.command())

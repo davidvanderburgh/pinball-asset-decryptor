@@ -111,6 +111,11 @@ class BattlePage(SternPage):
     OTHER = "Stopping the game on the emulator: the battle needs a new one with these settings..."
     BUILDS = "Building the battle for the emulator..."
 
+    def _live(self):
+        if self.tab._s3_slot() is not None:     # parity: dispatch, a Spike 3 run only has a watch for modes made of blocks
+            return {"watch": self.tab._watch_s3}
+        return super()._live()
+
     def has(self, job):
         return self._live() if job["tried"] else None
 

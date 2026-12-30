@@ -1062,5 +1062,5 @@ html.bp-860 .bf-list { max-height: 300px; }
 .bbot-left b { min-width: 40px; }
 .bbot-bar { flex: 1; min-width: 60px; max-width: 150px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .bbot-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
-.bbot-bar.p2 i { background: var(--warn); }
+.bbot-bar.p2 i { background: var(--info); }
 .bbot-rounds td { white-space: nowrap; }

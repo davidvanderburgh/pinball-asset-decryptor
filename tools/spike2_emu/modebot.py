@@ -440,6 +440,7 @@ class FlightField(battle_core.Field):
             if n > 1:
                 keep.append((now + battle_core.SPIN_S / 2, real + battle_core.SPIN_REAL_S / 2, sym, n - 1))
         self.more = keep
+        self.t.r.data["plunge"] = dict(self.t.r.data.get("plunge") or {}, to=self.rng.choice(("left", "right")))
         self.b._launch(now)
         if self.b._on() is not False:
             there = [b for b in self.t.balls if b.state != "gone"]
@@ -453,11 +454,11 @@ class FlightField(battle_core.Field):
         return sum(b.state not in ("gone", "lane") for b in self.t.balls)
 
     def shoot(self, ball, side, name):
-        """Off the flipper it lies on, whichever one the path was drawn from; one that comes straight back does not
-        always come back to the same flipper."""
+        """Off the flipper it lies on, whichever one the path was drawn from.  It comes back to either player: most
+        paths are drawn to end on one flipper, which would give that player most of the balls."""
         side, to = "right" if side else "left", self.fly[name]
         r = dict(self.t.r.route(to), **{"from": side})
-        if (r.get("to") or "back") == "back":
+        if (r.get("to") or "back") in ("back", "left", "right"):
             r["to"] = self.rng.choice(("left", "right"))
         self.t.r.routes["battle: " + name] = r
         try:

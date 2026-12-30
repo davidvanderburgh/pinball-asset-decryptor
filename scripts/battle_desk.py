@@ -1,7 +1,6 @@
 """PAD-2738: play Split Flipper Battles at the desk with the machine's own rules (examples/battle_desk.c).
 
-    from battle_desk import build, play, summary
-    python scripts/battle_desk.py            the shipped settings, both versions
+    from battle_desk import build, cfg_of, play
 
 The balls and the two players are a model, not a machine: see battle_desk.c's head.
 """

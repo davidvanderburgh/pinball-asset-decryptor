@@ -28,11 +28,17 @@ CARD = (r"E:\D-drive backup 2026-12-23\Pinball\images\Stern\spike2"
 def main():
     out, card = os.path.abspath(sys.argv[1]), arg("--card", CARD)
     os.makedirs(out, exist_ok=True)
-    m, end = None, time.time() + 3600
-    while not m and time.time() < end:                      # other tickets' runs: wait for a slot of our own
+    m, end, claim = None, time.time() + 3600, None
+    while not claim and time.time() < end:                  # other tickets' runs: wait for a slot of our own
         m = re.search(r"slot=([1-5])", R.riglock("take", "--any", *WHO))
-        time.sleep(0 if m else 10)
-    if not m:
+        try:                                                # the lock gives us a slot of ours twice: one run a slot
+            claim = m and os.path.join(os.path.dirname(out), "slot%s.claim" % m.group(1))
+            if claim:
+                os.close(os.open(claim, os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            claim = None
+        time.sleep(0 if claim else 10)
+    if not claim:
         print("refused: no rig slot for PAD-2738")
         return 2
     slot, done = m.group(1), threading.Event()
@@ -127,6 +133,7 @@ def main():
         done.set()
         proc.terminate()
         R.riglock("release", slot, *WHO)
+        os.remove(claim)
         say("over")
 
 

@@ -154,7 +154,7 @@ class SternPage:
     def command(self):
         """The helper's command."""
         t = self.tab
-        if t._watch_s3 and t._s3_slot() is not None:        # parity: dispatch, each era has its own helper
+        if t._s3_slot() is not None:            # parity: dispatch, each era has its own helper
             from .emulate_rig import spike3_bot_cmd
             return spike3_bot_cmd(t._s3_slot())
         return t._rig_cmd("modes/tryit.sh", "bot")

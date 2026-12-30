@@ -42,6 +42,9 @@ STOP_RE = re.compile(r"^(round \d+ over|the end \(|the fight is over|the combos|
                      r"auto quit|over \()")
 
 THINK_S = (0.35, 1.0)           # game: a ball lies on the flipper before it is shot
+#: game: from one shot of a ball to its next, with one ball in play, and how much longer for each more: two people's
+#: real matches gave 6 to 7 separate lit shots a player a minute with one ball, 8 to 9 with three
+PACE_S, PACE_MORE = 3.0, 0.3
 CROWD = 0.93                    # an aimed shot lands this much less often for each more ball in play
 RUSHED, RUSH_S = 0.35, 0.7      # and this much less when the same flipper shot another ball just before
 DEAD_DRAIN = 0.6                # a ball on a flipper that is not its player's is lost this often
@@ -155,6 +158,7 @@ class Battle:
         self.dead = [0.0, 0.0]          # each flipper is not its player's until then
         self.used = [-9.0, -9.0]
         self.due = {}                   # ball -> when it is shot
+        self.shot = {}                  # ball -> when it was last shot
         self.n = [1, 1]
         self.rounds = 1
         self.places, self.allies, self.quiet_s = 1, False, 0.0
@@ -284,10 +288,13 @@ class Battle:
             del self.due[gone]
         for ball, side in rest:
             if ball not in self.due:
-                self.due[ball] = now + self.rng.uniform(*THINK_S)
+                pace = PACE_S * (1 + PACE_MORE * max(0, self.f.out() - 1)) * self.rng.uniform(0.45, 1.55)
+                self.due[ball] = max(now + self.rng.uniform(*THINK_S), self.shot.get(ball, now - pace) + pace)
             elif now >= self.due[ball]:
                 del self.due[ball]
+                self.shot[ball] = now
                 do, name = self.aim(side, now, self.f.out())
+                self.say({"aim": [side + 1, do, name or ""]})
                 if do == "shoot":
                     self.f.shoot(ball, side, name)
                 elif do == "soft":
@@ -352,7 +359,6 @@ class Battle:
                     if self.shown in goals or self.shown == self.folder or not self.shown:
                         break
                     yield from self._tap("right", 1.2)
-            yield from self._tap("action", 1.2)
         self.heard.clear()
         yield from self._tap("start", 0.3, 0.2)
         if not (yield from self._wait(r"^picked", 60)):

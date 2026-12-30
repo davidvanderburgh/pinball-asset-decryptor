@@ -2775,8 +2775,9 @@ static void draw_ending(void)
         text("A DRAW!", 680, 60, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, D_TITLE);
     }
     if (b.tourney) pm_snprintf(line, sizeof line, "ROUNDS WON  %d  -  %d", b.wins[0], b.wins[1]);
-    else pm_snprintf(line, sizeof line, "%d  -  %d", b.health[0], b.health[1]);
-    text(line, 680, 640, 40, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, D_TITLE);
+    else pm_snprintf(line, sizeof line, "HEALTH LEFT  %d  -  %d", b.health[0], b.health[1]);   /* PAD-2702: said, not bare */
+    /* up here: at the bottom it ran into the fighter's ability and the fire */
+    text(line, 680, 180, 36, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, D_TITLE);
     draw_count();
 }
 

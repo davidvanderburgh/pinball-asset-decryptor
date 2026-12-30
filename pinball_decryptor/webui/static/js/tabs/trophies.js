@@ -75,7 +75,7 @@ function Trophy({ t, edit }) {
   const who = t.has.map((a) => a.name);
   return html`<li class="tr-row">
     <img src=${picture(t, 72)} alt="" width="72" height="72" />
-    <div class="tr-what"><b>${t.name}</b><span class="small muted">${t.words}</span>
+    <div class="tr-what"><b class="notr">${t.name}</b><span class="small muted">${t.words}</span>
       <span class=${cx("small", who.length ? "ok-ink" : "muted")}>${!who.length ? "Nobody has it yet" : who.length <= 4 ? `Earned by ${who.join(", ")}`
         : `Earned by ${who.slice(0, 3).join(", ")} and ${who.length - 3} more`}</span>
       ${t.why ? html`<span class="small err-ink" role="alert">${t.why}</span>` : null}
@@ -96,9 +96,9 @@ function Winners({ items }) {
   if (!people.size) return null;
   const list = [...people].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   return html`<${Card} cls="net-opt" title="Who has what">
-    ${list.map(([name, got]) => html`<section key=${name} class="tr-who" aria-label=${name}><b>${name}</b>
+    ${list.map(([name, got]) => html`<section key=${name} class="tr-who" aria-label=${name}><b class="notr">${name}</b>
       <ul>${got.sort((a, b) => b.at - a.at).map((a) => html`<li key=${a.id}><img src=${picture(a.t, 32)} alt="" width="32" height="32" />
-        <div><span>${a.t.name}</span><span class="small muted">${[dayOf(a.at), a.game, a.score && `${grouped(a.score)} points`].filter(Boolean).join(" · ")}</span></div>
+        <div><span class="notr">${a.t.name}</span><span class="small muted">${[dayOf(a.at), a.game, a.score && `${grouped(a.score)} points`].filter(Boolean).join(" · ")}</span></div>
         <${Button} size="sm" onClick=${() => go("take_back", a.id)} title="Takes this trophy from the player, for when somebody else was playing.">Take back…<//></li>`)}</ul>
     </section>`)}
   <//>`;

@@ -18,8 +18,8 @@ NONE = "none"
 #: the effects: (value, the tab's word, its number in s1_initials.h, whether it takes a color)
 EFFECTS = (("fire", "Fire", 1, False), ("sparkle", "Sparkle", 2, True), ("pulse", "Pulse", 3, True),
            ("chase", "Chase", 4, True), ("rainbow", "Rainbow", 5, False), (NONE, "No lights", 0, False))
-#: and how many halves of a step each 1/20 second takes
-SPEEDS = (("slow", "Slow", 1), ("normal", "Normal", 2), ("fast", "Fast", 4))
+#: and how many eighths of a step each 1/15 second takes; under 8 the lamps fade from step to step
+SPEEDS = (("slowest", "Slowest", 1), ("slower", "Slower", 2), ("slow", "Slow", 4), ("normal", "Normal", 8), ("fast", "Fast", 16))
 DEFAULT = {"effect": "fire", "color": "#ff8000", "speed": "normal"}
 FIELDS = {"effect": "lights", "color": "lights color", "speed": "lights speed"}
 

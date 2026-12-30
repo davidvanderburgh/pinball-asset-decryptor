@@ -274,10 +274,12 @@ class Rig:
         i in a.shots and self.shot("menu_" + i)
         at = self.size()
         for k in range(4):
-            self.home() if k else None
+            self.home() if k == 2 else None
             self.coin(), time.sleep(0.8)
+            if "with no press)" in self.text(at):     # the menu timed out: Start would play a normal game
+                return "NO GAME", None
             self.tap("startButton", 200)
-            if self.until(BALL, at, 20):
+            if self.until(BALL, at, 7 if k < 2 else 20):
                 break
         else:
             return "NO GAME", None

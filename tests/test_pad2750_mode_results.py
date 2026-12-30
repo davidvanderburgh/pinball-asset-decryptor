@@ -95,6 +95,16 @@ def test_pinball_brothers(c_feeds, tmp_path):
     _check(posts, tmp_path)
 
 
+@needs_gcc
+def test_a_pb_mode_that_starts_with_the_ball_is_its_own_players(c_feeds, tmp_path):
+    """The ball start waits half a second to be sure of itself; the mode's start waits with it."""
+    mine = "tick 1 0 0 2 1 0\nmodes %s\n" % QUOTED
+    posts = E._c_run(c_feeds["pb"], tmp_path, "tick 0 0 0 0 0 0\ntick 1 0 0 1 1 0\nsleep 600\ntick 1 0 0 1 1 0\ntick 1 0 1 1 1 0\n" +
+                     mine + "sleep 600\n" + mine + mine)
+    told = [(p["event"], p["player"]) for p in posts if p.get("event") in ("ball_start", "mode_start")]
+    assert told == [("ball_start", 1), ("ball_start", 2), ("mode_start", 2)]
+
+
 CGC_STEPS = r"""
     static const int run[2][3] = {{2, 1, 1500}, {1, 0, 40}};
     ran(0, 1, 1, 9); mode_look(0);                                      /* a run of a game before: not told */

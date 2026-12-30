@@ -10,8 +10,8 @@ rm -rf "$O"; mkdir -p "$ST"
 export PORT_LABEL=; [ $KIND = ap ] && PORT_LABEL=houdini-21.10.25; [ $KIND = dp ] && PORT_LABEL=big_lebowski-1.15
 python3 "$W/scripts/proof_pad2750_stage.py" $KIND "$PORT" "$ST" || exit 4
 S=
-for k in $(seq 360); do
-    S=$(bash "$L" take --any "$WHO" "mode results $KIND" 2>/dev/null | sed -n 's/^slot=//p'); [ -n "$S" ] && break; sleep 5
+for k in $(seq 3000); do
+    S=$(bash "$L" take --any "$WHO" "mode results $KIND" 2>/dev/null | sed -n 's/^slot=//p'); [ -n "$S" ] && break; sleep 1
 done
 [ -n "$S" ] || { echo "no free rig"; exit 1; }
 export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0 SPK_PAD_OVERLAY=$ST/pad PADMODES_DIR=$ST/pad

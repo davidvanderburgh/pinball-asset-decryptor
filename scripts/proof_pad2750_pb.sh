@@ -7,7 +7,7 @@ W=$(cd "$(dirname "$0")/.." && pwd); T=$W/tools/pbio_emu; L=$W/tools/spike2_emu/
 UPD="/mnt/e/D-drive backup 2026-12-23/Pinball/images/Pinball Brothers/pbq0210G.upd"
 rm -rf "$O"; mkdir -p "$O/stage"; python3 "$W/scripts/proof_pad2750_stage.py" pb "$PORT" "$O/stage" || exit 4
 say() { echo "$(date +%H:%M:%S) $*"; }
-S=; for _ in $(seq 240); do S=$(bash "$L" take --any "$WHO" "mode results on Queen" 2>/dev/null | sed -n 's/^slot=//p'); [ -n "$S" ] && break; sleep 5; done
+S=; for _ in $(seq 3000); do S=$(bash "$L" take --any "$WHO" "mode results on Queen" 2>/dev/null | sed -n 's/^slot=//p'); [ -n "$S" ] && break; sleep 1; done
 [ -n "$S" ] || { echo "no free rig"; exit 1; }
 export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0
 . "$T/pbiopath.sh"; R=$PBIO_RIG; LOG=$R/vm/padvm.log

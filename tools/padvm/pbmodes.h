@@ -584,6 +584,7 @@ static int pl_hc_save[7];                                         /* "saves": se
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
+static void pb_feed_modes(const char *const *names, int n);
 static int pbn_wanted(const char *dir);                           /* PAD-2467: the players' names (pb_names.h) */
 static void pbn_arm(const char *dir);
 static void pbc_arm(void);
@@ -3380,7 +3381,7 @@ static void pm_tick(void)
         const char *live_on[32];
         int n_live = 0;
         for (int i = 0; i < PM.n && n_live < 32; i++) if (PM.m[i].on && !PM.m[i].carried) live_on[n_live++] = PM.m[i].name;
-        feed_modes(live_on, n_live);
+        pb_feed_modes(live_on, n_live);
     }
     pbn_tick();                                                    /* PAD-2467 */
     pbc_tick(g, up, bu);                                           /* PAD-2580 */

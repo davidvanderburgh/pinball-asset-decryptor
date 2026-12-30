@@ -762,6 +762,7 @@ event mystery_award   site audit_add arg 186
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks inline
 text drop_inline 3 23/29/4737534b - 20InlineDropTargetBank inline drop targets
+text drop_inline_sw p12/2 bottom,middle,top
 
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----

@@ -643,6 +643,7 @@ rule 54  0x00738030 Vader Death Star II Plans
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks crumb
 text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target
+text drop_crumb_sw b 9:0 target
 
 # ---- PAD-2687: the pop bumpers, as star_wars_2025_pro-0.98 has them; Write reads the two calls off the card's own program ----
 value pop_rows 2

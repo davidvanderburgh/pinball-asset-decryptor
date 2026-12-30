@@ -241,6 +241,10 @@ export function condWords(e) {
     case "can_start": return "the mode could start now";
     case "lit": return "the mode is lit";
     case "shields_away": return "the shield targets face away";
+    case "drops": {                                                              // PAD-2739
+      const bank = `${!e.what || e.what === "*" ? "" : `${String(e.what).replace(/_/g, " ")} `}drop targets`;
+      return e.target ? `${bank}: target ${e.target} is ${e.state || "down"}` : `${bank} are ${{ down: "all down", some: "partly down", up: "all up" }[e.state] || "all down"}`;
+    }
     case "played": return `the player has played ${e.mode || "?"}`;           // PAD-2041: JJP's
     case "lamp_fitted": return `${e.lamp || "?"} is on this machine`;
     case "video_playing": return "its video mode is playing";

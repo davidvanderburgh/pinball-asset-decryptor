@@ -1188,6 +1188,7 @@ site coil_give        0x0005f800 0xe3510000 0xe92d4038   # PAD-1555: the earlier
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks left
 text drop_left 4 28/29/2666001f - 18LeftDropTargetBank left drop targets
+text drop_left_sw p12/2 top,second,third,bottom
 
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----

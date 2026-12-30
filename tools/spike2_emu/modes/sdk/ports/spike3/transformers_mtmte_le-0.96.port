@@ -708,6 +708,7 @@ value stock_slot_running  15
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks top
 text drop_top 3 25/92/3a7b4ac6 - 17TopDropTargetBank top drop targets
+text drop_top_sw b 9:11,9:12,9:13 left,center,right
 
 # ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x0049bd10 0x72001c00 0x54000280

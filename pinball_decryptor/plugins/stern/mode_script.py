@@ -57,10 +57,11 @@ NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", 
              "video_result",                                                      # PAD-1668
              "all_played", "weapon_mult", "setting")                              # PAD-2041: JJP's own
 BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit", "shields_away",
+              "drops",                                                             # PAD-2739
               "played", "lamp_fitted", "video_playing")                           # PAD-2041: JJP's own
 #: value kinds written as a call of their own name, with their fields as keywords: hits(shot="Left ramp")
 CALL_KINDS = {"hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "running", "stock",
-              "can_start", "lit", "shields_away", "combo_chain", "combo_steps", "women_mult", "menu_pick",
+              "can_start", "lit", "shields_away", "drops", "combo_chain", "combo_steps", "women_mult", "menu_pick",
               "video_result", "all_played", "weapon_mult", "setting", "played", "lamp_fitted", "video_playing"}
 BINOPS = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div,
           "&": ast.BitAnd, "|": ast.BitOr, "^": ast.BitXor, "<<": ast.LShift, ">>": ast.RShift}     # PAD-2267

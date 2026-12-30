@@ -753,6 +753,7 @@ site wifi_qr_store  0x003622ec 0xe3520000 0xe30fca18
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks trex
 text drop_trex 3 23/29/4737534b - 18TRexDropTargetBank T. rex drop targets
+text drop_trex_sw n 3-BANK_DROP_TGT_LEFT,3-BANK_DROP_TGT_CENTER,3-BANK_DROP_TGT_RIGHT left,center,right
 
 # ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x0030ab18 0xe92d4038 0xe1a05001

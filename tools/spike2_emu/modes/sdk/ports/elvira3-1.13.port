@@ -926,6 +926,7 @@ site wifi_qr_store  0x00493290 0xe3520000 0xe304c888
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks house
 text drop_house 1 19/39/5fe655ca - 15HouseDropTarget House drop target
+text drop_house_sw o22/2 target
 
 # ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x001f4ae0 0xe92d4038 0xe1a05001

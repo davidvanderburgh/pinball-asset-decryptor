@@ -692,7 +692,9 @@ value shooter_lane_switch  34
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks left right
 text drop_left 3 58/65/1a0c32ad - 12LeftBankDrop left drop targets
+text drop_left_sw b 9:0,9:1,9:2 bottom,middle,top
 text drop_right 1 37/63/f269e11c 38/65/8fa6f8e4 15RightSingleDrop right drop target
+text drop_right_sw b 9:27 target
 
 # ---- PAD-2687: the pop bumpers, as walking_dead_remastered_le-0.95 has them; Write reads the two calls off the card's own program ----
 value pop_rows 3

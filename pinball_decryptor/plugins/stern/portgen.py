@@ -59,7 +59,8 @@ import numpy as np
 #: 16: two inserts of one name each get their own lamp line (portgen._named_insert, PAD-1555: Foo Fighters Pro 1.05's
 #: RGB OVERLORD was drafted as its single OVERLORD, twice)
 #: 17: the drop targets a mode can reset, off the build's own classes (dropbanks.py, PAD-2681)
-REVISION = 17
+#: 18: and where each of those keeps its targets' switches (PAD-2739)
+REVISION = 18
 RECIPE_FORMAT = 1
 #: PAD-1389: the event map's format (:func:`compile_busmap`)
 BUSMAP_FORMAT = 1

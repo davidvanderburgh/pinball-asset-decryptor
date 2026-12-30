@@ -191,6 +191,8 @@ const CONDS = {
   lit: "True when a Light the mode at block has lit the mode for the player up, and it has not started since.",
   stock: "True while one of the game's own modes, battles or multiballs is running.",
   shields_away: "True when the shield targets are turned away from the player.",
+  drops: "True when one drop target is up, or when it is down. You pick the target.",   // PAD-2739
+  drops_bank: "True when a bank of drop targets is all down, partly down or all up. You pick the bank.",
   played: "True when the player up has played that mode or multiball of the game this game.",
   lamp_fitted: "True when that lamp is on this machine (a Collector's Edition topper is not on a Limited Edition).",
   video_playing: "True while its video mode is on the screen.",
@@ -230,7 +232,7 @@ export function paletteHelp(ch, part, t) {
     return t.op === "toy" && t.action && what ? what + " This one is its \"" + t.action + "\" move." : what;
   }
   if (part === "value") return pick(t.k === "op" && t.op === "&" ? "op_bits" : t.k, VALUES, jjp ? JJP_VALUES : null, {});
-  if (part === "cond") return pick(t.k, CONDS, null, {});
+  if (part === "cond") return pick(t.k === "drops" ? (t.target ? "drops" : "drops_bank") : t.k, CONDS, null, {});
   return "";
 }
 

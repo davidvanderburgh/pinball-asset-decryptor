@@ -97,6 +97,11 @@ def cond(e):
         return "the mode is lit"
     if k == "shields_away":
         return "the shield targets face away"
+    if k == "drops":                                                                # PAD-2739
+        bank = "drop targets" if e.get("what") in (None, "", "*") else "%s drop targets" % str(e["what"]).replace("_", " ")
+        if e.get("target"):
+            return "%s: target %s is %s" % (bank, e["target"], e.get("state") or "down")
+        return "%s are %s" % (bank, {"down": "all down", "some": "partly down", "up": "all up"}.get(e.get("state") or "down", "all down"))
     return val(e)
 
 

@@ -97,6 +97,15 @@ const TIP = {
   screen: "The build makes the mode a screen of its own: a panel with its name, and a line the Show words block writes. It costs a little build time.",
   seconds: "How long the mode runs once it starts. 0 = no clock: it runs until a block ends it (or the ball drains, if ticked).",
   drain: "The ball draining ends the mode.",
+  // PAD-2743
+  saveFor: "How long the ball save light stays on: 1 to 120 seconds.",
+  saveMore: "Adds its light, its grace time, who launches a saved ball and how many balls it saves.",
+  saveLight: "The light that shows the ball save. The game's own is its shoot again light.",
+  saveFlash: "The light flashes for this long before it goes out, to warn the player. 0: it does not flash.",
+  saveGrace: "A ball that drains this soon after the light goes out is still saved. 0 to 10000.",
+  saveLaunch: "Whether the game launches a saved ball by itself, or the ball waits in the shooter lane for the player.",
+  saveAgain: "What happens when this block runs while a ball save it can change is still on. Start it over: it gets this block's time and options. Let it run on: nothing changes.",
+  saveMax: "The ball save ends once it has given back this many balls. Leave it empty for no limit.",
   undo: "Undo the last change to the blocks (Ctrl+Z)",
   redo: "Redo the change just undone (Ctrl+Y or Ctrl+Shift+Z)",
   asC: "One way: the mode becomes C for good, starting from the C its blocks made. C can't be turned back into blocks; press Duplicate first to keep a blocks copy.",
@@ -236,6 +245,7 @@ const JTIP = {
   switchHat: "Runs each time the game passes on a switch hit: its shots and the cabinet buttons. Slings, the trough and other switches the game handles itself don't count.",
   ballEnd: "Runs when the player's ball is over, after the last ball drains, whether the mode runs or not.",
   drain: "Runs each time a ball drains, in multiball too, whether the mode runs or not.",
+  ballSaved: "Runs each time a ball save gives a ball back, the game's own or a mode's.",   // PAD-2743
   videoDone: "Runs when its video mode is over. Its result values tell how it went.",
   menus: "A list the player picks from with the flipper buttons: left moves up, right moves down, Action takes the one highlighted. When its seconds run out it takes the one highlighted. The mode's clock waits while it is open.",
   menuHold: "Held: no ball moves while the menu is open, so a ball in the shooter lane waits for the pick.",
@@ -285,13 +295,19 @@ const JJP_VIDEO_WHAT = [["won", "won it (1 or 0)"], ["score", "its own score"], 
 const JJP_PLAYED = [["started", "starts"], ["ended", "ends"]];   // PAD-1512
 const valueWord = (ch, k) => (isJjp(ch) && JJP_VALUE_WORDS[k]) || VALUE_WORDS[k] || k;
 const valueTplWord = (ch, t) => (t.k === "op" && t.op === "&" ? "bits (AND, OR, XOR)" : valueWord(ch, t.k));   // PAD-2267
+// PAD-2743: the Ball save block's options (core/ball_save.py), and which of them this game's modes can keep
+const SAVE_NEW = { flash_ms: 3000, grace_ms: 3000, launch: "auto", again: "restart", max_saves: 0, insert: "" };
+const saveOpts = (ch) => (isJjp(ch) ? ch.ball_save_opts || [] : Object.keys(SAVE_NEW));
+const saveIsFull = (b) => Object.keys(SAVE_NEW).some((k) => k in b);
+const saveFilled = (ch) => Object.fromEntries(saveOpts(ch).map((k) => [k, SAVE_NEW[k]]));
+const newBallSave = (ch) => ({ op: "ball_save", seconds: 15, ...saveFilled(ch) });
 function jjpHats(ch, timers = [], menus = [], vars = []) {
   const sw = (ch.shots || [])[0] || "";
   return [{ kind: "mode_start" }, { kind: "mode_end" }, { kind: "shot", shot: sw, when: "running" },
     { kind: "shot", shot: sw, when: "idle" }, { kind: "any_shot" }, { kind: "switch", when: "running" },   // PAD-2040
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
     { kind: "played", mode: (ch.played || [])[0] || "", when: "started" },
-    { kind: "ball_end" }, { kind: "drain" },                                                 // PAD-2040
+    { kind: "ball_end" }, { kind: "drain" }, { kind: "ball_saved" },                         // PAD-2040, PAD-2743
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },
@@ -310,8 +326,9 @@ function jjpStmts(ch, vars, prog = {}) {
   return [
     ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: sw, lamp, color: "#ffd000", blink: 2 }, { op: "unlight_mode" },
       { op: "end_mode" }, { op: "add_time", seconds: num(5) }, { op: "set_time", seconds: num(10) },
-      { op: "set_time", seconds: num(15), at_least: true }, { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 },
+      { op: "set_time", seconds: num(15), at_least: true },
       ...((ch.places || []).length || ch.all ? [{ op: "place_pass" }] : [])]],   // PAD-2038/2042
+    ["Ball", [newBallSave(ch), { op: "ball_save_stop" }, { op: "multiball", balls: 2, save: 10 }]],   // PAD-2743
     ["Balls and flippers", [{ op: "flippers", to: "off" }, { op: "flippers", to: "on" },
       { op: "hold_ball", to: "on" }, { op: "hold_ball", to: "off" }]],
     ["Score and variables", [{ op: "score", points: num(1000000) }, { op: "score_weapon", points: num(1000000) },
@@ -349,7 +366,7 @@ export function hatTemplates(ch, timers, menus = [], vars = []) {
     { kind: "shot", shot, when: "running" }, { kind: "any_shot", when: "running" },
     { kind: "switch", when: "idle" },                // PAD-675: every playfield switch's hit
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
-    { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "event", event: ev, when: "any" },
+    { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "ball_saved", when: "any" }, { kind: "event", event: ev, when: "any" },
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },          // PAD-1404
@@ -401,9 +418,9 @@ export function stmtTemplates(ch, vars, prog = {}) {
     ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: litShot(ch), insert: "", color: "#ffd000", pattern: "blink" },
       { op: "unlight_mode", mode: "" }, { op: "end_mode" }, { op: "add_time", seconds: num(5) },
       { op: "set_time", seconds: num(10) }, { op: "set_time", seconds: num(15), at_least: true },
-      { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 }, { op: "drain_to_one" },
       { op: "game_wizard", name: ((ch.game_wizards || [])[0] || {}).name || "", how: "light" },
       ...((ch.places || []).length ? [{ op: "place_pass" }] : [])]],   // PAD-2005
+    ["Ball", [newBallSave(ch), { op: "ball_save_stop" }, { op: "multiball", balls: 2, save: 10 }, { op: "drain_to_one" }]],   // PAD-2743
     // PAD-395: the mechanisms the form's Magnet, Scoop and Other mechanisms hold (greyed where the game cannot)
     ["Mechanisms", [{ op: "hold", what: ((ch.mechs || [])[0] || {}).name || "magnet", ms: num(2000) },
       { op: "scoop_hold", ms: num(3000), which: "next" }, { op: "let_go", what: "*" },
@@ -466,10 +483,10 @@ function comboNames(prog) {
 }
 
 const condTemplates = (ch) => isJjp(ch) ? keepHas(ch, "conds", [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
-  { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },   // PAD-2040
+  { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" }, { k: "ball_save_on" },   // PAD-2040
   { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }], (c) => c.k) : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },
-  { k: "shields_away" }];
+  { k: "ball_save_on" }, { k: "shields_away" }];
 
 const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot this ball", mode_hits: "hits of a shot since it started", scored: "times it has scored",
   total: "points so far", secs_left: "seconds left", timer_left: "ms left on a timer", balls: "balls in play",
@@ -478,9 +495,9 @@ const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot 
   video_result: "how a video mode went" };
 const COND_WORDS = { cmp: "compare two values", and: "both", or: "either", not: "not", running: "the mode is running",
   can_start: "the mode could start now", lit: "the mode is lit", stock: "a game mode of its own runs",
-  shields_away: "the shield targets face away", played: "the player has played a game mode",
+  ball_save_on: "ball save is on", shields_away: "the shield targets face away", played: "the player has played a game mode",
   lamp_fitted: "a lamp is on this machine", video_playing: "its video mode is playing" };
-export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
+export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", ball_save_stop: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
@@ -578,6 +595,33 @@ function LightPick({ b, path, ed, every }) {
   const P = pickers.shot;
   return html`<${Pick} value=${b.insert ? LAMP + b.insert : b.shot} options=${opts} onChange=${pick} />${P
     ? html`<${P} value=${b.insert ? LAMP + b.insert : b.shot} ed=${ed} lamps=${LAMP} onPick=${pick} />` : null}`;
+}
+
+// PAD-2743 (Ben): the ball save with its light, grace, launch and limit in one block. A block from before (its seconds
+// only) stays the plain save it was, with a button that adds the rest.
+const SAVE_LAUNCH = [["auto", "launch it for the player"], ["manual", "the player launches it"]];
+const SAVE_AGAIN = [["restart", "start it over"], ["keep", "let it run on"]];
+function BallSave({ b, path, ed, set }) {
+  const opts = saveOpts(ed.ch);
+  const has = (k) => opts.includes(k) || (k in b && saveIsFull(b) && b[k] !== SAVE_NEW[k]);
+  const secs = html`<span class="bk-w" ...${tip(TIP.saveFor)}>Ball save for</span><${Num} value=${b.seconds} width=${44} onChange=${(v) => set("seconds", v)} /><span class="bk-w">s</span>`;
+  if (!opts.length && !saveIsFull(b)) return secs;
+  if (!saveIsFull(b)) {
+    return html`${secs}<button type="button" class="bk-add" onClick=${() => ed.edit((d) => { Object.assign(at(d, path), saveFilled(ed.ch)); })}
+      ...${tip(TIP.saveMore)}>+ options</button>`;
+  }
+  const of = (k) => (k in b ? b[k] : SAVE_NEW[k]);
+  const ms = (k, word, t) => (has(k) ? html`<span class="bk-w" ...${tip(t)}>${word}</span><${Num} value=${of(k)} width=${58} title=${t} onChange=${(v) => set(k, v)} /><span class="bk-w">ms</span>` : null);
+  const lamps = az(isJjp(ed.ch) ? ed.ch.lamps : ed.ch.inserts) || [];
+  const lights = [["", "the game's own"], ["none", "none"], ...lamps.map((n) => [n, n])];
+  return html`${secs}
+    ${has("insert") ? html`<span class="bk-w" ...${tip(TIP.saveLight)}>light</span><${Pick} value=${of("insert")} options=${lights} missing="(not on this game)" width=${170} title=${TIP.saveLight} onChange=${(v) => set("insert", v)} />` : null}
+    ${of("insert") === "none" ? null : ms("flash_ms", "flash the last", TIP.saveFlash)}
+    ${ms("grace_ms", "grace", TIP.saveGrace)}
+    ${has("launch") ? html`<span class="bk-w" ...${tip(TIP.saveLaunch)}>saved ball</span><${Pick} value=${of("launch")} options=${SAVE_LAUNCH} title=${TIP.saveLaunch} onChange=${(v) => set("launch", v)} />` : null}
+    ${has("again") ? html`<span class="bk-w" ...${tip(TIP.saveAgain)}>if one is on</span><${Pick} value=${of("again")} options=${SAVE_AGAIN} title=${TIP.saveAgain} onChange=${(v) => set("again", v)} />` : null}
+    ${has("max_saves") ? html`<span class="bk-w" ...${tip(TIP.saveMax)}>at most</span><${Num} value=${of("max_saves") || null} width=${62} placeholder="no limit" title=${TIP.saveMax}
+      onChange=${(v) => set("max_saves", v === "" ? 0 : v)} /><span class="bk-w">saves</span>` : null}`;
 }
 
 // PAD-2521 (Ben): a light of one color takes a level and no color, so its row has On / Off where a color light has a
@@ -890,7 +934,8 @@ function StmtBody({ b, path, ed }) {
       <span class="bk-w">balls, ball save</span><${Num} value=${b.save} width=${44} onChange=${(v) => set("save", v)} /><span class="bk-w">s</span>`;
     }
     case "drain_to_one": return html`<span class="bk-w">Take the extra balls away (the flippers off until they drain, one ball back to the plunger)</span>`;
-    case "ball_save": return html`<span class="bk-w">Ball save for</span><${Num} value=${b.seconds} width=${44} onChange=${(v) => set("seconds", v)} /><span class="bk-w">s</span>`;
+    case "ball_save": return html`<${BallSave} b=${b} path=${path} ed=${ed} set=${set} />`;
+    case "ball_save_stop": return html`<span class="bk-w">Stop the ball save</span>`;   // PAD-2743
     case "log": {                                                         // PAD-2413: a line of text, or a value's state
       const data = b.what === "data";
       const as = (v) => { const { what, value, ...rest } = b; ed.set(path, v === "data" ? { ...rest, what: "data", value: null } : rest); };
@@ -1534,6 +1579,7 @@ export function HatBody({ h, path, ed }) {
     if (h.kind === "switch") return html`<span class="bk-w b" ...${tip(jtip(ed.ch, "switchHat"))}>When any switch is hit</span>${jwhen}`;   // PAD-2040
     if (h.kind === "ball_end") return html`<span class="bk-w b" ...${tip(JTIP.ballEnd)}>When the ball ends</span>`;
     if (h.kind === "drain") return html`<span class="bk-w b" ...${tip(JTIP.drain)}>When a ball drains</span>`;
+    if (h.kind === "ball_saved") return html`<span class="bk-w b" ...${tip(JTIP.ballSaved)}>When a ball is saved</span>`;   // PAD-2743
     if (h.kind === "video_done") return html`<span class="bk-w b" ...${tip(JTIP.videoDone)}>When its video mode is over</span>`;
     if (h.kind === "var_changed") return html`${varChanged(h, ed, set)}${jwhen}`;   // PAD-2234
     if (h.kind === "menu_pick") return html`<span class="bk-w b" ...${tip(JTIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
@@ -1550,6 +1596,7 @@ export function HatBody({ h, path, ed }) {
     case "mode_end": return html`<span class="bk-w b">When the mode ends</span>`;
     case "ball_end": return html`<span class="bk-w b">When the ball drains</span>`;
     case "drain": return html`<span class="bk-w b">When a ball goes into the trough</span>${when}`;
+    case "ball_saved": return html`<span class="bk-w b">When a ball is saved</span>${when}`;   // PAD-2743
     case "shot": return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is made</span>${when}`;
     case "any_shot": return html`<span class="bk-w b">When any shot is made</span>${when}`;
     case "switch": return html`<span class="bk-w b">When any playfield switch is hit</span>${when}`;
@@ -1717,7 +1764,7 @@ export function NewScript({ ed, any }) {
 export function hatLabel(h) {
   return { mode_start: "When the mode starts", mode_end: "When the mode ends", shot: "When a shot is made",
     any_shot: "When any shot is made", switch: "When any playfield switch is hit", every: "Every N seconds", seconds_left: "When N seconds are left",
-    ball_end: "When the ball drains", drain: "When a ball goes into the trough", event: "When the game does…", timer_done: "When a timer runs out",
+    ball_end: "When the ball drains", drain: "When a ball goes into the trough", ball_saved: "When a ball is saved", event: "When the game does…", timer_done: "When a timer runs out",
     var_changed: "When a variable changes",
     menu_pick: "When the player picks from a menu", video_done: "When a video mode is over",
     challenge: "When the player picks a challenge", battle: "When the player picks a battle",
@@ -1735,13 +1782,14 @@ function jjpHatLabel(h) {
   if (h.kind === "switch") return "When any switch is hit";                        // PAD-2040
   if (h.kind === "ball_end") return "When the ball ends";
   if (h.kind === "drain") return "When a ball drains";
+  if (h.kind === "ball_saved") return "When a ball is saved";
   if (h.kind === "combo") return "When a switch follows a switch (a combo)";
   if (h.kind === "video_done") return "When its video mode is over";
   return hatLabel(h);
 }
 
 export function stmtLabel(b) {
-  return { start_mode: "Start the mode", place_pass: "Let the game's mode run", light_mode: "Light the mode at a shot", unlight_mode: "Put out the light", end_mode: "End the mode", add_time: "Add seconds", set_time: b.at_least ? "Keep time on the clock" : "Set the clock", multiball: "Multiball", ball_save: "Ball save", drain_to_one: "Take the extra balls away",
+  return { start_mode: "Start the mode", place_pass: "Let the game's mode run", light_mode: "Light the mode at a shot", unlight_mode: "Put out the light", end_mode: "End the mode", add_time: "Add seconds", set_time: b.at_least ? "Keep time on the clock" : "Set the clock", multiball: "Multiball", ball_save: "Ball save", ball_save_stop: "Stop the ball save", drain_to_one: "Take the extra balls away",
     score: "Score points", set: "Set a variable", change: "Change a variable", set_hits: "Set the hits of a shot", callout: "Say a callout",
     words: "Show words", fade: "Fade the screen", light_shot: "Light a shot or insert", lights_off: "Hand back lights", gi: "Turn the GI dark", show: "Run a light show", game_show: "Play the game's light show", log: "Write in the log",
     clip: "Play a clip", sound: "Play a sound", music: "Play the music",

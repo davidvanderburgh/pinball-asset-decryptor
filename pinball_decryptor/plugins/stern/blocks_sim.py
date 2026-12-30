@@ -407,6 +407,10 @@ class Sim:
                     self.events.append(("clock", ms // 1000, bool(b.get("at_least"))))
             elif op == "ball_save":
                 self.events.append(("ball_save", b.get("seconds")))
+                self.ball_save_on = True
+            elif op == "ball_save_stop":        # PAD-2743
+                self.events.append(("ball_save_stop", None))
+                self.ball_save_on = False
             elif op == "multiball":
                 try:
                     nb = self.val(b.get("balls")) if isinstance(b.get("balls"), dict) else int(b.get("balls") or 1)
@@ -525,6 +529,8 @@ class Sim:
             return self.lit is not None
         if k == "lamp_fitted":                  # PAD-2579: every lamp is there here
             return True
+        if k == "ball_save_on":                 # PAD-2743
+            return bool(getattr(self, "ball_save_on", False))
         if k == "shields_away":
             return bool(getattr(self, "shields_away", False))
         return bool(self.val(e, _asked=True))

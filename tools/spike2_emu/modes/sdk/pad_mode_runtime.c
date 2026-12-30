@@ -23333,6 +23333,7 @@ static struct {
     unsigned max, saves;
     unsigned rgb;
     int lamp[BSV_LAMPS], n;
+    int phase;                     /* what the log said of the light: 0 on, 1 blinking, 2 out */
     int lit;                                  /* -1 = the insert is not ours; 0 dark, 1 lit */
     struct bsv_span ours, rest, last;          /* ours; every other save's; the record as we left it */
 } bsv = { .lit = -1 };
@@ -23465,6 +23466,7 @@ static void bsv_over(const char *why)
 static void bsv_tick(void)
 {
     volatile unsigned *r;
+    int phase;
     if (!bsv_arm_game && !bsv.on) return;
     if (!(r = bsv_record())) return;
     if (!pm_in_game()) { bsv_over("the game ended"); bsv_owed = 0; bsv_target = 0; return; }
@@ -23478,6 +23480,12 @@ static void bsv_tick(void)
     if (og.tilted || ball_tilted()) { bsv_over("the ball was tilted"); return; }
     bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
     bsv_show(bsv_light(bsv.ours.c, bsv.flash, pm_ms()));
+    phase = !bsv.ours.c ? 2 : bsv.ours.c <= bsv.flash;
+    if (phase != bsv.phase) {
+        if (phase == 1) say("ball save: the light blinks (%u ms left)", pm_ball_saver_left());
+        if (phase == 2) say("ball save: the light is out (%u ms of grace left)", bsv.ours.g * 1000u / BSV_TPS);
+        bsv.phase = phase;
+    }
     if (!bsv_live()) bsv_over(bsv.max && bsv.saves >= bsv.max ? "it saved all it was to" : "its time is up");
 }
 
@@ -23543,6 +23551,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     bsv.on = 1;
     bsv.ours = want;
     bsv.last.c = r[0], bsv.last.g = r[1];
+    bsv.phase = 0;
     bsv.manual = s->manual != 0;
     bsv.flash = (s->flash_ms > 120000u ? 120000u : s->flash_ms) * BSV_TPS / 1000u;
     bsv.max = s->max_saves;

@@ -5147,7 +5147,7 @@ def start_shots_taken(project):
         if not BM.is_blocks(project, slug):
             continue
         try:
-            program = BM.load(project, slug)
+            program = BM.flat(BM.load(project, slug))
         except (OSError, BM.BlocksError):
             continue
         for script in program.get("scripts") or ():

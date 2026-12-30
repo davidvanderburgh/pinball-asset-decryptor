@@ -51,7 +51,7 @@ class Sim:
     """One game of one blocks program. ``stock``: one of the game's own modes runs (the "stock" condition)."""
 
     def __init__(self, program, videos=None):
-        self.p = program
+        self.p = program = BM.MY.expand(program)            # PAD-2711: each block of the user's own as its stack
         self.videos = dict(videos or {})   # PAD-1668: {name: {"phases": n, "seconds": s}} of the project's video modes
         self.video_due = {}                # name -> the ms its play is over
         self.video_res = {}                # name -> its last play's results (BM.VIDEO_RESULTS)

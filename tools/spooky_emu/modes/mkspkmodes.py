@@ -837,7 +837,7 @@ def blocks_settings_problems(m):
             k = str(v.get("key") or "").strip()
             if v.get("k") == "setting" and k and k not in have and k not in out:
                 out.append(k)
-    for s in J.normalize(m["_blocks"])["scripts"]:
+    for s in J.flat(m["_blocks"])["scripts"]:
         J._walk(s["do"], stmt, [])
     return ["%s: its blocks read the setting %s, and the mode has no setting line with that key" % (m["file"], k)
             for k in out]

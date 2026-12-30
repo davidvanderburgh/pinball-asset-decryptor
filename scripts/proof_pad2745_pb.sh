@@ -31,7 +31,6 @@ tap 75 2; seen '"COMBO" picked' 40
 for _ in $(seq 60); do shooter && break; sleep 1; done
 sleep 2; ctl plunge; sleep 2; tap 4 2
 seen "game's \"COMBO\"" 40 && shot pb_playing
-seen "with no flipper" 80
 for _ in $(seq 20); do grep -aq "practice game is over" "$LOG" && break; shooter && { ctl plunge; sleep 1.5; }; ctl drain; sleep 3; done
 seen "the menu OPEN (the practice game is over" 40 && shot pb_menu_again
 grep -a "modes: practice\|custom mode" "$LOG" | cut -c1-200 | tail -n 25

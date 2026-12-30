@@ -220,3 +220,51 @@ def test_the_launcher_script_on_a_stand_in_machine(tmp_path):
     if r.returncode == 77:
         pytest.skip(r.stdout.strip())
     assert r.returncode == 0, r.stdout
+
+
+# ------------------------------------------------------------------ extract (PAD-2699)
+def held(path):
+    with unzip(path) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def test_extract_gives_both_games_back(two, sel, tmp_path, capsys):
+    _rc, out = build(two, sel, tmp_path)
+    assert [im["recoverable"] for im in m.ApMulti().inspect(out)["images"]] == [True, True]
+    to = tmp_path / "rec"
+    assert m.main(["extract", "--pkg", out, "--out-dir", str(to), "--media-out", str(to / "m")]) == 0
+    assert "[extract] image 1: %s\n" % (to / os.path.basename(two[1])) in capsys.readouterr().out
+    for src in two:
+        assert held(str(to / os.path.basename(src))) == held(src)
+    # ...and they make the same multi-boot again
+    again = tmp_path / "again"
+    again.mkdir()
+    rc, out2 = build([str(to / os.path.basename(p)) for p in two], sel, again)
+    assert rc == 0
+    a, b = held(out), held(out2)
+    a.pop("pad/boot/build.json"), b.pop("pad/boot/build.json")
+    a.pop("pad/boot/builds.txt"), b.pop("pad/boot/builds.txt")
+    assert a == b
+
+
+@pytest.mark.parametrize("script", [LAUNCHER, LAUNCHER.replace(b"\n", b"\r\n"), b"x = 1\nif __name__ == '__main__':\n    x\n",
+                                    b"from __future__ import print_function\nif __name__ == '__main__':\n    pass\n"])
+def test_unhook_is_hook_undone(script):
+    assert m.hook(script) != script and m.unhook(m.hook(script)) == script
+
+
+def test_extract_leaves_pads_own_files_out_and_refuses_a_damaged_game(tmp_path, sel, capsys):
+    two = [pkg(tmp_path, "lov-gamecode_1.pkg", lov(b"1", padssh__a=b"one")),
+           pkg(tmp_path, "lov-gamecode_2.pkg", lov(b"2", padssh__a=b"two"))]
+    _rc, out = build(two, sel, tmp_path)
+    to = tmp_path / "rec"
+    assert m.main(["extract", "--pkg", out, "--out-dir", str(to)]) == 0
+    assert held(str(to / "lov-gamecode_1.pkg")) == held(two[0])
+    want = held(two[1])
+    del want["padssh/a"]
+    assert held(str(to / "lov-gamecode_2.pkg")) == want
+    row = {"id": "x", "size": 10}
+    with pytest.raises(m.Refused):
+        m.ApMulti.check_game(row, 0, [("a", 9, 1)])
+    with pytest.raises(m.Refused):
+        m.ApMulti.check_game(row, 1, [("a", 11, 1)])

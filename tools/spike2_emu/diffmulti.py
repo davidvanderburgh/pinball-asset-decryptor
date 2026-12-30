@@ -11,7 +11,7 @@ how its updates are opened, told apart and written:
     sys.exit(ApMulti().main())
 
 The commands, their flags and what they print are the ones the Multi-boot tab reads (tools/dp_emu/mkdpmulti.py's):
-plan, build, update, verify, inspect, inject, media.
+plan, build, update, verify, inspect, inject, extract, media.
 """
 import argparse
 import collections
@@ -32,6 +32,7 @@ import mkmulticard as mkc                                           # noqa: E402
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
 import packupdate as pu                                             # noqa: E402  what `update` shares
+import recover                                                      # noqa: E402  what `extract` shares
 
 VERSION = "1.0"                                 # build.json's shape; a reader must accept an older (or missing) one
 STOCK = "stock"                                 # the first game's card
@@ -183,6 +184,7 @@ class DiffMulti:
     conf_header = []
     doc = ""
     was = {}                                    # --was: what each game was called in the multi-boot this one replaces
+    exts = ()                                   # every ending its files may have, when there is more than `ext`
     one_file = True                             # the output is a file on a USB stick (a card image is not)
     stamps = {}                                 # update: when a version that did not change was made
     old = None                                  # update: the finished multi-boot the unchanged games come from
@@ -559,6 +561,7 @@ class DiffMulti:
         rows = media_man.get("images") if isinstance(media_man, dict) else None
         carry = _words(got.get(CARRY))
         warnings, images = [], []
+        whole = {g.index for g in self.recover_games(path, facts, build, builds) if not g.why}
         for i, ((folder, t, s), (art, anim, music, confirm)) in enumerate(zip(conf["images"], conf["media"])):
             b = by_index.get(i, {})
             m = rows[i] if isinstance(rows, list) and i < len(rows) and isinstance(rows[i], dict) else {}
@@ -574,6 +577,7 @@ class DiffMulti:
                 + [("source", src), ("source_exists", there), ("name", os.path.basename(src) if src else None),
                    ("version", b.get("game_version")), ("game_version", b.get("game_version")),
                    ("size", b.get("size")), ("md5", None), ("delta", None),
+                   ("recoverable", i in whole),
                    ("was", [folder] + carry.get(folder, []) if folder != STOCK else [])]))
         if build.get("updating") is not None:
             warnings.append(pu.UNFINISHED)
@@ -595,6 +599,61 @@ class DiffMulti:
             _carried_media(got, media_out)
             rep["media_out"] = os.path.abspath(media_out)
         return rep
+
+    # ---------------------------------------------------------------- the games written out again
+    def file_name(self, title, version):
+        """A game's file name when the build kept none: one the maker's machine takes"""
+        return "%s-%s" % (title, version)
+
+    def game_bytes(self, path, row):
+        """About what the game of build.json's *row* takes as a file of its own"""
+        return os.path.getsize(path)
+
+    def whole(self, row, builds):
+        """Are the files of build.json's *row* all there? *builds*: {folder: how many files it has}"""
+        return row.get("changed") is None or builds.get(row.get("folder"), 0) == row["changed"]
+
+    def recover_games(self, path, facts, build, builds):
+        """The recover.Game of each game of the finished multi-boot *path*"""
+        cut, out = self.cut(build), []
+        for i, r in enumerate(pu.old_rows(build)):
+            why = None
+            if i in cut or r.get("id") == pu.LOST:
+                why = "its last update was cut short. Update the multi-boot again to finish it"
+            elif i and not self.whole(r, builds):
+                why = "its files are not whole in this multi-boot"
+            out.append(recover.Game(i, recover.name_from(r.get("source"), self.exts or self.ext, self.file_name(
+                facts.get("title") or build.get("title"), r.get("game_version") or i + 1)), self.game_bytes(path, r), why))
+        return out
+
+    def extract(self, a):
+        """The games of a finished multi-boot as files of their own again"""
+        path = os.path.abspath(a.zip)
+        if not os.path.isfile(path):
+            raise Refused("%s is not a file" % path)
+        facts, got, builds = self.read_menu(path)
+        build = _json(got.get(mkc.BUILD_MANIFEST)) or {}
+        rows = pu.old_rows(build)
+        return recover.run(a, path, self.recover_games(path, facts, build, builds),
+                           lambda i, part: self.write_one(path, got, rows, i, part), recover.media_of(got))
+
+    def write_one(self, path, got, rows, i, part):
+        """Game *i* of *path* (its build.json has *rows*, its menu's files are *got*) into the new file *part*"""
+        raise NotImplementedError
+
+    @staticmethod
+    def check_game(row, i, files, evened=0):
+        """Refuse *files* ([(name, size, digest)]) when they aren't what the build recorded of game *i*.
+
+        What PAD put into a source is not a part of the game and doesn't travel (`own`), so such a source was bigger.
+        *evened*: how much bigger the first game's launcher may be, its line ends made alike when the menu went in"""
+        if row.get("id") in (None, pu.content_id(files)):
+            return
+        more = sum(f[1] for f in files) - (row.get("size") or 0)
+        if i and more < 0:
+            say("note: PAD's own files in game %d were not kept in the multi-boot; the game itself is whole" % (i + 1))
+        elif not 0 < more <= evened:
+            raise Refused("game %d isn't what it was when this multi-boot was made: the file is damaged" % (i + 1))
 
     def cut(self, build):
         """The games an update that was cut short left unfinished"""
@@ -799,6 +858,7 @@ class DiffMulti:
         s = of_zip("inspect")
         s.add_argument("--json", action="store_true", dest="as_json")
         s.add_argument("--media-out")
+        recover.add_flags(of_zip("extract"))
         s = cmd("media", True, "--size", "--work")
         s.add_argument("--out", required=True)
         for f in ("--art", "--anim", "--music", "--keep-sound", "--sound-confirm"):

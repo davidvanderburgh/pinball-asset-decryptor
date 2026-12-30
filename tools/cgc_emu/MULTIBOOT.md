@@ -48,3 +48,9 @@ finished at the next power-up. `boot/test_fram.c` cuts the power at every write 
 on the game partition (root, loop mount). While it runs, build.json has `updating`, the list of games
 being written: `verify` fails, `inject` refuses and the machine should not get the card. The next
 `update` finishes it.
+
+## Giving the games back (PAD-2699)
+
+`mkcgcmulti.py extract --card MULTI --out-dir DIR [--image N ...]` writes each game back out as a card,
+checked against the id the build noted for it. A file is never renamed or written over (a clash goes into `Game N`),
+and a game that does not check out is refused with nothing left behind. An added game is put on a copy of the first game's card, so what lies outside the game itself is the first game's.

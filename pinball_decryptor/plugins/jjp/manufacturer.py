@@ -122,6 +122,13 @@ class _WriteWrapper(StandaloneModPipeline):
             keep_full_length_paths=keep_full_length_paths,
         )
 
+    def _last_build(self):
+        # the last build was moved to the chosen folder
+        target = self._target_output_path
+        if target and os.path.isfile(target):
+            return target
+        return super()._last_build()
+
     def _intercept_done(self, success, summary):
         if not success:
             self._user_done_cb(False, summary)

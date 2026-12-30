@@ -181,9 +181,13 @@ your own build on 1.16. It works, but there is a catch.
   card had it, even if its source file is gone.
 - **A card someone else built:** it loads and draws its menu, but its files
   point at their PC. **Recover images…** writes each game back out as a
-  normal card image (on Jersey Jack, a normal install ISO you can extract like
-  any other), copies the pictures and sounds out beside them, and
-  from then on the card works like one you built.
+  normal card image, install ISO or update, whichever that maker uses. The
+  pictures and sounds come out beside them, and from then on the card works
+  like one you built.
+- **What a recovered game looks like:** an added game on a Spike 1, Chicago
+  Gaming, Barrels of Fun or Pinball Brothers multi-boot comes back on a copy
+  of the first game's card or update. On The Big Lebowski only the added games
+  can be written out, so get the stock game from Dutch Pinball.
 
 > **A Stern update does not install by itself on a Stern card built here.**
 > Every game on the card, Stern's own included, downloads the update and

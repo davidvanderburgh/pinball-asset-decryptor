@@ -168,3 +168,10 @@ saved Wi-Fi, apart from the login that shows the menu.
 packed members are copied from the old zip, even when its own file is gone. `--out` is needed
 because the machine only offers versions it does not have, and reads the version off the name. The
 old zip is removed once the new one is complete. A dry run needs no `--out`.
+
+## Giving the games back (PAD-2699)
+
+`mkdpmulti.py extract --zip MULTI --out-dir DIR [--image N ...] [--media-out DIR]` writes each game back out as an update zip,
+checked against the id the build noted for it. A file is never renamed or written over (a clash goes into `Game N`),
+and a game that does not check out is refused with nothing left behind. Only the added
+games: the stock game is not in the file.

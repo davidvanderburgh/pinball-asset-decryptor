@@ -402,7 +402,7 @@ def _quick_multi_boot(mfr):
 
 def _recover_images(mfr):
     """Recover images... on the Multi-boot tab: each game written back out as a file of its own (PAD-2148 Spike 3,
-    PAD-2698 JJP)."""
+    PAD-2698 JJP, PAD-2699 the rest)."""
     from pinball_decryptor.webui.multiboot_backend import BACKENDS
     from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
     return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].extract)
@@ -483,7 +483,7 @@ CORE_ROWS = [
     ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
-    ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
+    ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed, its moments too (PAD-2686)
     ("Topper screen", _core("live_pages")),              # PAD-2669 the same
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),

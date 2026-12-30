@@ -449,7 +449,7 @@ int pm_pop_known(void);
  *   - the magnet: one of the game's held coils (`text disc_magnet`), with pm_coil_hold's limits; in pulses it may last
  *     longer than 5 s, never hotter than the longest steady hold. With "both" it may let go before the disc stops.
  *   - "disc" and "magnet" are asked for apart: spin the disc for 10 s, then pulse the magnet meanwhile.
- *   - the game's own use of the disc wins: refused while it turns it, and ours is over when it starts.
+ *   - the game goes first: while it turns the disc itself, yours waits, then turns for what is left of `ms`.
  * They stop when the time is up, on pm_disc_stop (the same `what`), when the mode or the ball ends, on a tilt and at the
  * end of the game. 1 = what was asked for runs ("both": either of the two); 0 = refused, the reason in mode.log (the
  * operator switched it off, no game, too soon). pm_disc_known: 1 when this game has such a disc. */

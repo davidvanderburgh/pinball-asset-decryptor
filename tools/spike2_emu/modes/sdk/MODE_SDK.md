@@ -1710,8 +1710,8 @@ are asked for apart, so a mode may spin the disc steadily and pulse the magnet o
 turns on the Turtles Premium/LE; the others turn one way. The disc has one speed. The runtime's limits: the motor turns 30
 s at most, then rests as long as it turned; the magnet is a held coil (`text disc_magnet`) with its limits, and in pulses it
 may last longer than 5 s but never spends more than its longest steady hold. The motor goes through the game's own call for
-it, so its lamps, its off switch in the operator menu and its stop work as ever. The game's own use of the disc always
-wins. `pm_disc_stop("both")` stops it early; the mode's end, the ball's end, a tilt and the end of the game do too.
+it, so its lamps, its off switch in the operator menu and its stop work as ever. While the game turns the disc
+itself, a mode's turn waits, then runs for what is left of its time. `pm_disc_stop("both")` stops it early; the mode's end, the ball's end, a tilt and the end of the game do too.
 
 **Pop bumpers (PAD-2682).** The node board fires a pop bumper from its own switch, so a mode cannot change one hit; it
 changes the rule the board fires by. `pm_pop_power("all", 150)` or `pm_pop_power("Left pop bumper", 50)` sets the

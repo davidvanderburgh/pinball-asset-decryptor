@@ -23388,7 +23388,7 @@ int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
  * `value disc_on_adj`: the operator's setting that is 0 when the disc is off (TMNT's PIZZA MOTOR); `value disc_off_adj`:
  * the one that is not 0 then (DISABLE SPINNING RECORD).
  * Never more than DISC_MAX_MS of turning in one go; what it turned is then rested off, ms for ms (disc.spent).
- * The game wins: a disc that turns and is not ours is left alone, and one it starts during ours is its own from there. */
+ * The game goes first: while it uses the disc ours waits (disc.wait), and turns for what is left of its time after that. */
 #define DISC_MAX_MS  30000u
 #define DISC_MIN_MS    100u
 #define DISC_REST_MS   400ul              /* stopped, before it turns the other way (the game's own 24 ticks) */
@@ -23401,6 +23401,7 @@ static struct {
     unsigned state, last;                 /* the state asked for (2 / 3); the one it last turned in */
     unsigned long stopped;                /* pm_ms() the motor last went off */
     int turning;                          /* our motor command is on */
+    int wait;                             /* the game has the disc: ours goes on when it lets go */
     unsigned left;                        /* the countdown as last seen */
     unsigned long spent, at;              /* ms turned and not rested off yet; when that was last counted */
     const struct pm_mode *mag;            /* whose magnet it is */
@@ -23517,10 +23518,20 @@ static void disc_over(const char *why, int game_took)
     if (!disc.m) return;
     if (disc.turning && !game_took && (o = disc_obj())) disc_motor(o, 0);
     disc_count();
-    disc.turning = 0;
+    disc.turning = disc.wait = 0;
     disc.m = 0;
     if (game_took) disc.stopped = pm_ms() ? pm_ms() : 1ul, disc_games_turn();
     say("disc: the motor %s (%s)", game_took ? "is the game's" : "is off", why);
+}
+
+static void disc_waits(void)              /* the game took the motor: ours goes on after it */
+{
+    disc.turning = 0;
+    disc.wait = 1;
+    disc.phase = 0;
+    disc.stopped = pm_ms() ? pm_ms() : 1ul;
+    disc_games_turn();
+    say("disc: the game turns it now; %s waits", disc.m->name ? disc.m->name : "a mode");
 }
 
 static void disc_magnet_off(const char *why)
@@ -23550,6 +23561,11 @@ static void disc_step(pm_addr o)
     if (!disc_motor(o, (unsigned)left)) disc_over("the game would not start its process", 0);
 }
 
+static int disc_rests(unsigned want, unsigned long now)      /* it turned the other way a moment ago */
+{
+    return disc.last && disc.last != want && now - disc.stopped < DISC_REST_MS;
+}
+
 static void disc_tick(void)
 {
     unsigned long now = pm_ms();
@@ -23567,26 +23583,39 @@ static void disc_tick(void)
     if (!runs_now(disc.m)) { disc_over("the mode ended", 0); return; }
     if (!(o = disc_obj())) return;
     v = *disc_word(o);
+    if (disc.wait) {
+        if (now + DISC_MIN_MS > disc.until) disc_over("it used the disc all that time", 1);
+        else if (!disc_game_has(o)) {
+            disc.wait = 0;
+            if (disc_rests(disc.state, now)) disc.phase = disc.stopped + DISC_REST_MS;
+            else disc_step(o);
+            if (disc.m) say("disc: the game let go of it; %s turns it for the %lu ms left",
+                            disc.m->name ? disc.m->name : "a mode", disc.until - now);
+        }
+        return;
+    }
     if (disc_kind() == 1) {
         if ((disc.turning ? v != disc.state : v > 1u) || disc_program(o)) {
-            disc_over(v == 1u && !disc_program(o) ? "the game stopped it" : "the game uses the disc", 1);
+            if (v == 1u && !disc_program(o)) disc_over("the game stopped it", 1);
+            else disc_waits();
             return;
         }
     } else if (disc.turning) {
         if (v > disc.left) {              /* the game added its own spin to the countdown: that much stays */
             *disc_word(o) = v - disc.left;
-            disc_over("the game spins the disc", 1);
+            disc_waits();
             return;
         }
         if (!proc_alive((unsigned)pm_port_value("disc_proc_id", 0))) { disc_over("the game stopped it", 1); return; }
         disc.left = v;
-    } else if (disc_game_has(o)) { disc_over("the game spins the disc", 1); return; }
+    } else if (disc_game_has(o)) { disc_waits(); return; }
     if (now >= disc.until) disc_over("its time is up", 0);
     else if (disc.turning && disc.spent >= DISC_MAX_MS) disc_over("the motor has to rest", 0);
     else if (disc.phase && now >= disc.phase) disc_step(o);
 }
 
 /* the decision, from the state alone (tests lift it): 0 = may, else why not */
+#define DISC_GAME_HAS 6
 static int disc_refuses(int known, int running_now, int in_game, int tilted, int disabled, int game_has, unsigned ms)
 {
     if (!known) return 1;
@@ -23594,7 +23623,7 @@ static int disc_refuses(int known, int running_now, int in_game, int tilted, int
     if (!in_game) return 3;
     if (tilted) return 4;
     if (disabled) return 5;
-    if (game_has) return 6;
+    if (game_has) return DISC_GAME_HAS;
     return ms ? 0 : 7;
 }
 
@@ -23611,7 +23640,7 @@ static int disc_spin(const char *dir, long long ms, unsigned on, unsigned off)
     may = disc_ms_for(ms, disc.spent);
     r = disc_refuses(o != 0, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted(), o && disc_disabled(),
                      o && !disc.turning && disc_game_has(o), may);
-    if (r) {
+    if (r && !(r == DISC_GAME_HAS && may)) {
         say("disc: %s asked the motor to turn - refused (%s)", current && current->name ? current->name : "a mode", why[r]);
         return 0;
     }
@@ -23623,7 +23652,9 @@ static int disc_spin(const char *dir, long long ms, unsigned on, unsigned off)
     disc.m = current;
     disc.on_ms = on, disc.off_ms = off;
     disc.until = now + may;
-    if (!disc.turning && disc.last && disc.last != want && now - disc.stopped < DISC_REST_MS) {
+    if (r) { disc.state = want; disc_waits(); return 1; }
+    disc.wait = 0;
+    if (!disc.turning && disc_rests(want, now)) {
         disc.state = want;
         disc.phase = disc.stopped + DISC_REST_MS;
         disc.until = disc.phase + may;

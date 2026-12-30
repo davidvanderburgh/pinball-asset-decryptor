@@ -127,8 +127,10 @@ int main(void)
     pm_disc("disc", "cw", 99999, 0, 0); printf("longest %lu\n", turning(99999)); show("30 s");
     printf("needs rest %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("rests"); later(31000);
     pm_disc("disc", "cw", 5000, 0, 0); later(100); program_on = 1; *word() = 3; later(16); show("game takes it");
-    printf("while game has it %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("refused"); program_on = 0; *word() = 1;
-    pm_disc("disc", "cw", 1000, 0, 0); show("after the game's other way"); later(450); show("rested"); pm_disc_stop("disc");
+    later(1000); program_on = 0; *word() = 1; later(16); show("after the game's other way"); later(450); show("goes on");
+    printf("left %lu\n", turning(9000)); show("over"); later(9000); program_on = 1; *word() = 3;
+    printf("while game has it %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("waits"); later(1100); show("kept");
+    program_on = 0; *word() = 1; later(50); show("not later");
     later(1000); pm_disc("both", "cw", 5000, 0, 0); tilted = 1; later(16); show("tilt"); tilted = 0; later(9000);
     pm_disc("both", "cw", 5000, 0, 0); disc_off("the ball ended"); show("ball"); later(9000);
     program_on = 1; *(unsigned *)(obj + 0x14) = 3;       /* the program that holds it still, all through a game */
@@ -170,17 +172,19 @@ def test_the_section_on_the_host(tmp_path):
     assert val["pulses"] == 3 and got["pulses over"].startswith("s1")      # off, on, off inside one second
     assert 29900 <= val["longest"] <= 30100
     assert val["needs rest"] == 0 and "rests" in got["rests"]
-    assert got["game takes it"].startswith("s3") and "is the game's" in got["game takes it"]
-    assert val["while game has it"] == 0 and "the game uses the disc now" in got["refused"]
-    assert got["after the game's other way"].startswith("s1") and got["rested"].startswith("s2")
+    assert got["game takes it"].startswith("s3") and "ONE waits" in got["game takes it"]
+    assert val["while game has it"] == 1 and got["waits"].startswith("s3") and "ONE waits" in got["waits"]
+    assert got["kept"].startswith("s3") and "all that time" in got["kept"] and got["not later"].startswith("s1")
+    assert got["after the game's other way"].startswith("s1") and got["goes on"].startswith("s2")
+    assert 3200 <= val["left"] <= 3500 and got["over"].startswith("s1")      # what was left of its 5 s
     for t in ("tilt", "ball", "game over"):
         assert got[t].startswith("s1 m0"), t
     assert val["while it is held still"] == 1 and got["still program"].startswith("s2")     # it leaves the disc free
-    assert got["another program"].startswith("s1") and "the game uses the disc" in got["another program"]
+    assert got["another program"].startswith("s1") and "ONE waits" in got["another program"]
     assert val["operator off"] == 0 and "switched off" in got["menu"]
     assert val["known"] == 1 and 1950 <= val["b ran"] <= 2032 and got["b time up"].startswith("s0")
-    assert "the game spins the disc" in got["b game adds"] and val["b left"] == 1
-    assert val["b game has it"] == 0 and val["b no process"] == 0 and val["b word"] == 0 and val["b operator off"] == 0
+    assert "ONE waits" in got["b game adds"] and val["b left"] == 1
+    assert val["b game has it"] == 1 and val["b no process"] == 0 and val["b word"] == 0 and val["b operator off"] == 0
 
 
 def test_a_pulsed_magnet_spends_no_more_than_its_longest_hold(tmp_path):

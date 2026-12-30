@@ -514,6 +514,7 @@ CORE_ROWS = [
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC, PAD-2591 the PC-program makers
     ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
+    ("Sound and video log", lambda m: _on(m, "spike2")),       # PAD-1071, PAD-2722
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace

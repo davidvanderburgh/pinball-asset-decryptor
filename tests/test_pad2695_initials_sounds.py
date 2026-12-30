@@ -333,7 +333,7 @@ def test_the_network_tab_sets_them(project, tmp_path):
     rows = {r["kind"]: r for r in M.ModesTab._feed_sounds(project)}
     assert (rows["tune"]["value"], rows["tune"]["name"]) == ("file", "mine.wav") and os.path.isfile(rows["tune"]["path"])
     assert rows["enter"]["value"] == "none" and rows["say"]["value"] == "" and rows["say"]["path"] == ""
-    assert "(1 sound of your own, 1 sound off)" in write_settings._feed_spike1(project)
+    assert "(1 sound of your own, 1 sound off, fire on the playfield lights)" in write_settings._feed_spike1(project)
     pick[0] = ""                                                             # the file box cancelled: as it was
     assert set_it(tab, "tune", "file") is False and IS.names(project) == {"tune": "mine.wav"}
     assert set_it(tab, "tune", "") and set_it(tab, "enter", "") and IS.said(project) == ""

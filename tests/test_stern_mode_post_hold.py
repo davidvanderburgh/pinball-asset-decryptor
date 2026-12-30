@@ -54,7 +54,7 @@ def test_a_post_with_a_countdown_of_its_own_is_lowered_when_given_back():
 
 def test_a_long_hold_runs_to_the_games_own_longest_only():
     src = RUNTIME.read_text(encoding="utf-8")
-    hold = _lift(src, "int pm_coil_hold(")
+    hold = _lift(src, "static int coil_ask(")
     assert hold.index("magnet_plan(ms, coil_drive(c, 0)") < hold.index("long_hold(c, ms, &cmd);")
     long = _lift(src, "static void long_hold(")
     assert "if (top <= MAGNET_MAX_MS || ms <= MAGNET_MAX_MS) return;" in long and "if (ms > top) ms = top;" in long
@@ -65,7 +65,7 @@ def test_the_games_no_hold_flag_refuses_a_hold():
     src = RUNTIME.read_text(encoding="utf-8")
     no = _lift(src, "static const char *coil_no_hold(")
     assert '"%s_no_hold_flag"' in no and "game_flag((unsigned)id) != 1" in no
-    hold = _lift(src, "int pm_coil_hold(")
+    hold = _lift(src, "static int coil_ask(")
     assert hold.index("magnet_refusal(") < hold.index("coil_no_hold(c)") < hold.index("magnet_plan(")
 
 

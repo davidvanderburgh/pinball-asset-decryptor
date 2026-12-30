@@ -8442,10 +8442,14 @@ static const char *magnet_refusal(int running_mode, int in_game, int disabled, i
  * builds (King Kong 1.00+, Avengers 1.12, Foo Fighters 1.05, Metallica 1.05) grew it to 0x70 - the fields below are
  * where they were, the record's tail moved - so a port names its own size (`value coil_rec_size`) */
 #define COIL_REC_SIZE  ((pm_addr)pm_port_value("coil_rec_size", 0x68))
-#define COIL_REC_ID    0x14u   /* u32: the latest request's id; 0 when its command has run out */
+/* PAD-2742: TMNT Pro 1.58's older service: `value coil_rec_old 56` = the bytes of a table row, whose first word points at
+ * the coil's live words - {u64 end, u32 id, u16 state, ..}. The row does not say its board, so `value <name>_dev` is the
+ * coil there (proven on the bus) and the drive line's address is what the log says. */
+#define COIL_REC_OLD   ((unsigned)pm_port_value("coil_rec_old", 0))
+#define COIL_REC_ID    (COIL_REC_OLD ? 8u : 0x14u)   /* u32: the latest request's id; 0 when its command has run out */
 #define COIL_REC_LINK  0x10u   /* u32: 0x60000 = a coil linked to another (a flipper's pair): never held */
 #define COIL_REC_COIL  0x1au   /* u16: the coil on its board */
-#define COIL_REC_STATE 0x22u   /* u16: bits 0-4 a request waiting to be sent */
+#define COIL_REC_STATE (COIL_REC_OLD ? 0xcu : 0x22u)   /* u16: bits 0-4 a request waiting to be sent */
 #define COIL_REC_NODE  0x24u   /* u8: the board */
 
 struct held_coil {
@@ -8458,6 +8462,7 @@ struct held_coil {
     unsigned long starts[MAGNET_PER_MIN];
     unsigned next;
     struct magnet_cmd cmd;                  /* what the process sends */
+    unsigned on_ms, off_ms, train_ms;       /* PAD-2742: in pulses: `cmd` again every on + off, for train_ms (0 = one command) */
     int proc;                               /* our process holds control of the coil */
     int release;                            /* the runtime asked it to let go */
     int game_took;                          /* PAD-420: ... because the game wants the coil (it sends its own) */
@@ -8637,7 +8642,8 @@ static int coil_controlled(const struct held_coil *c)
 static void magnet_proc(struct held_coil *c)
 {
     unsigned long sent;
-    unsigned total = c->cmd.draw_ms + c->cmd.hold_ms, id;
+    unsigned total = c->on_ms ? c->train_ms : c->cmd.draw_ms + c->cmd.hold_ms, id;
+    unsigned long next;                     /* PAD-2742: when the next pulse goes */
     int has_obj = coil_controlled(c);
     const char *end = "its time ran out";
     if (!c->until || c->release) {
@@ -8660,13 +8666,23 @@ static void magnet_proc(struct held_coil *c)
         return;
     }
     c->until = sent + total;                /* the deadline counts from the command itself */
-    say("%s: holding - process %u %s it; ONE command: draw %u/255 for %u ms, then hold %u/255 for %u "
+    next = sent + c->on_ms + c->off_ms;
+    if (c->on_ms)
+        say("%s: in pulses - process %u %s it: %u ms on, %u ms off, for %u ms; each its own command (%u/255 for %u ms, "
+            "then %u/255 for %u ms)", c->name, c->id, has_obj ? "controls" : "drives", c->on_ms, c->off_ms, total,
+            c->cmd.draw_pwr, c->cmd.draw_ms, c->cmd.hold_pwr, c->cmd.hold_ms);
+    else say("%s: holding - process %u %s it; ONE command: draw %u/255 for %u ms, then hold %u/255 for %u "
         "ms, which the board ends by itself", c->name, c->id, has_obj ? "controls" : "drives", c->cmd.draw_pwr,
         c->cmd.draw_ms, c->cmd.hold_pwr, c->cmd.hold_ms);
     while (!c->release && pm_ms() < c->until) {
-        if (c->route && (id = coil_rec_word(c, COIL_REC_ID)) != c->req) {
+        if (c->route && (id = coil_rec_word(c, COIL_REC_ID)) != c->req && (id || !c->on_ms)) {
             end = id ? "the game sent the coil a command of its own" : "the board's time ran out";
             break;
+        }
+        if (c->on_ms && pm_ms() >= next) {  /* PAD-2742: the next pulse; the one before ended by itself */
+            next += c->on_ms + c->off_ms;
+            c->req = magnet_send(c, c->cmd.draw_pwr, c->cmd.draw_ms, c->cmd.hold_pwr, c->cmd.hold_ms);
+            if (!c->req) { end = "the game's coil call refused a pulse"; break; }
         }
         ((void (*)(unsigned))(unsigned long)fn("proc_sleep"))(1);
     }
@@ -8677,7 +8693,7 @@ static void magnet_proc(struct held_coil *c)
         say("%s: let go - %s, after %lu ms (%ld ms before the command's own end); control given back, the "
             "game's coil update switches it off", c->name, end, pm_ms() - sent, (long)(c->until - pm_ms()));
     } else {
-        if (c->release && !c->game_took) coil_off(c, end);   /* PAD-420: the game's own command replaces ours, no OFF
+        if ((c->release || c->on_ms) && !c->game_took) coil_off(c, end);   /* PAD-420: the game's own command replaces ours, no OFF
                                                               * of ours first (a gate it drives outside the coil
                                                               * records would drop for a moment) */
         say("%s: let go - %s, after %lu ms (%ld ms before the command's own end)%s", c->name, end, pm_ms() - sent,
@@ -8723,6 +8739,13 @@ static pm_addr coil_find_record(struct held_coil *c)
     base = *(const pm_addr *)(unsigned long)tab;   /* PAD-1285: the table's pointer, 8 bytes on 64-bit ARM */
     n = *(const unsigned *)(unsigned long)cnt;     /* (a u64 there: its low word, little-endian) */
     if (!base || !n || n > 512) return 0;
+    if (COIL_REC_OLD) {                            /* PAD-2742 */
+        rec = base + c->dev * COIL_REC_OLD;
+        if (!c->dev || c->dev >= n || !maps_has(rec, sizeof(pm_addr), MAP_R)) return 0;
+        rec = *(const pm_addr *)(unsigned long)rec;
+        if (rec && !maps_has(rec, 16, MAP_R)) maps_read();
+        return rec && maps_has(rec, 16, MAP_R) ? rec : 0;
+    }
     if (!maps_has(base, n * COIL_REC_SIZE, MAP_R)) maps_read();   /* the table is the game's heap, grown since the gate */
     if (!maps_has(base, n * COIL_REC_SIZE, MAP_R)) return 0;
     for (d = 1; d < n; d++) {
@@ -8762,7 +8785,7 @@ static int coil_device_ok(struct held_coil *c)
                 c->coilno);
             return 0;
         }
-        if ((want && want != c->dev) || (coil_rec_word(c, COIL_REC_LINK) & 0x60000u)) {
+        if ((want && want != c->dev) || (!COIL_REC_OLD && (coil_rec_word(c, COIL_REC_LINK) & 0x60000u))) {
             c->checked = -1;
             say("%s: switched OFF for this run - node %u coil %u is device %u (the port says %u)%s", c->name,
                 c->node, c->coilno, c->dev, want, coil_rec_word(c, COIL_REC_LINK) & 0x60000u ? ", a linked coil" : "");
@@ -8837,7 +8860,32 @@ static void coil_clear_countdown(const struct held_coil *c)
  * rules drive: Uncanny X-Men's Cerebro post and Sentinel jaw, hand and finger); og is the whole-game section's, below */
 static int og_has_it(void);
 
-int pm_coil_hold(const char *name, unsigned ms)
+/* PAD-2742: a hold in pulses: how long the whole of it may last. A pulse is a full pull each time, so the train is
+ * bounded by HEAT, not time: its pulses together spend at most what the longest steady hold of that coil spends (power
+ * x ms), never more than TRAIN_MAX_MS, and never less than one pulse. (tests lift it) */
+#define TRAIN_MIN_MS   100u
+#define TRAIN_PART_MS 5000u
+#define TRAIN_MAX_MS 30000u
+static unsigned train_ms(unsigned ms, unsigned on, unsigned off, const struct magnet_cmd *pulse,
+                         const struct magnet_cmd *longest)
+{
+    unsigned one = pulse->draw_pwr * pulse->draw_ms + pulse->hold_pwr * pulse->hold_ms, n, most;
+    n = one ? (longest->draw_pwr * longest->draw_ms + longest->hold_pwr * longest->hold_ms) / one : 1u;
+    if (ms > TRAIN_MAX_MS) ms = TRAIN_MAX_MS;
+    if (n < 1u) n = 1u;
+    if (n > TRAIN_MAX_MS / TRAIN_MIN_MS) n = TRAIN_MAX_MS / TRAIN_MIN_MS;
+    most = n * (on + off) - off;
+    if (ms > most) ms = most;
+    return ms < on ? on : ms;
+}
+
+static unsigned train_part(unsigned ms)
+{
+    return ms < TRAIN_MIN_MS ? TRAIN_MIN_MS : ms > TRAIN_PART_MS ? TRAIN_PART_MS : ms;
+}
+
+/* the hold every way of asking for one goes through; on = 0: steady. Pulses only by the coil's address (route 1) */
+static int coil_ask(const char *name, unsigned ms, unsigned on, unsigned off)
 {
     struct held_coil *c = coil_named(name);
     unsigned long now = pm_ms();
@@ -8862,6 +8910,18 @@ int pm_coil_hold(const char *name, unsigned ms)
     else if (!why)
         magnet_plan(ms, coil_virtual(c->obj, 29) & 0xffu, coil_virtual(c->obj, 30) & 0xffffu,
                     coil_virtual(c->obj, 31) & 0xffu, &cmd, &why);
+    c->on_ms = c->off_ms = c->train_ms = 0;
+    if (!why && on && c->route) {                        /* PAD-2742: in pulses */
+        struct magnet_cmd longest;
+        unsigned top = c->cap_ms ? c->cap_ms : MAGNET_MAX_MS;
+        on = train_part(on), off = train_part(off);
+        if (magnet_plan(top, coil_drive(c, 0), coil_drive(c, 1), coil_drive(c, 2), &longest, &why)
+            && magnet_plan(on > top ? top : on, coil_drive(c, 0), coil_drive(c, 1), coil_drive(c, 2), &cmd, &why)) {
+            c->on_ms = cmd.draw_ms + cmd.hold_ms;
+            c->off_ms = off;
+            c->train_ms = train_ms(asked, c->on_ms, off, &cmd, &longest);
+        }
+    }
     if (why) {
         say("%s: no hold - %s", c->name, why);
         return 0;
@@ -8871,17 +8931,20 @@ int pm_coil_hold(const char *name, unsigned ms)
     c->game_took = 0;
     c->why = 0;
     c->started = now;
-    c->until = now + cmd.draw_ms + cmd.hold_ms;
+    c->until = now + (c->on_ms ? c->train_ms : cmd.draw_ms + cmd.hold_ms);
     if (!((proc_create_fn)(unsigned long)fn("proc_create"))(c->id, coil_procs[c - coils], 0)) {
         c->until = 0;
         say("%s: no hold - the game would not start its process %u", c->name, c->id);
         return 0;
     }
     c->starts[c->next++ % MAGNET_PER_MIN] = now;
-    say("%s: HOLD for %u ms (asked %u) - process %u %s and sends ONE command", c->name, cmd.draw_ms + cmd.hold_ms,
-        asked, c->id, c->obj && c->ctl ? "takes control of it" : "drives it");
+    say("%s: HOLD for %u ms (asked %u) - process %u %s and sends %s", c->name,
+        c->on_ms ? c->train_ms : cmd.draw_ms + cmd.hold_ms, asked, c->id,
+        c->obj && c->ctl ? "takes control of it" : "drives it", c->on_ms ? "one command a pulse" : "ONE command");
     return 1;
 }
+
+int pm_coil_hold(const char *name, unsigned ms) { return coil_ask(name, ms, 0, 0); }
 
 void pm_coil_release(const char *name)
 {
@@ -13920,6 +13983,8 @@ static void kick_tick(void);              /* PAD-2682 */
 static void kick_done(const char *why);   /* PAD-2682 */
 static void bsv_tick(void);               /* PAD-2743 */
 static void bsv_over(const char *why);    /* PAD-2743 */
+static void disc_tick(void);              /* PAD-2742 */
+static void disc_off(const char *why);
 static void fz_done(const char *why, int back);   /* PAD-2078 */
 static void bd_give_back(const char *why);        /* PAD-1406 */
 static void more_tick(void);              /* PAD-707 */
@@ -14000,6 +14065,7 @@ static void on_tick(pm_reg *r)
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
     kick_tick();                              /* PAD-2682: the pop bumpers and slings a mode made softer or harder */
     bsv_tick();                               /* PAD-2743: a ball save's light, limit and end */
+    disc_tick();                              /* PAD-2742: the spinning disc a mode turns */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
     rec_tick();                               /* PAD-1280: the owner's records' counts */
@@ -14224,6 +14290,7 @@ static void on_ball_end(pm_reg *r)
     acc_ball_end();                           /* PAD-1589: the player's score said, the end of the ball held for it */
     beh.asking = 0;
     magnet_let_go("the ball ended");          /* PAD-381 */
+    disc_off("the ball ended");               /* PAD-2742 */
     spare_outs_off("the ball ended");         /* PAD-826 */
     building_let_go("the ball ended");        /* PAD-393 */
     shield_let_go("the ball ended");          /* PAD-392 */
@@ -22969,7 +23036,7 @@ static long sw_by_name(const char *name)
     return -1;
 }
 
-/* 1 = the switch is active now, 0 = not, -1 = not readable */
+/* 1 = the switch is active now, 0 = not, -1 = not readable (Spike 2: the wire's level, see drop_level) */
 static int sw_level(long id)
 {
     pm_addr ents = swn_entries(), e;
@@ -23894,6 +23961,333 @@ int pm_ball_save_on(void)
 unsigned pm_ball_saves(void) { return bsv_saves; }
 
 
+/* ---- PAD-2742: the spinning disc (The Beatles' record, the Turtles' pizza) and the magnet under it ----------------
+ * The magnet is one of the port's held coils (`text disc_magnet`): coil_ask above, with its limits. The MOTOR is the
+ * game's own to drive, through its own call for it, so its state, its lamps and its stop stay right:
+ *   TMNT: `site disc_get` (1 = the disc) gives its object, `site disc_state(obj, state)` sets +8: 1 off, 2 and 3 turning -
+ *     the two ways on the Premium/LE (`value disc_dirs 2`), the same way on the Pro. `text disc_procs`: the process the
+ *     game's own programs for it run in, whose number is at +0x14 (`value disc_program_at`). One of them runs all through a
+ *     game: `text disc_still` names those that only hold the disc still (they stop it once, then sleep), which leave it free.
+ *   The Beatles: `data disc_motor` counts a spin down at +0x44 (`value disc_ticks_at`) in process `value disc_proc_id`
+ *     (`site disc_proc`, made by `site disc_spawn` with `value disc_proc_flags`), which stops the motor at 0. The game's own
+ *     starter also fires the magnet, so the process is made here instead: the disc alone.
+ * `value disc_on_adj`: the operator's setting that is 0 when the disc is off (TMNT's PIZZA MOTOR); `value disc_off_adj`:
+ * the one that is not 0 then (DISABLE SPINNING RECORD).
+ * Never more than DISC_MAX_MS of turning in one go; what it turned is then rested off, ms for ms (disc.spent).
+ * The game goes first: while it uses the disc ours waits (disc.wait), and turns for what is left of its time after that. */
+#define DISC_MAX_MS  30000u
+#define DISC_MIN_MS    100u
+#define DISC_REST_MS   400ul              /* stopped, before it turns the other way (the game's own 24 ticks) */
+#define DISC_TICK_MS ((unsigned)pm_port_value("disc_tick_ms", 16))
+static struct {
+    const struct pm_mode *m;              /* whose spin it is; 0 = none */
+    unsigned long until;                  /* pm_ms() it is over */
+    unsigned long phase;                  /* pm_ms() the motor next goes on or off (0: not before `until`) */
+    unsigned on_ms, off_ms;               /* in pulses (on_ms 0 = steady) */
+    unsigned state, last;                 /* the state asked for (2 / 3); the one it last turned in */
+    unsigned long stopped;                /* pm_ms() the motor last went off */
+    int turning;                          /* our motor command is on */
+    int wait;                             /* the game has the disc: ours goes on when it lets go */
+    unsigned left;                        /* the countdown as last seen */
+    unsigned long spent, at;              /* ms turned and not rested off yet; when that was last counted */
+    const struct pm_mode *mag;            /* whose magnet it is */
+} disc;
+
+/* how long a spin may last now (tests lift it): 0 = it has to rest first */
+static unsigned disc_ms_for(long long ms, unsigned long spent)
+{
+    unsigned long room = spent >= DISC_MAX_MS ? 0 : DISC_MAX_MS - spent;
+    if (room < 1000ul) return 0;
+    if (ms < (long long)DISC_MIN_MS) ms = DISC_MIN_MS;
+    return ms > (long long)room ? (unsigned)room : (unsigned)ms;
+}
+
+static int disc_kind(void)                /* 0 = no such disc, 1 = a state (TMNT), 2 = a countdown (The Beatles) */
+{
+    if (!fn("proc_exists")) return 0;
+    if (fn("disc_get") && fn("disc_state")) return 1;
+    return data("disc_motor") && fn("disc_proc") && fn("disc_spawn") && pm_port_value("disc_proc_id", 0) ? 2 : 0;
+}
+
+static pm_addr disc_obj(void)
+{
+    pm_addr o = disc_kind() == 1 ? ((pm_addr (*)(unsigned))(unsigned long)fn("disc_get"))(1) : data("disc_motor");
+    if (o && !maps_has(o, 0x48, MAP_R)) maps_read();
+    return o && maps_has(o, 0x48, MAP_R) ? o : 0;
+}
+
+static volatile unsigned *disc_word(pm_addr o)
+{
+    return (volatile unsigned *)(unsigned long)(o + (disc_kind() == 1 ? 8u : (unsigned)pm_port_value("disc_ticks_at", 0x44)));
+}
+
+/* is one of the game's own programs for the disc running, other than one that holds it still (TMNT)? */
+static int disc_program(pm_addr o)
+{
+    const char *t = pm_port_text("disc_procs"), *s;
+    unsigned id, now = *(volatile unsigned *)(unsigned long)(o + (unsigned)pm_port_value("disc_program_at", 0x14));
+    for (s = pm_port_text("disc_still"); s && *s; ) {      /* the program that holds it still: the disc is free */
+        while (*s == ' ') s++;
+        if (*s < '0' || *s > '9') break;
+        for (id = 0; *s >= '0' && *s <= '9'; s++) id = id * 10 + (unsigned)(*s - '0');
+        if (id == now) return 0;
+    }
+    while (t && *t) {
+        while (*t == ' ') t++;
+        for (id = 0; *t >= '0' && *t <= '9'; t++) id = id * 10 + (unsigned)(*t - '0');
+        if (id && proc_alive(id)) return 1;
+        while (*t && *t != ' ') t++;
+    }
+    return 0;
+}
+
+/* does the game turn the disc, when we do not? */
+static int disc_game_has(pm_addr o)
+{
+    if (disc_kind() == 1) return *disc_word(o) > 1u || disc_program(o);
+    return proc_alive((unsigned)pm_port_value("disc_proc_id", 0))
+        && (*disc_word(o) || !disc.stopped || pm_ms() - disc.stopped >= 100ul);   /* at 0: ours, on its way out */
+}
+
+static int disc_disabled(void)
+{
+    long id;
+    unsigned (*adj)(unsigned) = (unsigned (*)(unsigned))(unsigned long)fn("adjustment");
+    if ((id = pm_port_value("disc_on_adj", 0)) > 0) return !adj || adj((unsigned)id) == 0;
+    if ((id = pm_port_value("disc_off_adj", 0)) > 0) return !adj || adj((unsigned)id) != 0;
+    return 0;
+}
+
+static void disc_count(void)              /* the turning and the resting since the last time */
+{
+    unsigned long now = pm_ms(), d = now - disc.at;
+    if (disc.at) disc.spent = disc.turning ? disc.spent + d : disc.spent > d ? disc.spent - d : 0;
+    disc.at = now;
+}
+
+/* the motor on for `ms` (our own clock stops it; the countdown runs a little longer), or off. 0 = the game would not */
+static int disc_motor(pm_addr o, unsigned ms)
+{
+    disc_count();
+    if (disc_kind() == 1) {
+        ((void (*)(pm_addr, unsigned))(unsigned long)fn("disc_state"))(o, ms ? disc.state : 1u);
+    } else if (!ms) {
+        *disc_word(o) = 0;
+    } else {
+        unsigned id = (unsigned)pm_port_value("disc_proc_id", 0), n = ms / DISC_TICK_MS + 4u;
+        *disc_word(o) = disc.left = n;
+        if (!proc_alive(id)
+            && !((unsigned (*)(unsigned, unsigned long, unsigned))(unsigned long)fn("disc_spawn"))(
+                   id, (unsigned long)fn("disc_proc"), (unsigned)pm_port_value("disc_proc_flags", 0))) {
+            *disc_word(o) = 0;
+            return 0;
+        }
+    }
+    if (ms) disc.last = disc.state;
+    else disc.stopped = pm_ms() ? pm_ms() : 1ul;
+    disc.turning = ms != 0;
+    return 1;
+}
+
+static void disc_games_turn(void)         /* the game's own turn, noted: the other way rests after it too */
+{
+    pm_addr o = disc_kind() == 1 && !disc.turning && pm_in_game() ? disc_obj() : 0;
+    unsigned v = o ? *disc_word(o) : 0;
+    if (v != 2u && v != 3u) return;
+    disc.last = v;
+    disc.stopped = pm_ms() ? pm_ms() : 1ul;
+}
+
+static void disc_over(const char *why, int game_took)
+{
+    pm_addr o;
+    if (!disc.m) return;
+    if (disc.turning && !game_took && (o = disc_obj())) disc_motor(o, 0);
+    disc_count();
+    disc.turning = disc.wait = 0;
+    disc.m = 0;
+    if (game_took) disc.stopped = pm_ms() ? pm_ms() : 1ul, disc_games_turn();
+    say("disc: the motor %s (%s)", game_took ? "is the game's" : "is off", why);
+}
+
+static void disc_waits(void)              /* the game took the motor: ours goes on after it */
+{
+    disc.turning = 0;
+    disc.wait = 1;
+    disc.phase = 0;
+    disc.stopped = pm_ms() ? pm_ms() : 1ul;
+    disc_games_turn();
+    say("disc: the game turns it now; %s waits", disc.m->name ? disc.m->name : "a mode");
+}
+
+static void disc_magnet_off(const char *why)
+{
+    struct held_coil *c = coil_named(pm_port_text("disc_magnet"));
+    if (disc.mag && c) coil_let_go(c, why);
+    disc.mag = 0;
+}
+
+static void disc_off(const char *why)
+{
+    disc_over(why, 0);
+    disc_magnet_off(why);
+}
+
+/* the motor's next step: on, or off between two pulses */
+static void disc_step(pm_addr o)
+{
+    unsigned long now = pm_ms(), left = disc.until - now;
+    if (disc.turning) {                   /* the end of a pulse */
+        disc_motor(o, 0);
+        disc.phase = now + disc.off_ms;
+        return;
+    }
+    if (disc.on_ms && left > disc.on_ms) left = disc.on_ms;
+    disc.phase = disc.on_ms ? now + disc.on_ms : 0;
+    if (!disc_motor(o, (unsigned)left)) disc_over("the game would not start its process", 0);
+}
+
+static int disc_rests(unsigned want, unsigned long now)      /* it turned the other way a moment ago */
+{
+    return disc.last && disc.last != want && now - disc.stopped < DISC_REST_MS;
+}
+
+static void disc_tick(void)
+{
+    unsigned long now = pm_ms();
+    const char *gone;
+    unsigned v;
+    pm_addr o;
+    disc_count();
+    disc_games_turn();
+    if (!disc.m && !disc.mag) return;
+    gone = !pm_in_game() ? "the game ended" : og.tilted || ball_tilted() ? "the ball was tilted" : 0;
+    if (gone) { disc_off(gone); return; }
+    if (disc.mag && !runs_now(disc.mag)) disc_magnet_off("the mode ended");
+    if (disc.mag && !pm_coil_holding(pm_port_text("disc_magnet"))) disc.mag = 0;
+    if (!disc.m) return;
+    if (!runs_now(disc.m)) { disc_over("the mode ended", 0); return; }
+    if (!(o = disc_obj())) return;
+    v = *disc_word(o);
+    if (disc.wait) {
+        if (now + DISC_MIN_MS > disc.until) disc_over("it used the disc all that time", 1);
+        else if (!disc_game_has(o)) {
+            disc.wait = 0;
+            if (disc_rests(disc.state, now)) disc.phase = disc.stopped + DISC_REST_MS;
+            else disc_step(o);
+            if (disc.m) say("disc: the game let go of it; %s turns it for the %lu ms left",
+                            disc.m->name ? disc.m->name : "a mode", disc.until - now);
+        }
+        return;
+    }
+    if (disc_kind() == 1) {
+        if ((disc.turning ? v != disc.state : v > 1u) || disc_program(o)) {
+            if (v == 1u && !disc_program(o)) disc_over("the game stopped it", 1);
+            else disc_waits();
+            return;
+        }
+    } else if (disc.turning) {
+        if (v > disc.left) {              /* the game added its own spin to the countdown: that much stays */
+            *disc_word(o) = v - disc.left;
+            disc_waits();
+            return;
+        }
+        if (!proc_alive((unsigned)pm_port_value("disc_proc_id", 0))) { disc_over("the game stopped it", 1); return; }
+        disc.left = v;
+    } else if (disc_game_has(o)) { disc_waits(); return; }
+    if (now >= disc.until) disc_over("its time is up", 0);
+    else if (disc.turning && disc.spent >= DISC_MAX_MS) disc_over("the motor has to rest", 0);
+    else if (disc.phase && now >= disc.phase) disc_step(o);
+}
+
+/* the decision, from the state alone (tests lift it): 0 = may, else why not */
+#define DISC_GAME_HAS 6
+static int disc_refuses(int known, int running_now, int in_game, int tilted, int disabled, int game_has, unsigned ms)
+{
+    if (!known) return 1;
+    if (!running_now) return 2;
+    if (!in_game) return 3;
+    if (tilted) return 4;
+    if (disabled) return 5;
+    if (game_has) return DISC_GAME_HAS;
+    return ms ? 0 : 7;
+}
+
+static int disc_spin(const char *dir, long long ms, unsigned on, unsigned off)
+{
+    static const char *const why[] = { "", "this game's port names no disc", "the mode is not running", "no game in play",
+        "the ball is tilted", "the operator has it switched off", "the game uses the disc now",
+        "the motor has turned for 30 s and rests" };
+    pm_addr o = disc_kind() ? disc_obj() : 0;
+    unsigned want, may;
+    unsigned long now = pm_ms();
+    int r;
+    disc_count();
+    may = disc_ms_for(ms, disc.spent);
+    r = disc_refuses(o != 0, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted(), o && disc_disabled(),
+                     o && !disc.turning && disc_game_has(o), may);
+    if (r && !(r == DISC_GAME_HAS && may)) {
+        say("disc: %s asked the motor to turn - refused (%s)", current && current->name ? current->name : "a mode", why[r]);
+        return 0;
+    }
+    want = disc.last ? disc.last : 2u;
+    if (pm_port_value("disc_dirs", 1) > 1 && dir && dir[0] == 'c')
+        want = (unsigned)pm_port_value(dir[1] == 'c' ? "disc_ccw" : "disc_cw", 2);
+    if (disc.turning && want != disc.state) disc_motor(o, 0);         /* the other way: stopped first */
+    now = pm_ms();                        /* that call took its time: `stopped` must not be later than now */
+    disc.m = current;
+    disc.on_ms = on, disc.off_ms = off;
+    disc.until = now + may;
+    if (r) { disc.state = want; disc_waits(); return 1; }
+    disc.wait = 0;
+    if (!disc.turning && disc_rests(want, now)) {
+        disc.state = want;
+        disc.phase = disc.stopped + DISC_REST_MS;
+        disc.until = disc.phase + may;
+    } else {
+        disc.state = want;
+        if (disc.turning && disc_kind() == 1) disc.phase = on ? now + on : 0;     /* it turns that way already */
+        else {
+            disc.turning = 0;
+            disc_step(o);
+            if (!disc.m) return 0;
+        }
+    }
+    say("disc: %s turns it for %u ms%s%s", current->name ? current->name : "a mode", may,
+        pm_port_value("disc_dirs", 1) > 1 ? want == (unsigned)pm_port_value("disc_cw", 2) ? ", clockwise"
+                                                                                        : ", counterclockwise" : "",
+        on ? " (in pulses)" : "");
+    return 1;
+}
+
+int pm_disc_known(void) { return disc_kind() != 0; }
+
+int pm_disc(const char *what, const char *dir, long long ms, long long on_ms, long long off_ms)
+{
+    int spin = !what || what[0] != 'm', mag = what && what[0] != 'd', done = 0;
+    unsigned on = 0, off = 0;
+    if (ms < 0) ms = 0;
+    if (ms > (long long)DISC_MAX_MS) ms = DISC_MAX_MS;
+    if (on_ms > 0) {
+        on = train_part(on_ms > (long long)TRAIN_PART_MS ? TRAIN_PART_MS : (unsigned)on_ms);
+        off = train_part(off_ms > (long long)TRAIN_PART_MS ? TRAIN_PART_MS : off_ms < 0 ? 0 : (unsigned)off_ms);
+    }
+    if (spin) done |= disc_spin(dir, ms, on, off);
+    if (mag && current && runs_now(current) && coil_ask(pm_port_text("disc_magnet"), (unsigned)ms, on, off)) {
+        disc.mag = current;
+        done = 1;
+    }
+    return done;
+}
+
+int pm_disc_stop(const char *what)
+{
+    if (!disc_kind() || !current || !runs_now(current)) return 0;
+    if (!what || what[0] != 'm') disc_over("a mode stopped it", 0);
+    if (!what || what[0] != 'd') disc_magnet_off("a mode stopped it");
+    return 1;
+}
+
 /* ---- PAD-1406: the flippers, for a mode that is the whole game (pm_flippers) ------------------------------------
  * A mode that is the whole game (pm_own_game) replaces the rules that would kill the flippers (a "dead flippers"
  * feature, the end of a mode) - so it may switch them off and back on, through the framework's own all-flippers off
@@ -24742,6 +25136,196 @@ int pm_drop_known(const char *name)
 {
     int i = drop_index(name);
     return i < 0 ? 0 : (drops[i].way[0].at ? 1 : 0) | (drops[i].way[1].at ? 2 : 0);
+}
+
+/* ---- PAD-2739: whether the drop targets are up or down -------------------------------------------------------------
+ * The bank's object holds its targets' switch ids, and the game's own checks read those switches: active = down. The
+ * port's line says where the ids are and what each target is called, in that order (dropbanks.SWITCHES):
+ *     text drop_left_sw p12/2 bottom,middle,top
+ * p12/2 = at byte 12 a pointer to the list, 2 bytes an id, its length (or its end) in the next word;
+ * o22/2 = the one id itself at byte 22, 2 bytes. Some classes keep no switch ids (Avengers, Star Wars, Aerosmith ..):
+ *     text drop_left_sw n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top
+ * names the switches as the game does, a _ for a space. Spike 3 keeps its names elsewhere (swn_name finds none), so there:
+ *     text drop_left_sw b 9:0,9:1,9:2 bottom,middle,top
+ * by node board and input, which are the machine's wiring. Read only: nothing of the game's is called or written. */
+#define DROP_TARGETS  8u
+#define DROP_LOOK_MS  1000ul                /* a bank the game has not made yet is looked for this often */
+struct drop_sw { char how; unsigned at, width; };
+static struct { struct drop_sw sw; const char *names; pm_addr obj; unsigned id[DROP_TARGETS]; int read, ok, told; unsigned long looked; } drop_sws[DROP_N];
+
+/* "p12/2": 1 = a place, 0 = not one (tests lift it) */
+static int drop_sw_read(const char *s, struct drop_sw *w)
+{
+    w->how = *s;
+    w->at = w->width = 0;
+    if ((s[0] == 'n' || s[0] == 'b') && !s[1]) return 1;
+    if (*s != 'p' && *s != 'o') return 0;
+    for (s++; *s >= '0' && *s <= '9' && w->at < 1000u; s++) w->at = w->at * 10u + (unsigned)(*s - '0');
+    if (s[0] != '/' || (s[1] != '1' && s[1] != '2') || s[2]) return 0;
+    w->width = (unsigned)(s[1] - '0');
+    return 1;
+}
+
+/* a bank's ids off its object: 1 = every target has one of its own (tests lift it) */
+static int drop_ids(pm_addr obj, const struct drop_sw *w, unsigned targets, unsigned *id)
+{
+    pm_addr at = obj + w->at;
+    unsigned i, k;
+    if (!targets || targets > DROP_TARGETS || (w->how == 'o' && targets != 1u)) return 0;
+    if (w->how == 'p') {
+        pm_addr list, next;
+        if (!maps_has(at, 2 * sizeof(pm_addr), MAP_R)) return 0;
+        list = ((const volatile pm_addr *)(unsigned long)at)[0];
+        next = ((const volatile pm_addr *)(unsigned long)at)[1];
+        if (!list || (next != targets && next != list + targets * w->width)) return 0;
+        at = list;
+    }
+    if (at % w->width || !maps_has(at, targets * w->width, MAP_R)) return 0;
+    for (i = 0; i < targets; i++) {
+        id[i] = w->width == 1u ? ((const volatile unsigned char *)(unsigned long)at)[i]
+                               : ((const volatile unsigned short *)(unsigned long)at)[i];
+        if (!id[i] || id[i] >= N_SWITCH_IDS) return 0;
+        for (k = 0; k < i; k++) if (id[k] == id[i]) return 0;
+    }
+    return 1;
+}
+
+/* the switch on a node board's input ("9:27"), off the service's own map; its entry must say the same: -1 = none */
+static long drop_wired(const char *s)
+{
+    pm_addr st = data("sw_struct"), at, e;
+    unsigned v[2] = { 0, 0 }, i;
+    long id;
+    for (i = 0; i < 2; i++, s++) {
+        if (*s < '0' || *s > '9') return -1;
+        for (; *s >= '0' && *s <= '9' && v[i] < 100u; s++) v[i] = v[i] * 10u + (unsigned)(*s - '0');
+        if (*s != (i ? 0 : ':')) return -1;
+        if (i) break;
+    }
+    if (!st || v[0] >= SW_NODES || v[1] >= 64u) return -1;
+    at = SW_BLOCK(st, v[0]) + SW_IDS + 2u * v[1];
+    if (!maps_has(st, sizeof(pm_addr), MAP_R) || !maps_has(at, 2, MAP_R)) return -1;
+    id = *(const volatile unsigned short *)(unsigned long)at;
+    e = *(const volatile pm_addr *)(unsigned long)st + (pm_addr)id * SW_ENT;
+    if (!id || !maps_has(e, SW_ENT, MAP_R) || *(const volatile unsigned short *)(unsigned long)(e + SW_ENT_BIT) != v[1]
+        || *(const volatile unsigned char *)(unsigned long)(e + SW_ENT_NODE) != v[0]) return -1;
+    return id;
+}
+
+/* the ids of the switches the port gives by name, or by wiring: 1 = the game has every one (tests lift it) */
+static int drop_named(const char *s, unsigned targets, unsigned *id, int wired)
+{
+    unsigned i, k;
+    if (!targets || targets > DROP_TARGETS) return 0;
+    for (i = 0; i < targets; i++) {
+        char nm[48];
+        long got;
+        for (k = 0; *s && *s != ',' && *s != ' ' && k + 1 < sizeof nm; s++) nm[k++] = *s == '_' ? ' ' : *s;
+        nm[k] = 0;
+        got = !k ? -1 : wired ? drop_wired(nm) : sw_by_name(nm);
+        if (got <= 0 || got >= (long)N_SWITCH_IDS || *s != (i + 1u < targets ? ',' : ' ')) return 0;
+        id[i] = (unsigned)got;
+        for (k = 0; k < i; k++) if (id[k] == id[i]) return 0;
+        s++;
+    }
+    return 1;
+}
+
+/* the state from the targets' levels (1 down, 0 up, -1 not readable): the whole bank, or target 1.. (tests lift it) */
+static int drop_state_of(const int *down, unsigned n, int target)
+{
+    unsigned i, d = 0;
+    if (target < 0 || (unsigned)target > n || !n) return -1;
+    if (target) return down[target - 1] < 0 ? -1 : down[target - 1] ? PM_DROP_DOWN : PM_DROP_UP;
+    for (i = 0; i < n; i++) {
+        if (down[i] < 0) return -1;
+        d += down[i] != 0;
+    }
+    return !d ? PM_DROP_UP : d == n ? PM_DROP_DOWN : PM_DROP_SOME;
+}
+
+#if PM_A64
+static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* the edge point's, below */
+static int edge64_held(unsigned id);
+#endif
+/* 1 = the switch is active, 0 = not, -1 = not readable. Spike 2's table keeps the wire's level, and the games' own read
+ * turns it round for a switch its description says is active low - an opto, which many of these targets have (on the rig
+ * Avengers' and Deadpool's read down while up without this). sw_level does that itself on Spike 3 only. */
+static int drop_level(unsigned id)
+{
+#if PM_A64
+    if (edge64_rec[id]) return edge64_held(id) > 0;
+    return sw_level((long)id);
+#else
+    pm_addr ents = swn_entries(), d, at = (pm_addr)pm_port_value("switch_polarity_at", 0x1c);
+    int level = sw_level((long)id);
+    if (level < 0 || !ents) return -1;
+    d = *(const volatile pm_addr *)(unsigned long)(ents + (pm_addr)id * SW_ENT + SW_ENT_P1);
+    if (!d || !maps_has(d + at, 2, MAP_R)) return -1;
+    return level == ((*(const volatile unsigned short *)(unsigned long)(d + at) & 4u) ? 1 : 0);
+#endif
+}
+
+/* bank i's targets' levels into down[]: how many (0 = not known) */
+static unsigned drop_levels(int i, int *down)
+{
+    unsigned n = drops[i].targets, k;
+    int listed;
+    pm_addr obj;
+    if (!drop_sws[i].read) {
+        char key[48], tok[48];
+        const char *l;
+        drop_sws[i].read = 1;
+        pm_snprintf(key, sizeof key, "drop_%s_sw", drops[i].name);
+        if ((l = pm_port_text(key))) drop_sws[i].names = word(l, tok, sizeof tok);
+        if (!l || !drop_sw_read(tok, &drop_sws[i].sw)) {
+            drop_sws[i].sw.how = 0;
+            say("drop targets: %s's switches are not in the port - up or down is not known", drops[i].name);
+        }
+    }
+    if (!drop_sws[i].sw.how) return 0;
+    if (!drops[i].obj && drop_sws[i].looked && pm_ms() - drop_sws[i].looked < DROP_LOOK_MS) return 0;
+    obj = drop_object(i);
+    listed = drop_sws[i].sw.how == 'n' || drop_sws[i].sw.how == 'b';
+    if ((!obj && !listed) || obj != drop_sws[i].obj || !drop_sws[i].ok) {
+        if (drop_sws[i].looked && pm_ms() - drop_sws[i].looked < DROP_LOOK_MS) return 0;
+        drop_sws[i].looked = pm_ms() | 1;
+        drop_sws[i].obj = obj;
+        maps_read();                                        /* the list may be in memory the game asked for since */
+        if (listed) {
+            const char *s = drop_sws[i].names;
+            while (*s == ' ') s++;
+            drop_sws[i].ok = drop_named(s, n, drop_sws[i].id, drop_sws[i].sw.how == 'b');
+        } else {
+            drop_sws[i].ok = obj && drop_ids(obj, &drop_sws[i].sw, n, drop_sws[i].id);
+        }
+        for (k = 0; drop_sws[i].ok && k < n; k++) {
+            pm_addr ents = swn_entries();
+            const char *nm = ents ? swn_name(ents + (pm_addr)drop_sws[i].id[k] * SW_ENT) : 0;
+            say("drop targets: %s target %u is switch %u (%s)", drops[i].name, k + 1, drop_sws[i].id[k], nm ? nm : "?");
+        }
+        if (!drop_sws[i].ok && !drop_sws[i].told && (obj || listed)) {
+            drop_sws[i].told = 1;                           /* once: a bank whose state every condition finds unknown */
+            say("drop targets: %s's switches could not be found - up or down is not known", drops[i].name);
+        }
+        if (!drop_sws[i].ok) return 0;
+    }
+    for (k = 0; k < n; k++) down[k] = drop_level(drop_sws[i].id[k]);
+    return n;
+}
+
+int pm_drop_state(const char *name, int target)
+{
+    int down[DROP_N * DROP_TARGETS], i;
+    unsigned n = 0, k;
+    if (name && !__builtin_strcmp(name, "*")) {
+        if (target) return -1;
+        for (drops_arm(), i = 0; i < n_drops; i++, n += k)
+            if (!(k = drop_levels(i, down + n))) return -1;
+        return drop_state_of(down, n, 0);
+    }
+    if ((i = drop_index(name)) < 0 || !(n = drop_levels(i, down))) return -1;
+    return drop_state_of(down, n, target);
 }
 
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------

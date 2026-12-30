@@ -81,7 +81,7 @@ export function Balance({ b, skill, watch }) {
     ${offer && !b.changed ? null : html`<div class="row wrap bot-setup">
       <span class="lbl nw">How hard it should be</span><${Seg} value=${target} options=${TARGETS} onChange=${setTarget} />
       <${Check} label="Scores too" title=${SCORES_TIP} checked=${scores} onChange=${setScores} />
-      <${Button} icon="scales" title=${BALANCE_TIP} disabled=${!b.offer} onClick=${() => call("modes.bot_balance", target, skill, scores, watch)}>Balance<//>
+      <${Button} icon="scales" title=${BALANCE_TIP} disabled=${!b.offer || b.taken} onClick=${() => call("modes.bot_balance", target, skill, scores, watch)}>Balance<//>
       <span class="small dim">${`${WHO[skill]} finishes ${OFTEN[target]}.`}</span></div>`}
     ${offer ? html`<${Offer} b=${b} />`
       : n && n.kind === "fine" ? html`<${Note} kind="ok"><b>Nothing to change</b><div>${`The bot finished ${often(n.before)}. That is close enough to ${n.target}%.`}</div><//>`

@@ -47,6 +47,11 @@ def value_words(e):
         return "the setting " + name("key")
     if k == "played":
         return "the player has played " + name("mode")
+    if k == "drops":                                                                 # PAD-2739
+        bank = "drop targets" if e.get("what") in (None, "", "*") else "%s drop targets" % name("what").replace("_", " ")
+        if e.get("target"):
+            return "%s: target %s is %s" % (bank, e["target"], e.get("state") or "down")
+        return "%s are %s" % (bank, {"down": "all down", "some": "partly down", "up": "all up"}.get(e.get("state") or "down", "all down"))
     if k == "lamp_fitted":
         return name("lamp") + " is on this machine"
     if k == "video_result":

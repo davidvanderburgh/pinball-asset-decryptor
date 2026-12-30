@@ -294,6 +294,7 @@ Source: "{#ProjectDir}\tools\padvm\select_panel.png"; DestDir: "{app}\tools\padv
 Source: "{#ProjectDir}\tools\rigboard.sh"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#ProjectDir}\tools\blkwatch_core.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#ProjectDir}\tools\modebot_core.py"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "{#ProjectDir}\tools\battlebot_core.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#ProjectDir}\tools\bot_rig.sh"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; PAD-2289: coin, Start and the launch for "See it in the game" on those rigs
 Source: "{#ProjectDir}\tools\see_over_game.sh"; DestDir: "{app}\tools"; Flags: ignoreversion

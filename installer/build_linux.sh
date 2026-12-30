@@ -109,6 +109,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
     --add-data "$ROOT_DIR/tools/blkwatch_core.py:tools" \
     --add-data "$ROOT_DIR/tools/modebot_core.py:tools" \
+    --add-data "$ROOT_DIR/tools/battlebot_core.py:tools" \
     --add-data "$ROOT_DIR/tools/see_over_game.sh:tools" \
     `# The JJP rig, for the same reason: the JJP Multi-boot tab and installing` \
     `# an ISO onto a game SSD both run tools/jjp_emu/mkjjpmulti.py with python3` \
@@ -226,6 +227,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.pedretti.settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_emulate" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_images" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike1_initials_lights" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_initials_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_text" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_video_modes" \

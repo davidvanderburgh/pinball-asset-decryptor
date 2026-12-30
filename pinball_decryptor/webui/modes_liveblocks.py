@@ -84,7 +84,7 @@ class LiveBlocksMixin:
             for s in slugs:
                 if s not in lb["dirty"]:
                     lb["dirty"].append(s)
-            if lb["working"] or not lb["dirty"] or self._bot_busy():        # the bot's plays are all of one program
+            if lb["working"] or not lb["dirty"] or self._bot_busy() or self._bot_elsewhere():     # the bot's plays are all of one program
                 return
             lb["working"] = True
         threading.Thread(target=self._live_blocks_work, args=(live,), daemon=True, name="modes-liveblocks").start()
@@ -93,7 +93,7 @@ class LiveBlocksMixin:
         lb, later = live["blocks"], []
         while True:
             with self._lb_lock:
-                if not lb["dirty"] or self._tryit_live_now() is not live or self._bot_busy():
+                if not lb["dirty"] or self._tryit_live_now() is not live or self._bot_busy() or self._bot_elsewhere():
                     lb["dirty"] = later + [s for s in lb["dirty"] if s not in later]
                     lb["retry"] = time.monotonic() + ASK_S
                     lb["working"] = False

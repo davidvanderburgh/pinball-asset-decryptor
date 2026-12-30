@@ -109,7 +109,7 @@ def save(project, on, url=None):
     raw = data.get(STAGED_KEY) if isinstance(data.get(STAGED_KEY), dict) else {}
     was = (bool(raw.get("on")), raw.get("url") if isinstance(raw.get("url"), str) else "")
     new_url = was[1] if url is None else (url or "").strip()
-    if on or new_url or raw.get("sounds"):                          # PAD-2695: the initials page's files stay too
+    if on or new_url or raw.get("sounds") or raw.get("lights"):     # PAD-2695, PAD-2700: the initials page's picks stay too
         data[STAGED_KEY] = dict(raw, on=bool(on), url=new_url)     # PAD-1575: keeps the live tick
     else:
         data.pop(STAGED_KEY, None)

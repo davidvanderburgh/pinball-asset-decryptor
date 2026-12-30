@@ -711,6 +711,7 @@ site wifi_qr_store  0x00350b04 0xe3520000 0xe30dc4e0
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks bank
 text drop_bank 3 32/29/b8cb9aeb - 18GameDropTargetBank drop targets
+text drop_bank_sw p8/2 left,center,right
 
 # ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x0031aeec 0xe92d4038 0xe1a05001

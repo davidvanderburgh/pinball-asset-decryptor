@@ -1728,6 +1728,15 @@ all its targets, so a single target of a bank cannot be moved alone. Few games h
 Deadpool (Bashpool), Stranger Things, John Wick LE, Aerosmith LE, Guardians, James Bond 60th (inline), The Walking Dead
 Remastered LE (right), Star Wars 2025.
 
+**Are they up or down (PAD-2739).** `pm_drop_state(name, target)` (the blocks' *... is down*, *... are partly down*)
+answers `PM_DROP_UP`, `PM_DROP_SOME` or `PM_DROP_DOWN`: target 0 is the whole bank, 1.. one target of it, and `"*"` with 0
+every bank. -1 is "not known" (no such bank, or the game has not made it yet), and the blocks take that as none of the
+three. It reads the targets' own switches, active = down, as the game's own checks do, so it follows the real target
+whoever moved it. The port's `text drop_<name>_sw <place> <names>` says where the bank's object keeps its switch ids and
+what each target is called, in the same order (`dropbanks.SWITCHES`, `SWITCHES3`). Some of the games' classes keep no such
+list: there the place is `n` and the switches' own names (`n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top`). On Spike 3 it is
+`b` and each switch's node board and input (`b 9:13,9:14,9:15 ...`), found in the switch service's own map.
+
 **The game's ball devices (PAD-1406).** With the game's rules off, a ball in a scoop is kicked out at once, but one in a
 lock stays there until ball search (emulator: Godzilla Pro's scoop, Turtles Pro's locks). The framework holds and lets go
 of every lock, scoop and eject through one call, keep(device, n): how many balls the device keeps, the rest ejected its own
@@ -1749,6 +1758,16 @@ kickback on input 12 (off until the game's rules light it) and on input 23. `pm_
 the framework's own set(index, on) for each, which the node board's kickback rule follows - the board fires them, at
 the game's power; each is put back as the game had it when the mode ends. Sword of Rage's "kickback" is its own rule's,
 not the framework's, and stays the game's.
+
+**The spinning disc (PAD-2742).** The Beatles' record and the Turtles' pizza are a motor and a magnet; no other Spike 2
+game has the motor. `pm_disc("both", "", 5000, 0, 0)` spins the disc with its magnet on for 5 s; `"disc"` is the motor
+alone, `"magnet"` the magnet alone, and the last two numbers are the ms on and off of a pulse (0 = steady). The two parts
+are asked for apart, so a mode may spin the disc steadily and pulse the magnet over it. `"cw"` / `"ccw"` picks the way it
+turns on the Turtles Premium/LE; the others turn one way. The disc has one speed. The runtime's limits: the motor turns 30
+s at most, then rests as long as it turned; the magnet is a held coil (`text disc_magnet`) with its limits, and in pulses it
+may last longer than 5 s but never spends more than its longest steady hold. The motor goes through the game's own call for
+it, so its lamps, its off switch in the operator menu and its stop work as ever. While the game turns the disc
+itself, a mode's turn waits, then runs for what is left of its time. `pm_disc_stop("both")` stops it early; the mode's end, the ball's end, a tilt and the end of the game do too.
 
 **Pop bumpers (PAD-2682).** The node board fires a pop bumper from its own switch, so a mode cannot change one hit; it
 changes the rule the board fires by. `pm_pop_power("all", 150)` or `pm_pop_power("Left pop bumper", 50)` sets the

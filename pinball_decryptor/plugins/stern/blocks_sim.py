@@ -70,6 +70,8 @@ class Sim:
         self.now = 0
         self.running = self._ending = False
         self.lit = None                 # the shot the mode is lit at
+        self.drops_down = set()         # PAD-2739: the drop targets that are down, (bank, target); all start up
+        self.drops_knocked = set()      # the banks a block knocked down, "*" = every one
         self.lit_shots = {}             # shot -> pattern, while the mode runs
         self.clock = 0                  # ms left on the mode's clock
         self.has_clock = int(program.get("seconds") or 0) > 0   # 0 seconds: no clock, it runs until a block ends it
@@ -405,6 +407,16 @@ class Sim:
                     ms = self.val(b.get("seconds")) * 1000
                     self.clock = max(self.clock, ms) if b.get("at_least") else ms
                     self.events.append(("clock", ms // 1000, bool(b.get("at_least"))))
+            elif op == "drop":                          # PAD-2681 / PAD-2739: the drops conditions see it
+                what = b.get("what") or "*"
+                if b.get("to") == "down":
+                    self.drops_knocked.add(what)
+                elif what == "*":
+                    self.drops_knocked.clear()
+                    self.drops_down.clear()
+                else:
+                    self.drops_knocked.discard(what)
+                    self.drops_down = {t for t in self.drops_down if t[0] != what}
             elif op == "ball_save":
                 self.events.append(("ball_save", b.get("seconds")))
                 self.ball_save_on = True
@@ -505,6 +517,17 @@ class Sim:
             return 0
         return 1 if self.cond(e) else 0
 
+    def drop_state(self, what, target=0):
+        """PAD-2739: "up", "some" or "down". A bank counts as all down only when a block knocked it down (the desk does
+        not know how many targets it has); put (bank, target) in ``drops_down`` to knock one down."""
+        if what in self.drops_knocked or "*" in self.drops_knocked:
+            return "down"
+        if target:
+            return "down" if (what, target) in self.drops_down else "up"
+        if what == "*":
+            return "some" if self.drops_down or self.drops_knocked else "up"
+        return "some" if any(b == what for b, _t in self.drops_down) else "up"
+
     def cond(self, e):
         if not isinstance(e, dict):
             return False
@@ -531,6 +554,8 @@ class Sim:
             return True
         if k == "ball_save_on":                 # PAD-2743
             return bool(getattr(self, "ball_save_on", False))
+        if k == "drops":                        # PAD-2739
+            return self.drop_state(e.get("what") or "*", e.get("target") or 0) == e.get("state")
         if k == "shields_away":
             return bool(getattr(self, "shields_away", False))
         return bool(self.val(e, _asked=True))

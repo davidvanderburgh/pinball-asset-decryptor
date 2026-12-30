@@ -947,6 +947,7 @@ event mystery_award   site audit_add arg 188
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks inline
 text drop_inline 3 23/29/4737534b - 20InlineDropTargetBank inline drop targets
+text drop_inline_sw p12/2 bottom,middle,top
 
 # ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x001cdb84 0xe92d4038 0xe1a05001

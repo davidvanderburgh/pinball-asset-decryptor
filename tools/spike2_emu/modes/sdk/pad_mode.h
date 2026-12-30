@@ -462,6 +462,22 @@ int pm_pop_known(void);
 int pm_sling_power(const char *which, long long percent);
 int pm_sling_normal(const char *which);
 int pm_sling_known(void);
+/* PAD-2742: the spinning disc in the playfield and the magnet under it (The Beatles' record, the Turtles' pizza), while
+ * this mode runs. `what`: "disc" the motor alone, "magnet" the magnet alone, "both". `dir`: "cw" or "ccw" where the
+ * machine turns it both ways (Turtles Premium/LE), anything else the way it last went. `ms`: how long. `on_ms` / `off_ms`:
+ * in pulses, each 100 ms to 5 s (on_ms 0 = steady all through).
+ *   - the motor: at most 30 s at a time, and as long a rest as it ran after that; a change of direction stops it 400 ms
+ *     first, as the game does. The disc has one speed.
+ *   - the magnet: one of the game's held coils (`text disc_magnet`), with pm_coil_hold's limits; in pulses it may last
+ *     longer than 5 s, never hotter than the longest steady hold. With "both" it may let go before the disc stops.
+ *   - "disc" and "magnet" are asked for apart: spin the disc for 10 s, then pulse the magnet meanwhile.
+ *   - the game goes first: while it turns the disc itself, yours waits, then turns for what is left of `ms`.
+ * They stop when the time is up, on pm_disc_stop (the same `what`), when the mode or the ball ends, on a tilt and at the
+ * end of the game. 1 = what was asked for runs ("both": either of the two); 0 = refused, the reason in mode.log (the
+ * operator switched it off, no game, too soon). pm_disc_known: 1 when this game has such a disc. */
+int pm_disc(const char *what, const char *dir, long long ms, long long on_ms, long long off_ms);
+int pm_disc_stop(const char *what);
+int pm_disc_known(void);
 /* PAD-2078: single flippers kept off, by the framework's flipper index (bit 0 = the first flipper the game lists, on
  * Godzilla the lower left; bit 1 the lower right): pm_flipper_freeze(1u << 1) kills the right flipper alone, 0 gives
  * every frozen one back. The same limits as pm_flippers (the mode that has the whole game, in a game, not tilted, not
@@ -497,6 +513,14 @@ int pm_coil_pulse_known(const char *name);
 int pm_drop_raise(const char *name);
 int pm_drop_knock(const char *name);
 int pm_drop_known(const char *name);
+/* PAD-2739: whether they are up or down now, off the targets' own switches as the game's own checks read them. target 0 =
+ * the whole bank ("*" = every bank together): PM_DROP_UP (every target up), PM_DROP_SOME (some of them down) or
+ * PM_DROP_DOWN (every one down); target 1, 2 .. = that one of the bank, in the order the port names them, UP or DOWN.
+ * -1 = not known: no such bank or target, or the game has not made it yet. It moves nothing and may be asked at any time. */
+#define PM_DROP_UP    0
+#define PM_DROP_SOME  1
+#define PM_DROP_DOWN  2
+int pm_drop_state(const char *name, int target);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules

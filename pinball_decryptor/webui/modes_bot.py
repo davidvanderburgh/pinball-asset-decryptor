@@ -52,6 +52,12 @@ class BotMixin:
     def _bot_busy(self):
         return self._bot is not None and self._bot["state"] in ("getting", "playing", "stopping", "balancing")
 
+    def _bot_elsewhere(self):
+        """The Split Flipper Battle's bot has the emulator (PAD-2738)."""
+        options = getattr(self.window, "service", lambda _n: None)("playopts")
+        other = getattr(options, "bot", None)
+        return other is not None and other._bot_busy()
+
     def _bot_shown(self, there):
         """The job the page shows: the one that runs, whichever mode it plays, else the open mode's last one."""
         if there is None:
@@ -69,7 +75,7 @@ class BotMixin:
             job = self._bot_shown(there)
             now = {"offer": page.offered(), "open": slug, "state": "idle",
                    "several": sys.platform == "win32" and (os.cpu_count() or 1) >= MF.SMALL
-                   and MF.offered(getattr(self.window, "current_mfr", None))}
+                   and MF.offered(getattr(self.window, "current_mfr", None)), "taken": self._bot_elsewhere()}
             if job is not None:
                 now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
                                                  "note")})
@@ -108,7 +114,7 @@ class BotMixin:
     def bot_start(self, plays=MB.PLAYS, skill=MB.SKILL, watch=False):
         """Let a bot play it: the open mode, ``plays`` times, by a player as good as ``skill``; ``watch`` = somebody
         looks on (:meth:`bot_watch`)."""
-        if self._bot_busy():
+        if self._bot_busy() or self._bot_elsewhere():
             return False
         self._save_if_edited()
         page = page_of(self)
@@ -285,6 +291,9 @@ class BotMixin:
         with job["fleet"].lock:
             self._bot_say(job, report=rep.state())
 
+    def _bot_extra(self, job, fleet, recipe, n):
+        return MF.Extra(fleet, recipe, n, job["skill"])
+
     def _bot_more(self, job, fleet, before):
         """More games beside the first one, as soon as it is known how that was started. In a thread of its own.
         ``before``: the launch the page had seen before this one."""
@@ -310,7 +319,7 @@ class BotMixin:
             if games > 1:
                 self._say("The bot plays on %d games at once." % games)
             for n in range(2, games + 1):
-                if over() or not fleet.add(MF.Extra(fleet, recipe, n, job["skill"])):
+                if over() or not fleet.add(self._bot_extra(job, fleet, recipe, n)):
                     return
         except Exception as e:                                      # noqa: BLE001 - the first game plays on by itself
             self._say("The bot plays on one game: %s" % e)

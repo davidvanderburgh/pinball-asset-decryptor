@@ -889,7 +889,9 @@ value countdown_first      1
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks left center
 text drop_left 5 58/65/1a0c32ad - 18LeftDropTargetBank left drop targets
+text drop_left_sw b 9:8,9:9,9:10,9:11,9:12 A,first C,slash,D,last C
 text drop_center 3 58/65/1a0c32ad - 20CenterDropTargetBank center drop targets
+text drop_center_sw b 9:13,9:14,9:15 first T,N,last T
 
 # ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x00310fa0 0x72001c00 0x54000280

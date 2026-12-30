@@ -72,6 +72,8 @@ const STMTS = {
   let_go: "Lets go of a held mechanism now, or stops holding balls in the scoop.",
   flippers_off: "Turns the flippers off for the rest of the ball. Only in a mode that is the whole game. They come back when the mode ends.",
   flippers_on: "Turns the flippers back on after a Flippers off block.",
+  disc_run: "Spins the disc in the playfield, turns on the magnet under it, or both, for a time you set. It can also run in pulses.",
+  disc_stop: "Stops the disc, its magnet or both before their time is up. They also stop when the mode or the ball ends.",
   pop_power_set: "Makes the pop bumpers kick softer or harder while this mode runs. 100 is the machine's normal strength.",
   pop_power_normal: "Puts the pop bumpers back to the machine's normal strength. This also happens by itself when the mode or the ball ends.",
   sling_power_set: "Makes the slingshots kick softer or harder while this mode runs. 100 is the machine's normal strength.",
@@ -197,6 +199,8 @@ const CONDS = {
   stock: "True while one of the game's own modes, battles or multiballs is running.",
   ball_save_on: "True while a ball that drains would be given back, by a mode's ball save or the game's own.",
   shields_away: "True when the shield targets are turned away from the player.",
+  drops: "True when one drop target is up, or when it is down. You pick the target.",   // PAD-2739
+  drops_bank: "True when a bank of drop targets is all down, partly down or all up. You pick the bank.",
   played: "True when the player up has played that mode or multiball of the game this game.",
   lamp_fitted: "True when that lamp is on this machine (a Collector's Edition topper is not on a Limited Edition).",
   video_playing: "True while its video mode is on the screen.",
@@ -214,6 +218,7 @@ export function hatKey(h, jjp) {
 export function stmtKey(b) {
   if (b.op === "set_time" && b.at_least) return "set_time_least";
   if (b.op === "if" && b.else) return "if_else";
+  if (b.op === "disc") return b.to === "stop" ? "disc_stop" : "disc_run";
   if (b.op === "pop_power") return b.to === "normal" ? "pop_power_normal" : "pop_power_set";
   if (b.op === "sling_power") return b.to === "normal" ? "sling_power_normal" : "sling_power_set";
   if (b.op === "flippers") return b.to === "on" ? "flippers_on" : "flippers_off";
@@ -237,7 +242,7 @@ export function paletteHelp(ch, part, t) {
     return t.op === "toy" && t.action && what ? what + " This one is its \"" + t.action + "\" move." : what;
   }
   if (part === "value") return pick(t.k === "op" && t.op === "&" ? "op_bits" : t.k, VALUES, jjp ? JJP_VALUES : null, {});
-  if (part === "cond") return pick(t.k, CONDS, null, {});
+  if (part === "cond") return pick(t.k === "drops" ? (t.target ? "drops" : "drops_bank") : t.k, CONDS, null, {});
   return "";
 }
 

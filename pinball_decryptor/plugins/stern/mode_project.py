@@ -117,12 +117,14 @@ class TitleProfile:
     ball_devices: tuple = ()         # PAD-1406: ((name, label), ...) the game's ball devices a whole-game mode may keep balls
     #                                  in or let go of (pm_device_keep): `text ball_device_names` with `site ball_device_keep`
     drop_targets: tuple = ()         # PAD-2681: ((name, label, targets, knock), ...) the drop targets a mode can reset
+    drop_names: tuple = ()           # PAD-2739: ((name, (target, ...)), ...) the ones it can tell are up or down
     #                                  (pm_drop_raise), and knock down where knock is True (the game has that coil)
     pulse_coils: tuple = ()          # PAD-1406: ((name, label), ...) the game's own one-shot devices (pm_coil_pulse), the
     #                                  whole game's mode's alone, proven
     pop_bumpers: tuple = ()          # PAD-2682: the names of the pop bumpers a mode may make softer or harder (pm_pop_power):
     #                                  `text pop_bumpers`
     no_pops: bool = False            # PAD-2682: the game has no pop bumpers (`value pop_rows 0`)
+    disc_dirs: int = 0               # PAD-2742: the ways its spinning disc turns (pm_disc: `value disc_dirs`); 0 = it has none
     slingshots: tuple = ()           # PAD-2741: the same for the slingshots (pm_sling_power): `text slingshots`
     coil_caps: tuple = ()            # PAD-420: ((name, ms), ...) a held coil's longest hold where the game's own
     #                                  longest command on it is shorter than COIL_MAX_MS (its `_drive` line's last word);
@@ -2492,6 +2494,23 @@ def _drop_targets(port):
     return tuple((n, b["label"], b["targets"], b["knock"]) for n, b in banks if b)
 
 
+def _disc_dirs(port):
+    """PAD-2742: how many ways this game's spinning disc turns, 0 when it has none a mode can drive. Only The Beatles and
+    Teenage Mutant Ninja Turtles are built with a motor under a disc (a census of 95 Spike 2 programs)."""
+    port = port or {}
+    if not port.get("text", {}).get("disc_magnet"):
+        return 0
+    return int(port.get("value", {}).get("disc_dirs", 1))
+
+
+def _drop_names(port):
+    """PAD-2739: ``((name, (target, ...)), ...)``: the banks whose targets' switches the port places, a name a target."""
+    from .dropbanks import read_switches
+    text = port["text"] if port else {}
+    rows = [(n, read_switches(text.get("drop_%s_sw" % n), t)) for n, _l, t, _k in _drop_targets(port)]
+    return tuple((n, names) for n, names in rows if names)
+
+
 def _pop_bumpers(port):
     """PAD-2682: ``(names, none)``: the port's pop bumpers by name, and whether the game is known to have none. A port
     with the names alone (an older build's) counts: Write reads the two calls from the card's own program."""
@@ -3740,6 +3759,7 @@ def profile_from_port(path):
         own_game=own_game_sites(sites) and bool(held),                         # PAD-1400
         flippers=all(n in sites for n in FLIPPER_SITES),                       # PAD-1406
         pop_bumpers=_pop_bumpers(port)[0], no_pops=_pop_bumpers(port)[1],      # PAD-2682
+        disc_dirs=_disc_dirs(port),                                            # PAD-2742
         slingshots=_slingshots(port),      # PAD-2741
         # item 147's events, as pad_mode_runtime.c's events_arm would arm them: a bus event
         # needs hook_dispatch, a site event its site. What each run measured is in the port.
@@ -3771,6 +3791,7 @@ def profile_from_port(path):
         own_game_coils=_own_game_coils(port, key),                           # PAD-1406
         pulse_coils=_pulse_coils(port, key),                                 # PAD-1406
         drop_targets=_drop_targets(port),                                    # PAD-2681
+        drop_names=_drop_names(port),                                        # PAD-2739
         ball_devices=_ball_devices(port),                                    # PAD-1406
         toys=_toys(port, key),                                               # PAD-1406
         mode_toys=tuple(t for t in _toys(port, key) if port["value"].get("%s_modes" % t[0])),   # PAD-2074

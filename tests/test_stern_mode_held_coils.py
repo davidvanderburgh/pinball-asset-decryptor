@@ -61,7 +61,7 @@ def test_the_game_wins_for_every_coil():
     assert "c->ctl = 44;" in _lift(src, "static void coils_arm(void)")       # +44 on Godzilla's ControlCoil
     assert "c->obj + CCOIL_ONTIME_AT" in busy                                 # the game asked for an on-time (PAD-1555: +36, or the port's)
     assert "_procs" in busy                                                   # the game's own processes the port names
-    assert "coil_game_busy(c)" in _lift(src, "int pm_coil_hold(")
+    assert "coil_game_busy(c)" in _lift(src, "static int coil_ask(")
     assert 'coil_let_go(c, "the game wants it")' in _lift(src, "static void magnet_tick(")
     lets = _lift(src, "static void magnet_let_go(")
     assert "for (i = 0; i < n_coils; i++) coil_let_go(&coils[i], why);" in lets   # a mode's end lets all go
@@ -75,7 +75,7 @@ def test_an_operator_disabled_coil_is_refused_on_every_route():
     assert "coil_virtual(c->obj, 40)" in dis
     assert dis.index('"%s_off_slot"') < dis.index('"%s_off_adj"') < dis.index('"%s_on_adj"')
     assert "c->obj && (id = pm_port_value(key, 0)) > 0) return (coil_virtual(c->obj, (unsigned)id)" in dis
-    assert "coil_disabled(c)" in _lift(src, "int pm_coil_hold(")
+    assert "coil_disabled(c)" in _lift(src, "static int coil_ask(")
 
 
 def test_a_statically_built_coil_object_is_named_not_built_again():
@@ -97,10 +97,10 @@ def test_a_coil_the_game_takes_gets_no_off_of_ours_and_a_killed_hold_one():
     proc = _lift(src, "static void magnet_proc(")
     tick = _lift(src, "static void magnet_tick(")
     assert "int has_obj = coil_controlled(c);" in proc
-    assert "if (c->release && !c->game_took) coil_off(c, end);" in proc
+    assert "if ((c->release || c->on_ms) && !c->game_took) coil_off(c, end);" in proc
     assert '{ c->game_took = 1; coil_let_go(c, "the game wants it"); }' in tick
     assert "c->route && !coil_controlled(c) && pm_ms() < c->until) coil_off(c, \"the hold's process is gone\")" in tick
-    assert "c->game_took = 0;" in _lift(src, "int pm_coil_hold(") and "c->game_took = 0;" in _lift(src, "static void magnet_done(")
+    assert "c->game_took = 0;" in _lift(src, "static int coil_ask(") and "c->game_took = 0;" in _lift(src, "static void magnet_done(")
 
 
 def test_a_hold_is_never_longer_than_the_games_own_command(tmp_path):
@@ -110,7 +110,7 @@ def test_a_hold_is_never_longer_than_the_games_own_command(tmp_path):
     import shutil
     import subprocess
     src = RUNTIME.read_text(encoding="utf-8")
-    hold = _lift(src, "int pm_coil_hold(")
+    hold = _lift(src, "static int coil_ask(")
     assert hold.index("ms = c->cap_ms;") < hold.index("magnet_plan(ms, coil_drive(c, 0)")
     cc = shutil.which("gcc") or shutil.which("cc")
     if not cc:

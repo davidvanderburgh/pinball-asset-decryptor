@@ -22,7 +22,7 @@ def _between(a, b):
     return RUNTIME[i:RUNTIME.index(b, i)]
 
 
-SECTION = _between("/* ---- PAD-2681: the game's drop targets", "/* ---- PAD-1406: the game's ball devices")
+SECTION = _between("/* ---- PAD-2681: the game's drop targets", "/* ---- PAD-2739: whether the drop targets")
 
 
 def _lines(path):
@@ -34,7 +34,8 @@ def test_every_port_has_its_games_drop_targets(path):
     want = DB.BANKS.get(path.stem.rsplit("-", 1)[0], ())
     got = _lines(path)
     assert got.pop("drop_banks", "").split() == [ident for _c, _n, _k, ident, _l in want]
-    assert set(got) == {"drop_" + ident for _c, _n, _k, ident, _l in want}
+    # the _sw lines are PAD-2739's (test_pad2739_drop_state.py)
+    assert {k for k in got if not k.endswith("_sw")} == {"drop_" + ident for _c, _n, _k, ident, _l in want}
     assert len(want) <= 4                                                # the runtime's DROP_N
     for cls, n, knock, ident, label in want:
         assert BM.HOLD_RE.match(ident)
@@ -191,7 +192,8 @@ def test_a_builds_lines_come_from_its_own_program(monkeypatch):
     monkeypatch.setattr(DB, "RAISE", frozenset(((len(up), DB.fingerprint(up, False)),)))
     got = [x for x in DB.lines(_program(up), "king_kong_le-1.00") if x.startswith("text")]
     assert got == ["text drop_banks left", "text drop_left 4 1/4/%08x - 18LeftDropTargetBank left drop targets"
-                   % DB.fingerprint(up, False)]
+                   % DB.fingerprint(up, False),
+                   "text drop_left_sw p12/2 top,second,third,bottom"]
     assert DB.lines(_program(up[:1] + [0xe3a00001] + up[2:]), "king_kong_le-1.00") == []   # changed code: no line
     assert DB.lines(_program(up), "godzilla_le-1.00") == []                             # no drop targets on the game
 

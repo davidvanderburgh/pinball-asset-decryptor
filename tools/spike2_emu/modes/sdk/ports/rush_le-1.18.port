@@ -656,6 +656,7 @@ event mystery_award   site audit_add arg 142
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks instrument
 text drop_instrument 3 32/29/b8cb9aeb - 24InstrumentDropTargetBank instrument drop targets
+text drop_instrument_sw p8/2 left,center,right
 
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x0b61b344

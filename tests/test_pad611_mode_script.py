@@ -31,6 +31,7 @@ EVERY_BLOCK = [
     {"op": "multiball", "balls": 2, "save": 10}, {"op": "ball_save", "seconds": 15},
     {"op": "ball_save", "seconds": 20, "flash_ms": 2000, "grace_ms": 1500, "launch": "manual", "again": "keep", "max_saves": 2, "insert": "none"},
     {"op": "ball_save_stop"}, {"op": "drain_to_one"}, {"op": "flippers", "to": "off"}, {"op": "pop_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
+    {"op": "disc", "to": "run", "what": "both", "dir": "cw", "ms": {"k": "num", "v": 5000}, "pulse": "pulses", "on": {"k": "num", "v": 500}, "off": {"k": "num", "v": 500}},
     {"op": "sling_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
     {"op": "pulse", "what": "sentinel_kick"}, {"op": "device", "what": "UPPER_LOCK", "keep": "hold"}, {"op": "kickback", "to": "on"}, {"op": "toy", "what": "sentinel_head", "action": "up"},
     {"op": "game_wizard", "name": "Spectre", "how": "light"},
@@ -71,7 +72,8 @@ EVERY_VALUE = [num(1000), {"k": "var", "name": "combo"}, {"k": "hits", "shot": "
 EVERY_COND = [{"k": "cmp", "op": o, "a": {"k": "secs_left"}, "b": num(3)} for o in BM.CMPS] + [
     {"k": "and", "a": {"k": "running"}, "b": {"k": "lit"}}, {"k": "or", "a": {"k": "stock"}, "b": {"k": "can_start"}},
     {"k": "not", "a": {"k": "running"}}, {"k": "running"}, {"k": "can_start"}, {"k": "lit"}, {"k": "stock"},
-    {"k": "ball_save_on"}, {"k": "shields_away"}]
+    {"k": "ball_save_on"}, {"k": "shields_away"}, {"k": "drops", "what": "left", "target": 2, "state": "down"},                      # PAD-2739
+    {"k": "drops", "what": "*", "target": 0, "state": "some"}]
 EVERY_HAT = [{"kind": "mode_start"}, {"kind": "mode_end"}, {"kind": "shot", "shot": "Left ramp", "when": "running"},
              {"kind": "any_shot", "when": "idle"},
              {"kind": "switch", "when": "idle"}, {"kind": "every", "seconds": 5}, {"kind": "seconds_left", "seconds": 10},

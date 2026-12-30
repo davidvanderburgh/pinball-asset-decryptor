@@ -15,7 +15,18 @@ the targets, the reset method and the knock-down method (or ``-``: no knock-down
 itself and fires nothing unless the method's fingerprint is the one in the line (pad_mode_runtime.c, ``drops_arm``).
 
 A bank has ONE reset coil for all of its targets, and one knock-down coil where it has any.
+
+PAD-2739: whether each target is down is its own switch, active = down, as the games' own checks read it. The object holds
+the switches' ids, one a target; a second line says where, and names the targets in that order::
+
+    text drop_left_sw p12/2 bottom,middle,top
+    text drop_left_sw n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top
+
+``p12/2`` = at byte 12 of the object a pointer to the list, 2 bytes an id; ``o22/2`` = the id itself at byte 22, 2 bytes;
+``n`` = the switches by the names the game gives them (``_`` for a space), for the classes that keep no such list;
+``b 9:0,9:1`` = the switches by node board and input (Spike 3, whose names the runtime cannot read).
 """
+import re
 import struct
 
 #: title -> its banks: class, targets, a knock-down coil fitted, id, name shown. From each program's constructors
@@ -90,6 +101,67 @@ BANKS = {
     "transformers_mtmte_le": (_b("TopDropTargetBank", 3, False, "top", "top drop targets"),),
     "walking_dead_remastered_le": (_b("LeftBankDrop", 3, False, "left", "left drop targets"),
                                    _b("RightSingleDrop", 1, True, "right", "right drop target")),
+}
+
+_LCR = "left,center,right"
+_BMT = "bottom,middle,top"
+_FOUR = "left,left center,right center,right"
+_FORCE = "F,O,R,C,E"
+_ZEP = "Z,E,P"
+_KONG = "top,second,third,bottom"
+_ONLY = "target"
+_FORCE_SW = ("n " + ",".join(c + "_DROP_TARGET" for c in ("(F)ORCE", "F(O)RCE", "FO(R)CE", "FOR(C)E", "FORC(E)")), _FORCE)
+
+#: PAD-2739: title -> bank -> where its object keeps the targets' switch ids, and the targets' names in that order (the
+#: games' own switch names, shortened). A pointer's place is the same for every class of one reset method.
+SWITCHES = {
+    "aerosmith_le": {"center": ("n CENTER_DROP_TARGET", _ONLY)},
+    "avengers_infinity_le": {"left": ("n 3_BANK_DROP-BOTTOM,3_BANK_DROP-MID,3_BANK_DROP-TOP", _BMT)},
+    "avengers_infinity_pro": {"left": ("n 3_BANK_DROP-BOTTOM,3_BANK_DROP-MID,3_BANK_DROP-TOP", _BMT)},
+    "beatles": {"left": ("p8/2", _LCR), "center": ("p8/2", _FOUR), "right": ("p8/2", _FOUR)},
+    "deadpool_le": {"bashpool": ("p12/2", "left,middle,right"), "left": ("p12/2", "first D,E,A,last D"),
+                    "right": ("p12/2", "P,first O,second O,L")},
+    "deadpool_pro": {"bashpool": ("p12/2", "left,middle,right")},
+    "elvira3": {"house": ("o22/2", _ONLY)},
+    "foo_fighters_le": {"center": ("n 3_DROP_LEFT_OPTO,3_DROP_CENTER_OPTO,3_DROP_RIGHT_OPTO", _LCR)},
+    "foo_fighters_pro": {"center": ("n 3_DROP_LEFT_OPTO,3_DROP_CENTER_OPTO,3_DROP_RIGHT_OPTO", _LCR)},
+    "guardians": {"center": ("n CENTER_DROP_TARGET", _ONLY)},
+    "guardians_le": {"center": ("n CENTER_DROP_TARGET", _ONLY)},
+    "iron_maiden_le": {"right": ("n 3_BANK_DROP_BOT,3_BANK_DROP_MID,3_BANK_DROP_TOP", _BMT)},
+    "iron_maiden_pro": {"right": ("n 3_BANK_DROP_BOT,3_BANK_DROP_MID,3_BANK_DROP_TOP", _BMT)},
+    "james_bond_60th_le": {"left": ("n " + ",".join("LEFT_4_BANK_'%s'" % c for c in "BOND"), "B,O,N,D"),
+                           "center": ("n CENTER_3_BANK_LEFT,CENTER_3_BANK_CENTER,CENTER_3_BANK_RIGHT", _LCR),
+                           "inline": ("n INLINE_DROP_1,INLINE_DROP_2,INLINE_DROP_3", "first,second,third")},
+    "james_bond_le": {"center": ("p8/2", _LCR)},
+    "james_bond_pro": {"center": ("p8/2", _LCR)},
+    "jaws_le": {"left": ("n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP", _BMT)},
+    "john_wick_le": {"dance_floor": ("p16/2", _ONLY)},
+    "jurassic_park_the_pin": {"trex": ("n 3-BANK_DROP_TGT_LEFT,3-BANK_DROP_TGT_CENTER,3-BANK_DROP_TGT_RIGHT", _LCR)},
+    "king_kong_le": {"left": ("p12/2", _KONG)},
+    "king_kong_pro": {"left": ("p12/2", _KONG)},
+    "led_zeppelin_le": {"center": ("p8/2", _ZEP)},
+    "led_zeppelin_pro": {"center": ("p8/2", _ZEP)},
+    "metallica_spike": {"inline": ("p12/2", _BMT)},
+    "rush_le": {"instrument": ("p8/2", _LCR)},
+    "rush_pro": {"instrument": ("p8/2", _LCR)},
+    "star_wars_elg": {"bank": ("p8/2", _LCR)},              # Spike 2; Spike 3's is in SWITCHES3
+    "star_wars_le": {"left": _FORCE_SW},
+    "star_wars_pro": {"left": _FORCE_SW},
+    "stranger_things": {"center": ("p12/2", "left,second,third,right")},
+    "stranger_things_le": {"center": ("p12/2", "left,second,third,right")},
+    "sword_of_rage_le": {"right": ("p8/2", "top,middle,bottom"), "inline": ("p8/2", _ONLY)},
+    "sword_of_rage_pro": {"right": ("p8/2", "top,middle,bottom")},
+}
+#: the same on Spike 3, whose classes keep no list of switch ids the runtime can read: by node board and input, from each game's own switch list
+SWITCHES3 = {
+    "ac_dc_remastered": {"left": ("b 9:8,9:9,9:10,9:11,9:12", "A,first C,slash,D,last C"),
+                         "center": ("b 9:13,9:14,9:15", "first T,N,last T")},
+    "star_wars_2025_le": {"crumb": ("b 9:0", _ONLY)},
+    "star_wars_2025_pro": {"crumb": ("b 9:0", _ONLY)},
+    "star_wars_elg": {"bank": ("b 8:21,8:22,8:23", _LCR)},
+    "transformers_mtmte_le": {"top": ("b 9:11,9:12,9:13", _LCR)},
+    "walking_dead_remastered_le": {"left": ("b 9:0,9:1,9:2", _BMT),
+                                   "right": ("b 9:27", _ONLY)},
 }
 
 #: (instructions, fingerprint) of the methods that reset and that knock down, per kind of drop target class: a class's method is
@@ -306,6 +378,9 @@ def lines(blob, game):
         if up:
             names.append(ident)
             out.append("text drop_%s %d %s %s %s %s" % (ident, targets, up, down or "-", mangled(cls), label))
+            where = (SWITCHES3 if program.wide else SWITCHES).get(title_of(game), {}).get(ident)
+            if where:
+                out.append("text drop_%s_sw %s %s" % ((ident,) + where))
     if not names:
         return []
     return ["# the drop targets a mode can reset (dropbanks.py)", "text drop_banks " + " ".join(names)] + out
@@ -317,3 +392,12 @@ def read(value):
     if len(parts) < 5 or not parts[0].isdigit():
         return None
     return {"targets": int(parts[0]), "knock": parts[2] != "-", "label": parts[4].strip()}
+
+
+def read_switches(value, targets):
+    """The targets' names of a bank's `_sw` line (PAD-2739), one a target; () when a mode cannot read their state."""
+    m = re.match(r"(?:[op]\d+/[12]|[nb] (\S+)) (.+)$", (value or "").strip())
+    names = tuple(n.strip() for n in m[2].split(",")) if m else ()
+    if m and m[1] and len(m[1].split(",")) != targets:
+        return ()
+    return names if len(names) == targets and all(names) and len(set(names)) == targets else ()

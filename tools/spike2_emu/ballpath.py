@@ -1276,9 +1276,10 @@ def spike2_tables(tdir):
         # "TestMode/Rope_PRO-X7_TOP_rotated_cropped"; "-" is a coil with no place on one
         if len(p) >= 10 and p[0] == "coil" and p[-1] not in ("-", "backpanel"):
             coils[spike2_sym(" ".join(p[1:-8]), "coil")] = (float(p[-8]), float(p[-7]))
-    for p in rows("switch_list.txt"):          # ids for switches with no place (the trough)
+    for p in rows("switch_list.txt"):          # id num node bit NAME: ids for switches with no place (the trough)
         if len(p) >= 2 and p[0].isdigit():
-            ids.setdefault(spike2_sym(" ".join(p[1:])), int(p[0]))
+            boarded = len(p) >= 5 and all(re.fullmatch(r"-?\d+", x) for x in p[2:4])
+            ids.setdefault(spike2_sym(" ".join(p[4 if boarded else 1:])), int(p[0]))
     size = (0, 0)
     try:
         from PIL import Image

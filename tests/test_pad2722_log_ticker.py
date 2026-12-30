@@ -156,6 +156,18 @@ def test_a_request_that_did_not_sound_is_never_marked(tmp_path, log):
     assert log.rows[0]["unplayed"] and "replaced" not in log.rows[0]
 
 
+def test_songs_are_the_listed_ones_and_the_long_parts_that_follow_them(tmp_path):
+    from pinball_decryptor.plugins.stern import dj_mixer
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / dj_mixer.SONGS_TSV).write_text("request\tidx\tname\n67\t996\tSong\n", encoding="utf-8")
+    log = EL.Log(str(tmp_path), 0, str(proj))
+    assert log.names.songs == {996}
+    row = lambda **k: log._is_song(dict({"idxs": [5], "secs": 3.0}, **k))               # noqa: E731
+    assert row(idxs=[996]) and row(part=True, secs=124.8)
+    assert not row() and not row(secs=95.0) and not row(part=True) and not row(idxs=[996], unplayed=True)
+
+
 def test_a_run_with_your_edits_notes_them_and_a_later_starts_are_not_mixed_in(tmp_path, monkeypatch, project):
     from pinball_decryptor.webui.emulate_log import EmulateLogMixin
     import threading
@@ -326,6 +338,17 @@ def test_nothing_plays_once_the_run_is_over_or_the_game_was_restarted(page):
       return [a, b, c, !!bar("song")];
     }""")
     assert out == [True, False, True, False]
+
+
+def test_a_song_is_over_when_the_next_song_starts_and_effects_do_not_end_it(page):
+    p = page(before="add({ name: 'one', secs: 60, song: true });")
+    out = p.evaluate("""async () => {
+      await shown("one"); add({ name: "hit", secs: 9 }); await shown("hit"); await wait(100);
+      const a = !!bar("one");
+      add({ name: "two", secs: 60, song: true }); await shown("two"); await wait(100);
+      return [a, !!bar("one"), !!bar("two"), !!bar("hit")];
+    }""")
+    assert out == [True, False, True, True]
 
 
 def test_a_playing_clips_picture_plays_until_its_channel_is_given_away(page):

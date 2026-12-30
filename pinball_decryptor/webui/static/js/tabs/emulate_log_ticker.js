@@ -44,7 +44,7 @@ export function logClock() {
 }
 
 // The rows still playing: {i: seconds left}, Infinity for a clip that loops. A clip is over when its place on the screen
-// (the video host's channel) is given to another, whatever its length.
+// (the video host's channel) is given to another, whatever its length, and a song when the next song starts.
 export function playingRows(rows, clock, at) {
   const live = new Map(), taken = new Set();
   for (let k = rows.length - 1; k >= 0 && k >= rows.length - LOOK_BACK; k--) {
@@ -54,6 +54,10 @@ export function playingRows(rows, clock, at) {
       const ch = r.ch == null ? "any" : r.ch;
       if (taken.has(ch)) continue;
       taken.add(ch);
+    }
+    if (r.song) {
+      if (taken.has("song")) continue;
+      taken.add("song");
     }
     if (r.unplayed || !(r.secs > 0)) continue;
     const left = r.loop ? Infinity : r.secs - clock.played(r.t, at);

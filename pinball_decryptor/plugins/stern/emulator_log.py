@@ -144,11 +144,13 @@ class Names:
 
     def __init__(self, project):
         from .clip_sounds import audio_files, read_keys, read_requests
+        from .dj_mixer import song_sounds
         self.project = project or ""
         ok = bool(project and os.path.isdir(project))
         self._req = read_requests(project) if ok else {}
         self._files = audio_files(project) if ok else {}
         self._keys = read_keys(project) if ok else {}
+        self.songs = song_sounds(project) if ok else set()
         self._secs = {}
 
     def sound(self, request):
@@ -215,6 +217,8 @@ def _clock(t):
 #: how long a row of several recordings waits for the key of the one it played (the runtime logs it
 #: 1-5 ms after the request; the playfield reads the log four times a second)
 HOLD_S = 1.0
+#: a part that plays on this long is a song's body, not the next word of a callout (seconds)
+SONG_PART_S = 20.0
 
 
 class _Clock:
@@ -435,6 +439,14 @@ class Log:
                              "rels": [rel], "idxs": [idx], "firsts": 1, "played": 0, "part": True,
                              "hold": False, "tip": tip})
 
+    def _is_song(self, r):
+        """The game plays one song at a time, so the page ends a song's bar when the next one starts
+        (PAD-2722). A song is a sound of the project's DJ Mixer list, or a long part that plays on after
+        one. A short song a project does not list keeps its bar for its length."""
+        if r.get("unplayed") or not r.get("idxs"):
+            return False
+        return bool(self.names.songs.intersection(r["idxs"])) or bool(r.get("part") and (r["secs"] or 0) >= SONG_PART_S)
+
     def _release(self, now):
         """The waiting rows in the order they started, up to the first still waiting for its key."""
         self.pending.sort(key=lambda r: r["t"])
@@ -457,6 +469,8 @@ class Log:
             r.pop("named_by_file", None)
             if r["kind"] == "sound":                       # round 3: the length of the recording named
                 r["secs"] = self.names.seconds(r["rel"]) if r["rel"] else None
+                if self._is_song(r):
+                    r["song"] = True
             r["len"] = length_text(r.get("secs"))
             r["i"] = self.first + len(self.rows)
             self.rows.append(r)

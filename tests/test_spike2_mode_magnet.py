@@ -163,14 +163,15 @@ int main(void)
 def test_one_command_per_grab_and_it_is_never_resent():
     src = _src()
     calls = [m.start() for m in re.finditer(r"\bmagnet_send\(", src)]
-    assert len(calls) == 2, "magnet_send: its definition and the grab's process - nothing else may send"
+    assert len(calls) == 3, "magnet_send: its definition and the grab's process (one a pulse) - nothing else may send"
     proc = _lift(src, "static void magnet_proc(struct held_coil *c)")
-    grab = _lift(src, "int pm_coil_hold(")                 # PAD-381: pm_magnet_grab is pm_coil_hold("magnet")
+    grab = _lift(src, "static int coil_ask(")                 # PAD-381: pm_magnet_grab is pm_coil_hold("magnet")
     let_go = _lift(src, "static void coil_let_go(")
     tick = _lift(src, "static void magnet_tick(")
     assert "return pm_coil_hold(magnet_coil_name(), ms);" in _lift(src, "int pm_magnet_grab(")   # PAD-420: "magnet"
     assert 'return t && *t ? t : "magnet";' in _lift(src, "static const char *magnet_coil_name(void)")  # by default
-    assert proc.count("magnet_send(") == 1
+    assert proc.count("magnet_send(") == 2
+    assert "if (c->on_ms && pm_ms() >= next) {" in proc[proc.index("while (!c->release"):proc.rindex("magnet_send(")]   # PAD-2742
     # the one send comes after control is taken, and the process gives control back on its way out
     assert proc.index('coil_call(c, "take")') < proc.index("magnet_send(") < proc.rindex('coil_call(c, "give")')
     assert 'fn("proc_sleep"))(1)' in proc                  # a tick at a time, never a busy wait

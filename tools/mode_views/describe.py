@@ -113,6 +113,20 @@ def _ms(v):
 
 
 #: op -> words (b -> str); every op in block_modes.STATEMENTS but "if" (a branch, not a sentence)
+def _disc(b):
+    """PAD-2742: the spinning disc block in words."""
+    what = b.get("what") or "both"
+    if b.get("to") == "stop":
+        return {"disc": "Stop the disc", "magnet": "Turn off the disc's magnet"}.get(what, "Stop the disc and its magnet")
+    said = {"disc": "Spin the disc", "magnet": "Turn on the disc's magnet"}.get(what, "Spin the disc with its magnet on")
+    if what != "magnet":
+        said += {"cw": " clockwise", "ccw": " counterclockwise"}.get(b.get("dir") or "", "")
+    said += " for %s" % _ms(b.get("ms"))
+    if b.get("pulse") == "pulses":
+        said += ", in pulses of %s on, %s off" % (_ms(b.get("on")), _ms(b.get("off")))
+    return said
+
+
 SAY = {
     "start_mode": lambda b: "Start the mode",
     "end_mode": lambda b: "End the mode",
@@ -128,6 +142,7 @@ SAY = {
     "ball_save": lambda b: "Ball save %s s" % b.get("seconds"),
     "drain_to_one": lambda b: "Take the extra balls away (flippers off until they drain, one ball back)",
     "flippers": lambda b: "Flippers back on" if b.get("to") == "on" else "Flippers off",   # PAD-1406
+    "disc": lambda b: _disc(b),                                                            # PAD-2742
     "pop_power": lambda b: "Set %s %s" % (
         "all pop bumpers" if b.get("which", "all") == "all" else b["which"],
         "back to normal" if b.get("to") == "normal" else "to %s%% power" % val(b.get("percent"))),   # PAD-2682
@@ -192,7 +207,7 @@ SAY = {
 #: the block's family, as the page colours it (modes_blocks.js STMT_CLASS)
 FAMILY = {"start_mode": "mode", "place_pass": "mode", "light_mode": "mode", "unlight_mode": "mode", "set_hits": "var", "online_add": "var", "end_mode": "mode",
           "add_time": "mode", "set_time": "mode", "multiball": "mode", "ball_save": "mode", "drain_to_one": "mode", "game_wizard": "mode", "score": "score",
-          "drop": "mech", "flippers": "mech", "pop_power": "mech", "sling_power": "mech", "pulse": "mech", "device": "mech", "kickback": "mech", "toy": "mech",
+          "drop": "mech", "flippers": "mech", "pop_power": "mech", "sling_power": "mech", "disc": "mech", "pulse": "mech", "device": "mech", "kickback": "mech", "toy": "mech",
           "set": "var", "change": "var", "if": "flow", "callout": "show", "words": "show", "fade": "show", "light_shot": "show",
           "lights_off": "show", "gi": "show", "show": "show", "game_show": "show", "log": "show", "clip": "own", "sound": "own", "music": "own",
           "timer_start": "timer", "timer_stop": "timer", "hud_text": "hud", "hud_counter": "hud", "hud_gauge": "hud", "hud_progress": "hud", "roster_progress": "hud",

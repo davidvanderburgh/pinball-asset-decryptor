@@ -69,6 +69,8 @@ const STMTS = {
   let_go: "Lets go of a held mechanism now, or stops holding balls in the scoop.",
   flippers_off: "Turns the flippers off for the rest of the ball. Only in a mode that is the whole game. They come back when the mode ends.",
   flippers_on: "Turns the flippers back on after a Flippers off block.",
+  disc_run: "Spins the disc in the playfield, turns on the magnet under it, or both, for a time you set. It can also run in pulses.",
+  disc_stop: "Stops the disc, its magnet or both before their time is up. They also stop when the mode or the ball ends.",
   pop_power_set: "Makes the pop bumpers kick softer or harder while this mode runs. 100 is the machine's normal strength.",
   pop_power_normal: "Puts the pop bumpers back to the machine's normal strength. This also happens by itself when the mode or the ball ends.",
   sling_power_set: "Makes the slingshots kick softer or harder while this mode runs. 100 is the machine's normal strength.",
@@ -212,6 +214,7 @@ export function hatKey(h, jjp) {
 export function stmtKey(b) {
   if (b.op === "set_time" && b.at_least) return "set_time_least";
   if (b.op === "if" && b.else) return "if_else";
+  if (b.op === "disc") return b.to === "stop" ? "disc_stop" : "disc_run";
   if (b.op === "pop_power") return b.to === "normal" ? "pop_power_normal" : "pop_power_set";
   if (b.op === "sling_power") return b.to === "normal" ? "sling_power_normal" : "sling_power_set";
   if (b.op === "flippers") return b.to === "on" ? "flippers_on" : "flippers_off";

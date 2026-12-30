@@ -28,7 +28,7 @@ NO_POPS = ("dungeons_and_dragons_", "foo_fighters_", "king_kong_")
 
 def _section(src):
     a = src.index("/* ---- PAD-2682 / PAD-2741: the pop bumpers and the slingshots")
-    return src[a:src.index("/* ---- PAD-1406: the flippers, for a mode that is the whole game", a)]
+    return src[a:src.index("/* ---- PAD-2742: the spinning disc", a)]
 
 
 def test_it_changes_the_rule_and_never_fires_a_coil():

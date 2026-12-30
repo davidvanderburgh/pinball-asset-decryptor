@@ -877,6 +877,19 @@ site pop_set              0x002b2214 0xe92d4038 0xe1a04001
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
 
+# ---- PAD-2742: the spinning disc in the playfield and the magnet under it (pad_mode_runtime.c "the spinning disc"), read
+# from the game's program: its disc object's state goes through one call (1 off, 2 and 3 turning, one each way), its own
+# programs run in process 337 (one runs all through a game: 3 and 4 only hold the disc still), and its menu's PIZZA MOTOR is adjustment 172 (0 = OFF)
+site disc_get              0x0005f96c 0xe92d4010 0xe1a04000   # (1) -> the disc
+site disc_state            0x00129024 0xe5903008 0xe1530001   # (disc, state)
+text disc_procs            337
+text disc_still            3 4
+value disc_on_adj          172
+value disc_dirs            2
+value disc_cw              2
+value disc_ccw             3
+text disc_magnet           pizza_magnet
+
 # ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
 site sling_get            0x002b256c 0xe92d4038 0xe1a05001
 site sling_set            0x002b25a0 0xe92d4038 0xe1a04001

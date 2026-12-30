@@ -124,6 +124,7 @@ class TitleProfile:
     pop_bumpers: tuple = ()          # PAD-2682: the names of the pop bumpers a mode may make softer or harder (pm_pop_power):
     #                                  `text pop_bumpers`
     no_pops: bool = False            # PAD-2682: the game has no pop bumpers (`value pop_rows 0`)
+    disc_dirs: int = 0               # PAD-2742: the ways its spinning disc turns (pm_disc: `value disc_dirs`); 0 = it has none
     slingshots: tuple = ()           # PAD-2741: the same for the slingshots (pm_sling_power): `text slingshots`
     coil_caps: tuple = ()            # PAD-420: ((name, ms), ...) a held coil's longest hold where the game's own
     #                                  longest command on it is shorter than COIL_MAX_MS (its `_drive` line's last word);
@@ -2493,6 +2494,15 @@ def _drop_targets(port):
     return tuple((n, b["label"], b["targets"], b["knock"]) for n, b in banks if b)
 
 
+def _disc_dirs(port):
+    """PAD-2742: how many ways this game's spinning disc turns, 0 when it has none a mode can drive. Only The Beatles and
+    Teenage Mutant Ninja Turtles are built with a motor under a disc (a census of 95 Spike 2 programs)."""
+    port = port or {}
+    if not port.get("text", {}).get("disc_magnet"):
+        return 0
+    return int(port.get("value", {}).get("disc_dirs", 1))
+
+
 def _drop_names(port):
     """PAD-2739: ``((name, (target, ...)), ...)``: the banks whose targets' switches the port places, a name a target."""
     from .dropbanks import read_switches
@@ -3749,6 +3759,7 @@ def profile_from_port(path):
         own_game=own_game_sites(sites) and bool(held),                         # PAD-1400
         flippers=all(n in sites for n in FLIPPER_SITES),                       # PAD-1406
         pop_bumpers=_pop_bumpers(port)[0], no_pops=_pop_bumpers(port)[1],      # PAD-2682
+        disc_dirs=_disc_dirs(port),                                            # PAD-2742
         slingshots=_slingshots(port),      # PAD-2741
         # item 147's events, as pad_mode_runtime.c's events_arm would arm them: a bus event
         # needs hook_dispatch, a site event its site. What each run measured is in the port.

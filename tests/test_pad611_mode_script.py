@@ -29,6 +29,7 @@ EVERY_BLOCK = [
     {"op": "light_mode", "shot": "Right ramp", "insert": "MR. HENDERSON", "color": "#ffd000", "pattern": "blink"},
     {"op": "unlight_mode", "mode": ""}, {"op": "add_time", "seconds": num(5)}, {"op": "set_time", "seconds": num(10)},
     {"op": "multiball", "balls": 2, "save": 10}, {"op": "ball_save", "seconds": 15}, {"op": "drain_to_one"}, {"op": "flippers", "to": "off"}, {"op": "pop_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
+    {"op": "disc", "to": "run", "what": "both", "dir": "cw", "ms": {"k": "num", "v": 5000}, "pulse": "pulses", "on": {"k": "num", "v": 500}, "off": {"k": "num", "v": 500}},
     {"op": "sling_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
     {"op": "pulse", "what": "sentinel_kick"}, {"op": "device", "what": "UPPER_LOCK", "keep": "hold"}, {"op": "kickback", "to": "on"}, {"op": "toy", "what": "sentinel_head", "action": "up"},
     {"op": "game_wizard", "name": "Spectre", "how": "light"},

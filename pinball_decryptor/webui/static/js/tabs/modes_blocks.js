@@ -54,6 +54,11 @@ const SCOOP_WHICH = [["next", "the next ball"], ["every", "every ball"]];   // P
 const HOLD_CLOCK = [["", "its clock runs"], ["wait", "its clock waits until it lets go"]];   // PAD-621 (block_modes.HOLD_CLOCK)
 const DEVICE_KEEP = [["hold", "keeps every ball that lands"], ["let_go", "lets its balls go"]];   // PAD-1406
 const POP_TO = [["set", "to"], ["normal", "back to normal"]];   // PAD-2682
+// PAD-2742: the spinning disc: which part of it, how, which way (Turtles Premium/LE turns it both ways)
+const DISC_RUN = [["disc", "Spin the disc"], ["magnet", "Turn on the disc's magnet"], ["both", "Spin the disc with its magnet on"]];
+const DISC_STOP = [["both", "Stop the disc and its magnet"], ["disc", "Stop the disc"], ["magnet", "Turn off the disc's magnet"]];
+const DISC_PULSE = [["steady", "without a break"], ["pulses", "in pulses of"]];
+const DISC_DIRS = [["", "the way it last went"], ["cw", "clockwise"], ["ccw", "counterclockwise"]];
 const FLIPPERS_TO = [["off", "off"], ["on", "back on"]];   // PAD-1406
 const GI_HOLD = [["dark", "dark until the mode ends"], ["game", "the game's again"]];   // PAD-767
 const SHIELD_WHERE = [["toward", "toward the player"], ["away", "away"], ["leave", "where they are"]];   // PAD-392
@@ -204,6 +209,9 @@ const TIP = {
   kickback: "Only in a mode that is the whole game (The game's own modes: are off). Switches every kickback the game has on or off, through the game's own switch for them (its board then fires each from its own switch, at the game's power). Each is put back as the game had it when the mode ends.",   // PAD-1406
   device: "Only in a mode that is the whole game (The game's own modes: are off). A lock, scoop or eject of the game's: keeps every ball that lands in it, or lets them go - kicked out the game's own way, at its own power, with its own retries (the call the game's own lock rules make). The game keeps what it kept before when the mode ends.",   // PAD-1406
   pulse: "Only in a mode that is the whole game (The game's own modes: are off). Fires one of the game's own devices once, through the game's own code for it, at the power and time the operator set for it (X-Men: the Sentinel's kicking target). At most once a second.",   // PAD-1406
+  disc: "Spins the disc in the playfield, turns on the magnet under it, or both. The disc turns for up to 30000 ms at a time, then needs an equal rest. While the game turns the disc itself, yours waits, then turns for what is left of its time. The magnet holds for up to 5000 ms, or longer in pulses, then rests 3 seconds. Both stop when the mode or the ball ends.",
+  discPulse: "In pulses, it switches on and off over and over until the time is up. Each on or off lasts 100 to 5000 ms.",
+  discStop: "Stops the disc, its magnet or both before their time is up.",
   popPower: "Makes the pop bumpers kick softer or harder while this mode runs. 100 is the machine's normal strength, 25 the softest and 150 the hardest. They go back to normal when the mode or the ball ends.",
   slingPower: "Makes the slingshots kick softer or harder while this mode runs. 100 is the machine's normal strength, 25 the softest and 150 the hardest. They never go past the machine's own top setting, so on a machine already set that high more than 100 changes nothing. They go back to normal when the mode or the ball ends.",
   flippers: "Only in a mode that is the whole game (The game's own modes: are off). Off: the flippers go dead for the rest of the ball (the flippers alone: slingshots, pop bumpers and the ball devices play on), through the game's own switch for them. Back on: only flippers a mode switched off; a tilt stays the game's. They come back by themselves when the mode ends and at the next ball.",   // PAD-1406
@@ -423,6 +431,7 @@ export function stmtTemplates(ch, vars, prog = {}) {
       ...((ch.drops || []).length ? [{ op: "drop", what: ch.drops.length > 1 ? "*" : ch.drops[0].name, to: "up" }] : []),   // PAD-2681
       ...(ch.drops || []).filter((m) => m.knock).slice(0, 1).map((m) => ({ op: "drop", what: m.name, to: "down" })),   // PAD-2681
       { op: "pop_power", which: "all", to: "set", percent: num(150) }, { op: "pop_power", which: "all", to: "normal" },   // PAD-2682
+      { op: "disc", to: "run", what: "both", dir: "", ms: num(5000), pulse: "steady", on: num(500), off: num(500) }, { op: "disc", to: "stop", what: "both" },   // PAD-2742
       { op: "sling_power", which: "all", to: "set", percent: num(150) }, { op: "sling_power", which: "all", to: "normal" },   // PAD-2741
       ...((ch.pulses || []).length ? [{ op: "pulse", what: ch.pulses[0].name }] : []),   // PAD-1406: the game's one-shot devices
       ...((ch.toys || []).length ? ch.toys[0].actions.map((a) => ({ op: "toy", what: ch.toys[0].name, action: a })) : []),   // PAD-1406
@@ -515,7 +524,7 @@ export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: 
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
-  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", sling_power: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
+  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", sling_power: "mech", disc: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
@@ -985,6 +994,14 @@ function StmtBody({ b, path, ed }) {
         <span class="bk-w" ...${tip(TIP.fallback)}>else say</span><${Pick} value=${cur} options=${opts} title=${TIP.fallback}
           onChange=${(v) => set("fallback", v === "-" ? null : (/^[0-9]+$/.test(v) ? Number(v) : v))} />`;
     }
+    case "disc": return b.to === "stop"     // PAD-2742
+      ? html`<${Pick} value=${b.what || "both"} options=${DISC_STOP} title=${TIP.discStop} onChange=${(v) => set("what", v)} />`
+      : html`<${Pick} value=${b.what || "both"} options=${DISC_RUN} title=${TIP.disc} onChange=${(v) => set("what", v)} />
+      <span class="bk-w">for</span><${Slot} kind="num" value=${b.ms} path=${[...path, "ms"]} ed=${ed} /><span class="bk-w">ms,</span>
+      <${Pick} value=${b.pulse || "steady"} options=${DISC_PULSE} title=${TIP.discPulse} onChange=${(v) => set("pulse", v)} />
+      ${b.pulse === "pulses" ? html`<${Slot} kind="num" value=${b.on} path=${[...path, "on"]} ed=${ed} /><span class="bk-w">ms on,</span>
+        <${Slot} kind="num" value=${b.off} path=${[...path, "off"]} ed=${ed} /><span class="bk-w">ms off</span>` : null}
+      ${b.what !== "magnet" && (ed.ch.disc_dirs > 1 || b.dir) ? html`<${Pick} value=${b.dir || ""} options=${DISC_DIRS} label="Direction" onChange=${(v) => set("dir", v)} />` : null}`;
     case "hold": return html`<span class="bk-w" ...${tip(TIP.hold)}>Hold the</span><${Pick} value=${b.what}
         options=${az(ed.ch.mechs, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
       <span class="bk-w">for</span><${Slot} kind="num" value=${b.ms} path=${[...path, "ms"]} ed=${ed} /><span class="bk-w">ms,</span>
@@ -1804,7 +1821,7 @@ export function stmtLabel(b) {
     hud_text: "Show on the HUD", hud_counter: "Set a counter", hud_gauge: "Fill the gauge", hud_award: "Award line",
     hud_progress: "Progress panel number", roster_progress: "Selection screen count",
     timer_start: "Start a timer", timer_stop: "Stop a timer",
-    hold: "Hold a mechanism", scoop_hold: "Hold a ball in the scoop", let_go: "Let go", shield: "Turn the shield targets", flippers: b.to === "on" ? "Flippers back on" : "Flippers off", drop: b.to === "down" ? "Knock down drop targets" : "Reset drop targets", pop_power: b.to === "normal" ? "Pop bumpers back to normal" : "Set pop bumper power", sling_power: b.to === "normal" ? "Slingshots back to normal" : "Set slingshot power", pulse: "Fire a device", device: b.keep === "let_go" ? "Let go of the balls in" : "Hold the balls in", kickback: b.to === "off" ? "Kickbacks off" : "Kickbacks on", toy: "Move a toy", building: "Move the building to",
+    hold: "Hold a mechanism", scoop_hold: "Hold a ball in the scoop", let_go: "Let go", shield: "Turn the shield targets", flippers: b.to === "on" ? "Flippers back on" : "Flippers off", drop: b.to === "down" ? "Knock down drop targets" : "Reset drop targets", disc: b.to === "stop" ? "Stop the disc" : "Spin the disc or its magnet", pop_power: b.to === "normal" ? "Pop bumpers back to normal" : "Set pop bumper power", sling_power: b.to === "normal" ? "Slingshots back to normal" : "Set slingshot power", pulse: "Fire a device", device: b.keep === "let_go" ? "Let go of the balls in" : "Hold the balls in", kickback: b.to === "off" ? "Kickbacks off" : "Kickbacks on", toy: "Move a toy", building: "Move the building to",
     online_add: "Add to an online count",
     shake: "Shake the cabinet for", shake_game: "Shake it the game's way", game_wizard: "The game's mini-wizard",
     spare_drive: "Drive a spare output", menu_open: "Open the menu", menu_close: "Close the menu",
@@ -1839,6 +1856,7 @@ function whyOff(t, ch) {
   if (t.op === "shield") return ch.shield_off || "";
   if (t.op === "flippers") return ch.flippers_off || "";   // PAD-1406
   if (t.op === "pop_power") return ch.pops_off || "";   // PAD-2682
+  if (t.op === "disc") return ch.disc_off || "";        // PAD-2742
   if (t.op === "sling_power") return ch.slings_off || "";   // PAD-2741
   if (t.op === "building") return ch.building_off || "";   // PAD-589
   if (t.op === "shake" || t.op === "shake_game") return ch.shaker_off || "";   // PAD-414

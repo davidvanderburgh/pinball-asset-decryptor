@@ -1243,7 +1243,7 @@ card image with every change since the extract, from every session.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
-- **Trophies** (Network tab, machines with **Score feed**) are goals you make yourself. Set a goal, name it and give it a picture.
+- **Trophies** (Network tab, machines with **Score feed**) are goals you make yourself: set a goal, name it and give it a picture.
   Each player who reaches it earns the trophy once. The TV page fills the screen with it, and the phone page lists every player's trophies.
 - **What a trophy can be for:** a score, a mode, the best run of a mode, or several games, wins or days in a row.
   Tick **Only for the first player to do it** and only one player can ever earn it.

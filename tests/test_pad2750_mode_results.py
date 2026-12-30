@@ -54,6 +54,13 @@ def _check(posts, folder):
 
 
 # ------------------------------------------------------------------------------------------------ the C feeds
+def test_a_jjp_mode_lives_until_its_result_is_out():
+    """Its total can still be on the screen after it stopped running: its end waits for mode_over, which tells the result."""
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8") as f:
+        src = f.read()
+    assert "if ((running(&pms[k]) || pms[k].running_seen) && !pms[k].carried) live_on[n_live++]" in src
+
+
 @needs_gcc
 def test_jjp(c_feeds, tmp_path):
     posts = E._c_run(c_feeds["jjp"], tmp_path, "result 1 9 1 5 Not In A Game\nstart\nplayers 2\nball 1\nscore 1 500\nscorehook\n"

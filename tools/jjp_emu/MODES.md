@@ -2215,7 +2215,8 @@ name too, for titles whose modes are not globals (Guns N' Roses).
 ## The score feed (PAD-2101)
 
 `scorefeed.cfg` in a title's folder (the Network tab's Score feed writes it) makes the runtime post each game's final
-scores, and with `live` each ball, score and player change, to the owner's own server: the same JSON as Stern's
+scores, and with `live` each ball, score and player change, each mode's start and end and how its run went
+(`mode_result`: won or not, its points), to the owner's own server: the same JSON as Stern's
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
 

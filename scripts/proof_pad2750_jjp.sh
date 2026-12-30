@@ -36,7 +36,7 @@ lost() { printf 'press %s\nsleep 2.5\npress %s\nsleep 2\nshot %s\n' "$START" "$S
 over() {    # tilted out: a drained ball may be saved
     printf 'sleep %s\nmark\n' "$1"; for _ in 1 2 3 4; do printf 'press dswitch_plumb_tilt\nsleep 2.5\n'; done
     printf 'press switch_outlane_left\nsleep 0.3\ndrain\nsleep 1\ndrain\n'; }
-{   printf 'wait game state 2 -> 4 300\nsleep 20\npress dswitch_coin_1\nsleep 1\npress dswitch_coin_1\nsleep 1\nmark\npress dswitch_start\nwaitnew game state \\d+ -> 5 90\nsleep 14\nplunge\nsleep 1.5\npress dswitch_start\nsleep 4\n'    # player 2 joins only after the launch, before the first shot
+{   printf 'wait game state 2 -> 4 300\nsleep 20\npress dswitch_coin_1\nsleep 1\npress dswitch_coin_1\nsleep 1\nautoplunge 0\nmark\npress dswitch_start\nwaitnew game state \\d+ -> 5 90\nsleep 25\nplunge\nsleep 1.5\npress dswitch_start\nsleep 4\nautoplunge 2.5\n'    # player 2 joins only after the launch, before the first shot
     printf 'sleep 10\n'; lost ann; over 26; printf "waitnew game state \\\\d+ -> 5 60\nsleep 14\nplunge\nsleep 14\n"
     lost bob; over 6; printf 'sleep 12\n'
 } > "$OUT/steps.txt"

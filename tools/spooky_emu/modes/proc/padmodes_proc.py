@@ -5400,6 +5400,9 @@ def _runtime_class(base):
                 if getattr(self.game, "flippers_enabled", None) is True and now - P.get("off_at", 0.0) >= 0.25:
                     P["off_at"] = now
                     self.game.enable_flippers(False)
+                if m.get("own") and now - P.get("save_at", 0.0) >= 0.5:
+                    P["save_at"] = now
+                    self.pr_save_off()              # PAD-2747: the game's own mode can start a ball save of its own
                 return
             if m.get("own") and not self.pr_own_tick(m, now):
                 return
@@ -5424,14 +5427,22 @@ def _runtime_class(base):
                 self.game.enable_flippers(False)
             except Exception:
                 log("practice: the flippers would not go off: %s" % traceback.format_exc())
-            if TYPES["over"]:                       # PAD-2367: nothing brings the ball back
-                try:
-                    bs = getattr(self.game, "ball_save", None)
-                    if bs is not None and bs.is_active():
-                        bs.disable()
-                except Exception:
-                    log("game type: the ball save would not end: %s" % traceback.format_exc())
+            if TYPES["over"] or m.get("own"):       # PAD-2367: nothing brings the ball back
+                P["save_at"] = now
+                self.pr_save_off()
             log("practice: %s - the flippers are off, the ball drains" % why)
+
+        def pr_save_off(self):
+            try:
+                t = getattr(self.game, "trough", None)
+                if _timed_trough(t) and t.is_ball_save_active():       # it also saves a ball that hit too few switches
+                    t.playfield_validated = True
+                    t.enable_ball_save(time=0)
+                bs = getattr(self.game, "ball_save", None)
+                if bs is not None and bs.is_active():
+                    bs.disable()
+            except Exception:
+                log("practice: the ball save would not end: %s" % traceback.format_exc())
 
         def pr_ball_end(self):
             P = PRACTICE

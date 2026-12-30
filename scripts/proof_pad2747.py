@@ -173,10 +173,10 @@ class Rig:
     def plunge(self):
         if self.kind in ("spk", "bof"):       # Launch first: Scooby-Doo waits for it at its characters
             self.tap("launch", 200), time.sleep(1)
-            for _ in range(8):                # the ball can still be on its way to the lane
-                if "ok" in str(self.ctl("plunge")):
+            for _ in range(7):                # the ball can still be on its way to the lane, or the game at a choice
+                self.ctl("plunge"), time.sleep(1.5)
+                if re.search(r'"in_play": *[1-9]', self.ctl("state")):
                     break
-                time.sleep(1)
         elif self.kind == "ap":
             self.sh(self.T + "/ctl.sh", "plunge")
         elif self.kind == "dp":

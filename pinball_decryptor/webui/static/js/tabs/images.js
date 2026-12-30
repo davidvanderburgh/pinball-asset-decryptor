@@ -793,7 +793,7 @@ export default function ImagesTab() {
         <${SetPicker} />
         <span class="sp"></span>
       </div>
-      <${Table} cls="img-tbl" mark=${s.undo_mark} columns=${columns} rows=${view} rowKey=${idOf} selected=${cur}
+      <${Table} cls="img-tbl" agent="images" mark=${s.undo_mark} columns=${columns} rows=${view} rowKey=${idOf} selected=${cur}
         onSelect=${onSelect} onActivate=${onActivate} onContext=${onContext} rowClass=${rowClass}
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
         resizable keepOthers widths=${widths} onResize=${(w) => call("images.save_widths", w)}

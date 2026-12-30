@@ -256,9 +256,9 @@ function addMenu(e, g, running) {
   ], { align: "right" });
 }
 
-function GameRow({ g, running, lit, more }) {
+function GameRow({ g, running, lit, more, at }) {
   const span = g.n > 1 ? `screens ${g.first + 1}–${g.last + 1}` : `screen ${g.first + 1}`;
-  return html`<div class=${cx("at-row at-game", g.hidden && "off", lit && "lit")} ...${more}>
+  return html`<div data-ak=${at} class=${cx("at-row at-game", g.hidden && "off", lit && "lit")} ...${more}>
     <span class="at-ic"><${Icon} name="sd" /></span>
     <span class="at-name">${g.name}${g.n > 1 ? html` <span class="muted">×${g.n}</span>` : null}</span>
     <span class="muted small">${span}</span>
@@ -273,8 +273,8 @@ function GameRow({ g, running, lit, more }) {
   </div>`;
 }
 
-function ItemRow({ it, running, lit, more }) {
-  return html`<div class=${cx("at-row at-item", it.missing && "bad", lit && "lit")} ...${more}>
+function ItemRow({ it, running, lit, more, at }) {
+  return html`<div data-ak=${at} class=${cx("at-row at-item", it.missing && "bad", lit && "lit")} ...${more}>
     <${Grip} words=${T.drag} />
     <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind] || "image"} /></span>
     ${it.kind === "text"
@@ -437,9 +437,9 @@ function Sequence({ s, up }) {
     onDrop: (id, to) => call("attract.move_by", items[itemIds.indexOf(id)].i, to.steps) });
   return html`<div class="at-seq" ...${ro.list}>
     ${seq.map((row, n) => row.t === "game"
-      ? html`<${GameRow} key=${ids[n]} g=${row} running=${s.running} more=${ro.row(ids[n])}
+      ? html`<${GameRow} key=${ids[n]} at=${n} g=${row} running=${s.running} more=${ro.row(ids[n])}
           lit=${!!up && up.kind !== "own" && up.entry >= row.first && up.entry <= row.last} />`
-      : html`<${ItemRow} key=${ids[n]} it=${row} running=${s.running} more=${ro.row(ids[n])}
+      : html`<${ItemRow} key=${ids[n]} at=${n} it=${row} running=${s.running} more=${ro.row(ids[n])}
           lit=${!!up && up.kind === "own" && up.item === row.i} />`)}
   </div>`;
 }

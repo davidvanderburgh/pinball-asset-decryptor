@@ -21,7 +21,7 @@ import threading
 import time
 
 from ...core import agent_drivers, config, problem_report
-from .. import agent_link, agent_setup, compat, shellx_common
+from .. import agent_link, agent_setup, agent_watch, compat, shellx_common
 from ..rpc import RpcError, rpc
 from .base import TabService
 
@@ -39,6 +39,16 @@ KEEP_PICTURES = 40
 #: the longest side of the small copy a chat keeps
 SMALL_SIDE = 360
 MAX_MESSAGE = 100000
+#: PAD-2671: how long a change waits for its line in the chat before the page hears of it without one, and how long it can
+#: still be tied to one
+LINE_WAIT_MS = 300
+LINE_LATE_S = 15
+#: changes kept to be shown
+KEEP_DEEDS = 200
+#: the page says again that the user is busy at least this often (agentmark.js says it every 5 s)
+BUSY_S = 12
+#: how long after an agent's last call the page goes on telling whether the user is busy
+WATCH_S = 60
 
 PROMPT = """\
 You are in the agent panel of Pinball Asset Decryptor (PAD): a chat at the side of the app's own window. The person you
@@ -53,6 +63,8 @@ are talking to sees the app next to this chat and watches your changes appear th
   tip it came from. If the help does not cover it, say so, and say which part of your answer is a guess.
 - When you can't solve a problem, say so plainly. "Take this to Discord" below the chat makes a post the user can put in
   PAD's Discord, where people can help. Don't write to Discord yourself.
+- PAD shows the user each change where it is, so you need not open its tab for them. While they are busy in a tab, PAD
+  refuses ui.select_tab: go on with what does not need the tab, and try again a little later.
 - Ask before anything that can't be undone, and before writing a card or a drive.
 - The panel is narrow. Answer in short plain sentences, and use the words the app shows, not the names of its calls.
 """ % {"server": agent_setup.NAME}
@@ -82,6 +94,13 @@ class AgentPanel(TabService):
         self._dirty = set()
         self._stop_timer = None
         self._resuming = False
+        self._deeds, self._deed_n, self._mark_n = {}, 0, 0      # PAD-2671: what agents changed, by number
+        self._loose = []                    # those whose line in the chat is still to come: (when, deed)
+        self._busy_at = 0.0
+        self._watch_timer = None
+        self.ctx.registry.watch = agent_watch.Watch(
+            self.ctx.store, lambda deed: self.ctx.loop.post(self._deed, deed), self._tabs,
+            lambda s, fn: self.ctx.loop.after(int(s * 1000), fn), self._refused)
         self._run = panel_dir("run-%d" % os.getpid())
         on = self._pref("agent_panel", bool) is not False       # the button is there until it is hidden; nothing runs
         agent = self._pref("agent_panel_agent", str) or ""
@@ -90,7 +109,8 @@ class AgentPanel(TabService):
         self.set(enabled=on, open=on and bool(self._pref("agent_panel_open", bool)), agent=agent,
                  command=self._pref("agent_panel_command", str) or "", agents=[],
                  names={k: a["label"] for k, a in agent_setup.PANEL_AGENTS.items() if k != "other"}, items=[], queue=[], status="idle",
-                 error="", signin=None, since=0, kept="", hint="")
+                 error="", signin=None, since=0, kept="", hint="", watching=False, outside={"n": 0, "open": ""},
+                 mark={"seq": 0, "ns": "", "keys": []})
         kept = self._pref("agent_panel_folders", dict) or {}
         agent_setup.POINTED = {n: p for n, p in kept.items() if isinstance(n, str) and isinstance(p, str)}
         if on:
@@ -398,6 +418,114 @@ class AgentPanel(TabService):
             self._next()
         return True
 
+    # -- what the agent changed, shown where it is (PAD-2671) ------------------------
+    def _tabs(self):
+        return {t.get("ns") for t in self.ctx.store.get("shell", "tabs") or [] if t.get("visible")}
+
+    def _refused(self, method, args):
+        """Why an agent may not make this call now, or "". Also: an agent is at work, so the page says when the user is busy."""
+        self.ctx.loop.post(self._watching)
+        if time.monotonic() - self._busy_at > BUSY_S:
+            return ""
+        ns, _dot, name = method.partition(".")
+        to = (str(args[0]) if args else "") if method == "ui.select_tab" else ns if name.startswith(("open_sub", "reveal_")) else ""
+        if not to or to == self.ctx.store.get("shell", "tab"):
+            return ""
+        return ("The user is working in another tab, so PAD did not switch tabs. Your changes don't need the tab open. If this "
+                "does, go on with something else and try again in a little while.")
+
+    def _watching(self):
+        self.ctx.loop.after_cancel(self._watch_timer)
+        self._watch_timer = self.ctx.loop.after(WATCH_S * 1000, lambda: self.set(watching=False))
+        if not self.get("watching"):
+            self.set(watching=True)
+
+    @rpc
+    def busy(self, on):
+        """The page says whether the user is in the middle of something in a tab."""
+        self._busy_at = time.monotonic() if on else 0.0
+        return True
+
+    def _deed(self, deed):
+        self._deed_n += 1
+        deed["seq"] = self._deed_n
+        self._deeds[deed["seq"]] = deed
+        self._deeds.pop(deed["seq"] - KEEP_DEEDS, None)
+        if deed["blocks"]:                  # the editor that has this mode open takes them in (modes_blocks.js)
+            self.set(outside={"n": deed["seq"], "open": deed["sel"].get("slug") or deed["sel"].get("file")})
+        if not deed["panel"]:
+            return self._tell(deed)
+        for row in self._items:
+            if self._tie(row, deed):
+                return self._tell(deed)
+        now = time.monotonic()
+        self._loose = [(at, d) for at, d in self._loose if now - at < LINE_LATE_S] + [(now, deed)]
+        self.ctx.loop.after(LINE_WAIT_MS, self._tell, deed)
+
+    def _tie(self, row, deed):
+        """*deed* is what the call of this *row* did: the row leads there from now on."""
+        if row.get("call") != deed["digest"] or row.get("deed") or row.get("state") in ("err", "gone"):
+            return False
+        self._change(row["id"], call="", deed={k: deed[k] for k in (
+            "ns", "kind", "keys", "n", "label", "was", "now", "field", "sub", "sel", "blocks")})
+        deed["row"] = row["id"]
+        return True
+
+    def _tell(self, deed):
+        """The page hears of a deed once, with its line when it has one."""
+        if not deed.get("told"):
+            deed["told"] = True
+            self.ctx.bus.publish("agent_deed", deed={k: deed.get(k) for k in ("seq", "ns", "kind", "n", "label", "row")})
+
+    def _claim(self, row):
+        """A line came into the chat: the deed that was here before it is its."""
+        for at, deed in list(self._loose):
+            if self._tie(row, deed):
+                self._loose.remove((at, deed))
+                return self._tell(deed)
+
+    @rpc
+    def show_deed(self, seq, quiet=False):
+        """Show what an agent just changed: its tab, its row. *quiet*: the user is busy on that tab, so nothing moves."""
+        deed = self._deeds.get(seq)
+        return deed is not None and self._show(deed, bool(quiet))
+
+    @rpc
+    def go(self, rid):
+        """A line of the chat was clicked: back to what that step read or changed."""
+        row = self._row(rid)
+        deed = row and row.get("deed")
+        if not deed:
+            return False
+        if deed["ns"] not in self._tabs():
+            self.toast("The project open now does not have that tab.")
+            return False
+        if self._show(deed):
+            return True
+        self.toast("What this step changed is not in the project any more.")
+        return False
+
+    def _show(self, deed, quiet=False):
+        ns, keys, found = deed["ns"], list(deed["keys"]), True
+        if ns not in self._tabs():
+            return False
+        if not quiet:
+            svc = self.window.service(ns)
+            try:
+                if deed["sub"] is not None and hasattr(svc, "open_sub"):
+                    if self.ctx.store.get("shell", "tab") != ns or svc.get("sub") != deed["sub"]:
+                        svc.open_sub(deed["sub"])
+                elif self.ctx.store.get("shell", "tab") != ns:
+                    self.window.select_tab(ns)
+                if hasattr(svc, "show_changed") and (keys or deed["sel"]):
+                    found = svc.show_changed(keys, deed) is not False
+            except Exception:                           # noqa: BLE001
+                log.exception("showing %s", ns)
+        self._mark_n += 1
+        self.set(mark={"seq": self._mark_n, "ns": ns, "keys": keys if found else [], "was": deed["was"], "now": deed["now"],
+                       "field": deed["field"], "sel": deed["sel"], "blocks": bool(deed["blocks"]), "quiet": quiet})
+        return found
+
     # -- the agent -------------------------------------------------------------------
     def _say(self, text, pics=()):
         row = {"k": "user", "text": text, "at": int(time.time())}
@@ -501,6 +629,7 @@ class AgentPanel(TabService):
             row["ref"] = iid
             self._add(row)
             self._at[iid] = len(self._items) - 1
+            self._claim(row)
         else:
             old = self._items[place]
             if old["k"] == "ask" and old.get("state") != "open":
@@ -508,7 +637,10 @@ class AgentPanel(TabService):
             fields = {k: v for k, v in item.items() if k != "id"}
             if not fields.get("arg", 1) and old.get("arg"):
                 fields.pop("arg")
+            if old.get("deed"):
+                fields.pop("call", None)
             self._change(old["id"], **fields)
+            self._claim(old)
 
     def _turn_over(self, error=""):
         self._cancel_stop()

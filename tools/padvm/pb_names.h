@@ -48,6 +48,7 @@ static void pbn_arm(const char *dir)
     *(void **)&pbn_playing = dlsym(RTLD_DEFAULT, "Mix_Playing");
     names_voice_here = pbn_voice;
     names_on("plain", PM.sh != NULL, 1);                          /* ASCII: not every game's font has the accented letters */
+    names_take_levels(PL.hc_on);                                  /* PAD-2690 */
 }
 
 /* each pm_tick, after the feed's */

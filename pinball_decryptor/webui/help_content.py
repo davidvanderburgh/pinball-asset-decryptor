@@ -2068,7 +2068,8 @@ HELP_CONTENT = {
             "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
             "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
             "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
-            "decide. The levels need a Stern Spike 2 or Spike 3 card written with **Handicap per player** ticked.",
+            "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
+            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "

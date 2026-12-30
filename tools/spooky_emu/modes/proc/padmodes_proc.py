@@ -1797,6 +1797,8 @@ def level_of(p):
     if COMP["game"]:                                     # PAD-2131: a competition game: no handicap, Normal
         return 0, DF_MEDIUM
     h = LEVELS["hc"][p] if LEVELS["hc_on"] and 0 <= p < HC_PLAYERS else 0
+    if Names.on is not None:                             # PAD-2690: the level that came with the player's name goes first
+        h = Names.on.level(p) or h
     return h, (LEVELS["df"] if LEVELS["df_on"] else DF_MEDIUM)
 
 
@@ -5506,6 +5508,8 @@ def _runtime_class(base):
             when it runs; or, where the game gives none, started 2 s into the ball."""
             if self.save_done or not self.pad_playing():
                 return
+            if Names.on is not None and Names.on.waiting(time.time()):
+                return                                      # PAD-2690: a player's name may bring their level
             add = own_save_change(_player_index(self.game))
             if not add or any(m["running"] and m.get("ball_save") for m in self.pad_modes):
                 self.save_done = not add and self.valid_seen
@@ -7565,16 +7569,18 @@ class Names(object):
 
     The feed's thread runs answered() and fetch(); the game's runs the rest, and reads self.got, which is only ever
     replaced whole."""
+    on = None                               # the game's one, once the score feed runs (level_of asks it)
     TURN, BANNER, WAIT, AGAIN, MOST_WAV = 4.0, 3.5, 2.0, 5.0, 400000
 
     def __init__(self, host, port):
         self.host, self.port = host, port
-        self.got = None                     # {"rev", "names" (as typed), "show" (plain letters), "voice", "wavs"}
+        self.got = None                     # {"rev", "names" (as typed), "show" (plain letters), "voice", "wavs", "levels"}
         self.start_at = 0.0                 # the game_start still to be answered
         self.last = self.turn = 0           # whose turn it was; the turn being announced
         self.turn_at = self.banner_at = self.fetch_at = 0.0
         self.shown = False
         self.banner = None                  # (player, name) while it is on the screen
+        Names.on = self
         log("names: shown and spoken when the app has them")
 
     # -------------------------------------------------------------- the feed's thread
@@ -7595,9 +7601,17 @@ class Names(object):
             voice = d.get("voice")
             if not isinstance(voice, text) or not re.match(r"/names/voice/[0-9]+/\Z", voice):
                 voice = ""                  # a path of the app's own, never another address
-            return {"rev": rev, "names": names, "show": show, "voice": str(voice), "wavs": {}} if any(names) else None
+            return {"rev": rev, "names": names, "show": show, "voice": str(voice), "wavs": {},
+                    "levels": Names.read_levels(d.get("levels"), names)} if any(names) else None
         except Exception:                   # noqa: BLE001 - a server that is not PAD's may answer anything
             return None
+
+    @staticmethod
+    def read_levels(v, names):
+        """PAD-2690: a whole number for each name, held to -3..3; anything else counts as 0."""
+        v = (v if isinstance(v, list) else []) + [0] * 4
+        whole = lambda x: isinstance(x, type(2 ** 70)) or isinstance(x, int) and not isinstance(x, bool)  # noqa: E731
+        return [int(max(-3, min(3, x))) if n and whole(x) else 0 for n, x in zip(names, v)]
 
     def forget(self, why):
         was, self.got, self.start_at = self.got, None, 0.0
@@ -7620,6 +7634,9 @@ class Names(object):
             self.got, self.fetch_at = new, 0.0
             log("names: %s (revision %d%s)" % (", ".join('"%s"' % n for n in new["show"]), new["rev"],
                                                ", spoken" if new["voice"] else ""))
+            for i, h in enumerate(new["levels"]):
+                if h and LEVELS["hc_on"]:
+                    log("handicap: player %d (%s) at %+d, with the name" % (i + 1, new["show"][i], h))
         if event == "game_start":
             self.start_at = 0.0
         self.fetch()
@@ -7675,6 +7692,16 @@ class Names(object):
         return path, len(frames) / 2.0 / rate
 
     # -------------------------------------------------------------- the game's thread
+    def level(self, p):
+        """PAD-2690: the handicap that came with the name of player index p (0 = player 1); 0 none, and the operator's
+        holds. None while the start of this game has no answer: the names here may be the last game's."""
+        got = self.got
+        return got["levels"][p] if got and LEVELS["hc_on"] and not self.start_at and 0 <= p < len(got["levels"]) else 0
+
+    def waiting(self, now):
+        """A level may still come for the game that just started: what is settled once a ball waits for it."""
+        return bool(LEVELS["hc_on"] and self.start_at and now - self.start_at <= self.TURN)
+
     def game_start(self):
         self.last = self.turn = 0
         self.start_at = time.time()
@@ -8501,7 +8528,8 @@ class Feed(object):
                         self.names.forget("the app cannot be reached")
                     continue
                 st, why, got = http_ask(self.host, self.port, "POST", self.path, item[2].encode("utf-8"),
-                                        self.LIVE_WAIT, "X-PAD-Names: plain\r\nX-PAD-Chat: 1\r\n")
+                                        self.LIVE_WAIT, "X-PAD-Names: plain\r\nX-PAD-Chat: 1\r\n" +
+                                        ("X-PAD-Levels: 1\r\n" if LEVELS["hc_on"] else ""))
                 self.names.answered(item[1], st, got)
                 if self.chat is not None:
                     self.chat.answered(st, got)

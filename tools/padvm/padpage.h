@@ -21,6 +21,8 @@
  *   PG_SNPRINTF                          snprintf
  *   int pgh_read(char *b, int cap)       the settings file: bytes read, -1 = there is none
  *   int pgh_write(const char *b, int n)  the settings file, whole or not at all: 1 = it is written
+ *   PG_NAMED                             only where a player's name can bring a handicap (PAD-2690): prh_named(i) gives
+ *                                        mode i's values by it, 0 = the player up has none
  *   PG_RECOLOURS                         only where the host recolors every lamp by PG.cvd itself, the modes' too
  * and vm_words.h (r_box, r_words, r_width) with padrules.h.
  */
@@ -120,8 +122,16 @@ static void pg_take(void)
 }
 
 /* padrules.h asks these four (PR_HOST_LEVELS) */
+#ifdef PG_NAMED
+static const struct pr_lrow *prh_named(int i);
+static int prh_difficulty(void) { return PG_PAGE.rows & PG_DIFFICULTY ? PG.v[4] : 2; }
+#endif
 static const struct pr_lrow *prh_levels(int i)
 {
+#ifdef PG_NAMED
+    const struct pr_lrow *r = prh_named(i);
+    if (r) return r;
+#endif
     if (PG_PAGE.rows & (PG_HANDICAP | PG_DIFFICULTY)) return &PG.lv[i][prh_player() & 3];
     return PG_DATA.mode[i].levels ? &PG_DATA.mode[i].lv[prh_player() & 3] : 0;
 }

@@ -1805,7 +1805,13 @@ static int pl_scale(int n, int a, int b)
     return x < 1 ? 1 : (int)x;
 }
 
-static int pl_hc(int up) { return PL.hc_on && !PL.cp_game && up >= 1 && up <= 4 ? PL.hc[up - 1] : 0; }
+/* the handicap of the player up: the one that came with their name (PAD-2690), else the operator's */
+static int pl_hc(int up)
+{
+    if (!PL.hc_on || PL.cp_game || up < 1 || up > 4) return 0;
+    int named = names_level(up);
+    return named ? named : PL.hc[up - 1];
+}
 static int pl_th(int up) { return pl_hc_time[pl_hc(up) + 3]; }
 static int pl_td(void) { return PL.df_on && !PL.cp_game ? pl_df_time[PL.df] : 100; }   /* PAD-2131: Medium */
 

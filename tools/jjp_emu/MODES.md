@@ -471,6 +471,13 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 Spooky, Pinball Brothers, Stern Spike 1, Chicago Gaming and Pedretti games have no operator menu for us
 to add rows to. They get a page of their own for the same rows (docs/plans/pad2130_handicap.md).
 
+A name can bring its own level (PAD-2690). Players typed or picked on the app's phone page each have a handicap in the
+Players list, and with `handicap` in title.cfg the machine takes it with the names. A level that is not 0 is played instead
+of that player's row, which stays as the operator set it. At 0, or with no name, the row counts. In a competition game
+nobody has a handicap. The game's own ball save waits up to 4 s at the start of a game for the names to come. The log says
+`handicap: player 1 (Ann) at +2, with the name`. Every maker whose machine takes player names does this; Stern Spike 1,
+Pedretti, pinHeck games and Alice in Wonderland take none.
+
 The levels can be the owner's own (PAD-2496). Six numbers each, for -3 -2 -1 +1 +2 +3:
 
 ```

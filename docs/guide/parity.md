@@ -118,7 +118,7 @@ The last row is how much of what could apply each platform has.
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Let a bot play a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | The bot plays several games at once | ✓ | ✓ | · | · | · | ✓ | · | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| The bot's games on the playfield |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| The bot's games on the playfield | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Themes by date | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -201,14 +201,14 @@ The last row is how much of what could apply each platform has.
 | The game's light shows in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Shaker in a mode |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Held coils in a mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Light by light patterns in a light show |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
+| Light by light patterns in a light show | · | ✓ | · |  | · | · | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Emulate on a Mac | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Emulator save states | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Rewind in the emulator |  |  | · |  | · |  | · |  |  | · |  |  | ✓ |  | · | · | · | · |
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 90% | 89% | 38% | 72% | 27% | 90% | 90% | 62% | 90% | 27% | 90% | 98% | 100% | 67% | 98% | 27% | 78% | 78% |
+| **Share of what applies** | 91% | 90% | 38% | 72% | 27% | 91% | 92% | 62% | 92% | 27% | 91% | 98% | 100% | 67% | 98% | 27% | 78% | 78% |
 
 Why a cell is · (can't apply there):
 
@@ -270,7 +270,7 @@ Why a cell is · (can't apply there):
 - **Write a mode in code** (CGC, Pedretti, Spike 1): PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495).
 - **Watch a Blocks mode run** (CGC, Pedretti, Spike 1): their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427).
 - **Let a bot play a mode** (CGC, Pedretti, Spike 1): their modes are made from a form, not from blocks, and the bot reads the blocks to know what to shoot (PAD-2554).
-- **The bot plays several games at once** (CGC, Pedretti, Spike 1): the bot can't play their modes, which are made from a form, not from blocks (PAD-2554).
+- **The bot plays several games at once, The bot's games on the playfield** (CGC, Pedretti, Spike 1): the bot can't play their modes, which are made from a form, not from blocks (PAD-2554).
 - **The bot plays several games at once** (JJP): the game runs only with its USB key, and the emulator never runs two copies of one title (PAD-2664).
 - **Accessibility** (CGC): the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play a spoken score.
 - **Lamp colors** (CGC): the inserts on these remakes light in one color each, so there is no color to change (PAD-2609).
@@ -282,7 +282,7 @@ Why a cell is · (can't apply there):
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.
 - **Save card as image** (BoF, PB): the game is on a drive built into the machine's computer, not on a card you can pull and copy.
-- **Expression Lights, A light show for each song you added** (AP, DP): American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
+- **Expression Lights, Light by light patterns in a light show, A light show for each song you added** (AP, DP): American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
 - **Random clips** (AP): Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a separate video player that opens each file by itself (PAD-2375).
 - **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.
 - **Pick while extracting** (Capcom, DE, Sega, Whitestar): these have no Replace tabs to open while an Extract runs.

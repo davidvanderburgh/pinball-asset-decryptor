@@ -1709,6 +1709,7 @@ strength in percent of the machine's own (25 to 150), `pm_pop_normal(...)` puts 
 pop bumper power* / *Pop bumpers back to normal*). The coil's power is already at its most, so what changes is how long
 the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
 bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
+Every Spike 3 title has the same pair in 64-bit code (PAD-2687), with the same usual 32 ms and the same range.
 
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.

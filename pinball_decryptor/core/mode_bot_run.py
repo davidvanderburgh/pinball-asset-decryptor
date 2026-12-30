@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import mode_bot as MB
+from . import shot_ways
 
 SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
 READY_S = 150.0                 # real: the game boots its first screens
@@ -73,12 +74,20 @@ def path_of(d):
 
 
 def field_of(d):
-    """``{"size": [w, h], "at": {shot: [x, y]}}`` off a "can" line, or None: the picture the paths are measured on."""
+    """``{"size": [w, h], "at": {shot: [x, y]}}`` off a "can" line, or None: the picture the paths are measured on.
+    With ``art``, the picture itself (PAD-2679), it comes from a rig that knows where its switches are and rolls no ball:
+    there are no paths then."""
     f = d.get("field")
     if not isinstance(f, dict) or not _point(f.get("size")) or min(f["size"]) <= 0:
         return None
     at = f.get("at")
-    return {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
+    out = {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
+    if "art" in f:
+        art = f["art"]
+        if not isinstance(art, str) or len(art) > shot_ways.ART_MAX or not shot_ways.ART_RE.match(art):
+            return None
+        out["art"] = art
+    return out
 
 
 class Numbers:
@@ -141,7 +150,7 @@ class Hands:
         self.shared = lambda: False             # other games play beside this one: it is kept at a pace it can hold
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
-        self.field = None                       # :func:`field_of`; None: this helper flies no path it could show
+        self.field = None                       # :func:`field_of`; None: this helper has no picture
         self.logs, self.done, self.error, self.ready, self.games = [], None, "", False, 0
         self.heard = time.monotonic()
         threading.Thread(target=self._read, daemon=True, name="mode-bot-read").start()

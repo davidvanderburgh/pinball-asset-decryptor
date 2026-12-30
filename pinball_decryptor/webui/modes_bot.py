@@ -18,6 +18,7 @@ from ..core import mode_bot as MB
 from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
 from ..core import rigslot
+from ..core import shot_ways as SW
 from . import emu_windows
 from .modes_bot_pages import log_title, page_of        # noqa: F401  (log_title: the tests')
 from .tabs.base import rpc
@@ -73,11 +74,27 @@ class BotMixin:
                 now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
                                                  "note")})
                 now["games"] = 1 + job["fleet"].playing() if job["fleet"] is not None else 1
-                now["drawn"] = job["field"] is not None
+                now["drawn"] = self._bot_rolls(job) or bool(job["rep"] is not None and job["aimed"])
                 now["busy"] = job is self._bot and self._bot_busy()
                 now["changed"] = job["slug"] == slug and job["program"] != program
         if now != self.get("bot"):
             self.set(bot=now)
+
+    @staticmethod
+    def _bot_rolls(job):
+        """Does the job's helper say how the ball rolled? One that sends its game's picture (``art``) does not."""
+        return job["field"] is not None and "art" not in job["field"]
+
+    @staticmethod
+    def _bot_aimed(job):
+        """The field the games of a helper without paths are drawn on (core/shot_ways.py), or None: PAD does not know where
+        any shot the mode is about is, and the report stays words."""
+        shots = [s for line in MB.needed_shots(job["program"]) for s in line["shots"]] or list(job["shots"])
+        try:
+            field = job["page"].aimed(job)
+            return field if field and SW.drawn(field, shots) else None
+        except Exception:                                       # noqa: BLE001 - only a picture: the bot plays without it
+            return None
 
     def _bot_say(self, job, **kw):
         def put():
@@ -112,7 +129,8 @@ class BotMixin:
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
                "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False,
-               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile()}
+               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile(), "aimed": None}
+        job["aimed"] = self._bot_aimed(job)
         self._bot = job
         self._bot_kept[(job["project"], slug)] = job
         self._bot_show()
@@ -136,9 +154,11 @@ class BotMixin:
         """The playfield picture the shown job's games are drawn on: ``{"art", "w", "h", "at"}``, in the pixels their paths
         are measured in, or None when there is no picture of that shape."""
         job = self._bot_shown(page_of(self).open())
-        field = job and job["field"]
-        if not field:
+        if not job:
             return None
+        if not self._bot_rolls(job):
+            return self._bot_aimed_field(job)
+        field = job["field"]
         if job["art"] is None:
             job["art"] = job["page"].picture(job) or {}
         art, (w, h) = job["art"], field["size"]
@@ -150,7 +170,31 @@ class BotMixin:
     def bot_game(self, n):
         """One of the shown job's plays with every shot of it (:meth:`core.mode_bot.Report.game`), or None."""
         job = self._bot_shown(page_of(self).open())
-        return job["rep"].game(n) if job and job["rep"] is not None else None
+        got = job["rep"].game(n) if job and job["rep"] is not None else None
+        return got if got is None or not job["aimed"] or self._bot_rolls(job) else SW.steps(self._bot_laid(job), got)
+
+    def _bot_laid(self, job):
+        """The job's aimed field on the picture there is: the helper's own, the app's, or none (``art`` "")."""
+        if job["art"] is None:
+            field = job["aimed"]
+            laid = SW.on_picture(field, job["field"])
+            if laid is None:
+                pic = job["page"].picture(job) or {}
+                fits = pic.get("art") and pic.get("h") and abs((pic["w"] / pic["h"]) / (field["w"] / field["h"]) - 1) <= 0.03
+                laid = dict(field, art=pic["art"] if fits else "")
+            job["art"] = laid
+        return job["art"]
+
+    def _bot_aimed_field(self, job):
+        """:meth:`bot_field` for a helper without paths: ``aimed`` tells the page to say so, ``marks`` are all the places the
+        shots have, for a playfield drawn as an outline."""
+        if not job["aimed"]:
+            return None
+        laid = self._bot_laid(job)
+        shots = sorted({s for i in laid["inserts"] for s in i["shots"]} | set(laid.get("ways") or ()))
+        at = {s: p for s, p in ((s, SW.place(laid, s)) for s in shots) if p}
+        return {"art": laid["art"], "w": laid["w"], "h": laid["h"], "at": at, "aimed": True,
+                "marks": [] if laid["art"] else sorted(at.values())}
 
     def _bot_front(self, job):
         there = emu_windows.to_front()

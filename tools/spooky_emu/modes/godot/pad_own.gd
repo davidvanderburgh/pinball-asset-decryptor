@@ -87,7 +87,7 @@ func _labyrinth(id: String) -> void:
 		"wiseman_multiball":
 			rt._Modes.add(id)
 		"friend_multiball":
-			rt._Ev.call_event("start_friend_multiball")
+			rt.get_node("/root/Events").call_event("start_friend_multiball")
 		"tile_goblin_multiball":
 			rt._Game.start_multiball("TILE_GOBLIN")
 			rt._Modes.add(id)
@@ -183,7 +183,7 @@ func _looney(id: String) -> void:
 			at("cliff").pending_multiball_name = id
 			at("cliff").start_multiball()
 		"tazmania":
-			rt._Ev.call_event("tazmania_starting")
+			rt.get_node("/root/Events").call_event("tazmania_starting")
 			rt._Modes.add(id)
 		"factory_mayhem":
 			at("base").start_factory_mayhem(null)

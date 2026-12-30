@@ -13,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 #: runtime folder: what its build reads.  BlocksStandIn.cs is only for the tests
-SOURCES = {"unity": ("Pad*.cs", "glue_*.cs", "hold_*.cs", "*.c", "../../../padvm/padvm_health.h",
+SOURCES = {"unity": ("Pad*.cs", "glue_*.cs", "hold_*.cs", "own_*.cs", "*.c", "../../../padvm/padvm_health.h",
                      "../../../jjp_emu/padclips.h", "../../../jjp_emu/padthemes.h", "../../../jjp_emu/padcalendar.h"),
            "pinheck": ("*.c", "*.ld", "hooks.py", "../../../pb_modes/sdk/pad_mode.h")}
 

@@ -2,7 +2,7 @@
 
 Each title: ``(id, NAME)`` in the order the menu lists them.  The build writes them into the staged title.cfg as
 ``practice_game = <id> | <NAME>`` lines (mkspkmodes.py title_cfg_text), and the runtime has a starter for each id:
-``proc/padown_proc.py``, ``godot/pad_own.gd`` and ``unity/glue_*.cs`` PadOwn.  Every one of them was started and seen to
+``proc/padown_proc.py``, ``godot/pad_own.gd`` and ``unity/own_*.cs``.  Every one of them was started and seen to
 end on the emulator (scripts/proof_pad2747.sh).  A name is upper case, at most 31 characters, with no ``#`` or ``|``.
 
 Left out on purpose: awards, skill shots and phases of another mode; what the game itself never starts; and a mode
@@ -106,10 +106,55 @@ GAMES = {
         ("toon_modulator", "SPACE MODULATOR"), ("anvil_multiball", "ANVIL MULTIBALL"), ("tnt_add", "TNT ADD-A-BALL"),
         ("giant_rocket_mb", "GIANT ROCKET MULTIBALL"), ("rocket_skates_mb", "ROCKET SKATES MULTIBALL"),
         ("tazmania", "TAZMANIA"), ("factory_mayhem", "FACTORY MAYHEM")),
+    # ------------------------------------------------------------------ Spooky, Unity
+    "halloween_78": (
+        ("incidental0", "DEATH IN THE DRIVER'S SEAT"), ("incidental1", "BOB AND LYNDA'S DEMISE"),
+        ("incidental2", "COUNTING BODIES"), ("incidental3", "ESCAPE THE KITCHEN"), ("incidental4", "LET ME IN"),
+        ("incidental5", "LAURIE SLASHES BACK"), ("stalker", "STALKER"), ("firstkill", "FIRST KILL"),
+        ("house", "HOUSE MULTIBALL"), ("hedge", "HEDGE MULTIBALL"), ("sanitarium", "SANITARIUM MULTIBALL"),
+        ("tombstone", "TOMBSTONE MULTIBALL"), ("pumpkin", "JACK O'LANTERN MULTIBALL"), ("wizard", "BOOGEYMAN"),
+        ("thenight", "THE NIGHT HE CAME HOME")),
+    "ultraman": (
+        ("incidental0", "RAGON"), ("incidental1", "GOMORA"), ("incidental2", "RED KING"), ("incidental3", "ALIEN ZARAB"),
+        ("incidental4", "ALIEN ZUMBOLAR"), ("incidental5", "ALIEN PESTAR"), ("stalker", "DADA"),
+        ("firstkill", "NERONGA"), ("house", "JIRAHS MULTIBALL"), ("hedge", "BALTAN MULTIBALL"),
+        ("sanitarium", "BEMULAR MULTIBALL"), ("tombstone", "SCIENCE PATROL MULTIBALL"), ("pumpkin", "PIGMON MULTIBALL"),
+        ("wizard", "ZETTON"), ("thenight", "ULTRA BROTHERS")),
+    "texas_chainsaw": (
+        ("subA_grave", "GRAVE ROBBING"), ("subB_hitch", "HITCHHIKER"), ("subC_woods", "WOODS CHASE"),
+        ("subD_leatherface", "LEATHERFACE"), ("subE_cook", "THE COOK"), ("subF_family", "THE FAMILY"),
+        ("subI_dinner", "DINNER"), ("subJ_dummydoor", "DOOR FRENZY"), ("subS_kirk", "KIRK"), ("subT_pam", "PAM"),
+        ("subU_jerry", "JERRY SEARCH"), ("subV_franklin", "FRANKLIN"), ("subY_sally", "SALLY'S ESCAPE"),
+        ("gasStation", "GAS STATION"), ("gasChase", "NIGHT CHASE"), ("grandpa", "GRANDPA")),
+    "beetlejuice": (
+        ("mode35", "AS SEEN ON TV"), ("mode29", "OTHO'S SEANCE"), ("mode37", "CHARADES"), ("mode38", "GRAVE DIG"),
+        ("mode39", "SINGING IN THE STAIRWELL"), ("mode40", "'TIL DEATH"), ("mode41", "HEAD SHRINK"),
+        ("mode42", "BEETLE SNAKE"), ("mode43", "DAY-O DINNER"), ("mode32", "INFERNO ROOM"),
+        ("mode36", "IT'S SHOWTIME"), ("mode56", "NOW SERVING MULTIBALL"), ("mode68", "GHOSTS IN SHEETS"),
+        ("mode72", "SANDWORM MULTIBALL"), ("mode73", "HUNGRY HUNGRY SANDWORMS"), ("mode46", "MEDDLING REMODELING"),
+        ("mode67", "SCARE THE DEETZ"), ("mode45", "NO FEET"), ("mode69", "GUT PUNCH"), ("mode70", "WALK WITH RHYTHM"),
+        ("mode71", "SHARP SHOOTER"), ("mode58", "WONDROUS WANDA"), ("mode59", "CHARRED CHARLIE"),
+        ("mode60", "SID SLITHER"), ("mode61", "HARRY THE HUNTER"), ("mode62", "REVEREND RIGHTEOUS"),
+        ("mode63", "FINN SNACKERS"), ("mode64", "STITCHY STEVE")),
+    "evil_dead": (
+        ("evilAwakens", "EVIL AWAKENS"), ("hackedToBits", "HACKED TO BITS"), ("wontLetLeave", "IT WON'T LET US LEAVE"),
+        ("undyingLove", "UNDYING LOVE"), ("chasedByEvil", "CHASED BY EVIL"), ("helloLover", "HELLO LOVER"),
+        ("giveBackHand", "GIVE ME BACK MY HAND"), ("evilAsh", "EVIL ASH"), ("destroyBook", "DESTROY THE BOOK"),
+        ("heroFromSky", "HERO FROM THE SKY"), ("kandarianDemon", "KANDARIAN DEMON"), ("hailToTheKing", "HAIL TO THE KING"),
+        ("sanity", "SANITY LAUGHING"), ("mirror", "MIRROR MIRROR"), ("henrietta", "HENRIETTA MULTIBALL"),
+        ("cheryl", "CHERYL MULTIBALL"), ("kitchen", "KITCHEN FIGHT"), ("delta88", "DELTA 88"),
+        ("midnight", "MIDNIGHT MADNESS"), ("cabin", "CABIN MULTIBALL"), ("boomstick", "BOOMSTICK MULTIBALL"),
+        ("frenzy", "DEADITE FRENZY"), ("double", "DOUBLE DEADITES")),
+    "scooby_doo": (
+        ("case24", "CHASING CHARLIE"), ("case26", "MINER"), ("case27", "CREEPER"), ("case28", "SPACE KOOK"),
+        ("case29", "ZOMBIE"), ("case30", "CUTLER"), ("case31", "BLACK KNIGHT"), ("case52", "VELMA"), ("case53", "FRED"),
+        ("case54", "SHAGGY"), ("case55", "SCOOBY"), ("case56", "DAPHNE"), ("case66", "GANG'S ALL HERE"),
+        ("case67", "WHERE ARE YOU"), ("case65", "WOULD HAVE GOTTEN AWAY"), ("case69", "SNOW GHOST"),
+        ("case16", "CUTLER MULTIBALL"), ("case61", "REDBEARD HENCHMEN")),
 }
 
 #: ids that only some versions of a title have: {title: {id: (versions)}}
-ONLY = {}
+ONLY = {"legends_of_tera": {"toon_earthquake": ("2025.10.08",), "factory_mayhem": ("2025.10.08",)}}
 
 
 def of(port):

@@ -3961,7 +3961,7 @@ func pr_play(now: float, edge: bool) -> void:
 		return
 	var plays = gt_game if gt_over else pr_game
 	if pr_flip_off:
-		if plays.has("own") and _Flippers != null and _Flippers.get("enabled") == true:      # the game's mode had them put on again
+		if plays.has("own") and _Flippers != null and _Flippers.get("flippers_enabled") == true:      # the game's mode had them put on again
 			_Flippers.disable()
 		return
 	var owns: bool = plays.has("own")

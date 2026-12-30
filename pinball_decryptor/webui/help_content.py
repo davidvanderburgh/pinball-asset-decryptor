@@ -4093,9 +4093,10 @@ HELP_CONTENT = {
                 {"icon": "gear", "tone": "info", "title": "Linux",
                  "text": "A notice but **no button**: the work needs sudo, so it prints "
                          "the command to run."}]},
-            "The first Start builds the game's Linux from your card and compiles two "
-            "small programs: several minutes with no game window, the log saying what "
-            "it does. Later runs only rebuild what an app update changed.",
+            "The first Start builds the game's Linux from your card: several minutes "
+            "with no game window, the log saying what it does. The emulator's own "
+            "programs come ready built. Later runs only rebuild what an app update "
+            "changed.",
         ]),
         ("Set up emulator…",
          "Installs what the amber notice names. It lists every package and file it "

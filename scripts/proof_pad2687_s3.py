@@ -42,7 +42,8 @@ def stage(out):
                 (15, [start(pops("all", 150)), left(10, pops(prof.pop_bumpers[0], 25)),
                       left(5, {"op": "pop_power", "which": "all", "to": "normal"})]),
                 (6, [start(pops("all", 150))]), (60, [start(pops("all", 50))]))):
-            prog = BM.normalize({"name": "POPS%d" % i, "seconds": secs, "scripts": scripts})
+            prog = BM.normalize({"name": "POPS%d" % i, "seconds": secs, "scripts": scripts,
+                                 "game_modes": "stack" if i == 2 else "block"})
             bad = [x for x in BM.problems(prog, **BM.card_checks(prof)) if "pop bumper" in x]
             assert not bad, bad
             with open(os.path.join(d, "mode%d.c" % i), "w", encoding="utf-8", newline="\n") as fh:
@@ -131,13 +132,13 @@ def run(d, card):
 
     def play(secs):
         """The ball rolls over playfield switches for so long: a ball save runs out only on a ball in play.
-        Slings and return lanes only: an orbit can start a mode of the game's, and the test mode ends for it."""
-        sws = [k for (nb, _b), k in sorted(table.items()) if nb > 7 and re.search("SLING|RETURN|INLANE|IN LANE", k, re.I)
-               and not re.search("SHOOTER|OUTLANE|OUT LANE", k, re.I)][:8] or ["LEFT SLINGSHOT"]
+        A shot can start a mode of the game's own, so pops2 runs beside those."""
+        sws = [k for (nb, _b), k in sorted(table.items()) if nb > 7 and re.search("SLING|RETURN|INLANE|IN LANE|POP BUMPER|SPINNER|ORBIT|TARGET", k, re.I)
+               and not re.search("SHOOTER|OUTLANE|OUT LANE", k, re.I)][:14] or ["LEFT SLINGSHOT"]
         end, i = time.time() + secs, 0
         while time.time() < end:
             press("sw", sws[i % len(sws)], 100)
-            time.sleep(1.2)
+            time.sleep(0.9)
             i += 1
 
     def launch():
@@ -238,7 +239,11 @@ def run(d, card):
         up = wait(is_all(150), 4)
         note(up and wait(is_all(100), 9), "the mode's end", str(ms()))
         time.sleep(1)
-        for how in ("the ball's end", "a tilt"):
+        # Transformers serves every drained ball back on the rig, with no mode running too (PAD-2204, its port's head)
+        saved = name.startswith("transformers")
+        if saved:
+            say("not checked: the ball's end (this game never ends a ball by a drain on the rig)")
+        for how in ("a tilt",) if saved else ("the ball's end", "a tilt"):
             if how != "a tilt":
                 play(14)
             ask(2)
@@ -246,17 +251,21 @@ def run(d, card):
             note(up, "all to 50 %", str(ms()))
             m = len(text(log))
             if how == "a tilt":
-                tilt = next((k for k in table.values() if re.search("tilt", k, re.I) and not re.search("slam", k, re.I)), "TILT")
+                tilt = next((k for k in table.values() if re.search("tilt pendulum|^tilt$", k, re.I)), "TILT")
                 for _ in range(4):
                     press("sw", tilt, 150)
                     time.sleep(1.2)
             else:
                 for _ in range(8):                       # the ball save may serve it again
                     press("drain")
-                    if wait(lambda: "[POPS2] END" in text(log)[m:], 4):
+                    if wait(lambda: "the ball ended" in text(log)[m:], 4):
                         break
                     launch()
                     play(16)
+                    if "[POPS2] END" in text(log)[m:]:   # its own minute ran out first: once more on this ball
+                        m = len(text(log))
+                        ask(2)
+                        up = wait(is_all(50), 4)
             back = wait(lambda: re.search(r"back to \d+ ms", text(log)[m:]), 20)
             said = "; ".join(re.findall(r"pops: .*", text(log)[m:]))[:160]
             if how == "a tilt":
@@ -273,6 +282,9 @@ def run(d, card):
             time.sleep(1)
         note(game.poll() is None, "alive", "the game still runs")
     finally:
+        for f in sorted((f for f in os.listdir(sd + "/frames") if f.endswith(".png")), key=lambda f: int(re.sub(r"\D", "", f)))[-2:] \
+                if bad[0] and os.path.isdir(sd + "/frames") else ():
+            shutil.copy(sd + "/frames/" + f, out)
         for a, b in ((log, "mode.log"), (sd + "/switches.json", "switches.json"), (sd + "/bridge.log", "bridge.log")):
             if os.path.exists(a):
                 shutil.copy(a, out + "/" + b)
@@ -284,7 +296,7 @@ def run(d, card):
         sh("bash", T + "/s3slot.sh", "trim", n)
         shutil.rmtree(work, ignore_errors=True)
         done = len(re.findall("^ok", text(out + "/results.txt"), re.M))
-        say("S3DONE %s %s" % (name, "PASS" if not bad[0] and done == 14 else "BAD (%d ok, %d bad)" % (done, bad[0])))
+        say("S3DONE %s %s" % (name, "PASS" if not bad[0] and done == (12 if name.startswith("transformers") else 14) else "BAD (%d ok, %d bad)" % (done, bad[0])))
 
 
 if __name__ == "__main__":

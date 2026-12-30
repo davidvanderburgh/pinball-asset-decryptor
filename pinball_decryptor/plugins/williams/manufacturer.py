@@ -1,10 +1,13 @@
 """Williams (WPC-era) manufacturer plugin."""
 
+import os
+
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               Prerequisite)
 from ...core.transcribe import TranscribePipeline
 from .capture_pipeline import (
     COMBINED_PHASES, CapturePipeline, StaticPlusCapturePipeline)
+from . import dcs_chips, dcs_pipeline
 from .capture_pipeline import PHASES as CAPTURE_PHASES
 from .formats import detect_game, is_williams_zip
 from .games import GAME_DB
@@ -22,20 +25,21 @@ class WilliamsManufacturer(Manufacturer):
     key = "williams"
     display = "Williams"
     games = _GAMES
-    # PinMAME runtime-capture pipeline + scripted per-game playthrough
-    # are still bringing up — the static extract path is stable but
-    # the capture path is actively being tuned per title.
-    badge = "EXTRACT ONLY"
     capabilities = Capabilities(
-        extract=True, write=False, modpack=False,
+        # Write (PAD-2668) puts sounds back on the DCS sound chips.  The game
+        # ROM is copied as it is: nothing here writes to it.
+        # parity: the game with an older sound board (up to 1993) plays its
+        # music on a synthesizer chip, so it has no sound files to replace.
+        extract=True, write=True, modpack=True,
         apply_delta=False, iso=False,
-        # parity: with no Write there is no way to put a changed setting in
-        # the ROM, so there is no Default Settings tab (PAD-2424)
-        # No Text tab (PAD-2159) for the same reason: with no Write there
-        # is no way to put an edited line back on the machine.
-        # No Images tab (PAD-2158): there is no Write, and the game ROM
-        # draws every DMD frame in code, so there is no picture file to
-        # swap.  Extract's frames are captures, not the game's assets.
+        replace_audio=True, audio_level_offset=True,
+        # parity: nothing here writes the game ROM, where the settings are,
+        # so there is no Default Settings tab (PAD-2424)
+        # No Text tab (PAD-2159) for the same reason: the lines are in the
+        # game ROM.
+        # No Images tab (PAD-2158): the game ROM draws every DMD frame in
+        # code, so there is no picture file to swap.  Extract's frames are
+        # captures, not the game's assets.
         # Runtime-capture pipeline via libpinmame (BSD-3-Clause).
         # The GUI surfaces this as a "Use PinMAME runtime capture"
         # toggle on the Extract tab — when checked, the same input
@@ -51,6 +55,7 @@ class WilliamsManufacturer(Manufacturer):
         extensions=(".zip",),
     )
     extract_phases = PHASES
+    write_phases = dcs_pipeline.WRITE_PHASES
     capture_phases = CAPTURE_PHASES
     # Combined phases used when capture mode is toggled on (the
     # capture is now ADDITIVE — static extract still runs, capture
@@ -102,6 +107,47 @@ class WilliamsManufacturer(Manufacturer):
         return ExtractPipeline(
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb)
+
+    def make_write_pipeline(self, original_path, assets_dir, output_path,
+                            log_cb, phase_cb, progress_cb, done_cb):
+        return dcs_pipeline.WritePipeline(
+            original_path, assets_dir, output_path, log_cb, phase_cb,
+            progress_cb, done_cb)
+
+    def make_revert_pipeline(self, source, assets_dir, rels, log_cb, phase_cb,
+                             progress_cb, done_cb, is_device=False,
+                             partition_override=None):
+        return dcs_pipeline.RevertPipeline(
+            source, assets_dir, rels, log_cb, phase_cb, progress_cb, done_cb)
+
+    def write_output_ext(self):
+        return ".zip"
+
+    def audio_slot_dirs(self, assets_dir):
+        # sounds/track_*.wav are mixes of several sounds: nothing can be put
+        # back from them
+        return [os.path.join(assets_dir, *rel.split("/"))
+                for rel in dcs_pipeline.audio_folders(assets_dir)]
+
+    def audio_slot_exts(self, assets_dir):
+        return (".wav",)
+
+    def audio_forces_length_match(self, assets_dir=None):
+        return True
+
+    def audio_length_note(self):
+        return ("Every sound keeps its original length. A longer replacement "
+                "is cut, and a shorter one ends in silence.")
+
+    def audio_room(self, assets_dir, assigned, levels, stop):
+        return dcs_pipeline.room(assets_dir, assigned, levels, stop)
+
+    def write_install_help(self):
+        return ("Writes a zip of the game's ROMs with your sounds in it. The "
+                "log names the sound chips that changed. Burn those and swap "
+                "them on the sound board. Works for games with the DCS sound "
+                "board (1993 to 1998), except Indiana Jones, Judge Dredd and "
+                "Star Trek: The Next Generation.")
 
     def make_capture_pipeline(self, input_path, output_dir,
                               log_cb, phase_cb, progress_cb, done_cb,
@@ -155,6 +201,8 @@ class WilliamsManufacturer(Manufacturer):
         from . import dcs_decode
         if not is_williams_zip(path):
             return False
+        if dcs_chips.has_dcs(path):
+            return True
         # Runs on the UI thread, so it never downloads the decoder
         # (PAD-1606).  Not fetched yet: assume DCS; the extract fetches
         # it and skips the audio phase for a pre-DCS game.
@@ -170,7 +218,8 @@ class WilliamsManufacturer(Manufacturer):
                 "Static mode extracts raw asset bitmaps from the ROM "
                 "(sprites, font glyphs, splash screens), and for "
                 "DCS-era games (1993+) decodes every sound track to "
-                "sounds/.  Capture mode (checkbox below) spawns "
+                "sounds/ and every single sound to audio/, where you "
+                "can replace them.  Capture mode (checkbox below) spawns "
                 "PinMAME, records composed cinematics + DCS audio "
                 "during attract mode, and emits per-cinematic MP4s.  "
                 "Tick Auto-transcribe to also emit a callouts.csv "

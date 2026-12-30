@@ -1,5 +1,6 @@
 """PAD-2284 Voice studio: a line typed or recorded in the Replace Audio tab becomes a sound's replacement."""
 import array
+import json
 import math
 import os
 import shutil
@@ -312,3 +313,45 @@ def test_a_pack_without_the_voice_is_named(monkeypatch):
     from pinball_decryptor.webui import bundle_check
     monkeypatch.setitem(sys.modules, "onnxruntime", None)
     assert any("onnxruntime" in p for p in bundle_check.voice_problems())
+
+
+# -- PAD-2695: the model overflows on some lines, and that is never saved as silence
+
+def _model(bad):
+    """A voice whose model gives not-a-number at the speeds *bad* says, and the speeds it was asked for."""
+    np = pytest.importorskip("numpy")
+    asked = []
+
+    def run(_names, feed):
+        speed = round(float(feed["speed"][0]), 3)
+        asked.append(speed)
+        return [np.full((1, 100), np.nan if bad(speed) else 0.5, np.float32)]
+    v = voice_tts._Voice.__new__(voice_tts._Voice)
+    v.np, v.session = np, types.SimpleNamespace(run=run)
+    v.words = {False: voice_text.Lexicon({"shoot": "ʃˈut"}, {}, False)}
+    v.styles = {"am_fenrir": np.zeros((voice_tts.MAX_IDS + 1, 1, 256), np.float32)}
+    return v, asked
+
+
+def test_a_line_the_model_overflows_on_is_said_at_a_speed_next_to_it():
+    v, asked = _model(lambda s: s in (1.0, 1.01))
+    samples, _guessed = v.speak("Shoot", "am_fenrir", 1.0)
+    assert asked == [1.0, 1.01, 0.99] and abs(samples).min() > 0
+
+
+def test_a_good_line_is_asked_for_once():
+    v, asked = _model(lambda s: False)
+    v.speak("Shoot", "am_fenrir", 1.25)
+    assert asked == [1.25]
+
+
+def test_a_line_that_never_sounds_is_an_error_and_no_file(monkeypatch, tmp_path):
+    v, asked = _model(lambda s: True)
+    out, sent = tmp_path / "x.wav", []
+    monkeypatch.setattr(voice_tts, "_Voice", lambda cfg: v)
+    monkeypatch.setattr(voice_tts, "send_reply", lambda **kw: sent.append(kw))
+    monkeypatch.setattr(sys, "stdin", [
+        '{"text": "Shoot", "voice": "am_fenrir", "speed": 1.0, "out": %s}' % json.dumps(str(out))])
+    voice_tts.worker_main(["{}"])
+    assert sent[-1] == {"error": voice_tts.NO_SOUND} and not out.exists()
+    assert len(asked) == len(voice_tts.NUDGES)

@@ -294,10 +294,9 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, SavedSteps, T
             # strings can take longer text carries no flag on any of them,
             # and one read before PAD-470 no modes: re-read them once from
             # the card it came from (best effort; the rows already show the
-            # optimistic default).
-            if err is None and getattr(mfr, "text_can_grow", True) and any(
-                    not (r.get("path") or "").lower().endswith(".radium")
-                    for r in loaded):
+            # optimistic default). A Spike 3 project from before PAD-2732
+            # has scene rows only: its game program's rows are added here.
+            if err is None and loaded and getattr(mfr, "text_can_grow", True):
                 try:
                     from ...plugins.stern import engine as _stern_engine
                     if (_stern_engine.program_text_needs_refresh(

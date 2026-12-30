@@ -20,7 +20,10 @@ Output layout::
         fonts/
           font_*.png                        (glyph sprite sheets)
         sounds/                             (DCS games only)
-          track_*.wav
+          track_*.wav                       (whole tracks, often mixes)
+        audio/                              (DCS games only)
+          u<chip>_<offset>_track*.wav       (the single sounds: Write puts
+                                             these back on the chips)
         roms/
           fshtl_5.rom
           ft_u18.l1
@@ -31,9 +34,14 @@ import os
 import sys
 import zipfile
 
-from ...core.checksums import generate_checksums
+from ...core.checksums import (CHECKSUMS_FILE, generate_checksums,
+                               read_checksums)
+from ...core.longpath import ext as _lp
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.staged_originals import discard as discard_snapshots
+from . import dcs_chips
 from . import dcs_decode
+from . import dcs_pipeline
 from . import wpc_extract
 from .formats import detect_game, list_game_roms
 from .games import GAME_DB
@@ -41,6 +49,23 @@ from .games import GAME_DB
 
 PHASES = ("Detect", "Unzip", "Find tables", "Decode scenes",
           "Render animations", "Extract audio", "Cleanup")
+
+
+def take_baseline(output_dir, game_dir, log_cb, progress_cb):
+    """The checksums of the project at its top folder, where the tabs look for
+    them.  Extracts before PAD-2668 kept them in the game's own folder.
+    Another game extracted into the project keeps the ones it has: its sounds
+    may have been replaced since."""
+    mine = os.path.basename(game_dir) + "/"
+    known = {rel: (None, None, md5, True)
+             for rel, md5 in read_checksums(output_dir).items()
+             if not rel.startswith(mine)}
+    old = os.path.join(game_dir, CHECKSUMS_FILE)
+    if os.path.isfile(_lp(old)):
+        os.remove(_lp(old))
+    discard_snapshots(output_dir)
+    return generate_checksums(output_dir, log_cb=log_cb,
+                              progress_cb=progress_cb, known=known)
 
 
 class ExtractPipeline(BasePipeline):
@@ -66,7 +91,8 @@ class ExtractPipeline(BasePipeline):
     def begin_plan(self):
         """A game with no DCS sound ROMs has no sound step: its last chip is number 5, not 6 (:meth:`_run`)."""
         try:
-            dcs = dcs_decode.is_dcs_rom(self.zip_path)
+            dcs = (dcs_chips.has_dcs(self.zip_path)
+                   or dcs_decode.is_dcs_rom(self.zip_path))
         except Exception:                               # noqa: BLE001 - the run itself says what is wrong
             dcs = False
         if not dcs:
@@ -105,6 +131,17 @@ class ExtractPipeline(BasePipeline):
                 "Unzip",
                 f"No game ROM found inside {os.path.basename(self.zip_path)}.\n"
                 f"Expected one of: {', '.join(info['game_roms'])}.")
+        chip_set, chip_note = None, None
+        try:
+            chip_set = dcs_chips.read(self.zip_path)
+            chip_set.sounds()
+            # whatever the chips are called, the project keeps all of them
+            sound_roms += [c.name for c in chip_set.chips.values()
+                           if c.name not in sound_roms + game_roms]
+        except dcs_chips.NoDcs:
+            pass
+        except dcs_chips.ChipError as e:
+            chip_set, chip_note = None, str(e)
         self._log(f"  game ROMs:  {', '.join(game_roms)}", "info")
         self._log(f"  sound ROMs: "
                   f"{', '.join(sound_roms) if sound_roms else '(none found)'}",
@@ -161,12 +198,20 @@ class ExtractPipeline(BasePipeline):
         # from the indicator, so the remaining phases renumber.
         dcs_track_count = 0
         cleanup_phase = 5
-        if dcs_decode.is_dcs_rom(self.zip_path,
-                                 log=lambda m: self._log(m, "info")):
+        dcs_sound_count = 0
+        tracks = dcs_decode.is_dcs_rom(
+            self.zip_path, log=lambda m: self._log(m, "info"))
+        if tracks or chip_set or chip_note:
             self._set_phase(5)
-            dcs_track_count = self._extract_dcs_audio(game_dir)
             cleanup_phase = 6
-        elif dcs_decode.tool_problem():
+        if tracks:
+            dcs_track_count = self._extract_dcs_audio(game_dir)
+        if chip_set:
+            dcs_sound_count = dcs_pipeline.extract_sounds(
+                self, chip_set, game_dir)
+        elif chip_note:
+            self._log("  No sounds to replace: " + chip_note, "warning")
+        if not tracks and dcs_decode.tool_problem():
             # Without the decoder a DCS game looks like a pre-DCS one;
             # say so instead of quietly extracting no sounds (PAD-1391).
             self._log("  Sound-ROM audio skipped (DCS games, 1993-1998): "
@@ -177,14 +222,17 @@ class ExtractPipeline(BasePipeline):
         # ---- Cleanup / checksums ----
         self._set_phase(cleanup_phase)
         self._log("Generating baseline checksums...", "info")
-        n = generate_checksums(
-            game_dir, log_cb=self._log, progress_cb=self._progress)
+        n = take_baseline(self.output_dir, game_dir, self._log,
+                          self._progress)
 
         dcs_help = ""
         if dcs_track_count:
             dcs_help = ("\n  sounds/track_*.wav — every DCS music cue, "
                         "voice line, and sound effect, one WAV per "
                         "track (indexed in sounds/manifest.json).")
+        if dcs_sound_count:
+            dcs_help += ("\n  audio/u*.wav — the single sounds on the sound "
+                         "chips. The Replace Audio tab lists these.")
 
         self._log("Done.", "success")
         self._done(
@@ -196,6 +244,7 @@ class ExtractPipeline(BasePipeline):
             f"Animations:    {results['animations']}\n"
             f"Fonts:         {results['fonts']}\n"
             f"DCS tracks:    {dcs_track_count}\n"
+            f"DCS sounds:    {dcs_sound_count}\n"
             f"Files checksummed: {n}\n\n"
             f"What you get:\n"
             f"  dmd_scenes/scene_*.png — every still bitmap in the "

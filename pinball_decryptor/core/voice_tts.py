@@ -40,6 +40,11 @@ VOICES = (
 )
 DEFAULT_VOICE = "am_michael"
 
+#: PAD-2695: the half-precision model overflows on about one line in nine (any voice, the same line every time) and
+#: gives not-a-number for all of it, which used to be saved as silence.  A speed this little off gives the line.
+NUDGES = (1.0,) + tuple(1 + s * n / 100 for n in range(1, 11) for s in (1, -1))
+NO_SOUND = "The voice gave no sound for that line. Try another voice, or change the words a little."
+
 #: the model's own numbering of the sounds (its tokenizer.json), as runs of ``first number, sounds``
 _IDS = (
     (0, "$;:,.!?"), (9, "\u2014\u2026\"()\u201c\u201d \u0303\u02a3\u02a5\u02a6\u02a8\u1d5d\uab67AI"),
@@ -262,16 +267,24 @@ class _Voice:
             if not ids:
                 continue
             style = self.styles[voice][len(ids)]
-            got = self.session.run(None, {"input_ids": np.array([[0, *ids, 0]], np.int64), "style": style,
-                                          "speed": np.array([speed], np.float32)})[0]
-            out.append(got.ravel())
+            out.append(self._sound(ids, style, speed))
         if not out:
             return None, guessed
-        a = np.nan_to_num(np.concatenate(out))
+        a = np.concatenate(out)
         top = float(np.abs(a).max())
         if top > 0.98:                  # it now and then speaks past full scale
             a = a * (0.98 / top)
         return (a * 32767).astype("<i2"), guessed
+
+    def _sound(self, ids, style, speed):
+        """The model's samples for *ids*, at the nearest speed that gives any (see :data:`NUDGES`)."""
+        np = self.np
+        for nudge in NUDGES:
+            got = self.session.run(None, {"input_ids": np.array([[0, *ids, 0]], np.int64), "style": style,
+                                          "speed": np.array([speed * nudge], np.float32)})[0].ravel()
+            if np.isfinite(got).all():
+                return got
+        raise VoiceError(NO_SOUND)
 
 
 def _write(path, samples):
@@ -299,6 +312,8 @@ def worker_main(args):
                 continue
             _write(ask["out"], samples)
             send_reply(seconds=len(samples) / float(RATE), guessed=guessed)
+        except VoiceError as exc:
+            send_reply(error=str(exc))
         except Exception as exc:                                # noqa: BLE001
             send_reply(error="The voice could not say that: %s" % exc)
     return 0

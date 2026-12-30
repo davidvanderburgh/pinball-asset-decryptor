@@ -2583,6 +2583,8 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
         self._unused_show()
         self._mem_gen += 1
         gen = self._mem_gen
+        if self._room_soon(gen):
+            return
         offer = self._sm_offer
         project = self._scan_dir
         if (offer is None or offer.get("why") or not project or self._scanning
@@ -2614,6 +2616,32 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 got = None
             self._post(self._memory_show, gen, got)
         threading.Thread(target=_work, daemon=True, name="pad-audio-memory").start()
+
+    def _room_soon(self, gen):
+        """PAD-2668: the room on a maker's sound chips (``Manufacturer.audio_room``) in the same
+        note, worked out off the UI thread. False: this maker has no such limit."""
+        from ...core.registry import Manufacturer
+        mfr, project = self.mfr, self._scan_dir
+        if mfr is None or type(mfr).audio_room is Manufacturer.audio_room:
+            return False
+        if not project or self._scanning:
+            self.set(mem=None)
+            return True
+        assigned = {rel: p for rel, p in self._assign.items() if isinstance(p, str) and p.strip()}
+        levels = dict(self._level)
+
+        def _work():
+            try:
+                got = mfr.audio_room(project, assigned, levels, lambda: gen != self._mem_gen)
+            except Exception:                           # noqa: BLE001 - the note is left off
+                got = None
+            self._post(self._room_show, gen, got)
+        threading.Thread(target=_work, daemon=True, name="pad-audio-room").start()
+        return True
+
+    def _room_show(self, gen, got):
+        if gen == self._mem_gen:
+            self.set(mem=got)
 
     def _memory_show(self, gen, got):
         if gen != self._mem_gen:

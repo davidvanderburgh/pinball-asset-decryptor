@@ -181,7 +181,8 @@ your own build on 1.16. It works, but there is a catch.
   card had it, even if its source file is gone.
 - **A card someone else built:** it loads and draws its menu, but its files
   point at their PC. **Recover images…** writes each game back out as a
-  normal card image, copies the pictures and sounds out beside them, and
+  normal card image (on Jersey Jack, a normal install ISO you can extract like
+  any other), copies the pictures and sounds out beside them, and
   from then on the card works like one you built.
 
 > **A Stern update does not install by itself on a Stern card built here.**

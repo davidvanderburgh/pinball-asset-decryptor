@@ -2,7 +2,8 @@
 
 This file is read by Claude Code (and similar agents) for everyone who works on
 this repo, maintainers and contributors alike. Keep it short; it is about how
-the app talks to its users.
+the app talks to its users, keeping features from staying on one platform, and
+how work is handed back.
 
 ## Words the user reads
 
@@ -67,3 +68,18 @@ turning into "Spike 2 only":
   drift. A new core feature with an `offered()` check goes in `CORE_ROWS` in
   `scripts/parity.py`; a ticket that ports a feature to more platforms goes
   in `PORTS` there until it ships.
+- **A port gap gets a ticket, not a remark.** When something is left as "not
+  supported yet" (another maker, another era, Mac or Linux), open the ticket
+  for it, or propose it ready to open, and give its number where you say so.
+  A gap that is only mentioned gets lost.
+
+## Handing work back
+
+- **Don't leave a list of loose ends.** A leftover that belongs to what the
+  ticket asked for is finished in that ticket before you call it ready, not
+  offered as a follow-up. One that is truly separate gets its own ticket.
+- **Say how to try it, step by step.** Whoever tests it is standing at the
+  machine without the ticket's history. Give the full path of the built card
+  or file, which image to boot on a multi-boot card, any setting to turn on
+  first, and the exact shots, buttons or menu picks that start the feature.
+  If there is more than one way in, list them all.

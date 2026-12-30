@@ -18,7 +18,7 @@ const T = {
 // One picture's place in the grid (PAD-2561).  While it is painted src is its latest step, and at the end the picture: each
 // comes in over the ones before, which go once it covers them.  The page keeps none of these pictures, so the place has to stay
 // the same element from the first step to the finished picture, or there would be a gap between the two.
-function Developing({ src }) {
+export function Developing({ src }) {
   const [layers, setLayers] = useState([]);           // [{ src, on }], the newest last
   useEffect(() => {
     if (src) setLayers((l) => (l.some((x) => x.src === src) ? l : [...l, { src, on: false }]));

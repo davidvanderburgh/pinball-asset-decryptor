@@ -43,21 +43,20 @@ def key_of(name):
 
 def _processes(jobs):
     from ..stern.spike2.parallel import decode_cores, emulators_that_fit
-    if jobs < 16:
-        return 1
     return emulators_that_fit(_PROCESS_MEMORY,
                               min(decode_cores(), _MOST_PROCESSES))
 
 
-def _pooled(work, items, job, check):
+def _pooled(work, items, job, check, least=16):
     """``(item, work(*job(item)))`` for each of *items*, as they finish, over
-    several processes when there are enough.  An exception of *work* comes back
-    in the place of its result.  Processes that cannot start or that die leave
-    the rest to this one."""
+    several processes when there are *least* of them.  An exception of *work*
+    comes back in the place of its result.  Processes that cannot start or that
+    die leave the rest to this one."""
     from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
     from concurrent.futures.process import BrokenProcessPool
     items = list(items)
-    workers, rest, left = _processes(len(items)), iter(items), list(items)
+    workers = _processes(len(items)) if len(items) >= least else 1
+    rest, left = iter(items), list(items)
     if workers > 1:
         import multiprocessing as mp
         pool = ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn"))
@@ -103,10 +102,9 @@ def _ends_early(sound, good):
     return lost <= max(0.25, 0.1 * sound.seconds)
 
 
-def _encode(data, sound, wav_path, build_db, extra_db, how):
-    """The bytes *sound* becomes with the WAV in it.  *data*: its chip from
-    the sound's start on."""
-    frames = sound.frames * dcs95.FRAME
+def fitted(data, frames, wav_path, build_db, extra_db, how):
+    """``(PCM, seconds the WAV has)``: the WAV at the length (*frames*
+    samples) and loudness of the sound *data* starts with."""
     rep, rate = _wav._load_wav(wav_path)
     seconds = len(rep) / rate
     rep = _wav._mix_channels(_wav._resample(rep, rate, dcs95.RATE), 1)
@@ -117,8 +115,16 @@ def _encode(data, sound, wav_path, build_db, extra_db, how):
     rep = _wav._match_level(rep, original,
                             max(min(build_db + extra_db, top), -top),
                             how=how, rate=dcs95.RATE)
+    return rep[:, 0], seconds
+
+
+def _encode(data, sound, wav_path, build_db, extra_db, how):
+    """The bytes *sound* becomes with the WAV in it.  *data*: its chip from
+    the sound's start on."""
+    pcm, seconds = fitted(data, sound.frames * dcs95.FRAME, wav_path, build_db,
+                          extra_db, how)
     chip = bytearray(data)
-    chips.replace(chip, chips.Sound(sound.kind, 0, sound.frames), rep[:, 0])
+    chips.replace(chip, chips.Sound(sound.kind, 0, sound.frames), pcm)
     return bytes(chip[:dcs95.size_of(data)]), seconds
 
 
@@ -240,10 +246,11 @@ class ExtractPipeline(_Pipeline):
         self._done(True, text)
 
 
-def changed_wavs(assets_dir, log):
-    """``{(chip, offset): path}`` of the WAVs that differ from the extract."""
+def changed_wavs(assets_dir, log, audio=AUDIO_DIR, key_of=key_of):
+    """``{(chip, offset): path}`` of the WAVs in the folder *audio* that differ
+    from the extract."""
     baseline, out = checksums.read_checksums(assets_dir), {}
-    folder = os.path.join(assets_dir, AUDIO_DIR)
+    folder = os.path.join(assets_dir, *audio.split("/"))
     if not os.path.isdir(_lp(folder)):
         return out
     for name in sorted(os.listdir(_lp(folder))):
@@ -252,7 +259,7 @@ def changed_wavs(assets_dir, log):
                 or ".stage." in name:
             continue
         path = os.path.join(folder, name)
-        if baseline.get(AUDIO_DIR + "/" + name) == checksums.md5_file(path):
+        if baseline.get(audio + "/" + name) == checksums.md5_file(path):
             continue
         if key in out:
             log("%s and %s are the same sound. Using %s."
@@ -263,7 +270,7 @@ def changed_wavs(assets_dir, log):
     return out
 
 
-def _levels(assets_dir):
+def _levels(assets_dir, key_of=key_of):
     """``{(chip, offset): dB}`` picked per sound on the Audio tab."""
     out = {}
     for rel, db in (staged_changes.load(assets_dir).get("audio_levels")

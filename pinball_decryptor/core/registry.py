@@ -1263,6 +1263,20 @@ class Manufacturer(ABC):
         plays at any length (a free choice).  Default False."""
         return False
 
+    def audio_room(self, assets_dir, assigned, levels, stop):
+        """The room the changed sounds leave in the game's sound memory, for
+        the note beside the Replace-Audio tab's status, or ``None`` when the
+        maker has no such limit (the default).
+
+        *assigned* (``{rel path: replacement file}``) are the picks not yet
+        written into the project, *levels* the per-sound loudness offsets in
+        dB.  Runs off the UI thread; ``stop()`` turns true when the answer is
+        no longer wanted.  Returns ``{"text", "kind", "head", "lines"}``:
+        the note, its colour (``""``, ``"warn"`` or ``"err"``) and what its
+        tooltip says.
+        """
+        return None
+
     def audio_grows(self, assets_dir=None) -> bool:
         """PAD-2161: whether this plugin's Write plays a longer replacement at
         its own length by default, even though the slot's length is forced

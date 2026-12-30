@@ -18,17 +18,17 @@ The last row is how much of what could apply each platform has.
 | Feature | AP | BoF | Capcom | CGC | DE | DP | JJP | Pedretti | PB | Sega | Spooky | Spike 3 | Spike 2 | Spike 1 | SAM | Whitestar | P2K | WPC |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Extract | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | Replace Video | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | · | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Scenes | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Themes | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Play Statistics | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
-| Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
+| Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | Partition Explorer | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Default Settings | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · |  | · |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
@@ -57,7 +57,7 @@ The last row is how much of what could apply each platform has.
 | Test a card before flashing it | · | · | · | ✓ | · | · | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Build for a bigger SD card | · | · | · |  | · | · | · | · | · | · |  | ✓ | ✓ |  | · | · | · | · |
 | Overnight updates | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Plays and coins report | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
@@ -94,13 +94,15 @@ The last row is how much of what could apply each platform has.
 | Accessibility | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Lamp colors | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Repaint a picture | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Use part of a clip | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
+| Cutting room | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Record a clip | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Bring a picture to life | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Draft from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Callouts from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Cut out a subject | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Emulator starts without a boot after an edit | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharper picture in the emulator |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
@@ -108,8 +110,8 @@ The last row is how much of what could apply each platform has.
 | Emulate a Showcase game | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
 | Make a picture | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Search sounds by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Search sounds by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -125,12 +127,12 @@ The last row is how much of what could apply each platform has.
 | Apron cards | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Duel |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
 | Share reel | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Voice studio | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Split a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Use part of a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Voice studio | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Split a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Use part of a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Longer replacement sounds | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Normalize to full scale | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Profile vs stock | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Normalize to full scale | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Profile vs stock | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Before and after wipe | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Animated pictures | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -142,7 +144,7 @@ The last row is how much of what could apply each platform has.
 | Theme video look and music | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Fan out | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · | · |
-| Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Write list shows settings, clips and modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Copy an update to a USB stick | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | · | · | ✓ | · |  | · |
 | Editions | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
@@ -152,6 +154,7 @@ The last row is how much of what could apply each platform has.
 | Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Transfer to a new version | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Fast multi-boot build and update | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
+| Recover the games off a multi-boot |  |  | · |  | · |  | ✓ | · |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Own scores for a multi-boot game with custom modes | · |  | · | · | · | · |  | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Power on and off (smart plug) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -204,11 +207,11 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 90% | 89% | 38% | 71% | 27% | 90% | 90% | 61% | 90% | 27% | 90% | 98% | 100% | 66% | 97% | 27% | 78% | 44% |
+| **Share of what applies** | 89% | 88% | 38% | 71% | 27% | 90% | 90% | 62% | 90% | 27% | 89% | 98% | 100% | 66% | 98% | 27% | 78% | 78% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, P2K, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: A light show for each song you added, A mode's lights, A mode's own sounds, A multi-boot picked on Extract opens in Multi-boot, Accessibility, Animated pictures, Attract, Before and after wipe, Boot menu on the network, Boot menu shown on Select card, Bring a picture to life, Build for a bigger SD card, Build queue, Callouts by voice, Callouts from a movie, Captions, Captions word by word, Challenge of the week, Champion photos, Change the game's own modes, Clip at the end of a mode, Clips sized as the game shows them, Co-op awards, Co-op characters, Co-op play, Color Profile, Compare projects, Competition, Copy a mode to another game, Cut a mode's video and sounds from a film, Cut out a subject, Direct card access, Draft from a movie, Duel, Editable handicap levels, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fan out, Fast multi-boot build and update, Flash, Get the maker's newer code, Go back to an earlier state, Hand over the game's own mini-wizard, Handicap, Handicap on the game's own ball save, Held coils in a mode, High score table for your own modes, Hold off the game's own modes, Inactivity pauses timers, Keep a mode and the game's multiball apart, Keep decoded sounds for the next extract, Keep the unpacked game between builds, Lamp colors, League night, Leave a sound out of the game, Let a bot play a mode, Light by light patterns in a light show, Light the shots that score, Longer replacement sounds, Machine check, Machine health, Machine screen, Make a picture, Mode boards, Mode sounds by music mode, Mode that runs on after the ball, or ends on an event, Modes, Modes in a mod pack, Multi-boot, Multi-boot games named on My machines, Multi-boot updated from My machines, Music modes, My machines, Network, Normalize to full scale, Overnight updates, Own high scores for a game on a multi-boot, Own scores for a multi-boot game with custom modes, Own settings for a game on a multi-boot, Partition Explorer, Phone alerts, Phone page, Pick a mode from a list in the game, Picture or clip in a mode, Place a mode's screen where you want it, Play Options, Play Statistics, Play times and a PIN, Player names, Players list with handicaps, Plays and coins report, Practice mode, Profile vs stock, Project on the card, Quiet hours, Quiet the game's music or sounds in a mode, Race your best, Random clips, Record a clip, Remote access, Remote buttons, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Rewind in the emulator, Room lights, Room on the card checked before a build starts, Run alongside a game mode, Save and load modes as a file, Save card as image, Save machine logs, Saved progress, Scenes, Score feed, Search by content, Search sounds by content, See it in the game, Service Menu, Shaker in a mode, Share reel, Sharpen with AI, Sharper picture in the emulator, Shots light up on the playfield, Split a song, Spoken countdown in a mode, Start Menu, Start after a number of the game's modes, Start after the game's modes, Start in place of a game mode, TV and stream pages, Test a card before flashing it, The bot plays several games at once, The bot's games on the playfield, The game's light shows in a mode, Theme video look and music, Themes, Themes by date, Transfer to a new version, Translate, Twitch chat votes, Use part of a clip, Use part of a song, Video Modes, Video mode from a custom mode, Video of a recorded game, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write a mode from a sentence, Write a mode in code, Write list shows settings, clips and modes.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, P2K, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: A light show for each song you added, A mode's lights, A mode's own sounds, A multi-boot picked on Extract opens in Multi-boot, Accessibility, Animated pictures, Attract, Before and after wipe, Boot menu on the network, Boot menu shown on Select card, Bring a picture to life, Build for a bigger SD card, Build queue, Callouts by voice, Callouts from a movie, Captions, Captions word by word, Challenge of the week, Champion photos, Change the game's own modes, Clip at the end of a mode, Clips sized as the game shows them, Co-op awards, Co-op characters, Co-op play, Color Profile, Compare projects, Competition, Copy a mode to another game, Cut a mode's video and sounds from a film, Cut out a subject, Cutting room, Direct card access, Draft from a movie, Duel, Editable handicap levels, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fan out, Fast multi-boot build and update, Flash, Get the maker's newer code, Go back to an earlier state, Hand over the game's own mini-wizard, Handicap, Handicap on the game's own ball save, Held coils in a mode, High score table for your own modes, Hold off the game's own modes, Inactivity pauses timers, Keep a mode and the game's multiball apart, Keep decoded sounds for the next extract, Keep the unpacked game between builds, Lamp colors, League night, Leave a sound out of the game, Let a bot play a mode, Light by light patterns in a light show, Light the shots that score, Longer replacement sounds, Machine check, Machine health, Machine screen, Make a picture, Mode boards, Mode sounds by music mode, Mode that runs on after the ball, or ends on an event, Modes, Modes in a mod pack, Multi-boot, Multi-boot games named on My machines, Multi-boot updated from My machines, Music modes, My machines, Network, Normalize to full scale, Overnight updates, Own high scores for a game on a multi-boot, Own scores for a multi-boot game with custom modes, Own settings for a game on a multi-boot, Partition Explorer, Phone alerts, Phone page, Pick a mode from a list in the game, Picture or clip in a mode, Place a mode's screen where you want it, Play Options, Play Statistics, Play times and a PIN, Player names, Players list with handicaps, Plays and coins report, Practice mode, Profile vs stock, Project on the card, Quiet hours, Quiet the game's music or sounds in a mode, Race your best, Random clips, Record a clip, Recover the games off a multi-boot, Remote access, Remote buttons, Repaint a picture, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Rewind in the emulator, Room lights, Room on the card checked before a build starts, Run alongside a game mode, Save and load modes as a file, Save card as image, Save machine logs, Saved progress, Scenes, Score feed, Search by content, Search sounds by content, See it in the game, Service Menu, Shaker in a mode, Share reel, Sharpen with AI, Sharper picture in the emulator, Shots light up on the playfield, Split a song, Spoken countdown in a mode, Start Menu, Start after a number of the game's modes, Start after the game's modes, Start in place of a game mode, TV and stream pages, Test a card before flashing it, The bot plays several games at once, The bot's games on the playfield, The game's light shows in a mode, Theme video look and music, Themes, Themes by date, Transfer to a new version, Translate, Twitch chat votes, Use part of a clip, Use part of a song, Video Modes, Video mode from a custom mode, Video of a recorded game, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write a mode from a sentence, Write a mode in code, Write list shows settings, clips and modes.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
@@ -250,7 +253,7 @@ Why a cell is · (can't apply there):
 - **Machine check** (Spike 1): the machine has no network, so the app can't read its recorded games.
 - **Machine screen** (CGC): the machine's Linux tells only the game itself which picture is on show, so nothing else can read it (PAD-2503).
 - **Multi-boot** (Pedretti): the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514).
-- **Multi-boot games named on My machines, Multi-boot updated from My machines, Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot, Boot menu on the network, Boot menu shown on Select card, A multi-boot picked on Extract opens in Multi-boot, Own scores for a multi-boot game with custom modes, Fast multi-boot build and update** (Pedretti): there is no multi-boot for these games to read (PAD-2514).
+- **Recover the games off a multi-boot, Multi-boot games named on My machines, Multi-boot updated from My machines, Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot, Boot menu on the network, Boot menu shown on Select card, A multi-boot picked on Extract opens in Multi-boot, Own scores for a multi-boot game with custom modes, Fast multi-boot build and update** (Pedretti): there is no multi-boot for these games to read (PAD-2514).
 - **Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot** (DP): The Big Lebowski hands its one database from version to version, so settings and scores follow the player to every build (PAD-2500).
 - **Own settings for a game on a multi-boot, Own high scores for a game on a multi-boot** (Spooky): builds of one game share its settings and scores, so they follow the player from build to build; Halloween and Ultraman on one machine are kept apart (PAD-2500).
 - **Boot menu on the network** (BoF): the machine's Wi-Fi is turned on by the game itself, so it is off until a game has started (PAD-2500).
@@ -280,13 +283,13 @@ Why a cell is · (can't apply there):
 - **Expression Lights, A light show for each song you added** (AP, DP): American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
 - **Random clips** (AP): Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a separate video player that opens each file by itself (PAD-2375).
 - **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.
-- **Pick while extracting** (Capcom, DE, Sega, Whitestar, WPC): these have no Replace tabs to open while an Extract runs.
+- **Pick while extracting** (Capcom, DE, Sega, Whitestar): these have no Replace tabs to open while an Extract runs.
 - **Scenes** (DP, JJP, Pedretti, PB): Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 - **Copy an update to a USB stick** (Capcom, DE, Sega, Whitestar, WPC): these take new code as ROM chips, not from a USB stick.
 - **Copy an update to a USB stick** (CGC, Spike 3, Spike 2, Spike 1): Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file.
 - **Default Settings** (Capcom, DE, Sega, Whitestar, WPC): the app only reads these ROMs and can't build a changed one.
-- **Scenes, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Bring a picture to life, Draft from a movie, Callouts from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
-- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Bring a picture to life, Draft from a movie, Callouts from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
+- **Scenes, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Cutting room, Bring a picture to life, Draft from a movie, Callouts from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
+- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Cutting room, Bring a picture to life, Draft from a movie, Callouts from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
 - **Replace Text** (JJP): a Jersey Jack game's words are inside its sealed program, which can't be read or changed.
 - **Inactivity pauses timers** (Spike 3): Spike 3 games have a setting of their own for this.
 - **Music ID** (BoF, JJP, PB): these games already name each song in its file name.

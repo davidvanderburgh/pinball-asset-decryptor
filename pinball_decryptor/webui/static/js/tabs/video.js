@@ -29,6 +29,7 @@ import { goTo } from "../core/goto.js";
 import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { ClipCutModal } from "./clip_cut.js";
+import { CuttingRoomModal, ROOM_TIP } from "./cutting_room.js";
 import { RECORD_TIP, VideoRecordModal } from "./video_record.js";
 import { CutoutModal, CUTOUT_CLIP_TIP } from "./cutout.js";
 import { STILL_AGAIN_TIP, STILL_TIP, StillClipModal } from "./still_clip.js";
@@ -1235,6 +1236,8 @@ export default function VideoTab() {
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-2344: a stretch of a clip, and a piece of its picture
   const cutClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.clipcut_open", rel)); };
+  // PAD-2667: parts of films, clips and pictures joined into one
+  const cuttingRoom = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.room_open", rel, proxyFormat())); };
   // PAD-2602: a clip filmed with a webcam, or recorded from the screen
   const record = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.record_open", rel); };
   // PAD-2551: a moving clip from one picture
@@ -1303,6 +1306,7 @@ export default function VideoTab() {
       { label: "▶  Play original", onClick: () => playRow(rel, "orig") },
       { label: "Choose replacement…", guide: "menu-choose", onClick: () => choose(rel) },
       info.cut && { label: "Use part of a clip…", onClick: () => cutClip(rel) },
+      info.cut && { label: "Cutting room…", title: ROOM_TIP, onClick: () => cuttingRoom(rel) },
       info.cut && { label: "Record a clip…", title: RECORD_TIP, onClick: () => record(rel) },
       info.still && { label: "Bring a picture to life…", title: STILL_TIP, onClick: () => bringToLife(rel) },
       info.cutout && { label: "Cut out the subject…", title: CUTOUT_CLIP_TIP, onClick: () => cutOut(rel) },
@@ -1544,10 +1548,11 @@ export default function VideoTab() {
     <span class="grow"></span>
     <${Button} drop size="sm" guide="video-choose" onClick=${() => currentRel && choose(currentRel)} disabled=${!currentRel}>Choose…<//>
     ${pv.cut !== false ? html`<${Button} size="sm" title=${T.part} onClick=${() => currentRel && cutClip(currentRel)} disabled=${!currentRel}>Use part…<//>` : null}
+    ${pv.cut !== false ? html`<${Button} size="sm" title=${ROOM_TIP} onClick=${() => currentRel && cuttingRoom(currentRel)} disabled=${!currentRel}>Cutting room…<//>` : null}
     ${pv.cut !== false ? html`<${Button} size="sm" title=${RECORD_TIP} onClick=${() => currentRel && record(currentRel)} disabled=${!currentRel}>Record…<//>` : null}
     ${pv.still && pv.still_made ? html`<${Button} size="sm" title=${STILL_AGAIN_TIP} onClick=${() => currentRel && bringToLife(currentRel)} disabled=${!currentRel}>Change the move…<//>` : null}
     ${pv.cutout ? html`<${Button} size="sm" icon="scissors" title=${CUTOUT_CLIP_TIP} onClick=${() => currentRel && cutOut(currentRel)} disabled=${!currentRel}>Cut out…<//>` : null}
-    ${pv.can_clear ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("video.clear", [pv.rel])}>Clear replacement<//>` : null}
+    ${pv.can_clear ? html`<${Button} size="sm" kind="ghost" title="Takes the replacement out of this slot." onClick=${() => call("video.clear", [pv.rel])}>Clear<//>` : null}
   </div>`;
   const origHead = html`<div class="row vid-panehead">
     <span class="eyebrow">${orig.title || "Original"}</span>
@@ -1720,6 +1725,7 @@ export default function VideoTab() {
       files=${s.fd_files} strip=${s.fd_strip} proxyFormat=${proxyFormat} />` : null}
     ${s.still_clip ? html`<${StillClipModal} key=${`still ${s.still_clip.rel}`} v=${s.still_clip} />` : null}
     ${s.record ? html`<${VideoRecordModal} key=${`record ${s.record.id}`} v=${s.record} />` : null}
+    ${s.cut_room ? html`<${CuttingRoomModal} key=${`room ${s.cut_room.rel}`} v=${s.cut_room} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
     ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
   </div>`);
 }

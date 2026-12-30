@@ -64,7 +64,9 @@ PLATFORMS = [
      "Sounds only: reads the sound board's chip dumps and writes new ones to burn. "
      "Emulate plays the game from all the machine's chips."),
     ("williams", "", "Williams (WPC)", "Williams (WPC-era)",
-     "Extract decodes DMD scenes, animations, fonts and sound from the ROM."),
+     "Extract decodes DMD scenes, animations, fonts and sound from the ROM. "
+     "Games with the DCS sound board (1993 to 1998) can have their sounds "
+     "replaced: Write makes new sound chips to burn."),
 ]
 
 #: every tab the app's rail can show -> (name in the guide's Tabs line, group

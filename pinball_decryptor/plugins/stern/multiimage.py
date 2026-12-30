@@ -217,7 +217,9 @@ def pretty(image):
 HOW_TO_EDIT_ANOTHER = (
     "To change one of the others: extract THAT image on its own, replace what "
     "you want and build it, then load this card on the Multi-boot tab, point "
-    "that image's row at your new build and update the card in place.")
+    "that image's row at your new build and update the card in place. If you "
+    "don't have that image as a file of its own, Recover images on the "
+    "Multi-boot tab writes it out of this card.")
 
 TITLE = "Multi-boot card"
 

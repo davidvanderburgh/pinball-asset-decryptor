@@ -29,7 +29,8 @@ def save_initials(project, on):
 
 INITIALS_LABEL = "Ask players for their initials"
 INITIALS_TIP = ("After each game the display asks \"Send scores?\". On Yes, each player types three initials with the "
-                "flipper buttons and Start, and they are sent with their score. On No, nothing is sent. The operator "
+                "flipper buttons and Start, and they are sent with their score. On No, nothing is sent. The "
+                "game's own high score music plays meanwhile, and a voice says \"Enter your initials\". The operator "
                 "menu's feature adjustments get a Yes / No row for it, SCORE FEED INITIALS (Yes by default). No: every "
                 "game's scores are sent without asking.")
 

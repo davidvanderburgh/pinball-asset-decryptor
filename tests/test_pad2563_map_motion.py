@@ -85,7 +85,7 @@ def test_a_first_count_shows_the_page_itself_with_bones_only_for_what_is_counted
     for word in ("Retheme map", "Click a number to see those rows.", "Counting…", "Share reel…", "Count again", "Replaced", "Left to do",
                  "Needs work", "Checked", "All", "By kind", "Kind", "Music", "Clips", "By mode", "Mode"):
         assert word in was["words"], word
-    assert was["off"] == [True, True] and was["bones"] and not was["bars"]
+    assert was["off"] == [True, True, True] and was["bones"] and not was["bars"]
     assert "0" not in was["words"]                      # a number not known yet is never a nought
     frames = tab.evaluate("async () => { put(4); return film(1500); }")
     now = tab.evaluate(look)

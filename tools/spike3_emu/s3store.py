@@ -17,10 +17,10 @@ Spike 2 rig copies the whole card into the card cache (cardmount.sh) because
 reading the original over 9p is slow; for Spike 3 that would be 62 GB a card of
 mostly encrypted zeros, and the ciphertext cannot be compressed or shared.
 
-WHAT IT KEEPS INSTEAD. The kernel opens each LUKS partition READ-ONLY straight
-off the original image (losetup -r + cryptsetup open --readonly, the card's own
-OTP keyfile; dm-crypt does the AES), the plaintext ext4 is mounted ro,noload,
-and every regular file goes into a content-addressed object store:
+WHAT IT KEEPS INSTEAD. The app's own reader opens each LUKS partition on the
+original image with the card's own OTP keyfile, and every regular file goes into
+a content-addressed object store, several processor cores at it at once
+(s3read.py, PAD-2663):
 
     <store>/objects/ab/<sha256>-<mode>-<uid>-<gid>   one copy of each file
     <store>/cards/<card-id>/<role>/...               the card's tree: hardlinks
@@ -35,8 +35,7 @@ data). So:
   * a file two cards share is stored ONCE: the rootfs of two cards on the same
     OS build, the assets two versions of one title carry unchanged, the LE and
     the Pro of the same game. `status` says what that saved;
-  * the original image is never written (losetup -r, --readonly, ro,noload),
-    and the store holds plaintext, so it is as private as the keyfile: it sits
+  * the original image is only ever read, and the store holds plaintext, so it is as private as the keyfile: it sits
     on David's own Linux disk, never in the repo and never on the card.
 
 A run never writes the store either: s3run.sh lays a per-slot overlay over the
@@ -52,6 +51,10 @@ cryptsetup on stdin and is never written anywhere. A Windows path in a keyfile
 
 Builds take a lock on the store, so two at once queue rather than race (the
 same one-card-at-a-time rule the Spike 2 cache copies follow).
+
+PAD_S3_STORE_MODE=kernel has the kernel do the decrypting instead (losetup -r,
+cryptsetup open --readonly, mount -o ro,noload), where it has dm-crypt. It is
+slower, and is here to check the app's own reader against.
 """
 import argparse
 import contextlib
@@ -61,6 +64,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -69,8 +73,11 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:                  # run as python3 -I, it is not
+    sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "spike2_emu"))
 import parts as _parts  # noqa: E402  (the one MBR/EBR prober)
+import s3read  # noqa: E402
 
 SECTOR = 512
 LUKS_MAGIC = b"LUKS\xba\xbe"
@@ -81,6 +88,8 @@ CHUNK = 4 << 20
 ZERO = bytes(CHUNK)
 #: bump when the way a tree is laid out changes, so an old tree is rebuilt
 TREE_REV = 1
+#: `build`'s exit code when a worker was killed (s3launch.sh says why in plain words)
+EXIT_NO_MEMORY = 5
 
 
 # --------------------------------------------------------------------------
@@ -250,7 +259,7 @@ def resolve_key(img, given=None):
 
 
 # --------------------------------------------------------------------------
-# opening one partition read-only (root)
+# opening one partition with the kernel (PAD_S3_STORE_MODE=kernel; root)
 # --------------------------------------------------------------------------
 def _run(cmd, **kw):
     return subprocess.run(cmd, check=True, stdout=subprocess.PIPE,
@@ -312,10 +321,10 @@ class OpenPartition:
 # --------------------------------------------------------------------------
 # opening one partition WITHOUT the kernel (no dm-crypt, no loop, no mount)
 # --------------------------------------------------------------------------
-# A stock WSL kernel has dm-crypt only as a module, which a PC may not be able
-# to load; the app already reads a Spike 3 card in user space for the Extract
-# tab - the LUKS2 keyslot, AES-XTS and ext4, from the user's own OTP key - so
-# the store can use exactly that code. PAD_S3_STORE_MODE=kernel|user forces one.
+# The app already reads a Spike 3 card in user space for the Extract tab - the
+# LUKS2 keyslot, AES-XTS and ext4, from the user's own OTP key - so the store
+# uses exactly that code, on every PC: a stock WSL kernel has dm-crypt only as a
+# module it may not be able to load, and a Mac's container has none.
 def _app_stern():
     """The app's own spike3.py (pinball_decryptor/plugins/stern) + ext4 reader,
     loaded as a bare package so none of the app's other imports come along;
@@ -338,51 +347,16 @@ def _app_stern():
     return importlib.import_module("pad_s3_stern.spike3")
 
 
-def kernel_crypt_ok():
-    """Whether this kernel can open LUKS (dm-crypt) for the faster path."""
-    mode = os.environ.get("PAD_S3_STORE_MODE", "")
-    if mode in ("kernel", "user"):
-        return mode == "kernel"
+def open_partition(f, start, count, key, luks=True):
+    """A partition's ext4 through the app's reader, *f* the image: the user's
+    OTP key unlocks the LUKS keyslot, nothing touches the kernel."""
+    sp = _app_stern()
+    if not luks:
+        return sp._ext4.Ext4Reader(f, start * SECTOR, count * SECTOR)
     try:
-        out = subprocess.run(["dmsetup", "targets"], stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL).stdout.decode()
-        if "crypt" in out.split():
-            return True
-        subprocess.run(["modprobe", "dm_crypt"], stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL)
-        out = subprocess.run(["dmsetup", "targets"], stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL).stdout.decode()
-        return "crypt" in out.split()
-    except OSError:
-        return False
-
-
-class UserPartition:
-    """A partition's ext4, read through the app's decrypting reader: the
-    user's OTP key unlocks the LUKS keyslot, AES-XTS is done in Python
-    (the cryptography package), nothing touches the kernel."""
-
-    def __init__(self, img, start, count, key, luks=True):
-        self.img, self.start, self.count, self.key, self.luks = img, start, count, key, luks
-        self.f = None
-
-    def __enter__(self):
-        sp = _app_stern()
-        self.f = open(self.img, "rb")
-        part = {"start_lba": self.start, "sectors": self.count}
-        if self.luks:
-            src = sp_keys_source(self.key)
-            try:
-                self.fs = sp.open_partition_ext4(self.f, part, src)
-            except sp.Spike3KeyError as e:
-                raise SystemExit("s3store: the key did not open p@%d (%s)" % (self.start, e))
-        else:
-            self.fs = sp._ext4.Ext4Reader(self.f, self.start * SECTOR, self.count * SECTOR)
-        return self
-
-    def __exit__(self, *exc):
-        if self.f:
-            self.f.close()
+        return sp.open_partition_ext4(f, {"start_lba": start, "sectors": count}, sp_keys_source(key))
+    except sp.Spike3KeyError as e:
+        raise SystemExit("s3store: the key did not open p@%d (%s)" % (start, e))
 
 
 def sp_keys_source(key):
@@ -400,9 +374,9 @@ def _rdev(inode):
     return os.makedev((new & 0xFFF00) >> 8, (new & 0xFF) | ((new >> 12) & 0xFFF00))
 
 
-# The meter's total is the bytes of the files the copy reads - a hardlinked
-# or sparse file is read once per name and whole - NOT the blocks in use:
-# Fallout's rootfs has 240 MB of blocks and 636 MB of files (PAD-1238).
+# The meter's total is the bytes of the files the copy reads, holes included,
+# NOT the blocks in use: Fallout's rootfs has 240 MB of blocks and 636 MB of
+# files (PAD-1238).
 def file_bytes(src):
     """The bytes copy_tree() will read out of *src* (a mounted tree)."""
     total = 0
@@ -419,51 +393,31 @@ def file_bytes(src):
     return total
 
 
-def reader_walk(fs):
-    """``(entries, bytes)``: one walk of a user-space reader's tree, for
-    copy_tree_reader(entries=...), and the bytes of its regular files."""
-    entries = list(fs.iter_tree())
-    return entries, sum(e[3]["size"] for e in entries if e[1] == "file")
-
-
-def copy_tree_reader(fs, dst, objs, progress=None, entries=None):
-    """copy_tree() for a partition read in user space: the same tree, the
-    same objects, the same owners, modes and times. *entries* is a walk
-    reader_walk() already made, so the tree is not read twice."""
+def link_tree(fs, entries, dst, objs, key_of):
+    """copy_tree() for a partition read in user space, once its files are in
+    the store: the same tree, with the same owners, modes and times. *entries*
+    is its ``iter_tree()``; ``key_of(ino)`` names a file's object."""
     files = nbytes = 0
-    dirs = []
     os.makedirs(dst, exist_ok=True)
-    root = fs.read_inode(2)
-    dirs.append((dst, root))
-    for rel, kind, ino, inode in (fs.iter_tree() if entries is None else entries):
+    dirs = [(dst, fs.read_inode(2))]
+    for rel, kind, ino, inode in entries:
         d = os.path.join(dst, rel)
-        m = inode["mode"]
+        uid, gid, times = inode["uid"], inode["gid"], (inode["atime"], inode["mtime"])
         if kind == "dir":
             os.mkdir(d)
             dirs.append((d, inode))
         elif kind == "file":
-            chunks = (b for _off, b in fs.read_file_chunks(inode, CHUNK))
-            obj, size = objs.put_chunks(chunks, m, inode["uid"], inode["gid"],
-                                        inode["atime"], inode["mtime"])
-            try:
-                os.link(obj, d)
-            except OSError as e:
-                if e.errno != errno.EMLINK:
-                    raise
-                shutil.copy2(obj, d)
-                os.chown(d, inode["uid"], inode["gid"])
+            _link(objs.take(key_of(ino), inode["size"], times), d)
             files += 1
-            nbytes += size
-            if progress and files % 500 == 0:
-                progress(files, nbytes)
+            nbytes += inode["size"]
         elif kind == "symlink":
             os.symlink(fs.read_symlink(inode), d)
-            os.lchown(d, inode["uid"], inode["gid"])
-            os.utime(d, (inode["atime"], inode["mtime"]), follow_symlinks=False)
+            os.lchown(d, uid, gid)
+            os.utime(d, times, follow_symlinks=False)
         else:                                       # char/block device, fifo, socket
             try:
-                os.mknod(d, m, _rdev(inode))
-                os.chown(d, inode["uid"], inode["gid"])
+                os.mknod(d, inode["mode"], _rdev(inode))
+                os.chown(d, uid, gid)
             except OSError:
                 pass
     for d, inode in reversed(dirs):
@@ -519,7 +473,27 @@ class Objects:
         self.tmp = os.path.join(store, "objects", "tmp")
         os.makedirs(self.tmp, exist_ok=True)
         self.new_files = self.new_bytes = self.shared_files = self.shared_bytes = 0
+        self.fresh = set()              # the objects s3read.py made for this card, not linked yet
         self.meter = meter
+
+    def clear_tmp(self):
+        """Half-written files, of this build or of one that was killed (the caller holds the store's lock)."""
+        for n in os.listdir(self.tmp):
+            os.unlink(os.path.join(self.tmp, n))
+
+    def take(self, key, size, times):
+        """The path of an object that is in, counted for the name about to be linked to it. A new one has the
+        dates of the first name it gets, whichever worker made it."""
+        p = os.path.join(self.dir, key[:2], key)
+        if key in self.fresh:
+            self.fresh.discard(key)
+            os.utime(p, times)
+            self.new_files += 1
+            self.new_bytes += size
+        else:
+            self.shared_files += 1
+            self.shared_bytes += size
+        return p
 
     def _tick(self, n):
         if self.meter is not None:
@@ -568,55 +542,18 @@ class Objects:
                 os.unlink(tmp)
 
 
-    def put_chunks(self, chunks, mode, uid, gid, atime, mtime):
-        """put() for a file read through the user-space reader: *chunks* its
-        bytes, the rest its inode's fields. Same key, same holes."""
-        h = hashlib.sha256()
-        fd, tmp = tempfile.mkstemp(dir=self.tmp)
-        size = 0
-        try:
-            with os.fdopen(fd, "wb") as fo:
-                fd = None
-                for b in chunks:
-                    self._tick(len(b))
-                    h.update(b)
-                    size += len(b)
-                    if b == ZERO[:len(b)]:
-                        fo.seek(len(b), os.SEEK_CUR)
-                    else:
-                        fo.write(b)
-                fo.truncate()
-            key = "%s-%o-%d-%d" % (h.hexdigest(), stat.S_IMODE(mode), uid, gid)
-            dst = os.path.join(self.dir, key[:2], key)
-            if os.path.exists(dst):
-                self.shared_files += 1
-                self.shared_bytes += size
-                os.unlink(tmp)
-            else:
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                os.chown(tmp, uid, gid)
-                os.chmod(tmp, stat.S_IMODE(mode))
-                os.utime(tmp, (atime, mtime))
-                os.rename(tmp, dst)
-                self.new_files += 1
-                self.new_bytes += size
-            tmp = None
-            return dst, size
-        finally:
-            if fd is not None:
-                os.close(fd)
-            if tmp and os.path.exists(tmp):
-                os.unlink(tmp)
 
-
-def _link(obj, dst, st):
+def _link(obj, dst):
     try:
         os.link(obj, dst)
     except OSError as e:
         if e.errno != errno.EMLINK:        # 65000 links: give this one its own copy
             raise
-        shutil.copy2(obj, dst)
+        st = os.stat(obj)
+        shutil.copyfile(obj, dst)
         os.chown(dst, st.st_uid, st.st_gid)
+        os.chmod(dst, stat.S_IMODE(st.st_mode))
+        os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
 def copy_tree(src, dst, objs, progress=None):
@@ -646,7 +583,7 @@ def copy_tree(src, dst, objs, progress=None):
             if stat.S_ISDIR(m):
                 stack.append((r, est))
             elif stat.S_ISREG(m):
-                _link(objs.put(e.path, est), dp, est)
+                _link(objs.put(e.path, est), dp)
                 files += 1
                 nbytes += est.st_size
                 if progress and files % 500 == 0:
@@ -844,9 +781,83 @@ def _report(pct, text, step=None, count=None):
         pass
 
 
+@contextlib.contextmanager
+def _end_on_signal():
+    """A build told to stop (the Emulate tab's Stop, a closed terminal) ends as one that failed does: workers gone,
+    locks let go, no half file left."""
+    def end(sig, _frame):
+        raise SystemExit(128 + sig)
+    try:
+        old = {s: signal.signal(s, end) for s in {signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)}
+               if signal.getsignal(s) != signal.SIG_IGN}        # nohup stays nohup
+    except ValueError:                              # not the main thread
+        old = {}
+    try:
+        yield
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
+
+def _read_with_app(img, parts, key, dst, start):
+    """The partitions *parts* (card_partitions rows) into the store and as trees under *dst*:
+    ``{role: (files, bytes, new files, new bytes, bytes in use on the card)}``. ``start(total bytes)`` gives the
+    :class:`Objects` to fill, once every partition is open and the whole job's size known (PAD-1238)."""
+    source = s3read.Source(img)
+    try:
+        windows, plan, opened = source.win is not None, s3read.Plan(), []
+        f = s3read.Blocks(source)
+        for idx, role, lba, count, luks in parts:
+            fs = open_partition(f, lba, count, key, luks)
+            entries = list(fs.iter_tree())
+            opened.append((role, fs, entries, plan.add(fs, entries)))
+        objs = start(plan.total)
+        print("[s3store] reading the card %s" % ("with Windows" if windows else "through Linux"), flush=True)
+        # the workers open the card themselves, and must not inherit this one
+        source.close()
+        source.win = None
+        try:
+            keys, objs.fresh = plan.run(img, objs.dir, objs.meter.add, windows)
+        except s3read.WorkerDied as e:
+            print("s3store: %s: this PC may be out of memory" % e, file=sys.stderr, flush=True)
+            raise SystemExit(EXIT_NO_MEMORY)
+        out = {}
+        for role, fs, entries, part in opened:
+            nf, nb = objs.new_files, objs.new_bytes
+            files, nbytes = link_tree(fs, entries, os.path.join(dst, role), objs, lambda ino: keys[part, ino])
+            out[role] = (files, nbytes, objs.new_files - nf, objs.new_bytes - nb, None)
+        return out
+    finally:
+        source.close()
+
+
+def _read_with_kernel(img, parts, key, dst, start):
+    """_read_with_app(), the kernel decrypting (PAD_S3_STORE_MODE=kernel)."""
+    out = {}
+    with contextlib.ExitStack() as stack:
+        opened = []
+        for idx, role, lba, count, luks in parts:
+            name = "pad_s3_%d_%d" % (os.getpid(), idx)
+            opened.append((role, stack.enter_context(
+                OpenPartition(img, lba, count, key, name, "/run/pad-s3store/%s" % name, luks=luks))))
+        objs = start(sum(file_bytes(op.mnt) for _r, op in opened))
+        for role, op in opened:
+            nf, nb = objs.new_files, objs.new_bytes
+            files, nbytes = copy_tree(op.mnt, os.path.join(dst, role), objs)
+            sv = os.statvfs(op.mnt)
+            out[role] = (files, nbytes, objs.new_files - nf, objs.new_bytes - nb,
+                         (sv.f_blocks - sv.f_bfree) * sv.f_frsize)
+    return out
+
+
 def cmd_build(a):
+    with _end_on_signal():
+        return _build(a)
+
+
+def _build(a):
     if os.geteuid() != 0:
-        raise SystemExit("s3store build needs root (losetup/cryptsetup/mount): "
+        raise SystemExit("s3store build needs root (the card's files keep their owners): "
                          "wsl -u root -e python3 s3store.py build ...")
     img = os.path.abspath(win_to_wsl(a.card))
     plist = card_partitions(img)
@@ -872,68 +883,41 @@ def cmd_build(a):
                 "$PAD_SPIKE3_OTP_KEY, or put \"otp_keyfile\" in the padkeys.json "
                 "the extractor uses." % os.path.basename(img))
         print("[s3store] %s: key from %s" % (cid, where), flush=True)
-        use_kernel = kernel_crypt_ok()
-        print("[s3store] decrypting with %s" % ("dm-crypt (the kernel)" if use_kernel else
-              "the app's own LUKS/ext4 reader (no dm-crypt on this kernel)"), flush=True)
         final = card_dir(store, cid)
         part = final + ".partial"
         if os.path.exists(part):
             shutil.rmtree(part)
         os.makedirs(part)
-        roles = {}
         t0 = time.time()
-        # every partition is opened FIRST, so the meter knows the whole job's
-        # bytes before the first one is read (PAD-1238)
-        with contextlib.ExitStack() as stack:
-            opened = []
-            for idx, role, start, count, luks in plist:
-                if a.roles and role not in a.roles:
-                    continue
-                if use_kernel:
-                    name = "pad_s3_%d_%d" % (os.getpid(), idx)
-                    mnt = "/run/pad-s3store/%s" % name
-                    op = stack.enter_context(
-                        OpenPartition(img, start, count, key, name, mnt, luks=luks))
-                    sv = os.statvfs(op.mnt)
-                    used = (sv.f_blocks - sv.f_bfree) * sv.f_frsize
-                    walk, nb = None, file_bytes(op.mnt)
-                else:
-                    op = stack.enter_context(
-                        UserPartition(img, start, count, key, luks=luks))
-                    used = None
-                    walk, nb = reader_walk(op.fs)
-                opened.append((idx, role, count, luks, op, used, walk, nb))
-            meter = Meter(sum(o[7] for o in opened))
+        objs = Objects(store)
+        objs.clear_tmp()
+
+        def start(total):
+            objs.meter = meter = Meter(total)
             # PAD-2186: in a Mac's container the store shares the engine's disk with nothing to evict for it
             box_make_room(store, cid, meter.total)
-            objs = Objects(store, meter)
             print(meter.line(), flush=True)
-            for idx, role, count, luks, op, used, walk, _nb in opened:
-                t1 = time.time()
-                nf0, nb0 = objs.new_files, objs.new_bytes
-
-                def prog(files, nbytes, role=role):
-                    print("[s3store]   %s: %d files, %.0f MB" % (role, files, nbytes / 1e6),
-                          flush=True)
-                dst = os.path.join(part, role)
-                if use_kernel:
-                    files, nbytes = copy_tree(op.mnt, dst, objs, prog)
-                else:
-                    files, nbytes = copy_tree_reader(op.fs, dst, objs, prog, entries=walk)
-                roles[role] = {
-                    "index": idx, "luks": luks, "files": files, "bytes": nbytes,
-                    "partition_bytes": count * SECTOR,
-                    "fs_used_bytes": used,
-                    "new_files": objs.new_files - nf0, "new_bytes": objs.new_bytes - nb0,
-                    "seconds": round(time.time() - t1, 1)}
-                r = roles[role]
-                print("[s3store] p%d %-12s %6d files %8.1f MB  new %8.1f MB  (%.0f s)" % (
-                    idx, role, files, nbytes / 1e6, r["new_bytes"] / 1e6, r["seconds"]),
-                    flush=True)
-                _report(None, "%s %s: %d files, %.2f GB, %.2f GB new" % (
-                    cid, role, files, nbytes / 1e9, r["new_bytes"] / 1e9))
-            meter.total = meter.done            # the last line says 100
-            print(meter.line(), flush=True)
+            return objs
+        parts = [p for p in plist if not a.roles or p[1] in a.roles]
+        read = _read_with_kernel if os.environ.get("PAD_S3_STORE_MODE") == "kernel" else _read_with_app
+        try:
+            got = read(img, parts, key, part, start)
+        except BaseException:
+            objs.clear_tmp()                    # what a killed worker was writing
+            raise
+        objs.meter.total = objs.meter.done      # the last line says 100
+        print(objs.meter.line(), flush=True)
+        roles = {}
+        for idx, role, _lba, count, luks in parts:
+            files, nbytes, new_files, new_bytes, used = got[role]
+            roles[role] = {
+                "index": idx, "luks": luks, "files": files, "bytes": nbytes,
+                "partition_bytes": count * SECTOR, "fs_used_bytes": used,
+                "new_files": new_files, "new_bytes": new_bytes}
+            print("[s3store] p%d %-12s %6d files %8.1f MB  new %8.1f MB" % (
+                idx, role, files, nbytes / 1e6, new_bytes / 1e6), flush=True)
+            _report(None, "%s %s: %d files, %.2f GB, %.2f GB new" % (
+                cid, role, files, nbytes / 1e9, new_bytes / 1e9))
         cfd = _copy_unlock(cfd)                 # every partition read and closed: the drive is free
         doc = {"format": STORE_FORMAT, "tree_rev": TREE_REV, "card_id": cid,
                "image": img, "image_bytes": os.path.getsize(img),
@@ -1271,6 +1255,7 @@ def main(argv=None):
     b.add_argument("card")
     b.add_argument("--key")
     b.add_argument("--force", action="store_true")
+    b.add_argument("--tag", help="nothing to the build: a word for s3launch.sh --stop to find it by")
     b.add_argument("--roles", nargs="*", help="only these partitions (rootfs games ...)")
     p = sub.add_parser("path")
     p.add_argument("card")

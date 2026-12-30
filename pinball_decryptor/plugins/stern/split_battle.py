@@ -949,6 +949,9 @@ def clean_fighter(f):
         "frame": clean_frame(f.get("frame")),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
                     "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt)},
+        # PAD-2738: ticked, its own number fills its power bar instead of the battle's; the number is kept while it is not
+        "power_own": bool(f.get("power_own")),
+        "power_fill": _dec(f.get("power_fill"), POWER_FILL[0], POWER_FILL[1], NUMBERS["power_fill"]),
     }
 
 
@@ -1358,6 +1361,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
                 _words(does_text(a["kind"], a["value"]))))
             if f.get("size", FIGHTER_SIZE_DEFAULT) != FIGHTER_SIZE_DEFAULT:   # round 11: its own size
                 L.append("fsize %d %d %d" % (k + 1, i + 1, f["size"]))
+            if f.get("power_own"):                       # PAD-2738: its own power bar damage to fill, in tenths
+                L.append("fpower %d %d %d" % (k + 1, i + 1, int(round(f["power_fill"] * 10))))
             sp = clean_sprite(f.get("sprite"))           # round 11: how long its special move holds, and its shake
             L.append("special %d %d %d %d" % (k + 1, i + 1, sp["hold"] * 1000, int(sp["shake"])))
             if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes

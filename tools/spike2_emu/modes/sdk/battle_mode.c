@@ -69,6 +69,7 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
                  unsigned hold_ms; int shake;     /* round 11: its special move's least time on screen, its shake */
                  unsigned own;                    /* round 20: its own colour (rgb is the player's with simple colours) */
                  char spic[12];                   /* ... and its drawn card in the player's colour ("" none) */
+                 unsigned power;                  /* PAD-2738: its own power bar damage to fill, tenths (0 the battle's) */
                  char cword[68]; };               /* PAD-2257: the word for its colour in the helper text */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
@@ -499,6 +500,12 @@ static void parse(void)
                 unsigned v = (unsigned)num(w);
                 cfg.f[k - 1][i - 1].size = v < 50 ? 50 : v > 150 ? 150 : v;
             }
+        } else if (s_eq(w, "fpower")) {    /* PAD-2738: fpower <side> <fighter> <tenths> - its own harm that fills the bar */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            word(s, w, sizeof w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) cfg.f[k - 1][i - 1].power = (unsigned)num(w);
         } else if (s_eq(w, "special")) {   /* round 11: special <side> <fighter> <ms> <shake> - its special move held
                                             * at least <ms> on screen, shaking when <shake> is 1 */
             unsigned k, i, v;
@@ -699,6 +706,8 @@ static unsigned long in_phase(void) { return now_ms() - b.t0; }
 static void phase(int p) { b.phase = p; b.t0 = now_ms(); }
 
 static struct fighter *fig(int side) { return &cfg.f[side][b.pick[side] < cfg.nf[side] ? b.pick[side] : 0]; }
+/* PAD-2738 (DoomWalrus666: "separate Power Bar Damage to Fill value per character"): the harm that fills player s's bar */
+static int power_need(int s) { return (int)(fig(s)->power ? fig(s)->power : cfg.power ? cfg.power : 1); }
 /* PAD-2257 (DoomWalrus666: "have the text name the color itself"): player *s*'s helper message, every {COLOR} in it
  * the word for the colour they play in now - the picked fighter's, or their simplified one while the operator has the
  * simple colours on. A colour with no word leaves no gap; a message too long for *out* ends at a whole character. */
@@ -1076,7 +1085,7 @@ static void apply_kind(int s, const char *kind, unsigned value)
     } else if (s_eq(kind, "double")) b.until_double[s] = until;
     else if (s_eq(kind, "drain")) { b.power[!s] = 0; b.ready[!s] = 0; }
     else if (s_eq(kind, "lightall")) b.until_all[s] = until;
-    else if (s_eq(kind, "power")) power_up(s, (int)(cfg.power * value / 100u));                     /* round 18: allies only */
+    else if (s_eq(kind, "power")) power_up(s, (int)(power_need(s) * value / 100u));                 /* round 18: allies only */
     else if (s_eq(kind, "addball")) {
         if (!pm_multiball_add(value ? value : 1, 15))
             pm_log("battle: the added ball was refused");
@@ -1148,14 +1157,14 @@ static void ally_check(int s, const struct pm_input *in)
     ally_come(s, why);
 }
 
-/* round 23 (DoomWalrus666: "Power Bar Damage to Fill"): the bar fills by the harm lit shots do (tenths); cfg.power
- * fills it. An ally's power and the combos' head start are a share of that */
+/* round 23 (DoomWalrus666: "Power Bar Damage to Fill"): the bar fills by the harm lit shots do (tenths);
+ * power_need fills it. An ally's power and the combos' head start are a share of that */
 static void power_up(int s, int amount)
 {
     if (!b.powers || b.ready[s] || amount <= 0) return;     /* PAD-2169: BATTLE ABILITIES Off - no bar, no ability */
     b.power[s] += amount;
-    if (b.power[s] >= (int)cfg.power) {
-        b.power[s] = (int)cfg.power;
+    if (b.power[s] >= power_need(s)) {
+        b.power[s] = power_need(s);
         b.ready[s] = 1;
         pm_log("battle: player %d's power is full - %s ready", s + 1, fig(s)->ability);
         fire(s);                                    /* by itself: both players may be full at once */
@@ -1400,7 +1409,7 @@ static int full_health(void)
     for (k = 0; k < b.nrounds && k < NROUND; k++) sum += cfg.healths[k];
     return (int)sum;
 }
-static int head_start(int s) { return (int)cfg.power * (b.head[s] > 99 ? 99 : b.head[s]) / 100; }
+static int head_start(int s) { return power_need(s) * (b.head[s] > 99 ? 99 : b.head[s]) / 100; }
 
 /* round 18 (DoomWalrus666: "1 character per round ... health refreshed each round"): the tournament's next round -
  * each player's next fighter in their order, full health, an empty power bar (but for the combo winner's head start) */
@@ -2510,7 +2519,7 @@ static void draw_hud(void)
         bar(s ? SW - 460 : 90, 50, 370, 24, (float)b.health[s] / (float)(b.full ? b.full : 1000),
             fl ? PM_RGB(255, 255, 255) : PM_RGB(60, 220, 90), s, 5.3f);
         if (!b.powers) continue;                   /* PAD-2169: BATTLE ABILITIES Off - no power bar */
-        bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / (float)(cfg.power ? cfg.power : 1),
+        bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / (float)power_need(s),
             b.ready[s] && blink(150) ? PM_RGB(255, 255, 255) : f->rgb, s, 5.3f);
         /* round 16 (DoomWalrus666: "special ability name ... gets covered up by the P2 power bar"): its own line
          * under the power bar, inside the panel, made smaller to fit */

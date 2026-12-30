@@ -387,7 +387,7 @@ def test_a_game_that_falls_behind_is_slowed_down(monkeypatch, n, then):
     p = MR.Player.__new__(MR.Player)
     p.h, p.tell = h, lambda *_a: None
     p._on_flipper(n)
-    assert h.ball == "rest" and h.pace == then and clock["real"] < MR.LATE_S + 10
+    assert h.ball == "rest" and h.pace == then and clock["real"] < (MR.LOAD_S if n == 1 else MR.LATE_S) + 10
 
 
 def test_a_game_that_is_over_for_a_moment_between_balls_gets_no_second_player():

@@ -19,6 +19,7 @@ from . import mode_bot as MB
 SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
 READY_S = 150.0                 # real: the game boots its first screens
 BALL_S = 150.0                  # game: a ball on a flipper, from anywhere (a game over and a new game between)
+LOAD_S = 90.0                   # real: and the first one, whose game still loads: slowed down it would only load longer
 LATE_S = 30.0                   # real: a ball that takes longer has a game that cannot keep up
 BALL_REAL_S = 150.0             # and real: a big game loads for a minute or two, which no fast clock hurries
 START_S = 3.0                   # game: the mode's start is in the log, after asking
@@ -305,7 +306,7 @@ class Player:
             if self.h.ball != "rest" and self.numbers and self.numbers.wanted_now():
                 raise Later()
             return self.h.ball == "rest"
-        if self.h.until(rest, 0.0, None, LATE_S):
+        if self.h.until(rest, 0.0, None, LOAD_S if n == self.first else LATE_S):
             return
         # a game that has too much to do at this speed falls behind and serves no ball: it gets the time it needs, and
         # goes on at half that speed (the first ball is late for the game's own loading, which says nothing)
@@ -414,10 +415,13 @@ class Player:
             h.until(lambda: h.ball != "rest", 5.0, None)
         return done
 
-    def run(self, numbers=None):
-        """Plays what ``numbers`` hands out until every play is done; alone: all of them."""
+    def run(self, numbers=None, joins=False):
+        """Plays what ``numbers`` hands out until every play is done; alone: all of them. ``joins`` =
+        others play already, and it takes a play once it has a ball."""
         numbers = self.numbers = numbers or Numbers(self.report.wanted)
         self.first = 0
+        if joins:                                           # still loading: the others play on without it
+            self.h.until(lambda: self.h.ball == "rest" or numbers.over(), BALL_S, None, LOAD_S)
         while True:
             n = numbers.take(self.h.ball == "rest")
             if n is None:

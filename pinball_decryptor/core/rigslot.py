@@ -386,6 +386,22 @@ def _beside(kind, n, end):
     return os.path.join(board_dir(), "%s-%d.%s" % (kind, n, end))
 
 
+_lent = {}      # (kind, rig) this process borrowed: who for
+
+
+def _lend(kind, n, who):
+    if not _lent:
+        atexit.register(give_back_all)
+    _lent[kind, n] = who
+    return n
+
+
+def give_back_all():
+    """The app closes: what it borrowed goes back. A game that still winds down on one keeps it by its run's line."""
+    for (kind, n), who in list(_lent.items()):
+        give_back(n, who, kind)
+
+
 def borrow(who, what, but=(), kinds=("slot",)):
     """One more rig, beside the one this app runs on: its number, or None. For the Modes tab's bot, which plays on several
     games at once (PAD-2664). Only a rig nobody has: a held one stays its holder's, also when it is idle, until its lease
@@ -401,7 +417,7 @@ def borrow(who, what, but=(), kinds=("slot",)):
         if lock == "slot":
             st = state(n, now)
             if (st == "free" or st == "lapsed" and _seize(n)) and _take(n, who, what):
-                return n
+                return _lend(lock, n, who)
             continue
         path = _beside(lock, n, "lock")
         try:
@@ -410,7 +426,7 @@ def borrow(who, what, but=(), kinds=("slot",)):
             os.makedirs(board_dir(), exist_ok=True)
             with open(path, "x", encoding="utf-8") as fh:
                 fh.write(json.dumps({"slot": n, "who": who, "what": what, "taken": int(now)}) + "\n")
-            return n
+            return _lend(lock, n, who)
         except OSError:
             continue
     return None

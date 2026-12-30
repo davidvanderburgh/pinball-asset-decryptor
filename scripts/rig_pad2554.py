@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -134,7 +135,11 @@ def main():
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             json.dump(what, f, indent=1)
 
+    at_n, _sep, at_what = arg("--at", "0:").partition(":")        # --at <plays>:stop|dead|kill
+    at_n = int(at_n)
+
     def play(key, plays, skill):
+        nonlocal at_n
         webui_shot.api(url, "modes.select", slugs[key], "code")
         time.sleep(2)
         say(key, "press:", str(webui_shot.api(url, "modes.bot_start", plays, skill))[:200])
@@ -145,6 +150,18 @@ def main():
             if now != last:
                 say("%4ds %s" % (time.time() - t0, now))
                 last = now
+            if at_n and b.get("state") == "playing" and ((b.get("report") or {}).get("plays") or 0) >= at_n:
+                at_n = 0                                     # PAD-2664: what goes wrong in the middle of it
+                say("AT", at_what)
+                if at_what == "stop":
+                    say(webui_shot.api(url, "modes.bot_stop"))
+                elif at_what == "dead":
+                    subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL)
+                    return
+                else:                                        # an extra game's program, killed on its rig
+                    subprocess.Popen(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "-e", "bash", "-c",
+                                      r"for p in $(pidof game); do tr '\0' '\n' < /proc/$p/environ | grep -qx "
+                                      "PAD_LABEL=%s-bot && kill -9 $p && echo killed $p && break; done" % LABEL])
             if b.get("state") == "playing" and not half and ((b.get("report") or {}).get("plays") or 0) >= 8:
                 half = True
                 save(key + "-running.json", b)

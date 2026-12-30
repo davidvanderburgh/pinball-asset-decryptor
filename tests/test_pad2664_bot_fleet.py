@@ -327,6 +327,20 @@ def test_the_room_of_this_linux():
     assert "room 0 0" not in subprocess.run(["bash", RIG, "room", port], capture_output=True, text=True).stdout
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux shell")
+def test_a_spike_3_rig_used_before_starts_without_its_old_controls(tmp_path):
+    """The helper took the last run's switch file for the new game's: that game never saw a press."""
+    for f in ("slot2/data.up/nv/set", "slot3/data.up/nv/old", "slot3/nodesw", "slot3/speed", "slot3/switches.json",
+              "slot3/balls.json", "slot3/bridge.log", "slot2/nodesw"):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    env = dict(os.environ, PAD_S3_ROOT=str(tmp_path))
+    assert subprocess.run(["bash", RIG, "settings3", "2", "3"], env=env).returncode == 0
+    assert sorted(os.listdir(tmp_path / "slot3")) == ["bridge.log", "data.up"]
+    assert os.listdir(tmp_path / "slot3" / "data.up" / "nv") == ["set"] and (tmp_path / "slot2" / "nodesw").exists()
+    assert subprocess.run(["bash", RIG, "settings3", "2", "4"], env=env).returncode == 0      # a rig never used
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
 def test_the_helper_knows_its_own_rigs_game(monkeypatch, tmp_path):
     here = os.path.join(REPO, "tools", "spike2_emu")
@@ -357,3 +371,13 @@ def test_the_installer_ships_the_script_the_extra_games_need():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "installer", "pinball_decryptor.iss"), encoding="utf-8-sig") as f:
         assert "tools\\bot_rig.sh" in f.read()        # Windows only: elsewhere the bot plays on one game
+
+
+def test_what_was_borrowed_goes_back_when_the_app_closes(monkeypatch, tmp_path):
+    monkeypatch.setenv("PAD_RIG_BOARD", str(tmp_path))
+    monkeypatch.setattr(rigslot, "board_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(rigslot, "_lent", {})
+    n = rigslot.borrow("PAD-1-bot", "a test", kinds=("spooky",))
+    assert list(tmp_path.glob("spooky-*.lock"))
+    rigslot.give_back_all()
+    assert n and not list(tmp_path.glob("spooky-*.lock"))

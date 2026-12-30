@@ -7,7 +7,7 @@
 #                               The app holds the other end, so the game goes whichever way the app does
 #   bot_rig.sh settings FROM    Spike 2: the rig PAD_SLOT gets rig FROM's game settings (its NVRAM), so every game of one
 #                               report plays by the same ones. Before the game starts, as root
-#   bot_rig.sh settings3 FROM TO    the same on Spike 3, whose rigs are numbered folders
+#   bot_rig.sh settings3 FROM TO    the same on Spike 3, whose rigs are numbered folders; clears TO's old controls
 set -u
 case "${1:-}" in
     room)
@@ -25,7 +25,10 @@ case "${1:-}" in
         cp -a "$from/data/nv" "$to/data/" && cp -a "$from"/data/nvram-*.bin "$to/data/" 2>/dev/null || true ;;
     settings3)
         S=${PAD_S3_ROOT:-/var/tmp/pad-s3}
-        [ "${2:?}" != "${3:?}" ] && [ -d "$S/slot$2/data.up/nv" ] || exit 0
+        [ "${2:?}" != "${3:?}" ] || exit 0
+        # the last run's controls: the bot's helper would take them for the new game's, and play nothing
+        (cd "$S/slot$3" 2>/dev/null && rm -f speed nodesw switches.json balls.json)
+        [ -d "$S/slot$2/data.up/nv" ] || exit 0
         mkdir -p "$S/slot$3/data.up" && rm -rf "$S/slot$3/data.up/nv" && cp -a "$S/slot$2/data.up/nv" "$S/slot$3/data.up/" ;;
     leash)
         shift

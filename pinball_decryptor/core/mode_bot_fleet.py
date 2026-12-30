@@ -285,7 +285,7 @@ class Extra:
             self.playing = True
             f.say("The bot's game %d plays too." % self.number)
             MR.Player(hands, brain, f.report, lambda: self.live(slug), slug, title, names, None, f.told,
-                      others=others).run(f.numbers)
+                      others=others).run(f.numbers, joins=True)
         finally:
             _end(proc)
 

@@ -5601,7 +5601,8 @@ PREVIEW_HELP = {
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished. It draws each game on the playfield: "
                 "on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. On a fast Windows PC several games play at once, "
-                "so the report is ready sooner.",
+                "so the report is ready sooner."
+                " **Balance**, beside its report, tries other values for the mode's own numbers and lists what it would change. Nothing changes until you accept it.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "
@@ -6086,7 +6087,8 @@ WATCH_TIP = (
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
     "often the mode was finished, the scores it gave and any shot that never counted. "
-    "It draws each game on the playfield, with a line from the flipper to each shot.")
+    "It draws each game on the playfield, with a line from the flipper to each shot."
+    " **Balance**, beside its report, tries other values for the mode's own numbers and lists what it would change. Nothing changes until you accept it.")
 BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 

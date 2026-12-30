@@ -26250,6 +26250,27 @@ static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
     rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, (unsigned)pm_ms());
 }
 
+/* PAD-2718: how a run of a mode of ours went, for the app's Trophies: the mode's name as a TEXT, then MARK 17 with
+ * id = the player | 256 when the mode was won, a and b = the points. */
+static void rec_named(const char *name, unsigned what, unsigned id, unsigned a, unsigned b)
+{
+    static void (*rec_text)(unsigned, const char *);
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    if (rec_text) rec_text('M', name);
+    rec_event(0x60 /* MARK */, what, id, a, b);
+}
+static void rec_result(const char *mode, unsigned player, unsigned long long points, int won)
+{
+    rec_named(mode, 17, player | (won ? 256u : 0u), (unsigned)points, (unsigned)(points >> 32));
+}
+/* ... and MARK 18: what kind of game it was (the report's game_type), as the game ends */
+static void rec_game_type(const char *type)
+{
+    if (type[0]) rec_named(type, 18, 0, 0, (unsigned)pm_ms());
+}
+
 /* ---- PAD-2341: WHO IS PLAYING, for the app's Play statistics (MODE_SDK.md "Who is playing") ------------------------
  * A player is named in the flight recorder: a 'P' TEXT, then MARK 16 "player" with id = the player and a = where the
  * name is from: 0 the Insider Connected login (its 32 hex digits), 1 the initials entered for a high score, 2 the
@@ -37699,6 +37720,7 @@ static void live_game_end(const struct feed_report *r);   /* PAD-1575, below */
 static void feed_queue(const struct feed_report *r, const char *why)
 {
     struct feed_report *q;
+    rec_game_type(r->type);                             /* PAD-2718 */
     if (!feed.post) {                                   /* PAD-2293: no feed address - the boards alone */
         say("mode boards: game %u over (%s)", ++feed.number, why);
         mb_queue(r, feed.number);
@@ -37843,6 +37865,8 @@ struct live_event {                             /* what one event says (tests li
     unsigned long ms;
     long when;
     const char (*names)[NM_NAME_MAX];           /* PAD-2467: the four, or 0 */
+    int result, won;                            /* PAD-2718: result: won and points say how the mode's run went */
+    unsigned long long points;
 };
 
 /* One live event as JSON into out: its length, or 0 when it does not fit. (tests lift it verbatim: its braces are
@@ -37878,7 +37902,9 @@ static unsigned live_json(char *out, unsigned cap, const struct live_event *e, c
     if (e->mode) {
         feed_json_str(md, sizeof md, e->mode);
         feed_json_str(t, sizeof t, e->kind ? e->kind : "");
-        m = feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\"\x7d", md, t);
+        m = e->result ? feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\",\"won\":%s,\"points\":%llu\x7d",
+                                 md, t, e->won ? "true" : "false", e->points)
+                      : feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\"\x7d", md, t);
     } else
         m = feed_fmt(out + n, cap - n, "\x7d");
     if (m <= 0 || (unsigned)m >= cap - n) return 0;
@@ -37933,6 +37959,8 @@ static struct {
     unsigned rtail;
     volatile unsigned char ring[LIVE_RING], ring_p[LIVE_RING], ring_b[LIVE_RING];
     unsigned ev_p, ev_b;                        /* the bus event at hand's player and ball (0: as now) */
+    int result, won;                            /* PAD-2718: a mode_result is being queued: how the run went */
+    unsigned long long points;
     int ended;                                  /* a game_end went out: the bus's stragglers of that game are not sent */
     unsigned seq, player, ball[4];
     pm_addr player_at, count_at;                /* scorefeed.cfg's players line: the game's own bytes (0: counted) */
@@ -38013,6 +38041,9 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
     e.ms = pm_ms();
     e.when = now.s > 1500000000l ? now.s : 0;
     e.names = (const char (*)[NM_NAME_MAX])nm.s.name;
+    e.result = lv.result;
+    e.won = lv.won;
+    e.points = lv.points;
     len = live_json(body, sizeof body, &e, feed.title);
     live_q_push(&lv.q, body, len, e.seq, score, merge);
 }
@@ -38023,6 +38054,21 @@ static void live_emit(const char *event, const char *mode, const char *kind)
     if (p > players) players = p;
     if (!players) players = 1;
     live_emit_as(event, mode, kind, feed.number + 1, players, 0);
+}
+
+/* PAD-2718: a run of a mode ended (pm_board_result): whose it was, whether it was won, and its points. Not after the
+ * game's end went out: it would read as the next game's (the flight recorder has it). */
+static void live_result(const char *mode, unsigned player, unsigned long long points, int won)
+{
+    unsigned was = lv.ev_p;
+    if (!lv.on || lv.ended) return;
+    lv.ev_p = player;
+    lv.result = 1;
+    lv.won = won;
+    lv.points = points;
+    live_emit("mode_result", mode, "card");
+    lv.result = 0;
+    lv.ev_p = was;
 }
 
 static void live_ring(int to_next_game);
@@ -38674,6 +38720,10 @@ int pm_board_result(const char *mode, unsigned player, long long points, int won
 {
     const char *no = 0;
     int preset;
+    if (mode && mode[0] && player >= 1 && player <= 4) {        /* PAD-2718: for the app, board or no board */
+        rec_result(mode, player, points > 0 ? (unsigned long long)points : 0ull, won);
+        live_result(mode, player, points > 0 ? (unsigned long long)points : 0ull, won);
+    }
     if (!feed.armed || mb_of(mode) < 0) return 0;
     if (feed.reported) return 0;                        /* the game it belongs to is posted already */
     preset = diff_preset();

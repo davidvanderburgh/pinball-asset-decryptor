@@ -8070,6 +8070,7 @@ each thing that happens while a game is played, to the same address:
 | `player_change` | the player-up byte changed in a game |
 | `score` | a score changed: at most twice a second (LIVE_SCORE_MS), while scores change; and at once as a player joins |
 | `mode_start` / `mode_end` | with `mode` (its name) and `kind`: `card` a mode of the card's own (the base and its layers, looked at ten times a second), `game` one of the game's own modes where the runtime follows their starts (`block_name_<n>`: a card with modes), `multiball` / `bonus` the port's events of those names, on the bus or a site (Godzilla's `mball_start`: through the runtime's event counters, events_arm, armed for this on a card of only the feed) |
+| `mode_result` | how a run of a mode of the card's own went, just before its `mode_end`: `mode`, `kind` `card`, `won` (true or false), `points` (what that run scored), and `player` is whose run it was. Sent wherever the mode calls `pm_board_result` (PAD-2718); a mode that is the whole game sends one for each player who played it |
 | `tilt` | the port's tilt event |
 | `ball_end` | the bus's ball_end |
 | `game_end` | a game's report is queued: its final scores and number, just before the report itself |

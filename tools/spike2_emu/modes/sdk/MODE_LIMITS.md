@@ -17,6 +17,7 @@ Stern's own modes are compiled into the game program, and the app doesn't rewrit
 | I want to... | Answer |
 |---|---|
 | Make a new mode with its own name, screen, clip, music and callouts | Yes. [Example 2](#2-a-mothra-mode-of-my-own) |
+| Give a ball save | Yes, up to 120 s: its light solid then flashing, a grace time, the ball launched for the player or left to them, a limit on the balls it saves, and a block that stops it early. |
 | Start it on shots, a timer or a game event (ball start, skill shot, multiball...) | Yes. Events vary by game. |
 | Start it on a flipper, Action or Start button: a press, a release, a hold of 1 s or 3 s, or a flipper + Action combo | Yes, every title (no Action button on The Beatles, Iron Maiden, Jurassic Park The Pin, Star Wars ELG). [The cabinet buttons as shots](MODE_SDK.md#the-cabinet-buttons-as-shots-pad-1403) |
 | Start it after another of my modes | Yes, with "Only after" |

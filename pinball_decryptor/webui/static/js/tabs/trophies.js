@@ -28,12 +28,11 @@ const ruleOf = (d) => {
 const Row = ({ label, children }) => html`<div class="net-field"><span class="lbl">${label}</span>${children}</div>`;
 
 function Editor({ v, draft, close }) {
-  const [d, setD] = useState({ ...draft, won: draft.won && (v.won || draft.id !== "") });
+  const [d, setD] = useState(draft);
   const [why, setWhy] = useState("");
   const set = (k) => (value) => setD((was) => ({ ...was, [k]: value }));
-  const kinds = [{ value: "score", label: "A score in one game" }, { value: "mode", label: v.won ? "A mode, won or played to its end" : "A mode, played to its end" },
-    ...(v.won || d.kind === "board" ? [{ value: "board", label: "The points of one run of a mode" }] : []),
-    { value: "streak", label: "Several games or days in a row" }];
+  const kinds = [{ value: "score", label: "A score in one game" }, { value: "mode", label: "A mode, won or played to its end" },
+    { value: "board", label: "The points of one run of a mode" }, { value: "streak", label: "Several games or days in a row" }];
   const save = async () => {
     const rule = ruleOf(d);
     if (rule.kind === "board" && !d.beat && !rule.points) { setWhy("Type how many points it takes."); return; }
@@ -51,14 +50,15 @@ function Editor({ v, draft, close }) {
     <${Row} label="Name"><${Field} value=${d.name} placeholder="Half a billion" maxLength=${40} autoFocus onChange=${set("name")} /><//>
     <${Row} label="What earns it"><${Select} value=${d.kind} options=${kinds} onChange=${set("kind")} label="What earns it" /><//>
     ${d.kind === "score" ? points : d.kind === "mode" ? html`${mode}
-        ${v.won ? html`<${Row} label="How"><${Select} value=${d.won ? "won" : "played"} onChange=${(x) => set("won")(x === "won")} label="How"
+        <${Row} label="How"><${Select} value=${d.won ? "won" : "played"} onChange=${(x) => set("won")(x === "won")} label="How"
             options=${[{ value: "won", label: "Win it" }, { value: "played", label: "Play it to its end" }]} />
-          <span class="small muted">${d.won ? "A mode is won when its goal is reached before the time runs out. Only modes made with this app tell that."
-            : "The player's mode ended, won or not. This works for the game's own modes too."}</span><//>` : null}`
+          <span class="small muted">${d.won ? "A mode is won when its goal is reached before the time runs out. Only modes made with this app tell that. If an older version of the app put them on the machine, write them again."
+            : "The player's mode ended, won or not. On Stern Spike 2 and Spike 3 this works for the game's own modes too."}</span><//>`
       : d.kind === "board" ? html`${mode}
         <${Check} checked=${d.beat} wrap label="Beat the best run so far" onChange=${set("beat")}
           title="The best run is the highest that machines have sent to this computer. Two runs are needed before anyone can beat one." />
-        ${d.beat ? null : points}`
+        ${d.beat ? null : points}
+        <p class="small muted">Only modes made with this app tell their points. If an older version of the app put them on the machine, write them again.</p>`
       : html`<div class="tr-streak"><${Row} label="How many in a row"><${Field} value=${d.count} placeholder="3" maxLength=${3} width=${80} onChange=${set("count")} /><//>
           <${Row} label="Of what"><${Select} value=${d.of} onChange=${set("of")} label="Of what" options=${[{ value: "wins", label: "Games won against others" },
             { value: "score", label: "Games with a score" }, { value: "days", label: "Days with a game" }]} /><//></div>
@@ -107,7 +107,7 @@ function Winners({ items }) {
 const open = (key) => call("network.open_sub", key);
 
 export function TrophiesPage({ n, s }) {
-  const v = n.trophies || { items: [], modes: [], games: [], won: false }, p = n.phone || {}, live = n.live || {};
+  const v = n.trophies || { items: [], modes: [], games: [] }, p = n.phone || {}, live = n.live || {};
   const [draft, setDraft] = useState(null);
   const some = v.items.length > 0, byMode = v.items.some((t) => t.rule.kind === "mode" || t.rule.kind === "board");
   return html`<div class="net-stack">

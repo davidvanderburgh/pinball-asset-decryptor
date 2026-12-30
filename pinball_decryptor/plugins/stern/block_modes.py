@@ -280,6 +280,7 @@ import re
 
 from . import mode_project as MP
 from ...core import row_marks as RM
+from ...core import ball_save as BS
 from ...core import block_change as BC
 from ...core import block_vars as BV
 from ...core import block_watch as BW
@@ -312,6 +313,7 @@ HATS = {
     "seconds_left": "When seconds are left",
     "ball_end": "When the ball drains",
     "drain": "When a ball goes into the trough",      # PAD-690: every ball, one a ball save serves back too
+    "ball_saved": "When a ball is saved",             # PAD-2743: given back by any ball save, the game's own too
     "event": "When the game does something",
     "timer_done": "When a timer runs out",
     "challenge": "When the player picks a challenge",
@@ -403,6 +405,7 @@ STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", 
               "hud_progress",                                            # PAD-690: the panel's number, live
               "roster_progress",                                         # PAD-733: a new monster's count on its tile
               "ball_save",                                               # PAD-690: a ball save of its own
+              "ball_save_stop",                                          # PAD-2743: its last flash and grace, now
               "drain_to_one",                                            # PAD-733: the extra balls taken away
               "flippers",                                                # PAD-1406: the whole game's flippers off / on
               "pop_power",                                               # PAD-2682: the pop bumpers softer or harder
@@ -431,8 +434,8 @@ SPARE_NODES, SPARE_INPUTS, SPARE_OUTPUTS = 32, 64, 9
 SPARE_PULSE_MAX_MS, SPARE_CMD_MAX_MS = 1000, 5000
 #: PAD-826: a spare switch is closed when its input reads low (Stern's switches) or high (an opto's way)
 SPARE_CLOSED = {"low": "reads low when closed", "high": "reads high when closed"}
-#: PAD-690: a Ball save block's seconds (pm_ball_save's own range)
-BALL_SAVE_MAX = 120
+#: PAD-690: a Ball save block's seconds (pm_ball_save's own range); its other options are core/ball_save.py's (PAD-2743)
+BALL_SAVE_MAX = BS.SECONDS_MAX
 #: PAD-621: a post the game keeps up itself is held up to its own longest (James Bond's right return up post: 14 s);
 #: the C clamps to this and the runtime to each mechanism's own limit
 HOLD_LONGEST_MS = MP.COIL_LONGEST_MS
@@ -624,6 +627,7 @@ NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", 
              "menu_pick",                    # PAD-1404: the item picked from a menu (1..n; 0 = none yet this game)
              "video_result")                 # PAD-1668: how the last play of a video mode went
 BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit",
+              "ball_save_on",   # PAD-2743: a ball that drains now is given back
               "shields_away",   # PAD-690: Godzilla Premium/LE's shield targets face away (never on a Pro)
               "drops")          # PAD-2739: a drop target, or a whole bank, is up or down
 #: PAD-2739: a drops condition's states: the runtime's name, and whether one target alone can be in it
@@ -1814,7 +1818,8 @@ def _note_pairs(program):
                    "runs in its place (When the game starts one of its modes): here it just ends the mode.",
             blocks(lambda b: b.get("op") == "end_mode" and b.get("won")))
     idle = [s for s in program["scripts"] if (s.get("hat") or {}).get("kind") in ("mode_end", "ball_end")
-            or ((s.get("hat") or {}).get("kind") in ("shot", "any_shot", "switch", "event", "drain", "combo")
+            or ((s.get("hat") or {}).get("kind") in ("shot", "any_shot", "switch", "event", "drain", "ball_saved",
+                                                                 "combo")
                 and (s.get("hat") or {}).get("when") == "idle")]
     if any(b.get("op") in ("hold", "scoop_hold", "shield", "building") for s in idle for b in _walk(s.get("do") or [])):
         add("A mechanism is held only while the mode runs: a hold in When the mode ends, When the "
@@ -1959,7 +1964,8 @@ def _check_hat(hat, n, ctx):
         _check_shot(hat.get("shot"), where + "'s When", ctx)
     if kind == "combo":                                                              # PAD-708
         _check_combo(hat, where, ctx)
-    if kind in ("shot", "any_shot", "switch", "event", "drain", "combo", "spare_switch", "var_changed") and \
+    if kind in ("shot", "any_shot", "switch", "event", "drain", "ball_saved", "combo", "spare_switch",
+                "var_changed") and \
             hat.get("when", "any") not in WHEN:
         ctx["out"].append("%s's When has no while." % where)
     if kind == "spare_switch":                                                       # PAD-826
@@ -2253,8 +2259,9 @@ def _check_stack(stack, depth, where, ctx):
             if not _int_ok(b.get("save", 0), 0, 60):
                 ctx["out"].append("%s has a ball save of 0 to 60 seconds." % where)
         elif op == "ball_save":
-            if not _int_ok(b.get("seconds"), 1, BALL_SAVE_MAX):
-                ctx["out"].append("%s has a ball save of 1 to %d seconds." % (where, BALL_SAVE_MAX))
+            ctx["out"].extend("%s %s" % (where, p) for p in BS.problems(b))
+            if isinstance(b.get("insert"), str) and b["insert"].strip() not in ("", "none"):          # PAD-2743
+                _check_light(b["insert"].strip(), where, ctx)
         elif op == "log":
             if len(str(b.get("text") or "")) > TEXT_MAX:
                 ctx["out"].append("%s logs more than %d letters." % (where, TEXT_MAX))
@@ -3066,6 +3073,8 @@ class _Gen:
         if k == "lit":
             self.lit_asked = True
             return "lit_now()"
+        if k == "ball_save_on":     # PAD-2743: a mode's or the game's own
+            return "(pm_ball_save_on())"
         if k == "shields_away":     # PAD-690: -1 on a game with no platform (a Pro's shields always face the player)
             return "(pm_shield_position() == PM_SHIELD_AWAY)"
         if k == "drops":            # PAD-2739: -1, not known, is none of the three
@@ -3211,6 +3220,14 @@ class _Gen:
                         balls = 2
                     # PAD-373: its own multiball is not one of the game's modes beginning
                     out.append(pad + "if (run.on && pm_multiball_start(%du, %du)) run.own_mball = 1;" % (balls, save))
+            elif op == "ball_save" and BS.is_full(b):          # PAD-2743: its light, grace, launch and limit too
+                f = BS.filled(b)
+                out.append(pad + "{ static const struct pm_ball_saver bs_ = { %du, %du, %du, %du, %d, %d, %s, 0u };"
+                           % (f["seconds"], f["grace_ms"], f["flash_ms"], f["max_saves"], f["launch"] == "manual",
+                              f["again"] == "keep", _c_str(f["insert"])))
+                out.append(pad + "  if (run.on && !pm_ball_saver(&bs_)) pm_log(\"ball save refused\"); }")
+            elif op == "ball_save_stop":           # PAD-2743: in When the mode ends too, so not only while it runs
+                out.append(pad + "pm_ball_saver_stop();")
             elif op == "ball_save":                # PAD-690: a drain while it is on is served back, the ball goes on
                 try:
                     secs = max(1, min(BALL_SAVE_MAX, int(b.get("seconds"))))
@@ -3774,6 +3791,9 @@ def to_c(program, slug, probes=False, timer=False):
             elif kind == "menu_pick":                    # PAD-1404: picked on the tick (kit_menu_tick)
                 t = g.menu(hat.get("menu"))
                 test = "(menu_got[%d] >= 0)" % t if t is not None else "(0)"
+            elif kind == "ball_saved":                   # PAD-2743: run once a ball given back (the tick's loop)
+                gate = {"idle": "!run.on", "running": "run.on"}.get(when)
+                test = "(%s)" % (gate or "1")
             elif kind == "video_done":                   # PAD-1668: its answer came this tick (vm_link.h)
                 t = g.video(hat.get("video"))
                 test = "(vid_got[%d])" % t if t is not None else "(0)"
@@ -5623,6 +5643,15 @@ def to_c(program, slug, probes=False, timer=False):
         L.append("    if (in_game) {                    /* PAD-1404: a menu picked this tick: its scripts */")
         L.extend("    " + line if line else line for code in menu_scripts for line in code.split("\n"))
         L.append("    }")
+    saved_scripts = scripts_of("ball_saved")
+    if saved_scripts:
+        L.append("    {                                 /* PAD-2743: once for each ball a ball save gave back */")
+        L.append("        static unsigned saves_seen;")
+        L.append("        for (; saves_seen != pm_ball_saves(); saves_seen++) {")
+        L.append("            if (!in_game) continue;")
+        L.extend("        " + line if line else line for code in saved_scripts for line in code.split("\n"))
+        L.append("        }")
+        L.append("    }")
     if g.videos:
         L.append("    {                                 /* PAD-1668: a video mode it played is over: its answer came */")
         L.append("        int k;")
@@ -7075,6 +7104,8 @@ def _hat_words(hat):
         return "when any playfield switch is hit, %s" % when
     if kind == "spare_switch":                                                       # PAD-826
         return "when the spare switch on board %s input %s closes, %s" % (hat.get("node"), hat.get("input"), when)
+    if kind == "ball_saved":                                                         # PAD-2743
+        return "when a ball is saved, %s" % when
     if kind == "drain":
         return "when a ball goes into the trough, %s" % when
     if kind == "every":

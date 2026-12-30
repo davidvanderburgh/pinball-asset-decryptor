@@ -131,7 +131,7 @@ int main(int argc, char **argv)
     pad_votes.name[0] = argv[2];
     pad_votes.name[1] = "Two";
     int on[] = {0, 1, 1, 2, 9, 0};
-    for (unsigned i = 0; i < sizeof on / sizeof *on; i++) { pad_votes.active = on[i]; mode_look(); }
+    for (unsigned i = 0; i < sizeof on / sizeof *on; i++) { pad_votes.active = on[i]; mode_look(1); }
     sleep(2);
     return 0;
 }

@@ -40,7 +40,10 @@ class PedrettiManufacturer(Manufacturer):
                   manufacturer_key="pedretti"),
              Game(key=TOTAN_KEY, display=TOTAN_DISPLAY,
                   manufacturer_key="pedretti"))
+    logs_medium_noun = "SD card"        # PAD-2734: a Raspberry Pi's
+    logs_target_kind = "sd_card"
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         # parity: the updates are archives of game files, with no partitions
         # inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False,

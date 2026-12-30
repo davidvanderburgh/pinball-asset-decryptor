@@ -17,7 +17,7 @@ static struct {
     double was_t, talk_t;                  /* when `was` was left; the last moment a heard line was playing */
     double tick;
     int hold_by; double hold_t;            /* the mode that holds the ball, -1 none */
-    double lane_t, launch_t; int tries;
+    double lane_t, launch_t, wait_t; int tries;
 } PX = {.heard = PX_ALL, .share = -1, .base = 128, .was = 128, .vmus = 128, .hold_by = -1};
 
 static int (*ps_real_vol)(int, int);
@@ -174,8 +174,17 @@ static void px_tick(double now, int live)
     for (int i = 0; i < PM.n; i++)
         if (PM.m[i].on && !PM.m[i].one_ball && PM.m[i].mb_balls >= 2) { if (PM.m[i].by_hand) hand = 1; else want = 1; }
     if (PR.whole && PR.finished) want = 1;                        /* a game type's ball drains: from the lane too */
+    if (bv_hand(now)) hand = 1;                                   /* PAD-2743 */
     PG.by_hand = hand && !want;
     int in = live && PG.lane >= 0 && PG.lv[PG.lane];
+    if (!PG.by_hand || !in) PX.wait_t = 0;                        /* PAD-2743: their press, and the game did not kick */
+    else if (PX.wait_t <= 0) PX.wait_t = now;
+    else if (!PG.on && PG.launch >= 0 && PG.press_t > PX.wait_t && now - PG.press_t > 0.5) {
+        PX.wait_t = now;
+        say("modes: the player's press launches the ball in the shooter lane");
+        px_ours(PG.launch);
+        PM.sol((unsigned)PG.launch);
+    }
     if (!in || !want || PG.on || PG.launch < 0) { PX.lane_t = 0; PX.tries = 0; return; }
     if (PX.lane_t <= 0) { PX.lane_t = now; PX.launch_t = now + 0.5; }
     if (now < PX.launch_t) return;

@@ -119,6 +119,7 @@ export function hatWords(h = {}, ch = {}) {
       case "switch": return `When any switch is hit${when}`;
       case "ball_end": return "When the ball ends";
       case "drain": return "When a ball drains";
+      case "ball_saved": return "When a ball is saved";
       case "video_done": return "When its video mode is over";
       case "played": return `When the game ${h.when === "ended" ? "ends" : "starts"} ${h.mode || "one of its modes"}`;
       case "game_mode": return `When the game starts ${h.mode || "one of its modes"}, in its place`;
@@ -130,6 +131,7 @@ export function hatWords(h = {}, ch = {}) {
     case "mode_end": return "When the mode ends";
     case "ball_end": return "When the ball drains";
     case "drain": return `When a ball goes into the trough${when}`;
+    case "ball_saved": return `When a ball is saved${when}`;                  // PAD-2743
     case "shot": return `When ${h.shot || "a shot"} is made${when}`;
     case "any_shot": return `When any shot is made${when}`;
     case "switch": return `When any playfield switch is hit${when}`;
@@ -166,9 +168,22 @@ export function countBlocks(sc) {
 }
 
 // ------------------------------------------------------------------ a block in words (PAD-614)
+// PAD-2743: a Ball save block in words, as core/ball_save.py's words() says them (a test keeps the two the same)
+export function ballSaveWords(b) {
+  const head = `Ball save for ${b.seconds} s`;
+  const s = (ms) => `${ms / 1000} s`;
+  const parts = [];
+  if (b.insert === "none") parts.push("no light");
+  else if ("insert" in b || "flash_ms" in b) parts.push((b.insert ? `light ${b.insert}` : "light on") + (b.flash_ms ? `, flashing for the last ${s(b.flash_ms)}` : ""));
+  if (b.grace_ms) parts.push(`${s(b.grace_ms)} of grace`);
+  if (b.launch) parts.push(b.launch === "manual" ? "the player launches it" : "a saved ball is launched");
+  if (b.max_saves) parts.push(`at most ${b.max_saves} ball${b.max_saves === 1 ? "" : "s"}`);
+  if (b.again === "keep") parts.push("a running one keeps its time");
+  return parts.length ? `${head}: ${parts.join("; ")}` : head;
+}
 // The block's family, as the Blocks tab colors it: modes_blocks.js STMT_CLASS (a test keeps the two the same)
 export const FAMILY = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode",
-  add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score", set: "var", change: "var",
+  add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", ball_save_stop: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score", set: "var", change: "var",
   if: "flow", callout: "show", words: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show",
   log: "show", clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", fade: "show", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
@@ -243,6 +258,7 @@ export function condWords(e) {
     case "stock": return "a game mode of its own runs";
     case "can_start": return "the mode could start now";
     case "lit": return "the mode is lit";
+    case "ball_save_on": return "ball save is on";                            // PAD-2743
     case "shields_away": return "the shield targets face away";
     case "drops": {                                                              // PAD-2739
       const bank = `${!e.what || e.what === "*" ? "" : `${String(e.what).replace(/_/g, " ")} `}drop targets`;
@@ -274,7 +290,8 @@ export function stmtWords(b, ch = {}) {
     case "set_time": return b.at_least ? `Keep at least ${valWords(b.seconds)} seconds on the clock`   // PAD-658
       : `Set the clock to ${valWords(b.seconds)} seconds`;
     case "multiball": return `Multiball of ${b.balls && typeof b.balls === "object" ? valWords(b.balls) : b.balls} balls, ball save ${b.save || 0} s`;
-    case "ball_save": return `Ball save for ${b.seconds} s`;
+    case "ball_save": return ballSaveWords(b);
+    case "ball_save_stop": return "Stop the ball save";
     case "drain_to_one": return "Take the extra balls away: the flippers off until they drain, one ball back to the plunger";
     case "toy": return `Move the ${b.what || "toy"} ${b.action || ""}`.trim();   // PAD-1406
     case "drop": return `${b.to === "down" ? "Knock down" : "Reset"} the ${!b.what || b.what === "*" || b.what === "drop_target" ? "" : `${String(b.what).replace(/_/g, " ")} `}drop targets`;   // PAD-2681
@@ -373,7 +390,7 @@ export function ruleLines(stack, ch = {}, depth = 0) {
 
 // ------------------------------------------------------------------ Story: the mode's life (PAD-614)
 // A shot, any-shot or game-event rule has a "when" (not running / runs / any time): the Story moves it between boxes
-export const MOVABLE = new Set(["shot", "any_shot", "switch", "event", "drain", "combo", "var_changed"]);   // PAD-2234   // PAD-708: a combo too
+export const MOVABLE = new Set(["shot", "any_shot", "switch", "event", "drain", "ball_saved", "combo", "var_changed"]);   // PAD-2234   // PAD-708: a combo too
 
 // Where each rule sits: waiting / running / any (a movable rule's when), start / end (on the arrows), drain (the
 // ball drains), and the clock's rules inside running
@@ -461,7 +478,7 @@ export function cellHat(row, when) {
 export const LANES = [["clock", "Mode and clock"], ["lights", "Lights"], ["shows", "Light shows"], ["sound", "Sound"],
   ["screen", "Screen and HUD"], ["score", "Score and variables"], ["other", "Mechanisms and the rest"]];
 const LANE_OF = { start_mode: "clock", end_mode: "clock", place_pass: "clock", add_time: "clock", set_time: "clock", timer_start: "clock",
-  timer_stop: "clock", multiball: "clock", ball_save: "clock", drain_to_one: "clock", game_wizard: "clock", light_mode: "lights", unlight_mode: "lights",
+  timer_stop: "clock", multiball: "clock", ball_save: "clock", ball_save_stop: "clock", drain_to_one: "clock", game_wizard: "clock", light_mode: "lights", unlight_mode: "lights",
   light_shot: "lights", lights_off: "lights", gi: "lights", show: "shows", game_show: "shows", callout: "sound", sound: "sound",
   words: "screen", clip: "screen", hud_text: "screen", hud_counter: "screen", hud_gauge: "screen", fade: "screen", hud_award: "screen", hud_progress: "screen", roster_progress: "screen", menu_open: "screen", menu_close: "screen", video_play: "screen",
   score: "score", set: "score", change: "score", set_hits: "score", online_add: "score",

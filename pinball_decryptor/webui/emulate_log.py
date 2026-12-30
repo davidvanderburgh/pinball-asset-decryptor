@@ -197,6 +197,27 @@ class EmulateLogMixin:
         with self._elog_lock:
             self._elog = EL.Log(d, n, project)
 
+    def _elog_replaced(self, assets, left_out=()):
+        """The run plays *assets*' replaced files: the log marks their rows (PAD-2722). On a thread
+        of its own, so Start never waits for it; the game takes far longer to boot. Which files is
+        settled by what is in the folder now: nothing assigned after Start is in the run."""
+        from ..plugins.stern import emulator_log as EL
+        lg, (d, n) = self._elog_get(), self._elog_dir_slot()
+
+        def work():
+            try:
+                rels = EL.replaced_rels(assets, left_out)
+            except Exception:                              # noqa: BLE001
+                log.exception("the sound and video log's replaced files")
+                return
+            with self._elog_lock:
+                if self._elog is lg:                       # not a later run's by now
+                    lg.replaced = rels
+                    EL.write_replaced(d, n, rels)
+        t = threading.Thread(target=work, name="pad-log-replaced", daemon=True)
+        t.start()
+        return t
+
     def _elog_stage_env(self, env, card):
         """The launch's ``PAD_SOUNDLOG_STAGE``: for a boot that has no runtime of its own (a stock
         card), the pinned runtime, the card's port and ``soundlog.only`` - the object then hooks the

@@ -40,6 +40,9 @@ public interface IBlocksHost {
     int Player();                       // 1-based
     void Multiball(IBMode m, int balls, int save);
     void BallSave(IBMode m, int secs);
+    double BallSaveLeft();              // PAD-2743: seconds left of the game's own ball save, 0: none runs
+    void BallSaveSet(double secs);      // that time set (0 ends it)
+    void BallSaveHand();                // the ball just saved is the player's to launch
     void GameSound(IBMode m, string name);
     void FileSound(IBMode m, string name);
     void Music(IBMode m, string name);  // null: the mode's own music again
@@ -283,7 +286,8 @@ public class BProgram {
         "st", "ap",
         "hold", "hear", "duck",                             // PAD-2367: a setting row of the mode's, its start_all modes played
         "vchg", "vdone", "vres", "vplay", "onadd", "flip",              // PAD-2369
-        "drop" };                                                              // PAD-2691
+        "drop",                                                                // PAD-2691
+        "saver", "saveoff", "saved", "saveon" };                        // PAD-2743
 
     public BProgram(string text, string name) {
         Name = name;
@@ -408,7 +412,7 @@ public class BProgram {
         if (w == "cmp") { int op = x.Int(); var a = Val(x); var b = Val(x); return new BCond { W = w, Op = op, A = a, B = b }; }
         if (w == "and" || w == "or") { var a = Cond(x); var b = Cond(x); return new BCond { W = w, X = a, Y = b }; }
         if (w == "not") return new BCond { W = w, X = Cond(x) };
-        if (w == "run" || w == "can" || w == "lit" || w == "stock" || w == "f" || w == "vplay") return new BCond { W = w };
+        if (w == "run" || w == "can" || w == "lit" || w == "stock" || w == "f" || w == "vplay" || w == "saveon") return new BCond { W = w };
         if (w == "pl") return new BCond { W = w, N = x.Int() };
         throw new BadProgram("not a condition: " + w);
     }
@@ -417,7 +421,7 @@ public class BProgram {
         string w = x.Word();
         var s = new BStmt { W = w };
         switch (w) {
-            case "startm": case "endm": case "unlight": case "alloff": case "pass": return s;
+            case "startm": case "endm": case "unlight": case "alloff": case "pass": case "saveoff": return s;
             case "addt": case "sett": case "setl": case "score": case "prog": s.V = Val(x); return s;
             case "at": s.I = new long[] { x.Int() }; return s;                 // PAD-2392: block N runs now
             case "mb": case "coil": case "clip": s.I = new long[] { x.Int(), x.Int() }; return s;
@@ -437,6 +441,13 @@ public class BProgram {
             }
             case "if": s.C = Cond(x); s.Then = Body(x); s.Else = Body(x); return s;
             case "lamp": case "fade": s.I = new long[] { x.Int(), x.Int(), x.Int() }; return s;
+            case "saver": {                  // PAD-2743: seconds, flash ms, grace ms, manual, keep, at most, its lamps
+                s.I = new long[6];
+                for (int i = 0; i < 6; i++) s.I[i] = x.Int();
+                s.Ids = new List<int>();
+                for (int i = x.Int(); i > 0; i--) s.Ids.Add(x.Int());
+                return s;
+            }
             case "light": s.I = new long[] { x.Int(), x.Int(), x.Int(), x.Int() }; return s;
             case "title": case "hud": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); return s;
             case "words": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.I = new long[] { x.Int() }; return s;
@@ -469,7 +480,7 @@ public class BProgram {
     static BHat ReadHat(Toks x) {
         string w = x.Word();
         if (w == "start" || w == "end" || w == "anyshot" || w == "ballend" || w == "drain" || w == "vdone") return new BHat { W = w };
-        if (w == "switch" || w == "every" || w == "left" || w == "timer" || w == "place" || w == "pick") return new BHat { W = w, I = new[] { x.Int() } };
+        if (w == "switch" || w == "every" || w == "left" || w == "timer" || w == "place" || w == "pick" || w == "saved") return new BHat { W = w, I = new[] { x.Int() } };
         if (w == "shot" || w == "played") return new BHat { W = w, I = new[] { x.Int(), x.Int() } };
         if (w == "vchg") return new BHat { W = w, I = new[] { x.Int(), x.Int(), x.Int(), x.Int() } };     // PAD-2369
         if (w == "combo") {
@@ -758,6 +769,7 @@ public class BPlayer {
             case "run": return m.BRunning;
             case "can": return !m.BRunning && h.CanStart(m);
             case "lit": return b.Lit != null;
+            case "saveon": return SaveLit();      // PAD-2743
             case "stock": {
                 var on = h.GameModes();
                 var hit = b.Stock.Select(g => b.NameOf("bgm", g)).Where(n => n != null && on.Contains(n))
@@ -832,6 +844,8 @@ public class BPlayer {
             }
             case "mb": h.Multiball(m, (int)s.I[0], (int)s.I[1]); break;
             case "save": if (s.I[0] > 0) h.BallSave(m, (int)s.I[0]); break;
+            case "saver": SaveStart(m, s); break;      // PAD-2743
+            case "saveoff": SaveStop(m); break;
             case "score": {
                 long v = Val(m, s.V);
                 if (v > 0) {
@@ -1298,6 +1312,7 @@ public class BPlayer {
         if (ballDone) return;
         ballDone = true;
         ballNo++;
+        SaveOver("the ball ended");          // PAD-2743
         Saved(Up());                         // PAD-2133: what the ball's player saved, before and after its hats
         foreach (var m in Modes) {
             var b = m.Blocks;
@@ -1326,7 +1341,92 @@ public class BPlayer {
         foreach (var m in coded) m.Blocks.Code.Ball("start");
     }
 
+    // ------------------------------------------------------------------ PAD-2743: a mode's ball save
+    // With its light, its grace, its limit and its stop. The game's own ball save does the saving: its timer is kept at
+    // what ours has left, light and grace together, and a longer one of the game's own goes on when ours is over. The
+    // light is ours for as long as it runs: lit, blinking at the end, dark in the grace.
+    class Saver { public IBMode M; public List<string> Lamps; public double Flash, Grace, End, GameEnd; public long Most, N; public bool Hand; public int State = -1; }
+    Saver sv;
+
+    // whether one is on, as the light says: the grace is not told
+    public bool SaveLit() { return sv != null && h.Now() < sv.End; }
+
+    static string F(string f, params object[] a) { return string.Format(CultureInfo.InvariantCulture, f, a); }
+
+    void SaveStart(IBMode m, BStmt s) {
+        double now = h.Now();
+        if (s.I[4] != 0 && SaveLit()) {
+            h.Log(F("{0}: ball save: one is running with {1:0.0} s left, kept as it is", m.BName, sv.End - now));
+            return;
+        }
+        if (s.I[0] < 1 || !h.InGame()) { h.Log(m.BName + ": ball save refused: no ball is in play"); return; }
+        double gameEnd = now + h.BallSaveLeft();                   // the game's own, which ours never cuts short
+        if (sv != null) { SaveLight(-1); gameEnd = sv.GameEnd; }
+        sv = new Saver { M = m, Lamps = s.Ids.Select(l => m.Blocks.NameOf("blamp", l)).Where(n => n != null).ToList(),
+                         Flash = s.I[1] / 1000.0, Grace = s.I[2] / 1000.0, Hand = s.I[3] != 0, Most = s.I[5], End = now + s.I[0], GameEnd = gameEnd };
+        SaveAsk(now);
+        h.Log(F("{0}: ball save {1} s, flashing its last {2} ms, grace {3} ms, light {4}, {5}{6}", m.BName, s.I[0], s.I[1], s.I[2],
+            sv.Lamps.Count == 0 ? "none" : string.Join(", ", sv.Lamps.ToArray()), s.I[5] > 0 ? "at most " + s.I[5] + " saved" : "no limit",
+            sv.Hand ? ", launched by the player" : ""));
+        SaveTick(now);
+    }
+
+    // the game's saver to what is left of ours
+    void SaveAsk(double now) {
+        double want = Math.Max(sv.End + sv.Grace, sv.GameEnd) - now;
+        if (Math.Abs(h.BallSaveLeft() - want) <= 0.05) return;
+        h.BallSaveSet(want);
+        if (h.BallSaveLeft() > want + 1.0) { h.BallSaveSet(0); h.BallSaveSet(want); }      // a game that only raises it
+    }
+
+    void SaveStop(IBMode m) {
+        if (sv == null) return;
+        double now = h.Now();
+        if (sv.End > now + sv.Flash) { sv.End = now + sv.Flash; SaveAsk(now); }
+        h.Log(F("{0}: ball save stopped: {1} ms of its light left, then {2} ms of grace", m.BName,
+            (long)Math.Round(Math.Max(0.0, sv.End - now) * 1000), (long)Math.Round(sv.Grace * 1000)));
+        SaveTick(now);
+    }
+
+    void SaveLight(int rgb) { foreach (var n in sv.Lamps) h.Paint(n, rgb); }
+
+    void SaveTick(double now) {
+        if (sv == null) return;
+        double left = sv.End - now;
+        if (left + sv.Grace <= 0.0) { SaveOver("its time is up"); return; }
+        if (left > 0.0 && h.BallSaveLeft() < left - 1.0) SaveAsk(now);
+        int state = left <= 0.0 ? 0 : left > sv.Flash ? 1 : 2 + (int)((long)(now * 8.0) % 2);
+        if (state == sv.State) return;
+        int was = sv.State;
+        sv.State = state;
+        if (Math.Min(state, 2) != Math.Min(was, 2)) h.Log("ball save: the light " + new[] { "is out", "is on", "blinks" }[Math.Min(state, 2)]);
+        SaveLight(state == 1 || state == 3 ? 0xffffff : 0);
+    }
+
+    // the game gives a drained ball back, whoever's ball save it is
+    public void BallSaved() {
+        foreach (var m in Modes)
+            foreach (var s in m.Blocks.Scripts.ToList())
+                if (s.Hat.W == "saved" && When(s.Hat.I[0], m.BRunning)) Run(m, s.Body);
+        if (sv == null) return;
+        sv.N++;
+        h.Log("ball save of " + sv.M.BName + ": ball " + sv.N + " saved");
+        if (sv.Hand) h.BallSaveHand();
+        if (sv.Most > 0 && sv.N >= sv.Most) SaveOver("its limit is reached");
+        else SaveAsk(h.Now());           // a game whose save ends with the ball it gave back
+    }
+
+    void SaveOver(string why) {
+        if (sv == null) return;
+        SaveLight(-1);
+        var was = sv;
+        sv = null;
+        if (why != "the ball ended") h.BallSaveSet(Math.Max(0.0, was.GameEnd - h.Now()));      // 0 ends its hidden grace too
+        h.Log("ball save of " + was.M.BName + " over (" + why + "): " + was.N + " saved");
+    }
+
     public void GameStart() {
+        SaveOver("a new game");
         played.Clear();
         gmRunning = null;
         ballDone = false;
@@ -1468,6 +1568,7 @@ public class BPlayer {
         int balls = h.Balls();
         if (inGame && balls >= 0 && balls < lastBalls) foreach (var m in Modes) { if (m.Blocks.Code != null) m.Blocks.Code.Ball("drain"); Hat(m, "drain"); }
         lastBalls = balls;
+        SaveTick(now);                       // PAD-2743
         DropTick(now);                       // PAD-2691
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
         if (placeAfter.Count > 0) PlaceTick(inGame);

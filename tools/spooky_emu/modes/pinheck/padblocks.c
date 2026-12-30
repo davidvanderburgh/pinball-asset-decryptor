@@ -37,9 +37,11 @@ struct phb {
 
 /* the words */
 enum { H_START = 1, H_END, H_ANYSHOT, H_BALLEND, H_DRAIN, H_SWITCH, H_EVERY, H_LEFT, H_TIMER, H_SHOT, H_PLAYED,
-       H_COMBO, H_VCHG };                   /* PAD-2369: last, a variable changed */
+       H_COMBO, H_VCHG,                     /* PAD-2369: last, a variable changed */
+       H_SAVED };                           /* PAD-2743: a ball save gave a ball back */
 enum { V_N = 1, V_V, V_H, V_TL, V_CS, V_PK, V_SC, V_TOT, V_SL, V_B, V_P, V_CC, V_O };
-enum { C_CMP = 1, C_AND, C_OR, C_NOT, C_RUN, C_CAN, C_LIT, C_STOCK, C_F, C_PL };
+enum { C_CMP = 1, C_AND, C_OR, C_NOT, C_RUN, C_CAN, C_LIT, C_STOCK, C_F, C_PL,
+       C_SAVEON };                          /* PAD-2743 */
 enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL, S_SCORE, S_PROG, S_MB, S_COIL,
        S_TSTOP, S_SHOWOFF, S_SAVE, S_GSND, S_LAMPOFF, S_PANEL, S_SET, S_CHG, S_SETHITS, S_TSTART, S_IF, S_LAMP,
        S_LIGHT, S_FADE, S_TITLE, S_HUD, S_WORDS, S_LOG, S_CTR, S_AWARD, S_SHOW,
@@ -47,13 +49,15 @@ enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL
        S_LOGN,                             /* PAD-2413 */
        S_AT,                               /* PAD-2392: Try it: this block runs now */
        S_HEAR,                             /* PAD-2367: the game's sounds on (1) or off (0) */
-       S_GAUGE };                          /* PAD-2369: a gauge, drawn as a line of characters */
+       S_GAUGE,                            /* PAD-2369: a gauge, drawn as a line of characters */
+       S_SAVER, S_SAVEOFF };               /* PAD-2743: the full ball save and its stop */
 #define WHEN_RUNNING 0
 #define WHEN_IDLE 1
 #define WHEN_ANY 2
 #define OWN_LAMP 1
 #define OWN_LIT 2
 #define OWN_SHOW 3                      /* + the show's number */
+#define SAVER_LAMPS 8                   /* PAD-2743 */
 #define LINE_WORDS 0
 #define LINE_HUD 1
 #define LINE_AWARD 5
@@ -102,6 +106,13 @@ struct bmode {
     char lines[8][B_LINE + 1];
 };
 
+/* PAD-2743: a mode's ball save: one at a time, as the game has one */
+struct bsaver {
+    u8 on, state, most, n, nl, i, pad[2];   /* state: 1 lit, 2 blinks, 3 out (the grace) */
+    u32 end, grace, flash, game_end;        /* game_end: when the game's own would have ended */
+    short lamp[SAVER_LAMPS];
+};
+
 struct pc_glob;
 struct bglob {
     struct pc_glob *pc;                 /* PAD-2495: padcode.c's, or 0 */
@@ -115,6 +126,7 @@ struct bglob {
     char lb[240], *lo;
     const struct phb *phb;              /* PAD-2240: the section, for startn / endn's file names */
     struct bscript tmp[B_SCRIPTS];
+    struct bsaver sv;                   /* PAD-2743 */
 };
 
 #define BK (*(struct bglob *)BLK_RAM)
@@ -446,6 +458,8 @@ static void p_cond(void)
         p_cond();
     } else if (is(w, n, "run") || is(w, n, "can") || is(w, n, "lit") || is(w, n, "stock") || is(w, n, "f")) {
         emit(is(w, n, "run") ? C_RUN : is(w, n, "can") ? C_CAN : is(w, n, "lit") ? C_LIT : is(w, n, "stock") ? C_STOCK : C_F);
+    } else if (is(w, n, "saveon")) {                        /* PAD-2743 */
+        emit(C_SAVEON);
     } else if (is(w, n, "pl")) {
         emit(C_PL);
         p_int_out();
@@ -480,6 +494,20 @@ static void p_stmt(void)
         emit(is(w, n, "mb") ? S_MB : S_COIL);
         p_int_out();
         p_int_out();
+    } else if (is(w, n, "saver")) {                         /* PAD-2743: s, flash, grace ms, by hand, keep, most, its lamps */
+        emit(S_SAVER);
+        for (k = 0; k < 6; k++)
+            p_int_out();
+        k = p_int();
+        if (k < 0 || k > SAVER_LAMPS) {
+            fail_n("a ball save of ", k, " lamps");
+            return;
+        }
+        emit_v(k);
+        while (k-- > 0 && !BK.err)
+            p_int_out();
+    } else if (is(w, n, "saveoff")) {
+        emit(S_SAVEOFF);
     } else if (is(w, n, "tstop") || is(w, n, "showoff") || is(w, n, "save") || is(w, n, "gsnd") ||
                is(w, n, "lampoff") || is(w, n, "panel")) {
         emit(is(w, n, "tstop") ? S_TSTOP : is(w, n, "showoff") ? S_SHOWOFF : is(w, n, "save") ? S_SAVE :
@@ -641,6 +669,9 @@ static void p_hat(struct bscript *s, const u8 *code)
             for (j = 0; j < m && !BK.err; j++)
                 p_int_out();
         }
+    } else if (is(w, n, "saved")) {                         /* PAD-2743: when */
+        s->hat = H_SAVED;
+        s->when = (u8)p_int();
     } else if (is(w, n, "vchg")) {                          /* PAD-2369: variable, test, value, when */
         s->hat = H_VCHG;
         s->a = p_int();
@@ -1121,6 +1152,157 @@ static void blk_lamps(void)
                 GAME_lamp_ram[n] = b->held[k].lvl;
         }
     }
+    if (BK.sv.on)                                   /* PAD-2743: the ball save's light, over both */
+        for (k = 0; k < BK.sv.nl; k++)
+            GAME_lamp_ram[BK.sv.lamp[k]] = BK.sv.state == 1 || (BK.sv.state == 2 && (GAME_millis >> 6) % 2 == 0) ? b_level(0xffffff) : 0;
+}
+
+/* ------------------------------------------------------------------ PAD-2743: the ball save
+   The game's own ball save does the saving: its timer is kept at what ours has left, light and grace together, and a
+   longer one of the game's own goes on when ours is over.  The game cuts its timer with the ball it gives back. */
+static int sv_lit(void)
+{
+    return BK.sv.on && GAME_millis < BK.sv.end;
+}
+
+static void sv_ask(u32 now)
+{
+    u32 to = BK.sv.end + BK.sv.grace;
+    if (BK.sv.game_end > to)
+        to = BK.sv.game_end;
+    GAME_save_timer = to > now ? to - now : 1;
+}
+
+static void sv_over(const char *why, int ball_ended)
+{
+    struct bsaver *s = &BK.sv;
+    u32 now = GAME_millis;
+    if (!s->on)
+        return;
+    s->on = 0;
+    if (!ball_ended && GAME_save_timer)
+        GAME_save_timer = s->game_end > now ? s->game_end - now : 1;        /* 1 ms: the game's own countdown ends it */
+    lb_begin(-1);
+    lb_s("ball save of ");
+    lb_name_of(s->i);
+    lb_s(" over (");
+    lb_s(why);
+    lb_s("): ");
+    lb_n(s->n);
+    lb_s(" saved");
+    lb_end();
+}
+
+static void sv_tick(void)
+{
+    static const char *const says[3] = {"ball save: the light is on", "ball save: the light blinks",
+                                        "ball save: the light is out"};
+    struct bsaver *s = &BK.sv;
+    u32 now = GAME_millis;
+    u8 st;
+    if (!s->on)
+        return;
+    if (!b_playing()) {
+        sv_over("the ball ended", 1);
+        return;
+    }
+    if (now >= s->end + s->grace) {
+        sv_over("its time is up", 0);
+        return;
+    }
+    if (now < s->end && GAME_save_timer + 1000 < s->end - now)
+        sv_ask(now);
+    st = now >= s->end ? 3 : s->end - now <= s->flash ? 2 : 1;
+    if (st != s->state) {
+        s->state = st;
+        lb_begin(-1);
+        lb_s(says[st - 1]);
+        lb_end();
+    }
+}
+
+static void sv_start(int i, const u8 **pp)
+{
+    struct bsaver *s = &BK.sv;
+    u32 now = GAME_millis;
+    int a[6], k, n, lamp;
+    for (k = 0; k < 6; k++)
+        a[k] = rd(pp);
+    n = rd(pp);
+    lb_mode(i);
+    if (a[4] && sv_lit()) {
+        while (n-- > 0)
+            rd(pp);
+        lb_s("ball save: one is running with ");
+        lb_n((int)(s->end - now));
+        lb_s(" ms left, kept as it is");
+        lb_end();
+        return;
+    }
+    if (a[0] < 1 || !b_playing()) {
+        while (n-- > 0)
+            rd(pp);
+        lb_s("ball save refused: no ball is in play");
+        lb_end();
+        return;
+    }
+    if (!s->on)
+        s->game_end = now + GAME_save_timer;
+    s->i = (u8)i;
+    s->nl = 0;
+    for (k = 0; k < n; k++) {
+        lamp = rd(pp);
+        lamp = lamp >= 0 && lamp < BM(i)->nlamp ? BM(i)->lamp_id[lamp] : -1;
+        if (lamp >= 0 && lamp < 64)
+            s->lamp[s->nl++] = (short)lamp;
+    }
+    s->flash = (u32)a[1];
+    s->grace = (u32)a[2];
+    s->most = (u8)a[5];
+    s->n = 0;
+    s->state = 0;
+    s->end = now + 1000u * (u32)a[0];
+    s->on = 1;
+    sv_ask(now);
+    lb_s("ball save ");
+    lb_n(a[0]);
+    lb_s(" s, flashing its last ");
+    lb_n(a[1]);
+    lb_s(" ms, grace ");
+    lb_n(a[2]);
+    lb_s(" ms, light ");
+    for (k = 0; k < s->nl; k++) {
+        lb_s(k ? ", lamp " : "lamp ");
+        lb_n(s->lamp[k]);
+    }
+    lb_s(s->nl ? "" : "none");
+    if (s->most) {
+        lb_s(", at most ");
+        lb_n(s->most);
+        lb_s(" saved");
+    }
+    lb_end();
+    sv_tick();
+}
+
+static void sv_stop(int i)
+{
+    struct bsaver *s = &BK.sv;
+    u32 now = GAME_millis;
+    if (!s->on)
+        return;
+    if (s->end > now + s->flash) {
+        s->end = now + s->flash;
+        sv_ask(now);
+    }
+    lb_mode(i);
+    lb_s("ball save stopped: ");
+    lb_n(s->end > now ? (int)(s->end - now) : 0);
+    lb_s(" ms of its light left, then ");
+    lb_n((int)s->grace);
+    lb_s(" ms of grace");
+    lb_end();
+    sv_tick();
 }
 
 /* ------------------------------------------------------------------ values and conditions */
@@ -1220,6 +1402,8 @@ static int cond(int i, const u8 **pp)
         return 0;                       /* the game keeps no modes of its own a mode can see */
     case C_F:
         return 0;
+    case C_SAVEON:
+        return sv_lit();
     case C_PL:
         rd(pp);
         return 0;
@@ -1524,6 +1708,12 @@ static const u8 *stmt(int i, const u8 *p)
         k = rd(&p);
         if (k > 0)
             b_save(i, k);
+        break;
+    case S_SAVER:                       /* PAD-2743 */
+        sv_start(i, &p);
+        break;
+    case S_SAVEOFF:
+        sv_stop(i);
         break;
     case S_GSND:
         k = rd(&p);
@@ -2011,6 +2201,7 @@ static void blk_ball_end(void)
     if (!BK.any || BK.ball_done)
         return;
     BK.ball_done = 1;
+    sv_over("the ball ended", 1);
     for (i = 0; i < D.count; i++) {
         struct bmode *b = BM(i);
         if (!b)
@@ -2020,6 +2211,35 @@ static void blk_ball_end(void)
         b->chain = 0;
         hat(i, H_BALLEND);
         pc_ball(i, "end");
+    }
+}
+
+/* PAD-2743: the game gave a drained ball back */
+static void blk_saved(void)
+{
+    int i, k;
+    if (!BK.any)
+        return;
+    if (BK.sv.on) {
+        BK.sv.n++;
+        lb_begin(-1);
+        lb_s("ball save of ");
+        lb_name_of(BK.sv.i);
+        lb_s(": ball ");
+        lb_n(BK.sv.n);
+        lb_s(" saved");
+        lb_end();
+        if (BK.sv.most && BK.sv.n >= BK.sv.most)
+            sv_over("its limit is reached", 0);
+        else
+            sv_ask(GAME_millis);
+    }
+    for (i = 0; i < D.count; i++) {
+        struct bmode *b = BM(i);
+        int ran = R.m[i].running;
+        for (k = 0; b && k < b->nsc; k++)
+            if (b->sc[k].hat == H_SAVED && when_ok(b->sc[k].when, ran))
+                run(i, b->code + b->sc[k].body);
     }
 }
 
@@ -2103,6 +2323,7 @@ static void blk_tick(u32 now)
                 hat(i, H_DRAIN);
                 pc_ball(i, "drain");
             }
+    sv_tick();
     BK.last_balls = balls;
     BK.was_in_game = (u8)in_game;
     pc_tick(now, in_game);

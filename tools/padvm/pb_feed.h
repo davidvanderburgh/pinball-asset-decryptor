@@ -119,6 +119,13 @@ static void pb_feed_tick(int g, int t, int bo, int up, int bu, int pf)
     pbf.g = g; pbf.t = t; pbf.bo = bo; pbf.pf = pf;
 }
 
+/* the modes running, each tick.  PAD-2750: not while a ball start waits to be sure of itself (PBF_HOLD_MS): the feed's
+ * player up is still the last one's, and a mode that starts with the ball would be told as theirs */
+static void pb_feed_modes(const char *const *names, int n)
+{
+    if (!pbf.pend) feed_modes(names, n);
+}
+
 /* PAD-2529: room lights know a jackpot by the game's own sound (scorefeed.cfg "jackpot sound"). Sounds load before the
  * feed is armed, so the lines are read at the first one; a chunk's memory is used again, so each load says afresh. */
 static void *pbf_jp[JL_SOUNDS];

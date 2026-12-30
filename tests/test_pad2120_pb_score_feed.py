@@ -84,7 +84,7 @@ def test_contract_is_sterns_shape():
     assert list(body) == [n for n, _t, _w in PF.FIELDS] == list(PF.SAMPLE)
     stern = [n for n, _t, _w in SF.FIELDS]
     assert [n for n in stern if n in body] == list(body)        # Stern's fields, in Stern's order
-    assert set(PF.LIVE_SAMPLE) == {n for n, _t, _w in PF.LIVE_FIELDS}
+    assert list(PF.LIVE_SAMPLE) + ["won", "points"] == [n for n, _t, _w in PF.LIVE_FIELDS]      # PAD-2750: a mode_result's
     assert [e["name"] for e in c["live"]["events"]] == list(PF.LIVE_EVENTS)
 
 

@@ -91,7 +91,8 @@ def place_name(h):
 #: what PB plays (pbblocks.h)
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
         "drain", "timer_done", "combo", "menu_pick", "game_mode",
-        "var_changed", "video_done")                                    # PAD-2369
+        "var_changed", "video_done",                                    # PAD-2369
+        "ball_saved")                                                   # PAD-2743
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
@@ -102,15 +103,21 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        "place_pass",
        # PAD-2369
        "online_add", "flippers",
+       "ball_save_stop",                                               # PAD-2743
        # PAD-2691
        "drop")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
           "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
           "video_result")                                               # PAD-2369
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
-         "video_playing")                                                # PAD-2369
+         "video_playing",                                               # PAD-2369
+         "ball_save_on")                                                # PAD-2743
+#: PAD-2743: the ball save block with its light, grace, limit and stop reads and writes the game's own timer
+SAVER = ("save_add", "ball_save_mode", "tm_running", "live_balls")
+SAVE_OPTS = ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
+         "ball_save_stop": SAVER, "ball_save_on": SAVER, "ball_saved": ("live_balls",),            # PAD-2743
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
          "stock": ("tm_running",), "played": ("tm_running",), "all_played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
          "game_mode": ("place",), "place_pass": ("place",)}     # PAD-2038: "place" = the game's mode starts found
@@ -130,7 +137,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
          "hold", "hear", "duck",                      # PAD-2367: hold_ball, game_sounds, music_duck
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
-         "drop")                                      # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
+         "drop",                                     # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
+         "saver", "saveoff", "saved", "saveon")       # PAD-2743: the full ball save, its stop, a ball saved, is one on
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -474,6 +482,14 @@ class _Cfg:
             return "o %d %s %s" % (ARITH.index(op), self.val(v.get("a")), self.val(v.get("b")))
         return "n 0"
 
+    def save_lamps(self):
+        """The game's own ball save lights, for a block that names none."""
+        return self.J.BS.inserts(self.lamp_names())
+
+    def lamp_names(self):
+        """The game's lamps' names, for its ball save light (PAD-2743)."""
+        return sorted((self.port or {}).get("lamp_ids") or ())
+
     def cond(self, c):
         if not isinstance(c, dict):
             return "f"
@@ -492,6 +508,8 @@ class _Cfg:
             return "stock"
         if k == "video_playing":                         # PAD-2369
             return "vplay"
+        if k == "ball_save_on":                          # PAD-2743
+            return "saveon"
         if k == "played":
             g = self.nm.game_mode(c.get("mode"))
             return "pl %s" % g if g else "f"
@@ -551,6 +569,14 @@ class _Cfg:
             return "%s %s" % ("setl" if b.get("at_least") else "sett", self.val(b.get("seconds")))
         if op == "multiball":
             return "mb %d %d" % (max(2, min(6, J._int(b.get("balls"), 2))), max(0, J._int(b.get("save"), 10)))
+        if op == "ball_save" and J.BS.is_full(b):        # PAD-2743: ms but for the first; its lamps; how many, 0: all
+            f = J.BS.filled(b)
+            lamps = [] if f["insert"] == "none" else [f["insert"]] if f["insert"] else self.save_lamps()
+            ids = [i for i in map(nm.lamp_id, lamps) if i is not None]
+            return " ".join(str(v) for v in ["saver", f["seconds"], f["flash_ms"], f["grace_ms"], int(f["launch"] == "manual"),
+                                             int(f["again"] == "keep"), f["max_saves"], len(ids)] + ids)
+        if op == "ball_save_stop":
+            return "saveoff"
         if op == "ball_save":
             return "save %d" % max(0, J._int(b.get("seconds"), 10))
         if op == "score":
@@ -695,6 +721,8 @@ class _Cfg:
             return "ballend"
         if k == "drain":
             return "drain"
+        if k == "ball_saved":                           # PAD-2743
+            return "saved %d" % w
         if k == "video_done":                           # PAD-2369
             return "vdone"
         if k == "var_changed":

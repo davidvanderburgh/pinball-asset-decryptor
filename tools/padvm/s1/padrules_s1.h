@@ -156,6 +156,9 @@ static void prh_timers(void)                    /* 640 ms at a time, asked for a
 #ifndef ASKING
 #define ASKING 0
 #endif
+#if S1_SCOREFEED && S1_FEED_LIVE         /* PAD-2750 */
+#define PR_ENDED(i, player, won, points) feed_live_ended(PRD[i].name, (unsigned)(player) + 1, won, points)
+#endif
 #include "padrules.h"
 #include "padrules_data.h"
 #ifndef S1_CAPTIONS

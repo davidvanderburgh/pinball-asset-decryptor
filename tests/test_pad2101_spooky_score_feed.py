@@ -100,15 +100,17 @@ def _keys(src):
 
 
 def test_godot_and_unity_post_the_contract_fields_in_order():
-    report, live = _nameless(KF.FIELDS), _nameless(KF.LIVE_FIELDS)     # the names are added by nm_json, when typed
+    report, live = _nameless(KF.FIELDS), _nameless(KF.LIVE_FIELDS)[:-2]     # the names are added by nm_json, when typed
     gd = open(os.path.join(MODES, "godot", "pad_modes.gd"), encoding="utf-8").read()
     cs = open(os.path.join(MODES, "unity", "PadModes.cs"), encoding="utf-8").read()
     gd_report = gd.split("func _feed_report_json()")[1].split("\nfunc ")[0]
     gd_live = gd.split("func _feed_live(")[1].split("\nfunc ")[0]
     cs_report = cs.split("public string ReportJson()")[1].split("\n    }")[0]
-    cs_live = cs.split("void Live(string ev, string mode = null)")[1].split("\n    }")[0]
+    cs_live = cs.split("void Live(string ev, string mode = null, ")[1].split("\n    }")[0]
     assert _keys(gd_report) == report and _keys(cs_report) == report
     assert _keys(gd_live) == _keys(cs_live) == live + ["mode", "kind"]   # PAD-2633: the last two, on a mode's events
+    for src in (gd.split("func _feed_result(")[1].split("\nfunc ")[0], cs.split("public void Result(CMode m, bool won) {")[1].split("\n    }")[0]):
+        assert re.findall(r'\\?"(\w+)\\?":', src) == ["won", "points"]              # PAD-2750: a mode_result's
     # hooked where the game says so, whether or not there are modes
     ready = gd.split("func _ready()")[1].split("\nfunc ")[0]
     assert ready.index("_feed_join()") < ready.index("_trace_join()")
@@ -243,7 +245,7 @@ def test_a_two_player_game_posts_live_events_then_its_report(proc, tmp_path):
         assert report["game"] == "Rick and Morty 2022.09.02" and report["port"] == "rick_and_morty 2022.09.02"
         assert report["game_type"] == "standard" and report["insider"] is None and report["challenge"] is None
         live = [b for b in got if b.get("event") == "game_end"][0]
-        assert list(live) == _nameless(KF.LIVE_FIELDS) and live["scores"] == [150000, 80000]
+        assert list(live) == _nameless(KF.LIVE_FIELDS)[:-2] and live["scores"] == [150000, 80000]
         assert [b["seq"] for b in got if "event" in b] == list(range(1, 10))
         assert all(p == "/scores" and ua == "PAD-score-feed" for p, ua, _b in sink.bodies)
         assert "score feed: game 1 posted to %s (HTTP 200)" % sink.url in _log(tmp_path)

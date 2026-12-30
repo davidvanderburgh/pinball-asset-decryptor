@@ -123,7 +123,7 @@ void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short
 
 /* ---- the lamps: light n has LEDs 3n and on, RGB when n is odd; 200 has none ---- */
 static struct { int alpha, level, asks, changes, low, high; } led[1024];
-static int lights_log, no_layer, layers, lamp_calls, lamp_busiest;
+static int lights_log, no_layer, layers, lamp_calls, lamp_busiest, lamp_jump;
 #ifdef SHOW
 static int lamp_rate;
 static int64_t lamp_second;
@@ -150,6 +150,7 @@ void g_leda(unsigned short n, struct led_layer_s *l, unsigned char level, unsign
     if (++lamp_rate > lamp_busiest) lamp_busiest = lamp_rate;
     if (!led[n].asks++) led[n].low = led[n].high = level;
     if (led[n].alpha != alpha || led[n].level != level) led[n].changes++; else printf("SAID TWICE %u\n", n);
+    if (led[n].alpha == alpha && abs(led[n].level - level) > lamp_jump) lamp_jump = abs(led[n].level - level);
     led[n].alpha = alpha; led[n].level = level;
     if (level < led[n].low) led[n].low = level;
     if (level > led[n].high) led[n].high = level;
@@ -164,7 +165,7 @@ static void lights_line(void)
 {
     int held = 0;
     for (int i = 0; i < 1024; i++) held += led[i].alpha != 0;
-    printf("LIGHTS layers %d calls %d held %d\nBUSIEST %d\n", layers, lamp_calls, held, lamp_busiest);
+    printf("LIGHTS layers %d calls %d held %d\nBUSIEST %d\nJUMP %d\n", layers, lamp_calls, held, lamp_busiest, lamp_jump);
     for (int i = 0; i < 1024; i++) if (led[i].asks) printf("LED %d changes %d from %d to %d\n", i, led[i].changes, led[i].low, led[i].high);
 }
 

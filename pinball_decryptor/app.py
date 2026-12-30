@@ -3939,9 +3939,14 @@ class App:
         self.window.reset_steps(mode="extract")
 
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
-        make = CardLogsPipeline if logs else mfr.make_read_card_pipeline
-        self.pipeline = make(
-            device_path, image_path, log_cb, phase_cb, progress_cb, done_cb)
+        if logs:
+            self.pipeline = CardLogsPipeline(
+                device_path, image_path, log_cb, phase_cb, progress_cb, done_cb,
+                maker=mfr.key, keyfile=mfr.card_logs_keyfile(
+                    self.window.extract_output_var.get().strip()))
+        else:
+            self.pipeline = mfr.make_read_card_pipeline(
+                device_path, image_path, log_cb, phase_cb, progress_cb, done_cb)
         self._wire_pipeline(self.pipeline)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
 
@@ -8284,11 +8289,12 @@ class App:
                     time.strftime("Completed at %I:%M %p").replace(" 0", " "))
                 self.window.set_progress(1, 1, mode="extract")
                 self.window.append_log(summary, "success")
-                messagebox.showinfo("Machine logs saved" if self._read_card_logs
+                messagebox.showinfo("Machine logs saved" if getattr(self, "_read_card_logs", False)
                                     else "Card image saved", summary)
             else:
                 self.window.set_status("Failed")
-                messagebox.showerror("Card Read Failed", summary)
+                messagebox.showerror("Machine logs not saved" if getattr(self, "_read_card_logs", False)
+                                     else "Card Read Failed", summary)
             # Put the tab's own phase row back (this run swapped in its own).
             self.window._refresh_extract_phases()
             return
@@ -9683,7 +9689,10 @@ class App:
             tr = translator(ctx.store.get("shell", "lang"))
         except Exception:                                   # noqa: BLE001
             pass
-        ok, info = update_splash.start_splash(version, tr=tr)
+        # PAD-2751: it grows out of this window, so the eye follows the
+        # app into the small card (None when minimised: it fades in)
+        ok, info = update_splash.start_splash(
+            version, tr=tr, from_rect=update_splash.window_rect())
         if not ok:
             log.debug("no update splash: %s", info)
 

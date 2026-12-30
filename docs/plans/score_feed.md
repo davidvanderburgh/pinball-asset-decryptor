@@ -192,6 +192,10 @@ Proof: `tests/test_pad2686_moments_every_maker.py` runs each maker's sender thro
 
 The Spike 2 and 3 runtime posts `mode_result` when a run of one of the card's own modes is over: `mode`, `kind` "card", `player` (whose
 run it was), `won` and `points`. It comes just before that run's `mode_end`, from `pm_board_result()`, with or without an online board.
+PAD-2750: every other maker's feed sends it too, for the modes PAD put in the game: `jjp_feed.c` `feed_live_result` (JJP, PB; CGC takes
+its runs from `struct pad_votes`), `pad_modes.gd` `_feed_result`, `padmodes_proc.py` `Feed.result`, `PadModes.cs` `Feed.Result`, and
+`s1_scorefeed.h` `feed_live_ended` (Spike 1, `kind` "mode" as in its other mode events). None in a practice game, whose runs are nobody's.
+A run whose player has no name yet waits in `core/trophies.py` for the game's report, where the initials are.
 A run the game's end stops has none in the feed. The flight recorder has every run: MARK 17 (`flight_record.mode_result`), and MARK 18
 with the game's type. `core/trophies.py` reads both ways and counts a run it hears of twice once.
 Proof: `tests/test_pad2718_trophies.py`, `tests/test_pad1575_live_feed.py`, and `scripts/proof_pad2718_rig.py` plays

@@ -605,11 +605,22 @@ static uint32_t ini_effect(unsigned i, unsigned n, unsigned *one)
     return ini_scale(S1_INI_SHOW_RGB, v);
 }
 
+/* the color from on its way to to, with left ticks to go, this one included */
+static uint32_t ini_fade(uint32_t from, uint32_t to, int left)
+{
+    uint32_t out = 0;
+    for (int sh = 0; sh < 24; sh += 8) {
+        int a = from >> sh & 255, b = to >> sh & 255;
+        out |= (uint32_t)(a + (b - a) / left) << sh;
+    }
+    return out;
+}
+
 static void ini_lights(void)
 {
     static struct led_layer_s *layer;
     static int tried;
-    static uint32_t next, part, step, from, want[INI_LAMPS], was[INI_LAMPS];    /* was: what we asked for last */
+    static uint32_t next, part, step, from, want[INI_LAMPS], show[INI_LAMPS], was[INI_LAMPS];    /* show: on its way to want; was: what we asked for last */
     int left = INI_LED_SENDS;
     uint32_t now;
     if (ini_up == INI_SHUT) {
@@ -634,8 +645,8 @@ static void ini_lights(void)
     now = (uint32_t)now_ms();
     if (next && (int32_t)(now - next) < 0) return;
     next = (now + INI_TICK_MS) | 1u;
-    part += S1_INI_SHOW_SPEED;                           /* in halves of a step: 1 slow, 2 normal, 4 fast */
-    for (; part >= 2; part -= 2) {
+    part += step ? S1_INI_SHOW_SPEED : 8;                /* in eighths of a step: 1 slowest, 8 normal, 16 fast */
+    for (; part >= 8; part -= 8) {
         step++;
         for (unsigned i = 0; i < INI_LAMPS; i++) {
             const struct light_entry *e = g_light(ini_lamps[i]);
@@ -646,11 +657,15 @@ static void ini_lights(void)
             want[i] = e && e->type == 2 ? v : one;
         }
     }
-    if (!step) return;
+    for (unsigned i = 0; i < INI_LAMPS; i++) {           /* slower than normal, a lamp fades to where it is going: no jumps */
+        int left = (int)(8 - part + S1_INI_SHOW_SPEED - 1) / S1_INI_SHOW_SPEED;
+        if (S1_INI_SHOW == INI_FIRE && !((i ^ step) & 1)) left += 8 / S1_INI_SHOW_SPEED;       /* a flame has two steps for it */
+        show[i] = S1_INI_SHOW_SPEED >= 8 || step == 1 ? want[i] : ini_fade(show[i], want[i], left);
+    }
     for (unsigned n = 0; n < INI_LAMPS && left > 0; n++, from = (from + 1) % INI_LAMPS) {      /* on from the lamp the last tick ended at */
         const struct light_entry *e = g_light(ini_lamps[from]);
         int lit = INI_LIT(ini_lamps[from]);
-        uint32_t v = want[from];
+        uint32_t v = show[from];
         if (!e || !e->leds || e->type < 1 || e->type > 4) continue;
         for (int k = 0; k < (e->type == 2 ? 3 : 1); k++) {
             int sh = e->type == 2 ? 16 - 8 * k : 0;

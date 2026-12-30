@@ -1,5 +1,5 @@
 """PAD-2700's pictures: the Network tab's Score feed page on a Spike 1 game (Ghostbusters) with its initials ticked: the
-playfield lights of the page, as they come (Fire) and with a color and a speed picked.
+playfield lights of the page, as they come (Fire), with a color, and with the speeds listed and the slowest picked.
 
     python scripts/shot_pad2700.py <repo> <out-dir> [--prefix after]
 
@@ -65,6 +65,12 @@ def main():
             time.sleep(4)
             box = page.locator(".goto-score-feed")
             box.screenshot(path=os.path.join(out, "%s_score-feed-lights.png" % prefix))
+            speed = page.locator(".net-lights .net-speed select, .net-lights select.net-speed").first
+            speed.select_option(index=0)
+            time.sleep(1.5)
+            speed.evaluate("e => { e.size = e.options.length; e.style.height = 'auto'; e.style.overflow = 'hidden'; }")   # the list, open
+            box.screenshot(path=os.path.join(out, "%s_score-feed-speeds.png" % prefix))
+            speed.evaluate("e => { e.size = 0; e.style.height = ''; }")
             if prefix != "before":
                 page.locator(".net-lights select").first.select_option("pulse")
                 time.sleep(1.5)

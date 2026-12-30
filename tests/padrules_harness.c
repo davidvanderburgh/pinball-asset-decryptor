@@ -30,6 +30,7 @@ static void prh_timers(void) { printf("timers\n"); }
 static void prh_say(const char *line) { printf("say %s\n", line); }
 
 #define PR_HOST_TIMERS
+#define PR_ENDED(i, player, won, points) printf("ended %d %d %d %lu\n", i, player, won, (unsigned long)(points))     /* PAD-2750 */
 #include "padrules.h"
 #include "padrules_data.h"
 

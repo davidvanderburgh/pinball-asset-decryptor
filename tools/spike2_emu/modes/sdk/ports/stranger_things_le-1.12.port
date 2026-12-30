@@ -575,3 +575,8 @@ text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper
 data sling_table          0x007bc1f8
 value sling_rows 2
 text slingshots 0x2=Left slingshot, 0x4=Right slingshot
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x00822e94
+site ball_save_serve      0x00428bac 0xebfff5f1 0xe59d3008
+value ball_save_launch_flag 13

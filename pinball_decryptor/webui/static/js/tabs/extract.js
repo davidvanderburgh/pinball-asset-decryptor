@@ -43,11 +43,12 @@ function SaveCardButton({ s }) {
   return html`<${Button} onClick=${() => call("extract.open_read_card")} title=${saveCardText(s)}>Save card as image…<//>`;
 }
 
-const CARD_LOGS_TIP = "Saves the logs a machine keeps on its SD card into one small zip file. "
-  + "Useful when a machine freezes or restarts: attach the zip to a problem report. "
-  + "Nothing on the card changes. Do it before you flash the card again, because flashing erases the logs.";
-function CardLogsButton() {
-  return html`<${Button} onClick=${() => call("extract.open_read_card", true)} title=${CARD_LOGS_TIP}>Save machine logs…<//>`;
+const cardLogsText = (s) => s.card_logs_help
+  || `Saves the logs a machine keeps on its ${s.logs_noun || "SD card"} into one small zip file. `
+  + "Useful when a machine freezes, restarts or won't start: attach the zip to a problem report. "
+  + "Nothing on it changes. Do it before you write a new image to it, because that erases the logs.";
+function CardLogsButton({ s }) {
+  return html`<${Button} onClick=${() => call("extract.open_read_card", true)} title=${cardLogsText(s)}>Save machine logs…<//>`;
 }
 
 export const article = (noun) => (/^\.?[aeiou]/i.test(noun || "") ? "an" : "a");
@@ -145,7 +146,7 @@ export function SourceBody({ s, hist }) {
           <div class="row x-drvbtns">
             <${Button} icon="refresh" onClick=${() => call("extract.refresh_drives")}>Refresh<//>
             ${s.read_card ? html`<${SaveCardButton} s=${s} />` : null}
-            ${s.card_logs ? html`<${CardLogsButton} />` : null}
+            ${s.card_logs ? html`<${CardLogsButton} s=${s} />` : null}
           </div>
         </div>
         ${s.drives_state === "detecting" ? html`<div class="row small muted"><${Spinner} />Detecting drives…</div>` : null}
@@ -162,9 +163,12 @@ export function SourceBody({ s, hist }) {
   // A maker with a card row (s.direct) has the button there.
   return html`<div class="stack x-sec">
       <label class="lbl" for="x-input">${s.input_label}</label>
-      ${s.read_card && !s.direct ? html`<div class="row x-drvrow">
+      ${(s.read_card || s.card_logs) && !s.direct ? html`<div class="row x-drvrow">
           <div class="stack x-drvsel">${box}</div>
-          <div class="row x-drvbtns"><${SaveCardButton} s=${s} /></div>
+          <div class="row x-drvbtns">
+            ${s.read_card ? html`<${SaveCardButton} s=${s} />` : null}
+            ${s.card_logs ? html`<${CardLogsButton} s=${s} />` : null}
+          </div>
         </div>` : box}
       ${det ? html`<div class="row wrap x-chips">
           ${det.caption ? html`<${Chip} kind="ok" dot>${det.caption}<//>` : null}
@@ -672,7 +676,8 @@ function ReadCard({ s }) {
   return html`<${Modal} title=${rc.logs ? "Save machine logs" : "Save " + noun + " to an image file"} icon="sd" wide onClose=${cancel}
       footer=${html`<${Button} kind="danger" onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => call("extract.rc_start")}>Start<//>`}>
     <div class="h2">${rc.logs ? `Save the machine's logs from its ${noun}` : `Save the ${noun} to one ${s.image_ext || ".raw"} file`}</div>
-    <div class="small dim">${rc.logs ? CARD_LOGS_TIP : saveCardText(s)}</div>
+    <div class="small dim">${rc.logs ? cardLogsText(s) : saveCardText(s)}</div>
+    ${rc.logs && !s.card_logs_help ? html`<div class="small dim">${`Switch the machine off, take its ${noun} out and plug it into this PC with a reader or a USB adapter.`}</div>` : null}
     <div class="x-rcgrid">
       <label class="lbl" for="x-rc-drive">Read from:</label>
       <div class="row"><${Select} id="x-rc-drive" cls="grow" value=${rc.drive} options=${opts} disabled=${rc.detecting || !(rc.drives || []).length}

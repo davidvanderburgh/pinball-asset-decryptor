@@ -177,15 +177,17 @@ class ReadCardPipeline(BasePipeline):
 
 
 class CardLogsPipeline(BasePipeline):
-    """The machine's own logs off a card in a reader into one small zip (PAD-2689, :mod:`core.card_logs`), run and shown
-    as the read of a whole card is."""
+    """The machine's own logs off a card or drive in a reader into one small zip (PAD-2689, :mod:`core.card_logs`), run
+    and shown as the read of a whole card is.  *maker* and *keyfile* as :func:`core.card_logs.save` takes them."""
 
-    PHASES = ("Check card", "Read card", "Save logs")
+    PHASES = ("Check drive", "Read logs", "Save logs")
 
-    def __init__(self, device_path, zip_path, log_cb, phase_cb, progress_cb, done_cb):
+    def __init__(self, device_path, zip_path, log_cb, phase_cb, progress_cb, done_cb, maker="", keyfile=None):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.device_path = device_path
         self.zip_path = zip_path
+        self.maker = maker
+        self.keyfile = keyfile
 
     def _run(self):
         from .elevated_flash import save_card_logs_with_privileges
@@ -194,13 +196,18 @@ class CardLogsPipeline(BasePipeline):
         self._check_cancel()
         self._set_phase(1)
         try:
-            n = save_card_logs_with_privileges(self.device_path, self.zip_path, log=self._log,
+            n = save_card_logs_with_privileges(self.device_path, self.zip_path, maker=self.maker,
+                                               keyfile=self.keyfile, log=self._log,
                                                progress=self._progress, cancel=lambda: self._cancelled)
         except FlashCancelled:
             self._check_cancel()
             return
         except FlashError as e:
-            raise PipelineError("Read card", str(e))
+            raise PipelineError("Read logs", str(e))
         self._check_cancel()
         self._set_phase(2)
+        if not n:
+            self._done(True, "The machine has written no logs on this drive yet. %s lists where PAD looked."
+                       % self.zip_path)
+            return
         self._done(True, "Saved %d machine log file%s to %s." % (n, "" if n == 1 else "s", self.zip_path))

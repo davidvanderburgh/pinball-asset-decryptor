@@ -1687,7 +1687,8 @@ every bank. -1 is "not known" (no such bank, or the game has not made it yet), a
 three. It reads the targets' own switches, active = down, as the game's own checks do, so it follows the real target
 whoever moved it. The port's `text drop_<name>_sw <place> <names>` says where the bank's object keeps its switch ids and
 what each target is called, in the same order (`dropbanks.SWITCHES`, `SWITCHES3`). Some of the games' classes keep no such
-list: there the place is `n` and the switches' own names (`n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top`).
+list: there the place is `n` and the switches' own names (`n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top`). On Spike 3 it is
+`b` and each switch's node board and input (`b 9:13,9:14,9:15 ...`), found in the switch service's own map.
 
 **The game's ball devices (PAD-1406).** With the game's rules off, a ball in a scoop is kicked out at once, but one in a
 lock stays there until ball search (emulator: Godzilla Pro's scoop, Turtles Pro's locks). The framework holds and lets go

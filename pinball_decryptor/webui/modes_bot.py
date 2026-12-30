@@ -120,7 +120,7 @@ class BotMixin:
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
                "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False,
                "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile(),
-                "run": None, "balance": None}
+                "run": None, "balance": None, "had": []}
 
     def _bot_begin(self, job, work):
         self._bot = job
@@ -272,15 +272,28 @@ class BotMixin:
             self._say("The bot plays on one game: %s" % e)
 
     def _bot_work(self, job):
-        state, text, rep = self._bot_session(job)
+        state, text, rep = self._bot_play(job)
         self._bot_say(job, state=state, text=text, report=rep.state() if rep and rep.plays else None)
+
+    def _bot_play(self, job, enough=lambda _state, _rep: False):
+        """The job's plays: (its state, why, its report). A game that sticks or quits by itself part way (Guns N' Roses
+        does at times: exit code 255) is started once more, and the plays it had count. Not when somebody watches it,
+        who can close its window, nor when the plays are ``enough(state, report)``."""
+        state, why, rep = self._bot_session(job)
+        if state != "failed" or rep is None or not job["tried"] or job["stop"] or job["watch"] or enough(state, rep):
+            return state, why, rep
+        self._say("The bot: %s The game is started once more." % why)
+        job.update(had=rep.plays, tried=False, state="getting", text="Starting the game once more...")
+        state, why, again = self._bot_session(job)
+        return state, why, rep if again is None else again
 
     def _bot_session(self, job):
         """Gets the job's program into the emulator, plays it and puts everything back: (its state, why, its report)."""
         proc = rep = None
         state, text = "failed", ""
         page, program = job["page"], job["program"]
-        fleet = job["fleet"] = MF.Fleet(job["plays"], job["shots"], lambda: job["stop"], self._say)
+        fleet = job["fleet"] = MF.Fleet(job["plays"], job["shots"], lambda: job["stop"], self._say,
+                                        {p.n for p in job["had"]})
         try:
             before = self._bot_ui(page.launched)
             threading.Thread(target=self._bot_more, args=(job, fleet, before), daemon=True, name="mode-bot-more").start()
@@ -302,6 +315,7 @@ class BotMixin:
                            "The game does not say what the mode is doing.", 0.2)
             from ..plugins.stern.blocks_sim import Sim
             rep = MB.Report(program, hands.can, job["skill"], job["plays"])
+            rep.plays = list(job["had"])
             brain = MB.Brain(program, Sim(program), hands.can, job["skill"], seed=time.time_ns())
 
             def tell(n, words):

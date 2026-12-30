@@ -166,37 +166,21 @@ class BalanceMixin:
 
     # ---- the worker ---------------------------------------------------------------------
     def _balance_play(self, job, program):
-        """One set of values played in the game: (state, why, report). A game that sticks or quits part way is started
-        once more, and its plays count: half an hour of them is not lost to one stuck ball."""
-        state, why, rep, tried = self._balance_session(job, program, BAL.PLAYS)
-        if state == "failed" and tried and rep is not None and not self._enough(state, rep):
-            had = rep.plays
-            self._say("Balance: %s The game is started once more." % why)
-            state, why, again, _tried = self._balance_session(job, program, BAL.PLAYS - len(had))
-            if again is None:
-                return state, why, rep
-            last = max((p.n for p in had), default=0)
-            for p in again.plays:
-                p.n += last
-            again.plays, again.wanted, rep = had + again.plays, BAL.PLAYS, again
-        return state, why, rep
-
-    def _balance_session(self, job, program, plays):
-        """:meth:`_balance_play` in one start of the game: (state, why, report, did the bot start the game itself?)."""
-        run = self._bot_job(job["page"], job["slug"], program, job["project"], plays, job["skill"], job["watch"])
+        """One set of values played in the game: (state, why, report)."""
+        run = self._bot_job(job["page"], job["slug"], program, job["project"], BAL.PLAYS, job["skill"], job["watch"])
         run["profile"], run["shots"] = job["profile"], copy.deepcopy(job["shots"])      # another mode may be open by now
         run["stop"] = job["stop"]
         if program != job["program"]:
             self._trial = (job["project"], job["slug"], program)
         job["run"] = run
         try:
-            state, why, rep = self._bot_session(run)
+            state, why, rep = self._bot_play(run, self._enough)
         finally:
             self._trial = None
             job["run"] = None
         if rep is not None and run["field"] is not None and program == job["program"]:
             job.update(field=run["field"])
-        return state, why, rep, run["tried"]
+        return state, why, rep
 
     def _balance_work(self, job):
         bal, state, why, tried = job["balance"], "done", "", []

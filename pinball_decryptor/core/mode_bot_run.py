@@ -86,9 +86,9 @@ class Numbers:
     """The plays still to be played, handed out one at a time to the games that share them (PAD-2664). Every one handed
     out is played to its end: starting spare ones and keeping the first to finish would favour the short ones."""
 
-    def __init__(self, wanted):
+    def __init__(self, wanted, had=()):
         self.lock = threading.Lock()
-        self.left, self.out = list(range(1, wanted + 1)), set()
+        self.left, self.out = [n for n in range(1, wanted + 1) if n not in had], set()
         self.free = -9.0                        # when a game with a ball on a flipper last found nothing to play
 
     def take(self, ready=False):

@@ -323,11 +323,12 @@ def test_a_game_that_sticks_is_started_once_more_and_its_plays_count(tmp_path, p
         session, asked, always = tab._bot_session, [], []
 
         def sticks(run):
-            asked.append(run["plays"])
+            asked.append(run["plays"] - len(run["had"]))
             run["tried"] = True
             if always:
                 rep = MB.Report(run["program"], None, "average", run["plays"])
-                rep.plays = [SimpleNamespace(n=n, how="time", finished=False) for n in range(1, 8)]
+                last = len(run["had"])
+                rep.plays = run["had"] + [SimpleNamespace(n=last + n, how="time", finished=False) for n in range(1, 8)]
                 return "failed", "The game puts no ball on a flipper.", rep
             state, why, rep = session(run)
             if len(asked) == 1:
@@ -346,6 +347,34 @@ def test_a_game_that_sticks_is_started_once_more_and_its_plays_count(tmp_path, p
         job = dict(tab._bot, stop=False, slug=slug, program=ramps(13))
         state, _why, rep = tab._balance_play(job, ramps(13))
         assert state == "failed" and asked == [40, 33] and [p.n for p in rep.plays] == list(range(1, 15))
+
+
+@pytest.mark.parametrize("watch", [False, True])
+def test_a_game_that_quits_under_the_bot_is_started_once_more(tmp_path, preview_on, monkeypatch, quick, watch):
+    """Guns N' Roses ends itself at times (exit code 255). The report goes on where it was, unless somebody watches:
+    they may have closed the game's window."""
+    with web_app(tmp_path, mfr="stern") as w:
+        _proj, slug, tab = open_mode(tmp_path, w, ramps(14))
+        Rig(w, monkeypatch, tab, slug)
+        session, had = tab._bot_session, []
+
+        def quits(job):
+            had.append(len(job["had"]))
+            state, why, rep = session(job)
+            job["tried"] = True
+            if len(had) == 1:
+                rep.plays = rep.plays[:7]
+                return "failed", "The game on the emulator ended.", rep
+            return state, why, rep
+        monkeypatch.setattr(tab, "_bot_session", quits)
+        assert w.call("modes.bot_start", 12, "average", watch)
+        assert _wait(w, lambda: not bot(w)["busy"], 60)
+        b = bot(w)
+        if watch:
+            assert had == [0] and b["state"] == "failed" and b["report"]["plays"] == 7
+        else:
+            assert had == [0, 7] and b["state"] == "done"
+            assert [p.n for p in tab._bot["rep"].plays] == list(range(1, 13)) and b["report"]["wanted"] == 12
 
 
 @pytest.mark.parametrize("how", ["stop", "failure"])

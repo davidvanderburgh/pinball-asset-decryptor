@@ -112,6 +112,8 @@ CUTOUTS_DIR = "Cut outs"
 # "Moving pictures" holds the clips "Bring a picture to life" made (core.
 # still_clip, PAD-2551): the user's own clips for the card's slots.
 STILL_CLIPS_DIR = "Moving pictures"
+# "Cutting room" holds the clips the cutting room joined from parts, and how each was made (core.cutting_room, PAD-2667).
+CUTTING_ROOM_DIR = "Cutting room"
 # "Clip sounds" holds the sounds taken out of the user's clips (core.clip_track, PAD-2661), put on the
 # Audio tab in place of the game's sound for each clip.
 CLIP_SOUNDS_DIR = "Clip sounds"
@@ -131,7 +133,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
-                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, APRON_DIR,
+                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CUTTING_ROOM_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, APRON_DIR,
                             TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 

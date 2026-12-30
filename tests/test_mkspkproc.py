@@ -250,3 +250,59 @@ def test_a_look_at_an_ordinary_package_reads_its_first_name_only(tmp_path, monke
     monkeypatch.setattr(mk, "_menu_of", lambda *a: pytest.fail("decrypted whole"))
     with pytest.raises(mk.Refused, match="not a multi-boot"):
         mk.inspect_update(stock, count=False)
+
+
+def test_the_games_come_back_out_of_a_package(tmp_path, sel):
+    """PAD-2699: both games as packages of their own, the maker's install script back where it was"""
+    def index(p):
+        return dict(mk.SpkUpdate(str(p)).index(str(tmp_path)))
+    stock, mod = _rm(tmp_path)
+    path = _build(stock, mod, str(tmp_path / "multi"), sel)
+    assert [i["recoverable"] for i in mk.inspect_update(path, count=False)["images"]] == [True, True]
+    assert mk.main(["extract", "--zip", path, "--out-dir", str(tmp_path / "back")]) == 0
+    for n, p in enumerate((stock, mod), 1):
+        assert index(tmp_path / "back" / ("Game %d" % n) / os.path.basename(p)) == index(p)
+
+    base = {"ACGame.py": b"game", "xinitrc": AC_XINITRC.encode(), "uptest/main.x86_64": b"\x7fELF unity",
+            "config/alice.yaml": b"yaml", "assets/dmd/a.png": b"A", "run-on-update.sh": b"#!/bin/sh\n# Spooky's\n"}
+    made = []
+    for d, more in (("as", {}), ("am", {"assets/dmd/a.png": b"MINE", "uptest/main.x86_64": b"\x7fELF mine"})):
+        (tmp_path / d).mkdir()
+        made.append(_pkg(tmp_path / d / "ac-gamecode.pkg", dict(base, **more), "ac_pkg"))
+    path = _build(made[0], made[1], str(tmp_path / "acmulti"), sel)
+    assert mk.main(["extract", "--zip", path, "--out-dir", str(tmp_path / "acback")]) == 0
+    for n, p in enumerate(made, 1):
+        assert index(tmp_path / "acback" / ("Game %d" % n) / "ac-gamecode.pkg") == index(p)
+
+
+def test_the_install_scripts_rights_come_back(tmp_path, sel):
+    """The builder ships Rick and Morty's own script as 755; the real package has it 775"""
+    stock, mod = _rm(tmp_path)
+    for p in (stock, mod):
+        raw = p + ".zip"
+        sp.aes_decrypt(p, raw, "rm_pkg")
+        with zipfile.ZipFile(raw) as z, zipfile.ZipFile(raw + "2", "w") as out:
+            for zi in z.infolist():
+                data = z.read(zi)
+                if zi.filename == "run-on-update.sh":
+                    zi.external_attr = 0o100775 << 16
+                out.writestr(zi, data)
+        sp.aes_encrypt(raw + "2", p, "rm_pkg")
+    path = _build(stock, mod, str(tmp_path / "multi"), sel)
+    assert mk.main(["extract", "--zip", path, "--out-dir", str(tmp_path / "back"), "--image", "0"]) == 0
+    back = mk.SpkUpdate(str(tmp_path / "back" / "rm-gamecode-20220902.pkg")).index(str(tmp_path))
+    assert back["run-on-update.sh"][3] == 0o775
+
+
+def test_an_updated_alice_cooper_keeps_its_own_install_script(tmp_path, sel):
+    """PAD-2699: Spooky's own run-on-update.sh, taken for the menu's, was left out when a multi-boot was updated"""
+    base = {"ACGame.py": b"game", "xinitrc": AC_XINITRC.encode(), "uptest/main.x86_64": b"\x7fELF unity",
+            "assets/dmd/a.png": b"A", "run-on-update.sh": b"#!/bin/sh\n# Spooky's\n"}
+    made = []
+    for d, art in (("s", b"A"), ("m", b"MINE"), ("m2", b"MINE TOO")):
+        (tmp_path / d).mkdir()
+        made.append(_pkg(tmp_path / d / "ac-gamecode.pkg", dict(base, **{"assets/dmd/a.png": art}), "ac_pkg"))
+    path = _build(made[0], made[1], str(tmp_path / "multi"), sel)
+    assert mk.main(["update", "--zip", path, "--primary", made[0], "--extra", made[2], "--selector-dir", sel,
+                    "--titles", "STOCK;MINE TOO"]) == 0
+    assert _members(path, tmp_path)["run-on-update.sh"][1] == base["run-on-update.sh"]

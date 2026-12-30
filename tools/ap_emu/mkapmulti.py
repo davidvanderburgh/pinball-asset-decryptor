@@ -58,6 +58,7 @@ TITLES = collections.OrderedDict([
     ("houdini", Title("Houdini", ("houdini_main.pyc", "houdini_main.py"), ("config/houdini.yaml",),
                       ("houdini.py",))),
 ])
+LAUNCHERS = {r for t in TITLES.values() for r in t.launchers}
 #: the buttons the menu reads: its name -> the switch's name in every title's list
 BUTTONS = (("L", "flipperLwL"), ("R", "flipperLwR"), ("S", "startButton"))
 
@@ -117,6 +118,18 @@ def hook(script):
     for m in _FUTURE.finditer(text):
         at = max(at, m.end())                   # nothing may come before a __future__ import
     out = text[:at] + HOOK + "\n" + text[at:]
+    return (out.replace("\n", "\r\n") if crlf else out).encode("latin-1")
+
+
+#: the menu's lines, whichever PAD wrote them
+_HOOKED = re.compile(re.escape(MARK) + r".*?\n    except Exception:\n        pass\n\n", re.S)
+
+
+def unhook(script):
+    """The launcher *script* without the menu's lines: what `hook` was given"""
+    text = script.decode("latin-1")
+    crlf = "\r\n" in text
+    out = _HOOKED.sub("", text.replace("\r\n", "\n"), 1)
     return (out.replace("\n", "\r\n") if crlf else out).encode("latin-1")
 
 
@@ -465,6 +478,46 @@ class ApMulti(DiffMulti):
                 z.copy(zf, i)
             for rel, (data, mode) in menu.items():
                 z.add("%s/%s" % (BOOT, rel), data, mode)
+        except BaseException:
+            z.w.f.close()
+            raise
+        finally:
+            zf.fp.close()
+        z.close()
+
+    # ------------------------------------------------------------ the games written out again
+    def file_name(self, title, version):
+        return "%s-gamecode_%s" % (title, version)
+
+    def write_one(self, path, got, rows, i, part):
+        zf, files, _menu, _builds = self._split(path)
+        top = "%s/files/" % BOOT
+        first = {rel: m for rel, m in files.items() if not rel.startswith(top)}
+        slug, over, gone = rows[i].get("folder"), {}, set()
+        if i:
+            top += slug + "/"
+            over = {rel[len(top):]: m for rel, m in files.items() if rel.startswith(top) and not m.is_dir()}
+            gone = set(got.get("removed/%s.txt" % slug, b"").decode("utf-8").splitlines())
+            gone |= {rel for rel in first if self.own(rel)}
+        z, held, evened = ZipOut(PkgWriter(part)), [], 0
+        try:
+            for rel, m in first.items():
+                if rel in gone or rel in over:
+                    continue
+                data = zf.read(m) if rel in LAUNCHERS else b""
+                if MARK.encode() in data:
+                    data = unhook(data)
+                    evened += data.count(b"\r\n")
+                    z.add(rel, data, 0o755)
+                    held.append((rel, len(data), zlib.crc32(data)))
+                    continue
+                z.copy(zf, m, check=True)
+                if not m.is_dir():
+                    held.append((rel, m.file_size, m.CRC))
+            for rel, m in over.items():
+                z.copy(zf, m, rel, check=True)
+                held.append((rel, m.file_size, m.CRC))
+            self.check_game(rows[i], i, held, evened)
         except BaseException:
             z.w.f.close()
             raise

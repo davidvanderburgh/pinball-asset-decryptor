@@ -182,7 +182,8 @@ def main():
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_UI_NO_PREREQS": "1",
            "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": TICKET, "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
            "PAD_PWLIB": r"C:\tmp\pwlib", "PAD_NB_TRACE": "1", "PAD_NB_HWID": "3e8",
-           "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u").lstrip(":")}
+           "PAD_PF_WAIT": "600",  # a first boot on a busy PC names its switches later than the usual 120 s
+           "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u:PAD_PF_WAIT/u").lstrip(":")}
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     log, sling_sw = "", []
 

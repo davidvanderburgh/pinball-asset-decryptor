@@ -195,3 +195,71 @@ def _label(mk, engine):
         if (mk.load_port(label).get("engine") or "proc") == engine:
             return label
     pytest.skip("no %s port" % engine)
+
+
+def test_a_procgame_save_counted_in_tenths_is_set_and_read_in_seconds():
+    """Rick and Morty's timer counts tenths; written as seconds it reached 100 s, which its display cannot draw: the
+    game ended (rig, 2026-12-30)."""
+    pm = _load("pad_padmodes_proc_t2743b", os.path.join(MODES, "proc", "padmodes_proc.py"))
+
+    class Tenths:
+        timer, mode_begin, on = 150, 0, True
+        is_active = lambda self: self.on      # noqa: E731
+
+        def timer_countdown(self):
+            self.delay(delay=0.1)
+
+        def start(self, n, secs, now, more):
+            self.timer = secs * 10
+
+    class Whole(Tenths):
+        def timer_countdown(self):
+            self.delay(delay=1)
+
+    game = types.SimpleNamespace(trough=None, ball_save=Tenths())
+    assert pm.own_save_left(game) == 15
+    pm.own_save_set(game, 22)
+    assert game.ball_save.timer == 220 and pm.own_save_left(game) == 22
+    pm.own_save_set(game, 120)
+    assert game.ball_save.timer == 900
+    game.ball_save.timer = 0
+    pm.own_save_set(game, 120)
+    assert game.ball_save.timer == 900
+    game.ball_save = Whole()
+    pm.own_save_set(game, 120)
+    assert game.ball_save.timer == 120 and pm.own_save_left(game) == 120
+
+
+def test_the_stern_saves_bookkeeping(tmp_path):
+    """The countdown runs into the grace; a raise is another save's; a countdown left standing goes on by the clock, but
+    not while the ball is held or being served; the light is lit, blinks, then goes out."""
+    from tests import test_spike2_mode_roster as R
+    src = R.RUNTIME.read_text(encoding="utf-8")
+    lifted = "\n".join(R._lift(src, s) for s in (
+        "static void bsv_run(struct bsv_span *s, unsigned d)",
+        "static void bsv_follow(struct bsv_span *ours, struct bsv_span *rest, struct bsv_span *last, unsigned c, unsigned g)",
+        "static unsigned bsv_clock(unsigned long now, unsigned long *moved, int went, int waits)",
+        "static int bsv_light(unsigned left, unsigned flash, unsigned long ms)"))
+    out = R._host_run(tmp_path, "#include <stdio.h>\n#define BSV_TPS 62u\n#define BSV_STOOD_MS 500ul\n#define BSV_BLINK_MS 125ul\n"
+                      "struct bsv_span { unsigned c, g; };\n" + lifted + r"""
+int main(void)
+{
+    struct bsv_span o = {100, 50}, r = {0, 0}, l = {100, 50};
+    bsv_follow(&o, &r, &l, 90, 50); printf("%u %u|", o.c, o.g);          /* 10 ticks went by */
+    bsv_follow(&o, &r, &l, 0, 40); printf("%u %u|", o.c, o.g);           /* into the grace */
+    o.c = 100; o.g = 50; l.c = 100; l.g = 50;
+    bsv_follow(&o, &r, &l, 300, 50); printf("%u %u %u|", o.c, r.c, r.g); /* the game raised it: its own */
+    bsv_follow(&o, &r, &l, 290, 50); printf("%u %u|", o.c, r.c);
+    bsv_follow(&o, &r, &l, 0, 0); printf("%u %u|", o.c, r.c);            /* the game took it away */
+    unsigned long m = 1000;
+    printf("%u ", bsv_clock(1400, &m, 0, 0));
+    printf("%u ", bsv_clock(2000, &m, 0, 0));                            /* a second of standing */
+    printf("%u ", bsv_clock(9000, &m, 0, 1));                            /* held */
+    printf("%u %lu ", bsv_clock(9100, &m, 0, 0), m);
+    printf("%u|", bsv_clock(9900, &m, 1, 0));                            /* the game counts */
+    printf("%d %d %d %d", bsv_light(300, 186, 0), bsv_light(100, 186, 0) != bsv_light(100, 186, 125),
+           bsv_light(0, 186, 0), bsv_light(0, 186, 125));
+    return 0;
+}
+""")
+    assert out == "90 50|0 40|100 300 50|90 290|0 0|0 62 0 0 9000 0|1 1 0 0", out

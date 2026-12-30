@@ -835,6 +835,7 @@ static void bv_over(const char *why, int ball_ended)
     double own = BV.game_end - now_s();
     if (!ball_ended && pm_save_timer()) bv_set(own > 0 ? own : 0);
     say("modes: ball save of %s over (%s): %d saved", BV.who, why, BV.n);
+    if (!ball_ended && own > 0) say("modes: ball save: the game's own has %.0f s left", own);
 }
 
 static void bv_tick(double now)

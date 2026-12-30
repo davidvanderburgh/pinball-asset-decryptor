@@ -6853,6 +6853,7 @@ def _runtime_class(base):
 
         def pad_ball_save(self, m, secs, balls=1):
             g = self.game
+            secs = save_most(g, secs)                 # PAD-2743
             try:
                 if _timed_trough(getattr(g, "trough", None)):             # PAD-2375: it saves every ball
                     g.trough.enable_ball_save(time=secs)
@@ -9191,6 +9192,23 @@ def _extra_balls(game):
         return -1
 
 
+def _save_ticks(bs):
+    """PAD-2743: how many counts a second a procgame ball save's timer has: Rick and Morty's counts tenths (its
+    timer_countdown asks for itself again after 0.1 s)."""
+    try:
+        f = getattr(bs, "timer_countdown", None)
+        return 10 if 0.1 in getattr(f, "__func__", f).__code__.co_consts else 1
+    except Exception:
+        return 1
+
+
+SAVE_MOST = 90            # s: a save counted in tenths is shown in two digits, and 100 s ends that game
+
+
+def save_most(game, secs):
+    return min(secs, SAVE_MOST) if _save_ticks(getattr(game, "ball_save", None)) == 10 else secs
+
+
 def own_save_left(game):
     """PAD-2496: the seconds left of the ball save that runs now, 0 for none."""
     t = getattr(game, "trough", None)
@@ -9200,7 +9218,8 @@ def own_save_left(game):
     try:
         if bs is None or not bs.is_active():
             return 0
-        return max(0, int(bs.time_remaining() if hasattr(bs, "time_remaining") else getattr(bs, "timer", 0)))
+        return max(0, int(bs.time_remaining() if hasattr(bs, "time_remaining") else
+                          getattr(bs, "timer", 0) // _save_ticks(bs)))
     except Exception:
         return 0
 
@@ -9208,6 +9227,7 @@ def own_save_left(game):
 def own_save_set(game, secs):
     """PAD-2496: the ball save that runs now, or none, to secs seconds."""
     t, bs = getattr(game, "trough", None), getattr(game, "ball_save", None)
+    secs = save_most(game, secs)
     if _timed_trough(t):
         t.enable_ball_save(time=secs)
     elif secs <= 0:
@@ -9215,9 +9235,9 @@ def own_save_set(game, secs):
         if getattr(bs, "mode_begin", 0):
             bs.mode_begin = 0
     elif isinstance(getattr(bs, "timer", None), (int, float)) and bs.timer > 0:     # procgame's: its countdown runs on
-        bs.timer = secs
+        bs.timer = secs * _save_ticks(bs)
         if getattr(bs, "mode_begin", 0):
-            bs.timer_hold = secs
+            bs.timer_hold = bs.timer
     elif hasattr(bs, "set_time"):                                                  # The Big Lebowski's (padmodes_dp.py)
         bs.set_time(secs)
     elif hasattr(game, "enable_ball_saver"):

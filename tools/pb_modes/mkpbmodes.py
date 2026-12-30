@@ -1731,12 +1731,15 @@ NOT_HELD = ("FLIPPER", "SLING", "POP", "BUMPER", "JET", "SHAKER", "KNOCKER", "MO
 
 
 def ball_lines(port):
-    """PAD-2367: the coils hold_ball holds, the launch's coil, lane and button, and where the game keeps its score."""
+    """PAD-2367: the coils hold_ball holds, the launch's coil, lane and button (the flippers where there
+    is none), and where the game keeps its score."""
     coils, sw = port.get("coil_ids") or {}, port.get("switch_ids") or {}
     held = sorted(n for c, n in coils.items() if c != "LAUNCH" and not any(w in NOT_HELD for w in re.split(r"[^A-Z]+", c)))
     out = ["gate %s" % " ".join(str(n) for n in held)] if held else []
-    out.append("launch %d %d %d" % (coils.get("AUTO_LAUNCH", -1), sw.get("shooter_lane", sw.get("shooter", -1)),
-                                    sw.get("launch_button", -1)))
+    button = sw.get("launch_button", -1)
+    flip = "" if button >= 0 else " %d %d" % (sw.get("left_button", -1), sw.get("right_button", -1))   # PAD-2743
+    out.append("launch %d %d %d%s" % (coils.get("AUTO_LAUNCH", -1), sw.get("shooter_lane", sw.get("shooter", -1)),
+                                      button, flip))
     at = ms().hud_at(port)
     return out + (["hud_at %s" % at] if at else [])
 

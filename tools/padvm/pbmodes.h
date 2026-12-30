@@ -708,7 +708,7 @@ static void pm_init(void)
         else if (!strcmp(k, "gate")) {                            /* PAD-2367: the coils hold_ball holds */
             int l[128], n = pm_list(v, l, 128);
             for (int j = 0; j < n; j++) if (l[j] >= 0 && l[j] < 256) PG.can[l[j]] = 1;
-        } else if (!strcmp(k, "launch")) sscanf(v, "%d %d %d", &PG.launch, &PG.lane, &PG.button);
+        } else if (!strcmp(k, "launch")) sscanf(v, "%d %d %d %d %d", &PG.launch, &PG.lane, &PG.button, &PG.flip[0], &PG.flip[1]);
         else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
         else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
         else if (!strcmp(k, "attract_font")) snprintf(PA.font, sizeof PA.font, "%s", v);

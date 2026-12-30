@@ -26,6 +26,7 @@ import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, pop
 import { changedPaths, markChanged, useUndoMark } from "../core/undomark.js";   // PAD-2618
 import { drawsBlocks } from "../core/agentmark.js";                             // PAD-2671
 import { useNs } from "../core/store.js";
+import { levelPct, pctColour, allOneColour } from "../core/lightfx.js";          // PAD-2740
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
@@ -161,7 +162,7 @@ const TIP = {
   show: "A light show over the playfield's inserts (the ones the game's port places), a few seconds long: the shots' own lights come back when it is over. A new show takes the place of one still running. The mode's own shows are made under Light shows, step by step with a preview; the ready-made ones run as they are.",
   ownShow: "Its own steps, one after another: each a pattern over the inserts for some ms, in two colors, from a place on the playfield.",
   stepRate: "The pattern's pace, ms (a strobe's flash, a beam's turn, a chase's step). 0 = its usual.",
-  lightShot: "Lights a shot's inserts, or one of the game's own lights by name (an insert, a GI string or a flasher, under The game's lights), in this color and pattern, over what the game shows there; off holds it dark. A light of one color has on / off instead of a color. It stays so until a Hand back block or the end of the mode gives it back: to another of your modes that had it lit before, else to the game. To light the mode itself, so that a shot starts it, use Light the mode at.",
+  lightShot: "Lights a shot's inserts, or one of the game's own lights by name (an insert, a GI string or a flasher, under The game's lights), in this color and pattern, over what the game shows there; off holds it dark. A light of one color has on / off and a brightness instead of a color. It stays so until a Hand back block or the end of the mode gives it back: to another of your modes that had it lit before, else to the game. To light the mode itself, so that a shot starts it, use Light the mode at.",
   handBack: "Gives these lights back: to another of your modes that had one lit before this mode lit it over theirs (its light comes back as it was), else to the game. The end of the mode gives back every light it holds.",
   gi: "The lights between the inserts (the general illumination) during this step: the game's, dark, or flashing white.",
   holdClock: "Its clock runs: the mode's seconds go on counting while it holds. Its clock waits: the seconds stand still until the hold lets go, so a ball held as the mode starts (James Bond's right return up post when the mode starts at the Right ramp, as the game's own mini-wizards do) waits out the start clip and the clock starts when the ball is let go.",
@@ -175,6 +176,9 @@ const TIP = {
   onlineAdd: "Online co-op: adds to one of this game's online counts (a name like rescued: letters, digits and _ - .). Each game's report carries its counts to the campaign's server, which adds every machine's up for its team; a campaign that counts this name takes its regions as they grow. Up to 8 names a game. Online co-op is set up on the Network tab; without it nothing is counted.",
   shakeGame: "Plays one of the game's own shakes, as the game does: on Godzilla its hit (a battle's shot), its big hit, its jackpot (every super jackpot), its long rumble or its multiball start (five shakes over 4 seconds); on the other games the one it plays most of each length (a tap, a short, medium or long shake, a rumble). The same limits as Shake the cabinet.",
   gameShow: "One of the game's own playfield light shows, played as the game plays it, for its own few seconds (or one a mode of the game's own plays, listed under that mode, or any of them by its own number: Another, by its number…); a new one takes the place of one still playing. Only while the mode runs or as it ends (When the mode ends), never as the ball drains: the game stops its own shows then.",
+  level: "How bright it is, from 1 to 100 %. A pattern dims with it.",
+  stepA: "How bright the pattern is, from 0 to 100 %. 0 is dark.",
+  stepB: "How bright the rest is, from 0 to 100 %. 0 is dark.",
   lightMode: "Lights this mode for the player up, as the game lights one of its own mini-wizards: the shot's lights and the inserts picked (a villain's; several take turns with Chase) shine in this color while the mode is not running, ball after ball, and that shot made starts the mode. As the game's own do, it waits while the game says one of its modes is in the way (on James Bond: a henchman, villain or Q Branch mode, or one of its mini-wizards) and, as this mode is set, while another of the game's modes or a multiball runs; it stays lit for the next shot. While the game says one of its modes is in the way, only the insert held solid shows: the shot's lights and the inserts picked light once that mode is over, as the game's own wait to cycle their villains. Once it could start, its shot is its own: the game does not start one of its own modes on it (on James Bond's Right ramp, a henchman or villain), which waits for a later shot. It stays lit when a ball or one of the game's modes ends. Starting, however it starts, puts the light out, and so does a new game. Each player's is their own.",
   startMode: "Starts this mode, or another of your modes. To hand over to another mode, end this one in the same script.",
   endMode: "Ends this mode, or another of your modes if it is running.",
@@ -581,16 +585,26 @@ function LightPick({ b, path, ed, every }) {
 }
 
 // PAD-2521 (Ben): a light of one color takes a level and no color, so its row has On / Off where a color light has a
-// color. Off is black. On keeps a color already there (its brightest part is the level), so a light that is turned
-// down says so instead of hiding it.
+// color. PAD-2740 (Ben): and how bright it is, 1 to 100 %. The program keeps the level as a grey: the machine takes a
+// color's brightest part as the level of such a light. Off is black.
 const oneColour = (ch, shot, insert) => (insert ? (ch.one_colour || []).includes(insert) : (ch.one_colour_shots || []).includes(shot));
-const levelOf = (color) => Math.max(...[1, 3, 5].map((i) => parseInt(String(color).slice(i, i + 2), 16) || 0));
+// the percent is taken on Enter or on leaving the box, not at each key: a 0 on the way to another number is not "off"
+export function Level({ value, onChange, title }) {
+  const pct = levelPct(value);
+  const [redo, setRedo] = useState(0);        // a number that was not taken as typed: the box is drawn again with the one kept
+  const take = (t) => {
+    const n = /^\s*\d+\s*%?\s*$/.test(t) ? Math.min(100, parseInt(t, 10)) : pct;
+    if (n !== pct) onChange(pctColour(n));
+    if (String(n) !== t) setRedo(redo + 1);
+  };
+  return html`<${Field} key=${redo} sm mono cls="bk-level" width=${48} value=${String(pct)} title=${title} onCommit=${take} /><span class="bk-w">%</span>`;
+}
 function LightColor({ one, value, onChange, title }) {
   if (!one) return html`<input type="color" class="bk-color" value=${value} onInput=${(e) => onChange(e.target.value)} ...${tip(title)} />`;
-  const level = levelOf(value);
-  const dim = level > 0 && level < 255 ? [["dim", `on at ${Math.max(1, Math.round(level / 2.55))}%`]] : [];
-  return html`<${Pick} value=${!level ? "off" : dim.length ? "dim" : "on"} options=${[["on", "on"], ...dim, ["off", "off"]]} width=${dim.length ? 110 : 70}
-    title="This light has one color of its own, so it is only on or off." onChange=${(v) => v !== "dim" && onChange(v === "on" ? "#ffffff" : "#000000")} />`;
+  const pct = levelPct(value);
+  return html`<${Pick} value=${pct ? "on" : "off"} options=${[["on", "on"], ["off", "off"]]} width=${70}
+      title="This light has one color of its own. Turn it on or off here." onChange=${(v) => onChange(pctColour(v === "on" ? 100 : 0))} />
+    ${pct ? html`<span class="bk-w">at</span><${Level} value=${value} title=${TIP.level} onChange=${onChange} />` : null}`;
 }
 
 // PAD-1404: one of the mode's menus, by its name
@@ -845,7 +859,7 @@ function StmtBody({ b, path, ed }) {
       <span class="bk-w">and</span><${Slot} kind="num" optional value=${b.value} path=${[...path, "value"]} ed=${ed} /><span class="bk-w">on its screen</span>`;
     case "light_shot": {
       const one = oneColour(ed.ch, b.shot, b.insert);
-      const dark = one && (b.pattern === "off" || !levelOf(b.color || "#ffd000"));     // PAD-2521: off has no pattern
+      const dark = one && (b.pattern === "off" || !levelPct(b.color || "#ffd000"));     // PAD-2521: off has no pattern
       return html`<span class="bk-w" ...${tip(TIP.lightShot)}>Light</span><${LightPick} b=${b} path=${path} ed=${ed} />
       ${one || b.pattern !== "off" ? html`<${LightColor} one=${one} value=${b.pattern === "off" ? "#000000" : b.color || "#ffd000"} title="The insert's color"
         onChange=${(v) => ed.edit((d) => { const t = at(d, path); t.color = v; if (t.pattern === "off") t.pattern = "solid"; })} />` : null}
@@ -1075,6 +1089,7 @@ function Stmt({ b, path, ed }) {
 const SHOW_STEPS = 32;          // block_modes.SHOW_STEPS (PAD-646: was 10)
 function ShowSteps({ steps, path, ed }) {
   const light = ed.ch.light || {};
+  const one = allOneColour(ed.ch);
   const move = (i, dir) => ed.edit((d) => { const l = at(d, path); const [x] = l.splice(i, 1); l.splice(i + dir, 0, x); });
   const add = () => ed.edit((d) => {
     const l = at(d, path);
@@ -1088,8 +1103,10 @@ function ShowSteps({ steps, path, ed }) {
         <span class="bk-w">${i + 1}.</span>
         <${Pick} value=${st.fx} options=${light.fx || []} width=${140} onChange=${(v) => set("fx", v)} />
         <${Num} value=${st.ms} width=${52} title="How long this step lasts, ms" onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>
-        <input type="color" class="bk-color" value=${st.a || "#ffffff"} onInput=${(e) => set("a", e.target.value)} ...${tip("Its first color")} />
-        <input type="color" class="bk-color" value=${st.b || "#000000"} onInput=${(e) => set("b", e.target.value)} ...${tip("Its second color")} />
+        ${one ? html`<${Level} value=${st.a || "#ffffff"} title=${TIP.stepA} onChange=${(v) => set("a", v)} />
+          <span class="bk-w">and</span><${Level} value=${st.b || "#000000"} title=${TIP.stepB} onChange=${(v) => set("b", v)} />`
+    : html`<${LightColor} value=${st.a || "#ffffff"} onChange=${(v) => set("a", v)} title="Its first color" />
+          <${LightColor} value=${st.b || "#000000"} onChange=${(v) => set("b", v)} title="Its second color" />`}
         <span class="bk-w">at</span><${Pick} value=${st.at || "center"} options=${light.places || []} width=${104} onChange=${(v) => set("at", v)} />
         <span class="bk-w" ...${tip(TIP.stepRate)}>pace</span><${Num} value=${st.rate ?? 0} width=${44} title=${TIP.stepRate} onChange=${(v) => set("rate", v)} />
         <${Pick} value=${st.gi || "keep"} options=${light.gi || []} width=${118} title=${TIP.gi} onChange=${(v) => set("gi", v)} />

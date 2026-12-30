@@ -49,13 +49,13 @@ JJP_PROGRAM = {"vars": [{"name": "hits", "reset": "mode"}], "timers": [{"name": 
                "scripts": SCRIPTS}
 
 
-def serve(repo, card=CARD):
+def serve(repo, card=CARD, version="1.16.0"):
     """(api, url, project, settings file) of a server on scratch settings."""
     scratch = tempfile.mkdtemp(prefix="pad2268-")
     project = os.path.join(scratch, "Godzilla Extract")
     os.makedirs(os.path.join(project, "modes"))
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
-        json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": "1.16.0"}, f)
+        json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": version}, f)
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",

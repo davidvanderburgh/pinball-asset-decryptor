@@ -146,7 +146,7 @@ def _node(tmp_path, script, *args):
                 tmp_path / "core" / "tabkey.js")          # PAD-2221
     shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "colsort.js"),
                 tmp_path / "core" / "colsort.js")         # PAD-2269
-    for name in ("blockmotion.js", "motion.js", "shotpath.js", "undomark.js"):               # PAD-2349
+    for name in ("blockmotion.js", "motion.js", "shotpath.js", "undomark.js", "lightfx.js"):               # PAD-2349
         shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", name), tmp_path / "core" / name)
     (tmp_path / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)),
                                               encoding="utf-8")

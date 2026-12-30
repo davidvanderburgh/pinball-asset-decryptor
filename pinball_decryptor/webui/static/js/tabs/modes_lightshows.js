@@ -17,7 +17,8 @@
 import { html, useEffect, useRef, useState, Button, Field, Select, Note, tip, cx, openMenu, call } from "../core/ui.js";
 import { loadPlayfield } from "./modes_playfield.js";
 import { hatWords } from "./modes_views.js";
-import { fxMix, fxColour, fxBlend, compileStep, showAt, monoColour, cvdRemap, css, i32 } from "../core/lightfx.js";
+import { Level } from "./modes_blocks.js";
+import { fxMix, fxColour, fxBlend, compileStep, showAt, monoColour, allOneColour, cvdRemap, css, i32 } from "../core/lightfx.js";
 
 const TIP = {
   list: "The mode's own light shows: a Run the light show block runs one by name, from any rule.",
@@ -35,6 +36,8 @@ const TIP = {
   fx: "The pattern this step paints over the inserts.",
   ms: "How long this step lasts, ms.",
   blend: "The step blends in from the one before over its first ms (0: it starts at once). The first step blends up from dark.",
+  levelA: "How bright the pattern is, from 0 to 100 %. 0 is dark. This game's lights have one color each.",
+  levelB: "How bright the rest of the inserts are, from 0 to 100 %. 0 is dark.",
   a: "Its first color: the ring, the band, the beam, the lit inserts.",
   b: "Its second color: the wake, the ground, the inserts the pattern is not on.",
   at: "Where the pattern centers: a place on the playfield, or a point of its own picked on the picture.",
@@ -266,7 +269,10 @@ function ColorBox({ value, onChange, title }) {
   </span>`;
 }
 
-function StepCard({ show, si, i, light, set, edit, picking, setPicking }) {
+// PAD-2740: on a game whose every light has one color, a step has two brightnesses in place of its colors
+const LevelBox = (p) => html`<span class="row ls-inl"><${Level} ...${p} /></span>`;
+
+function StepCard({ show, si, i, light, one, set, edit, picking, setPicking }) {
   const st = (show.steps || [])[i];
   if (!st) return null;
   const groups = light.fx_groups || [];
@@ -294,10 +300,10 @@ function StepCard({ show, si, i, light, set, edit, picking, setPicking }) {
       <span class="lbl" ...${tip(TIP.ms)}>Lasts</span>
       <span class="row ls-inl"><${NumBox} value=${st.ms} min=${50} max=${10000} title=${TIP.ms} onChange=${(v) => setK("ms", v)} /><span class="small muted">ms</span>
         <span class="small muted" ...${tip(TIP.blend)}>· blends in over</span><${NumBox} value=${st.blend || 0} min=${0} max=${10000} title=${TIP.blend} onChange=${(v) => setK("blend", v)} /><span class="small muted">ms</span></span>
-      <span class="lbl" ...${tip(TIP.a)}>Color</span>
-      <${ColorBox} value=${st.a} title=${TIP.a} onChange=${(v) => setK("a", v)} />
-      <span class="lbl" ...${tip(TIP.b)}>Second color</span>
-      <${ColorBox} value=${st.b} title=${TIP.b} onChange=${(v) => setK("b", v)} />
+      <span class="lbl" ...${tip(one ? TIP.levelA : TIP.a)}>${one ? "Brightness" : "Color"}</span>
+      <${one ? LevelBox : ColorBox} value=${st.a || "#ffffff"} title=${one ? TIP.levelA : TIP.a} onChange=${(v) => setK("a", v)} />
+      <span class="lbl" ...${tip(one ? TIP.levelB : TIP.b)}>${one ? "The rest" : "Second color"}</span>
+      <${one ? LevelBox : ColorBox} value=${st.b || (one ? "#000000" : "")} title=${one ? TIP.levelB : TIP.b} onChange=${(v) => setK("b", v)} />
       <span class="lbl" ...${tip(TIP.at)}>Center</span>
       <span class="row ls-inl">
         <${Select} sm value=${st.at || "center"} options=${(light.places || []).map(([k, l]) => ({ value: k, label: l }))} width=${150}
@@ -454,7 +460,7 @@ export function LightShowsView({ c, pg }) {
             onClick=${() => edit((d) => { const l = d.shows[si].steps; l.push(l.length ? clone(l[l.length - 1]) : blankStep()); setStepSel(l.length - 1); })}>Add a step<//></div>
         <${Timeline} show=${show} sel=${stepI} t=${player.t} total=${total}
           onSel=${(i) => { setStepSel(i); const before = show.steps.slice(0, i).reduce((a, x) => a + (Number(x.ms) || 0), 0); player.seek(before); }} />
-        <${StepCard} show=${show} si=${si} i=${stepI} light=${light} set=${set} edit=${edit} picking=${picking} setPicking=${setPicking} />
+        <${StepCard} show=${show} si=${si} i=${stepI} light=${light} one=${allOneColour(ch)} set=${set} edit=${edit} picking=${picking} setPicking=${setPicking} />
         <div class="ls-runs">
           <div class="row"><span class="h3" ...${tip(TIP.runs)}>Runs</span><span class="sp"></span>
             <${Button} size="xs" kind="ghost" icon="plus" title=${TIP.runWhen} onClick=${runWhen}>Run it when…<//></div>

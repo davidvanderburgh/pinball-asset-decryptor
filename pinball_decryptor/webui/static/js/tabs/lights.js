@@ -823,7 +823,7 @@ export default function LightsTab() {
         ${probs.map((p) => html`<${Note} kind="warn">${p}<//>`)}
         ${oops ? html`<${Note} kind="warn">${oops}<//>` : null}
         ${aiNotes.length ? html`<${Note}>${aiNotes.map((n) => html`<div>${n}</div>`)}<//>` : null}
-        ${s.back && s.back.i === si && s.back.project === s.project ? html`<div class="row xl-inl"><${Button} size="sm" icon="undo" title=${TIP.back}
+        ${s.back && s.back.i === si && s.back.project === s.project ? html`<div class="row xl-inl xl-back"><${Button} size="sm" icon="undo" title=${TIP.back}
           onClick=${() => { clearTimeout(timer.current); setDraft(null); setSel(null); setAiNotes([]); call("lights.bring_back", si); }}>Bring back the old steps<//></div>` : null}
         <div class=${cx("xl-tl", grow && grow.run && `xl-growing xl-grow-${grow.stage}`)}>
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} />

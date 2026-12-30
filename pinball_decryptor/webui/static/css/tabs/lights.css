@@ -56,6 +56,8 @@ html.bp-1100 .xl-edit { grid-column: 1 / -1; }
 .xl-tl-wave { position: relative; }
 .xl-grow-wave { --dmd-back: #140e07; --dmd-off: #2b1d0c; --dmd-glow: #6b3a0c; --dmd-wave: #8a5517; --dmd-loud: #ffa032; --dmd-beat: #ffdf9e; --dmd-hot: #ffffff;
   position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* the mouse is still where the menu was: no tooltip comes up over the motion */
+.xl-growing, .xl-edit:has(.xl-growing) .xl-back { pointer-events: none; }
 .xl-growing .xl-head, .xl-growing .xl-lane-empty { visibility: hidden; }
 .xl-growing .xl-bar { transition: opacity .3s ease-out; }
 .xl-grow-listen .xl-bar { opacity: .3; }

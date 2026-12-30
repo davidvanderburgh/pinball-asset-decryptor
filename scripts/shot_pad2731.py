@@ -265,6 +265,13 @@ def main():
                 page.screenshot(path=shot("scratch_done%s.png" % tag))
 
             if "checks" in parts:
+                make()                                              # no tooltip over the motion, the mouse left where the menu was
+                page.wait_for_selector(".xl-dropping")
+                b = page.locator(".xl-back button").bounding_box()
+                page.mouse.move(b["x"] + 20, b["y"] + 10)
+                time.sleep(0.8)
+                assert page.locator(".xl-growing").count() and not page.get_by_text("Puts back the steps").count(), "a tooltip"
+                settled()
                 # a click half way: the finished show at once
                 make()
                 page.wait_for_selector(".xl-dropping")

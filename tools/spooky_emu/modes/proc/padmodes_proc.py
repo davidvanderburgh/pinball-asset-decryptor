@@ -5105,6 +5105,13 @@ def _runtime_class(base):
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
                 m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"] or self.blocks.coded      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []
+            if title.get("practice_game") and not want_all:      # PAD-2747: a practice game sees the ball reach the playfield
+                names = [n for n in _switch_names(game).values() if is_playfield(n)]
+                for n in names:
+                    if n not in seen:
+                        seen.append(n)
+                        self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_switch)
+                names = []
             for m in modes:
                 for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", []) + m.get("start_at", [])
                           + (m["hold_on"] if isinstance(m.get("hold_on"), list) else []) + names

@@ -36,7 +36,7 @@ def _mission(i):
     def start(g):
         q = g.registered_modes["MissionQualifying"]
         q.next_mission = i
-        q.start_mission(q.missions[i])
+        q.start_mission_intro()             # it picks the mission's character, and starts the mission as it ends
     return start, lambda g: g.registered_modes["MissionQualifying"].missions[i].is_started()
 
 
@@ -156,14 +156,14 @@ def _frank(g):                              # its two balls are the castle's loc
     g.leftLockedGLOBAL = g.rightLockedGLOBAL = 1
     g.frank_mode.startMode()
     g.leftLockedGLOBAL = g.rightLockedGLOBAL = 0
-    g.utilities_mode.addABall()
+    g.utilities_mode.launchBallIntoPlay(1, False)      # not addABall(): it reads a setting that 1.1.0.5 has not got
 
 
 def _crypt(g):                              # startMode counts a locked ball back into play
     g.trough.num_balls_locked += 1
     g.trough.num_balls_in_play -= 1
     g.crypt_mode.startMode()
-    g.utilities_mode.addABall()
+    g.utilities_mode.launchBallIntoPlay(1, False)
 
 
 # ---------------------------------------------------------------- Rick and Morty

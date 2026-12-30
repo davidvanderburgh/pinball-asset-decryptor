@@ -7,7 +7,7 @@ the practice menu (both flippers held), right flipper to the mode, Start, plunge
 must say the mode is started and RUNS; nobody flips, so the flippers go off; every ball drains; the practice game must
 end and the menu come back on the same pick.  --end: the playfield is hit until the mode ENDS by itself instead.
 <out>/<key>/result.txt has a line per mode."""
-import argparse, json, os, random, re, shutil, subprocess, sys, time
+import argparse, json, os, random, re, shutil, signal, subprocess, sys, time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = "/mnt/c/tmp/PAD-2747/rig"
 IM = "/mnt/e/D-drive backup 2026-12-23/Pinball/images/"
@@ -302,6 +302,8 @@ class Rig:
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]
         v = "ok" if runs and back and not bad else "FAILED"
         end = re.search(r"practice: (.*) - (?:the flippers are off|flippers off, )", log)
+        if "s in the lane)" in log and v == "ok" and not i.startswith("song_"):
+            v = "FAILED (only started by the 30 s fallback)"
         v += " runs=%d ended=%d off=%s over=%d menu=%s" % (
             runs, "own ENDED" in log, end.group(1) if end else bool(off), "practice game is over" in log,
             back.group(1).strip() if back else None)
@@ -331,6 +333,7 @@ def main():
     a = p.parse_args()
     out = os.path.join(OUT, a.key)
     os.makedirs(out, exist_ok=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # so a stopped sweep gives its rig back
     r = Rig(a.key, out)
     r.stage()
     r.take()

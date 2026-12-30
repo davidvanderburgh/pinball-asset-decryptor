@@ -697,13 +697,15 @@ window.addEventListener("drop", async (e) => {
 // the row is swept once its replacement is set.
 // waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
 // the top of the view stays where it is when others come in above it.
+// ticker: newest first, and rows come in by themselves (PAD-2722).  "slide": they slide in at the top; "hold": the rows on
+// screen stay where they are.  A list scrolled down holds either way.
 // agent: the tab this list is of; what an agent changed in it is found by it (agentmark.js, PAD-2671).
 // mark: {seq, keys} of the last Undo or Redo (undomark.js): the first of those rows is scrolled into view and all of them flash.
 // marked: each row carries its key (data-rk).  flown: the keys of rows that leave the list by their own flight (rowflight.js).
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize, keepOthers,
-                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark, agent }) {
+                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark, agent, ticker }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -759,7 +761,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   const wrap = useRef(null);
   const slider = useRef(null);
   if (!slider.current) slider.current = rowSlider();
-  const list = { rows, rowKey, rowHeight, first, last, flown };
+  const list = { rows, rowKey, rowHeight, first, last, flown, ticker };
   slider.current.before(list, wrap.current, scroller.current);
   // PAD-2346: files landing
   const came = useRef(null);
@@ -774,13 +776,14 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     return () => clearTimeout(t);
   });
   const before = useRef(null);     // the list as last drawn
-  const topWas = waiting && before.current && before.current.rows !== rows && scroller.current ? scroller.current.scrollTop : 0;
+  const holds = waiting || ticker;
+  const topWas = holds && before.current && before.current.rows !== rows && scroller.current ? scroller.current.scrollTop : 0;
   useLayoutEffect(() => {
     const old = before.current;
-    before.current = waiting && rows ? { rows, rowKey } : null;
-    if (!topWas || !old || !rows || !scroller.current) return;
+    before.current = holds && rows ? { rows, rowKey } : null;
+    if ((!topWas && ticker !== "hold") || !old || !rows || !scroller.current) return;
     const hand = byHand();         // a sort or a filter does as it always did; rows of a running Extract still hold
-    if (hand && !old.rows.some(waiting)) return;
+    if (hand && !ticker && !old.rows.some(waiting)) return;
     const by = shiftOf(old, { rows, rowKey }, Math.floor(topWas / rowHeight), hand);
     if (by) { scroller.current.scrollTop = topWas + by * rowHeight; onScroll(); }
   });

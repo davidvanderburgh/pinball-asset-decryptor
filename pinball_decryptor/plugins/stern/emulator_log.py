@@ -33,6 +33,17 @@ does not play - Deadpool's Colossus line four times in a second while a call it 
 voice, two requests in one millisecond of which one sounded. With the keys known, a request that plays
 always shows its recording's key, so a row of the project's sounds with none within :data:`HOLD_S`
 is marked ``unplayed`` ("not played", dimmed), and the list is what was heard.
+
+WHEN IT STARTED (PAD-2722: a bar runs on a playing row for the sound's length). The playfield window
+reads the run's logs a few times a second and stamps a whole batch with the time it READ them, up to
+half a second late. Each line also carries the clock of the program that wrote it (the runtime's
+``ms``, the video host's ``s``), and :class:`_Clock` ties that clock to the wall by the promptest
+line read so far, so a row's ``t`` is when it started. The page gets the app's time (``now``), the
+game's pauses (``pauses``) and when this boot began (``since``), and places its bars from those.
+
+WHICH ROWS ARE YOURS. At Start the tab notes the project's audio and video files that differ from
+the card's own (``sounds_replaced_<slot>.json``): a row of one of them is ``replaced``. It is what
+this run plays, not what is assigned since.
 """
 from __future__ import annotations
 
@@ -48,12 +59,46 @@ def sounds_file(ctl_dir, slot):
     return os.path.join(ctl_dir, "sounds_seen_%d.jsonl" % int(slot or 0))
 
 
+def replaced_file(ctl_dir, slot):
+    """The project files the run plays in place of the card's own, kept for an app started later."""
+    return os.path.join(ctl_dir, "sounds_replaced_%d.json" % int(slot or 0))
+
+
 def clear_sounds(ctl_dir, slot):
     """At Start: the last run's sounds go (its clips go with :func:`.clip_seen.write_names`)."""
+    for p in (sounds_file(ctl_dir, slot), replaced_file(ctl_dir, slot)):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def read_replaced(ctl_dir, slot):
     try:
-        os.remove(sounds_file(ctl_dir, slot))
+        with open(replaced_file(ctl_dir, slot), encoding="utf-8") as f:
+            return {str(r) for r in json.load(f)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def write_replaced(ctl_dir, slot, rels):
+    try:
+        with open(replaced_file(ctl_dir, slot), "w", encoding="utf-8") as f:
+            json.dump(sorted(rels), f)
     except OSError:
         pass
+
+
+def replaced_rels(project, left_out=()):
+    """The Audio and Video tab files of *project* that are not the card's own any more, less the
+    kinds this run leaves out (:mod:`.run_leave_out` keys). Hashes what the shared cache does not
+    know, so not for the UI thread."""
+    from ...core.checksums import changed_rels, read_checksums
+    left = set(left_out or ())
+    kinds = tuple(k for k, key in (("audio/", "sounds"), ("video/", "videos")) if key not in left)
+    base = read_checksums(project) if kinds else None
+    rels = [r for r in base or () if r.startswith(kinds)]
+    return changed_rels(project, rels, base) if rels else set()
 
 
 class _Tail:
@@ -172,11 +217,40 @@ def _clock(t):
 HOLD_S = 1.0
 
 
+class _Clock:
+    """When a line was written, from the writer's own seconds and the time it was read. The line
+    read soonest after it was written says how far the two clocks are apart; one that seems to have
+    been read much later than that means the writer's clock stood still or went back (a pause, a
+    rewind), and the count starts again from it."""
+
+    SLIP_S = 0.8
+
+    def __init__(self):
+        self.off = {}
+
+    def read(self, t, own, boot=""):
+        """The newest line of a batch read at *t* says *own*."""
+        off = self.off.get(boot)
+        late = t - own
+        if off is None or late < off or late - off > self.SLIP_S:
+            self.off[boot] = late
+
+    def start(self, t, own, boot=""):
+        return min(t, self.off[boot] + own)
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
 class Log:
     """The window's rows, read as they arrive. ``rows`` is the whole list (oldest first), each
     ``{"i", "t", "at", "kind": "sound"|"video", "name", "what", "rel", "rels", "tip"}``, ``i``
     counting on across runs; ``status`` says what the sound side of this run is ("on", "off", or ""
     before the runtime said, and on a runtime from before PAD-1071, which says nothing)."""
+
+    #: pauses a page is told of: only those since the oldest row that can still be playing matter
+    PAUSES = 200
 
     #: rows kept: a long session's beginning goes first, the window never grows without bound
     KEEP = 20000
@@ -191,6 +265,13 @@ class Log:
         self.status, self.why = "", ""
         self.keyed = False         # this run's runtime logs the recording each request played
         self.seen = set()          # round 4: (boot, runtime ms, line) of every sound line taken
+        self.replaced = read_replaced(ctl_dir, slot)
+        self._reset_clock()
+
+    def _reset_clock(self):
+        self.s_clock, self.v_clock = _Clock(), _Clock()
+        self.pauses = []           # [from, to] of each pause, to None while it lasts
+        self.boot, self.since = "", 0.0
 
     def reset(self):
         """A new run: the rows go, and the numbering goes on (a page sees ``first`` move)."""
@@ -200,6 +281,43 @@ class Log:
         self.status, self.why = "", ""
         self.keyed = False
         self.seen = set()
+        self._reset_clock()
+
+    def _timed(self, events, clock, own):
+        """Each event's ``t`` as the moment it started; ``read`` keeps when it was read."""
+        batches = {}               # the lines of one look at the log share the time they were read
+        for ev in events:
+            t = _num(ev.get("t"))
+            if t is not None:
+                ev["read"] = t
+                batches.setdefault((t, str(ev.get("boot") or "")), []).append(ev)
+        for (t, boot), evs in batches.items():
+            timed = [ev for ev in evs if own(ev) is not None]
+            if timed:
+                clock.read(t, max(own(ev) for ev in timed), boot)
+            for ev in timed:
+                ev["t"] = clock.start(t, own(ev), boot)
+        return events
+
+    def _pause(self, ev):
+        t = _num(ev.get("t"))
+        if t is None:
+            return
+        open_ = bool(self.pauses) and self.pauses[-1][1] is None
+        if ev["paused"] and not open_:
+            self.pauses = self.pauses[-(self.PAUSES - 1):] + [[t, None]]
+        elif not ev["paused"] and open_:
+            self.pauses[-1][1] = t
+
+    def _booted(self, ev):
+        """The game was started again in this run: what the boot before it played is over."""
+        boot = ev.get("boot")
+        if boot and boot != self.boot:
+            if self.boot:
+                self.since = ev["t"]
+                if self.pauses and self.pauses[-1][1] is None:
+                    self.pauses[-1][1] = ev["t"]
+            self.boot = boot
 
     def poll(self, now=None):
         """Read what the files gained; True when anything a page shows changed."""
@@ -209,8 +327,16 @@ class Log:
         changed = bool(s_new or c_new)
         if changed:
             self.reset()
-        sev = self._new_only(sev)
+        sev = self._timed(self._new_only(sev), self.s_clock,
+                          lambda ev: None if _num(ev.get("ms")) is None else ev["ms"] / 1000.0)
+        cev = self._timed(cev, self.v_clock, lambda ev: _num(ev.get("s")))
         for ev in sev:
+            if "paused" in ev:
+                self._pause(ev)
+                changed = True
+                continue
+            if "ms" in ev and "t" in ev:
+                self._booted(ev)
             if ev.get("log") == "keys":
                 self.keyed = True
             elif "log" in ev:
@@ -225,10 +351,12 @@ class Log:
             else:
                 row = self._sound_row(ev)
                 if row is not None:
+                    row["read"] = ev.get("read", row["t"])
                     self.pending.append(row)
         for ev in cev:
             row = self._clip_row(ev)
             if row is not None:
+                row["read"] = ev.get("read", row["t"])
                 self.pending.append(row)
         return self._release(now) or changed
 
@@ -313,7 +441,7 @@ class Log:
         out = 0
         while self.pending:
             r = self.pending[0]
-            if r.get("hold") and r.get("played") is None and now - r["t"] < HOLD_S:
+            if r.get("hold") and r.get("played") is None and now - r.get("read", r["t"]) < HOLD_S:
                 break
             self.pending.pop(0)
             if r.get("hold") and r.get("played") is None:
@@ -322,6 +450,10 @@ class Log:
                 r["tip"] = [r["tip"][0]] + ["Asked for, but the game did not play it this time: it was "
                                              "playing a sound it ranks higher, or this one already."] + r["tip"][1:]
             r.pop("hold", None)
+            r.pop("read", None)
+            if r["rel"] in self.replaced and not r.get("unplayed"):
+                r["replaced"] = True
+                r["tip"] = r["tip"] + ["You replaced this file, and this run played your version."]
             r.pop("named_by_file", None)
             if r["kind"] == "sound":                       # round 3: the length of the recording named
                 r["secs"] = self.names.seconds(r["rel"]) if r["rel"] else None
@@ -404,14 +536,16 @@ class Log:
             tip.append("Not one of this project's Video tab rows (the run's card is another "
                        "title's, or the project has no video folder).")
         return {"t": t, "at": _clock(t), "kind": "video", "name": name, "what": what,
-                "rel": rel, "rels": [rel] if rel else [], "secs": secs, "tip": tip}
+                "rel": rel, "rels": [rel] if rel else [], "secs": secs, "loop": loop,
+                "ch": ev.get("ch"), "tip": tip}
 
     def page(self, after=-1):
         """What a page needs to catch up: ``{"first", "rows", "status", "why", "counts"}`` - the
         rows numbered past *after* (all of them for -1). ``first`` is the number of the oldest row
-        kept: a page holding rows below it drops them (a new run, or the oldest let go)."""
+        kept: a page holding rows below it drops them (a new run, or the oldest let go). ``now``,
+        ``since`` and ``pauses`` place a playing row's bar (PAD-2722)."""
         rows = [r for r in self.rows if r["i"] > after] if after >= self.first else list(self.rows)
         counts = {"sound": sum(1 for r in self.rows if r["kind"] == "sound"),
                   "video": sum(1 for r in self.rows if r["kind"] == "video")}
         return {"first": self.first, "rows": rows, "status": self.status, "why": self.why,
-                "counts": counts}
+                "counts": counts, "now": time.time(), "since": self.since, "pauses": self.pauses}

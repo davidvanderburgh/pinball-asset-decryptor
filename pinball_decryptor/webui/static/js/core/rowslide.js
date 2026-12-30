@@ -40,6 +40,7 @@ function backdrop(el) {
 }
 
 // One per Table. A list here is {rows, rowKey, rowHeight, first, last}: last is one past the last row drawn.
+// ticker (PAD-2722): rows come in at the top by themselves, from above it, and push the others down.
 export function rowSlider() {
   let shown = null;              // the list on the page
   let from = null;               // where its rows were when a new one came
@@ -61,7 +62,7 @@ export function rowSlider() {
   function capture(next, wrap, scroller) {
     const o = shown;
     if (!o || !wrap || !scroller || !next.rows || !o.rows || next.rows === o.rows || !o.rows.length
-      || o.rowHeight !== next.rowHeight || !byHand() || lessMotion()) return null;
+      || o.rowHeight !== next.rowHeight || !(byHand() || next.ticker) || lessMotion()) return null;
     const at = (l, i) => (i < l.rows.length ? l.rowKey(l.rows[i], i) : undefined);
     let same = true;
     for (let i = o.first; same && i < Math.max(o.last, next.last); i++) same = at(o, i) === at(next, i);
@@ -97,6 +98,8 @@ export function rowSlider() {
     // a row may start out of sight below only where the list goes on that far, or it would get a scrollbar for a moment
     const room = now.rows.length * h - top >= viewH + h;
     const moves = [], lift = new Set(), here = new Set();
+    let fresh = 0;               // rows new at the top of a ticker
+    if (now.ticker) while (fresh < now.rows.length && !was.has(now.rowKey(now.rows[fresh], fresh))) fresh += 1;
     let up;                      // the kept row above the one looked at
     for (let i = now.first; i < now.last; i++) {
       const el = wrap && wrap.children[i - now.first];
@@ -108,6 +111,11 @@ export function rowSlider() {
       let y0 = kept ? oldY(k) : up === undefined ? y1 : oldY(up);
       if (!kept && up !== undefined && is.get(up) >= now.first) lift.add(wrap.children[is.get(up) - now.first]);
       if (kept) up = k;
+      if (i < fresh) {
+        y0 = y1 - Math.min(fresh * h, viewH);
+        if (inView(y1)) moves.push({ el, dy: y0 - y1, fade: true });
+        continue;
+      }
       if (!inView(y0) && !inView(y1)) continue;
       const fade = !kept || (y0 >= viewH && !room);
       y0 = Math.max(-h, Math.min(room ? viewH : viewH - h, y0));

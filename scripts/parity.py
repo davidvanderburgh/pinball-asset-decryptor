@@ -402,7 +402,7 @@ def _quick_multi_boot(mfr):
 
 def _recover_images(mfr):
     """Recover images... on the Multi-boot tab: each game written back out as a file of its own (PAD-2148 Spike 3,
-    PAD-2698 JJP)."""
+    PAD-2698 JJP, PAD-2699 the rest)."""
     from pinball_decryptor.webui.multiboot_backend import BACKENDS
     from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
     return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].extract)

@@ -75,7 +75,7 @@ import os
 import time
 
 RULE_LEN = 49
-TICKS_PER_S = 100          # s3nodes.HWID: the tick rate every node claims
+TICKS_PER_S = int(os.environ.get("PAD_S3_TICKS") or 100)     # s3nodes.HWID: the tick rate every node claims
 
 
 def _inp(b):

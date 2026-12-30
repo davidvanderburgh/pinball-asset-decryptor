@@ -36,6 +36,7 @@ GAMES = {
     "halloween": ("spooky", "halloween_78-1.18.1", r"Spooky\code_H78.pkg"),
     "looney": ("spooky", "legends_of_tera-2025.10.08", r"Spooky\2025.10.08.looney"),
     "wonka": ("jjp", "Wonka-v03.03", r"C:\tmp\pad2392_iso\Wonka-v03.03.iso"),     # needs its own purple USB key
+    "gnr": ("jjp", "GunsNRoses-v03.03", r"JJP\GunsNRoses-v03.03.iso"),       # the same: its own key
     "rick": ("spooky", "rick_and_morty-2022.09.02", r"Spooky\rm-gamecode-20220902.pkg"),
     "houdini": ("ap", "houdini-21.10.25", r"AP\houdini-gamecode_21.10.25.pkg"),                   # PAD-2427
     "tbl": ("dp", "big_lebowski-1.15", r"Dutch Pinball\TBL-v1.15.zip"),      # and --image <a machine's disk image>

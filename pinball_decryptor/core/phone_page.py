@@ -23,11 +23,14 @@ computer only. This one answers other devices, so it has these routes and nothin
                                            League night's standings (static/night)   (no key: typed in on a TV)
     GET  /tv, /overlay, /live/<file>       the scoreboard for a TV and the one for a stream (static/live)   (no key: the same)
     GET  /live/state?after=N               what those two show, at once when it is not state N any more
+    GET  /topper                           a screen on top of the machine: the user's clips (core/topper.py)     (no key: the same)
+    GET  /live/topper?after=N&machine=..   what it plays now, as /live/state
+    GET  /live/clip/<id>                   one clip, whole or a part of it
 
 Each page answers only while it is turned on in the app: with the phone page off, no key opens anything under /p. The
-league page and the two live pages show names, scores and machines, and have no way to change or press anything. With phone alerts on
-(core/phone_alerts.py) and both pages off, only /scores and an empty /champions answer: a machine tells its high scores
-only to an app that answers there.
+league page and the live pages show names, scores, machines and the topper's clips, and have no way to change or press
+anything. With phone alerts (core/phone_alerts.py) or the live pages on and the phone page off, /champions answers with an
+empty list: a machine tells its high scores only to an app that answers there.
 
 Who gets an answer: devices on a network this computer is on itself, asking by its address (a page elsewhere that
 points a name at this computer is refused). A machine that asks for them (core/player_names.py) gets the players'
@@ -36,7 +39,8 @@ comes back in a header, so it is in no address, log or history of a router.
 
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
-``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``, ``score_posted(address, doc)``, ``type_names(names)``,
+``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``,
+``topper_state(machine)``, ``topper_clip(id)``, ``score_posted(address, doc)``, ``type_names(names)``,
 ``names_for(address, game, plain, levels)``, ``players_list()``, ``change_player(id, what, value)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
 ``champion_picture(id, w, h, kind)``, ``photo_taken(offer, jpeg, initials)``, ``photo_skipped(offer)``."""
 
@@ -121,14 +125,18 @@ LIVE_TEXT = (
     "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores", "New champion",
     "No scores yet. They show here once a machine sends its first game to this computer.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
+    "Nothing to play yet. Pick a clip for the topper screen in the app.",
 )
-LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html"}
+LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html", "/topper": "topper.html"}
 _CSS = "text/css; charset=utf-8"
-LIVE_FILES = {"live.js": _JS, "moments.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS}
+LIVE_FILES = {"live.js": _JS, "moments.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS,
+              "topper.js": _JS, "topper.css": _CSS}
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+#: the topper plays clips: from here, or fetched ahead
+_CSP_CLIPS = _CSP + "; media-src 'self' blob:"
 
 
 def offered(mfr):
@@ -533,6 +541,20 @@ def _file(name, folder=STATIC):
         return f.read()
 
 
+def part_of(header, size):
+    """``(first, last, whether a part was asked for)`` of a file of *size* bytes, by a ``Range`` header: all of it when there
+    is none, or one that is not understood; None when it asks for what is not there."""
+    got = re.fullmatch(r"\s*bytes=([0-9]{0,18})-([0-9]{0,18})\s*", header or "")
+    if not got or got.groups() == ("", ""):
+        return 0, size - 1, False
+    first, last = got.groups()
+    if not first:
+        first, last = max(0, size - int(last)), size - 1
+    else:
+        first, last = int(first), min(int(last), size - 1) if last else size - 1
+    return (first, last, True) if first <= last else None
+
+
 def page(text, name="phone.html", folder=STATIC):
     """*name* with *text* (``dict(lang, words)``) in it, as data the page's script reads."""
     words = json.dumps(text["words"], ensure_ascii=False).replace("<", "\\u003c")
@@ -550,7 +572,7 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
     # ---- answers
-    def _answer(self, code, body=b"", kind="application/json", extra=()):
+    def _answer(self, code, body=b"", kind="application/json", extra=(), csp=_CSP):
         self.send_response(code)
         if code != 204:
             self.send_header("Content-Type", kind)
@@ -558,7 +580,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", _CSP)
+        self.send_header("Content-Security-Policy", csp)
         for name, value in extra:
             self.send_header(name, value)
         if code >= 400:
@@ -642,7 +664,7 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path == player_names.PATH:
             return self._names(url)
         if url.path.startswith(champion_photos.PATH):
-            return self._champions(url) if phone or url.path == champion_photos.PATH and hub.alerts_on() else self._answer(404)
+            return self._champions(url) if phone or url.path == champion_photos.PATH and (hub.alerts_on() or live) else self._answer(404)
         if url.path == "/" and (phone or league or live):
             return self._answer(302, extra=[("Location", "/p" if phone else "/night" if league else "/tv")])
         if url.path in LIVE_PAGES or url.path.startswith("/live/"):
@@ -693,20 +715,63 @@ class _Handler(BaseHTTPRequestHandler):
     def _live(self, url):
         hub, name = self.server.hub, url.path[len("/live/"):]
         if url.path in LIVE_PAGES:
-            return self._answer(200, page(hub.live_text(), LIVE_PAGES[url.path], LIVE), "text/html; charset=utf-8")
+            return self._answer(200, page(hub.live_text(), LIVE_PAGES[url.path], LIVE), "text/html; charset=utf-8",
+                                csp=_CSP_CLIPS if url.path == "/topper" else _CSP)
         if name in LIVE_FILES:
             return self._answer(200, _file(name, LIVE), LIVE_FILES[name])
         if name in SHARED:
             return self._shared(name)
-        if name != "state":
+        if name.startswith("clip/"):
+            return self._clip(name[len("clip/"):])
+        if name not in ("state", "topper"):
             return self._answer(404)
         self.server.screen_seen(self.client_address[0], "live")
-        after = (parse_qs(url.query).get("after") or ["0"])[0]
+        query = parse_qs(url.query)
+        after = (query.get("after") or ["0"])[0]
         rev = self.server.news.wait(int(after) if re.fullmatch(r"[0-9]{1,15}", after) else 0, LIVE_WAIT)
         if not hub.live_on():                               # turned off while this one waited
             return self._answer(404)
         self.server.screen_seen(self.client_address[0], "live")
-        return self._json(dict(hub.live_state(self.server.board.all()), rev=rev))
+        shown = (hub.live_state(self.server.board.all()) if name == "state"
+                 else hub.topper_state((query.get("machine") or [""])[0]))
+        return self._json(dict(shown, rev=rev))
+
+    def _clip(self, one):
+        """One of the topper's clips. A clip never changes under its id, so a screen keeps what it has."""
+        got = self.server.hub.topper_clip(one)
+        try:
+            f = open(got[0], "rb") if got else None
+        except OSError:
+            f = None
+        if f is None:
+            return self._answer(404)
+        with f:
+            size, tag = os.fstat(f.fileno()).st_size, '"%s"' % one
+            asked = self.headers.get("Range") if self.headers.get("If-Range", tag) == tag else None
+            part = part_of(asked, size)
+            if part is None:
+                return self._answer(416, extra=[("Content-Range", "bytes */%d" % size)])
+            first, last, some = part
+            self.send_response(206 if some else 200)        # 206 for all of it too, when it was asked for as a part: Safari
+            for header in (("Content-Type", got[1]), ("Content-Length", str(last - first + 1)), ("Accept-Ranges", "bytes"),
+                           ("ETag", tag), ("Cache-Control", "private, max-age=31536000, immutable"),
+                           ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer")):
+                self.send_header(*header)
+            if some:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (first, last, size))
+            self.end_headers()
+            if self.command == "HEAD":
+                return None
+            f.seek(first)
+            left = last - first + 1
+            while left > 0:
+                data = f.read(min(65536, left))
+                if not data:                                # cut short: the length that was promised can't be kept
+                    self.close_connection = True
+                    break
+                self.wfile.write(data)
+                left -= len(data)
+        return None
 
     def _voice(self, path):
         got = re.fullmatch(r"([0-9]{1,10})/([1-4])", path[len(player_names.VOICE_PATH):])

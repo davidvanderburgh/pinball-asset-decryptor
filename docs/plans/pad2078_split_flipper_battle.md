@@ -3,7 +3,7 @@
 DoomWalrus666's request (Godzilla; Stern's Transformers "Optimus vs Megatron" is his reference): a two-player
 battle where player 1 has the left flipper and player 2 the right. Each picks a kaiju (Godzillas 1954-2004 on one
 side, their rivals on the other), they pick a place, an animated head-to-head intro plays, then three timed rounds
-(75 / 60 / 30 s) with a button-combo phase between rounds 2 and 3. Lit shots fill your power bar and hurt the rival;
+(75 / 60 / 30 s) with a button-combo phase right before the last round. Lit shots fill your power bar and hurt the rival;
 a full bar unlocks your kaiju's ability. More health left after round 3 wins: the loser is pushed through a building,
 the winner celebrates. Ball save always on; at a round's end the flippers go off and the ball drains. Round 2 adds 2
 balls half way, round 3 is multiball throughout. The author edits every part: names, colours, abilities, round

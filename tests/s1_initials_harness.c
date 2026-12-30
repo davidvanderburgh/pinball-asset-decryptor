@@ -51,7 +51,8 @@ static char tty_path[64] = "/dev/no-adapter-here";
 #define g_write write
 #define g_close close
 #define g_snprintf snprintf
-#define SAY(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
+static char line[256];           /* the runtime's own name: a local that hides it writes through a wild pointer (PAD-2669) */
+#define SAY(...) do { snprintf(line, sizeof line, __VA_ARGS__); puts(line); } while (0)
 static int64_t fake_now = 1000;
 static int64_t now_ms(void) { return fake_now; }
 typedef struct { int node, idx; } sw_t;

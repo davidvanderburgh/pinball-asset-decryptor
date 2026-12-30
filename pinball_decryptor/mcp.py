@@ -69,6 +69,8 @@ would. Work like this:
    tip it came from. When pad_help has nothing, say that PAD's help does not
    cover it. Say what is your own guess. Never make up a button or setting.
 A tab's rows exist once it is open in PAD (ui.select_tab) and scanned.
+PAD shows the user each change you make, on its tab. Don't open tabs to show
+them things. ui.select_tab is refused while the user works in another tab.
 Opening a tab starts its scan by itself: wait while its state's "scanning"
 is true (pad_state with keys ["scanning"]). Calls are the window's buttons,
 so a Scan called while a scan runs cancels it, as a second click would.
@@ -176,8 +178,10 @@ class AppLink:
 
     def call(self, method, args=None, kwargs=None, timeout=None):
         """Run one app call; returns its result or raises CallFailed."""
+        # PAD-2671: said to be an agent's, so the window shows what it changes
         reply = self._post("/api", {"m": method, "a": list(args or []),
-                                    "k": dict(kwargs or {})},
+                                    "k": dict(kwargs or {}), "by": "agent",
+                                    "panel": bool(os.environ.get("PAD_AGENT_LINK"))},
                            timeout if timeout is not None else self.timeout)
         if not isinstance(reply, dict) or not reply.get("ok"):
             raise CallFailed((reply or {}).get("error") or "call failed")

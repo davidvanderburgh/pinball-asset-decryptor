@@ -729,7 +729,7 @@ export default function VideoModesTab() {
     <${PlaceBar} s=${s} />
     <${MachineLine} m=${s.vm_machine} />
     <div class="vm-modes row" style="gap:6px;flex-wrap:wrap">
-      ${modes.map((m) => html`<button type="button" class=${cx("vm-mode", m.slug === s.slug && "on", m.broken && "bad")}
+      ${modes.map((m) => html`<button type="button" data-ak=${m.slug} class=${cx("vm-mode", m.slug === s.slug && "on", m.broken && "bad")}
         onClick=${() => call("vmodes.select", m.slug)}
         onContextMenu=${(e) => {
           e.preventDefault();

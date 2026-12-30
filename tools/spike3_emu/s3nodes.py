@@ -44,7 +44,8 @@ CLASS_PREF = {"pinnode": (1, 5), "ws2812node": (5,), "node4": (4,),
               "coil4node": (5, 1), "lcdnode": (3,), "hdmi_ws2812node": (5,),
               "coil4_lednode": (5,)}
 CLASS_PREF_DEFAULT = (5, 1, 4)
-HWID = 0x0064            # board id: only tested non-zero (hwshim NB_HWID_DEFAULT)
+HWID = int(os.environ.get("PAD_S3_TICKS") or 100)    # what the game takes as the board's ticks a second: 100, or a
+#                                                      finer clock to read a coil's milliseconds off its rule (PAD-2687)
 
 TYPE_NAMES = ["pinnode", "ws2812node", "ws2812pinnode", "coil4node",
               "coil4_lednode", "lcdnode", "hdminode", "hdmi_ws2812node",

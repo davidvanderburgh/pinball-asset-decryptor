@@ -26,6 +26,7 @@ PORT = "/dev/serial0"                       # Windows: "COM3" or so (needs: pip 
 
 BAUD = 115200
 LINE_MAX = 2048                             # longer than any report: noise is dropped, never kept
+LIVE = ("game_start", "mode_start", "mode_end", "score", "game_end")    # what happens in a game: old news if it waits
 KEEP = 20                                   # reports kept while the server is away; the oldest goes first
 RETRY_S = 10
 TIMEOUT_S = 5
@@ -38,6 +39,11 @@ def report_in(line):
     except (ValueError, UnicodeError):
         return False
     return isinstance(got, dict) and got.get("source") == "PAD score feed" and isinstance(got.get("scores"), list)
+
+
+def is_live(line):
+    """True when *line* is about a game being played, not a report of a finished one."""
+    return json.loads(line.decode()).get("event") in LIVE
 
 
 def split_url(url):
@@ -100,6 +106,8 @@ class Relay:
 
     def step(self, now):
         """Post the oldest report when it is time to; True when the server took it."""
+        if now < self.next_try:
+            self.waiting = [line for line in self.waiting if not is_live(line)]
         if not self.waiting or now < self.next_try:
             return False
         try:
@@ -112,6 +120,7 @@ class Relay:
             self.say("sent to %s" % self.url)
             return True
         self.next_try = now + RETRY_S
+        self.waiting = [line for line in self.waiting if not is_live(line)]
         self.say("not sent, trying again in %d s: %s" % (RETRY_S, why))
         return False
 

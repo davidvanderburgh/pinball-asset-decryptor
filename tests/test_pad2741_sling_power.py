@@ -80,6 +80,7 @@ def test_the_two_tables_on_the_host(tmp_path):
         assert ln in out, ln
     assert "slings: slingshot 1 to 36 ms (150% of the game's 24 ms)" in out
     assert "slings: slingshot 3 back to 32 ms" in out and "pops: pop bumper 1 to 8 ms" in out
+    assert out.count("slings: slingshot 1 stays at 80 ms (150% asked)") == 1      # AC/DC ships at the top: told, and once
 
 
 def test_the_api():

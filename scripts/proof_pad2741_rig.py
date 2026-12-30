@@ -103,7 +103,7 @@ def check(log, rules):
             same = near(t, ms, coil[who])[2] == stock[coil[who]][0]
             (ok if same else bad).append("%d %s to %d ms: node %d coil %d%s" % ((t, who, ms) + coil[who] + ("" if same else ", its power changed",)))
     for i, (t, c, power, ms) in enumerate(frames):
-        if t > first and ms and c not in coil.values() and stock.get(c, (power, ms)) != (power, ms):
+        if t > first and ms and c not in coil.values() and stock.get(c, (0, 0))[1] and stock[c] != (power, ms):
             bad.append("%d node %d coil %d changed: %s -> %s" % ((t,) + c + (stock[c], (power, ms))))
     for who, c in sorted(coil.items()):                    # the last word: what the log told last (its own, or a mode still up)
         last, want = [f for f in frames if f[1] == c and f[3]][-1], [ms for _t, w, ms in told if w == who][-1]

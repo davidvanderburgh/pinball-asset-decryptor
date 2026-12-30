@@ -194,8 +194,15 @@ class UndoMixin(UndoSteps):
     def _u_keys(self, step):
         """PAD-2618: the rows a step moved, the filters that hide them all cleared; "box:trim" is a box over the list."""
         rels = sorted({rel for moved in step["slots"].values() for rel in moved if rel in self._by_rel})
+        self.show_changed(rels)
+        return rels + ["box:" + box for box in step["boxes"]]
+
+    def show_changed(self, keys, _deed=None):
+        """*keys*, in the list: the filters that hide them all cleared (an Undo's rows, and what an agent changed, PAD-2671).
+        False: none of them is in this project."""
+        rels = [k for k in keys if k in self._by_rel]
         shown = set(self.get("view") or [])
         if rels and not any(self._index.get(rel) in shown for rel in rels):
             self._show_all()
             self._reselect(rels)
-        return rels + ["box:" + box for box in step["boxes"]]
+        return bool(rels) or any(k in ("trim", "no_conversion", "best_quality") for k in keys)

@@ -78,3 +78,19 @@ html.ap-over .toasts { right: 18px; bottom: 90px; }
 .ap-safe .h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ap-safe ul { margin: 8px 0; padding-left: 18px; display: grid; gap: 5px; }
 .ap-safe code { overflow-wrap: anywhere; }
+
+/* PAD-2671: a step that read or changed something is a button back to it */
+.ap-tool-i { flex: 0 0 14px; width: 14px; height: 14px; margin-top: 2px; }
+.ap-tool-i > svg, .ap-tool-i > .spin { display: block; width: 14px; height: 14px; }
+.ap-tool.ok .ap-tool-i > svg { color: var(--ok); }
+.ap-tool.err .ap-tool-i > svg { color: var(--err); }
+.ap-tool.ap-go { width: calc(100% + 12px); margin-left: -6px; margin-right: -6px; padding: 3px 6px; border: 0; border-radius: 6px; background: none;
+  font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.ap-tool.ap-go:hover, .ap-tool.ap-go:focus-visible { background: var(--panel); color: var(--ink); }
+.ap-go .ap-tool-t { flex: 1 1 auto; }
+.ap-chg { display: block; color: var(--ink); }
+.ap-chg > .ap-vals { color: var(--ink-3); }
+.ap-to { color: var(--accent); }
+.ap-where { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; color: var(--ink-3); font-size: 11.5px; margin-top: 1px; }
+.ap-where svg { width: 12px; height: 12px; }
+.ap-go:hover .ap-where { color: var(--accent); }

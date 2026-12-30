@@ -201,7 +201,8 @@ def run(d, card):
             game.kill()
         sh("bash", T + "/s3slot.sh", "trim", n)
         shutil.rmtree(work, ignore_errors=True)
-        say("FINISHED, %d bad" % text(out + "/results.txt").count("BAD"))
+        told = text(out + "/results.txt")
+        say("FINISHED, %d bad" % told.count("BAD") if re.search(r"(?m)^ *\d+ s (ok|BAD) ", told) else "FINISHED: no game ran")
 
 
 if __name__ == "__main__":

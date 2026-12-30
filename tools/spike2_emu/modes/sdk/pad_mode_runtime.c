@@ -23518,6 +23518,7 @@ static struct {
     unsigned long moved, served;              /* ms: up to when its time is taken; the last ball it gave back */
     int stood;                                /* said in the log */
     int asking;                               /* the game ended the save with the ball it gave back: ask again */
+    int ends;                                 /* stopped before its ball was launched: it runs out where it is */
     struct bsv_span ours, rest, last;          /* ours; every other save's; the record as we left it */
 } bsv = { .lit = -1 };
 static pm_addr bsv_arm_game;                   /* the call's own target; 0 = not hooked */
@@ -23725,17 +23726,20 @@ static void bsv_tick(void)
     was = bsv.ours.c + bsv.ours.g;
     bsv_look(r);
     if (bsv.asking && bsv_live()) {                                  /* its time waits for the ball */
-        bsv.moved = pm_ms();
-        if (fresh || pm_ball_held() > 0) bsv.served = bsv.moved;
-        else if (bsv.moved - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
+        unsigned long now = pm_ms();
+        if (!bsv.ends) bsv.moved = now;
+        if (fresh || pm_ball_held() > 0) bsv.served = now;
+        else if (now - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
                  && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g))
             say("ball save: the ball is out%s, %u ms left", bsv.saves ? " again - it goes on" : " - its time runs",
                 pm_ball_saver_left());
-        else if (bsv.moved - bsv.served >= BSV_ASK_MS) { bsv_over("the game would not go on with it"); return; }
+        else if (now - bsv.served >= BSV_ASK_MS) { bsv_over("the game would not go on with it"); return; }
     }
     d = bsv_clock(pm_ms(), &bsv.moved, bsv.ours.c + bsv.ours.g != was,
-                  pm_ball_held() > 0 || pm_ms() - bsv.served < BSV_SERVE_MS);
-    if (d) {
+                  !(bsv.asking && bsv.ends) && (pm_ball_held() > 0 || pm_ms() - bsv.served < BSV_SERVE_MS));
+    if (d && bsv.asking) {
+        bsv_run(&bsv.ours, d);                                       /* nothing of it is with the game yet */
+    } else if (d) {
         if (!bsv.stood) say("ball save: the game's countdown stands still - its time goes on by the clock");
         bsv.stood = 1;
         bsv_run(&bsv.ours, d);
@@ -23811,6 +23815,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     bsv.ours = want;
     bsv.phase = 0;
     bsv.stood = 0;
+    bsv.ends = 0;
     bsv.moved = pm_ms();
     bsv.served = lane ? bsv.moved : bsv.moved - BSV_SERVE_MS;
     bsv.manual = s->manual != 0;
@@ -23837,6 +23842,7 @@ int pm_ball_saver_stop(void)
         bsv.ours.c = bsv.flash;
         if (!bsv.asking) bsv_put(r);
     }
+    if (bsv.asking && !bsv.saves) bsv.ends = 1;
     say("ball save: stopped - its last %u ms, then the grace", pm_ball_saver_left());
     return 1;
 }

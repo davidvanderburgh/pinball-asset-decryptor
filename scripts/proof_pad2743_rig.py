@@ -62,6 +62,7 @@ SAVED, LOST = r"HAT saved", r"the ball ended|ball end"
 AT = "at "          # AT+"3": that many seconds after the case began
 #: (name, blocks at the start, [(ms after it, blocks)], the driver's [(wait for, do)], the lines it must log in order,
 #:  those it must not)
+UNPLAYED = "stopped before the ball is launched"
 CASES = [
     ("runs out by itself", [bs(10)], [], [(OVER, "")], [BLINK, OUT, r"over \(its time is up\), 0 ball"], [SAVED]),
     ("drained while the light is on", [bs(20)], [], [(AT + "2", "drain"), (SAVED, ""), (OVER, "")],
@@ -85,6 +86,8 @@ CASES = [
      ["stopped", BLINK, OUT, OVER, LOST], [SAVED]),
     ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [r"over \(the ball (was tilted|ended)\)", LOST], [SAVED]),
     ("no block at all", [], [], [(AT + "2", "drain"), (LOST, "")], [LOST], [SAVED]),
+    (UNPLAYED, [bs(60)], [(3000, [STOP])], [(OVER, "")],              # run it right after a case that ends the ball
+     ["shooter lane is out", "stopped", BLINK, OUT, r"over \(its time is up\), 0 ball"], [SAVED, "the ball is out"]),
 ]
 
 
@@ -239,9 +242,13 @@ def main():
                 continue
             since = max(i for i, ln in enumerate(lines) if re.search(r"CASE %d " % k, ln))
             time.sleep(1.5)
-            here["launched"] = rig("plunge").strip()[-80:]     # a save begun with the ball in the lane leaves it there
-            if any("shooter lane is out" in ln for ln in lines[since:]):
-                wait_for(r"ball save: the ball is out", 20, since)
+            if name != UNPLAYED:
+                here["launched"] = rig("plunge").strip()[-80:]     # a save begun with the ball in the lane leaves it there
+            if name != UNPLAYED and any("shooter lane is out" in ln for ln in lines[since:]):
+                for _ in range(8):                             # the launch may have come before the ball did
+                    if wait_for(r"ball save: (the ball is out|over)", 6, since):
+                        break
+                    here["launched"] = rig("plunge").strip()[-80:]
             t0, drained = time.time(), False
             for pat, do in drive:
                 if pat.startswith(AT):

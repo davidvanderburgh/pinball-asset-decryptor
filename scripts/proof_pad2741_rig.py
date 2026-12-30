@@ -1,10 +1,11 @@
 """PAD-2741 emulator proof: a Blocks mode makes the slingshots kick softer or harder, on the game's own bus commands.
 
-    python scripts/proof_pad2741_rig.py <out dir> <port key> <card .raw> --slot N
+    python scripts/proof_pad2741_rig.py <out dir> <port key> <card .raw> --slot N [--drain]
 
 One blocks mode, SLINGS, through the app's Try it (Write's own code), hidden and muted on rig slot N (taken for PAD-2741).
 Ball 1: every slingshot to 150 %, 3 s later the first one alone to 25 %, all back to normal while the pop bumpers go to 75 %,
 150 % again, then the mode ends. Then it starts again (50 %) and the ball is tilted; once more on the next ball and it drains.
+--drain is the ball's end alone, on ball 1: 50 % beside the game's own modes (so its ball save runs out), then drains.
 
 The boards claim 1000 ticks a second (PAD_NB_HWID=3e8), so a rule's pulse time reads in ms. PAD_NB_TRACE=1 writes every
 frame: cmd 41 is the rule a coil fires by (byte 3 the coil, 4 the power, 5-6 the pulse, 26 the switch input).
@@ -35,7 +36,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2741").replace(
 REPO, say, webui_shot, rig_scratch = P.REPO, P.say, P.webui_shot, P.rig_scratch
 
 
-def program(first, has_pops):
+def program(first, has_pops, drain=False):
     n = lambda v: {"k": "num", "v": v}                                                     # noqa: E731
     var = lambda name: {"k": "var", "name": name}                                          # noqa: E731
     slings = lambda which, v, op="sling_power": {"op": op, "which": which, "to": "set", "percent": n(v)}   # noqa: E731
@@ -43,6 +44,11 @@ def program(first, has_pops):
     wait = {"op": "timer_start", "timer": "t", "ms": n(3000)}
     step = lambda k, do: {"op": "if", "cond": {"k": "cmp", "op": "=", "a": var("step"), "b": n(k)},   # noqa: E731
                           "then": do, "else": []}
+    if drain:
+        return {"name": "SLINGS", "seconds": 0, "ends_on_drain": True, "game_modes": "stack", "scripts": [
+            {"hat": {"kind": "switch", "when": "idle"}, "do": [{"op": "start_mode"}]},
+            {"hat": {"kind": "any_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
+            {"hat": {"kind": "mode_start"}, "do": [log("STEP all 50"), slings("all", 50)]}]}
     return {
         "name": "SLINGS", "seconds": 0, "ends_on_drain": True, "game_modes": "block",
         "vars": [{"name": "step", "reset": "mode"}, {"name": "ran", "reset": "game"}], "timers": [{"name": "t"}],
@@ -66,9 +72,9 @@ def program(first, has_pops):
 def check(log, rules):
     """(what held, what did not): the mode log's changes against the rules the game sent its node boards."""
     ok, bad, frames = [], [], []
-    for m in re.finditer(r"t=(\d+) node=(\d+) cmd=41 len=\d+ ([0-9a-f]{60,})", rules):
+    for m in re.finditer(r"t=(\d+) node=(\d+) cmd=41 len=\d+ ([0-9a-f]{12,})", rules):
         d = bytes.fromhex(m[3])
-        frames.append((int(m[1]), (int(m[2]), d[3]), d[4], d[5] | d[6] << 8))          # when, coil, power, ms
+        frames.append((int(m[1]), (int(m[2]), d[3]), *((d[4], d[5] | d[6] << 8) if len(d) > 25 else (0, 0))))   # when, coil, power, ms (a short one clears it)
     coil, stock = {}, {}
     told = [(int(m[1]), m[2], int(m[3])) for m in re.finditer(
         r"^\s*(\d+) \[pad\] ((?:slings|pops): [a-z ]+\d+) (?:back )?to (\d+) ms", log, re.M)]
@@ -99,15 +105,16 @@ def check(log, rules):
     for i, (t, c, power, ms) in enumerate(frames):
         if t > first and ms and c not in coil.values() and stock.get(c, (power, ms)) != (power, ms):
             bad.append("%d node %d coil %d changed: %s -> %s" % ((t,) + c + (stock[c], (power, ms))))
-    for who, c in sorted(coil.items()):
-        last = [f for f in frames if f[1] == c and f[3]][-1]
-        (ok if last[2:] == stock.get(c) else bad).append("%s: node %d coil %d ends at %s, the game's own %s" % ((who,) + c + (last[2:], stock.get(c))))
+    for who, c in sorted(coil.items()):                    # the last word: what the log told last (its own, or a mode still up)
+        last, want = [f for f in frames if f[1] == c and f[3]][-1], [ms for _t, w, ms in told if w == who][-1]
+        (ok if last[2:] == (stock[c][0], want) else bad).append("%s: node %d coil %d ends at %s, asked %d ms" % ((who,) + c + (last[2:], want)))
     return ok, bad
 
 
 def main():
     out, key, card = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
     slot = sys.argv[sys.argv.index("--slot") + 1]
+    drain_only = "--drain" in sys.argv
     held = subprocess.run([r"C:\Program Files\Git\bin\bash.exe", "tools/spike2_emu/riglock.sh", "list"], cwd=REPO,
                           capture_output=True, text=True).stdout
     if not re.search(r"^%s\s+PAD-2741\b" % slot, held, re.M):
@@ -125,7 +132,7 @@ def main():
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": key.rsplit("-", 1)[1]}, f)
     with open(os.path.join(bdir, "blocks.json"), "w", encoding="utf-8") as f:
-        json.dump(program(prof.slingshots[0], bool(prof.pop_bumpers)), f, indent=1)
+        json.dump(program(prof.slingshots[0], bool(prof.pop_bumpers), drain_only), f, indent=1)
     BM.save(project, "slings", BM.load(project, "slings"))
     result["problems"] = BM.problems(BM.load(project, "slings"), **BM.card_checks(prof))
     say("problems", result["problems"])
@@ -201,30 +208,33 @@ def main():
         result["game_started"] = "in_game 0 -> 1" in log
         say("plunge", rig("plunge").strip()[-80:])
         time.sleep(6)
-        result["started"] = start_mode("STEP all 150")
-        rig.shot("rig_running.png")
-        for sw in sling_sw * 2:                              # hits while each strength is on: they still score
-            rig("press", sw, 60)
-        result["ended"] = wait_for("STEP mode ends", 60)
-        time.sleep(3)
-        result["started_2"] = start_mode("STEP all 50")
-        time.sleep(3)
-        say("tilt", rig("tilt").strip()[-120:])
-        time.sleep(20)
-        for _ in range(3):
-            say("plunge", rig("plunge").strip()[-80:])
-            time.sleep(8)
-            if start_mode("STEP all 50", 2):
-                break
-        result["started_3"] = len(re.findall("STEP all 50", log)) >= 2
+        if drain_only:
+            result["started"] = start_mode("STEP all 50")
+        else:
+            result["started"] = start_mode("STEP all 150")
+            rig.shot("rig_running.png")
+            for sw in sling_sw * 2:                              # hits while each strength is on: they still score
+                rig("press", sw, 60)
+            result["ended"] = wait_for("STEP mode ends", 60)
+            time.sleep(3)
+            result["started_2"] = start_mode("STEP all 50")
+            time.sleep(3)
+            say("tilt", rig("tilt").strip()[-120:])
+            time.sleep(20)
+            for _ in range(3):
+                say("plunge", rig("plunge").strip()[-80:])
+                time.sleep(8)
+                if start_mode("STEP all 50", 2):
+                    break
+            result["started_3"] = len(re.findall("STEP all 50", log)) >= 2
         time.sleep(3)
         for _ in range(6):                                 # the ball save may serve it again
             say("drain", rig("drain").strip()[-80:])
             if wait_for(r"back to \d+ ms \(the ball ended", 12):
                 break
             say("plunge", rig("plunge").strip()[-80:])
-            for _ in range(8):
-                rig("press", sling_sw[0], 60)
+            for k in range(20):
+                rig("press", sling_sw[k % len(sling_sw)], 60)
                 time.sleep(1)
         time.sleep(8)
         say("plunge", rig("plunge").strip()[-80:])         # the next ball: the game sends its rules again

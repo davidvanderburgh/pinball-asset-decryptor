@@ -23497,7 +23497,8 @@ int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
  * With one ball in play the game's save is over once it has given that ball back: ours asks for the rest of its time
  * (bsv_ask) as soon as the ball is out again.
  * The serve takes a ball waiting in the shooter lane for one of its own: it launches it and counts it as given back.
- * So a save begun there (a mode that starts with the ball) keeps its time and asks once the player has launched. */
+ * So a save begun there (a mode that starts with the ball) keeps its time and asks once the player has launched, and one
+ * begun as the ball starts, before it is in the lane, does too (bsv_fresh). */
 #define BSV_TPS 62u
 #define BSV_STOOD_MS 500ul                    /* the game counts every few ticks: longer than this, it stands */
 #define BSV_SERVE_MS 2000ul
@@ -23574,6 +23575,24 @@ static volatile unsigned *bsv_record(void)
 }
 
 static unsigned bsv_max(unsigned a, unsigned b) { return a > b ? a : b; }
+
+/* a ball has just started and has not been seen in the lane yet: looked at every tick */
+static int bsv_fresh(void)
+{
+    static unsigned was;
+    static unsigned long at;
+    static int fresh;
+    int ev = pm_event("ball_start");
+    unsigned p = pm_in_game() ? pm_player() : 0;
+    unsigned key = p ? p | (ev >= 0 ? event_count(ev) : stock_ball_ends) << 3 : 0;
+    if (key != was) {
+        was = key;
+        at = pm_ms();
+        fresh = key != 0;
+    }
+    if (fresh && (pm_ball_held() > 0 || pm_ms() - at >= BSV_ASK_MS)) fresh = 0;
+    return fresh;
+}
 
 /* the record made to say what the two of them say */
 static void bsv_put(volatile unsigned *r)
@@ -23691,7 +23710,7 @@ static void bsv_tick(void)
 {
     volatile unsigned *r;
     unsigned was, d;
-    int phase;
+    int phase, fresh = bsv_fresh();
     if (!bsv_arm_game && !bsv.on) return;
     if (!(r = bsv_record())) return;
     if (!pm_in_game()) { bsv_over("the game ended"); bsv_owed = 0; bsv_target = 0; return; }
@@ -23707,7 +23726,7 @@ static void bsv_tick(void)
     bsv_look(r);
     if (bsv.asking && bsv_live()) {                                  /* its time waits for the ball */
         bsv.moved = pm_ms();
-        if (pm_ball_held() > 0) bsv.served = bsv.moved;
+        if (fresh || pm_ball_held() > 0) bsv.served = bsv.moved;
         else if (bsv.moved - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
                  && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g))
             say("ball save: the ball is out%s, %u ms left", bsv.saves ? " again - it goes on" : " - its time runs",
@@ -23772,7 +23791,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     }
     want.c = (s->seconds > 120u ? 120u : s->seconds) * BSV_TPS;
     want.g = (s->grace_ms > BSV_GRACE_MAX ? BSV_GRACE_MAX : s->grace_ms) * BSV_TPS / 1000u;
-    lane = pm_ball_held() == PM_HELD_LANE;
+    lane = bsv_fresh() || pm_ball_held() == PM_HELD_LANE;
     if (!bsv.on) {
         old.c = old.g = 0;
     } else {

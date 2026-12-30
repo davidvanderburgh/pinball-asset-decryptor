@@ -240,14 +240,19 @@ def main():
             since = max(i for i, ln in enumerate(lines) if re.search(r"CASE %d " % k, ln))
             time.sleep(1.5)
             here["launched"] = rig("plunge").strip()[-80:]     # a save begun with the ball in the lane leaves it there
-            t0 = time.time()
+            if any("shooter lane is out" in ln for ln in lines[since:]):
+                wait_for(r"ball save: the ball is out", 20, since)
+            t0, drained = time.time(), False
             for pat, do in drive:
                 if pat.startswith(AT):
                     while time.time() - t0 < float(pat[3:]):
                         rig("press", pops[0], 60)
                 else:
                     pat, _, c = pat.partition("#")
-                    if not wait_for(pat, 100, since, int(c or 1)):
+                    seen = drained and pat in (SAVED, LOST) and wait_for(pat, 15, since, int(c or 1))
+                    if drained and pat in (SAVED, LOST) and not seen:      # the one drained was a stray of the rig's
+                        here.setdefault("drain", []).append("again: " + rig("drain").strip()[-100:])
+                    if not seen and not wait_for(pat, 100, since, int(c or 1)):
                         here["why"] = "never logged %s" % pat
                         break
                 if do == "lane":                           # nobody launched it: it is still there 6 s later
@@ -260,6 +265,7 @@ def main():
                 elif do:
                     time.sleep({"drain8": 6, "tiltdrain": 1}.get(do, 0))
                     here.setdefault("drain", []).append(rig("drain").strip()[-120:])
+                    drained = True
             time.sleep(2)
             read()
             got = lines[since:]

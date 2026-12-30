@@ -310,3 +310,33 @@ int main(void)
 }
 """)
     assert out == "90 50|0 40|100 300 50|90 290|0 0|0 62 0 0 9000 0|1 1 -1 -1", out          # -1: the game has it back
+
+
+def test_a_stern_save_begun_as_the_ball_starts_waits_for_it(tmp_path):
+    """The game would fire the new ball and count it as saved: fresh until it is in the lane, or for 8 s at most."""
+    from tests import test_spike2_mode_roster as R
+    src = R.RUNTIME.read_text(encoding="utf-8")
+    out = R._host_run(tmp_path, r"""#include <stdio.h>
+#define BSV_ASK_MS 8000ul
+static int in = 1, held; static unsigned player = 1, starts, stock_ball_ends; static unsigned long now;
+static int pm_event(const char *n) { (void)n; return 5; }
+static unsigned event_count(int id) { (void)id; return starts; }
+static int pm_in_game(void) { return in; }
+static unsigned pm_player(void) { return player; }
+static int pm_ball_held(void) { return held; }
+static unsigned long pm_ms(void) { return now; }
+""" + R._lift(src, "static int bsv_fresh(void)") + r"""
+int main(void)
+{
+    in = 0; printf("%d", bsv_fresh());                                   /* no game */
+    in = 1; starts = 1; printf("%d", bsv_fresh());                       /* the ball starts */
+    now = 900; held = 1; printf("%d", bsv_fresh());                      /* in the lane */
+    now = 3000; held = 0; printf("%d|", bsv_fresh());                    /* launched */
+    now = 9000; starts = 2; printf("%d", bsv_fresh());                   /* the same player's next ball */
+    now = 16900; printf("%d", bsv_fresh());
+    now = 17000; printf("%d|", bsv_fresh());                             /* never seen in the lane */
+    player = 2; printf("%d", bsv_fresh());
+    return 0;
+}
+""")
+    assert out == "0100|110|1", out

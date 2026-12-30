@@ -4675,10 +4675,12 @@ func save_hand_tick() -> bool:
 	return save_hand_at > 0.0
 
 
-# PAD-2743: balls that wait for the player.  A trough with no auto_launch_allowed (Looney Tunes) is stopped at its launch
-# coil, which fires for a second after the launch button.  A press the game does not answer launches the ball here.
+# PAD-2743: balls that wait for the player.  Looney Tunes' trough counts the balls it launches itself: that count is kept
+# at 0, and its own Launch button does the rest.  A trough with neither that nor auto_launch_allowed is stopped at its
+# launch coil, which fires for a second after the launch button.  A press the game does not answer launches the ball here.
 var al_gate := false
 var al_gate_bad := false
+var al_count := false      # the trough's count is the one held
 var al_kick := false       # our own launch goes through
 var al_press := -10.0
 var al_down := false
@@ -4706,7 +4708,13 @@ func al_fire(t) -> String:
 
 
 func al_by_hand(on: bool, t, flag: bool) -> void:
-	var gate := on and not flag and not al_gate_bad
+	var counts: bool = t != null and not flag and t.get("num_balls_to_autoplunge") is int and t.has_method("set_num_to_autoplunge")
+	if counts and on and t.num_balls_to_autoplunge > 0:
+		t.set_num_to_autoplunge(0, "PAD: THE PLAYER LAUNCHES")
+	if counts and on != al_count:
+		al_count = on
+		plog("the balls wait for the plunge" if on else "the game launches its balls itself again")
+	var gate := on and not flag and not counts and not al_gate_bad
 	if gate != al_gate:
 		if hb_by == null and video == null and not vm_hook_coils(self if gate else null):
 			al_gate_bad = true

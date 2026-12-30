@@ -15,6 +15,7 @@ One command a line on stdin:
     play 0|1                      keep a game going (1), or only do what is asked
     shoot NAME / soft / drain     a shot of the mode; one that hits nothing; the ball is lost
     start SLUG / stop SLUG        the mode's own triggers
+    battle JSON / battle stop     plays the Split Flipper Battle, both players (battlebot_core.py)
     quit
 
 One JSON object a line on stdout: {"ready": GAME, "t": S}; {"ball": "rest"|"play"|"none", "t": S} on a change;
@@ -159,6 +160,12 @@ class Rig:
         """Coins and Start. It may wait: nothing else goes on then."""
         raise NotImplementedError
 
+    def buttons(self):
+        """{"left", "right", "action", "start"} -> switch, for the Split Flipper Battle; None: it has no battle."""
+
+    def coin(self):
+        """One coin (with ``buttons``)."""
+
     def enter(self):
         """A game is over and Start did not begin the next one: Start alone, for the letters of a high score."""
 
@@ -212,6 +219,7 @@ class Bot:
         self.free_at = 0.0                      # a ball just launched is on its way until then
         self.had = (0, False)
         self._log_at = self._beat_at = -9.0
+        self.battle = None              # PAD-2738: a battlebot_core.Battle while it plays one
 
     # ---- what is there
     def _on(self):
@@ -256,6 +264,8 @@ class Bot:
             self._pace()
         elif op == "play":
             self.playing = arg == "1"
+        elif op == "battle":
+            self._battle(arg)
         elif op in ("start", "stop"):
             if not SLUG_RE.match(arg):
                 raise ValueError("not a mode's name: %r" % arg)
@@ -264,6 +274,26 @@ class Bot:
             self._fly(op, arg)
         elif op:
             raise ValueError("unknown command %r" % op)
+
+    def _battle(self, arg):
+        """PAD-2738: the Split Flipper Battle, by battlebot_core.py, on a rig that says where its buttons are."""
+        if arg.startswith("go ") and self.battle is not None:
+            self.battle.go(arg[3:])
+            return
+        if self.battle is not None:
+            self.battle.close()
+            self.battle = None
+        if arg == "stop":
+            return
+        buttons = self.r.buttons()
+        if not buttons or self.tail is None:
+            raise ValueError("the battle cannot be played by itself here")
+        import battlebot_core as B
+        want = json.loads(arg)
+        self.playing = False
+        self.command("can " + json.dumps(sorted(want.get("shots") or {})))
+        self.battle = B.Battle(B.SwitchField(self.r, self.can, buttons, self.r.coin, self.rng), B.Lines(self.tail.path),
+                               want, self.can, self.say, self.rng)
 
     def _pace(self):
         """The speed the app asked for, but a ball on its way to the lane is served at the title's own."""
@@ -337,6 +367,8 @@ class Bot:
         self._pace()
         if self.playing:
             self._keep_going(now, where)
+        if self.battle is not None:
+            self.battle.tick()
         if self.tail is not None and real - self._log_at >= LOG_EVERY_S:
             self._log_at = real
             for row in self.tail.lines():
@@ -433,6 +465,8 @@ def main(make):
         say({"fatal": "The game on the emulator ended."})
     finally:
         try:
+            if bot.battle is not None:
+                bot.battle.close()
             bot._let_go(0.0, every=True)
         except OSError:
             pass

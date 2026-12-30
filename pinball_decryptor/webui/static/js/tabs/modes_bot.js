@@ -9,8 +9,8 @@ import { registerDialog, openDialog } from "../core/dialogs.js";
 import { BotGames, useBotField } from "./modes_bot_field.js";
 
 const BOT_TIP = "A bot plays this mode in the emulator many times. It says how often the mode was finished, the scores it gave and any shot that never counted.";
-const WATCH_TIP = "Plays at normal speed and brings the game and the playfield to the front, where you see the ball the bot shoots. Off by default: the bot plays 4 times as fast.";
-const SKILLS = [
+export const WATCH_TIP = "Plays at normal speed and brings the game and the playfield to the front, where you see the ball the bot shoots. Off by default: the bot plays 4 times as fast.";
+export const SKILLS = [
   { value: "beginner", label: "Beginner", title: "Makes 4 of 10 shots it aims at." },
   { value: "average", label: "Average", title: "Makes 6 of 10 shots it aims at." },
   { value: "good", label: "Good", title: "Makes 8 or 9 of 10 shots it aims at." },
@@ -21,7 +21,7 @@ const SHOT_CHIP = { made: ["ok", "Counted"], partly: ["warn", "Partly"], never: 
 export const openBot = () => openDialog("mode_bot");
 
 const points = (n) => Math.round(n).toLocaleString("en-US");
-const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+export const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 
 // The footer's button: there with a Blocks mode open that the bot can play
 export function BotButton({ slug }) {
@@ -51,7 +51,7 @@ function verdict(r) {
   return ["ok", head, r.done_secs ? `The middle finish took ${clock(r.done_secs.mid)}.` : ""];
 }
 
-function Num({ label, value, sub }) {
+export function Num({ label, value, sub }) {
   return html`<div class="bot-num"><span class="small dim">${label}</span><b>${value}</b><span class="small dim">${sub}</span></div>`;
 }
 
@@ -95,7 +95,7 @@ function BotDialog({ close }) {
   return html`<${Modal} title=${title} icon="play" wide onClose=${close} cls="bot-dlg"
     footer=${html`<${Button} onClick=${close}>${b.busy ? "Hide" : "Close"}<//>
       ${b.busy ? html`<${Button} kind="danger" icon="x" disabled=${b.state === "stopping"} onClick=${() => call("modes.bot_stop")}>Stop<//>`
-        : html`<${Button} kind="primary" icon="play" disabled=${!b.offer} onClick=${start}>${r ? "Play it again" : "Start"}<//>`}`}>
+        : html`<${Button} kind="primary" icon="play" disabled=${!b.offer || b.taken} onClick=${start}>${r ? "Play it again" : "Start"}<//>`}`}>
     <div class="stack bot-body">
       <div class="row wrap bot-setup">
         <span class="lbl nw">How many plays</span><${Field} type="number" min="1" max="200" sm width="76px" value=${plays} disabled=${b.busy} onChange=${setPlays} />
@@ -112,6 +112,7 @@ function BotDialog({ close }) {
         : !r ? html`<p class="dim bot-intro">${b.several
           ? "The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed."
           : "The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed."}</p>` : null}
+      ${b.taken ? html`<${Note} kind="info">A bot is playing the Split Flipper Battle. Let it finish or stop it first.<//>` : null}
       ${r && b.changed ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
       ${r && got ? html`<${Report} key=${b.slug} r=${r} b=${b} />` : null}
     </div>

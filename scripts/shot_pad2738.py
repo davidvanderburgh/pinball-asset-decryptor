@@ -1,6 +1,6 @@
 """PAD-2738 screenshots: the Split Flipper Battle page on a Godzilla Pro 1.17 project.
 
-    python scripts/shot_pad2738.py <repo> <out dir> [--prefix before|after] [--card <Spike 2 card image>] [
+    python scripts/shot_pad2738.py <repo> <out dir> [--prefix before|after] [--card <Spike 2 card image>]
 
 Serves the app from <repo> on scratch settings with a scratch project that names the card, and shoots:
 

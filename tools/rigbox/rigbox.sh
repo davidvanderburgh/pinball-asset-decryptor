@@ -222,7 +222,7 @@ stage() {
              spooky_emu jjp_emu padvm proc_modes replay rigbox; do
         cp -R "$t/$r" "$STAGE/tools"/ || return 1
     done
-    cp "$t/rigboard.sh" "$t/blkwatch_core.py" "$t/modebot_core.py" "$STAGE/tools"/ || return 1
+    cp "$t/rigboard.sh" "$t/blkwatch_core.py" "$t/modebot_core.py" "$t/battlebot_core.py" "$STAGE/tools"/ || return 1
     for r in pfweb.py rig_room.sh room_follow.py pfpage gpupick.py copylock.sh codeselect ensurebuild.sh playfield.py; do
         cp -R "$t/spike2_emu/$r" "$STAGE/tools/spike2_emu"/ || return 1
     done

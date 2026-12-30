@@ -49,6 +49,9 @@ def beside(argv, name, other, *args):
 
 
 class SternPage:
+    OTHER = "Stopping the game on the emulator: it does not have this mode as it is now..."
+    BUILDS = "Building the mode for the emulator..."
+
     def __init__(self, tab):
         self.tab = tab
 
@@ -101,7 +104,7 @@ class SternPage:
         if bot._bot_ui(lambda: t._tryit_working):
             raise MR.BotError("Try it is still starting the game. Let the bot play once it is up.")
         if bot._bot_ui(self._there):
-            bot._bot_say(job, text="Stopping the game on the emulator: it does not have this mode as it is now...")
+            bot._bot_say(job, text=self.OTHER)
             self._stop_emulator(bot, job)
 
         def free():                             # Try it refuses while the last game is still being put away
@@ -118,8 +121,7 @@ class SternPage:
             if st["state"] in ("failed", "ended", "idle") and not t._tryit_working:
                 raise MR.BotError("Try it did not start the game: %s" % (
                     st.get("reason") or t.get("tryit_line") or "it says no more."))
-            bot._bot_words(job, "Starting the emulator..." if st["state"] == "starting" else
-                           "Building the mode for the emulator...")
+            bot._bot_words(job, "Starting the emulator..." if st["state"] == "starting" else self.BUILDS)
             return None
         bot._bot_wait(job, look, TRY_WAIT_S, "Try it took too long to start the game.")
         if not bot._bot_ui(lambda: self.has(job)):

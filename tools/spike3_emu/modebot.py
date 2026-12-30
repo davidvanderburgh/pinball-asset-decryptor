@@ -125,6 +125,16 @@ class Rig(C.Rig):
             self._nap(COIN_GAP_S)
         self._tap("START BUTTON", 0.25)
 
+    def buttons(self):
+        """PAD-2738: the Split Flipper Battle is worked with these."""
+        def first(*names):
+            return next((n for n in names if self.has(n)), None)
+        return {"left": first("LEFT FLIPPER BUTTON", "LEFT FLIPPER"), "right": first("RIGHT FLIPPER BUTTON", "RIGHT FLIPPER"),
+                "action": first(*WAKE), "start": first("START BUTTON")}
+
+    def coin(self):
+        self._tap("LEFT COIN", 0.15)
+
     def wake(self):
         for sw in WAKE:
             if self.has(sw):

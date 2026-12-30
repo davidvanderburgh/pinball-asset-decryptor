@@ -2,6 +2,7 @@
 // the left flipper and player 2 on the right, each picks a fighter and they fight one to nine timed rounds. Everything here
 // is the owner's to change: fighters (names, colours, abilities, bios, portraits), places, rounds, the combo phase,
 // which shots are whose, and the music. The state is playopts.battle (plugins/stern/split_battle.py page_state).
+import { BattleBotButton } from "./battle_bot.js";
 import { html, useState, useEffect, Card, Button, Check, Note, Select, Field, Modal, call, cx } from "../core/ui.js";
 
 const set = (path, v) => call("playopts.battle_set", path, v);
@@ -674,6 +675,7 @@ export function BattlePage({ p }) {
         <div class="row po-coop-btns">
           <${Button} size="sm" icon="list" onClick=${() => setFighters(true)}
             title="The fighters each player picks from: names, colors, abilities, bios and portraits.">Fighters…<//>
+          ${b.on ? html`<${BattleBotButton} />` : null}
           <${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("playopts.battle_reset")}
             title="Put back the game's own fighters, places and rounds. Your picture and music files stay in the project.">Back to the preset<//>
         </div>

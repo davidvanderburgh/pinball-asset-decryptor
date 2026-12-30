@@ -1,0 +1,219 @@
+"""PAD-2738: the bot that plays the Split Flipper Battle (tools/battlebot_core.py), against a made-up game."""
+import json
+import os
+import random
+import sys
+
+import pytest
+
+TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+sys.path.insert(0, TOOLS)
+
+import battlebot_core as B  # noqa: E402
+
+SHOTS = {"Left ramp": "0x1", "Right ramp": "0x2", "Left spinner": "0x4", "Big loop": "0x8", "Pop bumper": "0x10"}
+FOLDER = ["ONE", "SPLIT FLIPPER", "TWO"]
+
+
+class Game:
+    """The start menu, the picks, two rounds with a combo between, and the end, as battle_mode.c writes them."""
+
+    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False):
+        self.path, self.menu, self.inside = path, menu, list(inside)
+        self.places, self.tour, self.freeze = places, tour, freeze
+        self.t, self.down, self.at, self.phase, self.hold = 0.0, set(), 0, "attract", None
+        self.lit = (0x2, 0x5)
+        self.hits, self.keys, self.moves, self.picked = [], "", 0, []
+        self.balls_out, self.lane, self.matches, self.since = 0, False, 0, 0.0
+        open(path, "w").close()
+
+    def log(self, text, tag="[BATTLE] battle: "):
+        with open(self.path, "a") as f:
+            f.write("%8d %s%s\n" % (self.t * 1000, tag, text))
+
+    # the rig
+    def now(self):
+        return self.t
+
+    def balls(self):
+        return self.balls_out, self.lane
+
+    def plunge(self):
+        self.lane, self.balls_out = False, self.balls_out + 1
+
+    def drain(self):
+        if self.balls_out:
+            self.balls_out -= 1
+            if self.phase == "round":
+                self.lane = True
+
+    def switch(self, sw, on):
+        if sw in ("left", "right", "action", "start"):
+            if on and sw not in self.down:
+                self.down.add(sw)
+                self._pressed(sw)
+            elif not on:
+                self.down.discard(sw)
+            if {"left", "right"} <= self.down:
+                self.hold = self.hold or self.t
+            else:
+                self.hold = None
+        elif on:
+            self.hits.append((sw, self.phase))
+
+    def _list(self):
+        return self.inside if self.phase == "folder" else self.menu
+
+    def _show(self):
+        self.log("challenge menu: MODE CHALLENGE shows %s%s (%d of %d)" % (
+            self._list()[self.at], ", a folder - Action opens it" if self._list()[self.at] == "SPLIT FLIPPER" else "",
+            self.at + 1, len(self._list())), "[pad] ")
+
+    def _pressed(self, sw):
+        p = self.phase
+        if p in ("menu", "folder"):
+            if sw in ("left", "right"):
+                self.at = (self.at + (1 if sw == "right" else -1)) % len(self._list())
+                self._show()
+            elif sw == "action" and p == "menu" and self.menu[self.at] == "SPLIT FLIPPER":
+                self.phase, self.at = "folder", 0
+                self._show()
+            elif sw == "start":
+                self.name = self._list()[self.at]
+                self.log("picked (challenge 41)")
+                self.log("2 rounds, combo phase on, power bars and abilities on")
+                self.log("%s begins - set 1, font 1, 3 + 2 fighters, %d places" % (self.name, self.places))
+                self._go("pick0")
+        elif p in ("pick0", "pick1"):
+            if sw == "right":
+                self.moves += 1
+            elif sw in ("start", "action"):
+                self.picked.append((int(p[-1]), self.moves))
+                self.log("player %d picks X (Y blast 5)" % (int(p[-1]) + 1))
+                self.left -= 1
+                if self.left <= 0:
+                    self._go("pick1" if p == "pick0" else "place" if self.places > 1 else "ready")
+        elif p == "place" and sw in ("start", "action"):
+            self.log("the fight is at HERE")
+            self._go("ready")
+        elif p == "enter":
+            self.keys += {"left": "L", "right": "R", "action": "A"}.get(sw, "")
+
+    def _go(self, phase):
+        self.phase, self.since, self.moves = phase, self.t, 0
+        if phase.startswith("pick"):
+            self.left = 2 if self.tour else 1
+
+    def step(self, dt):
+        self.t += dt
+        on = self.t - self.since
+        if self.phase == "attract" and self.hold and self.t - self.hold > 3 and self.t > 5:
+            self._go("menu")
+            self.at = 0
+        elif self.phase == "ready" and on > 5:
+            self.round = getattr(self, "round", 0) + 1
+            self.log("round %d - 20 s, all lit" % self.round)
+            self.log("lit 0x%x 0x%x, 2x 0x0, 3x 0x1, 4x 0x0" % self.lit)
+            if self.freeze:
+                self.log("player 1 fires ICE (freeze 20)")
+            self.lane = True
+            self._go("round")
+        elif self.phase == "round" and on > 20:
+            self.log("round %d over - the ball drains and stays in the trough" % self.round)
+            if self.round == 1:
+                self.log("player 1's turn at combo 1: LRA (shown 2 s, 4 s to enter)")
+                self._go("show")
+            else:
+                self.log("the end (the last round is over) - health 1 / 10, player 2 wins")
+                self._go("over")
+        elif self.phase == "show" and on > 2:
+            self._go("enter")
+        elif self.phase == "enter" and on > 4:
+            self._go("ready")
+        elif self.phase == "over" and on > 9:
+            self.log("over (the ending is over)")
+            self.log("game: in_game 1 -> 0", "[mode] ")
+            self.round, self.matches = 0, self.matches + 1
+            self._go("attract")
+
+
+def play(tmp_path, matches=1, want=None, limit=2000, seed=3, **kw):
+    g = Game(str(tmp_path / "mode.log"), **kw)
+    said, rng = [], random.Random(seed)
+    can = {n: [n] for n in SHOTS}
+    field = B.SwitchField(g, can, {n: n for n in ("left", "right", "action", "start")}, lambda: None, rng, real=g.now)
+    w = {"skills": [[1.0, 0.0], [1.0, 0.0]], "shots": SHOTS, "titles": ["BATTLE"]}
+    w.update(want or {})
+    bot = B.Battle(field, B.Lines(g.path), w, can, said.append, rng, real=g.now)
+    while g.matches < matches and g.t < limit:
+        g.step(0.02)
+        bot.tick()
+    assert g.matches == matches, (g.phase, bot.step, said[-5:])
+    return g, bot, said
+
+
+def test_a_match_from_the_menu_to_its_end(tmp_path):
+    g, bot, said = play(tmp_path, menu=["ONE", "BATTLE", "TWO"])
+    steps = [d["battle"] for d in said if "battle" in d]
+    assert steps == ["menu", "pick", "round", "combo", "round", "end"]
+    assert g.name == "BATTLE" and g.keys == "LRA"
+    # both players hit nothing but their own lit shots, and only while a round is on
+    assert {sw for sw, _p in g.hits} == {"Right ramp", "Left ramp"} or {sw for sw, _p in g.hits} == {
+        "Right ramp", "Left ramp", "Left spinner"}
+    texts = [d["log"][2] for d in said if "log" in d]
+    assert not any(t.startswith("lit ") for t in texts) and any(t.startswith("the end") for t in texts)
+    assert len(texts) > 5 and all(len(d["log"]) == 3 for d in said if "log" in d)
+    json.dumps(said)
+
+
+def test_the_best_lit_shot_is_aimed_at(tmp_path):
+    g, _bot, _said = play(tmp_path, menu=["BATTLE"])
+    left = [sw for sw, _p in g.hits if sw != "Right ramp"]
+    assert left and set(left) == {"Left ramp"}              # 3x on it; the spinner is lit too, at 1x
+
+
+@pytest.mark.parametrize("tour,name", [(False, "BATTLE NORMAL"), (True, "BATTLE TOURNAMENT")])
+def test_the_folder_with_both_versions(tmp_path, tour, name):
+    g, _bot, _said = play(tmp_path, menu=FOLDER, inside=["BATTLE NORMAL", "BATTLE TOURNAMENT"], tour=tour,
+                          want={"titles": ["BATTLE NORMAL", "BATTLE TOURNAMENT"], "folder": "SPLIT FLIPPER", "tour": tour})
+    assert g.name == name
+    assert len(g.picked) == (4 if tour else 2)              # a tournament: a fighter for each round
+
+
+def test_the_fighters_come_up_in_turn(tmp_path):
+    g, _bot, _said = play(tmp_path, matches=6, limit=6000, menu=["BATTLE"], places=1)
+    pairs = {(g.picked[i][1], g.picked[i + 1][1]) for i in range(0, 12, 2)}
+    assert len(pairs) == 6                                  # 3 fighters against 2
+
+
+def test_chosen_fighters_stay(tmp_path):
+    g, _bot, _said = play(tmp_path, matches=2, limit=6000, menu=["BATTLE"], want={"fighters": [2, 1]})
+    assert g.picked == [(0, 2), (1, 1)] * 2
+
+
+def test_a_frozen_player_makes_no_aimed_shot(tmp_path):
+    g, _bot, _said = play(tmp_path, menu=["BATTLE"], freeze=True, seed=5)
+    assert {sw for sw, _p in g.hits} >= {"Right ramp"}
+    play_, frozen = B.Battle.aim, []
+    b = B.Battle(None, B.Lines(g.path), {"skills": [[1, 0], [1, 0]], "shots": SHOTS}, SHOTS, None, random.Random(1))
+    b.lit, b.dead = [2, 4], [0, 100]
+    frozen = [play_(b, 1, float(i), 1) for i in range(400)][:100]
+    assert sum(do == "lose" for do, _n in frozen) > 40
+    assert all(play_(b, 0, 200.0 + i, 1) == ("shoot", "Right ramp") for i in range(50))
+
+
+def test_a_battle_that_is_not_on_the_menu_is_said(tmp_path):
+    g = Game(str(tmp_path / "mode.log"), menu=["ONE", "TWO"])
+    said, rng = [], random.Random(1)
+    f = B.SwitchField(g, {}, {n: n for n in ("left", "right", "action", "start")}, lambda: None, rng, real=g.now)
+    b = B.Battle(f, B.Lines(g.path), {"skills": [[1, 0], [1, 0]], "titles": ["BATTLE"]}, {}, said.append, rng, real=g.now)
+    while g.t < 2500 and not any("error" in d for d in said):
+        g.step(0.05)
+        b.tick()
+    assert any(d.get("do") == "battle" and "start menu" in d["error"] for d in said)
+
+
+def test_a_spinner_spins_and_a_ramp_does_not():
+    rng = random.Random(2)
+    assert min(B.closures("switch_left_spinner", rng) for _ in range(50)) >= 4
+    assert B.closures("Left ramp", rng) == 1

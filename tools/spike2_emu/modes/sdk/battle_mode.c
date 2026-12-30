@@ -854,6 +854,24 @@ static void light(void)
     }
 }
 
+/* PAD-2738: each player's lit shots and the bonus ones, once a change has settled: what a bot that plays the battle
+ * aims at (tools/battlebot_core.py) */
+static void lit_note(void)
+{
+    static uint64_t was[2 + NBG];
+    static unsigned long at;
+    uint64_t is[2 + NBG];
+    int i, same = 1;
+    for (i = 0; i < 2; i++) is[i] = b.until_all[i] > now_ms() ? shots_of(i) : b.lit[i];
+    for (i = 0; i < NBG; i++) is[2 + i] = b.bon[0][i] | b.bon[1][i];
+    for (i = 0; i < 2 + NBG; i++) if (is[i] != was[i]) same = 0;
+    if (same || now_ms() - at < 250u) return;
+    at = now_ms();
+    for (i = 0; i < 2 + NBG; i++) was[i] = is[i];
+    pm_log("battle: lit 0x%llx 0x%llx, 2x 0x%llx, 3x 0x%llx, 4x 0x%llx", (unsigned long long)is[0],
+           (unsigned long long)is[1], (unsigned long long)is[2], (unsigned long long)is[3], (unsigned long long)is[4]);
+}
+
 /* round 15 (DoomWalrus666: "Besides blinking and fading what other animations can we do with the LEDs"): strobe, three
  * quick flashes then a rest; heartbeat, two beats then a rest; colour and white, the player's colour then white in
  * turn. The 3x and 4x groups go a little faster than the 2x. Each group is held solid in its step's colour (dark: 0),
@@ -3479,6 +3497,7 @@ static void step_round(const struct pm_input *in)
         if (b.until_steal[s] && b.until_steal[s] <= now_ms()) { b.until_steal[s] = 0; moved = 1; }
     }
     if (moved) light();
+    lit_note();
     for (s = 0; s < 2; s++) ally_check(s, in);     /* round 18: the allies' triggers (Action only for an Action ally) */
     if (r->add_balls && !b.added && el >= (unsigned long)r->add_at * 1000u) {
         unsigned long rest = b.round_ms > el ? (b.round_ms - el) / 1000u : 5u;

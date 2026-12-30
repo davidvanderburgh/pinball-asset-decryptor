@@ -179,6 +179,8 @@ class Fleet:
 class Extra:
     """One extra game: a thread of its own from the rig it borrows to the one it gives back."""
 
+    hands_of = MR.Hands
+
     def __init__(self, fleet, recipe, number, skill, popen=None, run=None):
         self.fleet, self.recipe, self.number, self.skill = fleet, recipe, number, skill
         self.flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
@@ -268,26 +270,30 @@ class Extra:
         end = time.monotonic() + BOOT_S
         self._up(end)
         proc, hands = self._hands(end)
-        watch = None
         try:
             while not f.begun.wait(0.2):
                 hands.look()
-            slug, names, title, others, modes = f.facts
-            self.watch = Watch(copy.deepcopy(modes))
-            watch = threading.Thread(target=self._watch, daemon=True, name="mode-bot-watch")
-            watch.start()
-            hands.until(lambda: self.live(slug) is not None, 0.0, None, WATCH_S)
-            if self.live(slug) is None:
-                raise MR.BotError("it does not say what the mode is doing")
-            from ..plugins.stern.blocks_sim import Sim
-            brain = MB.Brain(f.program, Sim(f.program), hands.can, self.skill, seed=time.time_ns() + self.number * 7919)
-            self._check()
-            self.playing = True
-            f.say("The bot's game %d plays too." % self.number)
-            MR.Player(hands, brain, f.report, lambda: self.live(slug), slug, title, names, None, f.told,
-                      others=others).run(f.numbers, joins=True)
+            self._played(hands)
         finally:
             _end(proc)
+
+    def _played(self, hands):
+        """Its share of the plays, once the first game has begun."""
+        f = self.fleet
+        slug, names, title, others, modes = f.facts
+        self.watch = Watch(copy.deepcopy(modes))
+        watch = threading.Thread(target=self._watch, daemon=True, name="mode-bot-watch")
+        watch.start()
+        hands.until(lambda: self.live(slug) is not None, 0.0, None, WATCH_S)
+        if self.live(slug) is None:
+            raise MR.BotError("it does not say what the mode is doing")
+        from ..plugins.stern.blocks_sim import Sim
+        brain = MB.Brain(f.program, Sim(f.program), hands.can, self.skill, seed=time.time_ns() + self.number * 7919)
+        self._check()
+        self.playing = True
+        f.say("The bot's game %d plays too." % self.number)
+        MR.Player(hands, brain, f.report, lambda: self.live(slug), slug, title, names, None, f.told,
+                  others=others).run(f.numbers, joins=True)
 
     def _drain(self, proc):
         try:
@@ -314,7 +320,7 @@ class Extra:
         while True:
             self._check()
             proc = self._pipe(self.recipe.bot(self.slot, self._env()))
-            hands = MR.Hands(proc, self._gone, lambda: MB.SPEED,
+            hands = self.hands_of(proc, self._gone, lambda: MB.SPEED,
                              lambda: self.recipe.stays and self.game.poll() is not None)
             hands.shared = lambda: True
             try:

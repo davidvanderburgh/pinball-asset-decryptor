@@ -13,7 +13,7 @@
  *
  * The battle's settings are read from stdin (plugins/stern/split_battle.cfg_text). One line per round:
  *   R <match> <round> <health 1> <health 2> <full> <seconds played> <seconds planned> <abilities 1> <2> <hits 1> <2>
- *     <harm by hits 1> <2> <freeze+mind seconds>
+ *     <fighter 1> <2> <freeze+mind seconds>
  * and per match "M <match> <winner 1|2|0> <rounds played> <health 1> <health 2> <full>". Healths and harm in tenths.
  * scripts/battle_desk.py builds and runs it.
  */
@@ -30,6 +30,7 @@ static char desk_cfg[1 << 17];
 static unsigned long clk = 1000;
 static unsigned want_balls, frozen, verbose;
 static int fired[2], disrupted;
+static int left[3];                   /* a tournament round's healths as it is judged: the next round fills them again */
 
 unsigned long pm_ms(void) { return clk; }
 int pm_in_game(void) { return 1; }
@@ -51,6 +52,9 @@ void pm_log(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(t, sizeof t, fmt, ap);
     va_end(ap);
+    if (strstr(t, "goes to player") || strstr(t, "is a draw (wins")) {
+        left[0] = b.health[0]; left[1] = b.health[1]; left[2] = b.full;
+    }
     if ((p = strstr(t, "'s power is full"))) fired[p[-1] == '2']++;
     if (verbose) printf("# %7.2f %s\n", (double)clk / 1000.0, t);
 }
@@ -84,6 +88,9 @@ static void hit(struct ball *q, uint64_t shot)
     q->shot = shot;
     q->spins = shot & spinners ? 4 + (int)(u01() * 13) : shot & pops ? 2 + (int)(u01() * 5) : 1;
 }
+/* the more balls, the longer until one comes to a flipper that can use it (the real matches: 6 to 7 separate lit shots
+ * a player a minute with one ball, 8 to 9 with three) */
+static double wait_s(unsigned in) { return cycle * (1.0 + 0.3 * (double)(in > 1 ? in - 1 : 0)); }
 static void flip(struct ball *q, unsigned inplay)
 {
     int s = q->side;
@@ -95,13 +102,13 @@ static void flip(struct ball *q, unsigned inplay)
         if (u01() < 0.6) { q->side = -1; q->due = clk + (unsigned long)(1000 * spread(5.0)); return; }
         a = 0;
     }
-    if (b.until_all[s] <= clk) best = b.bon[s][2] ? b.bon[s][2] : b.bon[s][1] ? b.bon[s][1] : b.bon[s][0];
+    best = b.bon[s][2] ? b.bon[s][2] : b.bon[s][1] ? b.bon[s][1] : b.bon[s][0];
     if (!(best & mine)) best = mine;
     if (r < a && best) hit(q, some_bit(best & mine ? best & mine : best));
     else if (u01() < drains[s]) { q->side = -1; q->due = clk + (unsigned long)(1000 * spread(5.0)); return; }
     else if (u01() < 0.55) hit(q, some_bit(all_shots));
     q->side = u01() < 0.5;
-    q->due = clk + (unsigned long)(1000 * spread(cycle)) + (q->shot ? 500 : 0);
+    q->due = clk + (unsigned long)(1000 * spread(wait_s(inplay))) + (q->shot ? 500 : 0);
 }
 static void balls_tick(void)
 {
@@ -119,7 +126,7 @@ static void balls_tick(void)
             continue;
         }
         if (clk < q->due) continue;
-        if (q->side < 0) { q->side = u01() < 0.5; q->due = clk + (unsigned long)(1000 * spread(cycle)); continue; }
+        if (q->side < 0) { q->side = u01() < 0.5; q->due = clk + (unsigned long)(1000 * spread(wait_s(in))); continue; }
         flip(q, in);
     }
 }
@@ -187,7 +194,8 @@ int main(int argc, char **argv)
                 }
                 balls_tick();
             }
-            printf("R %d %d %d %d %d %.1f %u %d %d %d %d %d %d %.1f\n", m, k + 1, b.health[0], b.health[1], b.full,
+            if (!tour) { left[0] = b.health[0]; left[1] = b.health[1]; left[2] = b.full; }
+            printf("R %d %d %d %d %d %.1f %u %d %d %d %d %d %d %.1f\n", m, k + 1, left[0], left[1], left[2],
                    (double)(clk - t0) / 1000.0, cfg.r[k].secs, fired[0], fired[1], b.hits[0] - h0[0], b.hits[1] - h0[1],
                    pw[0], pw[1], disrupted * 0.03);
             if (b.phase == P_COMBO) {

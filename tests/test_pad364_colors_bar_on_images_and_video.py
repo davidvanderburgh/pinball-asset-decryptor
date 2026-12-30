@@ -97,6 +97,7 @@ def test_the_bar_loads_on_the_images_and_video_pages(tmp_path):
     for name in ("film_draft.js", "color.js", "color_pane.js", "images.js", "video.js",
                  "video_gl.js", "originals.js", "pixel_edit.js",    # PAD-1547: images.js opens Edit pixels
                  "make_picture.js",                                  # PAD-2463: images.js opens Make a picture
+                 "repaint.js",                                       # PAD-2666: images.js opens Repaint
                  "clip_cut.js", "video_record.js", "cutout.js",      # PAD-2344: video.js opens Use part of a clip
                  "still_clip.js"):                # PAD-2551: and Bring a picture to life
         src = _src(name)

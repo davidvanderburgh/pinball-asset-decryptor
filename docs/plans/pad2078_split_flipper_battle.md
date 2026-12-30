@@ -146,3 +146,28 @@ DoomWalrus666: every tournament round is played whatever the lead, and all three
   fighters' path: a picture, a GIF or a clip). The ally runs in, does its special move and leaves (`draw_ally_in`, 3 s).
   Its `picture` is its portrait, shown on the pick screen and by the health bar, and in the fight when it has no other.
 Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and AC/DC Remastered 0.87 (Spike 3).
+
+## Round 23 (DoomWalrus666): round counts, own healths and harms, power by harm, legibility
+
+- **Rounds**: `n_rounds` (1-9) and `min_rounds` per set of fight numbers (normal, tournament). The settings always keep
+  nine rounds and play the first n. The cfg has `rounds <n> <min>` and, for the tournament, `tour rounds ...`. The two
+  operator rows are NUMBER OF ROUNDS: NORMAL (`battlerounds.cfg`) and NUMBER OF ROUNDS: TOURNAMENT
+  (`battletrounds.cfg`), min to n, starting at n; a set with min = n has no row. Projects saved before this keep the
+  1 to 3 the row offered for the normal battle.
+- **A match cannot end early**: the ball save is asked for again before it lapses (pm_ball_save holds 120 s at most, a
+  round up to 300), and on Spike 2 the trough hold keeps a ball that drained with no save from ending the ball. A tilt
+  still ends the fight.
+- **Mind Control**: a followed flipper's rule is taken off the board before it is given back (`fw_settle`). The rule
+  sender skips a record whose "rule sent" flag is clear, so the board kept the borrowed button until that flipper was
+  next enabled.
+- **Tenths**: health, harm and the power bar are integers in tenths in battle.cfg and battle_mode.c.
+- **Health by round** (`health_var`, `round_health`; `healths ...`): the normal battle's health is the sum of the rounds
+  played, a tournament's is the round's own.
+- **Harm by shot** (`harm_var`, `shot_harm`; `harm <mask> <tenths>`): every hit on such a shot counts, without the half
+  second limit the others have.
+- **Power bar** (`power_fill`): fills by the harm a player's lit shots do. An older project's percent a shot becomes the
+  harm that many shots did.
+- **Legibility**: words that are no player's are white with a black rim. "Easy to read" (the default) lightens a
+  player's colour, for words only, to a contrast of 7:1 with the rim (`ink` lines); `back` puts a dark plate behind
+  the fight's small words, `small` makes them a quarter bigger.
+- **More than three a side**: the VS screen and the victory show every fighter picked, in rows.

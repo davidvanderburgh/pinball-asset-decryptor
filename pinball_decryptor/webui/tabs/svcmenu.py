@@ -366,6 +366,10 @@ class ServiceMenuTab(TabService):
                        "battle_tourney": "the battle has no tournament.",
                        "battle_simple": "the battle has no simplified colors.",
                        "battle_helper": "the battle has no helper text."}.get(key) if SB.is_on(project) else None
+                if key in SB.ROUND_ROWS and SB.is_on(project):       # round 23: a row needs two numbers to pick from
+                    why = ("the battle has no tournament." if SB.ROUND_ROWS[key] and not SB.tourney_on_of(project) else
+                           "every battle plays all its rounds. Set a lower Minimum number of rounds on the Split Flipper "
+                           "Battle page to use this row.")
                 row.update(on=on, note="" if on else "Not on the card: " + (why or "the project has no Split Flipper Battle."))
             # Simon (2026-12-02: "allow the user to click in a settings box to choose a value to set the setting at by
             # default"): the values it offers and the one chosen; "empty" when there is nothing behind it yet (it can go
@@ -1171,7 +1175,8 @@ def _values_of(key, wanted):
         if key in AC.CAPTION_LOOK_OF:                   # PAD-2410: the machine shows the number, so say what it is
             labels = ["%s %s" % (v, c[0]) for v, c in zip(labels, AC.CAPTION_LOOK[AC.CAPTION_LOOK_OF[key]]["choices"])]
     else:
-        labels = [str(i + 1) for i in range(n)]
+        low = MS.low_of(opts, n)                        # PAD-2078 round 23: the battle's rounds from the owner's fewest
+        labels = [str(low + i) for i in range(n)]
     return labels, int(opts.get("default", 1))
 
 
@@ -1191,7 +1196,7 @@ def _switched_off(key, project):
             return E._BattleIdleMenu(lambda *a, **k: None, SB.idle_of(project)).wanted()
         from ...plugins.stern import split_battle as _SBr
         if key in _SBr.ROWS:                            # PAD-2169: the battle's other rows
-            return E._BattleRowMenu(key, lambda *a, **k: None).wanted()
+            return E._BattleRowMenu(key, lambda *a, **k: None, project).wanted()
         if key == "practice_idle":                      # PAD-2069: 0 Off, 5 .. the owner's top (120 s by default)
             from ...plugins.stern import service_menu as SM
             return E._PracticeIdleMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()

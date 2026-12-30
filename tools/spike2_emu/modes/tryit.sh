@@ -301,7 +301,7 @@ case "$cmd" in
             put "$S/battleidle.cfg" "$DUMP/battleidle.cfg" || die "could not copy battleidle.cfg"
         fi
         # PAD-2169: the battle's other rows (start menu entry, rounds, combo phase, abilities)
-        for f in battlemenu.cfg battlerounds.cfg battlecombo.cfg battlepower.cfg battleallies.cfg battletourney.cfg battlesimple.cfg battlehelper.cfg; do
+        for f in battlemenu.cfg battlerounds.cfg battletrounds.cfg battlecombo.cfg battlepower.cfg battleallies.cfg battletourney.cfg battlesimple.cfg battlehelper.cfg; do
             if [ -f "$S/$f" ]; then
                 put "$S/$f" "$DUMP/$f" || die "could not copy $f"
             fi

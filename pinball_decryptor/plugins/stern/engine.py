@@ -15407,14 +15407,14 @@ class _BattleIdleMenu(_MusicModeMenu):
 
 class _BattleRowMenu(_MusicModeMenu):
     """PAD-2169 (DoomWalrus666): one of the Split Flipper Battle's other rows in the game's own service menu
-    (:data:`.split_battle.ROWS`): SPLIT FLIPPER BATTLE (its start menu entry), BATTLE ROUNDS, BATTLE COMBO PHASE and
-    BATTLE ABILITIES. A row of its own, or one of the MORE SETTINGS rows' settings. Without it the battle plays as the
+    (:data:`.split_battle.ROWS`): SPLIT FLIPPER BATTLE (its start menu entry), NUMBER OF ROUNDS, BATTLE COMBO PHASE
+    and BATTLE ABILITIES. A row of its own, or one of the MORE SETTINGS rows' settings. Without it the battle plays as the
     owner made it."""
 
-    def __init__(self, key, log):
+    def __init__(self, key, log, project=None):
         from . import split_battle as _SB
         self.KEY = key
-        self.spec = _SB.ROWS[key]
+        self.spec = _SB.row_spec(key, project)          # PAD-2078 round 23: the rounds rows' values are the project's
         super().__init__(self.spec[3], (), log)
 
     def wanted(self):
@@ -15444,7 +15444,7 @@ def _battle_row_jobs(project, log):
     from . import split_battle as _SB
     if not _BB.row_wanted(project):
         return []
-    return [_BattleRowMenu(k, log) for k in _SB.row_keys_of(project)]
+    return [_BattleRowMenu(k, log, project) for k in _SB.row_keys_of(project)]
 
 
 class _CoopMenu(_MusicModeMenu):

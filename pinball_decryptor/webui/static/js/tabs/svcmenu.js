@@ -52,6 +52,7 @@ const GOTO = {
   battle_idle: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_menu: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_rounds: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
+  battle_trounds: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_combo: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_power: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_allies: { tab: "playopts", sub: "battle", sel: ".goto-battle" },

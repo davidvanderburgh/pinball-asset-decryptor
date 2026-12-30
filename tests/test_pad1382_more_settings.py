@@ -152,8 +152,8 @@ def test_settings_cfg_names_both_rows_and_every_shared_setting():
 def test_the_runtime_reads_shared_values_where_the_app_puts_them():
     src = open(RUNTIME, encoding="utf-8").read()
     assert int(re.search(r"#define MSET_BASE\s+(0x[0-9a-f]+)u", src).group(1), 16) == MS.SHARED_BASE
-    # Simon (2026-12-02): the runtime keeps up to 16 - MORE SETTINGS still shares at most MAX_VALUES, sub-pages more
-    assert re.search(r"#define MSET_N\s+(\d+)", src).group(1) == str(MS.MSET_MAX) and MS.MAX_VALUES <= MS.MSET_MAX
+    # Simon (2026-12-02): the runtime keeps up to 16 - MORE SETTINGS shares at most MAX_SHARED, sub-pages more
+    assert re.search(r"#define MSET_N\s+(\d+)", src).group(1) == str(MS.MSET_MAX) and MS.MAX_SHARED <= MS.MSET_MAX
     files = re.search(r"MSET_FILES\[\] = \{([^}]*)\}", src).group(1)
     for folder in ("/usr/local/padmode/", "/games/pad/padmode/", "/dump/"):   # PAD-2141: Spike 3's folder too
         assert '"%s%s"' % (folder, MS.SHARED_CFG) in files

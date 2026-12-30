@@ -2,8 +2,9 @@
 
 DoomWalrus666 (Godzilla; Stern's Transformers "Optimus vs Megatron" his reference): two players at one machine, player
 1 on the left flipper and player 2 on the right. Each picks a fighter, they pick a place, a head-to-head intro plays and
-three timed rounds follow, with a button-combo phase between rounds 2 and 3. A lit shot fills its owner's power bar and
-hurts the rival; a full bar gives the fighter's ability. More health left after round 3 wins.
+three timed rounds follow (round 23: 1 to 9, the owner's number), with a button-combo phase before the last. A lit shot
+hurts the rival and fills its owner's power bar by the harm it does; a full bar gives the fighter's ability. More health
+left after the last round wins.
 
 It is an entry of its own on the game's Challenge menu, played by the mode runtime (``battle.c``, in the prebuilt
 object), drawn with moving pictures. This module is the app's half: the project's settings (the sidecar's ``battle``,
@@ -112,14 +113,24 @@ ROUNDS = [
     dict({"seconds": 30, "lit": "random", "count": 2, "every": 0, "balls": 3, "add_balls": 0, "add_at": 0},
          **dict(_NO_BONUS, bonus=1)),
 ]
-#: the combo phase between rounds 2 and 3: three combos a player, the first 3 buttons long and each pair one longer.
+#: round 23 (DoomWalrus666: "Number of Rounds ... drop-down menu, from 1 to 9 rounds, default is 3"): a set of fight
+#: numbers always keeps ROUNDS_MAX rounds, and plays its first ``n_rounds``, so a lower number forgets nothing. The
+#: rounds past the third start as round 2 is
+ROUNDS_MAX = 9
+ROUNDS += [copy.deepcopy(ROUNDS[1]) for _k in range(ROUNDS_MAX - len(ROUNDS))]
+#: the combo phase before the last round: three combos a player, the first 3 buttons long and each pair one longer.
 #: Each is shown `show` s and hidden, then entered in `seconds` s; player 2's is never player 1's. Whoever makes more
 #: gets back `heal` % of full health. PAD-2078 round 6: `intro` s of both players' portraits first, and `pause` s
 #: before each turn showing whose it is, so the players can change places (0: none)
 COMBO = {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20, "intro": 4, "pause": 3}
-#: the numbers of the fight: health each starts with, a lit shot's harm to the rival (% of health), how much of the
-#: power bar a lit shot fills
-NUMBERS = {"health": 100, "damage": 5, "power": 20, "idle": 60}
+#: the numbers of the fight: health each starts with, a lit shot's harm to the rival, and round 23 (DoomWalrus666:
+#: "Power Bar Damage to Fill") the harm a player's lit shots do that fills the power bar once; how many rounds, and the
+#: fewest the operator may set
+NUMBERS = {"health": 100, "damage": 5, "power_fill": 25, "n_rounds": 3, "min_rounds": 3, "idle": 60}
+#: round 23: their ranges. Harm goes in tenths ("start at .1 and be adjustable by .1")
+HEALTH = (1, 1000)
+HARM = (0.1, 50)
+POWER_FILL = (0.5, 1000)
 #: PAD-2078 round 6 (DoomWalrus666: "Add an option to have the mode automatically turn off after a certain amount of
 #: time if the flippers have not been pressed"): `idle` is the seconds with no flipper press after which the battle
 #: ends the game, 0 never, IDLE_MAX at most in steps of IDLE_STEP. The card's operator menu gets BATTLE AUTO QUIT
@@ -172,6 +183,44 @@ FONT_EXTS = (".ttf", ".otf")
 #: default (the reporter found it easier to read); a card built before it has no "outline" line and keeps white.
 OUTLINES = (("black", "Black", "000000"), ("white", "White", "ffffff"))
 OUTLINE_DEFAULT = "black"
+#: round 23 (DoomWalrus666: "text that is not player specific should be white with a black outline ... dark gray text
+#: with a black outline on MECHAGODZILLA ... hard to read"): the words in a fighter's own colour. ``easy`` draws them in
+#: that colour made lighter (a white outline: darker) until it stands out from the outline by READ_RATIO, the contrast
+#: the accessibility guides ask of text (WCAG 1.4.3, Xbox Accessibility Guideline 102). Lights and borders keep the
+#: picked colour
+TEXT_COLORS = (("easy", "Easy to read"), ("exact", "Exactly as picked"))
+TEXT_SMALL = (("normal", "Normal", 100), ("large", "Large", 125))
+READ_RATIO = 7.0
+
+
+def _luminance(rgb):
+    lin = [(v / 255.0) / 12.92 if v / 255.0 <= 0.04045 else ((v / 255.0 + 0.055) / 1.055) ** 2.4 for v in rgb]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contrast(a, b):
+    """Round 23: the contrast ratio of two ``#rrggbb`` colours (1 to 21)."""
+    la, lb = (_luminance([int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]) for c in (a, b))
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def readable(color, outline=OUTLINE_DEFAULT):
+    """Round 23: *color* (``#rrggbb``) as words with that *outline* are drawn to be easy to read."""
+    rim = "#" + dict((k, h) for k, _l, h in OUTLINES).get(outline, "000000")
+    to = 0 if _luminance([int(rim[i:i + 2], 16) for i in (1, 3, 5)]) > 0.5 else 255
+    rgb = [int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    for step in range(0, 101, 2):
+        got = "#%02x%02x%02x" % tuple(int(round(v + (to - v) * step / 100.0)) for v in rgb)
+        if contrast(got, rim) >= READ_RATIO:
+            return got
+    return got
+
+
+def word_colour(cfg, color):
+    """Round 23: how the battle draws words picked in *color*."""
+    return color if (cfg or {}).get("text_colors") == "exact" else readable(color, (cfg or {}).get("outline"))
+
+
 #: round 20 (DoomWalrus666: "SIMPLIFIED INSERT COLORS ... select a single color for player 1 and a color for player 2"):
 #: one colour for everything of a player's (names, borders, inserts, allies) in place of the picked fighter's own
 SIMPLE_DEFAULTS = ("#0078ff", "#ff0000")
@@ -292,11 +341,15 @@ ROWS = {
                     "On: the battle is on the start menu. Off: it is taken off",
                     "Lets the operator take the Split Flipper Battle off the start menu. On by default. On the card "
                     "when the project has the battle."),
-    "battle_rounds": ("BATTLE ROUNDS", "Battle Rounds", "battlerounds.cfg", 3, 3, {},
-                      "How many rounds a battle plays, 1 to 3. 3 by default",
-                      "How many rounds the Split Flipper Battle plays: 1, 2 or 3. 3 by default. With fewer, it plays "
-                      "its first rounds and the last one decides the winner. "
-                      "A tournament always plays all 3."),
+    # round 23: the values and the default of these two are the project's (row_spec)
+    "battle_rounds": ("NUMBER OF ROUNDS: NORMAL", "Number of Rounds: Normal", "battlerounds.cfg", 3, 3, {},
+                      "How many rounds a battle plays before the winner is named",
+                      "Lets the operator pick how many rounds a normal battle plays, from the lowest number you allow "
+                      "to all of them. All of them by default. With fewer, the battle leaves out its last rounds."),
+    "battle_trounds": ("NUMBER OF ROUNDS: TOURNAMENT", "Number of Rounds: Tournament", "battletrounds.cfg", 3, 3, {},
+                       "How many rounds a tournament plays, one fighter in each",
+                       "Lets the operator pick how many rounds a tournament plays, from the lowest number you allow "
+                       "to all of them. All of them by default. Each player picks a fighter for every round."),
     "battle_combo": ("BATTLE COMBO PHASE", "Battle Combo Phase", "battlecombo.cfg", 2, 2, {"onoff": True},
                      "On: the button combos play before the last round",
                      "Lets the operator switch off the button combo phase. On by default. It plays before the "
@@ -311,9 +364,9 @@ ROWS = {
                       "Lets the operator switch off the battle's allies. On by default. On: each player picks an "
                       "ally, which comes in to help when its trigger happens. On the card when the battle has allies."),
     "battle_tourney": ("BATTLE TOURNAMENT", "Battle Tournament", "battletourney.cfg", 2, 2, {"onoff": True},
-                       "On: the start menu also offers the 3 fighter tournament",
+                       "On: the start menu also offers the battle tournament",
                        "Lets the operator take the battle tournament off the start menu. On by default. In the "
-                       "tournament each player picks 3 fighters, one for each round, with full health every round. "
+                       "tournament each player picks a fighter for every round, with full health every round. "
                        "On the card when the battle has a tournament."),
     "battle_simple": ("BATTLE SIMPLE COLORS", "Battle Simple Colors", "battlesimple.cfg", 2, 2, {"onoff": True},
                       "On: each player has one color, whichever fighter they pick",
@@ -373,10 +426,39 @@ def combo_on_of(project):
     return bool(combo.get("on", COMBO["on"]))
 
 
+#: round 23: the two rounds rows, and whether each is the tournament's
+ROUND_ROWS = {"battle_rounds": False, "battle_trounds": True}
+
+
+def rounds_range(project, tour=False):
+    """Round 23: ``(fewest, all)``: the rounds the operator may set the project's normal battle (*tour*: its
+    tournament) to."""
+    cfg = clean(_staged_raw(project))
+    cfg = tour_of(cfg) if tour else cfg
+    return cfg["min_rounds"], cfg["n_rounds"]
+
+
+def row_spec(key, project):
+    """Row *key* of :data:`ROWS` as *project*'s card has it: round 23, the two rounds rows run from the owner's fewest
+    rounds to all of them, and start at all of them."""
+    spec = ROWS[key]
+    if key in ROUND_ROWS:
+        lo, hi = rounds_range(project, ROUND_ROWS[key])
+        spec = spec[:3] + (hi - lo + 1, hi - lo + 1, dict(spec[5], low=lo)) + spec[6:]
+    return spec
+
+
+def _rounds_row_on(project, key):
+    lo, hi = rounds_range(project, ROUND_ROWS[key])
+    return lo < hi and (not ROUND_ROWS[key] or tourney_on_of(project))
+
+
 def row_keys_of(project):
-    """PAD-2169: the :data:`ROWS` the card gets for *project*'s battle, in order (no combo row without combos)."""
+    """PAD-2169: the :data:`ROWS` the card gets for *project*'s battle, in order (no combo row without combos; round
+    23: no rounds row with one number to pick)."""
     return tuple(k for k in ROW_KEYS
-                 if (k != "battle_combo" or combo_on_of(project)) and (k != "battle_allies" or allies_on_of(project))
+                 if (k not in ROUND_ROWS or _rounds_row_on(project, k))
+                 and (k != "battle_combo" or combo_on_of(project)) and (k != "battle_allies" or allies_on_of(project))
                  and (k != "battle_tourney" or tourney_on_of(project))
                  and (k != "battle_simple" or simple_on_of(project))
                  and (k != "battle_helper" or helper_on_of(project)))
@@ -388,12 +470,30 @@ def row_cfg_text(key, setting):
             % (ROWS[key][0], int(setting)))
 
 
-#: the music slots, in the order the fight plays them
-MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "ending")
-MUSIC_LABELS = {"select": "Fighter select", "intro": "Intro", "round1": "Round 1", "round2": "Round 2",
-                "combo": "Combo phase", "round3": "Round 3", "ending": "Ending"}
+#: the music slots (round 23: rounds 4 to 9 after the ones there were)
+MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "ending") + tuple(
+    "round%d" % _k for _k in range(4, ROUNDS_MAX + 1))
+MUSIC_LABELS = dict({"select": "Fighter select", "intro": "Intro", "combo": "Combo phase", "ending": "Ending"},
+                    **{"round%d" % _k: "Round %d" % _k for _k in range(1, ROUNDS_MAX + 1)})
+
+
+def rounds_in_play(cfg):
+    """Round 23: the most rounds either kind of the battle plays."""
+    return max([cfg["n_rounds"]] + ([tour_of(cfg)["n_rounds"]] if cfg.get("tournament") else []))
+
+
+def music_slots_of(cfg):
+    """Round 23: the music slots these settings play, in the order the fight plays them (the combo phase comes before
+    the last round)."""
+    n = rounds_in_play(cfg)
+    rounds = ["round%d" % (k + 1) for k in range(n)]
+    return tuple(["select", "intro"] + rounds[:-1] + ["combo"] + rounds[-1:] + ["ending"])
+
+
 #: round 7: the parts whose timing wants a word on the Music card
 MUSIC_TIPS = {"select": "Plays while the players pick their fighters and the place.",
+              **{"round%d" % _k: "With no music of its own, this round goes on with the music of the round before it."
+                 for _k in range(4, ROUNDS_MAX + 1)},
               "intro": "Plays from the intro videos and the VS screen until round 1. With no Fighter select music, "
                        "it also plays while the fighters are picked."}
 #: PAD-2078 round 6: each part's music can differ in music modes 2.. (the card's MUSIC MODE setting), up to this one;
@@ -902,7 +1002,8 @@ def defaults(game, port_text=""):
 
 #: round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the fight numbers
 #: the Battle Tournament has a set of its own of (``tour_set``); the show (fighters, allies, fonts, music) is shared
-TOUR_KEYS = ("health", "damage", "power", "card", "victory", "win_wait", "win_speed", "rounds", "combo")
+TOUR_KEYS = ("n_rounds", "min_rounds", "health", "health_var", "round_health", "damage", "harm_var", "shot_harm",
+             "power_fill", "card", "victory", "win_wait", "win_speed", "rounds", "combo")
 
 
 def tour_of(cfg):
@@ -911,11 +1012,38 @@ def tour_of(cfg):
     return {k: copy.deepcopy(own[k] if k in own else cfg.get(k)) for k in TOUR_KEYS}
 
 
+def _newer(d, fewest):
+    """Round 23: a saved set of fight numbers from before it (it has the "Power per shot" percent, ``power``) in
+    today's keys, so it plays as it did: the bar fills at the harm that many shots did, and three rounds, the operator's
+    row going down to *fewest*."""
+    if not isinstance(d, dict) or "power" not in d:
+        return d
+    d = dict(d)
+    pct = _int(d.pop("power"), 5, 100, 20)
+    d.setdefault("power_fill", _dec(d.get("damage"), HARM[0], HARM[1], NUMBERS["damage"]) * 100.0 / pct)
+    for k, v in (("n_rounds", 3), ("min_rounds", fewest), ("health_var", False), ("round_health", []),
+                 ("harm_var", False), ("shot_harm", {})):
+        d.setdefault(k, v)
+    return d
+
+
+def _dec(v, lo, hi, dflt):
+    """Round 23: a number in tenths, within its range."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        v = float(dflt)
+    if v != v:
+        v = float(dflt)
+    v = round(min(max(v, lo), hi), 1)
+    return int(v) if v == int(v) else v
+
+
 def clean(cfg):
     """The settings with every field there and in range (what is saved and what the card gets)."""
-    cfg = cfg if isinstance(cfg, dict) else {}
+    cfg = _newer(cfg, 1) if isinstance(cfg, dict) else {}
     out = _clean(cfg)
-    own = cfg.get("tour_set") if isinstance(cfg.get("tour_set"), dict) else {}
+    own = _newer(cfg.get("tour_set"), 3) if isinstance(cfg.get("tour_set"), dict) else {}
     if own:             # round 19: cleaned with the same ranges, over the normal set; none = the normal set
         t = _clean(dict(cfg, **{k: own[k] for k in TOUR_KEYS if k in own}))
         out["tour_set"] = {k: t[k] for k in TOUR_KEYS}
@@ -938,7 +1066,14 @@ def _clean(cfg):
     locs = [{"name": _clip(x.get("name"), NAME_MAX + 6).upper(), "picture": str(x.get("picture") or "")}
             for x in (cfg.get("locations") or []) if isinstance(x, dict) and _clip(x.get("name"), 20)]
     rounds = cfg.get("rounds") if isinstance(cfg.get("rounds"), list) else []
-    out_r = [clean_round(rounds[k] if k < len(rounds) else {}, ROUNDS[k]) for k in range(3)]
+    out_r = [clean_round(rounds[k] if k < len(rounds) else {}, ROUNDS[k]) for k in range(ROUNDS_MAX)]
+    n_rounds = _int(cfg.get("n_rounds"), 1, ROUNDS_MAX, NUMBERS["n_rounds"])
+    health = _int(cfg.get("health"), HEALTH[0], HEALTH[1], NUMBERS["health"])
+    by_round = cfg.get("round_health") if isinstance(cfg.get("round_health"), list) else []
+    by_round = [_int(v, HEALTH[0], HEALTH[1], health) for v in by_round[:ROUNDS_MAX]]
+    if by_round or cfg.get("health_var"):       # round 23: a round without a value takes the one before it's
+        by_round += [by_round[-1] if by_round else health] * (ROUNDS_MAX - len(by_round))
+    own_harm = cfg.get("shot_harm") if isinstance(cfg.get("shot_harm"), dict) else {}
     combo = cfg.get("combo") if isinstance(cfg.get("combo"), dict) else {}
     music = cfg.get("music") if isinstance(cfg.get("music"), dict) else {}
     allies = cfg.get("allies") if isinstance(cfg.get("allies"), list) else []
@@ -957,9 +1092,14 @@ def _clean(cfg):
                   "heal": _int(combo.get("heal"), 0, 100, COMBO["heal"]),
                   "intro": _int(combo.get("intro"), 0, 15, COMBO["intro"]),
                   "pause": _int(combo.get("pause"), 0, 15, COMBO["pause"])},
-        "health": _int(cfg.get("health"), 20, 1000, NUMBERS["health"]),
-        "damage": _int(cfg.get("damage"), 1, 50, NUMBERS["damage"]),
-        "power": _int(cfg.get("power"), 5, 100, NUMBERS["power"]),
+        "n_rounds": n_rounds,                                       # round 23
+        "min_rounds": min(n_rounds, _int(cfg.get("min_rounds"), 1, ROUNDS_MAX, NUMBERS["min_rounds"])),
+        "health": health, "health_var": bool(cfg.get("health_var")), "round_health": by_round,
+        "damage": _dec(cfg.get("damage"), HARM[0], HARM[1], NUMBERS["damage"]),
+        "harm_var": bool(cfg.get("harm_var")),
+        "shot_harm": {str(k): _dec(v, HARM[0], HARM[1], NUMBERS["damage"]) for k, v in own_harm.items()
+                      if str(k) and v is not None},
+        "power_fill": _dec(cfg.get("power_fill"), POWER_FILL[0], POWER_FILL[1], NUMBERS["power_fill"]),
         "idle": idle_clean(cfg.get("idle", NUMBERS["idle"])),
         "size": _int(cfg.get("size"), SIZE[0], SIZE[1], SIZE_DEFAULT),
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
@@ -972,6 +1112,9 @@ def _clean(cfg):
         "fonts": clean_fonts(cfg.get("fonts")),
         "outline": cfg.get("outline") if cfg.get("outline") in dict((k, 1) for k, _l, _h in OUTLINES)
         else OUTLINE_DEFAULT,
+        "text_colors": "exact" if cfg.get("text_colors") == "exact" else "easy",            # round 23
+        "text_back": bool(cfg.get("text_back", True)),
+        "text_small": "large" if cfg.get("text_small") == "large" else "normal",
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
         "allies_on": bool(cfg.get("allies_on")),                   # round 18
         "allies": out_a,
@@ -997,6 +1140,7 @@ def load(project, game="", port_text=""):
             raw = got if isinstance(got, dict) else {}
         except Exception:                               # noqa: BLE001 - an unreadable sidecar: the defaults
             raw = {}
+    raw = _newer(raw, 1)                                # round 23: numbers saved before it, before they go over the new
     merged = dict(base)
     merged.update({k: v for k, v in raw.items() if k in base})
     if str(merged.get("title") or "").strip().upper() in (preset(game) or {}).get("old_titles", ()):
@@ -1055,9 +1199,10 @@ def problems(cfg, shot_names=None):
             if bad:
                 out.append("%s's shot%s %s %s not on this game." % (who, "s" if len(bad) > 1 else "", ", ".join(bad),
                                                                    "are" if len(bad) > 1 else "is"))
-    sets = [("", cfg["rounds"])]
+    sets = [("", cfg["rounds"][:cfg["n_rounds"]])]
     if cfg.get("tournament") and cfg.get("tour_set"):
-        sets.append(("Battle Tournament: ", tour_of(cfg)["rounds"]))      # round 19
+        t = tour_of(cfg)                                                  # round 19
+        sets.append(("Battle Tournament: ", t["rounds"][:t["n_rounds"]]))
     for pre, rounds in sets:
         for k, r in enumerate(rounds):
             bad = [s for s in r.get("swap") or [] if names is not None and s not in names]
@@ -1070,6 +1215,31 @@ def problems(cfg, shot_names=None):
     if not cfg["locations"]:
         out.append("There is no place to fight.")
     return out
+
+
+def warnings(cfg):
+    """Round 23 (DoomWalrus666: "a warning should appear if there are more rounds than characters"): what the owner
+    should know, though the card takes it ([] = nothing)."""
+    out = []
+    if cfg.get("tournament"):
+        n = tour_of(cfg)["n_rounds"]
+        for k in range(2):
+            have = len(cfg["fighters"][k])
+            if 0 < have < n:
+                out.append("The tournament has %d rounds, but Player %d has only %d character%s. Some will have to "
+                           "fight more than once." % (n, k + 1, have, "" if have == 1 else "s"))
+    return out
+
+
+def harm_shots(cfg, numbers=None):
+    """Round 23: ``[(shot, whose)]``: the shots that can have a harm of their own - each player's, and the ones that
+    change hands in a round *numbers* (:func:`tour_of`; none: the normal battle's) plays."""
+    numbers = numbers or cfg
+    out = {s: "Player %d" % (k + 1) for k in range(2) for s in cfg["sides"][k]["shots"]}
+    for r in numbers["rounds"][:numbers["n_rounds"]]:
+        for s in r.get("swap") or []:
+            out.setdefault(s, "Changes hands")
+    return list(out.items())
 
 
 # ---- the card's battle.cfg ----------------------------------------------------------------------------------------
@@ -1148,7 +1318,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     for k, v in (buttons or {}).items():
         if v:
             L.append("button %s %d" % (k, int(v)))
-    L.append("numbers %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"]))
+    L.extend(_number_lines(cfg, cfg, shot_masks))
     L.append("idle %d" % cfg.get("idle", NUMBERS["idle"]))       # PAD-2078 round 6: 0 never
     L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
     L.append("card %d" % cfg.get("card", CARD_DEFAULT))           # round 14: seconds a round's card shows
@@ -1158,6 +1328,13 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     if cfg.get("loading"):                                       # PAD-2200: the loading picture's least seconds
         L.append("loading %d" % cfg.get("loading_secs", LOADING_DEFAULT))
     L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
+    if cfg["text_colors"] != "exact":                            # round 23: the colours whose words are drawn lighter
+        cols = [f["color"] for side in cfg["fighters"] for f in side] + [a["color"] for s in cfg["allies"] for a in s]
+        for c in dict.fromkeys(cols + list(cfg["simple_colors"])):
+            if _rgb(word_colour(cfg, c)) != _rgb(c):
+                L.append("ink %s %s" % (_rgb(c), _rgb(word_colour(cfg, c))))
+    L.append("back %d" % int(cfg["text_back"]))
+    L.append("small %d" % dict((k, v) for k, _l, v in TEXT_SMALL)[cfg["text_small"]])
     if cfg["simple_on"]:                                         # round 20: one colour a player
         L.append("simple %s %s" % tuple(_rgb(c) for c in cfg["simple_colors"]))
     if cfg["helper_on"]:
@@ -1198,7 +1375,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("tournament %s" % ("on" if cfg["tournament"] else "off"))
     if cfg["tournament"]:            # round 19: the tournament's own numbers, last ("tour <line>"; the runtime reads
         t = tour_of(cfg)             # them into its tournament set)
-        L.append("tour numbers %d %d %d" % (t["health"], t["damage"], t["power"]))
+        L.extend("tour " + x for x in _number_lines(cfg, t, shot_masks, tour=True))
         L.append("tour card %d" % t["card"])
         L.append("tour end %d" % t["victory"])
         L.append("tour winwait %d" % t["win_wait"])
@@ -1223,11 +1400,29 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     return "\n".join(L) + "\n"
 
 
+def _number_lines(cfg, n, shot_masks, tour=False):
+    """Round 23: the lines of a set of fight numbers *n* (*cfg* itself, or its tournament's): health, harm and the power
+    bar in tenths, how many rounds, each round's health and the shots with a harm of their own. The runtime starts the
+    tournament's set (*tour*) as the normal one's, so that one says it has none of these too."""
+    L = ["numbers %d %d %d" % tuple(int(round(n[k] * 10)) for k in ("health", "damage", "power_fill")),
+         "rounds %d %d" % (n["n_rounds"], n["min_rounds"])]
+    if n["health_var"]:
+        L.append("healths " + " ".join("%d" % (v * 10) for v in n["round_health"][:n["n_rounds"]]))
+    elif tour:
+        L.append("healths 0")
+    if tour:
+        L.append("harm 0 0")
+    if n["harm_var"]:
+        L.extend("harm 0x%x %d" % (int(shot_masks[s]), int(round(n["shot_harm"][s] * 10)))
+                 for s, _who in harm_shots(cfg, n) if s in n["shot_harm"] and s in shot_masks)
+    return L
+
+
 def _round_lines(cfg, shot_masks):
     """The ``round``, ``swap`` and ``combo`` lines of a set of fight numbers (the normal battle's, or round 19 the
     tournament's)."""
     L = []
-    for k, r in enumerate(cfg["rounds"]):
+    for k, r in enumerate(cfg["rounds"][:cfg["n_rounds"]]):
         L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
             r["bonus_look"], r["bonus_move"], r["bonus_every"],
@@ -1262,6 +1457,13 @@ def set_path(cfg, path, value):
     """*cfg* with one field set: *path* is dotted (``title``, ``rounds.1.seconds``, ``fighters.0.3.ability.kind``,
     ``combo.on``); the result is cleaned. A fighter or place added past the end is a new one (``fighters.1.10``)."""
     out = copy.deepcopy(cfg)
+    if str(path).startswith(("shot_harm.", "tour.shot_harm.")):     # round 23: a shot's name may have a dot in it
+        pre, _x, shot = str(path).partition("shot_harm.")
+        now = dict((tour_of(out) if pre else out)["shot_harm"])
+        now.pop(shot, None)
+        if value is not None:
+            now[shot] = value
+        return set_path(cfg, pre + "shot_harm", now)
     keys = [int(k) if k.lstrip("-").isdigit() else k for k in str(path).split(".") if k != ""]
     if not keys:
         raise BattleError("Nothing to set.")
@@ -1276,6 +1478,12 @@ def set_path(cfg, path, value):
         if not out.get("tour_set"):      # the first edit starts it as a copy of the normal battle's
             out["tour_set"] = tour_of(out)
         keys[0] = "tour_set"
+    if keys[-1] == "health_var" and value:     # round 23: the first tick starts from the one health there was: all of it
+        s = out["tour_set"] if keys[0] == "tour_set" else out           # each round of a tournament, a share a round of
+        if not s.get("round_health"):                                   # the normal battle, whose rounds add up
+            n = s["n_rounds"]
+            s["round_health"] = [s["health"]] * n if keys[0] == "tour_set" else [
+                max(1, s["health"] // n + (1 if k < s["health"] % n else 0)) for k in range(n)]
     node = out
     for i, k in enumerate(keys[:-1]):
         nxt = keys[i + 1]
@@ -1447,7 +1655,10 @@ def import_file(project, game, port_text, src):
             keep = [x for x in cfg["sides"][k]["shots"] if x in have]
             dropped += [x for x in cfg["sides"][k]["shots"] if x not in have]
             cfg["sides"][k]["shots"] = keep or [x for x in dflt[k] if x not in cfg["sides"][1 - k]["shots"]]
-        for r in cfg["rounds"]:                     # round 9: a round's swap shots this game lacks are left out
+        sets = [s for s in (cfg, cfg.get("tour_set")) if s]
+        for s in sets:                              # round 23: a shot's own harm goes with it
+            s["shot_harm"] = {x: v for x, v in s["shot_harm"].items() if x in have}
+        for r in [x for s in sets for x in s["rounds"]]:                    # round 9: a round's swap shots this game lacks are left out
             dropped += [x for x in r["swap"] if x not in have and x not in dropped]
             r["swap"] = [x for x in r["swap"] if x in have]
     save(project, cfg)
@@ -1484,7 +1695,12 @@ def page_state(project, game, port_text):
     return {
         "offered": True, "on": cfg["on"], "cfg": cfg,
         "tour": tour_of(cfg), "tour_own": bool(cfg.get("tour_set")),       # round 19: the tournament's numbers
-        "problems": problems(cfg, names or None),
+        "problems": problems(cfg, names or None), "warnings": warnings(cfg),
+        "rounds_max": ROUNDS_MAX, "harm_shots": harm_shots(cfg), "tour_harm_shots": harm_shots(cfg, tour_of(cfg)),
+        "health_min": HEALTH[0], "health_max": HEALTH[1], "harm_min": HARM[0], "harm_max": HARM[1],     # round 23
+        "fill_min": POWER_FILL[0], "fill_max": POWER_FILL[1],
+        "text_colors": [{"value": k, "label": n} for k, n in TEXT_COLORS],
+        "text_smalls": [{"value": k, "label": n} for k, n, _v in TEXT_SMALL],
         "shots": [n for n in names if not _NOT_PICKED.search(n)],
         "one_colour": [n for n in one_colour_shots(port_text) if not _NOT_PICKED.search(n)] if port_text else [],
         "abilities": [{"key": k, "label": v[0], "unit": v[1], "lo": v[2][0], "hi": v[2][1], "does": v[3]}
@@ -1498,7 +1714,7 @@ def page_state(project, game, port_text):
                       {"value": "random", "label": "A few at random"}],
         "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "tip": MUSIC_TIPS.get(k, ""), "file": cfg["music"].get(k, ""),
                          "files": {str(m): cfg["music"].get(music_key(k, m), "") for m in range(1, MUSIC_MODES_MAX + 1)}}
-                        for k in MUSIC_SLOTS],
+                        for k in music_slots_of(cfg)],
         "music_modes": _music_mode_names(project),
         "bonus_looks": [{"value": k, "label": LOOK_LABELS[k]} for k in BONUS_LOOKS],
         "bonus_moves": [{"value": "stay", "label": "Stay put"}, {"value": "hit", "label": "Move when hit"},

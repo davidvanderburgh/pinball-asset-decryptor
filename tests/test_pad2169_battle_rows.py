@@ -20,32 +20,42 @@ def _fn(src, name):
 
 
 def test_rows_fit_the_machine_and_the_menu_tables():
-    assert sb.ROW_KEYS == ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies",
+    assert sb.ROW_KEYS == ("battle_menu", "battle_rounds", "battle_trounds", "battle_combo", "battle_power", "battle_allies",
                           "battle_tourney", "battle_simple", "battle_helper")
     for key, (caption, label, cfg, values, default, opts, help_line, tip) in sb.ROWS.items():
         assert len(help_line) <= 63 and caption.isupper() and cfg.endswith(".cfg") and tip
         assert 1 <= default <= values
         assert caption in [v[1] for v in ms.SETTINGS.values()]
-    assert sb.ROWS["battle_rounds"][3:5] == (3, 3)                       # 1 to 3 rounds, 3 by default
     assert all(sb.ROWS[k][5].get("onoff") and sb.ROWS[k][4] == 2 for k in ("battle_menu", "battle_combo", "battle_power",
                                                                               "battle_allies", "battle_tourney", "battle_simple",
                                                                               "battle_helper"))
     assert list(sm.ENGINE_ORDER).index("battle_idle") + 1 == list(sm.ENGINE_ORDER).index("battle_menu")
 
 
-def test_engine_rows_ask_for_their_values_and_help():
+def test_engine_rows_ask_for_their_values_and_help(tmp_path):
+    proj = str(tmp_path)
+    d = sb.set_path(dict(sb.defaults("godzilla_le"), on=True, tournament=True), "min_rounds", 1)
+    d = sb.set_path(sb.set_path(d, "tour.n_rounds", 6), "tour.min_rounds", 2)
+    sb.save(proj, d)
     for key in sb.ROW_KEYS:
-        menu = en._BattleRowMenu(key, lambda *a, **k: None)
+        menu = en._BattleRowMenu(key, lambda *a, **k: None, proj)
         k, n, names, extra = menu.wanted()
-        assert (k, n, names) == (key, sb.ROWS[key][3], ())
-        assert extra["default"] == sb.ROWS[key][4] and extra["help_text"] == sb.ROWS[key][6]
-        assert extra.get("onoff", False) == bool(sb.ROWS[key][5].get("onoff"))
+        spec = sb.row_spec(key, proj)
+        assert (k, n, names) == (key, spec[3], ())
+        assert extra["default"] == spec[4] and extra["help_text"] == spec[6]
+        assert extra.get("onoff", False) == bool(spec[5].get("onoff"))
+        assert extra.get("low", 1) == spec[5].get("low", 1)
+    # round 23 (DoomWalrus666): "the lowest value should be equal to the Minimum Number of Rounds", up to all of them
+    assert sb.row_spec("battle_rounds", proj)[3:5] == (3, 3) and sb.row_spec("battle_rounds", proj)[5]["low"] == 1
+    assert sb.row_spec("battle_trounds", proj)[3:5] == (5, 5) and sb.row_spec("battle_trounds", proj)[5]["low"] == 2
 
 
 def test_rows_follow_the_battle_and_drop_combo_without_combos(tmp_path, monkeypatch):
     proj = str(tmp_path)
     assert en._battle_row_jobs(proj, None) == []                         # no battle: no rows
     sb.save(proj, dict(sb.defaults("godzilla_le"), on=True))
+    assert "battle_rounds" not in sb.row_keys_of(proj)      # round 23: nothing to choose while the fewest is all of them
+    sb.save(proj, sb.set_path(sb.load(proj, "godzilla_le"), "min_rounds", 1))
     monkeypatch.setattr(bb, "game_and_port", lambda _p: ("godzilla_le", "x.port"))
     rows = ["battle_menu", "battle_rounds", "battle_combo", "battle_power"]
     assert [j.KEY for j in en._battle_row_jobs(proj, None)] == rows       # PAD-2078 round 18: allies, tournament off
@@ -57,8 +67,10 @@ def test_rows_follow_the_battle_and_drop_combo_without_combos(tmp_path, monkeypa
     data = staged_changes.load(proj)
     data[sb.STAGED_KEY].update(allies_on=True, tournament=True)
     staged_changes.save(proj, data)
-    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == ["battle_menu", "battle_rounds", "battle_power",
-                                                                "battle_allies", "battle_tourney"]
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == ["battle_menu", "battle_rounds", "battle_trounds",
+                                                                "battle_power", "battle_allies", "battle_tourney"]
+    sb.save(proj, sb.set_path(sb.load(proj, "godzilla_le"), "tour.min_rounds", 2))
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)][1:3] == ["battle_rounds", "battle_trounds"]
     data = staged_changes.load(proj)
     data[sb.STAGED_KEY].update(simple_on=True, helper_on=True, helper=["", ""])
     staged_changes.save(proj, data)                       # PAD-2078 round 20: the helper's row needs a message
@@ -82,7 +94,7 @@ def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
     assert names == ["battlemenu.cfg", "battlerounds.cfg"]               # no place, no file
     assert "setting 0x1238" in open(os.path.join(str(tmp_path), "battlerounds.cfg")).read()
     inst = open(os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py"), encoding="utf-8").read()
-    for cfg in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg", "battleallies.cfg",
+    for cfg in ("battlemenu.cfg", "battlerounds.cfg", "battletrounds.cfg", "battlecombo.cfg", "battlepower.cfg", "battleallies.cfg",
                 "battletourney.cfg", "battlesimple.cfg", "battlehelper.cfg"):
         assert '"%s"' % cfg in inst
     for sh in ("cardmodes.sh", "tryit.sh"):
@@ -93,7 +105,7 @@ def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
 def test_runtime_reads_the_rows():
     src = open(bb.source_file(), encoding="utf-8").read()
     fight = _fn(src, "begin_fight")
-    assert 'pm_cfg_setting("battlerounds.cfg", 3)' in fight and 'pm_cfg_setting("battlepower.cfg", 1)' in fight
+    assert 'pm_cfg_setting(b.tourney ? "battletrounds.cfg" : "battlerounds.cfg", (int)cfg.n_rounds)' in src and 'pm_cfg_setting("battlepower.cfg", 1)' in fight
     assert 'pm_cfg_setting("battlecombo.cfg", 1)' in fight
     end = _fn(src, "round_end")
     assert "b.round + 1u >= b.nrounds" in end and "b.round + 1u == b.nrounds && b.combo" in end

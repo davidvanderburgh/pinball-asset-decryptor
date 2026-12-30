@@ -52,7 +52,8 @@ def test_sides_follow_the_inserts(port, only):
 
 def test_defaults_are_the_tickets_rounds():
     d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
-    assert [r["seconds"] for r in d["rounds"]] == [75, 60, 30]
+    assert [r["seconds"] for r in d["rounds"]] == [75, 60, 30] + [60] * 6      # round 23: 9 are kept,
+    assert (d["n_rounds"], d["min_rounds"], sb.rounds_in_play(d)) == (3, 3, 3)       # 3 are played
     assert d["rounds"][0]["lit"] == "all"
     assert (d["rounds"][1]["lit"], d["rounds"][1]["count"], d["rounds"][1]["every"]) == ("rotate", 2, 10)
     assert (d["rounds"][1]["add_balls"], d["rounds"][1]["add_at"]) == (2, 30)
@@ -69,7 +70,7 @@ def test_clean_keeps_values_in_range():
     assert f["name"] == "X" * sb.NAME_MAX and f["color"] == "#ffffff"
     assert f["ability"]["kind"] == "blast" and f["ability"]["value"] == 50
     assert c["rounds"][0]["seconds"] == 10 and c["rounds"][0]["count"] == 1 and c["rounds"][0]["every"] == 10
-    assert c["health"] == 20 and len(c["rounds"]) == 3
+    assert c["health"] == 1 and len(c["rounds"]) == sb.ROUNDS_MAX == 9
     assert "Player 2 has no fighters to pick from." in sb.problems(c)
 
 
@@ -100,7 +101,7 @@ def test_cfg_text_lines():
     assert "round 1 75 all 0 0 0 1 0 0 2 blink hit 10 0 blink hit 10 0 blink hit 10" in lines and "card 5" in lines
     assert "round 2 60 rotate 2 10 0 1 2 30 2 blink hit 10 0 blink hit 10 0 blink hit 10" in lines
     assert "round 3 30 random 2 0 1 3 0 0 2 blink hit 10 0 blink hit 10 0 blink hit 10" in lines
-    assert "numbers 100 5 20" in lines and "combo 1 3 3 1 3 3 20 4 3" in lines and "idle 60" in lines
+    assert "numbers 1000 50 250" in lines and "rounds 3 3" in lines and "combo 1 3 3 1 3 3 20 4 3" in lines and "idle 60" in lines
     side1 = [x for x in lines if x.startswith("side 1 ")][0]
     m = int(side1.split()[2], 16)
     assert m & masks["Right ramp"] and not m & masks["Left ramp"]
@@ -133,7 +134,7 @@ def test_edits_by_path_and_shot_moves(tmp_path):
     d6 = sb.set_path(d, "locations.%d" % len(d["locations"]), {"name": "kyoto"})
     assert d6["locations"][-1]["name"] == "KYOTO"
     with pytest.raises(sb.BattleError):
-        sb.set_path(d, "rounds.9.seconds", 5)
+        sb.set_path(d, "rounds.10.seconds", 5)
     m = sb.move_shot(d, "Building", 0)
     assert "Building" in m["sides"][0]["shots"] and "Building" not in m["sides"][1]["shots"]
     assert "Building" not in sb.move_shot(d, "Building", -1)["sides"][1]["shots"]
@@ -152,7 +153,7 @@ def test_page_state():
     st = sb.page_state("", "godzilla_pro", _port("godzilla_pro-1.16.port"))
     assert st["offered"] and not st["on"] and st["problems"] == []
     assert "Right spinner" in st["shots"] and not any("sling" in s.lower() for s in st["shots"])
-    assert [m["key"] for m in st["music_slots"]] == list(sb.MUSIC_SLOTS)
+    assert [m["key"] for m in st["music_slots"]] == [s for s in sb.MUSIC_SLOTS if s[:5] != "round" or s[5:] in "123"]
     assert {a["key"] for a in st["abilities"]} == set(sb.ABILITIES)
     assert sb.page_state("", "no_such_title", "") == {"offered": False}
 
@@ -592,7 +593,7 @@ def test_round7_music_select_and_eight_music_modes():
     txt = sb.cfg_text(sb.clean(d), _masks(port), music={"select": "music", "intro@6": "intro_m6"})
     assert "music select music" in txt and "music intro@6 intro_m6" in txt
     src = open(bb.source_file(), encoding="utf-8").read()
-    assert '"select" }' in src and "#define NMUSIC 8" in src
+    assert '"ending", "select",' in src and "#define NMUSIC 8" in src
     assert "music(bed_of(M_SELECT)[0] ? M_SELECT : 0)" in src
     assert "if (bed_of(M_SELECT)[0]) music(0);" in _fn(src, "intros")
 
@@ -1104,7 +1105,7 @@ def test_round15_fonts_per_part(tmp_path):
     assert "if (!font_n) font_n = font;" in m
     assert "int f = use_f ? use_f : size >= 44.0f ? font_t : font_x, sm = 0;" in m
     assert m.count("notext(") >= 5 and m.count("ntext(") >= 3
-    assert "pm_gfx_text_width(fnt(size), t, size)" in m[m.index("static int wrap("):m.index("static void text_box(")]
+    assert "pm_gfx_text_width(fnt(sm(size)), t, sm(size))" in m[m.index("static int wrap("):m.index("static void text_box(")]
 
 
 def test_round15_more_insert_looks():
@@ -1219,7 +1220,7 @@ def test_round16_runtime_source():
     assert 's_eq(w, "outline")' in src and 's_eq(w, "fsound")' in src
     assert "cfg.outline = PM_RGB(255, 255, 255);" in src  # a card built before round 16 keeps its white rim
     assert "pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(rim)," in _fn(src, "rtext")
-    assert "rtext(s, x, y, size, align, rgb, cfg.outline, a, d);" in _fn(src, "otext")
+    assert "rtext(s, x, y, size, align, word_rgb(rgb), cfg.outline, a, d);" in _fn(src, "otext")
     # a quad's tint 0 is "the picture's own colours" (white for a font): black words and rims are drawn as 1,1,1
     assert "static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }" in src
     assert "ink(rgb)" in _fn(src, "rtext") and "ink(rgb)" in _fn(src, "text")
@@ -1230,7 +1231,7 @@ def test_round16_runtime_source():
     for part in ("title", "name", "text"):
         assert 'pm_gfx_font(set_h, "%s_s")' % part in src
     t = _fn(src, "text")
-    assert "otext(" in t and "luma(cfg.outline)" in t
+    assert "rtext(" in t                # round 23: no player's word = white on a black rim
     # rims are 4 more quads a glyph: they draw from a per-frame budget so the words always fit the 2048-quad list
     o = _fn(src, "rtext")
     assert "size >= RIM_LEAST && cost <= rim_left" in o and "rim_left -= cost;" in o
@@ -1244,7 +1245,7 @@ def test_round16_runtime_source():
     sel = _fn(src, "draw_select")
     assert "text_box(f->does, 1090, 572, 420, 50, 19," in sel and "text_box(f->bio, 1090, 628, 420, 96, 20," in sel
     hud = _fn(src, "draw_hud")
-    assert "s ? SW - 90 : 90, 101," in hud                  # the ability's own line under the power bar
+    assert "s ? SW - 90 : 90, 100," in hud                  # the ability's own line under the power bar
     assert "350" not in hud.split("b.ability")[0] if "b.ability" in hud else True
     tick = _fn(src, "on_tick")
     assert "both_flippers(in)) { pm_log(\"battle: a player skips the VS screen\"); ready_first(); }" in tick
@@ -1259,10 +1260,10 @@ def test_round16_previews_draw(gz_project):
         png = bb.font_preview(gz_project, dict(d, outline=outline))
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
         assert bb.select_preview(gz_project, dict(d, outline=outline), 0, 0)[:4] == b"\x89PNG"
-    assert bb.rim_of(d, (230, 230, 240), 20) == {"stroke_width": 1, "stroke_fill": (0, 0, 0, 255)} or \
-        bb.rim_of(d, (230, 230, 240), 20)["stroke_fill"] == (0, 0, 0, 255)
-    assert bb.rim_of(dict(d, outline="white"), (230, 230, 240), 20) == {}       # white on white: no rim
-    assert bb.rim_of(dict(d, outline="white"), (255, 0, 0), 20)["stroke_fill"] == (255, 255, 255, 255)
+    white = dict(d, outline="white")
+    assert bb.rim_of(d, 20, True)["stroke_fill"] == (0, 0, 0, 255)
+    assert bb.rim_of(white, 20, True)["stroke_fill"] == (255, 255, 255, 255)
+    assert bb.rim_of(white, 20)["stroke_fill"] == (0, 0, 0, 255)       # round 23: no player's word = white on black
 
 
 def test_round16_page_has_outline_font_preview_and_sounds():
@@ -1560,13 +1561,20 @@ def test_r18_rig_fixes_pinned():
     rt = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
     poke = rt[rt.index("static void fw_poke("):]
     poke = poke[:poke.index("\n}\n")]
-    assert "fz_ask(1u << i)" in poke                         # the game re-decides the flipper and sends its rule
-    assert rt.index("static void fz_ask(") < rt.index("static void fw_poke(")
+    assert "(f & ~2u) | 1u | 4u" in poke and "fp.wait[i] = 1;" in poke   # round 23: the board drops the old rule first
+    settle = rt[rt.index("static void fw_settle("):]
+    settle = settle[:settle.index("\n}\n")]
+    assert "fz_ask(bit);" in settle                         # then the game re-decides the flipper and sends its rule
+    assert "if (pm_in_game() && !og.tilted" in settle       # never outside a game
+    tick = rt[rt.index("static void fw_tick(void)\n{"):]
+    tick = tick[tick.index("{"):]
+    assert tick.index("fw_settle();") < tick.index("return")      # it finishes with nothing followed any more
+    assert rt.index("static void fz_ask(") < rt.index("static void fw_settle(")
     assert "folders = !moved && frame_act_id() != 0u;" in rt   # a folder with buttons.cfg's Action, no co-op
     assert "frame_action() ? frame_action()" in rt              # (Simon: frame_act_id asks frame_action first)
     assert rt.count("else frame_edge_alone(id, level, flags, pol);") == 2
     src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
-    assert 'pm_log("battle: tournament round 1 - %s vs %s"' in src
+    assert 'pm_log("battle: tournament round 1 - %s vs %s, health "' in src
     assert "(no end of ball came)" in src
     assert "if (!b.sg && pm_in_game() &&" in src              # no screen game asked for with no game
 
@@ -1585,10 +1593,10 @@ def test_r19_tournament_set_starts_as_the_normal_one():
     d = sb.set_path(d, "tournament", True)
     lines = sb.cfg_text(d, masks).splitlines()
     tour = _tour_lines("\n".join(lines))
-    assert tour[:3] == ["numbers 100 5 20", "card 5", "end %d" % d["victory"]]
+    assert tour[:6] == ["numbers 1000 50 250", "rounds 3 3", "healths 0", "harm 0 0", "card 5", "end %d" % d["victory"]]
     assert [x for x in tour if x.startswith(("round ", "combo "))] == \
         [x for x in lines if x.startswith(("round ", "combo "))]
-    assert lines.index("tournament on") < lines.index("tour numbers 100 5 20")     # after the normal lines
+    assert lines.index("tournament on") < lines.index("tour numbers 1000 50 250")     # after the normal lines
 
 
 def test_r19_tour_edits_touch_only_the_tournament():
@@ -1601,7 +1609,7 @@ def test_r19_tour_edits_touch_only_the_tournament():
     assert d["health"] == 100 and d["rounds"][0]["seconds"] == 75 and d["combo"]["on"]
     assert d["tour_set"]["health"] == 60 and d["tour_set"]["rounds"][0]["seconds"] == 25
     lines = sb.cfg_text(d, masks).splitlines()
-    assert "numbers 100 5 20" in lines and "tour numbers 60 5 20" in lines
+    assert "numbers 1000 50 250" in lines and "tour numbers 600 50 250" in lines
     assert any(x.startswith("round 1 75 ") for x in lines)
     assert any(x.startswith("tour round 1 25 ") for x in lines)
     assert any(x.startswith("combo 1 ") for x in lines) and any(x.startswith("tour combo 0 ") for x in lines)
@@ -1617,8 +1625,8 @@ def test_r19_tour_edits_touch_only_the_tournament():
 
 
 def test_r19_tour_values_clamped_and_bad_paths_refused():
-    d = sb.set_path(sb.defaults("godzilla_le"), "tour.health", 5)
-    assert d["tour_set"]["health"] == 20
+    d = sb.set_path(sb.defaults("godzilla_le"), "tour.health", 0)
+    assert d["tour_set"]["health"] == 1
     d = sb.set_path(d, "tour.rounds.1.seconds", 9999)
     assert d["tour_set"]["rounds"][1]["seconds"] == 300
     for bad in ("tour.fighters.0.0.name", "tour.title", "tour"):
@@ -1693,7 +1701,7 @@ def test_round20_battle_source():
     fight = _fn(src, "begin_fight")
     assert 'pm_cfg_setting("battlesimple.cfg", 1)' in fight and 'pm_cfg_setting("battlehelper.cfg", 1)' in fight
     assert "draw_helper(" in _fn(src, "draw_hud")
-    assert "PM_RGB(1, 1, 1)" in src and "rtext(" in _fn(src, "draw_helper")      # a black rim whatever the battle's is
+    assert "PM_RGB(255, 255, 255), 0, a, d); return; }" in _fn(src, "text") and "text(" in _fn(src, "draw_helper")      # a black rim whatever the battle's is
 
 
 def test_round20_an_entrys_versions_are_a_step_of_it():
@@ -1877,7 +1885,7 @@ def test_round22_all_three_characters_are_shown():
     end = _fn(src, "draw_ending")
     assert "draw_ending_tour(t, bph); return;" in end
     tour = _fn(src, "draw_ending_tour")
-    assert "for (n = 0; n < 3; n++)" in tour and "draw_building(" in tour and "as_fighter(" in tour and "as_was(" in tour
+    assert "for (n = 0; n < N; n++)" in tour and "draw_building(" in tour and "as_fighter(" in tour and "as_was(" in tour
     # a battle that is no tournament says which building it shows, and only a missing one says there is none
     said = end[end.index("b.bld_said = 1;"):]
     assert said.index("no building picture in the set") < said.index("if (b.tourney && b.winner >= 0 && real) pm_log")
@@ -1915,3 +1923,127 @@ def test_round22_the_ally_lines_and_the_portrait_kept_apart():
     # a battle from before this round has the picture it had, as the portrait
     old = sb.clean_ally({"name": "MEDIC", "picture": "battle/m.png"})
     assert old["picture"] == "battle/m.png" and old["stand"] == old["special"] == ""
+
+
+# ---- round 23: how many rounds, health and harm of their own, the power bar, words that read --------------------------
+
+def test_r23_rounds_1_to_9_and_the_fewest():
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    d = sb.set_path(d, "n_rounds", 7)
+    assert sb.rounds_in_play(d) == 7 and d["rounds"][6] == d["rounds"][1]      # the added ones: round 2's options
+    d = sb.set_path(d, "min_rounds", 9)
+    assert d["min_rounds"] == 7                                                   # never more than are played
+    d = sb.set_path(d, "rounds.6.seconds", 44)
+    d = sb.set_path(sb.set_path(d, "n_rounds", 2), "n_rounds", 7)
+    assert d["rounds"][6]["seconds"] == 44 and d["min_rounds"] <= 2                  # fewer rounds lose nothing
+    assert sb.set_path(d, "n_rounds", 12)["n_rounds"] == 9 and sb.set_path(d, "n_rounds", 0)["n_rounds"] == 1
+    masks = _masks(_port("godzilla_le-1.16.port"))
+    lines = sb.cfg_text(d, masks).splitlines()
+    assert "rounds 7 2" in lines and len([x for x in lines if x.startswith("round ")]) == 7
+    # the tournament has its own
+    d = sb.set_path(sb.set_path(d, "tournament", True), "tour.n_rounds", 5)
+    assert (d["n_rounds"], sb.tour_of(d)["n_rounds"]) == (7, 5)
+    assert len(_tour_lines(sb.cfg_text(d, masks))) and "tour rounds 5 2" in sb.cfg_text(d, masks)
+
+
+def test_r23_warns_of_more_rounds_than_characters():
+    d = sb.set_path(sb.defaults("godzilla_le"), "tournament", True)
+    d["fighters"][0] = d["fighters"][0][:4]
+    assert sb.warnings(d) == []
+    d = sb.set_path(d, "tour.n_rounds", 9)
+    assert len(sb.warnings(d)) == 1 and "9 rounds, but Player 1 has only 4 characters" in sb.warnings(d)[0]
+    assert not any("characters" in p for p in sb.problems(d))                     # the card still builds
+    assert sb.warnings(sb.set_path(d, "tournament", False)) == []
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8").read()
+    assert ".warnings" in js
+
+
+def test_r23_older_saves_play_as_they_did(tmp_path):
+    from pinball_decryptor.core import staged_changes
+    proj = str(tmp_path)
+    old = dict(sb.defaults("godzilla_le"), on=True, tournament=True, power=20, damage=5)
+    for k in ("n_rounds", "min_rounds", "health_var", "round_health", "harm_var", "shot_harm", "power_fill"):
+        old.pop(k)
+    old["rounds"] = old["rounds"][:3]
+    old["tour_set"] = {"power": 10, "damage": 4, "health": 60, "rounds": old["rounds"]}
+    staged_changes.save(proj, {sb.STAGED_KEY: old})
+    d = sb.load(proj, "godzilla_le")
+    assert d["power_fill"] == 25 and sb.tour_of(d)["power_fill"] == 40               # as many shots as before fill it
+    assert (d["n_rounds"], d["min_rounds"]) == (3, 1)                                # the operator's row went 1 to 3
+    assert (sb.tour_of(d)["n_rounds"], sb.tour_of(d)["min_rounds"]) == (3, 3)          # a tournament was always 3
+
+
+def test_r23_a_health_for_each_round():
+    masks = _masks(_port("godzilla_le-1.16.port"))
+    d = sb.set_path(sb.defaults("godzilla_le", _port("godzilla_le-1.16.port")), "n_rounds", 6)
+    assert "healths 0" not in sb.cfg_text(d, masks).splitlines()[:0]
+    d = sb.set_path(d, "health_var", True)
+    assert len(d["round_health"]) == 9 and abs(sum(d["round_health"][:6]) - 100) <= 6    # starts as the same total
+    for i, v in enumerate((10, 13, 10, 11, 15, 5)):
+        d = sb.set_path(d, "round_health.%d" % i, v)
+    line = [x for x in sb.cfg_text(d, masks).splitlines() if x.startswith("healths ")][0]
+    got = [int(v) for v in line.split()[1:]]
+    assert got[:6] == [100, 130, 100, 110, 150, 50] and sum(got[:5]) == 590 and sum(got[:3]) == 330    # his example
+    # a tournament's characters each start with a whole health
+    t = sb.set_path(sb.set_path(d, "tournament", True), "tour", None)
+    t = sb.set_path(sb.set_path(sb.defaults("godzilla_le"), "tournament", True), "tour.health_var", True)
+    assert set(sb.tour_of(t)["round_health"]) == {100} and not t["health_var"]
+
+
+def test_r23_a_harm_for_a_shot():
+    masks = _masks(_port("godzilla_le-1.16.port"))
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    shot = d["sides"][0]["shots"][0]
+    d = sb.set_path(d, "shot_harm." + shot, 0.3)
+    assert not [x for x in sb.cfg_text(d, masks).splitlines() if x.startswith("harm ") and x != "harm 0 0"]   # not ticked
+    d = sb.set_path(d, "harm_var", True)
+    assert "harm 0x%x 3" % masks[shot] in sb.cfg_text(d, masks).splitlines()
+    assert sb.set_path(d, "shot_harm." + shot, 0.01)["shot_harm"][shot] == 0.1
+    # No one's shot has none: the page lists only the players' shots, and a shot given to no one stops counting
+    off = sb.move_shot(d, shot, -1)
+    assert shot not in dict(sb.harm_shots(off)) and shot in dict(sb.harm_shots(d))
+    assert not [x for x in sb.cfg_text(off, masks).splitlines() if x.startswith("harm 0x")]
+    assert shot not in sb.set_path(d, "shot_harm." + shot, None)["shot_harm"]
+    d = sb.set_path(d, "damage", 0.2)
+    assert "numbers 1000 2 250" in sb.cfg_text(d, masks).splitlines()
+
+
+def test_r23_words_are_easy_to_read():
+    d = sb.defaults("godzilla_le")
+    for c in ("#404048", "#0000ff", "#8b0000", "#000000", "#c2183a", "#ffffff"):
+        for outline in ("black", "white"):
+            rim = "#ffffff" if outline == "white" else "#000000"
+            assert sb.contrast(sb.readable(c, outline), rim) >= sb.READ_RATIO
+    assert sb.readable("#f2c230") == "#f2c230"                                     # one that reads already is kept
+    assert sb.word_colour(dict(d, text_colors="exact"), "#404048") == "#404048"
+    masks = _masks(_port("godzilla_le-1.16.port"))
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    d = sb.set_path(d, "fighters.0.0.color", "#404048")
+    ink = [x for x in sb.cfg_text(d, masks).splitlines() if x.startswith("ink ")]
+    assert "ink 404048 %s" % sb.readable("#404048")[1:] in ink
+    lines = sb.cfg_text(dict(d, text_colors="exact", text_back=False, text_small="large"), masks).splitlines()
+    assert not [x for x in lines if x.startswith("ink ")] and "back 0" in lines and "small 125" in lines
+
+
+def test_r23_engine_source():
+    src = _mode_src()
+    assert "static int full_health(void)" in src
+    assert "#define NROUND %d " % sb.ROUNDS_MAX in src and "#define NSLOT %d " % len(sb.MUSIC_SLOTS) in src
+    assert "picks[2][NROUND]" in src
+    rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert "flippers: the board dropped flipper" in rt
+
+
+def test_r23_the_rounds_rows_fit_every_menu():
+    """Round 23: a game whose menu has no room for "Number of Rounds: Tournament" gets the longest name that fits, never one
+    cut short, and a card an earlier version wrote is still known by its old name."""
+    from pinball_decryptor.plugins.stern import menu_settings as ms, split_battle as sb
+    assert ms.shown_caption("battle_trounds") == ms.shown_caption("battle_trounds", 28) == "Number of Rounds: Tournament"
+    assert ms.shown_caption("battle_trounds", 27) == ms.shown_caption("battle_trounds", 23) == "# of Rounds: Tournament"
+    assert ms.shown_caption("battle_trounds", 20) == "Rounds: Tournament"
+    assert ms.shown_caption("battle_rounds", 24) == "Number of Rounds: Normal"
+    assert ms.shown_caption("battle_rounds", 23) == "# of Rounds: Normal"
+    assert "BATTLE ROUNDS" in ms.our_labels()
+    # MORE SETTINGS holds every row of the battle's at once
+    assert len(sb.ROW_KEYS) + 1 <= ms.MAX_SHARED == ms.CEILINGS[ms.MORE_SELECT] <= ms.MSET_MAX

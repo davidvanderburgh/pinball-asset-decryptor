@@ -81,7 +81,7 @@ def test_the_runtime_reads_the_table_and_the_stack():
     src = open(_SRC, encoding="utf-8").read()
     for word in ('"slot"', '"onpage"', '"pmenu"', '"pname"'):
         assert "str_eq(f[0], %s)" % word in src
-    assert "#define MSET_N     64" in src and MS.MSET_MAX == 64                # PAD-2184: was 24
+    assert "#define MSET_N     72" in src and MS.MSET_MAX == 72                # PAD-2078: was 64
     assert "if (!pn->line) continue;" in src                 # a page the Write added is named where it was made
     page = src[src.index("static unsigned msub_page(void)"):]
     page = page[:page.index("\n}\n")]
@@ -716,19 +716,19 @@ def test_the_page_room_leaves_off_only_what_does_not_fit(monkeypatch):
     """Godzilla 1.16 with no pages added: three free pages of three rows and EDITION on Special Settings itself."""
     from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
     t = AdjustmentTable(_elf())
-    keys, on_pages, shared, refused = _overflow(t, monkeypatch, 15, new=0)
+    keys, on_pages, shared, refused = _overflow(t, monkeypatch, MS.MAX_SHARED + 7, new=0)
     assert len(on_pages) == 10 and not shared and sorted(refused) == sorted(keys[10:])
 
 
 def test_more_settings_still_wins_when_it_holds_them_all(monkeypatch):
     """A game whose pages hold fewer than More Settings (one free page): six settings all share its two rows, as before;
-    twelve (past More Settings' eight) keep the four the pages hold rather than three rows of their own."""
+    twenty (past More Settings' sixteen) keep the four the pages hold rather than three rows of their own."""
     from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
     t = AdjustmentTable(_elf())
     _k, on_pages, shared, refused = _overflow(t, monkeypatch, 6, free=1, new=0)
     assert not on_pages and len(shared) == 5 and not refused                # EDITION keeps a row of its own
-    _k, on_pages, shared, refused = _overflow(t, monkeypatch, 12, free=1, new=0)
-    assert len(on_pages) == 4 and not shared and len(refused) == 8
+    _k, on_pages, shared, refused = _overflow(t, monkeypatch, MS.MAX_SHARED + 4, free=1, new=0)
+    assert len(on_pages) == 4 and not shared and len(refused) == MS.MAX_SHARED
 
 
 def test_a_folder_whose_third_setting_is_the_flipper_seconds(tmp_path):

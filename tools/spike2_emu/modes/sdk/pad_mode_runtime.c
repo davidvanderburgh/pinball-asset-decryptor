@@ -23524,7 +23524,7 @@ unsigned pm_flippers_frozen(void) { return fz.mask; }
  * at {base, count, stride 0x18}; each definition's first word is the flipper's runtime record (8 bytes: [0] the
  * button's node, [1] its input bit, [3] the coil, [5] the end-of-stroke input, +6 flags: 0x1 the rule was sent, 0x2
  * enabled, 0x4 changed). The rule sender (once a tick, every record with 0x4) builds the node board's flipper rule from
- * [1] (byte 26 = 0x40 | input): so the follower's [1] = the leader's, 0x1 cleared and 0x4 set, and the game sends the
+ * [1] (byte 26 = 0x40 | input): so the follower's [1] = the leader's, the old rule dropped (fw_poke), and the game sends the
  * board a rule that fires the follower's coil (its own power, timings and end of stroke) from the leader's button.
  * Its own button is then in no rule. Undone the same way, with the byte it had. The framework's re-init (its powers
  * changed) rebuilds the records: fw_tick puts the byte back while it lasts. */
@@ -23612,13 +23612,69 @@ int pm_flipper_button(unsigned i)
     return (int)(((unsigned)r[0] << 8) | (fw.lead[i] >= 0 ? fw.own[i] : r[1]));
 }
 
-/* set flipper i's rule input and have the game send its rule again */
+/* PAD-2078 round 23: a node board keeps a flipper's rule by its COIL until it is told to drop it, and the sender only
+ * tells it (a record that is not enabled) while 0x1 says a rule was sent. A record whose input changed and whose
+ * flippers went off in the same tick (a round ending under Mind Control) had 0x1 cleared, so the board never heard:
+ * the borrowed button went on firing the coil in the combo phase and in attract. So a changed input always goes out in
+ * two steps, each run to its end whatever the mode or the game does meanwhile: the board drops the rule (not enabled,
+ * 0x1 and 0x4 set), then, with the flippers live, the framework is asked for the flipper again and sends the new one.
+ * The flipper is dead for the tick or two between. */
+static struct {
+    unsigned char wait[8];              /* 1 = the drop is asked for and not seen yet */
+    unsigned char was_on[8];            /* the flipper was enabled when its input changed */
+    unsigned long since[8];
+} fp;
+
+#define FW_WAIT_MS 1000ul               /* the sender runs once a tick: longer than this and nothing is sending */
+
+static volatile unsigned short *fw_flags(volatile unsigned char *r) { return (volatile unsigned short *)(r + 6); }
+
+/* set flipper i's rule input and have the board told */
 static void fw_poke(unsigned i, volatile unsigned char *r, unsigned char in)
 {
-    volatile unsigned short *fl6 = (volatile unsigned short *)(r + 6);
+    volatile unsigned short *fl6 = fw_flags(r);
+    unsigned f = *fl6;
     r[1] = in;
-    *fl6 = (unsigned short)((*fl6 & ~1u) | 4u);
-    fz_ask(1u << i);       /* PAD-2078 round 18: the record alone is not sent - the framework re-decides the flipper */
+    if ((f & 2u) && !fz_helper()) {     /* nothing to ask for it again with: send the new rule over the old one */
+        *fl6 = (unsigned short)((f & ~1u) | 4u);
+        return;
+    }
+    if (!fp.wait[i]) fp.was_on[i] = (f & 2u) != 0;
+    else if (f & 2u) fp.was_on[i] = 1;
+    *fl6 = (unsigned short)((f & ~2u) | 1u | 4u);
+    fp.wait[i] = 1;
+    fp.since[i] = pm_ms();
+}
+
+/* the second step, each tick, with no game or no follower left too */
+static void fw_settle(void)
+{
+    unsigned i;
+    for (i = 0; i < 8u; i++) {
+        volatile unsigned char *r;
+        unsigned f;
+        if (!fp.wait[i]) continue;
+        if (!(r = fw_rec(i))) { fp.wait[i] = 0; continue; }
+        f = *fw_flags(r);
+        if (f & 2u) {                   /* switched on again meanwhile: the new rule goes over the old one, same coil */
+            *fw_flags(r) = (unsigned short)((f & ~1u) | 4u);
+            fp.wait[i] = 0;
+            say("flippers: flipper %u came back on - its rule is sent again (input %u)", i, r[1]);
+            continue;
+        }
+        if (f & 5u) {                   /* not sent yet */
+            if (pm_ms() - fp.since[i] < FW_WAIT_MS) continue;
+            say("flippers: flipper %u - the game sent no rule for %lu ms (flags %u)", i, pm_ms() - fp.since[i], f);
+        } else
+            say("flippers: the board dropped flipper %u's rule", i);
+        fp.wait[i] = 0;
+        if (pm_in_game() && !og.tilted && !ball_tilted() && !dto.state && !fl.off && !fl.held && !sg_fl) {
+            unsigned bit = 1u << i, thaw = fz.thaw;
+            if (fp.was_on[i] && !(fz.mask & bit)) fz.thaw = thaw | bit;     /* no listener's answer = on, as it was */
+            fz_ask(bit);
+            fz.thaw = thaw;
+        }
+    }
 }
 
 /* PAD-2555: chat's CROSSED FLIPPERS - two flippers that follow each other: each fires from the other's OWN button, not
@@ -23682,6 +23738,7 @@ int pm_flipper_following(unsigned flipper) { return flipper < 8u ? fw.lead[flipp
 static void fw_tick(void)
 {
     unsigned i;
+    fw_settle();                        /* PAD-2078 round 23 */
     for (i = 0; i < 8u; i++) {
         volatile unsigned char *r, *l;
         if (fw.lead[i] < 0) continue;
@@ -43158,7 +43215,7 @@ static void pic_arm(void)
  * a PIE's are; the descriptor is 64 bytes and its display kind a u16 (the page number is the u16 after it). The
  * sub-pages stay Spike 2's (their page tree hook and navigation stack are 32-bit). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
+#define MSET_N     72                                     /* PAD-2078: every setting of PAD's (65), more than the 33 folders hold */
 #define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
 #define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u

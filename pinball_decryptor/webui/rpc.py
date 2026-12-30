@@ -33,6 +33,7 @@ class Registry:
     def __init__(self, loop):
         self._loop = loop
         self._methods = {}      # name -> (fn, on_loop)
+        self.watch = None       # agent_watch.Watch: what an agent's call changed (PAD-2671)
 
     def register(self, name, fn, on_loop=True):
         self._methods[name] = (fn, on_loop)
@@ -60,7 +61,15 @@ class Registry:
         return fn(*args, **kwargs)
 
     def dispatch(self, payload):
-        """Run one call from the page; always returns a JSON-able dict."""
+        """Run one call from the page, or from an agent; always returns a JSON-able dict."""
+        if self.watch is not None:
+            if payload.get("by") == "agent":
+                return self.watch.run(payload, self._dispatch)
+            if self.watch.waiting:
+                self.watch.page_call(payload.get("m"), payload.get("a"))
+        return self._dispatch(payload)
+
+    def _dispatch(self, payload):
         name = payload.get("m") or ""
         try:
             result = self.call(name, payload.get("a"), payload.get("k"))

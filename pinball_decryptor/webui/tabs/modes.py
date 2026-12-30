@@ -5941,6 +5941,27 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         first = [spec.start_shot] + [s for s in spec.scoring_shots if s != spec.start_shot]
         return bool(self.new_blocks_mode(name, shots=first + [n for n, _m in p.shots if n not in first]))
 
+    def show_changed(self, keys, deed):
+        """PAD-2671: the mode an agent changed, opened. False: it is not there any more."""
+        sel = deed.get("sel") or {}
+        if sel.get("maker"):
+            m = self.get(sel["maker"]) or {}
+            if m.get("open") == sel["file"]:
+                return True
+            if not any(r.get("file") == sel["file"] for r in m.get("modes") or []):
+                return False
+            getattr(self, sel["maker"] + "_open")(sel["file"])
+            return True
+        if not sel:
+            return True
+        now = self.get("sel") or {}
+        if (now.get("slug"), now.get("kind")) == (sel["slug"], sel["kind"]):
+            return True
+        if not any(r.get("slug") == sel["slug"] for r in self.get("rows") or []):
+            return False
+        self.select(sel["slug"], sel["kind"])
+        return True
+
     @rpc
     def blocks_save(self, slug, program):
         """The block editor changed the program of ``slug``: save it, write its C again, and

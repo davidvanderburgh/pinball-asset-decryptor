@@ -86,7 +86,7 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
-        ('league', 'League night', 'trophy'), ('live', 'TV and stream', 'tv'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
+        ('league', 'League night', 'trophy'), ('live', 'TV and topper', 'tv'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
 #: PAD-2443: what a Send of Stern's own card image does to a machine with changes on it
@@ -2642,7 +2642,7 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
         """One of league_host.DOES: a change to the night, or to the page that shows it."""
         return self.phone.league.do(what, *args)
 
-    # ------------------------------------------------------------------ PAD-2608: TV and stream (webui/live_host.py)
+    # ------------------------------------------------------------------ PAD-2608: TV, stream and topper (webui/live_host.py)
     @rpc
     def live_do(self, what, *args):
         """One of live_host.DOES."""

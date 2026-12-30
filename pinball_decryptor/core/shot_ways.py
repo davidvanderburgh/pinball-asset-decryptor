@@ -143,21 +143,27 @@ def _line_fit(pairs):
 
 def on_picture(field, pic):
     """*field* laid on a rig's own picture ``{"size", "at", "art"}`` by the switches both have, or None when they do not
-    line up: a wrong place on a photo is worse than none."""
+    line up: a wrong place on a photo is worse than none. A field without switches (Stern's) has its places on the game's
+    own drawing, which is the picture its rig sends: the same shape is enough."""
     if not field or not pic or not pic.get("art"):
         return None
-    here = field.get("switches") or {}
+    here, (w, h) = field.get("switches") or {}, pic["size"]
     both = [(here[n], p) for n, p in pic["at"].items() if n in here]
-    if len(both) < FIT_MIN:
+    if "switches" not in field:
+        kx, ky = w / float(field["w"]), h / float(field["h"])
+        if abs(kx / ky - 1) > 0.01:
+            return None
+        fit = [(kx, 0.0), (ky, 0.0)]
+    elif len(both) < FIT_MIN:
         return None
-    w, h = pic["size"]
-    fit = [_line_fit([(a[i], b[i]) for a, b in both]) for i in (0, 1)]
+    else:
+        fit = [_line_fit([(a[i], b[i]) for a, b in both]) for i in (0, 1)]
     if None in fit:
         return None
 
     def at(p):
         return [round(p[i] * fit[i][0] + fit[i][1], 1) for i in (0, 1)]
-    if max(math.dist(at(a), b) for a, b in both) > FIT_OFF * w:
+    if max((math.dist(at(a), b) for a, b in both), default=0) > FIT_OFF * w:
         return None
     aim = field.get("aim") or {}
     if aim:

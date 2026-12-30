@@ -11,10 +11,8 @@ mode log and the modes' triggers are there too. RUN is the number the run was st
 The game's clock is the rig's padspeed block when the run has one (clock.sh); the bot's own runs do. Without it the game
 keeps real time, and the time it stood frozen (../blkwatch_core.py keeps it) does not count.
 """
-import base64
 import glob
 import heapq
-import io
 import json
 import os
 import re
@@ -42,35 +40,6 @@ NAMES = {                       # a rig's own names for the cabinet's switches, 
     "left": (r"flipper_?(button_?ll|lw_?l|left)", r".*left_?flipper(_?button)?", r"flipper.*left"),
     "right": (r"flipper_?(button_?lr|lw_?r|right)", r".*right_?flipper(_?button)?", r"flipper.*right"),
 }
-
-
-ART_HIGH, ART_BYTES = 800, 250000   # the picture sent to the app is one line: no higher, and no bigger, than this
-
-
-def picture(path, at, box=None):
-    """What :meth:`Rig.field` answers: the picture in the file *path* with the places *at* = ``{shot: (x, y)}`` on it, in its
-    own pixels or, with *box* = [x, y, w, h], in those of a drawing the picture fills that part of. None without a file."""
-    if not path or not at or not os.path.isfile(path):
-        return None
-    from PIL import Image
-    with Image.open(path) as im:
-        w0, h0 = im.size
-        k = min(1.0, ART_HIGH / float(h0))
-        w, h = max(1, int(round(w0 * k))), max(1, int(round(h0 * k)))
-        rgba = im.convert("RGBA").resize((w, h))
-    flat = Image.new("RGB", (w, h), (24, 26, 30))
-    flat.paste(rgba, mask=rgba.getchannel("A"))
-    for quality in (82, 65, 45):
-        out = io.BytesIO()
-        flat.save(out, "JPEG", quality=quality)
-        if len(out.getvalue()) <= ART_BYTES:
-            break
-    else:
-        return None
-    bx, by, bw, bh = box or (0, 0, w0, h0)
-    return {"size": [w, h], "at": {n: [round((x - bx) * w / float(bw), 1), round((y - by) * h / float(bh), 1)]
-                                   for n, (x, y) in at.items()},
-            "art": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")}
 
 
 def pick(table, what):
@@ -382,7 +351,7 @@ class Rig(C.Rig):
             return None
         self.sent = True
         path, at, box = self.art()
-        return picture(path, {n: at[int(s[0])] for n, s in can.items() if int(s[0]) in at}, box)
+        return C.picture(path, {n: at[int(s[0])] for n, s in can.items() if int(s[0]) in at}, box)
 
     def switch(self, sw, on):
         self.b.switch(int(sw), on)

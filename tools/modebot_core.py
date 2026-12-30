@@ -26,6 +26,8 @@ The log is the one every runtime writes in a run that is watched: ``<ms> [<mode>
 on Spike 2 and 3, by the name of its watch file elsewhere),
 ``END (<why>): total <points>``, ``not started: <why>`` and ``<ms> [mode] game: in_game 0 -> 1``.
 """
+import base64
+import io
 import json
 import os
 import queue
@@ -36,6 +38,7 @@ import sys
 import threading
 import time
 
+ART_HIGH, ART_BYTES = 800, 250000   # the picture sent to the app is one line: no higher, and no bigger, than this
 LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
 GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -60,6 +63,32 @@ WAKE_S = 6.0                    # game: a ball is waited for: the title's own bu
 
 #: how often the game went round in the last minute of its clock (PAD-2664): 60 a second when it keeps up
 LOOPS_RE = re.compile(r"\s*\d+ \[pad\] frames: the game built \d+ of (\d+) ")
+
+
+def picture(path, at, box=None):
+    """What :meth:`Rig.field` answers: the picture in the file *path* with the places *at* = ``{shot: (x, y)}`` on it, in its
+    own pixels or, with *box* = [x, y, w, h], in those of a drawing the picture fills that part of. None without a file."""
+    if not path or not at or not os.path.isfile(path):
+        return None
+    from PIL import Image
+    with Image.open(path) as im:
+        w0, h0 = im.size
+        k = min(1.0, ART_HIGH / float(h0))
+        w, h = max(1, int(round(w0 * k))), max(1, int(round(h0 * k)))
+        rgba = im.convert("RGBA").resize((w, h))
+    flat = Image.new("RGB", (w, h), (24, 26, 30))
+    flat.paste(rgba, mask=rgba.getchannel("A"))
+    for quality in (82, 65, 45):
+        out = io.BytesIO()
+        flat.save(out, "JPEG", quality=quality)
+        if len(out.getvalue()) <= ART_BYTES:
+            break
+    else:
+        return None
+    bx, by, bw, bh = box or (0, 0, w0, h0)
+    return {"size": [w, h], "at": {n: [round((x - bx) * w / float(bw), 1), round((y - by) * h / float(bh), 1)]
+                                   for n, (x, y) in at.items()},
+            "art": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")}
 
 
 class LogTail:

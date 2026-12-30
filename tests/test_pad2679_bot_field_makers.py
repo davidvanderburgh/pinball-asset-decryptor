@@ -1,6 +1,7 @@
 """PAD-2679: the bot's games on the playfield where the emulator rolls no ball: Spike 3, JJP, Spooky, BoF and the others."""
 import base64
 import copy
+import importlib.util
 import io
 import json
 import os
@@ -304,18 +305,45 @@ def test_can_answers_whatever_the_picture_does():
 
 def test_the_rigs_picture_is_small_and_its_places_are_on_it(tmp_path):
     Image = pytest.importorskip("PIL.Image")
-    import boardbot as B
     path = tmp_path / "pf.png"
     Image.effect_noise((900, 2000), 90).convert("RGBA").save(path)
-    got = B.picture(str(path), {"a": (450, 1000)})
+    got = C.picture(str(path), {"a": (450, 1000)})
     assert got["size"] == [360, 800] and got["at"]["a"] == [180.0, 400.0]
     assert MR.field_of({"field": got}) == got
     raw = base64.b64decode(got["art"].split(",")[1])
-    assert len(raw) <= B.ART_BYTES and Image.open(io.BytesIO(raw)).size == (360, 800)
-    boxed = B.picture(str(path), {"a": (18, -4), "b": (425, 791)}, [18, -4, 407, 795])      # Halloween's
+    assert len(raw) <= C.ART_BYTES and Image.open(io.BytesIO(raw)).size == (360, 800)
+    boxed = C.picture(str(path), {"a": (18, -4), "b": (425, 791)}, [18, -4, 407, 795])      # Halloween's
     assert boxed["at"] == {"a": [0.0, 0.0], "b": [360.0, 800.0]}
-    assert B.picture(None, {"a": (1, 1)}) is None and B.picture(str(path), {}) is None
-    assert B.picture(str(tmp_path / "none.png"), {"a": (1, 1)}) is None
+    assert C.picture(None, {"a": (1, 1)}) is None and C.picture(str(path), {}) is None
+    assert C.picture(str(tmp_path / "none.png"), {"a": (1, 1)}) is None
+
+
+def test_the_picture_of_a_spike_3_run_fits_the_apps_places(tmp_path, monkeypatch):
+    Image = pytest.importorskip("PIL.Image")
+    sys.path.append(os.path.join(ROOT, "tools", "spike3_emu"))
+    spec = importlib.util.spec_from_file_location("s3_modebot", os.path.join(ROOT, "tools", "spike3_emu", "modebot.py"))
+    S = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(S)
+    tables = tmp_path / "tables" / "pokemon_le"
+    tables.mkdir(parents=True)
+    (tmp_path / "title").write_text("pokemon_le\n")
+    Image.new("RGBA", (451, 998)).save(tables / "playfield.png")
+    (tables / "device_xy.txt").write_text(
+        "# playfield image: playfield (451x998)\n"
+        "switch    LEFT RAMP MADE 1 OPTO                 63   160   30   30    8     9  -      playfield\n"
+        "switch    SPINNER OPTO                         384   442   30   30    8     7  J1     playfield\n"
+        "switch    TILT                                  10    20   30   30    8     7  -      cabinet_front\n"
+        "led       LEFT RAMP                             10    20   30   30    8     7  -      playfield\n")
+    assert S.places(str(tables)) == {"LEFT RAMP MADE 1 OPTO": (78, 175), "SPINNER OPTO": (399, 457)}
+    rig = S.Rig.__new__(S.Rig)
+    rig.dir = str(tmp_path)
+    got = rig.field({"Left ramp made 1 opto": ["LEFT RAMP MADE 1 OPTO"], "Tilt": ["TILT"]})
+    assert list(got["at"]) == ["Left ramp made 1 opto"] and got["size"] == [362, 800]
+    f = {"w": 451, "h": 998, "aim": {"flippers": {"left": [100, 900]}, "low": 950, "from": {}},
+         "inserts": [{"x": 139, "y": 464, "shots": ["a"]}]}
+    laid = SW.on_picture(f, got)
+    assert (laid["inserts"][0]["x"], laid["inserts"][0]["y"]) == pytest.approx((111.6, 371.9), abs=0.2) and laid["art"]
+    assert SW.on_picture(dict(f, w=600), got) is None
 
 
 def test_the_picture_of_a_barrels_of_fun_run(tmp_path):

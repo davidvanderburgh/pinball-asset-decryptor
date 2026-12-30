@@ -9,6 +9,7 @@ finds the one a mode's shot means. The balls are s3balls.py's: one that left the
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -28,6 +29,20 @@ COINS = 4
 COIN_GAP_S = 1.0
 #: a title that waits for a choice before it serves the ball
 WAKE = ("ACTION BUTTON", "ACTION", "LOCKBAR BUTTON", "LAUNCH BUTTON")
+
+
+def places(tables):
+    """``{SWITCH: (x, y)}`` on the playfield picture of a run's tables (s3pf.py's device_xy.txt): the middle of its box."""
+    out, drawing = {}, None
+    with open(os.path.join(tables, "device_xy.txt")) as f:
+        for line in f:
+            if line.startswith("# playfield image:"):
+                drawing = line.split(":", 1)[1].rsplit("(", 1)[0].strip().replace(" ", "_")
+            got = re.match(r"switch\s+(.+?)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+-?\d+\s+-?\d+\s+\S+\s+(\S+)$", line)
+            if got and got.group(6) == drawing:
+                x, y, w, h = (int(got.group(i)) for i in (2, 3, 4, 5))
+                out[got.group(1).upper()] = (x + w / 2.0, y + h / 2.0)
+    return out
 
 
 class Rig(C.Rig):
@@ -77,6 +92,14 @@ class Rig(C.Rig):
 
     def has(self, sw):
         return str(sw).upper() in self.table
+
+    def field(self, can):
+        """The game's own playfield picture, which the emulator window shows too (s3pf.py put it in the run's tables)."""
+        with open(os.path.join(self.dir, "title")) as f:
+            tables = os.path.join(self.dir, "tables", f.read().strip())
+        at = places(tables)
+        return C.picture(os.path.join(tables, "playfield.png"),
+                         {n: at[str(s[0]).upper()] for n, s in can.items() if str(s[0]).upper() in at})
 
     def switch(self, sw, on):
         node, idx = self.table[str(sw).upper()]

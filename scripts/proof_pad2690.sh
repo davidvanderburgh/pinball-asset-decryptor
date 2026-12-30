@@ -19,6 +19,9 @@ ns python3 "$HERE/proof_pad2655_server.py" "$PORT" "$A" > "$A/server.out" 2>&1 <
 sleep 12; phone Ann:2 Bob:-2; grep -a -E "handicap|score feed|refused|rror" "$LOG" | head -5 | cut -c1-200 | sed 's/^/    /'
 gotw() { tail -n +$((M + 1)) "$LOG" | grep -a -E "with the name|ball save: player|\"?ALPHA.*(handicap|START|start)|player [1-4]'s turn" | cut -c1-230 | head -"$1" | sed 's/^/    /'; }
 alpha() { local k; for k in 1 2 3 4; do sw START; wl "ALPHA.*handicap" 4 >/dev/null && break; done; sleep 1; shot "$1"; }
+if [ $KIND = bof ]; then    # its ball save hands a drained ball back: tilt it out first
+    ballend() { local k; for k in 1 2 3; do sw tilt; sleep 4.5; done; sleep 3; sw drain; wl "$1" 40; }
+fi
 mark "two players join"; for _ in 1 2 3 4 5 6; do sw coin; sleep 0.6; done; sleep 1; sw start; sleep 4; sw start; sleep 3
 sw plunge; sleep 5; mark "ANN, +2, ball 1"; M=0; alpha ann; gotw 12
 mark "BOB, -2"; ballend "names: player 2"; sleep 1; sw plunge; sleep 5; alpha bob; gotw 12

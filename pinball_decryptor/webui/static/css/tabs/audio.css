@@ -70,9 +70,9 @@
 .aud-panes { display: flex; gap: 18px; align-items: stretch; width: 100%; min-width: 0; }
 .aud-vsep { width: 1px; background: var(--line); flex: 0 0 1px; }
 .aud-pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
-.aud-pane-hd { gap: 8px; min-height: 28px; flex-wrap: nowrap; }
+.aud-pane-hd { gap: 4px 5px; min-height: 28px; flex-wrap: wrap; }
 .aud-pane-hd .btn { flex: 0 0 auto; }
-.aud-pane-hd .ellip { flex: 0 1 auto; }
+.aud-pane-hd .ellip { flex: 100 1 40px; }
 .aud-strip { position: relative; height: 92px; --at: 0; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); overflow: hidden; user-select: none; }
 .aud-strip.live { cursor: pointer; }
 .aud-strip.tall { height: auto; min-height: 92px; }
@@ -199,3 +199,13 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 .vsay-row .field { min-height: 28px; }
 .vsay-row .field input { padding: 4px 0; }
 .vsay-name { display: flex; flex-direction: column; min-width: 0; }
+
+/* Make a sound (PAD-2710): the takes are the split window's rows */
+.mksnd textarea { width: 100%; resize: vertical; }
+.mksnd-p { margin: 0; line-height: 1.5; }
+.mksnd-takes { gap: 8px; max-height: 46vh; overflow-y: auto; }
+.mksnd-takes > * { flex: none; }
+.mksnd-takes .aud-split-name .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mksnd-takes .aud-split-part { animation: mksnd-in var(--dur-slow) var(--ease-out); }
+.mksnd-wait { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 96px; border: 1px dashed var(--line); border-radius: 8px; }
+@keyframes mksnd-in { from { opacity: 0; } }

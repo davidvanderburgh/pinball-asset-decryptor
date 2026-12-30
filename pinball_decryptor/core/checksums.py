@@ -87,6 +87,8 @@ SPLIT_SONGS_DIR = "Split songs"
 # "Made pictures" holds the pictures made from a description (PAD-2463):
 # replacements too, never the game's own.
 MADE_PICTURES_DIR = "Made pictures"
+# "Made sounds" holds the sounds made from a description (PAD-2710).
+MADE_SOUNDS_DIR = "Made sounds"
 
 #: Simon (2026-12-22): the videos, sounds and other files Compare projects brought in from another project
 MERGED_FILES_DIR = "Merged files"
@@ -132,7 +134,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             VOICE_STUDIO_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
-                            SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
+                            SPLIT_SONGS_DIR, MADE_PICTURES_DIR, MADE_SOUNDS_DIR, CUT_SONGS_DIR,
                             CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CUTTING_ROOM_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, APRON_DIR,
                             TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS

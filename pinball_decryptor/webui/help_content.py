@@ -512,6 +512,24 @@ HELP_CONTENT = {
          "- **Play replacements** (turns Play sequentially on too) plays your "
          "replacement wherever a row has one, so the list sounds like the built "
          "card. Anything still stock-sounding is a clip you haven't replaced."),
+        ("Making a sound",
+         "**Make a sound…**, above the replacement and on the right-click menu, makes an effect or a short piece "
+         "of music from your words. You get three takes. Play them, then press **Use as replacement** on the one "
+         "you want.\n\n"
+         "- Say what makes the sound and what it is like: \"a heavy coin dropping into a metal slot, short "
+         "echo\". English works best.\n"
+         "- It is good at effects and instrumental music. It cannot speak or sing words. **Voice studio…** makes "
+         "spoken lines.\n"
+         "- The length starts at that of the game's own sound. It can be 0.5 to 120 seconds.\n"
+         "- The window says how long this PC needs before you start. The processor does the work, and nothing is "
+         "uploaded.\n"
+         "- The first effect and the first piece of music each download their part once (1.7 GB each). A stopped "
+         "download carries on where it was.\n"
+         "- You can close the window while it works. **Make a sound…** opens it again.\n"
+         "- The one you use is saved in your project's **Made sounds** folder.\n\n"
+         "Powered by Stability AI. Uses Stable Audio 3 Small. What you make is yours to use and share. If you or "
+         "your company earn 1 million US dollars or more a year, its license asks you to get one from Stability "
+         "AI."),
         ("Splitting a song",
          "Right-click a sound and pick **Split vocals and music…** to make two "
          "files from its song: the vocals on their own, and the music without "

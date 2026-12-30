@@ -46,9 +46,10 @@ static char last; static int kept = -1, kept2 = -1;
 static unsigned *setting(unsigned id)          /* the setting's {value, check byte}, from the table its own getter reads */
 {
     const unsigned *g = (const unsigned *)%(adj)#xu;
-    unsigned lo = g[16], hi = g[18 - 1];
+    int old = g[16] == 0xe3a01004u;            /* Turtles Pro 1.58: rows of 32 bytes, not 44 */
+    unsigned lo = g[old ? 15 : 16], hi = g[17];
     lo = (lo >> 4 & 0xf000u) | (lo & 0xfffu); hi = (hi >> 4 & 0xf000u) | (hi & 0xfffu);
-    return *(unsigned **)((hi << 16 | lo) + id * 44u);
+    return *(unsigned **)((hi << 16 | lo) + id * (old ? 32u : 44u));
 }
 static void put(unsigned id, unsigned v)
 {

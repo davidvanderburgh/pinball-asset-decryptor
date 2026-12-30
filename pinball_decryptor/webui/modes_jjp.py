@@ -271,7 +271,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         except OSError:
             cpp = ""
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
-                 "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+                 "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"],
+                 "drops": choices["drops"]}
         try:                                    # PAD-2040: its own operator-menu rows, for a Setting value
             rows = CM.read_mode(self._jjp_label, self._jjp_file).get("setting") or ""
         except OSError:

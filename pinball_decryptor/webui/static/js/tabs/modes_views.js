@@ -270,7 +270,7 @@ export function stmtWords(b, ch = {}) {
     case "ball_save": return `Ball save for ${b.seconds} s`;
     case "drain_to_one": return "Take the extra balls away: the flippers off until they drain, one ball back to the plunger";
     case "toy": return `Move the ${b.what || "toy"} ${b.action || ""}`.trim();   // PAD-1406
-    case "drop": return `${b.to === "down" ? "Knock down" : "Reset"} the ${!b.what || b.what === "*" ? "" : `${String(b.what).replace(/_/g, " ")} `}drop targets`;   // PAD-2681
+    case "drop": return `${b.to === "down" ? "Knock down" : "Reset"} the ${!b.what || b.what === "*" || b.what === "drop_target" ? "" : `${String(b.what).replace(/_/g, " ")} `}drop targets`;   // PAD-2681
     case "kickback": return b.to === "off" ? "Kickbacks off" : "Kickbacks on";   // PAD-1406
     case "device": return b.keep === "let_go" ? `The ${b.what || "device"} lets its balls go` : `The ${b.what || "device"} keeps every ball that lands`;   // PAD-1406
     case "pulse": return `Fire the ${b.what || "device"} once (the game's own)`;   // PAD-1406

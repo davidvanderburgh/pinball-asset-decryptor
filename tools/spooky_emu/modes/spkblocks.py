@@ -79,9 +79,9 @@ _PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed",),
                 + ("hud_gauge",),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 #: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
-#: the gauge, clips and the flippers
+#: the gauge, clips and the flippers; PAD-2691: drop targets (no pinHeck game has a coil for one, so padblocks.c has no word)
 _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
-              "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers",
+              "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers", "drop",
                       "show", "game_show"),
               "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
 #: Unity and Godot: the same but "show": the games' lamps have no places in anything they carry
@@ -173,6 +173,8 @@ def catalogue(port):
         out["ops"] = [o for o in out["ops"] if o != "place_pass"]
     if not port.get("coils") and not port.get("coil_holds"):
         out["ops"] = [o for o in out["ops"] if o != "jjp_coil"]
+    if not jb().DR.drops(port):                                                  # PAD-2691
+        _without(out, ops=("drop",))
     if not port.get("lamps"):
         out["ops"] = [o for o in out["ops"] if o not in ("jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off",
                                                         "light_show", "light_show_off", "light_mode",
@@ -496,6 +498,7 @@ def problems(program, names, port, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then the runtime's."""
     P, J = pb(), jb()
     prog = J.normalize(program)
+    names = dict(names or {}, drops=J.DR.choices(port))                          # PAD-2691
     cat = catalogue(port)
     title = (port or {}).get("title", "this game")
     if not plays_blocks(port):

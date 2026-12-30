@@ -593,7 +593,7 @@ def save_blocks(label, fn, program):
         v.update(more)
         write_mode(label, fn, v)
     with open(code_path(label, fn) + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-        f.write(BM.to_cpp(program, v.get("name") or fn[:-5], code))
+        f.write(BM.to_cpp(program, v.get("name") or fn[:-5], code, port=load_port(label)))
     os.replace(code_path(label, fn) + ".tmp", code_path(label, fn))
 
 
@@ -617,7 +617,7 @@ def stage_watch(label, watched):
         except (OSError, ValueError):
             continue                                    # its own build plays; the check says what is wrong with it
         key = watched.add(fn, BM.watch_names(program))
-        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key)
+        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key, port=load_port(label))
         src, so = os.path.join(d, code + ".cpp"), os.path.join(d, code + ".so")
         try:
             with open(src, encoding="utf-8") as f:
@@ -673,6 +673,7 @@ def blocks_names(port, folder):
         extra["game_shows"] = [{"name": n, "kind": "game"} for n in port["game_shows"]]
     names = {**extra, "kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
+            "drops": BM.DR.choices(port),               # PAD-2691
             "played": names_for(port, "played"),
             # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
             "places": ([] if (port or {}).get("engine") == "proc"     # P-ROC: no Mode class start to hold off
@@ -788,7 +789,7 @@ def new_mode(label, name="New Mode", how="form"):
         if how == "blocks":
             prog = BM.starter(d, name)
             BM.save(os.path.join(folder, code + BM.SUFFIX), prog)
-            text = BM.to_cpp(prog, name, code)
+            text = BM.to_cpp(prog, name, code, port=load_port(label))
         else:
             text = template_text(name, v["title"])
         with open(os.path.join(folder, code + ".cpp"), "w", encoding="utf-8", newline="\n") as f:
@@ -813,7 +814,8 @@ def duplicate_mode(label, fn):
         v["code"] = code
         if os.path.isfile(os.path.join(d, code + BM.SUFFIX)):
             with open(os.path.join(d, code + ".cpp"), "w", encoding="utf-8", newline="\n") as f:
-                f.write(BM.to_cpp(BM.load(os.path.join(d, code + BM.SUFFIX)), v["name"], code))
+                f.write(BM.to_cpp(BM.load(os.path.join(d, code + BM.SUFFIX)), v["name"], code,
+                                  port=load_port(label)))
     MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     MG.add_beside(title_dir(label), fn, new)

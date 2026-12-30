@@ -2158,6 +2158,8 @@ def check_modes(mode_dir, port=None):
 CODE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 #: string literals in a mode's C++ that name the game's things, by prefix -> (what, port check)
 _CODE_LITERAL = re.compile(r'"((?:switch|dswitch|coil|lp|ls|se)_[A-Za-z0-9_]+)"')
+#: PAD-2691: the switches jm_drop looks at: checked as names, but a hit on one is not a shot of the mode's for that
+_CODE_DROP = re.compile(r'(jm_drop\(\s*[^,;]+,\s*"[^"]*"\s*,\s*)"([^"]*)"')
 #: a picture or video its code shows (jm_picture / jm_video / jm_layer, PAD-1948): a file of the mode folder
 _CODE_MEDIA_NAME = re.compile(r'"([^"\/\s]+\.(?:webm|mp4|png|jpg|jpeg))"', re.I)
 _CODE_MEDIA = re.compile(r'(?:jm_(?:picture|video)\(\s*|jm_layer\(\s*\w+\s*,\s*)"([^"]+)"')
@@ -2193,7 +2195,7 @@ def modes_started_by_code(mode_dir):
 
 
 def code_names(src):
-    return sorted(set(_CODE_LITERAL.findall(src or "")))
+    return sorted(set(_CODE_LITERAL.findall(_CODE_DROP.sub(r'\1""', src or ""))))
 
 
 def code_problems(mode_dir, fn, code, port, shot_switches):
@@ -2218,6 +2220,10 @@ def code_problems(mode_dir, fn, code, port, shot_switches):
             p = check_value("lamps", name, port)
         else:
             p = check_value("sound", name, port)
+        if p:
+            out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
+    for name in sorted({n for m in _CODE_DROP.finditer(src or "") for n in m.group(2).split()}):
+        p = check_value("switches", name, port)
         if p:
             out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
     # ...and any file it names by a picture's or a video's ending, wherever its code keeps the name

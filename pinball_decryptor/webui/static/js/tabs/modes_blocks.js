@@ -231,6 +231,8 @@ const JJP_VALUE_WORDS = { hits: "hits of a switch since it started", scored: "sc
   setting: "a setting of the mode", video_result: "how its video mode went" };
 // PAD-2040: the words the JJP blocks show in their tips, said for a JJP game
 const JTIP = {
+  drop_up: "Stands the drop targets back up. One already up is left alone. The game's own rules can knock them down again. Does nothing with no ball in play or on a tilt.",   // PAD-2691
+  drop_down: "Knocks the drop targets down. One already down is left alone. The game's own rules can stand them back up. Does nothing with no ball in play or on a tilt.",   // PAD-2691
   switchHat: "Runs each time the game passes on a switch hit: its shots and the cabinet buttons. Slings, the trough and other switches the game handles itself don't count.",
   ballEnd: "Runs when the player's ball is over, after the last ball drains, whether the mode runs or not.",
   drain: "Runs each time a ball drains, in multiball too, whether the mode runs or not.",
@@ -332,7 +334,10 @@ function jjpStmts(ch, vars, prog = {}) {
         color: "#ffd000", color2: "#000000", ms: 1000, size: 3 }, { op: "light_show_off", strip: 0 }] : [])]],
     ["The game's sounds and coils", [{ op: "jjp_sound", sound: (ch.sounds || [])[0] || "" },
       { op: "game_sounds", which: "none" }, { op: "game_sounds", which: "all" }, { op: "music_duck", keep: 70 },
-      { op: "jjp_coil", coil: (ch.coils || [])[0] || "", ms: 0 }, { op: "log", text: "" }]],
+      { op: "jjp_coil", coil: (ch.coils || [])[0] || "", ms: 0 },
+      { op: "drop", what: (ch.drops || []).length === 1 ? ch.drops[0].name : "*", to: "up" },   // PAD-2691
+      ...(ch.drops || []).filter((m) => m.knock).slice(0, 1).map((m) => ({ op: "drop", what: m.name, to: "down" })),
+      { op: "log", text: "" }]],
     ["Its own sounds and clips", [{ op: "sound", sound: (ch.own_sounds || [])[0] || "" },
       { op: "music", bed: (ch.own_sounds || [])[0] || "" }, { op: "clip", clip: (ch.own_clips || [])[0] || "", where: "full" }]],
   ];
@@ -971,9 +976,7 @@ function StmtBody({ b, path, ed }) {
     case "toy": return html`<span class="bk-w" ...${tip(TIP.toy)}>Move the</span><${Pick} value=${b.what}
         options=${az(ed.ch.toys, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
       <${Pick} value=${b.action} options=${(((ed.ch.toys || []).find((m) => m.name === b.what) || {}).actions || []).map((a) => [a, a])} missing="(?)" onChange=${(v) => set("action", v)} />`;   // PAD-1406
-    case "drop": { const down = b.to === "down", l = az((ed.ch.drops || []).filter((m) => m.knock || !down), byLabel).map((m) => [m.name, m.label]);   // PAD-2681
-      return html`<span class="bk-w" ...${tip(down ? TIP.drop_down : TIP.drop_up)}>${down ? "Knock down the" : "Reset the"}</span><${Pick} value=${b.what}
-        options=${!down && (l.length > 1 || b.what === "*") ? [["*", "drop targets (all)"], ...l] : l} missing="(not on this game)" onChange=${(v) => set("what", v)} />`; }
+    case "drop": return dropBody(b, ed, set, TIP.drop_up, TIP.drop_down);   // PAD-2681
     case "kickback": return html`<span class="bk-w" ...${tip(TIP.kickback)}>Kickbacks</span><${Pick} value=${b.to || "on"} options=${[["on", "on"], ["off", "off"]]} onChange=${(v) => set("to", v)} />`;   // PAD-1406
     case "device": return html`<span class="bk-w" ...${tip(TIP.device)}>The</span><${Pick} value=${b.what}
         options=${az(ed.ch.devices, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
@@ -1611,6 +1614,13 @@ function modeTarget(b, ed, set, verb, plain) {
     options=${[["-", "this mode"], ...others]} missing="(no such mode)" width=${200} onChange=${(v) => set("mode", v === "-" ? "" : v)} />`;
 }
 
+// PAD-2681: drop targets stood back up or knocked down; PAD-2691: on JJP, PB, Spooky, BoF and AP too
+function dropBody(b, ed, set, upTip, downTip) {
+  const down = b.to === "down", l = az((ed.ch.drops || []).filter((m) => m.knock || !down), byLabel).map((m) => [m.name, m.label]);
+  return html`<span class="bk-w" ...${tip(down ? downTip : upTip)}>${down ? "Knock down the" : "Reset the"}</span><${Pick} value=${b.what}
+    options=${!down && (l.length > 1 || b.what === "*") ? [["*", "drop targets (all)"], ...l] : l} missing="(not on this game)" onChange=${(v) => set("what", v)} />`;
+}
+
 // PAD-1384: the JJP blocks, each picking the game's own names
 function jjpStmtBody(b, path, ed, set) {
   const ch = ed.ch;
@@ -1624,6 +1634,7 @@ function jjpStmtBody(b, path, ed, set) {
     case "jjp_lamp_off": return html`<span class="bk-w">Give</span><${Pick} value=${b.lamp} options=${az(ch.lamps)} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} /><span class="bk-w">back to the game</span>`;
     case "jjp_coil": return html`<span class="bk-w">Fire</span><${Pick} value=${b.coil} options=${az(ch.coils)} width=${220} missing="(not one a mode may fire)" onChange=${(v) => set("coil", v)} />
       <span class="bk-w">for</span><${Num} value=${b.ms} width=${48} title="ms (0: the coil's own pulse)" onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
+    case "drop": return dropBody(b, ed, set, JTIP.drop_up, JTIP.drop_down);   // PAD-2691
     case "jjp_title": return html`<span class="bk-w">Title the panel</span><${Text} value=${b.text} max=${40} onChange=${(v) => set("text", v)} placeholder="JACKPOT" />
       <span class="bk-w">and</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />`;
     // PAD-2040: the rest of the Spike 2 catalogue, as a JJP game does it

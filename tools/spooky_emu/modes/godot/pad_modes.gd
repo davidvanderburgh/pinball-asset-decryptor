@@ -5082,6 +5082,12 @@ func b_music(m: Dictionary, name: String) -> void:
 
 
 # ms 0: a pulse; else held (only the port's hold-safe coils reach here held) and let go after ms
+# PAD-2691: is the switch made: 1, 0, or -1 not one of this game's
+func b_switch_on(name: String) -> int:
+	var n := find_switch(name)
+	return -1 if n < 0 else 1 if al_closed(n) else 0
+
+
 func b_coil(m: Dictionary, name: String, ms: int) -> void:
 	var c := _const_of(_Coils, name.replace(" ", "_"))
 	if c < 0:

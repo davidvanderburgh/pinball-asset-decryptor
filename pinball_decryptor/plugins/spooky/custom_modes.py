@@ -515,6 +515,7 @@ def blocks_names(port, folder):
         if "game_mode" in has["hats"] else []
     names = {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse") + names_for(port, "coil_hold"),
+            "drops": mk().spk().jb().DR.choices(port),    # PAD-2691
             "holds": names_for(port, "coil_hold"), "played": list(port.get("game_modes") or ()),
             "own_sounds": names_for(port, "sound_file", folder),
             "own_clips": videos_to_pick(port, folder) + names_for(port, "picture_file", folder),

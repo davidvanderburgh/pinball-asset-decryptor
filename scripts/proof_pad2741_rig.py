@@ -19,6 +19,7 @@ import re
 import site
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,8 +34,29 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '[ -f "$f" ] && { grep -aE "^\\[nbts\\] .*cmd=41 " "$f"; break; }; done ;;\n'
     '    slings)  grep -hiE "sling" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" ;;\n'
     '    logs)    find "$PAD_HOME/padslots/%(slot)s" -maxdepth 2 -name "*.log" | head -20 ;;\n'
-    "    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' slingshot proof >/dev/null 2>&1; cat")
+    "    hold)    ;;\n    modelog) cat").replace(
+    'case "$1" in', "bash riglock.sh use %(slot)s " + TICKET + ' pop and sling power proof >/dev/null 2>&1 || '
+    '{ echo LOCK-LOST; exit 75; }\ncase "$1" in', 1)               # no command reaches a rig that is not ours
 REPO, say, webui_shot, rig_scratch = P.REPO, P.say, P.webui_shot, P.rig_scratch
+
+
+class OurRig(P.Rig):
+    """The rig, held for as long as the proof runs: a lock lapses after 5 idle minutes, and a card's copy takes longer."""
+
+    def __init__(self, slot, out):
+        super().__init__(slot, out)
+        self.over = threading.Event()
+        threading.Thread(target=self._hold, daemon=True).start()
+
+    def _hold(self):
+        while not self.over.wait(60):
+            super().__call__("hold")
+
+    def __call__(self, *args, **kw):
+        got = super().__call__(*args, **kw)
+        if "LOCK-LOST" in got:
+            raise SystemExit("slot %s is someone else's now: stopped" % self.slot)
+        return got
 
 
 def program(first, pop, drain=False):                              # pop: the name of the first pop bumper, "" = none
@@ -132,7 +154,7 @@ def main():
         say("derived", got.path or got.missing)
     prof = MP.profiles()[want]
     result = {"title": prof.label, "slings": list(prof.slingshots), "pops": list(prof.pop_bumpers)}
-    rig = P.Rig(slot, out)
+    rig = OurRig(slot, out)
     scratch = rig_scratch.make("pad2741rig-")
     project = os.path.join(scratch, "%s Extract" % prof.label)
     bdir = os.path.join(project, "modes", "slings")
@@ -175,10 +197,13 @@ def main():
         return False
 
     def start_mode(pat, n=1):
-        for sw in sling_sw * 6:                          # the slingshots' own switches: each hit starts it and scores
-            if wait_for(pat, 1, 0.5, n):
-                return True
-            rig("press", sw, 60)
+        for k in range(4):
+            for sw in sling_sw * 5:                      # the slingshots' own switches: each hit starts it and scores
+                if wait_for(pat, 1, 0.5, n):
+                    return True
+                rig("press", sw, 60)
+            if k < 3:                                    # a game that first asks which character to play: launch picks it
+                say("plunge", rig("plunge").strip()[-80:])
         return wait_for(pat, 5, 1, n)
 
     try:
@@ -257,20 +282,26 @@ def main():
         result["log"] = [ln[-150:] for ln in log.splitlines() if "slings:" in ln or "pops:" in ln or "STEP" in ln]
         result["rule_frames"] = len(rules.splitlines())
         result["checks"], result["bad"] = check(log, rules)
+        if not result.get("started") or not result["log"]:
+            result["bad"].append("the mode never started: nothing was proven")
+        if prof.pop_bumpers and not any("pops: " in ln for ln in result["log"]):
+            result["bad"].append("no pop bumper changed")
         print("\n".join(result["log"] + result["checks"] + ["BAD " + b for b in result["bad"]]))
         return 1 if result["bad"] else 0
     finally:
         with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, default=str)
         try:
+            rig("hold")                                # a game that is someone else's now is not ours to stop
             webui_shot.api(url, "ui.select_tab", "emulate")
             st = webui_shot.state(url).get("emulate", {})
             if st.get("up") or st.get("running"):
                 webui_shot.api(url, "emulate.toggle")
                 time.sleep(15)
-        except Exception as e:                        # noqa: BLE001
+        except (Exception, SystemExit) as e:          # noqa: BLE001
             print("stop:", e, flush=True)
         proc.terminate()
+        rig.over.set()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("FINISHED")
 

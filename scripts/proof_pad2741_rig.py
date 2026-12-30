@@ -240,7 +240,7 @@ def main():
                 break
         result["game_started"] = "in_game 0 -> 1" in log
         say("plunge", rig("plunge").strip()[-80:])
-        time.sleep(6)
+        time.sleep(40 if key.startswith("turtles") else 6)  # a switch hit while the turtle is picked is ignored for good
         if drain_only:
             result["started"] = start_mode("STEP all 50")
         else:

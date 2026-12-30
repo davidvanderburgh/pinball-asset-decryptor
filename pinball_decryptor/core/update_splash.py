@@ -15,7 +15,7 @@ seconds on a slow PC), the swap helper renames the folders, launcher.vbs
 raises the UAC prompt and the new app starts - or, on the installer route,
 the setup exe copies a few hundred MB first.  So the click opens this
 window FIRST, before the app closes down, and the new version closes it the
-moment its page is up (:func:`dismiss`, from Context.state_snapshot).
+moment its loading screen is drawn (webui/splash_handover.py).
 
 IT IS NOT A PYTHON WINDOW.  Anything running from ``<app>\\python`` holds
 the folder open, and the swap's rename of that folder would fail on our own
@@ -39,7 +39,7 @@ the room says the wait is alive.
 IT BLENDS IN AND OUT.  With the app window's rectangle (*from_rect*) the
 room starts over the whole app window and shrinks to the small card in the
 middle of the primary monitor; when the new version closes it, the room
-grows onto the new window and clears in a ring from the ball.  The room
+grows onto the new window.  The room
 keeps its shape all the way (one scale both ways, big enough to cover the
 app window, the overhang cut off), and the card is topmost, so it is
 always above the app's windows, old and new.  Both travel
@@ -50,6 +50,18 @@ motion asked for in Windows, without a graphics card to draw with, or when
 the trip would be too big (more than a 4K screen) to draw
 smoothly, it fades in and out where it is.
 
+THE LOADING SCREEN CARRIES ON FROM IT (PAD-2753).  There is one animation,
+never two side by side.  The splash leaves its room in a temp file
+(:func:`room_path`); the new version's loading screen opens on the bare
+floor of that room and asks for the hand-over (:func:`hand_over`).  The
+splash grows until its room covers it, says where the ball is and how it
+moves (:func:`ball_path`), and plays on until the loading screen has the
+same room under it with the ball running in the same place; then it is
+told to go, with nothing to see.  A new version that knows nothing of this asks
+with a plain :func:`dismiss`, and the room clears in a ring from the ball.
+The files are the agreement between two versions of the app: the splash is
+always the OLD version's.
+
 IT NEVER TRAPS THE USER.  Escape closes it at any time; after HINT_AFTER
 seconds it says the new version opens by itself; after GIVE_UP_AFTER it
 says how to start the app by hand and shows a Close button; after
@@ -58,6 +70,7 @@ more than LEAVE_WITHIN seconds, and a second ask closes it at once.
 """
 
 import base64
+import json
 import math
 import os
 import random
@@ -80,6 +93,9 @@ GIVE_UP_AFTER = 300
 CLOSE_AFTER = 900
 #: seconds from the new version's ask to the window being gone, at most
 LEAVE_WITHIN = 1.2
+#: of that, how long it plays on over the loading screen at most, waiting to
+#: hear that the ball runs there
+CARRY_WITHIN = 0.6
 #: the biggest trip that is drawn as a zoom, in screen pixels of the
 #: travel window (a see-through window is copied to the screen whole on
 #: every frame): past it the window fades where it is
@@ -539,6 +555,10 @@ $S.hinted = $false; $S.gaveUp = $false
 $S.from = %(from_rect)s
 # where the new version says which window to grow onto (dismiss() writes it)
 $S.targetFile = Join-Path ([System.IO.Path]::GetTempPath()) %(target_q)s
+# PAD-2753: the room, for the new version's loading screen, and where this one says how the ball was moving
+$S.roomFile = Join-Path ([System.IO.Path]::GetTempPath()) %(room_q)s
+$S.ballFile = Join-Path ([System.IO.Path]::GetTempPath()) %(ball_q)s
+$S.carry = $false; $S.carryWithin = %(carry_within)s
 $S.leaveWithin = %(leave_within)s; $S.travelMax = %(travel_max)d
 $S.tickLog = $env:PAD_SPLASH_TICKLOG; $S.ticks = New-Object System.Text.StringBuilder
 
@@ -888,8 +908,24 @@ function Read-Target {
     $f = Get-Item -LiteralPath $S.targetFile -ErrorAction Stop
     if (([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -gt 15) { return $null }
     $n = @((Get-Content -LiteralPath $S.targetFile -Raw).Trim() -split '\s+' | ForEach-Object { [double]$_ })
+    # a fifth number: its loading screen has this room on the screen and takes the ball over
+    if ($n.Count -eq 5) { $S.carry = $n[4] -eq 1; $n = $n[0..3] }
     return To-Units $n
   } catch { return $null }
+}
+function Say-Ball {
+  # PAD-2753: everything the loading screen needs to go on from this very frame.  A number inside a
+  # string is always written with a point; the name is only there once the file is whole
+  $t = $S.time; $utc = [Math]::Floor(([DateTime]::UtcNow - (New-Object DateTime 1970, 1, 1)).TotalMilliseconds)
+  $parts = ($S.parts | ForEach-Object { "$($_.t)" }) -join ','
+  $lamps = ($S.lamps | ForEach-Object { "$($_.t)" }) -join ','
+  # where the ball was on the last frames, oldest first
+  $trail = (1..8 | ForEach-Object { $j = ($S.hn + $_) %% 8; "[$($S.hx[$j]),$($S.hy[$j])]" }) -join ','
+  $sparks = ($S.sparks | Where-Object { $_.end -gt $t } | ForEach-Object { "[$($_.x),$($_.y),$($_.vx),$($_.vy),$($_.end),$($_.tone)]" }) -join ','
+  $text = "{`"utc`":$utc,`"time`":$t,`"x`":$($S.x),`"y`":$($S.y),`"vx`":$($S.vx),`"vy`":$($S.vy),`"kick`":$($S.kick),`"tone`":$($S.tone),`"parts`":[$parts],`"lamps`":[$lamps],`"trail`":[$trail],`"sparks`":[$sparks]}"
+  $new = $S.ballFile + '.new'
+  [System.IO.File]::WriteAllText($new, $text)
+  [System.IO.File]::Delete($S.ballFile); [System.IO.File]::Move($new, $S.ballFile)
 }
 function Start-Leave {
   # the new version is up: grow onto its window, or fade where we are
@@ -926,7 +962,12 @@ function Blend($now) {
       # onto the new window: the card grows until the room covers it
       $e = $a / 0.5; if ($e -gt 1) { $e = 1 }
       Place-Card $S.vt (1 - $e * $e * (3 - 2 * $e))
-      if ($e -ge 1) {
+      if ($e -ge 1 -and $S.carry) {
+        # the loading screen under it draws the same picture: it gets the ball, and this one plays on over it
+        # until it is told to go (a second close), which is when the ball runs down there
+        $S.phase = 'carry'; $S.p0 = $now
+        Say-Ball
+      } elseif ($e -ge 1) {
         # then it clears from the ball outwards, in dot-matrix dots (the loading screen's own hand-over, arcade/wipe.js)
         $S.mx = $S.vt.move.X + ($S.rx + 2 * $S.x) * $S.vt.scale.ScaleX; $S.my = $S.vt.move.Y + ($S.ry + 2 * $S.y) * $S.vt.scale.ScaleY
         # never from a ball in the part of the room that is cut off
@@ -937,6 +978,7 @@ function Blend($now) {
         $S.phase = 'clear'; $S.p0 = $now
       }
     }
+    'carry' { if ($a -ge $S.carryWithin) { Finish; return } }
     'clear' {
       $e = $a / 0.35
       if ($e -ge 1) { Finish; return }
@@ -1027,7 +1069,7 @@ if ($S.wt) { $S.wt.Add_Closing({ if (-not $S.force) { $_.Cancel = $true } }) }
 $win.Add_Closed({ try { [System.Windows.Media.CompositionTarget]::remove_Rendering($S.onFrame) } catch {}; $S.force = $true; if ($S.wt) { try { $S.wt.Close() } catch {} } })
 $win.ShowDialog() | Out-Null
 if ($S.tickLog) { try { [System.IO.File]::WriteAllText($S.tickLog, $S.ticks.ToString()) } catch {} }
-Remove-Item -LiteralPath $S.targetFile -Force -ErrorAction SilentlyContinue
+foreach ($f in @($S.targetFile, $S.roomFile)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 exit 0
 """
@@ -1045,12 +1087,39 @@ def _rect(rect):
 def target_name(title=SPLASH_TITLE):
     """The name of the temp file :func:`dismiss` leaves for the splash
     titled *title*: the rectangle of the window to grow onto."""
-    return "pad-splash-target-%08x.txt" % zlib.crc32(
-        str(title).encode("utf-8"))
+    return _file_name("target", title, "txt")
+
+
+def _file_name(what, title, ext="json"):
+    return "pad-splash-%s-%08x.%s" % (
+        what, zlib.crc32(str(title).encode("utf-8")), ext)
 
 
 def target_path(title=SPLASH_TITLE):
     return os.path.join(tempfile.gettempdir(), target_name(title))
+
+
+def room_path(title=SPLASH_TITLE):
+    """The temp file the splash titled *title* leaves its room in, for the
+    new version's loading screen (:func:`carry_room`)."""
+    return os.path.join(tempfile.gettempdir(), _file_name("room", title))
+
+
+def ball_path(title=SPLASH_TITLE):
+    """The temp file in which a splash that hands over says where its ball
+    is and how it moves (:func:`hand_over`)."""
+    return os.path.join(tempfile.gettempdir(), _file_name("ball", title))
+
+
+def room_data(look, layout):
+    """The room as the loading screen reads it (bounce.js, Room)."""
+    part = ("kind", "x", "y", "r", "sx", "sy", "leg", "tone", "from")
+    return {"look": look, "w": layout["w"], "h": layout["h"], "r": BALL_R,
+            "speed": layout["speed"], "ball": dict(layout["ball"]),
+            "parts": [{k: p[k] for k in part if k in p}
+                      for p in layout["parts"]],
+            "lamps": [{k: l[k] for k in ("x", "y", "shape", "turn", "tone",
+                                         "from")} for l in layout["lamps"]]}
 
 
 def splash_script(version, tr=None, title=SPLASH_TITLE,
@@ -1077,6 +1146,9 @@ def splash_script(version, tr=None, title=SPLASH_TITLE,
         "close_after": int(close_after),
         "from_rect": "@(%d, %d, %d, %d)" % rect if rect else "$null",
         "target_q": _psq(target_name(title)),
+        "room_q": _psq(_file_name("room", title)),
+        "ball_q": _psq(_file_name("ball", title)),
+        "carry_within": _psn(CARRY_WITHIN),
         "leave_within": _psn(LEAVE_WITHIN), "travel_max": TRAVEL_MAX_PIXELS,
         "line_dim": "#66" + line[1:], "room_w": layout["w"],
         "room_h": layout["h"], "ball_r": _psn(BALL_R),
@@ -1102,12 +1174,18 @@ def start_splash(version, tr=None, title=SPLASH_TITLE,
         return False, "already showing"
     popen = popen or subprocess.Popen
     tmp = tempfile.gettempdir()
+    # pinned here, so that the room left for the loading screen is this one
+    look = options.get("look")
+    options["look"] = look if look in _THEMES else look_for(version)
+    if options.get("seed") is None:
+        options["seed"] = random.randrange(1 << 30)
     fd, script = tempfile.mkstemp(prefix="pad-splash-", suffix=".ps1",
                                   dir=tmp)
     try:
         with os.fdopen(fd, "w", encoding="utf-8-sig", newline="\r\n") as f:
             f.write(splash_script(version, tr=tr, title=title,
                                   **options))
+        _leave_room(title, options["look"], options["seed"])
         flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
                  | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         proc = popen(["powershell.exe", "-NoProfile", "-NonInteractive",
@@ -1117,12 +1195,50 @@ def start_splash(version, tr=None, title=SPLASH_TITLE,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL)
     except Exception as e:                                  # noqa: BLE001
-        try:
-            os.unlink(script)
-        except OSError:
-            pass
+        for path in (script, room_path(title)):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
         return False, str(e)
     return True, proc
+
+
+def _leave_room(title, look, seed):
+    """Leave the room for the new version's loading screen.  Without the
+    file that opens on a room of its own, so a failure costs nothing."""
+    path = room_path(title)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(room_data(look, room_layout(seed)), f)
+    except OSError:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def carry_room(title=SPLASH_TITLE):
+    """The room of the splash that is up now (:func:`room_data`), for the
+    loading screen to open on, or None: no splash, or one of a version
+    before PAD-2753, which leaves none."""
+    if not find_window(title):
+        return None
+    path = room_path(title)
+    try:
+        if not 0 <= time.time() - os.path.getmtime(path) + 5 < CLOSE_AFTER + 60:
+            return None                         # left by one that was killed
+        with open(path, encoding="utf-8") as f:
+            room = json.load(f)
+        ok = (room["look"] in _THEMES and room["w"] > 0 and room["h"] > 0
+              and room["r"] == BALL_R and room["speed"] > 0
+              and {"x", "y", "vx", "vy"} <= set(room["ball"])
+              and all(p["kind"] in ("sling", "bumper", "post")
+                      for p in room["parts"])
+              and isinstance(room["lamps"], list))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return room if ok else None
 
 
 def find_window(title=SPLASH_TITLE):
@@ -1137,11 +1253,12 @@ def find_window(title=SPLASH_TITLE):
         return 0
 
 
-def window_rect(pid=None):
+def window_rect(pid=None, inside=False):
     """Where this app's window is: (x, y, w, h) of the biggest visible
     window of process *pid* (this one), in screen pixels whatever the
     process's own scaling mode, or None (minimised, no window, not
-    Windows).  Never raises."""
+    Windows).  *inside*: only the part the page fills, without the title
+    bar and the frame.  Never raises."""
     if sys.platform != "win32":
         return None
     try:
@@ -1149,7 +1266,7 @@ def window_rect(pid=None):
         from ctypes import wintypes
         user32, dwm = ctypes.windll.user32, ctypes.windll.dwmapi
         pid = pid or os.getpid()
-        best = [None, 0]
+        best, win = [None, 0], [None]
 
         @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
         def each(hwnd, _):
@@ -1168,11 +1285,37 @@ def window_rect(pid=None):
             w, h = r.right - r.left, r.bottom - r.top
             if w >= 300 and h >= 200 and w * h > best[1]:
                 best[:] = [(r.left, r.top, w, h), w * h]
+                win[0] = hwnd
             return True
         user32.EnumWindows(each, 0)
+        if best[0] and inside:
+            return _inside(win[0])
         return best[0]
     except Exception:                                       # noqa: BLE001
         return None
+
+
+def _inside(hwnd):
+    """The client area of window *hwnd* in real screen pixels, or None."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    # the answer is in the calling thread's own scaling mode: ask as one
+    # that sees every monitor's real pixels (Windows 10 1607 on)
+    mode = getattr(user32, "SetThreadDpiAwarenessContext", None)
+    before = None
+    if mode:
+        mode.restype, mode.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        before = mode(ctypes.c_void_p(-4))
+    try:
+        r, p = wintypes.RECT(), wintypes.POINT(0, 0)
+        if not (user32.GetClientRect(hwnd, ctypes.byref(r))
+                and user32.ClientToScreen(hwnd, ctypes.byref(p))):
+            return None
+        return _rect((p.x, p.y, r.right, r.bottom))
+    finally:
+        if before:
+            mode(before)
 
 
 def _post_close(hwnd):
@@ -1185,15 +1328,17 @@ def _post_close(hwnd):
     return True
 
 
-def _leave_target(title, rect):
+def _leave_target(title, rect, carry=False):
     """Say which window the splash grows onto (*rect*), or that there is
-    none (a stale file from an earlier update goes)."""
+    none (a stale file from an earlier update goes).  *carry* adds the
+    fifth number, which a splash from before PAD-2753 does not read: only
+    ever for one that left a room (:func:`carry_room`)."""
     path = target_path(title)
     rect = _rect(rect)
     try:
         if rect:
             with open(path, "w", encoding="ascii") as f:
-                f.write("%d %d %d %d" % rect)
+                f.write("%d %d %d %d" % rect + (" 1" if carry else ""))
         elif os.path.exists(path):
             os.unlink(path)
     except OSError:
@@ -1202,7 +1347,7 @@ def _leave_target(title, rect):
 
 def dismiss(title=SPLASH_TITLE, rect=None, wait=0.6):
     """Close the splash: the new version is up.  True when one was there.
-    Called on every start (Context.state_snapshot) - a FindWindow when
+    Called on every start (webui/splash_handover.py) - a FindWindow when
     there is none, so it costs nothing.
 
     The splash grows onto this app's window before it goes: *rect* (x, y,
@@ -1234,3 +1379,53 @@ def dismiss(title=SPLASH_TITLE, rect=None, wait=0.6):
         _leave_target(title, None)
         return _post_close(hwnd)
     return True
+
+
+def hand_over(title=SPLASH_TITLE, rect=None, wait=LEAVE_WITHIN):
+    """Close the splash onto a loading screen that has its room
+    (:func:`carry_room`).  Waits until the splash lies over it and returns
+    where its ball is and how it moves; the splash then plays on until
+    :func:`let_go`, or CARRY_WITHIN seconds.  None when there is nothing to
+    take over: no splash, no window to grow onto, or a splash that fades
+    where it is (less motion asked for in Windows).
+
+    ``utc`` in the answer is the wall clock of the ball's place, in
+    milliseconds: both sides run on the same PC."""
+    hwnd = find_window(title)
+    if not hwnd:
+        return None
+    rect = _rect(rect) or window_rect(inside=True)
+    if not rect:
+        dismiss(title)
+        return None
+    path = ball_path(title)
+    try:
+        if os.path.exists(path):
+            os.unlink(path)
+    except OSError:
+        pass
+    _leave_target(title, rect, carry=True)
+    if not _post_close(hwnd):
+        return None
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                ball = json.load(f)
+            os.unlink(path)
+            return ball
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            return None
+        if not find_window(title):
+            return None
+        time.sleep(0.008)
+    return None
+
+
+def let_go(title=SPLASH_TITLE):
+    """The ball runs in the loading screen: the splash over it goes at
+    once (a second close does that in every version)."""
+    hwnd = find_window(title)
+    return bool(hwnd) and _post_close(hwnd)

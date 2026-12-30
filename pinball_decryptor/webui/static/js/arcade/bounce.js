@@ -8,6 +8,12 @@
 // The window shown while an update installs (core/update_splash.py, PAD-2751) wears the same look: it carries its own
 // copy of the sprite recipes below and of the ball's rules, in Python and PowerShell, because it runs with the app
 // closed. A change to how a part is painted here is made there too.
+//
+// When that window is up as the app starts, this is its next screen (PAD-2753): `room` in the start message is the room
+// it has on show. Only its bare floor is shown here while that window grows onto this one, so there is never a second
+// room to see. The answer to "drawn" is the ball, and the room is then drawn exactly as it lies over this one: as large
+// (covering the window, the overhang cut off) and as plain (no soft shine yet). Once the ball runs here "taken" makes
+// the window over it go, the shine comes up, and the walls move in to the edges that can be seen.
 
 import { THEMES } from "./themes.js";
 import { WIPE, Wipe } from "./wipe.js";
@@ -17,6 +23,7 @@ const STEP = 1 / 240, AXIS = 0.24;          // AXIS: the least part of its speed
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // seconds until every part is in, seconds one part takes, and how far in it is when the ball starts to feel it
 const COMING = 3, RISE = 1.2, FIRM = 0.6;
+const FLOOR = "#0d0f12";                    // the update window's room (core/update_splash.py)
 const INK = [8, 8, 14], WHITE = [255, 255, 255];
 const parse = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
@@ -26,10 +33,15 @@ const rng = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>
 
 // ---- where things are and how the ball moves; no drawing in here
 export class Room {
-  constructor(w, h, seed) {
+  constructor(w, h, seed, given) {
     const r = this.rand = rng(seed), pick = (a, b) => a + Math.floor(r() * (b - a + 1));
-    this.w = w; this.h = h; this.time = 0; this.owed = 0; this.sparks = []; this.trail = []; this.tone = 0; this.kick = 0;
+    this.w = w; this.h = h; this.box = [0, 0, w, h]; this.time = 0; this.owed = 0; this.sparks = []; this.trail = []; this.tone = 0; this.kick = 0;
     this.parts = []; this.lamps = [];
+    if (given) {                                           // the update window's room, all there
+      this.parts = given.parts.map((p) => ({ ...p, t: -9 })); this.lamps = given.lamps.map((l) => ({ ...l, t: -9 }));
+      this.speed = given.speed; this.ball = { ...given.ball };
+      return;
+    }
     const small = Math.min(w, h), roomy = clamp(w * h / 110000, 0.35, 2.4), add = (p) => { p.t = -9; p.tone = this.parts.length % 5; this.parts.push(p); return p; };
     // slings across one to three of the corners
     const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map((c) => [r(), c]).sort((a, b) => a[0] - b[0]).map((c) => c[1]);
@@ -69,6 +81,24 @@ export class Room {
     come(this.parts); come(this.lamps);
     this.level();
   }
+  // the ball and everything it lit, as the update window had them `age` seconds ago
+  take(d, age) {
+    this.time = d.time; this.kick = d.kick; this.tone = d.tone;
+    this.ball = { x: d.x, y: d.y, vx: d.vx, vy: d.vy };
+    this.parts.forEach((p, i) => { p.t = d.parts[i]; p.solid = this.seen(p) >= FIRM; });
+    this.lamps.forEach((l, i) => { l.t = d.lamps[i]; });
+    this.sparks = d.sparks.map(([x, y, vx, vy, end, tone]) => ({ x, y, vx, vy, end, tone }));
+    // its places are one a frame, these are one a step
+    this.trail = d.trail.slice(1).flatMap(([x, y], i) => [1, 2, 3, 4].map((k) => d.trail[i].map((v, j) => v + ([x, y][j] - v) * k / 4)));
+    for (let left = clamp(age, 0, 1); left > 0; left -= 0.05) this.run(Math.min(0.05, left));
+  }
+  // walls inside the room's own, each solid once the ball is on this side of it
+  wall() {
+    const b = this.ball, n = this.near;
+    if (!n) return;
+    if (b.x >= n[0] + R) this.box[0] = n[0]; if (b.y >= n[1] + R) this.box[1] = n[1];
+    if (b.x <= n[2] - R) this.box[2] = n[2]; if (b.y <= n[3] - R) this.box[3] = n[3];
+  }
   // how far in a part or a floor lamp is: 0 not there yet, 1 all there
   seen(p) { const f = clamp((this.time - p.from) / RISE, 0, 1); return f * f * (3 - 2 * f); }
   // how far a point is from the nearest edge or part
@@ -105,11 +135,12 @@ export class Room {
     }
   }
   tick() {
-    const b = this.ball, { w, h } = this, v = this.speed * (1 + this.kick) * STEP;
+    const b = this.ball, v = this.speed * (1 + this.kick) * STEP;
     this.time += STEP; this.kick *= 1 - STEP / 0.3;
     b.x += b.vx * v; b.y += b.vy * v;
-    if (b.x < R) { b.x = R; this.glance(1, 0); } else if (b.x > w - R) { b.x = w - R; this.glance(-1, 0); }
-    if (b.y < R) { b.y = R; this.glance(0, 1); } else if (b.y > h - R) { b.y = h - R; this.glance(0, -1); }
+    const [x0, y0, x1, y1] = this.box;
+    if (b.x < x0 + R) { b.x = x0 + R; this.glance(1, 0); } else if (b.x > x1 - R) { b.x = x1 - R; this.glance(-1, 0); }
+    if (b.y < y0 + R) { b.y = y0 + R; this.glance(0, 1); } else if (b.y > y1 - R) { b.y = y1 - R; this.glance(0, -1); }
     for (const p of this.parts) {
       // solid once it can be seen, and never around the ball
       if (!p.solid) { if (this.seen(p) < FIRM || this.off(p, b.x, b.y) < R + 3) continue; p.solid = true; }
@@ -145,7 +176,7 @@ export class Room {
       }
     }
     // pushed out of a part and into an edge, or the other way about: back inside
-    b.x = clamp(b.x, R, w - R); b.y = clamp(b.y, R, h - R);
+    b.x = clamp(b.x, x0 + R, x1 - R); b.y = clamp(b.y, y0 + R, y1 - R); this.wall();
     for (const l of this.lamps) if (this.seen(l) > FIRM && Math.hypot(b.x - l.x, b.y - l.y) < R + 5) l.t = this.time;
     for (const s of this.sparks) { s.x += s.vx * STEP; s.y += s.vy * STEP; }
   }
@@ -173,12 +204,12 @@ function sprite(size, fn) {
 }
 
 class Art {
-  constructor(theme) {
+  constructor(theme, pool = 56) {
     const lamps = this.lamps = THEMES[theme].lamps.map(parse), metal = parse(THEMES[theme].metal);
     this.metal = metal;
     this.text = lamps.map((c) => `rgb(${c.join()})`);
     // light on the floor in dithered steps, and the soft shine over it
-    this.pool = lamps.map((c) => sprite(56, (x, y, d, n) => { const f = (1 - d / 56) ** 1.6 * 5, k = Math.floor(f) + (f % 1 > n ? 1 : 0); return k > 0 ? [...c, k * 0.13] : null; }));
+    this.pool = lamps.map((c) => sprite(pool, (x, y, d, n) => { const f = (1 - d / pool) ** 1.6 * 5, k = Math.floor(f) + (f % 1 > n ? 1 : 0); return k > 0 ? [...c, k * 0.13] : null; }));
     this.soft = lamps.map((c) => { const [s, g] = sheet(64, 64), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, `rgba(${c.join()},.85)`); f.addColorStop(0.35, `rgba(${c.join()},.3)`); f.addColorStop(1, `rgba(${c.join()},0)`); g.fillStyle = f; g.fillRect(0, 0, 64, 64); return s; });
     this.shade = (r) => sprite(r + 1, (x, y, d, n) => (d < r && (d < r - 3 || n < 0.5) ? [0, 0, 0, 0.42] : null));
     this.steel = sprite(R, (x, y, d) => {
@@ -242,10 +273,18 @@ export function startBounce(canvas, o, post) {
   const out = canvas.getContext("2d");
   const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame.bind(globalThis) : (f) => setTimeout(() => f(performance.now()), 16);
   const seed = o.seed || 1 + Math.floor(Math.random() * 1e9), keys = Object.keys(THEMES), theme = THEMES[o.look] ? o.look : keys[seed % keys.length];
-  const art = new Art(theme);
-  let room, scene, g, px, last = 0, ground = "", wipe = null, since = 0, done = false;
+  const from = o.room && !o.calm ? o.room : null, art = new Art(from ? from.look : theme, from ? 28 : 56);
+  // px: the canvas's pixels to one art pixel; ox, oy: where the room's corner is. still: only the floor; own: seconds it has run here
+  let room, scene, g, px, ox = 0, oy = 0, last = 0, ground = "", wipe = null, since = 0, done = false, still = !!from, own = 0, took = 0;
+  const edges = () => { room.box = [0, 0, room.w, room.h]; room.near = [-ox / px, -oy / px, room.w + ox / px, room.h + oy / px]; room.wall(); };
   const size = ({ w, h, dpr }) => {
     canvas.width = Math.max(80, Math.round(w * dpr)); canvas.height = Math.max(80, Math.round(h * dpr));
+    if (from) {
+      px = Math.max(canvas.width / from.w, canvas.height / from.h); ox = (canvas.width - from.w * px) / 2; oy = (canvas.height - from.h * px) / 2;
+      if (!room) { [scene, g] = sheet(from.w, from.h); room = new Room(from.w, from.h, seed, from); }
+      if (room.near) edges();
+      return;
+    }
     px = Math.max(1, Math.round(Math.min(canvas.height, canvas.width * 0.8) / 265));
     [scene, g] = sheet(canvas.width / px, canvas.height / px);
     const time = room ? room.time : 0;        // another window size: a new room, as far in as the old one was
@@ -254,19 +293,23 @@ export function startBounce(canvas, o, post) {
     if (o.calm) { room.time = COMING; for (const p of room.parts) p.t = COMING - 0.22; }
   };
   const stamp = (s, x, y) => g.drawImage(s.c, Math.round(x) - s.q, Math.round(y) - s.q);
-  const light = (tone, x, y, r, power) => { if (power > 0.02) { g.globalAlpha = Math.min(1, power); const s = art.pool[tone], q = Math.round(r); g.drawImage(s.c, Math.round(x) - q, Math.round(y) - q, 2 * q, 2 * q); } };
+  const light = (tone, x, y, r, power) => { if (from) floor(tone, x, y, r, power); else if (power > 0.02) { g.globalAlpha = Math.min(1, power); const s = art.pool[tone], q = Math.round(r); g.drawImage(s.c, Math.round(x) - q, Math.round(y) - q, 2 * q, 2 * q); } };
+  // the update window's lights: smaller, and each blown up on its own, so they are drawn straight on the canvas
+  const floor = (tone, x, y, r, power) => { if (power > 0) { const s = art.pool[tone], q = Math.round(r); out.globalAlpha = Math.min(1, power); out.drawImage(s.c, ox + (Math.round(x) - q) * px, oy + (Math.round(y) - q) * px, 2 * q * px, 2 * q * px); } };
+  const reach = from ? { part: 24, hit: 20, ball: 20, lamp: 12 } : { part: 40, hit: 34, ball: 34, lamp: 20 };
   const fade = (p, len) => clamp(1 - (room.time - p.t) / len, 0, 1);
   const middle = (p) => (p.kind === "sling" ? [p.x + p.sx * p.leg * 0.3, p.y + p.sy * p.leg * 0.3] : p.kind === "bank" ? (() => { const m = (p.list[0].a + p.list[p.list.length - 1].b) / 2, k = p.wall + p.dir * 4; return p.up ? [k, m] : [m, k]; })() : [p.x, p.y]);
   const draw = () => {
     const t = room.time, { ball: b, trail } = room;
     g.clearRect(0, 0, scene.width, scene.height);
+    if (from) { out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.fillStyle = FLOOR; out.fillRect(0, 0, canvas.width, canvas.height); out.imageSmoothingEnabled = false; }
     // the light on the floor first
-    for (const p of room.parts) { const [x, y] = middle(p), f = fade(p, 0.45); light(p.tone, x, y, 40 + 34 * f, room.seen(p) * ((p.kind === "post" ? 0 : 0.42) + 0.58 * f)); }
-    light(room.tone, b.x, b.y, 34, 0.55);
+    for (const p of room.parts) { const [x, y] = middle(p), f = fade(p, 0.45); light(p.tone, x, y, reach.part + reach.hit * f, room.seen(p) * ((p.kind === "post" ? 0 : 0.42) + 0.58 * f)); }
+    light(room.tone, b.x, b.y, reach.ball, 0.55);
     for (const l of room.lamps) {
       const f = Math.max(fade(l, 1.1), Math.max(0, Math.sin(t * 3.2 - (l.x + l.y) / 55)) ** 6 * 0.8), c = art.lamps[l.tone], there = room.seen(l);
       if (!there) continue;
-      if (f > 0.1) light(l.tone, l.x, l.y, 20, f * 0.9 * there);
+      if (f > 0.1) light(l.tone, l.x, l.y, reach.lamp, f * 0.9 * there);
       const X = Math.round(l.x) - 3, Y = Math.round(l.y) - 3, rows = SHAPES[l.shape];
       g.globalAlpha = there;
       for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) {
@@ -298,7 +341,7 @@ export function startBounce(canvas, o, post) {
       if (p.kind === "bumper") { p.shade = p.shade || art.shade(p.r); stamp(p.shade, p.x + 3, p.y + 4); }
       stamp(s, p.x, p.y);
       const age = t - p.t;
-      if (p.kind === "bumper" && age < 0.3 && !o.calm) {  // a ring runs out from the one that was hit
+      if (p.kind === "bumper" && age < 0.3 && !o.calm && p.t >= took) {  // a ring runs out from the one that was hit
         const r = p.r + 2 + age * 90, n = Math.round(r * 2.2); g.fillStyle = art.text[p.tone]; g.globalAlpha = 1 - age / 0.3;
         for (let i = 0; i < n; i++) g.fillRect(Math.round(p.x + Math.cos(i / n * 6.283) * r), Math.round(p.y + Math.sin(i / n * 6.283) * r), 1, 1);
         g.globalAlpha = 1;
@@ -313,32 +356,47 @@ export function startBounce(canvas, o, post) {
     g.globalAlpha = 1;
     for (const s of room.sparks) { g.fillStyle = s.end - t > 0.2 ? "#ffffff" : art.text[s.tone]; g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1); }
     // blown up, and the soft shine over the hard pixels
-    out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.clearRect(0, 0, canvas.width, canvas.height);
+    out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; if (!from) out.clearRect(0, 0, canvas.width, canvas.height);
     const up = o.calm ? 1 : clamp(t / 0.9, 0, 1) ** 1.7;       // softly: the app may be ready at once
-    out.globalAlpha = up; out.imageSmoothingEnabled = false; out.drawImage(scene, 0, 0, scene.width * px, scene.height * px);
+    out.globalAlpha = up; out.imageSmoothingEnabled = false; out.drawImage(scene, ox, oy, scene.width * px, scene.height * px);
     out.imageSmoothingEnabled = true;
-    const shine = (tone, x, y, r, power) => { if (power > 0.02) { out.globalAlpha = power * up; out.drawImage(art.soft[tone], (x - r) * px, (y - r) * px, 2 * r * px, 2 * r * px); } };
-    for (const p of room.parts) { const f = fade(p, 0.35); if (p.kind !== "post") shine(p.tone, ...middle(p), 30 + 34 * f, room.seen(p) * (0.16 + 0.6 * f)); }
-    shine(room.tone, b.x, b.y, 26, 0.3);
+    const glow = from ? clamp(own / 0.8, 0, 1) : 1, soft = from ? 0.6 : 1;     // over a room that has just come over: slowly
+    const shine = (tone, x, y, r, power) => { if (power > 0.02) { out.globalAlpha = power * up * glow; out.drawImage(art.soft[tone], ox + (x - r) * px, oy + (y - r) * px, 2 * r * px, 2 * r * px); } };
+    for (const p of room.parts) { const f = fade(p, 0.35); if (p.kind !== "post") shine(p.tone, ...middle(p), (30 + 34 * f) * soft, room.seen(p) * (0.16 + 0.6 * f)); }
+    shine(room.tone, b.x, b.y, 26 * soft, 0.3);
+    if (still) { out.globalAlpha = 1; out.fillStyle = FLOOR; out.fillRect(0, 0, canvas.width, canvas.height); }   // its parts are painted by now, for later
     // leaving: the window's own colour goes behind the picture, so that the page can take its own away
     if (ground) { out.globalCompositeOperation = "destination-over"; out.globalAlpha = 1; out.fillStyle = ground; out.fillRect(0, 0, canvas.width, canvas.height); }
     if (wipe) wipe.draw(out, canvas.width, canvas.height, Math.min(1, since / WIPE));
   };
   const loop = (now) => {
     const dt = last ? (now - last) / 1000 : 0;
-    room.run(dt); last = now;
+    room.run(dt); own += dt; last = now;
     if (wipe) since += Math.min(0.05, dt);
     draw();
     if (wipe && since >= WIPE) { done = true; post({ type: "gone" }); } else raf(loop);
   };
+  // PAD-2753: the floor is on the screen: the update window may grow onto it, and says where its ball is
+  const say = (body) => fetch("/api/splash", { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", "X-PAD-Token": o.token } }).then((r) => r.json());
+  const shown = () => new Promise((then) => raf(() => raf(then)));
+  const carry = async () => {
+    let ball = null;
+    try { await shown(); ball = (await say({ step: "drawn", carry: true })).ball; } catch (e) { /* a ball of its own */ }
+    still = false;
+    if (ball) { room.take(ball, (Date.now() - ball.utc) / 1000); took = room.time; }
+    draw(); raf(loop);
+    try { await shown(); if (ball) await say({ step: "taken" }); } catch (e) { /* it goes by itself */ }
+    edges();
+    post({ type: "taken" });
+  };
   size(o);
   draw(); post({ type: "ready" });
-  if (!o.calm) raf(loop);
+  if (from) carry(); else if (!o.calm) raf(loop);
   return { message(m) { if (m.type === "size") { size(m); draw(); }
     else if (o.calm || done) return;
     // "leave": the ground goes in, and the page is told once that is on the screen; "go": the page's own is away
     else if (m.type === "leave") { ground = m.ground; draw(); raf(() => raf(() => post({ type: "covered" }))); }
-    else if (m.type === "go" && !wipe) wipe = new Wipe(room.ball.x * px, room.ball.y * px, art.lamps[room.tone], 0.5 + 0.5 * Math.min(1, room.time / 3));   // no flash at a quick start
+    else if (m.type === "go" && !wipe) wipe = new Wipe(clamp(ox + room.ball.x * px, 0, canvas.width), clamp(oy + room.ball.y * px, 0, canvas.height), art.lamps[room.tone], 0.5 + 0.5 * Math.min(1, room.time / 3));   // no flash at a quick start
   } };
 }
 

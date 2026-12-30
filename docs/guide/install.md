@@ -280,11 +280,10 @@ seconds:
 - **A second PAD window** on Windows has to be closed first. PAD asks you to
   save your work there, close it and press **Retry**.
 
-On Windows a small window with a pinball table playing itself stays on
-screen from the click until the new version's window opens, so the restart
-never looks like the app just vanished. It closes by itself (Escape closes
-it early); if the new version has not opened after a few minutes it says so
-and offers Close.
+On Windows a small pixel-art pinball room stays on screen from the click
+until the new version's window opens. It zooms out of the app's window and
+into the new one, or fades where it can't zoom. It closes by itself (Escape
+closes it early); after a few minutes without a new window it offers Close.
 
 **Restart to update always lands on the newest release.** The click first
 asks for anything released since the ready update was found. If there is,

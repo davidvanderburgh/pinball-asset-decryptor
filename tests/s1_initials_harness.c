@@ -123,9 +123,10 @@ void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short
 
 /* ---- the lamps: light n has LEDs 3n and on, RGB when n is odd; 200 has none ---- */
 static struct { int alpha, level, asks, changes, low, high; } led[1024];
-static int lights_log, no_layer, layers, lamp_calls, lamp_rate, lamp_busiest;
-static int64_t lamp_second;
+static int lights_log, no_layer, layers, lamp_calls, lamp_busiest;
 #ifdef SHOW
+static int lamp_rate;
+static int64_t lamp_second;
 static uint16_t led_ids[256][3];
 static struct light_entry table[256];
 const struct light_entry *g_light(unsigned char n)

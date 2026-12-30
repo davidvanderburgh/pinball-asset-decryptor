@@ -13812,8 +13812,146 @@ int pm_tank_path_index(struct pm_stock_rule *r, uint64_t shot)
 extern const struct pm_mode *const __start_pm_modes[] __attribute__((weak, visibility("hidden")));
 extern const struct pm_mode *const __stop_pm_modes[] __attribute__((weak, visibility("hidden")));
 
+#ifndef PM_LIVE
 #define EACH_MODE(m) \
     for (const struct pm_mode *const *pp_ = __start_pm_modes; pp_ && pp_ < __stop_pm_modes && ((m) = *pp_, 1); pp_++)
+#else
+/* PAD-2704: A BLOCKS MODE CHANGED WHILE THE GAME RUNS. Only Try it's own build has this (build_mode.sh -l).
+ *
+ * Every blocks mode is called through a copy of its struct pm_mode, kept here. All that the runtime remembers of a mode
+ * (who runs, who holds a light, whose clip it is) is that copy's address, so when the changed mode's new functions are
+ * written into it, everything the runtime knows still means the same mode.
+ *
+ * /dump/live_<slug>.swap holds "<serial> <path of the new object>". It is taken when the mode is over and done: not
+ * while it runs, nor while its TOTAL or its clip is up. /dump/live_<slug>.done says what became of it: "<serial> ok",
+ * "<serial> wait" or "<serial> no <why>". The old object is never unloaded: the game may still hold words of it.
+ * The .swap file stays, so a game started again (Restart game) takes the same rules while it boots; warmstart.py keys
+ * a saved boot on it. */
+#define LSWAP_MAX   128
+#define LSWAP_SECT  512
+#define LSWAP_GAP   2000UL                /* after it ran: its last sounds and lights */
+#define LSWAP_LATE  20000UL               /* a mode that never says it is done is changed anyway */
+extern const struct pm_live_id *const __start_pm_live_ids[] __attribute__((weak));
+extern const struct pm_live_id *const __stop_pm_live_ids[] __attribute__((weak));
+static struct lswap_one {
+    struct pm_mode mode;
+    const char *slug;
+    int (*busy)(void);
+    unsigned long ran;                   /* pm_ms() it was last seen running (0 = not yet) */
+    unsigned waits;                      /* the serial it was said to wait for */
+    unsigned took;                       /* the serial it was last handed */
+} lswap_m[LSWAP_MAX];
+static unsigned lswap_n;
+static const struct pm_mode *lswap_at[LSWAP_SECT];
+
+static const struct pm_mode *lswap_mode(const struct pm_mode *const *pp)
+{
+    static int filled;
+    unsigned i = (unsigned)(pp - __start_pm_modes);
+    if (!filled) {
+        const struct pm_mode *const *q;
+        const struct pm_live_id *const *d;
+        unsigned k = 0;
+        filled = 1;
+        for (q = __start_pm_modes; q && q < __stop_pm_modes && k < LSWAP_SECT; q++, k++) {
+            lswap_at[k] = *q;
+            for (d = __start_pm_live_ids; d && d < __stop_pm_live_ids; d++)
+                if ((*d)->mode == *q && lswap_n < LSWAP_MAX) {
+                    lswap_m[lswap_n].mode = **q;
+                    lswap_m[lswap_n].slug = (*d)->slug;
+                    lswap_m[lswap_n].busy = (*d)->busy;
+                    lswap_at[k] = &lswap_m[lswap_n++].mode;
+                    break;
+                }
+        }
+    }
+    return i < LSWAP_SECT ? lswap_at[i] : *pp;
+}
+#define EACH_MODE(m) \
+    for (const struct pm_mode *const *pp_ = __start_pm_modes; pp_ && pp_ < __stop_pm_modes && ((m) = lswap_mode(pp_), 1); pp_++)
+
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern char *dlerror(void);
+
+static void lswap_done(const struct lswap_one *v, unsigned serial, const char *what, const char *why)
+{
+    char path[80], line[200];
+    int fd, n;
+    pm_snprintf(path, sizeof path, "/dump/live_%s.done", v->slug);
+    n = pm_snprintf(line, sizeof line, "%u %s%s%s\n", serial, what, why ? " " : "", why ? why : "");
+    if (n > (int)sizeof line - 1) n = sizeof line - 1;
+    fd = open(path, 1 | 64 | 512 /* O_WRONLY|O_CREAT|O_TRUNC */, 0666);
+    if (fd < 0) return;
+    if (write(fd, line, (unsigned)n) != n) say("live: %s: its answer could not be written", v->slug);
+    close(fd);
+}
+
+static void lswap_take(struct lswap_one *v, unsigned serial, const char *so)
+{
+    const struct pm_live_id *id;
+    const char *why;
+    void *h;
+    dlerror();
+    h = dlopen(so, 2 | 0x100 /* RTLD_NOW | RTLD_GLOBAL: a name the modes share that is new with this one is the next's too */);
+    id = h ? dlsym(h, "pad_live_offer") : 0;
+    if (!id || !id->mode || !str_eq(id->slug, v->slug)) {
+        why = h ? "it is not this mode" : dlerror();
+        if (!why) why = "it does not load";
+        say("live: %s: the new rules were not taken: %s", v->slug, why);
+        lswap_done(v, serial, "no", why);
+        return;
+    }
+    current = &v->mode;
+    pm_lamp_release_all();                    /* the old rules' lights */
+    v->mode = *id->mode;
+    v->busy = id->busy;
+    v->ran = 0;
+    if (v->mode.init) HL_CB(&v->mode, v->mode.init());
+    current = 0;
+    say("live: %s runs the new rules (%u)", v->slug, serial);
+    lswap_done(v, serial, "ok", 0);
+}
+
+/* the end of each tick: one mode a tick, each several times a second */
+static void lswap_tick(void)
+{
+    static unsigned turn;
+    struct lswap_one *v;
+    const struct pm_mode *m;
+    char path[80], buf[160], *p;
+    unsigned serial = 0;
+    unsigned long now = pm_ms();
+    int soft, own;
+    long n;
+    turn = (turn + 1) % (lswap_n > 10 ? lswap_n : 10);
+    if (turn >= lswap_n) return;
+    v = &lswap_m[turn];
+    m = &v->mode;
+    own = v->busy ? v->busy() : 0;
+    if (runs_now(m) || own == 2) v->ran = now ? now : 1;
+    pm_snprintf(path, sizeof path, "/dump/live_%s.swap", v->slug);
+    n = pm_read_file(path, buf, sizeof buf - 1);
+    if (n <= 0) return;
+    buf[n] = 0;
+    for (p = buf; *p >= '0' && *p <= '9'; p++) serial = serial * 10 + (unsigned)(*p - '0');
+    while (*p == ' ') p++;
+    for (n = 0; p[n] && p[n] != '\n'; n++) ;
+    p[n] = 0;
+    if (serial == v->took) return;
+    soft = own || (finish_on() && fin.mode == m) || (clip.on && clip_owner == m) || (disp_prio && disp_owner == m);
+    if (v->ran && (now - v->ran < LSWAP_GAP || (soft && now - v->ran < LSWAP_LATE))) {
+        if (v->waits != serial) {
+            v->waits = serial;
+            say("live: %s: the new rules wait until it is over", v->slug);
+            lswap_done(v, serial, "wait", 0);
+        }
+        return;
+    }
+    v->took = serial;
+    lswap_take(v, serial, p);
+}
+#endif
 
 /* Which thread each callback runs on, logged once each: pad_mode.h's promises about
  * callbacks not overlapping rest on this, so it is measured on every boot, not assumed. */
@@ -13841,10 +13979,10 @@ static void dto_tick(void);               /* PAD-733 */
 static void dto_ball_end(void);           /* PAD-733 */
 static void fl_tick(void);                /* PAD-1406 */
 static void fl_done(const char *why, int back);   /* PAD-1406 */
-static void pop_tick(void);               /* PAD-2682 */
+static void kick_tick(void);              /* PAD-2682 */
+static void kick_done(const char *why);   /* PAD-2682 */
 static void disc_tick(void);              /* PAD-2742 */
 static void disc_off(const char *why);
-static void pop_done(const char *why);    /* PAD-2682 */
 static void fz_done(const char *why, int back);   /* PAD-2078 */
 static void bd_give_back(const char *why);        /* PAD-1406 */
 static void more_tick(void);              /* PAD-707 */
@@ -13921,7 +14059,7 @@ static void on_tick(pm_reg *r)
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
     dto_tick();                               /* PAD-733: dead flippers until the balls drain to one */
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
-    pop_tick();                               /* PAD-2682: the pop bumpers a mode made softer or harder */
+    kick_tick();                              /* PAD-2682: the pop bumpers and slings a mode made softer or harder */
     disc_tick();                              /* PAD-2742: the spinning disc a mode turns */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
@@ -13964,6 +14102,9 @@ static void on_tick(pm_reg *r)
     stock_tick();                             /* item 160: the game's own rules' counts-as (after the modes: a probe wraps first) */
     acc_tick();                               /* PAD-1589: colour-blind inserts, spoken scores (before the writes) */
     cabs_tick();                              /* PAD-1040: a song's expression light show (before the writes) */
+#ifdef PM_LIVE
+    lswap_tick();                             /* PAD-2704: a blocks mode's new rules (Try it's build alone) */
+#endif
     lamps_tick();                             /* named inserts: their patterns (lights section) */
 }
 
@@ -14152,7 +14293,7 @@ static void on_ball_end(pm_reg *r)
     toy_put_back("the ball ended");           /* PAD-2074 */
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
-    pop_done("the ball ended");               /* PAD-2682 */
+    kick_done("the ball ended");              /* PAD-2682 */
     fz_done("the ball ended", 0);             /* PAD-2078 */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
@@ -22889,7 +23030,7 @@ static long sw_by_name(const char *name)
     return -1;
 }
 
-/* 1 = the switch is active now, 0 = not, -1 = not readable */
+/* 1 = the switch is active now, 0 = not, -1 = not readable (Spike 2: the wire's level, see drop_level) */
 static int sw_level(long id)
 {
     pm_addr ents = swn_entries(), e;
@@ -23188,53 +23329,62 @@ static void dto_ball_end(void)
     dto_done("the ball ended", 0);
 }
 
-/* ---- PAD-2682: the pop bumpers, softer or harder while a mode runs ---------------------------------------------
- * The node board fires a pop from its own switch, under the one rule the game sent it: no command goes by for a hit, so
- * the RULE is what a mode can change. Every Spike 2 framework keeps its pops in a table and has a pair for it (`site
- * pop_get(i, u8 *power, u16 *ms)` / `site pop_set(i, power, ms)`, i from 1 to `value pop_rows`), the pair the
- * operator's POP BUMPER POWER goes through: pop_set marks the row changed only when it is, and the game's coil service
- * sends that pop's rule again. The service clears the mark before it reads the row, so nothing set here is lost.
- * The power is full on every game, so the pulse's LENGTH is what changes, as the operator's setting does.
- * `text pop_bumpers 0x2=Left pop bumper, ...`: the rows' names (bit i = row i; two bits = two switches on one coil). */
-#define POP_ROWS 16
-#define POP_ASKS (LAYERS_MAX + 2)
-#define POP_PCT_MIN 25
-#define POP_PCT_MAX 150
-#define POP_MS_MIN 8u
+/* ---- PAD-2682 / PAD-2741: the pop bumpers and the slingshots, softer or harder while a mode runs ----------------
+ * The node board fires a pop or a sling from its own switch, under the one rule the game sent it: no command goes by for
+ * a hit, so the RULE is what a mode can change. The framework keeps its pops in one table and its slings in another, and
+ * has a pair for each (`site pop_get(i, u8 *power, u16 *ms)` / `site pop_set(i, power, ms)`, i from 1 to `value
+ * pop_rows`; `sling_get`, `sling_set`, `sling_rows`), the pair the operator's POP BUMPER POWER and SLINGSHOT POWER go
+ * through: the set marks the row changed only when it is, and the game's coil service sends that coil's rule again. The
+ * service clears the mark before it reads the row, so nothing set here is lost. A mode leaves the power as it is: the
+ * pulse's LENGTH is what changes, as the operator's setting does.
+ * Here the two tables are one list of rows: 1 to 15 the slings', 17 to 31 the pops' (KICK_POPS + the row). The names:
+ * `text slingshots 0x2=Left slingshot, ...` (bit i = row i of the list: 0x80000 is a sling the game keeps in its pops'
+ * table, Star Wars) and `text pop_bumpers 0x2=Left pop bumper, ...` (bit i = row i of the pops' own table); two bits =
+ * two switches on one coil. */
+#define KICK_POPS 16u
+#define KICK_ROWS 32
+#define KICK_ASKS (LAYERS_MAX + 2)
+#define KICK_PCT_MIN 25
+#define KICK_PCT_MAX 150
+#define KICK_MS_MIN 8u
 #define POP_MS_MAX 48u                    /* 150 % of the 32 ms every game ships with; an operator's own longer one stays */
-#define POP_GAP_MS 250ul                  /* one change per pop in this long: the last asked is what it gets */
+#define SLING_MS_MAX 64u                  /* the operator's own setting goes to 64 on every game */
+#define KICK_GAP_MS 250ul                 /* one change per coil in this long: the last asked is what it gets */
 static struct {
     unsigned stock, set;                  /* the game's own pulse ms / ours (0 = the game has this one) */
     unsigned long at;                     /* when it was last changed */
     int timed;                            /* `at` is set */
-} pops[POP_ROWS];
+} kicks[KICK_ROWS];
 static struct {
     const struct pm_mode *m;
-    unsigned char pct[POP_ROWS];          /* 0 = this mode asks nothing of that pop */
-    unsigned seq[POP_ROWS];               /* the latest asked wins */
-} pop_asks[POP_ASKS];
-static unsigned pop_seq;
-static int pop_live;                      /* a pop is ours or asked for: the tick has something to do */
+    unsigned char pct[KICK_ROWS];         /* 0 = this mode asks nothing of that coil */
+    unsigned seq[KICK_ROWS];              /* the latest asked wins */
+} kick_asks[KICK_ASKS];
+static unsigned kick_seq;
+static int kick_live;                     /* a coil is ours or asked for: the tick has something to do */
 
-/* the pulse for a percent of the game's own (tests lift it) */
-static unsigned pop_ms_for(unsigned stock, int percent)
+/* the pulse for a percent of the game's own, up to `hi` ms (tests lift it) */
+static unsigned kick_ms_for(unsigned stock, int percent, unsigned hi)
 {
-    unsigned hi = stock > POP_MS_MAX ? stock : POP_MS_MAX, ms;
-    if (percent < POP_PCT_MIN) percent = POP_PCT_MIN;
-    if (percent > POP_PCT_MAX) percent = POP_PCT_MAX;
+    unsigned ms;
+    if (stock > hi) hi = stock;
+    if (percent < KICK_PCT_MIN) percent = KICK_PCT_MIN;
+    if (percent > KICK_PCT_MAX) percent = KICK_PCT_MAX;
     ms = (stock * (unsigned)percent + 50u) / 100u;
-    if (ms < POP_MS_MIN) ms = stock < POP_MS_MIN ? stock : POP_MS_MIN;
+    if (ms < KICK_MS_MIN) ms = stock < KICK_MS_MIN ? stock : KICK_MS_MIN;
     return ms > hi ? hi : ms;
 }
 
-static unsigned pop_rows(void)
+/* how many rows one of the two tables has; 0 = the port has not got its pair */
+static unsigned kick_rows(int slings)
 {
-    long n = pm_port_value("pop_rows", 0);
-    return !fn("pop_get") || !fn("pop_set") || n < 1 ? 0 : n >= POP_ROWS ? POP_ROWS - 1 : (unsigned)n;
+    long n = pm_port_value(slings ? "sling_rows" : "pop_rows", 0);
+    if (!fn(slings ? "sling_get" : "pop_get") || !fn(slings ? "sling_set" : "pop_set") || n < 1) return 0;
+    return n >= (long)KICK_POPS ? KICK_POPS - 1 : (unsigned)n;
 }
 
-/* the rows a name stands for ("" / "all" = every pop bumper), as bits; 0 = no such pop bumper (tests lift it) */
-static unsigned pop_mask(const char *t, const char *which)
+/* the rows a name stands for ("" / "all" = every one named), as bits; 0 = no such one (tests lift it) */
+static unsigned kick_mask(const char *t, const char *which)
 {
     unsigned all = 0;
     int every = !which || !which[0] || !__builtin_strcmp(which, "all");
@@ -23255,82 +23405,96 @@ static unsigned pop_mask(const char *t, const char *which)
     return every ? all : 0;
 }
 
-static int pop_read(unsigned i, unsigned *power, unsigned *ms)
+static unsigned sling_mask(const char *which) { return kick_mask(pm_port_text("slingshots"), which); }
+
+static int kick_read(unsigned i, unsigned *power, unsigned *ms)
 {
     unsigned char p = 0;
     unsigned short v = 0;
-    ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn("pop_get"))(i, &p, &v);
+    ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn(i < KICK_POPS ? "sling_get" : "pop_get"))(
+        i % KICK_POPS, &p, &v);
     *power = p, *ms = v;
     return v != 0;                        /* the table is not up yet, or no such row */
 }
 
-static void pop_write(unsigned i, unsigned power, unsigned ms)
+static void kick_write(unsigned i, unsigned power, unsigned ms)
 {
-    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn("pop_set"))(i, power, ms);
+    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn(i < KICK_POPS ? "sling_set" : "pop_set"))(
+        i % KICK_POPS, power, ms);
 }
 
 /* the percent row i is asked to have now (0 = the game's own): the latest asked by a mode that still runs */
-static int pop_asked(unsigned i)
+static int kick_asked(unsigned i)
 {
     unsigned k, best = 0;
     int pct = 0;
-    for (k = 0; k < POP_ASKS; k++)
-        if (pop_asks[k].m && pop_asks[k].pct[i] && pop_asks[k].seq[i] > best)
-            best = pop_asks[k].seq[i], pct = pop_asks[k].pct[i];
+    for (k = 0; k < KICK_ASKS; k++)
+        if (kick_asks[k].m && kick_asks[k].pct[i] && kick_asks[k].seq[i] > best)
+            best = kick_asks[k].seq[i], pct = kick_asks[k].pct[i];
     return pct;
 }
 
-/* every pop bumper is what the modes ask of it, or the game's own again; `why` = why one goes back */
-static void pop_apply(const char *why)
+/* every pop bumper and sling is what the modes ask of it, or the game's own again; `why` = why one goes back */
+static void kick_apply(const char *why)
 {
-    unsigned i, n = pop_rows(), power, ms, want, live = 0;
-    for (i = 1; i <= n; i++) {
-        int pct = pop_asked(i);
-        if (!pct && !pops[i].set) continue;
+    unsigned i, power, ms, want, live = 0, rows[2];
+    rows[0] = kick_rows(1), rows[1] = kick_rows(0);
+    for (i = 1; i < KICK_ROWS; i++) {
+        int pct = kick_asked(i), sling;
+        const char *what;
+        if (i % KICK_POPS < 1 || i % KICK_POPS > rows[i / KICK_POPS]) continue;
+        if (!pct && !kicks[i].set) continue;
         live = 1;
-        if (!pop_read(i, &power, &ms)) continue;
-        if (!pops[i].set || ms != pops[i].set) {      /* first change, or the game set its own (the operator's) since */
-            pops[i].stock = ms;
-            if (!pct) { pops[i].set = 0; continue; }
+        if (!kick_read(i, &power, &ms)) continue;
+        if (!kicks[i].set || ms != kicks[i].set) {    /* first change, or the game set its own (the operator's) since */
+            kicks[i].stock = ms;
+            if (!pct) { kicks[i].set = 0; continue; }
         }
+        sling = i < KICK_POPS || sling_mask("all") >> i & 1u;
+        what = sling ? "slings: slingshot" : "pops: pop bumper";
         if (!pct) {
-            if (ms == pops[i].stock) { pops[i].set = 0; continue; }      /* it was at the game's own all along */
-            pop_write(i, power, pops[i].stock);
-            say("pops: pop bumper %u back to %u ms (%s)", i, pops[i].stock, why);
-            pops[i].set = 0, pops[i].at = pm_ms(), pops[i].timed = 1;
+            if (ms == kicks[i].stock) { kicks[i].set = 0; continue; }    /* it was at the game's own all along */
+            kick_write(i, power, kicks[i].stock);
+            say("%s %u back to %u ms (%s)", what, i % KICK_POPS, kicks[i].stock, why);
+            kicks[i].set = 0, kicks[i].at = pm_ms(), kicks[i].timed = 1;
             continue;
         }
-        want = pop_ms_for(pops[i].stock, pct);
-        if (want == ms) { pops[i].set = want; continue; }
-        if (pops[i].timed && pm_ms() - pops[i].at < POP_GAP_MS) continue;   /* the tick does it when its time is up */
-        pop_write(i, power, want);
-        pops[i].set = want, pops[i].at = pm_ms(), pops[i].timed = 1;
-        say("pops: pop bumper %u to %u ms (%d%% of the game's %u ms)", i, want, pct, pops[i].stock);
+        want = kick_ms_for(kicks[i].stock, pct, i < KICK_POPS ? SLING_MS_MAX : POP_MS_MAX);
+        if (want == ms) {
+            if (pct > 100 && kicks[i].set != want)
+                say("%s %u stays at %u ms (%d%% asked): that is the most a mode gives it", what, i % KICK_POPS, ms, pct);
+            kicks[i].set = want;
+            continue;
+        }
+        if (kicks[i].timed && pm_ms() - kicks[i].at < KICK_GAP_MS) continue;    /* the tick does it when its time is up */
+        kick_write(i, power, want);
+        kicks[i].set = want, kicks[i].at = pm_ms(), kicks[i].timed = 1;
+        say("%s %u to %u ms (%d%% of the game's %u ms)", what, i % KICK_POPS, want, pct, kicks[i].stock);
     }
-    pop_live = (int)live;
+    kick_live = (int)live;
 }
 
-/* nobody asks any more: every pop bumper is the game's own again */
-static void pop_done(const char *why)
+/* nobody asks any more: every pop bumper and sling is the game's own again */
+static void kick_done(const char *why)
 {
-    if (!pop_live) return;
-    __builtin_memset(pop_asks, 0, sizeof pop_asks);
-    pop_apply(why);
+    if (!kick_live) return;
+    __builtin_memset(kick_asks, 0, sizeof kick_asks);
+    kick_apply(why);
 }
 
-static void pop_tick(void)
+static void kick_tick(void)
 {
     unsigned k;
-    if (!pop_live) return;
-    if (!pm_in_game()) { pop_done("the game ended"); return; }
-    if (og.tilted || ball_tilted()) { pop_done("the ball was tilted"); return; }
-    for (k = 0; k < POP_ASKS; k++)
-        if (pop_asks[k].m && !runs_now(pop_asks[k].m)) __builtin_memset(&pop_asks[k], 0, sizeof pop_asks[k]);
-    pop_apply("the mode ended");
+    if (!kick_live) return;
+    if (!pm_in_game()) { kick_done("the game ended"); return; }
+    if (og.tilted || ball_tilted()) { kick_done("the ball was tilted"); return; }
+    for (k = 0; k < KICK_ASKS; k++)
+        if (kick_asks[k].m && !runs_now(kick_asks[k].m)) __builtin_memset(&kick_asks[k], 0, sizeof kick_asks[k]);
+    kick_apply("the mode ended");
 }
 
 /* the decision, from the state alone (tests lift it): 0 = may, else why not */
-static int pop_refuses(unsigned rows, unsigned mask, int running_now, int in_game, int tilted)
+static int kick_refuses(unsigned rows, unsigned mask, int running_now, int in_game, int tilted)
 {
     if (!rows) return 1;
     if (!mask) return 2;
@@ -23340,40 +23504,45 @@ static int pop_refuses(unsigned rows, unsigned mask, int running_now, int in_gam
     return 0;
 }
 
-int pm_pop_known(void) { return pop_rows() != 0; }
-
-static int pop_ask(const char *which, int percent)   /* 0 = the game's own again */
+static int kick_ask(int slings, const char *which, int percent)   /* 0 = the game's own again */
 {
-    static const char *const why[] = { "", "this game's port names no pop bumpers", "this game has no pop bumper of "
-        "that name", "the mode is not running", "no game in play", "the ball is tilted" };
-    unsigned mask = pop_mask(pm_port_text("pop_bumpers"), which), i, k, at = POP_ASKS;
-    int r = pop_refuses(pop_rows(), mask, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted());
+    static const char *const why[] = { "", "this game's port names none", "this game has none of that name",
+                                       "the mode is not running", "no game in play", "the ball is tilted" };
+    unsigned mask = slings ? sling_mask(which) : kick_mask(pm_port_text("pop_bumpers"), which) << KICK_POPS;
+    unsigned i, k, at = KICK_ASKS;
+    int r = kick_refuses(kick_rows(slings), mask, current && runs_now(current), pm_in_game(), og.tilted || ball_tilted());
     if (r) {
-        say("pops: %s asked for %s - refused (%s)", current && current->name ? current->name : "a mode",
-            which && which[0] ? which : "all", why[r]);
+        say("%s: %s asked for %s - refused (%s)", slings ? "slings" : "pops", current && current->name ? current->name :
+            "a mode", which && which[0] ? which : "all", why[r]);
         return 0;
     }
-    for (k = 0; k < POP_ASKS; k++) {
-        if (pop_asks[k].m == current) { at = k; break; }
-        if (at == POP_ASKS && (!pop_asks[k].m || !runs_now(pop_asks[k].m))) at = k;
+    for (k = 0; k < KICK_ASKS; k++) {
+        if (kick_asks[k].m == current) { at = k; break; }
+        if (at == KICK_ASKS && (!kick_asks[k].m || !runs_now(kick_asks[k].m))) at = k;
     }
-    if (at == POP_ASKS) return 0;                      /* more modes than can run at once */
-    if (pop_asks[at].m != current) __builtin_memset(&pop_asks[at], 0, sizeof pop_asks[at]), pop_asks[at].m = current;
-    for (i = 1; i < POP_ROWS; i++)
+    if (at == KICK_ASKS) return 0;                     /* more modes than can run at once */
+    if (kick_asks[at].m != current) __builtin_memset(&kick_asks[at], 0, sizeof kick_asks[at]), kick_asks[at].m = current;
+    for (i = 1; i < KICK_ROWS; i++)
         if (mask >> i & 1u) {
-            pop_asks[at].pct[i] = (unsigned char)percent;
-            pop_asks[at].seq[i] = ++pop_seq;
+            kick_asks[at].pct[i] = (unsigned char)percent;
+            kick_asks[at].seq[i] = ++kick_seq;
         }
-    pop_apply("the mode put it back");
+    kick_apply("the mode put it back");
     return 1;
 }
 
-int pm_pop_power(const char *which, long long percent)
+static int kick_percent(long long percent)
 {
-    return pop_ask(which, percent < POP_PCT_MIN ? POP_PCT_MIN : percent > POP_PCT_MAX ? POP_PCT_MAX : (int)percent);
+    return percent < KICK_PCT_MIN ? KICK_PCT_MIN : percent > KICK_PCT_MAX ? KICK_PCT_MAX : (int)percent;
 }
 
-int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
+int pm_pop_known(void) { return kick_rows(0) != 0; }
+int pm_pop_power(const char *which, long long percent) { return kick_ask(0, which, kick_percent(percent)); }
+int pm_pop_normal(const char *which) { return kick_ask(0, which, 0); }
+
+int pm_sling_known(void) { return kick_rows(1) != 0; }
+int pm_sling_power(const char *which, long long percent) { return kick_ask(1, which, kick_percent(percent)); }
+int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
 
 /* ---- PAD-2742: the spinning disc (The Beatles' record, the Turtles' pizza) and the magnet under it ----------------
  * The magnet is one of the port's held coils (`text disc_magnet`): coil_ask above, with its limits. The MOTOR is the
@@ -24550,6 +24719,196 @@ int pm_drop_known(const char *name)
 {
     int i = drop_index(name);
     return i < 0 ? 0 : (drops[i].way[0].at ? 1 : 0) | (drops[i].way[1].at ? 2 : 0);
+}
+
+/* ---- PAD-2739: whether the drop targets are up or down -------------------------------------------------------------
+ * The bank's object holds its targets' switch ids, and the game's own checks read those switches: active = down. The
+ * port's line says where the ids are and what each target is called, in that order (dropbanks.SWITCHES):
+ *     text drop_left_sw p12/2 bottom,middle,top
+ * p12/2 = at byte 12 a pointer to the list, 2 bytes an id, its length (or its end) in the next word;
+ * o22/2 = the one id itself at byte 22, 2 bytes. Some classes keep no switch ids (Avengers, Star Wars, Aerosmith ..):
+ *     text drop_left_sw n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top
+ * names the switches as the game does, a _ for a space. Spike 3 keeps its names elsewhere (swn_name finds none), so there:
+ *     text drop_left_sw b 9:0,9:1,9:2 bottom,middle,top
+ * by node board and input, which are the machine's wiring. Read only: nothing of the game's is called or written. */
+#define DROP_TARGETS  8u
+#define DROP_LOOK_MS  1000ul                /* a bank the game has not made yet is looked for this often */
+struct drop_sw { char how; unsigned at, width; };
+static struct { struct drop_sw sw; const char *names; pm_addr obj; unsigned id[DROP_TARGETS]; int read, ok, told; unsigned long looked; } drop_sws[DROP_N];
+
+/* "p12/2": 1 = a place, 0 = not one (tests lift it) */
+static int drop_sw_read(const char *s, struct drop_sw *w)
+{
+    w->how = *s;
+    w->at = w->width = 0;
+    if ((s[0] == 'n' || s[0] == 'b') && !s[1]) return 1;
+    if (*s != 'p' && *s != 'o') return 0;
+    for (s++; *s >= '0' && *s <= '9' && w->at < 1000u; s++) w->at = w->at * 10u + (unsigned)(*s - '0');
+    if (s[0] != '/' || (s[1] != '1' && s[1] != '2') || s[2]) return 0;
+    w->width = (unsigned)(s[1] - '0');
+    return 1;
+}
+
+/* a bank's ids off its object: 1 = every target has one of its own (tests lift it) */
+static int drop_ids(pm_addr obj, const struct drop_sw *w, unsigned targets, unsigned *id)
+{
+    pm_addr at = obj + w->at;
+    unsigned i, k;
+    if (!targets || targets > DROP_TARGETS || (w->how == 'o' && targets != 1u)) return 0;
+    if (w->how == 'p') {
+        pm_addr list, next;
+        if (!maps_has(at, 2 * sizeof(pm_addr), MAP_R)) return 0;
+        list = ((const volatile pm_addr *)(unsigned long)at)[0];
+        next = ((const volatile pm_addr *)(unsigned long)at)[1];
+        if (!list || (next != targets && next != list + targets * w->width)) return 0;
+        at = list;
+    }
+    if (at % w->width || !maps_has(at, targets * w->width, MAP_R)) return 0;
+    for (i = 0; i < targets; i++) {
+        id[i] = w->width == 1u ? ((const volatile unsigned char *)(unsigned long)at)[i]
+                               : ((const volatile unsigned short *)(unsigned long)at)[i];
+        if (!id[i] || id[i] >= N_SWITCH_IDS) return 0;
+        for (k = 0; k < i; k++) if (id[k] == id[i]) return 0;
+    }
+    return 1;
+}
+
+/* the switch on a node board's input ("9:27"), off the service's own map; its entry must say the same: -1 = none */
+static long drop_wired(const char *s)
+{
+    pm_addr st = data("sw_struct"), at, e;
+    unsigned v[2] = { 0, 0 }, i;
+    long id;
+    for (i = 0; i < 2; i++, s++) {
+        if (*s < '0' || *s > '9') return -1;
+        for (; *s >= '0' && *s <= '9' && v[i] < 100u; s++) v[i] = v[i] * 10u + (unsigned)(*s - '0');
+        if (*s != (i ? 0 : ':')) return -1;
+        if (i) break;
+    }
+    if (!st || v[0] >= SW_NODES || v[1] >= 64u) return -1;
+    at = SW_BLOCK(st, v[0]) + SW_IDS + 2u * v[1];
+    if (!maps_has(st, sizeof(pm_addr), MAP_R) || !maps_has(at, 2, MAP_R)) return -1;
+    id = *(const volatile unsigned short *)(unsigned long)at;
+    e = *(const volatile pm_addr *)(unsigned long)st + (pm_addr)id * SW_ENT;
+    if (!id || !maps_has(e, SW_ENT, MAP_R) || *(const volatile unsigned short *)(unsigned long)(e + SW_ENT_BIT) != v[1]
+        || *(const volatile unsigned char *)(unsigned long)(e + SW_ENT_NODE) != v[0]) return -1;
+    return id;
+}
+
+/* the ids of the switches the port gives by name, or by wiring: 1 = the game has every one (tests lift it) */
+static int drop_named(const char *s, unsigned targets, unsigned *id, int wired)
+{
+    unsigned i, k;
+    if (!targets || targets > DROP_TARGETS) return 0;
+    for (i = 0; i < targets; i++) {
+        char nm[48];
+        long got;
+        for (k = 0; *s && *s != ',' && *s != ' ' && k + 1 < sizeof nm; s++) nm[k++] = *s == '_' ? ' ' : *s;
+        nm[k] = 0;
+        got = !k ? -1 : wired ? drop_wired(nm) : sw_by_name(nm);
+        if (got <= 0 || got >= (long)N_SWITCH_IDS || *s != (i + 1u < targets ? ',' : ' ')) return 0;
+        id[i] = (unsigned)got;
+        for (k = 0; k < i; k++) if (id[k] == id[i]) return 0;
+        s++;
+    }
+    return 1;
+}
+
+/* the state from the targets' levels (1 down, 0 up, -1 not readable): the whole bank, or target 1.. (tests lift it) */
+static int drop_state_of(const int *down, unsigned n, int target)
+{
+    unsigned i, d = 0;
+    if (target < 0 || (unsigned)target > n || !n) return -1;
+    if (target) return down[target - 1] < 0 ? -1 : down[target - 1] ? PM_DROP_DOWN : PM_DROP_UP;
+    for (i = 0; i < n; i++) {
+        if (down[i] < 0) return -1;
+        d += down[i] != 0;
+    }
+    return !d ? PM_DROP_UP : d == n ? PM_DROP_DOWN : PM_DROP_SOME;
+}
+
+#if PM_A64
+static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* the edge point's, below */
+static int edge64_held(unsigned id);
+#endif
+/* 1 = the switch is active, 0 = not, -1 = not readable. Spike 2's table keeps the wire's level, and the games' own read
+ * turns it round for a switch its description says is active low - an opto, which many of these targets have (on the rig
+ * Avengers' and Deadpool's read down while up without this). sw_level does that itself on Spike 3 only. */
+static int drop_level(unsigned id)
+{
+#if PM_A64
+    if (edge64_rec[id]) return edge64_held(id) > 0;
+    return sw_level((long)id);
+#else
+    pm_addr ents = swn_entries(), d, at = (pm_addr)pm_port_value("switch_polarity_at", 0x1c);
+    int level = sw_level((long)id);
+    if (level < 0 || !ents) return -1;
+    d = *(const volatile pm_addr *)(unsigned long)(ents + (pm_addr)id * SW_ENT + SW_ENT_P1);
+    if (!d || !maps_has(d + at, 2, MAP_R)) return -1;
+    return level == ((*(const volatile unsigned short *)(unsigned long)(d + at) & 4u) ? 1 : 0);
+#endif
+}
+
+/* bank i's targets' levels into down[]: how many (0 = not known) */
+static unsigned drop_levels(int i, int *down)
+{
+    unsigned n = drops[i].targets, k;
+    int listed;
+    pm_addr obj;
+    if (!drop_sws[i].read) {
+        char key[48], tok[48];
+        const char *l;
+        drop_sws[i].read = 1;
+        pm_snprintf(key, sizeof key, "drop_%s_sw", drops[i].name);
+        if ((l = pm_port_text(key))) drop_sws[i].names = word(l, tok, sizeof tok);
+        if (!l || !drop_sw_read(tok, &drop_sws[i].sw)) {
+            drop_sws[i].sw.how = 0;
+            say("drop targets: %s's switches are not in the port - up or down is not known", drops[i].name);
+        }
+    }
+    if (!drop_sws[i].sw.how) return 0;
+    if (!drops[i].obj && drop_sws[i].looked && pm_ms() - drop_sws[i].looked < DROP_LOOK_MS) return 0;
+    obj = drop_object(i);
+    listed = drop_sws[i].sw.how == 'n' || drop_sws[i].sw.how == 'b';
+    if ((!obj && !listed) || obj != drop_sws[i].obj || !drop_sws[i].ok) {
+        if (drop_sws[i].looked && pm_ms() - drop_sws[i].looked < DROP_LOOK_MS) return 0;
+        drop_sws[i].looked = pm_ms() | 1;
+        drop_sws[i].obj = obj;
+        maps_read();                                        /* the list may be in memory the game asked for since */
+        if (listed) {
+            const char *s = drop_sws[i].names;
+            while (*s == ' ') s++;
+            drop_sws[i].ok = drop_named(s, n, drop_sws[i].id, drop_sws[i].sw.how == 'b');
+        } else {
+            drop_sws[i].ok = obj && drop_ids(obj, &drop_sws[i].sw, n, drop_sws[i].id);
+        }
+        for (k = 0; drop_sws[i].ok && k < n; k++) {
+            pm_addr ents = swn_entries();
+            const char *nm = ents ? swn_name(ents + (pm_addr)drop_sws[i].id[k] * SW_ENT) : 0;
+            say("drop targets: %s target %u is switch %u (%s)", drops[i].name, k + 1, drop_sws[i].id[k], nm ? nm : "?");
+        }
+        if (!drop_sws[i].ok && !drop_sws[i].told && (obj || listed)) {
+            drop_sws[i].told = 1;                           /* once: a bank whose state every condition finds unknown */
+            say("drop targets: %s's switches could not be found - up or down is not known", drops[i].name);
+        }
+        if (!drop_sws[i].ok) return 0;
+    }
+    for (k = 0; k < n; k++) down[k] = drop_level(drop_sws[i].id[k]);
+    return n;
+}
+
+int pm_drop_state(const char *name, int target)
+{
+    int down[DROP_N * DROP_TARGETS], i;
+    unsigned n = 0, k;
+    if (name && !__builtin_strcmp(name, "*")) {
+        if (target) return -1;
+        for (drops_arm(), i = 0; i < n_drops; i++, n += k)
+            if (!(k = drop_levels(i, down + n))) return -1;
+        return drop_state_of(down, n, 0);
+    }
+    if ((i = drop_index(name)) < 0 || !(n = drop_levels(i, down))) return -1;
+    return drop_state_of(down, n, target);
 }
 
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------

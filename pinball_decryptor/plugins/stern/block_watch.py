@@ -12,13 +12,13 @@ from . import block_modes as BM
 FOLDER = "watched"
 
 
-def watched_sources(project, codes, base, trial=None):
+def watched_sources(project, codes, base, trial=None, under=FOLDER):
     """``(sources, modes)``: *codes* (``[(slug, path)]``, as Try it compiles them) with each blocks mode's file swapped
     for a watched copy under *base*, and ``{slug: ...}`` as :class:`core.block_watch.Watch` takes them. A mode whose
     blocks cannot be read keeps its own file and is not watched. ``trial`` = ``{slug: program}`` played instead of the
-    saved ones (PAD-2665)."""
+    saved ones (PAD-2665). *under*: where in *base* the copies go."""
     out, modes = [], {}
-    root = os.path.join(base, FOLDER)
+    root = os.path.join(base, under)
     shutil.rmtree(root, ignore_errors=True)
     for slug, path in codes:
         if BM.is_blocks(project, slug):

@@ -2379,7 +2379,9 @@ HELP_CONTENT = {
             "To open the menu at the machine, hold both flipper buttons with no game on, for about 1.5 seconds. The "
             "flippers choose a line and Start plays it. Pressing both flippers opens a folder, and pressing them "
             "again goes back.",
-            "It needs custom modes, and **Practice menu** ticked. Rob Zombie, Jetsons and Domino's have no such menu.",
+            "Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the "
+            "game's own modes, so you need no custom modes. The Wizard of Oz and the other makers' games list custom "
+            "modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
         ]),
         ("The lines", [
             "Drag a line to move it. Drop it right under a folder to put it in. The arrow buttons do the same.",
@@ -2403,11 +2405,12 @@ HELP_CONTENT = {
     ],
     "Play Options Title": [
         ("What it's for", [
-            "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
+            "Ways to play you can add to the machine: handicaps, custom mode difficulty, co-op, "
             "co-op awards and characters, competition games, practice, timers that wait, quiet hours, color blind inserts, "
             "spoken scores and captions. Each "
             "game shows "
             "the ones it can do. All are off until you tick them.",
+            "Most go on the machine even if you have no custom modes. An option that needs one says so in red under it.",
         ]),
         ("What the operator sees", [
             "Each option you tick adds its rows to the machine's settings page, so the operator can change it later. "
@@ -3654,7 +3657,7 @@ HELP_CONTENT = {
         ("Getting started", [
             {"flow": [
                 {"icon": "gear", "title": "Set up",
-                 "text": "once: downloads the games' Python, about 1 GB"},
+                 "text": "once: downloads the games' Python, about 600 MB"},
                 {"icon": "file", "title": "Pick",
                  "text": "the `.pkg` game-code file, or one the Write tab built"},
                 {"icon": "play", "title": "Start",
@@ -3819,7 +3822,7 @@ HELP_CONTENT = {
             "files are only read.",
             {"flow": [
                 {"icon": "gear", "title": "Set up",
-                 "text": "Predator only: about 700 MB of sound and video libraries, once"},
+                 "text": "Predator only: about 150 MB of sound and video libraries, once"},
                 {"icon": "file", "title": "Pick", "text": "the update, as above"},
                 {"icon": "play", "title": "Start",
                  "text": "the first time unpacks it, a few minutes"}]},
@@ -4093,9 +4096,10 @@ HELP_CONTENT = {
                 {"icon": "gear", "tone": "info", "title": "Linux",
                  "text": "A notice but **no button**: the work needs sudo, so it prints "
                          "the command to run."}]},
-            "The first Start builds the game's Linux from your card and compiles two "
-            "small programs: several minutes with no game window, the log saying what "
-            "it does. Later runs only rebuild what an app update changed.",
+            "The first Start builds the game's Linux from your card: several minutes "
+            "with no game window, the log saying what it does. The emulator's own "
+            "programs come ready built. Later runs only rebuild what an app update "
+            "changed.",
         ]),
         ("Set up emulator…",
          "Installs what the amber notice names. It lists every package and file it "
@@ -5597,6 +5601,12 @@ PREVIEW_HELP = {
                 "sound file reaches it in a few seconds. For a longer sound, a sound added or "
                 "taken away, a new clip, or a screen turned on or off, stop the run and press "
                 "Try it again.\n"
+                "- On Spike 2, a change to a mode made of blocks goes into the running game a few "
+                "seconds after you make it. If that mode is being played, the change waits "
+                "until it is over. The line under Try it says when the new rules are in.\n"
+                "- A new clip, screen or other file in a mode made of blocks needs the game to "
+                "start again. The line says why, and **Try it** stops the game and starts it "
+                "again for you.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished. It draws each game on the playfield: "

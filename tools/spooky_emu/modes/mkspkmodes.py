@@ -1170,7 +1170,8 @@ def check_modes(mode_dir, port=None, blocks=True):
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
-    if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
+    if not files and not stocks and not attract and not MJ.access_on(mode_dir) \
+            and not MJ.folder_play_alone(mode_dir, port) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
                                             for n in (FEED_CFG, BUTTONS_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG, MJ.THEMES_CFG)):   # each goes without a mode
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:

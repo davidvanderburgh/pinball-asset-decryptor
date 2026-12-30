@@ -49,6 +49,7 @@ from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
+from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
 from ..modes_bot import BotMixin   # PAD-2554
 from ..modes_balance import BalanceMixin   # PAD-2665
 from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
@@ -272,7 +273,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -468,6 +469,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._init_balance()
         self._init_bot()
         self._init_blockwatch()
+        self._init_liveblocks()
         self._init_check()
         self._init_reading()
         self._init_sheet()
@@ -507,7 +509,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
                  feed_overlay_tip="", feed_serial=False, feed_relay_tip="",     # PAD-2575
-                 feed_initials=False, feed_initials_label="", feed_initials_tip="", feed_sounds=[])     # PAD-2645
+                 feed_initials=False, feed_initials_label="", feed_initials_tip="", feed_sounds=[], feed_lights=None)     # PAD-2645
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
                  mode_groups=[],                                                                  # PAD-2264
@@ -2222,6 +2224,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_initials=initials, feed_initials_label=getattr(_SF, "INITIALS_LABEL", ""),
                  feed_initials_tip=getattr(_SF, "INITIALS_TIP", ""),
                  feed_sounds=self._feed_sounds(project) if initials else [],
+                 feed_lights=self._feed_lights(project) if initials else None,
                  feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
                  feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
@@ -2234,6 +2237,12 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         """PAD-2695: the sounds of a Spike 1 game's Send scores? and initials pages."""
         from ...plugins.stern import spike1_initials_sounds as _IS
         return _IS.rows(project)
+
+    @staticmethod
+    def _feed_lights(project):
+        """PAD-2700: what the playfield's lamps do while those pages are up."""
+        from ...plugins.stern import spike1_initials_lights as _IL
+        return _IL.row(project)
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
@@ -2354,7 +2363,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = JF.live_on(label)
         asks = hasattr(JF, "initials_on")                   # PAD-2645: Jersey Jack's runtime can ask the players
         initials = asks and JF.initials_on(label)
-        self.set(feed_sounds=[], feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
+        self.set(feed_sounds=[], feed_lights=None, feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
                  feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url, True) if initials else JF.contract(url),
                  feed_initials=initials, feed_initials_label=JF.INITIALS_LABEL if asks else "",
@@ -2498,6 +2507,28 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         history_log.record(project, [h for h in (history_log.diff_scalar(
             "modes  score feed initials, %s" % label, was, now()),) if h])
         self._say("score feed: initials pages, %s: %s, from the next Write" % (label, now()))
+        self._publish_feed(project)
+        return True
+
+    @rpc
+    def set_score_feed_lights(self, field, value):
+        """PAD-2700: the playfield lights of the Spike 1 initials pages: the "effect", its "color" ("#rrggbb") or its
+        "speed"."""
+        from ...core import history_log
+        from ...plugins.stern import spike1_initials_lights as _IL
+        _SF, project = self._project_feed(), self.project()
+        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+            return False
+        was = _IL.shown(project, field)
+        try:
+            _IL.choose(project, field, value)
+        except _IL.LightsError as e:
+            self._say("score feed: %s" % e)
+            return False
+        now = _IL.shown(project, field)
+        history_log.record(project, [h for h in (history_log.diff_scalar(
+            "modes  score feed initials, %s" % _IL.FIELDS[field], was, now),) if h])
+        self._say("score feed: initials pages, %s: %s, from the next Write" % (_IL.FIELDS[field], now))
         self._publish_feed(project)
         return True
 
@@ -5680,7 +5711,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "toys": [{"name": n, "label": lab, "actions": list(acts)}                  # PAD-1406: the Move block
                          for n, lab, acts in (getattr(p, "toys", ()) or ())] if p else [],
                 # PAD-2681: the drop target blocks: what a mode can reset, and which have a coil that knocks them down
-                "drops": [{"name": n, "label": lab, "targets": t, "knock": k}
+                "drops": [{"name": n, "label": lab, "targets": t, "knock": k,
+                           "names": list(dict(getattr(p, "drop_names", ()) or ()).get(n, ()))}     # PAD-2739
                           for n, lab, t, k in (getattr(p, "drop_targets", ()) or ())] if p else [],
                 # PAD-1406: the ball device block: the game's locks and scoops, for a mode that is the whole game
                 "devices": [{"name": n, "label": lab} for n, lab in (getattr(p, "ball_devices", ()) or ())] if p else [],
@@ -5698,6 +5730,10 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 # PAD-2742: the spinning disc block: how many ways it turns here
                 "disc_dirs": getattr(p, "disc_dirs", 0) if p is not None else 0,
                 "disc_off": "" if p is None or getattr(p, "disc_dirs", 0) else "This game has no spinning disc.",
+                # PAD-2741: the Slingshots block, the same way (every game has slingshots)
+                "slings": list(getattr(p, "slingshots", ()) or ()) if p is not None else [],
+                "slings_off": ("" if p is None or getattr(p, "slingshots", ()) else
+                               "Not on this game yet: the app has not found how %s fires its slingshots." % p.label),
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),
@@ -5985,6 +6021,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}
+        self._live_blocks_saved(project, slug)          # PAD-2704: into the running game with it
         return {"problems": b.get("problems", []), "notes": b.get("notes", [])}
 
     @rpc

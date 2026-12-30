@@ -7421,7 +7421,9 @@ class StandaloneModPipeline(ModPipeline):
             self._check_cancel()
             said = [ln for ln in lines if ln.startswith(("problem: ", "refused: "))]
             why = said[0].split(": ", 1)[1] if said else (lines[-1] if lines else str(e))
-            tab = "Attract" if "attract_item" in why else "Modes"
+            tab = ("Attract" if "attract_item" in why else
+                   "Play options" if re.search(r"title\.cfg:\d+: \S*(practice|coop|competition|handicap|idle_pause)", why)
+                   else "Modes")
             return self._title_refuse("Open the %s tab and fix this first: %s" % (tab, why) if said and
                                       said[0].startswith("problem: ") else "The app could not add them: %s" % why)
         finally:

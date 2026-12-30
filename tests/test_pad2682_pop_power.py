@@ -21,16 +21,13 @@ SDK = ROOT / "tools" / "spike2_emu" / "modes" / "sdk"
 RUNTIME = SDK / "pad_mode_runtime.c"
 PORTS = sorted((SDK / "ports").glob("*.port"))
 PORTS64 = sorted((SDK / "ports" / "spike3").glob("*.port"))           # PAD-2687
-#: Spike 3 builds whose whole program was not at hand: their ports name the pops, the calls come off the card
-OLDER64 = {"fallout_le-0.82", "pokemon_le-0.82", "pokemon_pro-0.87", "star_wars_2025_le-0.96", "star_wars_2025_pro-0.84",
-           "walking_dead_remastered_le-0.92"}
 ELF_DIR = pathlib.Path(os.environ.get("PAD_SPIKE2_ELF_DIR", r"C:\tmp\PAD-2655\elfs"))
 ELF64_DIR = pathlib.Path(os.environ.get("PAD_SPIKE3_ELF_DIR", r"C:\tmp\PAD-2687\elfs"))
 NO_POPS = ("dungeons_and_dragons_", "foo_fighters_", "king_kong_")
 
 
 def _section(src):
-    a = src.index("/* ---- PAD-2682: the pop bumpers, softer or harder")
+    a = src.index("/* ---- PAD-2682 / PAD-2741: the pop bumpers and the slingshots")
     return src[a:src.index("/* ---- PAD-2742: the spinning disc", a)]
 
 
@@ -39,7 +36,7 @@ def test_it_changes_the_rule_and_never_fires_a_coil():
     sec = re.sub(r"/\*.*?\*/", "", _section(src), flags=re.S)
     for call in ("coil_fire", "proc_create", "coil_off", "spare_drive"):
         assert call not in sec, call
-    assert "    pop_tick();" in src and 'pop_done("the ball ended");' in src
+    assert "    kick_tick();" in src and 'kick_done("the ball ended");' in src
     hdr = (SDK / "pad_mode.h").read_text(encoding="utf-8")
     for fn in ("int pm_pop_power(const char *which, long long percent);", "int pm_pop_normal(const char *which);",
                "int pm_pop_known(void);"):
@@ -74,11 +71,11 @@ static const char *pm_port_text(const char *n)
 MAIN = r"""
 static void show(const char *t)
 { printf("%s: %u %u %u %u p%u w%u\n", t, ms_of[1], ms_of[2], ms_of[3], ms_of[4], power_of[2], writes); writes = 0; }
-static void later(unsigned long d) { now += d; pop_tick(); }
+static void later(unsigned long d) { now += d; kick_tick(); }
 int main(void)
 {
-    printf("ms %u %u %u %u %u %u\n", pop_ms_for(32, 25), pop_ms_for(32, 100), pop_ms_for(32, 150), pop_ms_for(32, 9999),
-           pop_ms_for(64, 150), pop_ms_for(8, 25));
+    printf("ms %u %u %u %u %u %u\n", kick_ms_for(32, 25, 48), kick_ms_for(32, 100, 48), kick_ms_for(32, 150, 48),
+           kick_ms_for(32, 9999, 48), kick_ms_for(64, 150, 48), kick_ms_for(8, 25, 48));
     printf("known %d\n", pm_pop_known());
     pm_pop_power("all", 150); show("all150");
     for (int i = 0; i < 50; i++) later(10);
@@ -94,7 +91,7 @@ int main(void)
     one.runs = 0; later(1); show("one ended");
     later(1000); show("quiet");
     printf("not running %d\n", pm_pop_power("all", 50));
-    one.runs = 1; pm_pop_power("all", 50); pop_done("the ball ended"); show("ball");
+    one.runs = 1; pm_pop_power("all", 50); kick_done("the ball ended"); show("ball");
     now += 500; pm_pop_power("all", 50); tilted = 1; later(1); show("tilt");
     printf("tilted %d\n", pm_pop_power("all", 50)); tilted = 0;
     now += 500; pm_pop_power("all", 50); in_game = 0; later(1); show("game over");
@@ -149,8 +146,7 @@ def test_every_port_says_what_pops_it_has(path):
         assert name[0].isupper() and "," not in name and "=" not in name
     assert len({n for _m, n in names}) == len(names)
     assert ("site pop_get" in text) == ("site pop_set" in text)
-    if path in PORTS64:                                              # an older build's two are read off the card (PAD-2687)
-        assert ("site pop_get" in text) != (path.stem in OLDER64)
+    assert "site pop_get" in text                                    # PAD-2741: no names without the calls
 
 
 def test_the_lines_come_from_the_programs():
@@ -159,12 +155,14 @@ def test_the_lines_come_from_the_programs():
         pytest.skip("no game programs here")
     n = 0
     for p in elfs:
-        m = re.match(r"(.+)-(\d+)_(\d+)_0\.Release", p.name)
+        m = re.match(r"(.+)-(\d+)_(\d+)_0(?:_spike2)?\.Release", p.name)
         port = m and SDK / "ports" / ("%s-%s.%s.port" % m.groups())
         if not port or not port.exists():
             continue
         lines, why = portpops.lines(p.read_bytes())
-        assert lines, (p.name, why)
+        if not lines:                                                    # an older build without the pair: no lines at all
+            assert "pop_rows" not in port.read_text(encoding="utf-8"), (p.name, why)
+            continue
         text = [" ".join(ln.split()) for ln in port.read_text(encoding="utf-8").splitlines()]
         for ln in lines:
             assert " ".join(ln.split()) in text, (p.name, ln)
@@ -236,15 +234,17 @@ def test_an_older_spike3_build_gets_the_calls_at_write(tmp_path):
     elf = ELF64_DIR / "fallout_le-0.83.elf"
     if not elf.exists():
         pytest.skip("no Spike 3 game program here")
-    old = SDK / "ports" / "spike3" / "fallout_le-0.82.port"                # names the pops, has no calls
-    assert "site pop_set" not in old.read_text(encoding="utf-8")
+    whole = (SDK / "ports" / "spike3" / "fallout_le-0.82.port").read_text(encoding="utf-8")
+    old = tmp_path / "old.port"                                            # names the pops, has no calls
+    old.write_text(re.sub(r"^site (?:pop|sling)_.*\n", "", whole, flags=re.M), encoding="utf-8")
     text = pathlib.Path(MW.with_pops(str(old), str(elf), str(tmp_path))).read_text(encoding="utf-8")
     assert "site pop_get              0x00753970" in text and text.count("value pop_rows") == 1
+    assert "site sling_get            0x00753f00" in text and text.count("value sling_rows") == 1        # PAD-2741
 
 
 def test_an_older_build_gets_the_calls_at_write(tmp_path):
-    elf = ELF_DIR / "godzilla_pro-1_17_0.Release.8G.sdcard.elf"
-    if not elf.exists():
+    elf = next(iter(ELF_DIR.glob("godzilla_pro-1_17_0*.elf")), None)
+    if elf is None:
         pytest.skip("no game program here")
     port = tmp_path / "old.port"
     port.write_text("game old\nvalue pop_rows 1\ntext pop_bumpers 0x2=Old name\nvalue other 3\n", encoding="utf-8")
@@ -253,7 +253,8 @@ def test_an_older_build_gets_the_calls_at_write(tmp_path):
     assert out != port and "site pop_set" in text and "Old name" not in text and "value other 3" in text
     assert text.count("value pop_rows") == 1
     assert MW.with_pops(str(out), str(elf), str(tmp_path / "s2")) == str(out)      # has them: as it is
-    port.write_text("value pop_rows 0\n", encoding="utf-8")
+    assert "site sling_set" in text and "0x2=Left slingshot, 0x4=Right slingshot" in text                # PAD-2741
+    port.write_text("value pop_rows 0\nvalue sling_rows 0\n", encoding="utf-8")
     assert MW.with_pops(str(port), str(elf), str(tmp_path / "s3")) == str(port)    # none: as it is
 
 

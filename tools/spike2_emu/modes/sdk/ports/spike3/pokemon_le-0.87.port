@@ -677,3 +677,7 @@ site pop_get              0x00864f80 0x72001c00 0x54000280
 site pop_set              0x00864fe0 0x72001c00 0x12001c21
 value pop_rows 2
 text pop_bumpers 0x2=Top pop bumper, 0x4=Bottom pop bumper
+
+# ---- PAD-2741: the slingshots, as pokemon_le-0.88 has them; Write reads the two calls off the card's own program ----
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

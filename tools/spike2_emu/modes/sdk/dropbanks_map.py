@@ -5,7 +5,7 @@
 
 A program is found by its name: <port name>*.elf, or <game>-<v>_<v>_*spike3*.elf for a Spike 3 port. A port whose program is
 not there takes its title's newest port's lines: they hold no address, and the runtime checks each method's fingerprint
-on the machine before it calls it. What the lines are: pinball_decryptor/plugins/stern/dropbanks.py.
+on the machine before it calls it. With no program of the title at all it keeps its own. What the lines are: pinball_decryptor/plugins/stern/dropbanks.py.
 """
 import glob
 import os
@@ -27,10 +27,27 @@ def program(dirs, name, spike3):
 
 
 def rewrite(text, block):
-    lines = [x for x in text.split("\n") if not OURS.match(x)]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return "\n".join(lines + ([""] + block if block else [])) + "\n"
+    """The port with its drop target lines replaced where they stand (at its end when it has none)."""
+    lines = text.split("\n")
+    at = next((i for i, x in enumerate(lines) if OURS.match(x)), None)
+    rest = [x for x in lines if not OURS.match(x)]
+    if at is None:
+        while rest and not rest[-1].strip():
+            rest.pop()
+        return "\n".join(rest + ([""] + block if block else [])) + "\n"
+    return "\n".join(rest[:at] + block + rest[at:])
+
+
+def kept(text, game, spike3):
+    """The block a port already has, each bank's line followed by its switches' (no program here to read them from)."""
+    where, out = (dropbanks.SWITCHES3 if spike3 else dropbanks.SWITCHES).get(game, {}), []
+    for x in text.split("\n"):
+        if OURS.match(x) and "_sw " not in x:
+            out.append(x)
+            ident = x.split()[1][len("drop_"):] if x.startswith("text ") else ""
+            if ident in where:
+                out.append("text drop_%s_sw %s %s" % ((ident,) + where[ident]))
+    return out
 
 
 def main(argv):
@@ -51,6 +68,7 @@ def main(argv):
             path = os.path.join(folder, name + ".port")
             with open(path, encoding="utf-8", newline="") as f:
                 text = f.read()
+            block = block or kept(text, game, bool(sub))
             new = rewrite(text, block)
             if new != text:
                 with open(path, "w", encoding="utf-8", newline="") as f:

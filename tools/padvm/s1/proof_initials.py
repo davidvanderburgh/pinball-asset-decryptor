@@ -21,6 +21,9 @@ the order given, all in one boot:
 PROOF_SOUND=1 (PAD-2695) keeps all the game plays in <prefix>_sound.raw (16 bit stereo, 44100) and, in _sound.json, where in
 it each line of the report was said. Nothing is heard.
 
+PROOF_LAMPS=1 (PAD-2700) keeps the node bus's traffic in <prefix>_bus.raw and, in _bus.json, how much of it there was at each
+moment and when the page went up and down. proof_lamps.py reads what every lamp did from them.
+
 stop.sh ends every Spike 1 run in this WSL, so nothing else may be using the rig."""
 import fcntl
 import json
@@ -56,6 +59,27 @@ report = open(os.path.join(OUT, PFX + "_run.txt"), "w", buffering=1)
 
 SOUND = os.environ.get("PROOF_SOUND")
 pcm, marks = os.path.join(OUT, PFX + "_sound.raw"), []
+
+
+LAMPS, bus_marks = os.environ.get("PROOF_LAMPS"), []
+
+
+def bus_size():
+    try:
+        return os.path.getsize(os.path.join(WORK, "ttyS4.cap"))
+    except OSError:
+        return 0
+
+
+def bus_watch():
+    """Where in the bus's traffic each moment is: [seconds, bytes so far, what the log says of the page then]."""
+    seen = 0
+    while True:
+        words = re.findall(r"asking whether|the lamps are the game's again|a game starts|the game is over", log())
+        for w in words[seen:] or [""]:
+            bus_marks.append([time.time() - T0, bus_size(), w])
+        seen = len(words)
+        time.sleep(0.04)
 
 
 def say(text):
@@ -418,6 +442,8 @@ def up():
 env = dict(os.environ, S1_PAD_OVERLAY=GROWN, S1_TTYUSB0=os.ttyname(usb_s), S1_PIVOT="1", PAD_HIDDEN="1", PAD_AUDIO="0",
            PAD_LABEL=os.environ.get("PAD_LABEL", "PAD-2645"))
 ok = False
+if LAMPS:
+    threading.Thread(target=bus_watch, daemon=True).start()
 try:
     if os.path.exists(os.path.join(WORK, "rootfs", "data", ROW_FILE)):               # an earlier run's Off
         os.unlink(os.path.join(WORK, "rootfs", "data", ROW_FILE))
@@ -439,12 +465,19 @@ try:
             until(lambda: os.path.exists(os.path.join(OUT, PFX + "_go")), 3000)
         else:
             raise SystemExit("no step " + step)
+    if LAMPS:
+        time.sleep(60)                                   # the game's own light shows, back again
     ok = True
 finally:
     if not ok and os.path.exists(CAP):
         picture("failed", max(0, mark() - 2048 * FPS * 60), every=60)
     with open(os.path.join(OUT, PFX + "_padvm.log"), "w") as f:
         f.write(log())
+    if LAMPS:
+        import shutil
+        with open(os.path.join(OUT, PFX + "_bus.json"), "w") as f:
+            json.dump(bus_marks, f)
+        shutil.copyfile(os.path.join(WORK, "ttyS4.cap"), os.path.join(OUT, PFX + "_bus.raw"))
     say("the game's log:\n" + "\n".join(x for x in log().splitlines() if "score feed" in x)[-3000:])
     if not os.environ.get("PROOF_LEAVE_UP"):
         subprocess.run(["bash", "stop.sh"], cwd=EMU, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

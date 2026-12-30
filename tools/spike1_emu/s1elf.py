@@ -301,12 +301,22 @@ _LEDDEV_LAMP_OFF = 22
 LAMPTAB_ENTRY = 12
 
 
-def _device_node_pos(elf, s, devid, addr_off=None):
+def _node_addr_off(elf):
+    """Where a board entry keeps its node address: the coil table's entry size tells the framework (_CLDEV_LAYOUTS)."""
+    try:
+        count = elf.read_u32(elf.syms["NODE_BOARD_DEVICE_CL_TABLE_DATA_ENTRY_COUNT"])
+        entry = elf.sizes.get("node_board_device_cl_table_data", 0) // count
+    except (KeyError, ValueError, ZeroDivisionError):
+        return _BOARD_ADDR_OFF
+    return _CLDEV_LAYOUTS.get(entry, (0, 0, None))[2] or _BOARD_ADDR_OFF
+
+
+def _device_node_pos(elf, s, devid):
     dev_e = s["node_board_device_table_data"] + DEV_ENTRY * devid
     pos = elf.read_u16(dev_e + _DEV_POS_OFF) & 0xFF
     boardid = elf.read_u16(dev_e + _DEV_BOARD_OFF)
     node = elf.read_u8(s["node_board_table_data"] + BOARD_ENTRY * boardid
-                       + (_BOARD_ADDR_OFF if addr_off is None else addr_off))
+                       + _node_addr_off(elf))
     return node, pos
 
 
@@ -337,7 +347,7 @@ def extract_coil_map(path):
     entry = elf.sizes.get("node_board_device_cl_table_data", 0) // count
     if entry not in _CLDEV_LAYOUTS:
         entry = CLDEV_ENTRY
-    devid_off, coil_off, addr_off = _CLDEV_LAYOUTS[entry]
+    devid_off, coil_off, _addr = _CLDEV_LAYOUTS[entry]
     for t in range(1, count):
         try:
             base = s["node_board_device_cl_table_data"] + entry * t
@@ -345,7 +355,7 @@ def extract_coil_map(path):
             cid = elf.read_u16(base + coil_off) & 0xFF
             if not devid or not 0 < cid < ncoil:
                 continue
-            node, pos = _device_node_pos(elf, s, devid, addr_off)
+            node, pos = _device_node_pos(elf, s, devid)
             name = _name(elf, elf.read_u32(s["coil_table_data"] + COILTAB_ENTRY * cid + _COILTAB_NAME_OFF))
         except (ValueError, struct.error):
             continue

@@ -621,6 +621,9 @@ then work much as they do on Spike 2.
   operator menu row turns the asking off.
 - **Initials sounds.** The page plays the game's high score music, clicks and a
   spoken "Enter your initials". Each can be your own file or no sound.
+- **Initials lights.** The playfield lights play a fire while the page is up.
+  Sparkle, pulse, chase, rainbow or no lights can be picked instead, with a
+  color and a speed. Flashers stay off.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 

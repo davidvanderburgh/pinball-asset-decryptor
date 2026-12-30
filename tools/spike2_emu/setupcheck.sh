@@ -175,13 +175,13 @@ _have() {
 #: apt's OLD spelling on purpose: it is the one the tab and both installers
 #: name, and the loop below asks pad_apt_name what this release calls it.
 PAD_SETUP_TOOLS="qemu:@pad_qemu_arm:qemu-user-static:1
-armgcc:arm-linux-gnueabihf-gcc:gcc-arm-linux-gnueabihf:0
-nativecc:@_pad_cc_works:gcc,libc6-dev:0
+armgcc:@_pad_armgcc_ok:gcc-arm-linux-gnueabihf:0
+nativecc:@_pad_nativecc_ok:gcc,libc6-dev:0
 debugfs:debugfs:e2fsprogs:0
 fuse:fusermount3:fuse3:0
 ffmpeg:ffmpeg:ffmpeg:0
 busybox:@pad_pivot_programs:busybox-static:0
-make:make:make:0
+make:@_pad_make_ok:make:0
 criu:@pad_criu_runs:-:0"
 
 need= _xrel_ok=

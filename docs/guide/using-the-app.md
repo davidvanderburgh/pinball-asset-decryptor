@@ -457,6 +457,8 @@ game PAD makes modes for.
   part, it marks those words, says why and makes nothing.
 - **Check it:** read the mode through and play it with **Try it**, where the
   game has it, before you put it on a machine.
+- **Change it while it runs:** on a Stern Spike 2 game, a change to a Blocks
+  mode goes into the game **Try it** is running within a few seconds.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs
   on this PC's processor, needs 8 GB of memory, and your words never leave
   the PC.
@@ -1042,7 +1044,7 @@ countdown running. The tab's **?** explains each control.
 
 ### Practice menu (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
 
-- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. It needs custom modes, with **Practice menu** ticked.
+- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the game's own modes, so you need no custom modes; The Wizard of Oz and the other makers' games list custom modes only.
 - **Try it first.** The preview works like the menu on the machine, and nothing you do there is saved.
 - **Open it at the machine.** With no game on, hold both flipper buttons for about 1.5 seconds (1 second on Jersey Jack).
 

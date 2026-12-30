@@ -94,6 +94,7 @@ static void cd_install(void)
     int save = 0;
     for (int i = 0; i < 7; i++) if (hc_save[i]) save = 1;
     cd_ready(co_on);
+    if (cr_on || save) rules_on = 1;      /* PAD-2745: both are kept on the tick, so it runs with no mode of ours too */
     if (cr_on || save) hook_add("HookValidPlayfield_", (void *)cd_hk_valid, "pad ball launched");
     if (aw_n || cr_on || save) lg("co-op: %d award(s), %d character(s)%s", aw_n, cr_on ? cr_n : 0, save ? "; the handicap changes the ball save" : "");
 }

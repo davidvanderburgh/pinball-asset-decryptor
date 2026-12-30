@@ -2,7 +2,7 @@
 // someone who has never heard of it. The score feed (PAD-1204) moved here from Play options, whose other options
 // change how the game plays; its state and actions are the Modes service's (the `modes` namespace). Remote access
 // (SSH, PR #38) is this tab's own (the `network` namespace).
-import { html, useState, useEffect, useRef, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, Twist, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, useRef, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, tip, Twist, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
@@ -111,6 +111,19 @@ function FeedSounds({ rows }) {
   </div>`)}</div>`;
 }
 
+// PAD-2700: what the playfield's lights do while those pages are up: an effect, its color where it takes one, its speed
+function FeedLights({ r }) {
+  const set = (field, v) => call("modes.set_score_feed_lights", field, v);
+  return html`<div class="net-sounds net-lights"><div class="row">
+    <span class="lbl">${r.label}</span>
+    <${Select} sm value=${r.effect} title=${r.tip} label=${r.label} onChange=${(v) => set("effect", v)} options=${r.effects} />
+    ${r.has_color ? html`<label class="net-color" ...${tip(r.color_tip)}><input type="color" value=${r.color} aria-label="Color"
+      onChange=${(e) => set("color", e.target.value)} /></label>` : null}
+    ${r.has_speed ? html`<${Select} cls="net-speed" sm value=${r.speed} title=${r.speed_tip} label="Speed"
+      onChange=${(v) => set("speed", v)} options=${r.speeds} />` : null}
+  </div></div>`;
+}
+
 function ScoreFeed({ s, n }) {
   return html`<${Card} cls="net-opt goto-score-feed" title="Score feed">
     <p class="net-does">${s.feed_tip}</p>
@@ -126,6 +139,7 @@ function ScoreFeed({ s, n }) {
       label=${s.feed_initials_label} title=${s.feed_initials_tip}
       onChange=${(v) => call("modes.set_score_feed_initials", v)} />` : null}
     ${s.feed_on && s.feed_initials && (s.feed_sounds || []).length ? html`<${FeedSounds} rows=${s.feed_sounds} />` : null}
+    ${s.feed_on && s.feed_initials && s.feed_lights ? html`<${FeedLights} r=${s.feed_lights} />` : null}
     ${s.feed_on ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />

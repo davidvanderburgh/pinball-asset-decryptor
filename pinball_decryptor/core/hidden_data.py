@@ -62,15 +62,21 @@ def kind_of(path):
 def found(path):
     """What hidden personal data *path* carries, as short words for a log line ("GPS location", "camera", ...); an
     empty list when it carries none or is not a picture, video or sound."""
+    return _look(path)[0]
+
+
+def _look(path):
+    """``(:func:`found`'s words, whether the file could be read)``: no words for one that could not says nothing."""
     k = kind_of(path)
     try:
         if k == "picture":
-            return _picture_found(path)
+            return _picture_found(path), True
         if k == "media":
-            return _media_found(path)
+            tags = _media_tags(path)
+            return ([], False) if tags is None else (_media_found(path, tags), True)
     except Exception:                                   # noqa: BLE001 - unreadable: nothing found
-        return []
-    return []
+        return [], False
+    return [], True
 
 
 def _picture_found(path):
@@ -108,8 +114,8 @@ def _head(path, n=1 << 20):
         return f.read(n)
 
 
-def _media_found(path):
-    tags = _media_tags(path)
+def _media_found(path, tags=None):
+    tags = _media_tags(path) if tags is None else tags
     if tags is None:
         return []
     personal = [k for k, v in tags if _personal_tag(k, v)]
@@ -184,10 +190,12 @@ def streams_hash(path):
 
 class Result:
     """What :func:`clean_copy` did: *removed* (words, empty when the file carried nothing), *problem* (why a file
-    that carries data could not be cleaned: it was copied as it is)."""
+    that carries data could not be cleaned: it was copied as it is), *sure* (False: it could not be read, so whether
+    it carries any is not known)."""
 
-    def __init__(self, removed=(), problem=""):
+    def __init__(self, removed=(), problem="", sure=True):
         self.removed = list(removed)
+        self.sure = sure
         self.problem = problem
 
     def __bool__(self):
@@ -208,11 +216,11 @@ def clean_copy(src, dst):
     original is never changed. Returns a :class:`Result`."""
     if os.path.isdir(dst):
         dst = os.path.join(dst, os.path.basename(src))
-    words = found(src)
+    words, sure = _look(src)
     if not words:
         if os.path.abspath(src) != os.path.abspath(dst):
             shutil.copyfile(src, dst)
-        return Result()
+        return Result(sure=sure)
     k = kind_of(src)
     fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(src)[1], dir=os.path.dirname(os.path.abspath(dst)) or None)
     os.close(fd)

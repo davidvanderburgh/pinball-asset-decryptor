@@ -43,7 +43,9 @@ def test_both_lists_have_the_maker(key):
 def test_the_card_builder_and_the_app_agree_on_a_settings_folder(tmp_path):
     assert mkdpmulti.ALONE_KEYS == MA.ALONE_KEYS
     cfg = tmp_path / "title.cfg"
-    for text, want in (("title = T\n", False), ("practice = off\n", False), ("practice = on\n", True),
+    for text, want in (("title = T\n", False), ("coop = off\n", False), ("coop = on\n", True),
+                       ("practice = on\n", False), ("handicap = on\n", False),          # PAD-2745: these change our modes only
+                       ("handicap = on\nhandicap_ball_save = 0 0 0 1 2 3\n", True),
                        ("colour_blind = red_green  # deuteranopia\n", True), ("# spoken_scores = on\n", False)):
         cfg.write_text(text)
         assert mkdpmulti.settings_on(str(tmp_path)) is want, text

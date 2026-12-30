@@ -1264,7 +1264,7 @@ func playing() -> bool:
 
 
 func _on_switch(sw) -> void:
-	if (all.is_empty() and not cd_any) or not playing() or video != null:     # PAD-1675: a play's buttons are its own
+	if (all.is_empty() and not cd_any and not (pr_game != null and pr_game.has("own"))) or not playing() or video != null:     # PAD-1675: a play's buttons are its own; PAD-2747
 		return
 	if blocks != null and blocks.menu_down(_Switches.items[sw].name):      # PAD-2369: an open menu's button
 		return

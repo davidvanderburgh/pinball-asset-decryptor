@@ -1,6 +1,9 @@
 """PAD-2743: the Ball save block with its light, grace, limit, restart and stop, on each maker's runtime (stand-in games)."""
+import json
 import os
 import re
+import shutil
+import subprocess
 import types
 
 import pytest
@@ -9,6 +12,7 @@ from pinball_decryptor.core import ball_save as BS
 from tests.test_pad2039_spooky_blocks import MODES, RM, _Game, _Item, _load, _Mode  # noqa: F401
 from tests.test_pad2039_spooky_blocks import mk, proof  # noqa: F401  (fixtures)
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FULL = dict(op="ball_save", seconds=10, flash_ms=3000, grace_ms=2000, launch="auto", again="restart", max_saves=0, insert="")
 
 
@@ -37,6 +41,49 @@ def test_a_plain_block_is_the_plain_save_and_a_full_one_says_it_all(mk):
     assert cfg.stmt(full(insert="none")) == "saver 10 3000 2000 0 0 0 0"
     assert cfg.stmt({"op": "ball_save_stop"}) == "saveoff" and cfg.cond({"k": "ball_save_on"}) == "saveon"
     assert cfg.hat({"kind": "ball_saved", "when": "any"}) == "saved 2"
+
+
+def _to_c(brand, *blocks):
+    if brand == "stern":
+        from pinball_decryptor.plugins.stern import block_modes as BM
+    else:
+        from pinball_decryptor.plugins.jjp import block_modes as BM
+    prog = BM.normalize({"name": "X", "seconds": 30, "scripts": [{"hat": {"kind": "mode_start"}, "do": list(blocks)}]})
+    return (BM.to_c if brand == "stern" else BM.to_cpp)(prog, "x")
+
+
+@pytest.mark.parametrize("brand, old, new, stop", [
+    ("stern", "pm_ball_save(15u)", "pm_ball_saver(", "pm_ball_saver_stop()"),
+    ("jjp", "jm_ball_save(15)", "jm_ball_saver(", "jm_ball_saver_stop()")])
+def test_the_c_of_a_plain_block_is_what_it_was_and_a_full_one_is_the_new_save(brand, old, new, stop):
+    plain = _to_c(brand, {"op": "ball_save", "seconds": 15})
+    assert old in plain and "ball_saver" not in plain
+    c = _to_c(brand, full(insert="none", launch="manual", max_saves=2), {"op": "ball_save_stop"})
+    assert new in c and stop in c and '"none"' in c and "ball_save(" not in c
+
+
+def test_the_page_says_a_ball_save_in_the_same_words(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    src = open(os.path.join(REPO, "pinball_decryptor", "webui", "static", "js", "tabs", "modes_views.js"), encoding="utf-8").read()
+    fn = re.search(r"^export (function ballSaveWords\(b\) \{.*?^\})", src, re.M | re.S).group(1)
+    blocks = [{"op": "ball_save", "seconds": 15}, full(), full(insert="none", max_saves=1), full(flash_ms=0, grace_ms=0),
+              full(insert="LEFT SAVE", launch="manual", again="keep", max_saves=3, flash_ms=2500)]
+    js = tmp_path / "w.js"
+    js.write_text(fn + "\nconsole.log(JSON.stringify(%s.map(ballSaveWords)));" % json.dumps(blocks), encoding="utf-8")
+    said = json.loads(subprocess.run([node, str(js)], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    assert said == [BS.words(b) for b in blocks]
+
+
+def test_pb_a_game_with_no_launch_button_gives_its_flippers():
+    import sys
+    sys.path.insert(0, os.path.join(REPO, "tools", "pb_modes"))
+    import mkpbmodes as M
+    port = {"coil_ids": {"AUTO_LAUNCH": 4}, "switch_ids": {"shooter_lane": 9, "left_button": 1, "right_button": 2}}
+    assert "launch 4 9 -1 1 2" in M.ball_lines(port)
+    port["switch_ids"]["launch_button"] = 5
+    assert "launch 4 9 5" in M.ball_lines(port)
 
 
 # ------------------------------------------------------------------------------------------------ P-ROC

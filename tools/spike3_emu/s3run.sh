@@ -323,7 +323,7 @@ rm -f "$HD_SHM"
 # `wsl --shutdown`. Rebuild here the same way, one at a time machine-wide.
 if [ "$(cat "$B/.srcsum" 2>/dev/null)" != "$(bash "$S/s3build.sh" --sum)" ] || [ ! -e "$B/pad_nosync.so" ]; then
     mkdir -p "$B"
-    echo "[s3run] the rig build in $B is not from these sources: building it (a few minutes)"
+    echo "[s3run] the rig build in $B is not from these sources: putting the right one there"
     ( flock 9
       [ "$(cat "$B/.srcsum" 2>/dev/null)" = "$(bash "$S/s3build.sh" --sum)" ] && [ -e "$B/pad_nosync.so" ] \
           || bash "$S/s3build.sh" "$B" 2>&1 | sed -u 's/^/[s3build] /'

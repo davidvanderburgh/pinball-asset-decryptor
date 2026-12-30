@@ -96,3 +96,7 @@ tools/xbox_emu/boxwarm.py text eol=lf
 tools/jjp_emu/mode_board.h text eol=lf
 tools/cgc_emu/cgcwarm.py text eol=lf
 tools/spike1_emu/s1warm.py text eol=lf
+# PAD-2706: the rigs' own programs, built once and shipped (each rig's build_prebuilt.sh)
+tools/spike3_emu/prebuilt/** binary
+tools/jjp_emu/prebuilt/** binary
+tools/*/prebuilt/SOURCES.sha256 text eol=lf diff

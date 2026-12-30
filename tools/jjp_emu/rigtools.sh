@@ -24,8 +24,10 @@ set -u
 TOOLS='
 partclone.restore                partclone
 gunzip                           gzip
+objdump                          binutils
+fusermount3                      fuse3
 gcc                              gcc libc6-dev
-pc:fuse3                         pkg-config libfuse3-dev fuse3
+pc:fuse3                         pkg-config libfuse3-dev
 Xephyr                           xserver-xephyr
 xdpyinfo                         x11-utils
 Xvfb                             xvfb
@@ -49,9 +51,15 @@ modprobe                         kmod
 #   python3-tk, python3-pil(.imagetk)  jjpsw.py: the switch-matrix window
 #   procps, util-linux, kmod    every step: pgrep/pkill, setsid, modprobe cuse
 
+. "$(cd "$(dirname "$0")" && pwd)/../spike2_emu/prebuilt.sh"
+shipped() { pad_prebuilt_ok "$(cd "$(dirname "$0")" && pwd)/prebuilt" "$1"; }
+
 have() {
     case "$1" in
         py:*) python3 -c "import ${1#py:}" >/dev/null 2>&1 ;;
+        # only a compile needs these two, and the app ships what they would build (PAD-2706)
+        gcc)      command -v gcc >/dev/null 2>&1 || { shipped shim && shipped cuse; } ;;
+        pc:fuse3) pkg-config --exists fuse3 >/dev/null 2>&1 || shipped cuse ;;
         pc:*) pkg-config --exists "${1#pc:}" >/dev/null 2>&1 ;;
         *)    command -v "$1" >/dev/null 2>&1 ;;
     esac

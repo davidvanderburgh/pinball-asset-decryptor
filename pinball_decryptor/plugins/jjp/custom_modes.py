@@ -602,18 +602,25 @@ def watch_dir(label):
     return os.path.join(modes_root(), ".watch", os.path.basename(title_dir(label, seed=False)))
 
 
-def stage_watch(label, watched):
+def stage_watch(label, watched, trial=None):
     """PAD-2392: every Blocks mode's watched C++ into :func:`watch_dir`, *watched* (core.block_watch.Watched) told of
-    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched."""
+    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched.
+    *trial*: ``{file: program}`` built instead of the saved ones (PAD-2665). The clock is in the form, so a trial's
+    form goes along in ``trial/``, which run_game.sh lays over the title's own."""
     d = watch_dir(label)
+    shutil.rmtree(os.path.join(d, "trial"), ignore_errors=True)
     os.makedirs(d, exist_ok=True)
+    for fn, program in (trial or {}).items():
+        if program.get("seconds") is not None:
+            os.makedirs(os.path.join(d, "trial"), exist_ok=True)
+            write_cfg(os.path.join(d, "trial", fn), dict(read_mode(label, fn), seconds=str(program["seconds"])))
     keep, stale = set(), False
     for fn in mode_files(label):
         if mode_kind(label, fn) != "blocks":
             continue
         code = code_of(label, fn)
         try:
-            program = read_blocks(label, fn)
+            program = (trial or {}).get(fn) or read_blocks(label, fn)
         except (OSError, ValueError):
             continue                                    # its own build plays; the check says what is wrong with it
         key = watched.add(fn, BM.watch_names(program))

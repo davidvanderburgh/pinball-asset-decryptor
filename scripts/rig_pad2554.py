@@ -9,6 +9,10 @@ a can be finished, b needs the Maser target at a stage that never comes, c has n
 has to start the emulator by itself. Writes <out>/<mode>.json (what the page showed), <mode>-running.json,
 <mode>.field.json and <mode>.games.json (what the games are drawn from) and <mode>.mode.log (the game's own log of those plays). Hidden and muted. Ends by itself.
 
+--balance <mode>:<target percent>[:scores] (PAD-2665): Balance it, take everything offered, let the bot play the mode as it
+is then, and press Balance once more (nothing to change). Writes <mode>-balance.json, <mode>-offer.json, <mode>-fresh.json
+and <mode>-again.json. The mode "h" asks for more ramps than its time has room for.
+
 With --keep the emulator is started by Try it and stays up: each "<mode> <plays> <skill>" written to <out>/next is played
 (the bot then uses the run it finds), until <out>/stop is there.
 """
@@ -67,7 +71,14 @@ def programs(maser, right="Right ramp"):
           for name, n in chain],
         shot(maser, {"op": "if", "cond": is_("stage", 6), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
 
-    return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3), "d": hard,
+    # "h" (PAD-2665): the right ramp again and again, too often for the time it has
+    rush = {"name": "RAMP RUSH", "seconds": 40, "vars": [{"name": "ramps", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        shot(right, {"op": "change", "var": "ramps", "by": num(1)}, score(500000),
+             {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "var", "name": "ramps"}, "b": num(12)},
+              "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
+
+    return {"h": rush, "a": stages("CAN DO", 2), "b": stages("CANNOT", 3), "d": hard,
             "c": {"name": "NO END", "seconds": 0, "vars": [], "timers": [], "scripts": [
                 {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
                 shot(right, score(1000))]}}
@@ -183,6 +194,55 @@ def main():
         rep = b.get("report") or {}
         say(key, b.get("state"), json.dumps({k: v for k, v in rep.items() if k != "rows"})[:1500])
 
+    def until_done(what, t0=None):
+        t0, last = t0 or time.time(), None
+        while time.time() - t0 < 5400:
+            b = modes().get("bot") or {}
+            n = b.get("balance") or {}
+            now = (b.get("state"), n.get("stage"), n.get("round"), n.get("got"), n.get("finished"), n.get("games"), (n.get("text") or b.get("text") or "")[:120])
+            if now != last:
+                say("%4ds %s" % (time.time() - t0, now))
+                last = now
+            if n.get("stage") == "play" and (n.get("got") or 0) >= 8 and not os.path.exists(os.path.join(out, what + "-running.json")):
+                save(what + "-running.json", b)
+            if not b.get("busy") and b.get("state") in ("done", "failed", "stopped"):
+                say(what, "took %ds:" % (time.time() - t0), b.get("state"), b.get("text"), json.dumps({k: v for k, v in n.items() if v not in (None, "")}))
+                return b
+            time.sleep(1)
+        return {}
+
+    def share(b):
+        r = b.get("report") or {}
+        return "%s of %s" % (r.get("finished"), r.get("counted"))
+
+    def balance(key, target, scores):
+        slug = slugs[key]
+        with open(BM.blocks_path(project, slug), "rb") as f:
+            was = f.read()
+        webui_shot.api(url, "modes.select", slug, "code")
+        time.sleep(2)
+        say(key, "press Balance:", str(webui_shot.api(url, "modes.bot_balance", target, arg("--skill", "average"), scores))[:200])
+        b = until_done(key + "-balance")
+        save(key + "-balance.json", b)
+        save(key + "-balance.field.json", webui_shot.api(url, "modes.bot_field"))
+        with open(os.path.join(out, key + ".mode.log"), "w", encoding="utf-8") as f:
+            f.write(rig("modelog"))
+        n = b.get("balance") or {}
+        with open(BM.blocks_path(project, slug), "rb") as f:
+            say("the mode's file is as it was:", f.read() == was)
+        if n.get("kind") != "offer":
+            return
+        program = webui_shot.api(url, "modes.bot_accept", [r["key"] for r in n["rows"]])
+
+        say("accepted:", webui_shot.api(url, "modes.blocks_save", slug, program))
+        time.sleep(2)
+        say("play it again:", webui_shot.api(url, "modes.bot_start", 40, arg("--skill", "average")))
+        b = until_done(key + "-fresh")
+        save(key + "-fresh.json", b)
+        say("BEFORE %s of %s, OFFER %s of %s, FRESH %s, target %d%%" % (*n["before"], *n["rate"], share(b), target))
+        say("press Balance again:", webui_shot.api(url, "modes.bot_balance", target, arg("--skill", "average"), scores))
+        save(key + "-again.json", until_done(key + "-again"))
+
     try:
         webui_shot.api(url, "ui.pick_manufacturer", "stern")
         webui_shot.api(url, "ui.select_tab", "modes")
@@ -208,6 +268,10 @@ def main():
                     play(key, int(plays), skill)
                     say("PLAYED", key)
                 time.sleep(0.5)
+            return 0
+        if arg("--balance"):
+            key, target, *more = arg("--balance").split(":")
+            balance(key, int(target), "scores" in more)
             return 0
         for key in arg("--modes", "a").split(","):
             play(key, int(arg("--plays", "20")), arg("--skill", "average"))

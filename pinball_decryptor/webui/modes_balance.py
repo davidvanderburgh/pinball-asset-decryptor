@@ -169,13 +169,13 @@ class BalanceMixin:
         """One set of values played in the game: (state, why, report). A game that sticks or quits part way is started
         once more, and its plays count: half an hour of them is not lost to one stuck ball."""
         state, why, rep, tried = self._balance_session(job, program, BAL.PLAYS)
-        if state == "failed" and tried and rep is not None and rep.plays and not self._enough(state, rep):
+        if state == "failed" and tried and rep is not None and not self._enough(state, rep):
             had = rep.plays
             self._say("Balance: %s The game is started once more." % why)
             state, why, again, _tried = self._balance_session(job, program, BAL.PLAYS - len(had))
             if again is None:
                 return state, why, rep
-            last = max(p.n for p in had)
+            last = max((p.n for p in had), default=0)
             for p in again.plays:
                 p.n += last
             again.plays, again.wanted, rep = had + again.plays, BAL.PLAYS, again

@@ -18,6 +18,7 @@ bash "$W/tools/spike2_emu/modes/sdk/build_mode.sh" -o "$S/pad_mode.so" "$D/mode0
 cp "$D/game.port" "$S/game.port"
 bash "$RIG/modes/tryit.sh" install "$S" > "$JOB_OUT/install.txt" 2>&1 < /dev/null || job_fail "install: $(tail -1 "$JOB_OUT/install.txt")"
 export PAD_MODE_SO=/lib/pad_mode.so
+export PAD_DROP_TARGET=0       # the rig's own drop banks go up when the game fires the reset coil; here a held target stays held
 job_boot 40
 job_wait_attract 600 || job_fail "$JOB_WHY"
 hold() { python3 "$RIG/swhold.py" "$1" "$2" > /dev/null 2>&1 < /dev/null; }

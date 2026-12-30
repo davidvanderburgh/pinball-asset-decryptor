@@ -13,7 +13,7 @@ done
 [ -n "$GOT" ] || exit 75
 export PAD_SLOT=$GOT
 mkdir -p "$OUT"; exec > "$OUT/run.txt" 2>&1
-export PAD_LABEL=$WHO PAD_HIDDEN=1 JJP_ISO=$ISO; unset PAD_AUDIO JJP_PULSE
+export PAD_LABEL=$WHO PAD_HIDDEN=1 JJP_ISO=$ISO JJP_MODEL=ce; unset PAD_AUDIO JJP_PULSE
 . "$T/padpath.sh"
 say() { echo "[$(date +%T)] $*"; }
 JAIL=$(cd "$T" && python3 -c 'import jjpslot; print(jjpslot.jail())'); LOG=$JAIL/jjpe/temp/jjpmodes.log

@@ -32,6 +32,8 @@ def stage(title, out):
     maker, label, songs = T[title]
     mk = __import__(maker) if maker else None
     port = mk.load_port(label) if mk else ML.maker_module("jjp").load_port(label)
+    if title == "gnr":                 # which song is on depends on the pick at song select: a show for each of them
+        songs = sorted({n[3:] + ".ogg" for n in re.findall(r"\bse_BG_GnR_\w+", json.dumps(port["sounds"]))})
     shutil.rmtree(out, ignore_errors=True)
     folder = os.path.join(out, "modes")
     os.makedirs(folder)

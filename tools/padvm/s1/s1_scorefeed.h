@@ -78,15 +78,32 @@ static const char *volatile feed_l_mode;                 /* the custom mode that
 static char feed_l[FEED_LINE];                           /* the line being sent, feed_l_n long, 0 none */
 static unsigned feed_l_n;
 static int64_t feed_l_wait;
+#define FEED_ENDS 8                                      /* PAD-2750: the custom modes' runs that ended, not told yet */
+static struct { const char *mode; unsigned player, won; unsigned long long points; } feed_e[FEED_ENDS];
+static volatile unsigned feed_e_w, feed_e_r;             /* the modes' thread adds at w, the sending thread takes at r */
+
+/* a run of a custom mode ended (padrules.h pr_stop): whose it was, 1 to 4. Not after the game's end was said. */
+static void feed_live_ended(const char *mode, unsigned player, int won, unsigned long long points)
+{
+    unsigned at = feed_e_w % FEED_ENDS;
+    if (!feed_l_on || feed_e_w - feed_e_r >= FEED_ENDS) return;
+    feed_e[at].mode = mode;
+    feed_e[at].player = player;
+    feed_e[at].won = won != 0;
+    feed_e[at].points = points;
+    __asm__ volatile("" ::: "memory");                   /* one core, as in feed_game_end */
+    feed_e_w++;
+}
 
 /* the game's thread, after the game's own start: the players are counted by then */
 static void feed_live_start(void) { feed_l_mode = 0; feed_l_number = feed_games + 1; feed_l_on = 1; feed_l_games++; }
 /* ... and as its end-of-game step starts, before the report */
 static void feed_live_end(void) { feed_l_on = 0; feed_l_mode = 0; }
 
-static unsigned feed_live_line(const char *event, const char *mode, const unsigned long long *score, unsigned n)
+/* up: whose event it is, 1 to 4 */
+static unsigned feed_live_line_of(const char *event, const char *mode, unsigned up, const unsigned long long *score, unsigned n)
 {
-    unsigned i, m, up = g_feed_up();
+    unsigned i, m;
     m = (unsigned)g_snprintf(feed_l, FEED_LINE, "\n{\"source\":\"PAD score feed\",\"event\":\"%s\",\"game\":\"%s\",\"port\":\"%s\","
                              "\"game_number\":%u,\"players\":%u,\"player\":%u,\"scores\":[", event, S1_FEED_GAME, S1_FEED_PORT,
                              feed_l_number, n, up >= 1 && up <= n ? up : 1);
@@ -109,6 +126,11 @@ static unsigned feed_live_line(const char *event, const char *mode, const unsign
     return m + (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, "}\n");
 }
 
+static unsigned feed_live_line(const char *event, const char *mode, const unsigned long long *score, unsigned n)
+{
+    return feed_live_line_of(event, mode, g_feed_up(), score, n);
+}
+
 /* the sending thread: the next thing to tell into feed_l, or nothing */
 static void feed_live_make(int64_t now)
 {
@@ -127,7 +149,15 @@ static void feed_live_make(int64_t now)
         games = feed_l_games;
         on = 1;
         told = 0;
+        feed_e_r = feed_e_w;                             /* a run of the game before, never told */
         feed_l_n = feed_live_line("game_start", 0, score, n);
+    } else if (feed_e_r != feed_e_w) {                   /* before the run's mode_end, and the game's */
+        unsigned at = feed_e_r % FEED_ENDS;
+        feed_l_n = feed_live_line_of("mode_result", feed_e[at].mode, feed_e[at].player, score, n);
+        if (feed_l_n >= 2 && feed_l_n < FEED_LINE)       /* ahead of its closing brace */
+            feed_l_n = feed_l_n - 2 + (unsigned)g_snprintf(feed_l + feed_l_n - 2, FEED_LINE - feed_l_n + 2,
+                           ",\"won\":%s,\"points\":%llu}\n", feed_e[at].won ? "true" : "false", feed_e[at].points);
+        feed_e_r++;
     } else if (!feed_l_on) {
         on = 0;
         feed_l_n = feed_live_line("game_end", 0, score, n);

@@ -59,6 +59,7 @@ public static class Port { static TMPro.TMP_FontAsset f = new TMPro.TMP_FontAsse
 public static class PadAccess { public static bool Speaking; }
 public static class PadLevels { public static int CpGame; public static bool HcOn; public static string Signed(int v) { return v.ToString("+0;-0;0"); } }
 public static class Practice { public static object Game; }
+public class CMode { public string Name; public int RunPlayer; public long Total; }
 public static class Coop { public static int Game; public static bool CountNameOk(string s) { return true; } }
 public static class Glue { public static int P; public static bool HasPlayers() { return true; } public static int Player() { return P; }
   public static int NumPlayers() { return P + 1; }

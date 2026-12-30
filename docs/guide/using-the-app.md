@@ -1249,10 +1249,11 @@ card image with every change since the extract, from every session.
   Tick **Only for the first player to do it** and only one player can ever earn it.
 - **Before a trophy can be earned:** press **Send scores here** on the Trophies page, and type the players' names on the phone page before a game.
   A player without a name earns nothing.
-- **Trophies for modes:** on Stern Spike 2 and Spike 3, a mode you made with PAD can be won, or have a number of points to beat. Write the card again if it was made before this.
-  On other machines, a trophy can be for playing a mode to its end.
+- **Trophies for modes:** a mode you made with PAD can be won, or have a number of points to beat. If an older version of PAD put your modes on the machine, write them again.
+  On Stern Spike 2 and Spike 3, a trophy can also be for playing one of the game's own modes to its end.
+- **Trophies by initials:** on a machine whose **Score feed** asks for the players' initials, the initials put in after the game count as the names. The modes of that game earn their trophies then.
 - **When a trophy is given:** a score counts when the game is over. Challenge games and team games earn no score trophies. Only games played after you made the trophy count.
-- **Trophies without the app open:** on Stern machines that record their games, PAD gives the trophies when it next copies those games.
+- **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
   It works on every machine that sends its scores over the network, so Stern Spike 1 and Pedretti machines can't take votes.

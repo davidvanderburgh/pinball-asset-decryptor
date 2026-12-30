@@ -33,6 +33,8 @@ STREAKS = ("wins", "score", "days")
 MOST = 100
 MOST_AWARDS = 4000
 MOST_GAMES, MOST_RUNS = 600, 1500
+#: runs of one game kept until its report says who played it
+MOST_NAMELESS = 60
 MOST_POINTS = 10 ** 15
 #: a game posted and recorded has the same scores in both, and the machine's clock may be some hours out
 SAME_GAME = 24 * 3600
@@ -58,12 +60,6 @@ _MODELS = {"pro", "premium", "prem", "le", "ce", "se"}
 def offered(mfr):
     """Every maker whose games post a report (core/live_pages.py)."""
     return live_pages.offered(mfr)
-
-
-def tells_won(mfr):
-    """Whether *mfr*'s machines say how a mode's run went: won or not, and its points."""
-    # parity: only the Spike 2 and 3 mode runtime posts mode_result; Spike 1's and the other makers' feeds say that a mode ended
-    return getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None), "spike1_modes", False)
 
 
 def game_key(game):
@@ -232,7 +228,9 @@ class Trophies:
     def __init__(self, path, folder, people=list, now=time.time):
         self.path, self.folder, self._people, self._now = path, folder, people, now
         self._lock = threading.RLock()
-        self._ends = {}                                     # address -> the mode result it posted last, and when
+        self._ends = {}                                     # address -> {mode it posted a result of: when}
+        self._nameless = {}                                 # address -> the runs of its game whose players have no name yet
+        self._played = {}                                   # address -> the game it reported last, and who played it
         self._thumbs = {}
         self.rev = 1
         self._trophies, self._awards, self._games, self._runs, self._bests = [], [], [], [], {}
@@ -400,22 +398,48 @@ class Trophies:
         if not event:
             entry = {"game": game, "at": now, "scores": _scores(doc.get("scores")), "names": names,
                      "type": "challenge" if doc.get("challenge") else _words(doc.get("game_type"))}
-            return self._add([entry], [])
+            return self._add([entry], self._named(address, doc, entry))
+        if event == "game_start":                           # the game before had no report
+            self._nameless.pop(address, None)
+            self._played.pop(address, None)
         if event not in ("mode_result", "mode_end"):
             return []
         mode, player = _words(doc.get("mode"), MODE_MOST), _whole(doc.get("player"), 8)
         with self._lock:
-            if event == "mode_result":
-                self._ends[address] = mode, now
+            ends = self._ends[address] = {m: at for m, at in self._ends.get(address, {}).items() if now - at < SAME_END}
+            if event == "mode_result":                      # two modes can end together: their results, then their ends
+                ends[mode] = now
             else:                                           # the plain end after a result says nothing new, and maybe the next player
-                last, at = self._ends.get(address, ("", 0))
-                if last and _same_mode(last, mode) and now - at < SAME_END:
+                told = next((m for m in ends if _same_mode(m, mode)), None)
+                if told is not None:
+                    del ends[told]
                     return []
-        if not mode or not player or player > len(names) or not names[player - 1]:
+        if not mode or not player:
             return []
         won = doc.get("won")
-        return self._add([], [{"game": game, "at": now, "mode": mode, "name": names[player - 1],
-                               "won": won if isinstance(won, bool) else None, "points": _whole(doc.get("points"), 2 ** 64) or 0}])
+        run = {"game": game, "at": now, "mode": mode, "name": names[player - 1] if player <= len(names) else "",
+               "won": won if isinstance(won, bool) else None, "points": _whole(doc.get("points"), 2 ** 64) or 0}
+        if not run["name"]:
+            this = game_key(game), doc.get("game_number")
+            with self._lock:
+                of, known = self._played.get(address, (None, ()))
+                if of == this and player <= len(known) and known[player - 1]:
+                    run["name"] = known[player - 1]
+                else:
+                    rows = self._nameless.setdefault(address, [])
+                    rows.append((this, player, run))
+                    del rows[:-MOST_NAMELESS]
+                    return []
+        return self._add([], [run])
+
+    def _named(self, address, doc, game):
+        """The runs of *game* that waited for its report: a machine that asks for initials (every Spike 1) has the names only then."""
+        this = game_key(game["game"]), doc.get("game_number")
+        with self._lock:
+            rows = self._nameless.pop(address, [])
+            self._played[address] = this, game["names"]     # a run told late: a report may overtake the live events
+        return [dict(run, name=game["names"][player - 1]) for of, player, run in rows
+                if of == this and player <= len(game["names"]) and game["names"][player - 1]]
 
     def recorded(self, games):
         """Games a machine recorded by itself (core/play_stats.py ``finished``). The new awards."""

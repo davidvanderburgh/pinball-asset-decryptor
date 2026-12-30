@@ -51,6 +51,22 @@ html.bp-1100 .xl-edit { grid-column: 1 / -1; }
 .xl-stock-hd { margin: 12px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); }
 .xl-bar-n { position: absolute; left: 4px; top: 2px; font-size: 10px; color: #fff; text-shadow: 0 0 3px #000; }
 .xl-head { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 4px #000; pointer-events: none; z-index: 2; }
+/* PAD-2731: a show growing out of its song (js/tabs/lights_grow.js): the wave on a dot-matrix display, the old steps dimmed
+   and gone, then each new one dropping onto its lane. Each step's wait is on the step */
+.xl-tl-wave { position: relative; }
+.xl-grow-wave { --dmd-back: #140e07; --dmd-off: #2b1d0c; --dmd-glow: #6b3a0c; --dmd-wave: #8a5517; --dmd-loud: #ffa032; --dmd-beat: #ffdf9e; --dmd-hot: #ffffff;
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.xl-growing .xl-head, .xl-growing .xl-lane-empty { visibility: hidden; }
+.xl-growing .xl-bar { transition: opacity .3s ease-out; }
+.xl-grow-listen .xl-bar { opacity: .3; }
+.xl-grow-beats .xl-bar { opacity: 0; }
+.xl-grow-land .xl-lane { overflow: visible; }
+.xl-growing .xl-dropping { transition: none; pointer-events: none; animation: xl-drop .24s both; }
+@keyframes xl-drop {
+  0% { transform: translateY(-46px); opacity: 0; animation-timing-function: cubic-bezier(.5, 0, .9, .6); }
+  70% { transform: translateY(0) scaleY(.86); opacity: 1; filter: brightness(1.9); }
+  100% { transform: none; opacity: 1; filter: none; }
+}
 .xl-tl-sides { gap: 6px 22px; align-items: center; flex-wrap: wrap; margin-left: 104px; }
 .xl-tl-acts { gap: 10px; align-items: center; }
 

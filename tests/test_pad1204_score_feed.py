@@ -510,6 +510,7 @@ def test_the_play_options_tab_asks_the_modes_service_to_publish(monkeypatch):
     tab = PO.PlayOptionsTab.__new__(PO.PlayOptionsTab)
     monkeypatch.setattr(tab, "set", lambda **kw: state.update(kw), raising=False)
     tab.window = type("W", (), {"service": lambda self, ns: Modes() if ns == "modes" else None})()
+    tab.bot = type("B", (), {"show": lambda self: None})()       # PAD-2738: the battle's bot
     tab.on_show()
     assert sorted(said) == sorted([("_publish_handicap", "P"), ("_publish_comp", "P"),
                                    ("_publish_idle", "P"), ("_publish_access", "P"),

@@ -24,6 +24,7 @@ import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
 import { compileStep, showColours, gameColour, recColour, CX_REC, srcOf } from "./cabfx.js";
 import { secs, useClock, CabinetDrawing, Wave, ColorBox, NumBox, base64Of } from "./lights_shared.js";
+import { useGrow, GrowWave, GrowCabinet } from "./lights_grow.js";
 import { FramesEditor, openFrames, openIn, closeIn } from "./lights_frames.js";
 import { bakeStep } from "./lights_model.js";
 
@@ -205,7 +206,8 @@ function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
 }
 
 // ------------------------------------------------------------------ the timeline: two lanes over the song
-function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
+// `drops` (PAD-2731): each step's wait before it drops onto the lane, in ms, while the show grows
+function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t, drops }) {
   const ref = useRef(null);
   const seekAt = (e) => {
     if (!ref.current || e.target.closest(".xl-bar")) return;
@@ -222,8 +224,9 @@ function Lane({ s, show, lane, steps, total, sel, onSel, onSeek, t }) {
       const head = st.fx === "rec" ? `${i + 1}. ${st.rec}`
         : g ? `${i + 1}. the game's show: ${stockName(s, (s.stock || []).find((x) => x.req === st.req))}${twoSets(s) ? ` (${SET_WORD[st.set] || ""})` : ""}`
         : `${i + 1}. ${st.fx.replace(/_/g, " ")}`;
-      return html`<button type="button" key=${i} class=${cx("xl-bar", g && "xl-bar-game", sel && sel.lane === lane && sel.i === i && "sel")}
-        style=${{ left: `${left}%`, width: `${w}%`, background: g ? undefined : `linear-gradient(90deg, ${st.a}, ${st.b})` }}
+      return html`<button type="button" key=${i} class=${cx("xl-bar", g && "xl-bar-game", drops && "xl-dropping", sel && sel.lane === lane && sel.i === i && "sel")}
+        style=${{ left: `${left}%`, width: `${w}%`, background: g ? undefined : `linear-gradient(90deg, ${st.a}, ${st.b})`,
+                 animationDelay: drops ? `${Math.round(drops[i])}ms` : undefined }}
         onClick=${() => onSel({ lane, i })} ...${tip({ head, lines: [g ? `${secs(st.ms)}, from ${secs(st.from || 0)} into it${st.again ? ", over and over" : ""}` : secs(st.ms)] })}>
         <span class="xl-bar-n">${i + 1}</span></button>`;
     })}
@@ -584,6 +587,12 @@ export default function LightsTab() {
   const missingWhy = show && show.slot != null ? (s.song_missing || {})[String(show.slot)] || "" : "";   // PAD-1068
   const clock = useClock(total, audioRef, src);
 
+  // PAD-2731: a show made from its song, or written with AI, grows on the timeline before it stands there finished
+  const grow = useGrow({ g: s.grow, si, shows, project: s.project, lanes: LANES, show, song: !!song,
+                         busy: aiOpen, away: !!gameShow || !!recShow || !!draft });
+  const tl = grow ? grow.show : show;                 // the steps on the timeline: the old ones till the new ones land
+  const tlTotal = grow ? Math.max(1000, songMs, ...LANES.map((k) => laneLen(tl[k]))) : total;
+
   const edit = (fn, nextSel) => {
     const d = clone(show);
     fn(d);
@@ -727,7 +736,9 @@ export default function LightsTab() {
         </div>
       <//>
       ${show ? html`<${Card} title="The cabinet" cls="xl-stage">
-        <${Cabinet} lights=${s.lights || []} show=${show} t=${clock.t} meta=${s.stock_meta} frames=${frames} recs=${s.recs} recFrames=${recFrames} />
+        ${grow && grow.run ? html`<${GrowCabinet} lights=${s.lights || []} show=${saved} lanes=${LANES} run=${grow.run}
+            game=${framesColour(s.lights || [], s.stock_meta, frames, s.recs, recFrames)} label="The cabinet's expression lights, playing the show" />`
+          : html`<${Cabinet} lights=${s.lights || []} show=${tl} t=${clock.t} meta=${s.stock_meta} frames=${frames} recs=${s.recs} recFrames=${recFrames} />`}
         <audio ref=${audioRef} src=${src || undefined} preload="auto" />
         <div class="row xl-transport">
           <${Button} size="sm" kind="primary" icon=${clock.playing ? "pause" : "play"} title=${TIP.play}
@@ -804,7 +815,6 @@ export default function LightsTab() {
                 onClick: () => { clearTimeout(timer.current); setDraft(null); setSel(null); call("lights.auto_show", si, st.key); } })))}>
               ${s.making ? "Listening…" : "Make it from the song"}<//>
             <${Button} size="sm" icon="edit" disabled=${!!s.making} title=${TIP.ai} onClick=${writeWithAi}>Write with AI…<//>
-            ${s.making ? html`<${Spinner} />` : null}
           </span>
           ${s.auto_note ? html`<span class="lbl"></span><span class="small muted">${s.auto_note}</span>` : null}
           <span class="lbl"></span>
@@ -815,11 +825,12 @@ export default function LightsTab() {
         ${aiNotes.length ? html`<${Note}>${aiNotes.map((n) => html`<div>${n}</div>`)}<//>` : null}
         ${s.back && s.back.i === si && s.back.project === s.project ? html`<div class="row xl-inl"><${Button} size="sm" icon="undo" title=${TIP.back}
           onClick=${() => { clearTimeout(timer.current); setDraft(null); setSel(null); setAiNotes([]); call("lights.bring_back", si); }}>Bring back the old steps<//></div>` : null}
-        <div class="xl-tl">
-          <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} /></div>
-          ${lanesOf(s, show).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
+        <div class=${cx("xl-tl", grow && grow.run && `xl-growing xl-grow-${grow.stage}`)}>
+          <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} />
+            ${grow && grow.run ? html`<${GrowWave} run=${grow.run} peaks=${song && ((s.peaks || {})[songId(song)] || {}).v} total=${tlTotal} />` : null}</div>
+          ${lanesOf(s, tl).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
             <span class="xl-tl-lbl small">${laneWord(s, lane, show)}</span>
-            <${Lane} s=${s} show=${show} lane=${lane} steps=${show[k] || []} total=${total} sel=${sel} t=${clock.t}
+            <${Lane} s=${s} show=${tl} lane=${lane} steps=${tl[k] || []} total=${tlTotal} sel=${sel} t=${clock.t} drops=${grow && grow.drops ? grow.drops[k] : null}
               onSel=${(x) => { setSel(x); }} onSeek=${clock.seek} />
             <${Button} size="xs" kind="ghost" icon="plus" title=${TIP.addStep}
               disabled=${(show[k] || []).length >= (s.limits || {}).steps} onClick=${() => addStep(lane)} />

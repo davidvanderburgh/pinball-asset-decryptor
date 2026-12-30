@@ -34,6 +34,15 @@ def live(monkeypatch):
     of run; restartgame.sh answers with ``live.rc``."""
     from pinball_decryptor.webui import emulate_jjp_core as jjp
     from pinball_decryptor.webui import emulate_jjp_common as common
+    # every tab is loaded first: one loaded while rig_off is swapped keeps the swapped one for the tests after this
+    import importlib
+    import pkgutil
+    from pinball_decryptor.webui import tabs
+    for m in pkgutil.iter_modules(tabs.__path__):
+        importlib.import_module(tabs.__name__ + "." + m.name)
+    # the app's own look at ffmpeg as it opens is not the rig's business
+    from pinball_decryptor.core import audio
+    monkeypatch.setattr(audio, "_writes_ogg", lambda exe: True)
     monkeypatch.setattr(jjp, "rig_available", lambda: True)
     monkeypatch.setattr(common, "rig_off", lambda: False)
     monkeypatch.setattr(jjp, "rig_cmd_root", lambda *a, **k: list(a))

@@ -5,6 +5,7 @@
 
 The steps are rig_pad2704.py's (try, attract, game, start SLUG, hit NAME, log REGEX, said TEXT, tail N ...) and:
     pay SLUG TEXT          Pay itself changed in that mode, saved as the editor saves it: it writes TEXT in mode.log now
+    slow N                 N status checks in a row get no answer; what Try it says then
     calls                  each mode's Pay as its file has it
     lit SLUG NAME PNG      the page on that mode, the shot made: the blocks that lit up, and a picture as they do
 """
@@ -20,11 +21,23 @@ R.P.RIG_HELPER = R.P.RIG_HELPER.replace(R.WHO, "PAD-2711")
 R.WHO = "PAD-2711"
 _make = R.rig_scratch.make
 R.rig_scratch.make = lambda name: _make("pad2711rig-")
-# On a PC busy with other rigs one status check can pass the app's 20 s, which it reads as the run's end.
-R.P.LAUNCHER = R.P.LAUNCHER.replace("if __name__", """import subprocess
+# While <out>/slow is there, the app's status checks get no answer in time, as on a PC busy with other rigs.
+R.P.LAUNCHER = R.P.LAUNCHER.replace("if __name__", """import os
+import subprocess
 _run = subprocess.run
-subprocess.run = lambda *a, **k: _run(*a, **dict(k, timeout=120) if k.get("timeout") == 20 else k)
+
+
+def _slow(*a, **k):
+    if k.get("timeout") == 20 and "status.sh" in str(a[0]) and os.path.exists(os.environ["PAD_PROOF_SLOW"]):
+        with open(os.environ["PAD_PROOF_SLOW"], "a") as f:
+            f.write("x")
+        raise subprocess.TimeoutExpired(a[0], 20)
+    return _run(*a, **k)
+
+
+subprocess.run = _slow
 if __name__""", 1)
+os.environ["PAD_PROOF_SLOW"] = os.path.join(os.path.abspath(sys.argv[2]), "slow") if len(sys.argv) > 2 else ""
 
 
 def pay(text="Pay paid"):
@@ -75,6 +88,18 @@ class Steps(R.Steps):
         p = self._load(slug)
         p["my_blocks"] = [pay(" ".join(text))]
         return R.webui_shot.api(self.url, "modes.blocks_save", slug, p)
+
+    def slow(self, n):
+        """That many status checks in a row get no answer; then what Try it says of the run."""
+        path, end = os.path.join(self.out, "slow"), R.time.time() + 120
+        open(path, "w").close()
+        while os.path.getsize(path) < int(n) and R.time.time() < end:
+            R.time.sleep(0.1)
+        missed = os.path.getsize(path)
+        os.remove(path)
+        R.time.sleep(1)
+        t = self.tab("modes")
+        return "%d checks unanswered: Try it %s, watch %s" % (missed, t["tryit"]["state"], "on" if t.get("watch") else "gone")
 
     def calls(self):
         out = []

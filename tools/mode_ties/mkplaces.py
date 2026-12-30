@@ -5,6 +5,7 @@
     python mkplaces.py spooky                           Halloween and Ultraman, from tools/spooky_emu/spktitles.py
     python mkplaces.py pb                               the Pinball Brothers titles, from HAND below
     python mkplaces.py jjp <game> <devices.json>        a running game's device dump (tools/jjp_emu/jjpdevices.py)
+    python mkplaces.py ways <game>                      its ball routes (tools/jjp_emu/routes) into the file jjp made
     python mkplaces.py spike3 <game> <tables dir>       what tools/spike3_emu/s3pf.py wrote for the card
     python mkplaces.py proc <game> <file>               American Pinball / Dutch Pinball: the yaml or .layout out of the package
     python mkplaces.py alice <lamp rows>                Alice's Adventures in Wonderland: "address name [ten numbers]" a line
@@ -14,7 +15,8 @@
     python mkplaces.py vpx <port label> <table.vpx> [<card>]   Spike 1: a VPX table's switches, and its lights by the card's boards
 
 {"from": where it was read, "size": [w, h] of the picture, "flippers": {side: {"pivot", "tip", "up"}}, "switches":
-{name: [x, y]}, "lamps": {name: [x, y], or a list of them for a lamp with several bulbs}, "aim": {shot: the flipper that makes it, "" when no flipper the app knows does}}. The size is the one the
+{name: [x, y]}, "lamps": {name: [x, y], or a list of them for a lamp with several bulbs}, "aim": {shot: the flipper that makes it, "" when no flipper the app knows does},
+"ways": {switch: the ball's way to it from the flipper, [[x, y], ...]}}. The size is the one the
 port's lamps are placed on (300 x 600 for JJP and PB, the drawing's own for Spike 3). core/shot_places.py reads them.
 Lamps are here only where the port has no places for them, or has them stretched to 300 x 600 (PAD-2369); the rest of the ports
 place their own. A Spike 2 title's flippers are in its route file (tools/spike2_emu/routes).
@@ -76,12 +78,17 @@ def write(game, came, size, flippers, switches=None, aim=None, lamps=None):
         data["lamps"] = collections.OrderedDict(sorted(lamps.items()))
     if aim:
         data["aim"] = collections.OrderedDict(sorted(aim.items()))
-    text = json.dumps(data, indent=1)
-    text = re.sub(r"\[\s+([-\d.]+),\s+([-\d.]+)\s+\]", r"[\1, \2]", text)
-    with open(os.path.join(OUT, game + ".json"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(text + "\n")
+    save(game, data)
     print("%s: flippers %s, %d switches, %d lamps, %d aimed" % (
         game, " ".join(flippers), len(switches or ()), len(lamps or ()), len(aim or ())))
+
+
+def save(game, data):
+    text = json.dumps(data, indent=1)
+    text = re.sub(r"\[\s+([-\d.]+),\s+([-\d.]+)\s+\]", r"[\1, \2]", text)
+    text = re.sub(r"\[\s+(\[[^\[\]]+\](?:,\s+\[[^\[\]]+\])+)\s+\]", lambda m: "[%s]" % re.sub(r"\s+", " ", m.group(1)), text)
+    with open(os.path.join(OUT, game + ".json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text + "\n")
 
 
 def by_hand(game):
@@ -119,6 +126,45 @@ def pb():
         write(game, came, JJP_SIZE, flippers)
 
 
+def ways(game):
+    """PAD-2679: puts ``"ways": {switch: [[x, y], ...]}`` into the places file: the way a ball rolls from the flipper to a switch, out of the title's ball
+    routes (tools/jjp_emu/routes), in that file's pixels: both files have the same flippers, which say how the one
+    picture lies on the other. A switch on several routes gets the one that meets the fewest others first."""
+    with open(os.path.join(TOOLS, "jjp_emu", "routes", game + ".json"), encoding="utf-8") as f:
+        r = json.load(f)
+    with open(os.path.join(OUT, game + ".json"), encoding="utf-8") as f:
+        data = json.load(f)
+    both = [(r["flippers"][s][k], b[k]) for s, b in data["flippers"].items() for k in ("pivot", "tip", "up")]
+    fit = []
+    for i in (0, 1):
+        mx, my = (sum(p[j][i] for p in both) / len(both) for j in (0, 1))
+        k = sum((a[i] - mx) * (b[i] - my) for a, b in both) / sum((a[i] - mx) ** 2 for a, _b in both)
+        fit.append((k, my - k * mx))
+    if max(abs(a[i] * fit[i][0] + fit[i][1] - b[i]) for a, b in both for i in (0, 1)) > 1.0:
+        raise SystemExit("%s: the route file and the places file have different flippers" % game)
+    sws, out = data["switches"], {}
+    for one in r["routes"].values():
+        if one.get("from") not in data["flippers"]:
+            continue
+        line, met = [tuple(data["flippers"][one["from"]]["up"])], 0
+        for step in one["path"]:
+            at = step.get("at") if isinstance(step, dict) else step
+            if isinstance(at, str):
+                name = at.lstrip("~")
+                if name not in sws:
+                    break                                   # a place of its own: the ball is on its way back
+                line.append(tuple(sws[name]))
+                if not at.startswith("~") and (name not in out or met < out[name][0]):
+                    out[name] = met, list(line)
+                met += 1
+            else:
+                line.append(tuple(at[i] * fit[i][0] + fit[i][1] for i in (0, 1)))
+    data["ways"] = {n: [[round(x, 1), round(y, 1)] for x, y, _k in ballpath.smooth(line, 14.0)]
+                    for n, (_m, line) in sorted(out.items())}
+    save(game, data)
+    print("%s: %d ways" % (game, len(data["ways"])))
+
+
 def jjp(game, dump):
     with open(dump, encoding="utf-8") as f:
         d = json.load(f)
@@ -146,6 +192,8 @@ def jjp(game, dump):
         came = "the playfield photo in the game; switches from the running game"
     write(game, came, JJP_SIZE, {s: dict(zip(("pivot", "tip", "up"), (at(*p) for p in b))) for s, b in bats.items()},
           {r["symbol"]: [int(round(v)) for v in at(r["x"], r["y"])] for r in d["switches"] if r.get("x") and r.get("y")}, aim)
+    if os.path.isfile(route):
+        ways(game)
 
 
 def spike3(game, tables):
@@ -434,6 +482,6 @@ def vpx(label, path, card=""):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not a or a[0] not in ("bof", "spooky", "pb", "jjp", "spike3", "proc", "alice", "wpc", "drawing", "funhouse", "vpx"):
+    if not a or a[0] not in ("bof", "spooky", "pb", "jjp", "ways", "spike3", "proc", "alice", "wpc", "drawing", "funhouse", "vpx"):
         sys.exit(__doc__)
     globals()[a[0]](*a[1:])

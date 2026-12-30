@@ -523,7 +523,7 @@ CORE_ROWS = [
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot plays several games at once", _core("mode_bot_fleet")),     # PAD-2664: a rig that runs copies side by side
-    ("The bot's games on the playfield", lambda m: _on(m, "spike2")),    # PAD-2613: the one helper that flies real paths
+    ("The bot's games on the playfield", _core("shot_ways")),     # PAD-2613 Spike 2, PAD-2679 the others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Themes by date", _core("theme_dates")),            # PAD-2550 Stern Spike 2 and Spike 3, PAD-2577 the makers with a mode runtime
@@ -784,6 +784,8 @@ CANT = [
     ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, and the bot reads the blocks to know what to shoot (PAD-2554)"),
     ("The bot plays several games at once", {"CGC", "Pedretti", "Spike 1"},
+     "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
+    ("The bot's games on the playfield", {"CGC", "Pedretti", "Spike 1"},
      "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
     ("The bot plays several games at once", {"JJP"},
      "the game runs only with its USB key, and the emulator never runs two copies of one title (PAD-2664)"),

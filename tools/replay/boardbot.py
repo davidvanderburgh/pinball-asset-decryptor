@@ -11,8 +11,10 @@ mode log and the modes' triggers are there too. RUN is the number the run was st
 The game's clock is the rig's padspeed block when the run has one (clock.sh); the bot's own runs do. Without it the game
 keeps real time, and the time it stood frozen (../blkwatch_core.py keeps it) does not count.
 """
+import base64
 import glob
 import heapq
+import io
 import json
 import os
 import re
@@ -40,6 +42,35 @@ NAMES = {                       # a rig's own names for the cabinet's switches, 
     "left": (r"flipper_?(button_?ll|lw_?l|left)", r".*left_?flipper(_?button)?", r"flipper.*left"),
     "right": (r"flipper_?(button_?lr|lw_?r|right)", r".*right_?flipper(_?button)?", r"flipper.*right"),
 }
+
+
+ART_HIGH, ART_BYTES = 800, 250000   # the picture sent to the app is one line: no higher, and no bigger, than this
+
+
+def picture(path, at, box=None):
+    """What :meth:`Rig.field` answers: the picture in the file *path* with the places *at* = ``{shot: (x, y)}`` on it, in its
+    own pixels or, with *box* = [x, y, w, h], in those of a drawing the picture fills that part of. None without a file."""
+    if not path or not at or not os.path.isfile(path):
+        return None
+    from PIL import Image
+    with Image.open(path) as im:
+        w0, h0 = im.size
+        k = min(1.0, ART_HIGH / float(h0))
+        w, h = max(1, int(round(w0 * k))), max(1, int(round(h0 * k)))
+        rgba = im.convert("RGBA").resize((w, h))
+    flat = Image.new("RGB", (w, h), (24, 26, 30))
+    flat.paste(rgba, mask=rgba.getchannel("A"))
+    for quality in (82, 65, 45):
+        out = io.BytesIO()
+        flat.save(out, "JPEG", quality=quality)
+        if len(out.getvalue()) <= ART_BYTES:
+            break
+    else:
+        return None
+    bx, by, bw, bh = box or (0, 0, w0, h0)
+    return {"size": [w, h], "at": {n: [round((x - bx) * w / float(bw), 1), round((y - by) * h / float(bh), 1)]
+                                   for n, (x, y) in at.items()},
+            "art": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")}
 
 
 def pick(table, what):
@@ -220,7 +251,7 @@ class Jjp:
         import jjpsw
         with open(jjpslot.devices_json(), encoding="utf-8") as f:
             dev = json.load(f)
-        self.keys, self.table, seen = [], {}, {}
+        self.keys, self.table, seen, self.at = [], {}, {}, {}
         for s in dev.get("switches", []):
             fb, mask = s.get("frame_byte"), s.get("frame_bit")
             if fb is None or not mask or fb >= jjpsw.FRAME_LEN:
@@ -229,6 +260,8 @@ class Jjp:
             for name in (s.get("symbol"), s.get("name"), s.get("label")):
                 if name:
                     self.table.setdefault(str(name), len(self.keys))
+            if s.get("x") and s.get("y"):       # on the game's own photo of its playfield
+                self.at[len(self.keys)] = (float(s["x"]), float(s["y"]))
             self.keys.append((fb, mask))
         self.shm = jjpsw.SwitchShm(jjpsw.DEFAULT_SHM)
         self.shm.inverted = {k for k, s in seen.items() if s.get("inverted") and not jjpsw.direct_byte(k[0])}
@@ -293,8 +326,9 @@ class Jjp:
 
 
 class Rig(C.Rig):
-    def __init__(self, board, rig, blk, table=None, keys=None):
+    def __init__(self, board, rig, blk, table=None, keys=None, art=None):
         self.b, self.rig, self.blk = board, rig, blk
+        self.art, self.sent = art, False        # () -> (picture file, {switch: (x, y)}, its box or None)
         self.name = os.path.basename(rig)
         self.table = table or switch_table(rig)
         self.keys = {k: pick(self.table, k) for k in NAMES}
@@ -342,6 +376,13 @@ class Rig(C.Rig):
 
     def find(self, name):
         return self.table.get(name)
+
+    def field(self, can):
+        if self.art is None or self.sent:
+            return None
+        self.sent = True
+        path, at, box = self.art()
+        return picture(path, {n: at[int(s[0])] for n, s in can.items() if int(s[0]) in at}, box)
 
     def switch(self, sw, on):
         self.b.switch(int(sw), on)
@@ -411,6 +452,28 @@ def bof_profile(rig):
              "left": keys.get("flipper_left"), "right": keys.get("flipper_right")})
 
 
+def bof_art(rig):
+    """The drawing of the game's own switch test (pfart.py keeps it beside the unpacked build) and the profile's switches,
+    which are measured on it."""
+    with open(os.path.join(rig, "title"), encoding="utf-8") as f:
+        name = f.read().strip()
+    with open(os.path.join(TOOLS, "bof_emu", "profiles", name + ".json"), encoding="utf-8") as f:
+        sws = json.load(f)["switches"]
+    with open(os.path.join(rig, "binary"), encoding="utf-8") as f:
+        there = os.path.dirname(f.read().strip())       # the build's folder, or one folder down in it
+    path = next((p for d in (there, os.path.dirname(there)) for p in (os.path.join(d, "pfart" + e) for e in (".webp", ".png"))
+                 if os.path.isfile(p)), None)
+    return path, {int(s["n"]): (s["x"], s["y"]) for s in sws if s.get("x") and s.get("y")}, None
+
+
+def spooky_art(rig):
+    """Halloween's service menu drawing, which spkswitches.py puts beside the switch table; no other title has one."""
+    with open(os.path.join(rig, "switches.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    path = os.path.join(rig, d["art"]) if d.get("art") else None
+    return path, {int(s["n"]): (s["x"], s["y"]) for s in d["switches"] if s.get("x") and s.get("y")}, d.get("art_rect")
+
+
 def make(kind, rig, blk, run):
     try:
         with open(os.path.join(blk, "watch.id")) as f:
@@ -419,11 +482,14 @@ def make(kind, rig, blk, run):
         mine = False
     if not mine:
         raise ValueError("Another game is on the emulator by now.")
-    table = keys = None
+    table = keys = art = None
     if kind.startswith("sock:"):
         board = Sock(kind[5:])
         if os.path.isdir(os.path.join(rig, "hw")):
             table, keys = bof_profile(rig)
+            art = lambda: bof_art(rig)                  # noqa: E731
+        elif os.path.isfile(os.path.join(rig, "switches.json")):
+            art = lambda: spooky_art(rig)               # noqa: E731  (a Pinball Brothers table names no picture)
     elif kind == "ap":
         board = Ap(rig)
     elif kind == "dp":
@@ -432,9 +498,10 @@ def make(kind, rig, blk, run):
     elif kind == "jjp":
         board = Jjp()
         table = board.table
+        art = lambda: (os.environ.get("JJP_PF_PNG"), board.at, None)        # noqa: E731
     else:
         raise ValueError("no such board: %s" % kind)
-    return Rig(board, rig, blk, table, keys), os.path.join(blk, "mode.log")
+    return Rig(board, rig, blk, table, keys, art), os.path.join(blk, "mode.log")
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ there. Everything goes by the GAME's seconds, so a shot takes the game as long a
 One command a line on stdin:
 
     can {"Left ramp": [3], ...}   which of these shots can be hit here: {"can": {"Left ramp": "3", ...}}. A list of
-                                  names instead asks the rig for their switches
+                                  names instead asks the rig for their switches. A rig that has its game's
+                                  playfield picture adds "field": {"size": [w, h], "at": {shot: [x, y]}, "art": URL}
     speed K                       the game at K times normal (a rig that cannot stays at 1x)
     play 0|1                      keep a game going (1), or only do what is asked
     shoot NAME / soft / drain     a shot of the mode; one that hits nothing; the ball is lost
@@ -149,6 +150,11 @@ class Rig:
     def has(self, _sw):
         return True
 
+    def field(self, _can):
+        """``{"size", "at", "art"}``: the game's own playfield picture as a data: URL, and where the switches of
+        ``{shot: [switch, ...]}`` are in its pixels; None without one."""
+        return None
+
     def plunge(self):
         raise NotImplementedError
 
@@ -250,7 +256,12 @@ class Bot:
                 sws = [s for s in (sws if isinstance(sws, list) else [sws]) if self.r.has(s)]
                 if sws:
                     self.can[name] = sws
-            self.say({"can": {n: str(s[0]) for n, s in self.can.items()}})
+            told = {"can": {n: str(s[0]) for n, s in self.can.items()}}
+            try:
+                field = self.r.field(self.can)
+            except Exception:                   # noqa: BLE001 - only a picture: the bot plays without it
+                field = None
+            self.say(dict(told, field=field) if field else told)
         elif op == "speed":
             self.speed, self.told = max(0.25, min(8.0, float(arg))), None
             self._pace()

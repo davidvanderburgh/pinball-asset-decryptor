@@ -5977,15 +5977,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         if p is None:
             out["why"] = "No card picked yet."
             return out
-        port = p.port if os.path.isabs(p.port) else os.path.join(MP.PORTS_DIR, p.port)
-        for i in PA.insert_places(port):
-            # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
-            # sets one (PAD-1144); "" = white
-            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
-                                   "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
-                                   "shots": PA.insert_shots(p, i["shot"])})
+        out.update(self._playfield_marks(p))
         game = p.game_dir
-        out["aim"] = PA.shot_flippers(game)             # PAD-2564: the flippers, for the path to a picked shot
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()
@@ -6008,6 +6001,20 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             out["why"] = "The project's card is another game's (%s)." % (card.game_dir or "not read")
         else:
             out["why"] = "No playfield picture: %s." % str(where).rstrip(".")
+        return out
+
+    def _playfield_marks(self, p):
+        """The inserts of a title's playfield with the shots they mark, and where its shots are made from."""
+        from pinball_decryptor.plugins.stern import playfield_art as PA
+        port = p.port if os.path.isabs(p.port) else os.path.join(MP.PORTS_DIR, p.port)
+        out = {"inserts": []}
+        for i in PA.insert_places(port):
+            # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
+            # sets one (PAD-1144); "" = white
+            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
+                                   "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
+                                   "shots": PA.insert_shots(p, i["shot"])})
+        out["aim"] = PA.shot_flippers(p.game_dir)       # PAD-2564: the flippers, for the path to a picked shot
         return out
 
     @rpc

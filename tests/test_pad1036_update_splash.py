@@ -195,16 +195,18 @@ def test_a_failed_splash_never_stops_the_restart(tmp_path, slots,
 
 
 def test_the_first_page_of_a_run_dismisses_it(monkeypatch):
+    """PAD-2753: when its loading screen is drawn, not when the App is made
+    (tests/test_pad2753_splash_handover.py has the rest)."""
     calls = []
     monkeypatch.setattr(sp, "dismiss", lambda *a, **k: calls.append(1))
     ctx = Context()
     try:
+        ctx.splash.step({"step": "drawn"})
         ctx.state_snapshot()
-        ctx.state_snapshot()
-        ctx.state_snapshot()
+        ctx.splash.step({"step": "drawn"})
     finally:
         ctx.loop.stop()
-    assert calls == [1]                     # once: the page's first ask
+    assert calls == [1]                     # once
 
 
 def test_dismiss_without_a_splash_is_nothing():
@@ -410,7 +412,7 @@ def test_dismiss_says_where_the_new_window_is(monkeypatch, tmp_path):
     path = tmp_path / sp.target_name("t")
     assert path.read_text() == "10 20 300 400" and posted == [77]
     # no window of its own to point at: the stale note goes, it still closes
-    monkeypatch.setattr(sp, "window_rect", lambda pid=None: None)
+    monkeypatch.setattr(sp, "window_rect", lambda pid=None, inside=False: None)
     assert sp.dismiss("t", wait=0)
     assert not path.exists() and posted == [77, 77]
     assert sp.target_name("t") != sp.target_name("u")
@@ -424,7 +426,7 @@ def test_dismiss_waits_a_moment_for_a_window_that_is_not_up_yet(
     monkeypatch.setattr(sp, "_post_close",
                         lambda hwnd: posted.append(hwnd) or True)
 
-    def rect(pid=None):
+    def rect(pid=None, inside=False):
         asks.append(1)
         return (4, 5, 600, 500) if len(asks) >= 3 else None
     monkeypatch.setattr(sp, "window_rect", rect)

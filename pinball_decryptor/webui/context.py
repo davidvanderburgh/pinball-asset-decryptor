@@ -7,6 +7,7 @@ from .dialogs import Dialogs
 from .drops import DropBox
 from .loop import UiLoop
 from .rpc import Registry
+from .splash_handover import SplashHandover
 from .state import EventBus, Store
 
 
@@ -38,6 +39,9 @@ class Context:
         self.defer_session = False
         # files dropped on the window, by full path (drops.py, PAD-838)
         self.drops = DropBox()
+        # PAD-2753: closes a Restart to update's window (PAD-1036) once the
+        # loading screen is drawn, and hands its ball over
+        self.splash = SplashHandover()
 
     # -- read by the HTTP server ----------------------------------------
     def state_snapshot(self):
@@ -47,18 +51,16 @@ class Context:
         # the page reached the app, whether or not the App is made yet: the
         # host's blank-window watch is satisfied from here
         self.page_seen.set()
+        if first:
+            # never held up by the App still being made: the update window
+            # used to play beside the loading screen until it was
+            try:
+                self.splash.page_seen()
+            except Exception:                           # noqa: BLE001
+                pass
         building = self.building
         if building is not None:
             building.wait()
-        if first:
-            # the first page of this run is up: a Restart to update's
-            # splash, if this is the version it waited for, is done
-            # (core/update_splash, PAD-1036); a FindWindow when there is none
-            try:
-                from ..core import update_splash
-                update_splash.dismiss()
-            except Exception:                           # noqa: BLE001
-                pass
         window = self.window
         seq = self.bus.last_seq
         state = self.store.snapshot()

@@ -24,7 +24,7 @@ case $TITLE in
     queen) KIND=pbio; LABEL=queen-2.1G; UPD="$I/Pinball Brothers/pbq0210G.upd" ;;
     predator) KIND=pb; LABEL=predator-1.0.1; UPD=$(ls "$I/Pinball Brothers"/pbpp_*1*0*1* | head -1) ;;
     # Dutch: the build watch.sh left in the rig's cache (its disk image is 120 GB unpacked)
-    dp) KIND=dp; LABEL=big_lebowski-1.15; UPD=${DP_BUILD:-/var/tmp/pad_dp/cache/TBL_justin_113_v10+TBL-v1.15} ;;
+    dp) KIND=dp; LABEL=big_lebowski-1.15; UPD="${DP_IMG:-/mnt/e/D-drive backup 2026-12-23/Pinball/TBL/justin_img/TBL_justin_113_v10.img}"; UPD2="$I/Dutch Pinball/TBL-v1.15.zip" ;;
     ap) KIND=ap; LABEL=houdini-21.10.25; UPD=$I/AP/houdini-gamecode_21.10.25.pkg ;;
 esac
 [ $KIND = bof ] && MK=mkbofmodes; case $KIND in pb*) MK=mkpbmodes ;; esac; case $KIND in ap|dp) MK=mkprocmodes ;; esac
@@ -96,7 +96,7 @@ case $KIND in
         tap() { bash "$T/ctl.sh" tap "$1" > /dev/null 2>&1; }
         leds() { :; }
         go() { case $1 in coin) for _ in 1 2 3 4; do tap $SW_coin; sleep 1.2; done ;; start) tap $SW_start ;; *) bash "$T/ctl.sh" "$1" > /dev/null 2>&1 ;; esac; } ;;
-    dp) T=$W/tools/dp_emu; . "$T/dppath.sh"; LOG=$DP_RIG/vm/padmodes.log
+    dp) T=$W/tools/dp_emu; export PADMODES_DIR=$O/pad/modes; . "$T/dppath.sh"; LOG=$DP_RIG/vm/padmodes.log
         tap() { (cd "$T" && python3 sw.py "$1" tap "${2:-150}") > /dev/null 2>&1; }
         leds() { :; }
         go() { case $1 in coin) tap credit1 ;; start) tap startButton 200 ;; plunge) tap launchButton 200; sleep 1; tap shooterLaneExit ;;
@@ -126,8 +126,7 @@ drains() {                                # until the game says it saved a ball,
 {
 rm -f "$LOG"; [ $KIND = proc ] && rm -f "$SPP_RIG/ns.pid"
 say "rig $R, booting $TITLE ($KIND), light $LIGHTS, options: $OPTS"
-W1=watch.sh; [ $KIND = dp ] && W1=run_game.sh
-timeout 1500 bash "$T/$W1" "$UPD" > "$O/boot.out" 2>&1 < /dev/null & WP=$!
+timeout 1500 bash "$T/watch.sh" "$UPD" ${UPD2:+"$UPD2"} > "$O/boot.out" 2>&1 < /dev/null & WP=$!
 up() { [ "$(n 'PadModes joined|PadRuntime added|joined the game')" -gt 0 ] || { case $KIND in pb*) grep -q "running=1\|attract" "$O/boot.out" ;; *) false ;; esac; }; }
 for k in $(seq 900); do up && break; sleep 1; done
 up || { say "FAIL boot: $(tail -3 "$O/boot.out")"; exit 3; }
@@ -148,7 +147,8 @@ say "== a drain in it"
 c=$(n 'ball 1 saved'); tap "$A"; sleep 0.8; drains; want 8 'ball save of SAV: ball 1 saved' "$c"; want 2 'SAV says: a ball was saved'
 want 12 'its time is up' "$(n 'its time is up')"; sleep 4; go plunge; sleep 3; tap "$D"; sleep 1
 say "== at most one, by hand where offered"
-c=$(n 'ball 1 saved'); tap "$B"; sleep 0.8; drains; want 8 'ball 1 saved' "$c"; want 3 'its limit is reached'
+a=$(n 'at most 1 saved'); for k in 1 2 3 4 5 6; do [ "$(n 'at most 1 saved')" -gt "$a" ] && break; [ $k -gt 1 ] && { sleep 5; go plunge; sleep 2; }; tap "$B"; sleep 0.5; done     # a ball that ended meanwhile: the next one
+c=$(n 'ball 1 saved'); sleep 0.4; drains; want 8 'ball 1 saved' "$c"; want 3 'its limit is reached'
 case " $OPTS " in *" launch "*) want 14 'the ball waits in the lane for the player'; sleep 4
     [ "$(n 'the player launched it')" = 0 ] && say "  ok: it still waits 4 s later" || { say "  WRONG: it left by itself"; FAILED=$((FAILED + 1)); }
     go plunge; want 8 'the player launched it' ;; *) sleep 5; go plunge ;; esac
@@ -157,10 +157,10 @@ say "== kept, stopped"
 tap "$C"; want 4 'one is running with .* kept as it is'; sleep 1; c=$(n 'the light blinks'); d=$(n 'its time is up')
 tap "$D"; want 4 'ball save stopped: (3000|29..) ms of its light left'; want 3 'the light blinks' "$c"; want 9 'its time is up' "$d"
 say "== a drain nothing saves"
-case $KIND in pb*) grep -a "the game's own has" "$LOG" | tail -1; for k in 1 2 3 4 5 6 7 8; do tap "$D"; sleep 3; done ;; esac      # the game gives a ball it launched its own save
+for k in 1 2 3 4 5 6 7 8; do tap "$D"; sleep 3; done      # the game gives a ball it launched its own save
 c=$(n 'ball 1 saved'); e=$(n "$UP"); s=$(n 'game event ball_saved')
-for k in 1 2 3 4 5 6; do go drain; sleep 2.5; [ "$(n "$UP")" -gt "$e" ] && break; done
-for k in $(seq 40); do [ "$(n "$UP")" -gt "$e" ] && break; sleep 1; done
+for k in 1 2 3 4 5 6; do go drain; sleep 6; [ "$(n "$UP")" -gt "$e" ] && break; done
+for k in $(seq 90); do [ "$(n "$UP")" -gt "$e" ] && break; sleep 1; done
 [ "$(n "$UP")" -gt "$e" ] && [ "$(n 'game event ball_saved')" = "$s" ] && say "  ok: the ball ended, the next one is up" || { say "  WRONG: no ball end ($(n "$UP") of $e, saved $(n 'game event ball_saved') of $s)"; FAILED=$((FAILED + 1)); }
 grep -aE "a block failed|SCRIPT ERROR|Exception|Traceback" "$LOG" | head -3
 say "PROOF OVER $TITLE: $FAILED missing"

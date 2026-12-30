@@ -82,10 +82,10 @@ CASES = [
     ("two saves at most", [bs(90, max_saves=2)], [],
      [(AT + "2", "drain"), (SAVED, "drain8"), (SAVED + "#2", "drain8"), (LOST, "")],
      [SAVED, r"over \(it saved all it was to\), 2 ball", SAVED, LOST], []),       # its hat runs just after
-    ("stopped, drained after it", [bs(60)], [(3000, [STOP])], [(OVER, "drain"), (LOST, "")],
+    ("stopped, drained after it", [bs(60)], [(3000, [STOP])], [(OVER, "play"), (OVER, "drain"), (LOST, "")],
      ["stopped", BLINK, OUT, OVER, LOST], [SAVED]),
-    ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [r"over \(the ball (was tilted|ended)\)", LOST], [SAVED]),
-    ("no block at all", [], [], [(AT + "2", "drain"), (LOST, "")], [LOST], [SAVED]),
+    ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [LOST, r"over \(the ball (was tilted|ended)\)"], [SAVED]),
+    ("no block at all", [], [], [(AT + "2", "play"), (AT + "3", "drain"), (LOST, "")], [LOST], [SAVED]),
     (UNPLAYED, [bs(60)], [(3000, [STOP])], [(OVER, "")],              # run it right after a case that ends the ball
      ["shooter lane is out", "stopped", BLINK, OUT, r"over \(its time is up\), 0 ball"], [SAVED, "the ball is out"]),
 ]
@@ -105,7 +105,7 @@ def program(cases):
         if c[2]:
             later.append(on(k, [log("STEP %d" % k)] + c[2][0][1]))
     return {
-        "name": "SAVES", "seconds": 0, "ends_on_drain": True, "game_modes": "block",
+        "name": "SAVES", "seconds": 0, "ends_on_drain": True, "game_modes": "stack" if any(d == "play" for c in cases for _p, d in c[3]) else "block",
         "vars": [{"name": "case", "reset": "saved_all"}], "timers": [{"name": "t"}],
         "scripts": [
             {"hat": {"kind": "shot", "shot": "Slingshot", "when": "idle"}, "do": [start]},
@@ -267,6 +267,10 @@ def main():
                     here["feed"] = rig("feed").splitlines()[-12:]
                     here["plunge"] = rig("plunge").strip()[-200:]
                     time.sleep(3)
+                elif do == "play":                         # the game's own save runs out: it counts once it sees a hit
+                    for _ in range(40):
+                        rig("press", pops[0], 60)
+                        time.sleep(0.7)
                 elif do == "tilt":
                     say(rig("tilt").strip()[-100:])
                 elif do:

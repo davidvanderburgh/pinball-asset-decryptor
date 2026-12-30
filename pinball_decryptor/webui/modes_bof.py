@@ -304,8 +304,9 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         if os.path.basename(fn or "") != self._bof_file:
             return
         BM.save_blocks(label, self._bof_file, program or {})
+        self._blocks_clock("bof", label, BM, self._bof_file, program)          # PAD-2665
         port = BM.load_port(label) or {}
-        self._bof_publish(blocks=self._bof_blocks_state(port), check=self._bof_check_state())
+        self._bof_publish(form=dict(BM.read_mode(label, self._bof_file)), blocks=self._bof_blocks_state(port), check=self._bof_check_state())
 
     @rpc
     def bof_notes_save(self, text, fn=""):
@@ -513,5 +514,6 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         self.window.select_tab("emulate_bof")
         if not emu.launch_fun(fun, pad_dir=pad):
             return False
-        self._watch_begin("bof", label, watch, rig_helper(bof, watch.run))
+        self._watch_begin("bof", label, watch, rig_helper(bof, watch.run),
+                        clocks=self._run_clocks("bof", label, BM))
         return True

@@ -99,20 +99,24 @@ def balance(url, out, path, save, target, check):
         say(what, "took %ds" % (time.time() - t0), bot.get("state"), json.dumps(n))
         return bot, n
 
-    with open(path, "rb") as f:
-        was = f.read()
+    def saved():
+        """The mode as it is on disk: a maker's form, which has the clock, is a file beside its blocks."""
+        got = b""
+        for one in filter(os.path.isfile, (path, path.replace(".blocks.json", ".mode"))):
+            with open(one, "rb") as f:
+                got += f.read()
+        return got
+    was = saved()
     skill = arg("--skill", "average")
     say("press Balance:", api(url, "modes.bot_balance", target, skill, False))
     bot, n = until_done("balance")
-    with open(path, "rb") as f:
-        check("the mode's file is as it was", f.read() == was)
+    check("the mode's files are as they were", saved() == was)
     check("other values are offered", n.get("kind") == "offer", [(r["label"], r["was"], r["now"]) for r in n.get("rows") or []] or bot.get("text"))
     if n.get("kind") != "offer":
         return
     save(api(url, "modes.bot_accept", [r["key"] for r in n["rows"]]))
     time.sleep(2)
-    with open(path, "rb") as f:
-        check("accepted values are saved", f.read() != was)
+    check("accepted values are saved", saved() != was)
     say("play it again:", api(url, "modes.bot_start", 40, skill))
     bot, _ = until_done("fresh")
     rep = bot.get("report") or {}
@@ -142,7 +146,8 @@ def write_modes(M, maker, label, folder, a, b, c):
         progs = {"h": rush(b, int(arg("--hits", "12")))}
     for key, prog in progs.items():
         stem, code = "bot_" + key, ("code = bot_%s\n" % key if maker == "jjp" else "")
-        text = "name = %s\ntitle = %s\nseconds = 60\npoints = 0\n%s" % (prog["name"], prog["name"], code)
+        text = "name = %s\ntitle = %s\nseconds = %d\npoints = 0\n%s" % (
+            prog["name"], prog["name"], prog["seconds"] if arg("--balance") else 60, code)      # the clock is in the form
         with open(os.path.join(folder, stem + ".mode"), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         with open(os.path.join(folder, stem + ".blocks.json"), "w", encoding="utf-8") as f:

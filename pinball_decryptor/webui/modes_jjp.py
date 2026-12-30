@@ -545,8 +545,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         if os.path.basename(fn or "") != self._jjp_file:
             return
         CM.save_blocks(label, self._jjp_file, program or {})
+        self._blocks_clock("jjp", label, CM, self._jjp_file, program)          # PAD-2665
         port = CM.load_port(label) or {}
-        self._jjp_publish(blocks=self._jjp_blocks_state(port), check=self._jjp_check_state(),
+        self._jjp_publish(form=dict(CM.read_mode(label, self._jjp_file)), blocks=self._jjp_blocks_state(port), check=self._jjp_check_state(),
                           code=self._jjp_code_state())
         self.jjp_build_code()
 
@@ -1023,7 +1024,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         room = self._jjp_room_lines(label, runtime)
         ok = bool(emu.launch_iso(iso, modes=modes, **({"room": room} if room else {})))
         if ok:
-            self._watch_begin("jjp", label, watch, rig_helper(jjpc, watch.run))
+            self._watch_begin("jjp", label, watch, rig_helper(jjpc, watch.run),
+                            clocks=self._run_clocks("jjp", label, CM))
         self._jjp_try = {"done": True, "ok": ok, "lines": [],
                          "msg": ("Started in the Emulate tab with your modes." if ok else
                                  "The Emulate tab is starting or stopping a game: Try it again when it is done.")}

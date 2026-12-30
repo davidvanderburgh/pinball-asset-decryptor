@@ -353,8 +353,9 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         if os.path.basename(fn or "") != self._spk_file:
             return
         SM.save_blocks(label, self._spk_file, program or {})
+        self._blocks_clock("spk", label, SM, self._spk_file, program)          # PAD-2665
         port = SM.load_port(label) or {}
-        self._spk_publish(blocks=self._spk_blocks_state(port), check=self._spk_check_state())
+        self._spk_publish(form=dict(SM.read_mode(label, self._spk_file)), blocks=self._spk_blocks_state(port), check=self._spk_check_state())
 
     @rpc
     def spk_notes_save(self, text, fn=""):
@@ -590,5 +591,6 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         else:
             proc = SM.mk().engine(SM.load_port(label) or {}) == "proc"
             cmd = rig_helper(spk, watch.run, "proc/blkwatch.sh" if proc else "blkwatch.sh")
-        self._watch_begin("spk", label, watch, cmd)
+        self._watch_begin("spk", label, watch, cmd,
+                        clocks=self._run_clocks("spk", label, SM))
         return True

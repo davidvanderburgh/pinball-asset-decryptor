@@ -25,6 +25,26 @@ MAKERS = {"jjp": ("emulate_jjp", None), "spk": ("emulate_spooky", "spooky"), "pb
           "bof": ("emulate_bof", "bof"), "apm": ("emulate_ap", None), "dpm": ("emulate_dp", None)}
 
 
+FORM_SECONDS = 20               # a maker's runtime takes this when the mode's form gives none
+
+
+def with_clock(program, form):
+    """A maker's program with its clock, which is in the mode's form there and not in its blocks (PAD-2665)."""
+    try:
+        seconds = int(float(str(form.get("seconds") or "").strip()))
+    except (ValueError, OverflowError):
+        seconds = FORM_SECONDS
+    return dict(program, seconds=max(0, seconds))
+
+
+def clock_into(path, seconds):
+    """The seconds in a copy of a mode's form, whose other lines stay as they are."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = [ln for ln in f.read().splitlines() if ln.partition("=")[0].strip() != "seconds"]
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines + ["seconds = %d" % seconds]) + "\n")
+
+
 def log_title(program, slug):
     """The mode's name as Spike 2's runtime writes it in its log."""
     text = str(program.get("name") or slug.upper())
@@ -247,7 +267,7 @@ class MakerPage:
         program = (st.get("blocks") or {}).get("program")
         if not st.get("on") or st.get("kind") != "blocks" or not st.get("open") or not program:
             return None
-        return st["open"], program, (self.page, st.get("label"))
+        return st["open"], with_clock(program, st.get("form") or {}), (self.page, st.get("label"))
 
     def name(self, slug):
         return next((m.get("name") for m in self._state().get("modes") or [] if m.get("file") == slug), None)
@@ -297,6 +317,9 @@ class MakerPage:
         key = next((k for k, f in watched.files.items() if f == job["slug"]), None)
         if key is None or watched.modes[key]["program"] != watched.normalize(copy.deepcopy(job["program"])):
             return None
+        clocks = run.get("clocks")
+        if clocks is not None and clocks.get(job["slug"]) != job["program"].get("seconds"):
+            return None                         # the same blocks, started with another clock
         return run
 
     def _asked(self, emu, job):

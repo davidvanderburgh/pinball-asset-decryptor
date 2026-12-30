@@ -169,7 +169,13 @@ def main():
                 time.sleep(0.8)
                 check("left alone, Balance can be pressed again", page.locator(".bot-setup").count() >= 1 and numbers() == was)
                 if os.path.exists(os.path.join(runs, "h-again.json")):
+                    close = page.get_by_text("Close", exact=True)
+                    api("modes.shot_put", offer)
+                    page.get_by_role("button", name="Accept", exact=True).click()       # the run was of the changed mode
+                    time.sleep(2)
+                    close.click()
                     api("modes.shot_put", saved("h-again.json"))
+                    dialog()
                     shoot("balance-nothing")
                     check("nothing to change is said", "Nothing to change" in page.inner_text(".bot-balance"))
             print("page errors:", errors, flush=True)

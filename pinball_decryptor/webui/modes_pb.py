@@ -328,8 +328,9 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         if os.path.basename(fn or "") != self._pb_file:
             return
         PM.save_blocks(label, self._pb_file, program or {})
+        self._blocks_clock("pb", label, PM, self._pb_file, program)          # PAD-2665
         port = PM.load_port(label) or {}
-        self._pb_publish(blocks=self._pb_blocks_state(port), check=self._pb_check_state())
+        self._pb_publish(form=dict(PM.read_mode(label, self._pb_file)), blocks=self._pb_blocks_state(port), check=self._pb_check_state())
 
     @rpc
     def pb_blocks_playfield(self):
@@ -533,5 +534,6 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         self.window.select_tab("emulate_pb")
         if not emu.launch_file(stock, vm_dir=vm):
             return False
-        self._watch_begin("pb", label, watch, rig_helper(pbc, watch.run, kind=pbc.kind_of(stock)))
+        self._watch_begin("pb", label, watch, rig_helper(pbc, watch.run, kind=pbc.kind_of(stock)),
+                        clocks=self._run_clocks("pb", label, PM))
         return True

@@ -4,6 +4,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import sys
 from types import SimpleNamespace
 
@@ -23,6 +24,8 @@ from pinball_decryptor.plugins.stern import block_modes as BM  # noqa: E402
 from pinball_decryptor.plugins.stern import block_watch as SBW  # noqa: E402
 from pinball_decryptor.plugins.stern import blocks_sim as BS  # noqa: E402
 from pinball_decryptor.webui.modes_balance import TRIAL_UNBUILT, BalanceMixin  # noqa: E402
+from pinball_decryptor.webui.modes_bot_pages import MakerPage, with_clock  # noqa: E402
+from pinball_decryptor.webui.tabs.modes import ModesTab  # noqa: E402
 
 EXAMPLES = sorted(glob.glob(os.path.join(HERE, "mode_examples", "blocks", "*.json")))
 at_least = lambda n, v: {"k": "cmp", "op": ">=", "a": var(n), "b": num(v)}     # noqa: E731
@@ -289,6 +292,29 @@ def test_a_mode_in_range_has_nothing_to_change(tmp_path, preview_on, monkeypatch
         assert rig.tried == [1] and files(proj) == was                      # the report on show was enough
 
 
+def test_a_first_part_that_ended_early_is_enough_to_go_on(tmp_path, preview_on, monkeypatch, quick):
+    with web_app(tmp_path, mfr="stern") as w:
+        _proj, slug, tab = open_mode(tmp_path, w, ramps(14))
+        Rig(w, monkeypatch, tab, slug)
+        play, ends = tab._balance_play, []
+
+        def early(job, program):
+            state, why, rep = play(job, program)
+            ends.append(1)
+            if len(ends) == 1:
+                rep.plays[:] = rep.plays[:25]
+                return "failed", "The game puts no ball on a flipper.", rep
+            return state, why, rep
+        monkeypatch.setattr(tab, "_balance_play", early)
+        assert w.call("modes.bot_balance", 50, "average")
+        assert _wait(w, lambda: not bot(w)["busy"], 110)
+        b = bot(w)
+        assert b["state"] == "done" and b["balance"]["kind"] == "offer" and b["balance"]["before"][1] == 25 and len(ends) > 1
+    few = SimpleNamespace(plays=[])
+    monkeypatch.setattr(BAL, "share", lambda rep: (0, len(rep.plays)))
+    assert not tab._enough("failed", few) and not tab._enough("stopped", SimpleNamespace(plays=[1] * 40))
+
+
 @pytest.mark.parametrize("how", ["stop", "failure"])
 def test_stop_and_a_failure_leave_the_mode_and_no_trial(tmp_path, preview_on, monkeypatch, quick, how):
     with web_app(tmp_path, mfr="stern") as w:
@@ -360,7 +386,7 @@ def test_a_makers_stage_takes_the_trial_and_its_folder_stays(name, page, title, 
     where, tab = M.title_dir(label), BalanceMixin()
     tab._init_balance()
     was, made = files(where), {}
-    for kind, trial in (("saved", None), ("trial", mode(5))):
+    for kind, trial in (("saved", None), ("trial", with_clock(mode(5), {"seconds": "47"}))):
         tab._trial = trial and ((page, label), fn, trial)
         watch = BW.Watched()
         with tab._trial_folder(page, label, M) as folder:
@@ -369,9 +395,21 @@ def test_a_makers_stage_takes_the_trial_and_its_folder_stays(name, page, title, 
         assert not folder or not os.path.exists(folder["folder"])
         key = next(k for k, f in watched_files(watch) if f == fn)
         made[kind] = watch.modes[key]["program"]
+        assert clocked(str(tmp_path / kind), 47) == bool(trial)             # the runtime's own file has the clock
+        assert tab._run_clocks(page, label, M)[fn] == (47 if trial else 20)
     assert files(where) == was
     norm = lambda p: M.blocks_module().normalize(copy.deepcopy(p))          # noqa: E731
     assert norm(made["saved"]) == mode(14) and norm(made["trial"]) == mode(5)
+
+
+def clocked(folder, seconds):
+    """Does a file the runtime reads have this clock?"""
+    for root, _d, names in os.walk(folder):
+        for n in names:
+            with open(os.path.join(root, n), encoding="utf-8", errors="replace") as f:
+                if re.search(r"\bseconds\b[\"' =:]+%d\b" % seconds, f.read()):
+                    return True
+    return False
 
 
 def watched_files(watch):
@@ -386,11 +424,88 @@ def test_jersey_jacks_watched_build_takes_the_trial(tmp_path, monkeypatch):
     CM.save_blocks(label, fn, ramps(14))
     was = files(CM.title_dir(label))
     text = {}
-    for kind, trial in (("saved", None), ("trial", {fn: ramps(5)}), ("again", None)):
+    for kind, trial in (("saved", None), ("trial", {fn: ramps(5, 47)}), ("again", None)):
         watch = BW.Watched()
         assert CM.stage_watch(label, watch, trial)                          # its numbers are compiled in: it is built again
         text[kind] = open(os.path.join(CM.watch_dir(label), CM.code_of(label, fn) + ".cpp"), encoding="utf-8").read()
     assert text["saved"] == text["again"] != text["trial"] and files(CM.title_dir(label)) == was
+
+
+def test_jersey_jacks_trial_form_is_laid_over_the_saved_one(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.jjp import custom_modes as CM
+    monkeypatch.setenv("PAD_JJP_MODES_DIR", str(tmp_path / "modes"))
+    label = CM.titles()[0]["label"]
+    fn = CM.new_mode(label, "Ramps", "blocks")
+    CM.save_blocks(label, fn, ramps(14))
+    over = os.path.join(CM.watch_dir(label), "trial", fn)
+    CM.stage_watch(label, BW.Watched(), {fn: ramps(14, 47)})                # only its clock is another
+    form = CM.read_cfg(over)
+    assert form["seconds"] == "47" and {k: v for k, v in form.items() if k != "seconds"} == \
+        {k: v for k, v in CM.read_mode(label, fn).items() if k != "seconds"}
+    CM.stage_watch(label, BW.Watched())
+    assert not os.path.exists(over)
+    with open(os.path.join(os.path.dirname(HERE), "tools", "jjp_emu", "run_game.sh"), encoding="utf-8") as f:
+        text = f.read()
+    assert text.index('cp -rf "$JJP_MODS_DIR"/.') < text.index('"$JJP_MODS_WATCH/trial"/*.mode')
+
+
+MAKERS = [("jjp", "jjp", ""), ("spooky", "spk", "beetlejuice"), ("pb", "pb", ""), ("bof", "bof", ""),
+          ("ap", "apm", "houdini"), ("dp", "dpm", "big_lebowski")]
+
+
+@pytest.mark.parametrize("name,page,title", MAKERS)
+def test_a_makers_clock_is_accepted_and_undone_in_its_form(name, page, title, tmp_path, monkeypatch):
+    M = maker(name)
+    monkeypatch.setattr(M, "modes_root", lambda: str(tmp_path / "modes"))
+    label = next(x["label"] for x in M.titles() if title in x["label"] and M.load_port(x["label"]))
+    fn = M.new_mode(label, "Ramps", "blocks")
+    state = {"on": True, "kind": "blocks", "open": fn, "label": label}
+
+    class Tab(BalanceMixin):
+        jjp_build_code = _bot_show = lambda self: None
+        _bot_busy = lambda self: False                                      # noqa: E731
+
+        def get(self, _key):
+            return dict(state, blocks={"program": M.read_blocks(label, fn)})
+    tab = Tab()
+    tab._init_balance()
+    for key, value in (("need", lambda: label), ("file", fn), ("publish", lambda **kw: state.update(kw)),
+                       ("blocks_state", lambda _port: {}), ("check_state", dict), ("code_state", dict)):
+        setattr(tab, "_%s_%s" % (page, key), value)
+    here = MakerPage(tab, page)
+    monkeypatch.setattr("pinball_decryptor.webui.modes_balance.page_of", lambda _t: here)
+    save = lambda p: getattr(ModesTab, page + "_blocks_save")(tab, fn, p)   # noqa: E731
+    seconds = lambda: M.read_mode(label, fn)["seconds"]                     # noqa: E731
+    save(ramps(14, None))
+    assert seconds() == "20" and "seconds" not in M.read_blocks(label, fn)
+    M.write_mode(label, fn, dict(M.read_mode(label, fn), seconds="40"))
+    state["form"] = dict(M.read_mode(label, fn))
+    _slug, program, where = here.open()
+    assert program["seconds"] == 40 and BAL.knobs(program)[0]["key"] == "seconds"
+    job = {"program": program, "balance": {"kind": "offer", "values": {"seconds": 70}}}
+    tab._bot_shown = lambda _there: job
+    got = tab.bot_accept(["seconds"])
+    assert got["seconds"] == 70 and seconds() == "40"                       # the page puts it in, as an edit of the user's
+    save(got)
+    assert seconds() == "70" and state["form"]["seconds"] == "70" and here.open()[1]["seconds"] == 70
+    save(dict(got, seconds=40))                                             # Undo
+    assert seconds() == "40"
+    save(got)                                                               # Redo
+    M.write_mode(label, fn, dict(M.read_mode(label, fn), seconds="90"))     # typed in the mode's Settings since
+    save(dict(got, scripts=[]))
+    assert seconds() == "90"
+
+
+def test_a_run_with_another_clock_is_not_the_mode_that_is_open():
+    program = with_clock({"scripts": []}, {"seconds": "40"})
+    watched = SimpleNamespace(files={"a": "1_a.mode"}, modes={"a": {"program": {"scripts": []}}},
+                              normalize=lambda p: {"scripts": p["scripts"]})
+    run = {"page": "pb", "label": "x", "watched": watched, "clocks": {"1_a.mode": 40}}
+    here = MakerPage(SimpleNamespace(_watch_other=run, _watch_live=True), "pb")
+    job = {"slug": "1_a.mode", "program": program, "project": ("pb", "x")}
+    assert here.has(job) is run
+    assert here.has(dict(job, program=dict(program, seconds=70))) is None
+    assert with_clock({}, {})["seconds"] == 20 and with_clock({}, {"seconds": "0"})["seconds"] == 0
 
 
 # ---------------------------------------------------------------- the page
@@ -399,3 +514,4 @@ def test_accepting_is_one_edit_of_the_page():
     with open(os.path.join(js, "modes_balance.js"), encoding="utf-8") as f:
         text = f.read()
     assert "applyProgram(openProgram.pg, program" in text and "blocks_save" not in text
+    assert text.index("openProgram.pg.prog.seconds = secs") < text.index("applyProgram(openProgram.pg")     # for Undo

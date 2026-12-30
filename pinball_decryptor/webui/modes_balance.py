@@ -14,7 +14,7 @@ import tempfile
 
 from ..core import mode_balance as BAL
 from ..core import mode_bot as MB
-from .modes_bot_pages import page_of
+from .modes_bot_pages import clock_into, page_of, with_clock
 from .tabs.base import rpc
 
 TRIAL_UNBUILT = "The mode with the new values did not build, so they were not tried."
@@ -24,6 +24,7 @@ TRIAL_MARK = "trial"            # a file beside the Try it stage: what is in the
 class BalanceMixin:
     def _init_balance(self):
         self._trial = None                      # (what the mode belongs to, its slug or file, the program to play)
+        self._clock_put = {}                    # (page, title, file) -> the seconds the page's program last had
 
     # ---- a trial in place of the saved mode ---------------------------------------------
     def _trial_modes(self, where):
@@ -66,9 +67,29 @@ class BalanceMixin:
             folder = os.path.join(base, os.path.basename(own))
             shutil.copytree(own, folder)
             modes.blocks_module().save(os.path.join(folder, os.path.relpath(saved, own)), trial[2])
+            clock_into(os.path.join(folder, trial[1]), trial[2]["seconds"])
             yield {"folder": folder}
         finally:
             shutil.rmtree(base, ignore_errors=True)
+
+    # ---- a maker's clock, which is in the mode's form -----------------------------------
+    def _run_clocks(self, page, label, modes):
+        """``{file: seconds}`` a maker's run starts with: the form's, and the trial's of the mode that is tried."""
+        out = {fn: with_clock({}, modes.read_mode(label, fn))["seconds"] for fn in modes.mode_files(label)}
+        if self._trial is not None and self._trial[0] == (page, label):
+            out[self._trial[1]] = self._trial[2]["seconds"]
+        return out
+
+    def _blocks_clock(self, page, label, modes, fn, program):
+        """A maker's page saves its blocks. After Accept its program has the clock too: a new one there, from Accept or
+        from its Undo, goes into the form; one it had already leaves the form alone, which may have been edited since."""
+        seconds, key = (program or {}).get("seconds"), (page, label, fn)
+        if seconds is None or self._clock_put.get(key, seconds) == seconds:         # none accepted: not this one's to set
+            return
+        self._clock_put[key] = seconds
+        form = modes.read_mode(label, fn)
+        if with_clock({}, form)["seconds"] != seconds:
+            modes.write_mode(label, fn, dict(form, seconds=str(seconds)))
 
     # ---- the page -----------------------------------------------------------------------
     def _balance_state(self, job):
@@ -129,6 +150,8 @@ class BalanceMixin:
         values = BAL.picked(job["balance"]["values"], keys)
         if not values:
             return None
+        if isinstance(there[2], tuple):         # parity: Spike 2 and 3 have the clock in the program itself
+            self._clock_put[there[2] + (there[0],)] = job["program"]["seconds"]
         job["balance"].update(kind="accepted", accepted=len(values))
         self._bot_show()
         return BAL.put(job["program"], values)
@@ -172,6 +195,11 @@ class BalanceMixin:
         self._balance_say(job, stage="", part=1.0)
         self._bot_say(job, state=state, text=why or bal["why"] if state == "failed" else "")
 
+    @staticmethod
+    def _enough(state, rep):
+        """A game that gave up after enough plays has said how hard the mode is; only the user's Stop ends it there."""
+        return state == "failed" and rep is not None and BAL.share(rep)[1] >= BAL.LEAST
+
     def _balance_rounds(self, job, tried):
         """Plays the mode as it is, when no report says how hard it is, then the sets the desk finds. ``tried`` gets
         ``(values, finished, plays, report)`` of each. -> (state, why)"""
@@ -182,7 +210,7 @@ class BalanceMixin:
             state, why, rep = self._balance_play(job, program)
             if rep is not None and rep.plays:
                 job.update(rep=rep, report=rep.state(), n=len(rep.plays))
-            if state != "done":
+            if state != "done" and not self._enough(state, rep):
                 return state, why
         done, plays = BAL.share(rep)
         bal["before"] = [done, plays]
@@ -208,7 +236,7 @@ class BalanceMixin:
             done, plays = BAL.share(rep) if rep is not None else (0, 0)
             if plays >= (BAL.LEAST if state != "done" else 1):
                 tried.append((got["values"], done, plays, rep))
-            if state != "done":
+            if state != "done" and not self._enough(state, rep):
                 return state, why
             if not plays or BAL.near(done, plays, target):
                 break

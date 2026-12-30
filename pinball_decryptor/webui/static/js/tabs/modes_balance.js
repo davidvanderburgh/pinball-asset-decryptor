@@ -53,6 +53,9 @@ function Offer({ b }) {
     const pg = openProgram.pg;
     const program = pg && pg.slug === b.slug ? await call("modes.bot_accept", keys) : null;
     if (!program || openProgram.pg !== pg && (openProgram.pg || {}).slug !== b.slug) { setGone(true); return; }
+    // outside Stern the clock is in the mode's form: the step before this one gets it too, so Undo puts it back
+    const secs = n.rows.find((r) => r.key === "seconds");
+    if (program.seconds !== undefined) openProgram.pg.prog.seconds = secs ? secs.was : program.seconds;
     applyProgram(openProgram.pg, program, openProgram.pg.prog, null);
   };
   return html`<div class="stack bot-offer">

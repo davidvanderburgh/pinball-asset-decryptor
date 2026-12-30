@@ -378,6 +378,14 @@ def test_the_room_keeps_its_shape_and_the_card_stays_on_top():
     assert "$v.frame.Clip = $v.cut" in s        # the overhang is cut off
 
 
+def test_a_maximised_window_on_a_4k_screen_still_zooms():
+    assert sp.TRAVEL_MAX_PIXELS >= 3840 * 2160
+    s = sp.splash_script("9.9.9")
+    assert str(sp.TRAVEL_MAX_PIXELS) in s
+    assert "ClientAreaAnimation" in s           # less motion asked for: fades
+    assert "RenderCapability]::Tier" in s       # no graphics card: fades
+
+
 def test_the_restart_click_passes_the_apps_own_window(tmp_path, slots,
                                                       monkeypatch):
     shown = []

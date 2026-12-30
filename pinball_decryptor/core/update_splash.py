@@ -46,7 +46,8 @@ always above the app's windows, old and new.  Both travel
 in a second, see-through window the size of the trip, which hands over to
 the small one while the two show the same picture: a window that is moved
 and redrawn in one go jumps for a frame.  Without a rectangle, with less
-motion asked for in Windows, or when the trip would be too big to draw
+motion asked for in Windows, without a graphics card to draw with, or when
+the trip would be too big (more than a 4K screen) to draw
 smoothly, it fades in and out where it is.
 
 IT NEVER TRAPS THE USER.  Escape closes it at any time; after HINT_AFTER
@@ -82,7 +83,9 @@ LEAVE_WITHIN = 1.2
 #: the biggest trip that is drawn as a zoom, in screen pixels of the
 #: travel window (a see-through window is copied to the screen whole on
 #: every frame): past it the window fades where it is
-TRAVEL_MAX_PIXELS = 6500000
+#: Measured on a 3840 x 2160 screen: 19-23 ms a frame over the whole screen,
+#: so a maximised window on a 4K monitor still zooms.
+TRAVEL_MAX_PIXELS = 9000000
 
 WM_CLOSE = 0x0010
 
@@ -593,6 +596,8 @@ $win.Opacity = 0
 $S.wt = $null
 $S.calm = $true
 try { $S.calm = -not [System.Windows.SystemParameters]::ClientAreaAnimation } catch {}
+# drawn without the graphics card (a remote desktop, a bare driver): a big see-through window would crawl
+try { if (([System.Windows.Media.RenderCapability]::Tier -shr 16) -eq 0) { $S.calm = $true } } catch {}
 if (-not $S.offscreen -and -not $S.calm) {
   try {
     $S.wt = [Windows.Markup.XamlReader]::Parse($xaml)

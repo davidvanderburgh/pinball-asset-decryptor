@@ -52,8 +52,9 @@ sw() {           # sw coin|start|plunge|drain|tilt
         dp-drain) for k in 1 2 3 4 5 6; do python3 sw.py trough$k tap 120; done ;;
         bof-coin) bash ctl.sh tap "$(bofn coin_1)" 150 ;;
         bof-start|bof-tilt) bash ctl.sh tap "$(bofn "$1")" 200 ;;
-        bof-plunge) bash ctl.sh tap "$(bofn launch)" 200; sleep 1; bash ctl.sh plunge ;;
-        bof-drain) for k in 1 2 3; do sw tilt; sleep 4.5; done; sleep 3; bash "$T/ctl.sh" drain ;;
+        bof-plunge) for k in 1 2 3 4 5 6 7 8; do     # the ball may still be on its way to the lane
+                        bash ctl.sh state | grep -q '"in_play": 0' || break; bash ctl.sh tap "$(bofn launch)" 200; sleep 2.5; done ;;
+        bof-drain) sw plunge; for k in 1 2 3; do sw tilt; sleep 4.5; done; sleep 3; bash "$T/ctl.sh" drain ;;
     esac > /dev/null 2>&1; }
 n() { local c; c=$(grep -c "\"event\": \"$1\"" "$O/posts.jsonl" 2>/dev/null); echo "${c:-0}"; }
 upto() { local t0; t0=$(date +%s); while [ "$(n "$1")" -lt "$2" ]; do [ $(( $(date +%s) - t0 )) -gt "$3" ] && return 1; sleep 0.5; done; }

@@ -326,7 +326,7 @@ def test_the_picture_of_a_spike_3_run_fits_the_apps_places(tmp_path, monkeypatch
     spec.loader.exec_module(S)
     tables = tmp_path / "tables" / "pokemon_le"
     tables.mkdir(parents=True)
-    (tmp_path / "title").write_text("pokemon_le\n")
+    (tmp_path / "tables" / "game").mkdir()
     Image.new("RGBA", (451, 998)).save(tables / "playfield.png")
     (tables / "device_xy.txt").write_text(
         "# playfield image: playfield (451x998)\n"
@@ -336,6 +336,8 @@ def test_the_picture_of_a_spike_3_run_fits_the_apps_places(tmp_path, monkeypatch
         "led       LEFT RAMP                             10    20   30   30    8     7  -      playfield\n")
     assert S.places(str(tables)) == {"LEFT RAMP MADE 1 OPTO": (78, 175), "SPINNER OPTO": (399, 457)}
     rig = S.Rig.__new__(S.Rig)
+    rig.dir = str(tmp_path / "game")
+    assert rig.field({"Tilt": ["TILT"]}) is None                          # no picture in this run
     rig.dir = str(tmp_path)
     got = rig.field({"Left ramp made 1 opto": ["LEFT RAMP MADE 1 OPTO"], "Tilt": ["TILT"]})
     assert list(got["at"]) == ["Left ramp made 1 opto"] and got["size"] == [362, 800]

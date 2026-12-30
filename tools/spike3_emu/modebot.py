@@ -7,6 +7,7 @@ and clock.
 The game's own names are used for the switches (<slot>/switches.json, made by s3bridge.py); ../spike2_emu/shotmap.py
 finds the one a mode's shot means. The balls are s3balls.py's: one that left the lane stays in play until it is drained.
 """
+import glob
 import json
 import os
 import re
@@ -94,11 +95,13 @@ class Rig(C.Rig):
         return str(sw).upper() in self.table
 
     def field(self, can):
-        """The game's own playfield picture, which the emulator window shows too (s3pf.py put it in the run's tables)."""
-        with open(os.path.join(self.dir, "title")) as f:
-            tables = os.path.join(self.dir, "tables", f.read().strip())
-        at = places(tables)
-        return C.picture(os.path.join(tables, "playfield.png"),
+        """The game's own playfield picture, which the emulator window shows too: s3pf.py put it in tables/<title>, a folder
+        s3run.sh empties for each run. A title that places nothing on its playfield (Fallout) has none."""
+        found = glob.glob(os.path.join(self.dir, "tables", "*", "playfield.png"))
+        if not found:
+            return None
+        at = places(os.path.dirname(found[0]))
+        return C.picture(found[0],
                          {n: at[str(s[0]).upper()] for n, s in can.items() if str(s[0]).upper() in at})
 
     def switch(self, sw, on):

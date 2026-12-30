@@ -5586,8 +5586,8 @@ PREVIEW_HELP = {
                 "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
-                "many times and says how often it was finished. On Spike 2 it also draws each game "
-                "on the playfield picture, where the game has one. On a fast Windows PC several games play at once, "
+                "many times and says how often it was finished. It draws each game on the playfield: "
+                "on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. On a fast Windows PC several games play at once, "
                 "so the report is ready sooner.",
             ]),
             ("Several modes",
@@ -6072,7 +6072,8 @@ WATCH_TIP = (
 
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
-    "often the mode was finished, the scores it gave and any shot that never counted.")
+    "often the mode was finished, the scores it gave and any shot that never counted. "
+    "It draws each game on the playfield, with a line from the flipper to each shot.")
 BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 

@@ -138,6 +138,23 @@ def pick(names):
     return picks[:3]
 
 
+def keep_bot(url, out, key, bot):
+    """The page's bot, and what its report draws: the playfield and every game (scripts/shot_pad2679.py shows them)."""
+    played = [r["n"] for r in (bot.get("report") or {}).get("rows") or []]
+    kept = {".json": bot}
+    if bot.get("drawn"):
+        kept[".field.json"] = webui_shot.api(url, "modes.bot_field")
+        kept[".games.json"] = [g for g in (webui_shot.api(url, "modes.bot_game", i) for i in played) if g]
+        aims = [s for g in kept[".games.json"] for s in g["steps"] if s["how"] != "press"]
+        say(key, "drawn:", {k: str(v)[:60] for k, v in kept[".field.json"].items()}, "games", len(kept[".games.json"]),
+            "shots", len(aims), "with a line", sum(len(s["path"]) > 1 for s in aims))
+    else:
+        say(key, "NOT DRAWN")
+    for end, what in kept.items():
+        with open(os.path.join(out, key + end), "w", encoding="utf-8") as f:
+            json.dump(what, f, indent=1 if end == ".json" else None)
+
+
 def write_modes(M, maker, label, folder, a, b, c):
     for f in glob.glob(os.path.join(folder, "*.mode")):
         os.remove(f)
@@ -254,8 +271,7 @@ def main():
                         str(s.get("log") or "")[-600:])
                 break
             time.sleep(1)
-        with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:
-            json.dump(bot, f, indent=1)
+        keep_bot(url, out, key, bot)
         return bot
 
     try:

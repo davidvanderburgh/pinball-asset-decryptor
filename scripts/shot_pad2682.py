@@ -20,6 +20,8 @@ sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
 
 CARD = os.environ.get("PAD2682_CARD", r"C:\cards\iron_maiden_le-1_18_0.Release.8G.sdcard.raw")
+ERA, NAME, VERSION, ONE = (os.environ.get("PAD2682_" + k, d) for k, d in (                 # PAD-2687: a Spike 3 title
+    ("ERA", "spike2"), ("NAME", "Iron Maiden"), ("VERSION", "1.18.0"), ("ONE", "Left pop bumper")))
 W, H = 1400, 1000
 LAUNCHER = r'''
 import sys
@@ -40,7 +42,7 @@ def program(new):
         {"hat": {"kind": "any_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
         {"hat": {"kind": "mode_start"}, "do": do([{"op": "score", "points": NUM(1000000)}], POPS("all", 150))},
         {"hat": {"kind": "seconds_left", "seconds": 20}, "do": do([{"op": "log", "text": "20 seconds left"}],
-                                                            POPS("Left pop bumper", 50))},
+                                                            POPS(ONE, 50))},
         {"hat": {"kind": "seconds_left", "seconds": 10}, "do": do([{"op": "log", "text": "10 seconds left"}],
                                                             {"op": "pop_power", "which": "all", "to": "normal"})}]}
 
@@ -58,10 +60,10 @@ def main():
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2682-")
-    project = os.path.join(scratch, "Iron Maiden Extract")
+    project = os.path.join(scratch, NAME + " Extract")
     os.makedirs(os.path.join(project, "modes"))
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
-        json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": "1.18.0"}, f)
+        json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VERSION}, f)
     launcher = os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % repo)
@@ -69,7 +71,7 @@ def main():
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",
                    "manufacturers": {"stern": {"extract_output": project, "write_assets": project,
-                                                 "write_original": CARD, "extract_input": "", "era": "spike2"}}}, f)
+                                                 "write_original": CARD, "extract_input": "", "era": ERA}}}, f)
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, launcher],
         extra_env={"PYTHONPATH": site.getusersitepackages(), "PAD_UI_NO_RIG": "1", "PAD_UI_NO_PREREQS": "1",
@@ -86,7 +88,7 @@ def main():
             page.wait_for_function("window.__padReady === true", timeout=60000)
             api("ui.pick_manufacturer", "stern")
             time.sleep(1)
-            api("ui.set_era", "spike2")
+            api("ui.set_era", ERA)
             time.sleep(1)
             api("ui.select_tab", "modes")
             time.sleep(4)

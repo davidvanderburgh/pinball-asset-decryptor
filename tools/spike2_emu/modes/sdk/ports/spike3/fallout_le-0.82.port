@@ -823,3 +823,7 @@ value start_menu_secs_at       824
 value stock_slot_start  11
 value stock_slot_can  10
 value stock_slot_running  16
+
+# ---- PAD-2687: the pop bumpers, as fallout_le-0.83 has them; Write reads the two calls off the card's own program ----
+value pop_rows 1
+text pop_bumpers 0x2=Left pop bumper

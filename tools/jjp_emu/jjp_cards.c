@@ -73,6 +73,7 @@ static void cd_ball(int on)
 static void cd_save_tick(int ig)
 {
     if (!ig || !cd_ball_at || cd_save_done || !ball_api() || ch_draining) return;
+    if (names_waiting()) return;                            /* PAD-2690: a player's name may bring their level */
     int p = hc_player(), add = hc_save[hc_level(p) + 3] + (cd_ability(p) == AB_SAVE ? CR_SAVE : 0);
     if (!add) { if (cd_valid) cd_save_done = 1; return; }
     if (sel_open || (cr_wanted() && cr_n && co_game && !cd_valid && cr_pick[p] < 0)) return;      /* the pick may change it */

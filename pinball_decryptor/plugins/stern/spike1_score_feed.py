@@ -13,7 +13,12 @@ from . import score_feed as _SF
 
 own, save, live_on, save_live = _SF.own, _SF.save, _SF.live_on, _SF.save_live
 url_problem = _SF.url_problem
-LIVE_NOTE, LIVE_LABEL, LIVE_TIP, OVERLAY_TIP = _SF.LIVE_NOTE, _SF.LIVE_LABEL, _SF.LIVE_TIP, _SF.OVERLAY_TIP
+LIVE_LABEL, OVERLAY_TIP = _SF.LIVE_LABEL, _SF.OVERLAY_TIP
+#: PAD-2669. Off by default: the port is then in use all through a game, not only after it
+LIVE_TIP = ("Also sends a game's start and end, your own modes' start and end, and the scores every 2 seconds as they change. "
+            "The TV page and the topper screen then follow the game live. Save the relay program again and put it on your "
+            "board or computer. Off by default.")
+LIVE_NOTE = "Write puts it on the card. Untick it if the machine ever stops during a game."
 PLACEHOLDER = _SF.PLACEHOLDER
 
 
@@ -125,8 +130,8 @@ PLAYER_EVENTS = (("player_score", "Each player finished their initials, player 1
 
 
 def contract(url="", initials=False):
-    """The Network tab's API contract, in Spike 2's shape (:func:`.score_feed.contract`), with no live events; with
-    *initials* the report of each player beside it."""
+    """The Network tab's API contract, in Spike 2's shape (:func:`.score_feed.contract`), with *initials* the
+    report of each player beside it. The live events are in the tick's own tooltip."""
     import json
     from .. import mode_feed
     game = dict(SAMPLE, names=NAMES) if initials else SAMPLE

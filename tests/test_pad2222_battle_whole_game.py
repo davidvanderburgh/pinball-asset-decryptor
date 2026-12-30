@@ -127,3 +127,68 @@ def test_the_victory_screen_says_what_its_numbers_are():
     draw = _lift(_read("battle_mode.c"), "static void draw_ending(")
     assert '"HEALTH LEFT  %s  -  %s", num1(h0, b.health[0]), num1(h1, b.health[1])' in draw
     assert '"ROUNDS WON  %d  -  %d", b.wins[0], b.wins[1]' in draw
+
+
+@needs_cc
+def test_the_combos_always_come_right_before_the_last_round(tmp_path):
+    """PAD-2078 (DoomWalrus666: "if Combo Round is active/ON, please make sure it is always played prior to the LAST
+    ROUND"): the runtime's own round end, played through for 1 to 9 rounds, the normal battle and the tournament, with
+    the combo phase on and off, and with a knockout in every tournament round."""
+    src = _read("battle_mode.c")
+    code = r"""
+#include <stdio.h>
+#define NROUND 9
+#define P_READY 1
+#define D1 "%d"
+#define T1(x) (x)
+#define PM_RGB(r, g, b) 0
+#define pm_snprintf snprintf
+#define pm_log(...) ((void)0)
+struct { int guard, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
+         res[NROUND], tot_health[2], wins[2]; unsigned nrounds; unsigned long drain_t0; } b;
+static struct { unsigned rgb; } F;
+static int done;
+#define fig(s) (&F)
+static void clear_timed(void) {}      static void guard_off(void) {}   static void lamps_off(void) {}
+static int pm_trough_kept(void) { return 0; }                          static void pm_ball_save(int s) { (void)s; }
+static int pm_balls_in_play(void) { return 1; }                        static unsigned long now_ms(void) { return 0; }
+static int pm_trough_hold(int on) { return on; }                       static int pm_drain_all(void) { return 1; }
+static void pm_gfx_cover(int on, int c) { (void)on; (void)c; }         static int pm_drain_to_one(void) { return 0; }
+static void hold(int on) { (void)on; }                                 static void phase(int p) { (void)p; }
+static void note(const char *t, unsigned c, int ms) { (void)t; (void)c; (void)ms; }
+static void tourney_round(void) { b.health[0] = b.health[1] = b.full; }
+static void combo_start(void) { printf("C"); b.trough = 0; if (b.tourney) tourney_round(); }
+static void ending(const char *why) { (void)why; done = 1; }
+""" + _lift(src, "static int tourney_round_over(void)") + "\n" + _lift(src, "static void round_end(void)") + r"""
+int main(void)
+{
+    int tour, combo, ko, n;
+    for (tour = 0; tour < 2; tour++) for (combo = 0; combo < 2; combo++) for (ko = 0; ko <= tour; ko++)
+        for (n = 1; n <= NROUND; n++) {
+            memset(&b, 0, sizeof b);
+            b.tourney = tour; b.nrounds = (unsigned)n; b.combo = combo && n >= 2;
+            b.full = b.health[0] = b.health[1] = 100;
+            printf("%d %d %d %d ", tour, combo, ko, n);
+            for (done = 0; !done;) {
+                printf("%d", b.round + 1);
+                if (ko) b.health[1] = 0;
+                round_end();
+            }
+            printf("\n");
+        }
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code.replace("#include <stdio.h>", "#include <stdio.h>\n#include <string.h>"))
+    r = subprocess.run([CC, "-std=gnu17", "-Wall", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, timeout=20).stdout.splitlines()
+    assert len(out) == 54
+    for line in out:
+        _tour, combo, _ko, n, played = line.split()
+        rounds = "".join(str(k) for k in range(1, int(n) + 1))
+        want = rounds[:-1] + "C" + rounds[-1:] if combo == "1" and n != "1" else rounds
+        assert played == want, line
+    # and nothing else moves the fight on to another round or starts the combos
+    assert src.count("b.round++") == 1 and src.count("combo_start();") == 1

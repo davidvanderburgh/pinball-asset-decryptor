@@ -128,10 +128,9 @@ def convert_partclone_to_raw(input_parts, output_path):
     print(f"\nReading bitmap ({bitmap_bytes} bytes)...")
     bitmap = read_exact(f, bitmap_bytes)
 
-    # Bitmap checksum
-    if checksum_size > 0:
-        bitmap_crc = read_exact(f, checksum_size)
-        print(f"Bitmap checksum: {bitmap_crc.hex()}")
+    # Bitmap checksum: a CRC32, there even when the blocks have none
+    bitmap_crc = read_exact(f, 4)
+    print(f"Bitmap checksum: {bitmap_crc.hex()}")
 
     # Count used blocks in bitmap
     if bitmap_mode == 1:

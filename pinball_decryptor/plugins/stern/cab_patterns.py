@@ -31,6 +31,12 @@ def strips(lights):
     """The cabinet's strips and rings: ``[{key, label, lane, idx}]``, ``idx`` their lights (indices into *lights*,
     :func:`.cab_shows.layout`'s) from a blade's bottom up and clockwise round a speaker from its top."""
     from . import lampmap as LM
+    if lights and "strip" in lights[0]:                 # PAD-2688: another maker's, its rows named by its lamps
+        by = {}
+        for i, x in enumerate(lights):
+            by.setdefault(x["strip"], []).append(i)
+        return [{"key": k, "label": lights[idx[0]]["strip_name"], "lane": lights[idx[0]]["lane"],
+                 "idx": sorted(idx, key=lambda i: (lights[i].get("u", 0), i))} for k, idx in by.items()]
     groups = {}
     for i, x in enumerate(lights or ()):
         lane = x.get("lane") or 0
@@ -51,6 +57,9 @@ def strips(lights):
 
 def _matching(key, rows):
     """The strips a key of an AI's frame names: "speakers_left", "blades_right_outer", "blades" (all of them)."""
+    if rows and rows[0]["key"].split("_")[0] in ("cabinet", "backbox"):       # "cabinet_left" is all of its rows
+        flat = [(r["key"].replace("_", ""), r) for r in rows]
+        return [r for k, r in flat if k == key] or [r for k, r in flat if key == "all" or k.startswith(key)]
     rest, parts = key, set()
     for _again in range(3):
         for w in ("left", "right", "top", "bottom", "inner", "outer"):

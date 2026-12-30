@@ -153,3 +153,16 @@ def test_pipeline_finder_locates_bundled_converter():
     path = _find_project_file("partclone_to_raw.py")
     assert Path(path).is_file()
     assert Path(path).resolve() == SCRIPT
+
+
+def test_an_image_without_block_checksums(tmp_path, monkeypatch):
+    """partclone -a 0 (PAD-2703): no checksum between blocks, but the bitmap keeps its own."""
+    used = PATTERNS["mixed_runs"]
+    whole = bytearray(build_image(used, 1))
+    struct.pack_into("<HHI", whole, 96, 0, 0, 0)
+    start = 110 + math.ceil(len(used) / 8) + CHECKSUM_SIZE
+    blocks = b"".join(_block_payload(i) for i, u in enumerate(used) if u)
+    part = tmp_path / "img.gz.aa"
+    part.write_bytes(gzip.compress(bytes(whole[:start]) + blocks))
+    p2r.convert_partclone_to_raw([str(part)], str(tmp_path / "raw.img"))
+    assert (tmp_path / "raw.img").read_bytes() == legacy_expected(used)

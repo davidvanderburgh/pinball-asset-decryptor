@@ -2068,7 +2068,8 @@ HELP_CONTENT = {
             "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
             "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
             "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
-            "decide. The levels need a Stern Spike 2 or Spike 3 card written with **Handicap per player** ticked.",
+            "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
+            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2086,10 +2087,14 @@ HELP_CONTENT = {
             "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
             "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
             "too, or you type the balls in.",
-            "- **TV and stream** gives you two pages with your machines' live scores, each with a link to copy. The scoreboard "
+            "- **TV and topper** gives you pages for other screens, each with a link to copy. The scoreboard "
             "is for a TV: the games being played, today's best scores and the champions. The overlay is for a stream: add its "
             "link to OBS as a Browser source, and the scores, the player up, the ball and the running modes show over "
             "your picture. A champion is the best score a game has sent to this computer.\n"
+            "- **Topper screen** (on the same page) is for a screen on top of the machine. Pick a video, a GIF or a picture for "
+            "each moment: waiting for a game, game start, each of your modes, game over and a new high score. The screen plays "
+            "the clip as the machine gets there, then goes back to the waiting clip. The clips are silent unless you turn "
+            "their sound on.\n"
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
@@ -2140,7 +2145,7 @@ HELP_CONTENT = {
             "a message it does not take straight away is dropped, and the game plays on.\n\n"
             "**Save the sample overlay...** is for people who write their own server. It saves a small server and a page "
             "to start from, and its README says how to run them. For a ready scoreboard and stream overlay, "
-            "turn on the **TV and stream** page.",
+            "turn on the **TV and topper** page.",
         ]),
         # PAD-2575
         ("Initials with each score on Jersey Jack", [
@@ -2165,6 +2170,8 @@ HELP_CONTENT = {
             "TX to its RX, and GND to GND.\n"
             "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
             "relay program...** and follow the README in the folder.\n"
+            "- **Also during the game:** tick it to send a game's start, your own modes and the scores while it is "
+            "played. The TV page and the topper screen then follow the game live. Off by default.\n"
             "- **Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each "
             "game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three "
             "initials the same way. On No, nothing is sent. To stop it asking, set **SCORE FEED INITIALS** to No in "
@@ -2767,17 +2774,20 @@ HELP_CONTENT = {
          "- The other games keep no shows of their own the app can read: their cabinet lights are lit by the "
          "game as it goes."),
         ("Change single lights",                                    # PAD-2683
-         "A pattern is a list of frames with a color for every light: each light down the blades and each light "
-         "around the speakers. Stern Spike 2 and Spike 3.\n\n"
+         "A pattern is a list of frames with a color for every light: each light of the cabinet and each light "
+         "of the backbox. Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun and Pinball Brothers.\n\n"
          "- **Edit its lights**, on one of the game's own shows, makes a copy that is yours and opens it light by "
-         "light. The game's own show stays as it is.\n"
+         "light. The game's own show stays as it is. Stern only: the other makers' shows are part of the game's "
+         "program.\n"
          "- **Turn into frames**, on a step of your show, does the same for that step.\n"
          "- **New show**, **Blank pattern, light by light** starts with every light off.\n"
          "- Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set "
          "color** paints them and **Make dark** turns them off.\n"
          "- **Copy** and **Paste** put a stretch at another time or on other lights. **Insert time** and **Remove "
          "time** move everything after them.\n"
-         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom.\n"
+         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom. On other "
+         "makers' games, light 1 of a cabinet row is at the bottom of the drawing and light 1 of a backbox row is at the "
+         "left.\n"
          "- **Save** keeps your changes. A pattern several shows play changes in all of them."),
         ("Use a part of a show again",
          "**Save this part as a pattern**, on one of the game's own shows or on a recording, keeps the part between "
@@ -4677,11 +4687,14 @@ HELP_CONTENT = {
          "**Recover images…** fixes that:\n\n"
          "1. Pick a folder. Each image is written there as a normal card image of "
          "its own, with the boot menu taken out. On Jersey Jack each game is written "
-         "as a normal install ISO.\n"
+         "as a normal install ISO, and on makers that install from a USB stick as a "
+         "normal update.\n"
          "2. The card's pictures and sounds are copied out beside them.\n"
          "3. The rows point at those files, and the card now works like one you "
          "built.\n\n"
          "Pick a recovered image on the **Extract** tab to work on that game alone.\n\n"
+         "On The Big Lebowski only the added games can be written out. The stock game "
+         "isn't in the file, so get that one from Dutch Pinball.\n\n"
          "It only reads the card. It is grayed when every image is already on this "
          "PC, and for a card read as its menu only (read the whole card)."),
         ("The images table",
@@ -5586,8 +5599,8 @@ PREVIEW_HELP = {
                 "Try it again.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
-                "many times and says how often it was finished. On Spike 2 it also draws each game "
-                "on the playfield picture, where the game has one. On a fast Windows PC several games play at once, "
+                "many times and says how often it was finished. It draws each game on the playfield: "
+                "on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. On a fast Windows PC several games play at once, "
                 "so the report is ready sooner.",
             ]),
             ("Several modes",
@@ -6072,7 +6085,8 @@ WATCH_TIP = (
 
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
-    "often the mode was finished, the scores it gave and any shot that never counted.")
+    "often the mode was finished, the scores it gave and any shot that never counted. "
+    "It draws each game on the playfield, with a line from the flipper to each shot.")
 BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 
@@ -6683,7 +6697,7 @@ GENERAL_CONTENT = [
      "- **Logs**: the log history, this project's log, and whether the log "
      "shows previous sessions\n"
      "- **AI agents**: let an AI agent on this PC use PAD for you. **Connect an agent…** sets it up step by "
-     "step\n"
+     "step. What an agent changes is shown on its tab, and a click on its line in the chat goes back there\n"
      "- disk-space management, and clearing the downloaded voice models\n"
      "- the prerequisite tools: status, re-check, install\n"
      "- **View disclaimer…**, the first-launch disclaimer again"),

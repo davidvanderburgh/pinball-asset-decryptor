@@ -434,7 +434,7 @@ function ImagesCard({ s, w, busy }) {
     <${Icon} name="plus" /><span>${w.add_text || "Add image or random…"}</span></button>`;
   return html`<${Card} cls="mb-images" head=${head} bodyCls="flush mb-images-bd">
     <div ref=${box} class="mb-tablebox" onContextMenu=${tableMenu}>
-    <${Table} key=${narrow ? "n" : "w"} cls="mb-table" columns=${shown} rows=${rows} rowKey=${(r) => r.i} selected=${s.sel}
+    <${Table} key=${narrow ? "n" : "w"} cls="mb-table" agent="multiboot" columns=${shown} rows=${rows} rowKey=${(r) => r.i} selected=${s.sel}
       style=${`height:${h}px`} empty=${empty}
       onSelect=${(r, i, e) => (e && e.type === "keydown" ? call("multiboot.select", r.i) : call("multiboot.cell_clicked", r.i))}
       onActivate=${(r) => call("multiboot.edit", r.i)}

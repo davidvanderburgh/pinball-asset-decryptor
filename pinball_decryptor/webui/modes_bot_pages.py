@@ -11,7 +11,9 @@ import time
 from ..core import mode_bot as MB
 from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
+from ..core import shot_places as SP
 from ..plugins.stern import block_modes as BM
+from ..plugins.stern.accessibility import is_spike3
 from ..plugins.stern import mode_tryit as MT
 
 TRY_WAIT_S = 45 * 60
@@ -23,6 +25,16 @@ CHANGED = "The bot cannot follow this mode in the game: it is too big to watch, 
 #: helper finds a shot's switch by its name
 MAKERS = {"jjp": ("emulate_jjp", None), "spk": ("emulate_spooky", "spooky"), "pb": ("emulate_pb", "pb"),
           "bof": ("emulate_bof", "bof"), "apm": ("emulate_ap", None), "dpm": ("emulate_dp", None)}
+
+#: page state -> whose mode module knows its ports, for :meth:`MakerPage.aimed`
+PORTS_OF = {"jjp": "jjp", "spk": "spooky", "pb": "pb", "bof": "bof", "apm": "ap", "dpm": "dp"}
+
+
+def modes_of(page):
+    if page in ("apm", "dpm"):          # these two share one module, made for each maker
+        from ..plugins import proc_modes
+        return proc_modes.maker(PORTS_OF[page])
+    return importlib.import_module("..plugins.%s.custom_modes" % PORTS_OF[page], __package__)
 
 
 FORM_SECONDS = 20               # a maker's runtime takes this when the mode's form gives none
@@ -90,6 +102,16 @@ class SternPage:
 
     def picture(self, job):
         return self.tab._playfield_of(job["profile"])
+
+    def aimed(self, job):
+        """The title's shots and flippers, for a helper that rolls no ball (core/shot_ways.py)."""
+        prof = job["profile"]
+        # parity: dispatch, Spike 2's helper sends the way its ball really rolled
+        if prof is None or not is_spike3(prof):
+            return None
+        got = self.tab._playfield_marks(prof)
+        size = SP.places(prof.game_dir).get("size")
+        return dict(got, w=size[0], h=size[1]) if size and got.get("aim") else None
 
     def shots(self):
         t = self.tab
@@ -282,11 +304,18 @@ class MakerPage:
         return True
 
     def profile(self):
-        return None
+        return self._state().get("label")
 
     def picture(self, _job):
-        """These makers' helper makes the switches and flies no path, so there is nothing to draw."""
+        """The app has no picture of these makers' playfields: the helper sends the game's own, where it has one."""
         return None
+
+    def aimed(self, job):
+        """As :meth:`SternPage.aimed`: the shots at the places the Playfield page has them."""
+        label = job["profile"]
+        modes = modes_of(self.page)
+        port = modes.load_port(label) if label else None
+        return SP.field(port, modes.read_title(label).get("shot_lamp", "")) if port else None
 
     def shots(self):
         """``{shot: [its switch's number]}``, or the names for the helper to look up."""

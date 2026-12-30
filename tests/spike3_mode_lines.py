@@ -1,13 +1,13 @@
 """PAD-2506: the lines only the newest build of a Spike 3 title has.
 
-The mode start rules, the shaker, light shows by number and the held coils went to each title's newest port. A test
-that compares a port with the build it was carried from leaves them out: `carried` is a port without them, `cannot`
-what a build can't do without their parts of the Modes tab."""
+The mode start rules, the shaker, light shows by number, the held coils and the pop bumpers' two calls (PAD-2687) went
+to each title's newest port. A test that compares a port with the build it was carried from leaves them out: `carried`
+is a port without them, `cannot` what a build can't do without their parts of the Modes tab."""
 
 import re
 
 LINES = {
-    "site": r"block_start_\d+|drive_left|shake|shake_stop|show_stop_number|wizard_earned_\d+",
+    "site": r"block_start_\d+|drive_left|pop_get|pop_set|shake|shake_stop|show_stop_number|wizard_earned_\d+",
     "data": r"(?!)",
     "value": r"coil_rec_size|magnet_proc|countdown_(first|step|stride)|done_audit_\d+|place_audit_\w+|shake_adj|"
              r"shake_drive|shake_power_adj|show_count|wizard_mode_\d+|\w+_dev|\w+_max_ms|\w+_off_adj",

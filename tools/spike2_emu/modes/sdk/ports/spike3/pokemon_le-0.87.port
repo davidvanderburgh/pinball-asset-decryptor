@@ -671,3 +671,9 @@ site show_stop_number   0x006fe0b0 0xa9bd53f3 0xa9015bf5
 value show_count           162
 # 13 stops the 0.88 builds (the show reel, 2026-12-26), so it is refused here too; not run on 0.87
 text show_hangs             13
+
+# ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00864f80 0x72001c00 0x54000280
+site pop_set              0x00864fe0 0x72001c00 0x12001c21
+value pop_rows 2
+text pop_bumpers 0x2=Top pop bumper, 0x4=Bottom pop bumper

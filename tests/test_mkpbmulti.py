@@ -205,3 +205,45 @@ def test_the_launcher_script_on_a_stand_in_machine():
     r = subprocess.run(["bash", os.path.join(ROOT, "tools/spike2_emu/codeselect/test/padselect_pb_test.sh")],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# ------------------------------------------------------------------ extract (PAD-2699)
+def test_extract_gives_both_games_back(abba, sel, tmp_path):
+    _rc, out = build(abba, sel, tmp_path)
+    assert [im["recoverable"] for im in m.PbMulti().inspect(out)["images"]] == [True, True]
+    to = tmp_path / "rec"
+    assert m.main(["extract", "--upd", out, "--out-dir", str(to)]) == 0
+    with open(abba[0], "rb") as f:
+        assert (to / "pbap141.upd").read_bytes() == f.read()
+    # the added one was laid over the whole one: it comes back whole, with the first one's files beside the game
+    want = {**unpacked(abba[0]), **{n: v for n, v in unpacked(abba[1]).items() if n.startswith("game/")}}
+    assert unpacked(str(to / "pbap145.upd")) == want
+    again = tmp_path / "again"
+    again.mkdir()
+    rc, out2 = build([str(to / "pbap141.upd"), str(to / "pbap145.upd")], sel, again)
+    a, b = unpacked(out), unpacked(out2)
+    assert rc == 0 and [n for n in set(a) | set(b) if a.get(n) != b.get(n) and not n.endswith(("build.json", "builds.txt"))] == []
+
+
+def test_extract_reads_a_multiboot_whose_pieces_have_no_keys(abba, sel, tmp_path):
+    _rc, out = build(abba, sel, tmp_path)
+    old = str(tmp_path / "pbap_old.upd")
+    with open(out, "rb") as f, open(old, "wb") as w:
+        for p in m.pu.pieces(out):
+            f.seek(p.at)
+            w.write(gzip.compress(gzip.decompress(f.read(p.size))))
+        w.write(f.read())
+    assert m.pu.pieces(old) == []
+    assert m.main(["extract", "--upd", old, "--out-dir", str(tmp_path / "rec"), "--image", "0"]) == 0
+    with open(abba[0], "rb") as f:
+        assert (tmp_path / "rec" / "pbap141.upd").read_bytes() == f.read()
+
+
+def test_extract_refuses_a_cut_short_file_and_leaves_nothing(abba, sel, tmp_path):
+    _rc, out = build(abba, sel, tmp_path)
+    with open(out, "r+b") as f:
+        f.truncate(os.path.getsize(out) - 200)
+    to = tmp_path / "rec"
+    for i in "0", "1":
+        assert m.main(["extract", "--upd", out, "--out-dir", str(to), "--image", i]) == 2
+    assert list(to.iterdir()) == []

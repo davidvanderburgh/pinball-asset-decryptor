@@ -349,6 +349,20 @@ def test_a_game_that_sticks_is_started_once_more_and_its_plays_count(tmp_path, p
         assert state == "failed" and asked == [40, 33] and [p.n for p in rep.plays] == list(range(1, 15))
 
 
+def test_balance_draws_its_games_on_the_playfield_as_the_bot_does(tmp_path, preview_on, monkeypatch, quick):
+    """PAD-2679's aimed field is worked out once for a job, whichever button started it."""
+    with web_app(tmp_path, mfr="stern") as w:
+        _proj, slug, tab = open_mode(tmp_path, w, ramps(14))
+        Rig(w, monkeypatch, tab, slug)
+        asked = []
+        monkeypatch.setattr(tab, "_bot_aimed", lambda job: asked.append(job["slug"]))
+        for start in (("modes.bot_start", 4, "average", False), ("modes.bot_balance", 50, "average")):
+            asked.clear()
+            assert w.call(*start)
+            assert _wait(w, lambda: not bot(w)["busy"], 110)
+            assert asked == [slug]
+
+
 @pytest.mark.parametrize("watch", [False, True])
 def test_a_game_that_quits_under_the_bot_is_started_once_more(tmp_path, preview_on, monkeypatch, quick, watch):
     """Guns N' Roses ends itself at times (exit code 255). The report goes on where it was, unless somebody watches:

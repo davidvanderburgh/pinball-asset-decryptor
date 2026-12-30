@@ -29,6 +29,7 @@ CARDS = {
 CARD, M.VER, M.LABEL, M.SHOT = CARDS[TITLE]
 M.CARD, M.BALL = os.path.join(IMAGES, CARD), True
 M.PORT = os.path.join(M.REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "%s-%s.port" % (TITLE, M.VER))
+M.LOCK, M.ARM_WAIT = "PAD-2745", 1200
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2004", "PAD-2745")
 the_pick = M.ball_way
 

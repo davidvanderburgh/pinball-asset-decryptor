@@ -98,6 +98,18 @@ def home():
         time.sleep(0.5)
 
 
+def page():
+    """The settings page, by both flippers: held well past the 5 seconds, as the two presses do not begin together."""
+    for _ in range(3):
+        n = log().count("settings page: open")
+        both(9)
+        if until(lambda: log().count("settings page: open") > n, 15):
+            time.sleep(5)                                   # the flippers let go
+            return
+        time.sleep(8)
+    raise SystemExit("the page did not open")
+
+
 def serve():
     until(lambda: keeper()["balls"] < keeper()["nballs"], 15)
     time.sleep(1)
@@ -193,8 +205,7 @@ try:
     time.sleep(20)
     ball("coin", "8")
     time.sleep(12)
-    both(6)
-    time.sleep(7)
+    page()
     shots.append(dots())
     first, count = int(os.environ.get("PROOF_FROM", 0)), int(os.environ.get("PROOF_COUNT", 99))
     for _ in range(first):
@@ -212,8 +223,7 @@ try:
         ball("coin", "10")
     say("%d of %d good" % (good, len(MODES[first:first + count])))
     if os.environ.get("PROOF_NORMAL", "1") == "1":
-        both(6)
-        time.sleep(8)
+        page()
         shots.append(dots())
         overs, drains = log().count("the game is over"), 0
         at = len(log())

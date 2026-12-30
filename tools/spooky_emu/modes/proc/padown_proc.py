@@ -8,7 +8,7 @@ reaches the playfield, so no clock runs down in the shooter lane; an id in AT_BA
 
 import sys
 
-PRACTICE_WAIT = 15.0        # many modes play an intro first: this long until "did not start"
+PRACTICE_WAIT = 25.0        # many modes play an intro first (Tank Force: 15 s): this long until "did not start"
 AT_BALL = {"houdini": ("master_magician",)}     # it begins on the plunge
 
 

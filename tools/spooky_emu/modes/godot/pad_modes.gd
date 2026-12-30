@@ -3951,6 +3951,8 @@ func pr_own_play(m: Dictionary, now: float) -> bool:
 	if on != m["running"]:
 		m["running"] = on
 		plog("practice: %s of the game's own %s" % [m["name"], "RUNS" if on else "ENDED"])
+	if not on and not pr_started:
+		pr_flip_at = now      # its intro plays: the auto quit has not begun
 	return true
 
 

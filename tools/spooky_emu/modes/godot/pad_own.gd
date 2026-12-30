@@ -8,7 +8,7 @@ extends RefCounted
 # balls and ending are the game's.  It is called when the ball reaches the playfield, but for Bon Jovi's songs: that
 # game asks for a song while the ball is in the lane, and lane() puts the one song on its list.
 
-const WAIT := 20.0          # many modes play an intro first: this long until "did not start"
+const WAIT := 25.0          # many modes play an intro first: this long until "did not start"
 const LANE := 30.0          # a ball that lies in the lane this long: the mode is started there
 
 const SONGS := ["song_runaway", "song_give", "song_life", "song_nice", "song_medicine", "song_baby", "song_faith",

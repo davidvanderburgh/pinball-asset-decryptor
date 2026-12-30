@@ -5382,6 +5382,8 @@ def _runtime_class(base):
             if on != m["running"]:
                 m["running"] = on
                 log("practice: %s of the game's own %s" % (m["name"], "RUNS" if on else "ENDED"))
+            if not on and not P["started"]:
+                P["flip_at"] = now                  # its intro plays: the auto quit has not begun
             return True
 
         def pr_drain(self):

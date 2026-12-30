@@ -2732,7 +2732,7 @@ public static class Practice {
     static List<CMode> Items(PadRuntime r) { return On ? Types.All.Concat(Picks(r)).Concat(Own(r)).ToList() : Types.All.ToList(); }
 
     // PAD-2747: title.cfg's practice_game = <id> | <NAME>: the game's own modes, which own_*.cs starts the game's way
-    public const float OwnWait = 20f, OwnLane = 30f;      // seconds for its intro, and for a ball that no switch saw leave the lane
+    public const float OwnWait = 25f, OwnLane = 30f;      // seconds for its intro, and for a ball that no switch saw leave the lane
     static List<CMode> own;
     static float ownAt = -1f;
     static bool IsOwn(CMode m) { return own != null && own.Contains(m); }
@@ -2766,6 +2766,7 @@ public static class Practice {
             m.Running = on;
             Loader.Log("practice: " + m.Name + " of the game's own " + (on ? "RUNS" : "ENDED"));
         }
+        if (!on && !started) flipAt = now;      // its intro plays: the auto quit has not begun
         return true;
     }
     // Items' number the menu is on, -1 for a normal game

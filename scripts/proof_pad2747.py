@@ -275,7 +275,7 @@ class Rig:
             self.plunge(), time.sleep(1.5), self.tap(self.hit)
             if self.until(re.escape(name) + r" of the game's own is started", at, 5):
                 break
-        got = self.until(re.escape(name) + r" of the game's own RUNS|did not start", at, 25)
+        got = self.until(re.escape(name) + r" of the game's own RUNS|did not start", at, 32)
         runs = bool(got and "RUNS" in got.group(0))
         if i in a.shots:
             for k in range(3):
@@ -297,7 +297,7 @@ class Rig:
                 break
         else:
             self.shot("stuck_" + i)
-        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 45)
+        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 120)     # initials and a match may come first
         log = self.text(at)
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]
         v = "ok" if runs and back and not bad else "FAILED"

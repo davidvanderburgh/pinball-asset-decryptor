@@ -126,6 +126,7 @@ GAMES = {
         ("subI_dinner", "DINNER"), ("subJ_dummydoor", "DOOR FRENZY"), ("subS_kirk", "KIRK"), ("subT_pam", "PAM"),
         ("subU_jerry", "JERRY SEARCH"), ("subV_franklin", "FRANKLIN"), ("subY_sally", "SALLY'S ESCAPE"),
         ("gasStation", "GAS STATION"), ("gasChase", "NIGHT CHASE"), ("grandpa", "GRANDPA")),
+    # not here: 46 and 58, two of Juno's cases the game holds but never offers; starting one crashes the game
     "beetlejuice": (
         ("mode35", "AS SEEN ON TV"), ("mode29", "OTHO'S SEANCE"), ("mode37", "CHARADES"), ("mode38", "GRAVE DIG"),
         ("mode39", "SINGING IN THE STAIRWELL"), ("mode40", "'TIL DEATH"), ("mode41", "HEAD SHRINK"),
@@ -133,7 +134,7 @@ GAMES = {
         ("mode36", "IT'S SHOWTIME"), ("mode56", "NOW SERVING MULTIBALL"), ("mode68", "GHOSTS IN SHEETS"),
         ("mode72", "SANDWORM MULTIBALL"), ("mode73", "HUNGRY HUNGRY SANDWORMS"),
         ("mode67", "SCARE THE DEETZ"), ("mode45", "NO FEET"), ("mode69", "GUT PUNCH"), ("mode70", "WALK WITH RHYTHM"),
-        ("mode71", "SHARP SHOOTER"), ("mode58", "WONDROUS WANDA"), ("mode59", "CHARRED CHARLIE"),
+        ("mode71", "SHARP SHOOTER"), ("mode59", "CHARRED CHARLIE"),
         ("mode60", "SID SLITHER"), ("mode61", "HARRY THE HUNTER"), ("mode62", "REVEREND RIGHTEOUS"),
         ("mode63", "FINN SNACKERS"), ("mode64", "STITCHY STEVE")),
     "evil_dead": (

@@ -15,7 +15,7 @@ public static class OwnModes {
 
     public static void Start(string id) {
         int n = Id(id);
-        if (n >= 58 && n <= 64) {                        // Juno's cases are worth what her menu put on them
+        if (n >= 59 && n <= 64) {                        // Juno's cases are worth what her menu put on them
             var j = Modes.Get<JunoModeSelection>().juno_mode_jackpot_player_value;
             if (j.PlayerValue <= 0) j.PlayerValue = 1000000;
         }

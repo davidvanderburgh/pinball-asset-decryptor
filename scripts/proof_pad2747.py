@@ -189,9 +189,9 @@ class Rig:
         if self.kind == "ap":
             self.plunge(), time.sleep(1), self.sh(self.T + "/ctl.sh", "drain"), time.sleep(1.5)
 
-    def drain(self):
+    def drain(self, first=True):
         if self.kind in ("spk", "bof"):
-            if self.kind == "bof":            # its ball saver serves a drained ball back, so tilt it first
+            if self.kind == "bof" and first:  # its ball saver serves a drained ball back, so tilt it first
                 for _ in range(3):
                     self.tap("tilt", 200), time.sleep(4.5)
             if "ok" not in str(self.ctl("drain")):    # a ball served back waits in the lane: send it out first
@@ -300,10 +300,10 @@ class Rig:
             self.until(re.escape(name) + r" of the game's own ENDED|flippers are off|flippers off, |ball_ended|ball ending", at, a.secs, hits)
             took = time.time() - t0
         off = self.until(r"the flippers are off|flippers off, the ball drains|practice game is over", at, 45)
-        for _ in range(14):
+        for k in range(14):
             if self.until(r"practice game is over|menu OPEN", at, 0.4):
                 break
-            self.drain()
+            self.drain(k % 5 == 0)            # tilting on and on keeps the game waiting for the tilt to settle
             if self.until(r"practice game is over|menu OPEN", at, 5):
                 break
         else:

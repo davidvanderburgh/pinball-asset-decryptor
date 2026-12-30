@@ -2174,7 +2174,7 @@ HELP_CONTENT = {
             "TX to its RX, and GND to GND.\n"
             "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
             "relay program...** and follow the README in the folder.\n"
-            "- **Also during the game:** tick it to send a game's start, your own modes and the scores while it is "
+            "- **Also during the game:** tick it to send a game's start, what happens in it and the scores while it is "
             "played. The TV page and the topper screen then follow the game live. Off by default.\n"
             "- **Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each "
             "game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three "

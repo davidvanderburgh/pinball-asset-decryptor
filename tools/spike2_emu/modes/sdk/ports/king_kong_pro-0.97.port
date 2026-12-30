@@ -913,3 +913,8 @@ text drop_left 4 28/29/2666001f - 18LeftDropTargetBank left drop targets
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----
 value pop_rows 0
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x008ac33c
+site ball_save_serve      0x002f9350 0xebfff5f6 0xe59d3008
+value ball_save_launch_flag 14

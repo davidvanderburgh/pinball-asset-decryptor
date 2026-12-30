@@ -147,3 +147,21 @@ def lines(data):
     return ["data %-20s 0x%08x" % (RECORD, rec),
             "site %-20s 0x%08x 0x%08x 0x%08x" % (SITE, call, word(call), word(call + 4)),
             "value %s %d" % (FLAG, flag)], ""
+
+
+HEAD = "# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----"
+
+
+def _keys(text):
+    return {tuple(x.split()[:2]) for x in text.splitlines() if x and not x.startswith("#")}
+
+
+def lacks(text):
+    """The port *text* names no ball save call, or not the record or the flag that go with it."""
+    return not {("data", RECORD), ("site", SITE), ("value", FLAG)} <= _keys(text)
+
+
+def missing(text, found):
+    """Of the lines *found*, those the port *text* does not have yet."""
+    have = _keys(text)
+    return [x for x in found if tuple(x.split()[:2]) not in have]

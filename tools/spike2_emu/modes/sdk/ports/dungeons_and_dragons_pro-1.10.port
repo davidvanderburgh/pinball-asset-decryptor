@@ -697,3 +697,8 @@ text show_lit            111 112 113 114 116 117 119 120 121 122 123 124 126 127
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----
 value pop_rows 0
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x00851588
+site ball_save_serve      0x004c2194 0xebfff55f 0xe59d3010
+value ball_save_launch_flag 14

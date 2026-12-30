@@ -663,3 +663,8 @@ text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious
 # ---- PAD-2687: the pop bumpers, as star_wars_2025_le-0.98 has them; Write reads the two calls off the card's own program ----
 value pop_rows 2
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x00993610
+site ball_save_serve      0x003795c4 0x94070a43 0x3607f6a0
+value ball_save_launch_flag 14

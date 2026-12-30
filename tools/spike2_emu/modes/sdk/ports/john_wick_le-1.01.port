@@ -839,3 +839,8 @@ text drop_dance_floor 1 32/29/aee0cc33 33/29/ade8539d 20DanceFloorDropTarget dan
 # the card's own program (portpops.py) ----
 value pop_rows 1
 text pop_bumpers 0x2=Pop bumper
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x006c1080
+site ball_save_serve      0x00337a08 0xebfff5f6 0xe59d3008
+value ball_save_launch_flag 14

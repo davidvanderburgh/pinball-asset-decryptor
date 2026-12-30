@@ -955,3 +955,7 @@ site wifi_qr_store  0x001ff888 0xe3520000 0xe30ec064
 
 # ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 value pop_rows 0
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+site ball_save_serve      0x00365c50 0xebfff55f 0xe59d3010
+value ball_save_launch_flag 14

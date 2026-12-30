@@ -896,3 +896,8 @@ site pop_get              0x00310fa0 0x72001c00 0x54000280
 site pop_set              0x00311000 0x72001c00 0x12001c21
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x046051b0
+site ball_save_serve      0x003cc334 0x94070c23 0x3607f6a0
+value ball_save_launch_flag 14

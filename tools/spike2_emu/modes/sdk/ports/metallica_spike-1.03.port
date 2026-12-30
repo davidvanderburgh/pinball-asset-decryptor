@@ -767,3 +767,8 @@ text drop_inline 3 23/29/4737534b - 20InlineDropTargetBank inline drop targets
 # the card's own program (portpops.py) ----
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x06ff1350
+site ball_save_serve      0x0036d3a8 0xebfff5fd 0xe59d3008
+value ball_save_launch_flag 14

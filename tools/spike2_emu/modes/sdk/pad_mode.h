@@ -685,6 +685,32 @@ int pm_balls_in_play(void);
  * 0 = the game refused (no game in play, a tilt) or the port lacks the call. During the game's
  * own multiball it only lengthens that multiball's save (the framework keeps the longer). */
 int pm_ball_save(unsigned seconds);
+/* PAD-2743: a ball save with everything about it said (MODE_SDK.md "A ball save, light and all"). It is the game's own
+ * save, as pm_ball_save's; the runtime runs the light, the limit and the launch on top. One at a time, whichever mode
+ * started it; it goes on after that mode ends, until its time is up, pm_ball_saver_stop, the ball's end, or a tilt.
+ * seconds: 1-120. grace_ms: a ball is still saved this long after the light is out (0-10000). flash_ms: the insert
+ * blinks for the last of the time (0 = never). max_saves: this many balls, then it ends (0 = no limit). manual: 1 = a
+ * saved ball waits in the shooter lane for the player. keep: 1 = one already running keeps its time and nothing
+ * changes; 0 = it starts over with these. insert: the port's name for the light, or several with commas; 0 or "" = the
+ * game's own shoot again insert, "none" = no light. rgb: its colour (0 = white).
+ * pm_ball_saver: 1 = on (or kept), 0 = refused, the reason in mode.log.
+ * pm_ball_saver_stop: the light blinks its last flash_ms and the grace follows, as when the time runs out; 1 = there
+ *   was one. A save the game is giving, or a multiball's, is left as it is.
+ * pm_ball_saver_left: ms until its light goes out; 0 = none.
+ * pm_ball_save_on: 1 = a ball that drains now is given back, by this, any other ball save or the game's own.
+ * pm_ball_saves: how many balls have been given back since power up, by any ball save. A multiball's own balls and a
+ *   ball's first serve do not count. */
+struct pm_ball_saver {
+    unsigned seconds, grace_ms, flash_ms, max_saves;
+    int manual, keep;
+    const char *insert;
+    unsigned rgb;
+};
+int pm_ball_saver(const struct pm_ball_saver *s);
+int pm_ball_saver_stop(void);
+unsigned pm_ball_saver_left(void);
+int pm_ball_save_on(void);
+unsigned pm_ball_saves(void);
 /* PAD-1668: an extra ball for the player up, played as the game's own (its take-an-extra-ball count one higher: the
  * port's `site challenge_extra_ball`, or `data extra_ball_count`). 1 = given; 0 = no game, a tilt, nine waiting, or
  * not on this game. */

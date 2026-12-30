@@ -676,3 +676,8 @@ value start_menu_secs_at       440
 # ---- PAD-2687: the pop bumpers, as pokemon_le-0.88 has them; Write reads the two calls off the card's own program ----
 value pop_rows 2
 text pop_bumpers 0x2=Top pop bumper, 0x4=Bottom pop bumper
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x032a3590
+site ball_save_serve      0x006d54e8 0x97fbec6a 0x3607f360
+value ball_save_launch_flag 14

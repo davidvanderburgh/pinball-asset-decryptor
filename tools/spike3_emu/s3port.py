@@ -3060,7 +3060,7 @@ def program_lines(tgt, body, placed, missing, scenes=()):
     for p in (os.path.abspath(os.path.join(here, "..", "..")), here):
         if p not in sys.path:
             sys.path.insert(0, p)
-    from pinball_decryptor.plugins.stern import portcoop, portpops, portwifi
+    from pinball_decryptor.plugins.stern import portcoop, portpops, portsaver, portwifi
     import s3menu
     raw, found, why = bytes(tgt.b), [], []
     player = placed.get("data:cur_player")
@@ -3074,6 +3074,10 @@ def program_lines(tgt, body, placed, missing, scenes=()):
     found += pops
     if no:
         why.append("# the pop bumpers: %s" % no)
+    saver, no = portsaver.lines(raw)                     # PAD-2743
+    found += saver
+    if no:
+        why.append("# the ball save: %s" % no)
     prog = s3menu.Program(raw)
     got = s3menu.find(prog)
     if got:

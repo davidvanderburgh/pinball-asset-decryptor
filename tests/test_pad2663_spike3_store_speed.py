@@ -170,9 +170,9 @@ def _manifest(store):
 
 def _nothing_left(store):
     assert os.listdir(os.path.join(store, "objects", "tmp")) == []
-    kids = subprocess.run(["ps", "--no-headers", "-o", "stat,args", "--ppid", str(os.getpid())],
+    kids = subprocess.run(["ps", "-ww", "--no-headers", "-o", "stat,args", "--ppid", str(os.getpid())],
                           stdout=subprocess.PIPE, text=True).stdout.splitlines()
-    assert not [k for k in kids if "ps --no-headers" not in k and not k.startswith("Z")
+    assert not [k for k in kids if "ps -ww" not in k and not k.startswith("Z")
                 and "resource_tracker" not in k]
 
 

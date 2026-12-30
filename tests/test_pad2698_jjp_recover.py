@@ -22,14 +22,16 @@ CONF = ("# menu\ndefault=0\nimage=/dev/sda3|Sonic 0.926|Stock|art0.png\n"
 
 # --- the command ------------------------------------------------------------
 
-def test_the_command_names_the_iso_the_folder_and_a_linux_side_scratch():
+def test_the_command_names_the_iso_the_folder_and_a_linux_side_scratch(monkeypatch):
     args = mt.extract_args(ISO, r"D:\rec", r"D:\rec\m", [1], platform="jjp")
     assert args[:2] == [JJP.tool, "extract"] and "--card" not in args
     for flag, value in (("--iso", mt.wsl(ISO)), ("--out-dir", mt.wsl(r"D:\rec")), ("--image", "1"),
                         ("--media-out", mt.wsl(r"D:\rec\m")), ("--workdir", mt.JJP_WORKDIR + "_extract")):
         assert args[args.index(flag) + 1] == value
     # the first game's root is mounted to take the menu out, so the run is root's
-    assert callable(dict(mt.extract_commands(ISO, r"D:\rec", platform="jjp", cwd="/repo"))["extract"])
+    # (a step resolved later on Windows and Linux, a plain command on a Mac)
+    monkeypatch.setattr(mt, "root_command", lambda args, cwd=None: ("root", args[1], cwd))
+    assert mt.extract_commands(ISO, r"D:\rec", platform="jjp", cwd="/repo") == [("extract", ("root", "extract", "/repo"))]
 
 
 def test_the_tool_takes_every_flag_the_app_passes(monkeypatch, tmp_path):

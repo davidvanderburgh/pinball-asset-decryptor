@@ -790,18 +790,20 @@ beside **Make a picture…** and on the right-click menu.
 
 - **New style** repaints the whole picture. Name the style and what is typical of
   it: "comic book, bold ink outlines, halftone dots". Everything stays in its
-  place. Small lettering can come out wrong.
+  place, but small lettering can come out wrong.
 - **Change one thing** removes or swaps something: "remove the logo", "replace
-  the car with a red truck". Drag a box around it on the picture. Only the
-  picture in and around the box can change. Without a box, small things can be
-  missed and other parts can change too.
+  the car with a red truck".
+- Drag a box around the thing to change. Only the picture in and around the box
+  can change. Without a box, small things can be missed and other parts can
+  change too.
 - You get two versions at the slot's exact size. Pick one and it becomes the
   replacement. **Wipe** in the preview shows the change.
 - If the slot already has a replacement, pick which of the two to start from.
 - To give several pictures the same style, select them and right-click, then
   **Repaint 12 pictures…**. A group's right-click menu has it for the whole
-  group. Each picture gets one version. Click the ones you don't want, then use
-  the rest. One **Undo** takes them all back.
+  group.
+- In a set, each picture gets one version. Click the ones you don't want, then
+  use the rest. One **Undo** takes them all back.
 - You can stop a set and start it again with the same words: it goes on with the
   pictures still to do. Closing the app loses what you have not used yet.
 - The processor paints, also on a PC with a graphics card. That can take 5 to 20
@@ -1032,8 +1034,9 @@ countdown running. The tab's **?** explains each control.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries. Each can have its own number
   of rounds, from 1 to 9. A tournament plays every one of its rounds, with a
-  fighter picked for each. To let the operator pick fewer, set a lower
-  **Minimum number of rounds** on the Split Flipper Battle page.
+  fighter picked for each.
+- To let the operator pick fewer rounds, set a lower **Minimum number of
+  rounds** on the Split Flipper Battle page.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 

@@ -1857,12 +1857,13 @@ static struct fighter F[2];
 #define pm_log(...) ((void)0)
 #define note(...) ((void)0)
 #define pm_snprintf snprintf
-static struct { int health[2], hits[2], hits0[2], tot_health[2], wins[2], res[3], round_won; unsigned round, nrounds; } b;
+#define NROUND 9
+static struct { int health[2], hits[2], hits0[2], tot_health[2], wins[2], res[NROUND], round_won, full; unsigned round, nrounds; } b;
 """ + R._lift(src, "static int tourney_round_over(void)") + r"""
 static void play(const char *w)
 {
     int r;
-    b.wins[0] = b.wins[1] = b.res[0] = b.res[1] = b.res[2] = 0; b.nrounds = 3;
+    b.wins[0] = b.wins[1] = b.res[0] = b.res[1] = b.res[2] = 0; b.nrounds = 3; b.full = 10;
     for (r = 0; r < 3; r++) {
         b.round = (unsigned)r;
         b.health[0] = w[r] == '1' ? 9 : 5; b.health[1] = w[r] == '2' ? 9 : 5;
@@ -1874,7 +1875,8 @@ int main(void) { play("112"); play("122"); play("222"); play("1=2"); return 0; }
 """
     assert R._host_run(tmp_path, code).split() == ["001:2-1:112", "001:1-2:122", "001:0-3:222", "001:1-1:132"]
     fight = _fn(src, "begin_fight")
-    assert "if (b.tourney) b.nrounds = 3u;" in fight and "b.res[0] = b.res[1] = b.res[2] = 0;" in fight
+    assert 'b.tourney ? "battletrounds.cfg" : "battlerounds.cfg"' in fight      # round 23: a row of its own
+    assert "for (i = 0; i < NROUND; i++) b.res[i] = 0;" in fight
 
 
 def test_round22_all_three_characters_are_shown():

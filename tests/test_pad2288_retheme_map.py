@@ -58,7 +58,10 @@ def project(tmp_path):
 
 def _mfr(key="stern"):
     from pinball_decryptor.core import registry
-    return registry.get_manufacturer(key)
+    m = registry.get_manufacturer(key)
+    if key == "stern":
+        m.set_era("spike2")                             # shared: an earlier test may have left another era
+    return m
 
 
 def _kinds(s):

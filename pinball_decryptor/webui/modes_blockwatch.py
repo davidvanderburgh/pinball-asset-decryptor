@@ -132,7 +132,7 @@ class BlockWatchMixin:
         stage is as it was: a mode that cannot be watched still plays."""
         from ..plugins.stern import block_watch as SBW
         try:
-            sources, modes = SBW.watched_sources(project, codes, self._tryit_base)
+            sources, modes = SBW.watched_sources(project, codes, self._tryit_base, self._trial_modes(project))
         except Exception as e:                                  # noqa: BLE001
             self._say("Try it: the running blocks will not light up: %s" % e)
             return None

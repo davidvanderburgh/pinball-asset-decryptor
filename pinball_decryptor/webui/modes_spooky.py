@@ -569,7 +569,8 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched() if WATCHES else None      # PAD-2392: its blocks light up as they run
-        pad = SM.stage_try(label, self._spk_try_base(), stock, watch=watch)
+        with self._trial_folder("spk", label, SM) as folder:
+            pad = SM.stage_try(label, self._spk_try_base(), stock, watch=watch, **folder)
         from ..plugins.mode_lights import room_into
         room_into(self.mfr.key, label, pad)                # PAD-2616
         if watch is not None and not SM.is_pinheck(label):

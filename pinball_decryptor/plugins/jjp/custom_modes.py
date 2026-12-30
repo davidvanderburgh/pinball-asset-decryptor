@@ -602,9 +602,10 @@ def watch_dir(label):
     return os.path.join(modes_root(), ".watch", os.path.basename(title_dir(label, seed=False)))
 
 
-def stage_watch(label, watched):
+def stage_watch(label, watched, trial=None):
     """PAD-2392: every Blocks mode's watched C++ into :func:`watch_dir`, *watched* (core.block_watch.Watched) told of
-    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched."""
+    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched.
+    *trial*: ``{file: program}`` built instead of the saved ones (PAD-2665)."""
     d = watch_dir(label)
     os.makedirs(d, exist_ok=True)
     keep, stale = set(), False
@@ -613,7 +614,7 @@ def stage_watch(label, watched):
             continue
         code = code_of(label, fn)
         try:
-            program = read_blocks(label, fn)
+            program = (trial or {}).get(fn) or read_blocks(label, fn)
         except (OSError, ValueError):
             continue                                    # its own build plays; the check says what is wrong with it
         key = watched.add(fn, BM.watch_names(program))

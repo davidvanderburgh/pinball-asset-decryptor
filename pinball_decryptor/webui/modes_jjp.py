@@ -57,6 +57,7 @@ from . import emulate_jjp_core as jjpc
 from ..plugins import mode_sounds as MSND, title_store
 from ..plugins import mode_access as _MA
 from . import modes_maker_views as MV
+from .modes_balance import TRIAL_UNBUILT
 from .modes_blockwatch import rig_helper
 from .modes_own import own   # PAD-2494
 from .modes_share import share
@@ -981,7 +982,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         have = os.path.isfile(runtime)
         watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
         try:
-            stale = CM.stage_watch(label, watch)
+            stale = CM.stage_watch(label, watch, self._trial_modes(("jjp", label)))
         except OSError as e:                    # no room for it, a file held open: the modes play without it
             self.log("JJP modes: the running blocks will not light up: %s" % e, "warning")
             watch, stale = BW.Watched(), False
@@ -1014,6 +1015,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         watch = watch or BW.Watched()
         for fn in CM.watch_built(label, watch):
             self.log("JJP modes: %s plays, but its running blocks will not light up: that build of it failed" % fn, "warning")
+        if self._trial_unbuilt(("jjp", label), watch.files.values()):       # PAD-2665
+            raise ValueError(TRIAL_UNBUILT)
         if watch.modes:
             watch.mark(CM.watch_dir(label), self._bot_fast)
             modes += (CM.watch_dir(label),)

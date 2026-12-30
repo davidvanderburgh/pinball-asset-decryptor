@@ -522,7 +522,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
-        vm = PM.stage_try(label, self._pb_try_base(), watch=watch)
+        with self._trial_folder("pb", label, PM) as folder:
+            vm = PM.stage_try(label, self._pb_try_base(), watch=watch, **folder)
         from ..plugins.mode_lights import room_into
         room_into("pb", label, vm)                # PAD-2616
         watch.mark(vm, self._bot_fast)

@@ -49,7 +49,7 @@ class BotMixin:
         self._bot_show()                                # another mode, card or maker may be there by now
 
     def _bot_busy(self):
-        return self._bot is not None and self._bot["state"] in ("getting", "playing", "stopping")
+        return self._bot is not None and self._bot["state"] in ("getting", "playing", "stopping", "balancing")
 
     def _bot_shown(self, there):
         """The job the page shows: the one that runs, whichever mode it plays, else the open mode's last one."""
@@ -76,6 +76,7 @@ class BotMixin:
                 now["drawn"] = job["field"] is not None
                 now["busy"] = job is self._bot and self._bot_busy()
                 now["changed"] = job["slug"] == slug and job["program"] != program
+                now["balance"] = self._balance_state(job)
         if now != self.get("bot"):
             self.set(bot=now)
 
@@ -102,22 +103,30 @@ class BotMixin:
             plays = max(1, min(MB.PLAYS_MAX, int(plays)))
         except (TypeError, ValueError):
             plays = MB.PLAYS
+        job = self._bot_job(page, slug, program, project, plays, skill, watch)
+        self._bot_begin(job, self._bot_work)
+        return True
+
+    def _bot_job(self, page, slug, program, project, plays, skill, watch):
+        """What the bot is asked to do, and what comes of it."""
         shots = page.shots()
         for line in MB.needed_shots(program):
             if isinstance(shots, dict):
                 shots.update({n: None for n in line["shots"] if n not in shots})
             else:
                 shots += [n for n in line["shots"] if n not in shots]
-        job = {"slug": slug, "name": program.get("name") or page.name(slug) or slug.upper(), "program": copy.deepcopy(program),
+        return {"slug": slug, "name": program.get("name") or page.name(slug) or slug.upper(), "program": copy.deepcopy(program),
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
                "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False,
-               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile()}
+               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile(),
+                "run": None, "balance": None}
+
+    def _bot_begin(self, job, work):
         self._bot = job
-        self._bot_kept[(job["project"], slug)] = job
+        self._bot_kept[(job["project"], job["slug"])] = job
         self._bot_show()
-        threading.Thread(target=self._bot_work, args=(job,), daemon=True, name="mode-bot").start()
-        return True
+        threading.Thread(target=work, args=(job,), daemon=True, name="mode-bot").start()
 
     @rpc
     def bot_watch(self, on=True):
@@ -125,9 +134,11 @@ class BotMixin:
         job = self._bot
         if not self._bot_busy():
             return False
-        job.update(watch=bool(on), note="")
-        if on and job["state"] == "playing":
-            self._bot_front(job)
+        for at in (job, job["run"]):                    # PAD-2665: the run is the set of values that is being played
+            if at is not None:
+                at.update(watch=bool(on), note="")
+                if on and at["state"] == "playing":
+                    self._bot_front(at)
         self._bot_show()
         return True
 
@@ -162,18 +173,21 @@ class BotMixin:
         job = self._bot
         if not self._bot_busy() or job["stop"]:
             return
-        job["stop"] = True
-        if job["tried"] and job["state"] == "getting":
-            job["page"].cancel()
+        for at in (job, job["run"]):
+            if at is not None:
+                at["stop"] = True
+                if at["tried"] and at["state"] == "getting":
+                    at["page"].cancel()
         job.update(state="stopping", text="Stopping...")
         self._bot_show()
 
     def _bot_close(self):
         """The app closes: the helper goes with it, and so do the extra games."""
-        if self._bot is not None:
-            self._bot["stop"] = True
-            if self._bot["fleet"] is not None:
-                self._bot["fleet"].close()
+        for job in (self._bot, self._bot and self._bot["run"]):
+            if job is not None:
+                job["stop"] = True
+                if job["fleet"] is not None:
+                    job["fleet"].close()
 
     # ---- the worker ---------------------------------------------------------------------
     def _bot_ui(self, fn, wait=60):
@@ -258,6 +272,11 @@ class BotMixin:
             self._say("The bot plays on one game: %s" % e)
 
     def _bot_work(self, job):
+        state, text, rep = self._bot_session(job)
+        self._bot_say(job, state=state, text=text, report=rep.state() if rep and rep.plays else None)
+
+    def _bot_session(self, job):
+        """Gets the job's program into the emulator, plays it and puts everything back: (its state, why, its report)."""
         proc = rep = None
         state, text = "failed", ""
         page, program = job["page"], job["program"]
@@ -314,4 +333,4 @@ class BotMixin:
         if job["tried"]:
             self._bot_say(job, text="Stopping the emulator...")
             self.ctx.loop.post(page.give_back)
-        self._bot_say(job, state=state, text=text, report=rep.state() if rep and rep.plays else None)
+        return state, text, rep

@@ -502,7 +502,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched()                       # PAD-2392: its blocks light up as they run
         self._bof_access_words(label, self.log)
-        pad = BM.stage_try(label, self._bof_try_base(), watch=watch)
+        with self._trial_folder("bof", label, BM) as folder:
+            pad = BM.stage_try(label, self._bof_try_base(), watch=watch, **folder)
         from ..plugins.mode_lights import room_into
         room_into("bof", label, pad)                # PAD-2616
         watch.mark(pad, self._bot_fast)

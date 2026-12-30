@@ -140,6 +140,25 @@ A mode written in C (a code mode) is still built with `build_mode.sh`; to keep t
 mode files working beside it, build them into one object:
 `build_mode.sh -o mode.so my_mode.c mode_file.c`.
 
+## Changing a Blocks mode while the game runs (PAD-2704)
+
+Try it builds the object with `build_mode.sh -l`, which lets one Blocks mode be replaced in the game that is up. A card's
+object is built without it, so nothing here is on a card.
+
+1. The runtime calls each Blocks mode through its own copy of the mode's `struct pm_mode`.
+2. After a save the app compiles that one mode by itself: `build_mode.sh -s BASE.so -o one.so mode.c`, where `BASE.so` is
+   the object the game was started with. It uses the running object's `pm_` functions and shared variables. A call the
+   running object lacks ends the build with exit 4 and the name.
+3. `modes/tryit.sh live one.so <slug> <serial>` puts it in the game's root and writes `/dump/live_<slug>.swap`. The runtime
+   reads that every 10 ticks, loads the object, copies the new mode in and writes `ok`, `wait` or `no <why>` to
+   `/dump/live_<slug>.done`. `mode.log` says `live: <slug> runs the new rules (<serial>)`.
+4. A mode that is running, or whose last screen is still up, takes it when that is over.
+5. The `.swap` file stays, so Restart game boots with the same rules. A new Try it clears it.
+
+The replaced mode's own variables and hit counts start again. Shared and saved variables keep their values. What the game
+reads only at its start (a clip, a screen, music, what the mode saves) still needs a new start: `live_blocks.why_restart`
+decides, and the page says which part it was. Modes written in C by hand always need one.
+
 A mode folder may also hold `notes.md` (PAD-2221): the words its maker types on the
 Modes tab's **Notes** page. The build never reads it, so it never changes
 `modes_fingerprint` or a code mode's object key, and a notes edit rebuilds nothing.

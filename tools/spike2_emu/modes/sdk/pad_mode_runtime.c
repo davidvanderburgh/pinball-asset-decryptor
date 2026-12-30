@@ -13749,8 +13749,146 @@ int pm_tank_path_index(struct pm_stock_rule *r, uint64_t shot)
 extern const struct pm_mode *const __start_pm_modes[] __attribute__((weak, visibility("hidden")));
 extern const struct pm_mode *const __stop_pm_modes[] __attribute__((weak, visibility("hidden")));
 
+#ifndef PM_LIVE
 #define EACH_MODE(m) \
     for (const struct pm_mode *const *pp_ = __start_pm_modes; pp_ && pp_ < __stop_pm_modes && ((m) = *pp_, 1); pp_++)
+#else
+/* PAD-2704: A BLOCKS MODE CHANGED WHILE THE GAME RUNS. Only Try it's own build has this (build_mode.sh -l).
+ *
+ * Every blocks mode is called through a copy of its struct pm_mode, kept here. All that the runtime remembers of a mode
+ * (who runs, who holds a light, whose clip it is) is that copy's address, so when the changed mode's new functions are
+ * written into it, everything the runtime knows still means the same mode.
+ *
+ * /dump/live_<slug>.swap holds "<serial> <path of the new object>". It is taken when the mode is over and done: not
+ * while it runs, nor while its TOTAL or its clip is up. /dump/live_<slug>.done says what became of it: "<serial> ok",
+ * "<serial> wait" or "<serial> no <why>". The old object is never unloaded: the game may still hold words of it.
+ * The .swap file stays, so a game started again (Restart game) takes the same rules while it boots; warmstart.py keys
+ * a saved boot on it. */
+#define LSWAP_MAX   128
+#define LSWAP_SECT  512
+#define LSWAP_GAP   2000UL                /* after it ran: its last sounds and lights */
+#define LSWAP_LATE  20000UL               /* a mode that never says it is done is changed anyway */
+extern const struct pm_live_id *const __start_pm_live_ids[] __attribute__((weak));
+extern const struct pm_live_id *const __stop_pm_live_ids[] __attribute__((weak));
+static struct lswap_one {
+    struct pm_mode mode;
+    const char *slug;
+    int (*busy)(void);
+    unsigned long ran;                   /* pm_ms() it was last seen running (0 = not yet) */
+    unsigned waits;                      /* the serial it was said to wait for */
+    unsigned took;                       /* the serial it was last handed */
+} lswap_m[LSWAP_MAX];
+static unsigned lswap_n;
+static const struct pm_mode *lswap_at[LSWAP_SECT];
+
+static const struct pm_mode *lswap_mode(const struct pm_mode *const *pp)
+{
+    static int filled;
+    unsigned i = (unsigned)(pp - __start_pm_modes);
+    if (!filled) {
+        const struct pm_mode *const *q;
+        const struct pm_live_id *const *d;
+        unsigned k = 0;
+        filled = 1;
+        for (q = __start_pm_modes; q && q < __stop_pm_modes && k < LSWAP_SECT; q++, k++) {
+            lswap_at[k] = *q;
+            for (d = __start_pm_live_ids; d && d < __stop_pm_live_ids; d++)
+                if ((*d)->mode == *q && lswap_n < LSWAP_MAX) {
+                    lswap_m[lswap_n].mode = **q;
+                    lswap_m[lswap_n].slug = (*d)->slug;
+                    lswap_m[lswap_n].busy = (*d)->busy;
+                    lswap_at[k] = &lswap_m[lswap_n++].mode;
+                    break;
+                }
+        }
+    }
+    return i < LSWAP_SECT ? lswap_at[i] : *pp;
+}
+#define EACH_MODE(m) \
+    for (const struct pm_mode *const *pp_ = __start_pm_modes; pp_ && pp_ < __stop_pm_modes && ((m) = lswap_mode(pp_), 1); pp_++)
+
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern char *dlerror(void);
+
+static void lswap_done(const struct lswap_one *v, unsigned serial, const char *what, const char *why)
+{
+    char path[80], line[200];
+    int fd, n;
+    pm_snprintf(path, sizeof path, "/dump/live_%s.done", v->slug);
+    n = pm_snprintf(line, sizeof line, "%u %s%s%s\n", serial, what, why ? " " : "", why ? why : "");
+    if (n > (int)sizeof line - 1) n = sizeof line - 1;
+    fd = open(path, 1 | 64 | 512 /* O_WRONLY|O_CREAT|O_TRUNC */, 0666);
+    if (fd < 0) return;
+    if (write(fd, line, (unsigned)n) != n) say("live: %s: its answer could not be written", v->slug);
+    close(fd);
+}
+
+static void lswap_take(struct lswap_one *v, unsigned serial, const char *so)
+{
+    const struct pm_live_id *id;
+    const char *why;
+    void *h;
+    dlerror();
+    h = dlopen(so, 2 | 0x100 /* RTLD_NOW | RTLD_GLOBAL: a name the modes share that is new with this one is the next's too */);
+    id = h ? dlsym(h, "pad_live_offer") : 0;
+    if (!id || !id->mode || !str_eq(id->slug, v->slug)) {
+        why = h ? "it is not this mode" : dlerror();
+        if (!why) why = "it does not load";
+        say("live: %s: the new rules were not taken: %s", v->slug, why);
+        lswap_done(v, serial, "no", why);
+        return;
+    }
+    current = &v->mode;
+    pm_lamp_release_all();                    /* the old rules' lights */
+    v->mode = *id->mode;
+    v->busy = id->busy;
+    v->ran = 0;
+    if (v->mode.init) HL_CB(&v->mode, v->mode.init());
+    current = 0;
+    say("live: %s runs the new rules (%u)", v->slug, serial);
+    lswap_done(v, serial, "ok", 0);
+}
+
+/* the end of each tick: one mode a tick, each several times a second */
+static void lswap_tick(void)
+{
+    static unsigned turn;
+    struct lswap_one *v;
+    const struct pm_mode *m;
+    char path[80], buf[160], *p;
+    unsigned serial = 0;
+    unsigned long now = pm_ms();
+    int soft, own;
+    long n;
+    turn = (turn + 1) % (lswap_n > 10 ? lswap_n : 10);
+    if (turn >= lswap_n) return;
+    v = &lswap_m[turn];
+    m = &v->mode;
+    own = v->busy ? v->busy() : 0;
+    if (runs_now(m) || own == 2) v->ran = now ? now : 1;
+    pm_snprintf(path, sizeof path, "/dump/live_%s.swap", v->slug);
+    n = pm_read_file(path, buf, sizeof buf - 1);
+    if (n <= 0) return;
+    buf[n] = 0;
+    for (p = buf; *p >= '0' && *p <= '9'; p++) serial = serial * 10 + (unsigned)(*p - '0');
+    while (*p == ' ') p++;
+    for (n = 0; p[n] && p[n] != '\n'; n++) ;
+    p[n] = 0;
+    if (serial == v->took) return;
+    soft = own || (finish_on() && fin.mode == m) || (clip.on && clip_owner == m) || (disp_prio && disp_owner == m);
+    if (v->ran && (now - v->ran < LSWAP_GAP || (soft && now - v->ran < LSWAP_LATE))) {
+        if (v->waits != serial) {
+            v->waits = serial;
+            say("live: %s: the new rules wait until it is over", v->slug);
+            lswap_done(v, serial, "wait", 0);
+        }
+        return;
+    }
+    v->took = serial;
+    lswap_take(v, serial, p);
+}
+#endif
 
 /* Which thread each callback runs on, logged once each: pad_mode.h's promises about
  * callbacks not overlapping rest on this, so it is measured on every boot, not assumed. */
@@ -13898,6 +14036,9 @@ static void on_tick(pm_reg *r)
     stock_tick();                             /* item 160: the game's own rules' counts-as (after the modes: a probe wraps first) */
     acc_tick();                               /* PAD-1589: colour-blind inserts, spoken scores (before the writes) */
     cabs_tick();                              /* PAD-1040: a song's expression light show (before the writes) */
+#ifdef PM_LIVE
+    lswap_tick();                             /* PAD-2704: a blocks mode's new rules (Try it's build alone) */
+#endif
     lamps_tick();                             /* named inserts: their patterns (lights section) */
 }
 

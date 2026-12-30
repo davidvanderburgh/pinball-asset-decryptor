@@ -27,13 +27,13 @@ src glhost padsw.h
 src glhost i420.h
 src glhost padicon.h
 bin glhost 5b64b9cd5d4ca7f2694ae374a3a69908fbd7d6a9de4b21a3f35d5769e0473aee padglhost
-group rewind x86_64 1b2a3457b1de9cccd488168c2ef809979a69c7e90a99bea4bcaa831f7fb97e95
+group rewind x86_64 843a4a533d1741b55dc7037e3a386e1a26a9475cf37a20de06889ba7a3fa9be5
 src rewind buildbridge.sh
 src rewind padrewind.c
 src rewind padgl.h
 src rewind padvid.h
 src rewind padsw.h
-bin rewind b139051c7c41a3ae8a03cc3b3418e9e96290a1327146c6c9b6a572d70fc4814f padrewind
+bin rewind 8b4d6c32c4285937f752cbb28b2a7e75fa11a386bfe95bc781ae5173f2eafc3a padrewind
 group select guest bcb261a6139d8831105e9eb1e805e9b2c59e66bd2f9dd2ce2402c2aa6a6d37ca
 src select buildselect.sh
 src select codeselect/codeselect.c

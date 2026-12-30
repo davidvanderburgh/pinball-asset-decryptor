@@ -3591,8 +3591,10 @@ def watch_names(program):
     return [p for p, _b in BW.block_ids(program)], [n for n, _r in g.var_names], list(g.timer_names)
 
 
-def _probe_lines(g):
-    """PAD-2338: the watched build's own end: the values it shows, and the tick that says them."""
+def _probe_lines(g, hud=False, menus=0):
+    """PAD-2338: the watched build's own end: the values it shows, and the tick that says them. PAD-2704: and whether it
+    is in the middle of something, for a change that waits to go into the running game (*hud*: it has one, *menus*: how
+    many it has)."""
     L = ["static void blk_values(void)", "{", "    unsigned p = P();",
          "    blk.head[5] = run.on ? 1u : 0u;",
          "    blk.head[6] = run.on && RUN_SECONDS ? (uint32_t)((run.ticks_left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND)"
@@ -3601,7 +3603,13 @@ def _probe_lines(g):
     L += ["    blk.vars[%d] = %s;" % (i, g.var(i, "p")) for i in range(len(g.var_names))]
     L += ["    blk.timers[%d] = T[%d] ? ((long)(T[%d] - pm_ms()) > 0 ? (int32_t)(T[%d] - pm_ms()) : 0) : -1;"
           % (i, i, i, i) for i in range(len(g.timer_names))]
-    return L + ["    (void)p;", "}", "", "static void blk_tick(void)", "{", "    on_tick();",
+    busy = ["flash_ticks", "hide_ticks", "award_ticks", "total_due", "drain_hold"]
+    busy += ["kit_hud_up == &hud"] if hud else []
+    busy += ["kit_menu_is_open(&menu[%d])" % k for k in range(menus)]
+    return L + ["    (void)p;", "}", "", "#ifdef PM_LIVE", "static int blk_busy(void)", "{",
+                "    if (run.on) return 2;",
+                "    return %s;" % " || ".join(busy), "}", "#endif", "",
+                "static void blk_tick(void)", "{", "    on_tick();",
                 "    blk_tick_end();", "}", ""]
 
 
@@ -5744,7 +5752,7 @@ def to_c(program, slug, probes=False, timer=False):
     L.append("}")
     L.append("")
     if probes:
-        L += _probe_lines(g)
+        L += _probe_lines(g, has_hud, len(menus))
     L.append("static const struct pm_mode %s_mode = {" % ident)
     L.append("    .name = MODE_NAME,")
     L.append("    .init = on_init,")

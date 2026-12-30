@@ -37,6 +37,12 @@
 #include <stdarg.h>
 #include <stdint.h>
 
+#ifdef PM_LIVE
+/* PAD-2704: Try it's own build (build_mode.sh -l), never a card's: every call here is exported, so one mode compiled
+ * again (-s) can be loaded into the running game and use the runtime that is there. */
+#pragma GCC visibility push(default)
+#endif
+
 /* ---- a mode: define one of these and register it ----------------------------------
  * Every callback is optional (leave it 0). All of them run on the game's own threads -
  * which ones is logged at every boot (MODE_SDK.md, "What is measured").
@@ -62,6 +68,16 @@ struct pm_mode {
 #define PM_REGISTER(m)                                                                 \
     static const struct pm_mode *const pm__register_##m                               \
         __attribute__((used, section("pm_modes"))) = &(m)
+
+#ifdef PM_LIVE
+/* PAD-2704: a mode the running game can be given again: its folder name, and whether it is in the middle of something
+ * though it is not running (its TOTAL is up): 2 = it runs, 1 = it is finishing, 0 = it can be changed now */
+struct pm_live_id {
+    const struct pm_mode *mode;
+    const char *slug;
+    int (*busy)(void);
+};
+#endif
 
 /* ---- what this game can do ----------------------------------------------------------
  * A port lists only what was found and checked for its build. Ask before relying on a
@@ -1445,4 +1461,7 @@ void pm_chat_modes(int (*at)(int i, char *name, unsigned cap));
 int pm_chat_pick(void);
 void pm_chat_answer(int ok, const char *why);
 
+#ifdef PM_LIVE
+#pragma GCC visibility pop
+#endif
 #endif

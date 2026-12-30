@@ -473,3 +473,15 @@ html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }
 .tw-nums { display: flex; flex-wrap: wrap; gap: 10px 20px; }
 .tw-num { display: inline-flex; align-items: center; gap: 6px; }
 .tw-code { font-size: 22px; letter-spacing: .08em; }
+
+/* PAD-2669: the topper screen's clips, a row for each moment */
+.tp-list { container-type: inline-size; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.tp-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.tp-pic { flex: none; width: 96px; height: 54px; border-radius: 5px; overflow: hidden; background: #000; }
+.tp-pic.none { background: none; border: 1px dashed var(--muted); }
+.tp-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tp-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.tp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.net-opt .tp-do { flex: none; flex-wrap: nowrap; justify-content: flex-end; }
+.tp-more { padding: 8px 0; border-bottom: 1px solid var(--line); }
+@container (max-width: 460px) { .tp-row { flex-wrap: wrap; } }

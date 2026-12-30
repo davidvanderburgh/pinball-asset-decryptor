@@ -1,6 +1,6 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
 asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
-the same server and so are the TV and stream pages (live_host.py), the phone alerts (alerts_host.py) hear the scores from
+the same server and so are the TV, stream and topper pages (live_host.py), the phone alerts (alerts_host.py) hear the scores from
 it and the chat votes (twitch_host.py) reach the machine through it; it runs while any of the five is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`power`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
@@ -243,9 +243,11 @@ class PhoneHost:
         self.publish()
 
     def shown(self):
-        """The Phone page, League night, TV and stream or Twitch chat in the app opened."""
+        """The Phone page, League night, TV, stream and topper or Twitch chat in the app opened."""
         self._look("address")
         self._look("games")
+        if self.live.on:
+            self.live.look()                                # the project's modes, for the topper's clips
         if self.server is not None and not self._open_now():
             self._look("firewall")
 
@@ -344,6 +346,12 @@ class PhoneHost:
 
     def live_state(self, machines):
         return self.live.shown(machines)
+
+    def topper_state(self, machine):
+        return self.live.topper.shown(machine)
+
+    def topper_clip(self, one):
+        return self.live.topper.file(one)
 
     def live_text(self):
         return self._words(phone_page.LIVE_TEXT)
@@ -447,8 +455,9 @@ class PhoneHost:
     # ---- the photos of the high scores
     def champions(self, address, game, mode):
         self.alerts.asked(address, game, mode)
+        self.live.topper.moments.asked(address, mode)
         if not self.kept["on"]:
-            return champion_photos.NOTHING                  # only the alerts are on: photos belong to the phone page
+            return champion_photos.NOTHING                  # the alerts or the topper ask: photos belong to the phone page
         self.offers.asked(address, mode)
         return self.photos.listing(game)
 

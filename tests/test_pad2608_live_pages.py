@@ -388,7 +388,7 @@ def _read(name):
 
 def test_the_pages_say_only_what_is_translated():
     said = set()
-    for name in ("live.js", "tv.js", "overlay.js"):
+    for name in ("live.js", "tv.js", "overlay.js", "topper.js"):
         said |= set(re.findall(r'\bt\("((?:[^"\\]|\\.)*)"', _read(name)))
     assert said == set(PP.LIVE_TEXT)
 
@@ -399,7 +399,7 @@ def test_the_pages_keep_to_the_rules_of_their_header():
         assert not re.search(r"\son\w+=|\sstyle=|<style|<script(?![^>]*(src=|application/json))", text)
         for path in re.findall(r'(?:src|href)="(/live/[^"]+)"', text):
             assert path[len("/live/"):] in {**PP.LIVE_FILES, **PP.SHARED}
-    for name in ("live.js", "tv.js", "overlay.js"):
+    for name in ("live.js", "tv.js", "overlay.js", "topper.js"):
         text = _read(name)
         assert "innerHTML" not in text                      # names come from the network
         for path in re.findall(r'from "\./([^"]+)"', text):

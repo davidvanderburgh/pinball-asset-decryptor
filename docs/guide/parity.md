@@ -18,17 +18,17 @@ The last row is how much of what could apply each platform has.
 | Feature | AP | BoF | Capcom | CGC | DE | DP | JJP | Pedretti | PB | Sega | Spooky | Spike 3 | Spike 2 | Spike 1 | SAM | Whitestar | P2K | WPC |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Extract | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | Replace Video | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | · | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Scenes | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Themes | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Play Statistics | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
-| Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
+| Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | Partition Explorer | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Default Settings | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · |  | · |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
@@ -57,7 +57,7 @@ The last row is how much of what could apply each platform has.
 | Test a card before flashing it | · | · | · | ✓ | · | · | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Build for a bigger SD card | · | · | · |  | · | · | · | · | · | · |  | ✓ | ✓ |  | · | · | · | · |
 | Overnight updates | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Plays and coins report | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
@@ -100,7 +100,7 @@ The last row is how much of what could apply each platform has.
 | Draft from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Callouts from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Cut out a subject | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Emulator starts without a boot after an edit | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharper picture in the emulator |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
@@ -108,8 +108,8 @@ The last row is how much of what could apply each platform has.
 | Emulate a Showcase game | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
 | Make a picture | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Search sounds by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Search sounds by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -124,12 +124,12 @@ The last row is how much of what could apply each platform has.
 | Apron cards | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Duel |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
 | Share reel | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Voice studio | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Split a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Use part of a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Voice studio | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Split a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Use part of a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Longer replacement sounds | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Normalize to full scale | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
-| Profile vs stock | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Normalize to full scale | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
+| Profile vs stock | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Before and after wipe | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Animated pictures | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -141,7 +141,7 @@ The last row is how much of what could apply each platform has.
 | Theme video look and music | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Fan out | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · | · |
-| Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
+| Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | Write list shows settings, clips and modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Copy an update to a USB stick | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | · | · | ✓ | · |  | · |
 | Editions | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
@@ -204,7 +204,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 89% | 88% | 38% | 70% | 27% | 89% | 90% | 61% | 90% | 27% | 89% | 98% | 100% | 66% | 97% | 27% | 78% | 44% |
+| **Share of what applies** | 89% | 88% | 38% | 70% | 27% | 89% | 90% | 61% | 90% | 27% | 89% | 98% | 100% | 66% | 97% | 27% | 78% | 78% |
 
 Why a cell is · (can't apply there):
 
@@ -278,7 +278,7 @@ Why a cell is · (can't apply there):
 - **Expression Lights, A light show for each song you added** (AP, DP): American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
 - **Random clips** (AP): Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a separate video player that opens each file by itself (PAD-2375).
 - **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.
-- **Pick while extracting** (Capcom, DE, Sega, Whitestar, WPC): these have no Replace tabs to open while an Extract runs.
+- **Pick while extracting** (Capcom, DE, Sega, Whitestar): these have no Replace tabs to open while an Extract runs.
 - **Scenes** (DP, JJP, Pedretti, PB): Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 - **Copy an update to a USB stick** (Capcom, DE, Sega, Whitestar, WPC): these take new code as ROM chips, not from a USB stick.
 - **Copy an update to a USB stick** (CGC, Spike 3, Spike 2, Spike 1): Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file.

@@ -13,8 +13,8 @@ import pytest
 
 from tests.webui_harness import web_app
 
-MODPACK_MFRS = ("stern", "jjp", "spooky", "pb", "cgc", "dp", "bof", "ap")   # ef6044bcf: American Pinball too
-NO_MODPACK_MFRS = ("williams",)
+MODPACK_MFRS = ("stern", "jjp", "spooky", "pb", "cgc", "dp", "bof", "ap", "williams")   # ef6044bcf: American Pinball too
+NO_MODPACK_MFRS = ("data_east",)
 
 
 def _visible(w):
@@ -468,7 +468,7 @@ def test_whats_new_compares_the_new_card_with_the_project(tmp_path,
 
 
 def test_transfer_and_port_do_nothing_without_the_capability(tmp_path):
-    with web_app(tmp_path, mfr="williams") as w:
+    with web_app(tmp_path, mfr="data_east") as w:
         n = len(w.asked)
         w.call("modpack.transfer")
         w.call("modpack.port")

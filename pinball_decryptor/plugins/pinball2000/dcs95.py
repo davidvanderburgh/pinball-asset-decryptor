@@ -253,6 +253,11 @@ def size_of(data, at=0):
     return _unpack(data, at)[1]
 
 
+def extent(data, at=0):
+    """``(bytes, good frames)`` of the sound at *at*."""
+    return _unpack(data, at)[1:]
+
+
 #: What full scale is worth: one unit of a frequency value in PCM.
 _GAIN = 1.0
 
@@ -438,7 +443,7 @@ def _choices(freq):
         values, w = freq[:, s:s + n], weight[:, band, None]
         silent = float((values ** 2 * w).sum())
         found = [_Choice(frames * _CHANGES[0][1], silent, 0, still,
-                         np.zeros((frames, n), np.int64), still)]
+                         np.zeros((frames, n), np.int16), still)]
         high, low = values.max(axis=1), values.min(axis=1)
         for base in range(63, -1, -1):
             types = _pick_types(high, low, band, base)
@@ -454,7 +459,8 @@ def _choices(freq):
                     and error <= found[-1].error:
                 found.pop()
             if error < found[-1].error:
-                found.append(_Choice(bits, error, base, types, whole, widths))
+                found.append(_Choice(bits, error, base, types,
+                                     whole.astype(np.int16), widths))
         out.append(found)
     return out
 
@@ -532,11 +538,9 @@ def _pack(pick, frames):
     return frames.to_bytes(2, "big") + bytes(header) + body
 
 
-def encode(pcm, frames, room):
-    """*pcm* (samples at :data:`RATE`) as a sound of *frames* frames in at
-    most *room* bytes.  Shorter PCM ends in silence, longer is cut."""
-    if room < HEADER or not 0 < frames < 65536:
-        raise DcsError("no room for a sound here")
+def prepare(pcm, frames):
+    """What each band of *pcm* (samples at :data:`RATE`) can be stored as in a
+    sound of *frames* frames.  Shorter PCM ends in silence, longer is cut."""
     need = frames * FRAME + _LAP
     pcm = np.asarray(pcm, dtype=np.float64).reshape(-1)[:need]
     pcm = np.concatenate([pcm, np.zeros(need - len(pcm))])
@@ -546,9 +550,34 @@ def encode(pcm, frames, room):
     both = _JOIN ** 2 + _JOIN[::-1] ** 2
     blocks[:, :_LAP] *= _JOIN / both
     blocks[:, FRAME:] *= (_JOIN / both)[::-1]
-    freq = np.clip(_to_freq(blocks), -32767, 32767)
-    choices, best = _choices(freq), None
-    limit = (room - HEADER) * 8
+    return _choices(np.clip(_to_freq(blocks), -32767, 32767))
+
+
+def _at_price(choices, price):
+    pick = [min(c, key=lambda x: x.error + price * x.bits) for c in choices]
+    while pick and pick[-1] is choices[len(pick) - 1][0]:
+        pick.pop()                      # a silent top band needs no codes
+    return pick
+
+
+def _bytes_of(pick):
+    return HEADER + (sum(c.bits for c in pick) + 7 >> 3)
+
+
+def sizes(choices, prices):
+    """The bytes the sound takes when a bit has to be worth each of *prices*:
+    the same price for two sounds is the same quality."""
+    return [_bytes_of(_at_price(choices, p)) for p in prices]
+
+
+def pack_at(choices, frames, price):
+    """The sound stored at *price* (:func:`sizes`)."""
+    return _pack(_at_price(choices, price), frames)
+
+
+def pack(choices, frames, room):
+    """The best a sound can sound in at most *room* bytes."""
+    best, limit = None, (room - HEADER) * 8
     for bands in range(16, 0, -1):
         pick = _allot(choices[:bands], limit)
         if pick is None:
@@ -562,3 +591,11 @@ def encode(pcm, frames, room):
         raise DcsError("the sound came out %d bytes, %d fit"
                        % (len(out), room))
     return out
+
+
+def encode(pcm, frames, room):
+    """*pcm* (samples at :data:`RATE`) as a sound of *frames* frames in at
+    most *room* bytes.  Shorter PCM ends in silence, longer is cut."""
+    if room < HEADER or not 0 < frames < 65536:
+        raise DcsError("no room for a sound here")
+    return pack(prepare(pcm, frames), frames, room)

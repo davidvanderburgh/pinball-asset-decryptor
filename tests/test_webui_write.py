@@ -163,7 +163,7 @@ def test_state_after_manufacturer(tmp_path, case):
                                 or {}) if n.startswith("write_")}
 
 
-@pytest.mark.parametrize("mfr,era", [("williams", ""), ("stern", "whitestar")])
+@pytest.mark.parametrize("mfr,era", [("data_east", ""), ("stern", "whitestar")])
 def test_hidden_without_write(tmp_path, mfr, era):
     with web_app(tmp_path, mfr=mfr, era=era or None) as w:
         if mfr not in {m.key for m in w.window.manufacturers}:

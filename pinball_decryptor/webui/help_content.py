@@ -6683,7 +6683,7 @@ GENERAL_CONTENT = [
      "- **Logs**: the log history, this project's log, and whether the log "
      "shows previous sessions\n"
      "- **AI agents**: let an AI agent on this PC use PAD for you. **Connect an agent…** sets it up step by "
-     "step\n"
+     "step. What an agent changes is shown on its tab, and a click on its line in the chat goes back there\n"
      "- disk-space management, and clearing the downloaded voice models\n"
      "- the prerequisite tools: status, re-check, install\n"
      "- **View disclaimer…**, the first-launch disclaimer again"),

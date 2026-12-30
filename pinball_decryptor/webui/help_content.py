@@ -3644,7 +3644,7 @@ HELP_CONTENT = {
         ("Getting started", [
             {"flow": [
                 {"icon": "gear", "title": "Set up",
-                 "text": "once: downloads the games' Python, about 1 GB"},
+                 "text": "once: downloads the games' Python, about 600 MB"},
                 {"icon": "file", "title": "Pick",
                  "text": "the `.pkg` game-code file, or one the Write tab built"},
                 {"icon": "play", "title": "Start",
@@ -3809,7 +3809,7 @@ HELP_CONTENT = {
             "files are only read.",
             {"flow": [
                 {"icon": "gear", "title": "Set up",
-                 "text": "Predator only: about 700 MB of sound and video libraries, once"},
+                 "text": "Predator only: about 150 MB of sound and video libraries, once"},
                 {"icon": "file", "title": "Pick", "text": "the update, as above"},
                 {"icon": "play", "title": "Start",
                  "text": "the first time unpacks it, a few minutes"}]},

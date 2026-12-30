@@ -58,7 +58,7 @@ have() {
     case "$1" in
         py:*) python3 -c "import ${1#py:}" >/dev/null 2>&1 ;;
         # only a compile needs these two, and the app ships what they would build (PAD-2706)
-        gcc)      command -v gcc >/dev/null 2>&1 || { shipped shim && shipped cuse; } ;;
+        gcc)      command -v gcc >/dev/null 2>&1 || { shipped shim && shipped cuse && shipped nosync && shipped xslot; } ;;
         pc:fuse3) pkg-config --exists fuse3 >/dev/null 2>&1 || shipped cuse ;;
         pc:*) pkg-config --exists "${1#pc:}" >/dev/null 2>&1 ;;
         *)    command -v "$1" >/dev/null 2>&1 ;;

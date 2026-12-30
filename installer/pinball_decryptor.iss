@@ -179,12 +179,12 @@ Source: "{#ProjectDir}\tools\jjp_emu\*"; DestDir: "{app}\tools\jjp_emu"; \
 Source: "{#ProjectDir}\tools\bof_emu\*"; DestDir: "{app}\tools\bof_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.fun"
-; The Dutch Pinball rig (tools/dp_emu, PAD-263): the Emulate DP tab.  Sources
-; only: the input shim (dpinput.c) is compiled inside WSL on first use, and
+; The Dutch Pinball rig (tools/dp_emu, PAD-263): the Emulate DP tab.  Sources,
+; and the two shims built from them (prebuilt, PAD-2706), so *.so must never join the excludes;
 ; the game copied off the disk image lives under /var/tmp there, never here.
 Source: "{#ProjectDir}\tools\dp_emu\*"; DestDir: "{app}\tools\dp_emu"; \
     Flags: recursesubdirs ignoreversion; \
-    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.so,*.img,*.zip"
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.img,*.zip"
 ; The American Pinball rig (tools/ap_emu, PAD-264/PAD-292): the Emulate AP
 ; tab.  Sources only: the Python the games run on is downloaded inside WSL on
 ; the first Start (setup.sh), and the unpacked game lives under /var/tmp

@@ -10,7 +10,7 @@
 #
 # The first Emulate on a PC used to compile the shim, the renderer and the boot menu before
 # anything could start. They come with the app now, in a prebuilt/ folder beside each rig's
-# sources. Shared by tools/spike2_emu, tools/spike3_emu and tools/jjp_emu.
+# sources. Shared by tools/spike2_emu, spike3_emu, jjp_emu, ap_emu and dp_emu.
 #
 # A PREBUILT IS ONLY EVER USED FOR THE SOURCES IT WAS BUILT FROM. prebuilt/SOURCES.sha256
 # (written by that rig's build_prebuilt.sh) holds, for each group of files:
@@ -48,7 +48,7 @@ pad_prebuilt_ok() {             # <prebuilt dir> <group>
     bins=$(awk -v g="$group" '$1 == "bin" && $2 == g { print $3, $4 }' "$sums")
     [ -n "$bins" ] || return 1
     while read -r sum file; do
-        [ "$(sha256sum < "$dir/$file" 2>/dev/null | cut -d' ' -f1)" = "$sum" ] || return 1
+        [ "$(sha256sum 2>/dev/null -- "$dir/$file" | cut -d' ' -f1)" = "$sum" ] || return 1
         [ "$arch" = guest ] || pad_prebuilt_runs "$dir/$file" || return 1
     done <<< "$bins"
 }

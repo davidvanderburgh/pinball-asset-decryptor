@@ -1,0 +1,5 @@
+# The file here was built by build_prebuilt.sh from this source. ../spike2_emu/prebuilt.sh says how a rig uses it.
+group quit x86_64 e7046f49a7db57c56b3a04414ace47cfcf8618b2d452b0eca01632927fca0c42
+src quit apquit.c
+bin quit 03ed3bb030ecc2d6568e10bce4905deea15f88c452ea7650178708bca1528a63 apquit.so
+compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

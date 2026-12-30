@@ -99,4 +99,8 @@ tools/spike1_emu/s1warm.py text eol=lf
 # PAD-2706: the rigs' own programs, built once and shipped (each rig's build_prebuilt.sh)
 tools/spike3_emu/prebuilt/** binary
 tools/jjp_emu/prebuilt/** binary
+tools/ap_emu/prebuilt/** binary
+tools/dp_emu/prebuilt/** binary
 tools/*/prebuilt/SOURCES.sha256 text eol=lf diff
+# the pinned download lists of the Python environments: micromamba reads them on Linux
+tools/ap_emu/locks/*.txt text eol=lf

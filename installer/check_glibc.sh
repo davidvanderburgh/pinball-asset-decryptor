@@ -13,6 +13,10 @@
 # taking its libm for one of ours stopped every Linux release from v2.113.0
 # on (PAD-2652).
 #
+# tools/<rig>/prebuilt with a SOURCES.sha256 is passed over too (PAD-2706): those
+# programs run in the emulators' own Linux, and each is used only where ldd finds
+# all it needs (tools/spike2_emu/prebuilt.sh); anywhere else the rig compiles its own.
+#
 # Usage:  check_glibc.sh DIR          (DIR holds the pinball-decryptor
 #                                      executable; GLIBC_MAX overrides)
 set -euo pipefail
@@ -28,6 +32,7 @@ OURS=$(machine "$DIR/pinball-decryptor")
 echo "Checking the bundled libraries run on glibc $GLIBC_MAX..."
 TOO_NEW=""
 while IFS= read -r -d '' f; do
+    case $f in */tools/*_emu/prebuilt/*) [ ! -f "${f%/*}/SOURCES.sha256" ] || continue ;; esac
     need=$(objdump -T "$f" 2>/dev/null | grep -o 'GLIBC_2\.[0-9]*' \
         | sort -t. -k2 -n -u | tail -1 || true)
     [ -n "$need" ] || continue

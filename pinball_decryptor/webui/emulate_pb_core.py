@@ -88,7 +88,7 @@ EXIT_TEXT = {
        "builds on (pbpp_predator_game_1_0.upd) must be in the same folder.",
     6: "The game did not reach attract mode.",
     7: "The emulator's one-time setup did not finish (it downloads about "
-       "700 MB) - check the connection and press Start again.",
+       "150 MB) - check the connection and press Start again.",
     macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 PBIO_EXIT_TEXT = {
@@ -303,11 +303,11 @@ def setup_notice(info, rt_state, can_install=True):
                 "%s, so the game would run in this PC's own WSL distro "
                 "instead, which this emulator is not built for. Press "
                 "“Set up emulator…” to install it and the libraries "
-                "the game runs on (one-time downloads, about 1.2 GB)." % what,
+                "the game runs on (one-time downloads, about 550 MB)." % what,
                 True)
     if (info or {}).get("wsl") == "1" and info.get("ready") == "0":
         return ("Not set up yet: the emulator still needs the libraries the "
-                "game runs on (about 700 MB, once). Press “Set up "
+                "game runs on (about 150 MB, once). Press “Set up "
                 "emulator…” now, or the first Start does it.", True)
     return "", False
 

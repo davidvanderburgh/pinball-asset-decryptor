@@ -98,9 +98,10 @@ class _Ear:
     def __init__(self, who=lambda path: 1):
         self.who = who
 
-    def prints(self, paths):
+    def each(self, paths):
         _Ear.heard += [os.path.basename(p) for p in paths]
-        return [_print(self.who(p), n + len(_Ear.heard)) for n, p in enumerate(paths)]
+        for n, p in reversed(list(enumerate(paths))):
+            yield n, _print(self.who(p), n + len(_Ear.heard))
 
     def stop(self):
         pass
@@ -168,7 +169,7 @@ def ears(monkeypatch):
     def who(path):
         n = int(os.path.basename(path)[3:7])
         return 1 if n <= 5 else 2 if n <= 9 else 3
-    monkeypatch.setattr(voice_groups, "Listener", lambda: _Ear(who))
+    monkeypatch.setattr(voice_groups, "Listener", lambda log=None: _Ear(who))
     monkeypatch.setattr(voice_groups, "missing", lambda: [])
     monkeypatch.setattr(voice_groups, "why_not", lambda: "")
     monkeypatch.setattr(voice_groups, "fetch", lambda *a, **k: None)

@@ -537,6 +537,8 @@ def test_same_picture(tmp_path):
 
 def _same_done(w):
     _wait(w, lambda st: not st.get("same"))
+    # the tab drops its note just before it asks: let it get to the question
+    w.drain()
 
 
 def test_clear_same(scanned):

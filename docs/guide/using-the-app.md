@@ -230,6 +230,8 @@ build.
   - The takes are kept in the project's `Voice studio` folder.
 - **Find voices** listens to every callout and groups them by who is speaking. It
   runs on your computer and sends nothing out.
+  - On Windows, a graphics card with 4 GB of memory or more does the listening when there are 200 callouts or more. That adds 25 MB to the download, once.
+  - If the card can't do it, your processor carries on where it stopped. A card that fails is not used for this again.
   - Name a voice once and all its lines have the name, in the **Voice** column.
   - Pick a voice to show only its lines.
   - **Replace lines…** replaces them together, from a folder of your recordings

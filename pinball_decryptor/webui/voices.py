@@ -125,13 +125,13 @@ class VoicesMixin:
         if len(rels) < voice_groups.SMALLEST:
             compat.messagebox.showinfo("Find voices", "This project has no callouts to listen to yet.")
             return False
-        size = sum(p.size for p in voice_groups.missing())
+        size = voice_groups.download_size()
         text = "Listen to the %s callouts of this project and group them by who is speaking?" % format(len(rels), ",")
         text += ("\n\nThe names you gave stay, and so do the lines you moved yourself." if self._vg else
                  "\n\nYou can then name each voice, show only its lines and replace them together.")
         text += "\n\nEverything runs on this computer. No sound is sent anywhere."
         if size:
-            text += " The first time, the app downloads a %d MB file that tells voices apart." % round(size / 1e6)
+            text += " The app first downloads the %d MB it needs to tell voices apart, once." % round(size / 1e6)
         if not compat.messagebox.askyesno("Find voices", text):
             return False
         job = self._vg_job = {"stop": False, "listener": None, "what": "fetch" if size else "listen", "done": 0,
@@ -164,7 +164,7 @@ class VoicesMixin:
                 path = self._stock_path(rel)            # the game's own sound, also where a build has written over it
                 if path:
                     sounds.append((voice_groups.key_of(rel), path))
-            job["listener"] = voice_groups.Listener()
+            job["listener"] = voice_groups.Listener(lambda t: self._after(0, lambda: self.log(t)))
             prints = voice_groups.listen(project, sounds, job["listener"], cancelled=lambda: job["stop"],
                                          progress=lambda d, t: tick("listen", d, t))
             if not job["stop"]:

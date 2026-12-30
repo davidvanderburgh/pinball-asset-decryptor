@@ -25,8 +25,9 @@ from concurrent.futures.process import BrokenProcessPool
 
 import winbytes
 
-#: the most read, and decrypted, at once
-CHUNK = 4 << 20
+#: the most read, and decrypted, at once. Readers on different big files send a hard disk back and forth, so each
+#: reads a good stretch before the next has its turn: Fallout LE in 75 s, 88 s with 4 MB
+CHUNK = 16 << 20
 #: files with no more than this between them on the card are read together, what lies between included
 GAP = 256 << 10
 #: a stretch of zeros this long is left out of the object (a hole)

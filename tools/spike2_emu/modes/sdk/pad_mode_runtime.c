@@ -23252,7 +23252,12 @@ static void kick_apply(const char *why)
             continue;
         }
         want = kick_ms_for(kicks[i].stock, pct, i < KICK_POPS ? SLING_MS_MAX : POP_MS_MAX);
-        if (want == ms) { kicks[i].set = want; continue; }
+        if (want == ms) {
+            if (pct > 100 && kicks[i].set != want)
+                say("%s %u stays at %u ms (%d%% asked): that is the most a mode gives it", what, i % KICK_POPS, ms, pct);
+            kicks[i].set = want;
+            continue;
+        }
         if (kicks[i].timed && pm_ms() - kicks[i].at < KICK_GAP_MS) continue;    /* the tick does it when its time is up */
         kick_write(i, power, want);
         kicks[i].set = want, kicks[i].at = pm_ms(), kicks[i].timed = 1;

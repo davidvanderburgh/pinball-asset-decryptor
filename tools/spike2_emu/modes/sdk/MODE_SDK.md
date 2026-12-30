@@ -1715,7 +1715,8 @@ Every Spike 3 title has the same pair in 64-bit code (PAD-2687), with the same u
 slingshot", 50)`, and `pm_sling_normal(...)` (the blocks: *Set slingshot power* / *Slingshots back to normal*). The
 framework has a table and a pair of their own (`site sling_get` / `sling_set`, `value sling_rows`, `text slingshots`).
 Their usual pulse differs by game and the operator's slingshot setting changes it (Godzilla Pro 1.16: 24 ms, 8 to 64), so
-the percent is always of what the machine has now; a mode stays within 8 to 64 ms. Star Wars Pro and LE keep their third
+the percent is always of what the machine has now; a mode stays within 8 to 64 ms. AC/DC Remastered ships at 64, so there
+more than 100 changes nothing (the mode log says "stays at 64 ms"). Star Wars Pro and LE keep their third
 slingshot in the pop bumpers' table: `text slingshots` names it 16 bits up (`0x80000`, row 3 of that table), and it
 counts as a slingshot, not as a pop bumper. A dozen older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have
 neither pair: both blocks are greyed there, with the reason.

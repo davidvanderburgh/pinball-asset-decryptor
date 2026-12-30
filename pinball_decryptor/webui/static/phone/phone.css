@@ -104,6 +104,21 @@ main.away { opacity: .5; }
 .person .more { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #names-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 
+.trophy { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; padding: 8px 0; }
+.trophy img { width: 56px; height: 56px; object-fit: contain; border-radius: 8px; }
+.trophy div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.trophy span { color: var(--dim); font-size: 14px; }
+#trophies-rows { display: grid; gap: 4px; }
+#trophies details + details { border-top: 1px solid var(--line); }
+#trophies summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; cursor: pointer; list-style: none;
+  -webkit-tap-highlight-color: transparent; }
+#trophies summary::-webkit-details-marker { display: none; }
+#trophies summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#trophies summary b { min-width: 0; overflow-wrap: anywhere; }
+#trophies .won { display: flex; align-items: center; gap: 4px; flex: none; color: var(--dim); font-size: 14px; }
+#trophies .won img { width: 32px; height: 32px; object-fit: contain; border-radius: 5px; }
+#trophies details[open] .won { visibility: hidden; }
+
 .plug { display: flex; align-items: center; gap: 12px; }
 .plug + .plug { margin-top: 10px; }
 .plug .who { flex: 1; min-width: 0; max-width: none; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }

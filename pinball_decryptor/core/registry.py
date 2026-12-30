@@ -430,8 +430,8 @@ class Capabilities:
     # Administrator/root, elevated per-run exactly like the flash.
     read_card_image: bool = False
     # PAD-2689: "Save machine logs…" beside it: the machine's own logs off its
-    # card into one small zip (core.card_logs).  For cards whose /dump
-    # partition can be read as it is: Stern Spike 1 and Spike 2.
+    # card or drive into one small zip.  Where each maker's machine keeps them
+    # is core.card_logs.PLACES; it reads through open_for_card_logs below.
     card_logs: bool = False
     # Identify-the-card path: the plugin can say WHICH GAME a directly-connected
     # card is without copying it anywhere (PAD-191 — "i have several SD Cards on
@@ -618,6 +618,12 @@ class Manufacturer(ABC):
     card_image_ext: str = ".raw"
     # The "Save card as image" tooltip, where the usual one doesn't fit; "" = usual.
     read_card_help: str = ""
+    # Save machine logs (PAD-2734): what the machine keeps its logs on and which
+    # drives its dialog offers, where that isn't direct_medium_noun and
+    # direct_target_kind; and its own text, where the usual one isn't true.
+    logs_medium_noun: str = ""
+    logs_target_kind: str = ""
+    card_logs_help: str = ""
 
     # Runtime tools this plugin needs.  Probed on a worker thread when
     # the user picks this manufacturer in the GUI; results render as
@@ -1199,6 +1205,16 @@ class Manufacturer(ABC):
         """
         return ReadCardPipeline(device_path, image_path,
                                 log_cb, phase_cb, progress_cb, done_cb)
+
+    def open_for_card_logs(self, source, keyfile=None):
+        """*source* (a drive in a reader, or an image of one) opened for
+        :mod:`core.card_logs`; *keyfile* is what :meth:`card_logs_keyfile` gave."""
+        from .partition_image import PartitionImage
+        return PartitionImage(source, logical=True)
+
+    def card_logs_keyfile(self, project=""):
+        """The path of the key file that opens this maker's encrypted cards, or None."""
+        return None
 
     def slot_keep_dirs(self, assets_dir):
         """Top-level folders of *assets_dir* the Replace tabs list although

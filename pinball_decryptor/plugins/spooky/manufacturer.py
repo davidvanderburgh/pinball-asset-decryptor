@@ -55,7 +55,11 @@ class SpookyManufacturer(Manufacturer):
     key = "spooky"
     display = "Spooky Pinball"
     games = _GAMES
+    # PAD-2734: most run from an SSD; the games on an SD card keep no logs
+    logs_medium_noun = "SSD or SD card"
+    logs_target_kind = "ssd"
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         # PAD-2426: the ISOs and most ZIPs are Clonezilla backups, and Rick and
         # Morty is a bare ext4 filesystem
         partition_explorer=True,

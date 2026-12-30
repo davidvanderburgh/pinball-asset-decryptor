@@ -196,7 +196,7 @@ def test_a_failed_splash_never_stops_the_restart(tmp_path, slots,
 
 def test_the_first_page_of_a_run_dismisses_it(monkeypatch):
     calls = []
-    monkeypatch.setattr(sp, "dismiss", lambda title=None: calls.append(1))
+    monkeypatch.setattr(sp, "dismiss", lambda *a, **k: calls.append(1))
     ctx = Context()
     try:
         ctx.state_snapshot()
@@ -254,37 +254,255 @@ def test_the_real_splash_gives_up_in_time():
             proc.kill()
 
 
-def test_no_score_and_five_ball_feeds():
-    """PAD-1312: the score is gone and the ball has five places to come in."""
+def test_no_score_and_no_table_to_drain_from():
+    """PAD-1312 took the score away.  PAD-2751: the old drawn table with
+    its feeds and flippers is gone too; the ball never leaves the room."""
     s = sp.splash_script("9.9.9")
     assert "score" not in s.lower()
-    feeds = s.split("$S.feeds = @(", 1)[1].split("$S.feed = -1", 1)[0]
-    assert feeds.count("@(") == 5
+    assert "function Plunge" not in s and "$S.feeds" not in s
+    assert "Shapes.Ellipse" not in s and "flipper" not in s.lower()
+
+
+# ------------------------------------------- PAD-2751: the loading screen's look
+"""PAD-2751, David: "The animation that runs while an update is installing
+(between app versions) needs upgrading.  It should be more like the app
+loading screen (pixel art) animation style and should ideally blend from
+one state to the other.  like a cool zoom in effect to the app window".
+
+The window is now the loading screen's room in small (the same sprites,
+painted in Python and shown with hard pixel edges), it grows out of the
+app's window at the Restart click and grows onto the new version's window
+when that is up."""
+
+import re                                                   # noqa: E402
+from pathlib import Path                                    # noqa: E402
+
+ARCADE = (Path(sp.__file__).resolve().parents[1] / "webui" / "static"
+          / "js" / "arcade")
+
+
+def _alpha(pic, x, y):
+    return pic["data"][(y * pic["w"] + x) * 4 + 3]
+
+
+def test_the_pictures_are_pixel_art_with_hard_edges():
+    s = sp.splash_script("9.9.9", seed=3)
+    assert "NearestNeighbor" in s               # blown up in whole pixels
+    assert s.count("\nBmp '") > 40              # the sprites travel inside
+    assert "Bmp 'steel'" in s and "Bmp 'part0on'" in s
+
+
+def test_the_colours_are_the_loading_screens_own():
+    """The Python copy of the six looks may never drift from themes.js."""
+    text = (ARCADE / "themes.js").read_text(encoding="utf-8")
+    seen = {}
+    for name, body in re.findall(
+            r"^  (\w+): \{ sky:(.*?)(?=^  \w+: \{ sky:|^\};)", text,
+            re.S | re.M):
+        seen[name] = {
+            "line": re.search(r'line: "(#\w+)"', body).group(1),
+            "metal": re.search(r'metal: "(#\w+)"', body).group(1),
+            "lamps": re.findall(r'"(#\w+)"', re.search(
+                r"lamps: \[(.*?)\]", body).group(1))}
+    assert len(seen) >= 6
+    assert {k: {"line": v["line"], "metal": v["metal"],
+                "lamps": list(v["lamps"])}
+            for k, v in sp._THEMES.items()} == seen
+
+
+def test_one_version_always_wears_one_look():
+    assert sp.look_for("2.243.0") == sp.look_for("2.243.0")
+    assert sp.look_for("2.243.0") in sp._THEMES
+    looks = {sp.look_for("2.%d.0" % n) for n in range(60)}
+    assert looks == set(sp._THEMES)             # and every look gets a turn
+
+
+def test_the_ball_is_a_round_opaque_sprite():
+    ball = sp._steel()
+    assert ball["w"] == ball["h"] and len(ball["data"]) == ball["w"] ** 2 * 4
+    mid = ball["w"] // 2
+    assert _alpha(ball, mid, mid) == 255
+    assert _alpha(ball, 0, 0) == 0 and _alpha(ball, ball["w"] - 1, 0) == 0
+
+
+def test_every_look_paints_every_part_lit_and_unlit():
+    for look in sp._THEMES:
+        layout = sp.room_layout(seed=11)
+        art = sp.room_art(look, layout)
+        for p in layout["parts"]:
+            assert art[p["on"]]["data"] != art[p["off"]]["data"], p["kind"]
+            assert art[p["on"]]["w"] == art[p["off"]]["w"]
+        for l in layout["lamps"]:
+            assert art[l["lit"]]["data"] != art[l["dim"]]["data"]
+        for pic in art.values():
+            assert len(pic["data"]) == pic["w"] * pic["h"] * 4
+
+
+def test_the_room_is_laid_out_anew_each_time_with_room_for_the_ball():
+    a, b = sp.room_layout(seed=1), sp.room_layout(seed=2)
+    assert a != b and sp.room_layout(seed=1) == a
+    assert sp.room_layout() != sp.room_layout()             # no seed: random
+    for seed in range(40):
+        lay = sp.room_layout(seed=seed)
+        kinds = [p["kind"] for p in lay["parts"]]
+        assert kinds.count("bumper") >= 2 and 1 <= kinds.count("sling") <= 2
+        ball = lay["ball"]
+        assert sp.BALL_R <= ball["x"] <= lay["w"] - sp.BALL_R
+        assert sp.BALL_R <= ball["y"] <= lay["h"] - sp.BALL_R
+        for p in lay["parts"]:                  # the ball starts in the clear
+            if p["kind"] != "sling":
+                import math
+                assert math.hypot(ball["x"] - p["x"], ball["y"] - p["y"]) \
+                    >= p["r"] + sp.BALL_R
+            assert 0 < p["x"] <= lay["w"] or p["kind"] == "sling"
+
+
+def test_it_grows_out_of_the_window_it_is_told():
+    s = sp.splash_script("9.9.9", from_rect=(100, 50, 1280.4, 800))
+    assert "$S.from = @(100, 50, 1280, 800)\n" in s
+    for bad in (None, (), (1, 2, 0, 5), "x", (1, 2, 3)):
+        assert "$S.from = $null\n" in sp.splash_script("9.9.9",
+                                                         from_rect=bad)
+
+
+def test_the_room_keeps_its_shape_and_the_card_stays_on_top():
+    """David, on the first build: "make sure the aspect ratio of the
+    animation is not stretched and squeezed between views. and the
+    'updating' window shuold always be ABOVE both app windows"."""
+    s = sp.splash_script("9.9.9", from_rect=(0, 0, 900, 900))
+    assert "$win.Topmost = $true" in s and "$S.wt.Topmost = $true" in s
+    # one scale for both directions wherever the card is placed
+    assert "$v.scale.ScaleX = $k; $v.scale.ScaleY = $k" in s
+    assert s.count(".ScaleX = ") == s.count(".ScaleY = ") == 1
+    assert "[Math]::Max($big[2] / 400.0, $big[3] / 210.0)" in s  # covers it
+    assert "$v.frame.Clip = $v.cut" in s        # the overhang is cut off
+
+
+def test_a_maximised_window_on_a_4k_screen_still_zooms():
+    assert sp.TRAVEL_MAX_PIXELS >= 3840 * 2160
+    s = sp.splash_script("9.9.9")
+    assert str(sp.TRAVEL_MAX_PIXELS) in s
+    assert "ClientAreaAnimation" in s           # less motion asked for: fades
+    assert "RenderCapability]::Tier" in s       # no graphics card: fades
+
+
+def test_the_restart_click_passes_the_apps_own_window(tmp_path, slots,
+                                                      monkeypatch):
+    shown = []
+    monkeypatch.setattr(sp, "window_rect", lambda pid=None: (1, 2, 900, 700))
+    with web_app(tmp_path, mfr="stern") as w:
+        _record_splash(shown)
+        w.run(w.app._show_update_splash, "9.9.9")
+        assert _until(w, lambda: shown)
+    assert shown[0][0] == "9.9.9"
+    assert shown[0][1]["from_rect"] == (1, 2, 900, 700)
+
+
+def test_dismiss_says_where_the_new_window_is(monkeypatch, tmp_path):
+    """The new version leaves its window's place in a temp file, then sends
+    the same plain close every older splash understands."""
+    monkeypatch.setattr(sp.tempfile, "gettempdir", lambda: str(tmp_path))
+    posted = []
+    monkeypatch.setattr(sp, "find_window", lambda title=None: 77)
+    monkeypatch.setattr(sp, "_post_close",
+                        lambda hwnd: posted.append(hwnd) or True)
+    assert sp.dismiss("t", rect=(10, 20, 300.2, 400))
+    path = tmp_path / sp.target_name("t")
+    assert path.read_text() == "10 20 300 400" and posted == [77]
+    # no window of its own to point at: the stale note goes, it still closes
+    monkeypatch.setattr(sp, "window_rect", lambda pid=None: None)
+    assert sp.dismiss("t", wait=0)
+    assert not path.exists() and posted == [77, 77]
+    assert sp.target_name("t") != sp.target_name("u")
+
+
+def test_dismiss_waits_a_moment_for_a_window_that_is_not_up_yet(
+        monkeypatch, tmp_path):
+    monkeypatch.setattr(sp.tempfile, "gettempdir", lambda: str(tmp_path))
+    posted, asks = [], []
+    monkeypatch.setattr(sp, "find_window", lambda title=None: 5)
+    monkeypatch.setattr(sp, "_post_close",
+                        lambda hwnd: posted.append(hwnd) or True)
+
+    def rect(pid=None):
+        asks.append(1)
+        return (4, 5, 600, 500) if len(asks) >= 3 else None
+    monkeypatch.setattr(sp, "window_rect", rect)
+    t0 = time.time()
+    assert sp.dismiss("t", wait=5)
+    assert time.time() - t0 < 0.5 and not posted     # the caller never waits
+    end = time.time() + 5
+    while time.time() < end and posted != [5]:
+        time.sleep(0.02)
+    assert posted == [5]
+    assert (tmp_path / sp.target_name("t")).read_text() == "4 5 600 500"
+
+
+def test_window_rect_never_raises():
+    assert sp.window_rect(pid=1) is None        # no window of ours there
+    if sys.platform != "win32":
+        assert sp.window_rect() is None
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")
-def test_every_new_ball_comes_from_another_feed(tmp_path):
-    """PAD-1312: the script's own Plunge, run 200 times without the window:
-    it uses all five feeds, never the same one twice in a row, and puts the
-    ball where that feed says."""
-    s = sp.splash_script("9.9.9")
-    body = s.split("$S.feeds = @(", 1)[1].split("\nPlunge\n", 1)[0]
-    ps = tmp_path / "plunge.ps1"
-    ps.write_text(
-        "$S = @{ rnd = (New-Object System.Random);"
-        " history = (New-Object System.Collections.ArrayList) }\n"
-        "$S.feeds = @(" + body + "\n"
-        "$out = @(); for ($i = 0; $i -lt 200; $i++) { Plunge;"
-        " $out += ('{0} {1} {2}' -f $S.feed, $S.x, $S.y) }\n"
-        "$out -join ';'\n", encoding="utf-8")
+def test_the_script_is_sound_powershell(tmp_path):
+    ps = tmp_path / "splash.ps1"
+    ps.write_text(sp.splash_script("9.9.9", from_rect=(0, 0, 1200, 800),
+                                   seed=5), encoding="utf-8-sig")
     out = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive",
-         "-ExecutionPolicy", "Bypass", "-File", str(ps)],
-        capture_output=True, text=True, timeout=120).stdout.strip()
-    rows = [r.split() for r in out.split(";")]
-    assert len(rows) == 200, out[-500:]
-    picks = [int(r[0]) for r in rows]
-    assert set(picks) == {0, 1, 2, 3, 4}
-    assert all(a != b for a, b in zip(picks, picks[1:]))
-    starts = {int(r[0]): (float(r[1]), float(r[2])) for r in rows}
-    assert len(set(starts.values())) == 5
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         "$e = $null; [void][System.Management.Automation.Language.Parser]"
+         "::ParseFile('%s', [ref]$null, [ref]$e); $e.Count; $e | "
+         "Select-Object -First 3 | ForEach-Object { $_.Message }" % ps],
+        capture_output=True, text=True, timeout=120).stdout.split()
+    assert out[:1] == ["0"], out
+
+
+def _up(title, proc, secs=30):
+    end = time.time() + secs
+    while time.time() < end and not sp.find_window(title):
+        assert proc.poll() is None, "the splash exited (%s)" % proc.returncode
+        time.sleep(0.1)
+    assert sp.find_window(title), "no splash window"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell/WPF")
+def test_the_real_splash_is_gone_soon_after_the_new_window_is_up():
+    """Off every screen and told where both windows are: it still leaves
+    inside its own deadline, with exit code 0, and takes its script and the
+    note of where to go with it."""
+    title = "PAD-2751 test leave %d" % os.getpid()
+    ok, proc = sp.start_splash("9.9.9", title=title, offscreen=True,
+                               from_rect=(200, 100, 1200, 800))
+    assert ok, proc
+    try:
+        _up(title, proc)
+        time.sleep(1.5)
+        t0 = time.time()
+        assert sp.dismiss(title, rect=(300, 200, 1000, 700))
+        proc.wait(20)
+        assert time.time() - t0 < 4.0           # LEAVE_WITHIN + the exit
+        assert proc.returncode == 0
+        assert not os.path.exists(proc.args[-1])
+        assert not os.path.exists(sp.target_path(title))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell/WPF")
+def test_a_second_close_never_waits_for_the_blend():
+    title = "PAD-2751 test twice %d" % os.getpid()
+    ok, proc = sp.start_splash("9.9.9", title=title, offscreen=True)
+    assert ok, proc
+    try:
+        _up(title, proc)
+        time.sleep(1.0)
+        hwnd = sp.find_window(title)
+        sp._post_close(hwnd)
+        sp._post_close(hwnd)
+        proc.wait(20)
+        assert proc.returncode == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()

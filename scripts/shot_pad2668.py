@@ -1,0 +1,99 @@
+"""PAD-2668 proof shots: the Williams tabs with an extracted DCS game.
+
+    python scripts/shot_pad2668.py <out dir> <before|after> <afm_113b.zip> <project folder> [<replacement wav> ...]
+
+before: the window as it was, with no Audio and no Write tab.  after: the Audio tab with the WAVs put on the longest
+sounds (its room chip open) and the Write tab.  The project folder is used as it is: give it a scratch one.
+"""
+import json
+import os
+import re
+import shutil
+import site
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import webui_shot  # noqa: E402
+
+
+def put_on(project, wavs):
+    """The WAVs as picks for the project's longest sounds, as choosing them on the Audio tab saves it."""
+    sys.path.insert(0, os.path.dirname(HERE))
+    from pinball_decryptor.core import staged_changes
+    from pinball_decryptor.plugins.williams import dcs_pipeline
+    rel = dcs_pipeline.audio_folders(project)[0]
+    folder = os.path.join(project, *rel.split("/"))
+    longest = sorted((n for n in os.listdir(folder) if n.endswith(".wav")),
+                     key=lambda n: -os.path.getsize(os.path.join(folder, n)))
+    data = staged_changes.load(project) or {}
+    data["audio"] = {"%s/%s" % (rel, n): w for n, w in zip(longest, wavs)}
+    staged_changes.save(project, data)
+
+
+def main():
+    from playwright.sync_api import sync_playwright
+    out, prefix, rom, project = sys.argv[1:5]
+    wavs = [os.path.abspath(p) for p in sys.argv[5:]]
+    scratch = tempfile.mkdtemp(prefix="PAD-2668-shot-")
+    if wavs:
+        put_on(project, wavs)
+    settings = os.path.join(scratch, "settings.json")
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "williams", "theme": "dark",
+                   "manufacturers": {"williams": {
+                       "extract_input": os.path.abspath(rom), "extract_output": os.path.abspath(project)}}}, f)
+    _proc, url = webui_shot.start_server(settings, scratch, extra_env={
+        "PYTHONPATH": site.getusersitepackages(), "PAD_SPACE_KEEPER": "0", "PAD_HIDDEN": "1"})
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="msedge")
+            page = browser.new_page(viewport={"width": 1440, "height": 1000})
+            page.goto(url)
+            page.wait_for_selector(".app", timeout=60000)
+            time.sleep(3)
+            tip = page.get_by_role("button", name="Got it")
+            if tip.count():
+                tip.first.click()
+
+            def shot(name):
+                page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))
+                print("shot", name, flush=True)
+            if prefix == "before":
+                shot("audio")
+                shot("write")
+                return
+            webui_shot.api(url, "ui.select_tab", "audio")
+            chip = page.get_by_text(re.compile("^(Room left|Chips full):")).first
+            chip.wait_for(timeout=30000)
+            page.get_by_text("Changed", exact=True).first.click()
+            time.sleep(2)
+            shot("audio")
+            chip.hover()
+            time.sleep(1)
+            shot("audio-room")
+            webui_shot.api(url, "ui.select_tab", "write")
+            time.sleep(3)
+            page.get_by_role("button", name="Build update").click()
+            time.sleep(2)
+            yes = page.get_by_role("button", name=re.compile("^(Build|Continue|Yes|OK)$"))
+            if yes.count():
+                yes.first.click()
+            try:
+                page.get_by_text(re.compile("Chips to burn")).first.wait_for(timeout=45000)
+            finally:
+                time.sleep(1)
+                shot("built")
+                for name in ("OK", "Close"):
+                    page.get_by_role("button", name=name, exact=True).last.click()
+                    time.sleep(1)
+                shot("write")
+    finally:
+        webui_shot.stop_all()
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

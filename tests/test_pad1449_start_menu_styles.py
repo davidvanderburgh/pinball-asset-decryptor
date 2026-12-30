@@ -123,7 +123,8 @@ def test_the_menu_and_the_game_wait_for_the_chooser():
 
 def test_the_app_draws_the_three_cards_with_the_pick():
     from pinball_decryptor.plugins.stern import coop_play as CP
-    chars = CP.read_preset(CP.presets()["godzilla"])["characters"]
+    from tests import coop_cast
+    chars = coop_cast.characters()
     scr = CP.pick_screens("", chars, CP.words_for())
     names = [s["name"] for s in scr]
     assert names[-3:] == ["PadCoopStyle_1", "PadCoopStyle_2", "PadCoopStyle_3"]

@@ -235,15 +235,15 @@ class WinFile:
         self.close()
 
 
-def open_file(path, write=False):
-    """:class:`WinFile` of *path* (``/mnt/<drive>/...``), or None: not on a Windows drive, or no Windows
-    Python here can open it."""
+def open_file(path, write=False, helpers=None):
+    """:class:`WinFile` of *path* (``/mnt/<drive>/...``) in *helpers* programs, or None: not on a Windows drive,
+    or no Windows Python here can open it."""
     win, script = windows_path(path), windows_path(__file__)
     if not win or not script:
         return None
     for python in pythons():
         try:
-            return WinFile(python, script, win, write)
+            return WinFile(python, script, win, write, helpers)
         except (Gone, OSError):
             continue
     return None

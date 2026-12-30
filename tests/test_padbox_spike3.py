@@ -8,6 +8,7 @@ bash with `uname` saying Darwin and a `docker` stand-in that prints what it was
 asked, as test_padbox_mac_sharing.py does.
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -252,6 +253,24 @@ def test_the_build_makes_room_before_it_writes_and_after():
         body = fh.read()
     assert "box_make_room(store, cid, meter.total)" in body
     assert "    box_make_room(store, cid, 0)\n" in body.replace("\r\n", "\n")
+
+
+def test_the_box_has_all_the_app_code_the_store_unlocks_a_card_with(monkeypatch):
+    """PAD-2663: PAD-2426 moved the ext4 reader into core/, which the box was not given: no Spike 3 card could be
+    unlocked on a Mac."""
+    with open(BOX, encoding="utf-8") as fh:
+        parts = re.search(r'^ *S3_PARTS="([^"]+)"', fh.read(), re.M).group(1).split()
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "spike3_emu"))
+    import s3store
+    s3store._app_stern()._luks_otp()
+    s3store.sp_keys_source(b"k" * 32)
+    used = {os.path.relpath(m.__file__, ROOT).replace(os.sep, "/") for n, m in list(sys.modules.items())
+            if n.startswith("pad_s3_stern") and getattr(m, "__file__", None)}
+    used |= {"tools/stern-spike-3/tools/luks_otp.py", "tools/spike3_emu/s3read.py", "tools/spike3_emu/winbytes.py"}
+    assert "pinball_decryptor/core/ext4_reader.py" in used and len(used) >= 5
+    for f in used:
+        assert os.path.isfile(os.path.join(ROOT, f)), f
+        assert any(f == p or f.startswith(p + "/") for p in parts), "%s is not in the box" % f
 
 
 # --- a Spike 3 run's windows are named for Spike 3 (PAD-2186) -------------------

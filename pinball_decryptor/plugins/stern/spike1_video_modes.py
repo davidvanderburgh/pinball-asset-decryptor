@@ -225,6 +225,7 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_TEST_MENU %d" % int((var or {}).get("test_menu") or 0),
              "#define S1_FEED_INITIALS %d" % int(bool((feed or {}).get("initials"))),
              "#define S1_FEED_ROW_TYPE %d" % int((var or {}).get("ask") or 0),
+             *((feed or {}).get("sounds") or "").splitlines(),      # PAD-2695: what the initials page plays
              '#define S1_FEED_GAME "%s"' % _c_json((feed or {}).get("game")),
              '#define S1_FEED_PORT "%s"' % _c_json((feed or {}).get("port")),
              "#define S1_PACK " + (_c_bytes(pack) if pack else "{0}"),
@@ -307,7 +308,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
 
     PAD-2162: ``rules`` (core/padrules.py's ``data_h`` text) adds the custom modes; ``doc`` None leaves the video mode
     out, for a card with custom modes alone. PAD-2575: ``feed`` (``{"game", "port"}``, :func:`feed_names`) adds the
-    score feed, which needs neither, nor a switch map; its ``"initials"`` (PAD-2645) asks the players first."""
+    score feed, which needs neither, nor a switch map; its ``"initials"`` (PAD-2645) asks the players first, with
+    ``"sounds"`` and ``"swaps"`` from :func:`.spike1_initials_sounds.defines` (PAD-2695)."""
     from ...core.video_mode import dots as DT
     from . import video_mode_build as VMB
     sys.path.insert(0, os.path.join(_REPO, "tools", "padvm"))
@@ -373,6 +375,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
                 hooks.append(SHAKERS[var["shaker"] - 1] + "=pad_shaker")
     if asks:
         hooks.extend(ASK_HOOKS)
+        if feed.get("swaps") and CAPTIONS_HOOK not in hooks:   # PAD-2695
+            hooks.append(CAPTIONS_HOOK)
     if (asks or (var["rec"] and var["panel"])) and PANEL_HOOK not in hooks:
         hooks.append(PANEL_HOOK)
     if var["rec"] and var["test_menu"]:
@@ -760,6 +764,9 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
         if cm and title != spike1_early.KEY:            # PAD-2489: this copy's own sounds, a grown image.bin moved some
             from . import spike1_captions
             rules += spike1_captions.table_c(cm["folder"], card_path, log)
+        if feed and feed["initials"]:
+            from . import spike1_initials_sounds
+            feed["sounds"], feed["swaps"] = spike1_initials_sounds.on_card(assets_dir, card_path, game, log)
         build(md, doc, out, slug, title or game_dir, game_elf=elf, log=log, chain=chain, rules=rules, feed=feed)
         grown = os.path.join(out, "game")
         spike1_undo.attach(grown, game, stock)         # so this card can be written again (PAD-2533)

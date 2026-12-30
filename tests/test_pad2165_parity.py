@@ -49,7 +49,7 @@ class ParityMatrixTest(unittest.TestCase):
     def test_rom_machines_are_not_gaps_for_machine_features(self):
         self.assertEqual(self.rows["Network"]["WPC"], "n/a")
         self.assertEqual(self.rows["Remote access"]["SAM"], "n/a")
-        self.assertEqual(self.rows["Replace Audio"]["WPC"], "")  # could apply: a gap
+        self.assertEqual(self.rows["Replace Audio"]["DE"], "")   # could apply: a gap
 
     def test_a_port_ticket_shows_in_its_cells(self):
         row, platform = next((r, p) for r, p, ticket in parity.gaps(self.m) if not ticket)     # any gap of today's
@@ -87,9 +87,9 @@ EXPECTED = {
     "Music modes": "JJP,PB,Spooky,BoF,AP,DP," + _S23,
     "Start Menu": "Spike 2,Spike 3,JJP,Spooky,PB,BoF,AP,DP",
     "Themes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,                   # PAD-2497
-    "Voice studio": _TWELVE + ",P2K",
-    "Split a song": _TWELVE + ",P2K",
-    "Use part of a song": _TWELVE + ",P2K",
+    "Voice studio": _TWELVE + ",P2K,WPC",
+    "Split a song": _TWELVE + ",P2K,WPC",
+    "Use part of a song": _TWELVE + ",P2K,WPC",
     "Longer replacement sounds": _TWELVE.replace(",SAM", ""),
     "Before and after wipe": _TWELVE,
     "Animated pictures": "AP,BoF,Spooky," + _S23,
@@ -104,7 +104,7 @@ EXPECTED = {
     "Build for a bigger SD card": _S23,
     "Editions": _S23,
     "Fan out": "AP,BoF,Spooky," + _S23,
-    "Build queue": _TWELVE + ",P2K",
+    "Build queue": _TWELVE + ",P2K,WPC",
     "Write list shows settings, clips and modes": _FORMS,
     "Copy an update to a USB stick": "SAM,AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP,BoF",       # PAD-2409

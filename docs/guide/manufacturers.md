@@ -615,6 +615,8 @@ then work much as they do on Spike 2.
 - **Initials.** The score feed can ask "Send scores?" on the display after
   each game, then each player's initials, and send them with the scores. An
   operator menu row turns the asking off.
+- **Initials sounds.** The page plays the game's high score music, clicks and a
+  spoken "Enter your initials". Each can be your own file or no sound.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 
@@ -694,10 +696,17 @@ Needs libpinmame and ffmpeg; you supply the ROMs.
 
 - **Games:** 44 WPC titles (Attack From Mars, Medieval Madness, Twilight Zone, Theatre of Magic, Fish Tales, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe
 
 Two extract paths, each with its own checkbox on the Extract tab.
+
+### Changing sounds (DCS games)
+
+- **Which games:** those with the DCS sound board (1993 to 1998), except Indiana Jones, Judge Dredd and Star Trek: The Next Generation.
+- **Replace:** Extract writes every sound as its own WAV. Each replacement keeps the original length.
+- **Write:** saves a zip of the game's ROMs with your sounds in it. The log names the sound chips to burn.
+- **Room on the chips:** the Audio tab shows what is left. When the chips are full, sounds are stored at a lower quality.
 
 ### Static extract (decoded from the ROM)
 

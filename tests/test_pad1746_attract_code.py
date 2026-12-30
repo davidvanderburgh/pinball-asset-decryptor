@@ -128,3 +128,18 @@ def test_the_page_sets_the_code_and_its_set(tmp_path, monkeypatch):
         # an item of the round's own: the PAD-782 gate again
         w.call("attract.add", "text", 0, 0, "after")
         assert w.state("attract")["insider"] == AI.INSIDER_WORDS
+
+
+def test_a_set_alone_loads_the_runtime_on_the_emulator():
+    """PAD-2680: cardmodes.sh counts a card's attract items to decide whether its runtime is loaded; a flipper code's
+    set with no other item counted none, so the set never came up on the emulator."""
+    import os
+    import re
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes",
+                        "cardmodes.sh")
+    with open(path, encoding="utf-8") as f:
+        line = next(l for l in f if l.startswith('[ -f "$S/attract.cfg" ] && ATTRACT='))
+    pattern = re.search(r'grep -c "([^"]+)"', line).group(1).replace("\\|", "|")
+    assert re.search(pattern, "code_item PadAttract1 5000")
+    assert re.search(pattern, "item 0 after PadAttract1 5000")
+    assert not re.search(pattern, "code 0 LLRR")

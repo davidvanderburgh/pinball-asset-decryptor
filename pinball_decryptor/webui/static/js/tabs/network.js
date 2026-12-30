@@ -16,6 +16,7 @@ import { LeaguePage } from "./league.js";
 import { LivePage } from "./live.js";
 import { TwitchPage } from "./twitch.js";
 import { RoomLights } from "./room_lights.js";
+import { PlayButton } from "./modes_dialogs.js";
 import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 export const css = true;
@@ -96,6 +97,20 @@ function Direct({ n, kind }) {
   </div>`;
 }
 
+// PAD-2695: the sounds of a Spike 1 game's "Send scores?" and initials pages, a row each
+function FeedSounds({ rows }) {
+  const [asked, setAsked] = useState(0);              // a cancelled file box puts the list back
+  const pick = (r, v) => call("modes.set_score_feed_sound", r.kind, v).then(() => setAsked((x) => x + 1));
+  return html`<div class="net-sounds">${rows.map((r) => html`<div class="row" key=${r.kind}>
+    <span class="lbl">${r.label}</span>
+    <${Select} key=${asked} sm value=${r.value} title=${r.tip} label=${r.label} onChange=${(v) => pick(r, v)}
+      options=${[{ value: "", label: r.stock }, { value: "file", label: "A file of yours…" }, { value: "none", label: "No sound" }]} />
+    ${r.path ? html`<span class="small net-sound-name">${r.name}</span>
+      <${PlayButton} path=${r.path} key=${r.name} />
+      <${Button} size="xs" kind="ghost" onClick=${() => pick(r, "file")}>Change…<//>` : null}
+  </div>`)}</div>`;
+}
+
 function ScoreFeed({ s, n }) {
   return html`<${Card} cls="net-opt goto-score-feed" title="Score feed">
     <p class="net-does">${s.feed_tip}</p>
@@ -110,6 +125,7 @@ function ScoreFeed({ s, n }) {
     ${s.feed_on && s.feed_initials_label ? html`<${Check} checked=${s.feed_initials} wrap
       label=${s.feed_initials_label} title=${s.feed_initials_tip}
       onChange=${(v) => call("modes.set_score_feed_initials", v)} />` : null}
+    ${s.feed_on && s.feed_initials && (s.feed_sounds || []).length ? html`<${FeedSounds} rows=${s.feed_sounds} />` : null}
     ${s.feed_on && !s.feed_serial ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />

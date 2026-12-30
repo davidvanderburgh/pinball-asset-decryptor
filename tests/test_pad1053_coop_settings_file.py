@@ -14,6 +14,7 @@ import zipfile
 import pytest
 
 from pinball_decryptor.plugins.stern import coop_play as CP
+from tests import coop_cast
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GZ = types.SimpleNamespace(label="Godzilla Premium/LE 1.16.0")
@@ -100,11 +101,12 @@ def test_co_op_off_in_the_file_is_off_here_with_its_choices_kept(tmp_path, monke
 
 def test_a_characters_file_replaces_the_characters_only(tmp_path, monkeypatch):
     src = _source(tmp_path, monkeypatch)
-    got = CP.import_settings(src, CP.presets()["godzilla"])
-    assert got["preset"] and got["characters"] == 11 and got["made_for"] == "Godzilla"
+    cast = coop_cast.write(tmp_path / "cast.json")
+    got = CP.import_settings(src, cast)
+    assert got["preset"] and got["characters"] == 11 and got["made_for"] == "Test"
     assert CP.load(src) and CP.load_awards(src)                              # the rest as it was
     assert len(CP.load_characters(src)["list"]) == 11
-    assert CP.file_about(CP.presets()["godzilla"]) is None                   # not a settings file to the other tabs
+    assert CP.file_about(cast) is None                   # not a settings file to the other tabs
 
 
 def test_what_is_not_a_settings_file_says_so(tmp_path, monkeypatch):

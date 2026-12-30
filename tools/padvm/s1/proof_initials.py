@@ -18,7 +18,11 @@ the order given, all in one boot:
   reboot   the game program ended and started again
   hold     wait until <out dir>/<prefix>_go exists (to look around by hand)
 
+PROOF_SOUND=1 (PAD-2695) keeps all the game plays in <prefix>_sound.raw (16 bit stereo, 44100) and, in _sound.json, where in
+it each line of the report was said. Nothing is heard.
+
 stop.sh ends every Spike 1 run in this WSL, so nothing else may be using the rig."""
+import fcntl
 import json
 import os
 import re
@@ -50,7 +54,15 @@ os.makedirs(OUT, exist_ok=True)
 report = open(os.path.join(OUT, PFX + "_run.txt"), "w", buffering=1)
 
 
+SOUND = os.environ.get("PROOF_SOUND")
+pcm, marks = os.path.join(OUT, PFX + "_sound.raw"), []
+
+
 def say(text):
+    if SOUND:
+        marks.append([os.path.getsize(pcm) // 4, text])
+        with open(os.path.join(OUT, PFX + "_sound.json"), "w") as f:
+            json.dump(marks, f)
     print("[%4d] %s" % (time.time() - T0, text), flush=True)
     report.write("[%4d] %s\n" % (time.time() - T0, text))
 
@@ -112,6 +124,25 @@ threading.Thread(target=adapter, daemon=True).start()
 
 def reports():
     return [json.loads(x) for x in bytes(raw).split(b"\n")[:-1] if x.strip()]
+
+
+# ---- the sound -------------------------------------------------------------------------------------------------------
+def listen():
+    pipe = os.path.join(WORK, "audio.fifo")
+    os.makedirs(WORK, exist_ok=True)
+    if not os.path.exists(pipe):
+        os.mkfifo(pipe)
+    os.chmod(pipe, 0o666)
+    fd = os.open(pipe, os.O_RDWR)
+    fcntl.fcntl(fd, 1031, 1 << 20)                                    # F_SETPIPE_SZ: a busy computer loses none
+    with open(pcm, "ab", buffering=0) as f:
+        while True:
+            f.write(os.read(fd, 65536))
+
+
+if SOUND:
+    open(pcm, "wb").close()
+    threading.Thread(target=listen, daemon=True).start()
 
 
 # ---- the display -----------------------------------------------------------------------------------------------------
@@ -298,7 +329,7 @@ def game(kind, players=1):
     ask_at = mark()
     left, right, start = buttons()
     if kind == "no":
-        press(right)
+        press(left)
         time.sleep(0.6)
         press(start)
     elif kind in ("yes", "idle", "high"):
@@ -385,7 +416,7 @@ def up():
 
 
 env = dict(os.environ, S1_PAD_OVERLAY=GROWN, S1_TTYUSB0=os.ttyname(usb_s), S1_PIVOT="1", PAD_HIDDEN="1", PAD_AUDIO="0",
-           PAD_LABEL="PAD-2645")
+           PAD_LABEL=os.environ.get("PAD_LABEL", "PAD-2645"))
 ok = False
 try:
     if os.path.exists(os.path.join(WORK, "rootfs", "data", ROW_FILE)):               # an earlier run's Off

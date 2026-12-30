@@ -5100,11 +5100,13 @@ def extract_args(card, out_dir, media_out=None, indexes=(), platform="stern"):
     built from, plus the card's menu media copied flat into *media_out*.
     Reads the card; writes only into *out_dir*.  PAD-2148: ``mks3multi.py
     extract`` on a Spike 3 card - each image a card of its own, its games
-    partition holding that image's tree alone."""
+    partition holding that image's tree alone.  PAD-2698: ``mkjjpmulti.py
+    extract --iso`` on a Jersey Jack ISO - each game an install ISO again."""
     be = backend_for(platform)
-    tool = be.tool if be.key == "s3" else MKMULTICARD
-    args = [tool, "extract", "--card", wsl(card.strip().strip('"')),
+    args = [be.tool, "extract", be.card_flag, wsl(card.strip().strip('"')),
             "--out-dir", wsl(out_dir)] + s3_key_args(be)
+    if be.key == "jjp":     # parity: its games come out as install ISOs, packed again on the Linux disk first
+        args += ["--workdir", JJP_WORKDIR + "_extract"] + host_disk_args()
     for i in indexes:
         args += ["--image", str(int(i))]
     if media_out:
@@ -5115,7 +5117,8 @@ def extract_args(card, out_dir, media_out=None, indexes=(), platform="stern"):
 def extract_commands(card, out_dir, media_out=None, indexes=(), cwd=None, platform="stern"):
     """The 'Recover images…' run: one tool step, as the user (debugfs and
     mke2fs need no root to read a card and write files).  A Spike 3 card's
-    is root's: its games partition is opened through dm-crypt and mounted."""
+    is root's: its games partition is opened through dm-crypt and mounted.  So
+    is a Jersey Jack ISO's: the first game's root is mounted to take the menu out."""
     args = extract_args(card, out_dir, media_out, indexes, platform)
     if "extract" in backend_for(platform).root_steps:
         return [("extract", root_command(args, cwd))]
@@ -5149,7 +5152,7 @@ def recovered_media_dirname(card):
     ``media`` - that is where a build at that folder would RENDER, and a
     prepare must never read its inputs out of the directory it writes."""
     base = os.path.basename((card or "").strip().strip('"'))
-    stem = re.sub(r"\.(raw|img)$", "", base, flags=re.I) or "card"
+    stem = re.sub(r"\.(raw|img|iso)$", "", base, flags=re.I) or "card"
     return stem + ".menu-media"
 
 
@@ -5157,7 +5160,8 @@ def recoverable_indexes(rows, info):
     """The rows a 'Recover images…' can act on: the .raw is not on this
     machine (or was never recorded) and the loaded card carries the games
     tree - which the reader's menu-only image does not, so a card read that
-    way has nothing to recover from until it is read whole."""
+    way has nothing to recover from until it is read whole.  A Jersey Jack
+    ISO's image is its pieces, not a tree (PAD-2698)."""
     out = []
     images = (info or {}).get("images") or []
     for i, row in enumerate(rows or ()):
@@ -5166,7 +5170,7 @@ def recoverable_indexes(rows, info):
             continue
         im = images[i] if i < len(images) and isinstance(images[i], dict) \
             else {}
-        if im.get("title_dir"):
+        if im.get("title_dir") or im.get("pieces"):
             out.append(i)
     return out
 
@@ -9418,6 +9422,10 @@ class MultibootPanel:
             return
         CardPickDialog(self._parent, self._theme_fn, self.load_from_card)
 
+    def _recover_noun(self):
+        """What the loaded file is called in the recovery's messages."""
+        return "ISO" if self._backend.out_ext == ".iso" else "card"
+
     def _recover_clicked(self):
         """'Recover images\u2026': the loaded card's images this machine lacks,
         written out of the card into a folder the person picks, and the
@@ -9427,6 +9435,9 @@ class MultibootPanel:
             return False
         want = self.recoverable()
         if not want:
+            if self._recover_noun() == "ISO":
+                self._error("Nothing to recover: every game's own ISO is already on this computer.")
+                return False
             self._error("Nothing to recover: every image of the loaded card "
                         "is already on this machine, or the card was read "
                         "from the reader as its menu only.")
@@ -9452,6 +9463,9 @@ class MultibootPanel:
         want = list(indexes if indexes is not None else self.recoverable())
         out_dir = os.path.normpath((out_dir or "").strip().strip('"'))
         if not card or not want:
+            if self._recover_noun() == "ISO":
+                self._error("Load a multi-boot ISO whose games are not on this computer first.")
+                return False
             self._error("Read a card whose images are not on this machine "
                         "first.")
             return False
@@ -9472,6 +9486,10 @@ class MultibootPanel:
         def done(rc, failed, texts):
             if rc != 0:
                 if self.run_cancelled():
+                    if self._recover_noun() == "ISO":
+                        self._ok("Recovering the images was canceled. Any file ending in .part in %s is "
+                                 "unfinished and can be deleted." % out_dir)
+                        return
                     self._ok("Recovering the images was canceled; whatever "
                              "was written into %s is half a file." % out_dir)
                     return
@@ -9520,13 +9538,17 @@ class MultibootPanel:
             self._refresh_tree(select=self._selected())
             self._update_edit_status()
             self._schedule_probe(refresh=True)
+            for line in notes:
+                self._write("[recover] " + line)
+            if self._recover_noun() == "ISO":
+                self._ok("Recovered %d image%s into %s. Each is a normal install ISO, so you can pick it on the "
+                         "Extract tab." % (len(mapping), "" if len(mapping) == 1 else "s", out_dir))
+                return
             self._ok("Recovered %d image%s into %s. %s can update this "
                      "card, rebuild it, or build a fresh one with another "
                      "image added."
                      % (len(mapping), "" if len(mapping) == 1 else "s",
                         out_dir, WRITE_BUTTON))
-            for line in notes:
-                self._write("[recover] " + line)
         return self._run_commands(
             extract_commands(card, out_dir, media_out, want, **self._pk()), on_done=done)
 
@@ -15816,7 +15838,7 @@ class MultibootPanel:
         "plan": "Planning the card's layout…",
         "build": "Copying the images into the card…",
         "update": "Writing what changed into the card…",
-        "extract": "Copying the card's images out…",
+        "extract": "Copying the images out…",
         "inject": "Writing the menu into the card…",
         "bypass": "Patching the game validator…",
         "verify": "Verifying the card…",

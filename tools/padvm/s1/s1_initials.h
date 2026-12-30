@@ -1,6 +1,6 @@
 /* s1_initials.h - the score feed asks the players for their initials (PAD-2645), on a Stern Spike 1 game's display.
  *
- * After a game, once the game's own high scores are done and before its match: SEND SCORES? YES / NO, then each player's
+ * After a game, once the game's own high scores are done and before its match: SEND SCORES? NO / YES, then each player's
  * three initials. No, or 20 seconds with no press, sends nothing. Each player's score goes out with their initials as
  * they finish, and the whole game's report last with everyone's (s1_scorefeed.h). A player who typed initials for a high
  * score is not asked again.
@@ -10,6 +10,12 @@
  * is up the game does not see the flipper buttons and Start, and after it each stays hidden until it is let go: the
  * press that ends it would start a game. The buttons are found by name in the switch list the game keeps, so a game
  * whose switches PAD has no map of works too.
+ *
+ * The page sounds like the game's own high score page (PAD-2695): its tune from the question on, a spoken line as each
+ * player's turn comes, and its clicks. Any of them can be a sound of the owner's, or none. Those are in the card's
+ * image.bin where no sound script points at them: while the page is up, a recording that starts is swapped for the
+ * owner's (ini_swap), so the game's own sounds are as they were everywhere else. plugins/stern/spike1_initials_sounds.py
+ * works out the numbers.
  *
  * SCORE FEED INITIALS is a row at the end of the operator menu's feature adjustments. The menu takes a second range of
  * adjustments, and gets one number past the game's last; what it asks about that number is answered here. The game's own
@@ -29,6 +35,9 @@ extern int g_ini_sound(unsigned short n) __asm__("_Z24sys_sound_effect_requestt"
 extern unsigned short g_snd_left __asm__("hook_hstd_enter_initials_cursor_left_sound");
 extern unsigned short g_snd_right __asm__("hook_hstd_enter_initials_cursor_right_sound");
 extern unsigned short g_snd_enter __asm__("hook_hstd_enter_initials_enter_sound");
+extern int g_ini_sound_at(unsigned short n, unsigned entry) __asm__("_Z24sys_sound_effect_requesttj");
+extern int g_ini_sound_there(unsigned short n) __asm__("_Z23sys_sound_effect_existst");
+extern void g_ini_sound_kill(unsigned short n) __asm__("_Z21sys_sound_effect_killt");
 extern int g_ini_rename(const char *a, const char *b) __asm__("rename");
 extern void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short last, unsigned short first2,
                        unsigned short last2, unsigned short title)
@@ -43,7 +52,17 @@ extern const unsigned g_adj_count __asm__("ADJUSTMENT_TABLE_DATA_ENTRY_COUNT");
 #ifndef INI_FILE
 #define INI_FILE "/data/pad_scorefeed.cfg"
 #endif
+#ifndef S1_INI_TUNE
+#define S1_INI_TUNE 0                                    /* the sound effect that is the tune, 0 = none */
+#define S1_INI_TUNE_AT 0                                 /* which of its scripts: one that repeats */
+#define S1_INI_SAY 0                                     /* the spoken line's, 0 = none */
+#define S1_INI_SAY_AT 0
+#define S1_INI_MOVE 1                                    /* 0: no click as the flippers move */
+#define S1_INI_ENTER 1                                   /* 0: none for Start */
+#define S1_INI_SWAPS 0                                   /* the recordings that are swapped, and for what */
+#endif
 #define INI_ASK_MS 20000                                 /* no press at the question: No */
+#define INI_NO_MS 400                                    /* the page stays this long after a No */
 #define INI_TYPE_MS 30000                                /* no press at a player's initials: taken as they are */
 #define INI_COUNT_MS 9999                                /* the seconds left are shown from here */
 #define INI_REPEAT_MS 400
@@ -218,6 +237,58 @@ static volatile uint32_t ini_beat;                       /* when the asking last
 static unsigned ini_taken[2];
 static int64_t ini_down[2], ini_next[2], ini_last;       /* a flipper held since, when it repeats; the last press */
 
+/* ---- its sounds ---- */
+#define INI_LATE_MS 250                                  /* a sound asked for as the page goes starts this much later */
+static volatile uint32_t ini_gone;                       /* when the page went, ms; 0: long ago */
+
+#if S1_INI_SWAPS
+#ifdef S1_INI_HEADS
+/* The newer programs take a recording's 8-byte header (its length and kind) from a list they make at power-up out of
+ * what their own scripts play. A recording that is not on it has no length, and is silent. Ghostbusters and Game of
+ * Thrones look up where the recording starts, WWE where the script said: so both get the header of the one that plays.
+ * The game reads the list next, on this thread. */
+extern uint32_t *g_ini_head(void *heads, const uint64_t *at) __asm__(S1_INI_HEADS);
+extern char g_ini_heads[] __asm__("_ZL16sound_header_map");
+extern const unsigned char *g_ini_flash __asm__("g_flashmem");
+static void ini_head(uint64_t key, uint64_t plays) { memcpy(g_ini_head(g_ini_heads, &key), g_ini_flash + (uint32_t)plays, 8); }
+#else
+#define ini_head(key, plays) ((void)0)
+#endif
+
+/* on the game's sound thread: the recording at `off` in image.bin starts; where the one to play is */
+static uint64_t ini_swap(uint64_t off)
+{
+    int ours = ini_up || (ini_gone && (int32_t)((uint32_t)now_ms() - ini_gone) <= INI_LATE_MS);
+    for (int i = 0; i < S1_INI_SWAPS; i++) {
+        uint64_t to = ours ? S1_INI_SWAP[i][1] : off;
+        if (S1_INI_SWAP[i][0] != off) continue;
+        ini_head(off, to);                               /* its own again once the page is gone */
+        if (to != off) ini_head(to, to);
+        return to;
+    }
+    return off;
+}
+#endif
+
+static void ini_click(unsigned short n, int wanted) { if (wanted) g_ini_sound(n); }
+static void ini_tune(void)
+{
+    if (!S1_INI_TUNE) return;
+    g_ini_sound_kill(S1_INI_TUNE);                       /* a high score's may still be there */
+    g_ini_sound_at(S1_INI_TUNE, S1_INI_TUNE_AT);
+}
+static void ini_say(void)
+{
+    if (!S1_INI_SAY) return;
+    g_ini_sound_kill(S1_INI_SAY);                        /* the last player's, when they were quick */
+    g_ini_sound_at(S1_INI_SAY, S1_INI_SAY_AT);
+}
+static void ini_quiet(void)
+{
+    if (S1_INI_TUNE && g_ini_sound_there(S1_INI_TUNE)) g_ini_sound_kill(S1_INI_TUNE);
+    if (S1_INI_SAY && g_ini_sound_there(S1_INI_SAY)) g_ini_sound_kill(S1_INI_SAY);
+}
+
 static char ini_letter(int sel) { return sel < 26 ? (char)('A' + sel) : sel < 36 ? (char)('0' + sel - 26) : ' '; }
 
 /* one look at the buttons, 16 ms after the last: -1 left, 1 right, 2 start, 0 none, -2 nobody pressed for `wait` ms */
@@ -260,13 +331,22 @@ static int ini_ask(void)
     ini_yes = 1;
     ini_last = 0;
     ini_up = INI_ASK;
+    ini_tune();
     for (;;) {
         b = ini_look(INI_ASK_MS);
-        if (b == 2) { g_ini_sound(g_snd_enter); return ini_yes; }
+        if (b == 2) {
+            ini_click(g_snd_enter, S1_INI_ENTER);
+            if (!ini_yes) {                              /* the game goes on at once and stops every sound: the click first */
+                int64_t t = now_ms();
+                ini_quiet();
+                for (; now_ms() - t < INI_NO_MS; ini_beat = (uint32_t)now_ms()) g_sleep(1);
+            }
+            return ini_yes;
+        }
         if (b == -2) { SAY("%s: score feed: nobody answered", S1_SLUG); return 0; }
-        if ((b == -1 && !ini_yes) || (b == 1 && ini_yes)) {
-            ini_yes = b == -1;
-            g_ini_sound(b < 0 ? g_snd_left : g_snd_right);
+        if ((b == 1 && !ini_yes) || (b == -1 && ini_yes)) {      /* No on the left, Yes on the right */
+            ini_yes = b == 1;
+            ini_click(b < 0 ? g_snd_left : g_snd_right, S1_INI_MOVE);
         }
     }
 }
@@ -280,13 +360,14 @@ static void ini_type(unsigned p, char *out)
     ini_at = ini_sel = 0;
     ini_last = 0;
     ini_up = INI_TYPE;
+    ini_say();
     while (ini_at < 3 && (b = ini_look(INI_TYPE_MS)) != -2) {
         if (b == -1 || b == 1) {
             n = ini_at ? INI_BACK + 1 : INI_BACK;        /* nothing to take back at the first letter */
             ini_sel = (ini_sel + b + n) % n;
-            g_ini_sound(b < 0 ? g_snd_left : g_snd_right);
+            ini_click(b < 0 ? g_snd_left : g_snd_right, S1_INI_MOVE);
         } else if (b == 2) {
-            g_ini_sound(g_snd_enter);
+            ini_click(g_snd_enter, S1_INI_ENTER);
             if (ini_sel == INI_BACK) {
                 ini_at--;
                 n = ini_typed[ini_at];
@@ -304,6 +385,8 @@ static void ini_type(unsigned p, char *out)
 
 static void ini_shut(void)
 {
+    ini_quiet();
+    ini_gone = (uint32_t)now_ms() | 1u;
     ini_up = INI_SHUT;
     ini_left = 0;
     for (int k = 0; k < 3; k++) if (ini_hide[k]) ini_hide[k] = closed(ini_sw[k]) ? 2 : 0;
@@ -374,8 +457,8 @@ static void ini_bar(uint8_t *sh, int x0, int x1, int y0, int y1, int shade)
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) sh[y * VMD_W + x] = (uint8_t)shade;
 }
 
-/* the page in sh; 1 when it is up */
-static int ini_page(uint8_t *sh)
+/* the page as it is now, in sh; 1 when it is up */
+static int ini_draw(uint8_t *sh)
 {
     char b[32];
     int up = ini_up, left = ini_left, w;
@@ -391,9 +474,10 @@ static int ini_page(uint8_t *sh)
     if (up == INI_SENDING) { ini_mid(sh, "SENDING SCORES", VMD_W / 2, 12, 1, 15); return 1; }
     if (up == INI_ASK) {
         ini_mid(sh, "SEND SCORES?", VMD_W / 2, 0, 1, 12);
-        ini_mid(sh, "YES", 34, 8, 2, ini_yes ? 15 : 4);
-        ini_mid(sh, "NO", 94, 8, 2, ini_yes ? 4 : 15);
-        ini_bar(sh, ini_yes ? 14 : 80, ini_yes ? 54 : 108, 23, 24, 15);
+        int yes = ini_yes, x = yes ? 94 : 34;
+        ini_mid(sh, "NO", 34, 12, 1, yes ? 4 : 15);
+        ini_mid(sh, "YES", 94, 12, 1, yes ? 15 : 4);
+        ini_bar(sh, x - 12, x + 12, 20, 21, 15);
         ini_mid(sh, "PRESS START", VMD_W / 2, 25, 1, 5);
     } else {
         vmt_points((long long)feed_g.score[ini_player], b, sizeof b);
@@ -417,5 +501,24 @@ static int ini_page(uint8_t *sh)
         g_snprintf(b, sizeof b, "%d", left);
         r_words(sh, b, VMD_W - 1 - r_width(b, 1), 25, 1, 9);
     }
+    return 1;
+}
+
+/* the picture to send, in sh; 1 when the page is up. Each one goes out at least INI_SENDS times before the next (PAD-2700):
+ * an aftermarket color display knows a picture by seeing it again, and the blink, the seconds and the letters change on
+ * their own, so that one between two of them could go out once. */
+#define INI_SENDS 3
+static int ini_page(uint8_t *sh)
+{
+    static uint8_t shown[VMD_W * VMD_H];
+    static int sent;                                     /* how often shown went out, 0 no page */
+    int up = ini_draw(sh);
+    if (sent && sent < INI_SENDS) {
+        if (!up || memcmp(sh, shown, sizeof shown)) memcpy(sh, shown, sizeof shown);
+        sent++;
+        return 1;
+    }
+    if (!up) { sent = 0; return 0; }
+    if (!sent || memcmp(sh, shown, sizeof shown)) { memcpy(shown, sh, sizeof shown); sent = 1; }
     return 1;
 }

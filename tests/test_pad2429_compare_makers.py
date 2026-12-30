@@ -15,7 +15,7 @@ from pinball_decryptor.core import (project_compare as PC, project_layout as PL,
 registry.load_plugins()
 MAKERS = sorted(m.key for m in registry.all_manufacturers() if PL.offered(m) and m.key != PL.STERN)
 #: where a maker's Extract puts what its tabs can replace, when it is not simply anywhere in the project
-TOPS = {"bof": "_EDITABLE ASSETS", "spooky": "_extracted_assets"}
+TOPS = {"williams": "attack_from_mars", "bof": "_EDITABLE ASSETS", "spooky": "_extracted_assets"}
 KINDS = ("pictures", "text", "video", "audio", "service")
 
 

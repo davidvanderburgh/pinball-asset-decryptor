@@ -7577,9 +7577,8 @@ card (`coop_chars_arm`), as the language keys' veto is:
     co-op: teammate 1 is GODZILLA 1954 (LONGER BALL SAVE) - Action took it
     co-op: GODZILLA 1954 - the game reads adjustment 94: 15 (its own 12)
 
-The app offers each ability where the card's program has what it needs (`coop_play.ABILITIES`, by adjustment name);
-`coop_presets/<title stem>.json` beside `coop_play.py` is a game's customization file (Godzilla's: eleven characters,
-one per ability the reporter asked for). Plan and the proof runs: `docs/plans/pad1031_coop_characters.md`.
+The app offers each power where the card's program has what it needs (`coop_play.POWERS`, by adjustment name). It
+ships no characters: the author makes each one. Plan and the proof runs: `docs/plans/pad1031_coop_characters.md`.
 
 The rest of the kinds, each needing its port lines (the app offers an ability only where the build's port names
 what it needs):

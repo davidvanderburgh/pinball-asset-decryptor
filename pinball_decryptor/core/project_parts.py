@@ -924,7 +924,8 @@ NOT_COMPARED = {
 _NUMBERED = ("audio_profiles", "own_clips")
 _NUMBER = re.compile(r"^(audio|video|images)/[^/]")
 #: the project folders an option keeps its files in
-_FOLDERS = {"coop_play": ("coop",), "battle": ("battle",), "cab_shows": ("cab_rec",)}
+_FOLDERS = {"coop_play": ("coop",), "battle": ("battle",), "cab_shows": ("cab_rec",),
+            "score_feed": ("score_feed",)}
 
 
 def _options():

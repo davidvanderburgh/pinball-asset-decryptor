@@ -220,7 +220,7 @@ function ThemeCard({ t, last, s, editing, openLook }) {
   const one = t.n === 1;
   const lookWords = !t.video_on ? "Off: videos play as they are."
     : t.video_shows ? `On: “${t.video_name}”.` : "On, but its profile changes nothing yet.";
-  return html`<section class=${`card themes-card${editing ? " themes-editing" : ""}`}>
+  return html`<section data-ak=${t.n} class=${`card themes-card${editing ? " themes-editing" : ""}`}>
     <div class="hd themes-hd">
       <span class="themes-num mono">${t.n}</span>
       <${Field} sm value=${t.name} maxLength=${24} width=${200} title="Its name, as the machine shows it"

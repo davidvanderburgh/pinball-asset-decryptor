@@ -2011,6 +2011,25 @@ def test_r23_a_harm_for_a_shot():
     assert "numbers 1000 2 250" in sb.cfg_text(d, masks).splitlines()
 
 
+def test_the_words_say_damage_not_harm():
+    """DoomWalrus666: "replacing every instance of harm with damage", in the builder, on the machine and in its log. The
+    saved keys (harm_var, shot_harm) keep their names, so a battle saved before still opens with its values."""
+    import re
+    word = re.compile(r"(?<![\w.])harm(s|ed|ing)?(?![\w(])", re.I)
+    for table in (sb.ABILITIES, sb.ALLY_KINDS, sb.TRIGGERS):
+        assert not [k for k, v in table.items() if word.search(" ".join(map(str, v)))]
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8") as f:
+        page = "\n".join(x for x in f.read().splitlines() if not x.lstrip().startswith("//"))
+    assert not word.findall(page)
+    assert "Lit shot damage" in page and 'label="Variable damage"' in page and "Damage of each shot" in page
+    with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8") as f:
+        src = re.sub(r"/\*.*?\*/", "", f.read(), flags=re.S)
+    assert not [s for s in re.findall(r'"[^"\n]*"', src) if s != '"harm"' and word.search(s)]
+    d = sb.set_path(sb.set_path(sb.defaults("godzilla_le"), "harm_var", True), "shot_harm.Left ramp", 2.0)
+    assert sb.clean(d)["harm_var"] and sb.clean(d)["shot_harm"] == {"Left ramp": 2.0}
+
+
 def test_r23_words_are_easy_to_read():
     d = sb.defaults("godzilla_le")
     for c in ("#404048", "#0000ff", "#8b0000", "#000000", "#c2183a", "#ffffff"):

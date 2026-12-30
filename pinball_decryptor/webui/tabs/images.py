@@ -1805,9 +1805,16 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
 
     def _u_keys(self, step):
         rels = sorted({rel for moved in step["slots"].values() for rel in moved if rel in self._by_rel})
+        self.show_changed(rels)
+        return rels
+
+    def show_changed(self, keys, _deed=None):
+        """*keys*, in the list: the filters that hide them all cleared (an Undo's rows, and what an agent changed, PAD-2671).
+        False: none of them is in this project."""
+        rels = [k for k in keys if k in self._by_rel]
         if rels and not self._shown_rels().intersection(rels):
             self._show_rel(rels[0])
-        return rels
+        return bool(rels) or keys == ["keep_size"]
 
     def put_color_switches(self, switches):
         """PAD-439: pictures' own switches set at once (``True`` /

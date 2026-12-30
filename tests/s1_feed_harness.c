@@ -5,6 +5,7 @@
  *   plug       a new adapter            pull       it is pulled out         fill   its buffer is full, nobody reads
  *   s=1,2,3    the players' scores      over       the game's end           t<ms>  time passes, a frame every 16 ms
  *   read       what came out of the adapter        port       is the port open
+ *   start      a game starts            mode=X     its custom mode X runs, "mode=" none (S1_FEED_LIVE)
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -29,9 +30,13 @@ static char tty_path[64] = "/dev/no-adapter-here";
 #define g_write write
 #define g_close close
 #define g_snprintf snprintf
-#define SAY(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
+static char line[256];           /* the runtime's own name: a local that hides it writes through a wild pointer (PAD-2669) */
+#define SAY(...) do { snprintf(line, sizeof line, __VA_ARGS__); puts(line); } while (0)
 static int64_t fake_now = 1000;
 static int64_t now_ms(void) { return fake_now; }
+#ifndef S1_FEED_LIVE
+#define S1_FEED_LIVE 0
+#endif
 #include "s1_scorefeed.h"
 
 static unsigned long long scores[8];
@@ -41,6 +46,10 @@ unsigned char g_feed_players(void) { return (unsigned char)players; }
 unsigned long g_feed_score(unsigned char p) { return p >= 1 && p <= players ? (unsigned long)scores[p - 1] : 999999999ul; }
 #else
 unsigned long long g_feed_score(unsigned char p) { return p >= 1 && p <= players ? scores[p - 1] : 999999999ull; }
+#endif
+
+#if S1_FEED_LIVE
+unsigned char g_feed_up(void) { return 1; }
 #endif
 
 int main(int argc, char **argv)
@@ -64,9 +73,16 @@ int main(int argc, char **argv)
         } else if (!strncmp(a, "s=", 2)) {
             char *p = a + 2;
             for (players = 0; *p; p += *p == ',') scores[players++] = strtoull(p, &p, 10);
-        } else if (!strcmp(a, "over")) feed_game_end();
+        }
+#if S1_FEED_LIVE
+        else if (!strcmp(a, "over")) { feed_live_end(); feed_game_end(); }
+        else if (!strcmp(a, "start")) feed_live_start();
+        else if (!strncmp(a, "mode=", 5)) feed_l_mode = a[5] ? a + 5 : 0;
+#endif
+        else if (!strcmp(a, "over")) feed_game_end();
         else if (!strcmp(a, "read")) {
-            int n = (int)read(m, buf, sizeof buf - 1);
+            int n = 0, got;
+            while (n < (int)sizeof buf - 1 && (got = (int)read(m, buf + n, sizeof buf - 1 - (size_t)n)) > 0) { n += got; usleep(2000); }
             printf("OUT ");
             if (n > 0) fwrite(buf, 1, (size_t)n, stdout);
             printf("<\n");

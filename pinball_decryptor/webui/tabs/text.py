@@ -784,9 +784,20 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, SavedSteps, T
 
     def _u_keys(self, step):
         rows = sorted(self._u_rows(step).values())
-        if rows and not set(rows).intersection(self.get("view") or []):
-            self._show_all()
+        self.show_changed(rows)
         return rows
+
+    def show_changed(self, keys, deed=None):
+        """The rows (by number), in the list: the filters that hide them all cleared (an Undo's, and what an agent changed,
+        PAD-2671). *keys* follows a row that has another number since. False: it is not in this project."""
+        rows = self.get("rows") or []
+        if deed and len(keys) == 1 and deed["label"]:
+            from ..agent_watch import words
+            if not (keys[0] < len(rows) and words(rows[keys[0]].get("o")) == deed["label"]):
+                keys[:] = [i for i, r in enumerate(rows) if words(r.get("o")) == deed["label"]][:1]
+        if keys and not set(keys).intersection(self.get("view") or []):
+            self._show_all()
+        return bool(keys)
 
     def _note_dir(self):
         """The project folder the rows came from, for :func:`.game_filled.locked_note` (its clip names)."""

@@ -1661,7 +1661,7 @@ export default function VideoTab() {
       </div>
       <${SetStrip} what="clips" />
       <div class="vid-tblwrap" ref=${scrubRef}>
-        <${Table} cls="vid-tbl" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
+        <${Table} cls="vid-tbl" agent="video" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable keepOthers widths=${tuned} onResize=${onResize} style=${`--vid-minw:${rowMin(columns, tuned)}px`}

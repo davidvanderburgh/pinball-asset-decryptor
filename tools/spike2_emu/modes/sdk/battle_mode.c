@@ -18,7 +18,7 @@
  *             button fires it). The ball save lasts the round. At its end the flippers go dead and the next screen
  *             (the next round's card, the combos, the ending) comes at once: the balls drain behind it, the last
  *             one back to the shooter lane (or the scoop), held, and the next round waits only for that.
- *   combo     between rounds 2 and 3: button combos (L R A). Both players' portraits first (round 6), then before
+ *   combo     right before the last round played: button combos (L R A). Both players' portraits first (round 6), then before
  *             each turn the next player's, a pause to change places. Player 1's is shown a few seconds and hidden,
  *             then they enter it against the clock; then player 2's, a different one; and so on, each pair longer.
  *             Whoever makes more gets back a part of their health.
@@ -3161,7 +3161,7 @@ static void begin_fight(void)
     b.round = 0;
     b.full = full_health();
     b.health[0] = b.health[1] = b.full;
-    pm_log("battle: full health " D1 "%s, a lit hit " D1 ", " D1 " harm fills the power bar, %d shot(s) with their own",
+    pm_log("battle: full health " D1 "%s, a lit hit " D1 ", " D1 " damage fills the power bar, %d shot(s) with their own",
            T1(b.full), cfg.healths[0] ? " (by round)" : "", T1(cfg.damage), T1(cfg.power), cfg.nh);
     pm_log("battle: %s, allies %s", b.tourney ? "the tournament - a fighter for each round" : "one fighter each",
            b.allies ? "on" : "off");

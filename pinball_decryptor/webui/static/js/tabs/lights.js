@@ -688,7 +688,7 @@ export default function LightsTab() {
         <div class="list" role="listbox" aria-label=${s.maker ? "The game's light shows" : "The project's expression light shows"}>
           ${shows.map((x, i) => {
             const sg = songOf(s, x);
-            return html`<button type="button" key=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}
+            return html`<button type="button" key=${i} data-ak=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}
               onClick=${() => { setPick(i); setStockPick(null); setRecPick(null); clock.stop(); }}>
               <span class="xl-li-name ellip">${x.name}</span>
               <span class="small muted ellip">${sg ? sg.name : "no song"} · ${secs(x.length || 0)}</span>

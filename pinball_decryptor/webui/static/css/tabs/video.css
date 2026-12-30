@@ -277,7 +277,7 @@ a.vid-sound-go:hover { color: var(--accent); }
 .cr-modal .cc-right { flex-basis: 250px; gap: 8px; }
 .cr-top { display: flex; gap: 10px; align-items: stretch; }
 .cr-strip { position: relative; flex: 1 1 auto; min-width: 0; height: 92px; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); user-select: none; }
-.cr-block { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; border: 2px solid rgba(255,255,255,.28); border-radius: 5px; overflow: hidden; background: #1c2129; cursor: grab; touch-action: none; outline: none; transition: left .18s ease, width .18s ease; }
+.cr-block { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; border: 2px solid rgba(255,255,255,.28); border-radius: 5px; overflow: hidden; background: #1c2129; cursor: grab; touch-action: none; outline: none; transition: left var(--dur) ease, width var(--dur) ease; }
 .cr-block:hover { border-color: rgba(255,255,255,.55); }
 .cr-block.on { border-color: var(--accent); }
 .cr-block:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
@@ -290,7 +290,7 @@ a.vid-sound-go:hover { color: var(--accent); }
 .cr-name .i { flex: none; width: 12px; height: 12px; }
 .cr-words { position: absolute; left: 6px; right: 6px; top: 34px; text-align: center; font-weight: 700; font-size: 12px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cr-long { position: absolute; right: 4px; bottom: 3px; padding: 0 4px; font-size: 11px; color: #fff; background: rgba(6,8,11,.75); border-radius: 3px; white-space: nowrap; }
-.cr-join { position: absolute; z-index: 2; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border-radius: 50%; border: 2px solid #fff; cursor: pointer; background: linear-gradient(90deg, #39414e 46%, #fff 46% 54%, #39414e 54%); box-shadow: 0 1px 5px #000; transition: left .18s ease; }
+.cr-join { position: absolute; z-index: 2; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border-radius: 50%; border: 2px solid #fff; cursor: pointer; background: linear-gradient(90deg, #39414e 46%, #fff 46% 54%, #39414e 54%); box-shadow: 0 1px 5px #000; transition: left var(--dur) ease; }
 .cr-join.fade { background: linear-gradient(135deg, #fff 0 10%, #39414e 90%); }
 .cr-join:hover, .cr-join:focus-visible { border-color: var(--accent); outline: none; }
 .cr-past { position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(232,163,23,.5) 0 5px, rgba(6,8,11,.55) 5px 10px); }

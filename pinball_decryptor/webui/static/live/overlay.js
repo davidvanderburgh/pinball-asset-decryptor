@@ -3,7 +3,8 @@
 // It goes on while the page is hidden: OBS may call a source that is not on the air just that.
 import { $, t, say, node, digits, countScore, nameOf, follow } from "./live.js";
 import { places, glide } from "./listmove.js";
-import { banner, crowning, goesOn, ranked, watcher } from "./moments.js";
+import { AFTER, banner, crowning, goesOn, ranked, watcher } from "./moments.js";
+import { trophyNews } from "./trophymoment.js";
 
 const ONLY = new URLSearchParams(location.search).get("machine");
 const FINAL = 30;                         // seconds the final scores stay
@@ -57,13 +58,18 @@ function drawPlayers(m, scores) {
 
 // ---------------------------------------------------------------- a new champion on the machine this overlay stays with
 const news = watcher();
+let turn = Promise.resolve();              // one line at a time
+const inTurn = (go) => (turn = turn.then(go, go)), newTrophies = trophyNews();
 const crowns = crowning({
-  play: (c) => banner($("banner"), { head: t("New champion"), who: c.who || t("Player {}", c.player), score: digits(c.score) }),
+  play: (c) => inTurn(() => banner($("banner"), { head: t("New champion"), who: c.who || t("Player {}", c.player), score: digits(c.score) })),
 });
 
 function heard(state) {
   const { crowned } = news(state, performance.now());
   draw(state);
+  for (const x of newTrophies(state.trophies, performance.now())) {      // PAD-2718: whatever machine it was earned on
+    if (!STILL.matches) setTimeout(() => inTurn(() => banner($("banner"), { head: t("New trophy"), who: x.who, score: x.title })), AFTER + 500);
+  }
   if (STILL.matches) crowns.drop();
   else crowns.take(crowned.filter((c) => c.from === followed), state.champions);
 }

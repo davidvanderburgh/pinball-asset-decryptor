@@ -14,6 +14,7 @@ import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 import { LeaguePage } from "./league.js";
 import { LivePage } from "./live.js";
+import { TrophiesPage } from "./trophies.js";
 import { TwitchPage } from "./twitch.js";
 import { RoomLights } from "./room_lights.js";
 import { PlayButton } from "./modes_dialogs.js";
@@ -1064,6 +1065,7 @@ const SUB_DOES = {
   phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
+  trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
   twitch: "Viewers of your stream vote in chat on what happens next in the game.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
@@ -1081,6 +1083,7 @@ const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with t
 const S1_DOES = {
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
   live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
+  trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
 };
 
 const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
@@ -1108,6 +1111,7 @@ const SUB_HEAD = {
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
   live: ["TV and topper", () => "Pages for other screens: your machines' live scores, and your own clips on top of the machine. They work on your home network only."],
+  trophies: ["Trophies", () => "Goals of your own for the people who play here. This computer gives a trophy to the player who earns it."],
   twitch: ["Twitch chat", () => "Viewers vote in your Twitch chat on what happens next in the game."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };
@@ -1174,6 +1178,7 @@ export default function NetworkTab() {
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`
         : sub === "live" ? html`<${LivePage} n=${n} s=${s} />`
+        : sub === "trophies" ? html`<${TrophiesPage} n=${n} s=${s} />`
         : sub === "twitch" ? html`<${TwitchPage} n=${n} s=${s} />`
         : html`${n.health_offered ? html`<${HealthCard} n=${n} />` : null}<${MachineCare} n=${n} />`}
     </div>`}

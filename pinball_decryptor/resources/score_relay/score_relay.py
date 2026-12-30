@@ -26,7 +26,7 @@ PORT = "/dev/serial0"                       # Windows: "COM3" or so (needs: pip 
 
 BAUD = 115200
 LINE_MAX = 2048                             # longer than any report: noise is dropped, never kept
-LIVE = ("game_start", "mode_start", "mode_end", "score", "game_end")    # what happens in a game: old news if it waits
+LIVE = ("game_start", "mode_start", "mode_result", "mode_end", "score", "game_end")   # what happens in a game: old news if it waits
 KEEP = 20                                   # reports kept while the server is away; the oldest goes first
 RETRY_S = 10
 TIMEOUT_S = 5

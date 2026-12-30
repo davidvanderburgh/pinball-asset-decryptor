@@ -1,11 +1,12 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
 asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
 the same server and so are the TV, stream and topper pages (live_host.py), the phone alerts (alerts_host.py) hear the scores from
-it and the chat votes (twitch_host.py) reach the machine through it; it runs while any of the five is on.
+it and the chat votes (twitch_host.py) reach the machine through it; it runs while any of the five is on, and for the trophies
+(trophies_host.py), which hear the scores too.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`power`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
 :meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`alerts_on`, :meth:`type_names`, :meth:`names_for`, :meth:`players_list`, :meth:`change_player`, :meth:`voice`, :meth:`champions`,
-:meth:`champion_picture`, :meth:`photo_taken`, :meth:`photo_skipped`, the ``league_`` and the ``live_`` ones; everything else runs on the UI loop."""
+:meth:`champion_picture`, :meth:`trophies_list`, :meth:`trophy_picture`, :meth:`photo_taken`, :meth:`photo_skipped`, the ``league_`` and the ``live_`` ones; everything else runs on the UI loop."""
 
 import base64
 import json
@@ -18,8 +19,9 @@ from . import compat
 from .alerts_host import AlertsHost
 from .league_host import LeagueHost
 from .live_host import LiveHost
+from .trophies_host import TrophiesHost
 from .twitch_host import TwitchHost
-from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, players, qr, remote_buttons
+from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, players, qr, remote_buttons, trophies
 from ..core.atomic_file import write_json_atomic
 
 BUSY = "The app is working on your card or machine. Try again when it is done."
@@ -106,6 +108,7 @@ class PhoneHost:
         self.live = LiveHost(net, self)
         self.alerts = AlertsHost(net, self)
         self.twitch = TwitchHost(net, self)
+        self.trophies = TrophiesHost(net, self)
         self.publish_photos()
         if self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
@@ -120,7 +123,7 @@ class PhoneHost:
             self.net.log("The Phone page's setting could not be saved: %s" % e, "error")
 
     def serving(self):
-        return self.kept["on"] or self.league.on or self.live.on or self.alerts.on or self.twitch.on
+        return self.kept["on"] or self.league.on or self.live.on or self.alerts.on or self.twitch.on or self.trophies.on
 
     def turn(self, on):
         self.kept["on"] = bool(on)
@@ -132,7 +135,7 @@ class PhoneHost:
         self.on_or_off()
 
     def on_or_off(self):
-        """One of the pages, the alerts or the chat votes were turned on or off."""
+        """One of the pages, the alerts or the chat votes were turned on or off, or the first trophy was made."""
         if self.serving():
             self._start()
         else:
@@ -246,11 +249,11 @@ class PhoneHost:
         self.publish()
 
     def shown(self):
-        """The Phone page, League night, TV, stream and topper or Twitch chat in the app opened."""
+        """The Phone page, League night, TV, stream and topper, Trophies or Twitch chat in the app opened."""
         self._look("address")
         self._look("games")
-        if self.live.on:
-            self.live.look()                                # the project's modes, for the topper's clips
+        if self.live.on or self.net.get("sub") == "trophies":
+            self.live.look()                                # the project's modes, for the topper's clips and the trophies
         if self.server is not None and not self._open_now():
             self._look("firewall")
 
@@ -290,7 +293,7 @@ class PhoneHost:
             if self._open_now():
                 self.firewall, self.can_open = "", False
             self.publish()
-        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league", "live", "twitch")
+        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league", "live", "trophies", "twitch")
         if now - self._looked["address"] > ADDRESS_EVERY:
             self._look("address")
         if looking_at_it and now - self._looked["games"] > GAMES_EVERY:
@@ -310,6 +313,8 @@ class PhoneHost:
                           no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
+        if (net.get("trophies") or {}).get("won") != trophies.tells_won(mfr):
+            self.trophies.publish()
         live = self._live
         if live is not None:
             if self._snap["running"]:
@@ -367,6 +372,7 @@ class PhoneHost:
         if self.kept["on"] and server is not None:
             self.offers.heard(address, doc, names)
         self.alerts.heard(address, doc, names)
+        self.trophies.heard(address, doc, names)
         self.net.ctx.loop.post(self.league.take, address, doc)
 
     def key(self):
@@ -429,10 +435,17 @@ class PhoneHost:
         if out != self._listed[1]:
             self._listed = self._listed[0] + 1, out
         self.net.set(players=out)
+        self.trophies.publish()                             # under the names of today
 
     def players_list(self):
         rev, everyone = self._listed
         return {"rev": rev, "players": [{k: e[k] for k in ("id", "name", "level", "thumb")} for e in everyone]}
+
+    def trophies_list(self):
+        return self.trophies.listing()
+
+    def trophy_picture(self, one):
+        return self.trophies.store.picture(one)
 
     def add_player(self, name):
         why = self.players.add(name)
@@ -519,7 +532,7 @@ class PhoneHost:
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
                 "power": self._power_state(),
-                "scores": game, "best": best, "names": who, "players": self._listed[0], "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
+                "scores": game, "best": best, "names": who, "players": self._listed[0], "trophies": self.trophies.rev, "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
                 "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
                 "night": night and {k: night[k] for k in ("state", "won", "winners")}}

@@ -1243,6 +1243,16 @@ card image with every change since the extract, from every session.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
+- **Trophies** (Network tab, machines with **Score feed**) are goals you make yourself: set a goal, name it and give it a picture.
+  Each player who reaches it earns the trophy once. The TV page fills the screen with it, and the phone page lists every player's trophies.
+- **What a trophy can be for:** a score, a mode, the best run of a mode, or several games, wins or days in a row.
+  Tick **Only for the first player to do it** and only one player can ever earn it.
+- **Before a trophy can be earned:** press **Send scores here** on the Trophies page, and type the players' names on the phone page before a game.
+  A player without a name earns nothing.
+- **Trophies for modes:** on Stern Spike 2 and Spike 3, a mode you made with PAD can be won, or have a number of points to beat. Write the card again if it was made before this.
+  On other machines, a trophy can be for playing a mode to its end.
+- **When a trophy is given:** a score counts when the game is over. Challenge games and team games earn no score trophies. Only games played after you made the trophy count.
+- **Trophies without the app open:** on Stern machines that record their games, PAD gives the trophies when it next copies those games.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
   It works on every machine that sends its scores over the network, so Stern Spike 1 and Pedretti machines can't take votes.

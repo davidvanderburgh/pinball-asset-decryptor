@@ -6,6 +6,7 @@ import { GAP, broken, gameNews, overPanel, stage, ticker } from "./gamemoments.j
 import { places, glide } from "./listmove.js";
 import { follow, playMoment } from "./moment.js";
 import { FLIGHT, arrives, champion, crowning, leaves, onScreen, ranked, watcher } from "./moments.js";
+import { cupUrl, earned, trophyNews } from "./trophymoment.js";
 
 const $ = (id) => document.getElementById(id);
 const WORDS = JSON.parse($("words").textContent);
@@ -520,6 +521,62 @@ async function drawPlayers(rev, on) {
   peopleAsked = false;
 }
 
+// ---------------------------------------------------------------- the trophies, by player (PAD-2718)
+let winners = [], winnersRev = null, winnersAsked = false;
+const newTrophies = trophyNews(Infinity), openWinners = new Set();
+
+function trophyRow(x) {
+  const row = node("div", "trophy"), picture = node("img"), text = node("div");
+  Object.assign(picture, { src: x.thumb || cupUrl(), alt: "" });
+  picture.dataset.id = x.id;
+  text.append(node("b", "", x.title), node("span", "", x.words),
+    node("span", "when", new Date(x.at * 1000).toLocaleDateString(LANG, { day: "numeric", month: "short", year: "numeric" })));
+  row.append(picture, text);
+  return row;
+}
+
+function drawTrophies() {
+  $("trophies").hidden = !winners.length;
+  $("trophies-rows").replaceChildren(...winners.map((who) => {
+    const el = node("details"), head = node("summary"), pictures = node("span", "won");
+    el.open = openWinners.has(who.name) || winners.length === 1;
+    el.addEventListener("toggle", () => { if (el.open) openWinners.add(who.name); else openWinners.delete(who.name); });
+    pictures.append(...who.trophies.slice(0, 4).map((x) => Object.assign(node("img"), { src: x.thumb || cupUrl(), alt: "" })));
+    if (who.trophies.length > 4) pictures.append("+" + (who.trophies.length - 4));
+    head.append(node("b", "", who.name), pictures);
+    el.append(head, ...who.trophies.map(trophyRow));
+    return el;
+  }));
+}
+
+function trophyMoment(x) {
+  const words = { head: t("New trophy"), title: x.title, who: x.who, picture: x.thumb };
+  const strip = () => ticker($("head"), [[`${words.head} ${x.who}`], [words.head, x.who]]);
+  show("trophy " + x.id, () => (handsFull() ? strip() : earned(words, () => {
+    const picture = [...document.querySelectorAll(".trophy img")].find((el) => el.dataset.id === x.id);
+    if (!picture || !picture.getBoundingClientRect().width) return null;
+    picture.style.visibility = "hidden";
+    return { rect: picture.getBoundingClientRect(), show: () => { picture.style.visibility = ""; } };
+  }, PICTURE)));
+}
+
+// the pictures are in the list, so it is read only when the number for it in /p/state is another one
+async function takeTrophies(rev) {
+  if (rev === winnersRev || winnersAsked) return;
+  winnersAsked = true;
+  try {
+    const got = await (await ask("/p/trophies")).json();
+    [winners, winnersRev] = [got.players, got.rev];
+    const all = winners.flatMap((who) => who.trophies.map((x) => ({ ...x, who: who.name }))).sort((a, b) => b.at - a.at);
+    // a phone that slept through the evening shows them in the list only
+    const fresh = newTrophies(all, 0).filter((x) => Date.now() / 1000 - x.at < 600);
+    for (const x of fresh) openWinners.add(x.who);
+    drawTrophies();
+    if (!STILL.matches) fresh.slice(-3).forEach(trophyMoment);
+  } catch { /* asked again in a second */ }
+  winnersAsked = false;
+}
+
 // ---------------------------------------------------------------- machines on a smart plug (PAD-2601)
 let powerDrawn = "", switching = "";                    // the machine whose button was pressed here
 
@@ -666,6 +723,7 @@ function draw(state) {
   league(state.night);
   drawNames(state.names);
   drawPlayers(state.players, state.levels);
+  takeTrophies(state.trophies);
   drawPower(state.power);
   if (state.buttons_words.join() !== words) {
     words = state.buttons_words.join();
@@ -716,6 +774,7 @@ $("names-form").addEventListener("submit", (e) => { e.preventDefault(); document
 $("names-clear").addEventListener("click", () => { boxes.forEach((box) => { box.value = ""; }); saveNames(); });
 $("names-tap").textContent = t("Tap a saved name to add it.");
 $("players-title").textContent = t("Players");
+$("trophies-title").textContent = t("Trophies");
 playersNote("");
 $("power-title").textContent = t("Power");
 $("screen-title").textContent = t("Machine screen");

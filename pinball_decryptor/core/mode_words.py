@@ -366,6 +366,9 @@ class Sentence:
                     role, end, j = "hits", ts[j].end, j + 1
                 elif re.search(r"\b(?:worth|scores?|pays?)(?: only| just)?$", self.low[:t.at].rstrip()):
                     role = "points"
+            if w.isdigit() and not scaled and self._in_a_name(i, not role):
+                i += 1
+                continue
             if isinstance(value, float) and value == int(value):
                 value = int(value)
             for k in range(i, min(j, len(ts))):
@@ -373,6 +376,27 @@ class Sentence:
             out.append(Number(value, role, t.at, end, t.part))
             i = j
         return out
+
+    def _in_a_name(self, i, plain):
+        """Whether the number at token *i* is part of a shot's own name ("top lane 2"): with the words around it, it is the
+        whole name of one shot. A name that starts with the number, or a number that reads as something else (not
+        *plain*: "standup 2 x"), needs "the" before the name: "scores 10 points" is no shot."""
+        ts = self.tokens
+        for a in range(max(0, i - 5), i + 1):
+            the = a > 0 and ts[a - 1].word == "the"
+            if not the and (a == i or not plain):
+                continue
+            for b in range(i + 1, min(len(ts), a + 6) + 1):
+                run = ts[a:b]
+                if any(t.part != ts[i].part or t.used or self._quoted(t.at) for t in run):
+                    break
+                words = [w for t in run for w in _name_words(t.word)]
+                fits, extra = self.shots.matching(words)
+                if len(fits) == 1 and extra == 0 and len(words) == len(self.shots.words[fits[0]]) \
+                        and ts[i].word in words and any(len(w) > 2 and w not in ("point", "points", "ball", "balls")
+                                                        for w in words if not w.isdigit()):
+                    return True
+        return False
 
     # -- shots
     def _mentions(self):

@@ -183,7 +183,9 @@ const PATTERN_WORDS = { solid: "solid", blink: "blinking", pulse: "pulsing", cha
   hurry: "blinking faster as time runs out", off: "dark" };
 const SYM = { "&": "AND", "|": "OR", "^": "XOR", "&~": "AND NOT", "<<": "shift left", ">>": "shift right", "*": "×", "/": "÷", "-": "−", "+": "+", ">=": "≥", "<=": "≤", "!=": "≠", "=": "=", "<": "<", ">": ">" };
 const big = (v) => (Number.isInteger(v) && Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v));
-const colorWord = (c) => COLOR_NAMES[String(c || "").toLowerCase()] || String(c || "");
+// PAD-2740: a grey is a light's brightness: "white at 50 %"
+const GREY = /^#([0-9a-f]{2})\1\1$/i;
+const colorWord = (c) => COLOR_NAMES[String(c || "").toLowerCase()] || (GREY.test(c) ? `white at ${Math.max(1, Math.round(parseInt(c.slice(1, 3), 16) / 2.55))} %` : String(c || ""));
 const msWords = (v) => (v && v.k === "num" && Number.isInteger(v.v) ? (v.v >= 1000 ? `${v.v / 1000} s` : `${v.v} ms`) : `${valWords(v)} ms`);
 const quote = (t) => `“${t || ""}”`;
 

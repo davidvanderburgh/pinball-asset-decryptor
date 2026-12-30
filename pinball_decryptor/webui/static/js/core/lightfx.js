@@ -163,6 +163,15 @@ export function showAt(steps, repeat, t) {
   return { step: i, t: u, prev, pass, passes, n };
 }
 export const css = (c) => "#" + (c >>> 0).toString(16).padStart(6, "0");
+// PAD-2740: the level of a one-color light, kept in a mode as a grey ("#808080" is 50 %): the brightest part of any color
+// is its level (as monoColour, below), so one lit in a color before reads as what the machine does with it.
+export function levelPct(color) {
+  const lv = Math.max(...[1, 3, 5].map((i) => parseInt(String(color).slice(i, i + 2), 16) || 0));
+  return lv ? Math.max(1, Math.round(lv / 2.55)) : 0;
+}
+export const pctColour = (pct) => "#" + Math.round(Math.max(0, Math.min(100, pct)) * 2.55).toString(16).padStart(2, "0").repeat(3);
+// a game with no color light at all (its Blocks choices): its light shows are made of levels
+export const allOneColour = (ch) => !!((ch || {}).inserts || []).length && ch.inserts.every((n) => (ch.one_colour || []).includes(n));
 // PAD-668: what a single-colour insert shows for color c on the machine - one level, the color's brightest part
 // (pad_mode_runtime.c lamp_write), in the insert's own color (`lens`, "#rrggbb"; white until the user sets it)
 export function monoColour(c, lens) {

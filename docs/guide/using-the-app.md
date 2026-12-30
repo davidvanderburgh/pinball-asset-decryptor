@@ -1039,6 +1039,8 @@ countdown running. The tab's **?** explains each control.
   fighter picked for each.
 - To let the operator pick fewer rounds, set a lower **Minimum number of
   rounds** on the Split Flipper Battle page.
+- **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
+- **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 

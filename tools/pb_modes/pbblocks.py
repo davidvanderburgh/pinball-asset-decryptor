@@ -127,7 +127,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "at",                                        # PAD-2392: Try it: this block runs now
          "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
          "hold", "hear", "duck",                      # PAD-2367: hold_ball, game_sounds, music_duck
-         "vchg", "vdone", "vres", "vplay", "onadd", "flip")    # PAD-2369
+         "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
+         "saver", "saveoff", "saved", "saveon")       # PAD-2743: the full ball save, its stop, a ball saved, is one on
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -468,6 +469,10 @@ class _Cfg:
             return "o %d %s %s" % (ARITH.index(op), self.val(v.get("a")), self.val(v.get("b")))
         return "n 0"
 
+    def lamp_names(self):
+        """The game's lamps' names, for its ball save light (PAD-2743)."""
+        return sorted((self.port or {}).get("lamp_ids") or ())
+
     def cond(self, c):
         if not isinstance(c, dict):
             return "f"
@@ -486,6 +491,8 @@ class _Cfg:
             return "stock"
         if k == "video_playing":                         # PAD-2369
             return "vplay"
+        if k == "ball_save_on":                          # PAD-2743
+            return "saveon"
         if k == "played":
             g = self.nm.game_mode(c.get("mode"))
             return "pl %s" % g if g else "f"
@@ -545,6 +552,14 @@ class _Cfg:
             return "%s %s" % ("setl" if b.get("at_least") else "sett", self.val(b.get("seconds")))
         if op == "multiball":
             return "mb %d %d" % (max(2, min(6, J._int(b.get("balls"), 2))), max(0, J._int(b.get("save"), 10)))
+        if op == "ball_save" and J.BS.is_full(b):        # PAD-2743: ms but for the first; its lamps; how many, 0: all
+            f = J.BS.filled(b)
+            lamps = [] if f["insert"] == "none" else [f["insert"]] if f["insert"] else J.BS.inserts(self.lamp_names())
+            ids = [i for i in map(nm.lamp_id, lamps) if i is not None]
+            return " ".join(str(v) for v in ["saver", f["seconds"], f["flash_ms"], f["grace_ms"], int(f["launch"] == "manual"),
+                                             int(f["again"] == "keep"), f["max_saves"], len(ids)] + ids)
+        if op == "ball_save_stop":
+            return "saveoff"
         if op == "ball_save":
             return "save %d" % max(0, J._int(b.get("seconds"), 10))
         if op == "score":
@@ -684,6 +699,8 @@ class _Cfg:
             return "ballend"
         if k == "drain":
             return "drain"
+        if k == "ball_saved":                           # PAD-2743
+            return "saved %d" % w
         if k == "video_done":                           # PAD-2369
             return "vdone"
         if k == "var_changed":

@@ -5053,6 +5053,7 @@ def _runtime_class(base):
             seen = []
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
                                                      "player": _player_index, "item": _item, "priority": PRIORITY,
+                                                     "save_left": own_save_left, "save_set": own_save_set,
                                                      "running": _running_modes,
                                                      "side": lambda g: self.pad_side_key(),
                                                      "setting": setting_value,          # PAD-2367
@@ -5471,6 +5472,7 @@ def _runtime_class(base):
 
         def evt_ball_saved(self):
             self.pad_event("ball_saved")
+            self.blocks.ball_saved()              # PAD-2743
 
         def pad_ball_over_cards(self):
             """PAD-2496: the ball's length for the longest ball, and no character list left up."""

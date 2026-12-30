@@ -5,6 +5,8 @@ game's own, with its own light and grace. One with any of them is the full save;
 :data:`DEFAULTS`. A maker's page offers the options its runtime can keep (``ball_save_opts`` in its catalogue)."""
 from __future__ import annotations
 
+import re
+
 SECONDS_MAX = 120
 GRACE_MAX_MS = 10000
 FLASH_MAX_MS = SECONDS_MAX * 1000
@@ -14,6 +16,21 @@ AGAIN = {"restart": "start it over", "keep": "let it run on"}
 #: ``max_saves`` 0: no limit. ``insert`` "": the game's own shoot again light; "none": no light; else a light's name
 DEFAULTS = {"flash_ms": 3000, "grace_ms": 3000, "launch": "auto", "again": "restart", "max_saves": 0, "insert": ""}
 OPTIONS = tuple(DEFAULTS)
+
+
+#: the lights that say "shoot again", by their names over the games; the second list only where none of the first is
+_AGAIN_LIGHTS = re.compile(r"^(lp)?(shoot|bleed|wonder|rock|catch)?again(rgb)?(left|right|lower|arrow|lp)?$")
+_SAVE_LIGHTS = re.compile(r"^(insert)?(ball)?save(light)?$")
+
+
+def inserts(names):
+    """The game's own ball save lights among its lamps' names."""
+    plain = [(re.sub(r"[^a-z]", "", str(n).lower()), n) for n in names or ()]
+    for want in (_AGAIN_LIGHTS, _SAVE_LIGHTS):
+        got = [n for k, n in plain if want.match(k)]
+        if got:
+            return got[:4]
+    return []
 
 
 def is_full(b):

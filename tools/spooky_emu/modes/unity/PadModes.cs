@@ -576,6 +576,9 @@ public class PadRuntime {
         }
 
         public void BallSave(IBMode m, int secs) { r.Save((CMode)m, secs, 1); }
+        public double BallSaveLeft() { return Glue.BallSaveLeft(); }      // PAD-2743
+        public void BallSaveSet(double secs) { Glue.BallSaveSet(secs); }
+        public void BallSaveHand() { PadMix.SaveHand(); }
         public void GameSound(IBMode m, string name) { r.Sound((CMode)m, "blocks", name); }
         public void FileSound(IBMode m, string name) { Files.PlaySound(r, (CMode)m, "blocks", name); }
 
@@ -1235,6 +1238,7 @@ public class PadRuntime {
     // start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
     public void GameEvent(string ev) {
         Loader.Log("game event " + ev);
+        if (ev == "ball_saved" && HasBlocks) Blocks.BallSaved();      // PAD-2743
         var over = All.Where(m => m.Running && m.EndEvent == ev).ToList();       // PAD-2493
         foreach (var m in over) Stop(m, "game event " + ev);
         foreach (var m in All)

@@ -73,6 +73,23 @@ func b_multiball(m: Dictionary, balls: int, save: int) -> void:
 	b_log("%s: multiball, %d balls asked for (%d in play), ball save %d s" % [m["name"], balls, have, save])
 
 
+# PAD-2743: the game's own ball save, seconds left; "lose" drains a ball it may save
+var saver := 0.0
+
+
+func b_save_left() -> float:
+	return saver
+
+
+func b_save_set(secs: float) -> void:
+	saver = secs
+	b_log("GAME SAVER %.1f" % secs)
+
+
+func b_save_hand() -> void:
+	b_log("the ball is the player's to launch")
+
+
 func b_ball_save(m: Dictionary, secs: int) -> void:
 	b_log("%s: ball save %d s" % [m["name"], secs])
 
@@ -225,6 +242,7 @@ func switch(name: String) -> void:
 
 
 func frame(dt: float) -> void:
+	saver = maxf(0.0, saver - dt)      # PAD-2743
 	for m in modes:
 		if m["running"] and m["seconds"] > 0:
 			m["left"] -= dt
@@ -329,6 +347,20 @@ func _init() -> void:
 						P.video_done(m, q[1] == "1", int(q[2]), int(q[3]))
 						stop_mode(m, "won" if q[1] == "1" else "lost")
 			wait(0.2)
+			continue
+		if w.begins_with("saver:"):           # PAD-2743: the game's own save starts
+			saver = float(w.substr(6))
+			continue
+		if w == "save?":
+			b_log("SAVER %.1f lamps %s" % [saver, ",".join(PackedStringArray(lamps.keys()))])
+			continue
+		if w == "lose":
+			if saver > 0.0:
+				b_log("GAME saved the ball")
+				P.ball_saved()
+			else:
+				b_log("GAME lost the ball")
+				ball_end()
 			continue
 		if w == "drain":
 			in_play -= 1

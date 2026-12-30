@@ -37,7 +37,7 @@ with open(out, "w") as f:
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2743").replace(
     "    modelog) cat",
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
-    '    sw)      grep -hiE "$3" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" ;;\n'
+    '    sw)      grep -hiE "bumper|sling" "$PAD_HOME"/padslots/*/root/dump/tables/$2/switch_list.txt | sort -u ;;\n'
     '    feed)    cat "$PAD_HOME/padslots/%(slot)s/padball.log" 2>/dev/null | tail -400 ;;\n'
     '    led)     nohup python3 "$2" "$ROOT" "$3" "$4" >/dev/null 2>&1 & ;;\n'
     '    ledoff)  pkill -f "$2 $ROOT" ;;\n'
@@ -197,11 +197,14 @@ def main():
         result["game_up"] = wait_for(r"in_game 0, player 1", 900)
         table = ""
         for _ in range(40):
-            table = rig("sw", key.rsplit("-", 1)[0], "bumper|sling")
+            table = rig("sw", key.rsplit("-", 1)[0])
             if re.search(r"^\s*\d+\s", table, re.M):
                 break
             time.sleep(5)
         rows = [ln for ln in table.splitlines() if re.match(r"\s*\d+\s", ln) and "arget" not in ln]
+        if not rows:
+            say("no switch table", table[-200:])
+            return 3
         slings = [ln.split()[0] for ln in rows if "SLING" in ln.upper()]
         say("switches", rows)
         for _ in range(6):

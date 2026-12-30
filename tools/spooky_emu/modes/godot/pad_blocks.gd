@@ -28,7 +28,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"at",                               # PAD-2392: Try it: this block runs now
 	"st", "ap",
 	"hold", "hear", "duck",                         # PAD-2367: a setting row of the mode's, its start_all modes played
-	"vchg", "vdone", "vres", "vplay", "onadd", "flip"]     # PAD-2369
+	"vchg", "vdone", "vres", "vplay", "onadd", "flip",      # PAD-2369
+	"saver", "saveoff", "saved", "saveon"]         # PAD-2743
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -202,7 +203,7 @@ static func _cond(rd: Dictionary):
 		return [w, x, y]
 	if w == "not":
 		return ["not", _cond(rd)]
-	if w in ["run", "can", "lit", "stock", "f", "vplay"]:
+	if w in ["run", "can", "lit", "stock", "f", "vplay", "saveon"]:
 		return [w]
 	if w == "pl":
 		return ["pl", _int(rd)]
@@ -216,7 +217,7 @@ static func _stmt(rd: Dictionary):
 		return null
 	if w == "at":                       # PAD-2392: the next block's id, in a watched build only
 		return [w, _int(rd)]
-	if w in ["startm", "endm", "unlight", "alloff", "pass"]:
+	if w in ["startm", "endm", "unlight", "alloff", "pass", "saveoff"]:
 		return [w]
 	if w in ["addt", "sett", "setl", "score", "prog"]:
 		return [w, _val(rd)]
@@ -235,6 +236,15 @@ static func _stmt(rd: Dictionary):
 		var yes = _body(rd)
 		var no = _body(rd)
 		return ["if", c, yes, no]
+	if w == "saver":                    # PAD-2743: seconds, flash ms, grace ms, manual, keep, at most, its lamps
+		var out := [w]
+		for _i in 6:
+			out.append(_int(rd))
+		var lamps := []
+		for _i in clampi(_int(rd), 0, 8):
+			lamps.append(_int(rd))
+		out.append(lamps)
+		return out
 	if w == "lamp":
 		var l := _int(rd)
 		var rgb := _int(rd)
@@ -316,7 +326,7 @@ static func _hat(rd: Dictionary):
 		return null
 	if w in ["start", "end", "anyshot", "ballend", "drain", "vdone"]:
 		return [w]
-	if w in ["switch", "every", "left", "timer", "place", "pick"]:
+	if w in ["switch", "every", "left", "timer", "place", "pick", "saved"]:
 		return [w, _int(rd)]
 	if w == "vchg":                     # PAD-2369: variable, test (0 any, 1 is), value, when
 		var i := _int(rd)
@@ -698,6 +708,8 @@ func cond(m: Dictionary, c) -> bool:
 		return not m["running"] and host.b_can_start(m)
 	if w == "vplay":
 		return host.b_video_playing()
+	if w == "saveon":                   # PAD-2743
+		return save_lit()
 	if w == "lit":
 		return b["lit"] != null
 	if w == "stock":
@@ -787,6 +799,10 @@ func stmt(m: Dictionary, s: Array) -> void:
 		h.b_heard(m, s[1] != 0)
 	elif w == "duck":
 		h.b_duck(m, s[1])
+	elif w == "saver":     # PAD-2743
+		save_start(m, s)
+	elif w == "saveoff":
+		save_stop(m)
 	elif w == "save":
 		if s[1] > 0:
 			h.b_ball_save(m, s[1])
@@ -1557,6 +1573,7 @@ func ball_end() -> void:
 		return
 	ball_done = true
 	ball_no += 1
+	save_over("the ball ended")      # PAD-2743
 	saved(_up())                 # PAD-2133: what the ball's player saved, before and after its hats
 	for m in modes:
 		var b: Dictionary = m["blocks"]
@@ -1583,7 +1600,116 @@ func ball_start() -> void:
 		code(m, "ball", ["start"])
 
 
+# ---- PAD-2743: a mode's ball save with its light, its grace, its limit and its stop.  The game's own ball save does the
+# saving: its timer is kept at what ours has left, light and grace together, and a longer one of the game's own goes on
+# when ours is over.  The light is ours for as long as it runs: lit, blinking at the end, dark in the grace.
+var sv = null      # {m, lamps, flash, grace, most, n, end, game_end, state}
+
+
+# whether one is on, as the light says: the grace is not told
+func save_lit() -> bool:
+	return sv != null and host.b_now() < sv["end"]
+
+
+func save_start(m: Dictionary, s: Array) -> void:
+	var now: float = host.b_now()
+	if s[5] != 0 and save_lit():
+		host.b_log("%s: ball save: one is running with %.1f s left, kept as it is" % [m["name"], sv["end"] - now])
+		return
+	var left: float = host.b_save_left()
+	if left < 0.0 or s[1] < 1 or not host.b_in_game():
+		host.b_log("%s: ball save refused: %s" % [m["name"], "no ball is in play" if left >= 0.0 else "this game has no ball save to ask"])
+		return
+	var game_end := now + left                   # the game's own, which ours never cuts short
+	if sv != null:
+		save_light(-1)
+		game_end = sv["game_end"]
+	var lamps := []
+	for l in s[7]:
+		var n = name_of(m["blocks"], "blamp", l)
+		if n != null:
+			lamps.append(n)
+	sv = {"m": m, "lamps": lamps, "flash": s[2] / 1000.0, "grace": s[3] / 1000.0, "most": s[6], "hand": s[4] != 0, "n": 0,
+		"end": now + s[1], "game_end": game_end, "state": -1}
+	save_ask(now)
+	host.b_log("%s: ball save %d s, flashing its last %d ms, grace %d ms, light %s, %s" % [m["name"], s[1], s[2], s[3],
+		"none" if lamps.is_empty() else ", ".join(lamps), ("at most %d saved" % s[6]) if s[6] > 0 else "no limit"] + (", launched by the player" if s[4] != 0 else ""))
+	save_tick(now)
+
+
+# the game's saver to what is left of ours
+func save_ask(now: float) -> void:
+	var want: float = maxf(sv["end"] + sv["grace"], sv["game_end"]) - now
+	if absf(host.b_save_left() - want) > 0.05:
+		host.b_save_set(want)
+
+
+func save_stop(m: Dictionary) -> void:
+	if sv == null:
+		return
+	var now: float = host.b_now()
+	if sv["end"] > now + sv["flash"]:
+		sv["end"] = now + sv["flash"]
+		save_ask(now)
+	host.b_log("%s: ball save stopped: %d ms of its light left, then %d ms of grace" % [m["name"],
+		roundi(maxf(0.0, sv["end"] - now) * 1000), roundi(sv["grace"] * 1000)])
+	save_tick(now)
+
+
+func save_light(rgb: int) -> void:
+	for n in sv["lamps"]:
+		host.b_paint(n, rgb)
+
+
+func save_tick(now: float) -> void:
+	if sv == null:
+		return
+	var left: float = sv["end"] - now
+	if left + sv["grace"] <= 0.0:
+		save_over("its time is up")
+		return
+	if left > 0.0 and host.b_save_left() < left - 1.0:
+		save_ask(now)
+	var state: int = 0 if left <= 0.0 else 1 if left > sv["flash"] else 2 + int(now * 8.0) % 2
+	if state != sv["state"]:
+		var was: int = sv["state"]
+		sv["state"] = state
+		if mini(state, 2) != mini(was, 2):
+			host.b_log("ball save: the light %s" % ["is out", "is on", "blinks"][mini(state, 2)])
+		save_light(0xffffff if state in [1, 3] else 0)
+
+
+# the game gives a drained ball back, whoever's ball save it is
+func ball_saved() -> void:
+	for m in modes:
+		for sc in m["blocks"]["scripts"]:
+			if sc[0][0] == "saved" and _when(sc[0][1], bool(m["running"])):
+				run(m, sc[1])
+	if sv == null:
+		return
+	sv["n"] += 1
+	host.b_log("ball save of %s: ball %d saved" % [sv["m"]["name"], sv["n"]])
+	if sv["hand"]:
+		host.b_save_hand()
+	if sv["most"] > 0 and sv["n"] >= sv["most"]:
+		save_over("its limit is reached")
+	else:
+		save_ask(host.b_now())       # a game whose save ends with the ball it gave back
+
+
+func save_over(why: String) -> void:
+	if sv == null:
+		return
+	save_light(-1)
+	var was: Dictionary = sv
+	sv = null
+	if why != "the ball ended" and host.b_save_left() > 0.0:
+		host.b_save_set(maxf(0.0, was["game_end"] - host.b_now()))
+	host.b_log("ball save of %s over (%s): %d saved" % [was["m"]["name"], why, was["n"]])
+
+
 func game_start() -> void:
+	save_over("a new game")
 	played.clear()
 	gm_running = null
 	ball_done = false
@@ -1615,6 +1741,7 @@ func tick() -> void:
 	if in_game and now - polled >= 0.1:
 		polled = now
 		poll_game_modes()
+	save_tick(now)               # PAD-2743
 	if not coded.is_empty():
 		code_tick(now, in_game)
 	if not place_after.is_empty():

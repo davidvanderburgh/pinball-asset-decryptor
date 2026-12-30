@@ -60,6 +60,11 @@ class StandIn : IBlocksHost {
         if (balls > have) InPlay = balls;
         Log(m.BName + ": multiball, " + balls + " balls asked for (" + have + " in play), ball save " + save + " s");
     }
+    // PAD-2743: the game's own ball save, seconds left; "lose" drains a ball it may save
+    public double Saver;
+    public double BallSaveLeft() { return Saver; }
+    public void BallSaveSet(double secs) { Saver = secs; Log("GAME SAVER " + secs.ToString("0.0", CultureInfo.InvariantCulture)); }
+    public void BallSaveHand() { Log("the ball is the player's to launch"); }
     public void BallSave(IBMode m, int secs) { Log(m.BName + ": ball save " + secs + " s"); }
     public void GameSound(IBMode m, string name) { Log(m.BName + ": blocks " + name + " played"); }
     public void FileSound(IBMode m, string name) { Log(m.BName + ": blocks " + name + " (a file of the mode's own) playing"); }
@@ -196,6 +201,13 @@ static class Program {
                     g.StopMode(m, q[1] == "1" ? "won" : "lost");
                 }
                 g.Wait(0.2);
+                continue;
+            }
+            if (w.StartsWith("saver:")) { g.Saver = double.Parse(w.Substring(6), CultureInfo.InvariantCulture); continue; }      // PAD-2743
+            if (w == "save?") { g.Log("SAVER " + g.Saver.ToString("0.0", CultureInfo.InvariantCulture) + " lamps " + string.Join(",", g.Lamps.Keys.ToArray())); continue; }
+            if (w == "lose") {
+                if (g.Saver > 0) { g.Log("GAME saved the ball"); g.P.BallSaved(); }
+                else { g.Log("GAME lost the ball"); g.BallEnd(); }
                 continue;
             }
             if (w == "drain") {

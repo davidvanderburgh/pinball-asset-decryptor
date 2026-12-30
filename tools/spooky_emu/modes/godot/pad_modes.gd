@@ -1415,6 +1415,8 @@ func _ball_at(sw) -> void:
 # start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
 func _event(ev: String) -> void:
 	plog("game event %s" % ev)
+	if ev == "ball_saved" and blocks != null:      # PAD-2743
+		blocks.ball_saved()
 	var over := []      # PAD-2493: the ones it ends do not start again on it
 	for m in all:
 		if m["running"] and m["end_event"] == ev:
@@ -4644,6 +4646,32 @@ func al_coil() -> int:
 	return -1
 
 
+# PAD-2743: the ball a mode's ball save gave back is the player's to launch: from the save until it has left the lane
+# (or 15 s with no ball seen there)
+var save_hand_at := 0.0
+var save_hand_in := false
+
+
+func b_save_hand() -> void:
+	save_hand_at = b_now()
+	save_hand_in = false
+	al_tick()
+
+
+func save_hand_tick() -> bool:
+	if save_hand_at <= 0.0:
+		return false
+	var lane := al_lane()
+	var there := lane >= 0 and al_closed(lane)
+	if there and not save_hand_in:
+		save_hand_in = true
+		plog("ball save: the ball waits in the lane for the player")
+	elif not there and (save_hand_in or b_now() - save_hand_at > 15.0):
+		plog("ball save: " + ("the player launched it" if save_hand_in else "no ball was seen in the lane"))
+		save_hand_at = 0.0
+	return save_hand_at > 0.0
+
+
 func al_tick() -> void:
 	var by = null
 	var no = false
@@ -4651,6 +4679,7 @@ func al_tick() -> void:
 		if m["running"] and m["launch"]:
 			by = m
 		no = no or (m["running"] and m["no_launch"])
+	no = save_hand_tick() or no                     # PAD-2743
 	if by == null and gt_over and pr_flip_off:      # a challenge game that is over: a ball in the lane goes too, to drain
 		by = gt_game
 	var t = _trough()
@@ -4658,7 +4687,7 @@ func al_tick() -> void:
 		if al_was == null:
 			al_was = t.auto_launch_allowed
 			t.auto_launch_allowed = false
-			plog("the balls wait for the plunge (auto_launch = no)")
+			plog("the balls wait for the plunge (%s)" % ("a ball save block" if save_hand_at > 0.0 else "auto_launch = no"))
 		else:
 			t.auto_launch_allowed = al_was
 			al_was = null
@@ -5065,6 +5094,26 @@ func b_multiball(m: Dictionary, balls: int, save: int) -> void:
 
 func b_ball_save(m: Dictionary, secs: int) -> void:
 	_save(m, secs)
+
+
+# PAD-2743: the seconds the game's own ball save has left, 0 when it is off, -1 where there is none to ask
+func b_save_left() -> float:
+	var t = _trough()
+	if t == null or not t.has_method("start_ball_save") or not t.has_method("disable_ball_save") or t.get("ball_save_timer") == null:
+		return -1.0
+	return maxf(0.0, t.ball_save_timer) if t.ball_save_active else 0.0
+
+
+func b_save_set(secs: float) -> void:
+	var t = _trough()
+	if t == null:
+		return
+	if secs <= 0.0:
+		t.disable_ball_save()
+	elif t.ball_save_active and t.ball_save_timer > 0.0:
+		t.ball_save_timer = secs
+	else:
+		t.start_ball_save(secs, true)
 
 
 func b_game_sound(m: Dictionary, name: String) -> void:

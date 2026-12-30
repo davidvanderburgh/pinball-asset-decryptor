@@ -32,6 +32,8 @@ switch), ball_end, drain, timer_done {timer}, combo {name, shots: [switch or [sw
 seconds, when}, menu_pick {menu}, video_done (its video mode played to its end).
 PAD-2234: var_changed {var, test: any | is, value, when} (the variable changed, or became value; its value at the
 start of the mode, or read back as saved, is not a change).
+PAD-2743 (API 20): ball_saved {when} (once for each ball a ball save gave back). ball_save's options
+are core/ball_save.py's; ball_save_stop; condition ball_save_on.
 statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
@@ -79,7 +81,12 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_words.py"))
     BWD = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(BWD)
+    _spec = _ilu.spec_from_file_location("pad_ball_save", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "ball_save.py"))
+    BS = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(BS)
 else:
+    from ...core import ball_save as BS
     from ...core import block_change as BC
     from ...core import block_vars as BV
     from ...core import block_watch as BW
@@ -92,7 +99,9 @@ HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "
         # PAD-2042: Spike 2's When the game starts one of its modes (ours runs in its place), API 15
         "game_mode",
         # PAD-2234: Spike 2's When a variable changes, polled in always()
-        "var_changed")
+        "var_changed",
+        # PAD-2743: Spike 2's When a ball is saved (given back by any ball save), API 20
+        "ball_saved")
 OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save", "score", "set",
        "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log",
        # PAD-2040
@@ -103,12 +112,15 @@ OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save
        # PAD-2042
        "place_pass",
        # PAD-2369: Spike 2's light shows by place, the game's own shows, the gauge, the panel's number, online counts
-       "show", "game_show", "hud_gauge", "hud_progress", "online_add")
+       "show", "game_show", "hud_gauge", "hud_progress", "online_add",
+       # PAD-2743: a ball save's last flash and grace, now
+       "ball_save_stop")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op",
           "player", "timer_left", "combo_chain", "combo_steps", "menu_pick", "video_result",
           "weapon_mult", "setting")
 CONDS = ("cmp", "and", "or", "not", "running",
-         "can_start", "lit", "stock", "played", "lamp_fitted", "video_playing")
+         "can_start", "lit", "stock", "played", "lamp_fitted", "video_playing",
+         "ball_save_on")      # PAD-2743: a ball that drains now is given back
 RESETS = ("mode", "kept", "saved", "saved_all")
 #: PAD-2133: the resets kept on the machine over games and power cycles (Stern's PAD-1402 saved progress)
 SAVED_RESETS = ("saved", "saved_all")
@@ -334,7 +346,7 @@ def combo_steps(hat):
 
 def _idle_hat(h):
     k = h.get("kind")
-    return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed") and h.get("when") in ("idle", "any"))
+    return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed", "ball_saved") and h.get("when") in ("idle", "any"))
 
 
 _SB = []
@@ -480,7 +492,7 @@ def problems(program, names=None, marks=None):
         where = "Script %d (%s)" % (si + 1, hat_words(h))
         if h["kind"] == "shot":
             name_ok("switches", h.get("shot"), where)
-        if h["kind"] in ("shot", "switch", "combo", "var_changed") and h.get("when", "running") not in WHEN:
+        if h["kind"] in ("shot", "switch", "combo", "var_changed", "ball_saved") and h.get("when", "running") not in WHEN:
             out.append("%s: it says neither while it runs nor while it is not running" % where)
         if h["kind"] in ("every", "seconds_left") and not _pos_num(h.get("seconds")):
             out.append("%s: the seconds must be a number above 0" % where)
@@ -544,6 +556,12 @@ def problems(program, names=None, marks=None):
                 name_ok("lamps", b.get("lamp"), where)
             if op in ("light_mode", "set_hits"):
                 name_ok("switches", b.get("shot"), where)
+            if op == "ball_save" and BS.is_full(b):                                 # PAD-2743
+                out.extend("%s: a block %s" % (where, p.rstrip("."))
+                           for p in BS.problems(b, names.get("ball_save_opts", BS.OPTIONS)))
+                light = b.get("insert")
+                if isinstance(light, str) and light.strip() not in ("", "none"):
+                    name_ok("lamps", light.strip(), where)
             if op == "jjp_coil":
                 name_ok("coil_pulse", b.get("coil"), where)
             if op in ("timer_start", "timer_stop"):
@@ -643,6 +661,7 @@ def hat_words(h):
             "played": "when the game %s %s" % ("ends" if h.get("when") == "ended" else "starts", h.get("mode") or "a mode"),
             "switch": "when any switch is hit%s" % _while(h),
             "ball_end": "when the ball ends", "drain": "when a ball drains",
+            "ball_saved": "when a ball is saved%s" % _while(h),                               # PAD-2743
             "timer_done": "when timer %s runs out" % (h.get("timer") or "?"),
             "combo": "when combo %s is made%s" % (h.get("name") or "?", _while(h)),
             "menu_pick": "when a choice is picked from menu %s" % (h.get("menu") or "?"),
@@ -884,6 +903,8 @@ class _Gen:
             return "(jm_lamp_fitted(%s) != 0)" % _str(c.get("lamp"))
         if k == "video_playing":
             return "(jm_video_playing() != 0)"
+        if k == "ball_save_on":                         # PAD-2743: a mode's or the game's own
+            return "(jm_ball_save_on() != 0)"
         return "false"
 
     #: PAD-2392: a watched build's block numbers, by id(block); None in everything a machine gets
@@ -930,6 +951,13 @@ class _Gen:
             return [t + "jm_set_seconds((int)(%s));" % s]
         if op == "multiball":
             return [t + "jm_multiball(%d, %d);" % (_int(b.get("balls"), 2), _int(b.get("save"), 10))]
+        if op == "ball_save" and BS.is_full(b):         # PAD-2743: its light, grace, launch and limit too
+            f = BS.filled(b)
+            return [t + "{ static const struct jm_ball_saver bs_ = { %d, %d, %d, %d, %d, %d, %s, 0 }; jm_ball_saver(&bs_); }"
+                    % (f["seconds"], f["grace_ms"], f["flash_ms"], f["max_saves"], f["launch"] == "manual",
+                       f["again"] == "keep", _str(f["insert"]))]
+        if op == "ball_save_stop":
+            return [t + "jm_ball_saver_stop();"]
         if op == "ball_save":
             return [t + "jm_ball_save(%d);" % _int(b.get("seconds"), 10)]
         if op == "score":
@@ -1386,7 +1414,7 @@ def to_cpp(program, name="", code="", watch=None):
         fn("static void place(const char *name, const char *cls)", lines, ".place = place")
         regs.append(".place_of = %s" % _str(" %s " % " ".join(re.sub(r"\s+", "_", n) for n in names)))
     # ---- API 14 (PAD-2040)
-    if timers or combos or light or watched or watch:
+    if timers or combos or light or watched or watch or by.get("ball_saved"):
         lines = ["    jb_look();"] if watch else []
         if watched:                                     # PAD-2234: each against the value last seen, then its scripts
             nw = len(watched)
@@ -1407,6 +1435,13 @@ def to_cpp(program, name="", code="", watch=None):
                 lines += ["    if (%sjb_vhit[%d]%s) {   // script %d: %s" % (gate, k, test, i + 1,
                                                                        hat_words(h).replace("*/", ""))]
                 lines += g.script(s, 2) + ["    }"]
+        if by.get("ball_saved"):                        # PAD-2743: once for each ball a ball save gave back
+            lines += ["    static unsigned jb_saves;", "    for (; jb_saves != jm_ball_saves(); jb_saves++) {"]
+            for i, s in by["ball_saved"]:
+                w = s["hat"].get("when") if s["hat"].get("when") in WHEN else "running"
+                gate = {"any": "true", "running": "jm_running()"}.get(w, "!jm_running()")
+                lines += ["        if (%s) {   // script %d" % (gate, i + 1)] + g.script(s, 3) + ["        }"]
+            lines.append("    }")
         for k, t in enumerate(timers):
             lines += ["    if (jb_t[%d] && jm_now() >= jb_t[%d]) {   // timer %s ran out" % (k, k, t["name"].replace("*/", "")),
                       "        jb_t[%d] = 0;" % k,

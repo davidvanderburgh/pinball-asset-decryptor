@@ -86,9 +86,15 @@ _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
               "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
 #: Unity and Godot: the same but "show": the games' lamps have no places in anything they carry
 _UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "show"))
-ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC},
-              "unity": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC},
-              "godot": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC}, "pinheck": _PINHECK}
+#: PAD-2743: the full ball save, its stop, When a ball is saved and "ball save is on".  Who launches a saved ball is
+#: not among the options: these games launch it themselves, with nothing of theirs found that holds it back
+SAVE_OPTS = {"proc": ("flash_ms", "grace_ms", "again", "max_saves", "insert"),
+             "unity": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert"),
+             "godot": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")}
+_SAVER = {"hats": ("ball_saved",), "ops": ("ball_save_stop",), "values": (), "conds": ("ball_save_on",)}
+ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] + _SAVER[k] for k in _PROC},
+              "unity": {k: _PROC[k] + _UNITY_MORE[k] + _SAVER[k] for k in _PROC},
+              "godot": {k: _PROC[k] + _UNITY_MORE[k] + _SAVER[k] for k in _PROC}, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
 #: it as it always has) and it lasts until the machine is switched off (notes() says so)
@@ -306,6 +312,9 @@ def _cfg_class():
         def __init__(self, prog, port, files):
             P._Cfg.__init__(self, prog, port, files)
             self.nm = _Names(port)
+
+        def lamp_names(self):
+            return list(self.port.get("lamps") or ())
 
         def hat(self, h):
             if (h or {}).get("kind") == "game_mode":        # PAD-2042: place <the game's mode in the bgm table>

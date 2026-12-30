@@ -400,6 +400,14 @@ def _quick_multi_boot(mfr):
     return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].update)
 
 
+def _recover_images(mfr):
+    """Recover images... on the Multi-boot tab: each game written back out as a file of its own (PAD-2148 Spike 3,
+    PAD-2698 JJP)."""
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
+    return _multi_boot(mfr) and bool(BACKENDS[multiboot_platform(mfr)].extract)
+
+
 def _boot_menu(mfr, probe):
     """*probe* of the platform's own Multi-boot backend (webui/multiboot_backend.py)."""
     from pinball_decryptor.webui.multiboot_backend import BACKENDS
@@ -552,6 +560,7 @@ CORE_ROWS = [
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", _quick_multi_boot),
+    ("Recover the games off a multi-boot", _recover_images),                    # PAD-2148, PAD-2698 JJP
     ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
     ("Power on and off (smart plug)", _core("machine_power")),                  # PAD-2601 every machine with a power cord
@@ -732,7 +741,7 @@ CANT = [
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
-      for row in ("Multi-boot games named on My machines", "Multi-boot updated from My machines",
+      for row in ("Recover the games off a multi-boot", "Multi-boot games named on My machines", "Multi-boot updated from My machines",
                   "Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot",
                   "Boot menu on the network", "Boot menu shown on Select card",
                   "A multi-boot picked on Extract opens in Multi-boot")),

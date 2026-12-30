@@ -329,7 +329,7 @@ def game(kind, players=1):
     ask_at = mark()
     left, right, start = buttons()
     if kind == "no":
-        press(right)
+        press(left)
         time.sleep(0.6)
         press(start)
     elif kind in ("yes", "idle", "high"):

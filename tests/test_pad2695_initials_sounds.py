@@ -288,7 +288,7 @@ def test_the_tune_from_the_question_and_the_line_at_each_player(page):
 
 
 @on_linux
-@pytest.mark.parametrize("words", [["k=rs", "over"], ["over"], ["die", "over"]])
+@pytest.mark.parametrize("words", [["k=ls", "over"], ["over"], ["die", "over"]])
 def test_no_and_no_answer_and_a_game_that_ends_it_are_quiet_after(page, words):
     got, _ = page("s=500", "sounds", *words, "read")
     assert got[0] == "SOUND 45.2" and got[-1] == "QUIET 45" and "SOUND 412.0" not in got

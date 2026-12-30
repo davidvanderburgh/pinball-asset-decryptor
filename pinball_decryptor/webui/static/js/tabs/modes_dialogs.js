@@ -298,8 +298,8 @@ export function CoopAwardsDialog({ s, onClose }) {
 // does. Python reads the abilities off the project's card (modes.coop_ch) and keeps the characters in the project.
 // Round 6 (David: the end user customizes the abilities in the app): a character is a list of powers, each one thing
 // the game does differently while its teammate is up; the row shows its badge (its powers' words, or a header of its
-// own) and Powers... opens the list, grouped, with a tick per power this game can have. The set abilities of before
-// are starting points (Start from...). Python composes the list and refuses what the runtime has no room for.
+// own) and Powers... opens the list, grouped, with a tick per power this game can have.
+// Python composes the list and refuses what the runtime has no room for.
 // PAD-1079 (DoomWalrus666: change the colours of certain text, other customizations): Look... opens the pick screen's
 // look - its title, a colour for each text and the panel, a background picture behind every card - and each row has
 // a colour of its own for its card's frame. Python keeps them with the characters and redraws the preview.
@@ -322,7 +322,7 @@ function CoopLook({ look }) {
         onCommit=${(v) => { if (v !== look.title) call("modes.coop_chars_look", "title", v); }} />
       <span class="grow"></span>
       <${Button} size="sm" kind="ghost" onClick=${() => call("modes.coop_chars_look_default")}
-        title="The game's set's own title and colors again, and no background picture.">Default look<//>
+        title="The app's own title and colors again, and no background picture.">Default look<//>
     </div>
     <div class="modes-coop-look-grid">
       ${look.colours.map((c) => html`<span class="modes-coop-look-c" key=${c.key}>
@@ -369,7 +369,6 @@ function IntroShowPick({ value, modeShows, pick, disabled, title }) {
 export function CoopCharsDialog({ s, onClose }) {
   const ch = s.coop_ch || {};
   const rows = ch.rows || [];
-  const abil = ch.abilities || [];
   const powers = ch.powers || [];
   const groups = ch.groups || [];
   const [open, setOpen] = useState(-1);
@@ -379,8 +378,6 @@ export function CoopCharsDialog({ s, onClose }) {
   const bm = ch.by_mode || { modes: [], rows: [] };
   const bmSet = (bm.rows || []).reduce((n, r) => n + Object.keys(r.files || {}).length, 0);
   useEffect(() => { call("modes.coop_chars_refresh"); }, []);
-  const opts = [{ value: "", label: "Start from..." }, { value: "-", label: "No powers" }].concat(abil.map((a) => (
-    { value: a.key, label: a.ok ? a.words : `${a.words} (not on this game)`, disabled: !a.ok })));
   const powerTitle = (p, has) => p.ok ? `${p.does}${has ? "" : " Tick to give this character the power."}`
     : `${p.why} Not on this game: a character with it has it left off its card here.`;
   const powersOf = (r, i) => html`<div class="modes-coop-ch-powers">
@@ -401,16 +398,15 @@ export function CoopCharsDialog({ s, onClose }) {
     })}
     <div class="row" style="gap:8px;margin-top:6px">
       <${Field} value=${r.header || ""} sm maxLength=${ch.max_header || 96} width=${320} placeholder=${r.words || "Header: the badge's words (optional)"}
-        title="The badge on its cards, in your own words. Empty: its powers' words (a set ability's name when the list is exactly one); words too long for the card are cut short there."
-        onCommit=${(v) => { if (v !== (r.header || "")) call("modes.coop_char_set", i, null, null, null, v); }} />
-      <${Select} sm value="" options=${opts} width=${260}
-        title="Put one of the set abilities' powers on this character in place of its list, as a starting point (No powers: an empty list)."
-        onChange=${(v) => { if (v) call("modes.coop_char_set", i, null, v === "-" ? "" : v); }} />
+        title="The badge on its cards, in your own words. Empty: its powers' words; words too long for the card are cut short there."
+        onCommit=${(v) => { if (v !== (r.header || "")) call("modes.coop_char_set", i, null, null, v); }} />
+      <${Button} size="sm" kind="ghost" disabled=${!r.powers.length} onClick=${() => call("modes.coop_char_no_powers", i)}
+        title="Takes every power off this character.">No powers<//>
     </div>
     <div class="row" style="gap:8px;margin-top:6px">
       <${Field} value=${r.text || ""} sm maxLength=${ch.max_text || 240} width=${588} placeholder=${r.powers_line || "Card text: what it does, in your own words (optional)"}
         title="The words under the badge on its pick card, in your own words. Empty: its powers' own lines. The card wraps them to three lines at most; past that it stops with ..."
-        onCommit=${(v) => { if (v !== (r.text || "")) call("modes.coop_char_set", i, null, null, null, null, v); }} />
+        onCommit=${(v) => { if (v !== (r.text || "")) call("modes.coop_char_set", i, null, null, null, v); }} />
     </div>
   </div>`;
   // PAD-1123: what plays full screen once a teammate picks it, and the sound with it
@@ -434,10 +430,10 @@ export function CoopCharsDialog({ s, onClose }) {
     <div class="modes-coop-ch-names">
     <${Field} value=${r.name} sm maxLength=${ch.max_name || 27} width=${210}
       title="Its name, as the machine's top line shows it at the pick."
-      onCommit=${(v) => { if (v !== r.name) call("modes.coop_char_set", i, v, null); }} />
+      onCommit=${(v) => { if (v !== r.name) call("modes.coop_char_set", i, v); }} />
     <${Field} value=${r.sub || ""} sm maxLength=${ch.max_sub || 48} width=${210} placeholder="Sub header (optional)"
       title="A smaller line under its name on its pick and award cards, as typed (Godzilla vs Biollante (1989)). Empty: none."
-      onCommit=${(v) => { if (v !== (r.sub || "")) call("modes.coop_char_set", i, null, null, v); }} />
+      onCommit=${(v) => { if (v !== (r.sub || "")) call("modes.coop_char_set", i, null, v); }} />
     </div>
     <${Button} size="sm" kind=${open === i ? "" : "ghost"} icon="list" onClick=${() => setOpen(open === i ? -1 : i)}
       title=${r.lost ? "None of this character's powers is on this game yet." : "Its powers: what it does while its teammate is up. Click to tick them on and off."}>
@@ -468,8 +464,6 @@ export function CoopCharsDialog({ s, onClose }) {
   </div>`;
   return html`<${Modal} title="Co-op characters" icon="list" wide onClose=${onClose}
     footer=${html`<span class="small muted">${ch.note}</span><span class="grow"></span>
-      ${ch.preset ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("modes.coop_chars_preset")}
-        title=${`The app's set for ${ch.preset}, in place of these: a character for each ability, named after the game's eras. Rename them as you like.`}>Load ${ch.preset}'s set<//>` : null}
       ${rows.length ? html`<${Button} size="sm" kind="ghost" icon="image" onClick=${() => call("modes.coop_chars_pictures")}
         title="A folder of pictures, one per character, named after it (godzilla_1954.png): each becomes that character's picture.">Pictures from folder…<//>` : null}
       <${Button} size="sm" icon="plus" disabled=${rows.length >= (ch.max || 16)} onClick=${() => call("modes.coop_char_add")}
@@ -570,7 +564,7 @@ export function CoopCharsDialog({ s, onClose }) {
     ${ch.refused ? html`<${Note} kind="warn">${ch.refused}<//>` : null}
     ${ch.videos && rows.some((r) => r.video) ? html`<${Note} kind="info">${ch.videos}<//>` : null}
     ${rows.length ? html`<div class="modes-coop-ch" style="max-height:min(50vh, 520px)">${rows.map((r, i) => html`${row(r, i)}${open === i ? powersOf(r, i) : null}${picking === i ? pickedOf(r, i) : null}`)}</div>`
-      : html`<div class="small muted" style="margin-top:8px">No characters yet: press Add${ch.preset ? `, or load ${ch.preset}'s set` : ""}.</div>`}
+      : html`<div class="small muted" style="margin-top:8px">No characters yet: press Add to make your own.</div>`}
   <//>`;
 }
 

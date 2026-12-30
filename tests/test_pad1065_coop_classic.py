@@ -87,8 +87,8 @@ def test_every_ability_waits_on_classic():
 
 def _godzilla():
     from pinball_decryptor.plugins.stern import coop_play as CP
-    pre = CP.read_preset(CP.presets()["godzilla"])
-    return CP, CP._characters(pre.get("characters") or pre)
+    from tests import coop_cast
+    return CP, coop_cast.characters()
 
 
 def test_each_classic_patch_turns_its_card_into_no_special_ability():

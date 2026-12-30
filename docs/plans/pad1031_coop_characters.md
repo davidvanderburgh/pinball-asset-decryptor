@@ -428,3 +428,10 @@ available in the app itself."
 - Tests: test_pad1031 (32 with 1065), the C harness in WSL (gifts 6, keep |=, eb parse), the other co-op files (91).
 - Not built: three LIGHT ALLY gifts as one power (untested), Mothra/Anguirus once-a-ball flags, the asks still open
   (tail whips, Anguirus two balls, Mothra outlanes, trains x2, battle-drain save).
+
+## PAD-2701 (2026-12-29): no shipped characters
+
+DoomWalrus666 asked for his characters and abilities out of the app: they are his project, not a standard for every
+author. `coop_presets/`, "Load Godzilla's set" and "Start from..." are gone. The powers stay (an author ticks their
+own), a characters file still loads through Load..., and `coop_play.ABILITIES` stays only so a project made with one of
+the old abilities keeps its powers and badge. Split Flipper Battle's fighters stay: he asked PAD to fill those in.

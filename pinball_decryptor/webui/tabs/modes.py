@@ -475,7 +475,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  coop_awards_ok=False,
                  coop_style_ok=False,
                  coop_aw={"why": "", "note": "", "rows": [], "max_words": 27}, coop_awards_tip="",   # PAD-1028
-                 coop_ch={"why": "", "note": "", "pick": False, "rows": [], "abilities": [], "preset": "",
+                 coop_ch={"why": "", "note": "", "pick": False, "rows": [],
                           "max_name": 27, "max": 16}, coop_chars_tip="",                      # PAD-1031
                  coop_tip=self.COOP_TIP)
         self.set(recs_shown=False, recs_n=0,                                                   # PAD-1280
@@ -1181,13 +1181,11 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     def _publish_coop_chars(self, project):
         from ...plugins.stern import coop_play as _CP
-        why, abil = _CP.project_abilities(project) if project else ("", [])
-        _why, pw = _CP.project_powers(project) if project else ("", [])      # round 6: the powers a character is made of
+        why, pw = _CP.project_powers(project) if project else ("", [])      # round 6: the powers a character is made of
         chars = _CP.load_characters(project)
         parts = {p["key"]: p for p in pw}
         wf = {k: p["words"] for k, p in parts.items() if p["cfg"]}
         prof = _CP.project_title(project) if project else None
-        preset = _CP.preset_for(prof)
         rows = []
         for c in chars["list"]:
             got = _CP.compose(c["powers"], parts, c["times"]) if pw else {
@@ -1218,8 +1216,6 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                         if partly else "")
         self.set(coop_ch={"why": why, "note": note.strip(), "pick": chars["pick"], "rows": rows,
                           "time": chars["time"], "times": list(_CP.PICK_TIMES),                 # PAD-1044
-                          "abilities": [{"key": a["key"], "words": a["words"], "does": a["does"], "ok": bool(a["cfg"]),
-                                         "why": a["why"], "powers": a.get("powers", [])} for a in abil],
                           "powers": [{"key": p["key"], "group": p["group"], "words": p["words"], "line": p["line"],
                                       "does": p["does"], "ok": bool(p["cfg"]), "why": p["why"],
                                       # PAD-1367: a timed power's drop-down
@@ -1227,7 +1223,6 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                                                 for v in _CP.TIMED[p["key"]][2]] if p["key"] in _CP.TIMED else []}
                                      for p in pw],
                           "groups": list(_CP.POWER_GROUPS), "refused": getattr(self, "_coop_refused", ""),
-                          "preset": _CP.read_preset(preset)["game"] if preset else "",
                           "preview": self._coop_preview(project, chars),                        # PAD-1031
                           "look": self._coop_look(project, chars),                              # PAD-1079
                           "intro": os.path.basename(_CP.intro_path(project, chars)) if project else "",   # PAD-1114
@@ -1410,7 +1405,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     @rpc
     def coop_chars_look_default(self):
-        """PAD-1079: the pick's look as the game's set has it (the owner's title, colours and background gone)."""
+        """PAD-1079: the pick's look as the app has it (the owner's title, colours and background gone)."""
         from ...core import history_log
         from ...plugins.stern import coop_play as _CP
         project = self.project()
@@ -1780,9 +1775,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         return self._save_coop_chars(project, chars, "time to pick", name(was), name(chars["time"]))
 
     @rpc
-    def coop_char_set(self, i, name=None, ability=None, sub=None, header=None, text=None):
-        """PAD-1031: rename one character, or start it from one of the set abilities ("" none: no powers); PAD-1056:
-        or another sub header (the smaller line under its name on its cards, "" none); round 6: or its own header
+    def coop_char_set(self, i, name=None, sub=None, header=None, text=None):
+        """PAD-1031: rename one character; PAD-1056: or another sub header (the smaller line under its name on
+        its cards, "" none); round 6: or its own header
         (the badge's words in place of its powers', "" the powers'); PAD-1363: or its own card text (the words under
         the badge in place of its powers' lines, "" the powers')."""
         from ...plugins.stern import coop_play as _CP
@@ -1807,10 +1802,20 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             was, c["text"] = c["text"], _CP.clean_text(text)
             return self._save_coop_chars(project, chars, "%s card text" % c["name"], was or "its powers'",
                                          c["text"] or "its powers'")
+        return False
+
+    @rpc
+    def coop_char_no_powers(self, i):
+        """PAD-2701: take every power off a character."""
+        from ...plugins.stern import coop_play as _CP
+        project = self.project()
+        chars = _CP.load_characters(project) if project else None
+        if not chars or not 0 <= int(i) < len(chars["list"]):
+            return False
+        c = chars["list"][int(i)]
         was = ", ".join(c["powers"]) or "none"
-        c["powers"] = list(_CP.ABILITY_POWERS.get(str(ability or ""), []))
-        c["ability"] = _CP.bundle_of(c["powers"])
-        return self._save_coop_chars(project, chars, "%s powers" % c["name"], was, ", ".join(c["powers"]) or "none")
+        c["powers"], c["ability"] = [], ""
+        return self._save_coop_chars(project, chars, "%s powers" % c["name"], was, "none")
 
     @rpc
     def coop_char_power(self, i, key, on):
@@ -1891,21 +1896,6 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             return False
         gone = chars["list"].pop(int(i))
         return self._save_coop_chars(project, chars, "removed", gone["name"], "")
-
-    @rpc
-    def coop_chars_preset(self):
-        """PAD-1031: the game's own set (coop_presets/<title>.json, the customization file shipped beside the app's
-        co-op code) in place of the project's characters."""
-        from ...plugins.stern import coop_play as _CP
-        project = self.project()
-        path = _CP.preset_for(_CP.project_title(project)) if project else ""
-        if not path:
-            return False
-        got = _CP.read_preset(path)
-        was = len(_CP.load_characters(project)["list"])
-        self.log("[modes] co-op characters: %s's set loaded from %s" % (got["game"], path))
-        return self._save_coop_chars(project, got["characters"], "set", "%d character(s)" % was,
-                                     "%s's %d" % (got["game"], len(got["characters"]["list"])))
 
     #: PAD-1558: the panel's Style when none is chosen
     COOP_STYLE_TIP = ("How a co-op or team game plays when no style was chosen for it on the start menu's own step: "

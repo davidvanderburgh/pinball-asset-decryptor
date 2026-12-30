@@ -54,9 +54,8 @@ PKG_FOR=(
     "unshare:util-linux" "script:bsdutils" "gcc:gcc" "curl:curl" "xz:xz-utils"
     "aarch64-linux-gnu-as:binutils-aarch64-linux-gnu" "apt-get:apt"
 )
-# cryptography: the card store decrypts in user space when the kernel has no
-# dm-crypt (s3store.py UserPartition) - so dm-crypt/cryptsetup are a speed-up
-# where present, never a requirement
+# cryptography: the card store decrypts in user space (s3read.py), so dm-crypt
+# and cryptsetup are not needed
 PYMOD_FOR=("numpy:python3-numpy" "PIL:python3-pil" "cryptography:python3-cryptography")
 
 missing_pkgs() {
@@ -141,6 +140,12 @@ case "${1:-}" in
         ;;
     --stop)
         SLOT=${2:?usage: s3launch.sh --stop SLOT}
+        # PAD-2663: a first start still unlocking its card has no s3run.sh yet. Left alone it finished in
+        # seconds and put its game up after the Stop
+        if pkill -TERM -f "s3store.py build --tag pad-s3-unlock-$SLOT "; then
+            for i in $(seq 1 50); do pgrep -f "s3store.py build --tag pad-s3-unlock-$SLOT " >/dev/null || break; sleep 0.2; done
+            echo "s3launch: stopped the unlock for slot $SLOT"
+        fi
         # s3run.sh kills its own namespace and helpers on TERM
         if pkill -TERM -f "s3run.sh .* --slot $SLOT( |\$)"; then
             for i in $(seq 1 50); do pgrep -f "s3run.sh .* --slot $SLOT( |\$)" >/dev/null || break; sleep 0.2; done
@@ -239,10 +244,12 @@ check >/dev/null || { echo "s3launch: failed - $(check | sed 's/^s3check: //')";
 [ -f "$CARD" ] || { echo "s3launch: failed - no such card image: $CARD"; exit 1; }
 if ! python3 "$S/s3store.py" path "$CARD" >/dev/null 2>&1; then
     echo "s3launch: decrypting the card into the Spike 3 store (once per card; a few minutes)"
-    if ! python3 "$S/s3store.py" build "$CARD" 2>&1 | sed -u 's/^/s3launch:   /'; then
-        echo "s3launch: failed - $NOKEY"
-        exit 1
-    fi
+    # the tag is how --stop finds this slot's unlock
+    python3 "$S/s3store.py" build --tag "pad-s3-unlock-$SLOT" "$CARD" 2>&1 | sed -u 's/^/s3launch:   /'
+    case ${PIPESTATUS[0]} in
+        143) echo "s3launch: stopped while unlocking the card"; exit 1 ;;
+        5) echo "s3launch: failed - this PC ran out of memory while unlocking the card: close some programs and start again"; exit 1 ;;
+    esac
     python3 "$S/s3store.py" path "$CARD" >/dev/null 2>&1 || {
         echo "s3launch: failed - $NOKEY"; exit 1; }
 fi

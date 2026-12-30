@@ -2905,7 +2905,10 @@ public static class Practice {
         if (ballAt < 0f) return;
         bool owns = IsOwn(Plays);
         if (flipOff) {
-            if (owns && now - offAt >= 0.5f) { offAt = now; try { Glue.FlippersOff(); } catch (Exception) { } }      // the game's mode may put them on again
+            if (owns && now - offAt >= 0.5f) {                // the game's mode may put them on again, or save the ball again
+                offAt = now;
+                try { Glue.FlippersOff(); OwnModes.SaveOff(); } catch (Exception) { }
+            }
             return;
         }
         if (owns && !OwnPlay(r, Plays, now)) return;

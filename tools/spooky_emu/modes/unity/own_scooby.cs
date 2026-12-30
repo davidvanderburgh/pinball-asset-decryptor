@@ -11,6 +11,9 @@ public static class OwnModes {
     public static bool Running(string id) { return Of(id).active; }
 
     // as the Mystery Machine's scoop starts a case: the five it runs over stop first
+    // once the practice ball drains: a mode of the game's that saves every ball would never end
+    public static void SaveOff() { if (Glue.BallSaveLeft() > 0) Glue.BallSaveSet(0); }
+
     public static void Start(string id) {
         var m = Of(id);
         foreach (int n in new[] { 21, 47, 11, 62, 64 }) Mode.machine.append_message(0, 0, 3, n);

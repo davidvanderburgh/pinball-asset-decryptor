@@ -24,6 +24,9 @@ public static class OwnModes {
         return GameDoors.Running().Any(n => string.Equals(n, Class(id), StringComparison.OrdinalIgnoreCase));
     }
 
+    // once the practice ball drains: a mode of the game's that saves every ball would never end
+    public static void SaveOff() { if (Glue.BallSaveLeft() > 0) Glue.BallSaveSet(0); }
+
     public static void Start(string id) {
         var g = Glue.G;
         if (id == "gasStation") { g.add_mode(new gasStationMode(g)); return; }
@@ -64,6 +67,13 @@ public static class OwnModes {
             case "thenight": return On("TheNight", "UltraBrothers");
             default: return g.incidentalmode.incidental_running;
         }
+    }
+
+    // once the practice ball drains: a mode of the game's that saves every ball would never end
+    public static void SaveOff() {
+        var b = Glue.G.ballsavemode;
+        if (b.save_enabled) b.disable_save();
+        if (b.mb_save_enabled) b.disable_mb_save();
     }
 
     public static void Start(string id) {

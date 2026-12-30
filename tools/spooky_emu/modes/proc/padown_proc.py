@@ -32,10 +32,20 @@ def _scene(name, scene="intro"):
             lambda g: g.registered_modes[name].is_started())
 
 
+class _Done(object):
+    """Stands in for the saucer that starts a mission in a game: it is told when the intro is over."""
+    def process_task_list(self, arg=None):
+        pass
+
+
 def _mission(i):
     def start(g):
+        skill = g.registered_modes["SkillShot"]
+        if skill.is_started():
+            skill.end_skill_shot()          # else its end brings the tank battle's intro on top of the mission's
         q = g.registered_modes["MissionQualifying"]
         q.next_mission = i
+        q.mission_start_delegator = _Done()
         q.start_mission_intro()             # it picks the mission's character, and starts the mission as it ends
     return start, lambda g: g.registered_modes["MissionQualifying"].missions[i].is_started()
 

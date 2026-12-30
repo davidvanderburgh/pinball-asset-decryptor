@@ -10,6 +10,9 @@ public static class OwnModes {
     public static bool Has(string id) { return Modes.modes.ContainsKey(Id(id)); }
     public static bool Running(string id) { return Of(id).active; }
 
+    // once the practice ball drains: a mode of the game's that saves every ball would never end
+    public static void SaveOff() { if (Glue.BallSaveLeft() > 0) Glue.BallSaveSet(0); }
+
     public static void Start(string id) {
         int n = Id(id);
         if (n >= 58 && n <= 64) {                        // Juno's cases are worth what her menu put on them

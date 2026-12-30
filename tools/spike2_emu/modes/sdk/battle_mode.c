@@ -3161,7 +3161,7 @@ static void begin_fight(void)
     b.round = 0;
     b.full = full_health();
     b.health[0] = b.health[1] = b.full;
-    pm_log("battle: full health " D1 "%s, a lit hit " D1 ", " D1 " harm fills the power bar, %d shot(s) with their own",
+    pm_log("battle: full health " D1 "%s, a lit hit " D1 ", " D1 " damage fills the power bar, %d shot(s) with their own",
            T1(b.full), cfg.healths[0] ? " (by round)" : "", T1(cfg.damage), T1(cfg.power), cfg.nh);
     pm_log("battle: %s, allies %s", b.tourney ? "the tournament - a fighter for each round" : "one fighter each",
            b.allies ? "on" : "off");

@@ -8019,6 +8019,7 @@
 "The mode has no clock, so seconds-left, add-time and set-the-clock blocks do nothing.": "Der Modus hat keine Uhr, daher bewirken die Blöcke „Sekunden übrig“, „Zeit hinzufügen“ und „Uhr stellen“ nichts.",
 "The mode is not running, a game is on, and (with waits out a multiball) no multiball is running: a Start the mode block now would start it.": "Der Modus läuft nicht, ein Spiel läuft und (bei wartet das Ende eines Multiballs ab) kein Multiball ist aktiv: Ein Block Modus starten würde ihn jetzt starten.",
 "The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "Der Modus wird im Emulator mit vierfacher Geschwindigkeit gespielt. Zwanzig Durchgänge dauern einige Minuten. Das Spiel startet von selbst, wenn es nicht läuft. Mit „Beim Spielen zusehen“ verfolgst du die Kugel in normaler Geschwindigkeit.",
+"The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "Der Modus wird im Emulator mit vierfacher Geschwindigkeit gespielt. Ein schneller Computer lässt mehrere Spiele gleichzeitig laufen und verteilt die Durchgänge auf sie. Zwanzig Durchgänge dauern einige Minuten. Das Spiel startet von selbst, wenn es nicht läuft. Mit „Beim Spielen zusehen“ verfolgst du die Kugel in normaler Geschwindigkeit.",
 "The mode is shown as it was saved, read-only.": "Der Modus wird so angezeigt, wie er gespeichert wurde, schreibgeschützt.",
 "The mode it starts after has run this ball or this game.": "Der Modus, nach dem es startet, ist in diesem Ball oder diesem Spiel gelaufen.",
 "The mode it starts after is a mode's name.": "Der Modus, nach dem es startet, ist der Name eines Modus.",
@@ -18037,5 +18038,7 @@
 "right drop targets": "rechte Drop Targets",
 "center drop targets": "mittlere Drop Targets",
 "center drop target": "mittleres Drop Target",
-"right drop target": "rechtes Drop Target"
+"right drop target": "rechtes Drop Target",
+"{} of {} played": "{} von {} gespielt",
+"{} games at once": "{} Spiele gleichzeitig"
 }

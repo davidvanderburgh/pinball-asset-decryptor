@@ -3,14 +3,19 @@
 The page reads one key, ``bot``: what the bot is doing or found for the open mode (:meth:`BotMixin._bot_show`), and
 whether it is offered here at all. One worker thread gets the mode into the emulator (a run of Try it that has it as it
 is saved, else a new one) and plays it (:mod:`core.mode_bot_run`) with the emulator's helper. What differs from page to page
-is in :mod:`webui.modes_bot_pages`."""
+is in :mod:`webui.modes_bot_pages`.
+
+Where the computer has room, more hidden games join the first one and share its plays (PAD-2664, core/mode_bot_fleet.py):
+:meth:`BotMixin._bot_more` starts them from the commands the first one was started with."""
 import copy
+import os
 import subprocess
 import sys
 import threading
 import time
 
 from ..core import mode_bot as MB
+from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
 from ..core import rigslot
 from . import emu_windows
@@ -61,10 +66,13 @@ class BotMixin:
         else:
             slug, program, _project = there
             job = self._bot_shown(there)
-            now = {"offer": page.offered(), "open": slug, "state": "idle"}
+            now = {"offer": page.offered(), "open": slug, "state": "idle",
+                   "several": sys.platform == "win32" and (os.cpu_count() or 1) >= MF.SMALL
+                   and MF.offered(getattr(self.window, "current_mfr", None))}
             if job is not None:
                 now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
                                                  "note")})
+                now["games"] = 1 + job["fleet"].playing() if job["fleet"] is not None else 1
                 now["drawn"] = job["field"] is not None
                 now["busy"] = job is self._bot and self._bot_busy()
                 now["changed"] = job["slug"] == slug and job["program"] != program
@@ -104,7 +112,7 @@ class BotMixin:
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
                "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False,
-               "rep": None, "field": None, "art": None, "profile": page.profile()}
+               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile()}
         self._bot = job
         self._bot_kept[(job["project"], slug)] = job
         self._bot_show()
@@ -161,9 +169,11 @@ class BotMixin:
         self._bot_show()
 
     def _bot_close(self):
-        """The app closes: the helper goes with it."""
+        """The app closes: the helper goes with it, and so do the extra games."""
         if self._bot is not None:
             self._bot["stop"] = True
+            if self._bot["fleet"] is not None:
+                self._bot["fleet"].close()
 
     # ---- the worker ---------------------------------------------------------------------
     def _bot_ui(self, fn, wait=60):
@@ -212,11 +222,49 @@ class BotMixin:
                 time.sleep(0.01)
         return None
 
+    def _bot_told(self, job, rep):
+        """A play is over, in any of the games: told in the order they ended."""
+        with job["fleet"].lock:
+            self._bot_say(job, report=rep.state())
+
+    def _bot_more(self, job, fleet, before):
+        """More games beside the first one, as soon as it is known how that was started. In a thread of its own.
+        ``before``: the launch the page had seen before this one."""
+        page, over = job["page"], lambda: job["stop"] or fleet.over.is_set() or fleet.numbers.all_out()
+        if job["plays"] < 2 or sys.platform != "win32":
+            return      # a Mac's container holds one game, and a Linux desktop gives no root to set up a second rig
+        try:
+            idle, recipe = MF.idle_cores(), None
+            while recipe is None:
+                if over():
+                    return
+                recipe = self._bot_ui(lambda: page.more(job, before))
+                if recipe is None:
+                    time.sleep(0.3)
+            if not recipe:
+                return
+            flags = {"creationflags": subprocess.CREATE_NO_WINDOW}
+            got = subprocess.run(recipe.room, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60, **flags)
+            cores, free = MF.room_of(got.stdout.decode("utf-8", "replace"))
+            games = MF.games_for(recipe.cost, cores, free, job["plays"], rigslot.running(recipe.but), idle)
+            forced = os.environ.get("PAD_BOT_GAMES", "")            # for timing one number of games against another
+            games = int(forced) if forced.isdigit() else games
+            if games > 1:
+                self._say("The bot plays on %d games at once." % games)
+            for n in range(2, games + 1):
+                if over() or not fleet.add(MF.Extra(fleet, recipe, n, job["skill"])):
+                    return
+        except Exception as e:                                      # noqa: BLE001 - the first game plays on by itself
+            self._say("The bot plays on one game: %s" % e)
+
     def _bot_work(self, job):
         proc = rep = None
         state, text = "failed", ""
         page, program = job["page"], job["program"]
+        fleet = job["fleet"] = MF.Fleet(job["plays"], job["shots"], lambda: job["stop"], self._say)
         try:
+            before = self._bot_ui(page.launched)
+            threading.Thread(target=self._bot_more, args=(job, fleet, before), daemon=True, name="mode-bot-more").start()
             page.ready(self, job)
             if not job["tried"]:
                 self._bot_ui(lambda: self._watch_ask("resume"))     # a game paused from the page never gets ready
@@ -225,7 +273,10 @@ class BotMixin:
             proc = (self._bot_popen or subprocess.Popen)(
                 self._bot_ui(page.command), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=flags)
-            hands = MR.Hands(proc, lambda: job["stop"], lambda: MB.WATCH_SPEED if job["watch"] else MB.SPEED)
+            stays = not page.ended()
+            hands = MR.Hands(proc, lambda: job["stop"], lambda: MB.WATCH_SPEED if job["watch"] else MB.SPEED,
+                             lambda: stays and page.ended())
+            hands.shared = fleet.alive
             hands.begin(job["shots"])
             slug, there, title, others = self._bot_ui(lambda: page.facts(job))
             self._bot_wait(job, lambda: self._bot_live(slug) is not None, WATCH_WAIT_S,
@@ -240,9 +291,16 @@ class BotMixin:
             self._bot_say(job, state="playing", report=rep.state(), rep=rep, field=hands.field)
             if job["watch"]:
                 self._bot_ui(lambda: self._bot_front(job))
-            MR.Player(hands, brain, rep, lambda: self._bot_live(slug), slug, title,
-                      (there["vars"], there["timers"]), tell,
-                      lambda r: self._bot_say(job, report=r.state()), others=others).run()
+            names, told = (there["vars"], there["timers"]), lambda r: self._bot_told(job, r)
+            fleet.begin((slug, names, title, others, self._bot_ui(lambda: self._watch.modes)), rep, program, told)
+            try:
+                MR.Player(hands, brain, rep, lambda: self._bot_live(slug), slug, title, names, tell, told,
+                          others=others).run(fleet.numbers)
+            except MR.BotError as e:
+                if fleet.alive():
+                    self._say("The bot's first game is out, the others go on: %s" % e)
+                if not fleet.rest():
+                    raise
             state, text = "done", ""
         except MR.Stopped:
             state = "stopped"
@@ -250,6 +308,7 @@ class BotMixin:
             text = str(e)
         except Exception as e:                                      # noqa: BLE001 - said, not lost with the thread
             text = "The bot stopped: %s: %s" % (type(e).__name__, e)
+        fleet.close()
         if proc is not None:
             self._watch_end(proc)                                   # it puts the speed back, then ends
         if job["tried"]:

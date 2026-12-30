@@ -5587,7 +5587,8 @@ PREVIEW_HELP = {
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished. On Spike 2 it also draws each game "
-                "on the playfield picture, where the game has one.",
+                "on the playfield picture, where the game has one. On a fast Windows PC several games play at once, "
+                "so the report is ready sooner.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "
@@ -6072,6 +6073,7 @@ WATCH_TIP = (
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
     "often the mode was finished, the scores it gave and any shot that never counted.")
+BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 
 def _jjp_modes_games():
@@ -6298,7 +6300,7 @@ PB_MODES_HELP = [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
         WATCH_TIP,
-        BOT_HELP,
+        BOT_HELP + BOT_SEVERAL,
         "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
         "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
         "beside the stock update it follows. The modes play only in the game program of the stock update you "
@@ -6417,7 +6419,7 @@ BOF_MODES_HELP = [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
         WATCH_TIP,
-        BOT_HELP,
+        BOT_HELP + BOT_SEVERAL,
         "On Dune and Winchester, the Write tab puts your modes into the update it builds. Install that update "
         "from a USB stick, like any other. To take the modes out again, install the stock update.",
         "On Labyrinth, **Build** writes a folder with the mode runtime and your modes. Pick that folder as "
@@ -6495,7 +6497,7 @@ SPOOKY_MODES_HELP = [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",
         WATCH_TIP,
-        BOT_HELP,
+        BOT_HELP + BOT_SEVERAL,
         "**Build** writes the stock update again with your modes in it, under the same name "
         "(the machine reads an update by its name). Install it as you would a stock update. "
         "Scooby-Doo restarts once by itself on its first start after the update, to take up the "

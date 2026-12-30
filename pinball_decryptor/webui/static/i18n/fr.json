@@ -8019,6 +8019,7 @@
 "The mode has no clock, so seconds-left, add-time and set-the-clock blocks do nothing.": "Le mode n'a pas d'horloge, les blocs secondes restantes, ajout de temps et réglage de l'horloge ne font donc rien.",
 "The mode is not running, a game is on, and (with waits out a multiball) no multiball is running: a Start the mode block now would start it.": "Le mode ne tourne pas, une partie est en cours et (avec attend la fin d’un multibille) aucun multibille n’est en cours : un bloc Démarrer le mode le démarrerait maintenant.",
 "The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "Le mode est joué dans l’émulateur à 4 fois la vitesse normale. Vingt parties prennent quelques minutes. Le jeu démarre tout seul s’il ne tourne pas. Cochez « Le regarder jouer » pour suivre la bille à vitesse normale.",
+"The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "Le mode est joué dans l’émulateur à 4 fois la vitesse normale. Un ordinateur rapide fait tourner plusieurs jeux à la fois et répartit les parties entre eux. Vingt parties prennent quelques minutes. Le jeu démarre tout seul s’il ne tourne pas. Cochez « Le regarder jouer » pour suivre la bille à vitesse normale.",
 "The mode is shown as it was saved, read-only.": "Le mode est affiché tel qu'il a été enregistré, en lecture seule.",
 "The mode it starts after has run this ball or this game.": "Le mode après lequel il démarre a tourné pendant cette bille ou cette partie.",
 "The mode it starts after is a mode's name.": "Le mode après lequel il démarre est le nom d'un mode.",
@@ -18037,5 +18038,7 @@
 "right drop targets": "cibles tombantes de droite",
 "center drop targets": "cibles tombantes centrales",
 "center drop target": "cible tombante centrale",
-"right drop target": "cible tombante de droite"
+"right drop target": "cible tombante de droite",
+"{} of {} played": "{} parties jouées sur {}",
+"{} games at once": "{} jeux à la fois"
 }

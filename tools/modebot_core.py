@@ -57,13 +57,16 @@ START_AGAIN_S = 20.0            # game: Start did nothing (the attract show stil
 NO_BALL_S = 25.0                # game: a game is on by the log, and no ball came
 WAKE_S = 6.0                    # game: a ball is waited for: the title's own button (a select screen) again
 
+#: how often the game went round in the last minute of its clock (PAD-2664): 60 a second when it keeps up
+LOOPS_RE = re.compile(r"\s*\d+ \[pad\] frames: the game built \d+ of (\d+) ")
+
 
 class LogTail:
     """The mode log's starts, ends and refusals from here on. ``on`` = is a game being played, by the last line that
-    says so (None: none did yet)."""
+    says so (None: none did yet). ``loops`` = what :data:`LOOPS_RE` last read, until it is taken."""
 
     def __init__(self, path):
-        self.path, self.rest, self.at, self.on = path, b"", 0, None
+        self.path, self.rest, self.at, self.on, self.loops = path, b"", 0, None, None
         self.lines()                            # what was there already only says whether a game is on
 
     def lines(self):
@@ -85,6 +88,9 @@ class LogTail:
             g = GAME_RE.match(text)
             if g:
                 self.on = g.group(1) != "0"
+            m = LOOPS_RE.match(text)
+            if m:
+                self.loops = int(m.group(1))
             m = LOG_RE.match(text)
             if m:
                 out.append([int(m.group(1)), m.group(2), m.group(3)])

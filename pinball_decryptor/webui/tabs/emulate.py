@@ -471,6 +471,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._spike3_why = ""
         self._spike3_probed = None
         self._s3_slot = None            # PAD-1090: the rig a Spike 3 run is on
+        self._run_argv = None           # PAD-2664: the command of the last start, for the bot's extra games
         self._s3_restore = None         # PAD-1147: a save state to start from
         self._s3_label = None           # ...and what its state says
         self._s3_foot = None            # ...and its footer step (s3prog.py)
@@ -3655,7 +3656,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             env.extend(self._elog_stage_env(env, prepare_card))
             self.last_refusal = ""
             timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
-            cmd = self._watch_cmd(env)
+            cmd = self._run_argv = list(self._watch_cmd(env))
             self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
             try:
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,
@@ -4037,6 +4038,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                             restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files,
                                             screen_glsl=screen, walk_setup=walk)
+                self._run_argv = cmd = list(cmd)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT)

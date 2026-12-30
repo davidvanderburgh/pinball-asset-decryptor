@@ -19,6 +19,7 @@ from . import mode_bot as MB
 SILENT_S = 45.0                 # real seconds without a line: the helper or the game hangs
 READY_S = 150.0                 # real: the game boots its first screens
 BALL_S = 150.0                  # game: a ball on a flipper, from anywhere (a game over and a new game between)
+LOAD_S = 90.0                   # real: and the first one, whose game still loads: slowed down it would only load longer
 LATE_S = 30.0                   # real: a ball that takes longer has a game that cannot keep up
 BALL_REAL_S = 150.0             # and real: a big game loads for a minute or two, which no fast clock hurries
 START_S = 3.0                   # game: the mode's start is in the log, after asking
@@ -36,6 +37,10 @@ _HANDS_ON = ("shot", "any_shot", "combo", "switch", "var_changed")
 
 class BotError(Exception):
     """Said to the user as it is."""
+
+
+class Later(Exception):
+    """This game has no ball yet, and another one is free to play this play."""
 
 
 class Stopped(Exception):
@@ -76,13 +81,64 @@ def field_of(d):
     return {"size": list(f["size"]), "at": {str(n): list(p) for n, p in at.items() if _point(p)} if isinstance(at, dict) else {}}
 
 
+class Numbers:
+    """The plays still to be played, handed out one at a time to the games that share them (PAD-2664). Every one handed
+    out is played to its end: starting spare ones and keeping the first to finish would favour the short ones."""
+
+    def __init__(self, wanted):
+        self.lock = threading.Lock()
+        self.left, self.out = list(range(1, wanted + 1)), set()
+        self.free = -9.0                        # when a game with a ball on a flipper last found nothing to play
+
+    def take(self, ready=False):
+        """The next play's number; 0 while another game still plays the last ones, which may come back; None: all done."""
+        with self.lock:
+            if not self.left:
+                if self.out and ready:
+                    self.free = time.monotonic()
+                return 0 if self.out else None
+            self.out.add(self.left[0])
+            return self.left.pop(0)
+
+    def back(self, n):
+        """Its game ended before the play did: another game plays it."""
+        with self.lock:
+            self.out.discard(n)
+            self.left = sorted(self.left + [n])
+
+    def wanted_now(self):
+        """Another game, with its ball ready, has nothing left to play. True once each time."""
+        with self.lock:
+            now, self.free = time.monotonic() - self.free < 1.0, -9.0
+            return now
+
+    def done(self, n):
+        with self.lock:
+            self.out.discard(n)
+
+    def all_out(self):
+        with self.lock:
+            return not self.left
+
+    def over(self):
+        with self.lock:
+            return not self.left and not self.out
+
+
+#: a game that keeps up goes round this often in a minute of its clock; the part of it under which its speed is
+#: lowered, over which it is raised again, and the part a new speed aims for
+LOOPS = 3600.0
+LOOPS_LOW, LOOPS_HIGH, LOOPS_AIM = 0.5, 0.85, 0.65
+
+
 class Hands:
     """The helper: ``proc`` has ``stdin`` and ``stdout`` as a Popen in text mode has them. ``speed()`` = how fast the
     game is to run now; it may change while the bot plays."""
 
-    def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED):
-        self.proc, self.stopped, self.speed = proc, stopped, speed
+    def __init__(self, proc, stopped=lambda: False, speed=lambda: MB.SPEED, gone=lambda: False):
+        self.proc, self.stopped, self.speed, self.gone = proc, stopped, speed, gone
         self.told_speed = None
+        self.shared = lambda: False             # other games play beside this one: it is kept at a pace it can hold
         self.q = queue.Queue()
         self.now, self.ball, self.can = 0.0, "none", {}
         self.field = None                       # :func:`field_of`; None: this helper flies no path it could show
@@ -109,6 +165,8 @@ class Hands:
         """Takes what has been said, waiting up to ``most`` real seconds for a line."""
         if self.stopped():
             raise Stopped()
+        if self.gone():                         # the helper would go on by itself: its clock is not the game's
+            raise BotError("The game on the emulator ended.")
         if self.told_speed is not None:
             self._tell_speed()
         end = time.monotonic() + most
@@ -148,6 +206,8 @@ class Hands:
             self.games = d["game"]
         if "log" in d:
             self.logs.append(d["log"])
+        if isinstance(d.get("loops"), int):
+            self._keep_up(d["loops"])
         if "done" in d:
             self.done = d
         if "error" in d:
@@ -173,9 +233,23 @@ class Hands:
 
     pace = 99.0         # the most this game keeps up with (:meth:`Player._on_flipper`)
 
+    held = 99.0         # the most it keeps its own time with, beside the other games (:meth:`_keep_up`)
+    _settle = False     # the speed changed within the minute the next count is about
+
+    def _keep_up(self, loops):
+        """``loops`` = the game's rounds in the last minute of its clock, :data:`LOOPS` when it keeps up. Its ball saver
+        counts rounds, not time: a game that falls behind saves balls for longer, and the report would be too good."""
+        settle, self._settle = self._settle, False
+        if settle or not self.shared() or self.told_speed is None:
+            return
+        part = loops / LOOPS
+        if part < LOOPS_LOW or part > LOOPS_HIGH and self.held < self.speed():
+            self.held = max(1.0, round(self.told_speed * part / LOOPS_AIM, 1))
+
     def _tell_speed(self):
-        k = min(self.speed(), self.pace)
+        k = min(self.speed(), self.pace, self.held)
         if k != self.told_speed:
+            self._settle = self.told_speed is not None
             self.told_speed = k
             self.tell("speed %s" % k)
 
@@ -220,18 +294,27 @@ class Player:
     def _peek(self, rx):
         return any(title == self.title and rx.match(text) for _ms, title, text in self.h.logs)
 
+    first = 1           # the first play of this game, whose ball waits for the game's own loading
+
+    numbers = None      # what :meth:`run` plays from
+
     def _on_flipper(self, n):
         if self.h.ball != "rest":
             self.tell(n, "Waiting for the ball")
-        if self.h.until(lambda: self.h.ball == "rest", 0.0, None, LATE_S):
+
+        def rest():
+            if self.h.ball != "rest" and self.numbers and self.numbers.wanted_now():
+                raise Later()
+            return self.h.ball == "rest"
+        if self.h.until(rest, 0.0, None, LOAD_S if n == self.first else LATE_S):
             return
         # a game that has too much to do at this speed falls behind and serves no ball: it gets the time it needs, and
         # goes on at half that speed (the first ball is late for the game's own loading, which says nothing)
         pace, self.h.pace = min(self.h.speed(), self.h.pace), 1.0
         try:
-            self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.", BALL_REAL_S)
+            self.h.until(rest, BALL_S, "The game puts no ball on a flipper.", BALL_REAL_S)
         finally:
-            self.h.pace = pace if n == 1 else max(1.0, pace / 2.0)
+            self.h.pace = pace if n == self.first else max(1.0, pace / 2.0)
 
     def _start(self, n):
         """Starts the mode; its start's time in the log. ``before`` = the counts it started from."""
@@ -322,6 +405,8 @@ class Player:
         if got:
             secs = max(0, got[0] - began) / 1000.0
             score, why = int(got[1].group(2)), why or got[1].group(1)
+        elif why:                                           # not even the stop was heard: no play, but a dead game
+            raise BotError("The game on the emulator does not answer.")
         else:
             secs, score = h.now - t0, 0
         done = play.end(why, score, secs, self.report.finish)
@@ -330,7 +415,31 @@ class Player:
             h.until(lambda: h.ball != "rest", 5.0, None)
         return done
 
-    def run(self):
-        for n in range(1, self.report.wanted + 1):
-            self.report.add(self.play(n))
+    def run(self, numbers=None, joins=False):
+        """Plays what ``numbers`` hands out until every play is done; alone: all of them. ``joins`` =
+        others play already, and it takes a play once it has a ball."""
+        numbers = self.numbers = numbers or Numbers(self.report.wanted)
+        self.first = 0
+        if joins:                                           # still loading: the others play on without it
+            self.h.until(lambda: self.h.ball == "rest" or numbers.over(), BALL_S, None, LOAD_S)
+        while True:
+            n = numbers.take(self.h.ball == "rest")
+            if n is None:
+                return
+            if not n:
+                self.h.look()
+                continue
+            self.first = self.first or n
+            try:
+                play = self.play(n)
+            except Later:                               # nothing of it was played: the other game does it
+                numbers.back(n)
+                while self.h.ball != "rest" and not numbers.over():
+                    self.h.look()
+                continue
+            except BaseException:
+                numbers.back(n)
+                raise
+            self.report.add(play)
+            numbers.done(n)
             self.played(self.report)

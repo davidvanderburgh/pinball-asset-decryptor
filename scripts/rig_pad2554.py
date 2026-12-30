@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -29,7 +30,7 @@ R.P.RIG_HELPER = R.P.RIG_HELPER.replace(
 
 P, webui_shot, rig_scratch, say, arg = R.P, R.webui_shot, R.rig_scratch, R.say, R.arg
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", arg("--who", "PAD-2554"))
-LABEL = arg("--who", "PAD-2554")         # two runs at once need two names: the same holder gets the same slot
+LABEL = arg("--who", "PAD-2664")         # an OPEN ticket: a closed one's rigs are stopped. Two runs at once need two names
 WHO = (LABEL, "a bot plays a Blocks mode")
 
 
@@ -58,7 +59,15 @@ def programs(maser, right="Right ramp"):
             shot(right, {"op": "if", "cond": is_("stage", 1), "then": [set_("stage", 2), score(2000000)]}),
             shot(maser, {"op": "if", "cond": is_("stage", last), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
 
-    return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3),
+    # "d": hard, but it can be finished: the first two shots three times over before the last one, in 90 seconds
+    chain = [("Left ramp", 0), (right, 1), ("Left ramp", 2), (right, 3), ("Left ramp", 4), (right, 5)]
+    hard = {"name": "HARD ONE", "seconds": 90, "vars": [{"name": "stage", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        *[shot(name, {"op": "if", "cond": is_("stage", n), "then": [set_("stage", n + 1), score(500000)]})
+          for name, n in chain],
+        shot(maser, {"op": "if", "cond": is_("stage", 6), "then": [score(5000000), {"op": "end_mode", "won": True}]})]}
+
+    return {"a": stages("CAN DO", 2), "b": stages("CANNOT", 3), "d": hard,
             "c": {"name": "NO END", "seconds": 0, "vars": [], "timers": [], "scripts": [
                 {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]},
                 shot(right, score(1000))]}}
@@ -68,7 +77,7 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
         sys.exit(__doc__)
     out = os.path.abspath(sys.argv[1])
-    card = arg("--card", r"D:\Pinball\images\Stern\spike2\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw")
+    card = arg("--card", r"E:\PAD-2443-cards\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw")
     os.makedirs(out, exist_ok=True)
     m = re.search(r"slot=([1-5])", R.riglock("take", "--any", *WHO))
     if not m:
@@ -115,7 +124,8 @@ def main():
     tmp = os.path.join(out, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_SLOT": slot,
-           "PAD_TICKET": "", "PAD_LABEL": LABEL, "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+           "PAD_TICKET": "", "PAD_LABEL": LABEL, "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
+           "PAD_BOT_GAMES": arg("--games", "")}     # PAD-2664: one number of games against another; none: the app's own
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
 
     def modes():
@@ -125,7 +135,11 @@ def main():
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             json.dump(what, f, indent=1)
 
+    at_n, _sep, at_what = arg("--at", "0:").partition(":")        # --at <plays>:stop|dead|kill
+    at_n = int(at_n)
+
     def play(key, plays, skill):
+        nonlocal at_n
         webui_shot.api(url, "modes.select", slugs[key], "code")
         time.sleep(2)
         say(key, "press:", str(webui_shot.api(url, "modes.bot_start", plays, skill))[:200])
@@ -136,6 +150,18 @@ def main():
             if now != last:
                 say("%4ds %s" % (time.time() - t0, now))
                 last = now
+            if at_n and b.get("state") == "playing" and ((b.get("report") or {}).get("plays") or 0) >= at_n:
+                at_n = 0                                     # PAD-2664: what goes wrong in the middle of it
+                say("AT", at_what)
+                if at_what == "stop":
+                    say(webui_shot.api(url, "modes.bot_stop"))
+                elif at_what == "dead":
+                    subprocess.run(["taskkill", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL)
+                    return
+                else:                                        # an extra game's program, killed on its rig
+                    subprocess.Popen(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "-e", "bash", "-c",
+                                      r"for p in $(pidof game); do tr '\0' '\n' < /proc/$p/environ | grep -qx "
+                                      "PAD_LABEL=%s-bot && kill -9 $p && echo killed $p && break; done" % LABEL])
             if b.get("state") == "playing" and not half and ((b.get("report") or {}).get("plays") or 0) >= 8:
                 half = True
                 save(key + "-running.json", b)
@@ -205,6 +231,19 @@ def main():
             shutil.copy(os.path.join(cfg, "logs", "session.log"), os.path.join(out, "session.log"))
         except OSError as e:
             say("log:", e)
+        board = os.path.join(os.path.expanduser("~"), ".pad-rig")
+        for _ in range(20):                                  # the extra games hand their rigs back first (PAD-2664)
+            left = []
+            for f in os.listdir(board):
+                try:
+                    with open(os.path.join(board, f), encoding="utf-8", errors="replace") as r:
+                        left += [f] if LABEL + "-bot" in r.read() else []
+                except OSError:
+                    pass
+            if not left:
+                break
+            time.sleep(1)
+        say("extra rigs still held:", left or "none")
         say("rig after:", rig("ps").strip() or "(nothing running)")
         proc.terminate()
         say(R.riglock("release", slot, LABEL).strip()[-120:])

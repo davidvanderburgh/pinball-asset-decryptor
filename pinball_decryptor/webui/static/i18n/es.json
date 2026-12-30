@@ -8019,6 +8019,7 @@
 "The mode has no clock, so seconds-left, add-time and set-the-clock blocks do nothing.": "El modo no tiene reloj, así que los bloques de segundos restantes, añadir tiempo y ajustar el reloj no hacen nada.",
 "The mode is not running, a game is on, and (with waits out a multiball) no multiball is running: a Start the mode block now would start it.": "El modo no se ejecuta, hay una partida en curso y (con espera a que acabe una multibola) no hay ninguna multibola en marcha: un bloque Iniciar el modo ahora lo iniciaría.",
 "The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "El modo se juega en el emulador a 4 veces la velocidad normal. Veinte partidas tardan unos minutos. El juego arranca solo si no está en marcha. Marca «Verlo jugar» para seguir la bola a velocidad normal.",
+"The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.": "El modo se juega en el emulador a 4 veces la velocidad normal. Un ordenador rápido ejecuta varios juegos a la vez y reparte las partidas entre ellos. Veinte partidas tardan unos minutos. El juego arranca solo si no está en marcha. Marca «Verlo jugar» para seguir la bola a velocidad normal.",
 "The mode is shown as it was saved, read-only.": "El modo se muestra tal como se guardó, de solo lectura.",
 "The mode it starts after has run this ball or this game.": "El modo después del cual empieza se ha ejecutado en esta bola o en esta partida.",
 "The mode it starts after is a mode's name.": "El modo después del cual empieza es el nombre de un modo.",
@@ -18037,5 +18038,7 @@
 "right drop targets": "blancos abatibles derechos",
 "center drop targets": "blancos abatibles centrales",
 "center drop target": "blanco abatible central",
-"right drop target": "blanco abatible derecho"
+"right drop target": "blanco abatible derecho",
+"{} of {} played": "{} de {} jugadas",
+"{} games at once": "{} juegos a la vez"
 }

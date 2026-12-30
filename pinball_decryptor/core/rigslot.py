@@ -382,6 +382,92 @@ def release_claimed():
                 pass
 
 
+def _beside(kind, n, end):
+    return os.path.join(board_dir(), "%s-%d.%s" % (kind, n, end))
+
+
+_lent = {}      # (kind, rig) this process borrowed: who for
+
+
+def _lend(kind, n, who):
+    if not _lent:
+        atexit.register(give_back_all)
+    _lent[kind, n] = who
+    return n
+
+
+def give_back_all():
+    """The app closes: what it borrowed goes back. A game that still winds down on one keeps it by its run's line."""
+    for (kind, n), who in list(_lent.items()):
+        give_back(n, who, kind)
+
+
+def borrow(who, what, but=(), kinds=("slot",)):
+    """One more rig, beside the one this app runs on: its number, or None. For the Modes tab's bot, which plays on several
+    games at once (PAD-2664). Only a rig nobody has: a held one stays its holder's, also when it is idle, until its lease
+    is over. This app's own PAD_SLOT does not change. *who* must not be :func:`label`, or the app's next run would take
+    the borrowed rig for its own. *kinds*: whose numbers they are on the board, the lock's first ("slot" = Stern's; every
+    other emulator counts its own rigs). :func:`keep` it while it is in use, :func:`give_back` it after."""
+    now = time.time()
+    lock = kinds[0]
+    for n in range(1, SLOTS_MAX + 1):
+        runs = [_mtime(_beside(k, n, "run")) or 0 for k in kinds]
+        if n == slot() or n in but or now - max(runs) < RUN_FRESH_S:
+            continue
+        if lock == "slot":
+            st = state(n, now)
+            if (st == "free" or st == "lapsed" and _seize(n)) and _take(n, who, what):
+                return _lend(lock, n, who)
+            continue
+        path = _beside(lock, n, "lock")
+        try:
+            if now - (_mtime(path) or now) > IDLE_S:
+                os.remove(path)
+            os.makedirs(board_dir(), exist_ok=True)
+            with open(path, "x", encoding="utf-8") as fh:
+                fh.write(json.dumps({"slot": n, "who": who, "what": what, "taken": int(now)}) + "\n")
+            return _lend(lock, n, who)
+        except OSError:
+            continue
+    return None
+
+
+def running(but=()):
+    """How many games run on this computer's rigs now, of any emulator, those on the rigs ``but`` left out."""
+    now, d, out = time.time(), board_dir(), 0
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return 0
+    for name in names:
+        kind, _, n = name[:-4].rpartition("-")
+        if name.endswith(".run") and kind and n.isdigit() and int(n) not in but:
+            out += now - (_mtime(os.path.join(d, name)) or 0) < RUN_FRESH_S
+    return out
+
+
+def _held_by(n, who, kind):
+    return (_read(_beside(kind, n, "lock"))[0] or {}).get("who") == who
+
+
+def keep(n, who, kind="slot"):
+    """The borrowed rig is still in use: its lease starts again."""
+    if _held_by(n, who, kind):
+        try:
+            os.utime(_beside(kind, n, "lock"), None)
+        except OSError:
+            pass
+
+
+def give_back(n, who, kind="slot"):
+    """The borrowed rig is free again, when it is still *who*'s."""
+    if _held_by(n, who, kind):
+        try:
+            os.remove(_beside(kind, n, "lock"))
+        except OSError:
+            pass
+
+
 def claim_for_run():
     """The rig an app launched for a triage ticket runs on - taken at START,
     given back at Stop (riglock.sh, "A LOCK IS A LEASE").

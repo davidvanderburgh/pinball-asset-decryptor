@@ -509,7 +509,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
                  feed_overlay_tip="", feed_serial=False, feed_relay_tip="",     # PAD-2575
-                 feed_initials=False, feed_initials_label="", feed_initials_tip="", feed_sounds=[])     # PAD-2645
+                 feed_initials=False, feed_initials_label="", feed_initials_tip="", feed_sounds=[], feed_lights=None)     # PAD-2645
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
                  mode_groups=[],                                                                  # PAD-2264
@@ -2224,6 +2224,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_initials=initials, feed_initials_label=getattr(_SF, "INITIALS_LABEL", ""),
                  feed_initials_tip=getattr(_SF, "INITIALS_TIP", ""),
                  feed_sounds=self._feed_sounds(project) if initials else [],
+                 feed_lights=self._feed_lights(project) if initials else None,
                  feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
                  feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
@@ -2236,6 +2237,12 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         """PAD-2695: the sounds of a Spike 1 game's Send scores? and initials pages."""
         from ...plugins.stern import spike1_initials_sounds as _IS
         return _IS.rows(project)
+
+    @staticmethod
+    def _feed_lights(project):
+        """PAD-2700: what the playfield's lamps do while those pages are up."""
+        from ...plugins.stern import spike1_initials_lights as _IL
+        return _IL.row(project)
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
@@ -2356,7 +2363,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = JF.live_on(label)
         asks = hasattr(JF, "initials_on")                   # PAD-2645: Jersey Jack's runtime can ask the players
         initials = asks and JF.initials_on(label)
-        self.set(feed_sounds=[], feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
+        self.set(feed_sounds=[], feed_lights=None, feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
                  feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url, True) if initials else JF.contract(url),
                  feed_initials=initials, feed_initials_label=JF.INITIALS_LABEL if asks else "",
@@ -2500,6 +2507,28 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         history_log.record(project, [h for h in (history_log.diff_scalar(
             "modes  score feed initials, %s" % label, was, now()),) if h])
         self._say("score feed: initials pages, %s: %s, from the next Write" % (label, now()))
+        self._publish_feed(project)
+        return True
+
+    @rpc
+    def set_score_feed_lights(self, field, value):
+        """PAD-2700: the playfield lights of the Spike 1 initials pages: the "effect", its "color" ("#rrggbb") or its
+        "speed"."""
+        from ...core import history_log
+        from ...plugins.stern import spike1_initials_lights as _IL
+        _SF, project = self._project_feed(), self.project()
+        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+            return False
+        was = _IL.shown(project, field)
+        try:
+            _IL.choose(project, field, value)
+        except _IL.LightsError as e:
+            self._say("score feed: %s" % e)
+            return False
+        now = _IL.shown(project, field)
+        history_log.record(project, [h for h in (history_log.diff_scalar(
+            "modes  score feed initials, %s" % _IL.FIELDS[field], was, now),) if h])
+        self._say("score feed: initials pages, %s: %s, from the next Write" % (_IL.FIELDS[field], now))
         self._publish_feed(project)
         return True
 

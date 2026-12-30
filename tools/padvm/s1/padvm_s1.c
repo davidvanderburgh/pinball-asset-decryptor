@@ -497,6 +497,7 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
 #if S1_FEED_INITIALS
     feed_tick();                     /* the game draws no new picture while the players are asked */
     if (ini_page(sh)) page = 1;
+    ini_lights();                    /* after it: a game that ended the asking took the page down in there */
 #endif
     if (!page) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
     memcpy(out, buf, n);

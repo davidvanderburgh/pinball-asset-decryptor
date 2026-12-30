@@ -105,6 +105,7 @@ const TIP = {
   saveFlash: "The light flashes for this long before it goes out, to warn the player. 0: it does not flash.",
   saveGrace: "A ball that drains this soon after the light goes out is still saved. 0 to 10000.",
   saveLaunch: "Whether the game launches a saved ball by itself, or the ball waits in the shooter lane for the player.",
+  saveAuto: "This game always launches a saved ball itself. PAD has found no way to hold the ball for the player here.",
   saveAgain: "What happens when this block runs while a ball save it can change is still on. Start it over: it gets this block's time and options. Let it run on: nothing changes.",
   saveMax: "The ball save ends once it has given back this many balls. Leave it empty for no limit.",
   undo: "Undo the last change to the blocks (Ctrl+Z)",
@@ -629,7 +630,8 @@ function BallSave({ b, path, ed, set }) {
     ${has("insert") ? html`<span class="bk-w" ...${tip(TIP.saveLight)}>light</span><${Pick} value=${of("insert")} options=${lights} missing="(not on this game)" width=${170} title=${TIP.saveLight} onChange=${(v) => set("insert", v)} />` : null}
     ${of("insert") === "none" ? null : ms("flash_ms", "flash the last", TIP.saveFlash)}
     ${ms("grace_ms", "grace", TIP.saveGrace)}
-    ${has("launch") ? html`<span class="bk-w" ...${tip(TIP.saveLaunch)}>saved ball</span><${Pick} value=${of("launch")} options=${SAVE_LAUNCH} title=${TIP.saveLaunch} onChange=${(v) => set("launch", v)} />` : null}
+    ${has("launch") ? html`<span class="bk-w" ...${tip(TIP.saveLaunch)}>saved ball</span><${Pick} value=${of("launch")} options=${SAVE_LAUNCH} title=${TIP.saveLaunch} onChange=${(v) => set("launch", v)} />`
+      : html`<span class="bk-w" ...${tip(TIP.saveAuto)}>a saved ball is launched</span>`}
     ${has("again") ? html`<span class="bk-w" ...${tip(TIP.saveAgain)}>if one is on</span><${Pick} value=${of("again")} options=${SAVE_AGAIN} title=${TIP.saveAgain} onChange=${(v) => set("again", v)} />` : null}
     ${has("max_saves") ? html`<span class="bk-w" ...${tip(TIP.saveMax)}>at most</span><${Num} value=${of("max_saves") || null} width=${62} placeholder="no limit" title=${TIP.saveMax}
       onChange=${(v) => set("max_saves", v === "" ? 0 : v)} /><span class="bk-w">saves</span>` : null}`;

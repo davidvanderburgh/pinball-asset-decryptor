@@ -439,6 +439,21 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
+### A ball save in a mode
+
+One block starts a ball save, on every game with a Blocks page.
+
+- **Where:** **Modes > New mode > Blocks**, then **Ball save** under **Ball**.
+- **What you set:** how long it runs, which light shows it, how long that light
+  flashes at the end, the grace time after it, and how many balls it saves.
+- **If one is already on:** pick whether it starts over or runs on.
+- **Who launches a saved ball:** the game, or the player. Spooky's older games,
+  American Pinball and Dutch Pinball always launch it themselves.
+- **End it early:** use **Stop the ball save**. The light still flashes and the
+  grace time still counts.
+- **React to it:** start a script with **When a ball is saved**, or ask whether
+  **ball save is on**.
+
 ### A mode from a sentence
 
 Type what a mode should do, such as "a 30 second hurry-up on the left ramp

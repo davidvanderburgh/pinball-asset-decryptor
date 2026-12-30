@@ -2033,6 +2033,7 @@
 "When a ball is saved": "Wenn ein Ball gerettet wird",
 "When a ball is saved{}": "Wenn ein Ball gerettet wird{}",
 "when a ball is saved, {}": "wenn ein Ball gerettet wird, {}",
+"This game always launches a saved ball itself. PAD has found no way to hold the ball for the player here.": "Dieses Spiel schießt einen geretteten Ball immer selbst ab. PAD hat hier keinen Weg gefunden, den Ball für den Spieler zurückzuhalten.",
 "Whether the game launches a saved ball by itself, or the ball waits in the shooter lane for the player.": "Ob das Spiel einen geretteten Ball selbst abschießt oder der Ball in der Abschussbahn auf den Spieler wartet.",
 "a saved ball is launched": "ein geretteter Ball wird abgeschossen",
 "ball save is on": "Ball Save ist an",

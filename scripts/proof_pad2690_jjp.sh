@@ -34,10 +34,12 @@ phone() { python3 "$W/scripts/proof_pad2655_phone.py" "$PORT" "$@" | sed 's/^/ph
 phone Ann:2 Bob:-2
 ( while ! grep -aq 'ALPHA.*player 2 handicap' "$LOG"; do sleep 1; done; sleep 4; phone ) & CL=$!
 alpha() { printf 'plunge\nsleep 5\npress %s\nsleep 2\nshot %s\n' "$START" "$OUT/$1.png"; }
-over() { printf 'sleep %s\nmark\npress switch_outlane_left\nsleep 0.3\ndrain\nsleep 1\ndrain\n' "$1"; }
+over() {    # tilted out: a drained ball may be saved
+    printf 'sleep %s\nmark\n' "$1"; for _ in 1 2 3 4; do printf 'press dswitch_plumb_tilt\nsleep 2.5\n'; done
+    printf 'press switch_outlane_left\nsleep 0.3\ndrain\nsleep 1\ndrain\n'; }
 {   printf 'wait game state 2 -> 4 300\nsleep 20\npress dswitch_coin_1\nsleep 1\npress dswitch_coin_1\nsleep 1\nmark\npress dswitch_start\nsleep 3\npress dswitch_start\nsleep 4\n'
-    alpha ann; over 45; printf "waitnew names: player 2's turn 60\nsleep 3\n"
-    alpha bob; over 30; printf 'sleep 14\n'; alpha none; printf 'sleep 3\n'
+    alpha ann; over 28; printf "waitnew names: player 2's turn 60\nsleep 3\n"
+    alpha bob; over 6; printf 'sleep 14\n'; alpha none; printf 'sleep 3\n'
 } > "$OUT/steps.txt"
 (cd "$T" && JJP_DISPLAY=${JJP_NESTED:-:1} python3 jjpdrive.py "$OUT/steps.txt") > "$OUT/drive.log" 2>&1; say "drive: rc=$?"; kill $CL 2>/dev/null
 cp -f "$LOG" "$OUT/jjpmodes.log"; grep -a -E "names:|with the name|ball save: player|ALPHA" "$OUT/jjpmodes.log" | cut -c1-230

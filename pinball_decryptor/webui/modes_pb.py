@@ -25,6 +25,7 @@ from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
 from ..plugins import mode_sounds as MSND, title_store
 from ..plugins import mode_access as _MA
+from .modes_myblocks import MyBlocksMixin   # PAD-2711
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_code import code   # PAD-2495
@@ -38,7 +39,7 @@ SETTINGS_KEY = "pb_modes"
 
 
 class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", lambda: PM),
-                   code("pb", lambda: PM)):
+                   code("pb", lambda: PM), MyBlocksMixin):
     _pb_label = ""
     _pb_file = ""
     _pb_build = None

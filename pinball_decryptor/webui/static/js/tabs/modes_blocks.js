@@ -31,7 +31,7 @@ import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
 import { WatchStrip, VarNow, TimerNow, useWatching } from "./modes_watch.js";   // PAD-2338
-import { MAX_INPUTS, NAME_MAX as BLOCK_NAME_MAX, HELP_MAX, INPUT_MAX, KIND_WORDS, refOf, defsOf, defOf, usedIds, freeName as freeBlockName, newId as newBlockId,
+import { MAX_INPUTS, BLOCK_NAME_MAX, HELP_MAX, INPUT_MAX, KIND_WORDS, refOf, defsOf, defOf, usedIds, freeBlockName, newBlockId,
          nextN, callOf, outOf, defAt, dropInput, soundOps, bring, carry, makeBlock, askMake } from "./modes_myblocks.js";   // PAD-2711
 import { onBits, bitTruth, pickTruth, varRefs, stmtWords, hatWords } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
 
@@ -1277,7 +1277,7 @@ function restLines(zone, ed, mine) {
     stopLanding();                                                   // a block still sliding is not where it will be
     const zoom = pageZoom() || 1;
     let opened = 0;                                                  // how far the gaps above are open just now
-    const gaps = [...(mine || zone).querySelectorAll("[data-bk-gap]")].filter((el) => mine || !el.closest(".bk-mine"));
+    const gaps = [...(mine || zone).querySelectorAll("[data-bk-gap]")].filter((el) => mine || !(el.closest && el.closest(".bk-mine")));
     const lines = gaps.map((el) => {
       const r = el.getBoundingClientRect();
       const folded = el.classList.contains("bk-shut");
@@ -1300,7 +1300,7 @@ function aim(e, ed) {
   const zone = e.currentTarget;
   if (tpl && tpl.hat) return zone.querySelector(".bk-newscript") ? { hat: true } : null;
   if (tpl && !tpl.op) return slotAt(e, ed);
-  const mine = e.target.closest ? e.target.closest(".bk-mine") : null;                // PAD-2711
+  const mine = e.target && e.target.closest ? e.target.closest(".bk-mine") : null;                // PAD-2711
   const scripts = mine ? null : zone.querySelector(".bk-scripts");
   const { top, lines, room, strip } = restLines(zone, ed, mine);
   if (scripts && e.clientY < top) return null;                                       // over the mode's settings

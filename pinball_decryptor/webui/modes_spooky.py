@@ -32,6 +32,7 @@ from ..core import shot_places as SP
 from ..plugins.spooky import custom_modes as SM
 from ..plugins import mode_sounds as MSND, title_store
 from ..plugins import mode_access as _MA
+from .modes_myblocks import MyBlocksMixin   # PAD-2711
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
 from .modes_code import code   # PAD-2495
@@ -47,7 +48,7 @@ WATCHES = True
 
 
 class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own("spk", lambda: SM),
-                       code("spk", lambda: SM)):
+                       code("spk", lambda: SM), MyBlocksMixin):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None

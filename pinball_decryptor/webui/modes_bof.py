@@ -24,6 +24,7 @@ from ..core import shot_places as SP
 from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
 from ..plugins import mode_sounds as MSND, title_store
+from .modes_myblocks import MyBlocksMixin   # PAD-2711
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_code import code   # PAD-2495
@@ -37,7 +38,7 @@ SETTINGS_KEY = "bof_modes"
 
 
 class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bof", lambda: BM),
-                    code("bof", lambda: BM)):
+                    code("bof", lambda: BM), MyBlocksMixin):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None

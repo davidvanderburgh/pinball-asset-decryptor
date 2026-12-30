@@ -48,9 +48,12 @@ class _MakerHome:
 
 
 class MyBlocksMixin:
+    _mine_others = ()
+
     def _mine_home(self, page):
-        if page != "stern" and page not in PORTS_OF:
+        if page != "stern" and page not in PORTS_OF:     # parity: CGC, Pedretti and Spike 1 modes are forms, not blocks
             return None
+        # parity: dispatch, a Stern project keeps its modes in the project, the others by game
         home = _SternHome(self) if page == "stern" else _MakerHome(self, page)
         return home if home.folder and os.path.isdir(home.folder) else None
 
@@ -82,9 +85,9 @@ class MyBlocksMixin:
         where the maker's modes cannot use them."""
         home = self._mine_home(page)
         if home is None:
-            return program, None        # parity: CGC, Pedretti and Spike 1 modes are not expanded by their builders
-        programs = self._mine_programs(home, but=key)
-        programs[key] = program
+            return program, None
+        programs = dict(self._mine_programs(home, but=key), **{key: program})
+        programs = {k: programs[k] for k in dict([*home.modes, (key, "")]) if k in programs}      # as the page lists them
         old = MY.load(home.folder)
         library, changed = MY.settle(old, programs)
         self._mine_keep(home, old, library)
@@ -100,7 +103,8 @@ class MyBlocksMixin:
 
     def _mine_saved(self, page, key, program):
         """The page's *program* of the mode *key*, as it must be written. The blocks it carries go into the project's
-        list, and into every other mode that uses one that changed."""
+        list, and into every other mode that uses one that changed (``_mine_others``, their keys)."""
+        self._mine_others = []
         if not isinstance(program, dict) or not program.get(MY.KEY):
             return program
         home = self._mine_home(page)
@@ -116,13 +120,14 @@ class MyBlocksMixin:
                 if changed:
                     try:
                         home.write(k, p)
+                        self._mine_others.append(k)
                     except (OSError, ValueError) as e:
                         self._mine_failed(dict(home.modes).get(k, k), e)
         return MY.embed(program, library)
 
     def _mine_show(self, page):
         """The open mode's page drawn again, with the list as it is now."""
-        if page == "stern":
+        if page == "stern":     # parity: dispatch, each maker's page draws itself its own way
             self._refresh_list()
             return
         port = modes_of(page).load_port(getattr(self, "_%s_label" % page)) or {}

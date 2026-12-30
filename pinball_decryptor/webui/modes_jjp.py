@@ -56,6 +56,7 @@ from ..core import screen_layout as SL
 from . import emulate_jjp_core as jjpc
 from ..plugins import mode_sounds as MSND, title_store
 from ..plugins import mode_access as _MA
+from .modes_myblocks import MyBlocksMixin   # PAD-2711
 from . import modes_maker_views as MV
 from .modes_balance import TRIAL_UNBUILT
 from .modes_blockwatch import rig_helper
@@ -87,7 +88,7 @@ def _has_lights(label):
     except Exception:                                       # noqa: BLE001 - no folder: none
         return False
 
-class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
+class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMixin):
     _jjp_label = ""
     _jjp_file = ""
     _jjp_proc = None

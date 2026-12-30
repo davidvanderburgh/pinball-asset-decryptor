@@ -8,7 +8,7 @@
 import { html, render, useState, Button, Field, Select, Check, Note, Modal } from "../core/ui.js";
 import { stmtWords, condWords } from "./modes_views.js";
 
-export const MAX_INPUTS = 4, MAX_N = 9, NAME_MAX = 40, HELP_MAX = 160, INPUT_MAX = 24;
+export const MAX_INPUTS = 4, MAX_N = 9, BLOCK_NAME_MAX = 40, HELP_MAX = 160, INPUT_MAX = 24;
 export const KIND_WORDS = { num: "number", shot: "shot", sound: "sound" };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const REF = /^@in([1-9])$/;
@@ -37,7 +37,7 @@ export function usedIds(prog, mine) {
   return ids;
 }
 
-export function newId(name, taken = []) {
+export function newBlockId(name, taken = []) {
   let stem = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32);
   if (!/^[a-z]/.test(stem)) stem = ("b_" + stem).replace(/_+$/, "");
   for (;;) {
@@ -45,10 +45,10 @@ export function newId(name, taken = []) {
     if (!taken.includes(id)) return id;
   }
 }
-export function freeName(name, taken) {
+export function freeBlockName(name, taken) {
   const have = taken.map((t) => String(t).toLowerCase());
   let out = name;
-  for (let n = 2; have.includes(out.toLowerCase()); n++) out = `${name.slice(0, NAME_MAX - 4).trimEnd()} ${n}`;
+  for (let n = 2; have.includes(out.toLowerCase()); n++) out = `${name.slice(0, BLOCK_NAME_MAX - 4).trimEnd()} ${n}`;
   return out;
 }
 // An input's number is its own for good: the calls name it. A used one is taken again only when there is no other.
@@ -194,7 +194,7 @@ function MakeDialog({ blocks, ch, taken, onMake, onClose }) {
   const on = list.filter((c) => c.key in picked);
   const flip = (c, yes) => setPicked((p) => {
     const next = { ...p };
-    if (yes) next[c.key] = freeName(c.name, Object.values(p)); else delete next[c.key];
+    if (yes) next[c.key] = freeBlockName(c.name, Object.values(p)); else delete next[c.key];
     return next;
   });
   const go = () => {
@@ -212,7 +212,7 @@ function MakeDialog({ blocks, ch, taken, onMake, onClose }) {
     <div class="stack" onKeyDown=${enter}>
       <div class="small muted">Turns these blocks into one block of your own. Use it in any mode of this project. Change it once, and every mode that uses it changes.</div>
       <label class="lbl" for="mk-name">Name</label>
-      <${Field} id="mk-name" value=${name} maxLength=${NAME_MAX} autoFocus bad=${!!error} placeholder="Pay the jackpot" onChange=${(v) => { setName(v); setError(""); }} />
+      <${Field} id="mk-name" value=${name} maxLength=${BLOCK_NAME_MAX} autoFocus bad=${!!error} placeholder="Pay the jackpot" onChange=${(v) => { setName(v); setError(""); }} />
       ${error ? html`<${Note} kind="err">${error}<//>` : null}
       <label class="lbl" for="mk-help">What it does (its tooltip)</label>
       <${Field} id="mk-help" value=${help} maxLength=${HELP_MAX} onChange=${setHelp} />

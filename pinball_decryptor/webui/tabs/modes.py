@@ -6024,7 +6024,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}
-        self._live_blocks_saved(project, slug)          # PAD-2704: into the running game with it
+        for s in (slug, *self._mine_others):            # PAD-2711: the modes a changed block of the user's own is in too
+            self._live_blocks_saved(project, s)         # PAD-2704: into the running game with it
         return {"problems": b.get("problems", []), "notes": b.get("notes", [])}
 
     @rpc

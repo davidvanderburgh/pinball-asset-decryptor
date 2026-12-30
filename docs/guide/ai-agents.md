@@ -144,10 +144,29 @@ buttons. It starts in an empty folder of the app's own, not in your project.
 (the gear) > **AI agents**, or on the panel's **Agent and privacy** page, or
 press it on one of those questions. Every agent in the panel can then run any
 command and change any file on this PC without asking you, also after you
-restart the app. A line above the message box says so for as long as it is on,
-and **Ask me again** in that line turns it off. It is off by default. Agents
-you use in their own window (Claude Desktop, Cursor) have their own setting
-for this.
+restart the app. It is off by default.
+
+A line above the message box says so for as long as it is on, and **Ask me
+again** in that line turns it off. Agents you use in their own window (Claude
+Desktop, Cursor) have their own setting for this.
+
+**Only in some folders?** Press **Always allow in a folder…** on a question, or
+**Folders…** on the **Agent and privacy** page, and add the folder. Agents in
+the panel can then read and change the files in it, and in the folders inside
+it, without asking you. They still ask about anything else. The line above the
+message box shows it, and **Folders…** there adds or removes one at any time.
+
+- **Codex** also runs commands without asking. They can read other files on
+  this PC, but can only change files in these folders.
+- **On Windows**, Codex adds an entry to the folder's permissions for this. If
+  Codex can't limit itself on your PC, the line says so and Codex still asks.
+- **Claude Code and other agents** still ask before each command.
+- If Codex is working when you add or remove a folder, the app stops it and
+  tells it to go on with the new folders.
+- Files and folders inside whose name starts with a dot (such as `.git`) are
+  left out for Claude Code and other agents. They still ask about those.
+- You can't add a whole drive, your user folder, or a folder that Windows, a
+  program or the app itself uses.
 
 **ChatGPT:** the ChatGPT app for Windows and Mac brings its agent, Codex,
 along, and the panel uses that one. Open ChatGPT and sign in once, then pick

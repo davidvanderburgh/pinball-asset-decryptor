@@ -44,6 +44,13 @@ html.ap-over .toasts { right: 18px; bottom: 90px; }
 .ap-free > svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--warn); }
 .ap-free > span { flex: 1 1 auto; min-width: 0; }
 .ap-free > button { flex: 0 0 auto; }
+.ap-free.ap-in { border-top-color: var(--line); background: none; }
+.ap-free.ap-in > svg { color: inherit; }
+.ap-folder-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.ap-folder-list > li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.ap-folder-list > li > svg { width: 14px; height: 14px; flex: 0 0 14px; }
+.ap-folder-list > li > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ap-folder-list > li > button { flex: 0 0 auto; }
 .ap-live { display: flex; align-items: center; gap: 8px; padding: 4px 12px 6px; }
 .ap-live .spin, .ap-live svg { width: 14px; height: 14px; flex: 0 0 14px; }
 

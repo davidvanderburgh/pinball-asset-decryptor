@@ -81,7 +81,7 @@ def test_the_runtime_reads_the_table_and_the_stack():
     src = open(_SRC, encoding="utf-8").read()
     for word in ('"slot"', '"onpage"', '"pmenu"', '"pname"'):
         assert "str_eq(f[0], %s)" % word in src
-    assert "#define MSET_N     64" in src and MS.MSET_MAX == 64                # PAD-2184: was 24
+    assert "#define MSET_N     72" in src and MS.MSET_MAX == 72                # PAD-2078: was 64
     assert "if (!pn->line) continue;" in src                 # a page the Write added is named where it was made
     page = src[src.index("static unsigned msub_page(void)"):]
     page = page[:page.index("\n}\n")]

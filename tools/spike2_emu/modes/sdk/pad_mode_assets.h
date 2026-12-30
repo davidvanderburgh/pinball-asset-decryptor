@@ -89,9 +89,9 @@
 #define PA_MUSIC_WAIT_MS    260         /* the game's music fades 250 ms before ours starts */
 #define PA_MUSIC_FADE_MS    400
 #define PA_POLL_MS          500
-#define PA_FILE_MAX         40960       /* PAD-2078: 64 beds and 96 calls, each with its swap line; read once, static */
-#define PA_SWAPS_MAX        160         /* the calls and the music, each swapped in (item 163); PAD-2078: 96 calls + 64 beds */
-#define PA_BEDS_MAX         64          /* PAD-658: further music beds, switched to by name (pa_music_bed); PAD-2078: 64, a battle's 7 parts in each of 8 music modes */
+#define PA_FILE_MAX         51200       /* PAD-2078: 104 beds and 96 calls, each with its swap line; read once, static */
+#define PA_SWAPS_MAX        200         /* the calls and the music, each swapped in (item 163); PAD-2078: 96 calls + 104 beds */
+#define PA_BEDS_MAX         104         /* PAD-658: further music beds, switched to by name (pa_music_bed); PAD-2078: 104, a battle's 13 parts in each of 8 music modes */
 #define PA_SWAP_TAG         24          /* "call:<cue>" or "music", with its 0 */
 #define PA_CLIPS_MAX        32          /* hud-layers: clips by cue (PAD-1030: was 12) */
 #define PA_BLOCK_MAX        128         /* PAD-363: the game's mode ids `block_modes` may list */

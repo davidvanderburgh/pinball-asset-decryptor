@@ -90,7 +90,7 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
     mine = [[sw[x] for x in side if x in sw] for side in sides]
     ends, played, minds = r"battle: the end|battle: the ball drained|battle: over", 0, []
     for rnd in range(1, 10):
-        ln, m = find(r"battle: round %d - (\d+) s|battle: the end" % rnd, 60)
+        ln, m = find(r"battle: round %d - (\d+) s|battle: the end" % rnd, 200)       # the combo phase comes first, 6 s a turn
         if not ln or "the end" in ln:
             break
         played, t0 = rnd, time.time()
@@ -179,7 +179,11 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
     if R["mind"]:
         checks.append(("Mind Control came in each round", len([x for x in minds if x]) == played))
         fr = rules(rig)
-        result["rules"] = ["%d n%d %s" % x for x in fr][-120:]
+        result["rules"] = ["%d n%d %s" % x for x in fr]
+        import pad2078_rules
+        stuck = pad2078_rules.left_on(pad2078_rules.timeline(result["rules"]))
+        say("  a flipper left on by itself: %s" % (stuck or "never"))
+        checks.append(("no flipper rule is left behind", bool(fr) and not stuck))
         say("  %d flipper rule frames" % len(fr))
     for c in checks:
         say("  %-36s %s" % (c[0], "ok" if c[1] else "FAILED"))

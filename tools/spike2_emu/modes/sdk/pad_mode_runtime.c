@@ -43215,7 +43215,7 @@ static void pic_arm(void)
  * a PIE's are; the descriptor is 64 bytes and its display kind a u16 (the page number is the u16 after it). The
  * sub-pages stay Spike 2's (their page tree hook and navigation stack are 32-bit). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
+#define MSET_N     72                                     /* PAD-2078: every setting of PAD's (65), more than the 33 folders hold */
 #define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
 #define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u

@@ -180,4 +180,4 @@ def test_refused_flipper_ability_hits_instead():
     assert "static int freeze_apply(void)" in src
     assert "if (freeze_apply()) { b.until_freeze[s] = 0; flipper_ability_refused(s, kind, value); }" in src
     assert "if (!b.until_mind[s]) flipper_ability_refused(s, kind, value);" in src
-    assert "harm(!s, (int)(cfg.health * value * 2u / 100u), kind);" in src
+    assert "harm(!s, b.full * (int)value * 2 / 100, kind);" in src

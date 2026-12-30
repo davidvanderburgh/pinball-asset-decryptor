@@ -3965,6 +3965,8 @@ func pr_play(now: float, edge: bool) -> void:
 	if pr_flip_off:
 		if plays.has("own") and _Flippers != null and _Flippers.get("flippers_enabled") == true:      # the game's mode had them put on again
 			_Flippers.disable()
+		if plays.has("own"):      # PAD-2747: a mode of the game's that saves every ball would never end
+			pr_save_off()
 		return
 	var owns: bool = plays.has("own")
 	if owns and not pr_own_play(plays, now):
@@ -3989,10 +3991,15 @@ func pr_play(now: float, edge: bool) -> void:
 		_Flippers.disable()
 	if gt_over:      # PAD-2367: nothing brings the ball back, and no more balls are owed
 		gt_no_extra()
-		var t = _trough()
-		if t != null and t.get("ball_save_active") == true and t.has_method("disable_ball_save"):
-			t.disable_ball_save()
+	if gt_over or owns:
+		pr_save_off()
 	plog("practice: %s - the flippers are off, the ball drains" % why)
+
+
+func pr_save_off() -> void:
+	var t = _trough()
+	if t != null and t.get("ball_save_active") == true and t.has_method("disable_ball_save"):
+		t.disable_ball_save()
 
 
 func pr_ball_end() -> void:

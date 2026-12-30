@@ -305,7 +305,7 @@ class Rig:
         for k in range(14):
             if self.until(r"practice game is over|menu OPEN", at, 0.4):
                 break
-            self.drain(k % 5 == 0)            # tilting on and on keeps the game waiting for the tilt to settle
+            self.drain(k == 5)                # a tilt only if it will not end: taps on and on keep the tilt from settling
             if self.until(r"practice game is over|menu OPEN", at, 5):
                 break
         else:

@@ -1415,6 +1415,8 @@ func _ball_at(sw) -> void:
 # start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
 func _event(ev: String) -> void:
 	plog("game event %s" % ev)
+	if ev == "ball_saved" and blocks != null:      # PAD-2743
+		blocks.ball_saved()
 	var over := []      # PAD-2493: the ones it ends do not start again on it
 	for m in all:
 		if m["running"] and m["end_event"] == ev:
@@ -4645,6 +4647,94 @@ func al_coil() -> int:
 	return -1
 
 
+# PAD-2743: the ball a mode's ball save gave back is the player's to launch: from the save until it has left the lane
+# (or 15 s with no ball seen there)
+var save_hand_at := 0.0
+var save_hand_in := false
+
+
+func b_save_hand() -> void:
+	save_hand_at = b_now()
+	save_hand_in = false
+	al_tick()
+
+
+func save_hand_tick() -> bool:
+	if save_hand_at <= 0.0:
+		return false
+	if not playing():
+		save_hand_at = 0.0
+		return false
+	var lane := al_lane()
+	var there := lane >= 0 and al_closed(lane)
+	if there and not save_hand_in:
+		save_hand_in = true
+		plog("ball save: the ball waits in the lane for the player")
+	elif not there and (save_hand_in or b_now() - save_hand_at > 15.0):
+		plog("ball save: " + ("the player launched it" if save_hand_in else "no ball was seen in the lane"))
+		save_hand_at = 0.0
+	return save_hand_at > 0.0
+
+
+# PAD-2743: balls that wait for the player.  Looney Tunes' trough counts the balls it launches itself: that count is kept
+# at 0, and its own Launch button does the rest.  A trough with neither that nor auto_launch_allowed is stopped at its
+# launch coil, which fires for a second after the launch button.  A press the game does not answer launches the ball here.
+var al_gate := false
+var al_gate_bad := false
+var al_count := false      # the trough's count is the one held
+var al_kick := false       # our own launch goes through
+var al_press := -10.0
+var al_down := false
+
+
+func al_button() -> int:
+	for w in ["launch", "launch_button", "action_button", "action"]:
+		var i := find_switch(w)
+		if i >= 0:
+			return i
+	return -1
+
+
+func al_fire(t) -> String:
+	var how := ""
+	al_kick = true
+	if t != null and t.has_method("actually_launch"):
+		t.actually_launch()
+		how = "trough.actually_launch"
+	elif al_coil() >= 0:
+		_coil_pulse(al_coil(), 0)
+		how = "coil %d" % al_coil()
+	al_kick = false
+	return how
+
+
+func al_by_hand(on: bool, t, flag: bool) -> void:
+	var counts: bool = t != null and not flag and t.get("num_balls_to_autoplunge") is int and t.has_method("set_num_to_autoplunge")
+	if counts and on and t.num_balls_to_autoplunge > 0:
+		t.set_num_to_autoplunge(0, "PAD: THE PLAYER LAUNCHES")
+	if counts and on != al_count:
+		al_count = on
+		plog("the balls wait for the plunge" if on else "the game launches its balls itself again")
+	var gate := on and not flag and not counts and not al_gate_bad
+	if gate != al_gate:
+		if hb_by == null and video == null and not vm_hook_coils(self if gate else null):
+			al_gate_bad = true
+			gate = false
+		al_gate = gate
+		if gate:
+			plog("the balls wait for the plunge: the launch coil is held")
+	var n := al_button() if on else -1
+	var down := n >= 0 and al_closed(n)
+	if down and not al_down:
+		al_press = b_now()
+	al_down = down
+	if on and al_press > 0.0 and b_now() - al_press > 0.5:
+		al_press = -10.0
+		var lane := al_lane()
+		if lane >= 0 and al_closed(lane) and hb_by == null:
+			plog("the player's press launches the ball in the shooter lane (%s)" % al_fire(t))
+
+
 func al_tick() -> void:
 	var by = null
 	var no = false
@@ -4652,14 +4742,17 @@ func al_tick() -> void:
 		if m["running"] and m["launch"]:
 			by = m
 		no = no or (m["running"] and m["no_launch"])
+	no = save_hand_tick() or no                     # PAD-2743
 	if by == null and gt_over and pr_flip_off:      # a challenge game that is over: a ball in the lane goes too, to drain
 		by = gt_game
 	var t = _trough()
-	if t != null and t.get("auto_launch_allowed") is bool and (no and by == null) != (al_was != null):
+	var flag: bool = t != null and t.get("auto_launch_allowed") is bool
+	al_by_hand(no and by == null, t, flag)
+	if flag and (no and by == null) != (al_was != null):
 		if al_was == null:
 			al_was = t.auto_launch_allowed
 			t.auto_launch_allowed = false
-			plog("the balls wait for the plunge (auto_launch = no)")
+			plog("the balls wait for the plunge (%s)" % ("a ball save block" if save_hand_at > 0.0 else "auto_launch = no"))
 		else:
 			t.auto_launch_allowed = al_was
 			al_was = null
@@ -4683,18 +4776,11 @@ func al_tick() -> void:
 		return
 	al_tries += 1
 	al_next = now + (AL_AGAIN if al_tries < 4 else AL_SLOW)
-	var how := ""
-	if t != null and t.has_method("actually_launch"):
-		t.actually_launch()
-		how = "trough.actually_launch"
-	else:
-		var c := al_coil()
-		if c < 0:
-			if al_tries == 1:
-				plog("%s: auto_launch: this game's launch coil was not found" % by["name"])
-			return
-		_coil_pulse(c, 0)
-		how = "coil %d" % c
+	var how := al_fire(t)
+	if how == "":
+		if al_tries == 1:
+			plog("%s: auto_launch: this game's launch coil was not found" % by["name"])
+		return
 	if al_tries <= 4:
 		plog("%s: a ball in the shooter lane launched (%s, try %d)" % [by["name"], how, al_tries])
 
@@ -4738,9 +4824,14 @@ func hb_hold(m: Dictionary) -> void:
 
 # Barrels of Fun: Coils asks before each call (vm_hook_coils); true = held back
 func coil_ask(what: String, args: Array) -> bool:
-	if hb_by == null or args.is_empty():
+	if args.is_empty():
 		return false
 	var c := int(args[0])
+	if al_gate and not al_kick and c == al_coil() and b_now() - al_press > 1.0 \
+			and not what in ["turn_off", "release_hold", "manual_disable", "disable_coil"]:
+		return true                # PAD-2743: it waits for the player
+	if hb_by == null or host != "cooper":
+		return false
 	if what in ["turn_off", "release_hold", "manual_disable", "disable_coil"]:
 		if hb_kept.has(c) and hb_kept[c][0] in ["turn_on", "hold", "endless_hold"]:
 			hb_kept.erase(c)      # the game let go of it itself
@@ -4787,7 +4878,7 @@ func hb_release(why: String) -> void:
 	var kept := hb_kept
 	hb_kept = {}
 	if host == "cooper":
-		vm_hook_coils(null)
+		vm_hook_coils(self if al_gate else null)
 	for c in kept:
 		if host == "cooper":
 			_Coils.callv(kept[c][0], kept[c][1])
@@ -5066,6 +5157,26 @@ func b_multiball(m: Dictionary, balls: int, save: int) -> void:
 
 func b_ball_save(m: Dictionary, secs: int) -> void:
 	_save(m, secs)
+
+
+# PAD-2743: the seconds the game's own ball save has left, 0 when it is off, -1 where there is none to ask
+func b_save_left() -> float:
+	var t = _trough()
+	if t == null or not t.has_method("start_ball_save") or not t.has_method("disable_ball_save") or t.get("ball_save_timer") == null:
+		return -1.0
+	return maxf(0.0, t.ball_save_timer) if t.ball_save_active else 0.0
+
+
+func b_save_set(secs: float) -> void:
+	var t = _trough()
+	if t == null:
+		return
+	if secs <= 0.0:
+		t.disable_ball_save()
+	elif t.ball_save_active and t.ball_save_timer > 0.0:
+		t.ball_save_timer = secs
+	else:
+		t.start_ball_save(secs, true)
 
 
 func b_game_sound(m: Dictionary, name: String) -> void:

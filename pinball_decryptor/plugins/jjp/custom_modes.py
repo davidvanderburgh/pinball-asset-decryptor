@@ -688,7 +688,8 @@ def blocks_names(port, folder):
             # PAD-2040: its own files (Play a sound / clip / music blocks) and the lamp rows a light show runs on
             "own_sounds": media_files(folder, "sound_file"),
             "own_clips": media_files(folder, "video_file") + media_files(folder, "picture_file"),
-            "strips": lamp_strips(lamps), "has": BM.catalogue(port)}
+            "strips": lamp_strips(lamps), "has": BM.catalogue(port),
+            "ball_save_opts": list(BM.BS.OPTIONS)}                # PAD-2743: the engine's ball saver keeps them all
     return block_reasons.explain(names, port, "jjp", BM)      # PAD-2369: each left-out block's reason
 
 

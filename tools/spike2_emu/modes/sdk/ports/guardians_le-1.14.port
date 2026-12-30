@@ -459,3 +459,8 @@ text show_hangs          229
 text drop_banks center
 text drop_center 1 22/39/adcaf2eb 21/38/d64c6d19 16CenterDropTarget center drop target
 text drop_center_sw n CENTER_DROP_TARGET target
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x0066e664
+site ball_save_serve      0x00385b30 0xebfff616 0xe59d3008
+value ball_save_launch_flag 13

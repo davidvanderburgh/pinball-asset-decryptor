@@ -204,6 +204,7 @@ class JJPManufacturer(Manufacturer):
     display = "Jersey Jack Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         # PAD-2426: a game ISO is a Clonezilla backup of the game disk
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,

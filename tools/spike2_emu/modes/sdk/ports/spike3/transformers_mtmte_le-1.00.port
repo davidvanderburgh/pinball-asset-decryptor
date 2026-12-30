@@ -921,3 +921,8 @@ site sling_get            0x006c0820 0x72001c00 0x54000280
 site sling_set            0x006c0880 0x72001c00 0x12001c21
 value sling_rows 3
 text slingshots 0x2=Left slingshot, 0x4=Right slingshot, 0x8=Upper left slingshot
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+data multiball_record     0x00b630d0
+site ball_save_serve      0x004888f8 0x94061f82 0x3607f360
+value ball_save_launch_flag 14

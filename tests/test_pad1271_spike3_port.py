@@ -201,6 +201,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                           "show_stop_number",                                       # PAD-2506: its shows by number
                           "pop_get", "pop_set",                                     # PAD-2687: its pop bumpers' power
                           "sling_get", "sling_set",                                 # PAD-2741: its slingshots' power
+                          "ball_save_serve",                                        # PAD-2743: a ball given back
                           } | SOUND_SITES | LIGHT_SITES | SCENE_SITES | PLAY_SITES | SCREEN_GAME_SITES
     for t in sites.values():
         t = t[:t.index("#")] if "#" in t else t                 # a show's line ends in a note (PAD-1283)
@@ -222,7 +223,8 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                     "message_table": "0x006c96e8",
                     "sw_struct": "0x007477e0", "sw_blocks": "0x00747a78",              # PAD-1329: spare inputs
                     "attract_table": "0x006a45c0",                                  # PAD-1328
-                    "plunger_device": "0x007497c0"}                                 # PAD-1673: the screen game
+                    "plunger_device": "0x007497c0",                                 # PAD-1673: the screen game
+                    "multiball_record": "0x007497b0"}                               # PAD-2743: the ball save's countdown
     values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_", "gmode_", "shooter_lane_switch"))
               and t[1] not in LIGHT_VALUES and not t[1].startswith("show_secs_") and t[1] not in SCENE_VALUES
               and t[1] not in PLAY_VALUES and not t[1].startswith(("switch_", "challenge_", "attract_"))}   # PAD-1322 / 1327 / 1328
@@ -234,6 +236,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                       "show_count": "128",                      # PAD-2506: its shows by number
                       "pop_rows": "3",                          # PAD-2687: its pop bumpers' power
                       "sling_rows": "2",                        # PAD-2741: its slingshots' power
+                      "ball_save_launch_flag": "14",            # PAD-2743: a ball given back
                       "coop_ball_msg": "1255"}                  # PAD-1326: its Spike 2 build's number
 
 

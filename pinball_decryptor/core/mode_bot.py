@@ -39,7 +39,7 @@ SKILL = "average"
 
 ANY, LIT = "*", "lit"           # a combo step's any shot, and any lit one
 #: hats that run by the clock, not by the player
-_CLOCK_HATS = ("timer_done", "seconds_left", "every", "ball_end", "drain", "mode_end")
+_CLOCK_HATS = ("timer_done", "seconds_left", "every", "ball_end", "drain", "ball_saved", "mode_end")
 #: blocks that only get a mode going, as a start shot's script has them
 _STARTERS = ("start_mode", "light_mode", "unlight_mode")
 #: blocks that show the mode is played: a script with one is not only a start rule

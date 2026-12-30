@@ -1014,6 +1014,7 @@ SPK_PATHS = ('L=; for p in game/audits game/settings game/game_settings game/*.c
 SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /game/logs/pad_input_trace* '
                 '$(find /game/logs/pad_game_settings -type f 2>/dev/null) /home/*/.config/unity3d/*/*/Player*.log '
                 '/root/.config/unity3d/*/*/Player*.log /home/*/.local/share/godot/app_userdata/*/logs/*.log '
+                '/game/godot/app_userdata/*/logs/*.log '
                 '/game/media/pad_logs/* /game/media/pad_logs/*/* /game/log.txt /game/updatelog.txt /game/updatemon.log '
                 '/game/display.log /tmp/runlog; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 SPK_REPORT = r'''

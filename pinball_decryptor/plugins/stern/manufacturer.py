@@ -270,7 +270,7 @@ _SPIKE3_CAPS = Capabilities(
     direct_ssd=True,
     identify_card=True,
     read_card_image=True,
-    # parity: no card_logs, a Spike 3 card's partitions are encrypted (its machine is on the network anyway)
+    card_logs=True,                 # PAD-2734: read through the user's key
     # PAD-1998: Build / flash writes a finished Spike 3 image onto an SD card.
     # The flash is a plain sector copy with no Spike card check
     # (SternFlashImagePipeline); the Spike 2 options (keep the card's data,
@@ -1364,6 +1364,15 @@ class SternManufacturer(Manufacturer):
             return note_for_path(path)
         except Exception:
             return ""                     # never block a run on the probe
+
+    def open_for_card_logs(self, source, keyfile=None):
+        """A Spike 3 card's partitions open with the user's key (PAD-2734)."""
+        from .explorer import CardImage
+        return CardImage(source, logical=True, keyfile=keyfile)
+
+    def card_logs_keyfile(self, project=""):
+        from ...webui.spike3_key import find_keyfile
+        return find_keyfile(project=project or None)
 
     def identify_card(self, path):
         """Which game the card in the reader is — "Godzilla Pro", or a

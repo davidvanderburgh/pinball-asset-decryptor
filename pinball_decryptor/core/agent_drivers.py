@@ -18,6 +18,7 @@ delta       ``id``, ``text``: more of a text row
 turn        the agent finished answering; ``error`` says what went wrong, or is empty
 signin      the agent wants the user to sign in first; ``text`` is what it said
 dead        the program ended by itself; ``text`` is the last it printed
+folders     ``ok``: whether the agent took the folders it may work in without asking (Codex only)
 ==========  ==================================================================================
 
 Everything an agent sends is untrusted: unknown messages are skipped, and only calls to PAD's own MCP server are let
@@ -55,6 +56,26 @@ def own_tool(name):
     ways agents spell a server's tool: a command line that only mentions PAD is not one."""
     m = _OWN.match(str(name or ""))
     return (m.group(1) or m.group(2)) if m else ""
+
+
+def inside(path, folders):
+    """Is *path* (a file, there already or not) in one of *folders*?  Links and ".." are followed first.  What lies in a
+    folder whose name starts with a dot is not: .git, .vscode and their like hold things other programs run."""
+    path = str(path or "")
+    if not os.path.isabs(path) or "\0" in path:
+        return False
+    try:
+        real = os.path.normcase(os.path.realpath(path))
+        for folder in folders:
+            top = os.path.normcase(os.path.realpath(folder))
+            if real == top:
+                return True
+            if real.startswith(top.rstrip(os.sep) + os.sep):
+                if not any(p.startswith(".") for p in real[len(top):].split(os.sep)):
+                    return True
+    except (OSError, ValueError):
+        pass
+    return False
 
 
 def tool_arg(tool, args):
@@ -266,10 +287,15 @@ class Driver:
 
     *argv* starts the program; *cwd* is a folder of PAD's own, *files* another for what the
     program is told in files; *mcp* is ``{command, args, env}`` for PAD's MCP server;
-    *prompt* is what the agent is told about where it runs; *resume* carries on the chat of that id.
+    *prompt* is what the agent is told about where it runs; *resume* carries on the chat of that id;
+    *folders* are those it may work in without asking (PAD-2752).
     """
 
-    def __init__(self, emit, argv, cwd, mcp, prompt="", resume="", env=None, files=None):
+    #: a change of ``folders`` counts at once; False: only for a program started after it
+    LIVE_FOLDERS = True
+
+    def __init__(self, emit, argv, cwd, mcp, prompt="", resume="", env=None, files=None, folders=()):
+        self.folders = tuple(folders)
         self.emit, self.argv, self.cwd, self.files = emit, list(argv), cwd, files or cwd
         self.mcp, self.prompt, self.session = mcp, prompt, resume
         self.env = child_env(env)
@@ -335,6 +361,15 @@ class Driver:
                                 "detail": str(detail or "")[:DETAIL_CHARS], "options": options, "state": "open"})
         return iid
 
+    def allowed(self, title, detail):
+        """A line for a question answered yes because it is about a file in one of the folders."""
+        self.emit("item", item={"id": self.new_id("q"), "k": "ask", "title": str(title or "")[:300],
+                                "detail": str(detail or "")[:DETAIL_CHARS], "options": [], "state": "yes", "auto": True})
+
+    def in_folders(self, ask):
+        """Is the open question *ask* one that ``folders`` answers?  The option to answer it with, or ""."""
+        return ""
+
     def drop_asks(self):
         """The questions still open, answered by nobody: the turn is over."""
         for iid in list(self._asks):
@@ -368,6 +403,11 @@ def _detail(args):
 class ClaudeDriver(Driver):
     """Claude Code.  One process is one chat; ``result`` ends a turn."""
 
+    #: its tools that touch one file or folder only, and the input that names it.  Never a command: what one writes
+    #: can't be told from its text.
+    FILE_TOOLS = {"Read": "file_path", "Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
+                  "NotebookEdit": "notebook_path", "Grep": "path"}
+
     def args(self):
         cfg = os.path.join(self.files, "claude-mcp.json")
         with open(cfg, "w", encoding="utf-8") as f:
@@ -395,7 +435,7 @@ class ClaudeDriver(Driver):
 
     def stop(self):
         self._stopping = True
-        for iid, (rid, _args) in list(self._asks.items()):
+        for iid, (rid, _args, _tool) in list(self._asks.items()):
             self._reply(rid, {"behavior": "deny", "message": "The user stopped this.", "interrupt": True})
         self.drop_asks()
         self.child.send({"type": "control_request", "request_id": self.new_id("stop"),
@@ -405,7 +445,7 @@ class ClaudeDriver(Driver):
         keep = self._asks.pop(ask, None)
         if keep is None:
             return False
-        rid, args = keep
+        rid, args, _tool = keep
         self._reply(rid, {"behavior": "allow", "updatedInput": args} if option == "allow"
                     else {"behavior": "deny", "message": "The user did not allow this."})
         return True
@@ -426,7 +466,7 @@ class ClaudeDriver(Driver):
         elif kind == "control_request":
             self._asked(m.get("request_id"), m.get("request") or {})
         elif kind == "control_cancel_request":
-            for iid, (rid, _a) in list(self._asks.items()):
+            for iid, (rid, _a, _t) in list(self._asks.items()):
                 if rid == m.get("request_id"):
                     del self._asks[iid]
                     self.emit("item", item={"id": iid, "k": "ask", "state": "gone"})
@@ -481,8 +521,19 @@ class ClaudeDriver(Driver):
         if own_tool(r.get("tool_name")):
             self._reply(rid, {"behavior": "allow", "updatedInput": args})
             return
-        self.ask(r.get("description") or r.get("display_name") or r.get("tool_name"), _detail(args), ALLOW,
-                 (rid, args))
+        title = r.get("description") or r.get("display_name") or r.get("tool_name")
+        if self._in_folders(r.get("tool_name"), args):
+            self._reply(rid, {"behavior": "allow", "updatedInput": args})
+            self.allowed(title, _detail(args))
+            return
+        self.ask(title, _detail(args), ALLOW, (rid, args, r.get("tool_name")))
+
+    def _in_folders(self, tool, args):
+        return tool in self.FILE_TOOLS and inside(args.get(self.FILE_TOOLS[tool]), self.folders)
+
+    def in_folders(self, ask):
+        _rid, args, tool = self._asks.get(ask) or (None, {}, "")
+        return "allow" if self._in_folders(tool, args) else ""
 
     def _result(self, m):
         self._live = []
@@ -630,7 +681,7 @@ class AcpDriver(RpcDriver):
         self.turn_over(_said(err) if err else why.get(r.get("stopReason"), ""))
 
     def stop(self):
-        for rid, _opts in list(self._asks.values()):
+        for rid, *_rest in list(self._asks.values()):
             self.respond(rid, {"outcome": {"outcome": "cancelled"}})
         self.drop_asks()
         self.notify("session/cancel", {"sessionId": self.session})
@@ -639,7 +690,7 @@ class AcpDriver(RpcDriver):
         keep = self._asks.pop(ask, None)
         if keep is None:
             return False
-        rid, options = keep
+        rid, options = keep[:2]
         self.respond(rid, {"outcome": {"outcome": "selected", "optionId": option} if option in options
                            else {"outcome": "cancelled"}})
         return True
@@ -662,9 +713,29 @@ class AcpDriver(RpcDriver):
             self._textid = None                         # what it says next is a new paragraph, below the tool
             self._tool_call(u)
 
+    #: the kinds of step that touch only the files they name; "execute" and the rest are always asked about
+    FILE_KINDS = ("read", "edit", "delete")
+
+    @staticmethod
+    def _files(u):
+        """The files a tool call says it touches; None when it names one PAD can't read."""
+        out = [x.get("path") if isinstance(x, dict) else None for x in u.get("locations") or ()]
+        out += [c.get("path") for c in u.get("content") or () if isinstance(c, dict) and c.get("type") == "diff"]
+        return out if all(isinstance(p, str) for p in out) else None
+
+    def _in_folders(self, kind, files):
+        return kind in self.FILE_KINDS and bool(files) and all(inside(p, self.folders) for p in files)
+
+    def in_folders(self, ask):
+        _rid, _ids, once, kind, files = self._asks.get(ask) or (None, (), "", "", ())
+        return once if self._in_folders(kind, files) else ""
+
     def _tool_call(self, u):
         iid = str(u.get("toolCallId") or "")
         known = self._tools.setdefault(iid, {"title": "", "args": None, "own": ""})
+        known["kind"] = u.get("kind") or known.get("kind")
+        if u.get("locations") or u.get("content"):
+            known["files"] = self._files(u)
         if isinstance(u.get("title"), str) and u["title"]:
             known["title"] = u["title"]
         known["args"] = u.get("rawInput") or known["args"]
@@ -697,14 +768,24 @@ class AcpDriver(RpcDriver):
                 return
         args = call.get("rawInput") or known.get("args")
         for o in options:
-            del o["kind"]
-        self.ask(title, _detail(args) if args else "", options, (rid, {o["id"] for o in options}))
+            o["once"] = o.pop("kind") == "allow_once"
+        detail = _detail(args) if args else ""
+        kind = call.get("kind") or known.get("kind")
+        files = self._files(call) if call.get("locations") or call.get("content") else known.get("files")
+        once = next((o["id"] for o in options if o["once"]), "")     # never the agent's own "always"
+        if once and self._in_folders(kind, files):
+            self.respond(rid, {"outcome": {"outcome": "selected", "optionId": once}})
+            self.allowed(title, detail)
+            return
+        self.ask(title, detail, options, (rid, {o["id"] for o in options}, once, kind, files))
 
 
 class CodexDriver(RpcDriver):
     """OpenAI's Codex, through ``codex app-server``."""
 
     HEADER = {}
+    #: it holds its commands to them itself, by the sandbox it starts a chat with
+    LIVE_FOLDERS = False
 
     def args(self):
         return self.argv + ["app-server"]
@@ -729,6 +810,26 @@ class CodexDriver(RpcDriver):
                   "startup_timeout_sec": 30, "tool_timeout_sec": 600}
         want = {"cwd": self.cwd, "approvalPolicy": "on-request", "sandbox": "read-only",
                 "developerInstructions": self.prompt, "config": {"mcp_servers": {SERVER: server}}}
+        if not self.folders:
+            self._open(want)
+            return
+        want["sandbox"] = "workspace-write"
+        want["config"]["sandbox_workspace_write"] = {
+            "writable_roots": list(self.folders), "network_access": False, "exclude_tmpdir_env_var": True,
+            "exclude_slash_tmp": True}
+        if os.name != "nt":
+            self._open(want)
+            return
+
+        def read(r, err):
+            # without one of its Windows sandboxes Codex has no way to hold a command to a folder, and asks about each
+            own = (r.get("config") or {}).get("windows")
+            if err or not (isinstance(own, dict) and own.get("sandbox")):
+                want["config"]["windows"] = {"sandbox": "unelevated"}
+            self._open(want)
+        self.request("config/read", {"includeLayers": False}, read)
+
+    def _open(self, want):
         if self.session:
             self.request("thread/resume", dict(want, threadId=self.session, excludeTurns=True),
                          lambda r, err: self.request("thread/start", want, self._made) if err else self._made(r, err))
@@ -740,6 +841,9 @@ class CodexDriver(RpcDriver):
             self.emit("dead", text=_said(err))
             return
         self.session = str((r.get("thread") or {}).get("id") or self.session)
+        if self.folders:
+            box = r.get("sandbox")
+            self.emit("folders", ok=isinstance(box, dict) and box.get("type") == "workspaceWrite")
         self.emit("ready", session=self.session)
 
     def send(self, text, pics=()):

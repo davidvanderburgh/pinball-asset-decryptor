@@ -11,6 +11,8 @@ machine and a Barrels of Fun machine show.  tools/dp_emu/MULTIBOOT.md has the wh
     mkdpmulti.py inject  --zip OUT.zip ...                               a new menu, written over it
     mkdpmulti.py update  --zip OLD.zip --primary STOCK.zip --extra MOD.zip [--out NEW.zip]
                                                                          the builds that changed, and the menu
+    mkdpmulti.py extract --zip OUT.zip --out-dir DIR [--image N] [--media-out DIR]
+                                                                         its builds as update zips again
     mkdpmulti.py media   --primary STOCK.zip --extra MOD.zip --out DIR   the menu's pictures
 
 WHAT IT MAKES: ONE TBL update zip, TBL-v<V>.zip, that the machine's own USB update installs
@@ -74,6 +76,7 @@ import mkmulticard as mkc                                           # noqa: E402
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
 import packupdate as pu                                             # noqa: E402
+import recover                                                      # noqa: E402  what `extract` shares
 import rawzip                                                       # noqa: E402
 
 TOOL = "mkdpmulti"
@@ -390,8 +393,9 @@ def _member_mode(info, rel):
     return 0o755 if rel == "start" or rel.endswith(".so") or ".so." in rel else 0o644
 
 
-def _copy_build(zout, z, dest):
-    """z's files into the new zip as dest/, member by member, still compressed"""
+def _copy_build(zout, z, dest, check=False):
+    """z's files into the new zip as dest/, member by member, still compressed.  *check*: a finished multi-boot's
+    are read through too"""
     n = 0
     with zipfile.ZipFile(z.zip if z.kept else z.path) as zf:
         for rel, info in z.files():
@@ -400,7 +404,7 @@ def _copy_build(zout, z, dest):
                 continue
             mode = _member_mode(info, rel)
             if rawzip.raw(info):
-                rawzip.copy_into(zout, zf, info, dest + rel, mode, check=not z.kept)
+                rawzip.copy_into(zout, zf, info, dest + rel, mode, check=check or not z.kept)
             else:
                 zi = _info(dest + rel, mode)
                 zi.date_time = info.date_time
@@ -623,10 +627,8 @@ def _menu_of(path):
 def inspect_zip(path, media_out=None):
     v, got, start, builds, _names = _menu_of(path)
     conf = parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
-    try:
-        build = json.loads(got.get(mkc.BUILD_MANIFEST, b"{}").decode("utf-8"))
-    except ValueError:
-        build = {}
+    build = _build_json(got)
+    games = _games(path, v, build)[0]
     try:
         media_man = json.loads(got[mkc.MEDIA_MANIFEST].decode("utf-8")) if mkc.MEDIA_MANIFEST in got else None
     except ValueError:
@@ -653,7 +655,8 @@ def inspect_zip(path, media_out=None):
             ("source", src), ("source_exists", bool(src) and os.path.isfile(src)),
             ("name", os.path.basename(src) if src else None), ("version", b.get("game_version")),
             ("game_version", b.get("game_version")), ("size", b.get("size")), ("md5", None),
-            ("delta", ",".join(b["delta"]) if b.get("delta") else None)]))
+            ("delta", ",".join(b["delta"]) if b.get("delta") else None),
+            ("recoverable", i < len(games) and not games[i].why)]))
     media_files = sorted(n.split("/", 1)[1] for n in got if n.startswith("media/"))
     rep = collections.OrderedDict([
         ("zip", os.path.abspath(path)), ("fun", os.path.abspath(path)), ("size", os.path.getsize(path)),
@@ -822,6 +825,49 @@ def _carry(a, path, v, got, old, work, targets, titles, subtitles):
         with zipfile.ZipFile(path) as zf, open(os.path.join(a.selector_dir, "padselect.sh"), "wb") as f:
             f.write(zf.read(v + "/start"))
     return conf, media, media_dir
+
+
+# ============================================================================== extract
+STOCK_NOT_HERE = ("the stock game isn't in this file. The machine starts the one it already has, so get its update from "
+                  "Dutch Pinball")
+
+
+def _games(path, v, build):
+    """([recover.Game], {index: its KeptBuild}) of the finished multi-boot *path*"""
+    pads = collections.defaultdict(list)
+    with zipfile.ZipFile(path) as zf:
+        for info in zf.infolist():
+            m = re.match(r"^%s/%s/(b\d+)/." % (re.escape(v), PAD), info.filename)
+            if m:
+                pads[m.group(1)].append(info)
+    games, kept = [], {}
+    for i, row in enumerate(pu.old_rows(build)):
+        name, why = str(row.get("files")), None
+        if i == 0:
+            why = STOCK_NOT_HERE
+        elif not pads.get(name) or not VERSION_RE.match(str(row.get("game_version"))):
+            why = "its files are not in this multi-boot"
+        else:
+            kept[i] = KeptBuild(path, "%s/%s/%s/" % (v, PAD, name), pads[name], row)
+        games.append(recover.Game(i, recover.name_from(row.get("source"), ".zip", "TBL-v%s" % row.get("game_version")),
+                                  kept[i].zsize if i in kept else 0, why))
+    return games, kept
+
+
+def extract_zip(a):
+    """`extract`: the builds of a multi-boot as Big Lebowski update zips of their own again"""
+    path = os.path.abspath(a.zip)
+    v, got, _start, _builds, _names = _menu_of(path)
+    games, kept = _games(path, v, _build_json(got))
+
+    def write_one(i, part):
+        z = kept[i]
+        if z.kept.get("id") not in (None, z.id):
+            raise Refused("game %d isn't what it was when this multi-boot was made: the file is damaged" % (i + 1))
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zout:
+            zout.writestr(_info(z.version + "/", 0o755, is_dir=True), b"")
+            _copy_build(zout, z, z.version + "/", check=True)
+    return recover.run(a, path, games, write_one, recover.media_of(got))
 
 
 # ============================================================================== update
@@ -1013,6 +1059,9 @@ def main(argv=None):
     s.add_argument("--zip", "--fun", dest="zip", required=True)
     s.add_argument("--json", action="store_true", dest="as_json")
     s.add_argument("--media-out")
+    s = sub.add_parser("extract")
+    s.add_argument("--zip", "--fun", dest="zip", required=True)
+    recover.add_flags(s)
     s = sub.add_parser("media")
     s.add_argument("--primary", required=True)
     s.add_argument("--extra", action="append", default=[])
@@ -1050,6 +1099,8 @@ def main(argv=None):
             else:
                 print_inspect(rep)
             return 0
+        if a.cmd == "extract":
+            return extract_zip(a)
         if a.cmd == "media":
             return cmd_media(a)
     except Refused as e:

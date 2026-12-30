@@ -1194,6 +1194,8 @@ def play_alone(title_cfg, port=None):
     title *port*'s machine with no mode of ours. No port: whatever is on. Difficulty is about our modes only."""
     port = port or {}
     engine = port.get("engine")
+    if engine == "padrules" and port.get("practice") and parse_practice(title_cfg.get("practice", ""))[1]:
+        return ["practice"]                                 # PAD-2745: Spike 1, the game's own modes its port lists
     if port.get("can_run_modes") is False or engine in ("padrules", "pinheck"):
         return []                                           # parity: the runtime there is built into our modes
     on = {k for k in ("practice", "idle_pause", "competition") if parse_practice(title_cfg.get(k, ""))[1]}

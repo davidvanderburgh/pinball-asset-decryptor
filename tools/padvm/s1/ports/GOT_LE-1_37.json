@@ -17,6 +17,7 @@
   518,
   519
  ],
+ "card_sha256": "240db7bed730b8958c8d1d34e160e296d2306fda22533e5f1461df389e65d410",
  "coil_holds": [
   "loop_diverter",
   "elevator_diverter",
@@ -278,7 +279,113 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
- "card_sha256": "240db7bed730b8958c8d1d34e160e296d2306fda22533e5f1461df389e65d410",
+ "practice": [
+  {
+   "lit": 44,
+   "name": "House Stark",
+   "object": "stark",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "House Lannister",
+   "object": "lannister",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "House Baratheon",
+   "object": "baratheon",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "House Greyjoy",
+   "object": "greyjoy",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "House Tyrell",
+   "object": "tyrell",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "House Martell",
+   "object": "martell",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "House Targaryen",
+   "object": "targaryen",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 44,
+   "name": "Winter Is Coming",
+   "object": "winter",
+   "running": 40,
+   "start": 104
+  },
+  {
+   "lit": 0,
+   "name": "Blackwater",
+   "object": "blackwater",
+   "running": 24,
+   "start": 12
+  },
+  {
+   "lit": 0,
+   "name": "Battle for the Wall",
+   "object": "wall",
+   "running": 24,
+   "start": 12
+  },
+  {
+   "lit": 0,
+   "name": "Castle Multiball",
+   "object": "castle_mball",
+   "running": 24,
+   "start": 12
+  },
+  {
+   "lit": 0,
+   "name": "Hand of the King",
+   "object": "hand",
+   "running": 24,
+   "start": 12
+  },
+  {
+   "lit": 0,
+   "name": "Winter Has Come",
+   "object": "winter_mball",
+   "running": 24,
+   "start": 12
+  },
+  {
+   "lit": 0,
+   "name": "Iron Throne",
+   "object": "iron_throne",
+   "running": 24,
+   "start": 12
+  },
+  {
+   "lit": 0,
+   "name": "Midnight Madness",
+   "object": "madness",
+   "running": 24,
+   "start": 12
+  }
+ ],
  "program_sha256": "4fb6015d174ae7d5cbcc4eb4bbcd98ffd420c4d1ae78f752f8ba8a3c240640df",
  "program_size": 6267491,
  "rgb_lamps": [

@@ -15,6 +15,7 @@
   514,
   515
  ],
+ "card_sha256": "cf5124483f438cfb09ab30babe800bef6b6f83522e0a001ba52dfd46297efef0",
  "coil_holds": [
   "right_ramp_diverter_hold_power",
   "right_ramp_diverter",
@@ -310,7 +311,87 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
- "card_sha256": "cf5124483f438cfb09ab30babe800bef6b6f83522e0a001ba52dfd46297efef0",
+ "practice": [
+  {
+   "go": "_Z21mode_detroit_rc_startbb",
+   "name": "Detroit Rock City",
+   "run": "_Z34mode_detroit_rc_is_active_or_gracev"
+  },
+  {
+   "go": "_Z16mode_deuce_startbb",
+   "name": "Deuce",
+   "run": "_Z29mode_deuce_is_active_or_gracev"
+  },
+  {
+   "go": "_Z18mode_diamond_startbb",
+   "name": "Black Diamond",
+   "run": "_Z31mode_diamond_is_active_or_gracev"
+  },
+  {
+   "go": "_Z22mode_hotter_hell_startbb",
+   "name": "Hotter Than Hell",
+   "run": "_Z35mode_hotter_hell_is_active_or_gracev"
+  },
+  {
+   "go": "_Z18mode_lick_up_startbb",
+   "name": "Lick It Up",
+   "run": "_Z31mode_lick_up_is_active_or_gracev"
+  },
+  {
+   "go": "_Z20mode_love_loud_startbb",
+   "name": "Love It Loud",
+   "run": "_Z33mode_love_loud_is_active_or_gracev"
+  },
+  {
+   "go": "_Z23mode_rnr_all_nite_startbb",
+   "name": "Rock and Roll All Nite",
+   "run": "_Z36mode_rnr_all_nite_is_active_or_gracev"
+  },
+  {
+   "go": "_Z19mode_shout_it_startbb",
+   "name": "Shout It Out Loud",
+   "run": "_Z32mode_shout_it_is_active_or_gracev"
+  },
+  {
+   "go": "_Z31demon_multiball_start_multiballv",
+   "name": "Demon Multiball",
+   "run": "_Z44demon_multiball_is_multiball_active_or_gracev"
+  },
+  {
+   "go": "_Z47love_gun_multiball_start_multiball_if_necessaryv",
+   "may": "_Z31love_gun_multiball_ok_for_startv",
+   "name": "Love Gun Multiball",
+   "run": "_Z47love_gun_multiball_is_multiball_active_or_gracev"
+  },
+  {
+   "go": "_Z27grid_multiball_start_if_litv",
+   "may": "_Z31grid_multiball_is_lit_for_startv",
+   "name": "Grid Multiball",
+   "run": "_Z33grid_multiball_is_active_or_gracev"
+  },
+  {
+   "go": "_Z72mini_wizard_mode_multiball_start_mini_wizard_mode_multiball_if_necessaryv",
+   "may": "_Z39mini_wizard_mode_multiball_ok_for_startv",
+   "name": "Mini Wizard Mode",
+   "run": "_Z55mini_wizard_mode_multiball_is_multiball_active_or_gracev"
+  },
+  {
+   "go": "_Z50wizard_mode_multiball_start_multiball_if_necessaryv",
+   "may": "_Z34wizard_mode_multiball_ok_for_startv",
+   "name": "Wizard Mode",
+   "run": "_Z40wizard_mode_multiball_is_active_or_gracev"
+  },
+  {
+   "go": "_Z35double_scoring_start_double_scoringv",
+   "name": "Double Scoring",
+   "run": "_Z33double_scoring_is_active_or_gracev"
+  },
+  {
+   "go": "_Z24super_scoring_start_modev",
+   "name": "Super Scoring",
+   "run": "_Z32super_scoring_is_active_or_gracev"
+  }
+ ],
  "program_sha256": "a6a394f39c37e3514e467be4155bae5b6a0c429cb26ade49693264b5d97101a9",
  "program_size": 5171658,
  "rgb_lamps": [

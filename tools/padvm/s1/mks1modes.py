@@ -249,7 +249,16 @@ def make_port(game_path, label):
         "rgb_lamps": [k for k, v in lamps.items() if v[2] == 2],          # three LEDs: its color can be changed
         "sounds": list(snd), "sound_ids": {k: v[0] for k, v in snd.items()},
         "keys_not_here": not_here, "points_scale": 1, "display": [128, 32],
+        "practice": practice_modes().rows(game, set(elf.syms)),                  # PAD-2745: its own modes
     }
+
+
+def practice_modes():
+    """practice_modes.py beside this file (this module is loaded by its path)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import practice_modes as P
+    return P
 
 
 def ports():
@@ -278,7 +287,7 @@ def runtime_files(port):
     if game == EARLY:
         return rules().CORE_H, rules().LAMP_MAP_H, os.path.join(HERE, "padvm_s1early.c")
     return (rules().CORE_H, rules().LAMP_MAP_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "s1_lamps.h"),
-            os.path.join(HERE, "s1_page.h"),
+            os.path.join(HERE, "s1_page.h"), os.path.join(HERE, "s1_practice.h"),
             os.path.join(HERE, "s1_captions.h"), os.path.join(HERE, "padvm_s1.c"), rules().PAGE_H)
 
 
@@ -301,7 +310,11 @@ def rules_h(mode_dir, port):
     try:
         title = None if modes else rules().mk()._title_of(mode_dir)          # PAD-2489: title.cfg's rows with no mode
         data = rules().data_h(modes, rules().checked_port(port), title=title)
-        return data if port.get("game") == EARLY else data + rules().page_h(modes, port, title)      # no display, no page
+        if port.get("game") == EARLY:                                        # no display, no page
+            return data
+        if rules().practice_rows(modes, port, title):                        # PAD-2745
+            data += practice_modes().table_c(port)
+        return data + rules().page_h(modes, port, title)
     except rules().RulesError as e:
         raise Refused(str(e)) from None
 

@@ -402,6 +402,8 @@ static void tick(void)
  * of shades instead of the game's; the game's own buffers are never touched. */
 static uint8_t shades[VMD_W * VMD_H];
 
+static volatile int practising;                          /* PAD-2745: the game that runs is a practice game */
+#define PRACTISING practising
 #if S1_FEED_INITIALS
 extern int memcmp(const void *a, const void *b, unsigned n);
 #include "s1_initials.h"
@@ -562,13 +564,16 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
 /* the game's own start and end: "in a game" is between them; the game's end ends a play */
 void pad_game_start(void)
 {
+#if S1_RULES && S1_PRACTICE
+    s1p_game_start();                                    /* before in_game: the page closes on that */
+#endif
     in_game = 1;
     s1h_starts++;
     NOW("%s: a game starts", S1_SLUG);
     s1r_event(EV_GAME_START);                            /* before the game's own: it starts ball 1 inside */
     g_game_start();
 #if S1_SCOREFEED && S1_FEED_LIVE
-    feed_live_start();
+    if (!PRACTISING) feed_live_start();
 #endif
 }
 
@@ -587,13 +592,16 @@ void pad_game_end(void)
 #endif
     /* after the modes' own points, before the match */
 #if S1_FEED_INITIALS
-    if (!ini_game_end() && feed_keep()) feed_line(0);    /* its row Off: the report goes out as it is */
+    if (!PRACTISING && !ini_game_end() && feed_keep()) feed_line(0);    /* its row Off: the report goes out as it is */
 #else
-    feed_game_end();
+    if (!PRACTISING) feed_game_end();
 #endif
 #endif
     NOW("%s: the game's own end of game starts", S1_SLUG);
     g_game_end();
+#if S1_RULES && S1_PRACTICE
+    s1p_game_over();
+#endif
 }
 
 #if S1_REC && S1_TEST_MENU

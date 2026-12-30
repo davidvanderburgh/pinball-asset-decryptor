@@ -152,7 +152,7 @@ static void prh_timers(void)                    /* 640 ms at a time, asked for a
     g_pause_timers(40);
 }
 #endif
-#define PR_PAGE_KEYS 11         /* PAD-2489: the settings page has the captions' two rows */
+#define PR_PAGE_KEYS 14         /* PAD-2489: the settings page has the captions' two rows; PAD-2745: and practice's three */
 #ifndef ASKING
 #define ASKING 0
 #endif
@@ -160,7 +160,20 @@ static void prh_timers(void)                    /* 640 ms at a time, asked for a
 #define PR_ENDED(i, player, won, points) feed_live_ended(PRD[i].name, (unsigned)(player) + 1, won, points)
 #endif
 #include "padrules.h"
+/* PAD-2745: a mode practice can start (padrules_data.h's S1P_MODES, read by s1_practice.h) */
+struct s1p_mode {
+    const char *name;
+    void *obj;                                  /* a mode object, and where its calls sit in its table: ... */
+    short start, running, lit;                  /* ... its start, "running or grace", its lit check (0: none) */
+    void (*go)(int, int);                       /* or no object: the game's plain start and running calls */
+    int (*run)(void);
+};
+#define S1P_VT 96                               /* the calls of a mode object's table a start may reach */
 #include "padrules_data.h"
+#ifndef S1_PRACTICE
+#define S1_PRACTICE 0
+#endif
+static volatile unsigned s1p_flip;              /* the last flipper edge, ms */
 #ifndef S1_CAPTIONS
 #define S1_CAPTIONS 0
 #endif
@@ -215,7 +228,7 @@ static void s1r_inputs(int node, const unsigned char *was, const unsigned char *
         int id = node * 64 + i;
         if ((was[i >> 3] & bit) && !(now[i >> 3] & bit)) rq_put(rq_sw, &rq_sw_in, &rq_sw_out, id);
         if (((was[i >> 3] ^ now[i >> 3]) & bit) && (id == PR_PAGE.left || id == PR_PAGE.right))
-            rq_put(rq_fl, &rq_fl_in, &rq_fl_out, (id == PR_PAGE.right ? 2 : 0) | (now[i >> 3] & bit ? 0 : 1));
+            { rq_put(rq_fl, &rq_fl_in, &rq_fl_out, (id == PR_PAGE.right ? 2 : 0) | (now[i >> 3] & bit ? 0 : 1)); s1p_flip = (unsigned)now_ms(); }
     }
 }
 
@@ -223,6 +236,14 @@ static void s1r_inputs(int node, const unsigned char *was, const unsigned char *
 #include "vm_words.h"
 
 #include "s1_page.h"
+#if S1_PRACTICE
+#include "s1_practice.h"
+static int pgh_modes(void) { return s1p_count(); }
+static const char *pgh_mode_name(int v) { return s1p_name(v); }
+#else
+static int pgh_modes(void) { return 0; }
+static const char *pgh_mode_name(int v) { (void)v; return "OFF"; }
+#endif
 #include "s1_captions.h"
 
 /* while the settings page is open its two buttons read open to the game: 1 when copy takes b's place */
@@ -286,6 +307,9 @@ static int s1r_page(uint8_t *sh)
         rq_fl_out = rq_fl_out + 1;
         pg_button(v >> 1, v & 1);
     }
+#if S1_PRACTICE
+    if (S1P.again) { PG.again = (signed char)S1P.again; S1P.again = 0; }
+#endif
     pg_tick(in_game || playing || ASKING);          /* PAD-2645: nor while the players are asked for initials */
     return pg_draw(sh);
 }
@@ -314,12 +338,29 @@ static void s1r_frame(void)
         rq_sw_out = rq_sw_out + 1;
         pr_switch(v);
     }
+#if S1_PRACTICE
+    s1p_frame();
+#endif
     pr_tick();
 }
 
 /* the game's ball start, end ball and tilt, turned into calls of ours (s1grow) */
-void pad_ball_start(void) { g_ball_start(); s1r_event(EV_BALL_START); }
-void pad_endball(void) { s1r_event(EV_BALL_END); g_endball(); }
+void pad_ball_start(void)
+{
+    g_ball_start();
+    s1r_event(EV_BALL_START);
+#if S1_PRACTICE
+    s1p_ball_start();
+#endif
+}
+void pad_endball(void)
+{
+#if S1_PRACTICE
+    s1p_ball_end();
+#endif
+    s1r_event(EV_BALL_END);
+    g_endball();
+}
 void pad_tilt(void) { s1r_event(EV_TILT); g_tilt(); }
 
 #if S1_COLOUR

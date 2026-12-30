@@ -511,7 +511,8 @@ def keys_not_here(port):
     if port is not None and MJ.caption_parts(port) is None:     # parity: MJ.caption_parts says why for each game
         out.add("captions")                      # PAD-2489
     if port is not None and engine(port) not in PRACTICE_ENGINES:
-        out.add("practice")                      # PAD-2132
+        if "practice" not in port:               # parity: a Spike 1 port with a page lists its modes there (PAD-2745)
+            out.add("practice")                  # PAD-2132
         out.update(PRACTICE_MENU_KEYS)           # PAD-2372
     if port is not None and engine(port) not in ACCESS_ENGINES:  # parity: pinHeck's lamps are mono and it plays only its own sounds
         out.update(ACCESS_KEYS)                  # PAD-2138
@@ -628,6 +629,12 @@ def _not_here(k, port, v=""):
     if k == "practice" or k in PRACTICE_MENU_KEYS:    # PAD-2132, PAD-2372
         if (v or "").strip().lower() in ("off", "no", ""):
             return None
+        title = port.get("title", "this game")
+        if k in PRACTICE_MENU_KEYS and "practice" in port:   # PAD-2745
+            return ("%s is not on %s: the practice list there is part of the app's settings page, which has one "
+                    "fixed layout" % (k, title))
+        if engine(port) == "padrules" and port.get("maker") == "s1m":   # parity: Transformers The Pin has segments only
+            return "%s is not on %s: it has no display to pick a mode on" % (k, title)
         if engine(port) == "padrules":            # PAD-2513
             return _pr_not_here(k, port.get("title", "this game"))
         return ("practice is not on %s: its game has no menu of the app's to pick a mode on and no settings page "

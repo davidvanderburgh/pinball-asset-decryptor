@@ -425,7 +425,7 @@ static void ini_run(void)
 /* the game's high scores: its own, then ours */
 int pad_hstd(void)
 {
-    int r = g_hstd();
+    int r = PRACTISING ? 0 : g_hstd();                    /* PAD-2745: a practice game sets no high score */
     if (ini_want) { ini_want = 0; ini_run(); }
     return r;
 }

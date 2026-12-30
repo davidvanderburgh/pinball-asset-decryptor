@@ -18305,5 +18305,18 @@
 "Who has what": "Qui a quoi",
 "Win it": "Le gagner",
 "{} is taken away from everyone who earned it. This can't be undone.": "{} est retiré à tous ceux qui l'ont gagné. C'est irréversible.",
-"{} loses the trophy {}, and can earn it again in a later game.": "{} perd le trophée {} et peut le regagner dans une partie suivante."
+"{} loses the trophy {}, and can earn it again in a later game.": "{} perd le trophée {} et peut le regagner dans une partie suivante.",
+"Allowed without asking": "Autorisé sans demander",
+"Ask me again": "Me redemander",
+"Always allow everything…": "Toujours tout autoriser…",
+"Always allow everything": "Toujours tout autoriser",
+"Always allow everything?": "Toujours tout autoriser ?",
+"Always allow": "Toujours autoriser",
+"Allows this and everything agents ask for later. PAD checks with you once first.": "Autorise ceci et tout ce que les agents demanderont ensuite. PAD vous le fait confirmer une fois avant.",
+"Everything is allowed. Agents don't ask first.": "Tout est autorisé. Les agents ne demandent pas avant.",
+"Turns off Always allow everything. Agents' questions show in the chat again.": "Désactive « Toujours tout autoriser ». Les questions des agents s'affichent de nouveau dans le chat.",
+"Every agent in the agent panel can then run any command and change any file on this PC without asking you.": "Chaque agent du panneau pourra alors exécuter n'importe quelle commande et modifier n'importe quel fichier de ce PC sans vous demander.",
+"It stays on until you turn it off, also after a restart. \"Ask me again\" in the panel turns it off.": "Cela reste activé jusqu'à ce que vous le désactiviez, même après un redémarrage. « Me redemander » dans le panneau le désactive.",
+"Agents run commands and change files on this PC without asking you first. Off by default.": "Les agents exécutent des commandes et modifient des fichiers sur ce PC sans vous demander avant. Désactivé par défaut.",
+"Agents in the agent panel run commands and change files on this PC without asking you first. Off by default.": "Les agents du panneau exécutent des commandes et modifient des fichiers sur ce PC sans vous demander avant. Désactivé par défaut."
 }

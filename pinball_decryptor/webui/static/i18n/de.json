@@ -18305,5 +18305,18 @@
 "Who has what": "Wer hat was",
 "Win it": "Gewinnen",
 "{} is taken away from everyone who earned it. This can't be undone.": "{} wird allen weggenommen, die sie gewonnen haben. Das lässt sich nicht rückgängig machen.",
-"{} loses the trophy {}, and can earn it again in a later game.": "{} verliert die Trophäe {} und kann sie in einem späteren Spiel wieder gewinnen."
+"{} loses the trophy {}, and can earn it again in a later game.": "{} verliert die Trophäe {} und kann sie in einem späteren Spiel wieder gewinnen.",
+"Allowed without asking": "Ohne Nachfrage erlaubt",
+"Ask me again": "Wieder fragen",
+"Always allow everything…": "Immer alles erlauben…",
+"Always allow everything": "Immer alles erlauben",
+"Always allow everything?": "Immer alles erlauben?",
+"Always allow": "Immer erlauben",
+"Allows this and everything agents ask for later. PAD checks with you once first.": "Erlaubt dies und alles, worum Agenten später bitten. PAD fragt vorher einmal nach.",
+"Everything is allowed. Agents don't ask first.": "Alles ist erlaubt. Agenten fragen nicht vorher.",
+"Turns off Always allow everything. Agents' questions show in the chat again.": "Schaltet „Immer alles erlauben“ aus. Die Fragen der Agenten erscheinen wieder im Chat.",
+"Every agent in the agent panel can then run any command and change any file on this PC without asking you.": "Jeder Agent im Agentenbereich kann dann jeden Befehl ausführen und jede Datei auf diesem PC ändern, ohne Sie zu fragen.",
+"It stays on until you turn it off, also after a restart. \"Ask me again\" in the panel turns it off.": "Es bleibt an, bis Sie es ausschalten, auch nach einem Neustart. „Wieder fragen“ im Bereich schaltet es aus.",
+"Agents run commands and change files on this PC without asking you first. Off by default.": "Agenten führen Befehle aus und ändern Dateien auf diesem PC, ohne Sie vorher zu fragen. Standardmäßig aus.",
+"Agents in the agent panel run commands and change files on this PC without asking you first. Off by default.": "Agenten im Agentenbereich führen Befehle aus und ändern Dateien auf diesem PC, ohne Sie vorher zu fragen. Standardmäßig aus."
 }

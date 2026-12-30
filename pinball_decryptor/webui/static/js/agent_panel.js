@@ -147,14 +147,16 @@ function Ask({ it }) {
   const say = (id) => { setBusy(true); call("agentpanel.answer", it.id, id).finally(() => setBusy(false)); };
   if (it.state !== "open") {
     return html`<div class=${cx("ap-tool", it.state === "yes" ? "ok" : "gone")}><${Icon} name=${it.state === "yes" ? "check" : "x"} />
-      <span class="ap-tool-t">${ANSWERED[it.state] || ANSWERED.gone}: <span class="notr">${it.title}</span></span></div>`;
+      <span class="ap-tool-t">${it.auto && it.state === "yes" ? "Allowed without asking" : ANSWERED[it.state] || ANSWERED.gone}: <span class="notr">${it.title}</span></span></div>`;
   }
   return html`<div class="ap-ask" role="group" aria-label="The agent asks for permission">
     <b>The agent asks for permission</b>
     <div class="notr">${it.title}</div>
     ${it.detail ? html`<pre class="notr">${it.detail}</pre>` : null}
     <div class="row wrap">${(it.options || []).map((o) => html`<${Button} key=${o.id} size="sm" kind=${o.id === "allow" ? "primary" : ""} disabled=${busy}
-      onClick=${() => say(o.id)}>${o.name}<//>`)}</div></div>`;
+      onClick=${() => say(o.id)}>${o.name}<//>`)}
+      ${(it.options || []).some((o) => o.yes) ? html`<${Button} size="sm" kind="ghost" disabled=${busy} title="Allows this and everything agents ask for later. PAD checks with you once first."
+        onClick=${() => openDialog("agent_allow_all")}>Always allow everything…<//>` : null}</div></div>`;
 }
 
 function Row({ it }) {
@@ -214,6 +216,8 @@ function Pick({ a }) {
           <${Button} size="sm" kind="ghost" onClick=${() => call("agentpanel.delete_chats")}>Delete kept chats…<//></div>
       </section>
       <p class="small muted">Starting lets AI agents control PAD. The agent uses PAD without asking each time. For anything else on this PC it follows your own settings for that agent, and its questions show here.</p>
+      <label class="chk wrap-ok small" ...${tip("Agents run commands and change files on this PC without asking you first. Off by default.")}><input type="checkbox" checked=${!!a.allow_all}
+        onClick=${(e) => { e.preventDefault(); if (a.allow_all) call("agentpanel.allow_all", false); else openDialog("agent_allow_all"); }} /><span>Always allow everything</span></label>
       ${rest.length ? html`<div class="h3">Others you can install</div>
         <ul class="ap-rest small">${rest.map((x) => html`<li key=${x.key}><a class="notr" href=${x.url} target="_blank" rel="noopener">${x.label}</a></li>`)}</ul>` : null}`}
     <div><${Button} size="sm" kind="ghost" title="Takes the robot button off the top bar. The gear menu brings it back: AI agents, Agent panel." onClick=${() => call("agentpanel.hide_button")}>Hide the robot button<//></div>
@@ -264,6 +268,16 @@ function DiscordDialog({ close }) {
   <//>`;
 }
 registerDialog("agent_discord", DiscordDialog);
+
+// Always allow everything.  Its yes is asked for here and not by Python, whose questions an agent can answer itself.
+function AllowAllDialog({ close }) {
+  return html`<${Modal} title="Always allow everything?" icon="warn" onClose=${close} footer=${html`
+      <${Button} onClick=${close}>Cancel<//>
+      <${Button} kind="primary" onClick=${() => { call("agentpanel.allow_all", true); close(); }}>Always allow<//>`}>
+    <p>Every agent in the agent panel can then run any command and change any file on this PC without asking you.</p>
+    <p>It stays on until you turn it off, also after a restart. "Ask me again" in the panel turns it off.</p><//>`;
+}
+registerDialog("agent_allow_all", AllowAllDialog);
 
 let draft = "", draftPics = [];        // kept while the panel is closed
 function Compose({ a, access }) {
@@ -337,6 +351,8 @@ function Chat({ a, access }) {
       ${!access ? html`<${Note} kind="warn">AI agents are not allowed to control PAD at the moment.
         <div class="row"><${Button} size="sm" kind="primary" onClick=${() => call("agentpanel.let_in")}>Allow AI agents<//></div><//>` : null}
     </div>
+    ${a.allow_all ? html`<div class="ap-free small"><${Icon} name="warn" /><span>Everything is allowed. Agents don't ask first.</span>
+      <${Button} size="sm" kind="ghost" title="Turns off Always allow everything. Agents' questions show in the chat again." onClick=${() => call("agentpanel.allow_all", false)}>Ask me again<//></div>` : null}
     ${live ? html`<div class="ap-live small muted">${asks ? html`<${Icon} name="warn" /><span role="status">Waiting for your answer above</span>`
       : html`<${Spinner} /><span role="status">${a.status === "starting" ? "Starting the agent" : a.status === "stopping" ? "Stopping" : "Working"}</span><span class="notr">${took}</span>`}</div>` : null}
     ${!live && items.some((x) => x.k === "user") ? html`<div class="ap-stuck small muted"><span>Not solved?</span>

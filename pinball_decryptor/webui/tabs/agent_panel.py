@@ -110,7 +110,7 @@ class AgentPanel(TabService):
                  command=self._pref("agent_panel_command", str) or "", agents=[],
                  names={k: a["label"] for k, a in agent_setup.PANEL_AGENTS.items() if k != "other"}, items=[], queue=[], status="idle",
                  error="", signin=None, since=0, kept="", hint="", watching=False, outside={"n": 0, "open": ""},
-                 mark={"seq": 0, "ns": "", "keys": []})
+                 mark={"seq": 0, "ns": "", "keys": []}, allow_all=bool(self._pref("agent_panel_allow_all", bool)))
         kept = self._pref("agent_panel_folders", dict) or {}
         agent_setup.POINTED = {n: p for n, p in kept.items() if isinstance(n, str) and isinstance(p, str)}
         if on:
@@ -366,6 +366,28 @@ class AgentPanel(TabService):
         done = self._driver.answer(row["ref"], option)
         self._change(ask, state=("yes" if picked["yes"] else "no") if done else "gone", said=picked["name"])
         return done
+
+    @rpc
+    def allow_all(self, on):
+        """Always allow everything: answer yes to whatever any agent in the panel asks leave for, or ask the user again."""
+        self._remember_pref("agent_panel_allow_all", bool(on))
+        self.set(allow_all=bool(on))
+        sx = self.window.service("shellx")
+        if sx is not None:
+            sx.publish_settings_items()
+        if on:
+            for row in [r for r in self._items if r["k"] == "ask" and r.get("state") == "open"]:
+                self._allow(row)
+        return True
+
+    def _allow(self, row):
+        """Yes to the card *row* without the user, once where the agent offers that. Never after a Stop."""
+        if not self.get("allow_all") or self.get("status") != "working":
+            return
+        yes = [o for o in row.get("options") or () if o.get("yes")]
+        if yes:
+            row["auto"] = True
+            self.answer(row["id"], next((o for o in yes if o.get("once")), yes[0])["id"])
 
     @rpc
     def new_chat(self):
@@ -630,6 +652,8 @@ class AgentPanel(TabService):
             self._add(row)
             self._at[iid] = len(self._items) - 1
             self._claim(row)
+            if row["k"] == "ask":
+                self._allow(row)
         else:
             old = self._items[place]
             if old["k"] == "ask" and old.get("state") != "open":

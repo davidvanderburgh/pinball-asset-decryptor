@@ -697,7 +697,7 @@ class AcpDriver(RpcDriver):
                 return
         args = call.get("rawInput") or known.get("args")
         for o in options:
-            del o["kind"]
+            o["once"] = o.pop("kind") == "allow_once"
         self.ask(title, _detail(args) if args else "", options, (rid, {o["id"] for o in options}))
 
 

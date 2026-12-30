@@ -83,6 +83,25 @@ def test_the_trough_coil_is_read_in_both_layouts(elf, layout):
     assert s1swmap.trough_coils(path) == [[8, 5]]
 
 
+@pytest.mark.parametrize("layout", [(56, 32, 50, s1elf._BOARD_ADDR_OFF), (28, 20, 26, 12)])
+def test_the_lamps_sit_on_their_own_board_in_both_layouts(monkeypatch, tmp_path, layout):
+    """PAD-2700: WWE's 102 lamps read as 40 on board 0, one on top of another."""
+    tables = _Tables(*layout)
+    led, gi = 0x5800, 0x5F00
+    tables.syms.update({"node_board_device_led_table_data": led, "NODE_BOARD_DEVICE_LED_TABLE_DATA_ENTRY_COUNT": 0x18,
+                        "lamp_table_data": 0x5C00, "LAMP_TABLE_DATA_ENTRY_COUNT": 0x1C, "subtable_index_lt_left_gi": gi})
+    tables.put("<I", 0x18, 3)
+    tables.put("<I", 0x1C, 1)
+    for i in (1, 2):
+        tables.put("<H", led + s1elf.LEDDEV_ENTRY * i + s1elf._LEDDEV_DEVID_OFF, i)
+    tables.put("<H", gi, 2)
+    monkeypatch.setattr(s1elf, "_Elf", lambda data: tables)
+    path = tmp_path / "game"
+    path.write_bytes(b"x")
+    assert s1elf.extract_led_map(str(path)) == {(8, 5): "", (8, 4): ""}
+    assert s1elf.extract_gi_leds(str(path)) == {"left_gi": [(8, 4)]}
+
+
 def test_a_table_with_no_size_is_read_the_usual_way(elf):
     assert s1swmap.trough_coils(elf(56, 32, 50, s1elf._BOARD_ADDR_OFF, sized=False)) == [[8, 5]]
 

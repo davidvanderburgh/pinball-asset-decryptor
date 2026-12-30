@@ -31,14 +31,12 @@ def channels(raw):
     """``{light: (number, [(node, channel)] of its LEDs)}`` of every light the program names."""
     elf, tool = s1elf._Elf(raw), IL._modes_tool()
     s, out = elf.syms, {}
-    count = elf.read_u32(s["NODE_BOARD_DEVICE_CL_TABLE_DATA_ENTRY_COUNT"])       # an older program keeps a board's number elsewhere
-    addr = s1elf._CLDEV_LAYOUTS.get(elf.sizes.get("node_board_device_cl_table_data", 0) // count, (0, 0, None))[2]
     for name, (n, _w, kind) in tool._lights(elf, tool._rev(elf)).items():
         at, got = elf.read_u32(s["light_table_data"] + 8 * n), []
         for k in range(3 if kind == 2 else 1):
             led = elf.read_u16(at + 2 * k)
             dev = elf.read_u16(s["node_board_device_led_table_data"] + s1elf.LEDDEV_ENTRY * led + s1elf._LEDDEV_DEVID_OFF)
-            got.append(tuple(s1elf._device_node_pos(elf, s, dev, addr)))
+            got.append(tuple(s1elf._device_node_pos(elf, s, dev)))
         out[name] = (n, got)
     return out
 

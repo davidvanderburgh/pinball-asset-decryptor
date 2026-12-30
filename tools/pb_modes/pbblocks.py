@@ -112,10 +112,10 @@ VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
          "video_playing",                                               # PAD-2369
          "ball_save_on")                                                # PAD-2743
-#: the game's places (the port's addr) a block needs; a game without one is offered no such block
 #: PAD-2743: the ball save block with its light, grace, limit and stop reads and writes the game's own timer
 SAVER = ("save_add", "ball_save_mode", "tm_running", "live_balls")
 SAVE_OPTS = ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")
+#: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
          "ball_save_stop": SAVER, "ball_save_on": SAVER, "ball_saved": ("live_balls",),            # PAD-2743
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),

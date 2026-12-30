@@ -693,3 +693,7 @@ value shooter_lane_switch  34
 text drop_banks left right
 text drop_left 3 58/65/1a0c32ad - 12LeftBankDrop left drop targets
 text drop_right 1 37/63/f269e11c 38/65/8fa6f8e4 15RightSingleDrop right drop target
+
+# ---- PAD-2687: the pop bumpers, as walking_dead_remastered_le-0.95 has them; Write reads the two calls off the card's own program ----
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper

@@ -8,6 +8,7 @@ import pathlib
 import numpy as np
 
 from pinball_decryptor.plugins.stern import coop_play as CP
+from tests import coop_cast
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "pad_mode_runtime.c"
@@ -78,7 +79,7 @@ def test_pick_screens_carry_a_view_card_each_and_the_hint(tmp_path):
 def test_a_characters_game_patches_the_view_card_like_the_pick_card(tmp_path):
     """PAD-1449's CHARACTERS style plays the characters with no abilities: the view card gets the Classic patch too."""
     project = None
-    chars = CP.read_preset(CP.presets()["godzilla"])["characters"]          # the shipped set: every one has powers
+    chars = coop_cast.characters()                    # every one has powers
     assert chars["list"][0]["powers"]
     got = CP.classic_patch(project, chars, 0, CP.words_for(), chars.get("theme"), view=True)
     assert got is not None

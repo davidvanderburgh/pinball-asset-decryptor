@@ -1169,8 +1169,6 @@ MAX_SUB = 80
 #: choices the Characters dialog offers; 0 is no time limit (the Action button takes one)
 PICK_TIME = 30
 PICK_TIMES = (15, 20, 30, 45, 60, 90, 0)
-#: the presets beside this module: ``coop_presets/<title stem>.json`` (the customization file per game)
-PRESET_DIR = "coop_presets"
 
 #: PAD-1075: Godzilla's multiballs' own ball save timers and their bounds, each read when its multiball starts (the
 #: add-a-ball's too): the longer-save ability doubles them (its top doubled too)
@@ -1336,8 +1334,8 @@ POWERS = (
 POWER_GROUPS = ("Ball save", "Action button", "Battles", "Heat ray and trains", "Multiballs", "Power-ups", "Allies",
                 "Maser", "Tanks and jets", "Extra ball", "Power-up perks")
 #: the single abilities of rounds 1-5 (PAD-1075: DoomWalrus666's list), now bundles of powers: (key, words the pick
-#: shows, what it does, [power keys]). A character saved with one of these gets its powers; the dialog offers each as
-#: a starting point.
+#: shows, what it does, [power keys]). PAD-2701: that list is his own, so the dialog offers none of them. They are kept
+#: for the projects made with them: a character saved with one gets its powers, and exactly its powers get its badge.
 ABILITIES = (
     ("longer_save", "LONGER BALL SAVE, LONGER TIMERS",
      "The ball save at each of their balls lasts twice the game's BALL SAVE TIME (at most its top); on Godzilla the "
@@ -1875,7 +1873,7 @@ def _characters(got):
                         "powers": keys, "header": clean_header(c.get("header")),
                         "times": clean_times(c.get("times"), keys),  # PAD-1367: its timed powers' own times
                         "text": clean_text(c.get("text")),           # PAD-1363: its own card text, "" its powers' lines
-                        "ability": bundle_of(keys),         # the bundle these are, for the dialog's starting points
+                        "ability": bundle_of(keys),         # the old single ability these are, if one
                         "picture": str(c.get("picture") or ""), "colour": clean_colour(c.get("colour")),
                         "video": str(c.get("video") or ""),
                         # PAD-1123: what plays full screen once it is picked, and the sound with it
@@ -1984,20 +1982,9 @@ def character_lines(game_elf, characters=None, sites=(), values=None):
     return out
 
 
-def presets():
-    """``{title stem: path}`` of the customization files shipped beside this module."""
-    import os
-    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), PRESET_DIR)
-    try:
-        names = sorted(os.listdir(d))
-    except OSError:
-        return {}
-    return {n[:-5]: os.path.join(d, n) for n in names if n.endswith(".json")}
-
-
 def read_preset(path):
-    """A customization file (:data:`PRESET_DIR`'s, or one the owner made): ``{"game", "characters"}``, the characters
-    in :func:`load_characters`' shape. Raises :class:`CoopError` when it cannot be read."""
+    """A characters file the owner made (``{"game", "theme", "characters": [{"name", "sub", "powers"}]}``; PAD-2701: the
+    app ships none): ``{"game", "characters"}``, the characters in :func:`load_characters`' shape. Raises :class:`CoopError` when it cannot be read."""
     import json
     try:
         with open(path, encoding="utf-8") as f:
@@ -2010,22 +1997,15 @@ def read_preset(path):
             "characters": _characters({"pick": True, "list": raw["characters"], "theme": raw.get("theme")})}
 
 
-def project_abilities(project):
-    """``(why, abilities)`` for the Modes tab: :func:`abilities` read off the project's card's game program, cached per
-    card; ``why`` says why there are none ("" when there are)."""
-    why, got = _project_catalog(project)
-    return why, got.get("abilities", [])
-
-
 def project_powers(project):
-    """Round 6: ``(why, powers)`` for the Characters dialog: :func:`powers` read off the project's card's game program
-    (cached with the abilities)."""
+    """Round 6: ``(why, powers)`` for the Characters dialog: :func:`powers` read off the project's card's game program,
+    cached per card; ``why`` says why there are none ("" when there are)."""
     why, got = _project_catalog(project)
     return why, got.get("powers", [])
 
 
 def _project_catalog(project):
-    """``(why, {"abilities", "powers"})`` read off the project's card, cached per card and catalog version."""
+    """``(why, {"powers"})`` read off the project's card, cached per card and catalog version."""
     import hashlib
     import json
     import os
@@ -2042,15 +2022,14 @@ def _project_catalog(project):
         with open(cache, encoding="utf-8") as f:
             raw = json.load(f)
         if raw.get("key") == key and raw.get("v") == _abilities_v() and "powers" in raw:
-            return "", {"abilities": raw["abilities"], "powers": raw["powers"]}
+            return "", {"powers": raw["powers"]}
     except (OSError, ValueError, KeyError, TypeError):
         pass
     prof = project_title(project)
     try:
         elf = TR.game_program(card)[2]
         label = prof.label if prof is not None else "This game"
-        out = {"abilities": abilities(elf, label, port_sites(prof), port_values(prof)),
-               "powers": powers(elf, label, port_sites(prof), port_values(prof))}
+        out = {"powers": powers(elf, label, port_sites(prof), port_values(prof))}
     except Exception as e:                              # noqa: BLE001 - an unreadable card: say so
         return "The game program could not be read from the card: %s" % e, {}
     try:
@@ -2105,17 +2084,6 @@ def port_sites(prof):
 #: why the Modes tab cannot list a project's abilities
 NO_CARD_CHARS = ("The app reads the abilities a game can have off its card, and this project's card image is not on "
                  "this computer.")
-
-
-def preset_for(prof):
-    """The shipped customization file for *prof*'s title (by its key's stem: ``godzilla``), or ``""``."""
-    if prof is None:
-        return ""
-    key = _SMo.title_key(prof)
-    for stem, path in presets().items():
-        if key.startswith(stem):
-            return path
-    return ""
 
 
 # ---- PAD-1031: the pick's screens ----------------------------------------------------------------------------------
@@ -3471,12 +3439,10 @@ def save_look(project, key, value):
 
 
 def save_look_default(project):
-    """PAD-1079: the pick's look as the game's set (or the app's) has it: the owner's colours, title and background
-    forgotten; returns the characters as stored."""
+    """PAD-1079: the pick's look as the app has it: the owner's colours, title and background forgotten; returns the
+    characters as stored."""
     chars = load_characters(project)
-    prof = project_title(project)
-    path = preset_for(prof)
-    chars["theme"] = dict(read_preset(path)["characters"].get("theme") or {}) if path else {}
+    chars["theme"] = {}
     return save_characters(project, chars)
 
 
@@ -4297,7 +4263,7 @@ def final_band(theme=None):
 # DoomWalrus666: a file that keeps every co-op setting of a project (co-op on, the service menu switch, the awards,
 # the characters with their abilities, the pick's time and look, and each character's picture) to load into another
 # project or keep. A zip: :data:`FILE_MANIFEST` and the pictures under ``pictures/``; a .json is the manifest alone
-# (no pictures). Load also takes a characters file the owner made in :data:`PRESET_DIR`'s shape.
+# (no pictures). Load also takes a characters file the owner made (:func:`read_preset`).
 
 #: the zip's manifest, and its kind
 FILE_MANIFEST = "pad_coop.json"
@@ -4455,7 +4421,7 @@ def export_settings(project, path):
 
 def _read_file(path):
     """``(head, read)`` of a co-op settings file: its manifest and ``read(rel)`` giving a picture in it as bytes
-    (None for a .json). A characters file in :data:`PRESET_DIR`'s shape comes back as one with ``"preset": True``.
+    (None for a .json). A characters file (:func:`read_preset`) comes back as one with ``"preset": True``.
     Raises :class:`CoopError` when it is neither."""
     import json
     import zipfile
@@ -4480,7 +4446,7 @@ def _read_file(path):
     if not isinstance(head, dict):
         raise CoopError("The file is not a co-op settings file.")
     if head.get("kind") != FILE_KIND:
-        if isinstance(head.get("characters"), list):    # a characters file in PRESET_DIR's shape
+        if isinstance(head.get("characters"), list):    # a characters file (read_preset)
             return {"kind": FILE_KIND, "preset": True, "from": {"label": str(head.get("game") or "")},
                     "characters": {"pick": True, "list": head["characters"], "theme": head.get("theme")}}, None
         raise CoopError("The file is not a co-op settings file.")

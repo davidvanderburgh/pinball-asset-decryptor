@@ -116,7 +116,6 @@ def test_the_dialog_ticks_it(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "project", lambda: project, raising=False)
     monkeypatch.setattr(svc, "_say", lambda w, *a, **k: said.append(w), raising=False)
     monkeypatch.setattr(CP, "project_powers", lambda project: ("", []))
-    monkeypatch.setattr(CP, "project_abilities", lambda project: ("", []))
     monkeypatch.setattr(CP, "project_title", lambda project, probe=False: None)
     monkeypatch.setattr(svc, "_coop_preview", lambda project, chars: None, raising=False)
     assert svc.coop_chars_look("name", "#ffd400")

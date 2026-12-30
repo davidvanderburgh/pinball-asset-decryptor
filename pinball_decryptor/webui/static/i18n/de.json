@@ -6,6 +6,8 @@
 "Plays on the playfield's lights from \"Send scores?\" until the last player is done. Flashers stay off.": "Läuft auf den Lichtern des Spielfelds, von „Send scores?“ bis der letzte Spieler fertig ist. Flasher bleiben aus.",
 "Rainbow": "Regenbogen",
 "Slow": "Langsam",
+"Slower": "Langsamer",
+"Slowest": "Am langsamsten",
 "Sparkle": "Funkeln",
 "The color of the lights. Lamps that have only one color change in brightness.": "Die Farbe der Lichter. Lampen mit nur einer Farbe ändern ihre Helligkeit.",
 "Writes each game in the loaded update back out as an update of its own. Use it when someone else built it and you don't have the games it was made from. You can then extract, change or install each game like any other. The menu's pictures and sounds are copied out beside them. Grayed out while every game's own update is already on this computer.": "Schreibt jedes Spiel des geladenen Updates wieder als eigenes Update heraus. Nützlich, wenn jemand anderes es erstellt hat und Sie die ursprünglichen Spiele nicht haben. Danach können Sie jedes Spiel wie jedes andere extrahieren, ändern oder installieren. Die Bilder und Töne des Menüs werden daneben kopiert. Ausgegraut, solange das eigene Update jedes Spiels bereits auf diesem Computer ist.",

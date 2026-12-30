@@ -60,12 +60,13 @@ static void put(unsigned id, unsigned v)
 }
 static void tick(void)
 {
-    char c = 0; int f; static int n;
+    char c = 0; int f; static int n, seen;
     if (++n %% 12) return;
     f = open("/dump/gamespin", 0);
-    if (f < 0) return;
+    if (f < 0) { seen = 1; return; }
     if (read(f, &c, 1) != 1) c = 0;
     close(f);
+    if (!seen) { seen = 1; last = c; return; }           /* an earlier run's */
     if (c == last) return;
     last = c;
     if (c == '1') {
@@ -170,6 +171,7 @@ def main():
            "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2742", "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
            "PAD_PWLIB": r"C:\tmp\pwlib", "PAD_NB_TRACE": "1", "PAD_NB_HWID": "3e8",
            "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u").lstrip(":")}
+    rig("rm", "gamespin")                                 # an earlier run's in this slot
     attach = "--attach" in sys.argv                       # this slot has the game up already, with these modes on its card
     proc, url = (None, "") if attach else webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     log, pop_sw = "", []
@@ -279,6 +281,7 @@ def main():
         print("\n".join(result["log"]))
         return 0
     finally:
+        rig("rm", "gamespin")
         with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, default=str)
         try:

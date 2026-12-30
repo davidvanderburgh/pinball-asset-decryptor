@@ -662,3 +662,7 @@ site  start_menu_open          0x004e1b90 0xd10743ff 0xf9400085
 site  start_menu_count         0x00779e80 0xd2800121 0x52800020
 site  start_menu_count_press   0x0077a4f0 0xd2800120 0xf9005a60
 value start_menu_secs_at       440
+
+# ---- PAD-2687: the pop bumpers, as pokemon_pro-0.88 has them; Write reads the two calls off the card's own program ----
+value pop_rows 2
+text pop_bumpers 0x2=Top pop bumper, 0x4=Bottom pop bumper

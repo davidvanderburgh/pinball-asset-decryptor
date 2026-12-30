@@ -819,3 +819,9 @@ text show_hangs             13
 
 # ---- PAD-2506: the spoken countdown: request 443 holds ten clips, one..ten, by number (callout_nth) -------------
 callout countdown           443
+
+# ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x0088b620 0x72001c00 0x54000280
+site pop_set              0x0088b680 0x72001c00 0x12001c21
+value pop_rows 2
+text pop_bumpers 0x2=Top pop bumper, 0x4=Bottom pop bumper

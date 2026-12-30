@@ -785,3 +785,9 @@ callout countdown           543
 text drop_banks left right
 text drop_left 3 58/65/1a0c32ad - 12LeftBankDrop left drop targets
 text drop_right 1 37/63/f269e11c 38/65/8fa6f8e4 15RightSingleDrop right drop target
+
+# ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00365ca0 0x72001c00 0x54000280
+site pop_set              0x00365d00 0x72001c00 0x12001c21
+value pop_rows 3
+text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper

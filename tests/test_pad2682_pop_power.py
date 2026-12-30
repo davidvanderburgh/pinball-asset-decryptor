@@ -6,6 +6,7 @@ against the game programs when they are here); the Pop bumpers block; an older b
 import os
 import pathlib
 import re
+import struct
 
 import pytest
 
@@ -19,7 +20,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SDK = ROOT / "tools" / "spike2_emu" / "modes" / "sdk"
 RUNTIME = SDK / "pad_mode_runtime.c"
 PORTS = sorted((SDK / "ports").glob("*.port"))
+PORTS64 = sorted((SDK / "ports" / "spike3").glob("*.port"))           # PAD-2687
 ELF_DIR = pathlib.Path(os.environ.get("PAD_SPIKE2_ELF_DIR", r"C:\tmp\PAD-2655\elfs"))
+ELF64_DIR = pathlib.Path(os.environ.get("PAD_SPIKE3_ELF_DIR", r"C:\tmp\PAD-2687\elfs"))
 NO_POPS = ("dungeons_and_dragons_", "foo_fighters_", "king_kong_")
 
 
@@ -122,11 +125,12 @@ def test_the_section_on_the_host(tmp_path):
         assert t in lines, t
 
 
-@pytest.mark.parametrize("path", PORTS, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", PORTS + PORTS64, ids=lambda p: p.stem)
 def test_every_port_says_what_pops_it_has(path):
     text = path.read_text(encoding="utf-8")
     rows = re.findall(r"^value pop_rows\s+(\d+)\s*$", text, re.M)
     if not rows:
+        assert path not in PORTS64                                   # every Spike 3 title has pops
         pytest.skip("not a port with pop lines")
     names = portpops.parse_names("".join(re.findall(r"^text pop_bumpers\s+(.*)$", text, re.M)))
     assert len(rows) == 1
@@ -161,6 +165,76 @@ def test_the_lines_come_from_the_programs():
             assert " ".join(ln.split()) in text, (p.name, ln)
         n += 1
     assert n > 40
+
+
+def test_the_spike3_lines_come_from_the_programs():
+    elfs = sorted(ELF64_DIR.glob("*.elf"))                               # <port's name>.elf
+    if not elfs:
+        pytest.skip("no Spike 3 game programs here")
+    for p in elfs:
+        lines, why = portpops.lines(p.read_bytes())
+        assert len(lines) == 4, (p.name, why)
+        text = (SDK / "ports" / "spike3" / (p.stem + ".port")).read_text(encoding="utf-8").splitlines()
+        assert not [ln for ln in lines if ln not in text], p.name
+
+
+def _program_a64(rows, ten=False, error=0x4E):
+    """A made-up Spike 3 program: the pops' pair, the loop over their rows and the rows ([(switch, coil)]), parsed."""
+    from pinball_decryptor.plugins.stern import screen_time as ST
+    import numpy as np
+    tva, data, table = 0x10000, 0x40000, 0x41000
+    words = list(portpops._GET64) + [0xD503201F] * 2 + list(portpops._SET64) + [0xD503201F] * 3
+    words[21] = 0x52800000 | error << 5
+    loop = len(words)
+    words += list(portpops._ROWS64_10 if ten else portpops._ROWS64_12)
+
+    def load(i, slot):                                   # adrp x ; ldr x, [x, #slot]
+        pages = (data >> 12) - ((tva + 4 * i) >> 12)
+        words[i] = words[i] & 0x9F00001F | (pages & 3) << 29 | (pages >> 2) << 5
+        words[i + 1] = words[i + 1] & 0xFFC003FF | slot // 8 << 10
+    load(2, 0x10), load(len(portpops._GET64) + 2 + 4, 0x10), load(loop, 0x18)
+    size = 10 if ten else 12
+    raw = b"".join((bytes(6) + bytes(r) + b"\0\xff") if ten else struct.pack("<HHH", *r, 32) + bytes(5) + b"\xff"
+                   for r in [(0, 0)] + rows)
+    assert len(raw) == size * (len(rows) + 1)
+    e = object.__new__(ST._Elf64)
+    head = struct.pack("<Q", len(rows) + 1) + raw
+    e.b = head + struct.pack("<%dI" % len(words), *words)
+    e.loads = [(0, data + 0x100, 8, 6), (8, table, len(raw), 6), (len(head), tva, 4 * len(words), 5)]
+    e.ptr = {data + 0x10: data + 0x100, data + 0x18: table}
+    e.tva, e.arr = tva, np.array(words, dtype="<u4")
+    return e
+
+
+def test_the_64_bit_reader(monkeypatch):
+    from pinball_decryptor.plugins.stern import portswitch as PS
+    monkeypatch.setattr(PS, "switches_a64", lambda b: [{"id": 57, "name": "LEFT POP BUMPER"},
+                                                       {"id": 59, "name": "BOT POP BUMPER"}, {"id": 3, "name": "LEFT SLING"}])
+    lines, why = portpops.lines(_program_a64([(57, 9), (59, 8), (3, 2)]))
+    assert not why and lines == ["site pop_get              0x00010000 0x72001c00 0x54000280",
+                                 "site pop_set              0x00010060 0x72001c00 0x12001c21", "value pop_rows 3",
+                                 "text pop_bumpers 0x2=Left pop bumper, 0x4=Bottom pop bumper"]
+    assert portpops.lines(_program_a64([(57, 9), (60, 8)])) == ([], "a pop's switch has no name")
+    lines, why = portpops.lines(_program_a64([(57, 9)], error=0x50))         # the slings' pair
+    assert not lines and "not one pair" in why
+    # Star Wars ELG's rows: the switch by its device record's own number, two of them on one coil
+    monkeypatch.setattr(PS, "_device_records_a64", lambda e, flags, where: [
+        ("LEFT POP BUMPER", 8, 1, 1, 0x45, 0x50008), ("RIGHT POP BUMPER", 8, 2, 1, 0x45, 0x50010), ("X", 8, 2, 2, 0, 0x50008)])
+    e = _program_a64([(0x25, 7), (0x26, 7)], ten=True)
+    real = e.u32
+    e.u32 = lambda va: {0x50000: 0x25, 0x50008: 0x26}.get(va) or real(va)
+    lines, why = portpops.lines(e)
+    assert lines[2:] == ["value pop_rows 2", "text pop_bumpers 0x6=Left and right pop bumpers"], why
+
+
+def test_an_older_spike3_build_gets_the_calls_at_write(tmp_path):
+    elf = ELF64_DIR / "fallout_le-0.83.elf"
+    if not elf.exists():
+        pytest.skip("no Spike 3 game program here")
+    old = SDK / "ports" / "spike3" / "fallout_le-0.82.port"                # names the pops, has no calls
+    assert "site pop_set" not in old.read_text(encoding="utf-8")
+    text = pathlib.Path(MW.with_pops(str(old), str(elf), str(tmp_path))).read_text(encoding="utf-8")
+    assert "site pop_get              0x00753970" in text and text.count("value pop_rows") == 1
 
 
 def test_an_older_build_gets_the_calls_at_write(tmp_path):
@@ -216,3 +290,11 @@ def test_a_profile_knows_its_pops():
     assert old.pop_bumpers == ("Pop bumper",)
     none = P["foo_fighters_le_1_05"]
     assert none.no_pops and not none.pop_bumpers
+
+
+def test_every_spike3_title_offers_the_pops():
+    P = {k: p for k, p in MP.profiles().items() if any(k == q.stem.replace("-", "_").replace(".", "_") + "_spike3"
+                                                       for q in PORTS64)}
+    assert len(P) == len(PORTS64) == 17
+    assert all(p.pop_bumpers and not p.no_pops for p in P.values())
+    assert P["star_wars_elg_1_10_spike3"].pop_bumpers == ("Left and right pop bumpers", "Bottom pop bumper")

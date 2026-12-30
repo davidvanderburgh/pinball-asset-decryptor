@@ -19,7 +19,9 @@ emptied by the tab at each Start): one JSON line per sound,
 up just after; the app names the file from the project's sound_keys.tsv),
 and one when the runtime says
 whether this run's sounds are logged at all, {"t", "log": "on"|"off", "why"},
-so the window can say why a run lists no sounds. The tab names each request
+so the window can say why a run lists no sounds. A pause of the game (the
+playfield window's Pause) is a line too, {"t", "paused": true|false}, so the
+log's bars stand still with it (PAD-2722). The tab names each request
 from the project (its Sound Test name and Audio tab file).
 """
 import json
@@ -62,6 +64,14 @@ class SoundWatch:
         self.count = 0
         self.started = time.time()
         self.boot = ""
+        self.paused = False
+
+    def pause(self, on):
+        """The game was paused or goes on (the window's own look at it): recorded when it changes."""
+        on = bool(on)
+        if on != self.paused:
+            self.paused = on
+            self._record([{"paused": on}])
 
     def poll(self, now):
         """Read what mode.log gained; how many sounds it held."""

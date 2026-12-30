@@ -2896,6 +2896,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         # colour switch's live swap
         self._live_set = ({"assets": assets, "out": out} if env is not None
                           else None)
+        if env is not None:            # PAD-2722: and which rows of the log are the user's own files
+            self._elog_replaced(assets, self._leave_out())
         return env
 
     # -- PAD-305: the colour switch reaching the running game ("on the fly") --

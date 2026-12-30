@@ -5294,6 +5294,8 @@ class Playfield:
             self.publish("lcd", self.lcd.dyn())
         if self.run.poll(now):
             self.publish("run", self.run.dyn())
+        if self.sounds is not None:
+            self.sounds.pause(self.run.paused)
         if self.run.said:
             self.flash(self.run.said, 4.0)
             self.run.said = None

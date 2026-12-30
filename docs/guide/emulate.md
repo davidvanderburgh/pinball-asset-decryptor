@@ -319,7 +319,7 @@ one of these games keeps its boot, and the next start skips it.
   - The card and the machine are not changed. A real machine only plays
     videos at their own size.
   - 4K needs a fast graphics card. If the game stutters, pick 1080p.
-- **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
+- **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab. The newest row is at the top. While a sound or clip plays, a bar in its row runs for its length, and a clip's picture plays too. **Yours** marks a file you replaced. Scroll down and the list holds still.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
 

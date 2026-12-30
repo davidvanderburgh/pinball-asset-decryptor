@@ -24,7 +24,8 @@ WHERE IT COMES FROM, all of it already on disk during every Spike 2 run:
     twice at once (padvidhost serves the attract clip twice) is one play.
 
 WHAT IT WRITES: one JSON line per clip start, and one when a clip is first
-seen looping, to clips_seen_<slot>.jsonl beside the names file; the Emulate
+seen looping, to clips_seen_<slot>.jsonl beside the names file, with its channel and the
+video host's own seconds (`s`: when it started, not when it was read); the Emulate
 tab folds them into the project (plugins/stern/clip_seen.py), where the Video
 tab shows them.
 """
@@ -209,8 +210,8 @@ class ClipWatch:
                 prev.t = t
                 if not prev.loops:
                     prev.loops = True
-                    self._record({"path": path, "rel": prev.rel,
-                                  "name": prev.name, "loop": True})
+                    self._record({"path": path, "rel": prev.rel, "name": prev.name,
+                                  "loop": True, "dur": round(dur, 2), "ch": ch, "s": t})
                     self.dirty = True
                     return True
                 return False
@@ -227,7 +228,7 @@ class ClipWatch:
         self.last[ch] = clip
         self.now_path = path
         self._record({"path": path, "rel": clip.rel, "name": clip.name,
-                      "switch": switch, "dur": round(dur, 2)})
+                      "switch": switch, "dur": round(dur, 2), "ch": ch, "s": t})
         self.dirty = True
         return True
 

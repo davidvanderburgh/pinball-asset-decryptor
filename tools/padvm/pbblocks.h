@@ -790,15 +790,15 @@ static void pb_drop_ask(int of, int up, int coil, int down_is, int n, const int 
     memcpy(d->sw, sw, (size_t)n * sizeof *sw);
 }
 
-/* 1 its targets are where they were asked to be, 0 not, -1 the board has not said */
+/* 1 its targets are where they were asked to be, 0 one is not, -1 the board has not said about all of them */
 static int pb_drop_there(const pb_drop_t *d)
 {
-    if (!d->n) return -1;
+    int there = d->n ? 1 : -1;
     for (int k = 0; k < d->n; k++) {
-        if (d->sw[k] < 0 || d->sw[k] > 255 || !PL.told[d->sw[k]]) return -1;
-        if (((PL.down[d->sw[k]] != 0) == (d->down_is != 0)) == (d->up != 0)) return 0;
+        if (d->sw[k] < 0 || d->sw[k] > 255 || !PL.told[d->sw[k]]) there = -1;
+        else if (((PL.down[d->sw[k]] != 0) == (d->down_is != 0)) == (d->up != 0)) return 0;
     }
-    return 1;
+    return there;
 }
 
 static void pb_drop_tick(int live)

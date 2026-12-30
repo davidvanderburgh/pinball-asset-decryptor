@@ -109,7 +109,7 @@ def _stage(maker, label, out, *groups):
         rc = _proof().main(maker, label, str(out), *groups)
     assert rc == 0, rc
     text = got.getvalue()
-    units = [ln[5:].rsplit(" ", 1) for ln in text.splitlines() if ln.startswith("UNIT=")]
+    units = [ln[5:].split("|") for ln in text.splitlines() if ln.startswith("UNIT=")]
     return re.search("^PAD=(.*)$", text, re.M).group(1), re.search("^START=(.*)$", text, re.M).group(1), units
 
 
@@ -315,16 +315,18 @@ int main(void) {
     pb_drop_ask(0, 1, 3, 1, 2, a); pb_drop_ask(0, 1, 4, 1, 1, b); pb_drop_ask(0, 1, 5, 1, 1, c); pb_drop_ask(0, 1, 6, 1, 1, u);
     run(3, 1); lg("--");
     works = 0; PL.down[31] = 1; pb_drop_ask(1, 1, 3, 1, 2, a); run(6, 1); lg("--");
-    pb_drop_ask(0, 1, 3, 1, 2, a); run(0.5, 0); return 0; }
+    pb_drop_ask(0, 1, 3, 1, 2, a); run(0.5, 0); lg("--");
+    PL.told[31] = 0; PL.down[31] = 0; PL.down[32] = 1; pb_drop_ask(0, 1, 3, 1, 2, a); run(6, 1); return 0; }
 """)
     say = lambda c, w: "modes: M: drop targets, coil %d: %s" % (c, w)     # noqa: E731
-    first, second, third = "\n".join(out).split("\n--\n")
+    first, second, third, fourth = "\n".join(out).split("\n--\n")
     first = first.splitlines()
     assert say(4, "already up") in first and say(3, "up") in first and say(5, "up") in first and say(6, "asked up") in first
     assert [ln for ln in first if "fires" in ln] == ["modes: M: drop targets up: coil %d fires (try 1)" % c for c in (3, 5, 6)]
     assert [ln[-7:] for ln in second.splitlines()[:-1]] == ["(try 1)", "(try 2)", "(try 3)"]
     assert second.endswith("modes: N: drop targets, coil 3: not up after 3 tries")
     assert third == say(3, "left alone (no ball in play)")
+    assert fourth.endswith(say(3, "not up after 3 tries"))       # the board has not said about 31, but 32 is down
 
 
 @needs_gcc

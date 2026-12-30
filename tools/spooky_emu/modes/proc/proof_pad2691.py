@@ -4,7 +4,8 @@
 
   A switch starts it. As it starts it stands the first group up; every GAP seconds it goes on: the other group knocked
   down, knocked down again (already there: no coil fires), stood up again, and the mode is over.
-Prints PAD= (the rig's folder), START= (its start switch) and a UNIT= line for each coil: coil, made = down?, its switches.
+Prints PAD= (the rig's folder), START= (its start switch) and a UNIT= line for each coil: up or down | coil |
+what its switches read once it has pulled | its switches (numbers where the rig takes numbers).
 """
 import importlib
 import json
@@ -42,7 +43,7 @@ def program(start, up="*", down=""):
 
 def start_shot(port, units):
     """A lane or a ramp of the game that is none of its drop targets."""
-    mine = {s for u in units for s in u[1]}
+    mine = {s for u in units for s in u[2]}
     names = [s for s in port["switches"] if re.search(STANDARD, s) and "flipper" not in s.lower() and s not in mine]
     return sorted(names, key=lambda s: ("inlane" not in s.lower(), s))[0]
 
@@ -61,7 +62,8 @@ def main(maker, label, out, up="*", down=""):
     else:
         cm = importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % maker)
     port = cm.load_port(label)
-    units = DR.moves(port, up, "up")[1] + ((DR.moves(port, down, "down") or (0, []))[1] if down else [])
+    units = [("up",) + tuple(u) for u in DR.moves(port, up, "up")[1]]
+    units += [("down",) + tuple(u) for u in (DR.moves(port, down, "down")[1] if down else [])]
     if maker == "jjp":
         prog = program("", up, down)
         bad = BM.problems(prog, dict({"kit": "jjp"}, drops=DR.choices(port)))
@@ -101,10 +103,14 @@ def main(maker, label, out, up="*", down=""):
             shutil.rmtree(os.path.join(out, label), ignore_errors=True)
             pad = cm.stage_try(label, out)
     ids = port.get("switch_ids") or {}
+    if isinstance(ids, list):
+        ids = dict(zip(port["switches"], ids))
     print("PAD=%s" % pad)
-    print("START=%s" % (ids.get(start, start) if maker == "pb" else start))
-    for coil, sws, down_is in units:
-        print("UNIT=%s %d %s" % (coil, down_is, " ".join(str(ids.get(s, s)) if maker == "pb" else s for s in sws)))
+    print("START=%s" % start)
+    print("STARTSW=%s" % ids.get(start, start))
+    for way, coil, sws, down_is in units:
+        print("UNIT=%s|%s|%d|%s" % (way, ids.get(coil, coil), down_is if way == "down" else 1 - down_is,
+                                    " ".join(str(ids.get(s, s)) for s in sws)))
     return 0
 
 

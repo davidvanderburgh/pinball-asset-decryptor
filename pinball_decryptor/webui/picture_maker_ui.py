@@ -4,6 +4,8 @@ One go runs at a time.  It belongs to the project and the slot it was started
 on, not to the window: closing the window leaves it running, and the button
 opens it again with what it made.  Another window can ask for a picture of its
 own (:meth:`PictureMakerMixin.mp_open_for`, the Apron cards window, PAD-2656).
+Its sibling Repaint changes the picture that is there, or a set of them
+(:mod:`webui.repaint_ui`, PAD-2666), as the same one go.
 :mod:`core.picture_maker` does the work."""
 
 import os
@@ -14,6 +16,7 @@ import threading
 
 from . import compat
 from ..core import pad_temp
+from .repaint_ui import RepaintMixin
 from .rpc import rpc
 
 _CLOSED = {"open": False}
@@ -28,7 +31,7 @@ def _left(seconds):
     return "about %d min left" % max(1, round(seconds / 60))
 
 
-class PictureMakerMixin:
+class PictureMakerMixin(RepaintMixin):
     """State: the ``mkpic`` key.  ``state`` is ask, work or error; ``pics``
     are the pictures made for the slot so far, ``forming`` the one being
     painted as it is after its latest step."""
@@ -65,7 +68,7 @@ class PictureMakerMixin:
         now = self._mp_now
         if self._mp_busy_for(None):
             return False
-        if self._mp_job or self._mp_same(now, rel):
+        if self._mp_job or self._mp_same(now, rel) and not now.get("repaint"):
             if not self._mp_job:
                 self._mp_set(**self._mp_engine())
             self._mp_set(open=True)         # the one at work, whoever asks
@@ -161,9 +164,9 @@ class PictureMakerMixin:
         return True
 
     @staticmethod
-    def _mp_download():
+    def _mp_download(how=None):
         from ..core import picture_maker
-        n = picture_maker.download_size()
+        n = picture_maker.download_size(*([how] if how else []))
         return "%.1f GB" % (n / 1e9) if n >= 1e9 \
             else "%d MB" % max(1, round(n / 1e6)) if n else ""
 
@@ -173,19 +176,29 @@ class PictureMakerMixin:
         from ..core import picture_maker as maker
         now = self._mp_now
         text = " ".join(str(text or "").split())
-        if self._mp_job or not now or (self.get("mkpic") or {}).get("blocked"):
+        if self._mp_job or not now or now.get("repaint") or (self.get("mkpic") or {}).get("blocked"):
             return False
         why = maker.refusal(text) if text else "Describe the picture first."
         if why:
             self._mp_set(state="error", error=why, text=text)
             return False
+        self._mp_go(now, text, maker.engine().count, lambda files, folder, **kw:
+                    maker.make(text, now["size"], folder, files,
+                               random.randrange(1 << 31), outline=now["orig"], **kw))
+        return True
+
+    def _mp_go(self, now, text, count, paint, how=None):
+        """Start the one go: download what *how* (None: what this PC paints with) needs, then ``paint(files, folder,
+        **callbacks)`` makes *count* pictures."""
+        from ..core import picture_maker as maker
         job = self._mp_job = {"stop": threading.Event(), "had": len(now["pics"])}
         name = now["name"]
-        job["count"] = maker.engine().count
+        job["count"] = count
         self._mp_set(state="work", error="", text=text, pct=0, left="",
                      stopping=False, said="Getting ready…",
                      coming=job["count"], forming=None)
-        self.log("Making %d pictures for %s: %s" % (job["count"], name, text),
+        self.log("Repainting %s: %s" % (name, text) if now.get("repaint") else
+                 "Making %d pictures for %s: %s" % (job["count"], name, text),
                  "info")
 
         def _say(said, share, left=""):
@@ -199,17 +212,17 @@ class PictureMakerMixin:
             _say("Downloading the picture maker: %.1f of %.1f GB"
                  % (done / 1e9, total / 1e9), done / total)
 
-        def _picture(_n, path, cut):
-            self.ctx.loop.post(lambda: self._mp_add(job, now, path, cut))
+        def _picture(n, path, cut):
+            self.ctx.loop.post(lambda: self._mp_add(job, now, path, cut, n))
             job["made"] = job.get("made", 0) + 1
 
-        def _forming(_n, _k, path, cut):
+        def _forming(n, _k, path, cut):
             self.ctx.loop.post(lambda: self._mp_job is job and self._mp_set(
-                forming={"path": path, "cut": cut or ""}))
+                forming={"path": path, "cut": cut or "", "n": n}))
 
         def _painting(share, left):
             _say("Painting picture %d of %d"
-                 % (min(job["count"], job.get("made", 0) + 1), job["count"])
+                 % (min(job["count"], job.get("made", 0) + now.get("failed", 0) + 1), job["count"])
                  if share or left is not None else "Getting ready…",
                  share, _left(left))
 
@@ -217,12 +230,12 @@ class PictureMakerMixin:
             err = None
             try:
                 files = maker.ensure(_fetched, job["stop"].is_set,
-                                     self._mp_log)
-                how = maker.CARD if files.card else maker.PROCESSOR
-                if how.count != job["count"]:       # the card cannot do it
-                    job["count"] = how.count
+                                     self._mp_log, **({"how": how} if how else {}))
+                can = maker.CARD if files.card else maker.PROCESSOR
+                if not how and can.count != job["count"]:   # the card cannot do it
+                    job["count"] = can.count
                     self.ctx.loop.post(lambda: self._mp_job is job
-                                       and self._mp_set(coming=how.count))
+                                       and self._mp_set(coming=can.count))
                 _say("Opening the picture maker…", 0)
                 self._mp_log("The %s paints."
                              % ("graphics card, %s," % files.card[1]
@@ -230,10 +243,8 @@ class PictureMakerMixin:
                 if self._mp_dir is None:
                     self._mp_dir = pad_temp.mkdtemp(prefix="pad-made-")
                 folder = tempfile.mkdtemp(dir=self._mp_dir)
-                maker.make(text, now["size"], folder, files,
-                           random.randrange(1 << 31), outline=now["orig"],
-                           on_picture=_picture, progress=_painting,
-                           cancel=job["stop"].is_set, on_step=_forming)
+                paint(files, folder, on_picture=_picture, progress=_painting,
+                      cancel=job["stop"].is_set, on_step=_forming)
             except maker.Cancelled:
                 pass
             except Exception as e:                  # noqa: BLE001 - said in the window
@@ -242,13 +253,15 @@ class PictureMakerMixin:
         job["thread"] = threading.Thread(target=_work, daemon=True,
                                          name="pad-make-picture")
         job["thread"].start()
-        return True
 
     def _mp_log(self, text, level="info"):
         self.ctx.loop.post(lambda: self.log(text, level))
 
-    def _mp_add(self, job, now, path, cut):
+    def _mp_add(self, job, now, path, cut, n=0):
         if self._mp_job is not job:
+            return
+        if now.get("repaint") and now["many"]:
+            self._rp_add(now, path, n)
             return
         text = (self.get("mkpic") or {}).get("text") or ""
         now["pics"].append({"path": path, "cut": cut, "text": text})
@@ -262,6 +275,9 @@ class PictureMakerMixin:
             return
         self._mp_job = None
         name = now["name"]
+        if now.get("repaint"):
+            self._rp_end(job, now, err)
+            return
         made = len(now["pics"]) - job["had"]
         self._mp_set(state="error" if err else "ask", error=err or "",
                      coming=0, forming=None, stopping=False, pct=0, said="",

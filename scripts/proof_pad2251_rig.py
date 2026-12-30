@@ -443,9 +443,13 @@ def main():
                                    special="battle/f%d_%d_special.png" % (k, i))
     if R23:
         sides23 = R23M.setup(SB, d, [n for n, _ in SB.port_shots(port_text)])
-        if R23M.R["play"]:                           # the operator's row, as the machine keeps it
-            os.environ["PAD_R23_PLAY"] = "%d" % R23M.R["play"]
     SB.save(project, d)
+    if R23 and R23M.R["play"]:                       # the operator's rows, as the Service menu tab saves them (1-based)
+        from pinball_decryptor.plugins.stern import service_menu as SM
+        SM.save(project, {"values": {k: R23M.R["play"] - (R23M.R["min"] or 1) + 1
+                                     for k in ("battle_rounds", "battle_trounds")}})
+        result["rows"] = [SM.load(project)["values"], SB.row_keys_of(project)]
+        say("operator rows:", result["rows"])
     if R21:
         d = SB.load(project, game, port_text)
         say("r21:", R21, {k: d[k] for k in ("health", "damage", "win_wait", "win_speed", "victory")},

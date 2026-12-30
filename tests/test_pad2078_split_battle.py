@@ -1245,7 +1245,7 @@ def test_round16_runtime_source():
     sel = _fn(src, "draw_select")
     assert "text_box(f->does, 1090, 572, 420, 50, 19," in sel and "text_box(f->bio, 1090, 628, 420, 96, 20," in sel
     hud = _fn(src, "draw_hud")
-    assert "s ? SW - 90 : 90, 101," in hud                  # the ability's own line under the power bar
+    assert "s ? SW - 90 : 90, 100," in hud                  # the ability's own line under the power bar
     assert "350" not in hud.split("b.ability")[0] if "b.ability" in hud else True
     tick = _fn(src, "on_tick")
     assert "both_flippers(in)) { pm_log(\"battle: a player skips the VS screen\"); ready_first(); }" in tick

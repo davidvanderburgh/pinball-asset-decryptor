@@ -103,14 +103,14 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
             time.sleep(1)
         want = int(R["wins"][(rnd - 1) % len(R["wins"])]) - 1
         if R["fill"] and rnd == 1:                           # 3 ramps, 10 spins, 2 others: the last one fires it
-            seq = [sw["Left ramp"]] * 3 + [sw["Top spinner"]] * 10 + [sw["Maser target"], sw["Powerline left"]]
+            seq = [sw["Left ramp"]] * 3 + [sw["Top spinner"]] * 10 + [sw["Maser target"]] * 2
             for i, x in enumerate(seq):
                 rig("press", x, 60)
                 ln, _ = find(r"power is full", 0.4)
                 if ln:
                     result["fired_at"] = i + 1
                     break
-                time.sleep(0.4)
+                time.sleep(0.8 if i > 11 else 0.3)       # a shot with no harm of its own counts twice a second at most
             checks.append(("the ability fires on hit 15 of 15", result.get("fired_at") == 15))
             shot("fill")
         else:
@@ -132,7 +132,7 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
                 rig("drain")
                 time.sleep(3)
                 rig("plunge")
-            ln, m = find(r"battle: (tournament round %d - .+|round %d (goes to|is a draw).*)|%s" % (rnd, rnd, ends), 0.5)
+            ln, m = find(r"battle: (tournament round %d - .+|round %d (goes to|is a draw|over).*)|%s" % (rnd, rnd, ends), 0.5)
             over = ln or over
         say("  round %d over: %s" % (rnd, (over or "(not over)").strip()[-110:]))
         if not over or "drained" in over:
@@ -180,8 +180,8 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, speed):
         checks.append(("Mind Control came in each round", len([x for x in minds if x]) == played))
         fr = rules(rig)
         result["rules"] = ["%d n%d %s" % x for x in fr]
-        import pad2078_rules
-        stuck = pad2078_rules.left_on(pad2078_rules.timeline(result["rules"]))
+        import pad2078_busrules
+        stuck = pad2078_busrules.left_on(pad2078_busrules.timeline(result["rules"]))
         say("  a flipper left on by itself: %s" % (stuck or "never"))
         checks.append(("no flipper rule is left behind", bool(fr) and not stuck))
         say("  %d flipper rule frames" % len(fr))

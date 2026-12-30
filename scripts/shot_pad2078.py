@@ -187,7 +187,8 @@ def r23(api, page, project, out, prefix):
         card.evaluate("e => e.scrollIntoView({block: 'start'})")
         time.sleep(1)
         page.screenshot(path=os.path.join(out, "%s_r23_%s.png" % (prefix, name)))
-    for name, title in (("fight", "The fight"), ("rounds", "Rounds"), ("fonts", "Fonts")):
+    for name, title in (("fight", "The fight"), ("rounds", "Rounds"),
+                        ("fonts", "Fonts and readability" if prefix == "after" else "Fonts")):
         shoot(name, title)
     if prefix == "after":
         page.locator(".po-opt:has(.hd .h2:has-text('Fight settings')) select").first.select_option("tour")

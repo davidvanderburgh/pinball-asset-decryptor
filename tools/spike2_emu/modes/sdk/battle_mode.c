@@ -2933,6 +2933,7 @@ static void draw_ending_tour(float t, unsigned bph)
                 }
             } else age = now - b.t0;
         }
+        if (g > 0 && 132 * sc < SW / 2) x = x < 132 * sc ? 132 * sc : x > SW - 132 * sc ? SW - 132 * sc : x;  /* on screen, however big */
         if (g > 0) spark(x, y - FIGHTER_H * sc / 2, 330 * sc, FIGHTER_H * sc + 40, 0, fig(w)->rgb,
                          g * (0.2f + 0.1f * wave(now, 500)), 2.15f);
         box(x - 120 * sc, FEET - 5, 240 * sc, 12, PM_RGB(0, 0, 0), 0.5f, 1.5f);

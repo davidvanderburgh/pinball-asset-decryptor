@@ -168,6 +168,6 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
 - **Power bar** (`power_fill`): fills by the harm a player's lit shots do. An older project's percent a shot becomes the
   harm that many shots did.
 - **Legibility**: words that are no player's are white with a black rim. "Easy to read" (the default) lightens a
-  player's colour, for words only, to a contrast of 4.5:1 with the rim (`ink` lines); `back` puts a dark plate behind
+  player's colour, for words only, to a contrast of 7:1 with the rim (`ink` lines); `back` puts a dark plate behind
   the fight's small words, `small` makes them a quarter bigger.
 - **More than three a side**: the VS screen and the victory show every fighter picked, in rows.

@@ -190,7 +190,7 @@ OUTLINE_DEFAULT = "black"
 #: picked colour
 TEXT_COLORS = (("easy", "Easy to read"), ("exact", "Exactly as picked"))
 TEXT_SMALL = (("normal", "Normal", 100), ("large", "Large", 125))
-READ_RATIO = 4.5
+READ_RATIO = 7.0
 
 
 def _luminance(rgb):

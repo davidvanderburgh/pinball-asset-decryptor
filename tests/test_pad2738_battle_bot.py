@@ -2,6 +2,7 @@
 import json
 import os
 import random
+import types
 import sys
 
 import pytest
@@ -349,3 +350,24 @@ def test_a_spike3_run_is_ready_without_a_watched_mode():
     page = BattlePage(SimpleNamespace(_watch_s3=None, _s3_slot=lambda: 2, _tryit_live_now=lambda: None))
     assert page.has({"tried": True}) and page.has({"tried": False}) is None
     assert "2" in " ".join(page.command())
+
+
+def test_the_emulator_run_of_a_battle_knows_the_buttons(tmp_path, monkeypatch):
+    """A battle alone is code modes only, whose run no Write's set is made for: its buttons.cfg was left out, and on a
+    title whose port names no button switches (Deadpool) nobody could pick a fighter."""
+    from pinball_decryptor.plugins.stern import cabinet_buttons as CB, mode_tryit as MT, score_feed as SF, title_reader as TR
+    prof = types.SimpleNamespace(label="Deadpool Pro", shots=[("Action button", 1 << 60)],
+                                 button_shots=("Action button",))
+    monkeypatch.setattr(TR, "game_program", lambda card: ("deadpool_pro", "1.16", b"elf"))
+    monkeypatch.setattr(SF, "project_title", lambda p, probe=False: prof)
+    monkeypatch.setattr(CB, "switch_ids", lambda elf: {"left": 60, "right": 59, "action": 61, "start": 28})
+    src = tmp_path / "battle.c"
+    src.write_text("int x;")
+    stage = tmp_path / "stage"
+    said = MT.buttons_into_stage(str(tmp_path), "card.raw", str(stage), [("battle", str(src))])
+    text = (stage / "buttons.cfg").read_text()
+    assert "input action 61" in text and "input left 60" in text and len(said) == 1
+    monkeypatch.setattr(CB, "switch_ids", lambda elf: {})           # said, never a stop
+    src.write_text('pm_shot("Action button")')
+    assert "may not see the cabinet buttons" in MT.buttons_into_stage(
+        str(tmp_path), "card.raw", str(stage), [("battle", str(src))])[0]

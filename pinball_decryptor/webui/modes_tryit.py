@@ -944,6 +944,8 @@ class TryItMixin:
             return self._tryit_refuse("could not make the Try it folder %s: %s" % (stage, e))
         for line in MT.feed_into_stage(project, card, stage):       # PAD-2608: a Write's own feed, here too
             self._say("Try it: " + line)
+        for line in MT.buttons_into_stage(project, card, stage, codes) if codes else ():   # PAD-2738
+            self._say("Try it: " + line)
         for line in MT.room_into_stage(project, card, stage, only=not codes):       # PAD-2616
             self._say("Try it: " + line)
         if codes:

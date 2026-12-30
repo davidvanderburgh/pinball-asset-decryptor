@@ -190,7 +190,7 @@ def test_no_libraries_yet_puts_up_the_setup_notice(rig, tmp_path):
     with web_app(tmp_path, mfr="pb") as w:
         _svc(w)._apply({"wsl": "1", "ready": "0", "running": "0", "_rt": "ready"})
         s = w.state(NS)
-        assert s["setup_btn"] and "700 MB" in s["setup_msg"]
+        assert s["setup_btn"] and "150 MB" in s["setup_msg"]
         assert s["setup_label"] == "Set up emulator…"
         _svc(w)._apply({"wsl": "1", "ready": "1", "running": "0", "_rt": "ready"})
         assert w.state(NS)["setup_msg"] == ""

@@ -483,6 +483,7 @@ decode and re-encode them bit-exact.
 | Replace Video | Every clip, at full size on the card. Random clips, the modes that play each clip, its sounds. |
 | Replace Images | Loose pictures, scene textures, font glyphs (one PNG per letter) and the boot screen. A **Fonts** window imports a desktop font into a game font. |
 | Modes | **Let a bot play it** plays a mode made of blocks many times in the emulator, several games at once on a fast Windows PC. It says how often the mode was finished, the scores it gave and any shot that never counted. It draws each game on the playfield: on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. |
+| Modes | **Balance**, in the same window, makes the mode as hard as you want it: Hard, Medium or Easy. The bot tries other values for the mode's own numbers, such as its seconds and the hits it needs, and lists what it would change. Nothing changes until you accept it. |
 | Scenes | Draws each scene as the machine does; move, resize, tint, hide or add a picture or a line of text. |
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |

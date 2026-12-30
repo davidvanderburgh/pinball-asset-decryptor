@@ -31,6 +31,7 @@ EVERY_BLOCK = [
     {"op": "multiball", "balls": 2, "save": 10}, {"op": "ball_save", "seconds": 15},
     {"op": "ball_save", "seconds": 20, "flash_ms": 2000, "grace_ms": 1500, "launch": "manual", "again": "keep", "max_saves": 2, "insert": "none"},
     {"op": "ball_save_stop"}, {"op": "drain_to_one"}, {"op": "flippers", "to": "off"}, {"op": "pop_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
+    {"op": "sling_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
     {"op": "pulse", "what": "sentinel_kick"}, {"op": "device", "what": "UPPER_LOCK", "keep": "hold"}, {"op": "kickback", "to": "on"}, {"op": "toy", "what": "sentinel_head", "action": "up"},
     {"op": "game_wizard", "name": "Spectre", "how": "light"},
     {"op": "hold", "what": "magnet", "ms": num(2000)}, {"op": "scoop_hold", "ms": num(3000), "which": "next"},

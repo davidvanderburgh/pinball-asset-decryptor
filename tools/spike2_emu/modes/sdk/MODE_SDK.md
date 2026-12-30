@@ -140,6 +140,25 @@ A mode written in C (a code mode) is still built with `build_mode.sh`; to keep t
 mode files working beside it, build them into one object:
 `build_mode.sh -o mode.so my_mode.c mode_file.c`.
 
+## Changing a Blocks mode while the game runs (PAD-2704)
+
+Try it builds the object with `build_mode.sh -l`, which lets one Blocks mode be replaced in the game that is up. A card's
+object is built without it, so nothing here is on a card.
+
+1. The runtime calls each Blocks mode through its own copy of the mode's `struct pm_mode`.
+2. After a save the app compiles that one mode by itself: `build_mode.sh -s BASE.so -o one.so mode.c`, where `BASE.so` is
+   the object the game was started with. It uses the running object's `pm_` functions and shared variables. A call the
+   running object lacks ends the build with exit 4 and the name.
+3. `modes/tryit.sh live one.so <slug> <serial>` puts it in the game's root and writes `/dump/live_<slug>.swap`. The runtime
+   reads that every 10 ticks, loads the object, copies the new mode in and writes `ok`, `wait` or `no <why>` to
+   `/dump/live_<slug>.done`. `mode.log` says `live: <slug> runs the new rules (<serial>)`.
+4. A mode that is running, or whose last screen is still up, takes it when that is over.
+5. The `.swap` file stays, so Restart game boots with the same rules. A new Try it clears it.
+
+The replaced mode's own variables and hit counts start again. Shared and saved variables keep their values. What the game
+reads only at its start (a clip, a screen, music, what the mode saves) still needs a new start: `live_blocks.why_restart`
+decides, and the page says which part it was. Modes written in C by hand always need one.
+
 A mode folder may also hold `notes.md` (PAD-2221): the words its maker types on the
 Modes tab's **Notes** page. The build never reads it, so it never changes
 `modes_fingerprint` or a code mode's object key, and a notes edit rebuilds nothing.
@@ -1738,6 +1757,16 @@ pop bumper power* / *Pop bumpers back to normal*). The coil's power is already a
 the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
 bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
 Every Spike 3 title has the same pair in 64-bit code (PAD-2687), with the same usual 32 ms and the same range.
+
+**Slingshots (PAD-2741).** The same for the slingshots: `pm_sling_power("all", 150)` or `pm_sling_power("Left
+slingshot", 50)`, and `pm_sling_normal(...)` (the blocks: *Set slingshot power* / *Slingshots back to normal*). The
+framework has a table and a pair of their own (`site sling_get` / `sling_set`, `value sling_rows`, `text slingshots`).
+Their usual pulse differs by game and the operator's slingshot setting changes it (Godzilla Pro 1.16: 24 ms, 8 to 64), so
+the percent is always of what the machine has now; a mode stays within 8 to 64 ms. AC/DC Remastered ships at 64, so there
+more than 100 changes nothing (the mode log says "stays at 64 ms"). Star Wars Pro and LE keep their third
+slingshot in the pop bumpers' table: `text slingshots` names it 16 bits up (`0x80000`, row 3 of that table), and it
+counts as a slingshot, not as a pop bumper. A dozen older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have
+neither pair: both blocks are greyed there, with the reason.
 
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.

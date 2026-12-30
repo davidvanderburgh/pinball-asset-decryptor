@@ -91,6 +91,8 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     # start, and keep what they say in padmodes/blk
     if [ -n "${JJP_MODS_WATCH:-}" ] && [ -f "$JJP_MODS_WATCH/watch.id" ]; then
         cp -f "$JJP_MODS_WATCH"/*.so "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
+        # PAD-2665: a mode the bot tries with another clock, which is in its .mode
+        [ -d "$JJP_MODS_WATCH/trial" ] && cp -f "$JJP_MODS_WATCH/trial"/*.mode "$JJP_JAIL/tmp/padmodes/modes/"
         mkdir -p "$JJP_JAIL/tmp/padmodes/blk"; cp -f "$JJP_MODS_WATCH/watch.id" "$JJP_JAIL/tmp/padmodes/blk/"
         MODS_ENV="$MODS_ENV; export PAD_BLK_DIR=/tmp/padmodes/blk"
     fi
@@ -198,11 +200,17 @@ fi
 # its /etc/ld.so.preload (the overlay's upper layer: the image is never
 # written), so the game's scripts' `sync` is covered too.  syncfs()/fsync() are
 # left alone, and they are all the NVRAM's durability needs on a tmpfs upper.
+# It ships built, and so does pad_xslot.so below (PAD-2706); a changed source is compiled.
+. "$HERE/../spike2_emu/prebuilt.sh"
+jjp_shipped() {         # <group> <file> <destination>
+    pad_prebuilt_ok "$HERE/prebuilt" "$1" && pad_prebuilt_put "$HERE/prebuilt" "$2" "$3"
+}
 jjp_nosync() {
     local src="$HERE/../spike2_emu/pad_nosync.c" so="${JJP_NOSYNC_SO:-/var/tmp/pad_nosync_x86_64.so}"
     if [ ! -f "$so" ] || [ "$src" -nt "$so" ]; then
-        gcc -std=gnu17 -fno-stack-protector -fPIC -shared -O2 -nostdlib \
-            -Wl,-soname,pad_nosync.so -o "$so.tmp" "$src" && mv -f "$so.tmp" "$so" || {
+        jjp_shipped nosync pad_nosync.so "$so" || {
+            gcc -std=gnu17 -fno-stack-protector -fPIC -shared -O2 -nostdlib \
+                -Wl,-soname,pad_nosync.so -o "$so.tmp" "$src" && mv -f "$so.tmp" "$so"; } || {
             echo "run_game.sh: WARNING - could not build $so; the game's sync() can wedge this run" >&2
             return 0; }
     fi
@@ -257,8 +265,9 @@ if [ "$JJP_SLOT" -gt 0 ]; then
     jjp_xslot() {
         local src="$HERE/pad_xslot.c" so="${JJP_XSLOT_SO:-/var/tmp/pad_xslot_x86_64.so}" n
         if [ ! -f "$so" ] || [ "$src" -nt "$so" ]; then
-            gcc -std=gnu17 -fno-stack-protector -fPIC -shared -O2 -nostdlib \
-                -Wl,-soname,pad_xslot.so -o "$so.tmp.$$" "$src" -lc && mv -f "$so.tmp.$$" "$so" || {
+            jjp_shipped xslot pad_xslot.so "$so" || {
+                gcc -std=gnu17 -fno-stack-protector -fPIC -shared -O2 -nostdlib \
+                    -Wl,-soname,pad_xslot.so -o "$so.tmp.$$" "$src" -lc && mv -f "$so.tmp.$$" "$so"; } || {
                 echo "run_game.sh: could not build $so - a slot's game has no display of its own" >&2
                 return 1; }
         fi

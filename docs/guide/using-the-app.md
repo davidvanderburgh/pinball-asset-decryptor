@@ -457,6 +457,8 @@ game PAD makes modes for.
   part, it marks those words, says why and makes nothing.
 - **Check it:** read the mode through and play it with **Try it**, where the
   game has it, before you put it on a machine.
+- **Change it while it runs:** on a Stern Spike 2 game, a change to a Blocks
+  mode goes into the game **Try it** is running within a few seconds.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs
   on this PC's processor, needs 8 GB of memory, and your words never leave
   the PC.

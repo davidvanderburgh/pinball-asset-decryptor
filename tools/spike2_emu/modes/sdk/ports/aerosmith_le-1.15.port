@@ -462,11 +462,6 @@ text show_lit            50 51 52 57 89 94 101 107 108 110 125 128 129 130 131 1
 text drop_banks center
 text drop_center 1 22/39/adcaf2eb 21/38/d64c6d19 16CenterDropTarget center drop target
 
-# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
-# the card's own program (portpops.py) ----
-value pop_rows 3
-text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper
-
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x006083c4
 site ball_save_serve      0x00189030 0xebfff616 0xe59d3008

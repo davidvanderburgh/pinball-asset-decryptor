@@ -103,7 +103,9 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        "place_pass",
        # PAD-2369
        "online_add", "flippers",
-       "ball_save_stop")                                                # PAD-2743
+       "ball_save_stop",                                               # PAD-2743
+       # PAD-2691
+       "drop")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
           "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
           "video_result")                                               # PAD-2369
@@ -135,6 +137,7 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
          "hold", "hear", "duck",                      # PAD-2367: hold_ball, game_sounds, music_duck
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
+         "drop",                                     # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
          "saver", "saveoff", "saved", "saveon")       # PAD-2743: the full ball save, its stop, a ball saved, is one on
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
@@ -182,6 +185,8 @@ def catalogue(port):
         out["ops"] = [o for o in out["ops"] if o != "show"]
     if not (port or {}).get("game_shows"):
         out["ops"] = [o for o in out["ops"] if o != "game_show"]
+    if not jb().DR.drops(port):                                                  # PAD-2691
+        out["ops"] = [o for o in out["ops"] if o != "drop"]
     # parity: only a FAST Neuron switches a driver by itself; the other boards' one switch is every coil's (PAD-2369)
     if (port or {}).get("proto") != "fast" or None in menu_buttons(port):
         out["ops"] = [o for o in out["ops"] if o != "flippers"]
@@ -317,6 +322,7 @@ def problems(program, names, port, files=None, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then PB's own."""
     J = jb()
     prog = J.normalize(program)
+    names = dict(names or {}, drops=J.DR.choices(port))                          # PAD-2691
     cat = catalogue(port)
     title = (port or {}).get("title", "this game")
     jm = []                                  # PAD-2223: the rows each line is about (core/row_marks.py)
@@ -610,6 +616,11 @@ class _Cfg:
         if op == "jjp_coil":
             c = nm.coil_id(b.get("coil"))
             return "coil %d %d" % (c, max(0, J._int(b.get("ms"), 0))) if c is not None else ""
+        if op == "drop":                                # PAD-2691
+            up, units = J.DR.moves(self.port, b.get("what"), b.get("to")) or (0, ())
+            units = [(nm.coil_id(c), down_is, [nm.switch(s) for s in sw]) for c, sw, down_is in units]
+            return "drop %d %d %s" % (up, len(units), " ".join(
+                "%d %d %d %s" % (c, down_is, len(sw), " ".join(str(s) for s in sw)) for c, down_is, sw in units)) if units else ""
         if op == "log" and b.get("what") == "data":     # PAD-2413: a condition is an If that writes yes or no
             v, W = b.get("value"), self.J.BWD
             if isinstance(v, dict) and v.get("k") in self.J.CONDS:

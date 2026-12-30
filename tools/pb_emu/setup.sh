@@ -13,18 +13,11 @@ set -eu
 . "$(dirname "$0")/pbpath.sh"
 [ -f "$PB_ENV/.ready" ] && { echo "setup.sh: $PB_ENV ready"; exit 0; }
 # (patchelf: prepare.sh points both programs at Ubuntu's loader with it)
-mkdir -p "$PB_ROOT/bin"
-MM=$PB_ROOT/bin/micromamba
-if [ ! -x "$MM" ]; then
-    curl -fsSL -o "$PB_ROOT/mm.tar.bz2" https://micro.mamba.pm/api/micromamba/linux-64/latest
-    # PAD-Runtime has no bzip2 binary; python's tarfile reads it.
-    python3 -c "import tarfile,sys; tarfile.open(sys.argv[1]).extract('bin/micromamba', sys.argv[2])" \
-        "$PB_ROOT/mm.tar.bz2" "$PB_ROOT"
-    rm -f "$PB_ROOT/mm.tar.bz2"
-fi
-MAMBA_ROOT_PREFIX=$PB_ROOT/mamba "$MM" create -y -p "$PB_ENV" -c conda-forge \
-    sdl2 sdl2_mixer sdl2_image sdl2_ttf libxml2 patchelf \
-    gstreamer gst-plugins-base gst-plugins-good gst-libav
+. "$(dirname "$0")/../ap_emu/condaenv.sh"      # every package pinned: ../ap_emu/locks/pb.txt
+pb_ready() { [ -f "$PB_ENV/.ready" ]; }
+cenv_lock "$PB_ROOT" pb_ready
+cenv_begin "$PB_ROOT" pb "$PB_ENV"
+cenv_wait "$PB_ROOT"
 # GNU Pth: the .so out of Debian's package (ar archive, data.tar.xz).
 PTH_DEB=libpth20_2.0.7-22_amd64.deb
 T=$(mktemp -d)

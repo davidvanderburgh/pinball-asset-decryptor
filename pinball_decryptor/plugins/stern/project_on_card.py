@@ -20,6 +20,7 @@ import os
 import shutil
 import tempfile
 
+from ...core import kept_bundle
 from ...core import project_bundle as PB
 from ...core.project_carrier import (DEFAULT_LEVEL, LEVELS, SWITCH_KEY, level, replaced_rels, set_level,  # noqa: F401
                                      set_wanted, wanted)
@@ -113,10 +114,12 @@ class Prepared:
     """A project bundled BEFORE the build (:func:`prepare`): its folder and the room it takes on the card, so a build
     made as small as it can be keeps that room free for it (engine.write_image ``project_room``)."""
 
-    def __init__(self, lvl, work, bundle, room):
-        self.lvl, self.work, self.bundle, self.room = lvl, work, bundle, room
+    def __init__(self, lvl, work, bundle, room, keep=None):
+        self.lvl, self.work, self.bundle, self.room, self.keep = lvl, work, bundle, room, keep
 
     def close(self):
+        if self.keep is not None:                       # the project's kept bundle: let go, not removed
+            self.keep.close()
         shutil.rmtree(self.work, ignore_errors=True)
 
 
@@ -135,19 +138,21 @@ def prepare(assets_dir, log=None, cancel=None, lvl=None):
         return None
     from ...core import pad_temp
     work = pad_temp.mkdtemp(prefix="pad_project_")
-    bundle = os.path.join(work, "bundle")
+    bundle, keep = os.path.join(work, "bundle"), None
     try:
         if lvl == "full":
-            PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
+            _man, bundle, keep = PB.assemble_kept(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
             room = card_room(bundle)
         else:
             PB.assemble_settings(assets_dir, bundle, log=lambda *a, **k: None, dirs=_settings_dirs(assets_dir))
             room = 2 * card_room(bundle)                # made again after the build: room for it to grow
         _check(cancel)
-        return Prepared(lvl, work, bundle, room)
+        return Prepared(lvl, work, bundle, room, keep)
     except PB.BundleError as e:
         log(str(e), "warning")
     except Exception as e:                              # noqa: BLE001 - measured after the build instead
+        if keep is not None:
+            keep.close()
         if type(e).__name__ == "Cancelled":
             shutil.rmtree(work, ignore_errors=True)
             raise
@@ -180,10 +185,11 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
     if not rec.get("complete"):
         return ""
     from ...core import pad_temp
-    work = pad_temp.mkdtemp(prefix="pad_project_")
+    work, keep = pad_temp.mkdtemp(prefix="pad_project_"), None
     try:
         bundle = os.path.join(work, "bundle")
         if lvl == "standard":
+            kept_bundle.drop(assets_dir)                # the whole project no longer goes on: gigabytes for nothing
             return _put_settings(output, assets_dir, bundle, rec, log, cancel)
         if prepared is not None and prepared.lvl == "full" and os.path.isdir(prepared.bundle):
             bundle = prepared.bundle
@@ -198,7 +204,7 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             if floor + HEADROOM > free:
                 return _too_big(output, assets_dir, work, rec, log, cancel, floor, free, "at least ")
             try:
-                man = PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
+                man, bundle, keep = PB.assemble_kept(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
             except PB.BundleError as e:
                 log(str(e), "warning")
                 return ""
@@ -212,7 +218,8 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             # parity: a Spike 3 card is encrypted and keeps no undo data
             if is_spike3(output):
                 raise PB.BundleError("a Spike 3 card does not keep them")
-            undo, undo_bytes = undo_entries(output, rec, undo_dir, log)
+            held = prepared.keep if keep is None and prepared is not None else keep
+            undo, undo_bytes, undo_dir = _undo_kept(output, rec, undo_dir, log, held)
         except Exception as e:                          # noqa: BLE001 - no undo data: a restore asks for the original
             log("The original card's bytes could not be kept with the project (%s); a restore of this card will ask "
                 "for the official card image." % e, "info")
@@ -222,24 +229,27 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             log("The original card's bytes (%s) did not fit beside the project, so they were left off: a restore "
                 "of this card asks for the official card image." % PB._size_words(undo_bytes), "info")
             undo = None
-        if undo is not None:
-            for n in os.listdir(undo_dir):
-                dst = os.path.join(bundle, n)
-                if not os.path.exists(dst):
-                    shutil.move(os.path.join(undo_dir, n), dst)
         man["undo"] = undo
         man["original"] = _original_id(rec)
         PB._write_json(os.path.join(bundle, PB.MANIFEST), man)
-        _write(output, bundle, log)
+        if undo is None:
+            _write(output, bundle, log)
+            size = PB.bundle_size(bundle)
+        else:                                           # beside the bundle, which a kept one is without them
+            _write(output, bundle, log, undo_dir)
+            size = PB.bundle_size(bundle) + sum(os.path.getsize(os.path.join(undo_dir, n)) for n in os.listdir(undo_dir)
+                                                if not os.path.exists(os.path.join(bundle, n)))
         rec = engine.read_build_manifest(output) or rec
         rec["output"] = engine._file_stamp(output)
-        rec[SWITCH_KEY] = {"bytes": PB.bundle_size(bundle), "undo": undo is not None}
+        rec[SWITCH_KEY] = {"bytes": size, "undo": undo is not None}
         engine._write_build_manifest(output, rec)
-        note = "the project (%s%s)" % (PB._size_words(PB.bundle_size(bundle)),
+        note = "the project (%s%s)" % (PB._size_words(size),
                                       ", with the original card's bytes" if undo is not None else "")
         log("The card carries its project: %s." % note, "info")
         return note
     finally:
+        if keep is not None:
+            keep.close()
         shutil.rmtree(work, ignore_errors=True)
 
 
@@ -413,17 +423,42 @@ def _spike3_grow(output, jobs, log):
                              % (len(jobs) - grown, len(jobs)))
 
 
-def undo_entries(output, rec, out_dir, log):
+def _undo_kept(output, rec, work, log, keep):
+    """:func:`undo_entries` in the project's kept store *keep* (core/kept_bundle), which reads the original card's
+    files once, or in the folder *work* without one; returns the folder too."""
+    if keep is not None:
+        try:
+            entries, size = undo_entries(output, rec, keep.undo.dir, log, keep)
+            keep.save()
+            return entries, size, keep.undo.dir
+        except (OSError, _NoRoom):
+            keep.undo.sweep(())
+    return undo_entries(output, rec, work, log) + (work,)
+
+
+class _NoRoom(Exception):
+    """The project's drive is too full to keep the original card's files on."""
+
+
+def undo_entries(output, rec, out_dir, log, keep=None):
     """The original bytes of everything the build at *output* changed on the system and games partitions, as
     pieces in *out_dir*: ``([{path, kind, piece?, ranges?, size?}], bytes)``. ``kind``: ``file`` (the original file
     whole), ``ranges`` (the original bytes of the ranges the build patched in place) or ``absent`` (the build added
-    it)."""
+    it). *keep* (core/kept_bundle.Kept, *out_dir* its ``undo`` folder): a file read for an earlier build is not read
+    again."""
     from ...core import remote_send as RS
     os.makedirs(out_dir, exist_ok=True)
-    pieces = PB._Pieces(out_dir)
-    plan = RS._open_spike2(output, rec, log)
+    shelf = keep.undo if keep is not None else None
+    pieces = PB._Pieces(out_dir, shelf)
+    plan = RS._open_spike2(output, rec, log, digest=False)
     entries = []
     try:
+        if shelf is not None:
+            shelf.of(plan.source)
+            olds = [(op, plan.trees[RS._mount_of(op.path)][1].get(op.path)) for op in plan.ops]
+            if not keep.room_for(sum(s[1]["size"] for op, s in olds if op.kind != "patch" and s is not None
+                                     and s[0] == "file" and shelf.file(op.path) is None)):
+                raise _NoRoom()
         for op in plan.ops:
             out_t, src_t = plan.trees[RS._mount_of(op.path)]
             s = src_t.get(op.path)
@@ -437,18 +472,20 @@ def undo_entries(output, rec, out_dir, log):
                 entries.append({"path": op.path, "kind": "absent", "dir": op.kind == "mkdir"})
                 continue
             if s[0] == "file":
-                tmp = os.path.join(out_dir, ".part")
-                with open(tmp, "wb") as f:
-                    for _off, chunk in src_t.chunks(s[1]):
-                        f.write(chunk)
-                e = pieces.add_file(tmp, op.path)
-                os.remove(tmp)
-                node = s[1]
-                entries.append({"path": op.path, "kind": "file", "piece": e["piece"], "size": e["size"],
+                node, kept = s[1], shelf.file(op.path) if shelf is not None else None
+                if kept is None:
+                    kept = pieces.add_chunks(chunk for _off, chunk in src_t.chunks(node))
+                    if shelf is not None:
+                        shelf.note(op.path, *kept)
+                else:
+                    pieces.again(*kept)
+                entries.append({"path": op.path, "kind": "file", "piece": kept[0], "size": kept[1],
                                 "mode": int(node["mode"]) & 0o7777, "uid": node["uid"], "gid": node["gid"]})
             elif s[0] == "symlink":
                 entries.append({"path": op.path, "kind": "link", "target": src_t.link(s[1]).decode("utf-8", "replace")
                                 if isinstance(src_t.link(s[1]), bytes) else src_t.link(s[1])})
+        if shelf is not None:
+            shelf.sweep({e["piece"] for e in entries if e.get("piece")})
     finally:
         plan.close()
     return entries, pieces.total
@@ -465,20 +502,20 @@ def _take_off(output, names, log, jobs=()):
                                 rmdirs=() if jobs else [PB.CARD_DIR])
 
 
-def _write(output, bundle, log):
-    """Copy every file of *bundle* into ``/.pad_project`` of the games partition of *output*; pieces an earlier
+def _write(output, bundle, log, beside=None):
+    """Copy every file of *bundle* (and of the folder *beside*) into ``/.pad_project`` of the games partition of *output*; pieces an earlier
     Write left there that this bundle does not use come off (Spike 3: are emptied), and one that is there already
     stays (PAD-2274: a piece is named by the SHA-256 of its bytes, so the same name is the same bytes)."""
-    have = set(os.listdir(bundle))
+    have = {n: os.path.join(d, n) for d in (beside, bundle) if d for n in os.listdir(d)}
     # parity: dispatch, each era has its own card writer (a Spike 3 one can't take a file off)
     if not is_spike3(output):
         there = _on_card_sizes(output)
-        jobs = [("%s/%s" % (PB.CARD_DIR, n), os.path.join(bundle, n)) for n in sorted(have)
-                if n != PB.MANIFEST and not (len(n) == 64 and there.get(n) == os.path.getsize(os.path.join(bundle, n)))]
+        jobs = [("%s/%s" % (PB.CARD_DIR, n), have[n]) for n in sorted(have)
+                if n != PB.MANIFEST and not (len(n) == 64 and there.get(n) == os.path.getsize(have[n]))]
         jobs.append(("%s/%s" % (PB.CARD_DIR, PB.MANIFEST), os.path.join(bundle, PB.MANIFEST)))  # last: a whole bundle
-        _take_off(output, set(there) - have, log, jobs)
+        _take_off(output, set(there) - set(have), log, jobs)
         return
-    jobs = [("%s/%s" % (PB.CARD_DIR, n), os.path.join(bundle, n)) for n in sorted(have) if n != PB.MANIFEST]
+    jobs = [("%s/%s" % (PB.CARD_DIR, n), have[n]) for n in sorted(have) if n != PB.MANIFEST]
     stale = [n for n in _on_card_names(output) if n not in have]
     empty = None
     if stale:

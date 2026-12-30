@@ -958,6 +958,8 @@ class SternWritePipeline(BasePipeline):
                 else:
                     # Simon (2026-12-05): "absolute minimum to make the card work on the machine" - a card built
                     # from one that carried a project carries none
+                    from ...core import kept_bundle
+                    kept_bundle.drop(self.assets_dir)
                     project_on_card.clear_from_card(self.output_path, log=self._log)
             except Exception as e:                      # noqa: BLE001 - the card itself is written and good
                 self._log("The project could not be put on the card (%s). The card is written without it." % e,

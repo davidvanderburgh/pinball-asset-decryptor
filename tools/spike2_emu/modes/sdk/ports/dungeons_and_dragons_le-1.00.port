@@ -722,6 +722,12 @@ text show_lit            42 104 105 106 107 108 109 110 111 112 113 114 116 117 
 # the card's own program (portpops.py) ----
 value pop_rows 0
 
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x002989ec 0xe92d4038 0xe1a05001
+site sling_set            0x00298a20 0xe92d4038 0xe1a04001
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot
+
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x0082cf10
 site ball_save_serve      0x003b74fc 0xebfff561 0xe59d3010

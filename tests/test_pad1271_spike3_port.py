@@ -200,6 +200,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                           "start_press", "start_press_2",                           # PAD-2470: its own Start handlers
                           "show_stop_number",                                       # PAD-2506: its shows by number
                           "pop_get", "pop_set",                                     # PAD-2687: its pop bumpers' power
+                          "sling_get", "sling_set",                                 # PAD-2741: its slingshots' power
                           } | SOUND_SITES | LIGHT_SITES | SCENE_SITES | PLAY_SITES | SCREEN_GAME_SITES
     for t in sites.values():
         t = t[:t.index("#")] if "#" in t else t                 # a show's line ends in a note (PAD-1283)
@@ -232,6 +233,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                       "done_flag_0": "66",
                       "show_count": "128",                      # PAD-2506: its shows by number
                       "pop_rows": "3",                          # PAD-2687: its pop bumpers' power
+                      "sling_rows": "2",                        # PAD-2741: its slingshots' power
                       "coop_ball_msg": "1255"}                  # PAD-1326: its Spike 2 build's number
 
 

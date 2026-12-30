@@ -210,7 +210,7 @@ def page(tmp_path_factory):
     stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js", "modes_arrive.js"))
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
-    for name in ("colsort.js", "blockmotion.js", "motion.js", "undomark.js"):
+    for name in ("colsort.js", "blockmotion.js", "motion.js", "undomark.js", "lightfx.js"):
         shutil.copy(os.path.join(JS, "core", name), str(tmp / "core" / name))
     (tmp / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp / "package.json").write_text('{"type": "module"}', encoding="utf-8")

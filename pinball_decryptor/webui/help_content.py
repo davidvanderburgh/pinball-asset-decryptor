@@ -2738,7 +2738,7 @@ HELP_CONTENT = {
          "- The middle of the page is this game's cabinet, read off its card, playing the show with its song: "
          "**Play**, **Stop**, and the slider to go to any moment.\n"
          "- Two lanes of steps, the blades and the speaker lights, over the song's waveform. Press a step to set "
-         "its pattern, how long it lasts, its two colors, its pace and how it blends in. **+** adds a step; "
+         "its pattern, how long it lasts, its two colors, its pace and how it blends in. On a game whose lights each have one color, you set two brightnesses instead of two colors. **+** adds a step; "
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
          "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"
@@ -3654,7 +3654,7 @@ HELP_CONTENT = {
         ("Getting started", [
             {"flow": [
                 {"icon": "gear", "title": "Set up",
-                 "text": "once: downloads the games' Python, about 1 GB"},
+                 "text": "once: downloads the games' Python, about 600 MB"},
                 {"icon": "file", "title": "Pick",
                  "text": "the `.pkg` game-code file, or one the Write tab built"},
                 {"icon": "play", "title": "Start",
@@ -3819,7 +3819,7 @@ HELP_CONTENT = {
             "files are only read.",
             {"flow": [
                 {"icon": "gear", "title": "Set up",
-                 "text": "Predator only: about 700 MB of sound and video libraries, once"},
+                 "text": "Predator only: about 150 MB of sound and video libraries, once"},
                 {"icon": "file", "title": "Pick", "text": "the update, as above"},
                 {"icon": "play", "title": "Start",
                  "text": "the first time unpacks it, a few minutes"}]},
@@ -4093,9 +4093,10 @@ HELP_CONTENT = {
                 {"icon": "gear", "tone": "info", "title": "Linux",
                  "text": "A notice but **no button**: the work needs sudo, so it prints "
                          "the command to run."}]},
-            "The first Start builds the game's Linux from your card and compiles two "
-            "small programs: several minutes with no game window, the log saying what "
-            "it does. Later runs only rebuild what an app update changed.",
+            "The first Start builds the game's Linux from your card: several minutes "
+            "with no game window, the log saying what it does. The emulator's own "
+            "programs come ready built. Later runs only rebuild what an app update "
+            "changed.",
         ]),
         ("Set up emulator…",
          "Installs what the amber notice names. It lists every package and file it "
@@ -5597,11 +5598,18 @@ PREVIEW_HELP = {
                 "sound file reaches it in a few seconds. For a longer sound, a sound added or "
                 "taken away, a new clip, or a screen turned on or off, stop the run and press "
                 "Try it again.\n"
+                "- On Spike 2, a change to a mode made of blocks goes into the running game a few "
+                "seconds after you make it. If that mode is being played, the change waits "
+                "until it is over. The line under Try it says when the new rules are in.\n"
+                "- A new clip, screen or other file in a mode made of blocks needs the game to "
+                "start again. The line says why, and **Try it** stops the game and starts it "
+                "again for you.\n"
                 "- A refusal is shown beside Try it and on the Emulate tab, with the reason.\n"
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished. It draws each game on the playfield: "
                 "on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. On a fast Windows PC several games play at once, "
-                "so the report is ready sooner.",
+                "so the report is ready sooner."
+                " **Balance**, beside its report, tries other values for the mode's own numbers and lists what it would change. Nothing changes until you accept it.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "
@@ -6086,7 +6094,8 @@ WATCH_TIP = (
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
     "often the mode was finished, the scores it gave and any shot that never counted. "
-    "It draws each game on the playfield, with a line from the flipper to each shot.")
+    "It draws each game on the playfield, with a line from the flipper to each shot."
+    " **Balance**, beside its report, tries other values for the mode's own numbers and lists what it would change. Nothing changes until you accept it.")
 BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 

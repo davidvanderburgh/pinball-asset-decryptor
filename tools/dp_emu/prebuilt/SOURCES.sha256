@@ -1,0 +1,8 @@
+# The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
+group input x86_64 c5f0c0a5feeab6ff751aeff5cc45696f76c48360405de3dc8dab892f74590d99
+src input dpinput.c
+bin input d20609ebbc3fcdce2f6d34733876da8aeb101b6c7c263c0c0796d232e383af40 dpinput.so
+group aaiw x86_64 2f54d02354a9bc5ec5b0aeb648467b78b98632db238f070618be5d59e4b3a665
+src aaiw aaiw/aaiwshim.c
+bin aaiw f971eda6e8f4eebabece02e34029255f25355c6ccc38ccbd063506680960b45c aaiwshim.so
+compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

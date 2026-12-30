@@ -824,9 +824,17 @@ value stock_slot_start  11
 value stock_slot_can  10
 value stock_slot_running  16
 
-# ---- PAD-2687: the pop bumpers, as fallout_le-0.83 has them; Write reads the two calls off the card's own program ----
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x00776170 0x72001c00 0x54000280
+site pop_set              0x007761d0 0x72001c00 0x12001c21
 value pop_rows 1
 text pop_bumpers 0x2=Left pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x00776700 0x72001c00 0x54000280
+site sling_set            0x00776760 0x72001c00 0x12001c21
+value sling_rows 1
+text slingshots 0x2=Right slingshot
 
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x0674ff80

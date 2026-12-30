@@ -25,3 +25,7 @@
 # The port recipes (modes/sdk/ports/recipes/*.recipe.gz) are gzip files the app reads byte for
 # byte; `* text eol=lf` above would take a CR out of one.
 *.gz binary
+
+# PAD-2706: the rig's own programs, shipped built (build_prebuilt.sh). Most have no extension.
+prebuilt/** binary
+prebuilt/SOURCES.sha256 text eol=lf diff

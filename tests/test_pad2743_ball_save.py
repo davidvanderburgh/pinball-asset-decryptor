@@ -262,4 +262,4 @@ int main(void)
     return 0;
 }
 """)
-    assert out == "90 50|0 40|100 300 50|90 290|0 0|0 62 0 0 9000 0|1 1 0 0", out
+    assert out == "90 50|0 40|100 300 50|90 290|0 0|0 62 0 0 9000 0|1 1 -1 -1", out          # -1: the game has it back

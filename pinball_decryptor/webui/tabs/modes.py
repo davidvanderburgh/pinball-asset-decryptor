@@ -49,7 +49,9 @@ from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
+from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
 from ..modes_bot import BotMixin   # PAD-2554
+from ..modes_balance import BalanceMixin   # PAD-2665
 from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
 from .. import modes_s3_layout as S3L
 from ..modes_s3_layout import S3LayoutMixin   # PAD-2507: a Spike 3 mode's screen laid out
@@ -271,7 +273,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -464,8 +466,10 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._title_key = None         # PAD-434: the card the shown title came from (_card_key)
         self._title_files = None       # PAD-434: what that card was read from (_title_files_sig)
         self._init_tryit()
+        self._init_balance()
         self._init_bot()
         self._init_blockwatch()
+        self._init_liveblocks()
         self._init_check()
         self._init_reading()
         self._init_sheet()
@@ -5693,6 +5697,10 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "pops_off": ("" if p is None or getattr(p, "pop_bumpers", ()) else
                              "This game has no pop bumpers." if getattr(p, "no_pops", False) else
                              "Not on this game yet: the app has not found how %s fires its pop bumpers." % p.label),
+                # PAD-2741: the Slingshots block, the same way (every game has slingshots)
+                "slings": list(getattr(p, "slingshots", ()) or ()) if p is not None else [],
+                "slings_off": ("" if p is None or getattr(p, "slingshots", ()) else
+                               "Not on this game yet: the app has not found how %s fires its slingshots." % p.label),
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),
@@ -5980,6 +5988,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}
+        self._live_blocks_saved(project, slug)          # PAD-2704: into the running game with it
         return {"problems": b.get("problems", []), "notes": b.get("notes", [])}
 
     @rpc

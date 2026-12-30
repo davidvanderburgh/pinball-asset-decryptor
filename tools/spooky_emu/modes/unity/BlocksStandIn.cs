@@ -69,7 +69,12 @@ class StandIn : IBlocksHost {
     public void GameSound(IBMode m, string name) { Log(m.BName + ": blocks " + name + " played"); }
     public void FileSound(IBMode m, string name) { Log(m.BName + ": blocks " + name + " (a file of the mode's own) playing"); }
     public void Music(IBMode m, string name) { Log(m.BName + ": music " + (name ?? "(its own)")); }
+    // PAD-2691: "on:<switch>" / "off:<switch>" steps, and what a coil does: "wire:<coil>:<switch>:<0|1>"
+    public Dictionary<string, int> Made = new Dictionary<string, int>();
+    public List<string[]> Wires = new List<string[]>();
+    public int SwitchOn(string name) { int v; return Made.TryGetValue(name, out v) ? v : -1; }
     public void Coil(IBMode m, string name, int ms) {
+        foreach (var x in Wires.Where(x => x[1] == name)) Made[x[2]] = int.Parse(x[3]);
         if (ms > 0) { held.Add(new KeyValuePair<string, double>(name, SMode.Now + ms / 1000.0)); Log(m.BName + ": coil " + name + " held " + ms + " ms"); }
         else Log(m.BName + ": coil " + name + " pulsed");
     }
@@ -192,6 +197,9 @@ static class Program {
         g.Wait(0.5);
         foreach (var w in args.Skip(2)) {
             if (w.StartsWith("wait:")) { g.Wait(double.Parse(w.Substring(5), CultureInfo.InvariantCulture)); continue; }
+            if (w.StartsWith("on:") || w.StartsWith("off:")) { g.Made[w.Split(':')[1]] = w.StartsWith("on:") ? 1 : 0; continue; }     // PAD-2691
+            if (w.StartsWith("wire:")) { g.Wires.Add(w.Split(':')); continue; }
+            if (w == "tilt") { g.BallLive = false; g.Wait(0.2); continue; }
             if (w == "view") { g.View(); continue; }                 // PAD-2369
             if (w.StartsWith("video:")) {                            // PAD-2369: video:on, or video:<won 0|1>:<score>:<paid>
                 var q = w.Split(':');

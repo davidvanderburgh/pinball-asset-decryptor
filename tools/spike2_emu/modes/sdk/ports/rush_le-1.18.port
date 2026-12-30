@@ -657,11 +657,6 @@ event mystery_award   site audit_add arg 142
 text drop_banks instrument
 text drop_instrument 3 32/29/b8cb9aeb - 24InstrumentDropTargetBank instrument drop targets
 
-# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
-# the card's own program (portpops.py) ----
-value pop_rows 3
-text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
-
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x0b61b344
 site ball_save_serve      0x001b9610 0xebfff5f1 0xe59d3008

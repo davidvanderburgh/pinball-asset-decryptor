@@ -163,7 +163,7 @@ def test_a_refused_start_waits_for_the_next_ball(no, sent):
     hands.tell = hands.told.append
     hands.wait = lambda *_a: None
 
-    def until(ok, _s, _why):
+    def until(ok, _s, _why, _real=0.0):
         if hands.told and hands.told[-1].startswith("start") and not hands.logs and hands.ball == "rest":
             hands.logs.append("no" if hands.told.count("start m") == 1 else "yes")
         elif hands.ball == "rest" and not ok():

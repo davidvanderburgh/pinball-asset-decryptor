@@ -112,6 +112,9 @@ class Rig:
                  if os.path.isfile(p)]
         paths += glob.glob(os.path.join(self.root, "dump", "*.cfg"))
         paths.append(os.path.join(self.root, "lib", "pad_mode.so"))
+        # PAD-2704: the modes changed while the game ran, which a restarted game loads as it boots
+        paths += glob.glob(os.path.join(self.root, "dump", "live_*.swap"))
+        paths += glob.glob(os.path.join(self.root, "lib", "pad_live_*.so"))
         return {p: _sha1(p) for p in sorted(paths)}
 
     def _libs(self, paths):
@@ -177,7 +180,8 @@ class Rig:
         """The rig's and the card's libraries the game has mapped."""
         with open("/proc/%d/maps" % pid) as f:
             paths = {x.split(None, 5)[5].strip() for x in f if len(x.split(None, 5)) == 6}
-        return sorted(p for p in paths if p.startswith(("/lib/", "/usr/")) and ".so" in p)
+        return sorted(p for p in paths if p.startswith(("/lib/", "/usr/")) and ".so" in p
+                      and not p.startswith("/lib/pad_live_"))       # a changed mode: _modes has it
 
     def guest(self):
         out = subprocess.run(["bash", "-c", '. "$1/padslot.sh"; pad_pids -x game | head -1',

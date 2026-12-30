@@ -771,6 +771,9 @@ def merge(drafts, refs, tgt, game, version, family):
     saver = portsaver.missing("\n".join(body), portsaver.lines(b)[0]) if b else []
     if saver:
         body += ["", portsaver.HEAD] + saver
+    slings = portpops.sling_lines(b)[0] if b else []
+    if slings:
+        body += ["", "# ---- PAD-2741: the slingshots (portpops.py) ----"] + slings
     # PAD-710: the game's own mode framework, read off this build's program (a mode in the place of one of the game's
     # modes counts as it)
     from . import mode_framework

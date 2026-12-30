@@ -884,6 +884,12 @@ site pop_set              0x001d6f8c 0xe92d4038 0xe1a04001
 value pop_rows 1
 text pop_bumpers 0x2=Pop bumper
 
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x001d72e4 0xe92d4038 0xe1a05001
+site sling_set            0x001d7318 0xe92d4038 0xe1a04001
+value sling_rows 3
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot, 0x8=Top slingshot
+
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x006dfff0
 site ball_save_serve      0x002a94bc 0xebfff5f6 0xe59d3008

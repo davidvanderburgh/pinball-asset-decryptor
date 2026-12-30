@@ -589,6 +589,11 @@ public class PadRuntime {
             if (m.Get("music", "").Length > 0) Files.Music(r, m, true);
         }
 
+        public int SwitchOn(string name) {            // PAD-2691
+            int n = FindSwitch(name);
+            if (n < 0) return -1;
+            try { return Glue.SwitchHeld(n) ? 1 : 0; } catch (Exception) { return -1; }
+        }
         public void Coil(IBMode bm, string name, int ms) {
             var m = (CMode)bm;
             if (ms > 0) {                         // the checks let only the port's hold-safe coils be held

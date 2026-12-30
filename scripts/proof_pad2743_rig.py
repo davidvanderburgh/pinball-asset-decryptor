@@ -80,7 +80,7 @@ CASES = [
     ("no light", [bs(8, insert="none")], [], [(OVER, "")], [OVER], [SAVED]),
     ("two saves at most", [bs(90, max_saves=2)], [],
      [(AT + "2", "drain"), (SAVED, "drain8"), (SAVED + "#2", "drain8"), (LOST, "")],
-     [SAVED, SAVED, r"over \(it saved all it was to\), 2 ball", LOST], []),
+     [SAVED, r"over \(it saved all it was to\), 2 ball", SAVED, LOST], []),       # its hat runs just after
     ("stopped, drained after it", [bs(60)], [(3000, [STOP])], [(OVER, "drain"), (LOST, "")],
      ["stopped", BLINK, OUT, OVER, LOST], [SAVED]),
     ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [r"over \(the ball was tilted\)", LOST], [SAVED]),

@@ -1552,7 +1552,8 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `JM_HEARS_EVERY_SWITCH;` (once, at file scope: its `shot()` and `idle()` hear every switch of the game, not only the ones its code names; a Blocks "when any switch is hit" script writes it) (PAD-2040),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
-form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
+form's limits), `jm_drop(1, "coil_...", "switch_...")` (API 20, PAD-2691: stands drop targets up, or with `0` knocks them
+down; the switches are the ones made while they are down), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`), and (API 8, PAD-1982) `jm_music_duck(70)` (how much of the music a callout keeps, as `music_duck`; `-1` is back to the form's). Each acts on the mode
 whose callback is running, on the game's proc thread.
@@ -1596,7 +1597,7 @@ saved value being read back.
 *The rest of Spike 2's blocks* are not in this list, because each works through a part of Stern's own system:
 `battle`, `building`, `challenge`, `completed`, `device`, `drain_to_one`, `event`, `fade`, `game_wizard`, `gi`,
 `hold`, `kickback`, `let_go`, `light_shot`, `pop_power`, `pulse`, `roster_progress`, `scoop_hold`, `shake`, `shake_game`,
-`shield`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
+`shield`, `sling_power`, `spare_drive`, `spare_switch`, `toy`, `video_play`. Many have a block of this list that does the same
 job: `jjp_lamp_fade` for `fade`, `jjp_coil` for `pulse`, `shake` and `hold`, `hold_ball` for `scoop_hold`.
 
 In C++ (API 19) the same are `jm_show`, `jm_game_show`, `jm_gauge` and `jm_progress` (`modes/sdk/jjp_mode.h`).

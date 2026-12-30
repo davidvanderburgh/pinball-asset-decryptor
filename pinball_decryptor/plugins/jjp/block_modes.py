@@ -38,6 +38,7 @@ statements: start_mode (from a script that runs while it is not running), end_mo
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
 color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text},
+drop {what: a group of block_drops.py or "*", to: up | down} (PAD-2691),
 or log {what: data, text, value}: a value or a condition's state, named by text (PAD-2413).
 PAD-2040: light_mode {shot, lamp, color, blink}, unlight_mode, lights_off, jjp_lamp_fade {lamp,
 color, ms}, light_show {strip, lamps, first, last, fx, color, color2, ms, size}, light_show_off
@@ -85,12 +86,17 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "ball_save.py"))
     BS = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(BS)
+    _spec = _ilu.spec_from_file_location("pad_block_drops", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "block_drops.py"))
+    DR = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(DR)
 else:
     from ...core import ball_save as BS
     from ...core import block_change as BC
     from ...core import block_vars as BV
     from ...core import block_watch as BW
     from ...core import block_words as BWD
+    from . import block_drops as DR
 
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
@@ -114,7 +120,9 @@ OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save
        # PAD-2369: Spike 2's light shows by place, the game's own shows, the gauge, the panel's number, online counts
        "show", "game_show", "hud_gauge", "hud_progress", "online_add",
        # PAD-2743: a ball save's last flash and grace, now
-       "ball_save_stop")
+       "ball_save_stop",
+       # PAD-2691: drop targets stood back up, or knocked down (block_drops.py)
+       "drop")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op",
           "player", "timer_left", "combo_chain", "combo_steps", "menu_pick", "video_result",
           "weapon_mult", "setting")
@@ -411,6 +419,8 @@ def catalogue(port):
         drop("ops", "game_show")
     if not any(c.get("pulse") for c in port.get("coils") or ()):
         drop("ops", "jjp_coil")
+    if not DR.drops(port):                              # PAD-2691
+        drop("ops", "drop")
     played = st.get("objects") or pl.get("names") or port.get("proc_modes")
     if not played:
         drop("hats", "played")
@@ -435,6 +445,7 @@ def problems(program, names=None, marks=None):
     menu_names = [m["name"].lower() for m in prog.get("menus") or []]
     combo_names = {str(s["hat"].get("name") or "").strip().lower() for s in prog["scripts"] if s["hat"]["kind"] == "combo"}
     known = {k: set(names.get(k) or ()) for k in ("switches", "lamps", "sound", "coil_pulse")}
+    drop_names = None if names.get("drops") is None else {d["name"]: (d["label"], d["knock"]) for d in names["drops"]}
     files = set(names["files"]) if names.get("files") is not None else None
     if not prog["scripts"]:
         out.append("No scripts yet: start with a When block.")
@@ -564,6 +575,10 @@ def problems(program, names=None, marks=None):
                     name_ok("lamps", light.strip(), where)
             if op == "jjp_coil":
                 name_ok("coil_pulse", b.get("coil"), where)
+            if op == "drop":                                                        # PAD-2691
+                bad = DR.problem(b, where, drop_names)
+                if bad:
+                    out.append(bad)
             if op in ("timer_start", "timer_stop"):
                 named(b.get("timer"), timer_names, where, "timer")
             if op in ("menu_open", "menu_close"):
@@ -783,8 +798,8 @@ __attribute__((unused)) static void jb_unlight(void)
 
 
 class _Gen:
-    def __init__(self, prog):
-        self.prog = prog
+    def __init__(self, prog, port=None):
+        self.prog, self.port = prog, port
         self.var = {v["name"]: _ident(v["name"], i) for i, v in enumerate(prog["vars"])}
         self.timers = {t["name"].lower(): i for i, t in enumerate(prog.get("timers") or []) if t["name"]}
         self.menus = {m["name"].lower(): i for i, m in enumerate(prog.get("menus") or []) if m["name"]}
@@ -998,6 +1013,10 @@ class _Gen:
             return [t + "jm_online_add(%s, (long)(%s));" % (_str(b.get("count")), self.val(b.get("by")))]
         if op == "jjp_coil":
             return [t + "jm_coil(%s, %d);" % (_str(b.get("coil")), _int(b.get("ms"), 0))]
+        if op == "drop":                                 # PAD-2691: one call a coil; the runtime spaces them out
+            up, units = DR.moves(self.port, b.get("what"), b.get("to")) or (0, ())
+            return ["%sjm_drop(%d, %s, %s);" % (t, up, _str(coil), _str(" ".join(sw))) for coil, sw, _down in units] or [
+                t + "// drop targets this game has not got"]
         if op == "log" and b.get("what") == "data":      # PAD-2413: "shots = 4", "the mode is lit = yes"
             v, called = b.get("value"), _str(BWD.log_name(b))
             if isinstance(v, dict) and v.get("k") in CONDS:
@@ -1149,11 +1168,11 @@ def _watch_helpers(prog, g, blocks, key):
             "}"]
 
 
-def to_cpp(program, name="", code="", watch=None):
+def to_cpp(program, name="", code="", watch=None, port=None):
     """The C++ a program makes (jjp_mode.h): one function per moment, its scripts in order. *watch*: Try it's name for
-    a watched mode (PAD-2392)."""
+    a watched mode (PAD-2392); *port*: the game's, for the drop targets' coils and switches (PAD-2691)."""
     prog = normalize(program)
-    g = _Gen(prog)
+    g = _Gen(prog, port)
     by = {}
     for i, s in enumerate(prog["scripts"]):
         by.setdefault(s["hat"]["kind"], []).append((i, s))

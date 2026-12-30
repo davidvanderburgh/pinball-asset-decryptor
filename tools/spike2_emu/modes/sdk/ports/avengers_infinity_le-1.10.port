@@ -793,10 +793,17 @@ event mystery_award   site audit_add arg 196
 text drop_banks left
 text drop_left 3 23/29/4737534b - 18LeftDropTargetBank left drop targets
 
-# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
-# the card's own program (portpops.py) ----
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x002fd1b8 0xe92d4038 0xe1a05001
+site pop_set              0x002fd1ec 0xe92d4038 0xe1a04001
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x002fd544 0xe92d4038 0xe1a05001
+site sling_set            0x002fd578 0xe92d4038 0xe1a04001
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot
 
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 data multiball_record     0x0072c9c8

@@ -64,8 +64,8 @@ nothing; one that isn't gets an amber notice naming each missing piece.
 - **Check setup…** changes nothing and writes the full answer to the log:
   packages, the ARM handler, the WSL login user, the display, the sound
   path. When a run goes wrong, this log is the thing to send.
-- **The first Start** builds the game's Linux from your card and compiles
-  two small programs: a few minutes, once. Later runs start in seconds.
+- **The first Start** builds the game's Linux from your card: a few minutes,
+  once. The emulator's own programs come ready built. Later runs start in seconds.
 - **The first WSL use after a Windows reboot** can take a minute while WSL
   starts. The tab says so and stays usable.
 - **Feature-only pieces** are listed under the feature they cost, not as

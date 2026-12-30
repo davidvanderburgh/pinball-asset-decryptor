@@ -25,8 +25,9 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "logn",                              # PAD-2413
          "at",                                # PAD-2392: Try it: this block runs now
          "st", "ap", "hold", "hear", "duck",  # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
-         "vchg", "vdone", "vres", "vplay", "onadd", "flip",
-         "saver", "saveoff", "saved", "saveon")       # PAD-2743    # PAD-2369
+         "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
+         "drop",                              # PAD-2691
+         "saver", "saveoff", "saved", "saveon")       # PAD-2743
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -364,6 +365,9 @@ def _stmt(x):
              "duck", "mopen", "mclose", "clip", "flip", "fx", "gshow"):    # PAD-2369: the last six
         n = 2 if w in ("mb", "coil", "clip") else 1
         return (w,) + tuple(x.int() for _ in range(n))
+    if w == "drop":                           # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
+        up, n = x.int(), x.int()
+        return (w, up, [(x.int(), x.int(), [x.int() for _ in range(x.int())]) for _ in range(n)])
     if w in ("set", "chg", "sethits", "tstart"):
         return (w, x.int(), _val(x))
     if w == "if":
@@ -736,6 +740,7 @@ class Player(object):
 
     def __init__(self, host, modes):
         self.host = host
+        self.drops = Drops(host)              # PAD-2691
         self.modes = [m for m in modes if m.get("blocks") is not None]
         self.every = list(modes)              # PAD-2240: startn / endn reach any of the modes
         self.played = {}                      # (player, game mode name) -> True; in co-op the side's (PAD-2137)
@@ -1147,6 +1152,11 @@ class Player(object):
             n = b.name_of("bcoil", s[1])
             if n:
                 h.coil(m, n, s[2])
+        elif w == "drop":                      # PAD-2691
+            for c, down_is, sw in s[2]:
+                n = b.name_of("bcoil", c)
+                if n:
+                    self.drops.ask(m, s[1], n, down_is, [b.name_of("bsw", k) for k in sw])
         elif w == "log":
             h.log("%s says: %s" % (m["name"], s[1]))
         elif w == "logn":
@@ -1685,6 +1695,7 @@ class Player(object):
             self.place_tick(in_game)
         if self.store is not None:             # PAD-2133: a change put in the store; another player up
             self.saved(h.player_up())
+        self.drops.tick(now)                   # PAD-2691
         self.menu_tick(now)                    # PAD-2369
         self.saver.tick(now)                   # PAD-2743
         if self.coded:
@@ -1955,6 +1966,51 @@ def load(path, name="mode"):
 
 
 # ============================================================================ the host over padmodes_proc's runtime
+class Drops(object):
+    """PAD-2691: drop targets stood up, or knocked down.  One entry a coil, fired a third of a second apart so two never
+    pull at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did
+    not get there is tried again, three times in all.  Only with a ball in play and no tilt."""
+
+    def __init__(self, host):
+        self.h, self.q, self.last, self.gap = host, [], {}, 0.0
+
+    def ask(self, m, up, coil, down_is, sw):
+        # the newest word on a target is the one that counts
+        self.q = [d for d in self.q if d["coil"] != coil and not set(d["sw"]) & set(sw)]
+        self.q.append({"m": m, "up": bool(up), "coil": coil, "down_is": bool(down_is), "sw": list(sw), "tries": 0, "due": 0.0})
+
+    def there(self, d):
+        """True: its targets are where they were asked to be; None: nothing can tell."""
+        on = [self.h.switch_on(n) if n else None for n in d["sw"]]
+        if not on or None in on:
+            return None
+        return all((v == d["down_is"]) != d["up"] for v in on)
+
+    def tick(self, now):
+        if not self.q:
+            return
+        live = self.h.playing()
+        for d in list(self.q):
+            who, way = "%s: drop targets, coil %s: " % (d["m"]["name"], d["coil"]), "up" if d["up"] else "down"
+            if not live:
+                self.h.log(who + "left alone (no ball in play)")
+                self.q.remove(d)
+                continue
+            if now < d["due"] or now < self.gap:
+                continue
+            there = self.there(d)
+            if there or (there is None and d["tries"]):
+                self.h.log(who + ("asked " if there is None else "" if d["tries"] else "already ") + way)
+                self.q.remove(d)
+            elif d["tries"] >= 3:
+                self.h.log(who + "not %s after 3 tries" % way)
+                self.q.remove(d)
+            elif now - self.last.get(d["coil"], -9.0) >= 1.0:
+                d["tries"] += 1
+                d["due"], self.gap, self.last[d["coil"]] = now + 1.0, now + 0.3, now
+                self.h.coil(d["m"], d["coil"], 0)
+
+
 class Host(object):
     """What the blocks ask of the game, over PadRuntime (padmodes_proc.py) and its helpers *fn*."""
 
@@ -2102,6 +2158,13 @@ class Host(object):
         m["music"] = name or m.get("music0")
         if m["music"]:
             rt.pad_music(m, True)
+
+    def switch_on(self, name):                 # PAD-2691: is the switch made (P-ROC's "active"), None: not known
+        try:
+            sw = self.fn["item"](getattr(self.rt.game, "switches", None), name)
+            return None if sw is None else bool(sw.is_active())
+        except Exception:                      # noqa: BLE001
+            return None
 
     def coil(self, m, name, ms):
         rt = self.rt

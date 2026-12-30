@@ -18,13 +18,15 @@ FOLDER = ["ONE", "SPLIT FLIPPER", "TWO"]
 class Game:
     """The start menu, the picks, two rounds with a combo between, and the end, as battle_mode.c writes them."""
 
-    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False):
+    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False, letters=0, own=False):
         self.path, self.menu, self.inside = path, menu, list(inside)
         self.places, self.tour, self.freeze = places, tour, freeze
         self.t, self.down, self.at, self.phase, self.hold = 0.0, set(), 0, "attract", None
-        self.lit = (0x2, 0x5)
+        self.lit, self.letters = (0x2, 0x5), letters        # letters: a high score's, that come up late
         self.hits, self.keys, self.moves, self.picked = [], "", 0, []
         self.balls_out, self.lane, self.matches, self.since = 0, False, 0, 0.0
+        self.own = 0
+        self.begin = own
         open(path, "w").close()
 
     def log(self, text, tag="[BATTLE] battle: "):
@@ -96,6 +98,15 @@ class Game:
         elif p == "place" and sw in ("start", "action"):
             self.log("the fight is at HERE")
             self._go("ready")
+        elif p == "attract" and sw == "action":             # the title's own game, as Godzilla does
+            self.own += 1
+            self.log("game: in_game 0 -> 1", "[mode] ")
+            self.lane = True
+            self._go("own")
+        elif p == "letters" and sw == "action":
+            self.letters -= 1
+            if not self.letters:
+                self._go("attract")
         elif p == "enter":
             self.keys += {"left": "L", "right": "R", "action": "A"}.get(sw, "")
 
@@ -107,9 +118,17 @@ class Game:
     def step(self, dt):
         self.t += dt
         on = self.t - self.since
+        if self.begin and self.t > 1:
+            self.begin = False
+            self._pressed("action")
         if self.phase == "attract" and self.hold and self.t - self.hold > 3 and self.t > 5:
             self._go("menu")
             self.at = 0
+        elif self.phase == "attract" and self.matches and self.letters and on > 15:
+            self._go("letters")
+        elif self.phase == "own" and on > 3 and not self.lane and not self.balls_out:
+            self.log("game: in_game 1 -> 0", "[mode] ")
+            self._go("attract")
         elif self.phase == "ready" and on > 5:
             self.round = getattr(self, "round", 0) + 1
             self.log("round %d - 20 s, all lit" % self.round)
@@ -164,6 +183,43 @@ def test_a_match_from_the_menu_to_its_end(tmp_path):
     assert not any(t.startswith("lit ") for t in texts) and any(t.startswith("the end") for t in texts)
     assert len(texts) > 5 and all(len(d["log"]) == 3 for d in said if "log" in d)
     json.dumps(said)
+
+
+def test_a_high_score_that_asks_for_its_letters_late(tmp_path):
+    g, _bot, said = play(tmp_path, matches=2, menu=["ONE", "BATTLE", "TWO"], letters=4)
+    assert g.matches == 2 and not any("error" in d for d in said)
+
+
+def test_no_game_of_the_titles_own_is_started(tmp_path):
+    g, _bot, _said = play(tmp_path, matches=3, menu=["ONE", "BATTLE", "TWO"])
+    assert g.own == 0
+
+
+def test_a_game_of_the_titles_own_runs_out(tmp_path):
+    g, _bot, _said = play(tmp_path, matches=1, menu=["ONE", "BATTLE", "TWO"], own=True)
+    assert g.own == 1
+
+
+def test_the_balls_go_home_one_after_the_other():
+    """Two in the trough at the same moment end the game's ball, and the match with it."""
+    class Two(B.Field):
+        t, gone = 0.0, []
+
+        def now(self):
+            return self.t
+
+        def resting(self):
+            return [(b, 0) for b in (1, 2, 3) if b not in [g[0] for g in self.gone]]
+
+        def lose(self, ball, side):
+            self.gone.append((ball, self.t))
+    f = Two()
+    bot = B.Battle(f, None, {"skills": [[1, 0], [1, 0]]}, {}, None, random.Random(1), real=f.now)
+    while f.t < 8:
+        f.t += 0.05
+        bot._clear(f.t)
+    assert [g[0] for g in f.gone] == [1, 2, 3]
+    assert all(b[1] - a[1] >= 1.4 for a, b in zip(f.gone, f.gone[1:]))
 
 
 def test_the_best_lit_shot_is_aimed_at(tmp_path):

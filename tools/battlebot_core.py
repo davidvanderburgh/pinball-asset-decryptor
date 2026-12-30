@@ -55,6 +55,7 @@ TAP_S, TAP_REAL_S = 0.15, 0.09  # a button
 MENU_TAPS = 60
 TRIES = 8                       # walks to the start menu before it is given up
 COMBO_KEY_S = 0.45
+HOME_S, HOME_REAL_S = 1.5, 0.4  # between two balls that go home
 
 
 class Lines:
@@ -159,6 +160,7 @@ class Battle:
         self.used = [-9.0, -9.0]
         self.due = {}                   # ball -> when it is shot
         self.shot = {}                  # ball -> when it was last shot
+        self.home = (0.0, 0.0)          # when the next ball may go home between rounds
         self.n = [1, 1]
         self.rounds = 1
         self.places, self.allies, self.quiet_s = 1, False, 0.0
@@ -247,10 +249,11 @@ class Battle:
         self._let_go(every=True)
 
     def _clear(self, now):
-        """No round is on, so the flippers are dead: what is out rolls down."""
-        for ball, side in self.f.resting():
-            if self.due.setdefault(ball, now + self.rng.uniform(0.3, 1.2)) <= now:
-                self.due.pop(ball)
+        """Between rounds the balls go home one after the other: two that reach the trough in the same moment are the
+        end of the ball for the game, and of the match."""
+        if now >= self.home[0] and self.real() >= self.home[1]:
+            for ball, side in self.f.resting()[:1]:
+                self.home = (now + HOME_S, self.real() + HOME_REAL_S)
                 self.f.lose(ball, side)
 
     def _some(self, mask):
@@ -333,6 +336,7 @@ class Battle:
 
     def _to_menu(self):
         """The battle is picked from the start menu. True when it began."""
+        yield from self._over()
         for _i in range(3):
             self.f.coin()
             yield (0.8, 0.3)
@@ -343,6 +347,8 @@ class Battle:
             if k % 10 == 0 and not seen:
                 if k > 30:
                     return False                    # nothing answers: a page of the game's own is up
+                if k == 20:                         # a high score's letters, that came up late: they keep the menu away
+                    yield from self._letters()
                 yield from self._both(3.5, 4.5)
             yield from self._tap("left", 1.2)
             seen = seen or bool(self.shown)
@@ -441,8 +447,18 @@ class Battle:
                 break
             yield (0.5, 0.1)
         yield (4.0, 1.0)
-        for _i in range(4):
-            yield from self._tap("action", 1.0)
+
+    def _over(self):
+        """A game of the title's own that is on is let run out: Action starts one where no letters are asked for."""
+        end = self.f.now() + 400
+        while self.log.on and self.f.now() < end:
+            self._clear(self.f.now())
+            yield (0.5, 0.1)
+
+    def _letters(self):
+        """Three letters and END. A slow computer misses a press now and then."""
+        for _i in range(6):
+            yield from self._tap("action", 1.2)
 
     def _play(self):
         failed = 0

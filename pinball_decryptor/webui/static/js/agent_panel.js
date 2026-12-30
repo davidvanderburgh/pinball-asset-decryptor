@@ -156,7 +156,9 @@ function Ask({ it }) {
     <div class="row wrap">${(it.options || []).map((o) => html`<${Button} key=${o.id} size="sm" kind=${o.id === "allow" ? "primary" : ""} disabled=${busy}
       onClick=${() => say(o.id)}>${o.name}<//>`)}
       ${(it.options || []).some((o) => o.yes) ? html`<${Button} size="sm" kind="ghost" disabled=${busy} title="Allows this and everything agents ask for later. PAD checks with you once first."
-        onClick=${() => openDialog("agent_allow_all")}>Always allow everything…<//>` : null}</div></div>`;
+        onClick=${() => openDialog("agent_allow_all")}>Always allow everything…<//>
+      <${Button} size="sm" kind="ghost" disabled=${busy} title="Lets agents work in a folder you pick without asking. They still ask about everything else."
+        onClick=${() => openDialog("agent_folders", { ask: it.id })}>Always allow in a folder…<//>` : null}</div></div>`;
 }
 
 function Row({ it }) {
@@ -218,6 +220,8 @@ function Pick({ a }) {
       <p class="small muted">Starting lets AI agents control PAD. The agent uses PAD without asking each time. For anything else on this PC it follows your own settings for that agent, and its questions show here.</p>
       <label class="chk wrap-ok small" ...${tip("Agents run commands and change files on this PC without asking you first. Off by default.")}><input type="checkbox" checked=${!!a.allow_all}
         onClick=${(e) => { e.preventDefault(); if (a.allow_all) call("agentpanel.allow_all", false); else openDialog("agent_allow_all"); }} /><span>Always allow everything</span></label>
+      <div class="row wrap small"><span class="grow"><span>Folders where agents don't ask:</span> <b class="notr">${(a.folders || []).length}</b></span>
+        <${Button} size="sm" title="Shows the folders where agents don't have to ask, to add one or remove one." onClick=${() => openDialog("agent_folders")}>Folders…<//></div>
       ${rest.length ? html`<div class="h3">Others you can install</div>
         <ul class="ap-rest small">${rest.map((x) => html`<li key=${x.key}><a class="notr" href=${x.url} target="_blank" rel="noopener">${x.label}</a></li>`)}</ul>` : null}`}
     <div><${Button} size="sm" kind="ghost" title="Takes the robot button off the top bar. The gear menu brings it back: AI agents, Agent panel." onClick=${() => call("agentpanel.hide_button")}>Hide the robot button<//></div>
@@ -278,6 +282,30 @@ function AllowAllDialog({ close }) {
     <p>It stays on until you turn it off, also after a restart. "Ask me again" in the panel turns it off.</p><//>`;
 }
 registerDialog("agent_allow_all", AllowAllDialog);
+
+// The folders agents work in without asking.  Browse… only fills the box; Allow folder is the user's yes.
+function FoldersDialog({ close, ask }) {
+  const a = useNs("agentpanel"), folders = a.folders || [];
+  const [path, setPath] = useState(""), [busy, setBusy] = useState(false);
+  useEffect(() => { if (ask) call("agentpanel.folder_of", ask).then((p) => setPath((was) => was || p || "")); }, []);
+  const add = async () => {
+    setBusy(true);
+    const ok = await call("agentpanel.add_folder", path);      // a toast says why when it can't be one
+    setBusy(false);
+    if (ok) { setPath(""); if (ask) close(); }
+  };
+  return html`<${Modal} title="Folders agents can work in" icon="folder" onClose=${close} cls="ap-folders" footer=${html`<${Button} onClick=${close}>Close<//>`}>
+    <p>Agents in the agent panel can read and change the files in these folders without asking you, and in the folders inside them. They still ask about anything else.</p>
+    ${folders.length ? html`<ul class="ap-folder-list">${folders.map((f) => html`<li key=${f}><${Icon} name="folder" /><span class="notr">${f}</span>
+      <${Button} size="sm" kind="ghost" title="Agents ask again before they change files in this folder." onClick=${() => call("agentpanel.remove_folder", f)}>Remove<//></li>`)}</ul>`
+      : html`<p class="muted">No folders yet.</p>`}
+    <div class="row"><div class="field mono grow"><input type="text" spellcheck="false" autocomplete="off" aria-label="Folder to add" placeholder="Folder to add" value=${path}
+        onInput=${(e) => setPath(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter" && path.trim() && !busy) add(); }} /></div>
+      <${Button} onClick=${() => call("agentpanel.pick_folder", path).then((p) => p && setPath(p))}>Browse…<//>
+      <${Button} kind="primary" disabled=${!path.trim() || busy} onClick=${add}>Allow folder<//></div>
+    <p class="small muted">Codex also runs commands without asking. They can read other files on this PC, but can only change files in these folders. Other agents still ask before each command.</p><//>`;
+}
+registerDialog("agent_folders", FoldersDialog);
 
 let draft = "", draftPics = [];        // kept while the panel is closed
 function Compose({ a, access }) {
@@ -353,6 +381,11 @@ function Chat({ a, access }) {
     </div>
     ${a.allow_all ? html`<div class="ap-free small"><${Icon} name="warn" /><span>Everything is allowed. Agents don't ask first.</span>
       <${Button} size="sm" kind="ghost" title="Turns off Always allow everything. Agents' questions show in the chat again." onClick=${() => call("agentpanel.allow_all", false)}>Ask me again<//></div>` : null}
+    ${!a.allow_all && (a.folders || []).length ? html`<div class=${cx("ap-free small", !a.folders_off && "ap-in")}><${Icon} name=${a.folders_off ? "warn" : "folder"} />
+      <span>${a.folders_off ? "This agent can't be held to a folder on this PC, so it still asks."
+        : a.folders.length === 1 ? html`<span>Agents don't ask in:</span> <b class="notr" ...${tip(a.folders[0])}>${a.folders[0].split(/[\\/]/).pop()}</b>`
+          : html`<span>Folders where agents don't ask:</span> <b class="notr">${a.folders.length}</b>`}</span>
+      <${Button} size="sm" kind="ghost" title="Shows the folders where agents don't have to ask, to add one or remove one." onClick=${() => openDialog("agent_folders")}>Folders…<//></div>` : null}
     ${live ? html`<div class="ap-live small muted">${asks ? html`<${Icon} name="warn" /><span role="status">Waiting for your answer above</span>`
       : html`<${Spinner} /><span role="status">${a.status === "starting" ? "Starting the agent" : a.status === "stopping" ? "Stopping" : "Working"}</span><span class="notr">${took}</span>`}</div>` : null}
     ${!live && items.some((x) => x.k === "user") ? html`<div class="ap-stuck small muted"><span>Not solved?</span>

@@ -13,6 +13,12 @@ export function ranked(scores) {
   return n.map((_, i) => i).sort((a, b) => (n[a] === n[b] ? a - b : n[a] > n[b] ? -1 : 1));
 }
 
+// Whether *scores* are the same game a moment later, so a new order is a lead that changed. was: {playing, scores} as last
+// drawn. After a game's end comes another game: a machine that only sends finished games goes from one to the next.
+export function goesOn(was, scores) {
+  return Boolean(was && was.playing) && scores.every((s, i) => i >= was.scores.length || BigInt(s) >= BigInt(was.scores[i]));
+}
+
 // look(state, now) says what is new since the last look: {landed: ids of new rows in Today's best, crowned: champions who
 // beat another one}. Nothing on the first look, nor after a gap of a minute: that is old news. ms from any clock.
 export const GAP = 60000;

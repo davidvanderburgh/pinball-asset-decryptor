@@ -245,7 +245,7 @@ static void feed_tick(void)
 {
     static int said;
     int64_t now;
-    const char *line;
+    const char *from;
     unsigned len;
     int r;
     if (!said) { said = 1; SAY("%s: score feed ready, to a USB serial adapter", S1_SLUG); }
@@ -284,12 +284,12 @@ static void feed_tick(void)
         }
         NOW("%s: score feed: the port is set, sending", S1_SLUG);
     }
-    line = feed_q[feed_r % FEED_QUEUE].s;
+    from = feed_q[feed_r % FEED_QUEUE].s;
     len = feed_q[feed_r % FEED_QUEUE].n;
 #if S1_FEED_LIVE
-    if (feed_l_n) { line = feed_l; len = feed_l_n; }
+    if (feed_l_n) { from = feed_l; len = feed_l_n; }
 #endif
-    r = g_write(feed_fd, line + feed_sent, len - feed_sent);
+    r = g_write(feed_fd, from + feed_sent, len - feed_sent);
     if (r > 0) {
         feed_sent += (unsigned)r;
         feed_stall = 0;

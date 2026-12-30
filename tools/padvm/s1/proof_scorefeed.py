@@ -10,7 +10,8 @@ the real relay program (resources/score_relay), which posts to a server here. Th
   3  one player, the adapter's buffer full so it takes nothing, then pulled out
 
 PROOF_LIVE=1 (PAD-2669): the program has the "Also during the game" tick. What came during a game goes to <prefix>_live.json,
-timed against the lines of the game's log, and the topper screen's moments are made from it.
+timed against the lines of the game's log, and the topper screen's moments are made from it. PROOF_START="node:idx" is a
+switch that starts a custom mode, pressed on every ball. PROOF_SKIP_TWO=1 leaves the second game out.
 
 stop.sh ends every Spike 1 run in this WSL, so nothing else may be using the rig."""
 import http.server
@@ -197,7 +198,7 @@ def play(number, players, before_end=None):
     if before_end:
         before_end()
     hit = shots()
-    end = time.time() + 200 * players
+    end = time.time() + 200 * max(2, players)                         # a second Start press may have let a player in
     turn = 0
     while log().count("the game is over") == overs:
         if time.time() > end:
@@ -206,6 +207,9 @@ def play(number, players, before_end=None):
         if keeper()["in_shooter"]:
             ball("plunge")
         time.sleep(2)
+        if os.environ.get("PROOF_START"):
+            ball("press", os.environ["PROOF_START"], "0.15")
+            time.sleep(1)
         for w in hit[turn % 3:][:5 + turn % 4]:
             ball("press", w, "0.15")
             time.sleep(0.45)
@@ -263,12 +267,13 @@ try:
         until(lambda: any(c == 204 for c, _p, _b in posts), 30)
         say("posts after game 1: %s" % posts)
         first = len(posts)
-    at = play(2, 2)
-    pictures("game2", at)
-    until(lambda: any(c == 204 for c, _p, _b in posts[first:]), 30)
-    if not any(b'"players":2' in b for _c, _p, b in posts[first:]):
-        raise SystemExit("no report of a two-player game: %s" % posts[first:])
-    say("posts after game 2: %s" % posts[first:])
+    if not os.environ.get("PROOF_SKIP_TWO"):
+        at = play(2, 2)
+        pictures("game2", at)
+        until(lambda: any(c == 204 for c, _p, _b in posts[first:]), 30)
+        if not any(b'"players":2' in b for _c, _p, b in posts[first:]):
+            raise SystemExit("no report of a two-player game: %s" % posts[first:])
+        say("posts after game 2: %s" % posts[first:])
 
     def full():
         reading.clear()
@@ -280,6 +285,9 @@ try:
                 put += os.write(usb_s, b"\xff" * 64)
         except BlockingIOError:
             say("the adapter is full (%d bytes nobody reads)" % put)
+        if LIVE:                                                      # lines are waiting to go out by now
+            time.sleep(4)
+            say("dots a second, a live line stuck: %.1f" % dmd_rate())
     at = play(3, 1, full)
     say("dots a second, the adapter taking nothing: %.1f" % dmd_rate())
     os.close(usb_m)

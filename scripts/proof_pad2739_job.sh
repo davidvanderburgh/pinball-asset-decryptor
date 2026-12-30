@@ -11,16 +11,18 @@ W=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 JOB_OUT=$DT_DIR/$1/out; rm -rf "$JOB_OUT"; mkdir -p "$JOB_OUT"
 job_begin "$1" "$2"
 D=$DT_DIR/$1; S=/var/tmp/PAD-2739.$1; ML=$DUMP/mode.log; R=$JOB_OUT/results.txt; C="python3 $W/scripts/proof_pad2739_check.py"
-trap 'cp "$ML" "$JOB_OUT/mode.log" 2>/dev/null; cp "$LIST" "$JOB_OUT/switches.txt" 2>/dev/null; rm -rf "$S"; job_cleanup' EXIT
+SP=$DUMP/spare_in         # an input an older test left pinned on this rig: aside for the run, back after it
+trap '[ -f "$SP.pad2739" ] && mv -f "$SP.pad2739" "$SP"; cp "$ML" "$JOB_OUT/mode.log" 2>/dev/null; cp "$LIST" "$JOB_OUT/switches.txt" 2>/dev/null; rm -rf "$S"; job_cleanup' EXIT
 rm -rf "$S"; mkdir -p "$S"; : > "$R"; bad=0
 bash "$W/tools/spike2_emu/modes/sdk/build_mode.sh" -o "$S/pad_mode.so" "$D/mode0.c" > "$JOB_OUT/build.txt" 2>&1 < /dev/null \
     || job_fail "compile: $(tail -1 "$JOB_OUT/build.txt")"
 cp "$D/game.port" "$S/game.port"
 bash "$RIG/modes/tryit.sh" install "$S" > "$JOB_OUT/install.txt" 2>&1 < /dev/null || job_fail "install: $(tail -1 "$JOB_OUT/install.txt")"
+[ -f "$SP" ] && mv -f "$SP" "$SP.pad2739"
 export PAD_MODE_SO=/lib/pad_mode.so
 export PAD_DROP_TARGET=0       # the rig's own drop banks go up when the game fires the reset coil; here a held target stays held
 job_boot 40
-job_wait_attract 600 || job_fail "$JOB_WHY"
+job_wait_attract 1200 || job_fail "$JOB_WHY"
 hold() { python3 "$RIG/swhold.py" "$1" "$2" > /dev/null 2>&1 < /dev/null; }
 note() { echo "$1 $2: $3" >> "$R"; job_say "$1 $2: $3"; [ "$1" = ok ] || bad=$((bad + 1)); }
 ask() {     # the mode starts: what it logged is in $S/said

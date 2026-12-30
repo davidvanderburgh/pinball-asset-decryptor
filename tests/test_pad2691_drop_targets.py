@@ -332,7 +332,7 @@ int main(void) {
 @needs_gcc
 def test_jersey_jacks_queue(tmp_path):
     src = _src("tools", "jjp_emu", "jjpmodes.c")
-    defs = "\n".join(re.findall(r"^#define (?:DROPS_MAX|DROP_SW|SWITCH_MADE)\b.*$", src, re.M))
+    defs = "\n".join(re.findall(r"^#define (?:DROPS_MAX|DROP_SW|SWITCH_\w+)\b.*$", src, re.M))
     q = _cut(src, "static struct { pm_t *m; int up, ci, n, tries;", "static void drop_tick(int live, long t)")
     out = _c(tmp_path, C_HEAD + r"""
 #define MAX_COILS 8
@@ -342,12 +342,12 @@ static unsigned char A[128], B[128]; static int works = 1;
 static int coil_fire(pm_t *m, int ci, int ms, const char *why);
 """ + defs + "\n" + q + r"""
 static int coil_fire(pm_t *m, int ci, int ms, const char *why) { lg("fire %s, %s", wcs[ci].name, why);
-    if (works) { if (ci == 0) A[SWITCH_MADE] = 0; if (ci == 1) A[SWITCH_MADE] = 1; if (ci == 2) B[SWITCH_MADE] = 0; } return 1; }
+    if (works) { if (ci == 0) A[SWITCH_MADE] = 1; if (ci == 1) A[SWITCH_MADE] = 0; if (ci == 2) B[SWITCH_MADE] = 0; } return 1; }
 static long T = 100000;
 static void run(long ms, int live) { for (long e = T + ms; T < e; T += 14) drop_tick(live, T); }
 int main(void) {
     pm_t m = {"M"}; const volatile unsigned char *a[] = {A}, *b[] = {B};
-    A[SWITCH_MADE] = 1;
+    A[SWITCH_FLAGS] = 3; A[SWITCH_MADE] = 0;     /* A is a beam wired the other way round (The Godfather's), and down; B is plain, and up */
     drop_ask(&m, 1, 0, 1, a); drop_ask(&m, 1, 2, 1, b); run(3000, 1); lg("--");
     drop_ask(&m, 0, 1, 1, a); run(2000, 1); drop_ask(&m, 0, 1, 1, a); run(2000, 1); lg("--");
     works = 0; drop_ask(&m, 1, 0, 1, a); run(6000, 1); lg("--");

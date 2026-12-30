@@ -5086,7 +5086,9 @@ static int coil_fire(pm_t *m, int ci, int ms, const char *why)
  * not get there is tried again, three times in all.  Only with a ball in play. */
 #define DROPS_MAX 24
 #define DROP_SW 8
-#define SWITCH_MADE 62                           /* the engine's switch object: 1 while the switch is made */
+#define SWITCH_MADE 62                           /* the engine's switch object: its electrical level, 1 closed */
+#define SWITCH_FLAGS 0x24                        /* bit 1: a beam wired the other way round, active while open (The Godfather's drop targets) */
+#define SWITCH_ACTIVE(o) (((o)[SWITCH_MADE] != 0) != (((o)[SWITCH_FLAGS] & 2) != 0))   /* a drop target: it is down */
 static struct { pm_t *m; int up, ci, n, tries; const volatile unsigned char *sw[DROP_SW]; long due; } dropq[DROPS_MAX];
 static long drop_gap, drop_last[MAX_COILS];
 
@@ -5117,7 +5119,7 @@ static void drop_tick(int live, long t)
         if (!live) { lg("\"%s\" drop targets: %s left alone (no ball in play)", m->name, c); dropq[k].m = NULL; continue; }
         if (t < dropq[k].due || t < drop_gap) continue;
         int there = dropq[k].n > 0;
-        for (int s = 0; s < dropq[k].n; s++) if ((dropq[k].sw[s][SWITCH_MADE] != 0) == dropq[k].up) there = 0;
+        for (int s = 0; s < dropq[k].n; s++) if (SWITCH_ACTIVE(dropq[k].sw[s]) == dropq[k].up) there = 0;
         if (there || (!dropq[k].n && dropq[k].tries)) {
             lg("\"%s\" drop targets: %s %s%s", m->name, c, !there ? "asked " : dropq[k].tries ? "" : "already ", way);
             dropq[k].m = NULL;

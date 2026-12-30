@@ -7610,7 +7610,7 @@ class Names(object):
     def read_levels(v, names):
         """PAD-2690: a whole number for each name, held to -3..3; anything else counts as 0."""
         v = (v if isinstance(v, list) else []) + [0] * 4
-        whole = lambda x: isinstance(x, type(2 ** 70)) or isinstance(x, int) and not isinstance(x, bool)  # noqa: E731
+        whole = lambda x: isinstance(x, (int, type(2 ** 70))) and not isinstance(x, bool)  # noqa: E731
         return [int(max(-3, min(3, x))) if n and whole(x) else 0 for n, x in zip(names, v)]
 
     def forget(self, why):

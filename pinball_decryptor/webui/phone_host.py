@@ -305,7 +305,7 @@ class PhoneHost:
         labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
         self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
                           machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),
-                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)
+                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
         live = self._live

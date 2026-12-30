@@ -24,6 +24,7 @@ from pinball_decryptor.core import mode_bot_run as MR  # noqa: E402
 from pinball_decryptor.core import shot_places as SP  # noqa: E402
 from pinball_decryptor.core import shot_ways as SW  # noqa: E402
 from pinball_decryptor.webui import modes_bot as WB  # noqa: E402
+from pinball_decryptor.webui.modes_balance import BalanceMixin  # noqa: E402
 from pinball_decryptor.webui import modes_bot_pages as BP  # noqa: E402
 
 JS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "shotpath.js")
@@ -180,7 +181,7 @@ class Page:
 
 
 def shown(monkeypatch, page, helper=None, played=None):
-    bot = WB.BotMixin.__new__(WB.BotMixin)
+    bot = type("Tab", (BalanceMixin, WB.BotMixin), {})()       # as the Modes tab has them
     kept = {}
     bot.set, bot.get, bot.window = lambda **kw: kept.update(kw), kept.get, N(current_mfr=None)
     monkeypatch.setattr(WB, "page_of", lambda _t: page)
@@ -188,7 +189,7 @@ def shown(monkeypatch, page, helper=None, played=None):
     program = {"scripts": [{"hat": {"kind": "shot", "shot": shots[0], "when": "running"}, "do": [{"op": "end_mode", "won": True}]}]}
     job = {"slug": "m", "name": "M", "state": "done", "text": "", "n": 1, "plays": 1, "skill": "average", "report": None,
            "watch": False, "note": "", "program": program, "shots": shots, "field": helper, "art": None, "page": page,
-           "profile": None, "fleet": None, "rep": N(game=lambda _n: copy.deepcopy(played))}
+           "profile": None, "fleet": None, "run": None, "balance": None, "rep": N(game=lambda _n: copy.deepcopy(played))}
     job["aimed"] = bot._bot_aimed(job)
     bot._bot, bot._bot_kept = job, {("p", "m"): job}
     bot._bot_show()

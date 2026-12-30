@@ -479,6 +479,11 @@ def read_blocks(label, fn):
     return mk().spk().jb().load(blocks_path(label, fn))
 
 
+def blocks_module():
+    """The blocks module whose programs this maker's modes are (PAD-2665)."""
+    return mk().spk().jb()
+
+
 def save_blocks(label, fn, program):
     if mode_kind(label, fn) != "blocks":
         raise ValueError("%s is not made of blocks" % fn)
@@ -831,11 +836,12 @@ def default_out(stock, folder):
     return os.path.join(folder, "PAD modes", os.path.basename(stock))
 
 
-def stage_try(label, base, stock=None, watch=None):
+def stage_try(label, base, stock=None, watch=None, folder=None):
     """The Try it folder (the runtime + the modes as the update's pad/ holds them) -> its path;
-    on a pinHeck title the modes PRG made from *stock* (the update zip) -> that file's path."""
+    on a pinHeck title the modes PRG made from *stock* (the update zip) -> that file's path.
+    *folder*: the mode folder to take them from, the title's own by default."""
     refresh_video(label)                             # PAD-1675: the check names one that did not build
-    return mk().stage(title_dir(label), os.path.join(base, label, "pad"), load_port(label), stock,
+    return mk().stage(folder or title_dir(label), os.path.join(base, label, "pad"), load_port(label), stock,
                       **({"watch": watch} if watch else {}))
 
 

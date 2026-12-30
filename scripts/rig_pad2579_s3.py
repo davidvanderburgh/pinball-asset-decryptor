@@ -1,8 +1,10 @@
 """PAD-2579 emulator proof on Stern Spike 3: the app's own Let a bot play it, on a rig slot, hidden and muted.
 
     python scripts/rig_pad2579_s3.py <out dir> <raw card> <version> --shots A,B,C [--plays 20] [--skill average] [--modes a,b]
+                                     [--balance 50 [--hits 12]]
 
 The two modes of rig_pad2579.py in a scratch project: a can be finished, b never. Each press starts the emulator by itself.
+--balance (PAD-2665): instead of the two, a mode that asks for B too often is balanced to that percent.
 """
 import json
 import os
@@ -41,7 +43,10 @@ def main():
     from pinball_decryptor.plugins.stern import block_modes as BM
     a, b, c = arg("--shots").split(",")
     slugs = {}
-    for key, prog in {"a": Q.program("CAN DO", 2, a, b, a), "b": Q.program("CANNOT", 3, a, b, c)}.items():
+    progs = {"a": Q.program("CAN DO", 2, a, b, a), "b": Q.program("CANNOT", 3, a, b, c)}
+    if arg("--balance"):
+        progs = {"h": Q.rush(b, int(arg("--hits", "12")))}
+    for key, prog in progs.items():
         slugs[key] = BM.new_blocks_mode(project, prog["name"], example="ramps")[0]
         BM.save(project, slugs[key], BM.normalize(prog))
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
@@ -69,9 +74,17 @@ def main():
         webui_shot.api(url, "ui.pick_manufacturer", "stern")
         webui_shot.api(url, "ui.select_tab", "modes")
         time.sleep(4)
-        for key in arg("--modes", "a,b").split(","):
+        def check(what, ok, seen=""):
+            nonlocal bad
+            bad += not ok
+            print("%s  spike 3: %s  %s" % ("PASS" if ok else "FAIL", what, seen), flush=True)
+        for key in arg("--modes", "h" if arg("--balance") else "a,b").split(","):
             webui_shot.api(url, "modes.select", slugs[key], "code")
             time.sleep(3)
+            if key == "h":
+                Q.balance(url, out, BM.blocks_path(project, slugs[key]),
+                          lambda prog: webui_shot.api(url, "modes.blocks_save", slugs["h"], prog), int(arg("--balance")), check)
+                continue
             say(key, "bot:", (webui_shot.state(url).get("modes") or {}).get("bot"))
             say(key, "press:", webui_shot.api(url, "modes.bot_start", int(arg("--plays", "20")), arg("--skill", "average")))
             t0, last, bot = time.time(), None, {}

@@ -231,6 +231,16 @@ def main():
         rig("led", P.win_to_wsl(os.path.join(out, "led.py")), 53, P.win_to_wsl(led))
         time.sleep(3)
         say("plunge", plunge().strip()[-80:])
+        for go in range(2 if "--bare" in sys.argv else 0):               # what the game does with a drained ball and no mode at all
+            for _ in range(8):
+                rig("press", pops[0], 60)
+                time.sleep(6)
+            was = len(read())
+            say("bare drain", go + 1, rig("drain").strip()[-120:])
+            time.sleep(14)
+            say("  then", [ln[:150] for ln in read()[was:] if re.search(r"game:|ball|player|draws", ln)][:12])
+            say("  lane", rig("feed").splitlines()[-4:])
+            say("  plunge", plunge().strip()[-60:])
         for k, (name, _do, _steps, drive, must, never) in enumerate(cases, 1):
             here = {"case": k, "name": name, "ok": False}
             result["cases"].append(here)

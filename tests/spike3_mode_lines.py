@@ -7,9 +7,9 @@ is a port without them, `cannot` what a build can't do without their parts of th
 import re
 
 LINES = {
-    "site": r"block_start_\d+|drive_left|pop_get|pop_set|shake|shake_stop|show_stop_number|wizard_earned_\d+",
-    "data": r"(?!)",
-    "value": r"coil_rec_size|magnet_proc|countdown_(first|step|stride)|done_audit_\d+|place_audit_\w+|shake_adj|"
+    "site": r"block_start_\d+|drive_left|pop_get|pop_set|sling_get|sling_set|ball_save_serve|shake|shake_stop|show_stop_number|wizard_earned_\d+",
+    "data": r"multiball_record",
+    "value": r"coil_rec_size|magnet_proc|ball_save_launch_flag|countdown_(first|step|stride)|done_audit_\d+|place_audit_\w+|shake_adj|"
              r"shake_drive|shake_power_adj|show_count|wizard_mode_\d+|\w+_dev|\w+_max_ms|\w+_off_adj",
 }
 PARTS = {"hold", "place", "done", "with", "wizard", "countdown", "shows", "shaker", "coils"}

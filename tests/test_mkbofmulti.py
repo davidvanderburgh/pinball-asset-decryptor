@@ -495,3 +495,64 @@ def test_a_whole_build_from_two_synthetic_updates(tmp_path, capsys):
     assert [(g["title"], g["members"], g["keep"], g["roll"]) for g in rep["groups"]] == \
         [("SURPRISE", [0, 1], True, "any")] and rep["default_card"] == 0
     assert [i["title"] for i in rep["images"]] == ["A", "B"]
+
+
+# ------------------------------------------------------------------------------- the games back out (PAD-2699)
+@pytest.mark.parametrize("nl", ["\n", "\r\n"])
+def test_the_scripts_come_back_as_the_maker_wrote_them(nl):
+    for text, on, off in ((PROFILE, mb.patch_profile, mb.unpatch_profile),
+                          (UPDATE_SH, mb.patch_update_sh, mb.unpatch_update_sh),
+                          (UPDATECODE_SH, mb.patch_updatecode, mb.unpatch_updatecode)):
+        text = text.replace("\n", nl)
+        assert on(text) != text and off(on(text)) == text
+    # an update made before the guard (PAD-1585) has nothing of ours in its updater
+    assert mb.unpatch_updatecode(UPDATECODE_SH) == UPDATECODE_SH
+    with pytest.raises(Refused, match="where PAD puts"):
+        mb.unpatch_profile(PROFILE)
+
+
+def _tree(fun, where):
+    """{name: (kind, rights, bytes)} of an update"""
+    where.mkdir()
+    mb.unpack(str(fun), "funkey", str(where))
+    out = {}
+    for d, _dirs, files in os.walk(where):
+        for n in files:
+            p = os.path.join(d, n)
+            out[os.path.relpath(p, where)] = (os.stat(p).st_mode & 0o777, open(p, "rb").read())
+    return out
+
+
+@pytest.mark.skipif(not HAVE_TOOLS, reason="needs gpg and tar (Linux)")
+def test_the_games_come_back_out(tmp_path, capsys):
+    a = bytes(range(256)) * 9000
+    b = a[:1000000] + b"THE MOD" + a[1000007:] + b"tail"
+    funs = []
+    for d, name, data in (("one", "GDCraze20250811.x86_64", a), ("two", "GDCraze20250901.x86_64", b)):
+        (tmp_path / d).mkdir()
+        funs.append(tmp_path / d / "lab.fun")
+        _fun(funs[-1], name, data)
+    sel = tmp_path / "sel"
+    sel.mkdir()
+    for n, (_m, required) in mb.SELECTOR_FILES.items():
+        if required or n == "font.ttf":
+            (sel / n).write_bytes(b"x")
+    out = tmp_path / "multi" / "lab.fun"
+    out.parent.mkdir()
+    cache = ["--cache-dir", str(tmp_path / "cache")]
+    assert mb.main(["build", "--primary", str(funs[0]), "--extra", str(funs[1]), "--out", str(out),
+                    "--selector-dir", str(sel)] + cache) == 0
+    assert [i["recoverable"] for i in mb.inspect_fun(str(out))["images"]] == [True, True]
+    was = out.read_bytes()
+    capsys.readouterr()
+    assert mb.main(["extract", "--fun", str(out), "--out-dir", str(tmp_path / "back")] + cache) == 0
+    assert "[extract] done: 2 image(s)" in capsys.readouterr().out
+    # the machine looks for lab.fun, so both keep the name, in a folder each
+    for n, fun in enumerate(funs, 1):
+        back = tmp_path / "back" / ("Game %d" % n) / "lab.fun"
+        assert _tree(back, tmp_path / ("got%d" % n)) == _tree(fun, tmp_path / ("want%d" % n))
+    assert out.read_bytes() == was
+    assert not [n for n in os.listdir(tmp_path / "cache") if n.startswith("bofextract")]
+    # an ordinary update holds no games to take out
+    assert mb.main(["extract", "--fun", str(funs[0]), "--out-dir", str(tmp_path / "none")] + cache) == 2
+    assert "not a multi-boot" in capsys.readouterr().out

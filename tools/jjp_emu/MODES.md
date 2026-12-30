@@ -2271,6 +2271,18 @@ The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) a
 on Dune the topper's too. On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles, Houdini, The Big
 Lebowski) the tab says so.
 
+A step can also play a light by light pattern (PAD-2688): a file in `cab_rec/` beside `lights.show`, with a color for
+every light in every frame. Three lines say how:
+
+    rec <i> <file>                                 pattern i is `cab_rec/<file>`
+    recmap <i> <first> <n> <n> ...                 light <first> plays the pattern's light n, the next light the next n;
+                                                   -1 is dark. Left out when light k plays light k
+    <lane> rec <ms> <i> <again> <from ms> <blend>  `i` and `again` are six hex digits, in the places of the two colors
+
+`again` 1 starts the pattern over until the step ends. 0 is dark after its last frame. The file is `PADCREC1`, then
+the period in ms, the frames and the lights (32 bit, low byte first), then red, green and blue for each light, frame
+after frame. A pattern whose file is missing or damaged leaves its steps dark, and the log says so.
+
 A show can be for a song the owner added (a music mode's file, or a file played in turn, PAD-2639). Its `song` is the
 game's song the file plays in place of, and two more lines follow it:
 

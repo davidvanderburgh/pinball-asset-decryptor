@@ -13,9 +13,8 @@ import re
 
 from .base import rpc
 
-#: parity: PAD-1516, the light by light step ("rec") is in Stern's mode runtime only; JJP's, Spooky's, Pinball Brothers'
-#: and Barrels of Fun's light players have no such step, so their pages (``_maker()``) refuse these calls
-STERN_ONLY = "Only Stern games can play light by light patterns."
+#: PAD-2688: what another maker's page says to a call for the game's own show
+NO_STOCK = "This game's own shows are part of its program, so they can't be opened here."
 GONE = "It is not in this project any more."
 
 
@@ -50,6 +49,14 @@ class PatternCalls:
         from ...plugins.stern import cab_shows as CS
         return sum(1 for s in self._shows if name in CS.recs_of(s))
 
+    def _rec_changed(self, name):
+        """Pattern *name*'s file changed or went: the page again, and another maker's ``lights.show`` when a show there
+        plays it, because it says which light plays which (PAD-2688)."""
+        if self._maker() and self._played_by(name):
+            from ...plugins import maker_lights as ML
+            ML.save(self._project, self._maker_lights, self._shows)
+        self._paint()
+
     def _bytes_of(self, r):
         with open(r["file"], "rb") as f:
             return f.read()
@@ -59,12 +66,10 @@ class PatternCalls:
         from ...plugins.stern import cab_rec as CR
         name = CR.free_name(self._project, name or "Pattern")
         CR.save(self._project, name, source, self.get("lights") or [], data, CR.PATTERN)
-        self.log("Expression lights: pattern \"%s\" saved." % name, "info")
+        self.log("%s: pattern \"%s\" saved." % (self._page(), name), "info")
         return name
 
     def _refused(self):
-        if self._maker():
-            return STERN_ONLY
         if not self._project or not self.get("lights"):
             return "Open a project of a game with expression lights first."
         return ""
@@ -78,6 +83,8 @@ class PatternCalls:
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         from ...plugins.stern import cab_stock as ST
+        if self._maker():  # parity: only Stern's cards hold their shows as frames; the others' games draw theirs in code
+            return _no(NO_STOCK)
         why = self._refused()
         if why:
             return _no(why)
@@ -190,12 +197,12 @@ class PatternCalls:
                     return _no(GONE)
                 CR.save(self._project, r["name"], r["source"], self.get("lights"), data, CR.PATTERN)
                 made = r["name"]
-                self.log("Expression lights: pattern \"%s\" changed." % made, "info")
+                self.log("%s: pattern \"%s\" changed." % (self._page(), made), "info")
             else:
                 made = self._keep_pattern(str(name or ""), str(source or "")[:200], data)
         except (OSError, CR.RecError) as e:
             return _no("It could not be saved: %s" % e)
-        self._paint()
+        self._rec_changed(made)
         return {"ok": True, "problem": "", "name": made, "show": -1}
 
     @rpc
@@ -246,19 +253,16 @@ class PatternCalls:
         except (ValueError, OSError) as e:
             compat.messagebox.showinfo(title, str(e))
             return None
-        self.log("Expression lights: \"%s\" saved to %s." % (r["name"], path), "info")
+        self.log("%s: \"%s\" saved to %s." % (self._page(), r["name"], path), "info")
         self.toast("Saved %s" % os.path.basename(path), "ok")
         return path
 
     def _patterns_in(self, got, bring, bad, src, title):
         """A file that holds only patterns, loaded: they join this project's (:meth:`.LightsTab.load_file`)."""
         from .. import compat
-        if self._maker():
-            compat.messagebox.showinfo(title, "%s has only light by light patterns in it. %s" % (src, STERN_ONLY))
-            return -1
         names = [n for n in (bring(str(x)) for x in list(got["recordings"])[:64]) if n]
         for n in names:
-            self.log("Expression lights: \"%s\" loaded from %s." % (n, src), "info")
+            self.log("%s: \"%s\" loaded from %s." % (self._page(), n, src), "info")
         if bad:
             compat.messagebox.showinfo(title, "\n\n".join("\"%s\" is damaged, so it was left out." % x[:48] for x in bad[:8]))
         if names:
@@ -293,7 +297,7 @@ class PatternCalls:
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         lights = self.get("lights") or []
-        places = [{k: p[k] for k in ("name", "lane", "side", "u")} for p in lights]
+        places = [CR.place(p) for p in lights]
         names = {n: CR.bring(self._project, n, "", places, data, CR.PATTERN) for n, data in made.items()}
         for lane in CS.lanes_of(show):
             for st in show[lane]:

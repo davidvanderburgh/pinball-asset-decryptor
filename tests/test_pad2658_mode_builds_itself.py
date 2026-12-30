@@ -128,6 +128,62 @@ def test_every_makers_page_gets_what_it_shows(mfr, era, key, tmp_path, monkeypat
         assert any("living room" in x for x in _cut(text, done["lost"])), done
 
 
+# ---- every game with the box (PAD-2697) -----------------------------------------------------------------------------
+FORM_ONLY = {"s1m", "cgm", "pgm"}                                 # and Alice, the one Dutch Pinball game of its kind
+
+
+def _made_and_marked(write, shot, start, blocks):
+    """The sentence done has its blocks tied to its words; with a part nobody can do, that part's words are marked."""
+    text = "30 seconds, the %s scores 5 million" % shot.lower()
+    said = "NAME Q\nTIME 30\nSTART %s x1\nON %s: score 5000000" % (start, shot)
+    trace = {}
+    made, missing, _notes = write(text, lambda *_a: said, trace)
+    assert made and not missing, missing
+    words = [" ".join(_cut(text, s["words"])) for s in trace.get("steps") or []]
+    assert ("scores 5 million" in words) if blocks else not words
+    text += " and the living room scores 1 million"
+    trace = {}
+    made, missing, _notes = write(text, lambda *_a: said + "\nON living room: score 1000000", trace)
+    assert not made and missing
+    assert any("living room" in w for w in _cut(text, trace["lost"])), trace
+
+
+@pytest.mark.parametrize("key, label", makers.TITLES)
+def test_every_makers_game_builds_itself_or_is_a_form(key, label):
+    card = G.Card(key, makers.MODS[key], label)
+    assert card.blocks == (key not in FORM_ONLY and label != "AAIW")
+    shots = W.Shots(list(card.shots))
+    names = [n for n in shots.aimed() if shots.matching(shots.words[n])[0] == [n]]
+    if not names:
+        pytest.skip("no shot of %s can be named" % label)
+    _made_and_marked(lambda text, run, trace: card.write(text, run=run, trace=trace), names[0], card.start_shot(), card.blocks)
+
+
+@pytest.mark.parametrize("key", list(MP.profiles()))
+def test_every_spike_2_and_3_game_builds_itself(key):
+    p = MP.profile(key)
+    shots = W.Shots(MP.playfield_shots(p))
+    names = [n for n in shots.aimed() if shots.matching(shots.words[n])[0] == [n]]
+    assert names
+    _made_and_marked(lambda text, run, trace: F.write(text, p, run=run, trace=trace), names[0], F.start_shot(p), True)
+
+
+def test_a_numbered_shot_can_be_named_as_the_note_says_it():
+    # "Say which top lane: Top lane 2 or Top lane 4", and saying so got the same note back
+    shots = ["Left ramp", "Top lane 2", "Top lane 4", "3 Bank drop top", "Standup 2 x", "10 points"]
+
+    def read(text):
+        s = W.Sentence(text, W.Shots(shots))
+        return [(m.kind, m.shots) for m in s.mentions], [(n.value, n.role) for n in s.numbers]
+    for name in shots[1:-1]:
+        assert read("the %s scores 5 million" % name.lower()) == ([("one", [name])], [(5000000, "points")]), name
+    assert read("hit top lane 2 3 times") == ([("one", ["Top lane 2"])], [(3, "hits")])
+    # a number that is no part of a name still means what it did
+    assert read("the left ramp 2 times scores 10 points") == ([("one", ["Left ramp"])], [(2, "hits"), (10, "points")])
+    assert read("the left ramp adds 2 seconds")[1] == [(2, "add")]
+    assert read("hit the top lane scores 4 million")[0][0][0] == "which"
+
+
 # ---- the page -------------------------------------------------------------------------------------------------------
 _RUN = r"""
 const A = await import("./tabs/modes_arrive.js");

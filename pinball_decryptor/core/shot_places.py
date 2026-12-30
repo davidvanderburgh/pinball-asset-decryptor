@@ -63,7 +63,8 @@ def aim(game):
 def field(port, own=""):
     """The playfield of the game *port* is for: ``{"w", "h", "inserts": [{"name", "x", "y", "mono", "own", "shots"}], "aim",
     "placed": how many shots have a place}``. An insert with ``"sw": True`` is a switch's place, for a shot no placed light
-    marks. *own*: title.cfg's ``shot_lamp`` lines."""
+    marks. *own*: title.cfg's ``shot_lamp`` lines. PAD-2679: ``switches`` = the place of each switch that has one, and
+    ``ways`` = ``{shot: [[x, y], ...]}``, the title's own ball routes from the flipper to a shot, where PAD has them."""
     port = port or {}
     token = _ties().token
     data = places(port.get("game"))
@@ -89,7 +90,9 @@ def field(port, own=""):
     for s in lit if to else ():
         if route_name(s) not in to["from"] and (_NOT_AIMED.search(s) or _UPPER_FIELD.search(s)):
             to["from"][route_name(s)] = ""
-    return {"w": w, "h": h, "inserts": inserts, "aim": to, "placed": len(lit)}
+    def named(what):
+        return {names[token(n).lower()]: v for n, v in (data.get(what) or {}).items() if token(n).lower() in names}
+    return {"w": w, "h": h, "inserts": inserts, "aim": to, "placed": len(lit), "switches": named("switches"), "ways": named("ways")}
 
 
 def why(got):

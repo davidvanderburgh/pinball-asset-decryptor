@@ -91,3 +91,5 @@ step plays it, as it plays a recording. Its line in cabshow.cfg is
   out, undo) and has no page in it; `lights_frames.js` draws it.
 - Always the open project's own lights: a pattern or recording of another
   cabinet is fitted first, and saving makes a new pattern.
+- Jersey Jack, Spooky, Barrels of Fun and Pinball Brothers play them too
+  (PAD-2688): `docs/plans/pad2139_maker_light_shows.md`.

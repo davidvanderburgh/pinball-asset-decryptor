@@ -18,7 +18,7 @@ FOLDER = ["ONE", "SPLIT FLIPPER", "TWO"]
 class Game:
     """The start menu, the picks, two rounds with a combo between, and the end, as battle_mode.c writes them."""
 
-    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False, letters=0, own=False, stands=False, deaf=0):
+    def __init__(self, path, menu, inside=(), places=2, tour=False, freeze=False, letters=0, own=False, stands=False, deaf=0, shuts=0):
         self.path, self.menu, self.inside = path, menu, list(inside)
         self.places, self.tour, self.freeze = places, tour, freeze
         self.t, self.down, self.at, self.phase, self.hold = 0.0, set(), 0, "attract", None
@@ -27,6 +27,7 @@ class Game:
         self.balls_out, self.lane, self.matches, self.since = 0, False, 0, 0.0
         self.own = 0
         self.begin, self.stands, self.deaf = own, stands, deaf      # deaf: holds of both flippers it misses
+        self.shuts = shuts                          # how often the folder closes at a flipper
         open(path, "w").close()
 
     def log(self, text, tag="[BATTLE] battle: "):
@@ -74,12 +75,18 @@ class Game:
     def _pressed(self, sw):
         p = self.phase
         if p in ("menu", "folder"):
-            if sw in ("left", "right"):
+            if sw in ("left", "right") and p == "folder" and self.shuts:
+                self.shuts, self.phase, self.at = self.shuts - 1, "menu", self.menu.index("SPLIT FLIPPER")
+                self._show()
+            elif sw in ("left", "right"):
                 self.at = (self.at + (1 if sw == "right" else -1)) % len(self._list())
                 self._show()
             elif sw == "action" and p == "menu" and self.menu[self.at] == "SPLIT FLIPPER":
                 self.phase, self.at = "folder", 0
                 self._show()
+            elif sw == "start" and self._list()[self.at] == "SPLIT FLIPPER":
+                self._go("attract")
+                self._pressed("action")
             elif sw == "start":
                 self.name = self._list()[self.at]
                 self.log("picked (challenge 41)")
@@ -251,6 +258,13 @@ def test_the_folder_with_both_versions(tmp_path, tour, name):
                           want={"titles": ["BATTLE NORMAL", "BATTLE TOURNAMENT"], "folder": "SPLIT FLIPPER", "tour": tour})
     assert g.name == name
     assert len(g.picked) == (4 if tour else 2)              # a tournament: a fighter for each round
+
+
+def test_a_folder_that_closes_is_opened_again(tmp_path):
+    names = ["BATTLE NORMAL", "BATTLE TOURNAMENT"]
+    g, _bot, _said = play(tmp_path, menu=FOLDER, inside=names, tour=True, shuts=1,
+                          want={"titles": names, "folder": "SPLIT FLIPPER", "tour": True})
+    assert g.name == names[1] and g.own == 0
 
 
 def test_the_fighters_come_up_in_turn(tmp_path):

@@ -361,15 +361,12 @@ class Battle:
                 break
         else:
             return False
-        if self.shown not in goals:                 # the folder: open it, then the battle's own line
-            yield from self._tap("action", 1.2)
-            if self.shown not in goals:
-                if self.tour:
-                    yield from self._tap("right", 1.2)
-                for _i in range(6):
-                    if self.shown in goals or self.shown == self.folder or not self.shown:
-                        break
-                    yield from self._tap("right", 1.2)
+        for _i in range(10):                        # the folder: open it (again, when it closed), then the battle's line
+            if self.shown in goals:
+                break
+            yield from self._tap("action" if self.shown == self.folder else "right", 1.2)
+        else:
+            return False                            # Start on any other line is a game of the title's own
         self.heard.clear()
         yield from self._tap("start", 0.3, 0.2)
         if not (yield from self._wait(r"^picked", 60)):

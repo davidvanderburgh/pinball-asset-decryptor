@@ -90,7 +90,8 @@ static void hit(struct ball *q, uint64_t shot)
 }
 /* the more balls, the longer until one comes to a flipper that can use it (the real matches: 6 to 7 separate lit shots
  * a player a minute with one ball, 8 to 9 with three) */
-static double wait_s(unsigned in) { return cycle * (1.0 + 0.3 * (double)(in > 1 ? in - 1 : 0)); }
+/* measured with the bot on the emulator: past two balls, more of them bring hardly any more hits */
+static double wait_s(unsigned in) { return cycle * (1.0 + 0.6 * (double)(in > 1 ? in - 1 : 0)); }
 static void flip(struct ball *q, unsigned inplay)
 {
     int s = q->side;

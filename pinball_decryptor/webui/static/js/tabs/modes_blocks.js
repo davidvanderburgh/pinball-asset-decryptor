@@ -573,7 +573,7 @@ const byItsName = (x) => x.name;
 function Pick({ value, options, onChange, width, title, label, missing = "(not on this card)" }) {
   const opts = options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : typeof o === "object" ? o : { value: o, label: o }));
   if (value != null && value !== "" && !opts.some((o) => o.value === value)) opts.unshift({ value, label: `${value} ${missing}` });
-  if (value == null || value === "") opts.unshift({ value: "", label: "(choose)" });
+  if ((value == null || value === "") && !opts.some((o) => o.value === "")) opts.unshift({ value: "", label: "(choose)" });
   return html`<${Select} sm value=${value ?? ""} options=${opts} onChange=${onChange} width=${width} title=${title} label=${label} />`;
 }
 

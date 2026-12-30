@@ -5,6 +5,9 @@ import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 const go = (what, ...args) => call("network.live_do", what, ...args);
 
+const Clear = () => html`<div class="row"><${Button} onClick=${() => go("clear")}
+  title="Removes today's best and the champions from this page and the phone page. The machine's own high scores stay.">Clear the scores…<//></div>`;
+
 function Tv({ v }) {
   return html`<${Card} cls="net-opt" title="Scoreboard for a TV">
     <p class="net-does">The games being played, today's best and the champions, on any screen with a web browser.</p>
@@ -14,8 +17,7 @@ function Tv({ v }) {
         <div class="row"><${Button} onClick=${() => go("open", "tv")}>Open it here<//>
           <${Button} onClick=${() => go("copy", "tv")}>Copy the link<//></div></div></div>` : null}
     <span class="small muted">A champion is the best score a game has sent to this computer. The machine's own high scores are not read.</span>
-    ${v.scores ? html`<div class="row"><${Button} onClick=${() => go("clear")}
-      title="Removes today's best and the champions from the page. The machine's own high scores stay.">Clear the scores…<//></div>` : null}
+    ${v.scores ? html`<${Clear} />` : null}
   <//>`;
 }
 
@@ -55,5 +57,6 @@ export function LivePage({ n, s }) {
       <//>
     </div>
     <div class="net-stack">${v.on ? html`<${Tv} v=${v} /><${Overlay} v=${v} />`
-      : html`<${Note}>Turn the pages on to get a link for each.<//>`}</div>`;
+      : html`<${Note}>Turn the pages on to get a link for each.<//>
+        ${v.scores ? html`<${Clear} />` : null}`}</div>`;
 }

@@ -87,7 +87,7 @@ class LiveHost:
 
     # ------------------------------------------------------------------------------------------------ on the server's threads
     def heard(self, address, doc, names=()):
-        if self.on and self.records.heard(address, doc, names):
+        if (self.on or self.phone.phone_on()) and self.records.heard(address, doc, names):
             self.net.ctx.loop.post(self._changed)
 
     def shown(self, machines):
@@ -136,7 +136,7 @@ class LiveHost:
 
     def _clear(self):
         if not compat.messagebox.askyesno(
-                "Clear the scores", "Today's best and the champions are removed from the TV page. The machines keep their own "
+                "Clear the scores", "Today's best and the champions are removed from the TV page and the phone page. The machines keep their own "
                 "high scores.\n\nClear them?", icon="warning"):
             return False
         self.records.clear()

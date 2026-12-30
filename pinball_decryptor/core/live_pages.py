@@ -1,4 +1,5 @@
-"""The live pages' memory (PAD-2608): the best score each game has sent this app, and today's best three.
+"""The live pages' memory (PAD-2608): the best score each game has sent this app, and today's best three. The phone page
+shows the ones of the game being played (PAD-2670).
 
 The pages themselves are static/live, served by core/phone_page.py's server: /tv is a scoreboard for a TV in the room,
 /overlay a see-through one for a stream. What is being played comes from that server's ScoreBoard. A machine's score feed
@@ -49,6 +50,11 @@ def _entry(value):
 def _same(a, b):
     """One player's score in one game. A machine that was restarted counts its games from 1 again, with other scores."""
     return (a["game"], a["player"], a["score"]) == (b["game"], b["player"], b["score"])
+
+
+def _shown(e):
+    return {"who": e["who"], "score": str(e["score"]), "day": e["day"], "player": e["player"],
+            "id": "%s/%d/%d" % (e["game"], e["player"], e["score"]), "from": e["game"].rpartition("/")[0]}
 
 
 class Records:
@@ -149,14 +155,24 @@ class Records:
 
     def view(self):
         """What the TV page draws, the game played last first. Scores are text, as in ScoreBoard. For the pages' moments
-        (static/live/moments.js) a score has an ``id`` that stays when it gets its initials, ``from`` is the machine's id
+        (static/js/core/moments.js) a score has an ``id`` that stays when it gets its initials, ``from`` is the machine's id
         and ``new`` a champion who beat another one in the title's last game."""
-        def shown(e):
-            return {"who": e["who"], "score": str(e["score"]), "day": e["day"], "player": e["player"],
-                    "id": "%s/%d/%d" % (e["game"], e["player"], e["score"]), "from": e["game"].rpartition("/")[0]}
         with self._lock:
             day, last_first = self._today(), list(self._titles.items())[::-1]
-            today = [(key, t["title"], [shown(e) for e in t["today"] if e["day"] == day]) for key, t in last_first]
+            today = [(key, t["title"], self._top(t, day)) for key, t in last_first]
             return {"today": [{"key": key, "game": title, "top": top} for key, title, top in today if top][:MOST_TODAY],
-                    "champions": [dict(shown(t["best"]), key=key, game=t["title"], new=self._crowned.get(key) == t["best"]["game"])
-                                  for key, t in last_first][:MOST_CHAMPIONS]}
+                    "champions": [self._champion(key, t) for key, t in last_first][:MOST_CHAMPIONS]}
+
+    def of(self, game):
+        """What the phone page shows under the scores of *game*, any version of it: ``dict(key, today, champion)`` with rows
+        as :meth:`view` has them, or None before its first score."""
+        key = title_of(game)
+        with self._lock:
+            t = self._titles.get(key)
+            return t and {"key": key, "today": self._top(t, self._today()), "champion": self._champion(key, t)}
+
+    def _top(self, t, day):
+        return [_shown(e) for e in t["today"] if e["day"] == day]
+
+    def _champion(self, key, t):
+        return dict(_shown(t["best"]), key=key, game=t["title"], new=self._crowned.get(key) == t["best"]["game"])

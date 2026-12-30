@@ -18305,5 +18305,14 @@
 "Who has what": "Qui a quoi",
 "Win it": "Le gagner",
 "{} is taken away from everyone who earned it. This can't be undone.": "{} est retiré à tous ceux qui l'ont gagné. C'est irréversible.",
-"{} loses the trophy {}, and can earn it again in a later game.": "{} perd le trophée {} et peut le regagner dans une partie suivante."
+"{} loses the trophy {}, and can earn it again in a later game.": "{} perd le trophée {} et peut le regagner dans une partie suivante.",
+"Allowed without asking": "Autorisé sans demander",
+"Stop asking?": "Ne plus demander ?",
+"Stop asking": "Ne plus demander",
+"This agent can then run any command and change any file on this PC without asking you. It stays that way until you press \"Ask me again\" in this panel.": "Cet agent pourra alors exécuter n'importe quelle commande et modifier n'importe quel fichier de ce PC sans vous demander. Cela reste ainsi jusqu'à ce que vous appuyiez sur « Me redemander » dans ce panneau.",
+"Allow everything…": "Tout autoriser…",
+"Allows this and everything this agent asks for later. PAD checks with you once first.": "Autorise ceci et tout ce que cet agent demandera ensuite. PAD vous le fait confirmer une fois avant.",
+"This agent does anything on this PC without asking.": "Cet agent fait tout sur ce PC sans demander.",
+"Ask me again": "Me redemander",
+"From now on the agent's questions show in the chat, and you answer each one.": "Désormais, les questions de l'agent s'affichent dans le chat et vous répondez à chacune."
 }

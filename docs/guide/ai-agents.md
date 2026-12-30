@@ -140,6 +140,12 @@ The agent uses the app without asking each time. For anything else on the PC
 agent, and the panel shows its questions with **Allow** and **Don't allow**
 buttons. It starts in an empty folder of the app's own, not in your project.
 
+**Tired of pressing Allow?** Press **Allow everything…** on one of those
+questions, then **Stop asking**. From then on that agent can run any command
+and change any file on this PC without asking you, also after you restart the
+app. A line above the message box says so for as long as it is on, and
+**Ask me again** in that line turns it off. Each agent has its own setting.
+
 **ChatGPT:** the ChatGPT app for Windows and Mac brings its agent, Codex,
 along, and the panel uses that one. Open ChatGPT and sign in once, then pick
 **Codex (ChatGPT)**. The older app, ChatGPT Classic, has no agent, so the

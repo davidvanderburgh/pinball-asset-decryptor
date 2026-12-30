@@ -143,18 +143,25 @@ function Changed({ d }) {
 
 const ANSWERED = { yes: "Allowed", no: "Not allowed", gone: "No longer needed" };
 function Ask({ it }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [sure, setSure] = useState(false);
   const say = (id) => { setBusy(true); call("agentpanel.answer", it.id, id).finally(() => setBusy(false)); };
+  const all = () => { setBusy(true); call("agentpanel.allow_all", true).finally(() => setBusy(false)); };
   if (it.state !== "open") {
     return html`<div class=${cx("ap-tool", it.state === "yes" ? "ok" : "gone")}><${Icon} name=${it.state === "yes" ? "check" : "x"} />
-      <span class="ap-tool-t">${ANSWERED[it.state] || ANSWERED.gone}: <span class="notr">${it.title}</span></span></div>`;
+      <span class="ap-tool-t">${it.auto && it.state === "yes" ? "Allowed without asking" : ANSWERED[it.state] || ANSWERED.gone}: <span class="notr">${it.title}</span></span></div>`;
   }
   return html`<div class="ap-ask" role="group" aria-label="The agent asks for permission">
     <b>The agent asks for permission</b>
     <div class="notr">${it.title}</div>
     ${it.detail ? html`<pre class="notr">${it.detail}</pre>` : null}
-    <div class="row wrap">${(it.options || []).map((o) => html`<${Button} key=${o.id} size="sm" kind=${o.id === "allow" ? "primary" : ""} disabled=${busy}
-      onClick=${() => say(o.id)}>${o.name}<//>`)}</div></div>`;
+    ${sure ? html`<div class="ap-sure"><b>Stop asking?</b>
+      <div>This agent can then run any command and change any file on this PC without asking you. It stays that way until you press "Ask me again" in this panel.</div></div>
+    <div class="row wrap"><${Button} size="sm" kind="primary" disabled=${busy} onClick=${all}>Stop asking<//>
+      <${Button} size="sm" disabled=${busy} onClick=${() => setSure(false)}>Back<//></div>`
+    : html`<div class="row wrap">${(it.options || []).map((o) => html`<${Button} key=${o.id} size="sm" kind=${o.id === "allow" ? "primary" : ""} disabled=${busy}
+      onClick=${() => say(o.id)}>${o.name}<//>`)}
+      ${(it.options || []).some((o) => o.yes) ? html`<${Button} size="sm" kind="ghost" disabled=${busy} title="Allows this and everything this agent asks for later. PAD checks with you once first."
+        onClick=${() => setSure(true)}>Allow everything…<//>` : null}</div>`}</div>`;
 }
 
 function Row({ it }) {
@@ -337,6 +344,8 @@ function Chat({ a, access }) {
       ${!access ? html`<${Note} kind="warn">AI agents are not allowed to control PAD at the moment.
         <div class="row"><${Button} size="sm" kind="primary" onClick=${() => call("agentpanel.let_in")}>Allow AI agents<//></div><//>` : null}
     </div>
+    ${a.allow_all ? html`<div class="ap-free small"><${Icon} name="warn" /><span>This agent does anything on this PC without asking.</span>
+      <${Button} size="sm" kind="ghost" title="From now on the agent's questions show in the chat, and you answer each one." onClick=${() => call("agentpanel.allow_all", false)}>Ask me again<//></div>` : null}
     ${live ? html`<div class="ap-live small muted">${asks ? html`<${Icon} name="warn" /><span role="status">Waiting for your answer above</span>`
       : html`<${Spinner} /><span role="status">${a.status === "starting" ? "Starting the agent" : a.status === "stopping" ? "Stopping" : "Working"}</span><span class="notr">${took}</span>`}</div>` : null}
     ${!live && items.some((x) => x.k === "user") ? html`<div class="ap-stuck small muted"><span>Not solved?</span>

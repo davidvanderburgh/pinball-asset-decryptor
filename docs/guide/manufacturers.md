@@ -701,6 +701,13 @@ Needs libpinmame and ffmpeg; you supply the ROMs.
 
 Two extract paths, each with its own checkbox on the Extract tab.
 
+### Changing sounds (DCS games)
+
+- **Which games:** those with the DCS sound board (1993 to 1998), except Indiana Jones, Judge Dredd and Star Trek: The Next Generation.
+- **Replace:** Extract writes every sound as its own WAV. Each replacement keeps the original length.
+- **Write:** saves a zip of the game's ROMs with your sounds in it. The log names the sound chips to burn.
+- **Room on the chips:** the Audio tab shows what is left. When the chips are full, sounds are stored at a lower quality.
+
 ### Static extract (decoded from the ROM)
 
 A Python port of [permartinson/wpcedit.js](https://github.com/permartinson/wpcedit.js)

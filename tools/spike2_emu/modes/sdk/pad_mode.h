@@ -497,6 +497,14 @@ int pm_coil_pulse_known(const char *name);
 int pm_drop_raise(const char *name);
 int pm_drop_knock(const char *name);
 int pm_drop_known(const char *name);
+/* PAD-2739: whether they are up or down now, off the targets' own switches as the game's own checks read them. target 0 =
+ * the whole bank ("*" = every bank together): PM_DROP_UP (every target up), PM_DROP_SOME (some of them down) or
+ * PM_DROP_DOWN (every one down); target 1, 2 .. = that one of the bank, in the order the port names them, UP or DOWN.
+ * -1 = not known: no such bank or target, or the game has not made it yet. It moves nothing and may be asked at any time. */
+#define PM_DROP_UP    0
+#define PM_DROP_SOME  1
+#define PM_DROP_DOWN  2
+int pm_drop_state(const char *name, int target);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules

@@ -618,7 +618,10 @@ NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", 
              "menu_pick",                    # PAD-1404: the item picked from a menu (1..n; 0 = none yet this game)
              "video_result")                 # PAD-1668: how the last play of a video mode went
 BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit",
-              "shields_away")   # PAD-690: Godzilla Premium/LE's shield targets face away (never on a Pro)
+              "shields_away",   # PAD-690: Godzilla Premium/LE's shield targets face away (never on a Pro)
+              "drops")          # PAD-2739: a drop target, or a whole bank, is up or down
+#: PAD-2739: a drops condition's states: the runtime's name, and whether one target alone can be in it
+DROP_STATES = {"down": ("PM_DROP_DOWN", True), "some": ("PM_DROP_SOME", False), "up": ("PM_DROP_UP", True)}
 OPS = {"+": "+", "-": "-", "*": "*", "/": "/",
        "&": "&", "|": "|", "^": "^", "&~": "& ~", "<<": "<<", ">>": ">>"}   # PAD-2267: bits (core/block_change.py)
 SHIFTS = {"<<": "shl0", ">>": "shr0"}       # the C helpers, written only into a mode that shifts
@@ -1444,6 +1447,7 @@ def card_checks(p):
         "devices": dict(getattr(p, "ball_devices", ()) or ()),                                 # PAD-1406
         "kickbacks": bool(getattr(p, "kickbacks", False)),                                     # PAD-1406
         "drops": {n: (lab, knock) for n, lab, _t, knock in getattr(p, "drop_targets", ()) or ()},   # PAD-2681
+        "drop_names": dict(getattr(p, "drop_names", ()) or ()),                                # PAD-2739
         "toys": list(getattr(p, "toys", ()) or ()),                                            # PAD-1406
         "done": [list(x) for x in getattr(p, "done_modes", ()) or ()] if p.can("done") else [],   # PAD-747: [[id, name]]
         "spare": list(getattr(p, "spare", ()) or ()),       # PAD-826: "in" / "out" ([] = neither)
@@ -1455,7 +1459,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
              drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
              pulses=None, devices=None, kickbacks=None, drops=None, toys=None, show_numbers=None, show_hangs=None, marks=None,
-             pops=None, slings=None):
+             pops=None, drop_names=None, slings=None):
     """Every reason the program cannot be built, as sentences (empty = it can). ``shots`` and
     ``events``, when given, are the card's: a block naming a shot or event the card does not
     have is named here; ``folder``, when given, is the mode's, where its own clips and sounds
@@ -1562,6 +1566,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
            "pulses": dict(pulses) if pulses is not None else None,            # PAD-1406: its one-shot devices
            "devices": dict(devices) if devices is not None else None,         # PAD-1406: its ball devices
            "drops": drops,                                                    # PAD-2681: {name: (label, has a knock coil)}
+           "drop_names": drop_names,                  # PAD-2739: {name: the names of the targets whose state can be read}
            "kickbacks": kickbacks,                                            # PAD-1406: False where it has none
            "toys": {t[0]: list(t[2]) for t in toys} if toys is not None else None,   # PAD-1406: {name: moves}
            "videos": project_videos(folder),          # PAD-1668: the project's video modes (None: not known)
@@ -2738,6 +2743,26 @@ def _check_bool(e, where, ctx, depth=0):
         _check_bool(e.get("b"), where, ctx, depth + 1)
     elif k == "not":
         _check_bool(e.get("a"), where, ctx, depth + 1)
+    elif k == "drops":                                                               # PAD-2739
+        what, n, known = str(e.get("what") or ""), _drop_target(e), ctx["drop_names"]
+        if e.get("state") not in DROP_STATES or (n and not DROP_STATES[e["state"]][1]):
+            ctx["out"].append("%s asks about a drop target: %s." % (where, "up, or down" if n else
+                                                                    "all down, partly down, or all up"))
+        elif (what != "*" and not HOLD_RE.match(what)) or n is None or (what == "*" and n):
+            ctx["out"].append("%s asks about drop targets with none chosen." % where)
+        elif known is not None and not known:
+            ctx["out"].append("%s asks about drop targets, which this card's game has not got." % where)
+        elif known is not None and what != "*" and what not in known:
+            ctx["out"].append("%s asks about the %s drop targets, which this card's game has not got." % (where, what))
+        elif known is not None and what != "*" and n > len(known[what]):
+            ctx["out"].append("%s asks about target %d of the %s drop targets, which have %d."
+                              % (where, n, what, len(known[what])))
+
+
+def _drop_target(e):
+    """PAD-2739: which target of the bank a drops condition asks about: 0 = the whole bank, None = not a number."""
+    n = e.get("target") or 0
+    return n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 8 else None
 
 
 # ---- the words the list and the page show -----------------------------------------------------
@@ -2817,7 +2842,7 @@ class _Gen:
         self.shows = []                 # the shows the blocks run, in order: SHOW_<n> ({key, steps, name, repeat};
                                         # PAD-646: one of the mode's own, by its key, once however many blocks run it)
         self.holds = []                 # PAD-395: the mechanisms its blocks hold or let go, by the port's name
-        self.drops = False                         # PAD-2681: a block moves drop targets
+        self.drops = False                         # PAD-2681: a block moves drop targets, or (PAD-2739) asks about them
         self.mech = False               # PAD-395: a block holds or lets go of something (the helpers go in)
         self.game_show = False          # PAD-418: a block plays one of the game's own light shows
         self.gi = False                 # PAD-767: a block holds the GI dark until the mode ends
@@ -3013,6 +3038,11 @@ class _Gen:
             return "lit_now()"
         if k == "shields_away":     # PAD-690: -1 on a game with no platform (a Pro's shields always face the player)
             return "(pm_shield_position() == PM_SHIELD_AWAY)"
+        if k == "drops":            # PAD-2739: -1, not known, is none of the three
+            what, n = str(e.get("what") or ""), _drop_target(e)
+            if e.get("state") in DROP_STATES and n is not None and (HOLD_RE.match(what) or what == "*"):
+                self.drops = True
+                return "(pm_drop_state(%s, %d) == %s)" % (_c_str(what), n, DROP_STATES[e["state"]][0])
         return "0"
 
     # blocks

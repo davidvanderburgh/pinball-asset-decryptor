@@ -819,6 +819,7 @@ callout countdown 97
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks crumb
 text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target
+text drop_crumb_sw b 9:0 target
 
 # ---- PAD-2687: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x005117a0 0x72001c00 0x54000280

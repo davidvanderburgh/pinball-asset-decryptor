@@ -1,13 +1,13 @@
 # prebuilt/mode64.so was built by build_prebuilt.sh from these files (CRs stripped before
 # hashing and compiling). tests/test_stern_mode_runtime.py compares them with the SDK.
-cbb999b8f84e174a4b1651dac35600411538f7122b333c34d282f88b3806f74b  pad_mode.h
+948de4240974152d29887562faa796277c0b29d38ea6099d29537d127675cf98  pad_mode.h
 9dd3264a8dab132e2879b224678c78e66536320a78d7f55606bb55f2eed9806e  pad_stock.h
 0ca07239e97ec97fa72f8f6fae9f083ee3400e2ace9aa8ef1f80bba0e9030ba4  mode_board.h
 e12eedab7191845f18228bc4ffd6ccb03a70ad0f8b550b04a6fd6ba14e9fd1d9  room_lights.h
 cfb476d2cf58b73033d76a3c002a429f555f0b46020ab16ad37ba2251a8e9398  duel.h
 72e8c46ad75693032c31162a0ba4d84fc8ab734038d231504092c3666f1af263  hook_a64.h
-07b538bc87503074355463a326d0b3108ce0915585a7277f7a92f2dd8c249e4b  pad_mode_runtime.c
+483b2ae1fa8cab3cb2e5d86c09dbe2848e81ae989a766a032557d4548b47bc36  pad_mode_runtime.c
 6bce1172d4b54bd88bcb7d5901c71620ea5457533fa6d515229c89def9721163  mode_file.c
 f73647f5336398c8d78f2ab9509e5c8b23beac833bc5118fff6794c57027530a  build_mode.sh
-133b8a995546366fd2d3a825fbfca872e5d110e72f684b582dc417e806352a77  mode64.so
+f5baa39206be41d6fe5b26bba08028b34781b9d1291d3fce1ed8ab91403dc2d6  mode64.so
 compiler aarch64-linux-gnu-gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

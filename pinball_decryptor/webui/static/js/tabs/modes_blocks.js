@@ -197,6 +197,8 @@ const TIP = {
   gameWizard: "Hands the player one of the game's own mini-wizards, the game's mode itself with its own shots, lights, screens, sounds and award. Light it (where the game lights that one for a start shot): it waits for the game's own start shot, as when the game lights one. Start it: it begins at once, or the moment none of the game's own modes is in its way (nor this mode holding the game's modes off), that ball. On James Bond 007, until it starts it is the only one lit, so the game's own choosing cannot swap it for another, and the game no longer lights one named here by itself; on the other games the game's own rules still light and start their mini-wizards too. Works whether this mode runs or not: in When the game does an event it is a mini-wizard for that event. One the player has played this game plays again.",
   building: "Moves Godzilla Premium/LE's building to one of the game's own floors (floor 3 is the furthest it ever goes), at the speed the operator set; back where the game keeps it puts it on floor 0. When the mode ends, the ball drains or the game tilts, it goes back where it was, unless the game has moved it since. Only while the mode runs, never while the building is already moving or the game is using it, 3 s between moves, 6 a minute at most, and only while the game's modes cannot start and its own building locks do not keep counting.",
   toy: "Only in a mode that is the whole game (The game's own modes: are off). Gives the game's own command for a move of one of its toys (X-Men LE: the Sentinel head up or down - its motor runs it to its own switch, as the service menu's test does). The game ignores it while the toy is moving or unless it is at the other end. At most one move a second.",   // PAD-1406
+  drops_one: "True when this drop target is in the position you pick, up or down.",   // PAD-2739
+  drops_bank: "True when the drop targets are the way you pick: all down, partly down (at least one down and one up), or all up.",
   drop_up: "Stands the drop targets back up. The targets of a bank share one coil, so they all come up together. The game's own rules can knock them down again. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.",   // PAD-2681
   drop_down: "Knocks the drop targets down. The targets of a bank share one coil, so they all go down together. The game's own rules can stand them back up. Does nothing on a tilt or if the operator has switched them off. Works at most once a second.",   // PAD-2681
   kickback: "Only in a mode that is the whole game (The game's own modes: are off). Switches every kickback the game has on or off, through the game's own switch for them (its board then fires each from its own switch, at the game's power). Each is put back as the game had it when the mode ends.",   // PAD-1406
@@ -480,7 +482,25 @@ const condTemplates = (ch) => isJjp(ch) ? keepHas(ch, "conds", [{ k: "cmp", op: 
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },   // PAD-2040
   { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }], (c) => c.k) : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },
-  { k: "shields_away" }];
+  { k: "shields_away" }, ...dropConds(ch)];
+
+// PAD-2739: whether one drop target, or a whole bank, is up or down. A game with no targets whose state can be read has
+// neither piece; a bank of one target is asked about as a target only.
+const dropsRead = (ch) => az((ch.drops || []).filter((m) => (m.names || []).length), byLabel);
+const dropOne = (ch) => dropsRead(ch).flatMap((m) => m.names.map((n, i) => [`${m.name}:${i + 1}`, m.names.length > 1 ? `${m.label}: ${n}` : m.label]));
+function dropMany(ch, now) {
+  const l = dropsRead(ch).filter((m) => m.names.length > 1).map((m) => [m.name, m.label]);
+  return dropsRead(ch).length > 1 || now === "*" ? [["*", "drop targets (all)"], ...l] : l;
+}
+function dropConds(ch) {
+  const one = dropOne(ch)[0], many = dropMany(ch);
+  const bank = many.find(([v]) => v !== "*") || many[0];
+  return [...(one ? [{ k: "drops", what: one[0].split(":")[0], target: 1, state: "down" }] : []),
+    ...(bank ? [{ k: "drops", what: bank[0], target: 0, state: "down" }] : [])];
+}
+const DROP_ONE = [["down", "down"], ["up", "up"]];
+const DROP_MANY = [["down", "all down"], ["some", "partly down"], ["up", "all up"]];
+const condWord = (t) => t.k === "drops" ? (t.target ? "a drop target is up or down" : "a drop target bank is up or down") : COND_WORDS[t.k];
 
 const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot this ball", mode_hits: "hits of a shot since it started", scored: "times it has scored",
   total: "points so far", secs_left: "seconds left", timer_left: "ms left on a timer", balls: "balls in play",
@@ -490,7 +510,7 @@ const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot 
 const COND_WORDS = { cmp: "compare two values", and: "both", or: "either", not: "not", running: "the mode is running",
   can_start: "the mode could start now", lit: "the mode is lit", stock: "a game mode of its own runs",
   shields_away: "the shield targets face away", played: "the player has played a game mode",
-  lamp_fitted: "a lamp is on this machine", video_playing: "its video mode is playing" };
+  lamp_fitted: "a lamp is on this machine", video_playing: "its video mode is playing", drops: "a drop target is up or down" };
 export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
@@ -737,7 +757,7 @@ function typeOver(root, path, tpl) {
 }
 function slotMenu(e, kind, ed, path) {
   const root = e.currentTarget.closest(".bk-ws, .rc-grid") || document;
-  const conds = () => condTemplates(ed.ch).map((t) => ({ label: COND_WORDS[t.k], onClick: () => ed.set(path, t) }));
+  const conds = () => condTemplates(ed.ch).map((t) => ({ label: condWord(t), onClick: () => ed.set(path, t) }));
   const values = () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => { ed.set(path, t); typeOver(root, path, t); } }));
   openMenu(e.currentTarget, kind === "bool" ? conds() : kind === "any" ? [...values(), ...conds()] : values());   // PAD-2413: any = both
 }
@@ -793,6 +813,12 @@ function Cond({ e, path, ed }) {
     case "not": return html`<span class="bk-w b">not</span><${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />`;
     case "played": return html`<span class="bk-w" ...${tip(JTIP.played)}>the player has played</span><${Pick} value=${e.mode} options=${az(ed.ch.played)} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "mode"], v)} />`;
     case "lamp_fitted": return html`<${Pick} value=${e.lamp} options=${az(ed.ch.lamps)} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "lamp"], v)} /><span class="bk-w" ...${tip(JTIP.lampFitted)}>is on this machine</span>`;
+    case "drops": {                                                                                                // PAD-2739
+      const pick = (what) => ed.set(path, { ...e, what: what.split(":")[0], target: Number(what.split(":")[1] || 0) });
+      const one = e.target > 0;
+      return html`<${Pick} value=${one ? `${e.what}:${e.target}` : e.what} options=${one ? dropOne(ed.ch) : dropMany(ed.ch, e.what)} width=${260} missing="(not on this game)" onChange=${pick} />
+        <span class="bk-w" ...${tip(one ? TIP.drops_one : TIP.drops_bank)}>${one ? "is" : "are"}</span><${Pick} value=${e.state} options=${one ? DROP_ONE : DROP_MANY} onChange=${(v) => ed.set([...path, "state"], v)} />`;
+    }
     case "video_playing": return html`<span class="bk-w" ...${tip(JTIP.videoPlaying)}>its video mode is playing</span>`;
     default: return html`<span class="bk-w" ...${tip(TIP[e.k] || "")}>${COND_WORDS[e.k] || e.k}</span>`;
   }
@@ -1834,7 +1860,7 @@ export function Palette({ ed }) {
     ...stmtTemplates(ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => [group,
       () => items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))]),
     ["Values", () => valueTemplates(ch, ed.vars, ed.timers, ed.prog).map((t) => piece("bk-num", valueTplWord(ed.ch, t), t, null, "value", offWhy(ch, "values", t.k)))],
-    ["Conditions", () => condTemplates(ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond", offWhy(ch, "conds", t.k)))],
+    ["Conditions", () => condTemplates(ch).map((t) => piece("bk-bool", condWord(t), t, null, "cond", offWhy(ch, "conds", t.k)))],
   ];
   return html`<div class="bk-palette" aria-label="Blocks">
     <${FoldAll} onAll=${(open) => folds.set(groups.map(([name]) => name), open)} openTip="Opens every group of blocks" shutTip="Folds every group of blocks down to its name" />

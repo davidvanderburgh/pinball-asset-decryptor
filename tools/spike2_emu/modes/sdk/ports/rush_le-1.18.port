@@ -656,3 +656,4 @@ event mystery_award   site audit_add arg 142
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks instrument
 text drop_instrument 3 32/29/b8cb9aeb - 24InstrumentDropTargetBank instrument drop targets
+text drop_instrument_sw p8/2 left,center,right

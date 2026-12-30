@@ -22963,7 +22963,7 @@ static long sw_by_name(const char *name)
     return -1;
 }
 
-/* 1 = the switch is active now, 0 = not, -1 = not readable */
+/* 1 = the switch is active now, 0 = not, -1 = not readable (Spike 2: the wire's level, see drop_level) */
 static int sw_level(long id)
 {
     pm_addr ents = swn_entries(), e;
@@ -24325,6 +24325,196 @@ int pm_drop_known(const char *name)
 {
     int i = drop_index(name);
     return i < 0 ? 0 : (drops[i].way[0].at ? 1 : 0) | (drops[i].way[1].at ? 2 : 0);
+}
+
+/* ---- PAD-2739: whether the drop targets are up or down -------------------------------------------------------------
+ * The bank's object holds its targets' switch ids, and the game's own checks read those switches: active = down. The
+ * port's line says where the ids are and what each target is called, in that order (dropbanks.SWITCHES):
+ *     text drop_left_sw p12/2 bottom,middle,top
+ * p12/2 = at byte 12 a pointer to the list, 2 bytes an id, its length (or its end) in the next word;
+ * o22/2 = the one id itself at byte 22, 2 bytes. Some classes keep no switch ids (Avengers, Star Wars, Aerosmith ..):
+ *     text drop_left_sw n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top
+ * names the switches as the game does, a _ for a space. Spike 3 keeps its names elsewhere (swn_name finds none), so there:
+ *     text drop_left_sw b 9:0,9:1,9:2 bottom,middle,top
+ * by node board and input, which are the machine's wiring. Read only: nothing of the game's is called or written. */
+#define DROP_TARGETS  8u
+#define DROP_LOOK_MS  1000ul                /* a bank the game has not made yet is looked for this often */
+struct drop_sw { char how; unsigned at, width; };
+static struct { struct drop_sw sw; const char *names; pm_addr obj; unsigned id[DROP_TARGETS]; int read, ok, told; unsigned long looked; } drop_sws[DROP_N];
+
+/* "p12/2": 1 = a place, 0 = not one (tests lift it) */
+static int drop_sw_read(const char *s, struct drop_sw *w)
+{
+    w->how = *s;
+    w->at = w->width = 0;
+    if ((s[0] == 'n' || s[0] == 'b') && !s[1]) return 1;
+    if (*s != 'p' && *s != 'o') return 0;
+    for (s++; *s >= '0' && *s <= '9' && w->at < 1000u; s++) w->at = w->at * 10u + (unsigned)(*s - '0');
+    if (s[0] != '/' || (s[1] != '1' && s[1] != '2') || s[2]) return 0;
+    w->width = (unsigned)(s[1] - '0');
+    return 1;
+}
+
+/* a bank's ids off its object: 1 = every target has one of its own (tests lift it) */
+static int drop_ids(pm_addr obj, const struct drop_sw *w, unsigned targets, unsigned *id)
+{
+    pm_addr at = obj + w->at;
+    unsigned i, k;
+    if (!targets || targets > DROP_TARGETS || (w->how == 'o' && targets != 1u)) return 0;
+    if (w->how == 'p') {
+        pm_addr list, next;
+        if (!maps_has(at, 2 * sizeof(pm_addr), MAP_R)) return 0;
+        list = ((const volatile pm_addr *)(unsigned long)at)[0];
+        next = ((const volatile pm_addr *)(unsigned long)at)[1];
+        if (!list || (next != targets && next != list + targets * w->width)) return 0;
+        at = list;
+    }
+    if (at % w->width || !maps_has(at, targets * w->width, MAP_R)) return 0;
+    for (i = 0; i < targets; i++) {
+        id[i] = w->width == 1u ? ((const volatile unsigned char *)(unsigned long)at)[i]
+                               : ((const volatile unsigned short *)(unsigned long)at)[i];
+        if (!id[i] || id[i] >= N_SWITCH_IDS) return 0;
+        for (k = 0; k < i; k++) if (id[k] == id[i]) return 0;
+    }
+    return 1;
+}
+
+/* the switch on a node board's input ("9:27"), off the service's own map; its entry must say the same: -1 = none */
+static long drop_wired(const char *s)
+{
+    pm_addr st = data("sw_struct"), at, e;
+    unsigned v[2] = { 0, 0 }, i;
+    long id;
+    for (i = 0; i < 2; i++, s++) {
+        if (*s < '0' || *s > '9') return -1;
+        for (; *s >= '0' && *s <= '9' && v[i] < 100u; s++) v[i] = v[i] * 10u + (unsigned)(*s - '0');
+        if (*s != (i ? 0 : ':')) return -1;
+        if (i) break;
+    }
+    if (!st || v[0] >= SW_NODES || v[1] >= 64u) return -1;
+    at = SW_BLOCK(st, v[0]) + SW_IDS + 2u * v[1];
+    if (!maps_has(st, sizeof(pm_addr), MAP_R) || !maps_has(at, 2, MAP_R)) return -1;
+    id = *(const volatile unsigned short *)(unsigned long)at;
+    e = *(const volatile pm_addr *)(unsigned long)st + (pm_addr)id * SW_ENT;
+    if (!id || !maps_has(e, SW_ENT, MAP_R) || *(const volatile unsigned short *)(unsigned long)(e + SW_ENT_BIT) != v[1]
+        || *(const volatile unsigned char *)(unsigned long)(e + SW_ENT_NODE) != v[0]) return -1;
+    return id;
+}
+
+/* the ids of the switches the port gives by name, or by wiring: 1 = the game has every one (tests lift it) */
+static int drop_named(const char *s, unsigned targets, unsigned *id, int wired)
+{
+    unsigned i, k;
+    if (!targets || targets > DROP_TARGETS) return 0;
+    for (i = 0; i < targets; i++) {
+        char nm[48];
+        long got;
+        for (k = 0; *s && *s != ',' && *s != ' ' && k + 1 < sizeof nm; s++) nm[k++] = *s == '_' ? ' ' : *s;
+        nm[k] = 0;
+        got = !k ? -1 : wired ? drop_wired(nm) : sw_by_name(nm);
+        if (got <= 0 || got >= (long)N_SWITCH_IDS || *s != (i + 1u < targets ? ',' : ' ')) return 0;
+        id[i] = (unsigned)got;
+        for (k = 0; k < i; k++) if (id[k] == id[i]) return 0;
+        s++;
+    }
+    return 1;
+}
+
+/* the state from the targets' levels (1 down, 0 up, -1 not readable): the whole bank, or target 1.. (tests lift it) */
+static int drop_state_of(const int *down, unsigned n, int target)
+{
+    unsigned i, d = 0;
+    if (target < 0 || (unsigned)target > n || !n) return -1;
+    if (target) return down[target - 1] < 0 ? -1 : down[target - 1] ? PM_DROP_DOWN : PM_DROP_UP;
+    for (i = 0; i < n; i++) {
+        if (down[i] < 0) return -1;
+        d += down[i] != 0;
+    }
+    return !d ? PM_DROP_UP : d == n ? PM_DROP_DOWN : PM_DROP_SOME;
+}
+
+#if PM_A64
+static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* the edge point's, below */
+static int edge64_held(unsigned id);
+#endif
+/* 1 = the switch is active, 0 = not, -1 = not readable. Spike 2's table keeps the wire's level, and the games' own read
+ * turns it round for a switch its description says is active low - an opto, which many of these targets have (on the rig
+ * Avengers' and Deadpool's read down while up without this). sw_level does that itself on Spike 3 only. */
+static int drop_level(unsigned id)
+{
+#if PM_A64
+    if (edge64_rec[id]) return edge64_held(id) > 0;
+    return sw_level((long)id);
+#else
+    pm_addr ents = swn_entries(), d, at = (pm_addr)pm_port_value("switch_polarity_at", 0x1c);
+    int level = sw_level((long)id);
+    if (level < 0 || !ents) return -1;
+    d = *(const volatile pm_addr *)(unsigned long)(ents + (pm_addr)id * SW_ENT + SW_ENT_P1);
+    if (!d || !maps_has(d + at, 2, MAP_R)) return -1;
+    return level == ((*(const volatile unsigned short *)(unsigned long)(d + at) & 4u) ? 1 : 0);
+#endif
+}
+
+/* bank i's targets' levels into down[]: how many (0 = not known) */
+static unsigned drop_levels(int i, int *down)
+{
+    unsigned n = drops[i].targets, k;
+    int listed;
+    pm_addr obj;
+    if (!drop_sws[i].read) {
+        char key[48], tok[48];
+        const char *l;
+        drop_sws[i].read = 1;
+        pm_snprintf(key, sizeof key, "drop_%s_sw", drops[i].name);
+        if ((l = pm_port_text(key))) drop_sws[i].names = word(l, tok, sizeof tok);
+        if (!l || !drop_sw_read(tok, &drop_sws[i].sw)) {
+            drop_sws[i].sw.how = 0;
+            say("drop targets: %s's switches are not in the port - up or down is not known", drops[i].name);
+        }
+    }
+    if (!drop_sws[i].sw.how) return 0;
+    if (!drops[i].obj && drop_sws[i].looked && pm_ms() - drop_sws[i].looked < DROP_LOOK_MS) return 0;
+    obj = drop_object(i);
+    listed = drop_sws[i].sw.how == 'n' || drop_sws[i].sw.how == 'b';
+    if ((!obj && !listed) || obj != drop_sws[i].obj || !drop_sws[i].ok) {
+        if (drop_sws[i].looked && pm_ms() - drop_sws[i].looked < DROP_LOOK_MS) return 0;
+        drop_sws[i].looked = pm_ms() | 1;
+        drop_sws[i].obj = obj;
+        maps_read();                                        /* the list may be in memory the game asked for since */
+        if (listed) {
+            const char *s = drop_sws[i].names;
+            while (*s == ' ') s++;
+            drop_sws[i].ok = drop_named(s, n, drop_sws[i].id, drop_sws[i].sw.how == 'b');
+        } else {
+            drop_sws[i].ok = obj && drop_ids(obj, &drop_sws[i].sw, n, drop_sws[i].id);
+        }
+        for (k = 0; drop_sws[i].ok && k < n; k++) {
+            pm_addr ents = swn_entries();
+            const char *nm = ents ? swn_name(ents + (pm_addr)drop_sws[i].id[k] * SW_ENT) : 0;
+            say("drop targets: %s target %u is switch %u (%s)", drops[i].name, k + 1, drop_sws[i].id[k], nm ? nm : "?");
+        }
+        if (!drop_sws[i].ok && !drop_sws[i].told && (obj || listed)) {
+            drop_sws[i].told = 1;                           /* once: a bank whose state every condition finds unknown */
+            say("drop targets: %s's switches could not be found - up or down is not known", drops[i].name);
+        }
+        if (!drop_sws[i].ok) return 0;
+    }
+    for (k = 0; k < n; k++) down[k] = drop_level(drop_sws[i].id[k]);
+    return n;
+}
+
+int pm_drop_state(const char *name, int target)
+{
+    int down[DROP_N * DROP_TARGETS], i;
+    unsigned n = 0, k;
+    if (name && !__builtin_strcmp(name, "*")) {
+        if (target) return -1;
+        for (drops_arm(), i = 0; i < n_drops; i++, n += k)
+            if (!(k = drop_levels(i, down + n))) return -1;
+        return drop_state_of(down, n, 0);
+    }
+    if ((i = drop_index(name)) < 0 || !(n = drop_levels(i, down))) return -1;
+    return drop_state_of(down, n, target);
 }
 
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------

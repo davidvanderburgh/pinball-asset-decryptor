@@ -12,12 +12,16 @@ behind, and the lines the Multi-boot tab reads:
 """
 import collections
 import contextlib
+import gzip
 import os
 import re
 import shutil
 import signal
 import sys
+import tarfile
 import time
+import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -26,6 +30,7 @@ import mkmulticard as mkc                                           # noqa: E402
 from mkmulticard import PROGRESS, Refused, say                      # noqa: E402
 
 ROOM_SLACK = 64 << 20
+BROKEN = (EOFError, zlib.error, zipfile.BadZipFile, gzip.BadGzipFile, tarfile.TarError)     # what a damaged file raises
 
 #: one game of the multi-boot.  *name*: the file it was built from; *size*: about what it takes; *why*: why it can't be
 #: written out, None when it can
@@ -115,7 +120,10 @@ def run(a, path, games, write_one, media=None):
             os.makedirs(os.path.dirname(to), exist_ok=True)
             PROGRESS.step("write game %d (%s)" % (g.index + 1, g.name))
             try:
-                write_one(g.index, part)
+                try:
+                    write_one(g.index, part)
+                except BROKEN as err:
+                    raise Refused("game %d can't be recovered, because the file is damaged (%s)" % (g.index + 1, err))
                 if os.path.exists(to):
                     raise Refused("%s appeared while the game was written: it was left alone" % to)
                 os.replace(part, to)

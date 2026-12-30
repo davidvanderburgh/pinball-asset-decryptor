@@ -3,9 +3,8 @@
     python scripts/shot_pad2691.py <repo to run> <out dir> --prefix before|after [--only jjp,pb,spooky,bof]
 
 Serves <repo> on scratch settings and scratch mode folders with a blocks mode open on each maker's game and shoots the
-coils group of the palette, <prefix>_drop-targets-<maker>.png; after, the script holds the drop target blocks, the
-pointer is on the palette's first one, and <prefix>_drop-targets-<maker>-script.png shows the blocks alone. Nothing is
-built and nothing real is touched.
+coils group of the palette, <prefix>_drop-targets-<maker>.png; after, the script holds the drop target blocks. Nothing
+is built and nothing real is touched.
 """
 import json
 import os
@@ -20,7 +19,7 @@ IMAGES = os.environ.get("PAD2691_IMAGES", "E:/D-drive backup 2026-12-23/Pinball/
 #: name -> (manufacturer, the api's prefix, its input, the drop target blocks of the after shot)
 CASES = {"jjp": ("jjp", "jjp", "JJP/Godfather-v02.03.iso", "*:up bad_guy:down"),
          "pb": ("pb", "pb", "Pinball Brothers/pbpp_predator_game_1_0_1.upd", "*:up left:up"),
-         "spooky": ("spooky", "spk", "Spooky/2026.07.15.ed", ""),
+         "spooky": ("spooky", "spk", "Spooky/2026.07.15.ed", "*:up cabin_front:down"),
          "bof": ("bof", "bof", "BoF/dune.fun", "*:up sand_trap:down")}
 HEAD = "The game's sounds and coils"
 
@@ -64,10 +63,6 @@ def one(repo, name, out, prefix, page):
         if (h) p.scrollTop += h.getBoundingClientRect().top - p.getBoundingClientRect().top - 40; }""", HEAD)
     page.mouse.move(5, 5)
     time.sleep(1)
-    first = page.locator(".bk-pal", has_text="drop target").first
-    if drops and first.count():
-        first.hover()
-        time.sleep(1.5)
     path = os.path.join(out, "%s_drop-targets-%s.png" % (prefix, name))
     page.screenshot(path=path)
     print("shot", path, "problems:", page.locator(".bk-problem").count(), flush=True)

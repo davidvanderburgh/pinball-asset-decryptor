@@ -21,7 +21,7 @@ STANDARD = r"(?i)inlane|orbit|sling|spinner|ramp|vuk"
 
 
 def program(start, up="*", down=""):
-    """The blocks of DROP. *start*: a shot, or "" when the mode's own start switch does it (JJP)."""
+    """The blocks of DROP. *start*: a shot, or "" when the mode's own start line does it (JJP)."""
     n = {"k": "var", "name": "n"}
 
     def num(v):
@@ -72,11 +72,11 @@ def main(maker, label, out, up="*", down=""):
         pad = os.path.join(out, "modes")
         shutil.rmtree(pad, ignore_errors=True)
         os.makedirs(pad)
+        start = start_shot(port, units)
         for name, text in (("drop" + BM.SUFFIX, json.dumps(prog, indent=1)), ("drop.cpp", BM.to_cpp(prog, "DROP", "drop", port=port)),
-                           ("drop.mode", "name = DROP\ntitle = DROP\ncode = drop\nstart =\nstart_count = 1\nseconds = 60\n")):
+                           ("drop.mode", "name = DROP\ntitle = DROP\ncode = drop\nstart = %s\nstart_count = 1\nseconds = 60\n" % start)):
             with open(os.path.join(pad, name), "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
-        start = ""
     else:
         start = start_shot(port, units)
         d = cm.title_dir(label)

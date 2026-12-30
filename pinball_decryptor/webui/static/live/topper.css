@@ -1,0 +1,9 @@
+/* PAD-2669: the topper screen. Nothing but the clip, edge to edge on a screen of any shape. */
+html, body { height: 100%; margin: 0; background: #000; overflow: hidden; cursor: none; }
+.layer { position: fixed; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 180ms linear; }
+.layer.up { opacity: 1; }
+.layer video, .layer img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+.layer.video video, .layer.picture img { display: block; }
+#empty { position: fixed; top: 50%; left: 8%; right: 8%; margin: 0; transform: translateY(-50%); z-index: 2; text-align: center;
+  color: #9aa1ab; font: 500 clamp(16px, 2.4vmin + 8px, 40px)/1.4 system-ui, sans-serif; }
+#empty[hidden] { display: none; }

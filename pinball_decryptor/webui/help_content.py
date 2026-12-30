@@ -2086,10 +2086,14 @@ HELP_CONTENT = {
             "Play for points, everyone against everyone, for the best score on each machine, as a knockout, or as pin-golf: "
             "the fewest balls to reach each machine's target score. For pin-golf the score feed has to send during the game "
             "too, or you type the balls in.",
-            "- **TV and stream** gives you two pages with your machines' live scores, each with a link to copy. The scoreboard "
+            "- **TV and topper** gives you pages for other screens, each with a link to copy. The scoreboard "
             "is for a TV: the games being played, today's best scores and the champions. The overlay is for a stream: add its "
             "link to OBS as a Browser source, and the scores, the player up, the ball and the running modes show over "
             "your picture. A champion is the best score a game has sent to this computer.\n"
+            "- **Topper screen** (on the same page) is for a screen on top of the machine. Pick a video, a GIF or a picture for "
+            "each moment: waiting for a game, game start, each of your modes, game over and a new high score. The screen plays "
+            "the clip as the machine gets there, then goes back to the waiting clip. The clips are silent unless you turn "
+            "their sound on.\n"
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
@@ -2140,7 +2144,7 @@ HELP_CONTENT = {
             "a message it does not take straight away is dropped, and the game plays on.\n\n"
             "**Save the sample overlay...** is for people who write their own server. It saves a small server and a page "
             "to start from, and its README says how to run them. For a ready scoreboard and stream overlay, "
-            "turn on the **TV and stream** page.",
+            "turn on the **TV and topper** page.",
         ]),
         # PAD-2575
         ("Initials with each score on Jersey Jack", [

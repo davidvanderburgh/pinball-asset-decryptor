@@ -407,7 +407,7 @@ LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tr
 #: the sample overlay the tab saves (tools/spike2_emu/modes/sdk/examples/score_feed_overlay)
 OVERLAY_FILES = ("overlay_server.py", "overlay.html", "README.md")
 OVERLAY_TIP = ("Saves a small server and an overlay page to start your own from. README.md in the folder says how to run "
-               "them. The TV and stream page on the Network tab has a ready scoreboard and overlay.")
+               "them. The TV and topper page on the Network tab has a ready scoreboard and overlay.")
 
 
 def port_player(prof):

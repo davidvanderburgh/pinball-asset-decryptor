@@ -132,7 +132,7 @@ function ScoreFeed({ s, n }) {
       <${Said} text=${s.feed_live_note} kind="" />
       ${s.feed_live ? html`<div class="row"><${Button} work title=${s.feed_overlay_tip}
         onClick=${() => call("modes.save_feed_overlay")}>Save the sample overlay…<//>
-        <span class="small muted">For a server of your own. The TV and stream page needs no files</span></div>` : null}
+        <span class="small muted">For a server of your own. The TV and topper page needs no files</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
     ${s.feed_modes || s.feed_serial ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
@@ -1047,7 +1047,7 @@ const SUB_DOES = {
   screen: "Shows what is on the machine's own screen right now.",
   phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
-  live: "A scoreboard for a TV in the room and an overlay for your stream, live during the game.",
+  live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
   twitch: "Viewers of your stream vote in chat on what happens next in the game.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
@@ -1064,7 +1064,7 @@ const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with t
 
 const S1_DOES = {
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
-  live: "A scoreboard for a TV in the room and an overlay for your stream, with the scores of each finished game.",
+  live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
 };
 
 const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
@@ -1091,7 +1091,7 @@ const SUB_HEAD = {
     : "The machine's screen on this computer, over your network. It needs remote access on the machine."],
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
-  live: ["TV and stream", () => "Two pages with your machines' live scores. They work on your home network only."],
+  live: ["TV and topper", () => "Pages for other screens: your machines' live scores, and your own clips on top of the machine. They work on your home network only."],
   twitch: ["Twitch chat", () => "Viewers vote in your Twitch chat on what happens next in the game."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };

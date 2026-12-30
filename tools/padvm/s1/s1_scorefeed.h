@@ -18,6 +18,10 @@
  * (s1_initials.h): then one line for each player, `event` player_score with their score and initials, and the whole
  * game's line last, with `names`.
  *
+ * With S1_FEED_LIVE (PAD-2669, the "Also during the game" tick, off by default) a game's start and end, its custom modes
+ * and its scores go out too, as Spike 2's live events. Such a line is made by the sending thread when no report waits and
+ * is tried once: it never takes a report's place in the queue. The port then stays open from the game's start to its end.
+ *
  * Included by padvm_s1.c after now_ms and SAY. s1_data.h gives S1_FEED_GAME and S1_FEED_PORT, JSON-safe strings. */
 
 extern unsigned char g_feed_players(void) __asm__("_Z28sys_player_get_total_playersv");
@@ -61,6 +65,84 @@ static unsigned feed_games;
 static int feed_fd = -1, feed_tries;
 static unsigned feed_sent;
 static int64_t feed_next, feed_stall, feed_shut;
+
+#if S1_FEED_LIVE
+#ifndef FEED_SCORE_MS
+#define FEED_SCORE_MS 2000               /* the scores, when they changed */
+#endif
+#define FEED_L_AGAIN_MS 30000            /* a line that did not go: no other for this long */
+extern unsigned char g_feed_up(void) __asm__("_Z24sys_player_get_player_upv");
+static volatile unsigned feed_l_games, feed_l_number;    /* the game's thread: games started, the number of this one */
+static volatile int feed_l_on;                           /* a game is on */
+static const char *volatile feed_l_mode;                 /* the custom mode that runs, 0 none */
+static char feed_l[FEED_LINE];                           /* the line being sent, feed_l_n long, 0 none */
+static unsigned feed_l_n;
+static int64_t feed_l_wait;
+
+/* the game's thread, after the game's own start: the players are counted by then */
+static void feed_live_start(void) { feed_l_mode = 0; feed_l_number = feed_games + 1; feed_l_on = 1; feed_l_games++; }
+/* ... and as its end-of-game step starts, before the report */
+static void feed_live_end(void) { feed_l_on = 0; feed_l_mode = 0; }
+
+static unsigned feed_live_line(const char *event, const char *mode, const unsigned long long *score, unsigned n)
+{
+    unsigned i, m, up = g_feed_up();
+    m = (unsigned)g_snprintf(feed_l, FEED_LINE, "\n{\"source\":\"PAD score feed\",\"event\":\"%s\",\"game\":\"%s\",\"port\":\"%s\","
+                             "\"game_number\":%u,\"players\":%u,\"player\":%u,\"scores\":[", event, S1_FEED_GAME, S1_FEED_PORT,
+                             feed_l_number, n, up >= 1 && up <= n ? up : 1);
+    for (i = 0; i < n; i++) m += (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, "%s%llu", i ? "," : "", score[i]);
+    m += (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, "]");
+    if (mode) {
+        char name[132];                                  /* 63 bytes of it, as every other maker's feed sends */
+        unsigned at = 0, k = 0;
+        while (k < 63 && mode[k]) k++;
+        while (mode[k] && k && ((unsigned char)mode[k] & 0xC0) == 0x80) k--;     /* not half a letter */
+        for (i = 0; i < k; i++) {
+            unsigned char c = (unsigned char)mode[i];
+            if (c < 0x20) continue;
+            if (c == '"' || c == '\\') name[at++] = '\\';
+            name[at++] = (char)c;
+        }
+        name[at] = 0;
+        m += (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, ",\"mode\":\"%s\",\"kind\":\"mode\"", name);
+    }
+    return m + (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, "}\n");
+}
+
+/* the sending thread: the next thing to tell into feed_l, or nothing */
+static void feed_live_make(int64_t now)
+{
+    static unsigned games;
+    static int on;
+    static const char *told;
+    static unsigned long long sent[4];
+    static int64_t next;
+    unsigned long long score[4] = {0, 0, 0, 0};
+    const char *mode = feed_l_mode;
+    unsigned n = g_feed_players(), i, moved = 0;
+    if (now < feed_l_wait || n < 1 || n > 4) return;
+    if (!on && games == feed_l_games) return;            /* nothing is played: nothing is read either */
+    for (i = 0; i < n; i++) moved |= (score[i] = (unsigned long long)g_feed_score((unsigned char)(i + 1))) != sent[i];
+    if (games != feed_l_games) {
+        games = feed_l_games;
+        on = 1;
+        told = 0;
+        feed_l_n = feed_live_line("game_start", 0, score, n);
+    } else if (!feed_l_on) {
+        on = 0;
+        feed_l_n = feed_live_line("game_end", 0, score, n);
+    } else if (told && told != mode) {
+        feed_l_n = feed_live_line("mode_end", told, score, n);
+        told = 0;
+    } else if (mode && !told) {
+        told = mode;
+        feed_l_n = feed_live_line("mode_start", mode, score, n);
+    } else if (moved && now >= next) feed_l_n = feed_live_line("score", 0, score, n);
+    else return;
+    memcpy(sent, score, sizeof sent);
+    next = now + FEED_SCORE_MS;
+}
+#endif
 
 #if S1_FEED_INITIALS
 static struct { unsigned n; long when; unsigned long long score[5]; char ini[5][4]; } feed_g;      /* players from 1 */
@@ -143,6 +225,15 @@ static void feed_failed(int64_t now, const char *what, int err)
     if (feed_fd >= 0) { g_feed_ioctl(feed_fd, FEED_TCFLSH, 1 /* TCOFLUSH */); g_close(feed_fd); }
     feed_fd = -1;
     feed_sent = 0;
+#if S1_FEED_LIVE
+    if (feed_l_n) {                              /* old news by the next try: a report still gets all of its own */
+        feed_l_n = 0;
+        feed_l_wait = now + FEED_L_AGAIN_MS;
+        feed_tries = 0;
+        SAY("%s: score feed: the game is not followed live for now, %s (error %d)", S1_SLUG, what, err);
+        return;
+    }
+#endif
     feed_next = now + FEED_RETRY_MS;
     if (++feed_tries < FEED_TRIES) return;
     SAY("%s: score feed: game %u not sent, %s (error %d)", S1_SLUG, number, what, err);
@@ -154,12 +245,22 @@ static void feed_tick(void)
 {
     static int said;
     int64_t now;
+    const char *line;
+    unsigned len;
     int r;
     if (!said) { said = 1; SAY("%s: score feed ready, to a USB serial adapter", S1_SLUG); }
+#if S1_FEED_LIVE
+    now = now_ms();
+    if (!feed_l_n && feed_r == feed_w) feed_live_make(now);
+    if (feed_fd < 0 && feed_r == feed_w && !feed_l_n) return;
+    if (feed_r == feed_w && !feed_l_n) {
+        if (now >= feed_shut && !feed_l_on) {
+#else
     if (feed_fd < 0 && feed_r == feed_w) return;
     now = now_ms();
     if (feed_r == feed_w) {                      /* all sent: shut once the last bytes have gone */
         if (now >= feed_shut) {
+#endif
             NOW("%s: score feed: shutting the port", S1_SLUG);
             g_close(feed_fd);
             feed_fd = -1;
@@ -183,11 +284,19 @@ static void feed_tick(void)
         }
         NOW("%s: score feed: the port is set, sending", S1_SLUG);
     }
-    r = g_write(feed_fd, feed_q[feed_r % FEED_QUEUE].s + feed_sent, feed_q[feed_r % FEED_QUEUE].n - feed_sent);
+    line = feed_q[feed_r % FEED_QUEUE].s;
+    len = feed_q[feed_r % FEED_QUEUE].n;
+#if S1_FEED_LIVE
+    if (feed_l_n) { line = feed_l; len = feed_l_n; }
+#endif
+    r = g_write(feed_fd, line + feed_sent, len - feed_sent);
     if (r > 0) {
         feed_sent += (unsigned)r;
         feed_stall = 0;
-        if (feed_sent < feed_q[feed_r % FEED_QUEUE].n) return;
+        if (feed_sent < len) return;
+#if S1_FEED_LIVE
+        if (feed_l_n) { feed_l_n = 0; feed_sent = 0; feed_tries = 0; feed_shut = now + FEED_LINGER_MS; return; }
+#endif
         SAY("%s: score feed: game %u sent", S1_SLUG, feed_q[feed_r % FEED_QUEUE].number);
         feed_done();
         feed_shut = now + FEED_LINGER_MS;

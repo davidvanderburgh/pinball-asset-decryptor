@@ -126,11 +126,11 @@ function ScoreFeed({ s, n }) {
       label=${s.feed_initials_label} title=${s.feed_initials_tip}
       onChange=${(v) => call("modes.set_score_feed_initials", v)} />` : null}
     ${s.feed_on && s.feed_initials && (s.feed_sounds || []).length ? html`<${FeedSounds} rows=${s.feed_sounds} />` : null}
-    ${s.feed_on && !s.feed_serial ? html`<div class="net-live">
+    ${s.feed_on ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />
       <${Said} text=${s.feed_live_note} kind="" />
-      ${s.feed_live ? html`<div class="row"><${Button} work title=${s.feed_overlay_tip}
+      ${s.feed_live && !s.feed_serial ? html`<div class="row"><${Button} work title=${s.feed_overlay_tip}
         onClick=${() => call("modes.save_feed_overlay")}>Save the sample overlay…<//>
         <span class="small muted">For a server of your own. The TV and topper page needs no files</span></div>` : null}
     </div>` : null}

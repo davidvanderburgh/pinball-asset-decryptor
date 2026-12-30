@@ -80,7 +80,7 @@ class Phone(threading.Thread):
 def gif(frames, log, path):
     from PIL import Image
     keep, was = [], set()
-    for t, now in log:                               # around each new moment, and the first seconds of each score that climbs
+    for t, now in log:                               # around each new moment
         new = set(now["show"]) - was
         was = set(now["show"])
         for s in new:

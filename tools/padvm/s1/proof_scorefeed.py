@@ -9,6 +9,9 @@ the real relay program (resources/score_relay), which posts to a server here. Th
   2  two players
   3  one player, the adapter's buffer full so it takes nothing, then pulled out
 
+PROOF_LIVE=1 (PAD-2669): the program has the "Also during the game" tick. What came during a game goes to <prefix>_live.json,
+timed against the lines of the game's log, and the topper screen's moments are made from it.
+
 stop.sh ends every Spike 1 run in this WSL, so nothing else may be using the rig."""
 import http.server
 import json
@@ -64,11 +67,17 @@ def ball(*args):
 
 # ---- the server, the adapter and the relay ---------------------------------------------------------------------------
 posts, answers = [], [500]
+LIVE, during, lines = os.environ.get("PROOF_LIVE") == "1", [], []        # (when, post), (when, line of the log)
 
 
 class Server(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        if b'"event"' in body:                                         # during a game: not a report
+            during.append((time.time() - T0, json.loads(body)))
+            self.send_response(204)
+            self.end_headers()
+            return
         code = answers.pop(0) if answers else 204
         posts.append((code, self.path, body))
         self.send_response(code)
@@ -107,7 +116,7 @@ with open(os.path.join(REPO, "pinball_decryptor", "resources", "score_relay", "s
     prog = f.read()
 prog = re.sub(r'(?m)^URL = "[^"]*"', 'URL = "http://127.0.0.1:%d/scores"' % server.server_port, prog)
 prog = re.sub(r'(?m)^PORT = "[^"]*"', 'PORT = "%s"' % os.ttyname(rel_s), prog)
-relay_py = os.path.join("/tmp", "pad2575_relay.py")
+relay_py = os.path.join(OUT, PFX + "_relay.py")
 with open(relay_py, "w", encoding="utf-8") as f:
     f.write(prog)
 relay = subprocess.Popen([sys.executable, "-u", relay_py], stdout=open(os.path.join(OUT, PFX + "_relay.txt"), "w"),
@@ -156,6 +165,16 @@ def keeper():
         except (OSError, ValueError):
             time.sleep(0.1)
     raise SystemExit("no ball keeper")
+
+
+def watch():
+    """When each line about a game came into the game's log."""
+    n = 0
+    while True:
+        got = log().splitlines()
+        lines.extend((time.time() - T0, x) for x in got[n:] if re.search("game|KAIJU|score feed", x))
+        n = len(got)
+        time.sleep(0.03)
 
 
 def play(number, players, before_end=None):
@@ -230,6 +249,8 @@ try:
     if not until(lambda: "score feed ready" in log(), 300):
         raise SystemExit("the feed never said it was ready:\n" + log()[-600:])
     say("the feed is ready in the game program")
+    if LIVE:
+        threading.Thread(target=watch, daemon=True).start()
     until(shots, 240)
     say("switches: %s" % shots())
     time.sleep(15)
@@ -271,6 +292,14 @@ try:
         f.write(raw)
     ok = True
 finally:
+    if LIVE:
+        sys.path.insert(0, REPO)
+        from pinball_decryptor.core import topper
+        m = topper.Moments()
+        for _t, d in during:
+            m.heard("10.0.0.5", d)
+        with open(os.path.join(OUT, PFX + "_live.json"), "w") as f:
+            json.dump({"during": during, "log": lines, "clips": [(x["what"], x["mode"]) for x in m.view(within=1e9)]}, f, indent=0)
     with open(os.path.join(OUT, PFX + "_padvm.log"), "w") as f:
         f.write(log())
     say("the game's log:\n" + "\n".join(x for x in log().splitlines() if "score feed" in x or "game" in x)[-1800:])

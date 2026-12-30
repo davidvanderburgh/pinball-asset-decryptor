@@ -14,7 +14,7 @@ from PIL import Image
 from pinball_decryptor.core import phone_page as PP, topper as T
 from pinball_decryptor.webui import live_host
 from tests.test_pad2292_phone_page import _ask, _wait
-from tests.test_pad2608_live_pages import A, B, GAME, high, host, live, report     # noqa: F401 - host is a fixture
+from tests.test_pad2608_live_pages import A, B, GAME, _maker, high, host, live, report     # noqa: F401 - host is a fixture
 
 FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="needs ffmpeg")
@@ -425,3 +425,29 @@ def test_settings_from_before_the_topper(host):                                 
                                               ("dune", "godzilla", False), ("", "godzilla", False)])
 def test_whether_the_open_project_is_that_game(words, key, same):
     assert live_host.is_game(words, key) is same
+
+
+# ------------------------------------------------------------------------------------------------ every maker's own posts
+@pytest.mark.parametrize("name", ["stern", "jjp", "spooky", "bof", "pb", "cgc", "ap", "dp"])
+def test_each_makers_game_plays_its_clips(moments, name):
+    """A game as that maker's score feed describes its posts, through the check every post goes through."""
+    m, board = _maker(name), PP.ScoreBoard()
+    now, sample = m.LIVE_SAMPLE, dict(m.SAMPLE, game_type="", challenge="")
+    tells = name != "cgc"                                   # a Chicago Gaming machine can't say who put initials in
+    moments.asked(A, "table" if tells else "ask")
+    for doc in (dict(now, event="game_start"), dict(now, event="mode_start", mode="KAIJU RUSH", kind="mode"),
+                dict(now, event="mode_end", mode="KAIJU RUSH", kind="mode"), dict(now, event="game_end"),
+                dict(sample, game_number=now["game_number"])):
+        assert board.take(A, doc)
+        moments.heard(A, doc, beat="event" not in doc and not tells)
+    if tells:
+        moments.heard(A, dict(high("AMY", max(sample["scores"]), "AMY"), game=now["game"], game_number=now["game_number"]))
+    assert whats(moments) == ["start", "mode", "over", "high"]
+
+
+def test_spike1s_reports_play_the_clips_it_can(moments):
+    """Without its live tick a Spike 1 machine only sends finished games."""
+    from pinball_decryptor.plugins.stern import spike1_score_feed as S1F
+    assert PP.ScoreBoard().take(A, S1F.SAMPLE)
+    moments.heard(A, S1F.SAMPLE, beat=True)
+    assert whats(moments) == ["over", "high"]

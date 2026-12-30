@@ -5,12 +5,15 @@ import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 const go = (what, ...args) => call("network.live_do", what, ...args);
 
+// an address that is too long for its place breaks before a slash, not inside a word
+const address = (link) => (link || "").split(/(?<=[^/])(?=\/[^/])/).map((part, i) => i ? html`<wbr />${part}` : part);
+
 function Tv({ v }) {
   return html`<${Card} cls="net-opt" title="Scoreboard for a TV">
     <p class="net-does">The games being played, today's best and the champions, on any screen with a web browser.</p>
     ${v.tv && v.code ? html`<div class="net-phone"><${ScanCode} code=${v.code} />
       <div class="net-phone-side"><b>Scan the code, or type the address on a TV</b>
-        <span class="mono lg-link">${v.tv}</span>
+        <span class="mono lg-link">${address(v.tv)}</span>
         <div class="row"><${Button} onClick=${() => go("open", "tv")}>Open it here<//>
           <${Button} onClick=${() => go("copy", "tv")}>Copy the link<//></div></div></div>` : null}
     <span class="small muted">A champion is the best score a game has sent to this computer. The machine's own high scores are not read.</span>
@@ -27,7 +30,7 @@ function Overlay({ v }) {
   return html`<${Card} cls="net-opt" title="Overlay for a stream">
     <p class="net-does">The scores, the player up, the ball and the running modes, with a see-through background.
       It is empty while nobody plays.</p>
-    ${v.overlay ? html`<span class="mono lg-link">${v.overlay}</span>
+    ${v.overlay ? html`<span class="mono lg-link">${address(v.overlay)}</span>
       <div class="row"><${Button} onClick=${() => go("open", "overlay")}>Open it here<//>
         <${Button} onClick=${() => go("copy", "overlay")}>Copy the link<//></div>
       <span class="small">In OBS, add a Browser source with this link, 1280 wide and 300 high.</span>` : null}
@@ -69,7 +72,7 @@ function Topper({ v }) {
     <p class="net-does">A screen on top of the machine plays your clips with the game. Use any screen with a web browser.</p>
     ${t.link && t.code ? html`<div class="net-phone"><${ScanCode} code=${t.code} />
       <div class="net-phone-side"><b>Scan the code, or type the address on the screen</b>
-        <span class="mono lg-link">${t.link}</span>
+        <span class="mono lg-link">${address(t.link)}</span>
         <div class="row"><${Button} onClick=${() => go("open", "topper")}>Open it here<//>
           <${Button} onClick=${() => go("copy", "topper")}>Copy the link<//></div>
         <span class="small muted">Tap the page to fill the screen. Set the device to never turn its screen off.</span></div></div>` : null}

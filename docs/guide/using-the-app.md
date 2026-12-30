@@ -1229,6 +1229,7 @@ card image with every change since the extract, from every session.
   Clips fill the screen from edge to edge, so a wide strip shows the middle part of a normal video.
 - **Topper clip files:** PAD keeps its own copy of each clip, so you can move or delete the file you picked.
 - **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
+- **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.

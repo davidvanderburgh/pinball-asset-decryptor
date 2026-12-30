@@ -71,6 +71,7 @@ function ready(layer, clip) {
     const yes = () => end(true), no = () => end(false), late = setTimeout(no, LOAD_MS);
     el.addEventListener(good, yes);
     el.addEventListener("error", no);
+    el.dataset.clip = clip.id;      // the proofs look at it
     el.src = address(clip);
     if (clip.kind === "video") el.load();
   });

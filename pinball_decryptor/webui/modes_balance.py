@@ -10,10 +10,10 @@ import contextlib
 import copy
 import os
 import shutil
-import tempfile
 
 from ..core import mode_balance as BAL
 from ..core import mode_bot as MB
+from ..core import pad_temp
 from .modes_bot_pages import clock_into, page_of, with_clock
 from .tabs.base import rpc
 
@@ -61,7 +61,7 @@ class BalanceMixin:
         if trial is None or trial[0] != (page, label):
             yield {}
             return
-        base = tempfile.mkdtemp(prefix="pad-balance-")
+        base = pad_temp.mkdtemp(prefix="pad-balance-")
         try:
             own, saved = modes.title_dir(label), modes.blocks_path(label, trial[1])
             folder = os.path.join(base, os.path.basename(own))

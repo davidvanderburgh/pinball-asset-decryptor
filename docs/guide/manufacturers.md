@@ -29,7 +29,7 @@ and [Multi-boot cards](multi-boot.md).
   Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
   Network, Play Statistics, Service Menu, Play Options, Start Menu, Visual
   Pinball
-- **Inside the tabs:** Auto-transcribe, Music ID
+- **Inside the tabs:** Save machine logs, Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -54,7 +54,7 @@ and [Multi-boot cards](multi-boot.md).
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
   Attract, Video Modes, Network, Play Statistics, Service Menu, Play
   Options, Start Menu, Speaker lights, Visual Pinball
-- **Inside the tabs:** Auto-transcribe
+- **Inside the tabs:** Save machine logs, Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -135,8 +135,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
   Service Menu, Play Options, Visual Pinball
-- **Inside the tabs:** Direct SD, Flash, Save card as image,
-  Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image, Save machine
+  logs, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -236,7 +236,8 @@ per scene.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
   Menu, Visual Pinball
-- **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe, Music ID
+- **Inside the tabs:** Apply Delta, Direct SSD, Save machine logs,
+  Auto-transcribe, Music ID
 
 - **Unencrypted.** Both games ship plain files.
 - **The Big Lebowski:** give Extract a full image plus the deltas you need
@@ -269,7 +270,7 @@ per scene.
   Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
   Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
   Hot rails, Visual Pinball
-- **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
+- **Inside the tabs:** Direct SSD, Flash, Save machine logs, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
   Sonic-era engine. The app recognises each title's scheme from the image.
@@ -339,7 +340,7 @@ Sonic's support was worked out.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
   Compare, Emulate, Modes, Video Modes, Service Menu, Play Options
-- **Inside the tabs:** Auto-transcribe
+- **Inside the tabs:** Save machine logs, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name.
@@ -395,7 +396,7 @@ write the update again, or install the official update.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
   Menu, Backbox lights, Visual Pinball
-- **Inside the tabs:** Apply Delta, Auto-transcribe
+- **Inside the tabs:** Apply Delta, Save machine logs, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
@@ -425,7 +426,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
   Attract, Video Modes, Network, Play Statistics, Service Menu, Play
   Options, Start Menu, Backboard lights, Visual Pinball
-- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Flash, Save card as image, Save machine logs,
+  Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).
@@ -541,7 +543,7 @@ picks Spike 2, Spike 3, Spike 1, SAM or Whitestar. Architecture notes:
   Card, Modes, Attract, Video Modes, Play Options, Network, Play Statistics,
   Plugins, Service Menu, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
-  Auto-transcribe, Music ID
+  Save machine logs, Auto-transcribe, Music ID
 
 A Spike 3 card is a Spike 2 card's game files inside an encrypted
 partition. The app unlocks it on this PC with keys you supply, so the tabs

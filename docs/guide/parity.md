@@ -51,7 +51,7 @@ The last row is how much of what could apply each platform has.
 | Direct card access |  |  | · | ✓ | · | ✓ | ✓ |  |  | · | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Flash | · | · | · | ✓ | · | · | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Save card as image | · | · | · | ✓ | · | · | · | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Save machine logs |  |  | · |  | · |  |  |  |  | · |  |  | ✓ | ✓ | · | · | · | · |
+| Save machine logs | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | Music ID | ✓ | · |  | ✓ |  | ✓ | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Test a card before flashing it | · | · | · | ✓ | · | · | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
@@ -213,7 +213,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 38% | 73% | 27% | 91% | 91% | 61% | 91% | 27% | 91% | 98% | 100% | 67% | 98% | 27% | 78% | 78% |
+| **Share of what applies** | 91% | 90% | 38% | 74% | 27% | 92% | 92% | 62% | 92% | 27% | 92% | 98% | 100% | 67% | 98% | 27% | 78% | 78% |
 
 Why a cell is · (can't apply there):
 

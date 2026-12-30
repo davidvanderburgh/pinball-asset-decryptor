@@ -181,18 +181,30 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
 - **Save card as image…** copies the whole card into one file. The card's
   unused space is left blank. Take this backup before you mod a stock card.
   - **Stern:** the button is in **From SD card** mode and saves a `.raw` file.
-  - **Chicago Gaming:** it is beside the file box on the **Select card** tab
-    and saves an `.img` file you can extract. Cactus Canyon is only sold on
+  - **Chicago Gaming:** it is in **From card** mode and saves an `.img` file
+    you can extract. Cactus Canyon is only sold on
     a card, so start there.
   - It checks the free space first and won't save onto the card it reads.
   - The file only gets its name once the whole card is read, so a
     cancelled read can't pass for a backup.
-- **Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine
-  keeps on its SD card into one small zip. The button is on the
-  **Select card** tab, under **From SD card**. Nothing on the card is changed.
-  - Use it when a machine freezes or restarts, and attach the zip to a
-    problem report.
-  - Do it before you flash the card again. Flashing erases the logs.
+- **Save machine logs…** saves the logs a machine keeps on its SD card or SSD
+  into one small zip. Nothing on the card or SSD is changed.
+  - Use it when a machine freezes, restarts or won't start, and attach the
+    zip to a problem report.
+  - Switch the machine off, take the card or SSD out and plug it into this PC
+    with a reader or a USB adapter.
+  - **Stern, Jersey Jack, Dutch Pinball, Chicago Gaming:** the button is on
+    the **Select card** tab beside the drive list, once you pick **From SD
+    card**, **From SSD** or **From card**.
+  - **Pinball Brothers, Spooky, American Pinball, Barrels of Fun, Pedretti:**
+    it is beside the file box on the **Select card** tab.
+  - A Stern Spike 3 card is locked, so add its OTP key first.
+  - Rob Zombie, America's Most Haunted, Domino's and Jetsons keep no logs on
+    their cards.
+  - A Chicago Gaming machine that runs from the storage on its board keeps
+    its logs there. Use **Save the logs** on the Network tab for those.
+  - Do it before you write a new image to the card or SSD. That erases the
+    logs.
 - **Leave `.checksums.md5` alone.** It is how the Replace tabs and Write
   tell what you changed.
 - **Source control** gets the project ready for a team to keep in Git,

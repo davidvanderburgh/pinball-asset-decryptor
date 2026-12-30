@@ -21,6 +21,7 @@ class DutchPinballManufacturer(Manufacturer):
     display = "Dutch Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         # PAD-2426: the Alice stick holds a Clonezilla backup of the game disk.
         # The Big Lebowski's updates are ZIPs of files, with no partitions
         partition_explorer=True,

@@ -6,6 +6,8 @@ The staged title.cfg names them (``practice_game = <id> | <NAME>``, from practic
 it is on.  Both use the game's own calls, so its scoring, shows and endings are its own.  The mode starts when the ball
 reaches the playfield, so no clock runs down in the shooter lane; an id in AT_BALL starts with the ball instead."""
 
+import sys
+
 PRACTICE_WAIT = 15.0        # many modes play an intro first: this long until "did not start"
 AT_BALL = {"houdini": ("master_magician",)}     # it begins on the plunge
 
@@ -200,12 +202,14 @@ def _gromflomite(g):
 
 # ---------------------------------------------------------------- The Big Lebowski: every mode is a class with an instance
 def _dp(path):
-    import importlib
+    def module(name):                       # its Python is 2.6: no importlib
+        __import__(name)
+        return sys.modules[name]
     mod, cls = ("game.modes." + path).rsplit(".", 1)
     try:
-        return getattr(importlib.import_module(mod), cls)
+        return getattr(module(mod), cls)
     except (ImportError, AttributeError):
-        x = importlib.import_module("game.modes")
+        x = module("game.modes")
         for w in path.split("."):
             x = getattr(x, w)
         return x

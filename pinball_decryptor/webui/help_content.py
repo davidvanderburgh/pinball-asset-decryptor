@@ -2738,7 +2738,7 @@ HELP_CONTENT = {
          "- The middle of the page is this game's cabinet, read off its card, playing the show with its song: "
          "**Play**, **Stop**, and the slider to go to any moment.\n"
          "- Two lanes of steps, the blades and the speaker lights, over the song's waveform. Press a step to set "
-         "its pattern, how long it lasts, its two colors, its pace and how it blends in. **+** adds a step; "
+         "its pattern, how long it lasts, its two colors, its pace and how it blends in. On a game whose lights each have one color, you set two brightnesses instead of two colors. **+** adds a step; "
          "**Split at the playhead** cuts the step under the playhead in two, to start a new one on a beat.\n"
          "- **Left and right apart** gives the left and right sides steps of their own, so the two speakers can turn "
          "opposite ways or use different colors. The right side starts with a copy of the left's steps.\n"

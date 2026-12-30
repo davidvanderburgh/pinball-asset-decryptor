@@ -184,6 +184,11 @@ class Rig:
         else:
             self.tap("launchBall" if self.key == "rm" else "launchBallButton", 200)
 
+    def home(self):
+        """A multiball can leave a ball in the lane at game over; on the machine it is launched and rolls home."""
+        if self.kind == "ap":
+            self.plunge(), time.sleep(1), self.sh(self.T + "/ctl.sh", "drain"), time.sleep(1.5)
+
     def drain(self):
         if self.kind in ("spk", "bof"):
             if self.kind == "bof":            # its ball saver serves a drained ball back, so tilt it first
@@ -268,7 +273,8 @@ class Rig:
             return "NOT ON THE MENU", None
         i in a.shots and self.shot("menu_" + i)
         at = self.size()
-        for _ in range(4):
+        for k in range(4):
+            self.home() if k else None
             self.coin(), time.sleep(0.8)
             self.tap("startButton", 200)
             if self.until(BALL, at, 20):
@@ -303,6 +309,7 @@ class Rig:
         else:
             self.shot("stuck_" + i)
         back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 120)     # initials and a match may come first
+        self.home()
         log = self.text(at)
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]
         v = "ok" if runs and back and not bad else "FAILED"

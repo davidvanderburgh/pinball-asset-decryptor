@@ -23,11 +23,10 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 from types import SimpleNamespace
 
-from . import clip_cut, film_draft, film_picture, still_clip, video
+from . import clip_cut, film_draft, film_picture, pad_temp, still_clip, video
 from .atomic_file import write_json_atomic
 from .checksums import CUTTING_ROOM_DIR
 
@@ -354,7 +353,7 @@ def render(parts, facts, slot, fps, path, slot_alpha=False, small=False, cancell
                   "-pix_fmt", "yuv420p", *tags, "-c:a", "aac", "-b:a", "128k" if small else "256k", "-movflags", "+faststart"]
     root, ext = os.path.splitext(path)
     part = "%s.%d-%d.part%s" % (root, os.getpid(), threading.get_ident(), ext)
-    folder = tempfile.mkdtemp(prefix="pad-cutting-room-")
+    folder = pad_temp.mkdtemp(prefix="pad-cutting-room-")
     try:
         inputs, graph, loud, total = _graph(parts, facts, size, rate, clear, folder, small)
         if cancelled():

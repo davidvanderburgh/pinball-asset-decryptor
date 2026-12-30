@@ -228,6 +228,7 @@ NAMES = (
     _n("pad-video-preview", APP, "video previews", exact=True, kept=True),
     _n("pad-sharpen-", APP, "Sharpen with AI, the check that it runs here"),
     _n("pad-still-clip-", APP, "Bring a picture to life, the clip while it is being made"),
+    _n("pad-cutting-room-", APP, "Cutting room, the parts while they are being joined"),
     _n("pad-year-", APP, "a year in review video, its sound while the video is written"),
     _n("pad-cutout-", APP, "Cut out the subject, the picture while its window is open"),
     _n("pad-lines-", APP, "Lines for the callouts, a film's lines while they are cut and read"),

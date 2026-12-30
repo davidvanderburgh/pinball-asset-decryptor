@@ -1,6 +1,6 @@
-"""PAD-2745 emulator proof: Practice Mode on James Bond 1.06, whose modes are plain C (the port's `gmode_*` rows).
+"""PAD-2745 emulator proof: Practice Mode on James Bond 1.06 and Star Wars ELG 1.10, whose modes are plain C (the port's `gmode_*` rows).
 
-    python scripts/proof_pad2745_rig.py <out> --slot N --title james_bond_le|james_bond_pro [--step-to "Aston Martin"]
+    python scripts/proof_pad2745_rig.py <out> --slot N --title james_bond_le|james_bond_pro|star_wars_elg [--step-to "Aston Martin"]
 
 The app's own Try it (proof_pad2004_rig.py's run) puts the card on the rig; coins, Start, and a mode is picked on the
 BALL line as ball 1 waits, then launched: mode.log must say the game's own start ran, and later that the mode ended and
@@ -20,9 +20,15 @@ import proof_pad2004_rig as M  # noqa: E402
 P, say = M.P, M.say
 IMAGES = r"E:\D-drive backup 2026-12-23\Pinball\images\Stern\spike2"
 TITLE = sys.argv[sys.argv.index("--title") + 1]
-M.CARD = os.path.join(IMAGES, TITLE + "-1_06_0.Release.16G.sdcard.raw")
-M.VER, M.LABEL, M.BALL, M.SHOT = "1.06", "James Bond %s 1.06" % TITLE[-3:].strip("_").upper(), True, "Right ramp"
-M.PORT = os.path.join(M.REPO, "tools", "spike2_emu", "modes", "sdk", "ports", TITLE + "-1.06.port")
+#: title -> its card in IMAGES, version, name, and the shot the drive makes
+CARDS = {
+    "james_bond_le": ("james_bond_le-1_06_0.Release.16G.sdcard.raw", "1.06", "James Bond LE 1.06", "Right ramp"),
+    "james_bond_pro": ("james_bond_pro-1_06_0.Release.16G.sdcard.raw", "1.06", "James Bond Pro 1.06", "Right ramp"),
+    "star_wars_elg": ("star_wars_elg-1_10_0_spike2.Release.8G.sdcard.raw", "1.10", "Star Wars ELG 1.10", "Left luke orbit"),
+}
+CARD, M.VER, M.LABEL, M.SHOT = CARDS[TITLE]
+M.CARD, M.BALL = os.path.join(IMAGES, CARD), True
+M.PORT = os.path.join(M.REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "%s-%s.port" % (TITLE, M.VER))
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2004", "PAD-2745")
 the_pick = M.ball_way
 

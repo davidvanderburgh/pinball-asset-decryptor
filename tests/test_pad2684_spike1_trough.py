@@ -170,6 +170,17 @@ def test_the_coil_a_game_keeps_firing_for_its_ball_serves(keeper):
     assert keeper.in_shooter and keeper.balls == 5 and keeper.trough_coils == {(8, 5)}
 
 
+def test_the_maps_coil_stays_once_it_has_served(keeper):
+    """PAD-2745: KISS's end-of-game show fired a coil often enough to be taken for the trough's between two games."""
+    keeper.arm("start")
+    _fire(keeper, (9, 1), 1)
+    assert keeper.in_shooter
+    keeper.in_shooter, keeper.balls = False, 6              # played, and home again
+    keeper.arm("drain")
+    _fire(keeper, (9, 3), 10)
+    assert keeper.trough_coils == {(9, 1)} and not keeper.in_shooter
+
+
 def test_a_coil_is_not_learned_without_a_game_asking(keeper):
     _fire(keeper, (8, 5), 10)                               # nobody pressed Start
     assert keeper.trough_coils == {(9, 1)}

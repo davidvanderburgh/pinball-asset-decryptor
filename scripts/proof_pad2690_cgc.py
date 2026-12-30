@@ -105,17 +105,20 @@ def main(name, label, out, port, start, shot):
         say(who, "|", " | ".join(rules().strip().split("\n")[-3:])[-400:])
 
     def ball_over(pattern):
-        n = len(re.findall(pattern, text(log)))
-        for _ in range(5):
-            if "plumb_bob_tilt" in ids:
-                for _ in range(4):
-                    sw("tap", str(ids["plumb_bob_tilt"]), "120")
-                    time.sleep(1.2)
+        n = len(re.findall(pattern, rules()))
+        for _ in range(6):
+            for _ in range(5 if pf else 4):
+                sw("tap", "Plumb" if pf else str(ids["plumb_bob_tilt"]), "150" if pf else "120")
+                time.sleep(1.3)
             time.sleep(1)
-            sw("drain")
-            time.sleep(8)
-            if len(re.findall(pattern, text(log))) > n:
+            for _ in range(3 if pf else 1):
+                sw("drain")
+                time.sleep(1)
+            time.sleep(12 if pf else 7)
+            if len(re.findall(pattern, rules())) > n:
                 return
+            sw(launch)                                           # saved: it waits in the shooter lane again
+            time.sleep(5 if pf else 3)
         say("NOT SEEN:", pattern)
     launch = "launch" if pf else "plunge"
     try:
@@ -138,12 +141,12 @@ def main(name, label, out, port, start, shot):
         sw(launch)
         time.sleep(4)
         alpha("ann")
-        ball_over("player 2's turn")
+        ball_over("ball 1, player 2")
         sw(launch)
         time.sleep(4)
         alpha("bob")
         phone()
-        ball_over("ball 2|player 1's turn|names dropped|game: player 1")
+        ball_over("ball [12], player 1")
         sw(launch)
         time.sleep(4)
         alpha("none")

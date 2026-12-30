@@ -33,6 +33,8 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    rules)   for f in "$PAD_HOME/padslots/%(slot)s/gzwatch.log" "$PAD_HOME/padslots/%(slot)s/root/dump/gzwatch.log"; do '
     '[ -f "$f" ] && { grep -aE "^\\[nbts\\] .*cmd=41 " "$f"; break; }; done ;;\n'
     '    slings)  grep -hiE "sling" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" ;;\n'
+    '    shots)   grep -iE "target|spinner|orbit|ramp made" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" '
+    '| grep -viE "lower|opto|x2|motor|kicker|eject" ;;\n'
     '    logs)    find "$PAD_HOME/padslots/%(slot)s" -maxdepth 2 -name "*.log" | head -20 ;;\n'
     "    hold)    ;;\n    modelog) cat").replace(
     'case "$1" in', "bash riglock.sh use %(slot)s " + TICKET + ' pop and sling power proof >/dev/null 2>&1 || '
@@ -185,7 +187,7 @@ def main():
            "PAD_PF_WAIT": "600",  # a first boot on a busy PC names its switches later than the usual 120 s
            "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u:PAD_PF_WAIT/u").lstrip(":")}
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
-    log, sling_sw = "", []
+    log, sling_sw, shot_sw = "", [], []
 
     def wait_for(pat, secs, every=2.0, n=1):
         nonlocal log
@@ -199,7 +201,9 @@ def main():
 
     def start_mode(pat, n=1):
         for k in range(4):
-            for sw in sling_sw * 5:                      # the slingshots' own switches: each hit starts it and scores
+            # the slingshots' own switches: each hit starts it and scores; then real shots, for a game (The Munsters)
+            # that tells a mode of its shots only
+            for sw in sling_sw * 2 + shot_sw[:6]:
                 if wait_for(pat, 1, 0.5, n):
                     return True
                 rig("press", sw, 60)
@@ -234,6 +238,7 @@ def main():
             time.sleep(5)
         sling_sw = [ln.split()[0] for ln in table.splitlines() if re.match(r"\s*\d+\s", ln) and "arget" not in ln]
         say("slingshot switches", table)
+        shot_sw = [ln.split()[0] for ln in rig("shots", key.rsplit("-", 1)[0]).splitlines() if re.match(r"\s*\d+\s", ln)]
         for _ in range(6):
             say("coin", rig("coin").strip()[-80:])
             say("game", rig("game").strip()[-120:])

@@ -23342,6 +23342,9 @@ static void dto_ball_end(void)
  * under `site kick_lock` / `kick_unlock`, which the coil service holds for a pass. `data pop_table` and `sling_table` point
  * at the records. The service sends a rule while its coil's flag byte has bit 2 clear, then sets it: clearing it after a
  * new pulse has the rule sent again (`data kick_service`: the coils' rows at +0x8c, each board's flags from +0xc).
+ * A coil the game has switched off (the byte after its number in the record is 0) is told so only while the bit is set:
+ * the bit of one already off is left alone, and one switched off right behind our change gets it back (kick_settle) -
+ * or its board would keep firing it after the ball, on the old rule, until the next one starts.
  * `text slingshots 0x2=Left slingshot, ...` (bit i = row i of the list: 0x80000 is a sling the game keeps in its pops'
  * table, Star Wars) and `text pop_bumpers 0x2=Left pop bumper, ...` (bit i = row i of the pops' own table); two bits =
  * two switches on one coil. */
@@ -23397,19 +23400,53 @@ static pm_addr kick_record(unsigned i, unsigned *coil)
     return table ? table + (sling ? 0x24u : 0x20u) * (i % KICK_POPS) : 0;
 }
 
+static unsigned kick_unsent;              /* rows whose bit we cleared while their board had a rule: bit i = row i */
+
+/* the coil service's flag byte for the record's coil, 0 = none; `*on` = the game has the coil on. Under the lock */
+static volatile unsigned char *kick_flag(pm_addr rec, unsigned at, int *on)
+{
+    unsigned coil = *(volatile unsigned char *)(unsigned long)(rec + at);
+    pm_addr service = data("kick_service"), rows = KICK_AT(service + 0x8c), flags;
+    volatile unsigned char *row;
+    *on = *(volatile unsigned char *)(unsigned long)(rec + at + 1u) != 0;
+    if (!rows || coil < 1 || coil > KICK_COILS) return 0;
+    row = (volatile unsigned char *)(unsigned long)(rows + 54u * (coil - 1));
+    flags = KICK_AT(service + 0xc + 4u * (row[0] & 15u));
+    return flags ? (volatile unsigned char *)(unsigned long)(flags + row[1] + 1u) : 0;
+}
+
 static void kick_write_old(unsigned i, unsigned ms)
 {
-    unsigned at, coil, held;
-    pm_addr rec = kick_record(i, &at), service = data("kick_service"), rows, flags;
+    unsigned at, held;
+    int on;
+    pm_addr rec = kick_record(i, &at);
+    volatile unsigned char *flag;
     if (!rec) return;
     held = ((unsigned (*)(void))(unsigned long)fn("kick_lock"))();
     *(volatile unsigned short *)(unsigned long)(rec + 0x12) = (unsigned short)ms;
-    coil = *(volatile unsigned char *)(unsigned long)(rec + at);
-    rows = KICK_AT(service + 0x8c);
-    if (rows && coil >= 1 && coil <= KICK_COILS) {
-        volatile unsigned char *row = (volatile unsigned char *)(unsigned long)(rows + 54u * (coil - 1));
-        flags = KICK_AT(service + 0xc + 4u * (row[0] & 15u));
-        if (flags) *(volatile unsigned char *)(unsigned long)(flags + row[1] + 1u) &= (unsigned char)~4u;
+    flag = kick_flag(rec, at, &on);
+    if (flag && on && *flag & 4u) *flag &= (unsigned char)~4u, kick_unsent |= 1u << i;
+    ((void (*)(unsigned))(unsigned long)fn("kick_unlock"))(held);
+}
+
+/* a coil switched off before the service sent its new rule: the bit goes back, so its board is told it is off */
+static void kick_settle(void)
+{
+    unsigned i, at, held;
+    int on;
+    if (!kick_unsent) return;
+    held = ((unsigned (*)(void))(unsigned long)fn("kick_lock"))();
+    for (i = 1; i < KICK_ROWS; i++) {
+        pm_addr rec;
+        volatile unsigned char *flag;
+        if (!(kick_unsent >> i & 1u)) continue;
+        rec = kick_record(i, &at);
+        flag = rec ? kick_flag(rec, at, &on) : 0;
+        if (flag && !(*flag & 4u)) {
+            if (on) continue;                          /* the service has it still to send */
+            *flag |= 4u;
+        }
+        kick_unsent &= ~(1u << i);
     }
     ((void (*)(unsigned))(unsigned long)fn("kick_unlock"))(held);
 }
@@ -23532,6 +23569,7 @@ static void kick_done(const char *why)
 static void kick_tick(void)
 {
     unsigned k;
+    kick_settle();
     if (!kick_live) return;
     if (!pm_in_game()) { kick_done("the game ended"); return; }
     if (og.tilted || ball_tilted()) { kick_done("the ball was tilted"); return; }

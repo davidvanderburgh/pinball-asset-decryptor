@@ -42,8 +42,8 @@ static void put(unsigned a, unsigned v) { *(unsigned *)(service + a) = v; }
 static void setup(void)
 {
     int i;
-    for (i = 1; i < 4; i++) *ms(pops, 0x20, i) = 32, pops[0x20 * i + 0x1b] = i;             /* coils 1 to 3 */
-    for (i = 1; i < 3; i++) *ms(slings, 0x24, i) = 24, slings[0x24 * i + 0x1f] = 3 + i;     /* coils 4 and 5 */
+    for (i = 1; i < 4; i++) *ms(pops, 0x20, i) = 32, pops[0x20 * i + 0x1b] = i, pops[0x20 * i + 0x1c] = 1;     /* coils 1 to 3, on */
+    for (i = 1; i < 3; i++) *ms(slings, 0x24, i) = 24, slings[0x24 * i + 0x1f] = 3 + i, slings[0x24 * i + 0x20] = 1;     /* 4 and 5 */
     for (i = 1; i < 6; i++) rows_of[54 * (i - 1)] = 0x80 | (i & 1), rows_of[54 * (i - 1) + 1] = i;   /* board: the low 4 bits */
     put(0x8c, low(rows_of)), put(0xc, low(flags_of[0])), put(0x10, low(flags_of[1]));
 }
@@ -81,6 +81,13 @@ int main(void)
     kick_done("the ball ended"); show("ball");
     now += 300; pops[0x20 + 0x1b] = 0; pops[0x40 + 0x1b] = 41; pm_pop_power("all", 50); show("no such coil");
     later(300); pops[0x20 + 0x1b] = 1; pops[0x40 + 0x1b] = 2; put(0x8c, 0); one.runs = 0; later(1); show("no service yet");
+    /* the game switches coils off: pop 1 before our change, pop 2 right behind it, pop 3 not at all */
+    put(0x8c, low(rows_of)); one.runs = 1; later(300); show("settled");
+    pops[0x20 + 0x1c] = 0; pm_pop_power("all", 50); pops[0x40 + 0x1c] = 0;
+    printf("flags %x %x %x\n", flags_of[1][2], flags_of[0][3], flags_of[1][4]);
+    later(10); printf("then %x %x %x\n", flags_of[1][2], flags_of[0][3], flags_of[1][4]);
+    flags_of[1][4] = 0xff; later(10); locks = unlocks = 0; later(10); printf("done %u %u\n", locks, outside);
+    pops[0x20 + 0x1c] = pops[0x40 + 0x1c] = 1; one.runs = 0; later(300); show("all off");
     one.runs = 1; no_lock = 1; printf("no lock %d %d\n", pm_pop_power("all", 50), pm_pop_known()); show("untouched");
     return 0;
 }
@@ -93,12 +100,15 @@ def test_the_older_tables_on_the_host(tmp_path):
     assert "known 1 1" in out and "no lock 0 0" in out
     assert got["no tables yet"] == "32 32 32 | 24 24 | | 0 0 0"
     assert got["tables up"] == "48 48 48 | 24 24 | 2 1 3 | 3 3 0"        # each pop's rule again, no other coil's
-    assert got["held"] == "48 48 48 | 24 24 | | 0 0 0"                   # nothing written while nothing changes
+    assert got["held"] == "48 48 48 | 24 24 | | 1 1 0"                   # in 50 ticks one look at whether the rules went out
     assert got["one"] == "48 8 48 | 24 24 | 2 | 1 1 0"
     assert got["a sling"] == "48 8 48 | 36 24 | 4 | 1 1 0"
     assert got["ball"] == "32 32 32 | 24 24 | 2 4 1 3 | 4 4 0"
     assert got["no such coil"] == "16 16 16 | 24 24 | 3 | 3 3 0"         # a coil number out of range marks nothing
-    assert got["no service yet"] == "32 32 32 | 24 24 | | 3 3 0"
+    assert got["no service yet"] == "32 32 32 | 24 24 | | 4 4 0"
+    assert "flags ff fb fb" in out                                       # one already off is still told so
+    assert "then ff ff fb" in out                                        # so is one switched off before its rule went out
+    assert "done 0 0" in out                                             # and then the lock is left alone
     assert got["untouched"] == "32 32 32 | 24 24 | | 0 0 0"
 
 

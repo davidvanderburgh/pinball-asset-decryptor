@@ -88,6 +88,7 @@ function BotDialog({ close }) {
   const other = b.busy && b.slug !== b.open;
   const r = b.report;
   const got = r ? r.plays : 0;
+  const many = b.games > 1 && b.state === "playing";     // PAD-2664: what one of them is at says little then
   const title = b.name && (b.busy || r) ? `A bot plays ${b.name}` : "Let a bot play it";
   const start = () => call("modes.bot_start", Number(plays) || 20, skill, watch);
   const look = (on) => { setWatch(on); if (b.busy) call("modes.bot_watch", on); };
@@ -103,12 +104,12 @@ function BotDialog({ close }) {
       </div>
       ${b.busy ? html`<div class="stack bot-now" role="status">
           ${other ? html`<div class="small dim">The bot is busy with another mode, ${b.name}.</div>` : null}
-          <div class="row"><b class="nw">${b.n ? `Play ${b.n} of ${b.plays}` : "Getting ready"}</b><span class="dim ellip">${b.text}</span></div>
+          <div class="row"><b class="nw">${many ? `${got} of ${b.plays} played` : b.n ? `Play ${b.n} of ${b.plays}` : "Getting ready"}</b><span class="dim ellip">${many ? `${b.games} games at once` : b.text}</span></div>
           <${Progress} busy=${!b.n} pct=${(100 * got) / (b.plays || 1)} />
           ${b.watch && b.note ? html`<${Note} kind="info">${b.note}<//>` : null}</div>`
         : b.state === "failed" ? html`<${Note} kind="err">${b.text}<//>`
         : b.state === "stopped" ? html`<${Note} kind="info">${got ? `Stopped after ${got} of ${b.plays} plays.` : "Stopped before the first play was over."}<//>`
-        : !r ? html`<p class="dim bot-intro">The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.</p>` : null}
+        : !r ? html`<p class="dim bot-intro">The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed.</p>` : null}
       ${r && b.changed ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
       ${r && got ? html`<${Report} key=${b.slug} r=${r} b=${b} />` : null}
     </div>

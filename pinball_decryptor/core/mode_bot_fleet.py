@@ -31,7 +31,8 @@ WATCH_S = 60.0
 STOP_S = 150.0                  # a launcher still at work is waited for this long, then its game is stopped once more
 KEEP_S = 60.0
 BACKSTOP_MIN = 120              # a rig that can ends its game by itself after this
-QUIET = ("PAD_HIDDEN=1", "PAD_VISIBLE=0", "PAD_AUDIO=0", "PAD_SELECT=0", "PAD_WARM=0", "PAD_PLAYFIELD=0", "PAD_SOUNDLOG=0")
+QUIET = ("PAD_HIDDEN=1", "PAD_VISIBLE=0", "PAD_AUDIO=0", "PAD_SELECT=0", "PAD_WARM=0", "PAD_PLAYFIELD=0", "PAD_SOUNDLOG=0",
+         "PAD_REWIND=0", "PAD_SWAP_VBLANKS=4")          # nobody sees it: 15 frames a second
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -251,6 +252,7 @@ class Extra:
             brain = MB.Brain(f.program, Sim(f.program), hands.can, self.skill, seed=time.time_ns() + self.number * 7919)
             self._check()
             self.playing = True
+            f.say("The bot's game %d plays too." % self.number)
             MR.Player(hands, brain, f.report, lambda: self.live(slug), slug, title, names, None, f.told,
                       others=others).run(f.numbers)
         finally:

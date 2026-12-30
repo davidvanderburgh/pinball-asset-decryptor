@@ -29,7 +29,7 @@ R.P.RIG_HELPER = R.P.RIG_HELPER.replace(
 
 P, webui_shot, rig_scratch, say, arg = R.P, R.webui_shot, R.rig_scratch, R.say, R.arg
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", arg("--who", "PAD-2554"))
-LABEL = arg("--who", "PAD-2554")         # two runs at once need two names: the same holder gets the same slot
+LABEL = arg("--who", "PAD-2664")         # an OPEN ticket: a closed one's rigs are stopped. Two runs at once need two names
 WHO = (LABEL, "a bot plays a Blocks mode")
 
 
@@ -76,7 +76,7 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
         sys.exit(__doc__)
     out = os.path.abspath(sys.argv[1])
-    card = arg("--card", r"D:\Pinball\images\Stern\spike2\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw")
+    card = arg("--card", r"E:\PAD-2443-cards\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw")
     os.makedirs(out, exist_ok=True)
     m = re.search(r"slot=([1-5])", R.riglock("take", "--any", *WHO))
     if not m:
@@ -215,7 +215,7 @@ def main():
         except OSError as e:
             say("log:", e)
         board = os.path.join(os.path.expanduser("~"), ".pad-rig")
-        for _ in range(90):                                  # the extra games hand their rigs back first (PAD-2664)
+        for _ in range(20):                                  # the extra games hand their rigs back first (PAD-2664)
             left = []
             for f in os.listdir(board):
                 try:

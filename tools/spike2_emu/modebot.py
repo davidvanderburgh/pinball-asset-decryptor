@@ -49,6 +49,7 @@ from modebot_core import BEAT_S, LOG_EVERY_S, SLUG_RE, LogTail, read_commands, s
 LOST_S = 8.0                    # game s with a ball in play and nothing moving: it is lost
 GHOST_S = 1.5                   # game s with more balls on the table than the game has out: the extra ones are not there
 START_AGAIN_S = 20.0            # Start did nothing (the attract show still loading): pressed again
+GAME_S = 1200.0                 # real seconds to wait for the game's own program: its card may be copied first
 BALLS_S = 30.0                  # real seconds to wait for the trough to say it has every ball
 STUCK_S = 20.0                  # game seconds a flight may take before it is called done anyway
 FIRST_GAME_S = 2.0              # no ball anywhere for this long at the beginning: a game is started
@@ -362,6 +363,23 @@ class Bot:
             self.d.wake()
 
 
+def game_up():
+    """Is this rig's game running? This helper is not root and the game is: its environment, which names the rig, cannot be
+    read, but the command of the shell that holds it can (watch.sh's ``bash -s ROOT``, as killgame.sh finds it)."""
+    import padpath
+    import pausekeep
+    mark = b"bash\0-s\0" + os.fsencode(padpath.root() or "-") + b"\0"
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open("/proc/%s/cmdline" % d, "rb") as f:
+                    if mark in f.read():
+                        return True
+            except OSError:
+                pass
+    return bool(pausekeep.game_pids())
+
+
 def main():
     import gameinfo
     import padpath
@@ -380,6 +398,11 @@ def main():
         return 2
     tb = ballpath.spike2_tables(tdir)
     routes = ballpath.Routes.load(rp, tb["switches"])
+    # PAD-2664: what the last run left on this rig looks like a game that is up, for as long as the card is copied
+    end = time.monotonic() + GAME_S
+    while not game_up() and time.monotonic() < end:
+        say({"wait": "game"})
+        time.sleep(0.5)
     m = padsw.open_block()
     dump = padpath.dump()
     if m is None or not dump:
@@ -427,8 +450,18 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, over)
     seen = [before]
+    looked = [time.monotonic()]
+
+    def gone():
+        """The game's program ended (it crashed, or was stopped): nothing else here would notice."""
+        if time.monotonic() - looked[0] < 2.0:
+            return False
+        looked[0] = time.monotonic()
+        return not game_up()
 
     def pump(s):
+        if gone():
+            raise EOFError
         k = padsw.speed(m)
         if k != seen[0]:                    # the playfield draws a ball by the wall clock: tell it again
             seen[0] = k
@@ -442,6 +475,8 @@ def main():
         serve(bot, q, pump)
     except BrokenPipeError:
         pass
+    except EOFError:
+        say({"fatal": "The game on the emulator ended."})
     finally:
         padsw.request_speed(m, before)
         for sid in drv._taken:

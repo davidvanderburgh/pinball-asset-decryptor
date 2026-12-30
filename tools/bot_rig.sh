@@ -22,6 +22,7 @@ case "${1:-}" in
         shift
         trap '' HUP INT TERM
         cat > /dev/null
-        exec bash "$@" ;;
+        # the app may be gone: nobody reads what the stop says, and its session ends under it
+        exec setsid -w bash "$@" < /dev/null > /dev/null 2>&1 ;;
     *)  sed -n '2,10p' "$0"; exit 2 ;;
 esac

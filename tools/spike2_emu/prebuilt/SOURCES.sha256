@@ -1,0 +1,106 @@
+# The files here were built by build_prebuilt.sh from these sources. prebuilt.sh says how a rig uses them.
+group shim guest 8016feaee509dd9e3a5025e101b3cccf00f1ff399c81b2f12c8df6d69d9d12df
+src shim build.sh
+src shim hwshim.c
+src shim alsastub.c
+src shim gststub.c
+src shim gstvid.c
+src shim padvid.h
+src shim padsw.h
+src shim padgst.c
+bin shim 27c95ef4b55fec8ce70bd20d3d85fc84978f6d7a07f217b11a75fc05ac95aa75 hwshim.so
+bin shim 4acf201e1124fcba06dca429f58df4cf251501eca5741f234b11b97535b59cc1 padgst.so
+group glguest guest 7acf3b802a99844f0628eac3c635f9fac049cca3cef6ffad5b87a6c112f350ad
+src glguest buildbridge.sh
+src glguest glbridge.c
+src glguest eglshim.c
+src glguest padgl.h
+bin glguest 5a7cebeb7f217c711b4f9d1831f2e0953b88aa299266a89ef2c766681b231296 libGLESv2.so.2
+bin glguest e7150680e739f2c8513e91d75dd9f12081659f223c6dbcc825e1fbbec4c27dce libEGL.so.1
+group glhost x86_64 4630aaf99a2395dadc0e63bb2c4c1ad040006c87efbd52807a3bc473903dce26
+src glhost buildbridge.sh
+src glhost padglhost.c
+src glhost padgl.h
+src glhost padvid.h
+src glhost padvidhd.h
+src glhost padsw.h
+src glhost i420.h
+src glhost padicon.h
+bin glhost 5b64b9cd5d4ca7f2694ae374a3a69908fbd7d6a9de4b21a3f35d5769e0473aee padglhost
+group rewind x86_64 843a4a533d1741b55dc7037e3a386e1a26a9475cf37a20de06889ba7a3fa9be5
+src rewind buildbridge.sh
+src rewind padrewind.c
+src rewind padgl.h
+src rewind padvid.h
+src rewind padsw.h
+bin rewind 8b4d6c32c4285937f752cbb28b2a7e75fa11a386bfe95bc781ae5173f2eafc3a padrewind
+group select guest bcb261a6139d8831105e9eb1e805e9b2c59e66bd2f9dd2ce2402c2aa6a6d37ca
+src select buildselect.sh
+src select codeselect/codeselect.c
+src select codeselect/conf.c
+src select codeselect/conf.h
+src select codeselect/colour.c
+src select codeselect/colour.h
+src select codeselect/settings.c
+src select codeselect/settings.h
+src select codeselect/testpics.c
+src select codeselect/testpics.h
+src select codeselect/video.c
+src select codeselect/video.h
+src select codeselect/gstclip.c
+src select codeselect/gstclip.h
+src select codeselect/overlay.c
+src select codeselect/overlay.h
+src select codeselect/theme.c
+src select codeselect/theme.h
+src select codeselect/themes.json
+src select codeselect/gen_themes.py
+src select codeselect/gfx.c
+src select codeselect/gfx.h
+src select codeselect/egl_stern.c
+src select codeselect/egl_stern.h
+src select codeselect/input.c
+src select codeselect/input.h
+src select codeselect/input_hw.c
+src select codeselect/input_padsw.c
+src select codeselect/input_jjpio.c
+src select codeselect/input_fast.c
+src select codeselect/input_pipe.c
+src select codeselect/egl_x11.c
+src select codeselect/stubs_jjp.c
+src select codeselect/audio_pulse.c
+src select codeselect/jjp_glibc.h
+src select codeselect/padselect.sh
+src select codeselect/padselect_bof.sh
+src select codeselect/padselect_dp.sh
+src select codeselect/padselect_spk.sh
+src select codeselect/padselect_s3.sh
+src select codeselect/padselect_proc.sh
+src select codeselect/pad_install_bof.sh
+src select codeselect/log.c
+src select codeselect/log.h
+src select codeselect/art.c
+src select codeselect/art.h
+src select codeselect/audio.c
+src select codeselect/audio.h
+src select codeselect/audio_fifo.c
+src select codeselect/audio_alsa.c
+src select codeselect/codec.c
+src select codeselect/codec.h
+src select codeselect/nvm.c
+src select codeselect/nvm.h
+src select codeselect/scores.c
+src select codeselect/scores.h
+src select codeselect/padmenu.c
+src select codeselect/padmenu_proc.py
+src select codeselect/pbiosw.c
+src select codeselect/Makefile
+src select codeselect/select.sh
+src select codeselect/materialize.py
+src select codeselect/images.conf.example
+src select codeselect/third_party/stb_truetype.h
+src select codeselect/third_party/stb_image.h
+bin select 08c6f1db45ebfab21957098587834edf0d566150fe4bdb58473553f2c8baf0c4 codeselect
+bin select 5d1bd3c9b493ddc17182e7de0aad97c25cb6a87524be0f5a4c734987e480a96d padmenu.so
+compiler guest arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

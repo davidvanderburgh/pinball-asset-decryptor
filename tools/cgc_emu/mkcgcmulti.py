@@ -5,6 +5,7 @@
     mkcgcmulti.py build --primary STOCK.img --extra RETHEME.img --out both.img
     mkcgcmulti.py update --primary STOCK.img --extra RETHEME2.img --card both.img
     mkcgcmulti.py verify|inspect --card both.img
+    mkcgcmulti.py extract --card both.img --out-dir FOLDER [--image N]
 
 The card is the first version's own installer card: its data partition holds emmc.img, what the installer copies into
 the machine, and emmc.img's second partition holds the game in /home/debian. That gets /home/debian/pad_boot: the menu
@@ -13,6 +14,7 @@ The game partition ends 400 MB short of emmc.img's end on all four remakes; it i
 it. The builder is tools/spike2_emu/cardmulti.py; MULTIBOOT.md has the design.
 """
 import contextlib
+import hashlib
 import os
 import re
 import struct
@@ -23,7 +25,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 for _p in (os.path.join(REPO_ROOT, "tools", "spike2_emu"), REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-from cardmulti import SPARE, CardMulti, Refused, free_bytes, fsck, lookup, loop, mounted, run   # noqa: E402
+from cardmulti import SPARE, Card, CardMulti, Refused, free_bytes, fsck, lookup, loop, mounted, run   # noqa: E402
+from diffmulti import Entry                                                             # noqa: E402
 from pinball_decryptor.core.ext4_reader import Ext4Error, Ext4Reader                    # noqa: E402
 from pinball_decryptor.plugins.cgc import formats, mapped_edit, video_modes             # noqa: E402
 
@@ -52,6 +55,16 @@ def hooked(text, game):
         return None
     lines[at[0]] = "if [ -f %s ]; then sh %s; else %s; fi   # PAD: boot menu (PAD-2514)\n" % (HOOK, HOOK, service(game))
     return "".join(lines)
+
+
+def unhooked(text, game):
+    """Every init.sh `hooked` could have made *text* from, the likeliest first ([] when it does not start the menu)"""
+    lines = text.splitlines(True)
+    at = [i for i, line in enumerate(lines) if HOOK in line.split("#")[0] and service(game) in line]
+    if len(at) != 1:
+        return []
+    return ["".join(lines[:at[0]] + [lead + service(game) + end] + lines[at[0] + 1:])
+            for end in ("\n", "\r\n", "") for lead in ("", "\t", "  ", "    ")]
 
 
 def zeros(f, at, end):
@@ -93,6 +106,7 @@ class Payload:
 
 class CgcMulti(CardMulti):
     key, tool, maker, ext = "cgc", "mkcgcmulti", "Chicago Gaming", ".img"
+    exts = (".img", ".raw")
     doc = __doc__
     conf_header = ["# images.conf - the Chicago Gaming boot menu (tools/cgc_emu/MULTIBOOT.md); by mkcgcmulti.py",
                    "# image=<version>|<title>|<line under it>   index = order (0-based); stock = the first version,",
@@ -259,6 +273,21 @@ class CgcMulti(CardMulti):
         os.chown(init + ".new", was.st_uid, was.st_gid)
         os.chmod(init + ".new", was.st_mode & 0o7777)
         os.replace(init + ".new", init)
+
+    # ---------------------------------------------------------------- the games written out again
+    def put_back(self, game, row):
+        e = game.files.get("init.sh")
+        text = game.reader.read_file_bytes(e.ref).decode("utf-8", "surrogateescape") if e else ""
+        made = [t.encode("utf-8", "surrogateescape") for t in unhooked(text, os.path.basename(game.folder))]
+        if not made:
+            raise Refused("the first game's start script isn't the one the menu was put in")
+        if row.get("id"):
+            for data in made:
+                files = dict(game.files, **{"init.sh": Entry(len(data), hashlib.sha1(data).hexdigest(), e.ref)})
+                if self.content(Card(game.path, game.title, game.name, game.version, files, game.reader, game.dirs,
+                                     game.links, game.folder)) == row["id"]:
+                    return {"init.sh": data}
+        return {"init.sh": made[0]}
 
     # ---------------------------------------------------------------- read back
     def read_card(self, path):

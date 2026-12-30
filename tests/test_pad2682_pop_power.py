@@ -21,6 +21,9 @@ SDK = ROOT / "tools" / "spike2_emu" / "modes" / "sdk"
 RUNTIME = SDK / "pad_mode_runtime.c"
 PORTS = sorted((SDK / "ports").glob("*.port"))
 PORTS64 = sorted((SDK / "ports" / "spike3").glob("*.port"))           # PAD-2687
+#: Spike 3 builds whose whole program was not at hand: their ports name the pops, the calls come off the card
+OLDER64 = {"fallout_le-0.82", "pokemon_le-0.82", "pokemon_pro-0.87", "star_wars_2025_le-0.96", "star_wars_2025_pro-0.84",
+           "walking_dead_remastered_le-0.92"}
 ELF_DIR = pathlib.Path(os.environ.get("PAD_SPIKE2_ELF_DIR", r"C:\tmp\PAD-2655\elfs"))
 ELF64_DIR = pathlib.Path(os.environ.get("PAD_SPIKE3_ELF_DIR", r"C:\tmp\PAD-2687\elfs"))
 NO_POPS = ("dungeons_and_dragons_", "foo_fighters_", "king_kong_")
@@ -146,6 +149,8 @@ def test_every_port_says_what_pops_it_has(path):
         assert name[0].isupper() and "," not in name and "=" not in name
     assert len({n for _m, n in names}) == len(names)
     assert ("site pop_get" in text) == ("site pop_set" in text)
+    if path in PORTS64:                                              # an older build's two are read off the card (PAD-2687)
+        assert ("site pop_get" in text) != (path.stem in OLDER64)
 
 
 def test_the_lines_come_from_the_programs():

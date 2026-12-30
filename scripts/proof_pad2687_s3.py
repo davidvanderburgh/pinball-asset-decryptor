@@ -129,6 +129,17 @@ def run(d, card):
         t = text(sd + "/bridge.log")
         return t.rfind("launched into play") > max(t.rfind("the ball reaches the shooter lane"), t.rfind("drain"))
 
+    def play(secs):
+        """The ball rolls over playfield switches for so long: a ball save runs out only on a ball in play.
+        Slings and return lanes only: an orbit can start a mode of the game's, and the test mode ends for it."""
+        sws = [k for (nb, _b), k in sorted(table.items()) if nb > 7 and re.search("SLING|RETURN|INLANE|IN LANE", k, re.I)
+               and not re.search("SHOOTER|OUTLANE|OUT LANE", k, re.I)][:8] or ["LEFT SLINGSHOT"]
+        end, i = time.time() + secs, 0
+        while time.time() < end:
+            press("sw", sws[i % len(sws)], 100)
+            time.sleep(1.2)
+            i += 1
+
     def launch():
         """The ball in the lane goes into play, when there is one."""
         for _ in range(6):
@@ -181,7 +192,10 @@ def run(d, card):
             if wait(pops, 6):
                 break
         if not pops():
-            sys.exit("no game started: rules %s" % now())
+            shot = sorted((f for f in os.listdir(sd + "/frames") if f.endswith(".png")), key=lambda f: int(re.sub(r"\D", "", f)))
+            for f in shot[-2:]:
+                shutil.copy(sd + "/frames/" + f, out)
+            sys.exit("no game started: rules %s, coins and Start seen: %s" % (now(), text(log)[-300:]))
         note(launch(), "the ball", "in play")
         time.sleep(2)
         stock = now()
@@ -189,13 +203,21 @@ def run(d, card):
         words = {k: table[(k[0], v[2])] for k, v in P.items()}
         say("pops: %s" % ", ".join("%s node %d coil %d %d/255 %d ms" % (words[k], *k, *P[k][:2]) for k in sorted(P)))
         names = re.search(r"^text pop_bumpers\s+(.*)$", text(d + "/game.port"), re.M)[1].split(",")
-        note(len(P) == len(names) and all(v[1] == 32 for v in P.values()), "the game's own", "%d pops, 32 ms each" % len(P))
+        rows = int(re.search(r"^value pop_rows\s+(\d+)", text(d + "/game.port"), re.M)[1])
+        note(len(P) == len(names) and all(v[1] for v in P.values()), "the game's own", "%d pops, %s ms" % (len(P), sorted({v[1] for v in P.values()})))
 
         def ms():
             return {words[k]: now().get(k, (0, 0))[1] for k in P}
 
-        def is_all(v):
-            return lambda: all(x == v for x in ms().values())
+        def at(k, pct):                                  # that share of the game's own time (Pokemon's is 24 ms, not 32)
+            return max(8, (P[k][1] * pct + 50) // 100)          # 8 ms is the runtime's floor
+
+        def is_all(pct):
+            return lambda: all(ms()[words[k]] == at(k, pct) for k in P)
+
+        def one():
+            low = [k for k in P if ms()[words[k]] == at(k, 25)]
+            return len(low) == 1 and all(ms()[words[k]] == at(k, 150) for k in P if k not in low)
 
         def others():
             return {k: v for k, v in now().items() if k not in P and v[2] is not None}
@@ -203,23 +225,24 @@ def run(d, card):
 
         mark = len(text(sd + "/bridge.log"))
         ask(0)
-        note(wait(is_all(48), 4), "all to 150 %", str(ms()))
+        note(wait(is_all(150), 4), "all to 150 %", str(ms()))
         time.sleep(2)
         sent = [x for x in rules(mark) if x[:2] in P]
-        note(len(sent) == len(P), "sent once each", "%d rules for %d pops" % (len(sent), len(P)))
-        one = lambda: sorted(ms().values()) == [8] + [48] * (len(P) - 1)            # noqa: E731
+        note(len(sent) == rows, "sent once each", "%d rules for %d pops" % (len(sent), rows))
         note(wait(one, 6), "one to 25 %", str(ms()))
-        note(wait(is_all(32), 7), "back to normal", str(ms()))
+        note(wait(is_all(100), 7), "back to normal", str(ms()))
         note(all(now().get(k, (0, 0))[0] == P[k][0] for k in P), "the power", "as the game had it")
         note(others() == rest, "the other ruled coils", "%d unchanged" % len(rest) if others() == rest else "%s -> %s" % (rest, others()))
         wait(lambda: "[POPS0] END" in text(log), 8)
         ask(1)
-        up = wait(is_all(48), 4)
-        note(up and wait(is_all(32), 9), "the mode's end", str(ms()))
+        up = wait(is_all(150), 4)
+        note(up and wait(is_all(100), 9), "the mode's end", str(ms()))
         time.sleep(1)
         for how in ("the ball's end", "a tilt"):
+            if how != "a tilt":
+                play(14)
             ask(2)
-            up = wait(is_all(16), 4)
+            up = wait(is_all(50), 4)
             note(up, "all to 50 %", str(ms()))
             m = len(text(log))
             if how == "a tilt":
@@ -233,17 +256,19 @@ def run(d, card):
                     if wait(lambda: "[POPS2] END" in text(log)[m:], 4):
                         break
                     launch()
-            back = wait(lambda: "back to 32 ms" in text(log)[m:], 20)
+                    play(16)
+            back = wait(lambda: re.search(r"back to \d+ ms", text(log)[m:]), 20)
             said = "; ".join(re.findall(r"pops: .*", text(log)[m:]))[:160]
             if how == "a tilt":
                 press("drain")                           # the dead ball comes home, then the next one is served
             for _ in range(8):                           # the rules the game sends for the next ball (or game)
-                if wait(is_all(32), 6):
+                if wait(is_all(100), 6):
                     break
                 press("coin", 2)
                 press("sw", "START BUTTON", 200)
                 press("sw", "ACTION BUTTON", 200)
-            note(up and back and is_all(32)(), how, "%s | %s" % (ms(), said))
+            back = back and (how == "a tilt" or "the ball ended" in said)
+            note(up and back and is_all(100)(), how, "%s | %s" % (ms(), said))
             launch()
             time.sleep(1)
         note(game.poll() is None, "alive", "the game still runs")

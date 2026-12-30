@@ -24,6 +24,7 @@ LATE_S = 30.0                   # real: a ball that takes longer has a game that
 BALL_REAL_S = 150.0             # and real: a big game loads for a minute or two, which no fast clock hurries
 START_S = 3.0                   # game: the mode's start is in the log, after asking
 START_TRIES = 6
+HEAR_REAL_S = 3.0               # and real: the log comes late from a busy computer, whose game's clock runs on
 END_S = 10.0                    # game: its end, after asking for it
 AIM_S = (0.5, 1.4)              # game: from the ball at rest to the flip
 SEEN_S = 0.3                    # real: until what a shot did has been told
@@ -328,7 +329,7 @@ class Player:
             before = self._hits()
             self.tell(n, "Starting the mode")
             self.h.tell("start " + self.slug)
-            self.h.until(lambda: self._peek(START_RE) or self._peek(NOT_RE), START_S, None)
+            self.h.until(lambda: self._peek(START_RE) or self._peek(NOT_RE), START_S, None, HEAR_REAL_S)
             got = self._log(START_RE)
             if got:
                 return got[0], before
@@ -396,7 +397,7 @@ class Player:
                 brain.flew(made, bool(fresh & self.ids))
         if why:
             h.tell("stop " + self.slug)
-        h.until(over, END_S, None)
+        h.until(over, END_S, None, HEAR_REAL_S)
         got = self._log(END_RE)
         h.wait(0.2, SEEN_S)
         fresh = play.count(self._hits())

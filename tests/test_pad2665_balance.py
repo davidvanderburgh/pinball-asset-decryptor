@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -547,3 +548,27 @@ def test_accepting_is_one_edit_of_the_page():
         text = f.read()
     assert "applyProgram(openProgram.pg, program" in text and "blocks_save" not in text
     assert text.index("openProgram.pg.prog.seconds = secs") < text.index("applyProgram(openProgram.pg")     # for Undo
+
+
+def test_a_start_the_log_tells_late_is_heard():
+    """A busy computer: the game's clock is far on before the log line comes."""
+    from pinball_decryptor.core import mode_bot_run as MR
+    t0 = time.monotonic()
+
+    class Late(MR.Hands):
+        def __init__(self):
+            self.now, self.logs, self.ball, self.told = 0.0, [], "rest", []
+
+        def look(self, *_a):
+            time.sleep(0.02)
+            self.now += 5.0
+            if time.monotonic() - t0 > 0.4 and not self.logs:
+                self.logs.append([1234, "rush", "START (40 s)"])
+
+        def tell(self, line):
+            self.told.append(line)
+    p = MR.Player.__new__(MR.Player)
+    p.h, p.slug, p.title, p.others, p.names = Late(), "rush", "rush", {}, ([], [])
+    p.live, p.tell = (lambda: {}), (lambda *_a: None)
+    p._hits = lambda: {}
+    assert p._start(2)[0] == 1234 and p.h.told == ["start rush"]

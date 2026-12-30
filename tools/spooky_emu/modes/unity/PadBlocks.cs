@@ -60,6 +60,7 @@ public interface IBlocksHost {
     void Clip(IBMode m, string file, bool loop);          // over the whole screen; null: off
     Action GameShow(IBMode m, string name, Action over);  // -> what stops it; throws when it cannot play
     bool HasLamp(string name);          // PAD-2495
+    int SwitchOn(string name);          // PAD-2691: is the switch made: 1, 0, or -1 not known
 }
 
 public class BadProgram : Exception { public BadProgram(string s) : base(s) { } }
@@ -281,7 +282,8 @@ public class BProgram {
         "at",                                               // PAD-2392: Try it: this block runs now
         "st", "ap",
         "hold", "hear", "duck",                             // PAD-2367: a setting row of the mode's, its start_all modes played
-        "vchg", "vdone", "vres", "vplay", "onadd", "flip" };            // PAD-2369
+        "vchg", "vdone", "vres", "vplay", "onadd", "flip",              // PAD-2369
+        "drop" };                                                              // PAD-2691
 
     public BProgram(string text, string name) {
         Name = name;
@@ -424,6 +426,15 @@ public class BProgram {
             case "mopen": case "mclose": case "gshow": case "flip":      // PAD-2369
                 s.I = new long[] { x.Int() }; return s;
             case "set": case "chg": case "sethits": case "tstart": s.I = new long[] { x.Int() }; s.V = Val(x); return s;
+            case "drop": {                                   // PAD-2691: up?, how many coils, then each: coil, made = down?, how many switches, them
+                var l = new List<long> { x.Int(), x.Int() };
+                for (long u = l[1]; u > 0; u--) {
+                    l.Add(x.Int()); l.Add(x.Int());
+                    int n = x.Int(); l.Add(n);
+                    for (int k = 0; k < n; k++) l.Add(x.Int());
+                }
+                s.I = l.ToArray(); return s;
+            }
             case "if": s.C = Cond(x); s.Then = Body(x); s.Else = Body(x); return s;
             case "lamp": case "fade": s.I = new long[] { x.Int(), x.Int(), x.Int() }; return s;
             case "light": s.I = new long[] { x.Int(), x.Int(), x.Int(), x.Int() }; return s;
@@ -926,6 +937,15 @@ public class BPlayer {
                 h.Redraw();
                 break;
             case "coil": { var n = b.NameOf("bcoil", s.I[0]); if (n != null) h.Coil(m, n, (int)s.I[1]); break; }
+            case "drop":                                      // PAD-2691
+                for (int u = 0, p = 2; u < s.I[1]; u++) {
+                    var dc = b.NameOf("bcoil", s.I[p]); int k = (int)s.I[p + 2];
+                    var sw = new List<string>();
+                    for (int z = 0; z < k; z++) sw.Add(b.NameOf("bsw", s.I[p + 3 + z]));
+                    if (dc != null) DropAsk(m, s.I[0] != 0, dc, s.I[p + 1] != 0, sw);
+                    p += 3 + k;
+                }
+                break;
             case "hold": h.Hold(m, s.I[0] != 0); break;      // PAD-2367
             case "hear": h.Heard(m, s.I[0] != 0); break;
             case "duck": h.Duck(m, (int)s.I[0]); break;
@@ -1393,6 +1413,52 @@ public class BPlayer {
         }
     }
 
+    // PAD-2691: drop targets stood up, or knocked down.  One entry a coil, fired a third of a second apart so two never
+    // pull at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did
+    // not get there is tried again, three times in all.  Only with a ball in play and no tilt.
+    class Drop { public IBMode M; public bool Up, DownIs; public string Coil; public List<string> Sw; public int Tries; public double Due; }
+    List<Drop> drops = new List<Drop>();
+    readonly Dictionary<string, double> dropLast = new Dictionary<string, double>();
+    double dropGap;
+
+    void DropAsk(IBMode m, bool up, string coil, bool downIs, List<string> sw) {
+        drops.RemoveAll(d => d.Coil == coil || d.Sw.Intersect(sw).Any());     // the newest word on a target is the one that counts
+        drops.Add(new Drop { M = m, Up = up, Coil = coil, DownIs = downIs, Sw = sw });
+    }
+
+    // 1 its targets are where they were asked to be, 0 not, -1 nothing can tell
+    int DropThere(Drop d) {
+        if (d.Sw.Count == 0) return -1;
+        int got = 1;
+        foreach (var n in d.Sw) {
+            int on = n == null ? -1 : h.SwitchOn(n);
+            if (on < 0) return -1;
+            if (((on == 1) == d.DownIs) == d.Up) got = 0;
+        }
+        return got;
+    }
+
+    void DropTick(double now) {
+        if (drops.Count == 0) return;
+        bool live = h.Playing();
+        foreach (var d in drops.ToList()) {
+            string who = d.M.BName + ": drop targets, coil " + d.Coil + ": ", way = d.Up ? "up" : "down";
+            if (!live) { h.Log(who + "left alone (no ball in play)"); drops.Remove(d); continue; }
+            if (now < d.Due || now < dropGap) continue;
+            int there = DropThere(d);
+            if (there == 1 || (there < 0 && d.Tries > 0)) {
+                h.Log(who + (there < 0 ? "asked " : d.Tries > 0 ? "" : "already ") + way);
+                drops.Remove(d);
+                continue;
+            }
+            if (d.Tries >= 3) { h.Log(who + "not " + way + " after 3 tries"); drops.Remove(d); continue; }
+            double last;
+            if (dropLast.TryGetValue(d.Coil, out last) && now - last < 1.0) continue;
+            d.Tries++; d.Due = now + 1.0; dropGap = now + 0.3; dropLast[d.Coil] = now;
+            h.Coil(d.M, d.Coil, 0);
+        }
+    }
+
     public void Tick() {
         foreach (var kv in BWatch.All) kv.Value.Say(h);
         double now = h.Now();
@@ -1402,6 +1468,7 @@ public class BPlayer {
         int balls = h.Balls();
         if (inGame && balls >= 0 && balls < lastBalls) foreach (var m in Modes) { if (m.Blocks.Code != null) m.Blocks.Code.Ball("drain"); Hat(m, "drain"); }
         lastBalls = balls;
+        DropTick(now);                       // PAD-2691
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
         if (placeAfter.Count > 0) PlaceTick(inGame);
         CodeTick(now, inGame);

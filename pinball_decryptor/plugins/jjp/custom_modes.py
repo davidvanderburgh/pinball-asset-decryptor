@@ -593,7 +593,7 @@ def save_blocks(label, fn, program):
         v.update(more)
         write_mode(label, fn, v)
     with open(code_path(label, fn) + ".tmp", "w", encoding="utf-8", newline="\n") as f:
-        f.write(BM.to_cpp(program, v.get("name") or fn[:-5], code))
+        f.write(BM.to_cpp(program, v.get("name") or fn[:-5], code, port=load_port(label)))
     os.replace(code_path(label, fn) + ".tmp", code_path(label, fn))
 
 
@@ -602,22 +602,29 @@ def watch_dir(label):
     return os.path.join(modes_root(), ".watch", os.path.basename(title_dir(label, seed=False)))
 
 
-def stage_watch(label, watched):
+def stage_watch(label, watched, trial=None):
     """PAD-2392: every Blocks mode's watched C++ into :func:`watch_dir`, *watched* (core.block_watch.Watched) told of
-    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched."""
+    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched.
+    *trial*: ``{file: program}`` built instead of the saved ones (PAD-2665). The clock is in the form, so a trial's
+    form goes along in ``trial/``, which run_game.sh lays over the title's own."""
     d = watch_dir(label)
+    shutil.rmtree(os.path.join(d, "trial"), ignore_errors=True)
     os.makedirs(d, exist_ok=True)
+    for fn, program in (trial or {}).items():
+        if program.get("seconds") is not None:
+            os.makedirs(os.path.join(d, "trial"), exist_ok=True)
+            write_cfg(os.path.join(d, "trial", fn), dict(read_mode(label, fn), seconds=str(program["seconds"])))
     keep, stale = set(), False
     for fn in mode_files(label):
         if mode_kind(label, fn) != "blocks":
             continue
         code = code_of(label, fn)
         try:
-            program = read_blocks(label, fn)
+            program = (trial or {}).get(fn) or read_blocks(label, fn)
         except (OSError, ValueError):
             continue                                    # its own build plays; the check says what is wrong with it
         key = watched.add(fn, BM.watch_names(program))
-        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key)
+        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key, port=load_port(label))
         src, so = os.path.join(d, code + ".cpp"), os.path.join(d, code + ".so")
         try:
             with open(src, encoding="utf-8") as f:
@@ -673,6 +680,7 @@ def blocks_names(port, folder):
         extra["game_shows"] = [{"name": n, "kind": "game"} for n in port["game_shows"]]
     names = {**extra, "kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
+            "drops": BM.DR.choices(port),               # PAD-2691
             "played": names_for(port, "played"),
             # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
             "places": ([] if (port or {}).get("engine") == "proc"     # P-ROC: no Mode class start to hold off
@@ -788,7 +796,7 @@ def new_mode(label, name="New Mode", how="form"):
         if how == "blocks":
             prog = BM.starter(d, name)
             BM.save(os.path.join(folder, code + BM.SUFFIX), prog)
-            text = BM.to_cpp(prog, name, code)
+            text = BM.to_cpp(prog, name, code, port=load_port(label))
         else:
             text = template_text(name, v["title"])
         with open(os.path.join(folder, code + ".cpp"), "w", encoding="utf-8", newline="\n") as f:
@@ -813,7 +821,8 @@ def duplicate_mode(label, fn):
         v["code"] = code
         if os.path.isfile(os.path.join(d, code + BM.SUFFIX)):
             with open(os.path.join(d, code + ".cpp"), "w", encoding="utf-8", newline="\n") as f:
-                f.write(BM.to_cpp(BM.load(os.path.join(d, code + BM.SUFFIX)), v["name"], code))
+                f.write(BM.to_cpp(BM.load(os.path.join(d, code + BM.SUFFIX)), v["name"], code,
+                                  port=load_port(label)))
     MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     MG.add_beside(title_dir(label), fn, new)

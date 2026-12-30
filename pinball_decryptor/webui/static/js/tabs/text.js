@@ -204,7 +204,7 @@ export default function TextTab() {
           onChange=${(v) => call("text.set_scene", v)} />
         <span class="sp"></span>
       </div>
-      <${Table} cls="text-table" mark=${s.undo_mark} columns=${columns} rows=${shown} rowKey=${(r) => r.i} selected=${s.sel}
+      <${Table} cls="text-table" agent="text" mark=${s.undo_mark} columns=${columns} rows=${shown} rowKey=${(r) => r.i} selected=${s.sel}
         onSelect=${(r) => call("text.select", r.i)} onActivate=${(r) => call("text.select", r.i).then(() => setTimeout(focusEditor, 30))}
         onContext=${rowMenu} sort=${{ key: (s.sort || {}).col, desc: (s.sort || {}).desc }}
         onSort=${(k) => call("text.sort_by", k)} empty=${empty}

@@ -1,0 +1,18 @@
+# The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
+group shim x86_64 e225ad2832e185c0d4163ff74704ae04b78a2581320b7debe24d51939ed41727
+src shim build.sh
+src shim jjphwshim.c
+src shim jjpshm.h
+bin shim de5cd77b77887227191ec7b74fec8a76fafb3cde0938372bd88eeddd57843dee jjphwshim.so
+group cuse x86_64 26ca9eaf6bedb315610fed4e08f362e92459f0f10620e683b8356fb7d99e0d48
+src cuse build.sh
+src cuse jjpcuse.c
+src cuse jjpshm.h
+bin cuse 1414add5744ad2db77071fc954ffa13cdb8d3a7c70c21eec5ff0cd8e89f3d9fa jjpcuse
+group nosync x86_64 d67740fd63cbbfe367b006b82191d37372d8ebef6bc37b655d08e4309c4f68c5
+src nosync ../spike2_emu/pad_nosync.c
+bin nosync 8a7d3efddfed2609a63e29302868a8dc00cf2ec14065a7c6498bbad2317009d7 pad_nosync.so
+group xslot x86_64 9dc98409649495a6459cf9ea7ce0d28dd67001c25c0414ef004159d6d4375358
+src xslot pad_xslot.c
+bin xslot 2b66d4383fa5fc4a44397d6f4cf0631960a724551cfe332306c416d2c3a5c06c pad_xslot.so
+compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0

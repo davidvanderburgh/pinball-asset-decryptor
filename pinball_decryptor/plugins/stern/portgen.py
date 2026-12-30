@@ -59,7 +59,8 @@ import numpy as np
 #: 16: two inserts of one name each get their own lamp line (portgen._named_insert, PAD-1555: Foo Fighters Pro 1.05's
 #: RGB OVERLORD was drafted as its single OVERLORD, twice)
 #: 17: the drop targets a mode can reset, off the build's own classes (dropbanks.py, PAD-2681)
-REVISION = 17
+#: 18: and where each of those keeps its targets' switches (PAD-2739)
+REVISION = 18
 RECIPE_FORMAT = 1
 #: PAD-1389: the event map's format (:func:`compile_busmap`)
 BUSMAP_FORMAT = 1
@@ -919,6 +920,7 @@ _GENERATED = re.compile(r"^(?:site block_start_\d+|data block_obj_\d+|text block
                         r"site challenge_end_ball|"   # PAD-630
                         r"site wifi_qr_store|"   # PAD-1894: portwifi.py
                         r"site pop_(?:get|set)|value pop_rows|text pop_bumpers|"   # PAD-2682: portpops.py
+                        r"site sling_(?:get|set)|value sling_rows|text slingshots|"   # PAD-2741: portpops.py
                         r"site coop_(?:player_change|add_player|first_ball|panel_lit|panel_up(?:_\d)?|panel_name(?:_\d|_user)?|icon_draw|up_call)|data coop_players?|site serve_ball|"   # PAD-1017 (PAD-1043: + the panel; PAD-1046: + first_ball; PAD-1202: + up_call; PAD-1267: + panel_name; PAD-1315: + panel_name_user, icon_draw; PAD-1478: + serve_ball): portcoop.py
                         r"site challenge_score(?:s|_entry|s_gate)|value challenge_scores_cat(?:_\d+)?|"   # PAD-640 (PAD-663: + the gate)
                         r"site game_scores|"   # PAD-641 round 2

@@ -1,11 +1,12 @@
 """PAD-2579 emulator proof: the app's own Let a bot play it, on another maker's emulator.
 
     python scripts/rig_pad2579.py <game of rig_pad2392.GAMES> <out dir> [--shots A,B,C] [--plays 20] [--skill average]
-                                  [--modes a,b] [--slot N] [--iso <file>] [--image <a Dutch Pinball disk image>]
+                                  [--modes a,b] [--balance 50 [--hits 12]] [--slot N] [--iso <file>] [--image <a Dutch Pinball disk image>]
 
 Serves the app from this tree on scratch settings with two Blocks modes: a can be finished (A, then B, then A), b needs C
 at a stage that never comes. The first press has to start the emulator by itself; the second finds that run. Writes
-<out>/<mode>.json (what the page showed) and says PASS or FAIL. Hidden and muted, on a rig slot of this ticket's own.
+<out>/<mode>.json (what the page showed) and says PASS or FAIL. --balance (PAD-2665): instead of the two, a mode that asks
+for B too often is balanced to that percent, the offer is taken, and the bot plays the mode as it is then. Hidden and muted, on a rig slot of this ticket's own.
 """
 import glob
 import importlib
@@ -66,6 +67,64 @@ def program(name, last, a, b, c):
         shot(c, when(last, score(5000), {"op": "end_mode", "won": True}))]}
 
 
+def rush(shot, hits):
+    """PAD-2665: a mode that asks for one shot too often for its time."""
+    return {"format": 1, "name": "RUSH", "seconds": 40, "vars": [{"name": "made", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": shot, "when": "idle"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "shot", "shot": shot, "when": "running"}, "do": [
+            {"op": "change", "var": "made", "by": num(1)}, {"op": "score", "points": num(1000)},
+            {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "var", "name": "made"}, "b": num(hits)},
+             "then": [{"op": "score", "points": num(5000)}, {"op": "end_mode", "won": True}]}]}]}
+
+
+def balance(url, out, path, save, target, check):
+    """PAD-2665: Balance the open mode, take everything offered, and let the bot play it as it is then."""
+    api = webui_shot.api
+
+    def until_done(what):
+        t0, last = time.time(), None
+        while time.time() - t0 < 10000:               # a full computer plays slowly
+            bot = (webui_shot.state(url).get("modes") or {}).get("bot") or {}
+            n = bot.get("balance") or {}
+            now = (bot.get("state"), n.get("stage"), n.get("round"), n.get("got"), n.get("finished"), n.get("games"),
+                   (bot.get("report") or {}).get("plays"), (n.get("text") or bot.get("text") or "")[:160])
+            if now != last:
+                say(what, *now)
+                last = now
+            if not bot.get("busy") and bot.get("state") in ("done", "failed", "stopped"):
+                break
+            time.sleep(1)
+        with open(os.path.join(out, what + ".json"), "w", encoding="utf-8") as f:
+            json.dump(bot, f, indent=1)
+        say(what, "took %ds" % (time.time() - t0), bot.get("state"), json.dumps(n))
+        return bot, n
+
+    def saved():
+        """The mode as it is on disk: a maker's form, which has the clock, is a file beside its blocks."""
+        got = b""
+        for one in filter(os.path.isfile, (path, path.replace(".blocks.json", ".mode"))):
+            with open(one, "rb") as f:
+                got += f.read()
+        return got
+    was = saved()
+    skill = arg("--skill", "average")
+    say("press Balance:", api(url, "modes.bot_balance", target, skill, False))
+    bot, n = until_done("balance")
+    check("the mode's files are as they were", saved() == was)
+    check("other values are offered", n.get("kind") == "offer", [(r["label"], r["was"], r["now"]) for r in n.get("rows") or []] or bot.get("text"))
+    if n.get("kind") != "offer":
+        return
+    save(api(url, "modes.bot_accept", [r["key"] for r in n["rows"]]))
+    time.sleep(2)
+    check("accepted values are saved", saved() != was)
+    say("play it again:", api(url, "modes.bot_start", 40, skill))
+    bot, _ = until_done("fresh")
+    rep = bot.get("report") or {}
+    done, of = rep.get("finished") or 0, rep.get("counted") or 0
+    check("before %d of %d, offered %d of %d, a fresh report %d of %d, wanted %d%%" % (*n["before"], *n["rate"], done, of, target),
+          of >= 20 and abs(100.0 * done / of - target) <= 15)
+
+
 def switches(label):
     found = glob.glob(os.path.join(R.REPO, "tools", "*", "**", "ports", label + ".json"), recursive=True)
     port = json.load(open(found[0], encoding="utf-8")) if found else {}
@@ -79,13 +138,33 @@ def pick(names):
     return picks[:3]
 
 
+def keep_bot(url, out, key, bot):
+    """The page's bot, and what its report draws: the playfield and every game (scripts/shot_pad2679.py shows them)."""
+    played = [r["n"] for r in (bot.get("report") or {}).get("rows") or []]
+    kept = {".json": bot}
+    if bot.get("drawn"):
+        kept[".field.json"] = webui_shot.api(url, "modes.bot_field")
+        kept[".games.json"] = [g for g in (webui_shot.api(url, "modes.bot_game", i) for i in played) if g]
+        aims = [s for g in kept[".games.json"] for s in g["steps"] if s["how"] != "press"]
+        say(key, "drawn:", {k: str(v)[:60] for k, v in kept[".field.json"].items()}, "games", len(kept[".games.json"]),
+            "shots", len(aims), "with a line", sum(len(s["path"]) > 1 for s in aims))
+    else:
+        say(key, "NOT DRAWN")
+    for end, what in kept.items():
+        with open(os.path.join(out, key + end), "w", encoding="utf-8") as f:
+            json.dump(what, f, indent=1 if end == ".json" else None)
+
+
 def write_modes(M, maker, label, folder, a, b, c):
     for f in glob.glob(os.path.join(folder, "*.mode")):
         os.remove(f)
     progs = {"a": program("CAN DO", 2, a, b, a), "b": program("CANNOT", 3, a, b, c)}
+    if arg("--balance"):
+        progs = {"h": rush(b, int(arg("--hits", "12")))}
     for key, prog in progs.items():
         stem, code = "bot_" + key, ("code = bot_%s\n" % key if maker == "jjp" else "")
-        text = "name = %s\ntitle = %s\nseconds = 60\npoints = 0\n%s" % (prog["name"], prog["name"], code)
+        text = "name = %s\ntitle = %s\nseconds = %d\npoints = 0\n%s" % (
+            prog["name"], prog["name"], prog["seconds"] if arg("--balance") else 60, code)      # the clock is in the form
         with open(os.path.join(folder, stem + ".mode"), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         with open(os.path.join(folder, stem + ".blocks.json"), "w", encoding="utf-8") as f:
@@ -192,8 +271,7 @@ def main():
                         str(s.get("log") or "")[-600:])
                 break
             time.sleep(1)
-        with open(os.path.join(out, key + ".json"), "w", encoding="utf-8") as f:
-            json.dump(bot, f, indent=1)
+        keep_bot(url, out, key, bot)
         return bot
 
     try:
@@ -213,7 +291,7 @@ def main():
                         raise
                     time.sleep(2)
         time.sleep(2)
-        for key in arg("--modes", "a,b").split(","):
+        for key in arg("--modes", "h" if arg("--balance") else "a,b").split(","):
             if maker == "jjp" and M.code_stale(label):
                 api(url, "modes.jjp_open", "bot_%s.mode" % key)
                 api(url, "modes.jjp_build_code")
@@ -221,6 +299,13 @@ def main():
                 while M.code_stale(label) and time.time() - t < 300:
                     time.sleep(1)
                 say("built" if not M.code_stale(label) else "NOT BUILT")
+            if key == "h":
+                fn = "bot_h.mode"
+                api(url, "modes.%s_open" % ns, fn)
+                time.sleep(2)
+                balance(url, out, os.path.join(folder, "bot_h.blocks.json"),
+                        lambda prog: api(url, "modes.%s_blocks_save" % ns, fn, prog), int(arg("--balance")), check)
+                continue
             bot = play(key)
             rep = bot.get("report") or {}
             say(key, "report:", json.dumps(rep)[:1500])

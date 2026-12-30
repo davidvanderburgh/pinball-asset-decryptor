@@ -117,12 +117,14 @@ class TitleProfile:
     ball_devices: tuple = ()         # PAD-1406: ((name, label), ...) the game's ball devices a whole-game mode may keep balls
     #                                  in or let go of (pm_device_keep): `text ball_device_names` with `site ball_device_keep`
     drop_targets: tuple = ()         # PAD-2681: ((name, label, targets, knock), ...) the drop targets a mode can reset
+    drop_names: tuple = ()           # PAD-2739: ((name, (target, ...)), ...) the ones it can tell are up or down
     #                                  (pm_drop_raise), and knock down where knock is True (the game has that coil)
     pulse_coils: tuple = ()          # PAD-1406: ((name, label), ...) the game's own one-shot devices (pm_coil_pulse), the
     #                                  whole game's mode's alone, proven
     pop_bumpers: tuple = ()          # PAD-2682: the names of the pop bumpers a mode may make softer or harder (pm_pop_power):
     #                                  `text pop_bumpers`
     no_pops: bool = False            # PAD-2682: the game has no pop bumpers (`value pop_rows 0`)
+    slingshots: tuple = ()           # PAD-2741: the same for the slingshots (pm_sling_power): `text slingshots`
     coil_caps: tuple = ()            # PAD-420: ((name, ms), ...) a held coil's longest hold where the game's own
     #                                  longest command on it is shorter than COIL_MAX_MS (its `_drive` line's last word);
     #                                  PAD-621: or longer, where the port names the game's own longest hold there
@@ -2491,6 +2493,14 @@ def _drop_targets(port):
     return tuple((n, b["label"], b["targets"], b["knock"]) for n, b in banks if b)
 
 
+def _drop_names(port):
+    """PAD-2739: ``((name, (target, ...)), ...)``: the banks whose targets' switches the port places, a name a target."""
+    from .dropbanks import read_switches
+    text = port["text"] if port else {}
+    rows = [(n, read_switches(text.get("drop_%s_sw" % n), t)) for n, _l, t, _k in _drop_targets(port)]
+    return tuple((n, names) for n, names in rows if names)
+
+
 def _pop_bumpers(port):
     """PAD-2682: ``(names, none)``: the port's pop bumpers by name, and whether the game is known to have none. A port
     with the names alone (an older build's) counts: Write reads the two calls from the card's own program."""
@@ -2498,6 +2508,12 @@ def _pop_bumpers(port):
     names = tuple(n for _m, n in portpops.parse_names((port or {}).get("text", {}).get("pop_bumpers", "")))
     rows = (port or {}).get("value", {}).get("pop_rows")
     return names, not names and rows is not None and int(rows) == 0
+
+
+def _slingshots(port):
+    """PAD-2741: the port's slingshots by name."""
+    from . import portpops
+    return tuple(n for _m, n in portpops.parse_names((port or {}).get("text", {}).get("slingshots", "")))
 
 
 def _pulse_coils(port, key):
@@ -3733,6 +3749,7 @@ def profile_from_port(path):
         own_game=own_game_sites(sites) and bool(held),                         # PAD-1400
         flippers=all(n in sites for n in FLIPPER_SITES),                       # PAD-1406
         pop_bumpers=_pop_bumpers(port)[0], no_pops=_pop_bumpers(port)[1],      # PAD-2682
+        slingshots=_slingshots(port),      # PAD-2741
         # item 147's events, as pad_mode_runtime.c's events_arm would arm them: a bus event
         # needs hook_dispatch, a site event its site. What each run measured is in the port.
         events=events,
@@ -3763,6 +3780,7 @@ def profile_from_port(path):
         own_game_coils=_own_game_coils(port, key),                           # PAD-1406
         pulse_coils=_pulse_coils(port, key),                                 # PAD-1406
         drop_targets=_drop_targets(port),                                    # PAD-2681
+        drop_names=_drop_names(port),                                        # PAD-2739
         ball_devices=_ball_devices(port),                                    # PAD-1406
         toys=_toys(port, key),                                               # PAD-1406
         mode_toys=tuple(t for t in _toys(port, key) if port["value"].get("%s_modes" % t[0])),   # PAD-2074
@@ -4196,6 +4214,7 @@ try:
         own_game=own_game_sites(_port_115["site"]) and bool(_game_modes(_port_115)),   # PAD-1400
         flippers=all(n in _port_115["site"] for n in FLIPPER_SITES),                  # PAD-1406
         pop_bumpers=_pop_bumpers(_port_115)[0], no_pops=_pop_bumpers(_port_115)[1],   # PAD-2682
+        slingshots=_slingshots(_port_115),   # PAD-2741
         magnet_shot=_magnet_shot_name(_port_115),
         held_coils=tuple((n, lab) for n, lab in _held_coils(_port_115) if (_key_115, n) in HELD_COILS_PROVEN),
         game_shows=_game_shows(_port_115),

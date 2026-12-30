@@ -137,6 +137,10 @@ def _stage(tmp_path, names):
         # PAD-2338: watching a mode run reads the app's live state, which these editor tests have none of
         (tmp_path / "tabs" / "modes_watch.js").write_text(
             "export const useWatching = () => null, VarNow = null, TimerNow = null, WatchStrip = null;\n", encoding="utf-8")
+    if "modes_blocks.js" in names:
+        # PAD-2671: blocks an agent saves reach the editor through the app's live state too
+        (tmp_path / "core" / "agentmark.js").write_text("export const drawsBlocks = () => {};\n", encoding="utf-8")
+        (tmp_path / "core" / "store.js").write_text("export const useNs = () => ({});\n", encoding="utf-8")
     return stubs
 
 
@@ -183,7 +187,7 @@ def test_every_view_edits_one_program_with_one_history(tmp_path):
                                               encoding="utf-8")
     shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "colsort.js"),
                 tmp_path / "core" / "colsort.js")         # PAD-2269
-    for name in ("blockmotion.js", "motion.js", "shotpath.js", "undomark.js"):               # PAD-2349
+    for name in ("blockmotion.js", "motion.js", "shotpath.js", "undomark.js", "lightfx.js"):               # PAD-2349
         shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", name), tmp_path / "core" / name)
     (tmp_path / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")

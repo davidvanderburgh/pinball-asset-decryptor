@@ -1216,9 +1216,16 @@ site wifi_qr_store  0x0037bfd0 0xe3520000 0xe306cca8
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks center
 text drop_center 3 33/29/0b747323 - 20CenterDropTargetBank center drop targets
+text drop_center_sw p8/2 left,center,right
 
 # ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
 site pop_get              0x00320384 0xe92d4038 0xe1a05001
 site pop_set              0x003203b8 0xe92d4038 0xe1a04001
 value pop_rows 2
 text pop_bumpers 0x6=Left and right pop bumpers
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x00320710 0xe92d4038 0xe1a05001
+site sling_set            0x00320744 0xe92d4038 0xe1a04001
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

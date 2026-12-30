@@ -67,6 +67,7 @@ import mkmulticard as mkc                                           # noqa: E402
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
 import packupdate as pu                                             # noqa: E402  updating a finished file
+import recover                                                      # noqa: E402  the games back out of one
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import mkspkproc as sp                                              # noqa: E402  the P-ROC titles
@@ -1164,7 +1165,8 @@ def _proc_folder(t, bp):
     if bp == sp.PAD_DIR or bp.startswith(sp.PAD_DIR + "/"):
         m = re.match(r"^d\d+(?=/|$)", bp[len(sp.PAD_DIR) + 1:])
         return m.group(0) if m else None
-    if bp in (sp.MARK, "run-on-update.sh") or (bp == "uptest/main.x86_64" and t["hook"] == "ac"):
+    # the files the hook takes the place of; Alice Cooper's run-on-update.sh stays the game's own (PAD-2699)
+    if bp == sp.MARK or bp == {"rm": "run-on-update.sh", "ac": "uptest/main.x86_64"}[t["hook"]]:
         return None
     return "b0"
 
@@ -1194,6 +1196,217 @@ class _Meter:
         if b:
             PROGRESS.add(len(b))
         return b
+
+
+# ============================================================================== the games back out (PAD-2699)
+#: a title's own packing, when it isn't the first game's (Ultraman beside Halloween)
+_FMT_OF = {"ultraman": ("um_pkg", "code_UM.pkg"), "halloween_78": ("h78_pkg", "code_H78.pkg")}
+#: what rights a script the builder set 755 can have had
+_HOOK_MODES = (0o755, 0o775, 0o777, 0o644, 0o664, 0o666)
+
+
+def _placed(u, ti, bp):
+    """(folder, build path) of a member of a finished multi-boot, or None for the menu's own: folder is "b0" or
+    "d<n>", and the path is the one the game's own update has"""
+    t = u.title
+    if not t["proc"]:
+        m = re.match(r"^%s([bd]\d+)(?:/(.*))?$" % re.escape(pad_of(t)), bp, re.S)
+        return (m.group(1), m.group(2) or "") if m else None
+    folder = _proc_folder(t, bp)
+    if folder is None:
+        return ("b0", "run-on-update.sh") if bp == sp.PAD_DIR + "/run-on-update.stock.sh" else None
+    if folder != "b0":
+        return folder, bp[len(sp.PAD_DIR) + 1 + len(folder):].strip("/")
+    return folder, "uptest/main.x86_64" if t["hook"] == "ac" and bp == "uptest/main.x86_64.real" else bp.strip("/")
+
+
+def _link_of(u, ti, folder):
+    """The build path a hard link of *folder* names"""
+    at = u.build_path(ti.linkname) or ""
+    pre = "%s%s/" % (pad_of(u.title), folder)
+    return at[len(pre):] if at.startswith(pre) else at
+
+
+def _plain_name(title, bp):
+    return bp[len("uptest/"):] if title["flat"] and bp.startswith("uptest/") else bp
+
+
+class _Held:
+    """What a finished multi-boot holds, read once: every folder's members, as SpkUpdate.index has them"""
+
+    def __init__(self, u, got, work):
+        self.u, self.got, self.work = u, got, work
+        self.rows = {r.get("index"): r for r in pu.old_rows(_json(got.get(mkc.BUILD_MANIFEST)))}
+        self.folders, self.gone = dict(_folders(got)), got_removed(got)
+        self.trees, self.made, self.when = {}, {}, {}
+        u.tar_path(work)                    # unpacked once: every game reads it again
+        for r, ti, bp in u.members(work):
+            at = _placed(u, ti, bp)
+            if u.title["proc"] and ti.isdir() and bp.strip("/") == sp.PAD_DIR:
+                self.when["b0"] = ti.mtime
+            if at is None:
+                continue
+            folder, name = at
+            tree = self.trees.setdefault(folder, {})
+            if not name:
+                self.when[folder] = ti.mtime
+            elif ti.isdir():
+                # a folder the builder had to make, not one of the game's: made with the tree's own top
+                if ti.mode == 0o755 and ti.mtime == self.when.get(folder, self.when.get("b0")):
+                    self.made.setdefault(folder, set()).add(name)
+                else:
+                    tree[name] = ("d", 0, "", ti.mode)
+                    self.made.get(folder, set()).discard(name)
+            elif ti.issym():
+                tree[name] = ("l", 0, ti.linkname, ti.mode)
+            elif ti.islnk():
+                tree[name] = ("l", 0, _plain_name(u.title, _link_of(u, ti, folder)), ti.mode)
+            elif ti.isfile():
+                h, f = hashlib.sha1(), r.extractfile(ti)
+                for b in iter(lambda: f.read(1 << 20), b""):
+                    h.update(b)
+                    PROGRESS.add(len(b))
+                tree[name] = ("f", ti.size, h.hexdigest(), ti.mode)
+        if "b0" not in self.trees:
+            raise Refused("%s holds no first game: the file is damaged" % os.path.basename(u.path))
+        self._first()
+
+    def _first(self):
+        """The first game against its record: what the builder can't have kept is put right first"""
+        self.sure, want = True, (self.rows.get(0) or {}).get("id")
+        if not want:
+            return
+        base = self.trees["b0"]
+        hook = base.get("run-on-update.sh") if self.u.title.get("hook") == "rm" else None
+        for tree in (base, {p: v for p, v in base.items() if v[0] != "d"}):
+            for mode in (_HOOK_MODES if hook else (None,)):
+                if hook:
+                    tree["run-on-update.sh"] = hook[:3] + (mode,)
+                if pu.content_id((p,) + tuple(v) for p, v in tree.items()) == want:
+                    self.trees["b0"] = tree
+                    return
+        self.sure = False
+
+    def game(self, i):
+        """({build path: entry} of game *i*, the paths that come from its own folder)"""
+        base = self.trees["b0"]
+        if not i:
+            return base, None
+        n = self.folders[i]
+        own = self.trees.get("d%d" % n, {})
+        gone = set(self.gone.get(n, ()))
+        out = {p: v for p, v in base.items()
+               if p not in own and not any(q in gone for q in _above(p))}
+        out.update(own)
+        return out, own
+
+    def check(self, i):
+        """Refuse game *i* when it isn't what the build recorded"""
+        row, (tree, own) = self.rows.get(i) or {}, self.game(i)
+        if not row.get("id") or row["id"] == pu.content_id((p,) + tuple(v) for p, v in tree.items()):
+            return tree, own
+        if i and self.sure and row.get("files") == len(own) \
+                and row.get("changed_size") == sum(v[1] for v in own.values()):
+            # the builder keeps no folder's rights when they are all that differs
+            say("note: some folders of game %d have the rights of game 1's; the files are all its own" % (i + 1))
+            return tree, own
+        raise Refused("game %d isn't what it was when this multi-boot was made: the file is damaged" % (i + 1))
+
+
+def _above(path):
+    """*path* and every folder over it"""
+    yield path
+    while "/" in path:
+        path = path.rsplit("/", 1)[0]
+        yield path
+
+
+def _write_game(held, i, part):
+    """Game *i* into the new file *part*, packed the way its own title's updates are"""
+    u, work, (tree, own) = held.u, held.work, held.check(i)
+    key = (held.rows.get(i) or {}).get("title") or u.key
+    t = TITLES[key]
+    fmt = u.fmt if key == u.key else _FMT_OF[key][0]
+    folder = "d%d" % held.folders[i] if i else "b0"
+
+    def members():
+        for r, ti, bp in u.members(work):
+            at = _placed(u, ti, bp)
+            if at is None or at[1] not in tree or at[0] != (folder if own and at[1] in own else "b0"):
+                continue
+            if ti.isdir() and (at[1] in held.made.get(at[0], ()) or tree[at[1]][0] != "d"):
+                continue
+            ti.mode = tree[at[1]][3]
+            yield r, ti, at[1], at[0]
+
+    tmp = part if fmt in ("tar_gz", "plain_tar") else os.path.join(work, "game%d.%s" % (i, "zip" if t["proc"] else "tar"))
+    try:
+        if t["proc"]:
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=6) as zf:
+                o = sp.ZipOut(zf)
+                o._dir = lambda _name: None         # only the folders the game's own package has
+                for r, ti, bp, _folder in members():
+                    o.raw(bp, r, ti)
+                    PROGRESS.add(ti.size)
+            say("encrypting it with %s's key" % t["name"].title())
+            sp.aes_encrypt(tmp, part, fmt)
+            return
+        w = _Tar(tmp, fmt != "plain_tar", t["flat"])
+        try:
+            o, links = w.piece("game"), []
+            o.pre, o._dir = "", lambda _name: None
+            for r, ti, bp, at in members():
+                if ti.islnk():
+                    links.append((_plain_name(t, bp), ti, _plain_name(t, _link_of(u, ti, at))))
+                else:
+                    o.member(_plain_name(t, bp), ti, _Meter(r.extractfile(ti)) if ti.isfile() else None)
+            for name, ti, to in links:              # last: the file a link names can be the game's own
+                o.member(name, ti, linkname=to)
+            w.finish()
+        finally:
+            w.close()
+        if tmp != part:
+            _pack(collections.namedtuple("Pack", "fmt game")(fmt, t["name"].title()), tmp, part)
+    finally:
+        if tmp != part and os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _game_name(u, i, row):
+    """The name game *i*'s own update file had: the machine goes by it"""
+    key = row.get("title") or u.key
+    like = os.path.basename(u.path) if key == u.key else _FMT_OF[key][1]
+    return recover.name_from(row.get("source") or row.get("name"), os.path.splitext(like)[1].lower(),
+                             os.path.splitext(like)[0])
+
+
+def recoverable(u, got, i):
+    row = next((r for r in pu.old_rows(_json(got.get(mkc.BUILD_MANIFEST))) if r.get("index") == i), {})
+    key = row.get("title") or u.key
+    return key in TITLES and (key == u.key or key in _FMT_OF) and (not i or i in _folders(got))
+
+
+def extract_games(a):
+    """`extract`: the games of a multi-boot as update files of their own"""
+    with recover.interruptible():
+        work = tempfile.mkdtemp(prefix="spkmulti.", dir=a.workdir or None)
+        try:
+            u, got, _start, _n = _menu_first(a.zip, work)
+            rows = {r.get("index"): r for r in pu.old_rows(_json(got.get(mkc.BUILD_MANIFEST)))}
+            games = []
+            for i in range(len(parse_conf(got["images.conf"].decode("utf-8", "replace"))["images"])):
+                row, ok = rows.get(i) or {}, recoverable(u, got, i)
+                games.append(recover.Game(i, _game_name(u, i, row) if ok else "", row.get("size") or u.size,
+                                          None if ok else "its files are not in this multi-boot"))
+            recover.wanted(a, games)
+            PROGRESS.start(u.size, "read the multi-boot")
+            held = _Held(u, got, work)
+            PROGRESS.finish()
+            return recover.run(a, a.zip, games, lambda i, part: _write_game(held, i, part), recover.media_of(got))
+        except recover.BROKEN as e:
+            raise Refused("%s can't be read: the file is damaged (%s)" % (os.path.basename(a.zip), e))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 # ============================================================================== read back
@@ -1329,7 +1542,7 @@ def inspect_update(path, media_out=None, count=True):
             ("music_source", _src("music_source")), ("confirm_source", _src("confirm_source")),
             ("source", src), ("source_exists", bool(src) and os.path.isfile(src)),
             ("name", os.path.basename(src) if src else None), ("version", None), ("game_version", None),
-            ("size", b.get("size")), ("md5", None), ("delta", None)]))
+            ("size", b.get("size")), ("md5", None), ("delta", None), ("recoverable", recoverable(u, got, i))]))
     media_files = sorted(n.split("/", 1)[1] for n in got if n.startswith("media/"))
     rep = collections.OrderedDict([
         ("zip", os.path.abspath(path)), ("fun", os.path.abspath(path)), ("size", os.path.getsize(path)),
@@ -1751,6 +1964,10 @@ def main(argv=None):
     s.add_argument("--extra", action="append", default=[])
     s.add_argument("--quick", action="store_true")
     s.add_argument("--workdir")
+    s = sub.add_parser("extract", help="write the games of a multi-boot back out as update files")
+    s.add_argument("--zip", "--fun", "--update", dest="zip", required=True)
+    s.add_argument("--workdir")
+    recover.add_flags(s)
     s = sub.add_parser("inspect")
     s.add_argument("--zip", "--fun", "--update", dest="zip", required=True)
     s.add_argument("--json", action="store_true", dest="as_json")
@@ -1787,6 +2004,8 @@ def main(argv=None):
             return inject_update(a)
         if a.cmd == "update":
             return update_games(a)
+        if a.cmd == "extract":
+            return extract_games(a)
         if a.cmd == "verify":
             return verify_update(a)
         if a.cmd == "inspect":

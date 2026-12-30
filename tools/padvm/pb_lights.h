@@ -67,6 +67,9 @@ static void pbl_load(void)
     for (int i = 0; i < n; i++)
         say("light show %d \"%s\": song %s, %s, %d blade steps, %d speaker steps", i, l->S[i].name,
             l->S[i].song[0] ? l->S[i].song : "(none)", l->S[i].loop ? "loops" : "once", l->S[i].n[0], l->S[i].n[1]);
+    for (int i = 0; i < l->nr; i++)
+        if (l->R[i].px) say("light pattern %d \"%s\": %u frames of %u lights", i, l->R[i].file, l->R[i].frames, l->R[i].lights);
+        else say("light pattern %d \"%s\": not loaded, its steps are dark", i, l->R[i].file);
     say("light shows: %d of %d lights on this machine", got, l->nl);
     *(void **)&pbl_playing = dlsym(RTLD_DEFAULT, "Mix_PlayingMusic");
     pbl = l;

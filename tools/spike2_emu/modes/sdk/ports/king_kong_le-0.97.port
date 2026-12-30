@@ -1095,7 +1095,14 @@ text show_lit            190 193 195 252 261 262 265 272 273 281 282 288
 # the drop targets a mode can reset (dropbanks.py)
 text drop_banks left
 text drop_left 4 28/29/2666001f - 18LeftDropTargetBank left drop targets
+text drop_left_sw p12/2 top,second,third,bottom
 
 # ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
 # the card's own program (portpops.py) ----
 value pop_rows 0
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x0047668c 0xe92d4038 0xe1a05001
+site sling_set            0x004766c0 0xe92d4038 0xe1a04001
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

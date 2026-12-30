@@ -48,7 +48,7 @@ function Row({ r, s, more }) {
   const shown = r.name || r.label;
   const rename = (v) => { if (v.trim() !== shown) call("titlemenu.rename", r.key, v); };
   const act = (fn, ...a) => () => call("titlemenu." + fn, r.key, ...a);
-  return html`<div class=${cx("sm-row", folder && "folder")} style=${`--deep:${r.depth}`} ...${more}>
+  return html`<div data-ak=${r.key} class=${cx("sm-row", folder && "folder")} style=${`--deep:${r.depth}`} ...${more}>
     <span class="sm-grip ro-grip" ...${tip(folder ? "Drag to move the folder and all that is in it" : "Drag to move this line")}><${Icon} name="grip" /></span>
     <span class="sm-ic"><${Icon} name=${KIND[r.kind] || "play"} /></span>
     ${games ? html`<span class="sm-name">The game's own modes</span>`

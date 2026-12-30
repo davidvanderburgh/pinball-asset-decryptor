@@ -1786,6 +1786,8 @@ class Spike3WritePipeline(BasePipeline):
         try:
             if POC.wanted(self.assets_dir):
                 return POC.put_on_card(out, self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
+            from ...core import kept_bundle
+            kept_bundle.drop(self.assets_dir)
             POC.clear_from_card(out, log=self._log)
         except Exception as e:                          # noqa: BLE001 - the card itself is written and good
             self._log("The project could not be put on the card (%s). The card is written without it." % e,

@@ -2,7 +2,7 @@
 // someone who has never heard of it. The score feed (PAD-1204) moved here from Play options, whose other options
 // change how the game plays; its state and actions are the Modes service's (the `modes` namespace). Remote access
 // (SSH, PR #38) is this tab's own (the `network` namespace).
-import { html, useState, useEffect, useRef, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, Twist, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, useRef, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, tip, Twist, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
@@ -111,6 +111,19 @@ function FeedSounds({ rows }) {
   </div>`)}</div>`;
 }
 
+// PAD-2700: what the playfield's lights do while those pages are up: an effect, its color where it takes one, its speed
+function FeedLights({ r }) {
+  const set = (field, v) => call("modes.set_score_feed_lights", field, v);
+  return html`<div class="net-sounds net-lights"><div class="row">
+    <span class="lbl">${r.label}</span>
+    <${Select} sm value=${r.effect} title=${r.tip} label=${r.label} onChange=${(v) => set("effect", v)} options=${r.effects} />
+    ${r.has_color ? html`<label class="net-color" ...${tip(r.color_tip)}><input type="color" value=${r.color} aria-label="Color"
+      onChange=${(e) => set("color", e.target.value)} /></label>` : null}
+    ${r.has_speed ? html`<${Select} cls="net-speed" sm value=${r.speed} title=${r.speed_tip} label="Speed"
+      onChange=${(v) => set("speed", v)} options=${r.speeds} />` : null}
+  </div></div>`;
+}
+
 function ScoreFeed({ s, n }) {
   return html`<${Card} cls="net-opt goto-score-feed" title="Score feed">
     <p class="net-does">${s.feed_tip}</p>
@@ -126,13 +139,14 @@ function ScoreFeed({ s, n }) {
       label=${s.feed_initials_label} title=${s.feed_initials_tip}
       onChange=${(v) => call("modes.set_score_feed_initials", v)} />` : null}
     ${s.feed_on && s.feed_initials && (s.feed_sounds || []).length ? html`<${FeedSounds} rows=${s.feed_sounds} />` : null}
-    ${s.feed_on && !s.feed_serial ? html`<div class="net-live">
+    ${s.feed_on && s.feed_initials && s.feed_lights ? html`<${FeedLights} r=${s.feed_lights} />` : null}
+    ${s.feed_on ? html`<div class="net-live">
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />
       <${Said} text=${s.feed_live_note} kind="" />
-      ${s.feed_live ? html`<div class="row"><${Button} work title=${s.feed_overlay_tip}
+      ${s.feed_live && !s.feed_serial ? html`<div class="row"><${Button} work title=${s.feed_overlay_tip}
         onClick=${() => call("modes.save_feed_overlay")}>Save the sample overlay…<//>
-        <span class="small muted">For a server of your own. The TV and stream page needs no files</span></div>` : null}
+        <span class="small muted">For a server of your own. The TV and topper page needs no files</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
     ${s.feed_modes || s.feed_serial ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
@@ -985,7 +999,9 @@ function Players({ n, on }) {
     if (!why) setNaming(null);
   };
   return html`<${Card} cls="net-opt goto-net-players" title="Players">
-      <p class="net-does">${n.players_levels
+      <p class="net-does">${n.players_levels && n.maker !== "stern"
+        ? "The people who play here. Each one's handicap goes to the machine with their name. It makes your custom modes easier or harder for that player. Tick Handicap on the Play options tab first."
+        : n.players_levels
         ? "The people who play here. Each one's handicap goes to the machine with their name, so they don't have to pick it. The machine needs Handicap per player on its card."
         : "The people who play here. Pick them on the phone page before a game, and the machine shows their names."}</p>
       ${list.length ? html`<ul class="champ-list pl-list">${list.map((one) => html`<li key=${one.id}>
@@ -1047,7 +1063,7 @@ const SUB_DOES = {
   screen: "Shows what is on the machine's own screen right now.",
   phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
-  live: "A scoreboard for a TV in the room and an overlay for your stream, live during the game.",
+  live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
   twitch: "Viewers of your stream vote in chat on what happens next in the game.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
@@ -1064,7 +1080,7 @@ const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with t
 
 const S1_DOES = {
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
-  live: "A scoreboard for a TV in the room and an overlay for your stream, with the scores of each finished game.",
+  live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
 };
 
 const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
@@ -1091,7 +1107,7 @@ const SUB_HEAD = {
     : "The machine's screen on this computer, over your network. It needs remote access on the machine."],
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
-  live: ["TV and stream", () => "Two pages with your machines' live scores. They work on your home network only."],
+  live: ["TV and topper", () => "Pages for other screens: your machines' live scores, and your own clips on top of the machine. They work on your home network only."],
   twitch: ["Twitch chat", () => "Viewers vote in your Twitch chat on what happens next in the game."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };

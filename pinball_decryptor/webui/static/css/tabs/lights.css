@@ -117,4 +117,5 @@ html.bp-1100 .xl-fr-do { grid-column: 1 / -1; }
 .xl-fr-list { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
 .xl-fr-one { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .xl-fr-one input[type="color"] { width: 28px; height: 24px; padding: 0; flex: none; border: 1px solid var(--line); border-radius: 5px; background: none; }
+.xl-fr-one input:not([type="color"]) { flex: none; }
 .xl-fr-who { display: grid; min-width: 0; }

@@ -202,10 +202,17 @@ if [ $AVC = 1 ] && [ -x "$G/apiav" ]; then
         exit 9          # watch.sh passes it on: the app says why
     fi
     # apquit.so: closing an apiav window ends it (apiav ignores SDL's close
-    # events; apquit.c).  Built here, once, against the env's SDL headers.
+    # events; apquit.c).  It ships built (PAD-2706); a changed source is
+    # compiled here, once, against the env's SDL headers.
     QUIT=$AP_ROOT/apquit.so
     if [ ! -f "$QUIT" ] || [ "$AP_TOOLS/apquit.c" -nt "$QUIT" ]; then
-        gcc -shared -fPIC -O2 -I"$AP_AV/include" -o "$QUIT" "$AP_TOOLS/apquit.c" -ldl             || echo "run_game.sh: could not build apquit.so - an apiav window's X will do nothing" >&2
+        [ -f "$AP_TOOLS/../spike2_emu/prebuilt.sh" ] && . "$AP_TOOLS/../spike2_emu/prebuilt.sh" || pad_prebuilt_ok() { return 1; }
+        if pad_prebuilt_ok "$AP_TOOLS/prebuilt" quit; then
+            pad_prebuilt_put "$AP_TOOLS/prebuilt" apquit.so "$QUIT"
+        else
+            gcc -shared -fPIC -O2 -I"$AP_AV/include" -o "$QUIT" "$AP_TOOLS/apquit.c" -ldl \
+                || echo "run_game.sh: could not build apquit.so - an apiav window's X will do nothing" >&2
+        fi
     fi
     [ -f "$QUIT" ] && AV_PRELOAD="LD_PRELOAD=$QUIT" || AV_PRELOAD=""
 fi

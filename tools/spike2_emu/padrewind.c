@@ -124,7 +124,7 @@ static int pid;                     /* the game, 0 = none found yet           */
 static int memfd = -1;
 static ul sysinsn, scratch;
 static struct tinfo info[MAXT * 2]; static int ninfo;
-static int live[MAXT], sig_of[MAXT], nl;
+static int live[MAXT], sig_of[MAXT], owed[MAXT], nl;   /* owed: told to stop, not seen stopped yet */
 static struct snap *ring[MAXSNAP]; static int nring;
 static struct shr shlist[MAXSH]; static int nshlist;    /* where, no data     */
 static int reap[MAXSNAP * 2], nreap;
@@ -194,11 +194,32 @@ static int wait_stop(int tid, int *st, double ms)
     }
 }
 
+/* A signal on its way in is handed on when we let go. */
+static int sig_in(int st) { return !(st >> 16) && WSTOPSIG(st) != SIGTRAP ? WSTOPSIG(st) : 0; }
+
+/* Let every thread play on. One that has not stopped yet cannot be let go: it
+ * is ours until it has stopped once, and one we forgot would stay stopped for
+ * good (PAD-2704: the game's watchdog then ended the game). So the others go at
+ * once and each of those as soon as it stops. */
 static void let_go(void)
 {
-    int i;
+    int i, st, r, left;
     for (i = 0; i < nl; i++)
-        if (live[i]) ptrace(PTRACE_DETACH, live[i], 0, (void *)(long)sig_of[i]);
+        if (live[i] && !owed[i]) {
+            ptrace(PTRACE_DETACH, live[i], 0, (void *)(long)sig_of[i]);
+            live[i] = 0;
+        }
+    do {
+        for (left = i = 0; i < nl; i++) {
+            if (!live[i]) continue;
+            r = waitpid(live[i], &st, __WALL | WNOHANG);
+            if (r == 0 || (r < 0 && errno == EINTR)) { left = 1; continue; }
+            if (r > 0 && WIFSTOPPED(st))
+                ptrace(PTRACE_DETACH, live[i], 0, (void *)(long)sig_in(st));
+            live[i] = 0;
+        }
+        if (left) nap(0.2);
+    } while (left && !quit);                 /* our own end lets go of the rest */
     nl = 0;
 }
 
@@ -225,34 +246,24 @@ static int stop_all(void)
                 closedir(d); goto bad;
             }
             ptrace(PTRACE_INTERRUPT, t, 0, 0);
-            live[nl] = t; sig_of[nl] = 0; nl++;
+            live[nl] = t; sig_of[nl] = 0; owed[nl] = 1; nl++;
             again = 1;
         }
         closedir(d);
         for (i = first; i < nl; i++) {
             int r = wait_stop(live[i], &st, 400);
             if (r == 0) { live[i] = 0; continue; }
-            if (r < 0) {
-                /* Stuck in the kernel. Let the others play on and wait for it:
-                 * it is ours until it has stopped once. */
-                int slow = live[i], k;
-                say("thread %d did not stop in time", slow);
-                live[i] = 0;
-                for (k = i + 1; k < nl; k++)
-                    if (live[k] && wait_stop(live[k], &st, 400) != 1) live[k] = 0;
+            if (r < 0) {                 /* stuck in the kernel: play on, try later */
+                say("thread %d did not stop in time", live[i]);
                 let_go();
-                if (waitpid(slow, &st, __WALL) == slow && WIFSTOPPED(st))
-                    ptrace(PTRACE_DETACH, slow, 0, 0);
                 return -1;
             }
-            /* A signal on its way in is handed on when we let go. */
-            if (!(st >> 16) && WSTOPSIG(st) != SIGTRAP) sig_of[i] = WSTOPSIG(st);
+            owed[i] = 0;
+            sig_of[i] = sig_in(st);
         }
     }
     for (i = 0; i < nl; i++) if (live[i] == pid) return 0;
 bad:
-    for (i = 0; i < nl; i++)        /* whoever was seized but not waited for   */
-        if (live[i]) wait_stop(live[i], &st, 400);
     let_go();
     return -1;
 }
@@ -830,7 +841,7 @@ static int thread_back(struct th *t)
     if (!born || nl == MAXT) return -1;
     if (wait_stop(born, &st, 1000) != 1) return -1;
     ptrace(PTRACE_SETOPTIONS, born, 0, 0);
-    live[nl] = born; sig_of[nl] = 0; nl++;
+    live[nl] = born; sig_of[nl] = 0; owed[nl] = 0; nl++;
     inject(born, SYS_set_robust_list, (long)t->i.rob, 24, 0, 0, 0, 0, 0);
     game_writes(scratch, t->i.ss, 24);
     inject(born, SYS_sigaltstack, (long)scratch, 0, 0, 0, 0, 0, 0);

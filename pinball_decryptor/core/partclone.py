@@ -33,7 +33,7 @@ partclone 0.3.36 / Clonezilla output and cross-checked with the upstream
     crc                    (4 bytes)   — CRC of the header
 
     bitmap                 (ceil(totalblock/8) bytes, 1 bit per block, LSB first)
-    bitmap CRC             (checksum_size bytes)
+    bitmap CRC             (4 bytes, also when checksum_size is 0)
 
     data                   for each set bit in block order: block_size bytes,
                            with a checksum_size CRC after every
@@ -60,6 +60,8 @@ _OPTIONS_SIZE = 18
 _DESC_CRC = 4
 _HEADER_SIZE = _HEAD_SIZE + _FSINFO_SIZE + _OPTIONS_SIZE + _DESC_CRC  # 110
 _V1_HEADER_SIZE = 4160
+#: partclone writes the bitmap's CRC32 even with checksums off (``-a 0``)
+_BITMAP_CRC = 4
 _V1_BITMAP_END = b"BiTmAgIc"
 
 
@@ -140,7 +142,7 @@ class PartcloneImage:
         """Where the first used block is, from the start of the image."""
         if self.v1:
             return _V1_HEADER_SIZE + self.totalblock + len(_V1_BITMAP_END)
-        return _HEADER_SIZE + self.bitmap_bytes + self.checksum_size
+        return _HEADER_SIZE + self.bitmap_bytes + _BITMAP_CRC
 
     @property
     def packed_size(self):
@@ -156,7 +158,7 @@ class PartcloneImage:
         *stream* at the first data block."""
         if not self.v1:
             bitmap = _read_exact(stream, self.bitmap_bytes)
-            _read_exact(stream, self.checksum_size)  # its CRC (not verified)
+            _read_exact(stream, _BITMAP_CRC)  # not verified
             return bitmap
         out, left = [], self.totalblock
         while left:

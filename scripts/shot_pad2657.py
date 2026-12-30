@@ -26,7 +26,7 @@ FITS = """() => ({cut: [...document.querySelectorAll('.line, header, #games, #si
   (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 1)).map((e) => e.className + ' ' + e.textContent.slice(0, 40)),
   outside: [...document.querySelectorAll('#side .line')].filter((e) => e.offsetParent && e.getBoundingClientRect().bottom > innerHeight).length,
   hidden: [...document.querySelectorAll('.line')].filter((e) => e.style.visibility).length,
-  left: document.querySelectorAll('canvas, .moment, .gone, .flight, .rise, .glow').length, nodes: document.querySelectorAll('*').length,
+  left: document.querySelectorAll('canvas, .crown-moment, .gone, .flight, .rise, .glow').length, nodes: document.querySelectorAll('*').length,
   moving: document.getAnimations().length})"""
 
 
@@ -165,7 +165,7 @@ def main():
                     r.to(2)
                     page = page_of(path, 1280, 720, reduced_motion="reduce")
                     page.evaluate("""() => { window.moved = new Set(); const look = () => { for (const a of document.getAnimations()) moved.add(a.constructor.name);
-                        if (document.querySelector('canvas, .moment, .gone, .flight, .rise, .glow')) moved.add('picture'); requestAnimationFrame(look); }; look(); }""")
+                        if (document.querySelector('canvas, .crown-moment, .gone, .flight, .rise, .glow')) moved.add('picture'); requestAnimationFrame(look); }; look(); }""")
                     while r.i < len(r.posts):
                         r.post()
                         page.wait_for_timeout(60)
@@ -192,7 +192,7 @@ def evening(feed, fresh, page_of, games=160):
         page.evaluate("""() => { new PerformanceObserver((l) => { for (const e of l.getEntries()) (window.long ||= []).push(e.duration); })
               .observe({entryTypes: ["longtask"]}); window.gaps = []; window.during = {}; let was = performance.now(), on = "";
             const look = (t) => { gaps.push(t - was);
-              const now = [".moment", ".flight", ".rise", "#banner:not([hidden])"].find((q) => document.querySelector(q)) || "";
+              const now = [".crown-moment", ".flight", ".rise", "#banner:not([hidden])"].find((q) => document.querySelector(q)) || "";
               if (on && on === now) (during[on] ||= []).push(t - was);
               on = now; was = t; requestAnimationFrame(look); }; requestAnimationFrame(look); }""")
 

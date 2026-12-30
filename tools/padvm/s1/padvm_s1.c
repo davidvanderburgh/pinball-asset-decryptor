@@ -50,6 +50,9 @@
 #ifndef S1_FEED_INITIALS /* PAD-2645: 1 when the players are asked for their initials first (s1_initials.h) */
 #define S1_FEED_INITIALS 0
 #endif
+#ifndef S1_FEED_LIVE     /* PAD-2669: 1 when the score feed also tells of the game being played (s1_scorefeed.h) */
+#define S1_FEED_LIVE 0
+#endif
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
 #if S1_PDI_PACK          /* WWE LE: no 4-plane packer of its own; show_buffers_pdi packs into g_display_packed */
@@ -436,6 +439,9 @@ void pad_show_pdi(unsigned a, unsigned b)
 #endif
     tick();
     s1r_frame();
+#if S1_SCOREFEED && S1_FEED_LIVE && S1_RULES
+    if (feed_l_on) feed_l_mode = PR.active >= 0 ? PRD[PR.active].name : 0;
+#endif
     g_show_pdi(a, b);                                    /* the game packs its own frame first */
     if (playing && have_dots) {
         frames++;
@@ -461,6 +467,9 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
 #endif
     tick();
     s1r_frame();
+#if S1_SCOREFEED && S1_FEED_LIVE && S1_RULES
+    if (feed_l_on) feed_l_mode = PR.active >= 0 ? PRD[PR.active].name : 0;
+#endif
     if (playing && have_dots) {
         frames++;
         for (int i = 0; i < VMD_W * VMD_H; i++) shades[i] = (uint8_t)(dots[i * 3] / 17);
@@ -488,6 +497,7 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
 #if S1_FEED_INITIALS
     feed_tick();                     /* the game draws no new picture while the players are asked */
     if (ini_page(sh)) page = 1;
+    ini_lights();                    /* after it: a game that ended the asking took the page down in there */
 #endif
     if (!page) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
     memcpy(out, buf, n);
@@ -557,6 +567,9 @@ void pad_game_start(void)
     NOW("%s: a game starts", S1_SLUG);
     s1r_event(EV_GAME_START);                            /* before the game's own: it starts ball 1 inside */
     g_game_start();
+#if S1_SCOREFEED && S1_FEED_LIVE
+    feed_live_start();
+#endif
 }
 
 void pad_game_end(void)
@@ -569,6 +582,9 @@ void pad_game_end(void)
     if (playing) end_why = 3;
     s1r_event(EV_GAME_END);
 #if S1_SCOREFEED
+#if S1_FEED_LIVE
+    feed_live_end();
+#endif
     /* after the modes' own points, before the match */
 #if S1_FEED_INITIALS
     if (!ini_game_end() && feed_keep()) feed_line(0);    /* its row Off: the report goes out as it is */

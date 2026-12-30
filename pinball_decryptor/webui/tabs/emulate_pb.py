@@ -13,7 +13,7 @@ Spooky tab (webui/tabs/emulate_spooky.py), whose rig is the closest:
   it, and polls ``status.sh`` - the same keys as AP's.
 * Set up emulator…, as the AP tab has: the app's own Linux when it is
   missing or out of date, and the libraries the game runs on (setup.sh,
-  about 700 MB) ahead of the first Start - which does it otherwise.
+  about 150 MB) ahead of the first Start - which does it otherwise.
 * The machine is a WINDOW of its own - AP's virtual playfield
   (``tools/ap_emu/appf.py``, the Stern window's page) pointed at this rig's
   board by ``tools/pb_emu/pbpf.py``: the keys, the service buttons, BALLS
@@ -48,6 +48,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..setup_ahead import SetupAheadMixin
 from ..emulate_replay_makers import PBMachineReplayMixin
 from .base import TabService, rpc
 
@@ -93,7 +94,7 @@ CELLS = (
 )
 
 
-class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService):
+class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService):
     ns = "emulate_pb"
     key = "Emulate PB"
     label = "Emulate"
@@ -229,7 +230,19 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
             initialdir=self.window._initialdir_for(self.file_path()))
         if path:
             self.pb_emulate_file_var.set(os.path.normpath(path))
+            self._ahead_pick()
         return path or ""
+
+    # PAD-2706: the one-time download starts here, not at Start
+    AHEAD_WHAT = "the libraries Predator runs on"
+
+    def _ahead_allowed(self):
+        # only Predator's rig has libraries to download
+        return bool(pb.can_run() and not rig_off() and not pb.in_box()
+                    and pb.kind_of(self.file_path()) == "pb")
+
+    def _ahead_cmd(self):
+        return pb.rig_cmd_root("setup.sh")
 
     @rpc
     def toggle(self):
@@ -311,6 +324,8 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
         if self._busy or self._last_up:
             self._log("PB: the game is running - stop it first.")
             return False
+        if self._ahead_on:
+            return False                 # already downloading them
         rt = (self._info or {}).get("_rt")
         # only Predator's rig has libraries to download: Alien and ABBA run
         # on the machine's own, restored from its image
@@ -322,7 +337,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
                          % ("Install" if rt == "absent" else "Update"))
         if libs:
             steps.append("Download the libraries Predator runs on (sound, "
-                         "video), inside that Linux (about 700 MB, once)")
+                         "video), inside that Linux (about 150 MB, once)")
         if not steps:
             return False
         if not compat.messagebox.askyesno(
@@ -362,7 +377,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
                     say("the emulator is set up.")
                     return
                 say("downloading the libraries the game runs on (about "
-                    "700 MB, a few minutes)…")
+                    "150 MB, a minute or two)…")
                 rc = self._run_streaming(pb.rig_cmd_root("setup.sh"),
                                          timeout=3600)
                 ok = rc in (0, None)
@@ -494,7 +509,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
             return False
         from ..emulate_core import human_size
         freed = sum(self._cache_entries.get(n, {}).get("kb", 0) for n in names)
-        extra = ("\n\nThe emulator setup downloads again (about 700 MB) on the "
+        extra = ("\n\nThe emulator setup downloads again (about 150 MB) on the "
                  "next Start." if "setup" in names else "")
         if not compat.messagebox.askyesno(
                 "Delete cached items",
@@ -689,7 +704,7 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
                      "update - a few minutes")
         # the rig board names the run by its title (PAD-296)
         env += (["PAD_TITLE=%s" % title] + rigslot.board_env()
-                + rigslot.quiet_env() + self._saves_env())
+                + rigslot.quiet_env() + self._ahead_env() + self._saves_env())
         vm_dir, self._vm_dir = getattr(self, "_vm_dir", ""), ""
         if vm_dir and os.path.isdir(vm_dir):            # PAD-2032: the Modes tab's Try it
             env.append("PADVM_DIR=%s" % _rig.wsl_path(vm_dir))
@@ -820,6 +835,8 @@ class EmulatePBTab(BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService)
         }
         msg, btn = pb.setup_notice(info, info.get("_rt"),
                                    _runtime_ui.can_install())
+        self._ahead_maybe(info)
+        msg, btn = self._ahead_notice(msg, btn)
         if msg:
             # the notice says it; the headline need not say it twice
             hint = "" if not up else hint

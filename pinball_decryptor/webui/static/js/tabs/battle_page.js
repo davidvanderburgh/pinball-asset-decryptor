@@ -53,7 +53,7 @@ function RoundsCard({ b, pre = "" }) {
       <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`${pre}rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
     </tr>`)}</tbody></table>
     <h4 class="bt-h">Bonus shots</h4>
-    <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x, 3x or 4x the harm, and
+    <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x, 3x or 4x the damage, and
       fills the power bar by as much. A round can have 2x, 3x and 4x shots lit at the same time, each with its own look and
       movement.</p>
     <table class="bt-rounds"><thead><tr><th></th><th>Worth</th><th>How many</th><th>Look</th><th>Moves</th>
@@ -104,16 +104,16 @@ function SwapRows({ b, pre = "" }) {
 }
 
 // round 23 (DoomWalrus666: "a VARIABLE HARM tick box ... tick boxes next to each shot that has been assigned to a
-// player"): the shots with a harm of their own
+// player"): the shots with their own damage
 function HarmRows({ b, pre }) {
   const c = b.cfg;
   const own = c.shot_harm || {};
   const shots = (pre ? b.tour_harm_shots : b.harm_shots) || [];
   return html`<div class="bt-sub">
-    <p class="po-does">Tick a shot to give it its own harm. Every hit on a ticked shot counts, so a spinner does its harm
-      on each spin. The other shots do the Lit shot harm, at most twice a second.</p>
+    <p class="po-does">Tick a shot to give it its own damage. Every hit on a ticked shot counts, so a spinner does its damage
+      on each spin. The other shots do the Lit shot damage, at most twice a second.</p>
     <div class="po-kvs bt-shots">${shots.map(([n, who]) => html`
-      <span class="k" key=${n + "k"}><${Check} label=${n} checked=${n in own} title="Tick to give this shot its own harm."
+      <span class="k" key=${n + "k"}><${Check} label=${n} checked=${n in own} title="Tick to give this shot its own damage."
         onChange=${(v) => set(`${pre}shot_harm.${n}`, v ? c.damage : null)} /></span>
       <span key=${n + "v"}>${n in own ? html`<${DecField} value=${own[n]} path=${`${pre}shot_harm.${n}`}
         min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses each time this shot is hit while it is lit." />` : null}
@@ -147,11 +147,11 @@ function FightCard({ b, pre = "" }) {
           title=${pre ? "The health both fighters start this round with." : "The health this round adds to each fighter's total when it is played."} /></span>`) : null}
       ${c.health_var && !pre ? html`<span class="k bt-in">Total</span><span class="small muted">${total} with all ${n} round${n === 1 ? "" : "s"}${c.min_rounds < n
         ? `, ${(c.round_health || []).slice(0, c.min_rounds).reduce((a, v) => a + v, 0)} with ${c.min_rounds}` : ""}</span>` : null}
-      <span class="k">Lit shot harm</span><span class="row" style="gap:10px"><${DecField} value=${c.damage} path=${pre + "damage"} min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses for each lit shot you hit." />
-        <${Check} checked=${c.harm_var} label="Variable harm" title="Lets you give single shots their own harm, like a little for each spin of a spinner and more for a ramp. Off by default."
+      <span class="k">Lit shot damage</span><span class="row" style="gap:10px"><${DecField} value=${c.damage} path=${pre + "damage"} min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses for each lit shot you hit." />
+        <${Check} checked=${c.harm_var} label="Variable damage" title="Lets you give single shots their own damage, like a little for each spin of a spinner and more for a ramp. Off by default."
           onChange=${(v) => set(pre + "harm_var", v)} /></span>
       <span class="k">Default power bar damage to fill</span><span><${DecField} value=${c.power_fill} path=${pre + "power_fill"} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
-        title="How much harm a player's lit shots must do to fill their power bar. A full bar fires the ability by itself, then starts again. A fighter can have a number of its own in Fighters. 25 by default." /></span>
+        title="How much damage a player's lit shots must do to fill their power bar. A full bar fires the ability by itself, then starts again. A fighter can have a number of its own in Fighters. 25 by default." /></span>
       <span class="k">Auto quit</span><span><${NumField} value=${c.idle} path="idle" min=0 max=${b.idle_max || 120}
         title="Ends the battle and the game when no flipper is pressed for this many seconds. 0 never ends it. The card gets a Battle Auto Quit row in the operator menu, starting at this value, so the operator can change it." />
         <span class="small muted"> seconds</span></span>
@@ -162,7 +162,7 @@ function FightCard({ b, pre = "" }) {
         title="How long each round's objectives stay on screen before the round starts: its time, its bonus shots and its balls. 5 seconds by default." />
         <span class="small muted"> seconds</span></span>
     </div>
-    ${c.harm_var ? html`<h4 class="bt-h">Harm of each shot</h4><${HarmRows} b=${b} pre=${pre} />` : null}
+    ${c.harm_var ? html`<h4 class="bt-h">Damage of each shot</h4><${HarmRows} b=${b} pre=${pre} />` : null}
     ${(pre || !b.tour_own) && (b.warnings || []).length ? b.warnings.map((w) => html`<${Note} kind="warn" key=${w}>${w}<//>`) : null}
     <h4 class="bt-h">Victory sequence</h4>
     <p class="small muted">When the battle is over the flippers go dead, the playfield turns red and the balls drain. Then the winner glows and shakes, and the victory screen plays.</p>
@@ -415,7 +415,7 @@ export function FightersDialog({ b, onClose }) {
           <${Check} checked=${!!f.power_own} label="Own power bar damage to fill" title="Gives this fighter its own number for filling the power bar, in the normal battle and the tournament. A higher number means its ability fires less often. Off by default: it uses the default from The fight card."
             onChange=${(v) => set(at(i, "power_own"), v)} />
           ${f.power_own ? html`<${DecField} value=${f.power_fill} path=${at(i, "power_fill")} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
-            title="How much harm this fighter's lit shots must do to fill its power bar." />` : null}
+            title="How much damage this fighter's lit shots must do to fill its power bar." />` : null}
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <span class="small muted">Size</span>

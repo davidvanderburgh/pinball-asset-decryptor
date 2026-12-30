@@ -521,9 +521,10 @@ def example_start_shot(mapped):
 # from the one named TROUGH 1. A switch's id is its rank among the table's switches, from 1 - the ids the 64-bit edge
 # source reports (the port drafter's s3port.switch_ids, measured on the rig, PAD-1271).
 
-def _device_records_a64(e, flags=False):
+def _device_records_a64(e, flags=False, where=False):
     """[(name, group, index, class)] of the 64-bit program *e*'s (screen_time._Elf64) device table, in its order;
-    *flags*: each with the record's flag half-word (the top 16 bits of its +0x20 word) as a fifth item (PAD-1749)."""
+    *flags*: each with the record's flag half-word (the top 16 bits of its +0x20 word) as a fifth item (PAD-1749);
+    *where*: and the address of its name pointer last (PAD-2687)."""
     def rec(a):
         n = e.ptr.get(a)
         o = e.off(n) if n else None
@@ -556,7 +557,7 @@ def _device_records_a64(e, flags=False):
                 lo -= 0x50
             out, k = [], 0
             while rec(lo + 0x50 * k):
-                out.append(rec(lo + 0x50 * k))
+                out.append(rec(lo + 0x50 * k) + ((lo + 0x50 * k,) if where else ()))
                 k += 1
             return out
     return []

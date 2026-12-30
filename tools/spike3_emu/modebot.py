@@ -7,8 +7,10 @@ and clock.
 The game's own names are used for the switches (<slot>/switches.json, made by s3bridge.py); ../spike2_emu/shotmap.py
 finds the one a mode's shot means. The balls are s3balls.py's: one that left the lane stays in play until it is drained.
 """
+import glob
 import json
 import os
+import re
 import sys
 import time
 
@@ -28,6 +30,20 @@ COINS = 4
 COIN_GAP_S = 1.0
 #: a title that waits for a choice before it serves the ball
 WAKE = ("ACTION BUTTON", "ACTION", "LOCKBAR BUTTON", "LAUNCH BUTTON")
+
+
+def places(tables):
+    """``{SWITCH: (x, y)}`` on the playfield picture of a run's tables (s3pf.py's device_xy.txt): the middle of its box."""
+    out, drawing = {}, None
+    with open(os.path.join(tables, "device_xy.txt")) as f:
+        for line in f:
+            if line.startswith("# playfield image:"):
+                drawing = line.split(":", 1)[1].rsplit("(", 1)[0].strip().replace(" ", "_")
+            got = re.match(r"switch\s+(.+?)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+-?\d+\s+-?\d+\s+\S+\s+(\S+)$", line)
+            if got and got.group(6) == drawing:
+                x, y, w, h = (int(got.group(i)) for i in (2, 3, 4, 5))
+                out[got.group(1).upper()] = (x + w / 2.0, y + h / 2.0)
+    return out
 
 
 class Rig(C.Rig):
@@ -77,6 +93,16 @@ class Rig(C.Rig):
 
     def has(self, sw):
         return str(sw).upper() in self.table
+
+    def field(self, can):
+        """The game's own playfield picture, which the emulator window shows too: s3pf.py put it in tables/<title>, a folder
+        s3run.sh empties for each run. A title that places nothing on its playfield (Fallout) has none."""
+        found = glob.glob(os.path.join(self.dir, "tables", "*", "playfield.png"))
+        if not found:
+            return None
+        at = places(os.path.dirname(found[0]))
+        return C.picture(found[0],
+                         {n: at[str(s[0]).upper()] for n, s in can.items() if str(s[0]).upper() in at})
 
     def switch(self, sw, on):
         node, idx = self.table[str(sw).upper()]

@@ -42,6 +42,9 @@ static void lsh_load(void)
     for (int i = 0; i < n; i++)
         lg("light show %d \"%s\": song %s, %s, %d blade steps, %d speaker steps", i, l->S[i].name,
            l->S[i].song[0] ? l->S[i].song : "(none)", l->S[i].loop ? "loops" : "once", l->S[i].n[0], l->S[i].n[1]);
+    for (int i = 0; i < l->nr; i++)
+        if (l->R[i].px) lg("light pattern %d \"%s\": %u frames of %u lights", i, l->R[i].file, l->R[i].frames, l->R[i].lights);
+        else lg("light pattern %d \"%s\": not loaded, its steps are dark", i, l->R[i].file);
 }
 
 /* the frame hook, under mu, our LampBuffer built: each light's lamp object, by its name */

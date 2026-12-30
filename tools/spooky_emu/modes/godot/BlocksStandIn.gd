@@ -90,7 +90,17 @@ func b_music(m: Dictionary, name: String) -> void:
 	b_log("%s: music %s" % [m["name"], name if name != "" else "(its own)"])
 
 
+var made := {}          # PAD-2691: switch -> made; "on:<switch>" / "off:<switch>" steps, and what a wired coil does
+var wires := {}         # coil -> [[switch, made]]: "wire:<coil>:<switch>:<0|1>"
+
+
+func b_switch_on(name: String) -> int:
+	return int(made.get(name, -1))
+
+
 func b_coil(m: Dictionary, name: String, ms: int) -> void:
+	for x in wires.get(name, []):
+		made[x[0]] = x[1]
 	if ms > 0:
 		held.append([name, now + ms / 1000.0])
 		b_log("%s: coil %s held %d ms" % [m["name"], name, ms])
@@ -316,6 +326,17 @@ func _init() -> void:
 	for w in args.slice(3):
 		if w.begins_with("wait:"):
 			wait(float(w.substr(5)))
+			continue
+		if w.begins_with("on:") or w.begins_with("off:"):     # PAD-2691
+			made[w.split(":")[1]] = 1 if w.begins_with("on:") else 0
+			continue
+		if w.begins_with("wire:"):
+			var z := w.split(":")
+			wires[z[1]] = wires.get(z[1], []) + [[z[2], int(z[3])]]
+			continue
+		if w == "tilt":
+			ball_live = false
+			wait(0.2)
 			continue
 		if w == "view":                      # PAD-2369
 			view()

@@ -16,6 +16,7 @@
 # `env: './padglhost': No such file or directory` at the next start. ensurebuild.sh
 # asks for the half it needs; by hand, no argument still builds both.
 . "$(dirname "$0")/padpath.sh"
+. "$(dirname "$0")/prebuilt.sh"
 set -e
 R=$ROOT
 S=$RIG
@@ -57,6 +58,13 @@ CFLAGS="-std=gnu17 -fno-stack-protector -shared -fPIC -O2 -nostdlib -Wall \
 
 # Rewind's helper (PAD-2547): native, and nothing a game needs to run.
 if [ "$WHICH" = rewind ]; then
+    if pad_prebuilt_ok "$S/prebuilt" rewind; then       # shipped with the app (PAD-2706)
+        pad_prebuilt_put "$S/prebuilt" padrewind "$PAD_REWIND_BIN"
+        pad_rewind_hash "$S" > "$PAD_REWIND_STAMP"
+        pad_give_back "$PAD_REWIND_BIN" "$PAD_REWIND_STAMP"
+        echo "host  padrewind      : installed the one that ships with the app"
+        exit 0
+    fi
     gcc -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration -I$PAD_STAGE \
       -o "$PAD_REWIND_BIN.new" "$PAD_STAGE/padrewind.c"
     mv -f "$PAD_REWIND_BIN.new" "$PAD_REWIND_BIN"
@@ -67,13 +75,19 @@ if [ "$WHICH" = rewind ]; then
 fi
 
 if [ "$WHICH" != host ]; then
-    arm-linux-gnueabihf-gcc $CFLAGS -Wl,-soname,libGLESv2.so.2 \
-      -o "$R/usr/lib/libGLESv2.so.2" "$PAD_STAGE/glbridge.c" \
-      -L"$R/lib" -l:libc.so.6
+    if pad_prebuilt_ok "$S/prebuilt" glguest; then      # shipped with the app (PAD-2706)
+        echo "guest GL bridge      : installing the one that ships with the app"
+        pad_prebuilt_put "$S/prebuilt" libGLESv2.so.2 "$R/usr/lib/libGLESv2.so.2"
+        pad_prebuilt_put "$S/prebuilt" libEGL.so.1 "$R/usr/lib/libEGL.so.1"
+    else
+        arm-linux-gnueabihf-gcc $CFLAGS -Wl,-soname,libGLESv2.so.2 \
+          -o "$R/usr/lib/libGLESv2.so.2" "$PAD_STAGE/glbridge.c" \
+          -L"$R/lib" -l:libc.so.6
 
-    arm-linux-gnueabihf-gcc $CFLAGS -Wl,-soname,libEGL.so.1 \
-      -o "$R/usr/lib/libEGL.so.1" "$PAD_STAGE/eglshim.c" \
-      -L"$R/lib" -L"$R/usr/lib" -l:libGLESv2.so.2 -l:libc.so.6
+        arm-linux-gnueabihf-gcc $CFLAGS -Wl,-soname,libEGL.so.1 \
+          -o "$R/usr/lib/libEGL.so.1" "$PAD_STAGE/eglshim.c" \
+          -L"$R/lib" -L"$R/usr/lib" -l:libGLESv2.so.2 -l:libc.so.6
+    fi
 
     # WHAT WAS COMPILED, recorded beside what came out of it, and only after a
     # successful compile (set -e) so a failed build never claims to be current.
@@ -88,14 +102,19 @@ if [ "$WHICH" != host ]; then
 fi
 
 if [ "$WHICH" != guest ]; then
-    # -l: form is required for BOTH libraries: this box has libEGL.so.1 and
-    # libX11.so.6 but no dev symlinks (no libEGL.so, no libX11.so), so plain
-    # -lEGL / -lX11 fail to link. libxcb comes in via libX11's DT_NEEDED.
-    # padglhost.c declares every EGL/GLES/X11 entry point it uses itself, so
-    # this needs the runtime libraries and no -dev packages at all.
-    gcc -std=gnu17 -O2 -pthread -Wall -Werror=implicit-function-declaration -I$PAD_STAGE \
-      -o "$PAD_GLHOST_BIN" \
-      "$PAD_STAGE/padglhost.c" -l:libEGL.so.1 -l:libX11.so.6
+    if pad_prebuilt_ok "$S/prebuilt" glhost; then       # shipped with the app (PAD-2706)
+        echo "host  padglhost      : installing the one that ships with the app"
+        pad_prebuilt_put "$S/prebuilt" padglhost "$PAD_GLHOST_BIN"
+    else
+        # -l: form is required for BOTH libraries: this box has libEGL.so.1 and
+        # libX11.so.6 but no dev symlinks (no libEGL.so, no libX11.so), so plain
+        # -lEGL / -lX11 fail to link. libxcb comes in via libX11's DT_NEEDED.
+        # padglhost.c declares every EGL/GLES/X11 entry point it uses itself, so
+        # this needs the runtime libraries and no -dev packages at all.
+        gcc -std=gnu17 -O2 -pthread -Wall -Werror=implicit-function-declaration -I$PAD_STAGE \
+          -o "$PAD_GLHOST_BIN" \
+          "$PAD_STAGE/padglhost.c" -l:libEGL.so.1 -l:libX11.so.6
+    fi
 
     pad_glhost_hash "$S" > "$PAD_GLHOST_STAMP"
     # THE RENDERER ESPECIALLY. It is the one binary a root run then hands to

@@ -37,6 +37,12 @@
 #include <stdarg.h>
 #include <stdint.h>
 
+#ifdef PM_LIVE
+/* PAD-2704: Try it's own build (build_mode.sh -l), never a card's: every call here is exported, so one mode compiled
+ * again (-s) can be loaded into the running game and use the runtime that is there. */
+#pragma GCC visibility push(default)
+#endif
+
 /* ---- a mode: define one of these and register it ----------------------------------
  * Every callback is optional (leave it 0). All of them run on the game's own threads -
  * which ones is logged at every boot (MODE_SDK.md, "What is measured").
@@ -62,6 +68,16 @@ struct pm_mode {
 #define PM_REGISTER(m)                                                                 \
     static const struct pm_mode *const pm__register_##m                               \
         __attribute__((used, section("pm_modes"))) = &(m)
+
+#ifdef PM_LIVE
+/* PAD-2704: a mode the running game can be given again: its folder name, and whether it is in the middle of something
+ * though it is not running (its TOTAL is up): 2 = it runs, 1 = it is finishing, 0 = it can be changed now */
+struct pm_live_id {
+    const struct pm_mode *mode;
+    const char *slug;
+    int (*busy)(void);
+};
+#endif
 
 /* ---- what this game can do ----------------------------------------------------------
  * A port lists only what was found and checked for its build. Ask before relying on a
@@ -440,6 +456,12 @@ int pm_flippers_off(void);
 int pm_pop_power(const char *which, long long percent);
 int pm_pop_normal(const char *which);
 int pm_pop_known(void);
+/* PAD-2741: the slingshots, the same way: `which` is one the port names (`text slingshots`: "Left slingshot") or "all".
+ * 8 ms at least, 64 at most (the operator's own setting goes that far on every game). Star Wars Pro and LE keep their
+ * third slingshot among the pop bumpers: it is a slingshot here too, 48 ms at most. */
+int pm_sling_power(const char *which, long long percent);
+int pm_sling_normal(const char *which);
+int pm_sling_known(void);
 /* PAD-2078: single flippers kept off, by the framework's flipper index (bit 0 = the first flipper the game lists, on
  * Godzilla the lower left; bit 1 the lower right): pm_flipper_freeze(1u << 1) kills the right flipper alone, 0 gives
  * every frozen one back. The same limits as pm_flippers (the mode that has the whole game, in a game, not tilted, not
@@ -475,6 +497,14 @@ int pm_coil_pulse_known(const char *name);
 int pm_drop_raise(const char *name);
 int pm_drop_knock(const char *name);
 int pm_drop_known(const char *name);
+/* PAD-2739: whether they are up or down now, off the targets' own switches as the game's own checks read them. target 0 =
+ * the whole bank ("*" = every bank together): PM_DROP_UP (every target up), PM_DROP_SOME (some of them down) or
+ * PM_DROP_DOWN (every one down); target 1, 2 .. = that one of the bank, in the order the port names them, UP or DOWN.
+ * -1 = not known: no such bank or target, or the game has not made it yet. It moves nothing and may be asked at any time. */
+#define PM_DROP_UP    0
+#define PM_DROP_SOME  1
+#define PM_DROP_DOWN  2
+int pm_drop_state(const char *name, int target);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules
@@ -1439,4 +1469,7 @@ void pm_chat_modes(int (*at)(int i, char *name, unsigned cap));
 int pm_chat_pick(void);
 void pm_chat_answer(int ok, const char *why);
 
+#ifdef PM_LIVE
+#pragma GCC visibility pop
+#endif
 #endif

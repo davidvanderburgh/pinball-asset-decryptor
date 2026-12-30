@@ -12,6 +12,7 @@ const CX_NAMES := ["solid", "fade_in", "fade_out", "crossfade", "pulse", "strobe
 	"fire", "meter"]
 enum {SOLID, FADE_IN, FADE_OUT, CROSSFADE, PULSE, STROBE, SWEEP_UP, SWEEP_DOWN, FILL_UP, FILL_DOWN, CHASE_UP,
 	CHASE_DOWN, BOUNCE, CENTER_OUT, CENTER_IN, ALTERNATE, RAINBOW, SPARKLE, FIRE, METER}
+const REC := 21                 # PAD-2688: a light by light pattern (lightshow.h's CX_REC); such a step has it as [6]
 const GAME := -1                # show_colour(): the game's own lights here
 const M32 := 0xffffffff
 const EXTS := ["ogg", "wav", "flac", "opus", "mp3", "m4a", "aif", "aiff"]
@@ -67,6 +68,8 @@ static func band(a: int, b: int, w: int, head: int, trail: int) -> int:
 # the colour of a light (side, its place u 0..999, its number k) for step st [fx, ms, a, b, rate, blend], t ms into it
 @warning_ignore("integer_division")
 static func colour(st: Array, side: int, u: int, k: int, t: int) -> int:
+	if int(st[0]) == REC:
+		return rec_colour(st[6], k, int(st[4]) + t, int(st[3]) != 0)
 	var ms: int = st[1]
 	var a: int = st[2]
 	var b: int = st[3]
@@ -137,11 +140,44 @@ static func key(name: String) -> String:
 const LANES := ["blades", "speakers", "blades_r", "speakers_r"]
 
 
-# [lights, shows] of lights.show's text: lights [lane, side, u, name], shows {loop, name, song, steps: [blades, speakers, and
-# PAD-2675 the right sides of the split ones], split: [bool, bool]}
+# PAD-2688: a pattern file's bytes into rec, when they are a whole one: "PADCREC1", period ms, frames, lights, the frames
+static func rec_take(rec: Dictionary, raw: PackedByteArray) -> void:
+	if raw.size() < 20 or raw.slice(0, 8).get_string_from_ascii() != "PADCREC1":
+		return
+	var per := raw.decode_u32(8)
+	var n := raw.decode_u32(12)
+	var li := raw.decode_u32(16)
+	if per > 0 and n > 0 and li > 0 and li <= 1024 and raw.size() == 20 + n * li * 3:
+		rec["period"] = per
+		rec["frames"] = n
+		rec["lights"] = li
+		rec["px"] = raw
+
+
+# light k's colour `at` ms in: dark past the end (again: it starts over), for a light it has nothing for, and when its
+# file did not load
+@warning_ignore("integer_division")
+static func rec_colour(rec, k: int, at: int, again: bool) -> int:
+	if rec == null or rec["frames"] == 0:
+		return 0
+	var src: int = k if rec["map"].is_empty() else rec["map"].get(k, -1)
+	if src < 0 or src >= rec["lights"]:
+		return 0
+	var f: int = at / int(rec["period"])
+	if again:
+		f %= int(rec["frames"])
+	if f >= rec["frames"]:
+		return 0
+	var p: int = 20 + (f * int(rec["lights"]) + src) * 3
+	return rec["px"][p] << 16 | rec["px"][p + 1] << 8 | rec["px"][p + 2]
+
+
+# [lights, shows, patterns] of lights.show's text: lights [lane, side, u, name], shows {loop, name, song, steps: [blades,
+# speakers, and PAD-2675 the right sides of the split ones], split: [bool, bool]}, patterns {number: {name, map, ...}}
 static func parse(text: String) -> Array:
 	var lights := []
 	var shows := []
+	var recs := {}
 	for raw in text.split("\n"):
 		var line: String = raw.strip_edges()
 		if line == "" or line.begins_with("#"):
@@ -152,6 +188,16 @@ static func parse(text: String) -> Array:
 			var p := rest.split(" ", true, 3)
 			if p.size() == 4 and p[0].is_valid_int() and p[1].is_valid_int() and p[2].is_valid_int():
 				lights.append([1 if int(p[0]) != 0 else 0, clampi(int(p[1]), -1, 1), clampi(int(p[2]), 0, 999), p[3]])
+		elif w == "rec":
+			var i := rest.get_slice(" ", 0)
+			if i.is_valid_int():
+				recs[int(i)] = {"name": rest.substr(i.length() + 1).strip_edges(), "map": {}, "period": 1, "frames": 0,
+					"lights": 0, "px": PackedByteArray()}
+		elif w == "recmap":
+			var p := rest.split(" ", false)
+			if p.size() > 2 and recs.has(int(p[0])):
+				for n in range(2, p.size()):
+					recs[int(p[0])]["map"][int(p[1]) + n - 2] = int(p[n])
 		elif w == "show":
 			var loop := rest.get_slice(" ", 0)
 			var nm := rest.substr(loop.length() + 1)
@@ -174,12 +220,24 @@ static func parse(text: String) -> Array:
 				shows[-1]["split"][LANES.find(rest)] = true
 		elif w in LANES:
 			var p := rest.split(" ", false)
-			if p.size() == 6 and p[0] in CX_NAMES and p[1].is_valid_int() and p[2].is_valid_hex_number() \
+			if p.size() == 6 and (p[0] in CX_NAMES or p[0] == "rec") and p[1].is_valid_int() and p[2].is_valid_hex_number() \
 					and p[3].is_valid_hex_number() and p[4].is_valid_int() and p[5].is_valid_int():
 				var ms := int(p[1]) if int(p[1]) != 0 else 1
-				shows[-1]["steps"][LANES.find(w)].append([CX_NAMES.find(p[0]), ms,
-					p[2].hex_to_int() & 0xffffff, p[3].hex_to_int() & 0xffffff, int(p[4]), mini(int(p[5]), ms)])
-	return [lights, shows]
+				var st := [CX_NAMES.find(p[0]), ms,
+					p[2].hex_to_int() & 0xffffff, p[3].hex_to_int() & 0xffffff, int(p[4]), mini(int(p[5]), ms)]
+				if p[0] == "rec":
+					st[0] = REC
+					st.append(recs.get(st[2]))
+				shows[-1]["steps"][LANES.find(w)].append(st)
+	return [lights, shows, recs]
+
+
+# the patterns' files, in cab_rec beside the lights.show at path
+static func rec_load(recs: Dictionary, path: String) -> void:
+	for i in recs:
+		var p := path.get_base_dir().path_join("cab_rec").path_join(str(recs[i]["name"]).get_file())
+		if FileAccess.file_exists(p):
+			rec_take(recs[i], FileAccess.get_file_as_bytes(p))
 
 
 # [step (-1: this lane has none), ms into it, over]
@@ -249,6 +307,13 @@ func join(runtime, path: String) -> bool:
 	lights = got[0]
 	shows = got[1]
 	rt.plog("light shows: %d from %s, %d lights" % [shows.size(), path, lights.size()])
+	rec_load(got[2], path)
+	for i in got[2]:
+		var r: Dictionary = got[2][i]
+		if r["frames"] > 0:
+			rt.plog("light pattern %d \"%s\": %d frames of %d lights" % [i, r["name"], r["frames"], r["lights"]])
+		else:
+			rt.plog("light pattern %d \"%s\": not loaded, its steps are dark" % [i, r["name"]])
 	_resolve()
 	rt.plog("light shows: %d of %d lights on this machine" % [leds.size(), lights.size()])
 	for s in shows:

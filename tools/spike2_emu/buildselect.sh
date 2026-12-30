@@ -25,6 +25,7 @@
 #   BUILD   = where the objects go (never inside the rig: it is read-only
 #             once installed under Program Files)
 . "$(dirname "$0")/padpath.sh"
+. "$RIG/prebuilt.sh"
 set -e
 R=$ROOT
 
@@ -60,7 +61,11 @@ fi
 # somebody (PAD-126). make is not a compiler, so no prerequisite list here or
 # in either installer had ever named it, and a WSL that has never built
 # anything does not carry one.
-if ! command -v make >/dev/null 2>&1; then
+# The app ships the menu program built from these exact sources (PAD-2706), and then it is
+# only put in place: no make and no compiler needed.
+SHIPPED=0
+pad_prebuilt_ok "$RIG/prebuilt" select && SHIPPED=1
+if [ "$SHIPPED" = 0 ] && ! command -v make >/dev/null 2>&1; then
     echo "no make on this PC, and the boot menu program is built by $RIG/codeselect/Makefile" >&2
     echo "(on Debian/Ubuntu: apt install make). Nothing else about the emulator needs it." >&2
     exit 1
@@ -95,7 +100,19 @@ for f in $PAD_SELECT_SRCS; do
     cp "$RIG/$f" "$STAGE/$f"
 done
 
-make -C "$STAGE/codeselect" ROOT="$R" BUILD="$STAGE/codeselect/build" DESTDIR="$R" install
+if [ "$SHIPPED" = 1 ]; then
+    # what the Makefile's install target puts there; tests hold the two lists together
+    P=$R/usr/local/codeselect
+    install -d "$P"
+    pad_prebuilt_put "$RIG/prebuilt" codeselect "$P/codeselect"
+    pad_prebuilt_put "$RIG/prebuilt" padmenu.so "$P/padmenu.so"
+    install -m 755 "$STAGE/codeselect/select.sh" "$P/select.sh"
+    install -m 755 "$STAGE/codeselect/materialize.py" "$P/materialize.py"
+    install -m 644 "$STAGE/codeselect/images.conf.example" "$P/images.conf.example"
+    echo "installed the boot menu program that ships with the app"
+else
+    make -C "$STAGE/codeselect" ROOT="$R" BUILD="$STAGE/codeselect/build" DESTDIR="$R" install
+fi
 
 # The menu font. The Makefile's install copies it when the host has it; this
 # is the belt to that brace, so a Makefile that leaves fonts to the installer

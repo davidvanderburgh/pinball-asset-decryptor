@@ -1,5 +1,6 @@
 #!/bin/bash
 . "$(dirname "$0")/padpath.sh"
+. "$RIG/prebuilt.sh"
 set -e
 R=$ROOT
 # The staging directory the sources are copied into. Created here: it
@@ -22,6 +23,15 @@ pad_stage || exit 1
 # that cannot record what it compiled is not a build.
 pad_can_write "$R/lib/hwshim.so" build || exit 1
 pad_can_write "$PAD_SHIM_STAMP" build || exit 1
+# The app ships both files built from these exact sources (PAD-2706): nothing to compile.
+if pad_prebuilt_ok "$RIG/prebuilt" shim; then
+    pad_prebuilt_put "$RIG/prebuilt" hwshim.so "$R/lib/hwshim.so"
+    pad_prebuilt_put "$RIG/prebuilt" padgst.so "$R/lib/padgst.so"
+    pad_shim_hash "$RIG" > "$PAD_SHIM_STAMP"
+    pad_give_back "$R/lib/hwshim.so" "$R/lib/padgst.so" "$PAD_SHIM_STAMP"
+    echo "installed the shim that ships with the app"
+    exit 0
+fi
 # Sync EVERY source this build compiles, and COMPILE THE SAME LIST. alsastub.c
 # used to be missing from the copy list while still being on the compile line,
 # so an edit to the Windows copy was silently never built - and the build still

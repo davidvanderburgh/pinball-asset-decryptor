@@ -105,12 +105,16 @@ def project_sizes(folder, build_dir=None):
 def iter_fork_files(folder, build_dir=None):
     """Yield ``(abs, rel)`` for everything Save As copies: the whole tree —
     dotfiles and ``.orig/`` included (the fork must revert like the
-    original) — EXCEPT the build dir, any ``.hydrate/`` leftovers and the time
-    machine's copies (gigabytes; the copy starts keeping its own)."""
+    original) — EXCEPT the build dir, any ``.hydrate/`` leftovers, the time
+    machine's copies and the packed project a card carries (gigabytes; the
+    copy starts keeping its own)."""
+    from . import kept_bundle
     build_abs = _build_abs(folder, build_dir)
+    packed_abs = kept_bundle.home(folder)
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = [d for d in dirnames
                        if not _is_under(os.path.join(dirpath, d), build_abs)
+                       and not _is_under(os.path.join(dirpath, d), packed_abs)
                        and d not in (HYDRATE_DIR, TIME_MACHINE_DIR)]
         for fn in filenames:
             abs_path = os.path.join(dirpath, fn)

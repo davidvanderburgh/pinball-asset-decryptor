@@ -175,6 +175,14 @@ static int prh_clock(int *hh, int *mm)   /* the game sets the board's clock from
 }
 static void prh_quiet_edge(int on) { (void)on; }              /* pf_sent and the sound read PQ.on themselves */
 
+#define PR_HOST_LEVELS                   /* PAD-2690: a player's name may bring their handicap */
+struct pr_lrow;
+static const struct pr_lrow *prh_levels(int i);
+static int prh_coop(void);
+static int prh_idle(void);
+static int prh_cvd(void);
+static int prh_quiet(void);
+
 #include "padrules.h"
 #include "padquiet_sdl.h"
 #include "padrules_data.h"
@@ -188,6 +196,18 @@ static void pv_unpay(uint64_t points)
 #define PV_HOST
 #define PV_SAVE
 #include "padrules_votes.h"
+
+/* This game draws no settings page: title.cfg's values are the values, but for a player whose name brings a level. */
+static int prh_difficulty(void) { return PR_PAGE.start[4]; }
+static const struct pr_lrow *prh_levels(int i)
+{
+    const struct pr_lrow *r = prh_named(i);
+    return r ? r : PR_DATA.mode[i].levels ? &PR_DATA.mode[i].lv[prh_player() & 3] : 0;
+}
+static int prh_coop(void) { return PR_DATA.coop; }
+static int prh_idle(void) { return PR_DATA.idle_pause; }
+static int prh_cvd(void) { return PR_DATA.colour_blind; }
+static int prh_quiet(void) { return PR_DATA.quiet; }
 
 /* ------------------------------------------------------------------ one tick on the game's thread -- */
 

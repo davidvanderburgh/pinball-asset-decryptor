@@ -14,6 +14,7 @@ import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio,
          InfoBadge, Icon, Progress, tip, cx, Twist, call, setField, openMenu, mediaUrl, fmtClock, useEnter } from "../core/ui.js";
 import { ListBones, ModeBones } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { rowsOf, turnTo, useTurn } from "../core/agentmark.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog, ScreenLayoutDialog } from "./modes_dialogs.js";
 import { NewModeWizard, KindTiles } from "./modes_new.js";
@@ -94,7 +95,7 @@ const T = {
   clip2Title: "The second title card's words. Empty uses the mode's name.",
   callouts: "One of the game's own callouts, by number, when that many seconds are left. Pick names the ones measured to play on this game; the countdown under Sound adds its own.",
   restore: "How long the mode's own screen (Screen, above) shows its total after the mode ends. With no screen of its own this does nothing.",
-  tryit: "Try it builds this project's modes as Write puts them on a card (their screens, clips and own sounds, from the card itself) and starts the card in the Emulate tab with them. Then start a game: a mode starts on its shots, or at once with Start mode now. Edits you make while the game runs reach it within a second.",
+  tryit: "Try it builds this project's modes as Write puts them on a card (their screens, clips and own sounds, from the card itself) and starts the card in the Emulate tab with them. Then start a game: a mode starts on its shots, or at once with Start mode now. Edits you make while the game runs reach it within a second, and a Blocks mode's new rules within a few seconds. A new clip or screen needs Try it again.",
   ownSoundCost: " Change a mode's sound file while the game runs and the game plays the new one a few seconds later. A longer sound needs Try it again.",
   startNow: "Start the mode open on the left in the running game, without its starting shots. A game must be in play.",
   endNow: "End whichever of this project's modes is running.",
@@ -247,7 +248,7 @@ function ListRow({ r, i, selIdx, isSel, more }) {
     : r.kind === "code" ? "modes/" + r.slug + "/" + r.slug + ".c"
     : r.kind === "video" ? "modes/" + r.slug + "/video_mode.json"
     : r.kind === "game" ? "One of the game's own modes: its timers and awards" : "modes/" + r.slug;
-  return html`<button type="button" role="option" key=${r.kind + r.slug}
+  return html`<button type="button" role="option" key=${r.kind + r.slug} data-ak=${r.slug}
       aria-selected=${isSel(r)} tabindex=${i === Math.max(0, selIdx) ? 0 : -1}
       class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare")}
       onClick=${() => call("modes.select", r.slug, r.kind)} ...${more || {}}
@@ -1119,6 +1120,7 @@ function ScoringPage({ s, f, off }) {
 function Editor({ s, showClip }) {
   const [page, setPage] = useStored("pad.modes.page", "mode");
   const pane = useEnter(page);
+  useTurn((token) => !token.blocks && turnTo(PAGES.map(([k]) => k), page, setPage, () => rowsOf("modes", token.keys).length));   // PAD-2671
   const f = s.form || {};
   const off = !s.editor_on;
   const dis = s.dis || {};
@@ -1199,12 +1201,14 @@ function BlocksViews({ s, c, full, onFull }) {
   const View = BLOCKS_PAGES.find(([k]) => k === page)[3];
   const pg = useModeProgram(c, s.project || "");
   const pane = useEnter(page);
+  useTurn((token) => token.blocks && setPage("blocks"));             // PAD-2671
   return html`<div class="bk-views row">
       <div class="pages" role="tablist">
         ${BLOCKS_PAGES.map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""}
           title=${t} onClick=${() => setPage(k)}>${l}</button>`)}
       </div>
-      <${ProgramBar} pg=${pg} c=${c} name=${c.name} full=${full} onFull=${onFull} />
+      <${ProgramBar} pg=${pg} c=${c} name=${c.name} full=${full} onFull=${onFull}
+        saved=${(s.tryit || {}).takes ? "Saved · the running game gets it" : undefined} />
     </div>
     <div class="bd modes-editor-bd bk-pane-bd" ref=${pane}>
       ${View ? html`<${View} s=${s} c=${c} pg=${pg} />` : html`<${BlocksCode} c=${c} View=${CodeView} />`}

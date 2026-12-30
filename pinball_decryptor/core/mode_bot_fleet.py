@@ -122,10 +122,10 @@ class Recipe:
 
 
 class Fleet:
-    """What the games of one report share. ``say(text)`` is a line in the log."""
+    """What the games of one report share. ``say(text)`` is a line in the log; ``had``: the numbers played already."""
 
-    def __init__(self, wanted, shots, stopped, say=lambda _t: None):
-        self.numbers, self.shots = MR.Numbers(wanted), shots
+    def __init__(self, wanted, shots, stopped, say=lambda _t: None, had=()):
+        self.numbers, self.shots = MR.Numbers(wanted, had), shots
         self.stopped, self.say = stopped, say
         self.lock = threading.RLock()
         self.begun = threading.Event()          # the first game is about to play: ``facts`` is there

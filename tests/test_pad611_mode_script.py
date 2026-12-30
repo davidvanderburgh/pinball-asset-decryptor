@@ -29,6 +29,7 @@ EVERY_BLOCK = [
     {"op": "light_mode", "shot": "Right ramp", "insert": "MR. HENDERSON", "color": "#ffd000", "pattern": "blink"},
     {"op": "unlight_mode", "mode": ""}, {"op": "add_time", "seconds": num(5)}, {"op": "set_time", "seconds": num(10)},
     {"op": "multiball", "balls": 2, "save": 10}, {"op": "ball_save", "seconds": 15}, {"op": "drain_to_one"}, {"op": "flippers", "to": "off"}, {"op": "pop_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
+    {"op": "sling_power", "which": "all", "to": "set", "percent": {"k": "num", "v": 150}},
     {"op": "pulse", "what": "sentinel_kick"}, {"op": "device", "what": "UPPER_LOCK", "keep": "hold"}, {"op": "kickback", "to": "on"}, {"op": "toy", "what": "sentinel_head", "action": "up"},
     {"op": "game_wizard", "name": "Spectre", "how": "light"},
     {"op": "hold", "what": "magnet", "ms": num(2000)}, {"op": "scoop_hold", "ms": num(3000), "which": "next"},
@@ -68,7 +69,8 @@ EVERY_VALUE = [num(1000), {"k": "var", "name": "combo"}, {"k": "hits", "shot": "
 EVERY_COND = [{"k": "cmp", "op": o, "a": {"k": "secs_left"}, "b": num(3)} for o in BM.CMPS] + [
     {"k": "and", "a": {"k": "running"}, "b": {"k": "lit"}}, {"k": "or", "a": {"k": "stock"}, "b": {"k": "can_start"}},
     {"k": "not", "a": {"k": "running"}}, {"k": "running"}, {"k": "can_start"}, {"k": "lit"}, {"k": "stock"},
-    {"k": "shields_away"}]
+    {"k": "shields_away"}, {"k": "drops", "what": "left", "target": 2, "state": "down"},                      # PAD-2739
+    {"k": "drops", "what": "*", "target": 0, "state": "some"}]
 EVERY_HAT = [{"kind": "mode_start"}, {"kind": "mode_end"}, {"kind": "shot", "shot": "Left ramp", "when": "running"},
              {"kind": "any_shot", "when": "idle"},
              {"kind": "switch", "when": "idle"}, {"kind": "every", "seconds": 5}, {"kind": "seconds_left", "seconds": 10},

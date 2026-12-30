@@ -36,19 +36,25 @@ done
 AAIW=$DP_TOOLS/aaiw
 SHIM=$DP_ROOT/aaiwshim.so
 
-# The shim, rebuilt when its source is newer - and refused if this host's
-# gcc bound it to a glibc newer than the game root's 2.37.
+# The shim, put in place again when its source is newer.  It ships built
+# (PAD-2706); a changed source is compiled - and refused if this host's gcc
+# bound it to a glibc newer than the game root's 2.37.
 if [ ! -f "$SHIM" ] || [ "$AAIW/aaiwshim.c" -nt "$SHIM" ]; then
     mkdir -p "$DP_ROOT"
-    gcc -shared -fPIC -O2 -Wall -o "$SHIM.new" "$AAIW/aaiwshim.c" -ldl -lpthread \
-        || { echo "run_aaiw.sh: cannot build aaiwshim.so" >&2; exit 3; }
-    if objdump -T "$SHIM.new" | grep -Eo 'GLIBC_2\.[0-9]+' | sort -uV | tail -1 \
-            | awk -F. '{exit !($2 >= 38)}'; then
-        echo "run_aaiw.sh: aaiwshim.so needs a glibc newer than the game's 2.37:" >&2
-        objdump -T "$SHIM.new" | grep -E 'GLIBC_2\.(3[89]|[4-9][0-9])' >&2
-        exit 3
+    [ -f "$DP_TOOLS/../spike2_emu/prebuilt.sh" ] && . "$DP_TOOLS/../spike2_emu/prebuilt.sh" || pad_prebuilt_ok() { return 1; }
+    if pad_prebuilt_ok "$DP_TOOLS/prebuilt" aaiw; then
+        pad_prebuilt_put "$DP_TOOLS/prebuilt" aaiwshim.so "$SHIM"
+    else
+        gcc -shared -fPIC -O2 -Wall -o "$SHIM.new" "$AAIW/aaiwshim.c" -ldl -lpthread \
+            || { echo "run_aaiw.sh: cannot build aaiwshim.so" >&2; exit 3; }
+        if objdump -T "$SHIM.new" | grep -Eo 'GLIBC_2\.[0-9]+' | sort -uV | tail -1 \
+                | awk -F. '{exit !($2 >= 38)}'; then
+            echo "run_aaiw.sh: aaiwshim.so needs a glibc newer than the game's 2.37:" >&2
+            objdump -T "$SHIM.new" | grep -E 'GLIBC_2\.(3[89]|[4-9][0-9])' >&2
+            exit 3
+        fi
+        mv "$SHIM.new" "$SHIM"
     fi
-    mv "$SHIM.new" "$SHIM"
 fi
 
 bash "$DP_TOOLS/killgame.sh" >/dev/null 2>&1

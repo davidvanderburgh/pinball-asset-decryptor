@@ -196,7 +196,8 @@ class BattleBot(BotMixin):
         job = {"project": project, "cfg": cfg, "opts": opts, "plays": opts["matches"], "page": page, "watch": bool(watch),
                "state": "getting", "text": "Getting the battle into the emulator...", "n": 0, "report": None, "rep": None,
                "note": "", "stop": False, "tried": False, "fleet": None, "field": None, "skill": opts["skills"][0],
-               "shots": [s for s in SB.port_shots(port) if s], "rounds": int(cfg["n_rounds"]), "slug": "", "program": {}}
+               "shots": [s for s in SB.port_shots(port) if s], "rounds": int(cfg["n_rounds"]), "slug": "", "program": {},
+               "run": None, "aimed": None, "art": None}
         self._bot = job
         self._bot_kept[project] = job
         if why:

@@ -39,6 +39,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 FORMAT = 1
@@ -84,27 +85,66 @@ class BundleError(Exception):
 
 # ---------------------------------------------------------------- making it
 
-def assemble(project, out_dir, replaced=(), log=None):
+def assemble(project, out_dir, replaced=(), log=None, keep=None):
     """Make the bundle of *project* in *out_dir* (made empty first). *replaced*: the project rels a Write stages from
-    a picked file (not carried: the picked file is). Returns the manifest (also written as
+    a picked file (not carried: the picked file is). *keep* (core/kept_bundle.Kept, *out_dir* its folder): the bundle
+    of the last build is there, and only what changed since is packed. Returns the manifest (also written as
     ``out_dir/manifest.json``). Raises :class:`BundleError` when personal details would go into it."""
     log = log or (lambda *a, **k: None)
     project = os.path.abspath(project)
-    if os.path.isdir(out_dir):
-        shutil.rmtree(out_dir)
-    os.makedirs(out_dir)
-    pieces = _Pieces(out_dir)
+    if keep is None:
+        if os.path.isdir(out_dir):
+            shutil.rmtree(out_dir)
+        os.makedirs(out_dir)
+    pieces = _Pieces(out_dir, keep)
+    todo = _Todo()
+    _walk(project, todo, replaced)
+    again = pieces.prepare(todo.files)
     files, outside = _walk(project, pieces, replaced)
     from .. import __version__
     manifest = {"format": FORMAT, "app": __version__, "made": time.strftime("%Y-%m-%d"),
                 "files": files, "outside": outside.entries, "undo": None}
     _write_json(os.path.join(out_dir, MANIFEST), manifest)
-    why = privacy_problems(out_dir)
+    if keep is None:
+        why = privacy_problems(out_dir)
+    else:
+        keep.sweep({e["piece"] for e in files + outside.entries} | {MANIFEST})
+        words = personal_words()
+        why = privacy_problems(out_dir, words, keep.clean(words))
+        keep.save()
     if why:
         raise BundleError("The project was not put on the card: %s" % why)
     log("Project for the card: %d file(s) of the project and %d picked file(s), %s."
         % (len(files), len(outside.entries), _size_words(pieces.total)), "info")
+    if keep is not None and keep.had:
+        log(("1 of them changed since the last build and was packed again." if again == 1 else
+             "%d of them changed since the last build and were packed again." % again) if again else
+            "None of them changed since the last build, so none was packed again.", "info")
     return manifest
+
+
+def assemble_kept(project, work, replaced=(), log=None):
+    """:func:`assemble` in the project's kept bundle (core/kept_bundle), or in the folder *work* when none can be
+    kept. Returns ``(manifest, bundle folder, keep)``; close *keep* (None for *work*) once the bundle is used."""
+    from . import kept_bundle
+    keep = kept_bundle.open_for(project)
+    if keep is not None:
+        try:
+            todo = _Todo()
+            _walk(os.path.abspath(project), todo, replaced)
+            need = sum(os.path.getsize(p) for p, media in todo.files if keep.get(p, media) is None)
+            if keep.room_for(need):
+                return assemble(project, keep.dir, replaced=replaced, log=log, keep=keep), keep.dir, keep
+            keep.drop()                                 # the room it takes is what the drive is short of
+        except BundleError:
+            keep.close()
+            raise
+        except OSError:                                 # the folder cannot be written or read: made anew elsewhere
+            keep.drop()
+        except BaseException:
+            keep.close()
+            raise
+    return assemble(project, work, replaced=replaced, log=log), work, None
 
 
 def size_floor(project, replaced=()):
@@ -173,46 +213,129 @@ def _is_nested_project(path):
 
 
 class _Pieces:
-    """The bundle's pieces: each stored once, named by the SHA-256 of its bytes."""
+    """The bundle's pieces: each stored once, named by the SHA-256 of its bytes. With *keep* (core/kept_bundle.Kept,
+    whose folder *out_dir* is) what the last build packed is used again."""
 
-    def __init__(self, out_dir):
+    def __init__(self, out_dir, keep=None):
         self.dir = out_dir
         self.total = 0
+        self.keep = keep
         self._have = set()
+        self._made = {}                                 # (path, media): entry, from prepare
+        self._lock = threading.Lock()
+        self._parts = 0
+
+    def prepare(self, files):
+        """Pack *files* (``[(path, media)]``) now, several at once, for the :meth:`add_file` / :meth:`add_media` that
+        ask for them after. Returns how many were not kept from the last build."""
+        from concurrent.futures import ThreadPoolExecutor
+        todo = []
+        for path, media in files:
+            entry = self.keep.get(path, media) if self.keep else None
+            if entry is None:
+                todo.append((path, media))
+            else:
+                self._made[(path, media)] = entry
+                self.again(entry["piece"], os.path.getsize(os.path.join(self.dir, entry["piece"])))
+        if todo:
+            pool = ThreadPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) // 2)))
+            try:
+                for key, entry in zip(todo, pool.map(lambda f: self._pack(*f), todo)):
+                    self._made[key] = entry
+            finally:
+                pool.shutdown(cancel_futures=True)
+        return len(todo)
+
+    def _claim(self, piece, size):
+        """True for the first to bring *piece*."""
+        with self._lock:
+            if piece in self._have:
+                return False
+            self._have.add(piece)
+            self.total += size
+            return True
+
+    def _part(self):
+        with self._lock:
+            self._parts += 1
+            return os.path.join(self.dir, "%d.part" % self._parts)
+
+    def _bring(self, part, piece, size):
+        if self._claim(piece, size):
+            self._land(part, piece)
+        else:
+            os.remove(part)
+
+    def _land(self, part, piece):
+        """The finished *part* becomes *piece*: never a half-written file under a piece's name."""
+        os.replace(part, os.path.join(self.dir, piece))
+        if self.keep:
+            self.keep.stored(piece)
 
     def _store(self, data, name_ext=""):
         h = hashlib.sha256(data).hexdigest()
-        if h not in self._have:
-            with open(os.path.join(self.dir, h), "wb") as f:
+        if self._claim(h, len(data)) and not (self.keep and self.keep.has(h)):
+            part = self._part()
+            with open(part, "wb") as f:
                 f.write(data)
-            self._have.add(h)
-            self.total += len(data)
+            self._land(part, h)
         return h
 
     def _store_file(self, path):
         h = _sha256(path)
-        if h not in self._have:
-            shutil.copyfile(path, os.path.join(self.dir, h))
-            self._have.add(h)
-            self.total += os.path.getsize(path)
+        if h in self._have:
+            return h
+        part = self._part()
+        h, size = _copy_hashed(path, part)              # named by what was copied: the file may just have changed
+        self._bring(part, h, size)
         return h
+
+    def again(self, piece, size):
+        """The kept *piece* is part of this bundle too."""
+        self._claim(piece, size)
 
     def add_bytes(self, data, rel):
         return {"rel": rel, "piece": self._store(data), "size": len(data)}
 
+    def add_chunks(self, chunks):
+        """The bytes *chunks* come to, as one piece: ``(piece, size)``."""
+        part = self._part()
+        h, size = _write_hashed(chunks, part)
+        self._bring(part, h, size)
+        return h, size
+
     def add_file(self, path, rel):
-        return {"rel": rel, "piece": self._store_file(path), "size": os.path.getsize(path)}
+        return self._entry(path, False, rel)
 
     def add_media(self, path, rel):
         """A picture, clip or sound, without its hidden data; a WAV / AIFF stored as FLAC (the same sound)."""
+        return self._entry(path, True, rel)
+
+    def _entry(self, path, media, rel):
+        return dict(self._made.get((path, media)) or self._pack(path, media), rel=rel)
+
+    def _pack(self, path, media):
+        """Make *path*'s piece; returns its entry without the ``rel``."""
+        from . import kept_bundle
+        before = kept_bundle.stamp(path) if self.keep else None
+        entry, sure = self._pack_media(path) if media else (
+            {"piece": self._store_file(path), "size": os.path.getsize(path)}, True)
+        if self.keep and sure:
+            self.keep.put(path, media, before, entry)
+        return entry
+
+    def _pack_media(self, path):
+        """``(entry, whether it is as it should be)``: one that could not be cleaned or made into FLAC goes as it is,
+        and is tried again at the next build."""
         from . import hidden_data
         from . import pad_temp
         tmpd = pad_temp.mkdtemp(prefix="pad_bundle_")
         try:
             clean = os.path.join(tmpd, "f" + os.path.splitext(path)[1].lower())
             r = hidden_data.clean_copy(path, clean)
+            sure = r.sure and not r.problem
             src = clean if os.path.isfile(clean) and not r.problem else path
-            entry = {"rel": rel, "size": os.path.getsize(src)}
+            entry = {"size": os.path.getsize(src)}
             if os.path.splitext(path)[1].lower() in FLAC_EXTS:
                 flac = os.path.join(tmpd, "f.flac")
                 pcm = _pcm_codec(src)
@@ -220,9 +343,10 @@ class _Pieces:
                     entry["piece"] = self._store_file(flac)
                     entry["flac"] = pcm
                     entry["sha256"] = _sha256(src)
-                    return entry
+                    return entry, sure
+                sure = False
             entry["piece"] = self._store_file(src)
-            return entry
+            return entry, sure
         finally:
             shutil.rmtree(tmpd, ignore_errors=True)
 
@@ -260,6 +384,26 @@ class _Measure:
         n = os.path.getsize(path)
         self._count(0 if os.path.splitext(path)[1].lower() in FLAC_EXTS else n - MEDIA_SLACK)
         return self._entry(path, rel, n)
+
+
+class _Todo(_Measure):
+    """:class:`_Pieces` that only notes the files the bundle packs, each once: ``[(path, media)]``."""
+
+    def __init__(self):
+        super().__init__()
+        self._noted = {}
+
+    @property
+    def files(self):
+        return list(self._noted)
+
+    def add_file(self, path, rel):
+        self._noted[(path, False)] = True
+        return super().add_file(path, rel)
+
+    def add_media(self, path, rel):
+        self._noted[(path, True)] = True
+        return super().add_media(path, rel)
 
 
 class _Outside:
@@ -459,8 +603,10 @@ def _known_emails():
     return out
 
 
-def privacy_problems(bundle_dir, words=None):
-    """"" when no piece of the bundle in *bundle_dir* carries a personal detail, else what was found and where."""
+def privacy_problems(bundle_dir, words=None, clean=None):
+    """"" when no piece of the bundle in *bundle_dir* carries a personal detail, else what was found and where.
+    *clean*: a set of the pieces already searched for these *words* and found clean, passed over; those found clean
+    now are added. The manifest is searched every time."""
     words = personal_words() if words is None else words
     if not words:
         return ""
@@ -480,7 +626,7 @@ def privacy_problems(bundle_dir, words=None):
         pass
     for n in sorted(os.listdir(bundle_dir)):
         path = os.path.join(bundle_dir, n)
-        if not os.path.isfile(path):
+        if (clean is not None and n in clean) or not os.path.isfile(path):
             continue
         with open(path, "rb") as f:
             data = f.read().lower()
@@ -488,6 +634,8 @@ def privacy_problems(bundle_dir, words=None):
             if b8 in data or b16 in data:
                 where = "the bundle's list" if n == MANIFEST else names.get(n, n)
                 return "%s was found in %s." % (what[0].upper() + what[1:], where)
+        if clean is not None and n != MANIFEST:
+            clean.add(n)
     return ""
 
 
@@ -948,6 +1096,23 @@ def _sha256(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _copy_hashed(src, dst):
+    """Copy file *src* to *dst*; returns the SHA-256 and size of the bytes copied."""
+    with open(src, "rb") as f:
+        return _write_hashed(iter(lambda: f.read(1 << 20), b""), dst)
+
+
+def _write_hashed(chunks, dst):
+    """Write *chunks* to file *dst*; returns their SHA-256 and size."""
+    h, size = hashlib.sha256(), 0
+    with open(dst, "wb") as out:
+        for chunk in chunks:
+            h.update(chunk)
+            out.write(chunk)
+            size += len(chunk)
+    return h.hexdigest(), size
 
 
 def _write_json(path, data):

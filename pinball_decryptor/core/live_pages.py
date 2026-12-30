@@ -1,7 +1,8 @@
-"""The live pages' memory (PAD-2608): the best score each game has sent this app, and today's best three.
+"""The live pages' memory (PAD-2608): the best score each game has sent this app, and today's best three. The phone page
+shows the ones of the game being played (PAD-2670).
 
 The pages themselves are static/live, served by core/phone_page.py's server: /tv is a scoreboard for a TV in the room,
-/overlay a see-through one for a stream. What is being played comes from that server's ScoreBoard. A machine's score feed
+/overlay a see-through one for a stream (/topper, clips for a screen on the machine, is core/topper.py's). What is being played comes from that server's ScoreBoard. A machine's score feed
 carries no high score table, so champions are the best of the games this app heard, not the machine's own list.
 
 A game counts by its report (the post without ``event``): every maker's feed sends one for every game, and only it says
@@ -51,6 +52,17 @@ def _same(a, b):
     return (a["game"], a["player"], a["score"]) == (b["game"], b["player"], b["score"])
 
 
+def _of(entry, game, scores):
+    """Whether *entry* was made in this very game. The number alone does not say: every maker's feed counts from 1 again when
+    the machine is turned on, so tonight's first game has the number of last night's (PAD-2686)."""
+    return entry["game"] == game and entry["player"] <= len(scores) and scores[entry["player"] - 1] == entry["score"]
+
+
+def _shown(e):
+    return {"who": e["who"], "score": str(e["score"]), "day": e["day"], "player": e["player"],
+            "id": "%s/%d/%d" % (e["game"], e["player"], e["score"]), "from": e["game"].rpartition("/")[0]}
+
+
 class Records:
     """Safe to use from any thread. *today()* is the local date as ``2026-12-28``."""
 
@@ -81,6 +93,12 @@ class Records:
     def any(self):
         with self._lock:
             return bool(self._titles)
+
+    def best(self, game):
+        """The champion's score on *game*, as a post names it; 0 when there is none yet."""
+        with self._lock:
+            t = self._titles.get(title_of(_words(game)))
+            return t["best"]["score"] if t else 0
 
     def heard(self, address, doc, names=()):
         """A machine posted *doc* (the server checked it is a score feed's); *names* were typed for the game it played.
@@ -120,10 +138,11 @@ class Records:
             initials, of = g["initials"].get(i + 1, ("", 0))
             who = initials if of == score else ""
             changed = self._put(title, {"score": score, "who": who or (g["names"][i] if i < len(g["names"]) else ""),
-                                        "day": g["day"], "game": game, "player": i + 1}) or changed
+                                        "day": g["day"], "game": game, "player": i + 1}, g["scores"]) or changed
         return changed
 
-    def _put(self, title, entry):
+    def _put(self, title, entry, scores):
+        """*scores*: all of that game's."""
         key, title = title_of(title), base_game(title)
         t = self._titles.pop(key, None)
         before = t and (t["title"], t["best"], t["today"])
@@ -137,10 +156,10 @@ class Records:
         if _same(entry, t["best"]):
             t["best"] = dict(entry, day=t["best"]["day"])   # the machine sent it again: it keeps its date
         elif entry["score"] > t["best"]["score"]:
-            if t["best"]["game"] != entry["game"]:          # else two players of one game, each better than the last
+            if not _of(t["best"], entry["game"], scores):   # else two players of one game, each better than the last
                 self._crowned[key] = entry["game"]
             t["best"] = entry
-        elif self._crowned.get(key) != entry["game"]:
+        elif not _of(t["best"], entry["game"], scores):     # a later game
             self._crowned.pop(key, None)
         day = self._today()
         here = [e for e in t["today"] if not _same(e, entry)] + [entry]
@@ -149,14 +168,24 @@ class Records:
 
     def view(self):
         """What the TV page draws, the game played last first. Scores are text, as in ScoreBoard. For the pages' moments
-        (static/live/moments.js) a score has an ``id`` that stays when it gets its initials, ``from`` is the machine's id
+        (static/js/core/moments.js) a score has an ``id`` that stays when it gets its initials, ``from`` is the machine's id
         and ``new`` a champion who beat another one in the title's last game."""
-        def shown(e):
-            return {"who": e["who"], "score": str(e["score"]), "day": e["day"], "player": e["player"],
-                    "id": "%s/%d/%d" % (e["game"], e["player"], e["score"]), "from": e["game"].rpartition("/")[0]}
         with self._lock:
             day, last_first = self._today(), list(self._titles.items())[::-1]
-            today = [(key, t["title"], [shown(e) for e in t["today"] if e["day"] == day]) for key, t in last_first]
+            today = [(key, t["title"], self._top(t, day)) for key, t in last_first]
             return {"today": [{"key": key, "game": title, "top": top} for key, title, top in today if top][:MOST_TODAY],
-                    "champions": [dict(shown(t["best"]), key=key, game=t["title"], new=self._crowned.get(key) == t["best"]["game"])
-                                  for key, t in last_first][:MOST_CHAMPIONS]}
+                    "champions": [self._champion(key, t) for key, t in last_first][:MOST_CHAMPIONS]}
+
+    def of(self, game):
+        """What the phone page shows under the scores of *game*, any version of it: ``dict(key, today, champion)`` with rows
+        as :meth:`view` has them, or None before its first score."""
+        key = title_of(game)
+        with self._lock:
+            t = self._titles.get(key)
+            return t and {"key": key, "today": self._top(t, self._today()), "champion": self._champion(key, t)}
+
+    def _top(self, t, day):
+        return [_shown(e) for e in t["today"] if e["day"] == day]
+
+    def _champion(self, key, t):
+        return dict(_shown(t["best"]), key=key, game=t["title"], new=self._crowned.get(key) == t["best"]["game"])

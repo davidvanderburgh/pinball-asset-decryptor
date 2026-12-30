@@ -1170,7 +1170,8 @@ def check_modes(mode_dir, port=None, blocks=True):
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
-    if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
+    if not files and not stocks and not attract and not MJ.access_on(mode_dir) \
+            and not MJ.folder_play_alone(mode_dir, port) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
                                             for n in (FEED_CFG, BUTTONS_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG, MJ.THEMES_CFG)):   # each goes without a mode
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
@@ -1577,6 +1578,7 @@ def pad_files(mode_dir, port, watch=None):
         out.append(("modes/" + BUTTONS_CFG, os.path.join(mode_dir, BUTTONS_CFG), 0o644))
     if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):   # PAD-2139: the title's light shows
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
+        out += [("modes/" + n, f, 0o644) for n, f in MJ.light_files(mode_dir)]       # PAD-2688: and their patterns
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
         out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir) + theme_files(mode_dir)]
         out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134

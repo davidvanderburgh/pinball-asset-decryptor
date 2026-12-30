@@ -97,6 +97,11 @@ def cond(e):
         return "the mode is lit"
     if k == "shields_away":
         return "the shield targets face away"
+    if k == "drops":                                                                # PAD-2739
+        bank = "drop targets" if e.get("what") in (None, "", "*") else "%s drop targets" % str(e["what"]).replace("_", " ")
+        if e.get("target"):
+            return "%s: target %s is %s" % (bank, e["target"], e.get("state") or "down")
+        return "%s are %s" % (bank, {"down": "all down", "some": "partly down", "up": "all up"}.get(e.get("state") or "down", "all down"))
     return val(e)
 
 
@@ -126,6 +131,9 @@ SAY = {
     "pop_power": lambda b: "Set %s %s" % (
         "all pop bumpers" if b.get("which", "all") == "all" else b["which"],
         "back to normal" if b.get("to") == "normal" else "to %s%% power" % val(b.get("percent"))),   # PAD-2682
+    "sling_power": lambda b: "Set %s %s" % (
+        "all slingshots" if b.get("which", "all") == "all" else b["which"],
+        "back to normal" if b.get("to") == "normal" else "to %s%% power" % val(b.get("percent"))),   # PAD-2741
     "pulse": lambda b: "Fire the %s once" % (b.get("what") or "device"),                  # PAD-1406
     "toy": lambda b: ("Move the %s %s" % (b.get("what") or "toy", b.get("action") or "")).strip(),   # PAD-1406
     "drop": lambda b: "%s the %sdrop targets" % ("Knock down" if b.get("to") == "down" else "Reset", "" if b.get("what") in
@@ -184,7 +192,7 @@ SAY = {
 #: the block's family, as the page colours it (modes_blocks.js STMT_CLASS)
 FAMILY = {"start_mode": "mode", "place_pass": "mode", "light_mode": "mode", "unlight_mode": "mode", "set_hits": "var", "online_add": "var", "end_mode": "mode",
           "add_time": "mode", "set_time": "mode", "multiball": "mode", "ball_save": "mode", "drain_to_one": "mode", "game_wizard": "mode", "score": "score",
-          "drop": "mech", "flippers": "mech", "pop_power": "mech", "pulse": "mech", "device": "mech", "kickback": "mech", "toy": "mech",
+          "drop": "mech", "flippers": "mech", "pop_power": "mech", "sling_power": "mech", "pulse": "mech", "device": "mech", "kickback": "mech", "toy": "mech",
           "set": "var", "change": "var", "if": "flow", "callout": "show", "words": "show", "fade": "show", "light_shot": "show",
           "lights_off": "show", "gi": "show", "show": "show", "game_show": "show", "log": "show", "clip": "own", "sound": "own", "music": "own",
           "timer_start": "timer", "timer_stop": "timer", "hud_text": "hud", "hud_counter": "hud", "hud_gauge": "hud", "hud_progress": "hud", "roster_progress": "hud",

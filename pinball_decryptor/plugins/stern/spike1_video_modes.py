@@ -224,8 +224,10 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_REC %d" % int(bool((var or {}).get("rec"))),
              "#define S1_TEST_MENU %d" % int((var or {}).get("test_menu") or 0),
              "#define S1_FEED_INITIALS %d" % int(bool((feed or {}).get("initials"))),
+             "#define S1_FEED_LIVE %d" % int(bool((feed or {}).get("live"))),     # PAD-2669
              "#define S1_FEED_ROW_TYPE %d" % int((var or {}).get("ask") or 0),
              *((feed or {}).get("sounds") or "").splitlines(),      # PAD-2695: what the initials page plays
+             *((feed or {}).get("lights") or "").splitlines(),      # PAD-2700: and what its lamps do
              '#define S1_FEED_GAME "%s"' % _c_json((feed or {}).get("game")),
              '#define S1_FEED_PORT "%s"' % _c_json((feed or {}).get("port")),
              "#define S1_PACK " + (_c_bytes(pack) if pack else "{0}"),
@@ -309,7 +311,8 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
     PAD-2162: ``rules`` (core/padrules.py's ``data_h`` text) adds the custom modes; ``doc`` None leaves the video mode
     out, for a card with custom modes alone. PAD-2575: ``feed`` (``{"game", "port"}``, :func:`feed_names`) adds the
     score feed, which needs neither, nor a switch map; its ``"initials"`` (PAD-2645) asks the players first, with
-    ``"sounds"`` and ``"swaps"`` from :func:`.spike1_initials_sounds.defines` (PAD-2695)."""
+    ``"sounds"`` and ``"swaps"`` from :func:`.spike1_initials_sounds.defines` (PAD-2695)
+    and ``"lights"`` from :func:`.spike1_initials_lights.defines` (PAD-2700)."""
     from ...core.video_mode import dots as DT
     from . import video_mode_build as VMB
     sys.path.insert(0, os.path.join(_REPO, "tools", "padvm"))
@@ -453,6 +456,12 @@ def _feed_on(assets_dir):
 def _asks(assets_dir):
     from . import spike1_score_feed
     return spike1_score_feed.initials_on(assets_dir)
+
+
+def _live(assets_dir):
+    """PAD-2669: the "Also during the game" tick."""
+    from . import spike1_score_feed
+    return spike1_score_feed.live_on(assets_dir)
 
 
 #: a video mode on Transformers The Pin
@@ -741,7 +750,7 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
     if source:
         stock = card_program(source)[2]                # the copy has the Text tab's edits in it
     doc, slug, md = None, "modes" if cm else "scorefeed", ""
-    feed = dict(feed_names(source or card_path), initials=_asks(assets_dir)) if feed_on else None
+    feed = dict(feed_names(source or card_path), initials=_asks(assets_dir), live=_live(assets_dir)) if feed_on else None
     if pm is not None:
         slug, md = pm
         try:
@@ -765,8 +774,9 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, 
             from . import spike1_captions
             rules += spike1_captions.table_c(cm["folder"], card_path, log)
         if feed and feed["initials"]:
-            from . import spike1_initials_sounds
+            from . import spike1_initials_lights, spike1_initials_sounds
             feed["sounds"], feed["swaps"] = spike1_initials_sounds.on_card(assets_dir, card_path, game, log)
+            feed["lights"] = spike1_initials_lights.defines(assets_dir, game, log)
         build(md, doc, out, slug, title or game_dir, game_elf=elf, log=log, chain=chain, rules=rules, feed=feed)
         grown = os.path.join(out, "game")
         spike1_undo.attach(grown, game, stock)         # so this card can be written again (PAD-2533)

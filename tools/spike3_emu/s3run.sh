@@ -51,6 +51,21 @@ done
 [ -e "$CARD" ] || [ ! -e "$(dirname "$CARD")/older versions/$(basename "$CARD")" ] || CARD="$(dirname "$CARD")/older versions/$(basename "$CARD")"
 [ "$(id -u)" = 0 ] || { echo "[s3run] needs root (overlay mounts): wsl -u root -e bash s3run.sh ..." >&2; exit 2; }
 
+# A BUILD FROM THESE SOURCES (PAD-1380). s3launch.sh (the app) rebuilds when the build's .srcsum no longer matches;
+# rig and proof runs come here directly and ran a build from before PAD-1340 for days: no pad_nosync.so, so every
+# game's first settings save called the real sync(), sat in D state for good, and wedged each later run until
+# `wsl --shutdown`. Rebuild here the same way, one at a time machine-wide. BEFORE DEVMODE below: that looks for
+# s3dev.so in $B, and a first run's empty $B sent the game to the old kernel path, where it aborts (PAD-2706).
+if [ "$(cat "$B/.srcsum" 2>/dev/null)" != "$(bash "$S/s3build.sh" --sum)" ] || [ ! -e "$B/pad_nosync.so" ]; then
+    mkdir -p "$B"
+    echo "[s3run] the rig build in $B is not from these sources: putting the right one there"
+    ( flock 9
+      [ "$(cat "$B/.srcsum" 2>/dev/null)" = "$(bash "$S/s3build.sh" --sum)" ] && [ -e "$B/pad_nosync.so" ] \
+          || bash "$S/s3build.sh" "$B" 2>&1 | sed -u 's/^/[s3build] /'
+    ) 9>"$B.lock"
+fi
+[ -e "$B/pad_nosync.so" ] || { echo "[s3run] no $B/pad_nosync.so: the game's sync() would wedge WSL (bash s3build.sh)" >&2; exit 1; }
+
 # THE HOST MODULES, LOADED HERE. Both are built from the same 6.6.87.2 tree as
 # the self-built WSL kernel (docs/plans/spike3_emulation.md stages 3-4) and
 # neither survives a WSL restart - which another rig's restart does at any
@@ -317,19 +332,6 @@ for p in "padglhost $SD/padgl.ring" "s3bridge.py $SD( |\$)" "s3vidhost.py $SD( |
     pkill -f "$p" 2>/dev/null && echo "[s3run] stopped a leftover: $p"
 done
 rm -f "$HD_SHM"
-# A BUILD FROM THESE SOURCES (PAD-1380). s3launch.sh (the app) rebuilds when the build's .srcsum no longer matches;
-# rig and proof runs come here directly and ran a build from before PAD-1340 for days: no pad_nosync.so, so every
-# game's first settings save called the real sync(), sat in D state for good, and wedged each later run until
-# `wsl --shutdown`. Rebuild here the same way, one at a time machine-wide.
-if [ "$(cat "$B/.srcsum" 2>/dev/null)" != "$(bash "$S/s3build.sh" --sum)" ] || [ ! -e "$B/pad_nosync.so" ]; then
-    mkdir -p "$B"
-    echo "[s3run] the rig build in $B is not from these sources: building it (a few minutes)"
-    ( flock 9
-      [ "$(cat "$B/.srcsum" 2>/dev/null)" = "$(bash "$S/s3build.sh" --sum)" ] && [ -e "$B/pad_nosync.so" ] \
-          || bash "$S/s3build.sh" "$B" 2>&1 | sed -u 's/^/[s3build] /'
-    ) 9>"$B.lock"
-fi
-[ -e "$B/pad_nosync.so" ] || { echo "[s3run] no $B/pad_nosync.so: the game's sync() would wedge WSL (bash s3build.sh)" >&2; exit 1; }
 # A START WITHOUT THE BOOT (PAD-2381, s3warm.py). An app start (PAD_WARM=1, s3launch.sh) keeps the state of the game as
 # its boot reaches attract, once per title. The next start loads it when every edit since is one the game takes from the
 # file later, or one that can be put into the state (sound, video, picture); anything else boots, and says what it was.

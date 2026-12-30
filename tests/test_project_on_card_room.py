@@ -16,7 +16,7 @@ from pinball_decryptor.plugins.stern import project_on_card as POC
 
 
 def _fake_assemble(size):
-    def assemble(project, out_dir, replaced=(), log=None):
+    def assemble(project, out_dir, replaced=(), log=None, keep=None):
         os.makedirs(out_dir, exist_ok=True)
         with open(os.path.join(out_dir, "piece"), "wb") as f:
             f.write(b"x" * size)

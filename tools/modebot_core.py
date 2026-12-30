@@ -10,7 +10,8 @@ there. Everything goes by the GAME's seconds, so a shot takes the game as long a
 One command a line on stdin:
 
     can {"Left ramp": [3], ...}   which of these shots can be hit here: {"can": {"Left ramp": "3", ...}}. A list of
-                                  names instead asks the rig for their switches
+                                  names instead asks the rig for their switches. A rig that has its game's
+                                  playfield picture adds "field": {"size": [w, h], "at": {shot: [x, y]}, "art": URL}
     speed K                       the game at K times normal (a rig that cannot stays at 1x)
     play 0|1                      keep a game going (1), or only do what is asked
     shoot NAME / soft / drain     a shot of the mode; one that hits nothing; the ball is lost
@@ -26,6 +27,8 @@ The log is the one every runtime writes in a run that is watched: ``<ms> [<mode>
 on Spike 2 and 3, by the name of its watch file elsewhere),
 ``END (<why>): total <points>``, ``not started: <why>`` and ``<ms> [mode] game: in_game 0 -> 1``.
 """
+import base64
+import io
 import json
 import os
 import queue
@@ -36,6 +39,7 @@ import sys
 import threading
 import time
 
+ART_HIGH, ART_BYTES = 800, 250000   # the picture sent to the app is one line: no higher, and no bigger, than this
 LOG_RE = re.compile(r"^\s*(\d+) \[(.*?)\] ((?:START|END|not started).*)$")
 GAME_RE = re.compile(r"^\s*\d+ \[mode\] game: in_game (?:\d+ -> )?(\d+)")
 SLUG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -60,6 +64,32 @@ WAKE_S = 6.0                    # game: a ball is waited for: the title's own bu
 
 #: how often the game went round in the last minute of its clock (PAD-2664): 60 a second when it keeps up
 LOOPS_RE = re.compile(r"\s*\d+ \[pad\] frames: the game built \d+ of (\d+) ")
+
+
+def picture(path, at, box=None):
+    """What :meth:`Rig.field` answers: the picture in the file *path* with the places *at* = ``{shot: (x, y)}`` on it, in its
+    own pixels or, with *box* = [x, y, w, h], in those of a drawing the picture fills that part of. None without a file."""
+    if not path or not at or not os.path.isfile(path):
+        return None
+    from PIL import Image
+    with Image.open(path) as im:
+        w0, h0 = im.size
+        k = min(1.0, ART_HIGH / float(h0))
+        w, h = max(1, int(round(w0 * k))), max(1, int(round(h0 * k)))
+        rgba = im.convert("RGBA").resize((w, h))
+    flat = Image.new("RGB", (w, h), (24, 26, 30))
+    flat.paste(rgba, mask=rgba.getchannel("A"))
+    for quality in (82, 65, 45):
+        out = io.BytesIO()
+        flat.save(out, "JPEG", quality=quality)
+        if len(out.getvalue()) <= ART_BYTES:
+            break
+    else:
+        return None
+    bx, by, bw, bh = box or (0, 0, w0, h0)
+    return {"size": [w, h], "at": {n: [round((x - bx) * w / float(bw), 1), round((y - by) * h / float(bh), 1)]
+                                   for n, (x, y) in at.items()},
+            "art": "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")}
 
 
 class LogTail:
@@ -149,6 +179,11 @@ class Rig:
 
     def has(self, _sw):
         return True
+
+    def field(self, _can):
+        """``{"size", "at", "art"}``: the game's own playfield picture as a data: URL, and where the switches of
+        ``{shot: [switch, ...]}`` are in its pixels; None without one."""
+        return None
 
     def plunge(self):
         raise NotImplementedError
@@ -261,7 +296,12 @@ class Bot:
                 sws = [s for s in (sws if isinstance(sws, list) else [sws]) if self.r.has(s)]
                 if sws:
                     self.can[name] = sws
-            self.say({"can": {n: str(s[0]) for n, s in self.can.items()}})
+            told = {"can": {n: str(s[0]) for n, s in self.can.items()}}
+            try:
+                field = self.r.field(self.can)
+            except Exception:                   # noqa: BLE001 - only a picture: the bot plays without it
+                field = None
+            self.say(dict(told, field=field) if field else told)
         elif op == "speed":
             self.speed, self.told = max(0.25, min(8.0, float(arg))), None
             self._pace()

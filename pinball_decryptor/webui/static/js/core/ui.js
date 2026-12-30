@@ -10,6 +10,7 @@ import { call, setField, holdUnsent, dropUnsent } from "./rpc.js";
 import { byHand, rowSlider } from "./rowslide.js";
 import { arrivals, shiftOf } from "./arrivals.js";
 import { freshSeq, MARK_MS, scrollFor, scrollWay, whenLanded } from "./undomark.js";
+import { revealsRows } from "./agentmark.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
@@ -60,6 +61,7 @@ const P = {
   discord: "M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.1.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z",
   file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
   info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01",
+  scales: "M12 4v16M8 20h8M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z",      // PAD-2665: Balance
   warn: "M12 3l10 18H2zM12 10v4M12 18h.01",
   error: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9l6 6M15 9l-6 6",
   question: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01",
@@ -470,7 +472,7 @@ export function Field({ ns, k, value, onChange, onCommit, placeholder, mono, sm,
     await send(v, true);
     if (onCommit) onCommit(v);
   };
-  return html`<div class=${cx("field", mono && "mono", sm && "sm", readOnly && "ro", disabled && "disabled", bad && "bad", cls)}
+  return html`<div data-ak=${ns && k || undefined} class=${cx("field", mono && "mono", sm && "sm", readOnly && "ro", disabled && "disabled", bad && "bad", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
     ${prefix}
     <input id=${id} ref=${ref} type=${type} class=${inputCls} value=${local} placeholder=${placeholder} readOnly=${!!readOnly}
@@ -512,7 +514,7 @@ export function Select({ value, options, onChange, ns, k, sm, disabled, width, c
     if (last && o.group && last.group === o.group) last.items.push(o);
     else runs.push({ group: o.group, items: [o] });
   }
-  return html`<div class=${cx("field", sm && "sm", disabled && "disabled", cls)}
+  return html`<div data-ak=${ns && k || undefined} class=${cx("field", sm && "sm", disabled && "disabled", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
     <select id=${id} aria-label=${label} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
       ${runs.map((r) => (r.group ? html`<optgroup label=${r.group}>${r.items.map(one)}</optgroup>` : r.items.map(one)))}
@@ -527,7 +529,7 @@ export function Seg({ value, options, onChange, ns, k, disabled }) {
     if (onChange) onChange(v);
     else if (ns && k) setField(ns, k, v, { flush: true });
   };
-  return html`<div class="seg" role="radiogroup">
+  return html`<div class="seg" role="radiogroup" data-ak=${ns && k || undefined}>
     ${opts.map((o) => html`<button type="button" role="radio" aria-checked=${o.value === value}
       class=${o.value === value ? "on" : ""} disabled=${disabled || o.disabled}
       onClick=${() => pick(o.value)} ...${tip(o.title)}>${o.label}</button>`)}
@@ -540,7 +542,7 @@ export function Check({ checked, onChange, ns, k, label, disabled, title, wrap, 
     if (onChange) onChange(v);
     else if (ns && k) setField(ns, k, v, { flush: true });
   };
-  return html`<label class=${cx("chk", wrap && "wrap-ok", disabled && "disabled", cls)} ...${tip(title)}>
+  return html`<label data-ak=${ns && k || undefined} class=${cx("chk", wrap && "wrap-ok", disabled && "disabled", cls)} ...${tip(title)}>
     <input type="checkbox" checked=${!!checked} disabled=${!!disabled} onChange=${change} />
     <span>${label}${children}</span>
   </label>`;
@@ -694,12 +696,13 @@ window.addEventListener("drop", async (e) => {
 // the row is swept once its replacement is set.
 // waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
 // the top of the view stays where it is when others come in above it.
+// agent: the tab this list is of; what an agent changed in it is found by it (agentmark.js, PAD-2671).
 // mark: {seq, keys} of the last Undo or Redo (undomark.js): the first of those rows is scrolled into view and all of them flash.
 // marked: each row carries its key (data-rk).  flown: the keys of rows that leave the list by their own flight (rowflight.js).
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize, keepOthers,
-                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark }) {
+                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark, agent }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -840,6 +843,16 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     nw.off = () => { cancelAnimationFrame(raf); if (land) land(); clearTimeout(timer); };
   }, [mark && mark.seq, rows]);
   useEffect(() => () => { if (news.current.off) news.current.off(); }, []);
+  // PAD-2671: a row an agent changed may be one that is not drawn: the list goes to it
+  const has = useRef(null);
+  has.current = (keys) => {
+    const el = scroller.current, want = new Set(keys.map(String));
+    const idx = rows && el ? rows.findIndex((r, i) => want.has(String(rowKey(r, i)))) : -1;
+    if (idx < 0) return;
+    const to = scrollFor(idx * rowHeight, rowHeight, el.scrollTop, el.clientHeight, headRef.current ? headRef.current.offsetHeight : 0);
+    if (to != null) el.scrollTop = to;
+  };
+  useEffect(() => (agent ? revealsRows(agent, (keys) => has.current(keys)) : undefined), [agent]);
   // the row last clicked or stepped to: with several rows selected the arrows go on from it
   // (PAD-508: they went back to the top row)
   const atRef = useRef(null);
@@ -884,7 +897,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           const land = landed && landed.get(id);
           return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on",
               takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", land && "row-landed", rowClass && rowClass(r, i))}
-            data-rk=${landing || marked ? id : undefined} data-undone=${undone && undone.has(id) ? "" : undefined}
+            data-ak=${agent ? id : undefined} data-rk=${landing || marked ? id : undefined} data-undone=${undone && undone.has(id) ? "" : undefined}
             style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px${land ? `;--land:${land.delay}ms` : ""}`}
             onClick=${(e) => { atRef.current = id; if (onSelect) onSelect(r, i, e); }}
             onDblClick=${() => onActivate && onActivate(r, i)}

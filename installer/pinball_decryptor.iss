@@ -123,6 +123,9 @@ Source: "{#ProjectDir}\tools\stern-spike-3\tools\luks_otp.py"; DestDir: "{app}\t
 ; "was not found".  3.3 MB of scripts is a poor reason to make a whole feature
 ; unreachable, so it ships.
 ;
+; Its programs come built, in prebuilt/ (PAD-2706), so .so must never join
+; the excludes: a first Emulate then has nothing to compile.
+;
 ; NOTHING HERE IS WRITTEN TO AT RUN TIME, which is what makes {app} a safe home
 ; for it: build.sh copies the C sources to ~/emusrc inside WSL and compiles
 ; there (drvfs is too slow to compile on), rootfs.sh refuses to build into a
@@ -142,8 +145,8 @@ Source: "{#ProjectDir}\tools\replay\*"; DestDir: "{app}\tools\replay"; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
 ; --- Spike 3 emulator rig (PAD-1090) ---------------------------------------
 ; Runs a Spike 3 card's game under qemu-user in WSL, for anyone who brings
-; their card's own OTP key (never shipped). Sources only, like the Spike 2
-; rig: s3launch.sh builds it under /var/lib/pad-s3 in WSL the first time.
+; their card's own OTP key (never shipped). It carries built files (prebuilt/, PAD-2706), so .so must
+; never join the excludes; s3launch.sh puts them in /var/lib/pad-s3 in WSL.
 Source: "{#ProjectDir}\tools\spike3_emu\*"; DestDir: "{app}\tools\spike3_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.raw"
@@ -162,9 +165,10 @@ Source: "{#ProjectDir}\tools\spike1_emu\*"; DestDir: "{app}\tools\spike1_emu"; \
 ; the JJP Multi-boot tab (mkjjpmulti.py, ensurejjpselect.sh) and installing an
 ; ISO straight onto a game SSD (mkjjpmulti.py install).  It had no line here,
 ; so every installed copy said "The JJP emulator rig is missing from
-; tools/jjp_emu" and greyed out Start (PAD-162).  Sources only, like the two
-; above: the shim, the CUSE daemon and the selector are built under /var/tmp
-; inside WSL, and the restored game lives there too.
+; tools/jjp_emu" and greyed out Start (PAD-162).  It carries built files too
+; (prebuilt/, PAD-2706: jjphwshim.so and jjpcuse), so .so must never join the
+; excludes; the selector is built under /var/tmp inside WSL, and the restored
+; game lives there too.
 Source: "{#ProjectDir}\tools\jjp_emu\*"; DestDir: "{app}\tools\jjp_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.raw,*.iso,*.img"
@@ -175,12 +179,12 @@ Source: "{#ProjectDir}\tools\jjp_emu\*"; DestDir: "{app}\tools\jjp_emu"; \
 Source: "{#ProjectDir}\tools\bof_emu\*"; DestDir: "{app}\tools\bof_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.fun"
-; The Dutch Pinball rig (tools/dp_emu, PAD-263): the Emulate DP tab.  Sources
-; only: the input shim (dpinput.c) is compiled inside WSL on first use, and
+; The Dutch Pinball rig (tools/dp_emu, PAD-263): the Emulate DP tab.  Sources,
+; and the two shims built from them (prebuilt, PAD-2706), so *.so must never join the excludes;
 ; the game copied off the disk image lives under /var/tmp there, never here.
 Source: "{#ProjectDir}\tools\dp_emu\*"; DestDir: "{app}\tools\dp_emu"; \
     Flags: recursesubdirs ignoreversion; \
-    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.so,*.img,*.zip"
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.img,*.zip"
 ; The American Pinball rig (tools/ap_emu, PAD-264/PAD-292): the Emulate AP
 ; tab.  Sources only: the Python the games run on is downloaded inside WSL on
 ; the first Start (setup.sh), and the unpacked game lives under /var/tmp

@@ -2,10 +2,11 @@
  * Pinball Brothers, Chicago Gaming).  jjp_feed.c includes it.
  *
  * Names are typed on the app's phone page (or are a league match's players).  A live event asks for them with the
- * header X-PAD-Names, and the app's answer carries them:
+ * header X-PAD-Names (and X-PAD-Levels: 1 on a card with the Handicap option), and the app's answer carries them:
  *
  *   {"rev":N,"names":["Ann","Bob"],"show":["Ann","Bob"],"voice":"/names/voice/N/"}
  *
+ * "levels" (PAD-2690), each player's handicap, -3 to 3, is there when one is not 0.
  * "show" is each name in letters a game's font has; "voice" is there once the computer has spoken them: a WAV (16-bit
  * mono, 22050 Hz, 3 s at most) at that path + the player's number.  An answer of 204 is an app with no names.
  *
@@ -29,6 +30,7 @@ struct nm_set {
     unsigned rev;                               /* 0: no names */
     char name[4][NM_NAME_MAX], show[4][NM_NAME_MAX];
     char voice[NM_VOICE_MAX];                   /* "" until they are spoken */
+    signed char level[4];                       /* PAD-2690: the handicap that comes with each, 0 none */
 };
 
 #define str_eq(a, b) (!strcmp(a, b))
@@ -119,6 +121,35 @@ static const char *nm_list(const char *p, const char *end, char out[4][NM_NAME_M
     }
 }
 
+/* PAD-2655: a list of whole numbers into out, the first four, held to -3..3; anything else in the list counts as 0 and
+ * is passed over */
+static const char *nm_levels(const char *p, const char *end, signed char out[4])
+{
+    unsigned n = 0;
+    for (n = 0; n < 4; n++) out[n] = 0;
+    if (p >= end || *p != '[') return nm_skip(p, end);
+    p = nm_ws(p + 1, end);
+    if (p < end && *p == ']') return p + 1;
+    for (n = 0;; n++) {
+        const char *q = nm_ws(p, end), *d;
+        int minus = q < end && *q == '-', v = 0;
+        d = q += minus;
+        while (q < end && *q >= '0' && *q <= '9') {
+            if (v < 100) v = v * 10 + (*q - '0');
+            q++;
+        }
+        q = q == d ? 0 : nm_ws(q, end);
+        if (q && q < end && (*q == ',' || *q == ']')) {
+            if (n < 4) out[n] = (signed char)(v > 3 ? (minus ? -3 : 3) : minus ? -v : v);
+            p = q;
+        } else if (!(p = nm_skip(p, end))) return 0;
+        p = nm_ws(p, end);
+        if (p >= end) return 0;
+        if (*p == ']') return p + 1;
+        if (*p++ != ',') return 0;
+    }
+}
+
 /* The app's answer into *o: 1, or 0 when it is not one (*o then holds no names). (tests lift these verbatim) */
 static int nm_read(const char *body, unsigned len, struct nm_set *o)
 {
@@ -128,7 +159,7 @@ static int nm_read(const char *body, unsigned len, struct nm_set *o)
     unsigned i, any = 0;
     o->rev = 0;
     o->voice[0] = 0;
-    for (i = 0; i < 4; i++) o->name[i][0] = o->show[i][0] = 0;
+    for (i = 0; i < 4; i++) o->name[i][0] = o->show[i][0] = 0, o->level[i] = 0;
     p = nm_ws(p, end);
     if (p >= end || *p++ != 0x7b) return 0;
     for (;;) {
@@ -146,6 +177,7 @@ static int nm_read(const char *body, unsigned len, struct nm_set *o)
         } else if (str_eq(key, "names")) p = nm_list(p, end, o->name);
         else if (str_eq(key, "show")) p = nm_list(p, end, o->show);
         else if (str_eq(key, "voice")) p = nm_str(p, end, o->voice, sizeof o->voice);
+        else if (str_eq(key, "levels")) p = nm_levels(p, end, o->level);
         else p = nm_skip(p, end);
         if (!p) return 0;
         p = nm_ws(p, end);
@@ -228,6 +260,7 @@ static unsigned nm_wave(const unsigned char *b, unsigned len, unsigned *at)
 static struct {
     const char *ask;                 /* the header's value: "1", or "plain" for a font of ASCII only; NULL: not asked for */
     int shows, speaks;               /* what this host can do */
+    int levels;                      /* PAD-2690: a name brings its handicap: the card has the Handicap option */
     struct nm_set s;
     unsigned start_game;             /* the game whose game_start event has no answer yet (0: none) */
     long start_ms;
@@ -254,6 +287,30 @@ struct names_do {
 static void names_on(const char *ask, int shows, int speaks)
 {
     names.ask = ask; names.shows = shows; names.speaks = speaks;
+}
+
+/* PAD-2690: before the feed starts: whether this card's modes play at a player's handicap */
+static __attribute__((unused)) void names_take_levels(int on) { names.levels = on != 0; }
+
+/* The handicap that came with player p's name (1 to 4), -3 to 3: 0 is none, and the operator's own setting holds.  None
+ * while the start of this game has no answer: the names here may be the last game's. */
+static __attribute__((unused)) int names_level(int p)
+{
+    int lv = 0;
+    pthread_mutex_lock(&names_mu);
+    if (names.levels && names.s.rev && !names.start_game && p >= 1 && p <= 4 && names.s.name[p - 1][0])
+        lv = names.s.level[p - 1];
+    pthread_mutex_unlock(&names_mu);
+    return lv;
+}
+
+/* 1 while a level may still come for the game that just started: what is settled once a ball waits for it */
+static __attribute__((unused)) int names_waiting(void)
+{
+    pthread_mutex_lock(&names_mu);
+    int on = names.levels && names.start_game && now_ms() - names.start_ms <= NM_TURN_MS;
+    pthread_mutex_unlock(&names_mu);
+    return on;
 }
 
 /* (names_mu) 1 when there were some */
@@ -289,6 +346,9 @@ static void names_answer(const char *resp, unsigned len, int status, unsigned ga
     if (gone) lg("names: gone - the app has none now");
     if (news) lg("names: \"%s\" \"%s\" \"%s\" \"%s\" (revision %u%s)", got.name[0], got.name[1], got.name[2], got.name[3],
                  got.rev, got.voice[0] ? ", spoken" : "");
+    for (int i = 0; news && names.levels && i < 4; i++)
+        if (got.name[i][0] && got.level[i])
+            lg("handicap: player %d (%s) at %+d, with the name", i + 1, got.name[i], got.level[i]);
 }
 
 /* a game_start event did not reach the app: nobody's names, they may be the last game's */

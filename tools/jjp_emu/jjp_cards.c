@@ -73,6 +73,7 @@ static void cd_ball(int on)
 static void cd_save_tick(int ig)
 {
     if (!ig || !cd_ball_at || cd_save_done || !ball_api() || ch_draining) return;
+    if (names_waiting()) return;                            /* PAD-2690: a player's name may bring their level */
     int p = hc_player(), add = hc_save[hc_level(p) + 3] + (cd_ability(p) == AB_SAVE ? CR_SAVE : 0);
     if (!add) { if (cd_valid) cd_save_done = 1; return; }
     if (sel_open || (cr_wanted() && cr_n && co_game && !cd_valid && cr_pick[p] < 0)) return;      /* the pick may change it */
@@ -93,6 +94,7 @@ static void cd_install(void)
     int save = 0;
     for (int i = 0; i < 7; i++) if (hc_save[i]) save = 1;
     cd_ready(co_on);
+    if (cr_on || save) rules_on = 1;      /* PAD-2745: both are kept on the tick, so it runs with no mode of ours too */
     if (cr_on || save) hook_add("HookValidPlayfield_", (void *)cd_hk_valid, "pad ball launched");
     if (aw_n || cr_on || save) lg("co-op: %d award(s), %d character(s)%s", aw_n, cr_on ? cr_n : 0, save ? "; the handicap changes the ball save" : "");
 }

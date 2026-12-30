@@ -20,6 +20,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/padpath.sh"
+. "$HERE/../spike2_emu/prebuilt.sh"
 
 # jjp_game_count() excludes ZOMBIES; a raw `pgrep -c -x game` counts the
 # <defunct> game processes that always linger after a stop (the game spawns
@@ -35,25 +36,14 @@ if [ "$LIVE" != "0" ] && [ "${1:-}" != "--force" ]; then
 fi
 
 mountpoint -q "$JJP_JAIL" || { echo "build.sh: jail not mounted; run jail.sh" >&2; exit 3; }
-command -v gcc >/dev/null || { echo "build.sh: no gcc.  apt-get install -y build-essential" >&2; exit 4; }
+# SHIPPED BUILT (PAD-2706): the app carries the shim and the board daemon, made from these sources
+# by build_prebuilt.sh. Each is only put in place while its sources match and it suits this image
+# and this Linux; otherwise it is compiled, as it always was.
+need_gcc() { command -v gcc >/dev/null || { echo "build.sh: no gcc.  apt-get install -y build-essential" >&2; exit 4; }; }
 
 OUT=${JJP_SHIM_SO:-/var/tmp/jjphwshim.so}
-OBJ=/var/tmp/jjphwshim.o
+OBJ=$OUT.o
 CHROOT_LIB="$JJP_JAIL/lib/x86_64-linux-gnu"
-
-gcc -c -fPIC -O2 -std=gnu11 -Wall -Wextra \
-    -D_FORTIFY_SOURCE=0 -fno-stack-protector \
-    -I"$HERE" -o "$OBJ" "$HERE/jjphwshim.c" || exit 1
-
-# Link against the IMAGE's libraries, not the host's.
-LIBS="$CHROOT_LIB/libc.so.6"
-for extra in libdl.so.2 librt.so.1 libpthread.so.0; do
-    [ -f "$CHROOT_LIB/$extra" ] && LIBS="$LIBS $CHROOT_LIB/$extra"
-done
-# shellcheck disable=SC2086
-gcc -shared -nostdlib -o "$OUT" "$OBJ" $LIBS -lgcc || exit 1
-
-echo "built $OUT ($(stat -c%s "$OUT") bytes)"
 
 # Prove the pinning worked rather than assuming it.
 #
@@ -63,40 +53,71 @@ echo "built $OUT ($(stat -c%s "$OUT") bytes)"
 # and __isoc23_strtol carries no version tag at all - the host's headers simply
 # redirect strtol to a symbol the image's glibc 2.34 does not export.  So
 # resolve EVERY undefined symbol against the image's own libraries instead.
-BADVER=$(objdump -T "$OUT" 2>/dev/null | grep -oE 'GLIBC_2\.3[5-9]|GLIBC_2\.[4-9][0-9]' | sort -u)
-if [ -n "$BADVER" ]; then
-    echo "FAIL: shim wants symbol versions newer than the image's glibc:" >&2
-    echo "$BADVER" >&2
-    exit 5
+# (The versions are the image's own list: a shim linked on one title must also suit an older one.)
+check_shim() {      # <shim>
+    local so=$1
+    HASVER=$(objdump -p "$CHROOT_LIB/libc.so.6" 2>/dev/null | grep -oE 'GLIBC_2\.[0-9.]+' | sort -u)
+    BADVER=$(objdump -T "$so" 2>/dev/null | grep -oE 'GLIBC_2\.[0-9.]+' | sort -u | grep -vxF "$HASVER")
+    if [ -n "$BADVER" ]; then
+        echo "FAIL: shim wants symbol versions newer than the image's glibc:" >&2
+        echo "$BADVER" >&2
+        return 5
+    fi
+
+    # The libraries it links to first (well under a second), and every other one in the image only
+    # for what those do not have (matched by *UND* anywhere on the line: its column moves with the
+    # symbol's flags, and a test on column 4 saw only the weak ones, so this check passed anything): reading all of them took 4 s, longer than the build it checks.
+    MISSING=$(objdump -T "$so" 2>/dev/null | awk '/[*]UND[*]/{print $NF}' | sed 's/@.*//' | sort -u)
+    for libs in "libc.so.6 libdl.so.2 librt.so.1 libpthread.so.0" "*.so.*"; do
+        [ -n "$MISSING" ] || break
+        # shellcheck disable=SC2086
+        MISSING=$(cd "$CHROOT_LIB" && for lib in $libs; do
+            objdump -T "$lib" 2>/dev/null | awk '/[*]UND[*]/{next} {print $NF}'
+        done | sed 's/@.*//' | sort -u | comm -13 - <(printf '%s\n' "$MISSING"))
+    done
+
+    if [ -n "$MISSING" ]; then
+        echo "FAIL: these symbols do not exist in the game image's libraries:" >&2
+        for m in $MISSING; do echo "    $m" >&2; done
+        echo "  The game would die with 'symbol lookup error' before main()." >&2
+        echo "  Usually a newer-glibc redirect (strtol -> __isoc23_strtol etc);" >&2
+        echo "  hand-roll the call instead of using the libc one." >&2
+        return 6
+    fi
+    echo "symbol check OK: every undefined symbol resolves against the image's libs"
+}
+
+if pad_prebuilt_ok "$HERE/prebuilt" shim && command -v objdump >/dev/null \
+   && check_shim "$HERE/prebuilt/jjphwshim.so" \
+   && pad_prebuilt_put "$HERE/prebuilt" jjphwshim.so "$OUT"; then
+    echo "installed $OUT (it ships with the app)"
+else
+    need_gcc
+    gcc -c -fPIC -O2 -std=gnu11 -Wall -Wextra \
+        -D_FORTIFY_SOURCE=0 -fno-stack-protector \
+        -I"$HERE" -o "$OBJ" "$HERE/jjphwshim.c" || exit 1
+
+    # Link against the IMAGE's libraries, not the host's.
+    LIBS="$CHROOT_LIB/libc.so.6"
+    for extra in libdl.so.2 librt.so.1 libpthread.so.0; do
+        [ -f "$CHROOT_LIB/$extra" ] && LIBS="$LIBS $CHROOT_LIB/$extra"
+    done
+    # shellcheck disable=SC2086
+    gcc -shared -nostdlib -o "$OUT" "$OBJ" $LIBS -lgcc || exit 1
+
+    echo "built $OUT ($(stat -c%s "$OUT") bytes)"
+    check_shim "$OUT" || exit $?
 fi
-
-IMAGE_SYMS=$(mktemp)
-for lib in "$CHROOT_LIB"/*.so.*; do
-    objdump -T "$lib" 2>/dev/null | awk '$4=="*UND*"{next} {print $NF}'
-done | sed 's/@.*//' | sort -u > "$IMAGE_SYMS"
-
-MISSING=""
-for sym in $(objdump -T "$OUT" 2>/dev/null | awk '$4=="*UND*"{print $NF}' | sed 's/@.*//' | sort -u); do
-    grep -qxF "$sym" "$IMAGE_SYMS" || MISSING="$MISSING $sym"
-done
-rm -f "$IMAGE_SYMS"
-
-if [ -n "$MISSING" ]; then
-    echo "FAIL: these symbols do not exist in the game image's libraries:" >&2
-    for m in $MISSING; do echo "    $m" >&2; done
-    echo "  The game would die with 'symbol lookup error' before main()." >&2
-    echo "  Usually a newer-glibc redirect (strtol -> __isoc23_strtol etc);" >&2
-    echo "  hand-roll the call instead of using the libc one." >&2
-    exit 6
-fi
-echo "symbol check OK: every undefined symbol resolves against the image's libs"
 
 # --- the CUSE daemon -------------------------------------------------------
 # This one runs on the WSL HOST, not inside the jail, so it links against the
 # host's libfuse3 and host glibc - none of the -nostdlib care above applies.
-if pkg-config --exists fuse3 2>/dev/null; then
-    COUT=${JJP_CUSE_BIN:-/var/tmp/jjpcuse}
-    gcc -O2 -Wall -Wextra -I"$HERE" -o "$COUT" "$HERE/jjpcuse.c"         $(pkg-config --cflags --libs fuse3) -lrt || exit 7
+COUT=${JJP_CUSE_BIN:-/var/tmp/jjpcuse}
+if pad_prebuilt_ok "$HERE/prebuilt" cuse && pad_prebuilt_put "$HERE/prebuilt" jjpcuse "$COUT"; then
+    echo "installed $COUT (it ships with the app)"
+elif pkg-config --exists fuse3 2>/dev/null; then
+    need_gcc
+    gcc -O2 -Wall -Wextra -I"$HERE" -o "$COUT" "$HERE/jjpcuse.c" $(pkg-config --cflags --libs fuse3) -lrt || exit 7
     echo "built $COUT ($(stat -c%s "$COUT") bytes)"
 else
     echo "note: libfuse3-dev not installed - skipping jjpcuse" >&2

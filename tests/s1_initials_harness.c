@@ -7,6 +7,7 @@
  *   over       the game's end, to the end of its high scores             read      what came out of the adapter
  *   early      Start is down already when the asking comes up            die       the game stops the asking after 1 s
  *   pictures   every picture of the page as it is sent from here on, a byte a dot, into pictures.bin
+ *   lights     what the lamps did, at the end (built with -DSHOW=effect, -DRATE=speed)      nolayer   the game has no layer to spare
  *   menu       the operator menu opened on the feature adjustments       set=0     its new row set
  */
 #define _GNU_SOURCE
@@ -44,6 +45,15 @@ static const unsigned long long S1_INI_SWAP[1][2] = {{0x100, 0x900}};
 #define S1_INI_HEADS "test_head"
 #endif
 #endif
+#ifdef SHOW                                               /* PAD-2700: as spike1_initials_lights.defines() writes them */
+#define S1_INI_SHOW SHOW
+#define S1_INI_SHOW_RGB 0x2080FF
+#define S1_INI_SHOW_SPEED RATE
+#ifndef LAMPS
+#define LAMPS 3,5,6,8,11,12,13,200
+#endif
+#define S1_INI_SHOW_LAMPS {LAMPS}
+#endif
 static char tty_path[64] = "/dev/no-adapter-here";
 #define S1_FEED_TTY tty_path
 #define g_open open
@@ -51,7 +61,8 @@ static char tty_path[64] = "/dev/no-adapter-here";
 #define g_write write
 #define g_close close
 #define g_snprintf snprintf
-#define SAY(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
+static char line[256];           /* the runtime's own name: a local that hides it writes through a wild pointer (PAD-2669) */
+#define SAY(...) do { snprintf(line, sizeof line, __VA_ARGS__); puts(line); } while (0)
 static int64_t fake_now = 1000;
 static int64_t now_ms(void) { return fake_now; }
 typedef struct { int node, idx; } sw_t;
@@ -110,6 +121,53 @@ void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short
            pad_adj_entry(&g_adj_table, 5) == (const void *)((const char *)stock + 5));
 }
 
+/* ---- the lamps: light n has LEDs 3n and on, RGB when n is odd; 200 has none ---- */
+static struct { int alpha, level, asks, changes, low, high; } led[1024];
+static int lights_log, no_layer, layers, lamp_calls, lamp_busiest;
+#ifdef SHOW
+static int lamp_rate;
+static int64_t lamp_second;
+static uint16_t led_ids[256][3];
+static struct light_entry table[256];
+const struct light_entry *g_light(unsigned char n)
+{
+    for (int k = 0; k < 3; k++) led_ids[n][k] = (uint16_t)(3 * n + k);
+    table[n] = (struct light_entry){n == 200 ? 0 : led_ids[n], n & 1 ? 2 : n == 8 ? 3 : 1};
+    return &table[n];
+}
+struct led_layer_s *g_layer_alloc(unsigned short s, unsigned char prio, unsigned x, void *cb, unsigned y)
+{
+    (void)s; (void)x; (void)cb; (void)y;
+    layers++;
+    printf("LAYER %d\n", prio);
+    return no_layer ? 0 : (struct led_layer_s *)table;
+}
+void g_leda(unsigned short n, struct led_layer_s *l, unsigned char level, unsigned char alpha, unsigned char x)
+{
+    if (l != (struct led_layer_s *)table || !ini_up || x) printf("BAD LAMP CALL %u\n", n);
+    lamp_calls++;
+    if (now_ms() / 1000 != lamp_second) { lamp_second = now_ms() / 1000; lamp_rate = 0; }
+    if (++lamp_rate > lamp_busiest) lamp_busiest = lamp_rate;
+    if (!led[n].asks++) led[n].low = led[n].high = level;
+    if (led[n].alpha != alpha || led[n].level != level) led[n].changes++; else printf("SAID TWICE %u\n", n);
+    led[n].alpha = alpha; led[n].level = level;
+    if (level < led[n].low) led[n].low = level;
+    if (level > led[n].high) led[n].high = level;
+}
+void g_alpha(unsigned short n, struct led_layer_s *l, unsigned char alpha)
+{
+    if (l != (struct led_layer_s *)table || ini_up || alpha || !led[n].alpha) printf("BAD HAND-BACK %u\n", n);
+    led[n].alpha = 0;
+}
+#endif
+static void lights_line(void)
+{
+    int held = 0;
+    for (int i = 0; i < 1024; i++) held += led[i].alpha != 0;
+    printf("LIGHTS layers %d calls %d held %d\nBUSIEST %d\n", layers, lamp_calls, held, lamp_busiest);
+    for (int i = 0; i < 1024; i++) if (led[i].asks) printf("LED %d changes %d from %d to %d\n", i, led[i].changes, led[i].low, led[i].high);
+}
+
 static const char *keys = "", *hs = "";
 static int bounce, leaks, early, die, was_up;
 static int64_t key_until, next_key, died;
@@ -121,6 +179,8 @@ static FILE *pictures;
 static int panel(void)                                   /* the display's turn: 1 when the page went out */
 {
     int up = ini_page(sh);
+    ini_lights();
+    if (!ini_up) for (int i = 0; i < 1024; i++) if (led[i].alpha) { printf("LAMP %d KEPT\n", i); break; }
     if (up && pictures) fwrite(sh, 1, sizeof sh, pictures);
     return up;
 }
@@ -203,6 +263,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "pictures")) pictures = fopen("pictures.bin", "wb");
         else if (!strcmp(a, "early")) early = 1;
         else if (!strcmp(a, "die")) die = 1;
+        else if (!strcmp(a, "lights")) lights_log = 1;
+        else if (!strcmp(a, "nolayer")) no_layer = 1;
         else if (!strcmp(a, "nobuttons")) no_buttons = 1;
         else if (!strcmp(a, "sounds")) snd_log = 1;
 #if S1_INI_SWAPS
@@ -248,6 +310,7 @@ int main(int argc, char **argv)
             printf("<\n");
         } else return 2;
     }
+    if (lights_log) lights_line();
     printf("LEAKS %d\n", leaks);
     return 0;
 }

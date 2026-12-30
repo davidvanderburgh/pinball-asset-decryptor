@@ -1538,7 +1538,7 @@ export default function AudioTab() {
           onChange=${(v) => call("audio.set_play_subst", v)} />
       </div>
       <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture}>
-        <${Table} cls="aud-tbl" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
+        <${Table} cls="aud-tbl" agent="audio" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable keepOthers widths=${tblWidths} onResize=${(w) => call("audio.save_widths", w)}

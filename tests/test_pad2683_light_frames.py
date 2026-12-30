@@ -370,13 +370,13 @@ def test_a_pattern_goes_to_another_project_in_a_file(tab, world):               
     assert [(r["name"], r["kind"]) for r in CR.listing(b._project)] == [("Hit", "pattern")] and _frames(b, "Hit") == _frames(tab, "Hit")
     assert tab.save_pattern_file("gone") is None
     j = world.tab("J", "jjp title", maker="jjp")
-    assert j.load_file() == -1 and "Stern" in world.said[-1] and CR.listing(j._project) == []
+    assert j.load_file() == -1 and world.said == []                         # PAD-2688: another maker's title takes it too
+    assert [r["name"] for r in CR.listing(j._project)] == ["Hit"]
 
 
-def test_other_makers_pages_refuse(world):                                                          # noqa: F811
-    j = world.tab("J", "jjp title", maker="jjp")
-    for got in (j.stock_pattern(7), j.cut_pattern("x", 0, 9), j.new_pattern(), j.save_pattern("x", "AAAA"), j.rename_pattern("x", "y")):
-        assert got == {"ok": False, "problem": LP.STERN_ONLY, "name": "", "show": -1}
+def test_only_the_games_own_show_is_refused_on_another_makers_page(world):                         # noqa: F811
+    j = world.tab("J", "jjp title", maker="jjp")                            # PAD-2688: the rest works there
+    assert j.stock_pattern(7) == {"ok": False, "problem": LP.NO_STOCK, "name": "", "show": -1}
 
 
 # ---- the limits --------------------------------------------------------------------------------------------------------------

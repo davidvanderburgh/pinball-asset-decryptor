@@ -14,6 +14,7 @@
 // Python (webui/modes_jjp.py) owns every decision; this page renders modes.jjp and edits through
 // call(R("set"), key, value).
 
+import { useTurn } from "../core/agentmark.js";
 import { BotButton } from "./modes_bot.js";   // PAD-2579
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
@@ -622,7 +623,7 @@ function ModeList({ j, onNew, own }) {
   return html`<section class="card jjpm-list-card">
     <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span><span class="sp"></span>${ord.button}</div>
     <div class="bd" ...${dir.boxProps}>
-      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && !own.row && "on")} key=${m.file} onClick=${() => { own.pick(""); call(R("open"), m.file); }} ...${dir.rowProps(m.file)}>
+      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && !own.row && "on")} key=${m.file} data-ak=${m.file} onClick=${() => { own.pick(""); call(R("open"), m.file); }} ...${dir.rowProps(m.file)}>
         <div class="grow"><div class="row nw" style="gap:6px"><span class="grow ellip">${m.name}</span>${kindPill(m.kind, j)
           ? html`<span class=${cx("pill", kindPill(m.kind, j)[2])} title=${kindPill(m.kind, j)[1]}>${kindPill(m.kind, j)[0]}</span>` : null}</div>
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}
@@ -779,6 +780,7 @@ function Editor({ j, have }) {
     ? [["code", lg.name, "Its rules, in " + lg.name], SETTINGS, NOTES] : PAGES[j.kind]) || null;
   const pill = kindPill(j.kind, j);
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
+  useTurn((token) => setPage(token.blocks ? "blocks" : "settings"));      // PAD-2671
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
   const pane = useEnter(page);
   const [full, onFull] = useFull(j.kind === "blocks" ? j.open : "");   // PAD-2570

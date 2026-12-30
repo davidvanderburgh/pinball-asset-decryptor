@@ -304,8 +304,9 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         if os.path.basename(fn or "") != self._bof_file:
             return
         BM.save_blocks(label, self._bof_file, program or {})
+        self._blocks_clock("bof", label, BM, self._bof_file, program)          # PAD-2665
         port = BM.load_port(label) or {}
-        self._bof_publish(blocks=self._bof_blocks_state(port), check=self._bof_check_state())
+        self._bof_publish(form=dict(BM.read_mode(label, self._bof_file)), blocks=self._bof_blocks_state(port), check=self._bof_check_state())
 
     @rpc
     def bof_notes_save(self, text, fn=""):
@@ -502,7 +503,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched()                       # PAD-2392: its blocks light up as they run
         self._bof_access_words(label, self.log)
-        pad = BM.stage_try(label, self._bof_try_base(), watch=watch)
+        with self._trial_folder("bof", label, BM) as folder:
+            pad = BM.stage_try(label, self._bof_try_base(), watch=watch, **folder)
         from ..plugins.mode_lights import room_into
         room_into("bof", label, pad)                # PAD-2616
         watch.mark(pad, self._bot_fast)
@@ -512,5 +514,6 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         self.window.select_tab("emulate_bof")
         if not emu.launch_fun(fun, pad_dir=pad):
             return False
-        self._watch_begin("bof", label, watch, rig_helper(bof, watch.run))
+        self._watch_begin("bof", label, watch, rig_helper(bof, watch.run),
+                        clocks=self._run_clocks("bof", label, BM))
         return True

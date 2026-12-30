@@ -225,6 +225,11 @@ def read_blocks(label, fn):
     return _jb().load(blocks_path(label, fn))
 
 
+def blocks_module():
+    """The blocks module whose programs this maker's modes are (PAD-2665)."""
+    return _jb()
+
+
 def save_blocks(label, fn, program):
     if mode_kind(label, fn) != "blocks":
         raise ValueError("%s is not made of blocks" % fn)
@@ -363,9 +368,9 @@ def stage(label, out_dir, watch=None, folder=None):
     return mk().stage(folder or title_dir(label), out_dir, load_port(label), watch)
 
 
-def stage_try(label, base, watch=None):
-    """The Try it folder: what the emulator's run_game.sh takes as BOF_PAD_OVERLAY."""
-    return stage(label, os.path.join(base, label, "pad"), watch)
+def stage_try(label, base, watch=None, folder=None):
+    """The Try it folder: what the emulator's run_game.sh takes as BOF_PAD_OVERLAY. *folder*: as :func:`stage`."""
+    return stage(label, os.path.join(base, label, "pad"), watch, folder)
 
 
 def default_out(label, folder):

@@ -152,7 +152,7 @@ def test_the_editor_sets_clears_copies_and_undoes_a_comment(tmp_path):
     (tmp_path / "core" / "ui.js").write_text(
         _UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
     js = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js")
-    for name in ("colsort.js", "blockmotion.js", "motion.js", "undomark.js"):
+    for name in ("colsort.js", "blockmotion.js", "motion.js", "undomark.js", "lightfx.js"):
         shutil.copy(os.path.join(js, "core", name), str(tmp_path / "core" / name))
     (tmp_path / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")

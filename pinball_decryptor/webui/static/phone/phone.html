@@ -11,12 +11,22 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/p/phone.css">
 <link rel="stylesheet" href="/p/moment.css">
+<link rel="stylesheet" href="/p/moments.css">
 </head>
 <body>
-<header><h1 id="title">PAD</h1><p id="modes" hidden></p></header>
+<header id="head"><h1 id="title">PAD</h1><p id="modes" hidden></p></header>
 <p id="note" role="status" hidden></p>
 <main id="main" hidden>
-  <section id="scores" hidden></section>
+  <section id="scores" hidden>
+    <h2 id="scores-title"></h2>
+    <div id="score-rows"></div>
+    <p id="scores-empty" class="empty" hidden></p>
+    <p id="scores-old" class="help" hidden></p>
+  </section>
+  <section id="best" hidden>
+    <div id="best-today"><h2 id="best-title"></h2><div id="best-rows"></div></div>
+    <div id="best-king"><h2 id="king-title"></h2><div class="mark"><span class="by"></span><span class="pts"></span></div></div>
+  </section>
   <div id="champs"></div>
   <section id="names" hidden>
     <h2 id="names-title"></h2>

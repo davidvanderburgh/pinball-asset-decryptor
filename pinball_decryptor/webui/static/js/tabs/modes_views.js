@@ -26,6 +26,7 @@ export function withForm(prog, form) {
   if (!form) return prog;
   const out = { ...prog };
   ["seconds", "ends_on_drain", "start_words", "end_words"].forEach((k) => { if (out[k] === undefined && form[k] !== undefined) out[k] = form[k]; });
+  if (form.seconds !== undefined) out.seconds = form.seconds;   // PAD-2665: an accepted program has the clock as it was then
   return out;
 }
 
@@ -171,7 +172,7 @@ export const FAMILY = { start_mode: "mode", place_pass: "mode", light_mode: "mod
   if: "flow", callout: "show", words: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show",
   log: "show", clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", fade: "show", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
-  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
+  shake: "mech", shake_game: "mech", spare_drive: "mech", drop: "mech", flippers: "mech", pop_power: "mech", sling_power: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
@@ -182,7 +183,9 @@ const PATTERN_WORDS = { solid: "solid", blink: "blinking", pulse: "pulsing", cha
   hurry: "blinking faster as time runs out", off: "dark" };
 const SYM = { "&": "AND", "|": "OR", "^": "XOR", "&~": "AND NOT", "<<": "shift left", ">>": "shift right", "*": "×", "/": "÷", "-": "−", "+": "+", ">=": "≥", "<=": "≤", "!=": "≠", "=": "=", "<": "<", ">": ">" };
 const big = (v) => (Number.isInteger(v) && Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v));
-const colorWord = (c) => COLOR_NAMES[String(c || "").toLowerCase()] || String(c || "");
+// PAD-2740: a grey is a light's brightness: "white at 50 %"
+const GREY = /^#([0-9a-f]{2})\1\1$/i;
+const colorWord = (c) => COLOR_NAMES[String(c || "").toLowerCase()] || (GREY.test(c) ? `white at ${Math.max(1, Math.round(parseInt(c.slice(1, 3), 16) / 2.55))} %` : String(c || ""));
 const msWords = (v) => (v && v.k === "num" && Number.isInteger(v.v) ? (v.v >= 1000 ? `${v.v / 1000} s` : `${v.v} ms`) : `${valWords(v)} ms`);
 const quote = (t) => `“${t || ""}”`;
 
@@ -241,6 +244,10 @@ export function condWords(e) {
     case "can_start": return "the mode could start now";
     case "lit": return "the mode is lit";
     case "shields_away": return "the shield targets face away";
+    case "drops": {                                                              // PAD-2739
+      const bank = `${!e.what || e.what === "*" ? "" : `${String(e.what).replace(/_/g, " ")} `}drop targets`;
+      return e.target ? `${bank}: target ${e.target} is ${e.state || "down"}` : `${bank} are ${{ down: "all down", some: "partly down", up: "all up" }[e.state] || "all down"}`;
+    }
     case "played": return `the player has played ${e.mode || "?"}`;           // PAD-2041: JJP's
     case "lamp_fitted": return `${e.lamp || "?"} is on this machine`;
     case "video_playing": return "its video mode is playing";
@@ -270,11 +277,11 @@ export function stmtWords(b, ch = {}) {
     case "ball_save": return `Ball save for ${b.seconds} s`;
     case "drain_to_one": return "Take the extra balls away: the flippers off until they drain, one ball back to the plunger";
     case "toy": return `Move the ${b.what || "toy"} ${b.action || ""}`.trim();   // PAD-1406
-    case "drop": return `${b.to === "down" ? "Knock down" : "Reset"} the ${!b.what || b.what === "*" ? "" : `${String(b.what).replace(/_/g, " ")} `}drop targets`;   // PAD-2681
+    case "drop": return `${b.to === "down" ? "Knock down" : "Reset"} the ${!b.what || b.what === "*" || b.what === "drop_target" ? "" : `${String(b.what).replace(/_/g, " ")} `}drop targets`;   // PAD-2681
     case "kickback": return b.to === "off" ? "Kickbacks off" : "Kickbacks on";   // PAD-1406
     case "device": return b.keep === "let_go" ? `The ${b.what || "device"} lets its balls go` : `The ${b.what || "device"} keeps every ball that lands`;   // PAD-1406
     case "pulse": return `Fire the ${b.what || "device"} once (the game's own)`;   // PAD-1406
-    case "pop_power": { const w = !b.which || b.which === "all" ? "all pop bumpers" : b.which; return b.to === "normal" ? `Set ${w} back to normal` : `Set ${w} to ${valWords(b.percent)}% power`; }   // PAD-2682
+    case "pop_power": case "sling_power": { const w = !b.which || b.which === "all" ? (b.op === "sling_power" ? "all slingshots" : "all pop bumpers") : b.which; return b.to === "normal" ? `Set ${w} back to normal` : `Set ${w} to ${valWords(b.percent)}% power`; }   // PAD-2682
     case "flippers": return b.to === "on" ? "Flippers back on" : "Flippers off for the rest of the ball";   // PAD-1406
     case "game_wizard": return `${b.how === "start" ? "Start" : "Light"} the game's ${b.name || "mini-wizard"}`;
     case "hold": return `Hold the ${b.what || "magnet"} for ${msWords(b.ms)}${b.clock === "wait" ? ", its clock waiting until it lets go" : ""}`;

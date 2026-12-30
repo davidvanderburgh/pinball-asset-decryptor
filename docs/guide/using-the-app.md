@@ -457,6 +457,8 @@ game PAD makes modes for.
   part, it marks those words, says why and makes nothing.
 - **Check it:** read the mode through and play it with **Try it**, where the
   game has it, before you put it on a machine.
+- **Change it while it runs:** on a Stern Spike 2 game, a change to a Blocks
+  mode goes into the game **Try it** is running within a few seconds.
 - The first time, PAD asks to download the writer (about 4 GB, once). It runs
   on this PC's processor, needs 8 GB of memory, and your words never leave
   the PC.
@@ -1042,7 +1044,7 @@ countdown running. The tab's **?** explains each control.
 
 ### Practice menu (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
 
-- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. It needs custom modes, with **Practice menu** ticked.
+- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the game's own modes, so you need no custom modes; The Wizard of Oz and the other makers' games list custom modes only.
 - **Try it first.** The preview works like the menu on the machine, and nothing you do there is saved.
 - **Open it at the machine.** With no game on, hold both flipper buttons for about 1.5 seconds (1 second on Jersey Jack).
 
@@ -1186,6 +1188,11 @@ card image with every change since the extract, from every session.
 - **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
   It shows the scores of the game being played, the machine's screen (all but Chicago Gaming) and the remote buttons (Stern Spike 2 and Spike 3, Chicago Gaming except Pulp Fiction and Cactus Canyon 1.1.7, and the Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games that have remote access).
   It works on your home network only, while PAD is open, and only for phones that have the code.
+- **During a game on the phone page:** scores count up, and the player who is up stands on top.
+  A new ball, a mode start, a game over and a new high score each show for a moment in dot-matrix letters.
+- **Today's best on the phone page:** the three best scores of the day and the champion of the game being played.
+  They count from the games sent while the phone page or the TV page is on. **Clear the scores…** under **TV and topper** empties both.
+- **No motion:** a phone set to reduce motion gets every change at once.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
 - **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
@@ -1196,8 +1203,10 @@ card image with every change since the extract, from every session.
 - **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Players list** (Phone page, Stern Spike 2 and Spike 3): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
-  Pick saved names on the phone before a game, and each player gets their own level on their turns. The card needs **Handicap per player**.
+- **Players list** (Phone page, every machine with **Score feed** but Stern Spike 1): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
+  Pick saved names on the phone before a game, and each player gets their own level on their turns.
+- **Before a saved handicap works:** on Stern Spike 2 and Spike 3, write the card with **Handicap per player** ticked.
+  On the other makers, tick **Handicap** on the Play options tab and install the game again. It makes your custom modes easier or harder for each player.
 - **Changing the Players list:** add, rename or remove names in the app or on the phone. Removing a name keeps that player's photo and scores.
 - **Suggested handicap:** after five games against other players, the app can suggest a level. It changes only when you say so.
 - **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
@@ -1213,7 +1222,7 @@ card image with every change since the extract, from every session.
 - **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
   Scores count up there, and each round's winner is shown big when the round is over.
   It has no key and can't change anything.
-- **TV and stream** (Network tab, machines with **Score feed**) gives you two pages with your machines' live scores.
+- **TV and topper** (Network tab, machines with **Score feed**) gives you pages for other screens on your home network.
   Turn them on, press **Send scores here**, and copy the links. There is no file to save and no script to run.
 - **Scoreboard for a TV:** open its link in the browser of a TV, a tablet or a phone on your home network.
   It shows the games being played, today's best scores and the champions.
@@ -1222,6 +1231,15 @@ card image with every change since the extract, from every session.
 - **Moments on both pages:** players swap places when the lead changes.
   On the TV, a finished game's score flies into today's best and a new champion fills the screen for a few seconds.
   On the stream overlay, a new champion gets a banner for six seconds.
+- **Topper screen:** a screen on top of the machine plays your own clips with the game.
+  Pick a video, a GIF or a picture for each moment: waiting for a game, game start, each of your modes, game over and a new high score.
+- **Set up the topper screen:** open its link there and tap the page once to fill the screen. **Try it** plays a clip there without a game.
+- **Topper clips:** a moment's clip plays once and the waiting clip comes back. A picture stays for eight seconds.
+  Clips fill the screen from edge to edge, so a wide strip shows the middle part of a normal video.
+- **Topper clip files:** PAD keeps its own copy of each clip, so you can move or delete the file you picked.
+- **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
+- **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
+- **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
@@ -1266,6 +1284,8 @@ card image with every change since the extract, from every session.
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
+- **A second Jersey Jack Write is faster.** It packs only what changed and updates the last ISO built for
+  the project. If that ISO can't be reused, a whole new one is written and the log says why.
 - **Chicago Gaming** can write straight onto the card in your reader: pick
   **Write to card** under Destination. No image file is made.
 - **Spooky's pinHeck games** (Rob Zombie, Domino's, The Jetsons and America's

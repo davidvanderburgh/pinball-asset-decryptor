@@ -1451,6 +1451,13 @@ class DefaultsTab(TabService):
         self.set(focus={"name": name, "all": listed, "n": (self.get("focus") or {}).get("n", 0) + 1})
         return True
 
+    def show_changed(self, keys, _deed=None):
+        """PAD-2671: a setting an agent changed: on the form it is found by the page, else its row in the full list is opened."""
+        on_form = {r.get("name") for r in self.get("form") or []}
+        if any(k in on_form for k in keys):
+            return True
+        return any(self.reveal_setting(k) for k in keys[:1])
+
     def _fill_all(self):
         """(Re)build the all-settings list from the last load."""
         rows = self._all_rows

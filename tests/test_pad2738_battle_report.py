@@ -13,7 +13,7 @@ from pinball_decryptor.core import mode_bot_run as MR  # noqa: E402
 from pinball_decryptor.webui import battle_bot as WB  # noqa: E402
 
 NORMAL = [
-    (100, "full health 40.0, a lit hit 1.0, 15.0 harm fills the power bar, 0 shot(s) with their own"),
+    (100, "full health 40.0, a lit hit 1.0, 15.0 damage fills the power bar, 0 shot(s) with their own"),
     (200, "player 1 picks GAMERA (ROAR blast 5)"), (300, "player 2 picks GYAOS (SHIELD shield 10)"),
     (1000, "round 1 - 60 s, all lit"), (3000, "GYAOS loses 1.0 (a lit hit) - health 40.0 / 39.0"),
     (4000, "GYAOS loses 3.0 (a bonus hit) - health 40.0 / 36.0"), (61000, "round 1 over - the ball drains and comes back"),

@@ -236,3 +236,51 @@ def test_a_load_stops_rewind_before_it_kills_the_old_game():
     # only the drawn room's follow-up (PAD-2616) comes after it
     after = [ln for ln in src[again:].splitlines()[1:] if ln.strip() and not ln.startswith("#")]
     assert len(after) == 1 and "rig_room.sh" in after[0]
+
+
+_SLOW = r"""
+#define main padrewind_main
+#include "padrewind.c"
+#undef main
+#include <pthread.h>
+static volatile int *beat;
+static void *slow(void *n)
+{   /* a thread in vfork() waits in the kernel and cannot be stopped until the child is done */
+    int ms = (int)(long)n;
+    if (!vfork()) { usleep(ms * 1000); _exit(0); }
+    for (;;) { beat[ms > 1500 ? 2 : 1]++; usleep(1000); }
+    return 0;
+}
+int main(void)
+{
+    int got, a, b, c;
+    double t;
+    beat = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (!(pid = fork())) {
+        pthread_t th;
+        pthread_create(&th, 0, slow, (void *)1400L);
+        pthread_create(&th, 0, slow, (void *)1800L);
+        for (;;) { beat[0]++; usleep(1000); }
+    }
+    usleep(200000);
+    t = now();
+    got = stop_all();
+    t = now() - t;
+    a = beat[0]; b = beat[1]; c = beat[2];
+    usleep(500000);
+    printf("%d %d %d %d %d\n", got, beat[0] > a, beat[1] > b, beat[2] > c, t < 3000);
+    kill(pid, 9);
+    return 0;
+}
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc")
+                    or os.uname().machine != "x86_64", reason="x86-64 Linux with gcc")
+def test_no_thread_is_left_stopped_when_two_are_slow_to_stop(tmp_path):
+    """PAD-2704: the second slow one was forgotten, stayed stopped, and the game's watchdog ended the game."""
+    src, exe = tmp_path / "slow.c", tmp_path / "slow"
+    src.write_text(_SLOW)
+    subprocess.run(["gcc", "-O1", "-w", "-I", RIG, "-o", str(exe), str(src), "-lpthread"], check=True)
+    r = subprocess.run([str(exe)], stdout=subprocess.PIPE, timeout=30)
+    assert r.stdout.split() == [b"-1", b"1", b"1", b"1", b"1"]

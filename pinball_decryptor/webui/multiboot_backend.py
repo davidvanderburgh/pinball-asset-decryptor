@@ -412,6 +412,24 @@ STERN = MultibootBackend(
     preview_native=False, conf_font="/usr/local/codeselect/font.ttf",
     root_steps=frozenset(("build", "update")), settings_tile=True, editions=True)
 
+#: Recover images…'s words where the games come back as updates: whole ones, ones that lean on the first game's
+#: (PAD-2699), and the Spike 1 and Chicago Gaming cards
+_RECOVER_UPDATE = (
+    "Writes each game in the loaded update back out as an update of its own. Use it when someone else built it and "
+    "you don't have the games it was made from. You can then extract, change or install each game like any other. "
+    "The menu's pictures and sounds are copied out beside them. Grayed out while every game's own update is already "
+    "on this computer.")
+_RECOVER_FIRST = (
+    "Writes each game in the loaded update back out as an update of its own. Use it when someone else built it and "
+    "you don't have the games it was made from. An added game comes back on a copy of the first game's update, so "
+    "anything outside the game itself is the first game's. The menu's pictures and sounds are copied out beside "
+    "them. Grayed out while every game's own update is already on this computer.")
+_RECOVER_CARD = (
+    "Writes each game on the loaded card back out as a card image of its own. Use it when someone else built the "
+    "card and you don't have the games it was made from. An added game comes back on a copy of the first game's "
+    "card, so anything outside the game itself is the first game's. Grayed out while every game's own card image is "
+    "already on this computer.")
+
 #: JJP: every writing step mounts something (the ISOs, the scratch root) and
 #: the restored roots the emulator shares are root's, so the media step (it
 #: reads a root for the logo), the build, the inject and the verify run as
@@ -509,7 +527,8 @@ BOF = MultibootBackend(
     max_cards=6, groups=True, compact=False, machine_volume=False,
     # the attract clip is the build's own, out of its .fun (mkbofmulti.py media)
     volume_default=50, volume_max=100, attract_clip=True,
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=_RECOVER_FIRST,
     selector_default="/var/tmp/bofselect",
     selector_suffix="/bofselect", selector_binary="bofselect",
     preview_native=True, conf_font="/var/tmp/bofselect/font.ttf",
@@ -562,7 +581,12 @@ DP = MultibootBackend(
     max_cards=7, groups=False, compact=False, machine_volume=False,
     # a TBL update has no clip or still the tools can take: 'auto' is none
     volume_default=50, volume_max=100, attract_clip=False,
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=(
+        "Writes the added games in the loaded update back out as updates of their own. Use it when someone else "
+        "built it and you don't have the games it was made from. The stock game isn't in the file, so get that one "
+        "from Dutch Pinball. The menu's pictures and sounds are copied out beside them. Grayed out while every "
+        "game's own update is already on this computer."),
     selector_default="/var/tmp/dpselect",
     selector_suffix="/dpselect", selector_binary="dpselect",
     preview_native=True, conf_font="/var/tmp/dpselect/font.ttf",
@@ -612,7 +636,8 @@ SPOOKY = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=9, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=_RECOVER_UPDATE,
     selector_default="/var/tmp/spkselect",
     selector_suffix="/spkselect", selector_binary="spkselect",
     preview_native=True, conf_font="/var/tmp/spkselect/font.ttf",
@@ -688,7 +713,8 @@ AP = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=7, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=_RECOVER_UPDATE,
     selector_default="/var/tmp/apselect",
     selector_suffix="/apselect", selector_binary="dpselect",
     preview_native=True, conf_font="/var/tmp/apselect/font.ttf",
@@ -734,7 +760,8 @@ PB = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=7, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=_RECOVER_FIRST,
     selector_default="/var/tmp/pbselect",
     selector_suffix="/pbselect", selector_binary="dpselect",
     preview_native=True, conf_font="/var/tmp/pbselect/font.ttf",
@@ -832,10 +859,11 @@ _DOT_CARD = dict(
                    ("built", "Built"), ("ready", "Ready to flash")),
     max_cards=7, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=True, bypass=False, extract=False, read_card=False,
+    update=True, bypass=False, extract=True, read_card=False,
+    recover_tip=_RECOVER_CARD,
     selector_src=_SPIKE2 + "/codeselect",
     selector_default="", selector_suffix="", selector_binary="", preview_native=True, conf_font="",
-    root_steps=frozenset(("build", "inject", "update")),
+    root_steps=frozenset(("build", "inject", "update", "extract")),
     sound=False, scores_column=False, own_settings=False, emulate=True, flash=True,
     add_choices=frozenset({"_add_image"}))
 _S1 = "tools/spike1_emu"

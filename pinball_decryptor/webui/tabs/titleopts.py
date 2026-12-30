@@ -7,7 +7,7 @@ from .base import rpc
 from ..caption_timer import CaptionTimerMixin
 from ..title_tab import TitleTab
 
-INTRO = "Ways to play that go on the machine with your custom modes. All are off until you tick them."
+INTRO = "Ways to play you can add to the machine. All are off until you tick them."
 
 
 class TitleOptionsTab(CaptionTimerMixin, TitleTab):

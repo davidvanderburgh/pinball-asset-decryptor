@@ -2,6 +2,7 @@
 
 import base64
 import glob
+import json
 import os
 import re
 import shlex
@@ -4546,9 +4547,25 @@ class DecryptionPipeline(PlannedRun, HasFeed):
 
         Each trip into the container or WSL costs more than the debugfs work
         itself, so a file's commands go together (PAD-2452)."""
+        if writable and self._date:
+            commands = [f"set_current_time @{self._date}", *commands]
         lines = " ".join("'" + c.replace("'", "'\\''") + "'" for c in commands)
         return (f"printf '%s\\n' {lines} | debugfs {'-w ' if writable else ''}"
                 f"-f - '{self._wsl_img}' 2>&1")
+
+    #: the date files put into the game get; 0 leaves it to debugfs
+    _date = 0
+
+    def _read_image_date(self):
+        """When the game's filesystem was made.  debugfs would date the files
+        put into it now, and a project with many changed files would then
+        differ all over the disk from its own last build, with nothing in it
+        changed (PAD-2703)."""
+        try:
+            return int(self.executor.run(
+                f"od -An -tu4 -j1288 -N4 '{self._wsl_img}'", timeout=30))
+        except (CommandError, TypeError, ValueError):
+            return 0
 
     def _debugfs_replace_file(self, path, data, meta, name):
         """Put *data* in place of the file *path* inside the image, with the
@@ -5037,7 +5054,7 @@ class ModPipeline(DecryptionPipeline):
         ("Waiting for the key", 20),
         ("Building the encryptor", 10),
         ("Encrypting your files", 100),
-        ("Packing the game", 500),
+        ("Packing the game", 100),
         ("Building the ISO", 200),
         ("Tidying up", 10),
     )
@@ -5799,6 +5816,98 @@ class ModPipeline(DecryptionPipeline):
         # Ensure required tools are available
         self._ensure_iso_tools()
 
+        self._pack_game(wsl_img)
+
+    # --- Packing the game (PAD-2703) ---
+
+    #: what jjppack.py said about the pieces in _chunks_dir; None after the long way
+    _packed = None
+    _chunks_dir = None
+
+    def _last_build(self):
+        """The last ISO this project built: what a new build can reuse.  A
+        host path, there or not."""
+        base = os.path.splitext(os.path.basename(self.image_path))[0]
+        return os.path.join(self.assets_folder, f"{base}_modified.iso")
+
+    def _run_jjppack(self, phase, verb, *more):
+        """Run tools/jjp_emu/jjppack.py with its progress shown.  Returns what
+        it answered, or None when it could not do it: the caller then builds
+        the long way.  Only a cancel stops the run."""
+        folder = tools_dir()
+        if self._in_container:       # the app's own folder is not in the container
+            shared = os.path.join(self.executor.host_tmp_dir(), "jjppack")
+            os.makedirs(shared, exist_ok=True)
+            for name in ("jjppack.py", "rootpieces.py", "isoedit.py", "jjpstore.py"):
+                shutil.copyfile(os.path.join(folder, name), os.path.join(shared, name))
+            folder = shared
+        words = ["python3", self.executor.to_exec_path(os.path.join(folder, "jjppack.py")),
+                 verb, "--part", config.GAME_PARTITION, *more]
+        cmd = " ".join(shlex.quote(str(w)) for w in words) + " 2>&1"
+        result, said, last = None, "", -1
+        try:
+            for line in self.executor.stream(cmd, timeout=config.ISO_CONVERT_TIMEOUT):
+                if self.cancelled:
+                    self.executor.kill()
+                    raise PipelineError(phase, "Canceled by user.")
+                line = line.strip()
+                m = re.match(r"Completed: (\d+)%", line)
+                if m:
+                    if int(m.group(1)) > last:
+                        last = int(m.group(1))
+                        self.on_progress(last, 100, f"{phase}: {last}%")
+                elif line.startswith("Result: "):
+                    result = json.loads(line[8:])
+                elif line:
+                    said = line
+        except PipelineError:
+            raise
+        except (CommandError, OSError, ValueError) as e:
+            self._check_cancel()
+            result = None
+            said = said or str(e)
+        self._check_cancel()
+        if result is None:
+            self.log(f"  {said or 'the packing tool gave no answer'}", "info")
+        return result
+
+    def _pack_game(self, wsl_img, reuse=True):
+        """Pack the finished game for the ISO into _chunks_dir: only the pieces
+        that changed since the last build when that ISO can be reused."""
+        self._packed = None
+        if self._chunks_dir:
+            self.executor.run(f"rm -rf '{self._chunks_dir}'", timeout=60)
+        self._chunks_dir = f"/var/tmp/jjp_chunks_{uuid.uuid4().hex[:8]}"
+        self.log("Packing the game...", "info")
+        more = ["--raw", wsl_img, "--iso", self.executor.to_exec_path(self.image_path),
+                "--work", self._chunks_dir]
+        last = self._last_build() if reuse else None
+        try:
+            if last and os.path.isfile(last) and os.stat(last).st_nlink == 1:
+                more += ["--last", self.executor.to_exec_path(last)]
+            self._packed = self._run_jjppack("Convert", "pack", *more)
+        except (CommandError, OSError) as e:
+            self.log(f"  {e}", "info")
+        got = self._packed
+        if got is None:
+            self.log("Packing the game the long way instead.", "info")
+            self._pack_in_one_stream(wsl_img)
+            return
+        size = f"{got['bytes'] / 1024**3:.1f} GB"
+        if got["reuse"] and not got["written"]:
+            self.log("Nothing in the game changed since the last build.", "success")
+        elif got["reuse"]:
+            self.log(f"Packed {len(got['written'])} of the game's {got['pieces']} pieces ({size}). "
+                     f"The others are the same as in the last build.", "success")
+        else:
+            if "--last" in more:
+                self.log(f"Could not reuse the last build: {got['why']}.", "info")
+            self.log(f"Packed the whole game: {got['pieces']} pieces, {size}.", "success")
+        self.on_progress(100, 100, "Conversion complete")
+
+    def _pack_in_one_stream(self, wsl_img):
+        """partclone, gzip and split over the whole game: the way that needs no
+        Python in WSL, and nothing of an earlier build."""
         # Mount the original ISO if not already mounted, or re-mount if
         # the previous mount was cleaned up (e.g. by systemd-tmpfiles-clean).
         if self._iso_mount:
@@ -5863,15 +5972,11 @@ class ModPipeline(DecryptionPipeline):
 
         # Run the conversion pipeline — output to a temp chunks directory.
         # The build phase will splice these into the original ISO.
-        tag = uuid.uuid4().hex[:8]
-        self._chunks_dir = f"/var/tmp/jjp_chunks_{tag}"
         output_prefix = f"{self._chunks_dir}/{config.GAME_PARTITION}.ext4-ptcl-img.gz."
-        self.executor.run(f"mkdir -p '{self._chunks_dir}'", timeout=10)
+        self.executor.run(f"rm -rf '{self._chunks_dir}' && mkdir -p '{self._chunks_dir}'",
+                          timeout=60)
 
-        # The raw image may still be mounted — use the path directly
-        wsl_img = self._raw_img_path
         self.log(f"Converting {wsl_img} to partclone format...", "info")
-        self.log("This may take 10-30 minutes depending on image size.", "info")
 
         # Build a wrapper script that runs the conversion in the background
         # and monitors progress from the partclone log file. This lets us
@@ -5963,6 +6068,28 @@ class ModPipeline(DecryptionPipeline):
         except CommandError:
             raise PipelineError("Convert", "No partclone output files were created.")
 
+        # Verify new chunks differ from original chunks
+        self.on_progress(100, 100, "Verifying chunks...")
+        try:
+            new_first = f"{output_prefix}aa"
+            orig_first = f"{part_prefix}.aa"
+            new_cksum = self.executor.run(
+                f"md5sum '{new_first}' | cut -d' ' -f1", timeout=300).strip()
+            orig_cksum = self.executor.run(
+                f"md5sum '{orig_first}' | cut -d' ' -f1", timeout=300).strip()
+            if new_cksum == orig_cksum:
+                self.log(
+                    "WARNING: New partition chunks are IDENTICAL to originals! "
+                    "Changes may not have persisted to the raw ext4 image.",
+                    "error")
+            else:
+                self.log(
+                    f"Chunk verification: new differs from original "
+                    f"(orig={orig_cksum[:8]}… new={new_cksum[:8]}…)",
+                    "success")
+        except Exception as e:
+            self.log(f"Chunk verification skipped: {e}", "info")
+
         self.on_progress(100, 100, "Conversion complete")
 
     def _ensure_iso_tools(self):
@@ -6043,6 +6170,8 @@ class ModPipeline(DecryptionPipeline):
         -boot_image any replay to perfectly preserve the original boot
         configuration (MBR, El Torito, EFI, Syslinux)."""
         import os
+        if self._put_in_last_build():
+            return
         self.log("Building modified Clonezilla ISO...", "info")
 
         iso_basename = os.path.splitext(os.path.basename(self.image_path))[0]
@@ -6210,8 +6339,50 @@ class ModPipeline(DecryptionPipeline):
         # Verify the modified ISO actually contains different partition data
         self.on_progress(0, 0, "Verifying ISO...")
         self._verify_iso_joliet(win_iso_path)
-        self._verify_iso_partition(output_iso, wsl_iso, partimag, game_part)
+        if self._packed:
+            self._verify_iso_pieces(win_iso_path)
+        else:
+            self._verify_iso_partition(output_iso, wsl_iso, partimag, game_part)
         self.on_progress(100, 100, "ISO build complete")
+
+    def _put_in_last_build(self):
+        """Put the changed pieces into the last ISO instead of writing a new
+        one.  True when that ISO is now this build."""
+        if not (self._packed and self._packed["reuse"]):
+            return False
+        iso = self._last_build()
+        self.log("Putting the changes into the last ISO...", "info")
+        self._discard_iso_scratch()
+        more = ["--work", self._chunks_dir]
+        got = None
+        try:
+            more += ["--last", self.executor.to_exec_path(iso)]
+            for part, name in self._carried_parts():
+                more += ["--carry", part, name]
+            got = self._run_jjppack("Build ISO", "swap", *more)
+        except (CommandError, OSError) as e:
+            self.log(f"  {e}", "info")
+        if got is None:
+            self.log("The last ISO could not be updated, so a new one is built.", "info")
+            self._pack_game(self._raw_img_path or self._wsl_img, reuse=False)
+            return False
+        self._output_iso_path = iso
+        self.log(f"ISO updated: {got['bytes'] / 1024**3:.2f} GB written, the ISO is "
+                 f"{os.path.getsize(iso) / 1024**3:.2f} GB.", "success")
+        self.log(f"Output ISO: {iso}", "success")
+        self._verify_iso_joliet(iso)
+        self._verify_iso_pieces(iso)
+        self.on_progress(100, 100, "ISO build complete")
+        return True
+
+    def _verify_iso_pieces(self, iso):
+        """Check that every piece of the game is in the ISO as it was packed."""
+        got = self._run_jjppack("Build ISO", "check", "--iso",
+                                self.executor.to_exec_path(iso))
+        if got is None:
+            raise PipelineError("Build ISO", "The ISO does not hold the game as it was "
+                                "packed, so do not install it. Build it again.")
+        self.log(f"Verified: all {got['pieces']} pieces of the game are in the ISO.", "success")
 
     def _verify_iso_joliet(self, iso_path):
         """Say so in the log when the built ISO has no long-name tree.
@@ -7106,7 +7277,7 @@ class StandaloneModPipeline(ModPipeline):
         ("Unpacking the game", 400),
         ("Opening the game's files", 10),
         ("Encrypting your files", 100),
-        ("Packing the game", 500),
+        ("Packing the game", 100),
         ("Building the ISO", 200),
         ("Tidying up", 10),
     )
@@ -7250,7 +7421,9 @@ class StandaloneModPipeline(ModPipeline):
             self._check_cancel()
             said = [ln for ln in lines if ln.startswith(("problem: ", "refused: "))]
             why = said[0].split(": ", 1)[1] if said else (lines[-1] if lines else str(e))
-            tab = "Attract" if "attract_item" in why else "Modes"
+            tab = ("Attract" if "attract_item" in why else
+                   "Play options" if re.search(r"title\.cfg:\d+: \S*(practice|coop|competition|handicap|idle_pause)", why)
+                   else "Modes")
             return self._title_refuse("Open the %s tab and fix this first: %s" % (tab, why) if said and
                                       said[0].startswith("problem: ") else "The app could not add them: %s" % why)
         finally:
@@ -7590,6 +7763,7 @@ class StandaloneModPipeline(ModPipeline):
             wsl_img = self.executor.to_exec_path(self.image_path)
 
         self._wsl_img = wsl_img
+        self._date = self._read_image_date()
 
         # Clean up any stale mounts from previous (pre-debugfs) runs
         try:
@@ -8868,178 +9042,7 @@ class StandaloneModPipeline(ModPipeline):
 
         self._ensure_iso_tools()
 
-        # Re-mount if the previous mount was cleaned up by systemd-tmpfiles-clean
-        if self._iso_mount:
-            try:
-                self.executor.run(
-                    f"mountpoint -q '{self._iso_mount}'", timeout=5)
-            except CommandError:
-                self.log("ISO mount disappeared, re-mounting...", "info")
-                # Discard rather than just forget: "not a mountpoint" also
-                # describes an xorriso extraction, and dropping the name
-                # leaves its several GB behind with nothing left to delete
-                # them by (PAD-45).
-                self._discard_iso_scratch()
-
-        if not self._iso_mount:
-            wsl_iso = self.executor.to_exec_path(self.image_path)
-            import uuid as _uuid
-            tag = _uuid.uuid4().hex[:8]
-            self._iso_mount = f"/var/tmp/jjp_iso_{tag}"
-            try:
-                self.executor.run(f"mkdir -p {self._iso_mount}", timeout=10)
-                self.executor.run(
-                    f"mount -o loop,ro '{wsl_iso}' {self._iso_mount}",
-                    timeout=config.MOUNT_TIMEOUT)
-            except CommandError as e:
-                raise PipelineError("Convert",
-                    f"Failed to mount original ISO: {e.output}") from e
-
-        # Rest is same as parent _phase_convert from the partclone step
-        partimag = f"{self._iso_mount}{config.PARTIMAG_PATH}"
-        part_prefix = f"{partimag}/{config.GAME_PARTITION}.ext4-ptcl-img.gz"
-        try:
-            parts_out = self.executor.run(
-                f"ls -1 {part_prefix}.* 2>/dev/null | sort", timeout=10)
-        except CommandError:
-            parts_out = ""
-        parts = [p.strip() for p in parts_out.strip().split("\n") if p.strip()]
-        if not parts:
-            raise PipelineError("Convert",
-                f"No partclone image for {config.GAME_PARTITION} found in ISO.")
-
-        split_size = "1000000000"
-        try:
-            sz = self.executor.run(
-                f"stat -c%s '{parts[0]}'", timeout=5).strip()
-            split_size = sz
-        except (CommandError, ValueError):
-            pass
-
-        try:
-            self.executor.run("command -v pigz", timeout=5)
-            compressor = "pigz -c --fast -b 1024 --rsyncable"
-        except CommandError:
-            compressor = "gzip -c --fast --rsyncable"
-
-        import uuid as _uuid
-        tag = _uuid.uuid4().hex[:8]
-        self._chunks_dir = f"/var/tmp/jjp_chunks_{tag}"
-        output_prefix = (f"{self._chunks_dir}/"
-                         f"{config.GAME_PARTITION}.ext4-ptcl-img.gz.")
-        self.executor.run(f"mkdir -p '{self._chunks_dir}'", timeout=10)
-
-        self.log(f"Converting {wsl_img} to partclone format...", "info")
-        self.log("This may take 10-30 minutes depending on image size.", "info")
-
-        convert_cmd = (
-            f"set -o pipefail && "
-            f"partclone.ext4 -c -s '{wsl_img}' -o - "
-            f"2> >(stdbuf -oL tr '\\r' '\\n' > {self._scratch('ptcl.log')}) "
-            f"| {compressor} "
-            f"| split -b {split_size} -a 2 - '{output_prefix}'"
-        )
-        monitor_script = (
-            f"#!/bin/bash\n"
-            f"({convert_cmd}) &\n"
-            f"PID=$!\n"
-            f"LAST_PCT=-1\n"
-            f"while kill -0 $PID 2>/dev/null; do\n"
-            f"  sleep 3\n"
-            f"  PCT=$(grep -oP 'Completed:\\s*\\K[\\d.]+' "
-            f"{self._scratch('ptcl.log')} 2>/dev/null | tail -1)\n"
-            f"  OSIZE=$(du -sb '{output_prefix}'* 2>/dev/null "
-            f"| awk '{{s+=$1}} END {{printf \"%d\", s}}')\n"
-            f"  if [ -n \"$PCT\" ]; then\n"
-            f"    CUR=$(printf '%.0f' \"$PCT\" 2>/dev/null || echo 0)\n"
-            f"    if [ \"$CUR\" != \"$LAST_PCT\" ]; then\n"
-            f"      LAST_PCT=$CUR\n"
-            f"      echo \"PROGRESS:${{PCT}}% output=${{OSIZE:-0}}\"\n"
-            f"    fi\n"
-            f"  else\n"
-            f"    echo \"PROGRESS:0% output=${{OSIZE:-0}}\"\n"
-            f"  fi\n"
-            f"done\n"
-            f"wait $PID\n"
-            f"exit $?\n"
-        )
-        import base64
-        monitor_path = self._scratch('convert_monitor.sh')
-        monitor_b64 = base64.b64encode(monitor_script.encode()).decode()
-        self.executor.run(
-            f"echo '{monitor_b64}' | base64 -d > {monitor_path} && "
-            f"chmod +x {monitor_path}",
-            timeout=10)
-
-        self.log("Starting partclone conversion pipeline...", "info")
-        last_pct = -1
-        try:
-            for line in self.executor.stream(
-                f"bash {monitor_path}", timeout=config.ISO_CONVERT_TIMEOUT
-            ):
-                if self.cancelled:
-                    self.executor.kill()
-                    raise PipelineError("Convert", "Canceled by user.")
-                clean = line.strip()
-                if not clean:
-                    continue
-                m = re.search(r'PROGRESS:([\d.]+)%\s*output=(\d+)', clean)
-                if m:
-                    pct = float(m.group(1))
-                    ipct = int(pct)
-                    out_mb = int(m.group(2)) / (1024**2)
-                    if ipct > last_pct:
-                        last_pct = ipct
-                        self.on_progress(ipct, 100,
-                            f"{ipct}% ({out_mb:.0f} MB written)")
-                        if ipct % 10 == 0:
-                            self.log(
-                                f"  Conversion: {ipct}% "
-                                f"({out_mb:.0f} MB written)", "info")
-        except CommandError as e:
-            log_content = ""
-            try:
-                log_content = self.executor.run(
-                    f"tail -5 {self._scratch('ptcl.log')} 2>/dev/null",
-                    timeout=5).strip()
-            except CommandError:
-                pass
-            raise PipelineError("Convert",
-                f"Partclone conversion failed: {e.output}\n"
-                f"{log_content}") from e
-
-        try:
-            parts_out = self.executor.run(
-                f"ls -lh '{output_prefix}'* 2>/dev/null",
-                timeout=10).strip()
-            self.log(f"Partclone files created:\n{parts_out}", "success")
-        except CommandError:
-            raise PipelineError("Convert",
-                "No partclone output files were created.")
-
-        # Verify new chunks differ from original chunks
-        self.on_progress(100, 100, "Verifying chunks...")
-        try:
-            new_first = f"{output_prefix}aa"
-            orig_first = f"{part_prefix}.aa"
-            new_cksum = self.executor.run(
-                f"md5sum '{new_first}' | cut -d' ' -f1", timeout=300).strip()
-            orig_cksum = self.executor.run(
-                f"md5sum '{orig_first}' | cut -d' ' -f1", timeout=300).strip()
-            if new_cksum == orig_cksum:
-                self.log(
-                    "WARNING: New partition chunks are IDENTICAL to originals! "
-                    "Changes may not have persisted to the raw ext4 image.",
-                    "error")
-            else:
-                self.log(
-                    f"Chunk verification: new differs from original "
-                    f"(orig={orig_cksum[:8]}… new={new_cksum[:8]}…)",
-                    "success")
-        except Exception as e:
-            self.log(f"Chunk verification skipped: {e}", "info")
-
-        self.on_progress(100, 100, "Conversion complete")
+        self._pack_game(wsl_img)
 
     def _phase_cleanup_standalone(self):
         """Simplified cleanup - no daemon or USB."""

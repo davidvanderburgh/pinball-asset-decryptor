@@ -18,6 +18,7 @@ from ..core import mode_bot as MB
 from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
 from ..core import rigslot
+from ..core import shot_ways as SW
 from . import emu_windows
 from .modes_bot_pages import log_title, page_of        # noqa: F401  (log_title: the tests')
 from .tabs.base import rpc
@@ -49,11 +50,11 @@ class BotMixin:
         self._bot_show()                                # another mode, card or maker may be there by now
 
     def _bot_busy(self):
-        return self._bot is not None and self._bot["state"] in ("getting", "playing", "stopping")
+        return self._bot is not None and self._bot["state"] in ("getting", "playing", "stopping", "balancing")
 
     def _bot_elsewhere(self):
         """The Split Flipper Battle's bot has the emulator (PAD-2738)."""
-        options = self.window.service("playopts")
+        options = getattr(self.window, "service", lambda _n: None)("playopts")
         other = getattr(options, "bot", None)
         return other is not None and other._bot_busy()
 
@@ -79,11 +80,28 @@ class BotMixin:
                 now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
                                                  "note")})
                 now["games"] = 1 + job["fleet"].playing() if job["fleet"] is not None else 1
-                now["drawn"] = job["field"] is not None
+                now["drawn"] = self._bot_rolls(job) or bool(job["rep"] is not None and job["aimed"])
                 now["busy"] = job is self._bot and self._bot_busy()
                 now["changed"] = job["slug"] == slug and job["program"] != program
+                now["balance"] = self._balance_state(job)
         if now != self.get("bot"):
             self.set(bot=now)
+
+    @staticmethod
+    def _bot_rolls(job):
+        """Does the job's helper say how the ball rolled? One that sends its game's picture (``art``) does not."""
+        return job["field"] is not None and "art" not in job["field"]
+
+    @staticmethod
+    def _bot_aimed(job):
+        """The field the games of a helper without paths are drawn on (core/shot_ways.py), or None: PAD does not know where
+        any shot the mode is about is, and the report stays words."""
+        shots = [s for line in MB.needed_shots(job["program"]) for s in line["shots"]] or list(job["shots"])
+        try:
+            field = job["page"].aimed(job)
+            return field if field and SW.drawn(field, shots) else None
+        except Exception:                                       # noqa: BLE001 - only a picture: the bot plays without it
+            return None
 
     def _bot_say(self, job, **kw):
         def put():
@@ -108,22 +126,31 @@ class BotMixin:
             plays = max(1, min(MB.PLAYS_MAX, int(plays)))
         except (TypeError, ValueError):
             plays = MB.PLAYS
+        job = self._bot_job(page, slug, program, project, plays, skill, watch)
+        self._bot_begin(job, self._bot_work)
+        return True
+
+    def _bot_job(self, page, slug, program, project, plays, skill, watch):
+        """What the bot is asked to do, and what comes of it."""
         shots = page.shots()
         for line in MB.needed_shots(program):
             if isinstance(shots, dict):
                 shots.update({n: None for n in line["shots"] if n not in shots})
             else:
                 shots += [n for n in line["shots"] if n not in shots]
-        job = {"slug": slug, "name": program.get("name") or page.name(slug) or slug.upper(), "program": copy.deepcopy(program),
+        return {"slug": slug, "name": program.get("name") or page.name(slug) or slug.upper(), "program": copy.deepcopy(program),
                "state": "getting", "text": "Getting the mode into the emulator...", "n": 0, "plays": plays,
                "skill": skill if skill in MB.SKILLS else MB.SKILL, "report": None, "shots": shots,
                "project": project, "page": page, "watch": bool(watch), "note": "", "stop": False, "tried": False,
-               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile()}
+               "rep": None, "fleet": None, "field": None, "art": None, "profile": page.profile(), "aimed": None,
+               "run": None, "balance": None, "had": []}
+
+    def _bot_begin(self, job, work):
+        job["aimed"] = self._bot_aimed(job)
         self._bot = job
-        self._bot_kept[(job["project"], slug)] = job
+        self._bot_kept[(job["project"], job["slug"])] = job
         self._bot_show()
-        threading.Thread(target=self._bot_work, args=(job,), daemon=True, name="mode-bot").start()
-        return True
+        threading.Thread(target=work, args=(job,), daemon=True, name="mode-bot").start()
 
     @rpc
     def bot_watch(self, on=True):
@@ -131,9 +158,11 @@ class BotMixin:
         job = self._bot
         if not self._bot_busy():
             return False
-        job.update(watch=bool(on), note="")
-        if on and job["state"] == "playing":
-            self._bot_front(job)
+        for at in (job, job["run"]):                    # PAD-2665: the run is the set of values that is being played
+            if at is not None:
+                at.update(watch=bool(on), note="")
+                if on and at["state"] == "playing":
+                    self._bot_front(at)
         self._bot_show()
         return True
 
@@ -142,9 +171,11 @@ class BotMixin:
         """The playfield picture the shown job's games are drawn on: ``{"art", "w", "h", "at"}``, in the pixels their paths
         are measured in, or None when there is no picture of that shape."""
         job = self._bot_shown(page_of(self).open())
-        field = job and job["field"]
-        if not field:
+        if not job:
             return None
+        if not self._bot_rolls(job):
+            return self._bot_aimed_field(job)
+        field = job["field"]
         if job["art"] is None:
             job["art"] = job["page"].picture(job) or {}
         art, (w, h) = job["art"], field["size"]
@@ -156,7 +187,31 @@ class BotMixin:
     def bot_game(self, n):
         """One of the shown job's plays with every shot of it (:meth:`core.mode_bot.Report.game`), or None."""
         job = self._bot_shown(page_of(self).open())
-        return job["rep"].game(n) if job and job["rep"] is not None else None
+        got = job["rep"].game(n) if job and job["rep"] is not None else None
+        return got if got is None or not job["aimed"] or self._bot_rolls(job) else SW.steps(self._bot_laid(job), got)
+
+    def _bot_laid(self, job):
+        """The job's aimed field on the picture there is: the helper's own, the app's, or none (``art`` "")."""
+        if job["art"] is None:
+            field = job["aimed"]
+            laid = SW.on_picture(field, job["field"])
+            if laid is None:
+                pic = job["page"].picture(job) or {}
+                fits = pic.get("art") and pic.get("h") and abs((pic["w"] / pic["h"]) / (field["w"] / field["h"]) - 1) <= 0.03
+                laid = dict(field, art=pic["art"] if fits else "")
+            job["art"] = laid
+        return job["art"]
+
+    def _bot_aimed_field(self, job):
+        """:meth:`bot_field` for a helper without paths: ``aimed`` tells the page to say so, ``marks`` are all the places the
+        shots have, for a playfield drawn as an outline."""
+        if not job["aimed"]:
+            return None
+        laid = self._bot_laid(job)
+        shots = sorted({s for i in laid["inserts"] for s in i["shots"]} | set(laid.get("ways") or ()))
+        at = {s: p for s, p in ((s, SW.place(laid, s)) for s in shots) if p}
+        return {"art": laid["art"], "w": laid["w"], "h": laid["h"], "at": at, "aimed": True,
+                "marks": [] if laid["art"] else sorted(at.values())}
 
     def _bot_front(self, job):
         there = emu_windows.to_front()
@@ -168,18 +223,21 @@ class BotMixin:
         job = self._bot
         if not self._bot_busy() or job["stop"]:
             return
-        job["stop"] = True
-        if job["tried"] and job["state"] == "getting":
-            job["page"].cancel()
+        for at in (job, job["run"]):
+            if at is not None:
+                at["stop"] = True
+                if at["tried"] and at["state"] == "getting":
+                    at["page"].cancel()
         job.update(state="stopping", text="Stopping...")
         self._bot_show()
 
     def _bot_close(self):
         """The app closes: the helper goes with it, and so do the extra games."""
-        if self._bot is not None:
-            self._bot["stop"] = True
-            if self._bot["fleet"] is not None:
-                self._bot["fleet"].close()
+        for job in (self._bot, self._bot and self._bot["run"]):
+            if job is not None:
+                job["stop"] = True
+                if job["fleet"] is not None:
+                    job["fleet"].close()
 
     # ---- the worker ---------------------------------------------------------------------
     def _bot_ui(self, fn, wait=60):
@@ -267,10 +325,28 @@ class BotMixin:
             self._say("The bot plays on one game: %s" % e)
 
     def _bot_work(self, job):
+        state, text, rep = self._bot_play(job)
+        self._bot_say(job, state=state, text=text, report=rep.state() if rep and rep.plays else None)
+
+    def _bot_play(self, job, enough=lambda _state, _rep: False):
+        """The job's plays: (its state, why, its report). A game that sticks or quits by itself part way (Guns N' Roses
+        does at times: exit code 255) is started once more, and the plays it had count. Not when somebody watches it,
+        who can close its window, nor when the plays are ``enough(state, report)``."""
+        state, why, rep = self._bot_session(job)
+        if state != "failed" or rep is None or not job["tried"] or job["stop"] or job["watch"] or enough(state, rep):
+            return state, why, rep
+        self._say("The bot: %s The game is started once more." % why)
+        job.update(had=rep.plays, tried=False, state="getting", text="Starting the game once more...")
+        state, why, again = self._bot_session(job)
+        return state, why, rep if again is None else again
+
+    def _bot_session(self, job):
+        """Gets the job's program into the emulator, plays it and puts everything back: (its state, why, its report)."""
         proc = rep = None
         state, text = "failed", ""
         page, program = job["page"], job["program"]
-        fleet = job["fleet"] = MF.Fleet(job["plays"], job["shots"], lambda: job["stop"], self._say)
+        fleet = job["fleet"] = MF.Fleet(job["plays"], job["shots"], lambda: job["stop"], self._say,
+                                        {p.n for p in job["had"]})
         try:
             before = self._bot_ui(page.launched)
             threading.Thread(target=self._bot_more, args=(job, fleet, before), daemon=True, name="mode-bot-more").start()
@@ -292,6 +368,7 @@ class BotMixin:
                            "The game does not say what the mode is doing.", 0.2)
             from ..plugins.stern.blocks_sim import Sim
             rep = MB.Report(program, hands.can, job["skill"], job["plays"])
+            rep.plays = list(job["had"])
             brain = MB.Brain(program, Sim(program), hands.can, job["skill"], seed=time.time_ns())
 
             def tell(n, words):
@@ -323,4 +400,4 @@ class BotMixin:
         if job["tried"]:
             self._bot_say(job, text="Stopping the emulator...")
             self.ctx.loop.post(page.give_back)
-        self._bot_say(job, state=state, text=text, report=rep.state() if rep and rep.plays else None)
+        return state, text, rep

@@ -241,6 +241,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",
                   "pinball_decryptor/core/pad_temp.py",
+                  "pinball_decryptor/core/kept_bundle.py",     # PAD-2705: the one below keeps its pieces through it
                   "pinball_decryptor/core/project_bundle.py",
                   "pinball_decryptor/core/project_carrier.py",  # Spooky's formats.py imports it, and it the one above
                   "pinball_decryptor/core/rawdevice.py",
@@ -257,6 +258,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/stern/progreloc.py",
                   "pinball_decryptor/plugins/stern/shader_profile.py",
                   "pinball_decryptor/plugins/stern/sidx.py",
+                  "pinball_decryptor/plugins/stern/sidx_append.py",
                   # explorer.CardImage asks every card whether it is a Spike 3
                   # one as it opens it (a function-level import): without
                   # these two every Stern size check, preview and build on a

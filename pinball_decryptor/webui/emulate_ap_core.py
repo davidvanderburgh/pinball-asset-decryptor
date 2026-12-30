@@ -168,7 +168,7 @@ def state_text(info):
     if info.get("ready") == "0":
         return ("Stopped",
                 "The first Start sets the emulator up: it downloads its "
-                "Python (about 1 GB, a few minutes, once).")
+                "Python (about 600 MB, a minute or two, once).")
     return "Stopped", ""
 
 
@@ -199,11 +199,11 @@ def setup_notice(info, rt_state, can_install=True):
                 "%s, so the game would run in this PC's own WSL distro "
                 "instead, which this emulator is not built for. Press "
                 "“Set up emulator…” to install it and the Python "
-                "the games run on (one-time downloads, about 1.5 GB)." % what,
+                "the games run on (one-time downloads, about 1 GB)." % what,
                 True)
     if (info or {}).get("wsl") == "1" and info.get("ready") == "0":
         return ("Not set up yet: the emulator still needs the Python the games "
-                "run on (about 1 GB, once). Press “Set up emulator…” "
+                "run on (about 600 MB, once). Press “Set up emulator…” "
                 "now, or the first Start does it.", True)
     return "", False
 

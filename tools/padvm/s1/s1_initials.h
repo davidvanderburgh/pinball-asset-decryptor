@@ -17,6 +17,9 @@
  * owner's (ini_swap), so the game's own sounds are as they were everywhere else. plugins/stern/spike1_initials_sounds.py
  * works out the numbers.
  *
+ * The playfield's lamps play an effect while it is up (PAD-2700), fire unless the owner picks another or none, on a layer
+ * of our own, so the game's lights come back by themselves. plugins/stern/spike1_initials_lights.py picks the lamps.
+ *
  * SCORE FEED INITIALS is a row at the end of the operator menu's feature adjustments. The menu takes a second range of
  * adjustments, and gets one number past the game's last; what it asks about that number is answered here. The game's own
  * table and count stay as they are: the machine's saved settings are laid out by them. The row's value is a file in
@@ -60,6 +63,9 @@ extern const unsigned g_adj_count __asm__("ADJUSTMENT_TABLE_DATA_ENTRY_COUNT");
 #define S1_INI_MOVE 1                                    /* 0: no click as the flippers move */
 #define S1_INI_ENTER 1                                   /* 0: none for Start */
 #define S1_INI_SWAPS 0                                   /* the recordings that are swapped, and for what */
+#endif
+#ifndef S1_INI_SHOW
+#define S1_INI_SHOW 0                                    /* the lights: 0 none, else INI_FIRE and on */
 #endif
 #define INI_ASK_MS 20000                                 /* no press at the question: No */
 #define INI_NO_MS 400                                    /* the page stays this long after a No */
@@ -522,3 +528,140 @@ static int ini_page(uint8_t *sh)
     if (!sent || memcmp(sh, shown, sizeof shown)) { memcpy(shown, sh, sizeof shown); sent = 1; }
     return 1;
 }
+
+/* ---- the playfield's lamps while the page is up (PAD-2700), on the display thread ---- */
+#if S1_INI_SHOW
+#include "s1_lamps.h"
+#define INI_FIRE 1
+#define INI_SPARKLE 2
+#define INI_PULSE 3
+#define INI_CHASE 4
+#define INI_RAINBOW 5
+#define INI_LAYER 249                                    /* a custom mode's lamps are at 250, the tilt warning at 251 */
+#define INI_TICK_MS 66
+#define INI_LED_SENDS 45                                 /* LEDs told a tick: 680 a second, what the busiest of the game's own shows send */
+static const uint8_t ini_lamps[] = S1_INI_SHOW_LAMPS;    /* light table numbers; flashers and Start are not in it */
+#define INI_LAMPS (sizeof ini_lamps / sizeof ini_lamps[0])
+static uint8_t ini_lit[32];                              /* a bit a light: it is ours now */
+#define INI_LIT(id) (ini_lit[(id) >> 3 & 31] >> ((id) & 7) & 1)
+
+static uint32_t ini_rand(void)
+{
+    static uint32_t r;
+    if (!r) r = (uint32_t)now_ms() | 1u;
+    r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+    return r >> 8;
+}
+/* v of 0-255, there and back over 512 steps */
+static unsigned ini_wave(unsigned at) { at &= 511; return at < 256 ? at : 511 - at; }
+static uint32_t ini_scale(uint32_t rgb, unsigned v)
+{
+    return ((rgb >> 16 & 255) * v / 255) << 16 | ((rgb >> 8 & 255) * v / 255) << 8 | (rgb & 255) * v / 255;
+}
+static uint32_t ini_hue(unsigned h)                      /* 0-1535 round the wheel */
+{
+    unsigned up = h & 255, down = 255 - up;
+    switch (h >> 8 & 7) {
+    case 0: return 0xFF0000u | up << 8;
+    case 1: return down << 16 | 0xFF00u;
+    case 2: return 0xFF00u | up;
+    case 3: return down << 8 | 0xFFu;
+    case 4: return up << 16 | 0xFFu;
+    default: return 0xFF0000u | down;
+    }
+}
+/* lamp i at step n of the effect (15 a second at the normal speed): its color, and in *one what a lamp of one color shows */
+static uint32_t ini_effect(unsigned i, unsigned n, unsigned *one)
+{
+    static uint8_t heat[INI_LAMPS];
+    int h = heat[i];
+    unsigned v = 0;
+    if (S1_INI_SHOW == INI_FIRE) {                       /* it wanders, with a sudden dip now and then */
+        if (!h) h = 60 + (int)(ini_rand() & 127);
+        h += (int)(ini_rand() % 91u) - 45 + (165 - h) / 8;
+        if (!(ini_rand() & 15)) h -= 80 + (int)(ini_rand() & 63);
+        heat[i] = (uint8_t)(h = h < 25 ? 25 : h > 255 ? 255 : h);
+        *one = (unsigned)(h * h) / 255u;
+        return (uint32_t)(h < 125 ? 55 + h * 8 / 5 : 255) << 16 | (uint32_t)(h < 85 ? 0 : (h - 85) * 7 / 8) << 8;
+    }
+    if (S1_INI_SHOW == INI_SPARKLE) {
+        h -= h / 5 + 6;
+        if (h < 0) h = 0;
+        if (!(ini_rand() % 28u)) h = 255;
+        heat[i] = (uint8_t)h;
+        v = (unsigned)h;
+    } else if (S1_INI_SHOW == INI_PULSE) {               /* 2.6 seconds a breath */
+        v = ini_wave(n * 13);
+        v = 12 + v * v * 243 / 65025;
+    } else if (S1_INI_SHOW == INI_CHASE) {               /* every sixth lamp, with a tail */
+        unsigned d = (n / 2 + 6 - i % 6) % 6;
+        v = d == 0 ? 255 : d == 1 ? 60 : 0;
+    } else {
+        v = ini_wave(n * 13 + i * 512 / INI_LAMPS);
+        *one = 12 + v * v * 243 / 65025;
+        return ini_hue((n * 21 + i * 1536 / INI_LAMPS) % 1536u);
+    }
+    *one = v;
+    return ini_scale(S1_INI_SHOW_RGB, v);
+}
+
+static void ini_lights(void)
+{
+    static struct led_layer_s *layer;
+    static int tried;
+    static uint32_t next, part, step, from, want[INI_LAMPS], was[INI_LAMPS];    /* was: what we asked for last */
+    int left = INI_LED_SENDS;
+    uint32_t now;
+    if (ini_up == INI_SHUT) {
+        if (!next) return;
+        next = 0;                                        /* every one we took is the game's again */
+        for (unsigned i = 0; i < INI_LAMPS; i++) {
+            const struct light_entry *e = g_light(ini_lamps[i]);
+            if (!INI_LIT(ini_lamps[i])) continue;
+            for (int k = 0; k < (e->type == 2 ? 3 : 1); k++) g_alpha(e->leds[k], layer, 0);
+        }
+        memset(ini_lit, 0, sizeof ini_lit);
+        SAY("%s: score feed: the lamps are the game's again", S1_SLUG);
+        return;
+    }
+    if (!layer) {
+        if (tried) return;
+        tried = 1;
+        layer = LAYER_ALLOC(INI_LAYER);
+        if (!layer) { SAY("%s: score feed: the game has no light layer to spare, so no lights", S1_SLUG); return; }
+        SAY("%s: score feed: %d lamps play while the players are asked", S1_SLUG, (int)INI_LAMPS);
+    }
+    now = (uint32_t)now_ms();
+    if (next && (int32_t)(now - next) < 0) return;
+    next = (now + INI_TICK_MS) | 1u;
+    part += S1_INI_SHOW_SPEED;                           /* in halves of a step: 1 slow, 2 normal, 4 fast */
+    for (; part >= 2; part -= 2) {
+        step++;
+        for (unsigned i = 0; i < INI_LAMPS; i++) {
+            const struct light_entry *e = g_light(ini_lamps[i]);
+            unsigned one;
+            uint32_t v;
+            if (S1_INI_SHOW == INI_FIRE && ((i ^ step) & 1) && step > 1) continue;      /* half of them a step: flames are not in time */
+            v = ini_effect(i, step, &one);
+            want[i] = e && e->type == 2 ? v : one;
+        }
+    }
+    if (!step) return;
+    for (unsigned n = 0; n < INI_LAMPS && left > 0; n++, from = (from + 1) % INI_LAMPS) {      /* on from the lamp the last tick ended at */
+        const struct light_entry *e = g_light(ini_lamps[from]);
+        int lit = INI_LIT(ini_lamps[from]);
+        uint32_t v = want[from];
+        if (!e || !e->leds || e->type < 1 || e->type > 4) continue;
+        for (int k = 0; k < (e->type == 2 ? 3 : 1); k++) {
+            int sh = e->type == 2 ? 16 - 8 * k : 0;
+            if (lit && (v >> sh & 255) == (was[from] >> sh & 255)) continue;
+            g_leda(e->leds[k], layer, (unsigned char)(v >> sh), 255, 0);
+            left--;
+        }
+        was[from] = v;
+        ini_lit[ini_lamps[from] >> 3] |= (uint8_t)(1u << (ini_lamps[from] & 7));
+    }
+}
+#else
+static void ini_lights(void) {}
+#endif

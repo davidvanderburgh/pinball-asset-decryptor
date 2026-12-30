@@ -1,5 +1,5 @@
 /* padrules_votes.h - PAD-2580: what the chat's vote can have done on a Chicago Gaming remake, and (PAD-2633) which mode
- * runs, for the feed's live events.
+ * runs, for the feed's live events, and (PAD-2690) the handicap that came with each player's name.
  *
  * The vote is asked for and drawn by the score feed's library (tools/cgc_emu/cgc_chat.h); the game's score, lamps and
  * modes are the modes' library's.  The feed finds `pad_votes` by name, writes one wish at a time and adds 1 to `ask`;
@@ -8,7 +8,7 @@
  * Included twice by each host: at its top for the struct (its lamps ask pad_votes.dark first), then with PV_HOST after
  * padrules.h for the rest.  The host gives pv_unpay(points) and, where the game has a ball save to ask for, PV_SAVE. */
 #ifndef PV_MAGIC
-#define PV_MAGIC 0x32565450u            /* "PTV2": another shape of the struct, another number */
+#define PV_MAGIC 0x33565450u            /* "PTV3": another shape of the struct, another number */
 #define PV_MODES 24
 enum { PV_NONE, PV_MODE, PV_PAY, PV_UNPAY, PV_BALL_SAVE };
 struct pad_votes {
@@ -22,6 +22,8 @@ struct pad_votes {
     volatile int64_t arg;               /* the mode, the points or the seconds */
     const char *volatile why;
     volatile int active;                /* the mode running now, 1 up; 0 none */
+    int levels;                         /* the card has the Handicap option: the feed asks for the names' levels */
+    volatile signed char level[4];      /* the feed's: the handicap that came with each player's name, 0 none */
 };
 #endif
 
@@ -35,9 +37,41 @@ static void pv_init(void)
 #ifdef PV_SAVE
     pad_votes.save = 1;
 #endif
+#ifdef PR_NAMED
+    pad_votes.levels = PR_NAMED;
+#endif
     __sync_synchronize();
     pad_votes.magic = PV_MAGIC;
 }
+
+#ifdef PR_NAMED                         /* padrules_data.h; Pedretti's game has no score feed, so no names and none of this */
+/* PAD-2690: mode i's values when the player up has a handicap with their name, by that and the game's difficulty (0 Very
+ * Easy .. 4, the host's prh_difficulty); 0: they have none, and the operator's hold. As padpage.h's pg_scale. */
+static int prh_difficulty(void);
+static unsigned pv_scale(unsigned n, int h, int count, unsigned cap)
+{
+    static const unsigned char D[5] = {125, 110, 100, 90, 75};
+    unsigned th = PR_PAGE.share[h + 3], td = D[prh_difficulty()], r;
+    if (!n) return 0;
+    if (count) { th = 200 - th; td = 200 - td; }
+    r = (unsigned)(((unsigned long long)n * th * td + 5000u) / 10000u);
+    return r < 1 ? 1 : r > cap ? cap : r;
+}
+
+static const struct pr_lrow *prh_named(int i)
+{
+    static struct pr_lrow row[PR_MAX_MODES];
+    const struct pr_mode *m = &PRD[i];
+    struct pr_lrow *r = &row[i];
+    int h = pad_votes.level[prh_player() & 3];
+    if (!PR_NAMED || !h || h < -3 || h > 3 || !(PR_PAGE.takes >> i & 1)) return 0;
+    r->seconds = (uint16_t)pv_scale(m->seconds, h, 0, 0xFFFF);
+    r->complete = (uint16_t)pv_scale(m->complete, h, 1, 0xFFFF);
+    r->start_count = m->start_count <= 1 ? m->start_count : (uint16_t)pv_scale(m->start_count, h, 1, 0xFFFF);
+    r->ball_save = (uint8_t)pv_scale(m->ball_save, h, 0, 120);
+    return r;
+}
+#endif
 
 static int pv_do(int what, int64_t arg, const char **why)
 {

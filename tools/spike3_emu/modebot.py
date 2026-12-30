@@ -134,7 +134,7 @@ class Rig(C.Rig):
     def drain(self):
         self._move("drain")
 
-    def _past_guided(self):
+    def past_setup(self):
         """Guided Setup is up at every boot of a card, and a window run leaves it to the person (s3press.watchguide):
         coins and Start only walk its menu."""
         try:
@@ -145,11 +145,21 @@ class Rig(C.Rig):
             pass
 
     def start_game(self):
-        self._past_guided()
+        self.past_setup()
         for _i in range(COINS):
             self._tap("LEFT COIN", 0.15)
             self._nap(COIN_GAP_S)
         self._tap("START BUTTON", 0.25)
+
+    def buttons(self):
+        """PAD-2738: the Split Flipper Battle is worked with these."""
+        def first(*names):
+            return next((n for n in names if self.has(n)), None)
+        return {"left": first("LEFT FLIPPER BUTTON", "LEFT FLIPPER"), "right": first("RIGHT FLIPPER BUTTON", "RIGHT FLIPPER"),
+                "action": first(*WAKE), "start": first("START BUTTON")}
+
+    def coin(self):
+        self._tap("LEFT COIN", 0.15)
 
     def wake(self):
         for sw in WAKE:

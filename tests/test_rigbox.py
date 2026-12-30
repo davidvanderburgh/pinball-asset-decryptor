@@ -47,7 +47,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
     for f in pfweb.py rig_room.sh room_follow.py gpupick.py copylock.sh ensurebuild.sh playfield.py docker/boxctl.py docker/binfmt.sh; do
         echo x > "$t/spike2_emu/$f"
     done
-    echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"; echo x > "$t/modebot_core.py"
+    echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"; echo x > "$t/modebot_core.py"; echo x > "$t/battlebot_core.py"
     for f in __init__.py core/__init__.py plugins/__init__.py plugins/ap/games.py \
              plugins/bof/pck.py plugins/cgc/mods.py plugins/stern/spike1.py \
              plugins/pinball2000/chips.py; do echo x > "$p/$f"; done

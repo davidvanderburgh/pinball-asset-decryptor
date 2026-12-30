@@ -138,7 +138,7 @@ class Driver:
 
     def launch_button(self):
         """The game's Action / Launch / Fire button's switch id, or None."""
-        for word in ("action", "launch", "fire"):
+        for word in ("action", "lockdown", "launch", "fire"):
             for sym, sid in sorted(self.ids.items()):
                 if word in sym and "button" in sym:
                     return sid

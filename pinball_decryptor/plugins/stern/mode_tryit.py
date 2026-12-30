@@ -314,6 +314,27 @@ def feed_into_stage(project, card, stage):
     return list(plan.lines)
 
 
+def buttons_into_stage(project, card, stage, codes):
+    """PAD-2738: ``buttons.cfg`` in *stage* for a run of code modes alone, as Write's own step writes it: without it a
+    title whose port names no button switches has a battle nobody can pick a fighter in. *codes*:
+    :func:`code_mode_sources`' answer. Returns the lines to say."""
+    from types import SimpleNamespace
+    from . import mode_write as MW
+    from . import score_feed as SF
+    from .title_reader import game_program
+    try:
+        elf = game_program(card)[2]
+        said = MW.ModePlan(project=project, profile=SF.project_title(project, probe=True), port="", build=None)
+        code = []
+        for slug, path in codes:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                code.append((slug, SimpleNamespace(source=f.read())))
+        MW.buttons_into(said, elf, stage, said.profile, code=code)
+    except Exception as e:                      # whatever it is, the Try it itself goes on
+        return ["this run's modes may not see the cabinet buttons: %s" % str(e).rstrip(".")]
+    return list(said.lines)
+
+
 def room_into_stage(project, card, stage, only=False):
     """PAD-2616: Try it's set in *stage* told how this game's jackpots and tilts are known, for the app's drawn room, when
     its ``scorefeed.cfg`` does not say so already (room lights that are on bring those lines themselves). *only*: the run

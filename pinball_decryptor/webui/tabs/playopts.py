@@ -16,6 +16,7 @@ import re
 import threading
 
 from ...core.one_look import one_look
+from ..battle_bot import BattleBot
 from .base import TabService, rpc
 
 #: Flipper Techniques rides Practice Mode's row (service_menu.MSEL_KEY)
@@ -56,9 +57,11 @@ class PlayOptionsTab(TabService):
         from ...plugins.stern import mode_project as MP
         self.set(intro=INTRO, keeps_ic=MP.KEEPS_IC_NOTE, keeps_ic_head=MP.KEEPS_IC_HEAD, project="", sub="", subs=[],
                  online={}, battle={"offered": False}, insider={},
-                 encounters={"offered": False},
+                 encounters={"offered": False}, battle_bot=None,
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the options are the "
                           "project's.")
+
+        self.bot = BattleBot(self)
 
     def _modes(self):
         return self.window.service("modes")
@@ -97,6 +100,7 @@ class PlayOptionsTab(TabService):
             with one_look():
                 now[key] = read(project)
             yield key
+        self.bot.show()
         self.set(project=project, subs=subs, sub=sub, **now,
                  coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
 
@@ -252,6 +256,7 @@ class PlayOptionsTab(TabService):
             except Exception:                               # noqa: BLE001 - no log line then
                 pass
         self.set(battle=self._battle(project), subs=self._subs(project))
+        self.bot.show()
         return True
 
     @rpc
@@ -279,6 +284,22 @@ class PlayOptionsTab(TabService):
         except SB.BattleError as e:
             return self._battle_done(project, str(e)) and False
         return self._battle_done(project)
+
+    @rpc
+    def battle_bot_start(self, matches=20, version="normal", skills=None, watch=False):
+        """Let a bot play it (PAD-2738): that many whole battles in the emulator; ``skills`` = how good each player is."""
+        return self.bot.start(matches, version, skills, watch)
+
+    @rpc
+    def battle_bot_watch(self, on=True):
+        """The bot's game at normal speed, with its window in front. Off: fast again."""
+        return self.bot.watch(on)
+
+    @rpc
+    def battle_bot_stop(self):
+        """Stop: the matches played so far are reported."""
+        self.bot.bot_stop()
+        return True
 
     @rpc
     def battle_shot(self, name, side):
@@ -835,6 +856,9 @@ class PlayOptionsTab(TabService):
 
     def on_show(self):
         self.publish()
+
+    def on_close(self):
+        self.bot._bot_close()
 
     # PAD-1546: behind another tab nothing is read, on_show reads it (at start
     # this was 0.3 s of reading the project's port files before the tabs came up)

@@ -2,6 +2,7 @@
 // the left flipper and player 2 on the right, each picks a fighter and they fight one to nine timed rounds. Everything here
 // is the owner's to change: fighters (names, colours, abilities, bios, portraits), places, rounds, the combo phase,
 // which shots are whose, and the music. The state is playopts.battle (plugins/stern/split_battle.py page_state).
+import { BattleBotButton } from "./battle_bot.js";
 import { html, useState, useEffect, Card, Button, Check, Note, Select, Field, Modal, call, cx } from "../core/ui.js";
 
 const set = (path, v) => call("playopts.battle_set", path, v);
@@ -149,8 +150,8 @@ function FightCard({ b, pre = "" }) {
       <span class="k">Lit shot damage</span><span class="row" style="gap:10px"><${DecField} value=${c.damage} path=${pre + "damage"} min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses for each lit shot you hit." />
         <${Check} checked=${c.harm_var} label="Variable damage" title="Lets you give single shots their own damage, like a little for each spin of a spinner and more for a ramp. Off by default."
           onChange=${(v) => set(pre + "harm_var", v)} /></span>
-      <span class="k">Power bar damage to fill</span><span><${DecField} value=${c.power_fill} path=${pre + "power_fill"} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
-        title="How much damage a player's lit shots must do to fill their power bar. A full bar fires the ability by itself, then starts again. 25 by default." /></span>
+      <span class="k">Default power bar damage to fill</span><span><${DecField} value=${c.power_fill} path=${pre + "power_fill"} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
+        title="How much damage a player's lit shots must do to fill their power bar. A full bar fires the ability by itself, then starts again. A fighter can have a number of its own in Fighters. 25 by default." /></span>
       <span class="k">Auto quit</span><span><${NumField} value=${c.idle} path="idle" min=0 max=${b.idle_max || 120}
         title="Ends the battle and the game when no flipper is pressed for this many seconds. 0 never ends it. The card gets a Battle Auto Quit row in the operator menu, starting at this value, so the operator can change it." />
         <span class="small muted"> seconds</span></span>
@@ -410,6 +411,12 @@ export function FightersDialog({ b, onClose }) {
             <span class="small muted">${a.unit}</span>` : null}
           <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>
         </div>
+        <div class="row bt-ownpower" style="gap:6px;margin-top:4px">
+          <${Check} checked=${!!f.power_own} label="Own power bar damage to fill" title="Gives this fighter its own number for filling the power bar, in the normal battle and the tournament. A higher number means its ability fires less often. Off by default: it uses the default from The fight card."
+            onChange=${(v) => set(at(i, "power_own"), v)} />
+          ${f.power_own ? html`<${DecField} value=${f.power_fill} path=${at(i, "power_fill")} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
+            title="How much damage this fighter's lit shots must do to fill its power bar." />` : null}
+        </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <span class="small muted">Size</span>
           <${NumField} value=${f.size} path=${at(i, "size")} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
@@ -668,6 +675,7 @@ export function BattlePage({ p }) {
         <div class="row po-coop-btns">
           <${Button} size="sm" icon="list" onClick=${() => setFighters(true)}
             title="The fighters each player picks from: names, colors, abilities, bios and portraits.">Fighters…<//>
+          ${b.on ? html`<${BattleBotButton} />` : null}
           <${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("playopts.battle_reset")}
             title="Put back the game's own fighters, places and rounds. Your picture and music files stay in the project.">Back to the preset<//>
         </div>

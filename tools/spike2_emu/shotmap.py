@@ -17,7 +17,7 @@ import re
 SAME = {"l": "left", "lft": "left", "r": "right", "rt": "right", "rgt": "right", "c": "center", "ctr": "center",
         "cent": "center", "centre": "center", "cntr": "center", "mid": "center", "middle": "center", "tgt": "target", "targ": "target", "trgt": "target",
         "targets": "target", "pwrline": "powerline", "pwr": "powerline", "shld": "shield", "spin": "spinner",
-        "spnr": "spinner", "bot": "bottom", "btm": "bottom", "lwr": "lower", "upr": "upper", "lp": "loop",
+        "spnr": "spinner", "bot": "bottom", "btm": "bottom", "lwr": "lower", "upr": "upper", "up": "upper", "lp": "loop",
         "ln": "lane", "rtn": "return", "ret": "return", "sling": "slingshot", "bldg": "building",
         "bumpers": "bumper", "btn": "button", "but": "button", "flip": "flipper", "orb": "orbit", "rmp": "ramp",
         "sw": "", "switch": "", "opto": "", "the": "", "shot": "", "standup": "target", "stand": "", "beasts": "beast", "s": ""}
@@ -32,7 +32,9 @@ _NOT_FLOWN = {"trough", "shooter", "tilt", "coin", "door", "start"}
 
 def words(name):
     out = []
-    for w in re.findall(r"[a-z]+|\d+", re.sub(r"^switch_", "", str(name).lower())):
+    # "Dragula target (x2)" is one target, "Upper pf spinner (0x1000)" one of two shots of the same switch
+    bare = re.sub(r"\(0x[0-9a-f]+\)|(?<![a-z0-9])(x2|2x)(?![a-z0-9])", " ", re.sub(r"^switch_", "", str(name).lower()))
+    for w in re.findall(r"[a-z]+|\d+", bare):
         w = SAME.get(w, w)
         if w:
             out.append(w)

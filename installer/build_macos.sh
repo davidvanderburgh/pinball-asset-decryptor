@@ -190,6 +190,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
     --add-data "$ROOT_DIR/tools/blkwatch_core.py:tools" \
     --add-data "$ROOT_DIR/tools/modebot_core.py:tools" \
+    --add-data "$ROOT_DIR/tools/battlebot_core.py:tools" \
     --add-data "$ROOT_DIR/tools/see_over_game.sh:tools" \
     --hidden-import "Crypto" \
     --hidden-import "Crypto.Cipher" \

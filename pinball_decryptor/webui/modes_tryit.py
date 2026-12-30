@@ -965,6 +965,8 @@ class TryItMixin:
         self._live_blocks_begin(project)        # PAD-2704
         for line in MT.feed_into_stage(project, card, stage):       # PAD-2608: a Write's own feed, here too
             self._say("Try it: " + line)
+        for line in MT.buttons_into_stage(project, card, stage, codes) if codes else ():   # PAD-2738
+            self._say("Try it: " + line)
         for line in MT.room_into_stage(project, card, stage, only=not codes):       # PAD-2616
             self._say("Try it: " + line)
         if codes:

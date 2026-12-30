@@ -114,7 +114,7 @@ class BalanceMixin:
     def bot_balance(self, target=BAL.TARGET, skill=MB.SKILL, scores=False, watch=False):
         """Balance the open mode: other values for its numbers, so that a player as good as ``skill`` finishes it in
         ``target`` percent of the plays; ``scores`` = its scores may change too, so they stay worth what they were."""
-        if self._bot_busy():
+        if self._bot_busy() or self._bot_elsewhere():
             return False
         self._save_if_edited()
         page = page_of(self)

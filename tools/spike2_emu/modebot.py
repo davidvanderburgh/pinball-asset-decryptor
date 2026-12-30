@@ -24,6 +24,8 @@ rolled, in the picture's pixels), or {"error": TEXT, "do": COMMAND};
 {"log": [MS, TITLE, TEXT]} for each start, end and refusal in the mode log; {"game": N} each time Start is pressed;
 {"now": S} twice a second, for what the app times itself.
 
+A title with no ball paths is played by switchbot.py, over ../modebot_core.py, with the same commands (PAD-2738).
+
 When stdin ends the speed is put back and every switch let go.
 """
 import json
@@ -44,6 +46,7 @@ import autoplay  # noqa: E402
 import balldrive  # noqa: E402
 import ballpath  # noqa: E402
 import shotmap  # noqa: E402
+import battlebot_core as battle_core  # noqa: E402
 from modebot_core import BEAT_S, LOG_EVERY_S, SLUG_RE, LogTail, read_commands, serve  # noqa: E402,F401
 
 LOST_S = 8.0                    # game s with a ball in play and nothing moving: it is lost
@@ -141,6 +144,9 @@ class Bot:
         self.extra = None               # more balls on the table than the game has out since then
         self.still = None               # in play, and nothing has moved since then
         self._log_at = self._beat_at = 0.0
+        self.battle = None              # PAD-2738: a battlebot_core.Battle while it plays the Split Flipper Battle
+        self.hands = None               # ... with what it needs of the cabinet: (start's switch id, one coin, the log,
+                                        # what leaves a setup page)
 
     # ---- what is there
     def _feed_has(self):
@@ -180,6 +186,8 @@ class Bot:
             self.t.changed = True
         elif op == "play":
             self.playing = arg == "1"
+        elif op == "battle":
+            self._battle(arg)
         elif op in ("start", "stop"):
             if not SLUG_RE.match(arg):
                 raise ValueError("not a mode's name: %r" % arg)
@@ -188,6 +196,24 @@ class Bot:
             self._fly(op, arg)
         elif op:
             raise ValueError("unknown command %r" % op)
+
+    def _battle(self, arg):
+        if arg.startswith("go ") and self.battle is not None:
+            self.battle.go(arg[3:])
+            return
+        if self.battle is not None:
+            self.battle.close()
+            self.battle = None
+        if arg == "stop":
+            return
+        want = json.loads(arg)
+        self.playing = False
+        self.command("can " + json.dumps(sorted(want.get("shots") or {})))
+        fly = {n: w["fly"] for n, w in self.can.items() if "fly" in w}
+        start, coin, log, past_setup = self.hands
+        past_setup()
+        self.battle = battle_core.Battle(FlightField(self, fly, start, coin, past_setup), battle_core.Lines(log), want, fly,
+                                         self.say, self.rng)
 
     def _field(self):
         """The size of the picture the paths are measured on and where each shot is, or None with no picture."""
@@ -266,6 +292,8 @@ class Bot:
         if self.playing:
             self._find(now, where)
             self._keep_going(now, where)
+        if self.battle is not None:
+            self.battle.tick()
         if self.tail is not None and time.monotonic() - self._log_at >= LOG_EVERY_S:
             self._log_at = time.monotonic()
             for row in self.tail.lines():
@@ -331,12 +359,7 @@ class Bot:
                 t.add(side, now)
         t.changed = True
 
-    def _keep_going(self, now, where):
-        if self._on() is False:                 # every ball home, or the game waits for it before it serves one
-            for b in self.t.balls if self._feed_has() else ():
-                if b.state == "rest" and b.rest and not self.t.busy(b.id):
-                    self.t.flip(b.rest[0], now)
-                    self.t.drain(b.id)
+    def _launch(self, now):
         lane = any(b.state == "lane" and b.track is None for b in self.t.balls)
         if not lane:
             self.lane_due = None
@@ -345,6 +368,14 @@ class Bot:
         elif now >= self.lane_due:
             self.lane_due = None
             self.t.plunge()
+
+    def _keep_going(self, now, where):
+        if self._on() is False:                 # every ball home, or the game waits for it before it serves one
+            for b in self.t.balls if self._feed_has() else ():
+                if b.state == "rest" and b.rest and not self.t.busy(b.id):
+                    self.t.flip(b.rest[0], now)
+                    self.t.drain(b.id)
+        self._launch(now)
         if where != "none":
             self.quiet = self.woke = self.asked = None
             return
@@ -364,6 +395,94 @@ class Bot:
         elif not off and now - self.quiet >= autoplay.WAKE_S and (self.woke is None or now - self.woke >= autoplay.WAKE_S):
             self.woke = now
             self.d.wake()
+
+
+class FlightField(battle_core.Field):
+    """PAD-2738: the Split Flipper Battle's balls, each flown along the title's own paths, several at once."""
+
+    def __init__(self, bot, fly, start, coin, stuck=lambda: None):
+        self.stuck = stuck
+        self.b, self.t, self.d, self.fly = bot, bot.t, bot.d, fly
+        self.coin, self.rng = coin, bot.rng
+        flip = self.t.r.flippers
+        self.ids = {"left": self.d.ids.get((flip.get("left") or {}).get("button")),
+                    "right": self.d.ids.get((flip.get("right") or {}).get("button")),
+                    "action": self.d.launch_button(), "start": start}
+        self.more = []                  # [(game time, real time, symbol, closures to go)] of a spinner or a pop bumper
+        self.t.press = self._press
+
+    def now(self):
+        return self.d.now()
+
+    def has(self, name):
+        return self.ids.get(name) is not None
+
+    def button(self, name, on):
+        sid = self.ids.get(name)
+        if sid is None:
+            return
+        if sid not in self.d._taken:
+            self.d.sw.take(self.d.m, (sid,))
+            self.d._taken.add(sid)
+        self.d.sw.set_held(self.d.m, sid, 1 if on else 0)
+
+    def _press(self, sym, on):
+        """A flight closes a switch once; a spinner turns on, and a pop bumper throws the ball about."""
+        self.d.press(sym, on)
+        if on and not any(m[2] == sym for m in self.more):
+            n = battle_core.closures(sym, self.rng)
+            if n > 1:
+                self.more.append((self.now() + battle_core.SPIN_S * 1.5,
+                                  time.monotonic() + battle_core.SPIN_REAL_S * 1.5, sym, 2 * (n - 1)))
+
+    def tick(self, now):
+        real, keep = time.monotonic(), []
+        for at, real_at, sym, n in self.more:
+            if now < at or real < real_at:
+                keep.append((at, real_at, sym, n))
+                continue
+            self.d.press(sym, n % 2 == 0)
+            if n > 1:
+                keep.append((now + battle_core.SPIN_S / 2, real + battle_core.SPIN_REAL_S / 2, sym, n - 1))
+        self.more = keep
+        self.t.r.data["plunge"] = dict(self.t.r.data.get("plunge") or {}, to=self.rng.choice(("left", "right")))
+        self.b._launch(now)
+        if self.b._on() is not False:
+            there = [b for b in self.t.balls if b.state != "gone"]
+            self.b._find(now, "rest" if self.resting() else "play" if there or self.b._feed_has() else "none")
+
+    def resting(self):
+        return [(b.id, int(b.rest[0] == "right")) for b in self.t.balls
+                if b.state == "rest" and b.rest and not self.t.busy(b.id)]
+
+    def out(self):
+        return sum(b.state not in ("gone", "lane") for b in self.t.balls)
+
+    def shoot(self, ball, side, name):
+        """Off the flipper it lies on, whichever one the path was drawn from.  It comes back to either player: most
+        paths are drawn to end on one flipper, which would give that player most of the balls."""
+        side, to = "right" if side else "left", self.fly[name]
+        r = dict(self.t.r.route(to), **{"from": side})
+        if (r.get("to") or "back") in ("back", "left", "right"):
+            r["to"] = self.rng.choice(("left", "right"))
+        self.t.r.routes["battle: " + name] = r
+        try:
+            self.t.shoot("battle: " + name, bid=ball)
+        except LookupError:                     # it went another way in this moment
+            pass
+
+    def soft(self, ball, side):
+        b = next((b for b in self.t.balls if b.id == ball), None)
+        if b is None:
+            return
+        side, px, now = "right" if side else "left", self.t.r.ball_px, self.now()
+        self.t.flip(side, now)
+        up = [b.x + self.rng.uniform(-3, 3) * px, b.y - self.rng.uniform(5, 9) * px]
+        self.t._go(b, [up], ballpath.SHOT_V * 0.6, to=self.rng.choice(("left", "right")), t=now + 0.02)
+
+    def lose(self, ball, side):
+        self.t.flip("right" if side else "left", self.now())
+        self.t.drain(ball)
 
 
 def game_up():
@@ -388,6 +507,7 @@ def main():
     import padpath
     import padsw
     import plunge
+    import setupwalk
 
     def say(d):
         sys.stdout.write(json.dumps(d) + "\n")
@@ -396,11 +516,11 @@ def main():
     game = gameinfo.active(None)
     tdir = gameinfo.table_dir(game)
     rp = balldrive.routes_path(game, tdir)
-    if not rp:
-        say({"fatal": "There are no ball paths for this game (%s) yet, so the bot cannot aim." % game})
+    tb = ballpath.spike2_tables(tdir) if tdir else {"ids": {}, "switches": {}}
+    if not rp and not tb["ids"]:
+        say({"fatal": "PAD does not know this game's switches, so the bot cannot play it."})
         return 2
-    tb = ballpath.spike2_tables(tdir)
-    routes = ballpath.Routes.load(rp, tb["switches"])
+    routes = ballpath.Routes.load(rp, tb["switches"]) if rp else None
     # PAD-2664: what the last run left on this rig looks like a game that is up, for as long as the card is copied
     end = time.monotonic() + GAME_S
     while not game_up() and time.monotonic() < end:
@@ -416,7 +536,16 @@ def main():
     nap = lambda s: time.sleep(s / max(0.25, padsw.speed(m)))               # noqa: E731
     plan = os.path.join(dump, ballpath.SPIKE2_PLAN)
 
+    def past_setup():
+        def tap(sid):
+            padsw.take(m, (sid,))
+            padsw.set_held(m, sid, 1)
+            padsw.game_sleep(m, 0.3)
+            padsw.set_held(m, sid, 0)
+        setupwalk.leave(tb["ids"], tap, lambda s: padsw.game_sleep(m, s), lambda n: setupwalk.row(dump, n))
+
     def start_game():
+        past_setup()
         plunge.do_coin(m, plunge.GAME_COINS)
         padsw.game_sleep(m, 1.5)
         plunge.do_start(m)
@@ -438,6 +567,14 @@ def main():
         time.sleep(0.5)
         tail.lines()
 
+    if routes is None:
+        import modebot_core
+        import switchbot
+        # the core takes stdout for itself, as this did
+        sys.stdout = out
+        rig = switchbot.Rig(game, tb["ids"], m, padsw, plunge, feed, clock, dump, game_up)
+        return modebot_core.main(lambda: (rig, os.path.join(dump, "mode.log")))
+
     drv = balldrive.Driver(routes, tb["ids"], m=m, padsw=padsw, feed=feed, plan=plan,
                            log=lambda s: print(s, file=sys.stderr, flush=True), now=clock.now, sleep=nap,
                            start=start_game)
@@ -447,6 +584,7 @@ def main():
     bot = Bot(drv, own=routes.data.get("shots"), tail=tail, say=say,
               speed=lambda k: padsw.request_speed(m, k),
               touch=lambda n: open(os.path.join(dump, n), "a").close())
+    bot.hands = (plunge.START, lambda: plunge.do_coin(m, 1), os.path.join(dump, "mode.log"), past_setup)
 
     def over(*_a):
         raise SystemExit(0)
@@ -481,6 +619,8 @@ def main():
     except EOFError:
         say({"fatal": "The game on the emulator ended."})
     finally:
+        if bot.battle is not None:
+            bot.battle.close()
         padsw.request_speed(m, before)
         for sid in drv._taken:
             padsw.set_held(m, sid, 0)

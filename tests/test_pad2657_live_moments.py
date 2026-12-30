@@ -1,5 +1,5 @@
 """PAD-2657: the moments on the TV page and the stream overlay: what the server tells about them (core/live_pages.py), and
-when the pages show one and where its dots are (static/live/moments.js)."""
+when the pages show one and where its dots are (static/js/core/moments.js)."""
 
 import json
 import os
@@ -63,8 +63,8 @@ def test_an_id_stays_when_the_initials_come(records):                           
 @pytest.fixture(scope="module")
 def js(tmp_path_factory):
     at = tmp_path_factory.mktemp("live")
-    for where, name in ((PP.LIVE, "moments.js"), (os.path.join(PP.LIVE, "..", "js", "core"), "dots.js")):
-        shutil.copy(os.path.join(where, name), at / name.replace(".js", ".mjs"))
+    for name in ("moments.js", "dots.js"):
+        shutil.copy(os.path.join(PP.LIVE, "..", "js", "core", name), at / name.replace(".js", ".mjs"))
     text = (at / "moments.mjs").read_text(encoding="utf-8").replace("./dots.js", "./dots.mjs")
     (at / "moments.mjs").write_text(text, encoding="utf-8")
 

@@ -170,6 +170,7 @@ def practice_menu(key, label, cfg):
     names = {c[2][:31] for c in ours}
     ours = types + [(k, i, pre + n[:31 - len(pre)]) for k, i, n in ours]
     if key == "jjp":                                        # parity: dispatch, the names of a JJP game's modes are live
-        return "", ours, True
+        # parity: The Wizard of Oz has no mode of its own our runtime can start (PAD-2745)
+        return "", ours, port.get("engine") != "proc"
     game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})]
     return "", ours + [("game", n, pre + n[:31 - len(pre)]) for n in game if n not in names], False

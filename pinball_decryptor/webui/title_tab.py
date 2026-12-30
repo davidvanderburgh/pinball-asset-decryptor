@@ -15,9 +15,15 @@ NONE_PROJECT = "Open this game's project first. These options are kept with that
 NONE_TITLE = "The app can't add custom modes to this game yet, and these options go on the machine with them."
 #: the options that go on the machine with no custom mode (core/staged_modes.title_extras)
 ALONE = ("colour_blind", "lamp_colours", "spoken_scores", "quiet_hours", "captions")
+#: PAD-2745: parts of co-op play, which go wherever it goes
+WITH_COOP = ("awards", "characters")
 #: the makers whose build carries the runtime only with a custom mode in it (tools/padvm/padrules.h), so only captions go alone
 WITH_MODES = ("s1m", "cgm", "pgm")
 NEED_COOP = "Only co-op and team games have this. Tick Co-op play too."
+#: PAD-2745: a handicap with no ball save seconds only changes custom modes
+SAVES = "1 1 1 1 1 1"
+NEED_SAVE = ("Changes custom modes only, and you have none yet. Set ball save seconds in Levels, or make a mode on the "
+             "Modes tab.")
 NEED_MODE = "Goes on the machine together with a custom mode of your own. Make or change one on the Modes tab."
 
 
@@ -64,10 +70,15 @@ class TitleTab(TabService):
                                                          title_store.caption_parts(maker, label)),
                        "has_page": has, "until_card": machine_page.until_card(engine), "modes": len(staged_modes.staged(
                            SM, label, examples=title_store.cap(maker) in staged_modes.PACKS_EXAMPLES))}
+                port = SM.load_port(label) or {}            # PAD-2745: what changes the game itself needs no mode
+                play = MJ.play_alone(cfg, port)
+                saves = "handicap" not in play and "handicap" in MJ.play_alone(dict(cfg, handicap_ball_save=SAVES), port)
                 for o in got["options"]:                    # a build with no mode in it carries only these
-                    alone = o["key"] == "captions" or (
+                    alone = o["key"] == "captions" or o["key"] in play or (
+                        o["key"] in WITH_COOP and "coop" in play) or (
                         o["key"] in ALONE and maker not in WITH_MODES and engine != "padrules")
-                    o["note"] = "" if got["modes"] or not o["on"] or alone else NEED_MODE
+                    o["note"] = "" if got["modes"] or not o["on"] or alone else (
+                        NEED_SAVE if o["key"] == "handicap" and saves else NEED_MODE)
                     if o["on"] and o.get("needs"):          # PAD-2496
                         o["note"] = NEED_COOP
                 got.update(self.extra(maker, SM, label, cfg, engine))

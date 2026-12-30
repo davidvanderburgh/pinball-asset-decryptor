@@ -50,6 +50,7 @@ var dir := "."
 var here := "."
 var fonts := {}
 var pr_game = null
+var lv_hc_on := false
 var cp_game := false
 var co_game := 0
 var ac_player: AudioStreamPlayer = null

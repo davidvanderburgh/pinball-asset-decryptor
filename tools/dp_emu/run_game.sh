@@ -49,11 +49,17 @@ fi
 [ "$(id -u)" = 0 ] || { echo "run_game.sh: run as root (it drops to $DP_USER itself)" >&2; exit 2; }
 [ -n "$DP_USER" ] || { echo "run_game.sh: no ordinary user account to run the game as" >&2; exit 2; }
 
-# The input shim, rebuilt when its source is newer.
+# The input shim, put in place again when its source is newer.  It ships built
+# (PAD-2706); a changed source is compiled.
 if [ ! -f "$DP_SHIM" ] || [ "$DP_TOOLS/dpinput.c" -nt "$DP_SHIM" ]; then
     mkdir -p "$DP_ROOT"
-    gcc -shared -fPIC -O2 -Wall -o "$DP_SHIM.new" "$DP_TOOLS/dpinput.c" -ldl -lpthread \
-        && mv "$DP_SHIM.new" "$DP_SHIM" || { echo "run_game.sh: cannot build dpinput.so" >&2; exit 3; }
+    [ -f "$DP_TOOLS/../spike2_emu/prebuilt.sh" ] && . "$DP_TOOLS/../spike2_emu/prebuilt.sh" || pad_prebuilt_ok() { return 1; }
+    if pad_prebuilt_ok "$DP_TOOLS/prebuilt" input; then
+        pad_prebuilt_put "$DP_TOOLS/prebuilt" dpinput.so "$DP_SHIM"
+    else
+        gcc -shared -fPIC -O2 -Wall -o "$DP_SHIM.new" "$DP_TOOLS/dpinput.c" -ldl -lpthread \
+            && mv "$DP_SHIM.new" "$DP_SHIM"
+    fi || { echo "run_game.sh: cannot build dpinput.so" >&2; exit 3; }
 fi
 
 # PAD-2616: the app's drawn room follows a run that has PAD's code

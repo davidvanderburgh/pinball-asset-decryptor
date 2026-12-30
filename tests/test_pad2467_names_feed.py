@@ -27,13 +27,8 @@ def _func(text, name):
 
 def test_the_reader_is_the_spike_runtimes_own():
     ours, theirs = (open(p, encoding="utf-8").read().replace("\r\n", "\n") for p in (NAMES_H, RUNTIME))
-    for name in ("nm_ws", "nm_str", "nm_skip", "nm_list", "nm_read", "nm_body", "nm_whole", "nm_wave"):
-        theirs_now = _func(theirs, name)
-        if name == "nm_read":       # PAD-2655: only the Spike games give a player the handicap that comes with the name
-            for more in ("""        else if (str_eq(key, "levels")) p = nm_levels(p, end, o->level);\n""", ", o->level[i] = 0"):
-                assert theirs_now.count(more) == 1
-                theirs_now = theirs_now.replace(more, "")
-        assert _func(ours, name) == theirs_now, name
+    for name in ("nm_ws", "nm_str", "nm_skip", "nm_list", "nm_levels", "nm_read", "nm_body", "nm_whole", "nm_wave"):
+        assert _func(ours, name) == _func(theirs, name), name
 
 
 def test_every_build_knows_the_header():

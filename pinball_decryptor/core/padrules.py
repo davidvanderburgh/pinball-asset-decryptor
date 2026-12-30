@@ -353,8 +353,11 @@ def page_table(modes, port, title=None):
 def page_h(modes, port, title=None):
     """:func:`page_table` as C, for the end of ``padrules_data.h``."""
     rows, start, left, right, takes = page_table(modes, port, title)
-    return "static const struct pr_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu, {%s}};\n" % (
-        rows, ", ".join(str(n) for n in start), left, right, takes, ", ".join(map(str, page_shares(modes, title))))
+    title = title if title is not None else ((modes[0].get("_title") if modes else None) or {})
+    # PR_NAMED (PAD-2690): the Handicap option is on, so a player's name may bring a level. Not a row of the page: Pulp
+    # Fiction has the option and no page.
+    return "#define PR_NAMED %d\nstatic const struct pr_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu, {%s}};\n" % (
+        _pinheck().levels_of(title)[0], rows, ", ".join(str(n) for n in start), left, right, takes, ", ".join(map(str, page_shares(modes, title))))
 
 
 def page_shares(modes, title=None):

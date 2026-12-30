@@ -1,7 +1,11 @@
-// PAD-2292: the phone page. Served on its own (core/phone_page.py), with the app's number counter and winner's moment.
+// PAD-2292: the phone page. Served on its own (core/phone_page.py), with the app's number counter and the
+// moments of a game and of League night.
 // Everything it says is in PAGE_TEXT there, which also sends the words in the app's language.
 import { counter } from "./countup.js";
+import { GAP, broken, gameNews, overPanel, stage, ticker } from "./gamemoments.js";
+import { places, glide } from "./listmove.js";
 import { follow, playMoment } from "./moment.js";
+import { FLIGHT, arrives, champion, crowning, leaves, onScreen, ranked, watcher } from "./moments.js";
 
 const $ = (id) => document.getElementById(id);
 const WORDS = JSON.parse($("words").textContent);
@@ -48,41 +52,194 @@ function node(tag, cls, text) {
 const digits = (text) => BigInt(text).toLocaleString(LANG);
 const COUNT = 900;
 const countScore = counter({ ms: COUNT, format: (n) => n.toLocaleString(LANG) });
+// PAD-2670: a phone set to less motion gets every change at once
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+const SLIDE = { ms: 600, easing: "cubic-bezier(.3, 0, .2, 1)" };
 let drawn = "", before = [], played = null;              // played: the game the scores before are of
+const rows = new Map();                                  // a player's number, 0 first -> the row, kept so it can move
+const nameOf = (names, i) => names[i] || t("Player {}", i + 1);
 
-function drawScores(game) {
-  const box = $("scores");
+// box gets these children in this order; the ones that are there already stay, so they can move
+function order(box, els) {
+  for (const el of [...box.children]) if (!els.includes(el)) el.remove();
+  if (els.some((el, i) => box.children[i] !== el)) box.append(...els);
+}
+
+function rowOf(i) {
+  if (!rows.has(i)) {
+    const el = node("div", "player"), who = node("div", "who"), name = node("span"), small = node("small"), score = node("div", "score");
+    who.append(name, small);
+    el.append(who, score);
+    rows.set(i, { el, name, small, score });
+  }
+  return rows.get(i);
+}
+
+// late: nobody looked for a while, so nothing moves
+function drawScores(game, late) {
   const live = !!(game && game.playing && game.scores.length);
   const scores = live ? game.scores : (game && game.last) || [];
   const names = (game && game.names) || [];
   const minutes = game ? Math.floor(game.silent / 60) : 0;
-  const now = JSON.stringify([live, scores, names, game && game.player, game && game.ball, live && minutes >= 2 && minutes]);
+  const now = JSON.stringify([game && game.id, live, scores, names, game && game.player, game && game.ball, live && minutes >= 2 && minutes]);
   if (now === drawn) return;
   drawn = now;
   // the scores a game ends with count on from the last ones seen while it was played
-  const same = !!game && game.game === played && before.length === scores.length, first = played === null;
-  if (!same) countScore.keep(new Set());
-  const numbers = [];
-  box.replaceChildren(node("h2", "", !scores.length || live ? t("Scores") : t("Last game")));
-  if (!scores.length) {
-    box.append(node("p", "empty", t("No scores yet. They show here once the machine sends its first game.")));
+  const id = game ? game.id : "", same = id === played, first = played === null;
+  const numbers = scores.map((_, i) => i), box = $("score-rows");
+  // who is up stands on top, then the others by number; after the game the best score does
+  const list = !live ? ranked(scores) : [...numbers].sort((a, b) => (b === game.player - 1) - (a === game.player - 1) || a - b);
+  const old = [...rows].filter(([i, row]) => i < scores.length && row.el.isConnected).map(([i]) => i);
+  const at = same && !late && !STILL.matches ? places(box) : null, stood = [...box.children];
+  for (const i of [...rows.keys()]) if (i >= scores.length) rows.delete(i);
+  countScore.keep(new Set(same ? numbers : []));
+  say("scores-title", !scores.length || live ? t("Scores") : t("Last game"));
+  say("scores-empty", scores.length ? "" : t("No scores yet. They show here once the machine sends its first game."));
+  const up = live ? game.player - 1 : -1, els = list.map((i) => rowOf(i).el);
+  for (const i of numbers) {
+    const row = rows.get(i);
+    row.el.classList.toggle("up", i === up);
+    row.name.textContent = nameOf(names, i);
+    row.small.textContent = i !== up ? "" : game.ball ? t("Ball {}", game.ball) : t("Up now");
+    row.small.hidden = i !== up;
   }
-  scores.forEach((score, i) => {
-    const up = live && game.player === i + 1;
-    const row = node("div", up ? "player up" : "player");
-    const who = node("div", "who", names[i] || t("Player {}", i + 1));
-    if (up) who.append(node("small", "", game.ball ? t("Ball {}", game.ball) : t("Up now")));
-    const number = node("div", same && before[i] !== score ? "score moved" : "score");
-    numbers.push([i, number, BigInt(score), digits(score)]);
-    row.append(who, number);
-    box.append(row);
-  });
-  if (live && minutes >= 2) {
-    box.append(node("p", "help", t("Last heard from the machine {} min ago", minutes)));
+  order(box, els);
+  for (const i of numbers) {
+    const { score } = rows.get(i), fresh = first || !same || !old.includes(i);
+    // a machine that only sends the scores of finished games: they count up from nothing
+    if (fresh && !first && !live && !late) countScore(i, score, 0n, "0", true);
+    countScore(i, score, BigInt(scores[i]), digits(scores[i]), first || (fresh && live) || late);
+    if (same && !late && !STILL.matches && before[i] !== undefined && before[i] !== scores[i]) {
+      score.animate([{ color: "#fff", textShadow: "0 0 18px #e8a33d" }, {}], { duration: 600, easing: "ease-out" });
+    }
   }
-  for (const [i, el, value, text] of numbers) countScore(i, el, value, text, first || !same);
+  say("scores-old", live && minutes >= 2 ? t("Last heard from the machine {} min ago", minutes) : "");
+  if (at) {
+    for (const i of numbers) rise(rows.get(i).el, stood.includes(rows.get(i).el) && els.indexOf(rows.get(i).el) < stood.indexOf(rows.get(i).el));
+    glide(at, box, SLIDE);
+  }
   before = scores;
-  played = game ? game.game : "";
+  played = id;
+}
+
+// the one who moves up passes in front
+function rise(row, up) {
+  if (!up) return;
+  row.classList.add("rise");
+  clearTimeout(row.rising);
+  row.rising = setTimeout(() => row.classList.remove("rise"), SLIDE.ms);
+}
+
+// ---------------------------------------------------------------- the moments (PAD-2670)
+const show = stage();
+let look = null;                          // {game, at} of the last answer
+
+// A picture over the whole page is in the way of someone who types, holds a photo or watches the machine's screen: they get
+// the strip.
+const handsFull = () => !!(watching || (document.activeElement && document.activeElement.matches("input:not([type=file])"))
+  || [...champs.values()].some((card) => card.box.isConnected && !card.sent && !card.idle()));
+
+function tell(game, ms) {
+  if (STILL.matches) return;
+  for (const n of gameNews(look, game, ms)) {
+    const named = (game.names[n.player - 1] || (game.playing ? game.scores : game.last).length > 1) && nameOf(game.names, n.player - 1);
+    if (n.kind === "ball") {
+      const ball = n.ball ? t("Ball {}", n.ball) : t("Up now");
+      show("ball", () => ticker($("head"), named ? [[`${ball} ${named}`], [ball, named]] : [[ball]]));
+    } else if (n.kind === "mode") {
+      show("mode", () => ticker($("head"), broken(n.name)));
+    } else {
+      const words = { head: t("Game over"), who: nameOf(game.names, n.player - 1), score: digits(n.score) }, until = performance.now() + COUNT + 100;
+      show("over", async () => {
+        await wait(Math.max(0, until - performance.now()));          // the last scores are seen counting up first
+        await (handsFull() ? ticker($("head"), [[`${words.head} ${words.who}`], [words.head, words.who]]) : overPanel(words));
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the best scores of this title
+const marks = new Map(), PICTURE = 720;    // a score's id -> its row; an old phone draws no wider picture in time
+let best = null, bestDrawn = "", bestNews = watcher(), bestOf = null, held = null, landing = 0;
+
+const crowns = crowning({ play: (c) => show("crown", () => crown(c)) });
+
+async function crown(c) {
+  if (!crowns.has(c.key)) return;          // cleared while it waited
+  const words = { head: t("New high score"), game: c.game, who: c.who || t("Player {}", c.player), score: digits(c.score) };
+  if (!handsFull()) { await champion(words, () => settle(c), PICTURE); return; }
+  settle(c)?.show();
+  await ticker($("head"), [[`${words.head} ${words.who}`], [words.head, words.who]]);
+}
+
+function markOf(p) {
+  if (!marks.has(p.id)) {
+    const el = node("div", "mark");
+    el.append(node("span", "n"), node("span", "by"), node("span", "pts"));
+    marks.set(p.id, el);
+  }
+  return marks.get(p.id);
+}
+
+function drawBest() {
+  const top = best ? best.today : [], king = best && crowns.has(best.key) ? held : best && best.champion;
+  const now = JSON.stringify([top, king]);
+  if (now === bestDrawn) return;
+  bestDrawn = now;
+  for (const id of [...marks.keys()]) if (!top.some((p) => p.id === id)) marks.delete(id);
+  order($("best-rows"), top.map((p, i) => {
+    const el = markOf(p), [n, by, pts] = el.children;
+    [n.textContent, by.textContent, pts.textContent] = [String(i + 1), p.who || t("Player {}", p.player), digits(p.score)];
+    return el;
+  }));
+  $("best-today").hidden = !top.length;
+  $("best-king").hidden = !king;
+  $("best").hidden = !top.length && !king;
+  if (!king) return;
+  const [by, pts] = $("best-king").lastElementChild.children, day = new Date(`${king.day}T12:00:00`);
+  $("king-title").replaceChildren(t("Champion"), node("span", "", day.toLocaleDateString(LANG, { day: "numeric", month: "short", year: "numeric" })));
+  [by.textContent, pts.textContent] = [king.who || t("Player {}", king.player), digits(king.score)];
+}
+
+// New scores take their place: each flies there from its player, the others make room, the one that is out leaves.
+async function land() {
+  const top = best ? best.today : [], fresh = top.filter((p) => !marks.has(p.id));
+  const boxes = $("best").getBoundingClientRect().bottom < 0 ? [] : [$("main"), $("best-rows")].map((box) => [box, places(box)]);
+  for (const [id, el] of marks) if (top.length && !top.some((p) => p.id === id)) leaves(el);
+  landing--;
+  drawBest();
+  fresh.forEach((p, n) => {
+    const row = look.game && p.id.startsWith(look.game.id + "/") && rows.get(p.player - 1);
+    if (row) arrives(marks.get(p.id), digits(p.score), row.score.getBoundingClientRect(), n * 160);
+  });
+  for (const [box, at] of boxes) glide(at, box, SLIDE);
+  if (fresh.length) await wait(FLIGHT + 160 * fresh.length + 300);
+}
+
+// The new champion takes its place, unseen: the dots of its moment go there.
+function settle(c) {
+  held = best && best.champion.id === c.id ? best.champion : c;
+  crowns.done(c);
+  drawBest();
+  const line = $("best-king").lastElementChild, rects = [...line.children].map((el) => el.getBoundingClientRect());
+  if (!rects.every(onScreen)) return null;
+  line.style.visibility = "hidden";
+  return { who: rects[0], score: rects[1], show: () => { line.style.visibility = ""; } };
+}
+
+function takeBest(now, title) {
+  if (title !== bestOf) { bestOf = title; bestNews = watcher(); crowns.drop(); }      // another machine's list is no news
+  const was = best, champs = now ? [now.champion] : [];
+  const { landed, crowned } = bestNews({ today: now ? [{ top: now.today }] : [], champions: champs }, performance.now());
+  best = now;
+  if (STILL.matches) {
+    crowns.drop();
+  } else {
+    if (crowned.length && !crowns.has(now.key)) held = was && was.champion;
+    crowns.take(crowned, champs);
+    if (landed.length) { landing++; show("land", land); }
+  }
+  if (!landing || !now || (was && was.key !== now.key)) drawBest();
 }
 
 // ---------------------------------------------------------------- a photo for a high score
@@ -200,9 +357,9 @@ function drawChamps(offers) {
   }
 }
 
-// ---------------------------------------------------------------- the winner's moment, while League night is on
+// ---------------------------------------------------------------- the winner's moment, while League night is on: the last one after a game
 const nothing = () => {};
-const league = follow({ settle: COUNT + 300, draw: nothing, ending: nothing, play: (list) => playMoment(list, { t }) });
+const league = follow({ settle: COUNT + 1200, draw: nothing, ending: nothing, play: (list) => show("league", () => playMoment(list, { t })) });
 
 // ---------------------------------------------------------------- who plays
 const boxes = [1, 2, 3, 4].map((n) => {
@@ -500,7 +657,11 @@ function draw(state) {
   $("names").hidden = !state.parts.scores;
   $("screen").hidden = !state.parts.screen;
   $("buttons").hidden = !state.parts.buttons;
-  drawScores(game);
+  const at = performance.now(), ms = look ? at - look.at : Infinity;
+  drawScores(game, ms > GAP);
+  tell(game, ms);
+  look = { game, at };
+  takeBest(state.parts.scores ? state.best : null, game ? game.game : "");
   drawChamps(state.offers);
   league(state.night);
   drawNames(state.names);
@@ -547,6 +708,7 @@ async function tick() {
   }
 }
 
+$("best-title").textContent = t("Today's best");
 $("names-title").textContent = t("Player names");
 $("names-save").textContent = t("Save the names");
 $("names-clear").textContent = t("Clear");

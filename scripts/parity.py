@@ -480,10 +480,10 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
-    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern Spike 2 and Spike 3
+    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
-    ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed
+    ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed, its moments too (PAD-2686)
     ("Topper screen", _core("live_pages")),              # PAD-2669 the same
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
@@ -522,7 +522,9 @@ CORE_ROWS = [
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
+    ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
+    ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
     ("The bot plays several games at once", _core("mode_bot_fleet")),     # PAD-2664: a rig that runs copies side by side
     ("The bot's games on the playfield", _core("shot_ways")),     # PAD-2613 Spike 2, PAD-2679 the others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
@@ -620,6 +622,7 @@ CORE_ROWS = [
     ("The game's light shows in a mode", _mode_part("shows")),
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
+    ("Drop targets in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True, bof=True, ap=True)),     # PAD-2691
     ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3", jjp=True, spooky=True, bof=True,
                                                                     pb=True)),       # PAD-2683, PAD-2688
     # the emulator
@@ -683,6 +686,8 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
               "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
+    ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
     ("Leave a sound out of the game", {"Spike 3"},
      "its sounds have no size limit to make room under, so there is nothing to gain"),
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
@@ -785,8 +790,12 @@ CANT = [
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("Change a Blocks mode while the game runs", {"CGC", "Pedretti", "Spike 1"},
+     "their modes are made from a form, not from blocks (PAD-2704)"),
     ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, and the bot reads the blocks to know what to shoot (PAD-2554)"),
+    ("The bot balances a mode", {"CGC", "Pedretti", "Spike 1"},
+     "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
     ("The bot plays several games at once", {"CGC", "Pedretti", "Spike 1"},
      "the bot can't play their modes, which are made from a form, not from blocks (PAD-2554)"),
     ("The bot's games on the playfield", {"CGC", "Pedretti", "Spike 1"},

@@ -124,6 +124,7 @@ class TitleProfile:
     pop_bumpers: tuple = ()          # PAD-2682: the names of the pop bumpers a mode may make softer or harder (pm_pop_power):
     #                                  `text pop_bumpers`
     no_pops: bool = False            # PAD-2682: the game has no pop bumpers (`value pop_rows 0`)
+    slingshots: tuple = ()           # PAD-2741: the same for the slingshots (pm_sling_power): `text slingshots`
     coil_caps: tuple = ()            # PAD-420: ((name, ms), ...) a held coil's longest hold where the game's own
     #                                  longest command on it is shorter than COIL_MAX_MS (its `_drive` line's last word);
     #                                  PAD-621: or longer, where the port names the game's own longest hold there
@@ -2509,6 +2510,12 @@ def _pop_bumpers(port):
     return names, not names and rows is not None and int(rows) == 0
 
 
+def _slingshots(port):
+    """PAD-2741: the port's slingshots by name."""
+    from . import portpops
+    return tuple(n for _m, n in portpops.parse_names((port or {}).get("text", {}).get("slingshots", "")))
+
+
 def _pulse_coils(port, key):
     """PAD-1406: ``((name, label), ...)``: the port's `text pulse_coils` with their `site <name>_fire`, proven ones only."""
     if not port:
@@ -3742,6 +3749,7 @@ def profile_from_port(path):
         own_game=own_game_sites(sites) and bool(held),                         # PAD-1400
         flippers=all(n in sites for n in FLIPPER_SITES),                       # PAD-1406
         pop_bumpers=_pop_bumpers(port)[0], no_pops=_pop_bumpers(port)[1],      # PAD-2682
+        slingshots=_slingshots(port),      # PAD-2741
         # item 147's events, as pad_mode_runtime.c's events_arm would arm them: a bus event
         # needs hook_dispatch, a site event its site. What each run measured is in the port.
         events=events,
@@ -4206,6 +4214,7 @@ try:
         own_game=own_game_sites(_port_115["site"]) and bool(_game_modes(_port_115)),   # PAD-1400
         flippers=all(n in _port_115["site"] for n in FLIPPER_SITES),                  # PAD-1406
         pop_bumpers=_pop_bumpers(_port_115)[0], no_pops=_pop_bumpers(_port_115)[1],   # PAD-2682
+        slingshots=_slingshots(_port_115),   # PAD-2741
         magnet_shot=_magnet_shot_name(_port_115),
         held_coils=tuple((n, lab) for n, lab in _held_coils(_port_115) if (_key_115, n) in HELD_COILS_PROVEN),
         game_shows=_game_shows(_port_115),

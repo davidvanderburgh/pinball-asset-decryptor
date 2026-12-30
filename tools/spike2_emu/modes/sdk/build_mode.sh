@@ -5,6 +5,11 @@
 #   build_mode.sh -p -o probe.so call_probe.c      a porting instrument: no runtime
 #   build_mode.sh -k DIR -o mode.so ...            keep each file's compiled object in DIR and take
 #                                                  it from there while what it is made of is the same
+#   build_mode.sh -l -o mode.so ...                Try it's own build: its blocks modes can be changed
+#                                                  while the game runs (PAD-2704). Never a card's
+#   build_mode.sh -s BASE.so -o one.so mode.c      one changed blocks mode by itself, for the game that
+#                                                  runs BASE.so (built with -l). Exit 4 = BASE.so lacks
+#                                                  something it needs: the game has to start again
 #
 # Every mode on a card goes into ONE object with the runtime: it installs each hook once
 # and keeps our modes to one at a time. Needs only arm-linux-gnueabihf-gcc (the app's
@@ -16,12 +21,16 @@ OUT=
 ARCH=arm
 KEEP=
 RUNTIME=$SDK/pad_mode_runtime.c
-while getopts "o:pa:k:" opt; do
+LIVE=
+BASE=
+while getopts "o:pa:k:ls:" opt; do
     case $opt in
         o) OUT=$OPTARG ;;
         p) RUNTIME= ;;
         a) ARCH=$OPTARG ;;
         k) KEEP=$OPTARG ;;
+        l) LIVE=1 ;;
+        s) LIVE=1; BASE=$OPTARG; RUNTIME= ;;
         *) echo "usage: build_mode.sh [-a arm|a64] [-k DIR] -o mode.so mode.c [mode.c ...]" >&2; exit 2 ;;
     esac
 done
@@ -52,6 +61,12 @@ command -v "$CC" >/dev/null || { echo "build_mode.sh: $CC not found" >&2; exit 1
 # and the game aborts ("terminate called ..."). They cost a few bytes a function and change no code.
 CFLAGS="-std=gnu17 $ARCHFLAGS -fno-stack-protector -fPIC -fvisibility=hidden -O2 -funwind-tables
     -Wall -Wextra -Wno-unused-parameter -Werror=implicit-function-declaration $ARCHWARN"
+# PAD-2704: what the modes share (their weak globals) is exported too, so a mode loaded into the running game
+# uses the ones that are there
+if [ -n "$LIVE" ]; then
+    CFLAGS="$CFLAGS -DPM_LIVE -Dvisibility(x)=visibility(\"default\")"
+    [ -z "$BASE" ] || CFLAGS="$CFLAGS -DPM_LIVE_SWAP"
+fi
 # PAD-2277: every file is compiled once, to its own object, up to 8 at a time, and the objects are linked
 # in the order given: the same bytes as one gcc command over all of them, which took a minute on a card
 # with 25 code modes. With -k an object is kept under the digest of the file as the preprocessor hands it
@@ -112,6 +127,16 @@ for n in "${all[@]}"; do linked+=("$objs/$n.o"); done
 if command -v "$NM" >/dev/null; then
     undefined=$("$NM" -D --undefined-only "$OUT" | awk '{print $NF}' | sed 's/@.*//')
     missing=$(echo "$undefined" | grep -E '^pm_' || true)
+    if [ -n "$BASE" ]; then              # PAD-2704: the running game's object has them, or it has to start again
+        lacks=$(echo "$undefined" | grep -E '^(pm|pad)_' \
+                | grep -vxF -f <("$NM" -D --defined-only "$BASE" | awk '{print $NF}' | sed 's/@.*//') || true)
+        if [ -n "$lacks" ]; then
+            rm -f "$OUT"
+            echo "build_mode.sh: the running game's modes were built without: $(echo $lacks)" >&2
+            exit 4
+        fi
+        missing=
+    fi
     # PAD-2181: nor a function of the runtime's own that this machine's build leaves out (declared for both layers,
     # defined only inside the other's #if: the 64-bit object called prc_readable, unresolved, from PAD-2078 on)
     if [ -n "${RUNTIME:-}" ]; then

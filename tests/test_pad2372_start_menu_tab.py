@@ -131,7 +131,7 @@ def test_every_title_says_what_its_menu_holds(tmp_path, monkeypatch):
         monkeypatch.setenv("PAD_%s_MODES_DIR" % key.upper(), str(tmp_path / key))
         for label in _ports(key):
             why, cands, group = TS.practice_menu(key, label, {})
-            assert why or (group == (key == "jjp")), (key, label)
+            assert why or (group == (key == "jjp" and not label.startswith("WizardOfOz"))), (key, label)        # PAD-2745
             assert not why or not cands
             assert (key == "spooky" and "practice" not in TS.form(key, label)) == ("own board" in why)
 

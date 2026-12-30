@@ -398,7 +398,7 @@ def test_the_pages_keep_to_the_rules_of_their_header():
         text = _read(name)
         assert not re.search(r"\son\w+=|\sstyle=|<style|<script(?![^>]*(src=|application/json))", text)
         for path in re.findall(r'(?:src|href)="(/live/[^"]+)"', text):
-            assert path[len("/live/"):] in PP.LIVE_FILES
+            assert path[len("/live/"):] in {**PP.LIVE_FILES, **PP.SHARED}
     for name in ("live.js", "tv.js", "overlay.js", "topper.js"):
         text = _read(name)
         assert "innerHTML" not in text                      # names come from the network

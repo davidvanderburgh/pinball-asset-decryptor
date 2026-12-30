@@ -1,5 +1,5 @@
-"""Port lines for a build's pop bumpers, read from the game's own code (PAD-2682, Spike 3: PAD-2687; MODE_SDK.md "The pop
-bumpers").
+"""Port lines for a build's pop bumpers and slingshots, read from the game's own code (PAD-2682, Spike 3: PAD-2687, the
+slings: PAD-2741; MODE_SDK.md "The pop bumpers and the slingshots").
 
 The node board fires a pop bumper from its switch by itself, under a rule the game sends it once: how hard (always
 full) and how long the pulse is. The framework keeps the rules in tables - the general ones, the slings', the pops' -
@@ -22,6 +22,16 @@ A Spike 3 program is the same framework in 64-bit code (:func:`find_a64`): the p
 pops' is told from the slings' and the general one by the number of its range error (78, "Pop bumper number out of
 range"). The rows are 12 bytes, or 10 on Star Wars ELG as on most Spike 2 builds. All 11 programs read are of this shape.
 
+The slings (:func:`sling_lines`) are the same pair for the next table: 80 in the range error, ``#8`` in the record
+function. The newest framework (Spike 2: Godzilla 1.17, D&D 1.10, Metallica 1.05 ...; every Spike 3 program but the oldest)
+has the slings' fields one place on, power at 0xc and ms at 0xe. Their rows are 12 bytes (the switch's own device number
+at 8, the coil at 9), or 14 on Metallica and most of Spike 3 (the switch's id, the coil).
+
+  site  sling_get, sling_set   the slings' pair
+  value sling_rows             how many rows the slings' table has
+  text  slingshots             ``0x2=Left slingshot, 0x4=Right slingshot``: bit i = row i. Bit 16 + i = row i of the POPS'
+                               table: Star Wars Pro and LE keep their third sling there.
+
 Read-only (bytes in, lines out).
 """
 import re
@@ -32,6 +42,7 @@ from ...core.lazy_import import lazy_module
 np = lazy_module("numpy")          # loaded on first use: the Modes tab imports this file at startup (PAD-797)
 
 GET, SET, ROWS, NAMES = "pop_get", "pop_set", "pop_rows", "pop_bumpers"
+SLING_GET, SLING_SET, SLING_ROWS, SLING_NAMES = "sling_get", "sling_set", "sling_rows", "slingshots"
 
 #: the pair's code, branches masked (:func:`_masked`): the same words on every Spike 2 build read (53)
 _GET = (0xE92D4038, 0xE1A05001, 0xE1A04002, 0xEB000000, 0xE3500000, 0x08BD8038, 0xE3550000, 0x15D0300B, 0x15C53000,
@@ -58,6 +69,14 @@ _ROWS64_10 = (0xF000169C, 0xF9466F9C, 0xD2800021, 0x91001FF5, 0x2A0103FA, 0x9100
               0xD37FFB39, 0x8B010821, 0x8B19039B, 0x39401F62, 0xD37EF436, 0xD10052D6, 0x8B160314, 0x2A0203E0,
               0x39004A82, 0x97FD34AD, 0x2A0003E3, 0x91001682, 0x39404A80, 0x91001281, 0x79002283, 0x94000B0B,
               0x39401B60, 0x97FD048D)
+#: what the slings' pair has in place of the pops' words, and the newest framework's fields one place on (PAD-2741)
+_NEW = {0x15D0300B: 0x15D0300C, 0x11D030BC: 0x11D030BE, 0xE5D0300B: 0xE5D0300C, 0xE5C0400B: 0xE5C0400C,
+        0xE1C050BC: 0xE1C050BE, 0xE1D030BC: 0xE1D030BE}
+_NEW64 = {0x39402C60: 0x39403060, 0x79401860: 0x79401C60, 0x39402C03: 0x39403003, 0x39002C01: 0x39003001,
+          0x79001802: 0x79001C02, 0x79401803: 0x79401C03}
+_ERROR64, _SLING_ERROR64 = 0x528009C0, 0x52800A00
+#: in ``text slingshots``, bit 16 + i = row i of the pops' table
+POP_BIT = 16
 #: the most rows a table is believed to have (the real ones: 1 to 3)
 MAX_ROWS = 15
 
@@ -138,27 +157,39 @@ def _switch_names(e, numbers, size):
     return best
 
 
-def _entry_name(names):
-    """One name for the pops of one coil: "Left pop bumper", "Top and bottom pop bumpers"."""
+def _entry_name(names, what="POP BUMPER"):
+    """One name for the pops or slings of one coil: "Left pop bumper", "Top and bottom pop bumpers"."""
     from .portswitch import nice
     names = [re.sub(r"\bBOT\b", "BOTTOM", " ".join(n.upper().split())) for n in names]
     if len(names) == 1:
         return nice(names[0])
     order = ("TOP", "LEFT", "CENTER", "RIGHT", "BOTTOM")
     names.sort(key=lambda n: next((k for k, w in enumerate(order) if n.startswith(w)), len(order)))
-    heads = [n[:-len(" POP BUMPER")] if n.endswith(" POP BUMPER") else n for n in names]
-    return nice(" and ".join(heads) + " POP BUMPERS")
+    heads = [n[:-len(what) - 1] if n.endswith(" " + what) else n for n in names]
+    return nice(" and ".join(heads) + " %sS" % what)
+
+
+def _sling_entry(names):
+    """"Left slingshot", "Top slingshot" (the switch: TOP SLING), "Left and right slingshots"."""
+    return _entry_name([re.sub(r"\bSLING\b", "SLINGSHOT", n.upper()) for n in names], "SLINGSHOT")
+
+
+def _by_coil(rows, names, slings):
+    """[(rows as bits, [switch names])] of the *rows* [(row, switch, coil)] by coil, the slings' or the pops' only."""
+    coils = {}
+    for r, n, coil in rows:
+        if ("SLING" in names[n].upper()) == slings:
+            coils.setdefault(coil, []).append((r, names[n]))
+    return [(sum(1 << r for r, _n in g), [n for _r, n in g]) for g in coils.values()]
 
 
 def _with_names(out, rows, names):
-    """*out* with its pops: the *rows* [(row, switch, coil)] by coil, each under its switch's name."""
+    """*out* with its pops: the *rows* [(row, switch, coil)] by coil, each under its switch's name; and the slings that
+    are in the pops' table (Star Wars)."""
     if any(n not in names for _r, n, _c in rows):
         return None, "a pop's switch has no name"
-    coils = {}
-    for r, n, coil in rows:
-        if "SLING" not in names[n].upper():
-            coils.setdefault(coil, []).append((r, names[n]))
-    out["pops"] = [(sum(1 << r for r, _n in g), _entry_name([n for _r, n in g])) for g in coils.values()]
+    out["pops"] = [(mask, _entry_name(n)) for mask, n in _by_coil(rows, names, False)]
+    out["slings"] = [(mask << POP_BIT, _sling_entry(n)) for mask, n in _by_coil(rows, names, True)]
     return out, ""
 
 
@@ -221,6 +252,16 @@ def _slot_a64(e, i):
     return e.u64(page + ((int(e.arr[i + 1]) >> 10) & 0xFFF) * 8)
 
 
+def _numbers_a64(e):
+    """{number: NAME} of the switches: the device record's own number, just before its name."""
+    from . import portswitch as PS
+    names = {}
+    for name, _g, _idx, cls, _flag, rec in PS._device_records_a64(e, flags=True, where=True):
+        if cls == 1:
+            names.setdefault(e.u32(rec - 8), name)
+    return names
+
+
 def find_a64(e):
     """:func:`find` for a parsed Spike 3 program (:class:`.screen_time._Elf64`)."""
     from . import portswitch as PS
@@ -250,44 +291,157 @@ def find_a64(e):
         rows.append((r, raw[6], raw[7]) if size == 10 else (r,) + struct.unpack_from("<HH", raw, 0))
     if size == 12:                                       # the switch's id
         names = {s["id"]: s["name"] for s in PS.switches_a64(e.b)}
-    else:                                                # the device record's own number, just before its name
-        names = {}
-        for name, _g, _idx, cls, _flag, rec in PS._device_records_a64(e, flags=True, where=True):
-            if cls == 1:
-                names.setdefault(e.u32(rec - 8), name)
+    else:
+        names = _numbers_a64(e)
     return _with_names(out, rows, names)
 
 
-def lines(data):
-    """([port lines], why-not) for a Spike 2 or Spike 3 program's bytes, or a parsed :class:`.portgen.Elf` or
-    :class:`.screen_time._Elf64`."""
+def _sling_rows(e, count_at, near):
+    """(the rows' address, a row's size) of the slings' build data: the set-up loop takes 1 off the count, makes the
+    records and then goes through the rows, 12 or (``rsb r, i, i, lsl #3``) 14 bytes each."""
+    a = e.arr[max(0, near - 0x1000):near + 0x1000]
+    lo = np.uint32((count_at & 0xF000) << 4 | count_at & 0xFFF)
+    found = set()
+    for i in np.nonzero((a & np.uint32(0x0FFF0FFF)) == (np.uint32(0x03000000) | lo))[0].tolist():
+        words = [int(x) for x in a[i:i + 48]]
+        got = _loads(words)
+        if not got or got[0] != (0, count_at):
+            continue
+        less = next((k for k, w in enumerate(words[:10]) if (w & 0xFFF00FFF) == 0xE2400001), None)      # count - 1
+        made = less and next((k for k in range(less, min(less + 7, len(words))) if words[k] >> 24 == 0xEB), None)
+        at = made and next((at for k, at in got if made < k < made + 8), None)
+        if at:
+            wide = any((w & 0x0FF00FF0) == 0x00600180 and (w >> 16) & 15 == w & 15 for w in words[made:])
+            found.add((at, 14 if wide else 12))
+    return found.pop() if len(found) == 1 else (0, 0)
+
+
+def _sling_rows_a64(e, count_at, near):
+    """:func:`_sling_rows` of a Spike 3 program (``ubfiz x, i, #3, #8`` ; less i: 14 bytes)."""
+    a, found = e.arr, set()
+    lo = max(0, near - 0x1000)
+    for i in (np.nonzero((a[lo:near + 0x1000] & np.uint32(0x9F000000)) == np.uint32(0x90000000))[0] + lo).tolist():
+        words = [int(x) for x in a[i:i + 40]]
+        if len(words) < 40 or (words[1] & 0xFFC00000) != 0xF9400000 or _slot_a64(e, i) != count_at:
+            continue
+        made = next((k for k in range(4, 14) if (words[k] & 0xFF00001F) == 0xB4000000 and
+                     any(w >> 26 == 0x25 for w in words[k - 2:k])), None)                      # bl <new> ; cbz x0
+        k = made and next((k for k in range(made + 1, made + 5) if (words[k] & 0x9F000000) == 0x90000000), None)
+        at = _slot_a64(e, i + k) if k else None
+        if at:
+            found.add((at, 14 if any((w & 0xFFFFFC00) == 0xD37D1C00 for w in words[k:]) else 12))
+    return found.pop() if len(found) == 1 else (0, 0)
+
+
+def find_slings(e):
+    """(dict(get, set, rows, slings=[(mask, name)]), "") for a parsed Spike 2 or Spike 3 program, or (None, why). The
+    mask is ``text slingshots``'s: a sling the pops' table has is there too, 16 bits up."""
+    from . import portswitch as PS
+    from .screen_time import _Elf64
+    wide = isinstance(e, _Elf64)
+    pairs = []
+    for words in ({}, _NEW64 if wide else _NEW):
+        if wide:
+            get, put = (tuple(words.get(w, _SLING_ERROR64 if w == _ERROR64 else w) for w in p) for p in (_GET64, _SET64))
+            pairs += [(e.tva + 4 * i, e.tva + 4 * j, i, _slot_a64(e, i + 2)) for i in _find_a64(e.arr, get)
+                      for j in _find_a64(e.arr, put) if _slot_a64(e, i + 2) == _slot_a64(e, j + 4)]
+        else:
+            m = _masked(e.arr)
+            get, put = (tuple(words.get(w, w) for w in p) for p in (_GET, _SET))
+            sets = _find(m, put)
+            for i in _find(m, get):
+                at, which = _table(e.arr, i)
+                if which == 2:
+                    pairs += [(e.va(i), e.va(j), i, at) for j in sets if _bl(e.arr, j + 3) == _bl(e.arr, i + 3)]
+    if len(pairs) != 1:
+        return None, "the slings' settings are not one pair of functions (%d)" % len(pairs)
+    get, put, i, count_at = pairs[0]
+    count = (e.u64 if wide else e.word)(count_at) if count_at else 0
+    if not count or count - 1 > MAX_ROWS:
+        return None, "the slings' table has no size"
+    out = dict(get=get, set=put, rows=count - 1, slings=[])
+    rows = []
+    if count > 1:
+        at, size = (_sling_rows_a64 if wide else _sling_rows)(e, count_at, i)
+        if not at:
+            return None, "the slings' build data was not found"
+        for r in range(1, count):
+            raw = _raw(e, at + size * r, size)
+            if raw is None:
+                return None, "the slings' build data was not found"
+            rows.append((r, raw[8], raw[9]) if size == 12 else (r,) + struct.unpack_from("<HH", raw, 0))
+        if size == 14:                                   # the switch's id
+            names = {s["id"]: s["name"] for s in (PS.switches_a64(e.b) if wide else PS.switches(e))}
+        elif wide:
+            names = _numbers_a64(e)
+        else:
+            names = _switch_names(e, {n for _r, n, _c in rows}, 10)
+        if any(n not in names for _r, n, _c in rows):
+            return None, "a sling's switch has no name"
+        if any("SLING" not in names[n].upper() for _r, n, _c in rows):
+            return None, "a row of the slings' table is not a sling"
+        out["slings"] = [(mask, _sling_entry(n)) for mask, n in _by_coil(rows, names, True)]
+    pops, _why = (find_a64 if wide else find)(e)
+    out["slings"] += (pops or {}).get("slings", [])      # Star Wars: the third sling is in the pops' table
+    return out, ""
+
+
+def _raw(e, at, size):
+    """*size* bytes of a program at address *at*, or None."""
+    if hasattr(e, "word"):
+        words = [e.word(at // 4 * 4 + 4 * k) for k in range(size // 4 + 2)]
+        return None if words[0] is None else b"".join(struct.pack("<I", w or 0) for w in words)[at % 4:][:size]
+    o = e.off(at)
+    return None if o is None else e.b[o:o + size]
+
+
+def parsed(data):
+    """A program's bytes parsed for :func:`lines` and :func:`sling_lines` (ValueError: not one it can read)."""
     from . import portgen as G
     from .screen_time import _Elf64
-    if not hasattr(data, "arr"):
-        kind = {b"\x7fELF\x01": G.Elf, b"\x7fELF\x02": _Elf64}.get(bytes(data[:5]))
-        if kind is None:
-            return [], "not a game program"
-        try:
-            data = kind(bytes(data))
-        except (G.PortgenError, ValueError, struct.error, IndexError) as exc:
-            return [], "could not read this build (%s)" % exc
+    if hasattr(data, "arr"):
+        return data
+    kind = {b"\x7fELF\x01": G.Elf, b"\x7fELF\x02": _Elf64}.get(bytes(data[:5]))
+    if kind is None:
+        raise ValueError("not a game program")
     try:
-        got, why = (find_a64 if isinstance(data, _Elf64) else find)(data)     # each era has its own reader
+        return kind(bytes(data))
+    except G.PortgenError as exc:
+        raise ValueError(exc)
+
+
+def _lines(data, finder, what, get, put, rows, names):
+    try:
+        data = parsed(data)
+        got, why = finder(data)
     except (IndexError, ValueError, TypeError, struct.error) as exc:       # a build of another shape
         return [], "could not read this build (%s)" % exc
     if got is None:
         return [], why
-    if not got["pops"]:
-        return ["value %s 0" % ROWS], ""
+    if not got[what]:
+        return ["value %s 0" % rows], ""
     word = getattr(data, "word", None) or data.u32
     out = ["site %-20s 0x%08x 0x%08x 0x%08x" % (n, va, word(va), word(va + 4))
-           for n, va in ((GET, got["get"]), (SET, got["set"]))]
-    return out + ["value %s %d" % (ROWS, got["rows"]),
-                  "text %s %s" % (NAMES, ", ".join("0x%x=%s" % p for p in got["pops"]))], ""
+           for n, va in ((get, got["get"]), (put, got["set"]))]
+    return out + ["value %s %d" % (rows, got["rows"]),
+                  "text %s %s" % (names, ", ".join("0x%x=%s" % p for p in got[what]))], ""
+
+
+def lines(data):
+    """([port lines], why-not) for the pops of a Spike 2 or Spike 3 program's bytes, or a parsed :class:`.portgen.Elf` or
+    :class:`.screen_time._Elf64`."""
+    from .screen_time import _Elf64
+    return _lines(data, lambda e: (find_a64 if isinstance(e, _Elf64) else find)(e),            # each era has its own reader
+                  "pops", GET, SET, ROWS, NAMES)
+
+
+def sling_lines(data):
+    """:func:`lines` for the slings (PAD-2741)."""
+    return _lines(data, find_slings, "slings", SLING_GET, SLING_SET, SLING_ROWS, SLING_NAMES)
 
 
 def parse_names(text):
-    """((mask, name), ...) of a port's ``text pop_bumpers`` value."""
+    """((mask, name), ...) of a port's ``text pop_bumpers`` or ``text slingshots`` value."""
     out = []
     for part in (text or "").split(","):
         m = re.match(r"\s*0x([0-9a-fA-F]+)=(.+?)\s*$", part)

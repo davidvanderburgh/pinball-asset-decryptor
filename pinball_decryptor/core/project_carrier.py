@@ -583,19 +583,32 @@ class Carrier:
         """The packed bundle at *lvl*, or None when there is nothing to carry."""
         if lvl in self._made:
             return self._made[lvl]
-        from . import title_modes as TM
         if self._work is None:
             if self.root:                               # not the temp folder, so nothing else clears a killed run's
                 for old in glob.glob(os.path.join(glob.escape(self.root), "pad_project_*")):
                     shutil.rmtree(old, ignore_errors=True)
             self._work = pad_temp.mkdtemp(prefix="pad_project_", dir=self.root)
-        folder, to = os.path.join(self._work, lvl), where(self.mfr)
+        folder, to, keep = os.path.join(self._work, lvl), where(self.mfr), None
+        out = folder + ".zip"
         quiet = lambda *a, **k: None                    # noqa: E731
         if lvl == "full":
-            man = PB.assemble(self.project, folder, replaced=replaced_rels(self.project), log=quiet)
+            man, folder, keep = PB.assemble_kept(self.project, folder, replaced=replaced_rels(self.project), log=quiet)
         else:
             man = PB.assemble_settings(self.project, folder, log=self.log, elsewhere=True, where=to,
                                        dirs=PB.SETTINGS_DIRS + _DIRS.get(slot(self.mfr), ()))
+        try:
+            return self._finish(lvl, folder, out, man, to, keep)
+        finally:
+            if keep is not None:                        # the project's kept bundle: let go, not removed
+                keep.close()
+            else:
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def _finish(self, lvl, folder, out, man, to, keep):
+        """:meth:`_build`, from the project's bundle in *folder* (*keep*: core/kept_bundle) to the packed one *out*."""
+        from . import title_modes as TM
+        words = PB.personal_words()
+        clean = set() if keep is None else keep.clean(words)    # each piece is searched once, not at every look
         n = 0
         plain = dict(man)
         try:
@@ -603,7 +616,7 @@ class Carrier:
             why = ""
             if n:
                 PB._write_json(os.path.join(folder, PB.MANIFEST), man)
-                why = PB.privacy_problems(folder)
+                why = PB.privacy_problems(folder, words, clean)
         except Exception as e:                          # noqa: BLE001 - the settings still go
             n, why = 0, str(e)
         if why:
@@ -623,15 +636,13 @@ class Carrier:
         if self.source and os.path.isfile(self.source):
             man["original"] = {"name": os.path.basename(self.source), "size": os.path.getsize(self.source)}
         PB._write_json(os.path.join(folder, PB.MANIFEST), man)
-        why = PB.privacy_problems(folder)
+        why = PB.privacy_problems(folder, words, clean)
         if why and man.pop("original", None):           # a card saved under its owner's name
             PB._write_json(os.path.join(folder, PB.MANIFEST), man)
-            why = PB.privacy_problems(folder)
+            why = PB.privacy_problems(folder, words, clean)
         if why:
             raise PB.BundleError(why)
-        out = folder + ".zip"
         pack(folder, out)
-        shutil.rmtree(folder, ignore_errors=True)
         man["modes"] = len(((man.get(TM.RECORD_KEY) or {}).get("names")) or ()) + (
             _video_modes(man) if _DIRS.get(slot(self.mfr)) else 0)
         self._made[lvl] = (out, man)
@@ -641,6 +652,9 @@ class Carrier:
         """The packed bundle's path, or None. *room*: the bytes there is space for (None: no limit). A whole project
         that does not fit goes as its settings, those that do not are left out. Never fails a Write: the log says."""
         lvl, to = level(self.project), where(self.mfr)
+        if lvl != "full":
+            from . import kept_bundle
+            kept_bundle.drop(self.project)              # the whole project no longer goes: gigabytes for nothing
         for at in {"full": ("full", "standard"), "standard": ("standard",)}.get(lvl, ()):
             try:
                 got = self._build(at)

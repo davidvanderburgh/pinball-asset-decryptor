@@ -8,7 +8,7 @@
 #             <build>/used) - or, before it ever has, when it was unpacked.
 #               disk=<free kb> <total kb>
 #             A build is an unpacked .pkg ($AP_CACHE/<name>, prepare.py);
-#             `envs` is the Python/GStreamer setup.sh downloaded (~1 GB).
+#             `envs` is the Python/GStreamer setup.sh downloaded (~2 GB).
 #   --drop    delete those entries.  One a running game uses is refused
 #             (`refused=<name> in use`); `envs` is refused while any game
 #             runs.  A deleted build is unpacked again on its next Start, the
@@ -33,8 +33,8 @@ case "${1:-}" in
                 "used=$(stat -c %Y "$b/used" 2>/dev/null || stat -c %Y "$b/launcher")" \
                 "src=$(cat "$b/pkg" 2>/dev/null)"
         done
-        if [ -d "$AP_PY" ] || [ -d "$AP_ROOT/mamba" ]; then
-            kb=$(du -sck "$AP_PY" "$AP_PY3" "$AP_AV" "$AP_ROOT/mamba" "$AP_ROOT/bin" 2>/dev/null | tail -1 | cut -f1)
+        if [ -d "$AP_PY" ] || [ -x "$AP_ROOT/bin/micromamba" ]; then
+            kb=$(du -sck "$AP_PY" "$AP_PY3" "$AP_AV" "$AP_ROOT"/mamba* "$AP_ROOT/bin" 2>/dev/null | tail -1 | cut -f1)
             echo "entry=envs kind=envs kb=$kb used=$(stat -c %Y "$AP_PY/.ready" 2>/dev/null || echo 0) src="
         fi
         mkdir -p "$AP_ROOT"
@@ -48,7 +48,8 @@ case "${1:-}" in
             case "$e" in */*|.|..|"") echo "refused=$e not a cache entry"; continue ;; esac
             if [ "$e" = envs ]; then
                 [ -n "$used" ] && { echo "refused=envs in use"; continue; }
-                rm -rf "$AP_PY" "$AP_PY3" "$AP_AV" "$AP_ROOT/mamba" "$AP_ROOT/bin"
+                flock -n "$AP_ROOT/setup.lock" true || { echo "refused=envs in use"; continue; }   # being set up now
+                rm -rf "$AP_PY" "$AP_PY3" "$AP_AV" "$AP_ROOT"/mamba* "$AP_ROOT/bin"
             else
                 [ -d "$AP_CACHE/$e" ] || { echo "refused=$e not a cache entry"; continue; }
                 echo "$used" | grep -qx "$e" && { echo "refused=$e in use"; continue; }

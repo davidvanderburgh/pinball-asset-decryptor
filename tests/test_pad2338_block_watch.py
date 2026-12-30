@@ -405,11 +405,18 @@ def _host(tmp_path, compiles=True):
         def _tryit_cancelled(self):
             return False
 
+        def _trial_modes(self, where):                  # PAD-2665: no other values are being tried
+            return None
+
         def _rig_cmd(self, *a):
             return list(a)
 
-        def compile_cmd(self, out, sources):
+        def compile_cmd(self, out, sources, live=False):
+            self.live = live
             return [out] + list(sources)
+
+        def _live_blocks_built(self, base_object, modes):
+            self.base_object = base_object
 
         def _run(self, cmd, cancel=None):
             self.ran.append(cmd)

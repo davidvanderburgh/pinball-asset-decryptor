@@ -5,6 +5,8 @@
 #undef main
 static int pl_hc_save[7], level[5];
 static int pl_hc(int up) { return level[up]; }
+static int waiting;                          /* PAD-2690: the names, and a level with one, may still come */
+static int names_waiting(void) { return waiting; }
 #include "pbcards.h"
 
 static uint8_t up = 1, timer;
@@ -36,7 +38,7 @@ int main(void)
     /* player 2, two levels easier to beat: launching takes the one shown, the game's 9 s save is 5 */
     up = 2; level[2] = -2; timer = 9; L[0] = 0;
     tick(1, 0, 1); SAID("player 2 picks from THE CLOCK, THE ACE, THE GUARD"); CK(timer == 9);
-    PB.menu_sel = 1; tick(1, 1, 0); SAID("characters: the ball is in play"); SAID("player 2 is THE ACE (fewer_shots)");
+    waiting = 1; PB.menu_sel = 1; tick(1, 1, 0); CK(timer == 9); waiting = 0; tick(1, 1, 0); SAID("characters: the ball is in play"); SAID("player 2 is THE ACE (fewer_shots)");
     CK(PB.menu_i < 0 && timer == 5); SAID("ball save: player 2's is 5 s, the game's own 9 s and -4");
     m->seconds = 99; cd_levels(m, 2); CK(m->seconds == 30 && m->complete == 2);
     cd_levels(m, 1); CK(m->complete == 3);                        /* and back as written for the other */

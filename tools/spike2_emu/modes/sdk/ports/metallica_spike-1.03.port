@@ -764,7 +764,14 @@ text drop_banks inline
 text drop_inline 3 23/29/4737534b - 20InlineDropTargetBank inline drop targets
 text drop_inline_sw p12/2 bottom,middle,top
 
-# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
-# the card's own program (portpops.py) ----
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x003650e8 0xe92d4038 0xe1a05001
+site pop_set              0x0036511c 0xe92d4038 0xe1a04001
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x00365304 0xe92d4038 0xe1a05001
+site sling_set            0x00365338 0xe92d4038 0xe1a04001
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

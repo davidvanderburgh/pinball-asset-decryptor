@@ -331,6 +331,7 @@ static struct {
     double ip_last;                                               /* the last playfield switch */
     int btn[2];                                                   /* the left and right buttons' switches */
     volatile uint8_t down[256];                                   /* each switch made now (the board's read) */
+    volatile uint8_t told[256];                                   /* PAD-2691: the board has said how it stands */
     int open, opening, chord, row, was[2], secs;
     double held_at, last;
     char path[720];
@@ -497,7 +498,7 @@ static int pm_hud_at[4];                                          /* PAD-2367: w
 static void pm_edge(int sw, int on)
 {
     pg_edge(sw, on);                                              /* PAD-2367 */
-    if (sw >= 0 && sw < 256) PL.down[sw] = (uint8_t)(on ? 1 : 0);   /* PAD-2130: the page's held buttons */
+    if (sw >= 0 && sw < 256) PL.down[sw] = (uint8_t)(on ? 1 : 0), PL.told[sw] = 1;   /* PAD-2130: the page's held buttons */
     pbs_edge(sw, on);                                             /* PAD-2134: sounds on shots, attract flippers */
     if (on) pbp_press++;                                          /* PAD-2466: any switch takes a photo down */
     if (on && (PA.n || PA.week)) {                                /* PAD-2136: a press takes an attract item down */
@@ -1805,7 +1806,13 @@ static int pl_scale(int n, int a, int b)
     return x < 1 ? 1 : (int)x;
 }
 
-static int pl_hc(int up) { return PL.hc_on && !PL.cp_game && up >= 1 && up <= 4 ? PL.hc[up - 1] : 0; }
+/* the handicap of the player up: the one that came with their name (PAD-2690), else the operator's */
+static int pl_hc(int up)
+{
+    if (!PL.hc_on || PL.cp_game || up < 1 || up > 4) return 0;
+    int named = names_level(up);
+    return named ? named : PL.hc[up - 1];
+}
 static int pl_th(int up) { return pl_hc_time[pl_hc(up) + 3]; }
 static int pl_td(void) { return PL.df_on && !PL.cp_game ? pl_df_time[PL.df] : 100; }   /* PAD-2131: Medium */
 

@@ -199,9 +199,9 @@ const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "obj
   ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 export const sameProgram = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
-export function applyProgram(pg, program, now) {
+export function applyProgram(pg, program, now, key = "script") {
   if (sameProgram(program, now)) return false;
-  pg.edit((d) => { Object.keys(d).forEach((k) => { delete d[k]; }); Object.assign(d, JSON.parse(JSON.stringify(program))); }, "script");
+  pg.edit((d) => { Object.keys(d).forEach((k) => { delete d[k]; }); Object.assign(d, JSON.parse(JSON.stringify(program))); }, key);
   return true;
 }
 

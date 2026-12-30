@@ -608,8 +608,3 @@ text drop_right 3 32/29/b8cb9aeb - 19RightDropTargetBank right drop targets
 text drop_right_sw p8/2 top,middle,bottom
 text drop_inline 1 32/29/b8cb9aeb - 20InlineDropTargetBank inline drop target
 text drop_inline_sw p8/2 target
-
-# ---- PAD-2682: the pop bumpers, as this title's newest build has them; Write reads the two sites (and these again) off
-# the card's own program (portpops.py) ----
-value pop_rows 3
-text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper

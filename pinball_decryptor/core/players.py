@@ -17,7 +17,7 @@ import secrets
 import threading
 import time
 
-from . import player_names
+from . import player_names, ssh_card
 from .atomic_file import write_text_atomic
 
 MOST = 200
@@ -33,9 +33,12 @@ FULL = "The list is full. Remove a player first."
 
 
 def offered(mfr):
-    """Whether a machine of *mfr* gives a player the handicap that comes with their name."""
-    # parity: PAD-2655 ports it: the other makers' games take names here, but no handicap while they run
-    return getattr(mfr, "key", "") == "stern" and mfr.current_era in ("spike2", "spike3")
+    """Whether a machine of *mfr* gives a player the handicap that comes with their name: every maker whose mode runtime
+    asks this app for the names (PAD-2655 Stern, PAD-2690 the others). Dutch Pinball's Alice in Wonderland has no score
+    feed, and Spooky's pinHeck games have none that hears an answer, so no name reaches those."""
+    key = getattr(mfr, "key", "")
+    # parity: a Spike 1 machine has no network of its own and a Pedretti game no score feed, so no name reaches them
+    return key in ssh_card.MAKERS or key == "stern" and mfr.current_era in ("spike2", "spike3")
 
 
 def level_of(value):

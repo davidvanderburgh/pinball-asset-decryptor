@@ -118,8 +118,9 @@ CONF_HEADER = [
 VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 
 #: title.cfg keys that do something with no .mode file (plugins/mode_access.py ALONE_KEYS)
-ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause",
-              "quiet_hours", "captions", "lamp_colours")
+#: PAD-2745: on The Big Lebowski the practice menu, the difficulty and the paused timers are PAD's own modes' only, and
+#: a handicap counts with ball save seconds set
+ALONE_KEYS = ("colour_blind", "spoken_scores", "coop", "competition", "handicap", "quiet_hours", "captions", "lamp_colours")
 
 
 def settings_on(modes):
@@ -132,7 +133,8 @@ def settings_on(modes):
     kv = dict((p.strip() for p in r.split("=", 1)) for r in rows if "=" in r and not r.startswith(("#", ";")))
     # "off, red ff8800": the lamp colors of an unticked option, and "on" one with none changed
     return any(kv.get(k, "").lower().split(",")[0].strip() not in ("", "off", "no", "none", "0")
-               and not (k == "lamp_colours" and kv[k].lower() in ("on", "yes")) for k in ALONE_KEYS)
+               and not (k == "lamp_colours" and kv[k].lower() in ("on", "yes"))
+               and not (k == "handicap" and not re.search("[1-9]", kv.get("handicap_ball_save", ""))) for k in ALONE_KEYS)
 
 
 def attract_on(modes):

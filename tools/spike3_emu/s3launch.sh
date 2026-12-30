@@ -44,23 +44,31 @@ S=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 H=${PAD_S3_HOME:-/var/lib/pad-s3}
 B=${PAD_S3_BUILD:-$H/build}
 KMOD=${PAD_S3_KMOD:-$H}
+. "$S/../spike2_emu/prebuilt.sh"
 
 # What a stock PC needs, by the package that brings it (Ubuntu/Debian names -
 # the WSL distro PAD installs, and the Linux desktops it supports). The rig's
-# own binaries are not a requirement here: they are BUILT, once, after the
-# first card is in the store (they link against the card's own libc).
+# own binaries are not a requirement here: they ship built, and s3build.sh puts
+# them in place after the first card is in the store (or compiles a changed one).
 PKG_FOR=(
     "python3:python3" "ffmpeg:ffmpeg"
-    "unshare:util-linux" "script:bsdutils" "gcc:gcc" "curl:curl" "xz:xz-utils"
-    "aarch64-linux-gnu-as:binutils-aarch64-linux-gnu" "apt-get:apt"
+    "unshare:util-linux" "script:bsdutils" "apt-get:apt"
 )
+# What only a COMPILE needs. The rig's programs ship built (PAD-2706), so these are asked for
+# only where a shipped group cannot be used (s3build.sh makes the same choice): the renderer on
+# another processor or an older Linux, or sources changed since the last build_prebuilt.sh.
+PKG_FOR_GUEST=("gcc:gcc" "curl:curl" "xz:xz-utils" "aarch64-linux-gnu-as:binutils-aarch64-linux-gnu")
+PKG_FOR_HOST=("gcc:gcc")
 # cryptography: the card store decrypts in user space (s3read.py), so dm-crypt
 # and cryptsetup are not needed
 PYMOD_FOR=("numpy:python3-numpy" "PIL:python3-pil" "cryptography:python3-cryptography")
 
 missing_pkgs() {
-    local pk=() kv t m
-    for kv in "${PKG_FOR[@]}"; do
+    local pk=() kv t m tools=("${PKG_FOR[@]}")
+    if ! pad_prebuilt_ok "$S/prebuilt" guest; then tools+=("${PKG_FOR_GUEST[@]}")
+    elif ! pad_prebuilt_ok "$S/prebuilt" glhost; then tools+=("${PKG_FOR_HOST[@]}")
+    fi
+    for kv in "${tools[@]}"; do
         t=${kv%%:*}; command -v "$t" >/dev/null || pk+=("${kv#*:}")
     done
     for kv in "${PYMOD_FOR[@]}"; do
@@ -254,7 +262,7 @@ if ! python3 "$S/s3store.py" path "$CARD" >/dev/null 2>&1; then
         echo "s3launch: failed - $NOKEY"; exit 1; }
 fi
 if ! build_ok; then
-    echo "s3launch: building the Spike 3 rig (once per app update; a few minutes)"
+    echo "s3launch: putting the Spike 3 rig in place (once per app update)"
     if ! bash "$S/s3build.sh" "$B" 2>&1 | sed -u 's/^/s3launch:   /'; then
         echo "s3launch: failed - the Spike 3 rig did not build"; exit 1
     fi

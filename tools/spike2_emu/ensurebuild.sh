@@ -49,6 +49,7 @@
 #
 # Sourced AFTER padpath.sh, which owns the source lists, the stamps and the
 # digests these decisions are made from.
+. "$RIG/prebuilt.sh"
 
 #: Is a run live?  `alive.sh --total` is the rig's own definition of that and
 #: the only one - killgame.sh asks it the same way rather than keeping a second
@@ -100,6 +101,23 @@ _pad_stale() {           # <binary> <stamp> <want-digest> <src>...
     done
     return 1
 }
+
+#: Can this machine have <group> at all: shipped ready to run (PAD-2706), or with the
+#: compiler to build it? The build scripts make the same choice in the same order.
+_pad_can_get() {          # <group> <arm|native>
+    pad_prebuilt_ok "$RIG/prebuilt" "$1" && return 0
+    if [ "$2" = arm ]; then
+        command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1
+    else
+        _pad_cc_works
+    fi
+}
+
+#: The Emulate tab's set-up list (setupcheck.sh): is a compiler wanted here? Not while
+#: everything it would build is shipped ready to run.
+_pad_armgcc_ok() { _pad_can_get shim arm && _pad_can_get glguest arm && _pad_can_get select arm; }
+_pad_nativecc_ok() { _pad_can_get glhost native && _pad_can_get rewind native; }
+_pad_make_ok() { pad_prebuilt_ok "$RIG/prebuilt" select || command -v make >/dev/null 2>&1; }
 
 #: Run one of the rig's build scripts and republish what it said, indented.
 #: Returns what the build returned; says nothing about what to do with that.
@@ -189,14 +207,14 @@ pad_ensure_shim() {
         # is the renderer's fault in a different binary, and gets the same
         # answer: build it rather than explain it.
         [ -d "$ROOT/lib" ] || return 0
-        if ! command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
+        if ! _pad_can_get shim arm; then
             echo "[build] the hardware shim is not built, and there is no" >&2
             echo "[build] arm-linux-gnueabihf-gcc here to build it (on" >&2
             echo "[build] Debian/Ubuntu: apt install gcc-arm-linux-gnueabihf)." >&2
             echo "[build] Expected at: $so" >&2
             return 1
         fi
-        echo "[build] the hardware shim is not built yet; building it"
+        echo "[build] the hardware shim is not in place yet; putting it there"
         _pad_build build.sh && return 0
         echo "[build]   build FAILED, and the game has no hardware without it." >&2
         return 1
@@ -209,7 +227,7 @@ pad_ensure_shim() {
         echo "[build] Stop it (killgame.sh) and start again to pick up the fix." >&2
         return 0
     fi
-    if ! command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
+    if ! _pad_can_get shim arm; then
         echo "[build] the hardware shim is out of date, but there is no" >&2
         echo "[build] arm-linux-gnueabihf-gcc here to rebuild it. Running as built." >&2
         return 0
@@ -255,6 +273,7 @@ pad_ensure_shim() {
 #: install rather than a list to work through.
 _pad_select_gap() {
     local pair
+    pad_prebuilt_ok "$RIG/prebuilt" select && return 1
     for pair in "arm-linux-gnueabihf-gcc gcc-arm-linux-gnueabihf" "make make"
     do
         command -v "${pair%% *}" >/dev/null 2>&1 || { echo "$pair"; return 0; }
@@ -286,7 +305,7 @@ pad_ensure_select() {
             echo "[build] Expected at: $bin" >&2
             return 1
         fi
-        echo "[build] the boot selector is not built yet; building it"
+        echo "[build] the boot selector is not in place yet; putting it there"
         _pad_build buildselect.sh && return 0
         echo "[build]   build FAILED, and a PAD_SELECT run has no menu without it." >&2
         return 1
@@ -358,7 +377,7 @@ pad_ensure_bridge() {
         # No live-run guard here on purpose: a file that does not exist cannot
         # be mapped by anything, so there is nothing to protect and a guard
         # could only refuse to fix the very thing that is broken.
-        if ! _pad_cc_works; then
+        if ! _pad_can_get glhost native; then
             echo "[build] the GL renderer is not built, and this machine cannot" >&2
             echo "[build] compile it. It is a NATIVE binary and needs gcc AND the" >&2
             echo "[build] C headers - gcc only recommends those, so having the" >&2
@@ -367,7 +386,7 @@ pad_ensure_bridge() {
             echo "[build] Expected at: $PAD_GLHOST_BIN" >&2
             return 1
         fi
-        echo "[build] the GL renderer is not built yet; building it (a few seconds)"
+        echo "[build] the GL renderer is not built yet; putting it in place"
         if ! _pad_build buildbridge.sh --host; then
             echo "[build]   build FAILED, and nothing can render without it." >&2
             return 1
@@ -378,7 +397,7 @@ pad_ensure_bridge() {
             echo "[build] the GL renderer is out of date, but a run is" >&2
             echo "[build] still up and its binary cannot be rewritten underneath" >&2
             echo "[build] it. Stop it (killgame.sh) to pick up the fix." >&2
-        elif ! _pad_cc_works; then
+        elif ! _pad_can_get glhost native; then
             echo "[build] the GL renderer is out of date, but this" >&2
             echo "[build] machine cannot compile it (gcc + libc6-dev). Running" >&2
             echo "[build] as built." >&2
@@ -390,7 +409,7 @@ pad_ensure_bridge() {
     fi
 
     # ---- Rewind's helper (PAD-2547): a run without it is only without Rewind
-    if pad_rewind_can && _pad_cc_works \
+    if pad_rewind_can && _pad_can_get rewind native \
        && _pad_stale "$PAD_REWIND_BIN" "$PAD_REWIND_STAMP" \
                      "$(pad_rewind_hash "$RIG")" $PAD_REWIND_SRCS \
        && ! _pad_run_live; then
@@ -444,7 +463,7 @@ pad_ensure_bridge() {
         echo "[build] up. Stop it (killgame.sh) to pick up the fix." >&2
         return 0
     fi
-    if ! command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then
+    if ! _pad_can_get glguest arm; then
         echo "[build] the guest GL bridge $why, and there is no" >&2
         echo "[build] arm-linux-gnueabihf-gcc here to build it (on Debian/Ubuntu:" >&2
         echo "[build] apt install gcc-arm-linux-gnueabihf)." >&2

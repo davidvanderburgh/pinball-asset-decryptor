@@ -240,7 +240,7 @@ public static class Practice { public static object Game; }
 public class PlayerNames { public static PlayerNames On; public static void Make(string h, int p) {} public void GameStart() {}
     public void BallStart(int p) {} public static string Json(int n) { return ""; } public void Answered(string e, int c, byte[] b) {} public bool Fetch() { return false; } }
 public static class Coop { public static int Game; public static bool CountNameOk(string n) { return true; } }
-public static class PadLevels { public static int CpGame, H, D = 2; public static void Of(int p, out int h, out int d) { h = H; d = D; } }
+public static class PadLevels { public static int CpGame, H, D = 2; public static bool HcOn; public static string Signed(int v) { return v.ToString("+0;-0;0"); } public static void Of(int p, out int h, out int d) { h = H; d = D; } }
 public static class Glue { public static int P; public static int NumPlayers() { return P + 1; } public static long S; public static bool HasPlayers() { return true; }
     public static int Player() { return P; } public static long PlayerScore() { return S; } }
 static class Main_ {

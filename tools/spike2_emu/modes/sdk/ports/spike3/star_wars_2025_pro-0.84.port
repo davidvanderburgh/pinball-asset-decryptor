@@ -645,6 +645,14 @@ text drop_banks crumb
 text drop_crumb 1 37/63/f269e11c 38/65/8fa6f8e4 20SalaciousCrumbTarget Salacious Crumb drop target
 text drop_crumb_sw b 9:0 target
 
-# ---- PAD-2687: the pop bumpers, as star_wars_2025_pro-0.98 has them; Write reads the two calls off the card's own program ----
+# ---- PAD-2682: the pop bumpers (portpops.py): how long the board pulses each, read and set by the framework ----
+site pop_get              0x003a11a0 0x72001c00 0x54000280
+site pop_set              0x003a1200 0x72001c00 0x12001c21
 value pop_rows 2
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper
+
+# ---- PAD-2741: the slingshots (portpops.py): how long the board pulses each, read and set by the framework ----
+site sling_get            0x003a1550 0x72001c00 0x54000280
+site sling_set            0x003a15b0 0x72001c00 0x12001c21
+value sling_rows 2
+text slingshots 0x2=Left slingshot, 0x4=Right slingshot

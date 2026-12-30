@@ -36,6 +36,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..setup_ahead import SetupAheadMixin
 from ..emulate_replay_makers import APMachineReplayMixin
 from .base import TabService, rpc
 
@@ -72,7 +73,7 @@ CELLS = (
 )
 
 
-class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService):
+class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService):
     ns = "emulate_ap"
     key = "Emulate AP"
     label = "Emulate"
@@ -184,7 +185,17 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
             initialdir=self.window._initialdir_for(self.pkg_path()))
         if path:
             self.ap_emulate_pkg_var.set(os.path.normpath(path))
+            self._ahead_pick()
         return path or ""
+
+    # PAD-2706: the one-time download starts here, not at Start
+    AHEAD_WHAT = "the Python the games run on"
+
+    def _ahead_allowed(self):
+        return bool(ap.can_run() and not rig_off() and not ap.in_box())
+
+    def _ahead_cmd(self):
+        return ap.rig_cmd_root("setup.sh")
 
     @rpc
     def toggle(self):
@@ -262,6 +273,8 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
         if self._busy or self._last_up:
             self._log("AP: the game is running - stop it first.")
             return False
+        if self._ahead_on:
+            return False                 # already downloading it
         rt = (self._info or {}).get("_rt")
         steps = []
         if rt in ("absent", "stale") and _runtime_ui.can_install():
@@ -269,7 +282,7 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
                          "(PAD-Runtime, a one-time download)"
                          % ("Install" if rt == "absent" else "Update"))
         steps.append("Download the Python the American Pinball games run on, "
-                     "inside that Linux (about 1 GB, once)")
+                     "inside that Linux (about 600 MB, once)")
         if not compat.messagebox.askyesno(
                 "Set up the emulator",
                 "This will:\n\n" + "\n\n".join("  •  " + x for x in steps)
@@ -304,8 +317,8 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
                         say("the emulator's Linux is not set up, so the "
                             "Python was not downloaded either.")
                         return
-                say("downloading the Python the games run on (about 1 GB, "
-                    "a few minutes)…")
+                say("downloading the Python the games run on (about 600 MB, "
+                    "a minute or two)…")
                 rc = self._run_streaming(ap.rig_cmd_root("setup.sh"),
                                          timeout=3600)
                 ok = rc in (0, None)
@@ -427,7 +440,7 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
             return False
         from ..emulate_core import human_size
         freed = sum(self._cache_entries.get(n, {}).get("kb", 0) for n in names)
-        extra = ("\n\nThe emulator setup downloads again (about 1 GB) on the "
+        extra = ("\n\nThe emulator setup downloads again (about 600 MB) on the "
                  "next Start." if "envs" in names else "")
         if not compat.messagebox.askyesno(
                 "Delete cached items",
@@ -675,7 +688,7 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
                              "PAD_LABEL=PAD",
                              "PAD_TITLE=%s" % title] + rigslot.board_env()
                              + rigslot.quiet_env() + overlay
-                             + self._saves_env()),
+                             + self._ahead_env() + self._saves_env()),
                     timeout=3600)
                 if self._cancelling:
                     self._started_here = False
@@ -784,6 +797,8 @@ class EmulateAPTab(BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService)
         }
         msg, btn = ap.setup_notice(info, info.get("_rt"),
                                    _runtime_ui.can_install())
+        self._ahead_maybe(info)
+        msg, btn = self._ahead_notice(msg, btn)
         if msg:
             # the notice says it; the headline need not say it twice
             hint = "" if not up else hint

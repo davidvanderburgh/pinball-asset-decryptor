@@ -152,8 +152,10 @@ def _fstab(reader):
 class _Tree:
     """One partition of one image, walked: ``{machine path: (kind, inode, signature)}``."""
 
-    def __init__(self, reader, mount):
+    def __init__(self, reader, mount, digest=True):
         self.reader, self.mount = reader, mount
+        #: PAD-2705: False when nothing asks for the sha1 of what a build put on (the undo data of a card's project)
+        self.digest = digest
         self.entries = {}
         self._digests = {}                  # PAD-2330: {id(node): (node, sha1, pieces)} of the files read so far
         #: PAD-1543: each regular file's inode number in the image, so files that are one file under several
@@ -297,6 +299,10 @@ def _desired(path, out_tree, src_tree, ranges=None, from_ledger=False):
             return _patch(path, out_tree, src_tree, node, s[1], ranges, from_ledger)
         if not from_ledger:
             return None
+    if kind == "file" and not out_tree.digest and (s is None or s[0] != "file" or s[1]["size"] != node["size"]):
+        # not the original's file, by its size alone: gigabytes not read to say so
+        return Op("put", path, node=node, size=node["size"], mode=stat.S_IMODE(node["mode"]), uid=node["uid"],
+                  gid=node["gid"])
     stock = _state(src_tree, s)
     own = dict(mode=stat.S_IMODE(node["mode"]), uid=node["uid"], gid=node["gid"], stock=stock,
                from_ledger=from_ledger)
@@ -598,7 +604,7 @@ def open_plan(build, log=None):
     return _open_spike2(build, rec, log)
 
 
-def _open_spike2(build, rec, log):
+def _open_spike2(build, rec, log, digest=True):
     from ..plugins.stern.ext4 import Ext4Reader
     stock = (rec.get("stock") or {}).get("path")
     if not stock or not os.path.isfile(stock):
@@ -617,7 +623,8 @@ def _open_spike2(build, rec, log):
     try:
         for n, mount in ((2, ROOT), (3, GAMES)):
             o, s = out_parts[n], src_parts[n]
-            trees[mount] = (_Tree(Ext4Reader(fo, o[2], o[3]), mount), _Tree(Ext4Reader(fs, s[2], s[3]), mount))
+            trees[mount] = (_Tree(Ext4Reader(fo, o[2], o[3]), mount, digest),
+                            _Tree(Ext4Reader(fs, s[2], s[3]), mount))
         text = _fstab(trees[ROOT][0].reader)
         if not any(line.split()[:2] == [b"/dev/mmcblk0p3", b"/games"] for line in text.splitlines()
                    if line.strip() and not line.startswith(b"#")):

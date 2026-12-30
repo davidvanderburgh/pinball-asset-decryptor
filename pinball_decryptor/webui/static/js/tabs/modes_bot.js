@@ -114,8 +114,8 @@ function BotDialog({ close }) {
         : !r ? html`<p class="dim bot-intro">${b.several
           ? "The mode is played in the emulator at 4 times the normal speed. A fast computer runs several games at once and shares the plays between them. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed."
           : "The mode is played in the emulator at 4 times the normal speed. Twenty plays take some minutes. The game starts by itself if it is not running. Tick Watch it play to follow the ball at normal speed."}</p>` : null}
-      ${r && !b.busy ? html`<${Balance} key=${`bal ${b.slug}`} b=${b} skill=${skill} watch=${watch} again=${start} />` : null}
-      ${r && b.changed ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
+      ${r && !b.busy ? html`<${Balance} key=${`bal ${b.slug}`} b=${b} skill=${skill} watch=${watch} />` : null}
+      ${r && b.changed && !(b.balance && (b.balance.kind === "accepted" || b.balance.kind === "offer")) ? html`<${Note} kind="warn">The mode has changed since these plays.<//>` : null}
       ${r && got ? html`<${Report} key=${b.slug} r=${r} b=${b} />` : null}
     </div>
   <//>`;

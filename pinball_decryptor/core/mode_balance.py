@@ -49,6 +49,11 @@ _SHOWS = re.compile(r"^(hud_|clip|sound|show|log|light|lights_off|expression|spe
 
 
 # ------------------------------------------------------------------ reading the numbers
+def offered(mfr):
+    """Can the bot balance this maker's Blocks modes?  Wherever it can play them."""
+    return MB.offered(mfr)
+
+
 def _num(e):
     """The whole number a value is, or None."""
     v = e.get("v") if isinstance(e, dict) and e.get("k") == "num" else e

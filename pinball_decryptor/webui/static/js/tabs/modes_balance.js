@@ -68,22 +68,21 @@ function Offer({ b }) {
 }
 
 // Under the setup, once there is a report: pick how hard, and what came of it
-export function Balance({ b, skill, watch, again }) {
+export function Balance({ b, skill, watch }) {
   const n = b.balance;
   const [target, setTarget] = useState((n && n.target) || 50);
   const [scores, setScores] = useState(!!(n && n.scores));
   if (b.slug !== b.open) return null;
   const offer = n && n.kind === "offer";
   return html`<div class="stack bot-balance">
-    ${offer ? null : html`<div class="row wrap bot-setup">
+    ${offer && !b.changed ? null : html`<div class="row wrap bot-setup">
       <span class="lbl nw">How hard it should be</span><${Seg} value=${target} options=${TARGETS} onChange=${setTarget} />
       <${Check} label="Scores too" title=${SCORES_TIP} checked=${scores} onChange=${setScores} />
-      <${Button} icon="sliders" title=${BALANCE_TIP} disabled=${!b.offer} onClick=${() => call("modes.bot_balance", target, skill, scores, watch)}>Balance<//>
+      <${Button} icon="scales" title=${BALANCE_TIP} disabled=${!b.offer} onClick=${() => call("modes.bot_balance", target, skill, scores, watch)}>Balance<//>
       <span class="small dim">${`${WHO[skill]} finishes ${OFTEN[target]}.`}</span></div>`}
     ${offer ? html`<${Offer} b=${b} />`
       : n && n.kind === "fine" ? html`<${Note} kind="ok"><b>Nothing to change</b><div>${`The bot finished ${often(n.before)}. That is close enough to ${n.target}%.`}</div><//>`
       : n && n.kind === "cannot" ? html`<${Note} kind="warn"><b>The bot has nothing to offer</b><div>${n.why}</div><//>`
-      : n && n.kind === "accepted" ? html`<${Note} kind="ok"><b>${n.accepted === 1 ? "1 number changed" : `${n.accepted} numbers changed`}</b><div>Undo takes it back. The report below is of the mode as it was.</div>
-          <${Button} size="sm" icon="play" onClick=${again}>Play it again<//><//>` : null}
+      : n && n.kind === "accepted" ? html`<${Note} kind="ok"><b>${n.accepted === 1 ? "1 number changed" : `${n.accepted} numbers changed`}</b><div>Undo takes it back. The report below is of the mode as it was.</div><//>` : null}
   </div>`;
 }

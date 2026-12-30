@@ -82,10 +82,10 @@ CASES = [
     ("two saves at most", [bs(90, max_saves=2)], [],
      [(AT + "2", "drain"), (SAVED, "drain8"), (SAVED + "#2", "drain8"), (LOST, "")],
      [SAVED, r"over \(it saved all it was to\), 2 ball", SAVED, LOST], []),       # its hat runs just after
-    ("stopped, drained after it", [bs(60)], [(3000, [STOP])], [(OVER, "play"), (OVER, "drain"), (LOST, "")],
+    ("stopped, drained after it", [bs(60)], [(3000, [STOP])], [("", "play"), (OVER, "drain"), (LOST, "")],
      ["stopped", BLINK, OUT, OVER, LOST], [SAVED]),
     ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [LOST, r"over \(the ball (was tilted|ended)\)"], [SAVED]),
-    ("no block at all", [], [], [(AT + "2", "play"), (AT + "3", "drain"), (LOST, "")], [LOST], [SAVED]),
+    ("no block at all", [], [], [("", "play"), (AT + "2", "drain"), (LOST, "")], [LOST], [SAVED]),
     (UNPLAYED, [bs(60)], [(3000, [STOP])], [(OVER, "")],              # run it right after a case that ends the ball
      ["shooter lane is out", "stopped", BLINK, OUT, r"over \(its time is up\), 0 ball"], [SAVED, "the ball is out"]),
 ]
@@ -105,7 +105,7 @@ def program(cases):
         if c[2]:
             later.append(on(k, [log("STEP %d" % k)] + c[2][0][1]))
     return {
-        "name": "SAVES", "seconds": 0, "ends_on_drain": True, "game_modes": "stack" if any(d == "play" for c in cases for _p, d in c[3]) else "block",
+        "name": "SAVES", "seconds": 0, "ends_on_drain": True, "game_modes": "block",
         "vars": [{"name": "case", "reset": "saved_all"}], "timers": [{"name": "t"}],
         "scripts": [
             {"hat": {"kind": "shot", "shot": "Slingshot", "when": "idle"}, "do": [start]},
@@ -169,6 +169,13 @@ def main():
         lines[:] = rig("modelog").splitlines()
         return lines
 
+    def plunge():
+        """Action (switch 34) launches as a player does, through the game's own coil; the rig's plunger moves only the
+        lane switch, and Godzilla serves a ball again that its launcher never sent."""
+        rig("press", "34", 100)
+        time.sleep(1.5)
+        return rig("plunge")
+
     def wait_for(pat, secs, since=0, count=1, hit=None):
         """Waits for ``count`` lines of the log past ``since`` that match, a pop bumper hit every pass."""
         t = time.time()
@@ -199,7 +206,7 @@ def main():
             return 2
         result["game_up"] = wait_for(r"in_game 0, player 1", 900)
         table = ""
-        for _ in range(40):
+        for _ in range(14):
             table = rig("sw", key.rsplit("-", 1)[0])
             if re.search(r"^\s*\d+\s", table, re.M):
                 break
@@ -223,17 +230,22 @@ def main():
         led = os.path.join(out, "led.csv")
         rig("led", P.win_to_wsl(os.path.join(out, "led.py")), 53, P.win_to_wsl(led))
         time.sleep(3)
-        say("plunge", rig("plunge").strip()[-80:])
+        say("plunge", plunge().strip()[-80:])
         for k, (name, _do, _steps, drive, must, never) in enumerate(cases, 1):
             here = {"case": k, "name": name, "ok": False}
             result["cases"].append(here)
             began = False
+            if any(d == "play" for _p, d in drive):        # the ball is to be lost: the game's own save runs out first,
+                plunge()                              # and it counts only once it sees a hit
+                for _ in range(5):
+                    rig("press", pops[0], 60)
+                    time.sleep(8)
             for tries in range(70):                        # the game's own ball save runs out first
                 if any(re.search(r"CASE %d " % k, ln) for ln in read()):
                     began = True
                     break
                 if tries % 6 == 5:
-                    rig("plunge")
+                    plunge()
                 rig("press", pops[0], 60)
                 rig("press", slings[0], 60)
             if not began:
@@ -243,14 +255,14 @@ def main():
             since = max(i for i, ln in enumerate(lines) if re.search(r"CASE %d " % k, ln))
             time.sleep(1.5)
             if name != UNPLAYED:
-                here["launched"] = rig("plunge").strip()[-80:]     # a save begun with the ball in the lane leaves it there
+                here["launched"] = plunge().strip()[-80:]     # a save begun with the ball in the lane leaves it there
             if name != UNPLAYED and any("shooter lane is out" in ln for ln in lines[since:]):
                 for _ in range(8):                             # the launch may have come before the ball did
                     if wait_for(r"ball save: (the ball is out|over)", 6, since):
                         break
-                    here["launched"] = rig("plunge").strip()[-80:]
+                    here["launched"] = plunge().strip()[-80:]
             t0, drained = time.time(), False
-            for pat, do in drive:
+            for pat, do in [d for d in drive if d[1] != "play"]:
                 if pat.startswith(AT):
                     while time.time() - t0 < float(pat[3:]):
                         rig("press", pops[0], 60)
@@ -265,12 +277,8 @@ def main():
                 if do == "lane":                           # nobody launched it: it is still there 6 s later
                     time.sleep(6)
                     here["feed"] = rig("feed").splitlines()[-12:]
-                    here["plunge"] = rig("plunge").strip()[-200:]
+                    here["plunge"] = plunge().strip()[-200:]
                     time.sleep(3)
-                elif do == "play":                         # the game's own save runs out: it counts once it sees a hit
-                    for _ in range(40):
-                        rig("press", pops[0], 60)
-                        time.sleep(0.7)
                 elif do == "tilt":
                     say(rig("tilt").strip()[-100:])
                 elif do:

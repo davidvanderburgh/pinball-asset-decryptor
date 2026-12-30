@@ -13950,6 +13950,7 @@ static void trace_edge(unsigned id, unsigned closed);
 static volatile unsigned ph_presses;             /* PAD-2466: switches closed, in a game or not */
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
+static void lane_look(void);
 static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
 static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
@@ -13991,6 +13992,7 @@ static void on_tick(pm_reg *r)
     switches_deliver();
     btn_tick();                               /* PAD-1403: the cabinet buttons' shots */
     in_tick();                                /* PAD-1656: the buttons right now, before the modes' ticks */
+    lane_look();                              /* PAD-2743: the ball in the shooter lane left it */
     sg_tick();                                /* PAD-1656: a screen game lasts, or is given back */
     spare_tick();                             /* PAD-826: spare inputs' closes as shots; spare outputs' ends */
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
@@ -23503,6 +23505,7 @@ int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
 #define BSV_STOOD_MS 500ul                    /* the game counts every few ticks: longer than this, it stands */
 #define BSV_SERVE_MS 2000ul
 #define BSV_ASK_MS 8000ul                      /* the longest a ball given back takes to be out again */
+#define BSV_WAIT_SAY_MS 30000ul              /* a save that waits this long for its ball says why */
 #define BSV_GRACE_MAX 10000u
 #define BSV_BLINK_MS 125ul
 #define BSV_LAMPS 8
@@ -23516,6 +23519,7 @@ static struct {
     int phase;                     /* what the log said of the light: 0 on, 1 blinking, 2 out */
     int lit;                                  /* -1 = the insert is not ours; 0 dark, 1 lit */
     unsigned long moved, served;              /* ms: up to when its time is taken; the last ball it gave back */
+    unsigned long waits;                      /* ms: up to when its log says why it waits */
     int stood;                                /* said in the log */
     int asking;                               /* the game ended the save with the ball it gave back: ask again */
     int ends;                                 /* stopped before its ball was launched: it runs out where it is */
@@ -23630,14 +23634,17 @@ static void bsv_look(const volatile unsigned *r)
 }
 
 /* the game's own save asked for, `c` ticks and `g` of grace */
-static int bsv_ask(volatile unsigned *r, unsigned c, unsigned g)
+/* The serve's sixth argument, kept in the record's byte 0xc: 1 = a waiting ball is the player's to launch. With 0 the
+ * process fires the auto plunger for any ball it finds in the lane, whatever the flags say (Pokemon LE 0.88 did, a
+ * second after a ball given back came to rest there). */
+static int bsv_ask(volatile unsigned *r, unsigned c, unsigned g, int manual)
 {
     unsigned ok;
     int now = pm_balls_in_play();
     struct bsv_span rest = { r[0], r[1] };         /* a save of the game's own, begun since: never cut short */
     if (now < 1) now = 1;
     OG_SELF(ok = ((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
-                  fn("multiball_serve"))((unsigned)now, 0, c, g, 0, 0));
+                  fn("multiball_serve"))((unsigned)now, 0, c, g, 0, manual != 0));
     if (!(ok & 0xffu)) return 0;
     bsv.rest = rest;
     bsv.asking = 0;
@@ -23705,6 +23712,21 @@ static void bsv_over(const char *why)
     bsv_show(-1);
     bsv.on = bsv.asking = 0;
     say("ball save: over (%s), %u ball(s) saved", why, bsv.saves);
+    if (bsv.rest.c || bsv.rest.g)
+        say("ball save: the game's own goes on - %u ms, and %u ms of grace", bsv.rest.c * 1000u / BSV_TPS,
+            bsv.rest.g * 1000u / BSV_TPS);
+}
+
+/* The game's save process stands still while the ball has hit nothing, and once it goes on it gives a drained ball
+ * back before it looks at the time: a save our clock ended meanwhile gave one more (Godzilla LE 1.17). Asked to begin
+ * again with no time at all, the balls in play as they are, it ends at once. Not while it still serves a ball. */
+static void bsv_finish(volatile unsigned *r)
+{
+    int now = pm_balls_in_play();
+    if (!bsv.stood || r[0] || r[1] || !((volatile unsigned char *)r)[0xb] || bsv_owed > 0 || now < 1) return;
+    if (pm_ms() - bsv.served < BSV_SERVE_MS) return;
+    OG_SELF(((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
+             fn("multiball_serve"))((unsigned)now, 0, 0, 0, 1, 0));
 }
 
 static void bsv_tick(void)
@@ -23725,12 +23747,21 @@ static void bsv_tick(void)
     if (og.tilted || ball_tilted()) { bsv_over("the ball was tilted"); return; }
     was = bsv.ours.c + bsv.ours.g;
     bsv_look(r);
+    if (!bsv.asking) bsv.waits = pm_ms();
     if (bsv.asking && bsv_live()) {                                  /* its time waits for the ball */
         unsigned long now = pm_ms();
         if (!bsv.ends) bsv.moved = now;
+        if (now - bsv.waits >= BSV_WAIT_SAY_MS) {
+            long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
+            say("ball save: still waits for the ball - held %d (launch flag %d, lane switch %ld at %d; a ball waits %d), ball starting %d, "
+                "%d ball(s) in play", pm_ball_held(), f > 0 ? game_flag((unsigned)f) : -1, sw,
+                sw > 0 && sw < N_SWITCH_IDS ? switch_held((unsigned)sw) : -1, sg_ball_waits(), fresh,
+                pm_balls_in_play());
+            bsv.waits = now;
+        }
         if (fresh || pm_ball_held() > 0) bsv.served = now;
         else if (now - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
-                 && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g))
+                 && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g, bsv.manual))
             say("ball save: the ball is out%s, %u ms left", bsv.saves ? " again - it goes on" : " - its time runs",
                 pm_ball_saver_left());
         else if (now - bsv.served >= BSV_ASK_MS) { bsv_over("the game would not go on with it"); return; }
@@ -23752,7 +23783,12 @@ static void bsv_tick(void)
         if (phase == 2) say("ball save: the light is out (%u ms of grace left)", bsv.ours.g * 1000u / BSV_TPS);
         bsv.phase = phase;
     }
-    if (!bsv_live()) bsv_over(bsv.max && bsv.saves >= bsv.max ? "it saved all it was to" : "its time is up");
+    if (!bsv_live()) {
+        int full = bsv.max && bsv.saves >= bsv.max;
+        bsv_over(full ? "it saved all it was to" : "its time is up");
+        if (bsv.manual && (bsv.rest.c || bsv.rest.g)) bsv_ask(r, bsv.rest.c, bsv.rest.g, 0);   /* the game's own way again */
+        if (!full) bsv_finish(r);
+    }
 }
 
 /* the inserts a save lights: the names given, or the game's own shoot again (an outlane's own light is not it) */
@@ -23805,7 +23841,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     }
     insider_taint("a mode of ours gives a ball save", 0);
     if (lane) bsv.asking = 1;
-    else if (!bsv_ask(r, want.c, want.g)) {
+    else if (!bsv_ask(r, want.c, want.g, s->manual)) {
         if (bsv.on) { bsv.ours = old; if (!bsv.asking) bsv_put(r); }
         say("ball save: the game refused");
         return 0;
@@ -23816,7 +23852,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     bsv.phase = 0;
     bsv.stood = 0;
     bsv.ends = 0;
-    bsv.moved = pm_ms();
+    bsv.moved = bsv.waits = pm_ms();
     bsv.served = lane ? bsv.moved : bsv.moved - BSV_SERVE_MS;
     bsv.manual = s->manual != 0;
     bsv.flash = (s->flash_ms > 120000u ? 120000u : s->flash_ms) * BSV_TPS / 1000u;
@@ -26737,11 +26773,30 @@ static int sg_hides(unsigned id)
     return 0;
 }
 
+/* PAD-2743: the launch flag can outlive its ball. Godzilla LE 1.17 and Star Wars Home Edition 1.10 kept it set with the
+ * ball long gone by the player's own plunge, and a ball save begun then waited for that ball for good. So a ball seen
+ * on the shooter lane switch, and off it for LANE_LEFT_MS, waits there no longer, whatever the flag says; the next one
+ * on the switch does again. A lane whose switch nobody has seen close is told by the flag alone. Looked at each tick. */
+#define LANE_LEFT_MS 1000ul
+static unsigned long lane_off;               /* ms: the ball seen on the switch left it; 0 = on it, or none seen */
+static int lane_seen;
+static void lane_look(void)
+{
+    long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
+    if (sw <= 0 || sw >= N_SWITCH_IDS || !pm_in_game()) { lane_seen = 0; lane_off = 0; return; }
+    if (switch_held((unsigned)sw)) { lane_seen = 1; lane_off = 0; }
+    else if (lane_seen && !lane_off) lane_off = pm_ms() | 1ul;
+    else if (lane_seen && f > 0 && game_flag((unsigned)f) != 1) { lane_seen = 0; lane_off = 0; }
+}
+
+static int lane_left(void) { return lane_seen && lane_off && pm_ms() - lane_off >= LANE_LEFT_MS; }
+
 /* a ball waits in the shooter lane now (the port's launch flag, or its shooter lane switch) */
 static int sg_ball_waits(void)
 {
     long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
     int lv = -1;
+    if (lane_left()) return 0;
     if (sw > 0 && sw < N_SWITCH_IDS && edge.records) lv = switch_held((unsigned)sw);   /* the drain's own record */
     else if (sw > 0) lv = sw_level(sw);      /* X-Men 0.98: the switch service's table read 0 with the ball there */
     return (f > 0 && game_flag((unsigned)f) == 1) || lv > 0;

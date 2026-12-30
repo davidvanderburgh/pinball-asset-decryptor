@@ -85,11 +85,11 @@ case $KIND in
         tap() { bash "$T/ctl.sh" tap "$1" "${2:-150}" > /dev/null 2>&1; }
         leds() { bash "$T/ctl.sh" leds 2>/dev/null; }
         go() { case $1 in coin) tap "$SW_coin_1" ;; start) tap "$SW_start" 200 ;; plunge) [ -n "$SW_launch" ] && { tap "$SW_launch" 200; sleep 1; }; bash "$T/ctl.sh" plunge > /dev/null 2>&1 ;; drain) bash "$T/ctl.sh" drain > /dev/null 2>&1 ;; esac; } ;;
-    proc) T=$SP; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"; D=code; B=launchBallButton; [ $TITLE = rm ] && { D=RickAndMorty; B=launchBall; }
-        LOG=$SPP_RIG/game/$D/pad/padmodes.log
+    proc) T=$SP; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"; GD=code; LB=launchBallButton; [ $TITLE = rm ] && { GD=RickAndMorty; LB=launchBall; }
+        LOG=$SPP_RIG/game/$GD/pad/padmodes.log
         tap() { bash "$T/proc/sw.sh" tap "$1" "${2:-150}" > /dev/null 2>&1; }
         leds() { :; }
-        go() { case $1 in coin) tap coin1 ;; start) tap startButton 200 ;; plunge) tap $B 200 ;; drain) bash "$T/proc/sw.sh" drain > /dev/null 2>&1 ;; esac; } ;;
+        go() { case $1 in coin) tap coin1 ;; start) tap startButton 200 ;; plunge) tap $LB 200 ;; drain) bash "$T/proc/sw.sh" drain > /dev/null 2>&1 ;; esac; } ;;
     pbio|pb) export PADVM_DIR=$O/pad; T=$W/tools/${KIND}_emu
         if [ $KIND = pb ]; then . "$T/pbpath.sh"; LOG=$PB_RIG/vm/padvm.log; cab() { python3 -c "import sys; sys.path.insert(0, '$T'); import pbtitles as t; print(t.TITLES['predator']['cabinet']['$1'])"; }; SW_coin=$(cab coin); SW_start=$(cab start)
         else . "$T/pbiopath.sh"; LOG=$PBIO_RIG/vm/padvm.log; SW_coin=82; SW_start=75; fi

@@ -62,7 +62,7 @@ def riglock(*args):
 def take_slot(wait=5400):
     end = time.time() + wait
     while time.time() < end:
-        m = re.search(r"slot=([1-7])", riglock("take", "--any", WHO, "a changed rule into the running game"))
+        m = re.search(r"slot=([1-7])", riglock("take", arg("--slot") or "--any", WHO, "a changed rule into the running game"))
         if m:
             return m.group(1)
         time.sleep(5)
@@ -81,7 +81,7 @@ def program(name, jackpot):
 
 
 def serve(out):
-    slot = arg("--slot") or take_slot()
+    slot = take_slot()
     card = arg("--card", r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_17_0_spike2.Release.8G.sdcard.raw")
     if not slot:
         return "no rig slot"
@@ -89,7 +89,7 @@ def serve(out):
 
     def keep():
         while True:
-            time.sleep(60)
+            time.sleep(30)
             riglock("use", slot, WHO, "a changed rule into the running game")
     threading.Thread(target=keep, daemon=True).start()
     stop, live = os.path.join(out, "stop"), os.path.join(out, "live.json")

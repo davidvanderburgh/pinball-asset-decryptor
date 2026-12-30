@@ -554,6 +554,9 @@ then work much as they do on Spike 2.
   signing.
 - **Extract names the sounds** the game's Sound Test menu names, and
   Auto-transcribe names the rest.
+- **Replace Text** lists the lines the game program draws itself, such as
+  award and mode lines, and they can grow longer. An older project gains them
+  when you open it.
 - **The card in a reader** can be extracted in place or saved as an image.
   Writing straight onto it is not offered: Write builds an image, and
   Build / flash puts it on the card.

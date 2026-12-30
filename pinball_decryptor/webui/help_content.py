@@ -1635,7 +1635,7 @@ HELP_CONTENT = {
             "and writes everything else.\n"
             "- A few game-program rows can't move; they keep their old budget and say "
             "so when an edit is refused. The build checks every line against the card.\n"
-            "- A grown game program has booted on a real machine. A scene rewritten "
+            "- A grown Spike 2 game program has booted on a real machine. A scene rewritten "
             "longer is proven in the PC emulator only.\n"
             "- To keep every line at its original budget, untick **Advanced: grow the "
             "game program / a scene for longer text** on the Write tab.",

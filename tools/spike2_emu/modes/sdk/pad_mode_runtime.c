@@ -23786,14 +23786,18 @@ static void bsv_over(const char *why)
 
 /* The game's save process stands still while the ball has hit nothing, and once it goes on it gives a drained ball
  * back before it looks at the time: a save our clock ended meanwhile gave one more (Godzilla LE 1.17). Asked to begin
- * again with no time at all, the balls in play as they are, it ends at once. Not while it still serves a ball. */
-static void bsv_finish(volatile unsigned *r)
+ * again with no time at all, the balls in play as they are, it ends at once. Not while it still serves a ball.
+ * Godzilla LE 1.17's still counts one as owed then, and stays: asked once more, for no ball, it ends (`again`). */
+static unsigned long bsv_finish_at;            /* ms: when it was asked to end; 0 = nothing to look after */
+static void bsv_finish(volatile unsigned *r, int again)
 {
     int now = pm_balls_in_play();
+    bsv_finish_at = 0;
     if (!bsv.stood || r[0] || r[1] || !((volatile unsigned char *)r)[0xb] || bsv_owed > 0 || now < 1) return;
     if (pm_ms() - bsv.served < BSV_SERVE_MS) return;
     OG_SELF(((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
-             fn("multiball_serve"))((unsigned)now, 0, 0, 0, 1, 0));
+             fn("multiball_serve"))(again ? 0u : (unsigned)now, 0, 0, 0, 1, 0));
+    if (!again) bsv_finish_at = pm_ms() ? pm_ms() : 1;
 }
 
 static void bsv_tick(void)
@@ -23810,6 +23814,7 @@ static void bsv_tick(void)
         say("ball save: a ball was given back (%u since power up; %u by this save%s)", bsv_said, bsv.on ? bsv.saves : 0,
             bsv.on && bsv.manual ? ", the player launches it" : "");
     }
+    if (!bsv.on && bsv_finish_at && pm_ms() - bsv_finish_at >= BSV_STOOD_MS) bsv_finish(r, 1);
     if (!bsv.on) return;
     if (og.tilted || ball_tilted()) { bsv_over("the ball was tilted"); return; }
     was = bsv.ours.c + bsv.ours.g;
@@ -23854,7 +23859,7 @@ static void bsv_tick(void)
         int full = bsv.max && bsv.saves >= bsv.max;
         bsv_over(full ? "it saved all it was to" : "its time is up");
         if (bsv.manual && (bsv.rest.c || bsv.rest.g)) bsv_ask(r, bsv.rest.c, bsv.rest.g, 0);   /* the game's own way again */
-        if (!full) bsv_finish(r);
+        if (!full) bsv_finish(r, 0);
     }
 }
 

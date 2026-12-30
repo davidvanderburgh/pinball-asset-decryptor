@@ -91,6 +91,9 @@ CASES = [
 ]
 
 
+SLING = {"shot": "Slingshot"}                    # the shot that starts and ends the mode, as the game names it
+
+
 def program(cases):
     var = lambda name: {"k": "var", "name": name}                                          # noqa: E731
     log = lambda t: {"op": "log", "text": t}                                               # noqa: E731
@@ -108,8 +111,8 @@ def program(cases):
         "name": "SAVES", "seconds": 0, "ends_on_drain": True, "game_modes": "block",
         "vars": [{"name": "case", "reset": "saved_all"}], "timers": [{"name": "t"}],
         "scripts": [
-            {"hat": {"kind": "shot", "shot": "Slingshot", "when": "idle"}, "do": [start]},
-            {"hat": {"kind": "shot", "shot": "Slingshot", "when": "running"}, "do": [END]},
+            {"hat": {"kind": "shot", "shot": SLING["shot"], "when": "idle"}, "do": [start]},
+            {"hat": {"kind": "shot", "shot": SLING["shot"], "when": "running"}, "do": [END]},
             {"hat": {"kind": "mode_start"}, "do": [{"op": "change", "var": "case", "how": "add", "by": n(1)}] + begin},
             {"hat": {"kind": "timer_done", "timer": "t"}, "do": later or [log("-")]},
             {"hat": {"kind": "ball_saved", "when": "any"}, "do": [log("HAT saved")]},
@@ -132,6 +135,7 @@ def main():
     from pinball_decryptor.plugins.stern import block_modes as BM, mode_project as MP
     prof = MP.profiles()[re.sub(r"[-.]", "_", key)]
     result = {"title": prof.label, "cases": []}
+    SLING["shot"] = next((s[0] for s in prof.shots if s[0].lower() in ("slingshot", "right slingshot")), "Slingshot")
     rig = P.Rig(slot, out)
     scratch = rig_scratch.make("pad2743rig-")
     project = os.path.join(scratch, "%s Extract" % prof.label)
@@ -215,7 +219,8 @@ def main():
         if not rows:
             say("no switch table", table[-200:])
             return 3
-        slings = [ln.split()[0] for ln in rows if "SLING" in ln.upper()]
+        slings = [ln.split()[0] for ln in rows if "SLING" in ln.upper()
+                  and ("RIGHT" in ln.upper() or SLING["shot"] == "Slingshot")]
         say("switches", rows)
         for _ in range(6):
             say("coin", rig("coin").strip()[-80:])

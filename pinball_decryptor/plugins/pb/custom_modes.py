@@ -337,6 +337,8 @@ def blocks_names(port, folder):
             "strips": lamp_strips(lamps), "has": mk().pb().catalogue(port),
             # PAD-2038: the game's modes a mode may run in the place of (When the game starts one of its modes)
             "places": [{"id": i, "name": n} for i, n in enumerate(mk().pb().places(port))]}
+    P = mk().pb()                                                         # PAD-2743: what its ball save block can be told
+    names["ball_save_opts"] = list(P.SAVE_OPTS) if "ball_save_stop" in names["has"]["ops"] else []
     return block_reasons.explain(names, port, "pb", mk().pb().jb())       # PAD-2369: each left-out block's reason
 
 

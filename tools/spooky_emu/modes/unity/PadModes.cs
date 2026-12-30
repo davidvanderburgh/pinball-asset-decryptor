@@ -578,7 +578,7 @@ public class PadRuntime {
         public void BallSave(IBMode m, int secs) { r.Save((CMode)m, secs, 1); }
         public double BallSaveLeft() { return Glue.BallSaveLeft(); }      // PAD-2743
         public void BallSaveSet(double secs) { Glue.BallSaveSet(secs); }
-        public void BallSaveHand() { PadMix.SaveHand(); }
+        public void BallSaveHand() { Mix.SaveHand(); }
         public void GameSound(IBMode m, string name) { r.Sound((CMode)m, "blocks", name); }
         public void FileSound(IBMode m, string name) { Files.PlaySound(r, (CMode)m, "blocks", name); }
 

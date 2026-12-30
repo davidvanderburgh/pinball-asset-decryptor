@@ -61,7 +61,8 @@ static const char *const PB_W[] = {
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
     "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
-    "vchg", "vdone", "vres", "vplay", "onadd", "flip", NULL};
+    "vchg", "vdone", "vres", "vplay", "onadd", "flip",
+    "saver", "saveoff", "saved", "saveon", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -80,6 +81,7 @@ enum {
     PBW_HOLD, PBW_HEAR, PBW_DUCK,                                 /* PAD-2367: hold_ball, game_sounds, music_duck */
     PBW_VCHG, PBW_VDONE, PBW_VRES, PBW_VPLAY,                     /* PAD-2369: a variable changed, its video mode */
     PBW_ONADD, PBW_FLIP,                                          /* PAD-2369: an online count, the flippers */
+    PBW_SAVER, PBW_SAVEOFF, PBW_SAVED, PBW_SAVEON,                /* PAD-2743: the full ball save, its stop, a ball saved, is one on */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -342,6 +344,8 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         if (b->ns >= PB_SCRIPTS) { say("modes: %s: more than %d scripts, the rest left out", m->title, PB_SCRIPTS); return 1; }
         int start = b->ncode, nstr = b->nstr, bad = 0, off = 0;
         char t[256];
+        static unsigned char words[PB_CODE];
+        memset(words, 0, sizeof words);
         while (!bad && sscanf(v, "%255s%n", t, &off) == 1) {
             v += off;
             long long tok;
@@ -353,16 +357,18 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
                 tok = -1;
                 for (int w = 0; PB_W[w]; w++) if (!strcmp(PB_W[w], t)) { tok = w; break; }
                 bad = tok < 0;
+                words[b->ncode - start] = tok == PBW_SAVED || tok == PBW_SAVER;
             }
             b->code[b->ncode++] = tok;
         }
+        for (int c = start; c < b->ncode; c++) if (words[c - start]) PM.want_saved = 1;      /* PAD-2743 */
         pb_script_t *s = &b->s[b->ns];
         pb_x x = {(int)(m - PM.m), b, start, b->ncode, bad};
         s->hat = (int)pb_tok(&x);
         s->a0 = s->a1 = 0;
         switch (s->hat) {
         case PBW_SHOT: case PBW_PLAYED: s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); break;
-        case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: case PBW_PICK: s->a0 = (int)pb_tok(&x); break;
+        case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: case PBW_PICK: case PBW_SAVED: s->a0 = (int)pb_tok(&x); break;
         case PBW_VCHG:                                            /* PAD-2369: vchg <var> <test> <value> <when> */
             s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); s->a2 = (int)pb_tok(&x); s->a3 = (int)pb_tok(&x);
             if (s->a0 < 0 || s->a0 >= PB_VARS) x.bad = 1;
@@ -777,6 +783,140 @@ static void pb_coil(int i, int coil, int ms)
 }
 
 /* ------------------------------------------------------------------------------------------ the walk */
+/* ------------------------------------------------------------------------------------------ a mode's ball save (PAD-2743)
+ * With its light, its grace, its limit and its stop. The game's own ball save does the saving: its timer is kept at what
+ * ours has left, light and grace together, and a longer one of the game's own goes on when ours is over. The light is
+ * ours for as long as it runs: lit, blinking at the end, dark in the grace. Its timer counts whole seconds. */
+#define BV_LAMPS 8
+static struct {
+    int on, hand, most, n, nl, state;
+    double flash, grace, end, game_end;
+    char who[40];
+    pb_held_t l[BV_LAMPS];
+    unsigned seen;                                                /* PM.saved_n already told */
+    double hand_at;                                               /* the ball given back is the player's to launch, since */
+    int hand_in;
+} BV;
+
+static int bv_lit(void) { return BV.on && now_s() < BV.end; }
+
+static double bv_left(void) { uint8_t *t = pm_save_timer(); return t ? *t : 0; }
+
+static void bv_set(double secs)
+{
+    uint8_t *t = pm_save_timer();
+    int s = secs <= 0 ? 0 : secs > 250 ? 250 : (int)(secs + 0.999);
+    if (t) *t = (uint8_t)s;
+    else if (s && PM.save_add) PM.save_add((unsigned)s);
+}
+
+static void bv_ask(double now)
+{
+    double want = (BV.end + BV.grace > BV.game_end ? BV.end + BV.grace : BV.game_end) - now, left = bv_left();
+    if (left < want || left > want + 1) bv_set(want);
+}
+
+static void bv_light(int on)                                      /* -1: back to the game */
+{
+    for (int k = 0; k < BV.nl; k++) {
+        pb_held_t *h = &BV.l[k];
+        if (on >= 0) { pb_paint(h->l, on ? 1 : 0, 0xffffff); continue; }
+        if (PM.lamp_colors) ac_put(0, h->l, h->s_rgb);
+        PM.lamp_set((unsigned)h->l, (unsigned)h->s_mode);
+        if (PM.leff_modes && PM.leff_colors) { PM.leff_modes[h->l] = h->s_leff; ac_put(1, h->l, h->s_leff_rgb); }
+    }
+}
+
+static void bv_over(const char *why, int ball_ended)
+{
+    if (!BV.on) return;
+    bv_light(-1);
+    BV.on = 0;
+    double own = BV.game_end - now_s();
+    if (!ball_ended && pm_save_timer()) bv_set(own > 0 ? own : 0);
+    say("modes: ball save of %s over (%s): %d saved", BV.who, why, BV.n);
+}
+
+static void bv_tick(double now)
+{
+    if (!BV.on) return;
+    double left = BV.end - now;
+    if (left + BV.grace <= 0) { bv_over("its time is up", 0); return; }
+    if (left + BV.grace > 1 && bv_left() < left + BV.grace - 1) bv_ask(now);      /* its last second is a whole one */
+    int state = left <= 0 ? 0 : left > BV.flash ? 1 : 2 + (int)((long long)(now * 8) % 2);
+    if (state != BV.state) {
+        int a = state > 2 ? 2 : state, c = BV.state > 2 ? 2 : BV.state;
+        if (a != c) say("modes: ball save: the light %s", a == 0 ? "is out" : a == 1 ? "is on" : "blinks");
+        BV.state = state;
+    }
+    bv_light(state == 1 || state == 3);
+}
+
+/* a: seconds, flash ms, grace ms, launched by the player, keep one that runs, at most (0 no limit) */
+static void bv_start(pm_mode_t *m, const int *a, const int *l, int nl)
+{
+    double now = now_s();
+    if (a[4] && bv_lit()) { say("modes: %s: ball save: one is running with %.1f s left, kept as it is", m->title, BV.end - now); return; }
+    if (!PM.save_add || !PM.tm_running || !PM.ball_save_mode) { say("modes: %s: ball save refused: this game has no ball save to ask", m->title); return; }
+    if (a[0] < 1 || !PM.live_balls || *PM.live_balls < 1) { say("modes: %s: ball save refused: no ball is in play", m->title); return; }
+    double game_end = now + bv_left();                            /* the game's own, which ours never cuts short */
+    if (BV.on) { bv_light(-1); game_end = BV.game_end; }
+    snprintf(BV.who, sizeof BV.who, "%s", m->title);
+    BV.nl = nl;
+    for (int k = 0; k < nl; k++) {
+        pb_held_t *h = &BV.l[k];
+        h->l = l[k];
+        h->s_mode = PM.lamp_modes[l[k]];
+        h->s_rgb = PM.lamp_colors ? ac_orig(0, l[k]) : 0;
+        if (PM.leff_modes && PM.leff_colors) { h->s_leff = PM.leff_modes[l[k]]; h->s_leff_rgb = ac_orig(1, l[k]); }
+    }
+    BV.flash = a[1] / 1000.0; BV.grace = a[2] / 1000.0; BV.hand = a[3]; BV.most = a[5];
+    BV.n = 0; BV.end = now + a[0]; BV.game_end = game_end; BV.state = -1; BV.on = 1;
+    bv_ask(now);
+    say("modes: %s: ball save %d s, flashing its last %d ms, grace %d ms, light %d, %s%.0d%s%s", m->title, a[0], a[1], a[2],
+        nl ? l[0] : -1, a[5] ? "at most " : "no limit", a[5], a[5] ? " saved" : "", a[3] ? ", launched by the player" : "");
+    bv_tick(now);
+}
+
+static void bv_stop(pm_mode_t *m)
+{
+    double now = now_s();
+    if (!BV.on) return;
+    if (BV.end > now + BV.flash) { BV.end = now + BV.flash; bv_ask(now); }
+    say("modes: %s: ball save stopped: %d ms of its light left, then %d ms of grace", m->title,
+        BV.end > now ? (int)((BV.end - now) * 1000 + 0.5) : 0, (int)(BV.grace * 1000 + 0.5));
+    bv_tick(now);
+}
+
+static int pb_when(int when, int ran);
+
+/* the game gave a drained ball back, whoever's ball save it is */
+static void bv_saved(double now)
+{
+    for (int i = 0; i < PM.n; i++) {
+        pb_t *b = PM.m[i].b;
+        for (int s = 0; b && s < b->ns; s++) if (b->s[s].hat == PBW_SAVED && pb_when(b->s[s].a0, PM.m[i].on)) pb_run(i, s);
+    }
+    if (!BV.on) return;
+    BV.n++;
+    say("modes: ball save of %s: ball %d saved", BV.who, BV.n);
+    if (BV.hand) { BV.hand_at = now; BV.hand_in = 0; }
+    if (BV.most > 0 && BV.n >= BV.most) bv_over("its limit is reached", 0); else bv_ask(now);
+}
+
+/* the ball it gave back waits for the plunge: until it has left the lane, or 15 s with no ball seen there */
+static int bv_hand(double now)
+{
+    if (BV.hand_at <= 0) return 0;
+    int in = PG.lane >= 0 && PG.lv[PG.lane];
+    if (in && !BV.hand_in) { BV.hand_in = 1; say("modes: ball save: the ball waits in the lane for the player"); }
+    else if (!in && (BV.hand_in || now - BV.hand_at > 15)) {
+        say("modes: ball save: %s", BV.hand_in ? "the player launched it" : "no ball was seen in the lane");
+        BV.hand_at = 0;
+    }
+    return BV.hand_at > 0;
+}
+
 static long long pb_val(pb_x *x)
 {
     pm_mode_t *m = &PM.m[x->i];
@@ -847,6 +987,7 @@ static int pb_cond(pb_x *x)
     case PBW_RUN: return m->on;
     case PBW_CAN: { int up = pb_up(); return up >= 1 && up <= 4 && pm_eligible(x->i) && pm_may(m, up); }
     case PBW_LIT: return b->lit;
+    case PBW_SAVEON: return bv_lit();                             /* PAD-2743 */
     case PBW_VPLAY: return playing != 0;
     case PBW_STOCK: for (int k = 0; k < b->nstock; k++) if (pb_gm_on(b->stock[k])) return 1; return 0;
     case PBW_PL: { long long g = pb_tok(x); int up = pb_up();
@@ -939,6 +1080,14 @@ static void pb_stmt(pb_x *x, int ex)
         say("modes: %s: ball save %d s", m->title, s);
         return;
     }
+    case PBW_SAVER: {                                             /* PAD-2743 */
+        int a[6], l[BV_LAMPS], n = 0;
+        for (int k = 0; k < 6; k++) a[k] = (int)pb_tok(x);
+        for (int k = (int)pb_tok(x); k > 0 && !x->bad; k--) { int v = (int)pb_tok(x); if (n < BV_LAMPS && v >= 0 && v < PB_LAMPS_MAX) l[n++] = v; }
+        if (ex) bv_start(m, a, l, n);
+        return;
+    }
+    case PBW_SAVEOFF: if (ex) bv_stop(m); return;
     case PBW_SCORE: {
         long long v = pb_val(x);
         if (!ex || v <= 0) return;
@@ -1408,11 +1557,14 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
     if (!any) { pb_menu_tick(now_s()); return; }                   /* PAD-2493: the list needs no Blocks mode */
     PB.live = live;
     PB.up = up;
-    if (new_game) { pb_clear_game(); PB.ball_done = 0; }
+    if (new_game) { bv_over("a new game", 1); pb_clear_game(); PB.ball_done = 0; }
     double now = now_s();
     /* PAD-2133: a ball that ended is its player's, though the next player may be up already */
     int own = ball_over && !PB.ball_done && PM.last_up >= 1 && PM.last_up <= 4 ? PM.last_up : g ? up : 0;
     pb_saved(own);
+    if (BV.seen != PM.saved_n) { BV.seen = PM.saved_n; if (g) bv_saved(now); }      /* PAD-2743 */
+    if ((ball_over && !PB.ball_done) || !g) bv_over("the ball ended", 1);
+    bv_tick(now);
     if (ball_over && !PB.ball_done) {
         PB.ball_done = 1;
         for (int i = 0; i < PM.n; i++) {

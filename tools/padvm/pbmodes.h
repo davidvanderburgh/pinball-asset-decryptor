@@ -240,6 +240,7 @@ static struct {
     pmr_ev_t ev;                                                  /* PAD-2366 */
     uintptr_t saved_call;                                         /* ... the game's call as it saves a ball */
     void (*saved_fn)(void);
+    int want_saved;                                               /* PAD-2743: a block of the modes' needs it watched */
     volatile unsigned saved_n;                                    /* ... how often it did */
     int ball_pf;                                                  /* PAD-2133: this ball reached play (a valid playfield) */
     unsigned order;
@@ -954,7 +955,7 @@ static void pm_init(void)
     if (same && PL.cp_on) pl_cp_find(b, n, bias);                 /* PAD-2131 */
     if (same) pbp_find(b, n, bias);                               /* PAD-2466: the game's own high scores */
     if (same && a[16]) {                                          /* PAD-2366: start_on ball_saved */
-        int want = 0, hits;
+        int want = PM.want_saved, hits;                           /* PAD-2743: a block of the modes' too */
         uint64_t at = 0;
         for (int i = 0; i < PM.n; i++) want |= (PM.m[i].start_on | PM.m[i].ends_ev) & PMR_EV_SAVED;
         if (want && (hits = pmr_saved_find(b, n, a[16], &at)) == 1) PM.saved_call = at + bias;

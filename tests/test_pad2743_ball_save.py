@@ -170,7 +170,7 @@ def _told(PV, out):
     assert lines.count("SAV says: a ball was saved") >= 3 and "SAV says: its light is on" in lines
     assert "SAV says: its light is out" in lines
     assert [ln for ln in lines if ln.startswith("GAME lost")] == ["GAME lost the ball"]
-    return [ln for ln in lines if ln.startswith(("SAV", "ball save", "GAME"))]
+    return [ln for ln in lines if ln.startswith(("SAV:", "SAV says", "ball save", "GAME saved", "GAME lost", "the ball"))]
 
 
 def test_godot_and_unity_play_the_same_saver(mk, tmp_path, godot, standin):  # noqa: F811

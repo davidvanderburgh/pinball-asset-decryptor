@@ -41,8 +41,8 @@ def test_every_pb_title_offers_the_whole_palette(label):
     cat = B.catalogue(port)
     ops = [o for o in B.OPS if o != "flippers" or port["proto"] == "fast"]
     assert cat == {"hats": list(B.HATS), "ops": ops, "values": list(B.VALUES), "conds": list(B.CONDS)}
-    # PAD-2036: menus, shows; PAD-2038: place; PAD-2367: hold, sounds, duck; PAD-2369: variables, video, counts, flippers
-    assert len(B.HATS) == 16 and len(B.OPS) == 45
+    # PAD-2036: menus, shows; PAD-2038: place; PAD-2367: hold, sounds, duck; PAD-2369: variables, video, counts, flippers; PAD-2743: ball save
+    assert len(B.HATS) == 17 and len(B.OPS) == 46
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():
@@ -94,6 +94,7 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
     place = {"game_mode", "place_pass"}
     # PAD-2369's by proof_pb2369.py (tests/test_pad2369_blocks_everywhere.py)
     new |= {"var_changed", "video_done", "video_result", "video_playing", "online_add", "flippers"}
+    new |= {"ball_saved", "ball_save_stop", "ball_save_on"}      # PAD-2743: scripts/proof_pad2743_spk.sh queen
     assert used["hats"] == set(B.HATS) - new - place and used["ops"] == set(B.OPS) - new - place
     assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS) - new
     text = __import__("mkpbmodes").cfg_text(modes, port)

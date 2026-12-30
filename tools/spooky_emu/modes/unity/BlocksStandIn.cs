@@ -144,7 +144,7 @@ class StandIn : IBlocksHost {
 
     public void Wait(double secs) {
         double end = SMode.Now + secs;
-        while (SMode.Now < end) { SMode.Now += 0.05; Frame(); }
+        while (SMode.Now < end) { SMode.Now += 0.05; Saver = Math.Max(0.0, Saver - 0.05); Frame(); }
     }
 
     public void BallEnd() {

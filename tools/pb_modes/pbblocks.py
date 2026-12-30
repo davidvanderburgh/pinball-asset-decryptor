@@ -91,7 +91,8 @@ def place_name(h):
 #: what PB plays (pbblocks.h)
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
         "drain", "timer_done", "combo", "menu_pick", "game_mode",
-        "var_changed", "video_done")                                    # PAD-2369
+        "var_changed", "video_done",                                    # PAD-2369
+        "ball_saved")                                                   # PAD-2743
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
@@ -101,14 +102,20 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        # PAD-2038
        "place_pass",
        # PAD-2369
-       "online_add", "flippers")
+       "online_add", "flippers",
+       "ball_save_stop")                                                # PAD-2743
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
           "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
           "video_result")                                               # PAD-2369
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
-         "video_playing")                                                # PAD-2369
+         "video_playing",                                               # PAD-2369
+         "ball_save_on")                                                # PAD-2743
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
+#: PAD-2743: the ball save block with its light, grace, limit and stop reads and writes the game's own timer
+SAVER = ("save_add", "ball_save_mode", "tm_running", "live_balls")
+SAVE_OPTS = ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
+         "ball_save_stop": SAVER, "ball_save_on": SAVER, "ball_saved": ("live_balls",),            # PAD-2743
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
          "stock": ("tm_running",), "played": ("tm_running",), "all_played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
          "game_mode": ("place",), "place_pass": ("place",)}     # PAD-2038: "place" = the game's mode starts found

@@ -194,4 +194,5 @@ The Spike 2 and 3 runtime posts `mode_result` when a run of one of the card's ow
 run it was), `won` and `points`. It comes just before that run's `mode_end`, from `pm_board_result()`, with or without an online board.
 A run the game's end stops has none in the feed. The flight recorder has every run: MARK 17 (`flight_record.mode_result`), and MARK 18
 with the game's type. `core/trophies.py` reads both ways and counts a run it hears of twice once.
-Proof: `tests/test_pad2718_trophies.py`, `tests/test_pad1575_live_feed.py`.
+Proof: `tests/test_pad2718_trophies.py`, `tests/test_pad1575_live_feed.py`, and `scripts/proof_pad2718_rig.py` plays
+a two-player game on the emulator (Godzilla LE 1.17).

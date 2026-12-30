@@ -61,7 +61,7 @@ static const char *const PB_W[] = {
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
     "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
-    "vchg", "vdone", "vres", "vplay", "onadd", "flip", NULL};
+    "vchg", "vdone", "vres", "vplay", "onadd", "flip", "drop", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -80,6 +80,7 @@ enum {
     PBW_HOLD, PBW_HEAR, PBW_DUCK,                                 /* PAD-2367: hold_ball, game_sounds, music_duck */
     PBW_VCHG, PBW_VDONE, PBW_VRES, PBW_VPLAY,                     /* PAD-2369: a variable changed, its video mode */
     PBW_ONADD, PBW_FLIP,                                          /* PAD-2369: an online count, the flippers */
+    PBW_DROP,                                                     /* PAD-2691: drop targets */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -763,6 +764,69 @@ static void pb_sound(int i, int f)
     say("modes: %s: sound file %s playing on channel %d", PM.m[i].title, b->file[f], got);
 }
 
+/* PAD-2691: drop targets stood up, or knocked down.  One entry a coil, fired a third of a second apart so two never pull
+ * at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did not get
+ * there is tried again, three times in all.  Only with a ball in play and no tilt. */
+#define PB_DROPS 24
+#define PB_DROP_SW 8
+typedef struct { int on, up, coil, down_is, n, sw[PB_DROP_SW], tries, of; double due; } pb_drop_t;
+static pb_drop_t pb_dq[PB_DROPS];
+static double pb_dgap, pb_dlast[256];
+
+static void pb_drop_ask(int of, int up, int coil, int down_is, int n, const int *sw)
+{
+    int at = -1;
+    for (int k = 0; k < PB_DROPS; k++) {
+        pb_drop_t *d = &pb_dq[k];
+        if (!d->on) { if (at < 0) at = k; continue; }
+        int same = d->coil == coil;
+        for (int a = 0; a < d->n; a++) for (int c = 0; c < n; c++) if (d->sw[a] == sw[c]) same = 1;
+        if (same) { d->on = 0; if (at < 0) at = k; }              /* the newest word on a target is the one that counts */
+    }
+    if (at < 0) { say("modes: too many drop targets at once: coil %d left out", coil); return; }
+    pb_drop_t *d = &pb_dq[at];
+    memset(d, 0, sizeof *d);
+    d->on = 1; d->of = of; d->up = up; d->coil = coil; d->down_is = down_is; d->n = n;
+    memcpy(d->sw, sw, (size_t)n * sizeof *sw);
+}
+
+/* 1 its targets are where they were asked to be, 0 one is not, -1 the board has not said about all of them */
+static int pb_drop_there(const pb_drop_t *d)
+{
+    int there = d->n ? 1 : -1;
+    for (int k = 0; k < d->n; k++) {
+        if (d->sw[k] < 0 || d->sw[k] > 255 || !PL.told[d->sw[k]]) there = -1;
+        else if (((PL.down[d->sw[k]] != 0) == (d->down_is != 0)) == (d->up != 0)) return 0;
+    }
+    return there;
+}
+
+static void pb_drop_tick(int live)
+{
+    double now = now_s();
+    for (int k = 0; k < PB_DROPS; k++) {
+        pb_drop_t *d = &pb_dq[k];
+        if (!d->on) continue;
+        const char *who = PM.m[d->of].title, *way = d->up ? "up" : "down";
+        if (!live) { say("modes: %s: drop targets, coil %d: left alone (no ball in play)", who, d->coil); d->on = 0; continue; }
+        if (now < d->due || now < pb_dgap) continue;
+        int there = pb_drop_there(d);
+        if (there == 1 || (there < 0 && d->tries)) {
+            say("modes: %s: drop targets, coil %d: %s%s", who, d->coil, there < 0 ? "asked " : d->tries ? "" : "already ", way);
+            d->on = 0;
+            continue;
+        }
+        if (d->tries >= 3) { say("modes: %s: drop targets, coil %d: not %s after 3 tries", who, d->coil, way); d->on = 0; continue; }
+        if (d->coil < 256 && pb_dlast[d->coil] > 0 && now - pb_dlast[d->coil] < 1.0) continue;
+        d->tries++;
+        say("modes: %s: drop targets %s: coil %d fires (try %d)", who, way, d->coil, d->tries);
+        pm_coil(d->coil);
+        if (d->coil < 256) pb_dlast[d->coil] = now;
+        d->due = now + 1.0;
+        pb_dgap = now + 0.3;
+    }
+}
+
 static void pb_coil(int i, int coil, int ms)
 {
     pb_t *b = PM.m[i].b;
@@ -986,6 +1050,15 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_FLIP: {                                              /* PAD-2369: flip 0 off, 1 on again */
         int on = (int)pb_tok(x);
         if (ex) { b->flip_off = !on && !b->ending; pb_flips(); }
+        return;
+    }
+    case PBW_DROP: {                                              /* PAD-2691: drop <up> <coils> (<coil> <down is> <n> <sw>..).. */
+        int up = (int)pb_tok(x), units = (int)pb_tok(x);
+        for (int u = 0; u < units && !x->bad; u++) {
+            int c = (int)pb_tok(x), is = (int)pb_tok(x), n = (int)pb_tok(x), sw[PB_DROP_SW], k = 0;
+            for (int a = 0; a < n && !x->bad; a++) { int v = (int)pb_tok(x); if (k < PB_DROP_SW) sw[k++] = v; }
+            if (ex && !x->bad && c >= 0) pb_drop_ask(i, up, c, is, k, sw);
+        }
         return;
     }
     case PBW_LOGN: {
@@ -1408,6 +1481,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
     if (!any) { pb_menu_tick(now_s()); return; }                   /* PAD-2493: the list needs no Blocks mode */
     PB.live = live;
     PB.up = up;
+    pb_drop_tick(live);                                            /* PAD-2691 */
     if (new_game) { pb_clear_game(); PB.ball_done = 0; }
     double now = now_s();
     /* PAD-2133: a ball that ended is its player's, though the next player may be up already */

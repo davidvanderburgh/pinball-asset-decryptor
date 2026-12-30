@@ -42,7 +42,7 @@ def test_every_pb_title_offers_the_whole_palette(label):
     ops = [o for o in B.OPS if o != "flippers" or port["proto"] == "fast"]
     assert cat == {"hats": list(B.HATS), "ops": ops, "values": list(B.VALUES), "conds": list(B.CONDS)}
     # PAD-2036: menus, shows; PAD-2038: place; PAD-2367: hold, sounds, duck; PAD-2369: variables, video, counts, flippers
-    assert len(B.HATS) == 16 and len(B.OPS) == 45
+    assert len(B.HATS) == 16 and len(B.OPS) == 46
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():
@@ -93,6 +93,7 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
     new = {"menu_pick", "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close"}
     place = {"game_mode", "place_pass"}
     # PAD-2369's by proof_pb2369.py (tests/test_pad2369_blocks_everywhere.py)
+    new.add("drop")       # PAD-2691's by proof_pad2691.py
     new |= {"var_changed", "video_done", "video_result", "video_playing", "online_add", "flippers"}
     assert used["hats"] == set(B.HATS) - new - place and used["ops"] == set(B.OPS) - new - place
     assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS) - new

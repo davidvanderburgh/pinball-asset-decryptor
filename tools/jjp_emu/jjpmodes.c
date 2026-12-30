@@ -5015,7 +5015,7 @@ static void *coil_late(void *arg)
  * and plunger use (hook_*_coil) refused whatever they are called. */
 static void resolve_coils(void)
 {
-    if (!nwc) return;
+    /* PAD-2691: looked up with no coil in any form too - a mode's code or blocks may name one later */
     c_pulse = (coil_pulse_t)sym("_ZN4Coil10coil_pulseEj");
     c_duty = (coil_duty_t)sym("_ZN4Coil9coil_dutyEjjh");
     c_off = (vfn0_t)sym("_ZN4Coil8coil_offEv");
@@ -5028,7 +5028,7 @@ static void resolve_coils(void)
     }
     for (int i = 0; i < 3; i++) ball_hook[i] = sym(ball_hook_name[i]);
     if (!c_pulse || !c_off || !tab || !ntab) {
-        lg("coils: FAIL - Coil::coil_pulse %p, coil_off %p, coil_table %p (%zu): modes fire no coils",
+        if (nwc) lg("coils: FAIL - Coil::coil_pulse %p, coil_off %p, coil_table %p (%zu): modes fire no coils",
            (void *)c_pulse, (void *)c_off, (void *)tab, ntab);
         for (int i = 0; i < nwc; i++) wcs[i].pulse_ok = wcs[i].hold_ok = 0;
         return;
@@ -5057,9 +5057,9 @@ static int within_a_minute(long *at, int *n, int cap, long t)
 }
 
 /* A pulse: the coil's own pulse time, or less, never more. */
-static void coil_fire(pm_t *m, int ci, int ms, const char *why)
+static int coil_fire(pm_t *m, int ci, int ms, const char *why)
 {
-    if (ci < 0) return;
+    if (ci < 0) return 0;
     wc_t *c = &wcs[ci];
     pthread_mutex_lock(&coil_mu);
     long t = now_ms();
@@ -5072,12 +5072,67 @@ static void coil_fire(pm_t *m, int ci, int ms, const char *why)
     else if (coil_state(c)) no = "the game is driving it";
     else if (c->last_pulse && t - c->last_pulse < COIL_PULSE_GAP_MS) no = "it fired under 250 ms ago";
     else if (!within_a_minute(&c->win_at, &c->win_n, COIL_PULSES_A_MIN, t)) no = "20 pulses this minute already";
-    if (no) { lg("\"%s\" %s: %s NOT fired (%s)", m->name, why, c->name, no); pthread_mutex_unlock(&coil_mu); return; }
+    if (no) { lg("\"%s\" %s: %s NOT fired (%s)", m->name, why, c->name, no); pthread_mutex_unlock(&coil_mu); return 0; }
     int use = ms > 0 && ms < c->cap_ms ? ms : c->cap_ms;
     c_pulse(c->obj, (unsigned)use);
     c->last_pulse = t; c->win_n++;
     lg("\"%s\" %s: PULSE %s %d ms%s", m->name, why, c->name, use, ms > c->cap_ms ? " (the game's own pulse is the most)" : "");
     pthread_mutex_unlock(&coil_mu);
+    return 1;
+}
+
+/* PAD-2691: drop targets stood up, or knocked down (jm_drop).  One entry a coil, fired a third of a second apart so two
+ * never pull at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did
+ * not get there is tried again, three times in all.  Only with a ball in play. */
+#define DROPS_MAX 24
+#define DROP_SW 8
+#define SWITCH_MADE 62                           /* the engine's switch object: its electrical level, 1 closed */
+#define SWITCH_FLAGS 0x24                        /* bit 1: a beam wired the other way round, active while open (The Godfather's drop targets) */
+#define SWITCH_ACTIVE(o) (((o)[SWITCH_MADE] != 0) != (((o)[SWITCH_FLAGS] & 2) != 0))   /* a drop target: it is down */
+static struct { pm_t *m; int up, ci, n, tries; const volatile unsigned char *sw[DROP_SW]; long due; } dropq[DROPS_MAX];
+static long drop_gap, drop_last[MAX_COILS];
+
+static void drop_ask(pm_t *m, int up, int ci, int n, const volatile unsigned char **sw)
+{
+    int at = -1;
+    for (int k = 0; k < DROPS_MAX; k++) {
+        if (dropq[k].m) {
+            int same = dropq[k].ci == ci;
+            for (int a = 0; a < dropq[k].n; a++) for (int c = 0; c < n; c++) if (dropq[k].sw[a] == sw[c]) same = 1;
+            if (!same) continue;
+            dropq[k].m = NULL;                   /* the newest word on a target is the one that counts */
+        }
+        if (at < 0) at = k;
+    }
+    if (at < 0) { lg("\"%s\" drop targets: too many at once, %s left out", m->name, wcs[ci].name); return; }
+    dropq[at].up = up; dropq[at].ci = ci; dropq[at].n = n; dropq[at].tries = 0; dropq[at].due = 0;
+    for (int k = 0; k < n; k++) dropq[at].sw[k] = sw[k];
+    dropq[at].m = m;
+}
+
+static void drop_tick(int live, long t)
+{
+    for (int k = 0; k < DROPS_MAX; k++) {
+        pm_t *m = dropq[k].m;
+        if (!m) continue;
+        const char *c = wcs[dropq[k].ci].name, *way = dropq[k].up ? "up" : "down";
+        if (!live) { lg("\"%s\" drop targets: %s left alone (no ball in play)", m->name, c); dropq[k].m = NULL; continue; }
+        if (t < dropq[k].due || t < drop_gap) continue;
+        int there = dropq[k].n > 0;
+        for (int s = 0; s < dropq[k].n; s++) if (SWITCH_ACTIVE(dropq[k].sw[s]) == dropq[k].up) there = 0;
+        if (there || (!dropq[k].n && dropq[k].tries)) {
+            lg("\"%s\" drop targets: %s %s%s", m->name, c, !there ? "asked " : dropq[k].tries ? "" : "already ", way);
+            dropq[k].m = NULL;
+            continue;
+        }
+        if (dropq[k].tries >= 3) { lg("\"%s\" drop targets: %s: not %s after 3 tries", m->name, c, way); dropq[k].m = NULL; continue; }
+        long last = drop_last[dropq[k].ci];
+        if (last && t - last < 1000) continue;
+        dropq[k].tries++;
+        if (coil_fire(m, dropq[k].ci, 0, dropq[k].up ? "drop targets up" : "drop targets down")) drop_last[dropq[k].ci] = t;
+        dropq[k].due = t + 1000;
+        drop_gap = t + 300;
+    }
 }
 
 /* coil_mu held.  Ends a hold of ours, unless the game drove the coil since:
@@ -7011,6 +7066,25 @@ JMAPI int jm_coil(const char *name, int ms)
     int ci = coil_index(name);
     if (ci < 0) { lg("\"%s\" code: %s is not a coil a mode may fire on this game", m->name, name ? name : "(null)"); return 0; }
     coil_fire(m, ci, ms, "its code");
+    return 1;
+}
+/* PAD-2691: "switch_a switch_b": the switches made while its targets are down ("": fired once, never looked at) */
+JMAPI int jm_drop(int up, const char *coil, const char *switches)
+{
+    pm_t *m = jm("jm_drop");
+    if (!m) return 0;
+    int ci = coil_index(coil ? coil : "");
+    if (ci < 0) { lg("\"%s\" code: %s is not a coil a mode may fire on this game", m->name, coil ? coil : "(null)"); return 0; }
+    const volatile unsigned char *sw[DROP_SW];
+    char all[512], *save = NULL;
+    int n = 0;
+    snprintf(all, sizeof all, "%s", switches ? switches : "");
+    for (char *w = strtok_r(all, " ,", &save); w && n < DROP_SW; w = strtok_r(NULL, " ,", &save)) {
+        sw[n] = sym(w);
+        if (!sw[n]) { lg("\"%s\" code: jm_drop: no switch called %s in this game", m->name, w); return 0; }
+        n++;
+    }
+    drop_ask(m, up != 0, ci, n, sw);
     return 1;
 }
 JMAPI int jm_multiball(int balls, int save)
@@ -10141,6 +10215,7 @@ static void code14_frame(int ig)
     bot_tick(ig, t);
     ps_tick(t);                                  /* PAD-2133: saved progress written ~2 s after a change */
     int b = ig && balls_in_play ? balls_in_play() : 0;
+    drop_tick(ig && (!balls_in_play || b > 0), t);       /* PAD-2691 */
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
         if (!api14(m)) continue;

@@ -335,6 +335,7 @@ def blocks_names(port, folder):
         extra["game_shows"] = [{"name": n, "kind": "game"} for n in sorted(port["game_shows"])]
     names = {**extra, "kit": "pb", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
+            "drops": mk().pb().jb().DR.choices(port),     # PAD-2691
             "holds": [ms().token(c) for c in port.get("coil_holds") or ()],
             "played": sorted(port.get("game_mode_addr") or ()),
             "own_sounds": SM.names_for(port, "sound_file", folder),

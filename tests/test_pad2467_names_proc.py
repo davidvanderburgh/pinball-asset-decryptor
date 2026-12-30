@@ -23,19 +23,23 @@ def _wav(frames, chans=1):
 
 class _App:
     """The app: answers a live event that asks for names, and hands out their voices."""
-    def __init__(self, names):
+    def __init__(self, names, levels=None):
         app = self
+        self.levels, self.asked = levels, []            # PAD-2690: each one's handicap, for a game that asks
         self.names, self.posts, self.gets, self.wav, self.wait = names, [], [], _wav(2205), 0.0
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode())
                 app.posts.append((self.headers.get("X-PAD-Names"), body))
+                app.asked.append(self.headers.get("X-PAD-Levels"))
                 time.sleep(app.wait)
                 if app.names and self.headers.get("X-PAD-Names"):
                     plain = [n.replace("ë", "e") for n in app.names]
-                    self.answer(200, json.dumps({"rev": 9, "names": app.names, "show": plain,
-                                                 "voice": "/names/voice/9/"}, ensure_ascii=False).encode())
+                    doc = {"rev": 9, "names": app.names, "show": plain, "voice": "/names/voice/9/"}
+                    if app.levels is not None and app.asked[-1]:
+                        doc["levels"] = app.levels
+                    self.answer(200, json.dumps(doc, ensure_ascii=False).encode())
                 else:
                     self.answer(204, b"")
 

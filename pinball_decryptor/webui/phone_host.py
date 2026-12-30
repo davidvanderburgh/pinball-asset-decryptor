@@ -1,6 +1,6 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
 asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
-the same server and so are the TV and stream pages (live_host.py), the phone alerts (alerts_host.py) hear the scores from
+the same server and so are the TV, stream and topper pages (live_host.py), the phone alerts (alerts_host.py) hear the scores from
 it and the chat votes (twitch_host.py) reach the machine through it; it runs while any of the five is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`power`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
@@ -34,6 +34,9 @@ NOT_TAKEN = ("This machine can't show names yet. In the app, choose Send scores 
 LEAGUE_NAMES = "League night filled in the names for this match."
 NO_HANDICAP = ("This machine gives no handicaps yet. In the app, tick Handicap per player on the Service menu tab, then write the "
                "card again.")
+#: the same on every maker but Stern, whose option has another name and tab
+NO_HANDICAP_MAKERS = ("This machine gives no handicaps yet. In the app, tick Handicap on the Play options tab, then write and install the "
+                      "game again.")
 NOT_SPOKEN = "This computer has no voice for these names, so the machine only shows them."
 NO_NETWORK = "This computer is not on a home network right now, so no phone can open the page."
 PORT_TAKEN = ("The page can't start: another program on this computer uses its port (%d). If PAD is open twice, close "
@@ -243,9 +246,11 @@ class PhoneHost:
         self.publish()
 
     def shown(self):
-        """The Phone page, League night, TV and stream or Twitch chat in the app opened."""
+        """The Phone page, League night, TV, stream and topper or Twitch chat in the app opened."""
         self._look("address")
         self._look("games")
+        if self.live.on:
+            self.live.look()                                # the project's modes, for the topper's clips
         if self.server is not None and not self._open_now():
             self._look("firewall")
 
@@ -301,7 +306,8 @@ class PhoneHost:
         host = address.rsplit("@", 1)[-1].split(":", 1)[0]
         labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
         self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
-                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr))
+                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),
+                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
         live = self._live
@@ -344,6 +350,12 @@ class PhoneHost:
 
     def live_state(self, machines):
         return self.live.shown(machines)
+
+    def topper_state(self, machine):
+        return self.live.topper.shown(machine)
+
+    def topper_clip(self, one):
+        return self.live.topper.file(one)
 
     def live_text(self):
         return self._words(phone_page.LIVE_TEXT)
@@ -447,8 +459,9 @@ class PhoneHost:
     # ---- the photos of the high scores
     def champions(self, address, game, mode):
         self.alerts.asked(address, game, mode)
+        self.live.topper.moments.asked(address, mode)
         if not self.kept["on"]:
-            return champion_photos.NOTHING                  # only the alerts are on: photos belong to the phone page
+            return champion_photos.NOTHING                  # the alerts or the topper ask: photos belong to the phone page
         self.offers.asked(address, mode)
         return self.photos.listing(game)
 
@@ -487,7 +500,7 @@ class PhoneHost:
 
     def _names_state(self, game, say):
         names, league = self._players(game["source"], game["game"]) if game else (self.book.typed, False)
-        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else NO_HANDICAP if self._snap.get("levels") and not game["levels"]
+        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else self._snap.get("no_handicap", NO_HANDICAP) if self._snap.get("levels") and not game["levels"]
                 and any(self.players.levels(names)) else
                 LEAGUE_NAMES if league else NOT_SPOKEN if names and self.book.said(names) is False else "")
         return {"names": names, "note": say(note) if note else ""}
@@ -500,12 +513,13 @@ class PhoneHost:
             if game["playing"]:
                 game["names"] = who["names"]
             del game["source"], game["takes"], game["levels"]
+        best = self.live.records.of(game["game"]) if game else None
         night = self.league.shown_state if self.league_on() else None       # replaced whole, so one look at it is enough
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
                 "power": self._power_state(),
-                "scores": game, "names": who, "players": self._listed[0], "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
+                "scores": game, "best": best, "names": who, "players": self._listed[0], "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
                 "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
                 "night": night and {k: night[k] for k in ("state", "won", "winners")}}

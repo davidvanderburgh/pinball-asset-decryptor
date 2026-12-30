@@ -8,6 +8,8 @@
  *   | inplay <0|1> | result <player> <points> <won> <ms> <mode> (PAD-2293: a mode ended) | nocount <the same>
  *   | modes [<name>|<name>...] (PAD-2633: the host's modes that run now)
  *   | names <1|plain> (before anything, PAD-2467: this host shows and speaks the names; what it would is on stdout)
+ *   | takelevels (before anything, PAD-2690: the card has the Handicap option) | named: each player's level and whether one
+ *   may still come, on stdout
  *   | chat (PAD-2580, after the first step that is not a setting: this host can take a vote; what it does is on stdout)
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
 #define _GNU_SOURCE
@@ -157,6 +159,12 @@ int main(int argc, char **argv)
             names_on(ask, 1, 1);
             names_voice_here = voice_here;
             pthread_create(&t, NULL, frames, NULL);
+            continue;
+        }
+        if (!strcmp(w, "takelevels")) { names_take_levels(1); continue; }
+        if (!strcmp(w, "named")) {
+            printf("LEVELS %d %d %d %d waiting %d\n", names_level(1), names_level(2), names_level(3), names_level(4), names_waiting());
+            fflush(stdout);
             continue;
         }
         if (!strcmp(w, "busy")) { g_busy = (int)a; continue; }

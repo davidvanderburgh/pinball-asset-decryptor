@@ -44,7 +44,7 @@ def test_backend_lookup_and_what_bof_has():
     assert BOF.media_tool == ("tools/bof_emu/mkbofmulti.py", "media")
     assert BOF.ensure_tool == "tools/bof_emu/ensurebofselect.sh"
     assert BOF.card_flag == "--fun" and BOF.image_exts == (".fun",) and BOF.out_ext == ".fun"
-    assert not (BOF.compact or BOF.bypass or BOF.extract or BOF.read_card)
+    assert not (BOF.compact or BOF.bypass or BOF.read_card)
     assert not (BOF.emulate or BOF.flash or BOF.settings_tile)
     # PAD-2500: each image can keep its own settings and scores, but not the cabinet's prices and coils
     assert BOF.scores_column and BOF.own_stores and BOF.own_settings and BOF.cabinet_values

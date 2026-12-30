@@ -90,6 +90,7 @@ var pr_game = null
 var pr_flip_off := false
 var fl_off := false
 var video = null
+var lv_hc_on := false
 var cp_game := false
 var co_game := 0
 var ac_player: AudioStreamPlayer = null

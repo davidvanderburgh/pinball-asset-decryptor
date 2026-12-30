@@ -6,6 +6,7 @@
  *   t<ms>      time passes, a tick every 16 ms        L+ L- R+ R-   a flipper button
  *   menu nomenu   the game's own menu is up, or not   game end      a game starts, ends
  *   show       the page: OPEN row value | closed      lv            the values the modes play with, and co-op
+ *   named=<h>  PAD-2690, built with -DNAMED: the handicap that came with player 1's name
  *   frame      the game shows its picture 7: the picture shown for it (99 = the page's own)   noroom   the page gets none
  *   paint=<file>  the page over a grey 1280 x 800 RGB565 picture
  */
@@ -59,8 +60,18 @@ static int cgr_flipper(int id) { return id == PR_PAGE.left ? down[0] : id == PR_
 static int cgr_menu_up(void) { return menu; }
 #define CGR_PAGE PR_PAGE
 #define CGR_DATA PR_DATA
+#ifdef NAMED
+#define PG_NAMED
+#endif
 #define clock_gettime fake_clock
 #include "padrules_page.h"
+#ifdef NAMED
+#include "padrules_votes.h"
+struct pad_votes pad_votes;
+static void pv_unpay(uint32_t p) { (void)p; }
+#define PV_HOST
+#include "padrules_votes.h"
+#endif
 
 int main(int argc, char **argv)
 {
@@ -75,6 +86,9 @@ int main(int argc, char **argv)
             cgp_tick(in_game);
         } else if (!strcmp(w, "menu") || !strcmp(w, "nomenu")) { menu = w[0] == 'm'; cgp_tick(in_game); }
         else if (!strcmp(w, "game")) { in_game = 1; pg_game_start(); cgp_tick(1); }
+#ifdef NAMED
+        else if (!strncmp(w, "named=", 6)) pad_votes.level[0] = (signed char)atoi(w + 6);
+#endif
         else if (!strcmp(w, "end")) { in_game = 0; cgp_tick(0); }
         else if (!strcmp(w, "show")) {
             char h[32], v[32];

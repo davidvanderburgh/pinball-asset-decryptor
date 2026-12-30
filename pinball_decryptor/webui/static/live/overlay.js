@@ -3,7 +3,7 @@
 // It goes on while the page is hidden: OBS may call a source that is not on the air just that.
 import { $, t, say, node, digits, countScore, nameOf, follow } from "./live.js";
 import { places, glide } from "./listmove.js";
-import { banner, crowning, ranked, watcher } from "./moments.js";
+import { banner, crowning, goesOn, ranked, watcher } from "./moments.js";
 
 const ONLY = new URLSearchParams(location.search).get("machine");
 const FINAL = 30;                         // seconds the final scores stay
@@ -23,13 +23,13 @@ function pick(machines) {
 
 function drawPlayers(m, scores) {
   const box = $("players"), order = ranked(scores);
-  const goesOn = drawn && drawn.id === m.id && scores.every((s, i) => i >= drawn.scores.length || BigInt(s) >= BigInt(drawn.scores[i]));
-  drawn = { id: m.id, scores };
+  const same = drawn && drawn.id === m.id && goesOn(drawn, scores);
+  drawn = { id: m.id, playing: m.playing, scores };
   // a box belongs to a player and stands where the score is: the leader first
   const had = new Map([...box.children].map((el) => [Number(el.dataset.player), el]));
   for (const [i, el] of had) if (i >= scores.length) { el.remove(); had.delete(i); }
   const before = [...had.keys()], now = order.filter((i) => had.has(i));
-  const slides = goesOn && !STILL.matches && !before.every((i, n) => i === now[n]);
+  const slides = same && !STILL.matches && !before.every((i, n) => i === now[n]);
   const was = slides && places(box);
   const top = m.playing || scores.length < 2 ? null : scores.map(BigInt).reduce((a, b) => (b > a ? b : a));
   scores.forEach((score, i) => {

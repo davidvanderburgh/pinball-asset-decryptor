@@ -310,6 +310,9 @@ static int cgr_menu_up(void)
 }
 #define CGR_PAGE PR_PAGE
 #define CGR_DATA PR_DATA
+#ifdef PR_NAMED
+#define PG_NAMED                         /* PAD-2690: a player's name may bring their handicap (padrules_votes.h) */
+#endif
 #include "padrules_page.h"
 
 /* ------------------------------------------------------------------ one tick in the exec thread -- */

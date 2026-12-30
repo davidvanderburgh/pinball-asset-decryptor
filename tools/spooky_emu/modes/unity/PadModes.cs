@@ -1522,7 +1522,7 @@ public class PadRuntime {
     // The game's own ball save, longer or shorter by the player's level and character, once a ball: when it runs; or,
     // where the game gives none, started 2 s into the ball.
     void OwnSave(float now) {
-        if (saveDone || !Playing() || Practice.Game != null) return;
+        if (saveDone || !Playing() || Practice.Game != null || PlayerNames.Waiting()) return;      // PAD-2690: a name may bring a level
         int p = Glue.Player(), h, d;
         PadLevels.Of(p, out h, out d);
         int add = PadLevels.HcSave[h + 3] + (Cards.Ability(p) == "ball_save" ? Cards.Save : 0);
@@ -1943,6 +1943,8 @@ public static class PadLevels {
     public static void Of(int p, out int h, out int d) {
         if (CpGame != 0) { h = 0; d = DfMedium; return; }        // PAD-2131: a competition game: no handicap, Medium
         h = HcOn && p >= 0 && p < Players ? Hc[p] : 0;
+        int named = PlayerNames.Level(p);                        // PAD-2690: the level that came with the player's name
+        if (named != 0) h = named;                               // goes before the operator's
         d = DfOn ? Df : DfMedium;
     }
 
@@ -4482,7 +4484,7 @@ public class Feed {
                 byte[] answer;
                 var chat = Answers;                            // PAD-2580
                 int code = Ask(host, tcpPort, path, it[2], LiveWaitMs,
-                               (nm != null ? "X-PAD-Names: 1\r\n" : "") + (chat != null ? "X-PAD-Chat: 1\r\n" : ""),
+                               (nm != null ? "X-PAD-Names: 1\r\n" + (PadLevels.HcOn ? "X-PAD-Levels: 1\r\n" : "") : "") + (chat != null ? "X-PAD-Chat: 1\r\n" : ""),
                                nm != null || chat != null ? 1500 : 0, out answer, out why);
                 if (nm != null) nm.Answered(it[1], code, answer);
                 if (chat != null && code == 200) chat(answer);
@@ -4517,7 +4519,7 @@ public class PlayerNames {
     const int TurnMs = 4000, BannerMs = 3500, AgainMs = 5000, VoiceMost = 400000;
     public static PlayerNames On;
     static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-    public class Set { public long Rev; public string[] Typed, Plain; public string Voice; }
+    public class Set { public long Rev; public string[] Typed, Plain; public string Voice; public int[] Levels; }
     class Voice { public int Rate; public float[] Data; }     // Data null: this player has none
     readonly object gate = new object();
     readonly string host;
@@ -4562,6 +4564,21 @@ public class PlayerNames {
         last = turn = p; turnAt = Ms(); shown = false;
     }
 
+    // PAD-2690: the handicap that came with the name of player index p (0 = player 1); 0 none, and the operator's holds.
+    // None while the start of this game has no answer: the names here may be the last game's.
+    public static int Level(int p) {
+        var on = On;
+        if (on == null || !PadLevels.HcOn) return 0;
+        lock (on.gate) return on.set == null || on.waiting || p < 0 || p >= on.set.Levels.Length ? 0 : on.set.Levels[p];
+    }
+
+    // A level may still come for the game that just started: what is settled once a ball waits for it
+    public static bool Waiting() {
+        var on = On;
+        if (on == null || !PadLevels.HcOn) return false;
+        lock (on.gate) return on.waiting && Ms() - on.startAt <= TurnMs;
+    }
+
     // ,"names":[..] for the players of this game; "" when none of them has a name
     public static string Json(int players) {
         Set s = null;
@@ -4588,6 +4605,9 @@ public class PlayerNames {
             againAt = 0;
             Loader.Log("names: " + string.Join(", ", got.Typed.Select(n => "\"" + n + "\"").ToArray()) + " (revision " + got.Rev +
                        (got.Voice.Length > 0 ? ", spoken)" : ")"));
+            for (int i = 0; PadLevels.HcOn && i < got.Levels.Length; i++)
+                if (got.Levels[i] != 0)
+                    Loader.Log("handicap: player " + (i + 1) + " (" + got.Typed[i] + ") at " + PadLevels.Signed(got.Levels[i]) + ", with the name");
         }
     }
 
@@ -4603,8 +4623,20 @@ public class PlayerNames {
             var plain = List(o, "show");
             var v = System.Text.RegularExpressions.Regex.Match(o, @"(?<!\\)""voice""\s*:\s*""(/names/voice/[0-9]+/)""");
             return new Set { Rev = long.Parse(rev.Groups[1].Value), Typed = typed, Voice = v.Success ? v.Groups[1].Value : "",
-                             Plain = plain != null && plain.Length == typed.Length ? plain : typed };
+                             Plain = plain != null && plain.Length == typed.Length ? plain : typed, Levels = ReadLevels(o, typed) };
         } catch (Exception) { return null; }
+    }
+
+    // PAD-2690: the list "levels", a whole number for each name, held to -3..3; anything else counts as 0
+    static int[] ReadLevels(string o, string[] typed) {
+        var m = System.Text.RegularExpressions.Regex.Match(o, @"(?<!\\)""levels""\s*:\s*\[([^\]]*)\]");
+        var w = m.Success ? m.Groups[1].Value.Split(',') : new string[0];
+        return typed.Select((n, i) => {
+            string s = i < w.Length ? w[i].Trim() : "";
+            if (n.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(s, @"\A-?[0-9]+\z")) return 0;
+            int v = s.TrimStart('-', '0').Length > 1 ? 9 : int.Parse(s.TrimStart('-'));
+            return s[0] == '-' ? -Math.Min(3, v) : Math.Min(3, v);
+        }).ToArray();
     }
 
     // up to four strings of the list called key, or null when it is no list of strings

@@ -5,6 +5,7 @@
     mks1multi.py build --primary STOCK.iso --extra RETHEME.iso --out both.img
     mks1multi.py update --primary STOCK.iso --extra RETHEME2.iso --card both.img
     mks1multi.py verify|inspect --card both.img
+    mks1multi.py extract --card both.img --out-dir FOLDER [--image N]
 
 The card is the first version's own. Its games partition gets /games/pad_boot: the menu host (the title's stock program
 with the menu in it, plugins/stern/spike1_boot.py), the list, and the other versions under files/. /games/game, the
@@ -12,7 +13,9 @@ link the machine starts, points at the host. The builder is tools/spike2_emu/car
 """
 import contextlib
 import os
+import re
 import stat
+import struct
 import sys
 import tempfile
 
@@ -22,14 +25,60 @@ for _p in (os.path.join(REPO_ROOT, "tools", "spike2_emu"), REPO_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from cardmulti import CardMulti, Refused, fsck, lookup, loop, mounted                   # noqa: E402
-from pinball_decryptor.plugins.stern import spike1 as S1C, spike1_boot                  # noqa: E402
+from pinball_decryptor.plugins.stern import sidx, sidx_append, spike1 as S1C, spike1_boot   # noqa: E402
 from pinball_decryptor.plugins.stern.formats import spike1_linux_partitions             # noqa: E402
 
 HEX = ".hex"                                    # a node board's own program, sent to the board at power-up
 
 
+def index_for(data, title, version, folder):
+    """The card's index (*data*, a .sidx) made to say what *folder* holds now, as *title* at *version* ("1.37")
+
+    A file that didn't change keeps its record; one that did gets its size and sums; the ones that came and went get
+    and lose theirs."""
+    recs, _crc, fmt = sidx.parse_records(data)
+    if not recs:
+        raise Refused("the card's own index can't be read")
+    here = {}
+    for top, _dirs, names in os.walk(folder):
+        for n in names:
+            full = os.path.join(top, n)
+            if not os.path.islink(full):
+                here[title + "/" + os.path.relpath(full, folder).replace(os.sep, "/")] = full
+    span, keep, total = sidx_append._PAYLOAD_LEN[fmt], [], 0
+    for name, at in recs.items():
+        if not name.startswith(title + "/"):
+            row = data[at:at + span]                        # a file that is not the game's: left as it is
+        elif name in here:
+            hmac, md5 = sidx.digests_file(here[name])
+            row = sidx_append.build_record(span, os.path.getsize(here[name]), hmac, md5, fmt, data[at:at + span])
+        else:
+            continue
+        keep.append((name, row))
+        total += sidx_append._record_size(row, fmt)
+    names = b"".join(n.encode("latin1") + b"\0" for n, _r in keep)
+    at = data.find(b"STRS")
+    out = bytearray(data[:at] + b"STRS" + struct.pack("<I", len(names)) + names
+                    + b"".join(fmt.encode() + struct.pack("<I", span) + r for _n, r in keep) + sidx_append.FEND)
+    struct.pack_into("<I", out, 0x30, len(keep))
+    struct.pack_into("<I", out, 4, len(out) - 8)
+    big = out.find(b"SZ64", 0, at)
+    struct.pack_into("<Q" if big >= 0 else "<I", out, big + 8 if big >= 0 else 0x34, total)
+    number = re.match(r"(\d+)\.(\d+)", version or "")
+    if number:
+        out[0x28:0x2a] = bytes(int(n) for n in number.groups())
+    out = bytes(out)
+    for name in sorted(set(here) - {n for n, _r in keep}):
+        out = sidx_append.append_file_record(out, name, here[name])
+    bad = sidx_append.verify(out, sorted(here))
+    if bad:
+        raise Refused("the card's own index can't be made to fit the game: %s" % bad[0])
+    return out
+
+
 class S1Multi(CardMulti):
     key, tool, maker, ext = "s1", "mks1multi", "Stern Spike 1", ".iso"
+    exts = (".iso", ".img", ".raw")
     versions = "pad_boot/files"
     doc = __doc__
     conf_header = ["# images.conf - the Spike 1 boot menu (tools/spike1_emu/MULTIBOOT.md); written by mks1multi.py",
@@ -105,6 +154,32 @@ class S1Multi(CardMulti):
         link = os.path.join(root, "game")
         os.symlink("pad_boot/game", link + ".new")
         os.replace(link + ".new", link)
+
+    # ---------------------------------------------------------------- the games written out again
+    def lone_card(self, root, first, folder, row):
+        link = os.path.join(root, "game")
+        os.symlink(first + "/game", link + ".new")
+        os.replace(link + ".new", link)
+        where = os.path.join(root, "spk", "index")
+        short = os.path.join(where, first + ".sidx")
+        if folder == first or not os.path.isfile(short):
+            return
+        # the card's index names the version and has every file of the game with its sums
+        old, version = os.path.realpath(short), row.get("game_version")
+        new = os.path.join(where, "%s-%s.sidx" % (first, version.replace(".", "_"))) if version else old
+        was = os.stat(old)
+        with open(old, "rb") as f:
+            data = index_for(f.read(), first, version, os.path.join(root, first))
+        with open(new + ".new", "wb") as f:
+            f.write(data)
+        os.chown(new + ".new", was.st_uid, was.st_gid)
+        os.chmod(new + ".new", stat.S_IMODE(was.st_mode))
+        os.replace(new + ".new", new)
+        if new != old:
+            os.unlink(old)
+            if os.path.islink(short):
+                os.unlink(short)
+                os.symlink(os.path.basename(new), short)
 
     # ---------------------------------------------------------------- read back
     def read_card(self, path):

@@ -135,6 +135,12 @@ def free_name(project, base):
     return name
 
 
+def place(p):
+    """What a file keeps of light *p*: its name, lane, side and place u, and its row's height v on a backbox with rows of
+    lights (PAD-2688, plugins/maker_lights.py)."""
+    return {k: p[k] for k in ("name", "lane", "side", "u", "v") if k != "v" or k in p}
+
+
 def save(project, name, source, places, data, kind=""):
     """The recording *data* (:func:`pack`'s bytes) as *name* in *project*, with its source game and its lights'
     *places* ([{name, lane, side, u}], one a recorded light); *kind* :data:`PATTERN` for one the owner made. Each file is
@@ -146,7 +152,7 @@ def save(project, name, source, places, data, kind=""):
         raise RecError("%r is not a name a recording can have" % name)
     os.makedirs(folder(project), exist_ok=True)
     b, j = paths(project, name)
-    meta = {"source": source, "places": [{k: p[k] for k in ("name", "lane", "side", "u")} for p in places]}
+    meta = {"source": source, "places": [place(p) for p in places]}
     if kind:
         meta["kind"] = kind
     _replace(b, data)
@@ -233,8 +239,11 @@ def source_map(places, lights):
     the ring for a speaker), on its own side when the recording has that side, else on either. PAD-2677: a light of a
     side's top or bottom ring takes the recorded one of the same ring; a cabinet with one ring a side takes the bottom
     ring's, the big speaker. A recorded light's place on such a ring is by its name (recordings made before the two were
-    told apart have it along both)."""
+    told apart have it along both). PAD-2688: on the cabinet it was made for each light plays its own; a light in one of
+    several rows (``v`` its row's height) takes the nearest row's."""
     from . import lampmap as LM
+    if [p.get("name") for p in places] == [L.get("name") for L in lights]:
+        return list(range(len(places)))
     tiers = [LM.speaker_tier(p.get("name")) for p in places]
     us = [LM.tier_u(p.get("name")) if t else p.get("u", 0) for p, t in zip(places, tiers)]
     out = []
@@ -249,7 +258,11 @@ def source_map(places, lights):
         if not pool:
             out.append(-1)
             continue
-        out.append(min(pool, key=lambda i: (_dist(us[i], L.get("u", 0), lane == 1), i)))
+        if "v" in L:                                    # a straight row, not a ring
+            rows = {places[i].get("v", 0) for i in pool}
+            at = min(rows, key=lambda v: (abs(v - L["v"]), v))
+            pool = [i for i in pool if places[i].get("v", 0) == at]
+        out.append(min(pool, key=lambda i: (_dist(us[i], L.get("u", 0), lane == 1 and "v" not in L), i)))
     return out
 
 

@@ -76,6 +76,7 @@ var data := FakeData.new()
 var dir := "."
 var pr_game = null
 var cp_game := false
+var lv_hc_on := false
 var co_game := 0
 var game_on := false
 var ball_live := false

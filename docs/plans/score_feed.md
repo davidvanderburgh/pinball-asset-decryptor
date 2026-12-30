@@ -180,3 +180,10 @@ Every live sender now also posts `mode_start` / `mode_end` (`mode`, `kind` "card
 game's own. Each compares the running modes with its last look; a mode carried between balls shows none while it waits, and
 whatever still runs is ended before `game_end`. A score held back by the 500 ms gap is sent as soon as the gap is over.
 Proof: `tests/test_pad2633_mode_events.py`, and on the emulators `scripts/proof_pad2633_server.py` (`--table` prints the delays).
+
+## PAD-2686: the moments on the TV and stream pages, every maker
+
+The pages (PAD-2657) read only the posts, so every maker with a Score feed has the moments. `game_number` counts from 1 each time
+a machine is turned on, on every maker: never take the same number for the same game, compare the scores too.
+Proof: `tests/test_pad2686_moments_every_maker.py` runs each maker's sender through two power-ups, and
+`scripts/proof_pad2686_rig.sh` does it with Houdini on the emulator (kept in `tests/data/pad2686_houdini.json`).

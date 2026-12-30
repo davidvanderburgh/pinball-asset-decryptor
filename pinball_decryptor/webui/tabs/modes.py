@@ -5941,6 +5941,27 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         first = [spec.start_shot] + [s for s in spec.scoring_shots if s != spec.start_shot]
         return bool(self.new_blocks_mode(name, shots=first + [n for n, _m in p.shots if n not in first]))
 
+    def show_changed(self, keys, deed):
+        """PAD-2671: the mode an agent changed, opened. False: it is not there any more."""
+        sel = deed.get("sel") or {}
+        if sel.get("maker"):
+            m = self.get(sel["maker"]) or {}
+            if m.get("open") == sel["file"]:
+                return True
+            if not any(r.get("file") == sel["file"] for r in m.get("modes") or []):
+                return False
+            getattr(self, sel["maker"] + "_open")(sel["file"])
+            return True
+        if not sel:
+            return True
+        now = self.get("sel") or {}
+        if (now.get("slug"), now.get("kind")) == (sel["slug"], sel["kind"]):
+            return True
+        if not any(r.get("slug") == sel["slug"] for r in self.get("rows") or []):
+            return False
+        self.select(sel["slug"], sel["kind"])
+        return True
+
     @rpc
     def blocks_save(self, slug, program):
         """The block editor changed the program of ``slug``: save it, write its C again, and
@@ -5977,15 +5998,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         if p is None:
             out["why"] = "No card picked yet."
             return out
-        port = p.port if os.path.isabs(p.port) else os.path.join(MP.PORTS_DIR, p.port)
-        for i in PA.insert_places(port):
-            # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
-            # sets one (PAD-1144); "" = white
-            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
-                                   "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
-                                   "shots": PA.insert_shots(p, i["shot"])})
+        out.update(self._playfield_marks(p))
         game = p.game_dir
-        out["aim"] = PA.shot_flippers(game)             # PAD-2564: the flippers, for the path to a picked shot
         # PAD-668: the single-colour inserts' own colours and the Real LEDs / All RGB switch, shared with the
         # emulator's playfield window
         out["game"], out["lens"], out["look"] = game, IC.table(game), IC.look()
@@ -6008,6 +6022,20 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             out["why"] = "The project's card is another game's (%s)." % (card.game_dir or "not read")
         else:
             out["why"] = "No playfield picture: %s." % str(where).rstrip(".")
+        return out
+
+    def _playfield_marks(self, p):
+        """The inserts of a title's playfield with the shots they mark, and where its shots are made from."""
+        from pinball_decryptor.plugins.stern import playfield_art as PA
+        port = p.port if os.path.isabs(p.port) else os.path.join(MP.PORTS_DIR, p.port)
+        out = {"inserts": []}
+        for i in PA.insert_places(port):
+            # ``own``: the colour a one-colour insert's NAME says ("TOP GI-BLU (x10)"), its colour until the user
+            # sets one (PAD-1144); "" = white
+            out["inserts"].append({"name": i["name"], "x": i["x"], "y": i["y"], "mono": i["mono"], "full": i["full"],
+                                   "own": (IC.named_colour(i["name"]) or "") if i["mono"] else "",
+                                   "shots": PA.insert_shots(p, i["shot"])})
+        out["aim"] = PA.shot_flippers(p.game_dir)       # PAD-2564: the flippers, for the path to a picked shot
         return out
 
     @rpc

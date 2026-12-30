@@ -226,3 +226,9 @@ content name and size in an extra field (`PD`), so an unchanged piece is copied 
 it. Python's `tarfile` in `r|gz` mode stops at such a header: read it with `r:gz`, or a `GzipFile`
 and `r|`. `inject` and `update` share the code. A changed game needs the first game's own file, and
 a changed first game needs every game's.
+
+## Giving the games back (PAD-2699)
+
+`mkspkmulti.py extract --update MULTI --out-dir DIR [--image N ...] [--media-out DIR]` writes each game back out as an update,
+checked against the id the build noted for it. A file is never renamed or written over (a clash goes into `Game N`),
+and a game that does not check out is refused with nothing left behind. Beetlejuice is signed again, with PAD's key.

@@ -10966,10 +10966,14 @@ static void hc_rows(void)
     }
 }
 
-/* the operator's level (the row once built, else title.cfg's) */
+static int names_level(int p), names_waiting(void);        /* PAD-2690: pad_names.h, with the feed below */
+
+/* player p's level: the one that came with their name, else the operator's (the row once built, else title.cfg's) */
 static int hc_level(int p)
 {
     if (!hc_on || p < 1 || p > 4 || cp_row()) return 0;   /* PAD-2131: a competition game has no handicap */
+    int named = names_level(p);
+    if (named) return named;
     char key[8]; snprintf(key, sizeof key, "hcap%d", p);
     int found; long long v = cc_value("", key, &found);
     if (!found) v = hc_def[p - 1];
@@ -12095,6 +12099,7 @@ static void *installer(void *arg)
         else {
             names_voice_here = nmj_voice;            /* PAD-2467 */
             names_on("plain", 1, 1);                 /* ASCII: not every title's font has the accented letters */
+            names_take_levels(hc_on);                /* PAD-2690 */
             const char *perm = getenv("JJP_MODS_PERM");              /* PAD-2629: beside the score tables (ts_path) */
             snprintf(wk_file, sizeof wk_file, "%s/padmodes/weekly.board", perm && *perm ? perm : "/jjpe/perm");
             wk_menu_open = gt_is_open;

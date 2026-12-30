@@ -416,13 +416,16 @@ static void room_arm(void)
 
 #include "cgc_chat.h"
 
-/* PAD-2633: the mode of the modes' library that runs now, for the live events (it runs one at a time) */
+/* PAD-2633: the mode of the modes' library that runs now, for the live events (it runs one at a time); and to that
+ * library the handicap that came with each player's name */
 static void mode_look(void)
 {
     struct pad_votes *v = cv_modes();
     int i = v ? v->active : 0;
     const char *name = v && i >= 1 && i <= v->n && i <= PV_MODES ? v->name[i - 1] : NULL;
     feed_modes(&name, name != NULL);
+    names_take_levels(v && v->levels);                    /* PAD-2690: the modes play at the level a name brings */
+    for (i = 0; v && i < 4; i++) v->level[i] = (signed char)names_level(i + 1);
 }
 
 static void *watch(void *arg)

@@ -9,12 +9,17 @@ same look on every runtime.
 
 - **The tab.** `webui/tabs/lights.py` opens for JJP, Spooky and Pinball Brothers projects. `maker_lights.py` lays
   out the title's cabinet lights from its port, offers the port's songs and the project's own audio, and saves
-  `lights.show` in the title's mode folder. It has no stock shows or recordings, because those are read off Stern's
-  game code.
+  `lights.show` in the title's mode folder. It has no stock shows and makes no recordings, because those are read off
+  Stern's game code. It plays light by light patterns, and recordings that come in a file from a Stern project
+  (PAD-2688).
 - **The file.** `lights.show` holds plain lines: `light <lane> <side> <u> <name>`, `show <loop> <name>`,
   `song <key>`, and the steps (`blades|speakers <fx> <ms> <a> <b> <rate> <blend>`). A song key is the file's stem in
   lower case, without `se_`. A lane whose two sides run apart (PAD-2675) has a `split blades|speakers` line, and its right side's
-  steps are `blades_r` / `speakers_r` lines.
+  steps are `blades_r` / `speakers_r` lines. Light by light patterns are `rec` and `recmap` lines and `rec` steps, and
+  their files are in `cab_rec/` beside it (PAD-2688; `tools/jjp_emu/MODES.md` has the format).
+- **The rows.** `maker_lights.layout` names each row of lights (`cabinet_left_rail_1`, "Left rail, row 1") for the light by
+  light editor and for an AI, and gives it a height `v`. A pattern of another cabinet goes on row by row
+  (`cab_rec.source_map`); one of the same cabinet plays light for light.
 - **The patterns.** `tools/jjp_emu/lightshow.h` holds Stern's CAB FX arithmetic in C. `lightshow.py` (Spooky P-ROC)
   and `LsCore` in `PadLights.cs` (Spooky Unity) port it, and `tests/test_pad2139_maker_lights.py` checks that all
   three give the same colour for every light at every moment.

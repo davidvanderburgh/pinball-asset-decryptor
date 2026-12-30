@@ -500,6 +500,8 @@ class Card:
 
     def build(self, plan, trace=None):
         """``(settings, program)`` of *plan*; the program is None on a game with only a form. *trace*: as :meth:`write`'s."""
+        # parity: these games' runtimes play a form, not blocks (Spike 1, Chicago Gaming, Pedretti, Alice), so there are no
+        # blocks to land one by one (PAD-2658). The words the form can't do are marked, as everywhere else
         if not self.blocks:
             return form(plan, self), None
         if not self.runtime["end_pays"]:

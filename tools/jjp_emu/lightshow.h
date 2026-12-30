@@ -17,6 +17,11 @@
  *   split <blades|speakers>                                   PAD-2675: this lane's right lights have steps of their own
  *   <blades|speakers> <fx> <ms> <rrggbb> <rrggbb> <rate> <blend>   a step of lane 0 (blades) or 1 (speakers)
  *   <blades_r|speakers_r> <the same>                          a step of the right side of a split lane
+ *   rec <i> <file>                                            PAD-2688: light by light pattern i, cab_rec/<file> beside this
+ *   recmap <i> <first k> <src> <src> ...                      which of its lights the lights from k on play, -1 none (no
+ *                                                             recmap: light k plays its light k)
+ *   <lane> rec <ms> <i> <again> <from ms> <blend>             a step that plays it (i and again in hex, as the colours'
+ *                                                             places are): from `from` ms in, again 1: over and over
  *
  * A song key is a file's stem, lower case, a JJP sound's "se_" taken off (ls_key): sound/music/BG_Main.ogg and
  * se_BG_Main are both "bg_main".
@@ -170,6 +175,8 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
 #define LS_STEPS 128
 #define LS_NAME 96
 #define LS_GAME 0xffffffffu            /* ls_colour: the game's own lights here */
+#define LS_RECS 64
+#define LS_REC_MAX (16u << 20)         /* one pattern file's bytes, plugins/stern/cab_rec.py BYTES_MAX */
 
 typedef struct { int lane, side; unsigned u; char name[LS_NAME]; } ls_light_t;
 typedef struct {
@@ -179,11 +186,20 @@ typedef struct {
     int loop, split[2], n[4];                      /* lanes 2, 3: the right sides of split lanes 0, 1 (PAD-2675) */
     struct cx_step st[4][LS_STEPS];
 } ls_show_t;
+typedef struct {                                   /* PAD-2688: a light by light pattern's frames, px NULL: it did not load */
+    char file[64];
+    unsigned period, frames, lights;
+    unsigned char *px;                             /* frames x lights x R, G, B */
+    int mapped;
+    short map[LS_LIGHTS];
+} ls_rec_t;
 typedef struct {
     ls_light_t L[LS_LIGHTS];
     int nl;
     ls_show_t S[LS_SHOWS];
     int ns;
+    ls_rec_t R[LS_RECS];
+    int nr;                                        /* one past the last pattern named */
 } ls_t;
 
 /* a sound's or file's name -> its song key (out: LS_NAME bytes) */
@@ -211,7 +227,7 @@ static void ls_key(char *out, const char *name)
 static int ls_fx(const char *w)
 {
     int i;
-    for (i = 0; i < CX_GAME; i++) if (!strcmp(CX_NAMES[i], w)) return i;
+    for (i = 0; i < CX_N; i++) if (i != CX_GAME && !strcmp(CX_NAMES[i], w)) return i;
     return -1;
 }
 
@@ -257,6 +273,31 @@ static int ls_num(const char **pp, int base, long *v)           /* the next word
     return 1;
 }
 
+/* pattern r's file, cab_rec/<its name> beside the lights.show at `path`: "PADCREC1", then period ms, frames and lights
+ * (32 bits each, low byte first), then the frames. One that is not whole is left out, and its steps are dark */
+static void ls_rec_load(ls_rec_t *r, const char *path)
+{
+    char p[800];
+    unsigned char h[20];
+    unsigned long n;
+    const char *s = strrchr(path, '/');
+    FILE *f;
+    if (!r->file[0] || strchr(r->file, '/')) return;
+    snprintf(p, sizeof p, "%.*scab_rec/%s", s ? (int)(s - path) + 1 : 0, path, r->file);
+    if (!(f = fopen(p, "rb"))) return;
+    if (fread(h, 1, sizeof h, f) == sizeof h && !memcmp(h, "PADCREC1", 8)) {
+#define LS_U32(at) (h[at] | (unsigned)h[(at) + 1] << 8 | (unsigned)h[(at) + 2] << 16 | (unsigned)h[(at) + 3] << 24)
+        r->period = LS_U32(8); r->frames = LS_U32(12); r->lights = LS_U32(16);
+#undef LS_U32
+        if (r->period && r->frames && r->lights && r->lights <= LS_LIGHTS && r->frames <= LS_REC_MAX / 3 / r->lights) {
+            n = (unsigned long)r->frames * r->lights * 3;
+            r->px = malloc(n);
+            if (r->px && (fread(r->px, 1, n, f) != n || fgetc(f) != EOF)) { free(r->px); r->px = NULL; }
+        }
+    }
+    fclose(f);
+}
+
 /* read lights.show at path into ls (zeroed first) -> its number of shows, -1 when there is no file */
 static int ls_load(ls_t *ls, const char *path)
 {
@@ -277,6 +318,18 @@ static int ls_load(ls_t *ls, const char *path)
                 ls_light_t *l = &ls->L[ls->nl++];
                 l->lane = a ? 1 : 0; l->side = b < 0 ? -1 : b > 0; l->u = c < 0 ? 0u : c > 999 ? 999u : (unsigned)c;
                 snprintf(l->name, sizeof l->name, "%s", q);
+            }
+        } else if (!strcmp(w, "rec")) {
+            if (ls_num(&q, 10, &a) && a >= 0 && a < LS_RECS) {
+                snprintf(ls->R[a].file, sizeof ls->R[a].file, "%s", ls_skip(q));
+                if (a >= ls->nr) ls->nr = (int)a + 1;
+            }
+        } else if (!strcmp(w, "recmap")) {
+            if (ls_num(&q, 10, &a) && a >= 0 && a < LS_RECS && ls_num(&q, 10, &b) && b >= 0) {
+                int k;
+                if (!ls->R[a].mapped) for (k = 0; k < LS_LIGHTS; k++) ls->R[a].map[k] = -1;
+                ls->R[a].mapped = 1;
+                while (b < LS_LIGHTS && ls_num(&q, 10, &c)) ls->R[a].map[b++] = (short)(c < 0 || c >= LS_LIGHTS ? -1 : c);
             }
         } else if (!strcmp(w, "show")) {
             cur = NULL;
@@ -311,6 +364,7 @@ static int ls_load(ls_t *ls, const char *path)
         }
     }
     fclose(f);
+    for (int i = 0; i < ls->nr; i++) ls_rec_load(&ls->R[i], path);
     return ls->ns;
 }
 
@@ -365,6 +419,41 @@ static int ls_lane_at(const ls_show_t *s, int lane, unsigned long el, unsigned *
     return n;
 }
 
+/* PAD-2688: light k's colour in pattern st->a at st->rate + t ms: 0 (dark) past its end (or it starts over, st->b 1), for
+ * a light it has nothing for, and for a pattern that did not load. The Stern runtime's cab_rec_colour */
+static unsigned ls_rec_colour(const ls_t *ls, const struct cx_step *st, int k, unsigned t)
+{
+    const ls_rec_t *r;
+    const unsigned char *px;
+    unsigned f;
+    int src;
+    if (st->a >= LS_RECS || !(r = &ls->R[st->a])->px) return 0;
+    src = r->mapped ? r->map[k] : k;
+    if (src < 0 || (unsigned)src >= r->lights) return 0;
+    f = (st->rate + t) / r->period;
+    if (st->b) f %= r->frames;
+    if (f >= r->frames) return 0;
+    px = r->px + ((unsigned long)f * r->lights + (unsigned)src) * 3u;
+    return (unsigned)px[0] << 16 | (unsigned)px[1] << 8 | px[2];
+}
+
+static unsigned ls_step_colour(const ls_t *ls, const struct cx_step *st, int k, unsigned t)
+{
+    return st->fx == CX_REC ? ls_rec_colour(ls, st, k, t) : cx_colour(st, ls->L[k].side, ls->L[k].u, (unsigned)k, t);
+}
+
+/* cx_blend with the patterns among the steps */
+static unsigned ls_blend(const ls_t *ls, const struct cx_step *st, const struct cx_step *prev, int k, unsigned t)
+{
+    unsigned c;
+    if (st->fx != CX_REC && (!prev || prev->fx != CX_REC))
+        return cx_blend(st, prev, ls->L[k].side, ls->L[k].u, (unsigned)k, t);
+    c = ls_step_colour(ls, st, k, t);
+    if (st->blend && t < st->blend)
+        c = cx_mix(prev ? ls_step_colour(ls, prev, k, prev->ms) : 0u, c, (int)(t * 256u / st->blend));
+    return c;
+}
+
 /* light k's colour `el` ms into show `si` (0xRRGGBB), or LS_GAME: the game's own lights there */
 static unsigned ls_colour(const ls_t *ls, int si, int k, unsigned long el)
 {
@@ -377,7 +466,7 @@ static unsigned ls_colour(const ls_t *ls, int si, int k, unsigned long el)
     lane = l->side > 0 && s->split[l->lane] ? l->lane + 2 : l->lane;
     i = ls_lane_at(s, lane, el, &t, &over);
     if (i < 0 || over) return LS_GAME;
-    return cx_blend(&s->st[lane][i], i ? &s->st[lane][i - 1] : NULL, l->side, l->u, (unsigned)k, t);
+    return ls_blend(ls, &s->st[lane][i], i ? &s->st[lane][i - 1] : NULL, k, t);
 }
 
 /* the show is over on every lane (not looping): the game has all its lights back */

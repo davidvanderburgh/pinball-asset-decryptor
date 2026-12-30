@@ -24,6 +24,8 @@ import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { still, OVERLAYS } from "../core/motion.js";
 import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
 import { changedPaths, markChanged, useUndoMark } from "../core/undomark.js";   // PAD-2618
+import { drawsBlocks } from "../core/agentmark.js";                             // PAD-2671
+import { useNs } from "../core/store.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
@@ -2359,6 +2361,35 @@ export function useModeProgram(c, place = "") {
     opened.forEach((si) => folds.set(si, true));
     setMark((m) => ({ seq: m.seq + 1, keys: paths }));
   };
+  // PAD-2671: an agent saved this mode: its blocks are taken in, as a step Undo takes back. Without this the next edit here
+  // would save the old ones over them
+  const outside = useNs("agentpanel").outside || {};
+  const heard = useRef(outside.n);
+  useEffect(() => {
+    if (heard.current === outside.n) return;
+    heard.current = outside.n;
+    const was = progRef.current, next = b.program;
+    if (outside.open !== slugRef.current || !next || JSON.stringify(next) === JSON.stringify(was)) return;
+    clearTimeout(timer.current);
+    dropUnsent(waiting.current);
+    waiting.current = null;
+    setSaving(false);
+    const h = hist.current;
+    h.past.push(was);
+    if (h.past.length > UNDO_STEPS) h.past.shift();
+    h.future = [];
+    h.key = null;
+    progRef.current = clone(next);
+    setProg(progRef.current);
+    setShut(foldIds(progRef.current, idsOf(progRef.current), foldRows(was, idsOf(was), shut)));
+  }, [outside.n]);
+  // ... and shown: the scripts they are in are unfolded, then the page has them
+  const unfold = useRef(null);
+  unfold.current = (paths) => [...new Set(paths.filter((p) => p[0] === "scripts" && p.length > 1).map((p) => p[1]))].forEach((si) => folds.set(si, true));
+  useEffect(() => drawsBlocks((paths, open) => {
+    if (open) unfold.current(paths);
+    return [...new Set(paths.map((p) => drawnAt(p, document, p[0] === "scripts")).filter(Boolean))];
+  }), []);
   const undoRef = useRef(undo);
   undoRef.current = undo;
   useEffect(() => {
@@ -2407,7 +2438,7 @@ const SECTION = { vars: "Variables", timers: "Timers", menus: "Menus", hud: "Its
   clips: "Its own clips and sounds", sounds: "Its own clips and sounds", beds: "Its own clips and sounds", music: "Its own clips and sounds",
   game_modes: "The game's modes", block_modes: "The game's modes", keep_rules: "The game's modes", layer: "My other modes",
   inside: "My other modes", layer_priority: "My other modes", layer_pause: "My other modes", layer_takes_shots: "My other modes" };
-export function drawnAt(path, root = document) {
+export function drawnAt(path, root = document, near = false) {
   const one = (sel) => [...root.querySelectorAll(sel)].find((el) => el.getClientRects().length);
   for (let n = path.length; n > 0; n--) {
     const at = path.slice(0, n).join("/");
@@ -2415,6 +2446,7 @@ export function drawnAt(path, root = document) {
       || (n === 2 && path[0] === "scripts" && one(`[data-bk-path="${at}/hat"]`));
     if (el) return el;
   }
+  if (near) return null;                 // near: only it or what it is in, no section that stands for it
   return (path[0] !== "scripts" && (one(`.bk-at-${path[0]}`) || one(`[data-bk-sec="${SECTION[path[0]] || "Settings"}"]`)))
     || one('[data-bk-sec="Settings"]');
 }

@@ -81,7 +81,8 @@ static long pm_port_value(const char *n, long d)
     if (!strcmp(n, "disc_proc_flags")) return beatles ? 0x1801 : d;
     return d;
 }
-static const char *pm_port_text(const char *n) { return !strcmp(n, "disc_magnet") ? "mag" : beatles ? 0 : "337"; }
+static const char *pm_port_text(const char *n) { return !strcmp(n, "disc_magnet") ? "mag" : beatles ? 0
+                                                       : !strcmp(n, "disc_still") ? "3 4" : "337"; }
 struct held_coil { const char *name; };
 static struct held_coil mag = { "mag" };
 static struct held_coil *coil_named(const char *n) { return n && !strcmp(n, "mag") ? &mag : 0; }
@@ -129,6 +130,10 @@ int main(void)
     printf("while game has it %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("refused"); program_on = 0; *word() = 1;
     later(1000); pm_disc("both", "cw", 5000, 0, 0); tilted = 1; later(16); show("tilt"); tilted = 0; later(9000);
     pm_disc("both", "cw", 5000, 0, 0); disc_off("the ball ended"); show("ball"); later(9000);
+    program_on = 1; *(unsigned *)(obj + 0x14) = 3;       /* the program that holds it still, all through a game */
+    printf("while it is held still %d\n", pm_disc("disc", "cw", 1000, 0, 0)); later(500); show("still program");
+    *(unsigned *)(obj + 0x14) = 5; *word() = 1; later(16); show("another program"); *word() = 1;
+    program_on = 0; *(unsigned *)(obj + 0x14) = 0; later(9000);
     pm_disc("both", "cw", 5000, 0, 0); in_game = 0; later(16); show("game over"); in_game = 1; later(9000);
     adj_value = 1; printf("operator off %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("menu"); adj_value = 0;
 
@@ -168,6 +173,8 @@ def test_the_section_on_the_host(tmp_path):
     assert val["while game has it"] == 0 and "the game uses the disc now" in got["refused"]
     for t in ("tilt", "ball", "game over"):
         assert got[t].startswith("s1 m0"), t
+    assert val["while it is held still"] == 1 and got["still program"].startswith("s2")     # it leaves the disc free
+    assert got["another program"].startswith("s1") and "the game uses the disc" in got["another program"]
     assert val["operator off"] == 0 and "switched off" in got["menu"]
     assert val["known"] == 1 and 1950 <= val["b ran"] <= 2032 and got["b time up"].startswith("s0")
     assert "the game spins the disc" in got["b game adds"] and val["b left"] == 1
@@ -205,6 +212,10 @@ def test_only_the_machines_with_a_disc_say_so(path):
     assert re.search(r"^text held_coils\s+.*\b%s\b" % coil, text, re.M)
     assert bool(re.search(r"^value disc_dirs\s+2\b", text, re.M)) == (DISC[path.stem] == 2)
     assert len(re.findall(r"^value disc_(?:on|off)_adj\s+\d+", text, re.M)) == 1
+    if path.stem.startswith("turtles"):                 # one of its programs runs all through a game: the still ones
+        assert re.search(r"^text disc_procs\s+\d+\s*$", text, re.M) and re.search(r"^text disc_still\s+3 4\s*$", text, re.M)
+    else:                                               # its RECORD MAGNET is 0 to 2, and 0 is off
+        assert re.search(r"^value record_magnet_on_adj\s+183\b", text, re.M)
     for site in ("proc_exists", "proc_create", "proc_sleep", "adjustment", "coil_fire"):
         assert re.search(r"^site %s\s" % site, text, re.M), site
 

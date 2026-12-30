@@ -723,9 +723,10 @@ text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumpe
 
 # ---- PAD-2742: the spinning disc in the playfield and the magnet under it (pad_mode_runtime.c "the spinning disc"), read
 # from the game's program: its disc object's state goes through one call (1 off, 2 and 3 turning, the same way), its own
-# programs run in process 337, and its menu's PIZZA MOTOR is adjustment 172 (0 = OFF)
+# programs run in process 337 (one runs all through a game: 3 and 4 only hold the disc still), and its menu's PIZZA MOTOR is adjustment 172 (0 = OFF)
 site disc_get              0x0005f96c 0xe92d4010 0xe1a04000   # (1) -> the disc
 site disc_state            0x001273cc 0xe5903008 0xe1530001   # (disc, state)
 text disc_procs            337
+text disc_still            3 4
 value disc_on_adj          172
 text disc_magnet           pizza_magnet

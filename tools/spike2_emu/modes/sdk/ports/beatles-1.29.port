@@ -851,7 +851,8 @@ text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper
 # ---- PAD-2742: the spinning disc in the playfield and the magnet under it (pad_mode_runtime.c "the spinning disc"), read
 # from the game's program: its SpinningDiscMotor counts a spin down (+0x44, ticks) in process 185, which stops
 # the motor at 0; the starter 0x6e08c fires the magnet as well, so the process is made without it. Its menu's DISABLE
-# SPINNING RECORD is adjustment 182, the magnet's 183. The game holds the record's magnet at 30 to 60 of 255 after three
+# SPINNING RECORD is adjustment 182 (1 = off); RECORD MAGNET is 183, the other way round: 0 to 2, 2 at first, and 0 is off
+# (its DiscMagnet's own test, 0x21dbc). The game holds the record's magnet at 30 to 60 of 255 after three
 # taps at 255 (0x21e20, table 0x4b4a50), up to 2.5 s; its processes for it are 180 and 187
 data disc_motor            0x00583920
 site disc_proc             0x0006dee0 0xe92d4038 0xe3035920
@@ -863,5 +864,5 @@ text disc_magnet           record_magnet
 text record_magnet_label   Record magnet
 text record_magnet_drive   9 0 255 48 50
 value record_magnet_dev    13
-value record_magnet_off_adj 183
+value record_magnet_on_adj 183
 text record_magnet_procs   180 187

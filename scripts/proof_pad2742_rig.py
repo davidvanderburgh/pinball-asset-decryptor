@@ -42,21 +42,21 @@ GAME = {"turtles_le-1.59": (0x1296a0, 6, 0x5f96c, 0x1e2cc0, 172, 0), "beatles-1.
 
 GAMESPIN = r"""#include "pad_mode.h"
 extern int open(const char *, int, ...); extern long read(int, void *, unsigned long); extern int close(int);
-static char last; static int kept = -1;
-static unsigned *setting(void)          /* the setting's {value, check byte}, from the table its own getter reads */
+static char last; static int kept = -1, kept2 = -1;
+static unsigned *setting(unsigned id)          /* the setting's {value, check byte}, from the table its own getter reads */
 {
     const unsigned *g = (const unsigned *)%(adj)#xu;
     unsigned lo = g[16], hi = g[18 - 1];
     lo = (lo >> 4 & 0xf000u) | (lo & 0xfffu); hi = (hi >> 4 & 0xf000u) | (hi & 0xfffu);
-    return *(unsigned **)((hi << 16 | lo) + %(id)du * 44u);
+    return *(unsigned **)((hi << 16 | lo) + id * 44u);
 }
-static void put(unsigned v)
+static void put(unsigned id, unsigned v)
 {
-    unsigned *p = setting(), was = p[0], c = *(unsigned char *)(p + 1), n;
+    unsigned *p = setting(id), was = p[0], c = *(unsigned char *)(p + 1), n;
     unsigned (*get)(unsigned) = (unsigned (*)(unsigned))%(adj)#xu;
     n = (unsigned char)~((v & 255u) + (v >> 8 & 255u) + (v >> 16 & 255u) + (v >> 24));
     p[0] = v; *(unsigned char *)(p + 1) = (unsigned char)n;
-    pm_log("GAMESPIN setting %(id)d: %%u (check %%x) -> %%u (check %%x), its getter says %%u", was, c, v, n, get(%(id)du));
+    pm_log("GAMESPIN setting %%u: %%u (check %%x) -> %%u (check %%x), its getter says %%u", id, was, c, v, n, get(id));
 }
 static void tick(void)
 {
@@ -73,8 +73,12 @@ static void tick(void)
         pm_log("GAMESPIN the game starts its own spin");
         ((void (*)(unsigned, unsigned))%(start)#xu)(o, %(arg)du);
     }
-    if (c == '2') { kept = (int)setting()[0]; put(%(off)du); }
-    if (c == '3' && kept >= 0) put((unsigned)kept);
+    if (c == '2') {
+        kept = (int)setting(%(id)du)[0]; put(%(id)du, %(off)du);
+        if (%(id2)du) { kept2 = (int)setting(%(id2)du)[0]; put(%(id2)du, 0); }     /* the magnet's own, 0 = off */
+    }
+    if (c == '3' && kept >= 0) put(%(id)du, (unsigned)kept);
+    if (c == '3' && kept2 >= 0) put(%(id2)du, (unsigned)kept2);
 }
 static const struct pm_mode m = { .name = "GAMESPIN", .tick = tick };
 PM_REGISTER(m);
@@ -97,7 +101,7 @@ def program():
              ("disc ccw 2 s", 1000, disc("disc", 2000, "ccw")), ("disc cw 2 s at once", 4000, disc("disc", 2000)),
              ("both 4 s", 1500, disc("both", 4000)), ("stop both", 4000, stop),
              ("disc 10 s, then the game", 4000, disc("disc", 10000)), ("disc while the game has it", 8000, disc("disc", 2000)),
-             ("disc 1 s after the game", 5000, disc("disc", 1000)), ("disc with the setting off", 5000, disc("disc", 2000)),
+             ("disc 1 s after the game", 5000, disc("disc", 1000)), ("both with the setting off", 7000, disc("both", 2000)),
              ("both 8 s", 1500, disc("both", 8000))]
     if_ = lambda k, do, other: {"op": "if", "cond": {"k": "cmp", "op": "=", "a": var("step"), "b": n(k)},    # noqa: E731
                                 "then": do, "else": other}
@@ -147,7 +151,8 @@ def main():
     adj = adj or int(re.search(r"^site adjustment\s+(0x\w+)", port, re.M).group(1), 16)
     os.makedirs(os.path.join(project, "modes", "gamespin"))
     with open(os.path.join(project, "modes", "gamespin", "gamespin.c"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(GAMESPIN % {"adj": adj, "id": setting, "get": get, "start": start, "arg": arg, "off": off})
+        f.write(GAMESPIN % {"adj": adj, "id": setting, "get": get, "start": start, "arg": arg, "off": off,
+                            "id2": int((re.search(r"^value \w*magnet_on_adj\s+(\d+)", port, re.M) or [0, 0])[1])})
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])
     launcher, settings = os.path.join(scratch, "launch2742.py"), os.path.join(scratch, "settings.json")
@@ -165,7 +170,8 @@ def main():
            "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2742", "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
            "PAD_PWLIB": r"C:\tmp\pwlib", "PAD_NB_TRACE": "1", "PAD_NB_HWID": "3e8",
            "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u").lstrip(":")}
-    proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
+    attach = "--attach" in sys.argv                       # this slot has the game up already, with these modes on its card
+    proc, url = (None, "") if attach else webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     log, pop_sw = "", []
 
     def wait_for(pat, secs, every=2.0, n=1):
@@ -186,25 +192,39 @@ def main():
         return wait_for(pat, 5, 1, n)
 
     try:
-        webui_shot.api(url, "ui.pick_manufacturer", "stern")
-        webui_shot.api(url, "ui.select_tab", "modes")
-        time.sleep(3)
-        webui_shot.api(url, "modes.tryit")
-        t0, last, ts = time.time(), None, {}
-        while time.time() - t0 < 2400:
-            ts = (webui_shot.state(url).get("modes", {}) or {}).get("tryit") or {}
-            now = (ts.get("state"), (ts.get("reason") or "")[:300])
-            if now != last:
-                say("%5ds tryit %s" % (time.time() - t0, now))
-                last = now
-            if ts.get("state") in ("live", "ended", "failed"):
-                break
-            time.sleep(5)
-        result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
-        if ts.get("state") != "live":
-            return 2
-        result["game_up"] = wait_for(r"in_game 0, player 1", 900, 5)        # a first run copies the card off its drive
-        time.sleep(15)
+        if not attach:
+            webui_shot.api(url, "ui.pick_manufacturer", "stern")
+            webui_shot.api(url, "ui.select_tab", "modes")
+            time.sleep(3)
+            for _ in range(20):                              # the Emulate tab may still be looking at the slot
+                began = webui_shot.api(url, "modes.tryit")
+                say("Try it:", began, (webui_shot.state(url).get("modes", {}) or {}).get("tryit"))
+                if began:
+                    break
+                rig("modelog")                               # keeps the slot ours
+                time.sleep(5)
+            t0, last, ts = time.time(), None, {}
+            while time.time() - t0 < 2400:
+                ts = (webui_shot.state(url).get("modes", {}) or {}).get("tryit") or {}
+                now = (ts.get("state"), (ts.get("reason") or "")[:300])
+                if now != last:
+                    say("%5ds tryit %s" % (time.time() - t0, now))
+                    last = now
+                rig("modelog")                               # keeps the slot ours while the card is made
+                if ts.get("state") in ("live", "ended", "failed"):
+                    break
+                if ts.get("state") == "idle" and time.time() - t0 > 40:          # refused before it began: what does it say?
+                    st = webui_shot.state(url)
+                    say("Try it never began:", json.dumps({k: st.get(k) for k in ("dialogs", "dialog", "ask", "toast", "toasts")})[:1500])
+                    with open(os.path.join(out, "state.json"), "w", encoding="utf-8") as f:
+                        json.dump(st, f, indent=1, default=str)
+                    return 2
+                time.sleep(5)
+            result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
+            if ts.get("state") != "live":
+                return 2
+            result["game_up"] = wait_for(r"in_game 0, player 1", 900, 5)        # a first run copies the card off its drive
+            time.sleep(15)
         for _ in range(30):                               # the game's first run here publishes its table a minute in
             table = rig("pops", key.rsplit("-", 1)[0])
             if re.search(r"^\s*\d+\s", table, re.M):
@@ -212,10 +232,13 @@ def main():
             time.sleep(5)
         pop_sw = [ln.split()[0] for ln in table.splitlines() if re.match(r"\s*\d+\s", ln) and "arget" not in ln]
         say("pop switches", table)
+        if key.startswith("turtles"):                    # its bumpers are no shots: its targets' own switches start it
+            pop_sw = ["46", "62", "63", "79", "92"]
+        games = len(re.findall("in_game 0 -> 1", rig("modelog")))
         for _ in range(6):
             say("coin", rig("coin").strip()[-80:])
             say("game", rig("game").strip()[-120:])
-            if wait_for(r"in_game 0 -> 1", 45):
+            if wait_for(r"in_game 0 -> 1", 45, n=games + 1):
                 break
         result["game_started"] = "in_game 0 -> 1" in log
         say("plunge", rig("plunge").strip()[-80:])
@@ -266,7 +289,8 @@ def main():
                 time.sleep(15)
         except Exception as e:                        # noqa: BLE001
             print("stop:", e, flush=True)
-        proc.terminate()
+        if proc:
+            proc.terminate()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("FINISHED")
 

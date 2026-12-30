@@ -23380,7 +23380,8 @@ int pm_pop_normal(const char *which) { return pop_ask(which, 0); }
  * game's own to drive, through its own call for it, so its state, its lamps and its stop stay right:
  *   TMNT: `site disc_get` (1 = the disc) gives its object, `site disc_state(obj, state)` sets +8: 1 off, 2 and 3 turning -
  *     the two ways on the Premium/LE (`value disc_dirs 2`), the same way on the Pro. `text disc_procs`: the process the
- *     game's own programs for it run in.
+ *     game's own programs for it run in, whose number is at +0x14 (`value disc_program_at`). One of them runs all through a
+ *     game: `text disc_still` names those that only hold the disc still (they stop it once, then sleep), which leave it free.
  *   The Beatles: `data disc_motor` counts a spin down at +0x44 (`value disc_ticks_at`) in process `value disc_proc_id`
  *     (`site disc_proc`, made by `site disc_spawn` with `value disc_proc_flags`), which stops the motor at 0. The game's own
  *     starter also fires the magnet, so the process is made here instead: the disc alone.
@@ -23433,11 +23434,17 @@ static volatile unsigned *disc_word(pm_addr o)
     return (volatile unsigned *)(unsigned long)(o + (disc_kind() == 1 ? 8u : (unsigned)pm_port_value("disc_ticks_at", 0x44)));
 }
 
-/* is one of the game's own programs for the disc running (TMNT)? */
-static int disc_program(void)
+/* is one of the game's own programs for the disc running, other than one that holds it still (TMNT)? */
+static int disc_program(pm_addr o)
 {
-    const char *t = pm_port_text("disc_procs");
-    unsigned id;
+    const char *t = pm_port_text("disc_procs"), *s;
+    unsigned id, now = *(volatile unsigned *)(unsigned long)(o + (unsigned)pm_port_value("disc_program_at", 0x14));
+    for (s = pm_port_text("disc_still"); s && *s; ) {      /* the program that holds it still: the disc is free */
+        while (*s == ' ') s++;
+        if (*s < '0' || *s > '9') break;
+        for (id = 0; *s >= '0' && *s <= '9'; s++) id = id * 10 + (unsigned)(*s - '0');
+        if (id == now) return 0;
+    }
     while (t && *t) {
         while (*t == ' ') t++;
         for (id = 0; *t >= '0' && *t <= '9'; t++) id = id * 10 + (unsigned)(*t - '0');
@@ -23450,7 +23457,7 @@ static int disc_program(void)
 /* does the game turn the disc, when we do not? */
 static int disc_game_has(pm_addr o)
 {
-    if (disc_kind() == 1) return *disc_word(o) > 1u || disc_program();
+    if (disc_kind() == 1) return *disc_word(o) > 1u || disc_program(o);
     return proc_alive((unsigned)pm_port_value("disc_proc_id", 0))
         && !(disc.stopped && pm_ms() - disc.stopped < 100ul);     /* ours, on its way out */
 }
@@ -23550,8 +23557,8 @@ static void disc_tick(void)
     if (!(o = disc_obj())) return;
     v = *disc_word(o);
     if (disc_kind() == 1) {
-        if ((disc.turning ? v != disc.state : v > 1u) || disc_program()) {
-            disc_over(v == 1u && !disc_program() ? "the game stopped it" : "the game uses the disc", 1);
+        if ((disc.turning ? v != disc.state : v > 1u) || disc_program(o)) {
+            disc_over(v == 1u && !disc_program(o) ? "the game stopped it" : "the game uses the disc", 1);
             return;
         }
     } else if (disc.turning) {

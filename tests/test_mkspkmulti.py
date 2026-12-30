@@ -394,3 +394,108 @@ def test_the_update_is_moved_to_another_drive(tmp_path, scooby, sel, monkeypatch
     monkeypatch.setattr(os, "rename", across)
     monkeypatch.setattr(os, "replace", across)
     assert mk.main(["verify", "--zip", _build(stock, [mod], str(out), sel)]) == 0
+
+
+# ------------------------------------------------------------------------------- the games back out (PAD-2699)
+def _extract(path, out, *args):
+    return mk.main(["extract", "--zip", str(path), "--out-dir", str(out)] + list(args))
+
+
+def _same(a, b):
+    """Two updates with the same names, kinds, rights and contents, read the way the builder reads them"""
+    ia, ib = (mk.SpkUpdate(str(p)).index(os.path.dirname(str(p))) for p in (a, b))
+    assert dict(ia) == dict(ib)
+    return True
+
+
+def test_the_games_come_back_out(tmp_path, scooby, sel, capsys):
+    (tmp_path / "multi").mkdir()
+    path = _build(scooby[0], [scooby[1]], str(tmp_path / "multi"), sel)
+    assert [i["recoverable"] for i in mk.inspect_update(path, count=False)["images"]] == [True, True]
+    before = open(path, "rb").read()
+    capsys.readouterr()
+    assert _extract(path, tmp_path / "back") == 0
+    said = capsys.readouterr().out
+    # both had one name, which the machine goes by: a folder each
+    names = [tmp_path / "back" / ("Game %d" % n) / "v2025.12.01.09.scooby" for n in (1, 2)]
+    assert "[extract] image 0: %s" % names[0] in said and "[extract] done: 2 image(s)" in said
+    assert _same(scooby[0], names[0]) and _same(scooby[1], names[1])
+    m = _members(str(names[1]), tmp_path)
+    assert "old.txt" not in m and not [n for n in m if n.startswith("pad") or n.startswith("uptest")]
+    assert open(path, "rb").read() == before
+    # one game alone keeps its plain place, and a file that is there is never written over
+    assert _extract(path, tmp_path / "one", "--image", "1") == 0
+    assert _extract(path, tmp_path / "one", "--image", "1") == 0
+    assert (tmp_path / "one" / "v2025.12.01.09.scooby").is_file()
+    assert (tmp_path / "one" / "Game 2" / "v2025.12.01.09.scooby").is_file()
+
+
+def test_folders_and_links_come_back_as_they_were(tmp_path, sel):
+    """Folders of the game's own, one replaced by a link, one gone, and hard links, in a nested plain and signed title"""
+    def make(where, name, mine):
+        (tmp_path / where).mkdir(exist_ok=True)
+        p = tmp_path / where / name
+        with tarfile.open(p, "w:gz") as tf:
+            def add(n, data=None, kind=None, link="", mode=0o664):
+                ti = tarfile.TarInfo(n)
+                ti.mode, ti.mtime, ti.linkname = mode, 1700000000, link
+                if kind:
+                    ti.type = kind
+                    return tf.addfile(ti)
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+            add("assets", kind=tarfile.DIRTYPE, mode=0o777)
+            add("assets/a.webm", b"a" * 3000)
+            add("assets/b.webm", kind=tarfile.LNKTYPE, link="assets/a.webm")
+            if not mine:
+                add("assets/gone", kind=tarfile.DIRTYPE, mode=0o755)
+                add("assets/gone/x", b"x")
+                add("assets/kind", b"a file here")
+            else:
+                add("assets/kind", kind=tarfile.SYMTYPE, link="a.webm")
+                add("assets/new", kind=tarfile.DIRTYPE, mode=0o755)
+                add("assets/new/y", b"y")
+            add("uptest/main.x86_64", b"\x7fELF" + (b"mine" if mine else b""), mode=0o755)
+        return str(p)
+    stock, mod = make("a", "2026.07.15.ed", False), make("b", "2026.08.01.ed", True)
+    (tmp_path / "multi").mkdir()
+    path = _build(stock, [mod], str(tmp_path / "multi"), sel)
+    assert _extract(path, tmp_path / "back") == 0
+    assert _same(stock, tmp_path / "back" / "2026.07.15.ed") and _same(mod, tmp_path / "back" / "2026.08.01.ed")
+
+
+def test_a_plain_tar_comes_back_and_a_damaged_one_does_not(tmp_path, sel, capsys):
+    made = []
+    for d, v in (("a", b"godot"), ("b", b"mine!")):
+        (tmp_path / d).mkdir()
+        made.append(_tar(tmp_path / d / ("2025.10.0%s.looney" % (1 if d == "a" else 2)),
+                         {"main.x86_64": b"\x7fELF " + v * 100, "version.txt": v}, mode="w"))
+    (tmp_path / "multi").mkdir()
+    path = _build(made[0], made[1:], str(tmp_path / "multi"), sel)
+    assert _extract(path, tmp_path / "back") == 0
+    for p in made:
+        assert _same(p, tmp_path / "back" / os.path.basename(p))
+        assert open(tmp_path / "back" / os.path.basename(p), "rb").read(2) != b"\x1f\x8b"
+    # a plain tar has no checksum of its own: the build's record is what tells
+    raw = open(path, "rb").read()
+    open(path, "wb").write(raw.replace(b"godotgodot", b"godotgodoT", 1))
+    capsys.readouterr()
+    assert _extract(path, tmp_path / "bad") == 2
+    assert "isn't what it was" in capsys.readouterr().out
+    assert not [f for _d, _s, fs in os.walk(tmp_path / "bad") for f in fs]
+
+
+def test_each_game_comes_back_in_its_own_titles_packing(tmp_path, h78um, sel):
+    stock, other = h78um["um"], h78um["h78"]
+    (tmp_path / "multi").mkdir()
+    path = _build(stock, [other], str(tmp_path / "multi"), sel)
+    assert _extract(path, tmp_path / "back") == 0
+    for p in (stock, other):
+        back = tmp_path / "back" / os.path.basename(p)
+        assert mk.SpkUpdate(str(back)).key == mk.SpkUpdate(p).key and _same(p, back)
+
+
+def test_an_ordinary_update_has_no_games_to_recover(tmp_path, scooby, capsys):
+    assert _extract(scooby[0], tmp_path / "back") == 2
+    assert "not a multi-boot" in capsys.readouterr().out
+    assert not (tmp_path / "back").exists()

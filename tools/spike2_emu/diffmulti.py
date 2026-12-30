@@ -184,6 +184,7 @@ class DiffMulti:
     conf_header = []
     doc = ""
     was = {}                                    # --was: what each game was called in the multi-boot this one replaces
+    exts = ()                                   # every ending its files may have, when there is more than `ext`
     one_file = True                             # the output is a file on a USB stick (a card image is not)
     stamps = {}                                 # update: when a version that did not change was made
     old = None                                  # update: the finished multi-boot the unchanged games come from
@@ -560,7 +561,7 @@ class DiffMulti:
         rows = media_man.get("images") if isinstance(media_man, dict) else None
         carry = _words(got.get(CARRY))
         warnings, images = [], []
-        whole = {g.index for g in self.games(path, facts, build, builds) if not g.why}
+        whole = {g.index for g in self.recover_games(path, facts, build, builds) if not g.why}
         for i, ((folder, t, s), (art, anim, music, confirm)) in enumerate(zip(conf["images"], conf["media"])):
             b = by_index.get(i, {})
             m = rows[i] if isinstance(rows, list) and i < len(rows) and isinstance(rows[i], dict) else {}
@@ -608,26 +609,32 @@ class DiffMulti:
         """About what the game of build.json's *row* takes as a file of its own"""
         return os.path.getsize(path)
 
-    def games(self, path, facts, build, builds):
+    def whole(self, row, builds):
+        """Are the files of build.json's *row* all there? *builds*: {folder: how many files it has}"""
+        return row.get("changed") is None or builds.get(row.get("folder"), 0) == row["changed"]
+
+    def recover_games(self, path, facts, build, builds):
         """The recover.Game of each game of the finished multi-boot *path*"""
         cut, out = self.cut(build), []
         for i, r in enumerate(pu.old_rows(build)):
             why = None
             if i in cut or r.get("id") == pu.LOST:
                 why = "its last update was cut short. Update the multi-boot again to finish it"
-            elif i and r.get("changed") is not None and builds.get(r.get("folder"), 0) != r["changed"]:
+            elif i and not self.whole(r, builds):
                 why = "its files are not whole in this multi-boot"
-            out.append(recover.Game(i, recover.name_from(r.get("source"), self.ext, self.file_name(
+            out.append(recover.Game(i, recover.name_from(r.get("source"), self.exts or self.ext, self.file_name(
                 facts.get("title") or build.get("title"), r.get("game_version") or i + 1)), self.game_bytes(path, r), why))
         return out
 
     def extract(self, a):
         """The games of a finished multi-boot as files of their own again"""
         path = os.path.abspath(a.zip)
+        if not os.path.isfile(path):
+            raise Refused("%s is not a file" % path)
         facts, got, builds = self.read_menu(path)
         build = _json(got.get(mkc.BUILD_MANIFEST)) or {}
         rows = pu.old_rows(build)
-        return recover.run(a, path, self.games(path, facts, build, builds),
+        return recover.run(a, path, self.recover_games(path, facts, build, builds),
                            lambda i, part: self.write_one(path, got, rows, i, part), recover.media_of(got))
 
     def write_one(self, path, got, rows, i, part):

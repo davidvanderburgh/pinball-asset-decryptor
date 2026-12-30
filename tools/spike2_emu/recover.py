@@ -46,11 +46,12 @@ def add_flags(s):
 
 def name_from(source, ext, other):
     """The name a game's file had, from the path its build recorded (a Windows one may be read on Linux); *other*
-    when there is none, or it isn't a plain *ext* file's name"""
+    when there is none, or it isn't a plain *ext* file's name.  *ext*: ".pkg", or several with the usual one first"""
+    exts = (ext,) if isinstance(ext, str) else tuple(ext)
     base = re.split(r"[\\/]", source or "")[-1].strip()
-    if base.lower().endswith(ext) and len(base) > len(ext) and not re.search(r'[\x00-\x1f<>:"|?*]', base):
+    if base.lower().endswith(exts) and base[0] != "." and not re.search(r'[\x00-\x1f<>:"|?*]', base):
         return base
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", other).strip("-") + ext
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", other).strip("-") + exts[0]
 
 
 def places(out_dir, games):

@@ -804,10 +804,12 @@ title where custom modes can't run yet.
 
 In attract, hold both flipper buttons about a second and a half (one second on JJP): a PRACTICE menu opens. The flipper
 buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start
-them (JJP's game types and modes, Pinball Brothers' modes). Start plays the one shown. 30 s with no press
+them (JJP's game types and modes, Pinball Brothers' modes, and the modes `practice_games.py` lists for
+Spooky, American Pinball, Barrels of Fun and Dutch Pinball). Start plays the one shown. 30 s with no press
 closes the menu. Holding the flippers on for 5 s opens PAD's settings page instead, as before.
 
-A practice game is one ball. The picked mode starts as the ball goes into play. When the mode ends, or
+A practice game is one ball. The picked mode starts when the ball reaches the playfield. On the
+`practice_games.py` makers it starts 30 s after the ball was served if no switch says so. When the mode ends, or
 the auto quit time passes, the flippers go off and the ball drains. Then the game ends, and the menu opens
 again on the same pick, so Start plays it again.
 

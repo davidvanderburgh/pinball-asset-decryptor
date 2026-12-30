@@ -331,10 +331,10 @@ function StepCard({ s, show, sel, edit, onFrames, busy }) {
       ${uses.includes("b") ? html`<span class="lbl" ...${tip(TIP.b)}>Second color</span><${ColorBox} value=${st.b} title=${TIP.b} onChange=${(v) => setK("b", v)} />` : null}
       ${uses.includes("r") ? html`<span class="lbl" ...${tip(TIP.rate)}>Pace</span>
         <span class="row xl-inl"><${NumBox} value=${st.rate ?? 0} min=${0} max=${lim.rate || 5000} title=${TIP.rate} onChange=${(v) => setK("rate", v)} /><span class="small muted">ms</span></span>` : null}
-      ${s.maker ? null : html`<span class="lbl"></span><span class="row xl-inl">${st.fx === "rec"
+      <span class="lbl"></span><span class="row xl-inl">${st.fx === "rec"
         ? html`<${Button} size="sm" icon="edit" disabled=${busy || !recs.some((x) => x.name === st.rec)} title=${TIP.frames} onClick=${onFrames}>Edit its lights<//>`
         : html`<${Button} size="sm" icon="edit" disabled=${busy} title=${TIP.framesStep} onClick=${onFrames}>Turn into frames<//>`}
-        ${busy ? html`<${Spinner} />` : null}</span>`}
+        ${busy ? html`<${Spinner} />` : null}</span>
     </div>
   </div>`;
 }
@@ -648,7 +648,7 @@ export default function LightsTab() {
       ...(s.presets || []).map((p) => ({
         label: p.key === "blank" ? "Blank" : `From “${p.label}”`,
         onClick: () => call("lights.new_show", p.key, show ? songId(show) || null : null).then((i) => { if (i >= 0) setPick(i); }) })),
-      ...(s.maker ? [] : [{ label: "Blank pattern, light by light", title: TIP.newPattern, onClick: () => call("lights.new_pattern", "Pattern", 2000).then((x) => made(x)) }]),
+      { label: "Blank pattern, light by light", title: TIP.newPattern, onClick: () => call("lights.new_pattern", "Pattern", 2000).then((x) => made(x)) },
       { sep: true }, ...(s.maker ? [] : [fromOthers(others || [])]),
       { label: "From a file…", title: TIP.fromFile, disabled: shows.length >= s.max,
         onClick: () => flush().then(() => call("lights.load_file")).then((i) => { if (i >= 0) { setPick(i); setStockPick(null); setRecPick(null); } }) }]));

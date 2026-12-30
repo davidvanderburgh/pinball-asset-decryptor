@@ -619,7 +619,8 @@ CORE_ROWS = [
     ("The game's light shows in a mode", _mode_part("shows")),
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
-    ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3")),      # PAD-2683
+    ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3", jjp=True, spooky=True, bof=True,
+                                                                    pb=True)),       # PAD-2683, PAD-2688
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
@@ -809,6 +810,8 @@ CANT = [
     ("Save card as image", {"BoF", "PB"},
      "the game is on a drive built into the machine's computer, not on a card you can pull and copy"),
     ("Expression Lights", {"AP", "DP"},
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("Light by light patterns in a light show", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("A light show for each song you added", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),

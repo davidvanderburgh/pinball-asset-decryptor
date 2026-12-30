@@ -37,6 +37,8 @@ _LEFT_EXTS = (".tmp", ".bak", ".part")
 _VIDEO_DOC = "video_mode.json"
 _TITLE_CFG = "title.cfg"
 _LIGHTS = "lights.show"
+#: PAD-2688: the light by light patterns of the light shows (plugins/stern/cab_rec.py), each a .bin and its .json
+_PATTERNS = "cab_rec"
 _MODE_EXTS = (".mode", ".stock")
 _RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)", re.I)
 _BAD_CHARS = re.compile(r'[<>:"|?*\\\x00-\x1f]')
@@ -162,6 +164,15 @@ def _stale_object(folder, name):
     return False
 
 
+def _patterns(folder):
+    """The light by light patterns in the title's folder, whole pairs only."""
+    d = os.path.join(folder, _PATTERNS)
+    names = set(os.listdir(d)) if os.path.isdir(d) else set()
+    return ["%s/%s" % (_PATTERNS, n) for n in sorted(names)
+            if n.endswith((".bin", ".json")) and {os.path.splitext(n)[0] + x for x in (".bin", ".json")} <= names
+            and may_travel("%s/%s" % (_PATTERNS, n)) and not os.path.islink(os.path.join(d, n))]
+
+
 def files_of(home):
     """The files of the title's folder that travel, relative with "/". None when the person made nothing here."""
     folder = home.folder
@@ -169,8 +180,8 @@ def files_of(home):
         return []
     lights = os.path.join(folder, _LIGHTS)
     if not staged_modes.staged(home.mod, home.label):
-        return [_LIGHTS] if os.path.isfile(lights) and os.path.getsize(lights) else []
-    out = []
+        return ([_LIGHTS] if os.path.isfile(lights) and os.path.getsize(lights) else []) + _patterns(folder)
+    out = _patterns(folder)
     for n in sorted(os.listdir(folder)):
         p = os.path.join(folder, n)
         if os.path.islink(p):
@@ -323,6 +334,8 @@ def clash_words(home, rels, limit=8):
             out.append("settings for all modes (title.cfg)")
         elif rel == _LIGHTS:
             out.append("light shows")
+        elif rel.startswith(_PATTERNS + "/"):
+            out.append("the light pattern \"%s\"" % os.path.splitext(rel.split("/", 1)[1])[0])
         else:
             out.append(rel)
     out = list(dict.fromkeys(out))

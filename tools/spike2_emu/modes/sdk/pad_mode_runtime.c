@@ -23495,7 +23495,9 @@ int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
  * one does for as long as a mode keeps the shots from the game, and a 10 s save lasted 285. So a countdown the game leaves
  * standing goes on by the clock (bsv_clock), except while the ball is held or in the shooter lane, or being served.
  * With one ball in play the game's save is over once it has given that ball back: ours asks for the rest of its time
- * (bsv_ask) as soon as the ball is out again. */
+ * (bsv_ask) as soon as the ball is out again.
+ * The serve takes a ball waiting in the shooter lane for one of its own: it launches it and counts it as given back.
+ * So a save begun there (a mode that starts with the ball) keeps its time and asks once the player has launched. */
 #define BSV_TPS 62u
 #define BSV_STOOD_MS 500ul                    /* the game counts every few ticks: longer than this, it stands */
 #define BSV_SERVE_MS 2000ul
@@ -23612,10 +23614,12 @@ static int bsv_ask(volatile unsigned *r, unsigned c, unsigned g)
 {
     unsigned ok;
     int now = pm_balls_in_play();
+    struct bsv_span rest = { r[0], r[1] };         /* a save of the game's own, begun since: never cut short */
     if (now < 1) now = 1;
     OG_SELF(ok = ((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
                   fn("multiball_serve"))((unsigned)now, 0, c, g, 0, 0));
     if (!(ok & 0xffu)) return 0;
+    bsv.rest = rest;
     bsv.asking = 0;
     bsv.last.c = r[0], bsv.last.g = r[1];
     return 1;
@@ -23706,7 +23710,8 @@ static void bsv_tick(void)
         if (pm_ball_held() > 0) bsv.served = bsv.moved;
         else if (bsv.moved - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
                  && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g))
-            say("ball save: the ball is out again - it goes on, %u ms left", pm_ball_saver_left());
+            say("ball save: the ball is out%s, %u ms left", bsv.saves ? " again - it goes on" : " - its time runs",
+                pm_ball_saver_left());
         else if (bsv.moved - bsv.served >= BSV_ASK_MS) { bsv_over("the game would not go on with it"); return; }
     }
     d = bsv_clock(pm_ms(), &bsv.moved, bsv.ours.c + bsv.ours.g != was,
@@ -23753,6 +23758,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
 {
     volatile unsigned *r = bsv_record();
     struct bsv_span want, old;
+    int lane;
     if (!s || !s->seconds || !multiball_ok()) return 0;
     if (!pm_in_game() || og.tilted || ball_tilted()) {
         say("ball save: refused (%s)", pm_in_game() ? "the ball is tilted" : "no game in play");
@@ -23766,8 +23772,8 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     }
     want.c = (s->seconds > 120u ? 120u : s->seconds) * BSV_TPS;
     want.g = (s->grace_ms > BSV_GRACE_MAX ? BSV_GRACE_MAX : s->grace_ms) * BSV_TPS / 1000u;
+    lane = pm_ball_held() == PM_HELD_LANE;
     if (!bsv.on) {
-        bsv.rest.c = r[0], bsv.rest.g = r[1];
         old.c = old.g = 0;
     } else {
         old = bsv.ours;
@@ -23775,7 +23781,8 @@ int pm_ball_saver(const struct pm_ball_saver *s)
         if (!bsv.asking) bsv_put(r);                   /* the serve only raises: ours goes first */
     }
     insider_taint("a mode of ours gives a ball save", 0);
-    if (!bsv_ask(r, want.c, want.g)) {
+    if (lane) bsv.asking = 1;
+    else if (!bsv_ask(r, want.c, want.g)) {
         if (bsv.on) { bsv.ours = old; if (!bsv.asking) bsv_put(r); }
         say("ball save: the game refused");
         return 0;
@@ -23786,7 +23793,7 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     bsv.phase = 0;
     bsv.stood = 0;
     bsv.moved = pm_ms();
-    bsv.served = bsv.moved - BSV_SERVE_MS;
+    bsv.served = lane ? bsv.moved : bsv.moved - BSV_SERVE_MS;
     bsv.manual = s->manual != 0;
     bsv.flash = (s->flash_ms > 120000u ? 120000u : s->flash_ms) * BSV_TPS / 1000u;
     bsv.max = s->max_saves;
@@ -23794,9 +23801,10 @@ int pm_ball_saver(const struct pm_ball_saver *s)
     bsv.rgb = s->rgb ? s->rgb & 0xffffffu : 0xffffffu;
     bsv_lamps(s->insert);
     bsv_show(bsv_light(bsv.ours.c, bsv.flash, pm_ms()));
-    say("ball save: %u s, %u ms of grace, the light (%s%s) blinks its last %u ms, %s, %u ball(s) at most%s", s->seconds,
+    say("ball save: %u s, %u ms of grace, the light (%s%s) blinks its last %u ms, %s, %u ball(s) at most%s%s", s->seconds,
         s->grace_ms, bsv.n ? lamps[bsv.lamp[0]].name : "none", bsv.n > 1 ? " and more" : "", s->flash_ms,
-        bsv.manual ? "the player launches" : "launched for the player", bsv.max, bsv.max ? "" : " (no limit)");
+        bsv.manual ? "the player launches" : "launched for the player", bsv.max, bsv.max ? "" : " (no limit)",
+        lane ? ", once the ball in the shooter lane is out" : "");
     return 1;
 }
 

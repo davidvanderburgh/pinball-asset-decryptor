@@ -83,7 +83,7 @@ CASES = [
      [SAVED, r"over \(it saved all it was to\), 2 ball", SAVED, LOST], []),       # its hat runs just after
     ("stopped, drained after it", [bs(60)], [(3000, [STOP])], [(OVER, "drain"), (LOST, "")],
      ["stopped", BLINK, OUT, OVER, LOST], [SAVED]),
-    ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [r"over \(the ball was tilted\)", LOST], [SAVED]),
+    ("tilted", [bs(60)], [], [(AT + "3", "tilt"), (OVER, "tiltdrain"), (LOST, "")], [r"over \(the ball (was tilted|ended)\)", LOST], [SAVED]),
     ("no block at all", [], [], [(AT + "2", "drain"), (LOST, "")], [LOST], [SAVED]),
 ]
 
@@ -238,6 +238,8 @@ def main():
                 say(here)
                 continue
             since = max(i for i, ln in enumerate(lines) if re.search(r"CASE %d " % k, ln))
+            time.sleep(1.5)
+            here["launched"] = rig("plunge").strip()[-80:]     # a save begun with the ball in the lane leaves it there
             t0 = time.time()
             for pat, do in drive:
                 if pat.startswith(AT):

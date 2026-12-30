@@ -98,11 +98,11 @@ class Steps(R.Steps):
             page.wait_for_selector(".bk-watch", timeout=30000)
             if page.locator("button:has-text('Got it')").count():
                 page.locator("button:has-text('Got it')").first.click()
-            page.evaluate("document.querySelector('.bk-vars').scrollIntoView({block: 'start'})")
+            page.evaluate("document.querySelector('[data-bk-path=\"scripts/2/do/0\"]').scrollIntoView({block: 'center'})")
             page.wait_for_timeout(1500)
             n = page.evaluate("window.__glow.length")
             said = self.hit(*name.split("_"))
-            page.wait_for_function("window.__glow.length > %d" % n, timeout=15000)
+            page.wait_for_function("window.__glow.slice(%d).some((g) => g[0] === 'scripts/2/do/0')" % n, timeout=15000)
             page.screenshot(path=os.path.join(self.out, png + ".png"))
             page.wait_for_timeout(1000)
             got = page.evaluate("window.__glow.slice(%d)" % n)

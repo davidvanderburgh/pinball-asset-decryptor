@@ -1703,6 +1703,16 @@ the framework's own set(index, on) for each, which the node board's kickback rul
 the game's power; each is put back as the game had it when the mode ends. Sword of Rage's "kickback" is its own rule's,
 not the framework's, and stays the game's.
 
+**The spinning disc (PAD-2742).** The Beatles' record and the Turtles' pizza are a motor and a magnet; no other Spike 2
+game has the motor. `pm_disc("both", "", 5000, 0, 0)` spins the disc with its magnet on for 5 s; `"disc"` is the motor
+alone, `"magnet"` the magnet alone, and the last two numbers are the ms on and off of a pulse (0 = steady). The two parts
+are asked for apart, so a mode may spin the disc steadily and pulse the magnet over it. `"cw"` / `"ccw"` picks the way it
+turns on the Turtles Premium/LE; the others turn one way. The disc has one speed. The runtime's limits: the motor turns 30
+s at most, then rests as long as it turned; the magnet is a held coil (`text disc_magnet`) with its limits, and in pulses it
+may last longer than 5 s but never spends more than its longest steady hold. The motor goes through the game's own call for
+it, so its lamps, its off switch in the operator menu and its stop work as ever. The game's own use of the disc always
+wins. `pm_disc_stop("both")` stops it early; the mode's end, the ball's end, a tilt and the end of the game do too.
+
 **Pop bumpers (PAD-2682).** The node board fires a pop bumper from its own switch, so a mode cannot change one hit; it
 changes the rule the board fires by. `pm_pop_power("all", 150)` or `pm_pop_power("Left pop bumper", 50)` sets the
 strength in percent of the machine's own (25 to 150), `pm_pop_normal(...)` puts it back (the blocks: Mechanisms, *Set

@@ -563,7 +563,7 @@ data coil_table            0x00587120
 value magnet_proc          13185
 text magnet_top_label     Magnet top
 text magnet_top_drive     9 6 190 1000 22
-text held_coils            magnet_top
+text held_coils            magnet_top record_magnet
 # PAD-420: Mode > Magnet holds the ball with the held coil magnet_top, on a hit of the Top magnet opto (25 px from the
 # magnet on the playfield picture; its own switch line above)
 text magnet_coil           magnet_top
@@ -847,3 +847,21 @@ site pop_get              0x00170a84 0xe92d4038 0xe1a05001
 site pop_set              0x00170ab8 0xe92d4038 0xe1a04001
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Top pop bumper
+
+# ---- PAD-2742: the spinning disc in the playfield and the magnet under it (pad_mode_runtime.c "the spinning disc"), read
+# from the game's program: its SpinningDiscMotor counts a spin down (+0x44, ticks) in process 185, which stops
+# the motor at 0; the starter 0x6e08c fires the magnet as well, so the process is made without it. Its menu's DISABLE
+# SPINNING RECORD is adjustment 182, the magnet's 183. The game holds the record's magnet at 30 to 60 of 255 after three
+# taps at 255 (0x21e20, table 0x4b4a50), up to 2.5 s; its processes for it are 180 and 187
+data disc_motor            0x00583920
+site disc_proc             0x0006dee0 0xe92d4038 0xe3035920
+site disc_spawn            0x001ab978 0xe92d40f0 0xe3053d00   # (process, entry, flags)
+value disc_proc_id         185
+value disc_proc_flags      0x1801
+value disc_off_adj         182
+text disc_magnet           record_magnet
+text record_magnet_label   Record magnet
+text record_magnet_drive   9 0 255 48 50
+value record_magnet_dev    13
+value record_magnet_off_adj 183
+text record_magnet_procs   180 187

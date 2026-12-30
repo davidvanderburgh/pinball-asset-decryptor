@@ -406,6 +406,7 @@ STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", 
               "drain_to_one",                                            # PAD-733: the extra balls taken away
               "flippers",                                                # PAD-1406: the whole game's flippers off / on
               "pop_power",                                               # PAD-2682: the pop bumpers softer or harder
+              "disc",                                                    # PAD-2742: the spinning disc and its magnet
               "pulse",                                                   # PAD-1406: one of the game's one-shot devices
               "device",                                                  # PAD-1406: a lock or scoop keeps its balls / lets go
               "kickback",                                                # PAD-1406: the game's kickbacks on / off
@@ -520,6 +521,11 @@ FLIPPERS_TO = {"off": "off", "on": "back on"}
 #: percents the runtime takes
 POP_TO = {"set": "a strength", "normal": "back to normal"}
 POP_MIN, POP_MAX = 25, 150
+#: PAD-2742: the spinning disc block (pm_disc / pm_disc_stop): which part of it, which way where the machine has two, and
+#: the times the runtime takes (one ask; one pulse on or off)
+DISC_WHAT = {"disc": "the disc", "magnet": "its magnet", "both": "the disc with its magnet"}
+DISC_DIRS = {"": "the way it last went", "cw": "clockwise", "ccw": "counterclockwise"}
+DISC_MIN_MS, DISC_MAX_MS, DISC_PULSE_MAX_MS = 100, 30000, 5000
 GI_HOLD = {"dark": "dark until the mode ends", "game": "the game's again"}
 SHOW_STEPS = 32                  # PAD-646: was the kit's KIT_SHOW_STEPS (10); the blocks' engine reads a table
 STEP_MS_MIN, STEP_MS_MAX = 50, 10000
@@ -1434,6 +1440,8 @@ def card_checks(p):
         "flippers": bool(getattr(p, "flippers", False)),   # PAD-1406: pm_flippers on this card's game
         # PAD-2682: the pop bumpers a mode may make softer or harder ([] = none on this card's game)
         "pops": list(getattr(p, "pop_bumpers", ()) or ()),
+        # PAD-2742: whether this card's game has a spinning disc a mode can turn
+        "disc": bool(getattr(p, "disc_dirs", 0)),
         "own_mechs": dict(getattr(p, "own_game_coils", ()) or ()) if p.can("coils") else {},   # PAD-1406
         "pulses": dict(getattr(p, "pulse_coils", ()) or ()),                                   # PAD-1406
         "devices": dict(getattr(p, "ball_devices", ()) or ()),                                 # PAD-1406
@@ -1450,7 +1458,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
              drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
              pulses=None, devices=None, kickbacks=None, drops=None, toys=None, show_numbers=None, show_hangs=None, marks=None,
-             pops=None):
+             pops=None, disc=None):
     """Every reason the program cannot be built, as sentences (empty = it can). ``shots`` and
     ``events``, when given, are the card's: a block naming a shot or event the card does not
     have is named here; ``folder``, when given, is the mode's, where its own clips and sounds
@@ -1552,6 +1560,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
            "spare": list(spare) if spare is not None else None,       # PAD-826: "in" / "out" this card's game has
            "flippers": flippers,                      # PAD-1406: False where the card's game cannot switch them
            "pops": list(pops) if pops is not None else None,   # PAD-2682: the pop bumpers' names
+           "disc": disc,                                       # PAD-2742: False = no spinning disc on this card's game
            "own_mechs": dict(own_mechs) if own_mechs is not None else None,   # PAD-1406: the whole game's coils
            "pulses": dict(pulses) if pulses is not None else None,            # PAD-1406: its one-shot devices
            "devices": dict(devices) if devices is not None else None,         # PAD-1406: its ball devices
@@ -1804,6 +1813,10 @@ def _note_pairs(program):
         add("The pop bumpers change only while the mode runs: Set the pop bumpers in When the mode ends, When the "
             "ball drains or a script for while it is not running does nothing.",
             blocks(op_in("pop_power"), {scripts.index(s) for s in idle}))
+    if any(b.get("op") == "disc" for s in idle for b in _walk(s.get("do") or [])):                   # PAD-2742
+        add("The spinning disc turns only while the mode runs: Spin the disc in When the mode ends, When the ball "
+            "drains or a script for while it is not running does nothing.",
+            blocks(op_in("disc"), {scripts.index(s) for s in idle}))
     idle_show = [s for s in idle if (s.get("hat") or {}).get("kind") != "mode_end"]
     if any(b.get("op") == "game_show" for s in idle_show for b in _walk(s.get("do") or [])):   # PAD-418
         add("The game's light show plays only while the mode runs or as it ends: one in When the ball "
@@ -2417,6 +2430,23 @@ def _check_stack(stack, depth, where, ctx):
                 if (isinstance(pct, dict) and pct.get("k") == "num" and _int_ok(pct.get("v"), -NUMBER_MAX, NUMBER_MAX)
                         and not _int_ok(pct.get("v"), POP_MIN, POP_MAX)):
                     ctx["out"].append("%s sets the pop bumpers from %d to %d percent." % (where, POP_MIN, POP_MAX))
+        elif op == "disc":                                                           # PAD-2742
+            if b.get("to", "run") not in ("run", "stop") or b.get("what", "both") not in DISC_WHAT:
+                ctx["out"].append("%s drives the spinning disc: the disc, its magnet, or both." % where)
+            elif ctx["disc"] is False:
+                ctx["out"].append("%s drives a spinning disc, which this card's game has not got." % where)
+            if b.get("to", "run") == "run":
+                if (b.get("dir") or "") not in DISC_DIRS:
+                    ctx["out"].append("%s turns the disc clockwise or counterclockwise." % where)
+                times = [("ms", "for", DISC_MAX_MS)]
+                if b.get("pulse") == "pulses":
+                    times += [("on", "in pulses on for", DISC_PULSE_MAX_MS), ("off", "in pulses off for", DISC_PULSE_MAX_MS)]
+                for key, said, most in times:
+                    v = b.get(key)
+                    _check_num(v, where, ctx)
+                    if (isinstance(v, dict) and v.get("k") == "num" and _int_ok(v.get("v"), -NUMBER_MAX, NUMBER_MAX)
+                            and not _int_ok(v.get("v"), DISC_MIN_MS, most)):
+                        ctx["out"].append("%s drives the spinning disc %s %d to %d ms." % (where, said, DISC_MIN_MS, most))
         elif op == "gi":                                                             # PAD-767
             if b.get("gi") not in GI_HOLD:
                 ctx["out"].append("%s sets the GI: dark until the mode ends, or the game's again." % where)
@@ -3191,6 +3221,15 @@ class _Gen:
                     out.append(pad + 'pm_log("%%s = %%s", %s, (%s) ? "yes" : "no");' % (called, self.cond(v)))
                 else:
                     out.append(pad + 'pm_log("%%s = %%lld", %s, (long long)(%s));' % (called, self.num(v)))
+            elif op == "disc":                     # PAD-2742: the spinning disc, its magnet, or both
+                what = _c_str(b.get("what") if b.get("what") in DISC_WHAT else "both")
+                if b.get("to") == "stop":
+                    out.append(pad + "if (run.on) pm_disc_stop(%s);" % what)
+                else:
+                    pulses = b.get("pulse") == "pulses"
+                    out.append(pad + "if (run.on && !pm_disc(%s, %s, %s, %s, %s)) pm_log(\"the disc stays as it is\");" % (
+                        what, _c_str(b.get("dir") if b.get("dir") in DISC_DIRS else ""), self.num(b.get("ms")),
+                        self.num(b.get("on")) if pulses else "0", self.num(b.get("off")) if pulses else "0"))
             elif op == "log":
                 out.append(pad + 'pm_log("%%s", %s);' % _c_str(str(b.get("text") or "")[:TEXT_MAX]))
             elif op == "hud_award" and not self.p["hud"]["on"] and self.p["screen"]:

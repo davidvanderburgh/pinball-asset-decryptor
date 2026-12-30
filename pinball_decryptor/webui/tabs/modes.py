@@ -5695,6 +5695,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                 "pops_off": ("" if p is None or getattr(p, "pop_bumpers", ()) else
                              "This game has no pop bumpers." if getattr(p, "no_pops", False) else
                              "Not on this game yet: the app has not found how %s fires its pop bumpers." % p.label),
+                # PAD-2742: the spinning disc block: how many ways it turns here
+                "disc_dirs": getattr(p, "disc_dirs", 0) if p is not None else 0,
+                "disc_off": "" if p is None or getattr(p, "disc_dirs", 0) else "This game has no spinning disc.",
                 # PAD-395: the mechanisms its blocks may hold here, and why the blocks are greyed if not
                 "mechs": [{"name": n, "label": lab} for n, lab in self._blocks_mechs(p).items()],
                 "mechs_off": self._blocks_mechs_off(p),

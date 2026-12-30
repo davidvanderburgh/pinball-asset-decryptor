@@ -440,6 +440,22 @@ int pm_flippers_off(void);
 int pm_pop_power(const char *which, long long percent);
 int pm_pop_normal(const char *which);
 int pm_pop_known(void);
+/* PAD-2742: the spinning disc in the playfield and the magnet under it (The Beatles' record, the Turtles' pizza), while
+ * this mode runs. `what`: "disc" the motor alone, "magnet" the magnet alone, "both". `dir`: "cw" or "ccw" where the
+ * machine turns it both ways (Turtles Premium/LE), anything else the way it last went. `ms`: how long. `on_ms` / `off_ms`:
+ * in pulses, each 100 ms to 5 s (on_ms 0 = steady all through).
+ *   - the motor: at most 30 s at a time, and as long a rest as it ran after that; a change of direction stops it 400 ms
+ *     first, as the game does. The disc has one speed.
+ *   - the magnet: one of the game's held coils (`text disc_magnet`), with pm_coil_hold's limits; in pulses it may last
+ *     longer than 5 s, never hotter than the longest steady hold. With "both" it may let go before the disc stops.
+ *   - "disc" and "magnet" are asked for apart: spin the disc for 10 s, then pulse the magnet meanwhile.
+ *   - the game's own use of the disc wins: refused while it turns it, and ours is over when it starts.
+ * They stop when the time is up, on pm_disc_stop (the same `what`), when the mode or the ball ends, on a tilt and at the
+ * end of the game. 1 = what was asked for runs ("both": either of the two); 0 = refused, the reason in mode.log (the
+ * operator switched it off, no game, too soon). pm_disc_known: 1 when this game has such a disc. */
+int pm_disc(const char *what, const char *dir, long long ms, long long on_ms, long long off_ms);
+int pm_disc_stop(const char *what);
+int pm_disc_known(void);
 /* PAD-2078: single flippers kept off, by the framework's flipper index (bit 0 = the first flipper the game lists, on
  * Godzilla the lower left; bit 1 the lower right): pm_flipper_freeze(1u << 1) kills the right flipper alone, 0 gives
  * every frozen one back. The same limits as pm_flippers (the mode that has the whole game, in a game, not tilted, not

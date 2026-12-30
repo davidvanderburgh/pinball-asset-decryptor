@@ -297,3 +297,28 @@ text show_lit            56 57 86 87 100 109 119 200 201 202 203 204 213
 # the card's own program (portpops.py) ----
 value pop_rows 3
 text pop_bumpers 0x2=Left pop bumper, 0x4=Right pop bumper, 0x8=Bottom pop bumper
+
+# ---- PAD-2742: held coils on this older framework: its coil table has 56-byte rows, each pointing at the coil's live words
+# (`value coil_rec_old`; 0x25cc74 finds the row, 0x25cdc4 compares the id). The game's own pull is 255 for 1200 ms, then 128 (0x127648)
+site proc_exists          0x00273fbc 0xe30c26d8 0xe3402067
+site proc_create          0x0027396c 0xe30cc6d8 0xe340c067
+site proc_sleep           0x00273abc 0xe30c36d8 0xe3403067
+site adjustment           0x001649e8 0xe92d40f0 0xe2504000
+site coil_fire            0x0025ce88 0xe92d47f0 0xe1a0a001
+data coil_count           0x006371e8
+data coil_table           0x005bb49c
+value coil_rec_old        56
+value magnet_proc         13185
+text pizza_magnet_label   Pizza magnet
+text pizza_magnet_drive   9 6 255 1200 128
+value pizza_magnet_dev    15
+text held_coils           pizza_magnet
+
+# ---- PAD-2742: the spinning disc in the playfield and the magnet under it (pad_mode_runtime.c "the spinning disc"), read
+# from the game's program: its disc object's state goes through one call (1 off, 2 and 3 turning, the same way), its own
+# programs run in process 333, and its menu's PIZZA MOTOR is adjustment 143 (0 = OFF)
+site disc_get              0x0005f838 0xe92d4010 0xe1a04000   # (1) -> the disc
+site disc_state            0x00126e90 0xe5903008 0xe1530001   # (disc, state)
+text disc_procs            333
+value disc_on_adj          143
+text disc_magnet           pizza_magnet

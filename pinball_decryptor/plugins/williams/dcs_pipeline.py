@@ -122,8 +122,9 @@ _curves, _sets = {}, {}
 def _project_chips(folder):
     """The chips Extract kept in the project (``roms`` beside *folder*)."""
     roms = os.path.join(os.path.dirname(folder), "roms")
-    files = [(n, os.path.getsize(_lp(os.path.join(roms, n))),
-              os.path.join(roms, n)) for n in sorted(os.listdir(_lp(roms)))]
+    files = sorted((n, os.path.getsize(os.path.join(top, n)),
+                    os.path.join(top, n))
+                   for top, _dirs, names in os.walk(_lp(roms)) for n in names)
     stamp = tuple((p, size, os.path.getmtime(_lp(p))) for _n, size, p in files)
     if stamp not in _sets:
         read = []

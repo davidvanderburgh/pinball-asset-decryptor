@@ -378,6 +378,33 @@ def test_the_room_note(made, tight, tmp_path):
     assert registry.Manufacturer.audio_room(mfr, "", {}, {}, bool) is None
 
 
+def test_the_room_note_finds_chips_in_a_folder_of_the_zip(made, tmp_path):
+    _src, project = _project(tmp_path, made)
+    roms = project / "attack_from_mars" / "roms"
+    (roms / "sound").mkdir()
+    for name in NAMES.values():
+        (roms / name).rename(roms / "sound" / name)
+    got = WilliamsManufacturer().audio_room(str(project), {}, {},
+                                            lambda: False)
+    assert got["text"].startswith("Room left: ")
+
+
+def test_a_mod_pack_carries_the_sounds(made, tmp_path):
+    from pinball_decryptor.core import modpack
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _src, mine = _project(tmp_path / "a", made)
+    src, theirs = _project(tmp_path / "b", made)
+    _save(_wav(mine, 2), _tone(900, 60, 5000))
+    pack = str(tmp_path / "pack.zip")
+    modpack.export_mod_pack(str(mine), pack)
+    modpack.import_mod_pack(pack, str(theirs))
+    run, out = _write(src, theirs, tmp_path)
+    assert run.ok and "Replaced 1 sound(s)" in run.text
+    new, pairs = _check_set(src, out, {2})
+    assert _alike(_heard(new, pairs[2][1]), _tone(900, 60)) > 0.99
+
+
 def test_what_the_app_offers(made, tmp_path):
     mfr, (src, project) = WilliamsManufacturer(), _project(tmp_path, made)
     caps = mfr.capabilities

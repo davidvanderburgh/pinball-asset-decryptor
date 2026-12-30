@@ -98,6 +98,27 @@ def test_every_play_is_handed_out_once_and_a_lost_one_again():
     assert n.take() is None and n.over()
 
 
+def test_a_play_that_waits_for_its_ball_goes_to_a_game_that_is_free():
+    n, looks = MR.Numbers(1), []
+
+    class Slow:
+        ball, pace = "none", 99.0
+
+        def until(self, what, *_a, **_k):
+            assert not what()                   # the ball is on its way, and nobody else is free yet
+            assert free.take(ready=True) == 0   # now another game is
+            return what()
+
+        def look(self):
+            looks.append(free.take())           # that game takes the play over, and plays it
+            free.done(looks[-1])
+    free, slow = n, MR.Player.__new__(MR.Player)
+    slow.h, slow.report, slow.tell = Slow(), N(wanted=1, add=lambda p: pytest.fail("played twice")), lambda *_a: None
+    slow.play = lambda k: slow._on_flipper(k)
+    slow.run(n)
+    assert looks == [1] and n.over()
+
+
 def test_the_report_is_in_the_order_of_the_plays():
     rep = MB.Report(mode_a(), {n: n for n in CAN}, "average", 3)
     for i in (3, 1, 2):
@@ -330,3 +351,9 @@ def test_the_helper_knows_its_own_rigs_game(monkeypatch, tmp_path):
             r.stdin.close()
             r.wait(5)
     assert not T.modebot.game_up()
+
+
+def test_the_installer_ships_the_script_the_extra_games_need():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "installer", "pinball_decryptor.iss"), encoding="utf-8-sig") as f:
+        assert "tools\\bot_rig.sh" in f.read()        # Windows only: elsewhere the bot plays on one game

@@ -184,7 +184,9 @@ class SternPage:
             rest = [a for a in rest if a != "--audio"]
             got = MF.Recipe(lambda n, e: env(argv[:at + 2] + [str(n), str(MF.BACKSTOP_MIN)] + rest, e),
                             lambda n, e: env(rig.spike3_watch_cmd(n), e), lambda n, e: env(rig.spike3_bot_cmd(n), e),
-                            lambda n, e: env(rig.spike3_stop_cmd(n), e), stays=True, kinds=("slot", "spike3"), but=(first,))
+                            lambda n, e: env(rig.spike3_stop_cmd(n), e),
+                            lambda n, e: [env(beside(argv, "s3launch.sh", "../bot_rig.sh", "settings3", str(first), str(n)), e)],
+                            stays=True, kinds=("slot", "spike3"), but=(first,))
             got.set_room("spike3", beside(argv, "s3launch.sh", "../bot_rig.sh", "room"))
             return got
         first, root, stage = slot_of(argv), "root" in argv, MT.stage_dir(t._tryit_base)

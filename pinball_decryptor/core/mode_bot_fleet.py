@@ -22,7 +22,8 @@ from . import rigslot
 from .block_watch import Watch
 
 #: what one hidden game takes at the bot's speed: (processor cores, GB of memory), measured in play
-COST = {"spike2": (2.25, 2.4)}
+COST = {"spike2": (2.25, 2.4), "spike3": (2.6, 2.4), "pb": (1.3, 0.6), "spooky": (1.8, 1.4), "bof": (2.7, 1.3),
+        "ap": (3.0, 3.1), "dp": (2.0, 1.5)}
 SMALL = 8                       # fewer cores than this: one game
 KEEP_CORES, KEEP_GB = 1.0, 4.0  # left for everything else
 BOOT_S = 300.0                  # an extra game that takes longer to be ready is given up
@@ -34,6 +35,15 @@ BACKSTOP_MIN = 120              # a rig that can ends its game by itself after t
 QUIET = ("PAD_HIDDEN=1", "PAD_VISIBLE=0", "PAD_AUDIO=0", "PAD_SELECT=0", "PAD_WARM=0", "PAD_PLAYFIELD=0", "PAD_SOUNDLOG=0",
          "PAD_REWIND=0", "PAD_SWAP_VBLANKS=4")          # nobody sees it: 15 frames a second
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+
+def offered(mfr):
+    """Can this maker's games share the plays (one on Stern: the era that is open)?"""
+    if mfr is None or not MB.offered(mfr):
+        return False
+    # parity: dispatch, Stern's eras are measured one by one; JJP's rig runs one copy of a title, for its USB key
+    return (mfr.current_era if mfr.key == "stern" else mfr.key) in COST
 
 
 def idle_cores(sample=1.0):

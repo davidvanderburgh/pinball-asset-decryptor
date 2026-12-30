@@ -38,6 +38,10 @@ class BotError(Exception):
     """Said to the user as it is."""
 
 
+class Later(Exception):
+    """This game has no ball yet, and another one is free to play this play."""
+
+
 class Stopped(Exception):
     """Stop was pressed."""
 
@@ -83,11 +87,14 @@ class Numbers:
     def __init__(self, wanted):
         self.lock = threading.Lock()
         self.left, self.out = list(range(1, wanted + 1)), set()
+        self.free = -9.0                        # when a game with a ball on a flipper last found nothing to play
 
-    def take(self):
+    def take(self, ready=False):
         """The next play's number; 0 while another game still plays the last ones, which may come back; None: all done."""
         with self.lock:
             if not self.left:
+                if self.out and ready:
+                    self.free = time.monotonic()
                 return 0 if self.out else None
             self.out.add(self.left[0])
             return self.left.pop(0)
@@ -97,6 +104,12 @@ class Numbers:
         with self.lock:
             self.out.discard(n)
             self.left = sorted(self.left + [n])
+
+    def wanted_now(self):
+        """Another game, with its ball ready, has nothing left to play. True once each time."""
+        with self.lock:
+            now, self.free = time.monotonic() - self.free < 1.0, -9.0
+            return now
 
     def done(self, n):
         with self.lock:
@@ -282,16 +295,23 @@ class Player:
 
     first = 1           # the first play of this game, whose ball waits for the game's own loading
 
+    numbers = None      # what :meth:`run` plays from
+
     def _on_flipper(self, n):
         if self.h.ball != "rest":
             self.tell(n, "Waiting for the ball")
-        if self.h.until(lambda: self.h.ball == "rest", 0.0, None, LATE_S):
+
+        def rest():
+            if self.h.ball != "rest" and self.numbers and self.numbers.wanted_now():
+                raise Later()
+            return self.h.ball == "rest"
+        if self.h.until(rest, 0.0, None, LATE_S):
             return
         # a game that has too much to do at this speed falls behind and serves no ball: it gets the time it needs, and
         # goes on at half that speed (the first ball is late for the game's own loading, which says nothing)
         pace, self.h.pace = min(self.h.speed(), self.h.pace), 1.0
         try:
-            self.h.until(lambda: self.h.ball == "rest", BALL_S, "The game puts no ball on a flipper.", BALL_REAL_S)
+            self.h.until(rest, BALL_S, "The game puts no ball on a flipper.", BALL_REAL_S)
         finally:
             self.h.pace = pace if n == self.first else max(1.0, pace / 2.0)
 
@@ -396,10 +416,10 @@ class Player:
 
     def run(self, numbers=None):
         """Plays what ``numbers`` hands out until every play is done; alone: all of them."""
-        numbers = numbers or Numbers(self.report.wanted)
+        numbers = self.numbers = numbers or Numbers(self.report.wanted)
         self.first = 0
         while True:
-            n = numbers.take()
+            n = numbers.take(self.h.ball == "rest")
             if n is None:
                 return
             if not n:
@@ -408,6 +428,11 @@ class Player:
             self.first = self.first or n
             try:
                 play = self.play(n)
+            except Later:                               # nothing of it was played: the other game does it
+                numbers.back(n)
+                while self.h.ball != "rest" and not numbers.over():
+                    self.h.look()
+                continue
             except BaseException:
                 numbers.back(n)
                 raise

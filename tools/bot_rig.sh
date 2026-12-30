@@ -7,6 +7,7 @@
 #                               The app holds the other end, so the game goes whichever way the app does
 #   bot_rig.sh settings FROM    Spike 2: the rig PAD_SLOT gets rig FROM's game settings (its NVRAM), so every game of one
 #                               report plays by the same ones. Before the game starts, as root
+#   bot_rig.sh settings3 FROM TO    the same on Spike 3, whose rigs are numbered folders
 set -u
 case "${1:-}" in
     room)
@@ -22,11 +23,15 @@ case "${1:-}" in
         [ -d "$from/data/nv" ] || exit 0            # nothing was ever set there
         rm -rf "$to/data/nv" "$to"/data/nvram-*.bin
         cp -a "$from/data/nv" "$to/data/" && cp -a "$from"/data/nvram-*.bin "$to/data/" 2>/dev/null || true ;;
+    settings3)
+        S=${PAD_S3_ROOT:-/var/tmp/pad-s3}
+        [ "${2:?}" != "${3:?}" ] && [ -d "$S/slot$2/data.up/nv" ] || exit 0
+        mkdir -p "$S/slot$3/data.up" && rm -rf "$S/slot$3/data.up/nv" && cp -a "$S/slot$2/data.up/nv" "$S/slot$3/data.up/" ;;
     leash)
         shift
         trap '' HUP INT TERM
         cat > /dev/null
         # the app may be gone: nobody reads what the stop says, and its session ends under it
         exec setsid -w bash "$@" < /dev/null > /dev/null 2>&1 ;;
-    *)  sed -n '2,11p' "$0"; exit 2 ;;
+    *)  sed -n '2,10p' "$0"; exit 2 ;;
 esac

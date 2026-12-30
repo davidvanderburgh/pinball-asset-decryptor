@@ -66,7 +66,9 @@ class BotMixin:
         else:
             slug, program, _project = there
             job = self._bot_shown(there)
-            now = {"offer": page.offered(), "open": slug, "state": "idle"}
+            now = {"offer": page.offered(), "open": slug, "state": "idle",
+                   "several": sys.platform == "win32" and (os.cpu_count() or 1) >= MF.SMALL
+                   and MF.offered(getattr(self.window, "current_mfr", None))}
             if job is not None:
                 now.update({k: job[k] for k in ("slug", "name", "state", "text", "n", "plays", "skill", "report", "watch",
                                                  "note")})

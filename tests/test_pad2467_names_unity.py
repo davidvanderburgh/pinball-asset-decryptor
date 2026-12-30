@@ -57,7 +57,7 @@ public static class Loader { public static void Log(string s) { Console.WriteLin
 public static class Panel { public static Color Colour(string s) { return new Color(); } }
 public static class Port { static TMPro.TMP_FontAsset f = new TMPro.TMP_FontAsset(); public static TMPro.TMP_FontAsset Font(string s) { return f; } }
 public static class PadAccess { public static bool Speaking; }
-public static class PadLevels { public static int CpGame; }
+public static class PadLevels { public static int CpGame; public static bool HcOn; public static string Signed(int v) { return v.ToString("+0;-0;0"); } }
 public static class Practice { public static object Game; }
 public static class Coop { public static int Game; public static bool CountNameOk(string s) { return true; } }
 public static class Glue { public static int P; public static bool HasPlayers() { return true; } public static int Player() { return P; }

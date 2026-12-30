@@ -61,6 +61,7 @@ static void cr_consider(int live, int up, int pf)
 static void cd_save_tick(int live, int up)
 {
     if (!live || CD.saved || CD.over || PR.game || up < 1 || up > 4) return;
+    if (names_waiting()) return;                                  /* PAD-2690: a player's name may bring their level */
     int add = pl_hc_save[pl_hc(up) + 3] + (cd_ability(up) == AB_SAVE ? CR_SAVE : 0);
     if (!add) { if (CD.at > 0) CD.saved = 1; return; }
     if (SEL.chars || (cr_wanted() && CO.players >= 2 && cr_pick[up] < 0)) return;      /* the pick may change it */

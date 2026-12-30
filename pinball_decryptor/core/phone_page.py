@@ -269,7 +269,8 @@ class ScoreBoard:
             g["at"] = self._clock()
             g["game"] = _words(doc.get("game")) or g["game"]
             if event is None:
-                if g["playing"] or g["ended"] is None or doc.get("game_number") != g["ended"][0]:
+                # a machine turned on again counts its games from 1: the same number with other scores is another game
+                if g["playing"] or g["ended"] is None or doc.get("game_number") != g["ended"][0] or scores != g["last"]:
                     g["ended"] = doc.get("game_number"), g["at"]
                 g.update(last=scores, last_names=who)
                 # the report follows the game's end; without the events it is all there is

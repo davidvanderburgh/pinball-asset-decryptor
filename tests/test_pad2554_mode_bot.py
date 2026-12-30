@@ -165,7 +165,7 @@ class FakeHelper:
         for i, c in (g.hits_of if g else {}).items():
             hits[i] = hits.get(i, 0) + c
         names = [v["name"] for v in self.program["vars"]]
-        self.live[self.slug] = {"on": bool(g), "hits": hits, "timers": [], "player": 1,
+        self.live[self.slug] = {"on": bool(g), "hits": hits, "timers": [], "player": 1, "held": None, "ran": [],
                                 "secs": g.clock // 1000 if g else 0, "vars": [g.vars[n] for n in names] if g else []}
 
     def _end(self, why):

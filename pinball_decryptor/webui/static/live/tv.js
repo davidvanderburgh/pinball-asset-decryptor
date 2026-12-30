@@ -1,7 +1,7 @@
 // PAD-2608: the scoreboard for a TV: the games being played, today's best and the champions.
 import { $, t, say, node, digits, countScore, nameOf, follow, LANG } from "./live.js";
 import { places, glide } from "./listmove.js";
-import { arrives, champion, crowning, leaves, onScreen, ranked, watcher } from "./moments.js";
+import { arrives, champion, crowning, goesOn, leaves, onScreen, ranked, watcher } from "./moments.js";
 
 // PAD-2657: a browser that asks for less motion gets every change at once
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
@@ -32,9 +32,9 @@ function drawCard(m) {
   const had = new Map([...c.lines.children].map((el) => [Number(el.dataset.player), el]));
   for (const [i, el] of had) if (i >= scores.length) { el.remove(); had.delete(i); }
   const before = [...had.keys()], now = order.filter((i) => had.has(i));
-  const same = before.every((i, n) => i === now[n]), goesOn = c.scores && scores.every((s, i) => i >= c.scores.length || BigInt(s) >= BigInt(c.scores[i]));
-  c.scores = scores;
-  if (!same && goesOn && !STILL.matches) {
+  const same = before.every((i, n) => i === now[n]), slides = !same && goesOn(c.drawn, scores) && !STILL.matches;
+  c.drawn = { playing: m.playing, scores };
+  if (slides) {
     sliding(c.lines);
     for (const i of now) rise(had.get(i), now.indexOf(i) < before.indexOf(i));
   }
@@ -164,9 +164,10 @@ function settle(c) {
 }
 
 // ---------------------------------------------------------------- a score goes from its game's card to Today's best
+// (the card's own number may still be counting up to it: a machine that only sends finished games, or a bonus at the end)
 function cardScore(p) {
-  const line = [...(cards.get(p.from)?.lines.children || [])].find((el) => Number(el.dataset.player) === p.player - 1);
-  return line && line.lastChild.textContent === digits(p.score) ? line.lastChild.getBoundingClientRect() : null;
+  const c = cards.get(p.from), line = c && [...c.lines.children].find((el) => Number(el.dataset.player) === p.player - 1);
+  return line && c.drawn.scores[p.player - 1] === p.score ? line.lastChild.getBoundingClientRect() : null;
 }
 
 // ---------------------------------------------------------------- a TV shows all of it: the biggest letters that fit

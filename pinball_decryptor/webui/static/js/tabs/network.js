@@ -985,7 +985,9 @@ function Players({ n, on }) {
     if (!why) setNaming(null);
   };
   return html`<${Card} cls="net-opt goto-net-players" title="Players">
-      <p class="net-does">${n.players_levels
+      <p class="net-does">${n.players_levels && n.maker !== "stern"
+        ? "The people who play here. Each one's handicap goes to the machine with their name. It makes your custom modes easier or harder for that player. Tick Handicap on the Play options tab first."
+        : n.players_levels
         ? "The people who play here. Each one's handicap goes to the machine with their name, so they don't have to pick it. The machine needs Handicap per player on its card."
         : "The people who play here. Pick them on the phone page before a game, and the machine shows their names."}</p>
       ${list.length ? html`<ul class="champ-list pl-list">${list.map((one) => html`<li key=${one.id}>

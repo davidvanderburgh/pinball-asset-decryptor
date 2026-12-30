@@ -2281,6 +2281,8 @@ function OwnMedia({ prog, ed, s, folder }) {
 // its one history and its saving. A view is a tab over it: an edit in any tab is a step here, Undo in another tab
 // takes it back, and the next tab opened draws what is here.
 // place: the project (or game) the mode is in, which its folded scripts are kept by
+// PAD-2665: the program on screen, for the bot's window, which stands beside the editor: accepted values go in as an edit
+export const openProgram = { pg: null };
 export function useModeProgram(c, place = "") {
   const b = c.blocks || {};
   const [prog, setProg] = useState(() => clone(b.program || {}));
@@ -2410,7 +2412,15 @@ export function useModeProgram(c, place = "") {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return { prog, edit, undo, mark, saving, folds, reveal, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
+  const pg = { prog, edit, undo, mark, saving, folds, reveal, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
+  const own = useRef(null);
+  if (openProgram.pg === own.current) openProgram.pg = pg;
+  own.current = pg;
+  useEffect(() => {
+    openProgram.pg = own.current;
+    return () => { if (openProgram.pg === own.current) openProgram.pg = null; };
+  }, []);
+  return pg;
 }
 
 // PAD-2570: a mode's editor over the whole window. The section holding it takes the class bk-full, so nothing in it is

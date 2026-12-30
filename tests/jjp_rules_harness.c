@@ -12,6 +12,8 @@
  *   coop <players>   PAD-2496: a new game with that many players, title.cfg's co-op style
  *   score <points>   the player up's score        launched        the ball is in play, past the shooter lane
  *   saver <s>        the game's own ball save starts (its clock stands still)          over    the game's end
+ *   asking           PAD-2690: the start of a game was sent to the app, which may answer with names and levels
+ *   answer <json>    the app's answer
  *
  * Its procs are threads, one at a time, killed at a ball's end as the game's are.  Built -rdynamic: switches, lamps and
  * the flipper readers are found by name in this program. */
@@ -158,6 +160,14 @@ int main(int argc, char **argv)
         lg("> %.*s", (int)strcspn(line, "\n"), line);
         if (!strncmp(line, "left", 4)) { h_l = 1; usleep(60000); h_l = 0; usleep(60000); continue; }
         if (!strncmp(line, "right", 5)) { h_r = 1; usleep(60000); h_r = 0; usleep(60000); continue; }
+        if (!strncmp(line, "asking", 6)) { names_on("1", 0, 0); names_take_levels(hc_on); names_game_start(1, 1); continue; }
+        if (!strncmp(line, "answer", 6)) {
+            char http[400];
+            int k = (int)strcspn(line + 7, "\n");
+            k = snprintf(http, sizeof http, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%.*s", k, k, line + 7);
+            names_answer(http, (unsigned)k, 200, 1);
+            continue;
+        }
         pthread_mutex_lock(&turn);
         if (!strncmp(line, "sw ", 3)) on_switch(sw_index(w));
         else if (!strncmp(line, "press", 5)) lg("press %s: %s", w, sel_swallow(sw_index(w)) ? "swallowed" : "the game's");

@@ -34,6 +34,9 @@ NOT_TAKEN = ("This machine can't show names yet. In the app, choose Send scores 
 LEAGUE_NAMES = "League night filled in the names for this match."
 NO_HANDICAP = ("This machine gives no handicaps yet. In the app, tick Handicap per player on the Service menu tab, then write the "
                "card again.")
+#: the same on every maker but Stern, whose option has another name and tab
+NO_HANDICAP_MAKERS = ("This machine gives no handicaps yet. In the app, tick Handicap on the Play options tab, then write and install the "
+                      "game again.")
 NOT_SPOKEN = "This computer has no voice for these names, so the machine only shows them."
 NO_NETWORK = "This computer is not on a home network right now, so no phone can open the page."
 PORT_TAKEN = ("The page can't start: another program on this computer uses its port (%d). If PAD is open twice, close "
@@ -303,7 +306,8 @@ class PhoneHost:
         host = address.rsplit("@", 1)[-1].split(":", 1)[0]
         labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
         self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
-                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr))
+                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),
+                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
         live = self._live
@@ -496,7 +500,7 @@ class PhoneHost:
 
     def _names_state(self, game, say):
         names, league = self._players(game["source"], game["game"]) if game else (self.book.typed, False)
-        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else NO_HANDICAP if self._snap.get("levels") and not game["levels"]
+        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else self._snap.get("no_handicap", NO_HANDICAP) if self._snap.get("levels") and not game["levels"]
                 and any(self.players.levels(names)) else
                 LEAGUE_NAMES if league else NOT_SPOKEN if names and self.book.said(names) is False else "")
         return {"names": names, "note": say(note) if note else ""}

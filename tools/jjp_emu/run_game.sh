@@ -91,6 +91,8 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     # start, and keep what they say in padmodes/blk
     if [ -n "${JJP_MODS_WATCH:-}" ] && [ -f "$JJP_MODS_WATCH/watch.id" ]; then
         cp -f "$JJP_MODS_WATCH"/*.so "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
+        # PAD-2665: a mode the bot tries with another clock, which is in its .mode
+        [ -d "$JJP_MODS_WATCH/trial" ] && cp -f "$JJP_MODS_WATCH/trial"/*.mode "$JJP_JAIL/tmp/padmodes/modes/"
         mkdir -p "$JJP_JAIL/tmp/padmodes/blk"; cp -f "$JJP_MODS_WATCH/watch.id" "$JJP_JAIL/tmp/padmodes/blk/"
         MODS_ENV="$MODS_ENV; export PAD_BLK_DIR=/tmp/padmodes/blk"
     fi

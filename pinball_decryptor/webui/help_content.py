@@ -2068,7 +2068,8 @@ HELP_CONTENT = {
             "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
             "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
             "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
-            "decide. The levels need a Stern Spike 2 or Spike 3 card written with **Handicap per player** ticked.",
+            "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
+            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -5600,7 +5601,8 @@ PREVIEW_HELP = {
                 "- **Let a bot play it** (modes made of blocks) plays the mode "
                 "many times and says how often it was finished. It draws each game on the playfield: "
                 "on Spike 2 the way the ball rolled, on Spike 3 a line from the flipper to each shot. On a fast Windows PC several games play at once, "
-                "so the report is ready sooner.",
+                "so the report is ready sooner."
+                " **Balance**, beside its report, tries other values for the mode's own numbers and lists what it would change. Nothing changes until you accept it.",
             ]),
             ("Several modes",
              "- A card holds as many modes as you make. The count is under the tab's name, with "
@@ -6085,7 +6087,8 @@ WATCH_TIP = (
 BOT_HELP = (
     "**Let a bot play it** plays a mode made of blocks many times in the emulator, faster than normal. It says how "
     "often the mode was finished, the scores it gave and any shot that never counted. "
-    "It draws each game on the playfield, with a line from the flipper to each shot.")
+    "It draws each game on the playfield, with a line from the flipper to each shot."
+    " **Balance**, beside its report, tries other values for the mode's own numbers and lists what it would change. Nothing changes until you accept it.")
 BOT_SEVERAL = " On a fast Windows PC several games play at once, so the report is ready sooner."
 
 

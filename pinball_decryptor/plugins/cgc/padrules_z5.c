@@ -506,6 +506,9 @@ static int cgr_menu_up(void) { return (cgr_vm_playing && *cgr_vm_playing) || z5_
 static int cgr_flipper(int id) { return cgr_closed(id); }
 static int cgr_menu_up(void) { return (cgr_vm_playing && *cgr_vm_playing) || z5_menu() || z5_errors(); }
 #endif
+#ifdef PR_NAMED
+#define PG_NAMED                         /* PAD-2690: a player's name may bring their handicap (padrules_votes.h) */
+#endif
 #include "padrules_page.h"
 
 #ifdef __aarch64__

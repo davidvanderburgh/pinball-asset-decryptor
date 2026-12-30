@@ -26,6 +26,7 @@ export function withForm(prog, form) {
   if (!form) return prog;
   const out = { ...prog };
   ["seconds", "ends_on_drain", "start_words", "end_words"].forEach((k) => { if (out[k] === undefined && form[k] !== undefined) out[k] = form[k]; });
+  if (form.seconds !== undefined) out.seconds = form.seconds;   // PAD-2665: an accepted program has the clock as it was then
   return out;
 }
 

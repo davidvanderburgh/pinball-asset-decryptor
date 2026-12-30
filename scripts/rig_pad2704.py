@@ -18,6 +18,8 @@ game, a step after another, and says when each was done (seconds since the first
     start SLUG             the mode started now
     hit NAME               that shot's switch pressed
     stop                   the Emulate tab's Stop, until the run is down
+    restart                the Emulate tab's Restart game, until another game process is up
+    warm                   what the saved boots of this game are made of (the modes in each)
     drain | sleep S | png NAME | page NAME | line | mark | pid | tail N
 """
 import json
@@ -40,8 +42,8 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", WHO).replace("    modelog) cat",
     state)   bash status.sh | sed -n 's/^state=//p' ;;
     show)    . ./gamestate.sh; gs_show_up "$PAD_LOGDIR/gzwatch.log" && echo SHOW ;;
     switches) cat "$ROOT"/dump/tables/godzilla_pro/switch_list.txt ;;
-    gamepid) ps -eo pid,lstart,args | grep '[q]emu.*game' | grep -v 'bash\\|unshare' | head -1 | cut -c1-60 ;;
-    warm)    ps -eo pid,args | grep -c '[w]armstart' ;;
+    gamepid) . ./padslot.sh; p=$(pad_pids -x game | head -1); [ -z "$p" ] || ps -o pid=,lstart= -p $p ;;
+    warm)    head -c 60000 "$ROOT"/saves/godzilla_pro/.boot/record.json; tail -5 "$PAD_LOGDIR"/padwarm.log 2>/dev/null ;;
     modelog) cat""")
 say = P.say
 RIGHT, LEFT = "Right ramp", "Left ramp"
@@ -108,7 +110,7 @@ def serve(out):
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(P.LAUNCHER % P.REPO)
     with open(settings, "w", encoding="utf-8") as f:
-        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes, "emulate_card": card,
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes, "emulate_card": card, "emulate_rewind": False,
                    "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
     cfg = os.path.join(scratch, "cfg", "pinball_decryptor")
     os.makedirs(cfg, exist_ok=True)
@@ -247,11 +249,24 @@ class Steps:
         return "%s (%s)" % (sym, have[sym])
 
     def stop(self):
+        if not self.tab("emulate").get("up"):              # the button is Start then
+            return "was down"
         webui_shot.api(self.url, "ui.select_tab", "emulate")
         webui_shot.api(self.url, "emulate.toggle")
         self.until("down", lambda: not self.tab("emulate").get("up") and not self.tab("emulate").get("busy"), 120)
         webui_shot.api(self.url, "ui.select_tab", "modes")
         return "down"
+
+    def restart(self):
+        was = self.pid()
+        webui_shot.api(self.url, "ui.select_tab", "emulate")
+        webui_shot.api(self.url, "emulate.restart")
+        webui_shot.api(self.url, "ui.select_tab", "modes")
+        return self.until("restarted", lambda: self.pid() not in ("", was) and self.pid(), 300, 1)
+
+    def warm(self):
+        got = self.rig("warm")
+        return "\n" + "\n".join(sorted(set(re.findall(r'"[^"]*(?:pad_mode|live_|pad_live)[^"]*": "[0-9a-f]{8}', got)))) + "\n" + got[-500:]
 
     def drain(self):
         return self.rig("drain").strip()[-100:]

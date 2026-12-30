@@ -55,7 +55,7 @@ class LiveBlocksMixin:
             else:
                 sources[slug] = _digest(path)
         self._lb_built = {"object": None, "snaps": snaps, "sources": sources, "built": [*snaps, *sources], "has": {},
-                          "serial": 0, "dirty": [], "working": False, "restart": {}, "waiting": {}, "retry": 0.0}
+                          "serial": 0, "dirty": [], "working": False, "restart": {}, "waiting": {}, "early": set(), "retry": 0.0}
 
     def _live_blocks_built(self, base_object, modes):
         """The build, made for changes while the game runs, is in *base_object*, with these programs in it."""
@@ -120,6 +120,10 @@ class LiveBlocksMixin:
         if why:
             return self._live_blocks_needs_restart(lb, slug, name, why)
         lb["restart"].pop(slug, None)
+        if slug in lb["early"]:                             # not built again until the game can take it
+            ok, out = self._run(self._rig_cmd("modes/tryit.sh", "liveready"), timeout=30)
+            if not ok and "@@busy" in out:
+                return "later"
         from ..plugins.stern import block_watch as SBW
         sources, modes = SBW.watched_sources(project, [(slug, CM.source_path(project, slug))], self._tryit_base,
                                              under="live")
@@ -143,8 +147,11 @@ class LiveBlocksMixin:
         except OSError:
             pass
         if not ok and "@@busy" in out:
-            self._tryit_note("%s: the change goes in once the game has started." % name)
+            if slug not in lb["early"]:
+                lb["early"].add(slug)
+                self._tryit_note("%s: the change goes in once the game has started." % name)
             return "later"
+        lb["early"].discard(slug)
         if not ok:
             self._tryit_note("%s: the change could not be put in the running game: %s" % (name, out.strip()[-300:]))
             return None

@@ -26,6 +26,7 @@
 #                                  serial <n>. Waits up to 8 s for the runtime's answer and prints it: "@@live ok",
 #                                  "@@live wait" (it goes in when the mode's run is over) or "@@live no <why>".
 #                                  "@@busy" and exit 4 while the boot is being saved or loaded
+#   tryit.sh liveready             can the running game take one now? "@@busy" and exit 4 while it cannot
 #   tryit.sh livesaid <slug> <n>   what became of that one since, the same way, without waiting
 #   tryit.sh startmode <route> <n> PAD-1988, the Emulate tab's Start a mode: the game's OWN mode n started now by its
 #                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go, block or gmode - the port row
@@ -81,6 +82,14 @@ warming() {   # is the boot being saved, or a saved one loaded?
     local warm
     warm=$(cat "$PAD_LOGDIR/padwarm.pid" 2>/dev/null)
     [ -n "$warm" ] && tr '\0' ' ' < "/proc/$warm/cmdline" 2>/dev/null | grep -q 'watch[.]sh'
+}
+live_ready() {   # dies with @@busy until a changed mode can go into the game (PAD-2704)
+    # as startmode: a boot saved with one in it would be another game's boot, and ask for a file that is gone later.
+    # The game's "armed:" line comes after watch.sh wrote padwarm.pid, so a save about to begin is seen too
+    if warming || ! grep -q 'armed:' "$DUMP/mode.log" 2>/dev/null; then
+        echo "@@busy"
+        exit 4
+    fi
 }
 code_mode_name() {   # code_mode_name <name>  -> dies unless it is a plain [a-z0-9_-] folder name
     case "$1" in
@@ -389,11 +398,7 @@ case "$cmd" in
         code_mode_name "$n"
         case "$serial" in ""|*[!0-9]*) die "a change's number is a number, not '$serial'" ;; esac
         [ -f "$so" ] || die "no changed mode at $so"
-        # as startmode: a boot saved now would keep the object open and ask for a file that is gone later
-        if warming; then
-            echo "@@busy"
-            exit 4
-        fi
+        live_ready
         put "$so" "$LIB/pad_live_${n}_$serial.so" && chmod 755 "$LIB/pad_live_${n}_$serial.so" \
             || die "could not copy the changed mode into $LIB"
         rm -f "$DUMP/live_$n.done"
@@ -412,6 +417,9 @@ case "$cmd" in
             sleep 0.1
         done
         echo "@@live quiet"
+        ;;
+    liveready)
+        live_ready
         ;;
     livesaid)
         n=${2:-}; serial=${3:-}; got=; said=

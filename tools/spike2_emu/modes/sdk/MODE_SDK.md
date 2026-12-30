@@ -153,6 +153,7 @@ object is built without it, so nothing here is on a card.
    reads that every 10 ticks, loads the object, copies the new mode in and writes `ok`, `wait` or `no <why>` to
    `/dump/live_<slug>.done`. `mode.log` says `live: <slug> runs the new rules (<serial>)`.
 4. A mode that is running, or whose last screen is still up, takes it when that is over.
+5. The `.swap` file stays, so Restart game boots with the same rules. A new Try it clears it.
 
 The replaced mode's own variables and hit counts start again. Shared and saved variables keep their values. What the game
 reads only at its start (a clip, a screen, music, what the mode saves) still needs a new start: `live_blocks.why_restart`

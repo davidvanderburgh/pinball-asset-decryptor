@@ -97,7 +97,7 @@ class _Rig:
                 return False, self.compile_out
             Path(cmd[cmd.index("-o") + 1]).write_bytes(b"one mode")
             return True, ""
-        if "live" in cmd and self.busy:
+        if ("live" in cmd or "liveready" in cmd) and self.busy:
             return False, "@@busy"
         if "live" in cmd or "livesaid" in cmd:
             return True, "@@live %s\n" % (self.said.pop(0) if len(self.said) > 1 else self.said[0])
@@ -183,6 +183,9 @@ def test_a_change_made_while_the_game_starts_goes_in_when_it_is_up(tab):
     tab.rig.busy = True
     _save(tab, tab.slugs[0], points=7000000)
     assert _said(tab, "the change goes in once the game has started.")
+    assert tab.T._wait(tab.w, lambda: tab.w.run(tab.svc._live_blocks_tick) or
+                       sum("liveready" in c for c in tab.rig.ran) > 2)
+    assert sum("-s" in c for c in tab.rig.ran) == 1                 # built once, not at every look
     tab.rig.busy = False
     assert _said(tab, "the new rules are in the running game.", tick=True)
 
@@ -270,3 +273,31 @@ def test_one_changed_mode_builds_against_the_running_object(tmp_path):
                      "void pad_live_x(void) { pm_not_there(); }\n", encoding="utf-8")
     r = _build(one, "-s", base, lacks)
     assert r.returncode != 0 and "pm_not_there" in r.stderr + r.stdout
+
+
+def test_a_saved_boot_is_kept_apart_from_one_with_a_changed_mode(tmp_path):
+    """Restart game: the game loads the changed mode again as it boots, so that boot is not the first build's."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad2704_warm", str(ROOT / "tools" / "spike2_emu" / "warmstart.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    rig = m.Rig.__new__(m.Rig)
+    rig.root = str(tmp_path)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "dump").mkdir()
+    (tmp_path / "lib" / "pad_mode.so").write_bytes(b"base")
+    first = rig._modes({})
+    (tmp_path / "lib" / "pad_live_test_mode_2.so").write_bytes(b"changed")
+    (tmp_path / "dump" / "live_test_mode.swap").write_text("2 /lib/pad_live_test_mode_2.so\n")
+    changed = rig._modes({})
+    assert changed != first and changed == rig._modes({})
+    (tmp_path / "lib" / "pad_live_test_mode_2.so").write_bytes(b"changed again")
+    assert rig._modes({}) != changed
+
+
+def test_the_runtime_leaves_the_change_for_a_game_started_again():
+    src = (SDK / "pad_mode_runtime.c").read_text(encoding="utf-8")
+    tick = src[src.index("static void lswap_tick(void)\n{"):]
+    tick = tick[:tick.index("\n}\n")]
+    assert "unlink" not in tick
+    assert "if (serial == v->took) return;" in tick

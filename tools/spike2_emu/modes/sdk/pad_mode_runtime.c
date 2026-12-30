@@ -13761,7 +13761,9 @@ extern const struct pm_mode *const __stop_pm_modes[] __attribute__((weak, visibi
  *
  * /dump/live_<slug>.swap holds "<serial> <path of the new object>". It is taken when the mode is over and done: not
  * while it runs, nor while its TOTAL or its clip is up. /dump/live_<slug>.done says what became of it: "<serial> ok",
- * "<serial> wait" or "<serial> no <why>". The old object is never unloaded: the game may still hold words of it. */
+ * "<serial> wait" or "<serial> no <why>". The old object is never unloaded: the game may still hold words of it.
+ * The .swap file stays, so a game started again (Restart game) takes the same rules while it boots; warmstart.py keys
+ * a saved boot on it. */
 #define LSWAP_MAX   128
 #define LSWAP_SECT  512
 #define LSWAP_GAP   2000UL                /* after it ran: its last sounds and lights */
@@ -13774,6 +13776,7 @@ static struct lswap_one {
     int (*busy)(void);
     unsigned long ran;                   /* pm_ms() it was last seen running (0 = not yet) */
     unsigned waits;                      /* the serial it was said to wait for */
+    unsigned took;                       /* the serial it was last handed */
 } lswap_m[LSWAP_MAX];
 static unsigned lswap_n;
 static const struct pm_mode *lswap_at[LSWAP_SECT];
@@ -13872,6 +13875,7 @@ static void lswap_tick(void)
     while (*p == ' ') p++;
     for (n = 0; p[n] && p[n] != '\n'; n++) ;
     p[n] = 0;
+    if (serial == v->took) return;
     soft = own || (finish_on() && fin.mode == m) || (clip.on && clip_owner == m) || (disp_prio && disp_owner == m);
     if (v->ran && (now - v->ran < LSWAP_GAP || (soft && now - v->ran < LSWAP_LATE))) {
         if (v->waits != serial) {
@@ -13881,7 +13885,7 @@ static void lswap_tick(void)
         }
         return;
     }
-    unlink(path);
+    v->took = serial;
     lswap_take(v, serial, p);
 }
 #endif

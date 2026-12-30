@@ -58,7 +58,7 @@ static unsigned *word(void) { return (unsigned *)(obj + (beatles ? 0x44 : 8)); }
 static int proc_alive(unsigned id) { return id == 337 ? program_on : id == 185 ? spawned : 0; }
 static pm_addr g_get(unsigned i) { return i == 1 ? (pm_addr)(unsigned long)obj : 0; }
 static int calls;
-static void g_state(pm_addr o, unsigned s) { *word() = s; calls++; }
+static void g_state(pm_addr o, unsigned s) { *word() = s; calls++; now += 3; }     /* a call takes its time */
 static unsigned g_spawn(unsigned id, unsigned long e, unsigned fl) { if (no_spawn || fl != 0x1801) return 0; spawned = 1; return 1; }
 static unsigned g_adj(unsigned i) { return i == 172 ? !adj_value : adj_value; }
 static pm_addr fn(const char *n)
@@ -128,6 +128,7 @@ int main(void)
     printf("needs rest %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("rests"); later(31000);
     pm_disc("disc", "cw", 5000, 0, 0); later(100); program_on = 1; *word() = 3; later(16); show("game takes it");
     printf("while game has it %d\n", pm_disc("disc", "cw", 1000, 0, 0)); show("refused"); program_on = 0; *word() = 1;
+    pm_disc("disc", "cw", 1000, 0, 0); show("after the game's other way"); later(450); show("rested"); pm_disc_stop("disc");
     later(1000); pm_disc("both", "cw", 5000, 0, 0); tilted = 1; later(16); show("tilt"); tilted = 0; later(9000);
     pm_disc("both", "cw", 5000, 0, 0); disc_off("the ball ended"); show("ball"); later(9000);
     program_on = 1; *(unsigned *)(obj + 0x14) = 3;       /* the program that holds it still, all through a game */
@@ -171,6 +172,7 @@ def test_the_section_on_the_host(tmp_path):
     assert val["needs rest"] == 0 and "rests" in got["rests"]
     assert got["game takes it"].startswith("s3") and "is the game's" in got["game takes it"]
     assert val["while game has it"] == 0 and "the game uses the disc now" in got["refused"]
+    assert got["after the game's other way"].startswith("s1") and got["rested"].startswith("s2")
     for t in ("tilt", "ball", "game over"):
         assert got[t].startswith("s1 m0"), t
     assert val["while it is held still"] == 1 and got["still program"].startswith("s2")     # it leaves the disc free

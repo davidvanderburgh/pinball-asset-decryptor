@@ -23502,6 +23502,15 @@ static int disc_motor(pm_addr o, unsigned ms)
     return 1;
 }
 
+static void disc_games_turn(void)         /* the game's own turn, noted: the other way rests after it too */
+{
+    pm_addr o = disc_kind() == 1 && !disc.turning && pm_in_game() ? disc_obj() : 0;
+    unsigned v = o ? *disc_word(o) : 0;
+    if (v != 2u && v != 3u) return;
+    disc.last = v;
+    disc.stopped = pm_ms() ? pm_ms() : 1ul;
+}
+
 static void disc_over(const char *why, int game_took)
 {
     pm_addr o;
@@ -23510,6 +23519,7 @@ static void disc_over(const char *why, int game_took)
     disc_count();
     disc.turning = 0;
     disc.m = 0;
+    if (game_took) disc.stopped = pm_ms() ? pm_ms() : 1ul, disc_games_turn();
     say("disc: the motor %s (%s)", game_took ? "is the game's" : "is off", why);
 }
 
@@ -23547,6 +23557,7 @@ static void disc_tick(void)
     unsigned v;
     pm_addr o;
     disc_count();
+    disc_games_turn();
     if (!disc.m && !disc.mag) return;
     gone = !pm_in_game() ? "the game ended" : og.tilted || ball_tilted() ? "the ball was tilted" : 0;
     if (gone) { disc_off(gone); return; }
@@ -23608,6 +23619,7 @@ static int disc_spin(const char *dir, long long ms, unsigned on, unsigned off)
     if (pm_port_value("disc_dirs", 1) > 1 && dir && dir[0] == 'c')
         want = (unsigned)pm_port_value(dir[1] == 'c' ? "disc_ccw" : "disc_cw", 2);
     if (disc.turning && want != disc.state) disc_motor(o, 0);         /* the other way: stopped first */
+    now = pm_ms();                        /* that call took its time: `stopped` must not be later than now */
     disc.m = current;
     disc.on_ms = on, disc.off_ms = off;
     disc.until = now + may;

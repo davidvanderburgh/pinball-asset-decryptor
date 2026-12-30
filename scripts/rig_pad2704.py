@@ -45,7 +45,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", WHO).replace("    modelog) cat",
     switches) cat "$ROOT"/dump/tables/godzilla_pro/switch_list.txt ;;
     gamepid) . ./padslot.sh; p=$(pad_pids -x game | head -1); [ -z "$p" ] || ps -o pid=,lstart= -p $p ;;
     rewind)  python3 -c 'import mmap,sys,padsw; f=open(sys.argv[1],"r+b"); m=mmap.mmap(f.fileno(),0); padsw.request_rewind(m)' "$ROOT/dump/padsw" ;;
-    rwlog)   grep -a '\[rewind\]' "$PAD_LOGDIR/padglhost.log" | tail -12 ;;
+    rwlog)   grep -aF '[rewind]' "$PAD_LOGDIR/padglhost.log" | tail -12 ;;
     warm)    head -c 60000 "$ROOT"/saves/godzilla_pro/.boot/record.json; tail -5 "$PAD_LOGDIR"/padwarm.log 2>/dev/null ;;
     modelog) cat""")
 say = P.say

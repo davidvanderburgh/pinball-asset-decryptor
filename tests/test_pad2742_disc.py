@@ -144,7 +144,8 @@ int main(void)
     printf("known %d\n", pm_disc_known());
     pm_disc("disc", "cw", 2000, 0, 0); show("b spin"); printf("b ran %lu\n", turning(9000)); show("b time up"); later(9000);
     pm_disc("disc", "", 5000, 0, 0); later(500); *word() += 90; later(16); show("b game adds");
-    printf("b left %d\n", *word() > 80 && *word() <= 90); while (*word()) later(16); later(9000);
+    printf("b left %d\n", *word() > 80 && *word() <= 90); later(64); show("b still the game's");
+    printf("b counted %d\n", *word() > 80 && *word() <= 86); later(1360); show("b goes on"); while (*word()) later(16); later(9000);
     *word() = 200; spawned = 1; printf("b game has it %d\n", pm_disc("disc", "", 1000, 0, 0)); show("b refused");
     *word() = 0; spawned = 0; later(9000); no_spawn = 1; printf("b no process %d\n", pm_disc("disc", "", 1000, 0, 0));
     printf("b word %u\n", *word());
@@ -184,6 +185,7 @@ def test_the_section_on_the_host(tmp_path):
     assert val["operator off"] == 0 and "switched off" in got["menu"]
     assert val["known"] == 1 and 1950 <= val["b ran"] <= 2032 and got["b time up"].startswith("s0")
     assert "ONE waits" in got["b game adds"] and val["b left"] == 1
+    assert got["b still the game's"].endswith("m0 ") and val["b counted"] == 1 and "the game let go" in got["b goes on"]
     assert val["b game has it"] == 1 and val["b no process"] == 0 and val["b word"] == 0 and val["b operator off"] == 0
 
 

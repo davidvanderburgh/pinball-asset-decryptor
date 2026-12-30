@@ -23460,7 +23460,7 @@ static int disc_game_has(pm_addr o)
 {
     if (disc_kind() == 1) return *disc_word(o) > 1u || disc_program(o);
     return proc_alive((unsigned)pm_port_value("disc_proc_id", 0))
-        && !(disc.stopped && pm_ms() - disc.stopped < 100ul);     /* ours, on its way out */
+        && (*disc_word(o) || !disc.stopped || pm_ms() - disc.stopped >= 100ul);   /* at 0: ours, on its way out */
 }
 
 static int disc_disabled(void)

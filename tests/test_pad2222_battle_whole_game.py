@@ -125,5 +125,5 @@ def test_titles_draw_over_the_fighters():
 def test_the_victory_screen_says_what_its_numbers_are():
     """PAD-2702 (DoomWalrus666 read a bare "17 - 10" as games won so far): the last line names them."""
     draw = _lift(_read("battle_mode.c"), "static void draw_ending(")
-    assert '"HEALTH LEFT  %d  -  %d", b.health[0], b.health[1]' in draw
+    assert '"HEALTH LEFT  %s  -  %s", num1(h0, b.health[0]), num1(h1, b.health[1])' in draw
     assert '"ROUNDS WON  %d  -  %d", b.wins[0], b.wins[1]' in draw

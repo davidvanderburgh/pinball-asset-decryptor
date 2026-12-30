@@ -371,6 +371,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.core.rawdevice" \
     --hidden-import "pinball_decryptor.plugins.stern.radium" \
     --hidden-import "pinball_decryptor.plugins.stern.progtext" \
+    --hidden-import "pinball_decryptor.plugins.stern.progtext64" \
     --hidden-import "pinball_decryptor.plugins.stern.progreloc" \
     --hidden-import "pinball_decryptor.plugins.stern.shader_profile" \
     --hidden-import "pinball_decryptor.plugins.stern.radium_grow" \

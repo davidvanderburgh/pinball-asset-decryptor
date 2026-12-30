@@ -232,6 +232,30 @@ def colour(card, prof, log=None, key_source=None, vol=None, whole=None):
     return report
 
 
+def text(card, edits, log=None, key_source=None, vol=None, whole=None, longer=True, why=""):
+    """PAD-2732: the Text tab's game-program lines (*edits*, ``{original: replacement}``) written
+    into the built Spike 3 card *card*'s game programs in place (:func:`.progtext64.patch`:
+    longer text in the program's own spare room).  *vol*/*whole* as :func:`stock_words`.
+    Returns how many lines the title's own program took."""
+    from . import progtext64
+    log = log or (lambda *a, **k: None)
+    took = []
+
+    def patch(raw, _rel, first):
+        # a modes card's game.pad (a copy of the program that runs) takes the same lines, quietly
+        new, n = progtext64.patch(raw, edits, log if first else (lambda *a, **k: None),
+                                  longer=longer, why=why)
+        if first:
+            took.append(n)
+        return new
+
+    if vol is not None:
+        _patch_programs(vol, patch, log, whole=whole)
+    else:
+        _patch_in_place(card, patch, log=log, key_source=key_source)
+    return took[0] if took else 0
+
+
 def bake(card, vals, ranges=None, names=None, log=None, key_source=None,
          expose=None):
     """Write the settings into the built Spike 3 card *card*, in place.  Returns

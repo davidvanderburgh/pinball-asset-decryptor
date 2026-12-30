@@ -808,6 +808,42 @@ def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=No
                             % e) from None
 
 
+def _text_pass(output_path, original_path, edits, log, key_source, vol=None, whole=None):
+    """PAD-2732: the Text tab's game-program lines, written into every copy of the game program on
+    the finished card (:func:`.spike3_settings.text`).  Last, so the menu rows, the modes and the
+    rest are planned on the game's own words.  Returns how many lines went in."""
+    from . import engine, spike3_settings
+    if not edits:
+        return 0
+    off = engine._text_grow_off()
+    if key_source is None and vol is None:
+        from . import spike3_card
+        from .spike3_keys import Spike3KeySource
+        key_source = Spike3KeySource.discover(
+            image_path=original_path, image_id=spike3_card.image_id(original_path))
+    try:
+        return spike3_settings.text(output_path, edits, log=log, key_source=key_source, vol=vol,
+                                    whole=whole, longer=not off,
+                                    why=engine.TEXT_GROW_OFF_WHY if off else "")
+    except (OSError, ValueError) as e:
+        raise PipelineError("Write card", "Game program text: %s, so this card is not complete."
+                            % e) from None
+
+
+def _count_text(output_path, n_text):
+    """Put the number of text lines in *output_path*'s build record, which is written before the
+    game program's lines go in (a missing record is left missing)."""
+    from . import engine
+    rec = engine.read_build_manifest(output_path)
+    if rec is None or not isinstance(rec.get("counts"), dict):
+        return
+    rec["counts"]["text"] = n_text
+    try:
+        engine._write_build_manifest(output_path, rec)
+    except OSError:
+        pass
+
+
 def _refused(step, why):
     """The :class:`PipelineError` for a build too big for its card; the app offers the bigger SD
     card its *refusal* names."""
@@ -993,6 +1029,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                     % (p.folder, len(p.appended),
                        ", ".join(str(i) for i in p.appended)), "info")
         n_audio_c, n_video, n_image, n_text = tuple(counts)[:4]
+        text_edits = engine.spike3_program_edits(assets_dir)      # PAD-2732: the game program's lines
         if godot is not None:
             n_video += godot.n_video
             n_image += godot.n_image
@@ -1008,7 +1045,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if not writes and not sounds and not (grow_plan or {}).get("jobs") and not own_recs \
                 and full_job is None \
                 and godot is None and mplan is None and not mremove and menu is None \
-                and not pools and not allow_empty \
+                and not pools and not text_edits and not allow_empty \
                 and engine._shader_colour_profile(assets_dir) is None:
             raise engine.NothingToWrite(
                 "Nothing to write: no sound, video, image, scene or text in "
@@ -1081,6 +1118,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 # PAD-2149: the color profile in the same programs, same pass
                 _colour_pass(None, original_path, assets_dir, log, key_source, vol=out,
                              whole={r.lstrip("/"): w for r, w in jobs})
+                n_text += _text_pass(None, original_path, text_edits, log, key_source, vol=out,
+                                     whole={r.lstrip("/"): w for r, w in jobs})
             # .sidx records: an in-place sound container's from the card; a
             # file that goes on whole (a grown container, and the engine's
             # grown videos and scenes, whose records the Spike 2 core leaves
@@ -1169,6 +1208,10 @@ def write_card(original_path, assets_dir, output_path, log=None,
         _stock_words(output_path, original_path, assets_dir, log, key_source,
                      dex_carried=bool(getattr(mplan, "dex_file", "")))
         _colour_pass(output_path, original_path, assets_dir, log, key_source)      # PAD-2149
+        n_prog = _text_pass(output_path, original_path, text_edits, log, key_source)      # PAD-2732
+        if n_prog:
+            n_text += n_prog
+            _count_text(output_path, n_text)
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
             "%d image(s), %d display string(s)%s)."
             % (time.monotonic() - t0, output_path, n_audio, n_video, n_image,

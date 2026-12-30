@@ -2773,17 +2773,20 @@ HELP_CONTENT = {
          "- The other games keep no shows of their own the app can read: their cabinet lights are lit by the "
          "game as it goes."),
         ("Change single lights",                                    # PAD-2683
-         "A pattern is a list of frames with a color for every light: each light down the blades and each light "
-         "around the speakers. Stern Spike 2 and Spike 3.\n\n"
+         "A pattern is a list of frames with a color for every light: each light of the cabinet and each light "
+         "of the backbox. Stern Spike 2 and Spike 3, Jersey Jack, Spooky, Barrels of Fun and Pinball Brothers.\n\n"
          "- **Edit its lights**, on one of the game's own shows, makes a copy that is yours and opens it light by "
-         "light. The game's own show stays as it is.\n"
+         "light. The game's own show stays as it is. Stern only: the other makers' shows are part of the game's "
+         "program.\n"
          "- **Turn into frames**, on a step of your show, does the same for that step.\n"
          "- **New show**, **Blank pattern, light by light** starts with every light off.\n"
          "- Press a light on the cabinet, or drag over the timeline to pick lights and a stretch of time. **Set "
          "color** paints them and **Make dark** turns them off.\n"
          "- **Copy** and **Paste** put a stretch at another time or on other lights. **Insert time** and **Remove "
          "time** move everything after them.\n"
-         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom.\n"
+         "- Speaker light 1 is at the top and the numbers go clockwise. Blade light 1 is at the bottom. On other "
+         "makers' games, light 1 of a cabinet row is at the bottom of the drawing and light 1 of a backbox row is at the "
+         "left.\n"
          "- **Save** keeps your changes. A pattern several shows play changes in all of them."),
         ("Use a part of a show again",
          "**Save this part as a pattern**, on one of the game's own shows or on a recording, keeps the part between "

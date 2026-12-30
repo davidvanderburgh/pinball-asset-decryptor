@@ -9,12 +9,14 @@ from __future__ import division
 
 import os
 import re
+import struct
 
 CX_NAMES = ("solid", "fade_in", "fade_out", "crossfade", "pulse", "strobe", "sweep_up", "sweep_down", "fill_up",
             "fill_down", "chase_up", "chase_down", "bounce", "center_out", "center_in", "alternate", "rainbow",
             "sparkle", "fire", "meter")
 (SOLID, FADE_IN, FADE_OUT, CROSSFADE, PULSE, STROBE, SWEEP_UP, SWEEP_DOWN, FILL_UP, FILL_DOWN, CHASE_UP, CHASE_DOWN,
  BOUNCE, CENTER_OUT, CENTER_IN, ALTERNATE, RAINBOW, SPARKLE, FIRE, METER) = range(20)
+REC = 21                        # PAD-2688: a light by light pattern (lightshow.h's CX_REC); such a step has its Rec too
 GAME = None                     # colour(): the game's own lights here
 M32 = 0xffffffff
 
@@ -75,10 +77,43 @@ def band(a, b, w, head, trail):
     return b
 
 
+class Rec(object):
+    """PAD-2688: a light by light pattern: ``cab_rec/<name>`` beside lights.show, its frames once :meth:`take` has them."""
+
+    def __init__(self, name):
+        self.name, self.period, self.frames, self.lights, self.px, self.map = name, 0, 0, 0, None, None
+
+    def take(self, raw):
+        """The file's bytes, kept when they are a whole pattern."""
+        if len(raw) < 20 or raw[:8] != b"PADCREC1":
+            return
+        per, n, li = struct.unpack("<III", raw[8:20])
+        if per and n and li and li <= 1024 and len(raw) == 20 + n * li * 3:
+            self.period, self.frames, self.lights, self.px = per, n, li, bytearray(raw[20:])
+
+    def colour(self, k, at, again):
+        """Light *k*'s colour *at* ms in: dark past the end (*again*: it starts over), for a light it has nothing for,
+        and when its file did not load."""
+        if self.px is None:
+            return 0
+        src = k if self.map is None else self.map.get(k, -1)
+        if src < 0 or src >= self.lights:
+            return 0
+        f = at // self.period
+        if again:
+            f %= self.frames
+        if f >= self.frames:
+            return 0
+        p = (f * self.lights + src) * 3
+        return self.px[p] << 16 | self.px[p + 1] << 8 | self.px[p + 2]
+
+
 def colour(st, side, u, k, t):
     """The colour of a light (*side*, its place *u* 0..999, its number *k*) for step *st* (fx, ms, a, b, rate,
     blend: a tuple or list) *t* ms into it."""
     fx, ms, a, b, rate = st[0], st[1], st[2], st[3], st[4]
+    if fx == REC:
+        return st[6].colour(k, rate + t, b) if st[6] else 0
     rate = rate or 100
     f = (256 if t >= ms else (t * 256) // ms) if ms else 256
     up, down = u, 999 - u
@@ -164,9 +199,11 @@ class Show(object):
         self.split = [False, False]
 
 
-def parse(text):
-    """``(lights, shows)`` of ``lights.show`` text: lights ``[(lane, side, u, name)]``, shows :class:`Show`."""
+def parse(text, recs=None):
+    """``(lights, shows)`` of ``lights.show`` text: lights ``[(lane, side, u, name)]``, shows :class:`Show`. *recs*, a
+    dict, gets its patterns (:class:`Rec`) by number."""
     lights, shows, cur = [], [], None
+    recs = {} if recs is None else recs
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
@@ -178,6 +215,15 @@ def parse(text):
                 if len(p) == 4:
                     lights.append((1 if int(p[0]) else 0, max(-1, min(1, int(p[1]))), max(0, min(999, int(p[2]))),
                                    p[3]))
+            elif w == "rec":
+                i, _, name = rest.partition(" ")
+                recs[int(i)] = Rec(name.strip())
+            elif w == "recmap":
+                p = [int(x) for x in rest.split()]
+                if len(p) > 1 and p[0] in recs:
+                    r = recs[p[0]]
+                    r.map = r.map or {}
+                    r.map.update((p[1] + n, src) for n, src in enumerate(p[2:]))
             elif w == "show":
                 loop, _, name = rest.partition(" ")
                 cur = Show(loop == "1", name or "Show")
@@ -193,21 +239,30 @@ def parse(text):
                 cur.split[LANES.index(rest)] = True
             elif w in LANES and cur is not None:
                 p = rest.split()
-                if len(p) == 6 and p[0] in CX_NAMES:
-                    ms = int(p[1]) or 1
-                    cur.steps[LANES.index(w)].append((CX_NAMES.index(p[0]), ms, int(p[2], 16) & 0xffffff,
-                                                       int(p[3], 16) & 0xffffff, int(p[4]), min(int(p[5]), ms)))
+                if len(p) == 6 and (p[0] in CX_NAMES or p[0] == "rec"):
+                    ms, a = int(p[1]) or 1, int(p[2], 16) & 0xffffff
+                    fx = REC if p[0] == "rec" else CX_NAMES.index(p[0])
+                    cur.steps[LANES.index(w)].append((fx, ms, a, int(p[3], 16) & 0xffffff, int(p[4]), min(int(p[5]), ms),
+                                                      recs.get(a) if fx == REC else None))
         except ValueError:
             continue
     return lights, shows
 
 
-def load(path):
+def load(path, recs=None):
+    recs = {} if recs is None else recs
     try:
         with open(path) as f:
-            return parse(f.read())
+            got = parse(f.read(), recs)
     except (IOError, OSError):
         return [], []
+    for r in recs.values():
+        try:
+            with open(os.path.join(os.path.dirname(path), "cab_rec", os.path.basename(r.name)), "rb") as f:
+                r.take(f.read())
+        except (IOError, OSError):
+            pass                                         # its steps are dark
+    return got
 
 
 def find(shows, name, mode=1, played=""):

@@ -1577,6 +1577,7 @@ def pad_files(mode_dir, port, watch=None):
         out.append(("modes/" + BUTTONS_CFG, os.path.join(mode_dir, BUTTONS_CFG), 0o644))
     if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):   # PAD-2139: the title's light shows
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
+        out += [("modes/" + n, f, 0o644) for n, f in MJ.light_files(mode_dir)]       # PAD-2688: and their patterns
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
         out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir) + theme_files(mode_dir)]
         out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134

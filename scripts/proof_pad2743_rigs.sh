@@ -159,7 +159,8 @@ tap "$D"; want 4 'ball save stopped: (3000|29..) ms of its light left'; want 3 '
 say "== a drain nothing saves"
 for k in 1 2 3 4 5 6 7 8; do tap "$D"; sleep 3; done      # the game gives a ball it launched its own save
 c=$(n 'ball 1 saved'); e=$(n "$UP"); s=$(n 'game event ball_saved')
-for k in 1 2 3 4 5 6; do go drain; sleep 6; [ "$(n "$UP")" -gt "$e" ] && break; done
+where() { case $KIND in godot|unity) python3 "$T/sw.py" --state 2>/dev/null | grep balls: ;; bof) bash "$T/status.sh" 2>/dev/null | grep -o '"balls": {[^}]*}' ;; esac; }
+for k in 1 2 3 4 5 6; do say "  $(where)"; [ $k -gt 1 ] && { go plunge; sleep 8; }; go drain; sleep 6; [ "$(n "$UP")" -gt "$e" ] && break; done
 for k in $(seq 90); do [ "$(n "$UP")" -gt "$e" ] && break; sleep 1; done
 [ "$(n "$UP")" -gt "$e" ] && [ "$(n 'game event ball_saved')" = "$s" ] && say "  ok: the ball ended, the next one is up" || { say "  WRONG: no ball end ($(n "$UP") of $e, saved $(n 'game event ball_saved') of $s)"; FAILED=$((FAILED + 1)); }
 grep -aE "a block failed|SCRIPT ERROR|Exception|Traceback" "$LOG" | head -3

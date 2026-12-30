@@ -37,7 +37,8 @@ with open(out, "w") as f:
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2743").replace(
     "    modelog) cat",
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
-    '    sw)      grep -hiE "bumper|sling" "$PAD_HOME"/padslots/*/root/dump/tables/$2/switch_list.txt | sort -u ;;\n'
+    '    sw)      grep -hiE "bumper|sling" "$PAD_HOME"/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt | sort -u ;;\n'
+    '    field)   grep -hiE "ramp|orbit|loop|target|spinner|inlane" "$PAD_HOME"/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt | grep -viE "shooter|trough|motor|home|bank" | sort -u ;;\n'
     '    feed)    cat "$PAD_HOME/padslots/%(slot)s/padball.log" 2>/dev/null | tail -400 ;;\n'
     '    led)     nohup python3 "$2" "$ROOT" "$3" "$4" >/dev/null 2>&1 & ;;\n'
     '    ledoff)  pkill -f "$2 $ROOT" ;;\n'
@@ -221,7 +222,8 @@ def main():
             return 3
         slings = [ln.split()[0] for ln in rows if "SLING" in ln.upper()
                   and ("RIGHT" in ln.upper() or SLING["shot"] == "Slingshot")]
-        say("switches", rows)
+        field = [ln.split()[0] for ln in rig("field", key.rsplit("-", 1)[0]).splitlines() if re.match(r"\s*\d+\s", ln)][:8]
+        say("switches", rows, "swept", field)
         for _ in range(6):
             say("coin", rig("coin").strip()[-80:])
             say("game", rig("game").strip()[-120:])
@@ -276,6 +278,8 @@ def main():
                     if wait_for(r"ball save: (the ball is out|over)", 6, since):
                         break
                     here["launched"] = plunge().strip()[-80:]
+            for sw in field if name != UNPLAYED else ():       # the game counts a ball as played once it hits a few things
+                rig("press", sw, 60)
             t0, drained = time.time(), False
             for pat, do in [d for d in drive if d[1] != "play"]:
                 if pat.startswith(AT):

@@ -83,7 +83,7 @@ def balance(url, out, path, save, target, check):
 
     def until_done(what):
         t0, last = time.time(), None
-        while time.time() - t0 < 3000:
+        while time.time() - t0 < 10000:               # a full computer plays slowly
             bot = (webui_shot.state(url).get("modes") or {}).get("bot") or {}
             n = bot.get("balance") or {}
             now = (bot.get("state"), n.get("stage"), n.get("round"), n.get("got"), n.get("finished"), n.get("games"),

@@ -66,6 +66,7 @@ export function varRefs(prog, name) {
     walk(sc.do, ["scripts", i, "do"], ["scripts", i, "hat"]);
   });
   ["hud", "info", "bar", "meters"].forEach((k) => walk(prog[k], [k], [k]));
+  (prog.my_blocks || []).forEach((d, i) => walk(d.do, ["my_blocks", i, "do"], ["my_blocks", i]));   // PAD-2711
   return out;
 }
 
@@ -191,7 +192,7 @@ export const FAMILY = { start_mode: "mode", place_pass: "mode", light_mode: "mod
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
-  game_sounds: "show", music_duck: "show" };
+  game_sounds: "show", music_duck: "show", my: "my" };
 const COLOR_NAMES = { "#ffd000": "yellow", "#00a0ff": "blue", "#ff0000": "red", "#00c040": "green", "#ffffff": "white",
   "#ff7800": "orange", "#a040ff": "purple", "#00ff00": "green", "#00ff40": "green", "#000000": "black" };
 const PATTERN_WORDS = { solid: "solid", blink: "blinking", pulse: "pulsing", chase: "chasing",
@@ -211,6 +212,7 @@ export function valWords(e) {
   switch (e.k) {
     case "num": return big(e.v);
     case "var": return String(e.name || "?");
+    case "input": return "an input";                                       // PAD-2711
     case "hits": return `hits of ${e.shot || "?"}`;
     case "mode_hits": return `hits of ${e.shot || "?"} since it started`;     // PAD-721
     case "scored": return "times it has scored";
@@ -280,6 +282,11 @@ export function stmtWords(b, ch = {}) {
   const withValue = (t, v) => (v ? `${t} and ${valWords(v)}` : t);
   switch (b.op) {
     case "start_mode": return "Start the mode";
+    case "my": {                                                                  // PAD-2711
+      const def = ((ch.mine || {}).blocks || []).find((d) => d.id === b.block);
+      const ins = def ? (def.inputs || []).map((i) => (i.kind === "num" ? valWords(b["in" + i.n] || i.value) : b["in" + i.n] || i.value)).filter(Boolean) : [];
+      return (def ? def.name : "One of your blocks") + (ins.length ? ` (${ins.join(", ")})` : "");
+    }
     case "end_mode": return b.won ? "End the mode, the battle won" : "End the mode";   // PAD-706
     case "place_pass": return "Let the game's mode run";   // PAD-2005
     case "light_mode": return b.lamp !== undefined   // PAD-2041: JJP's lights a lamp of its own choosing

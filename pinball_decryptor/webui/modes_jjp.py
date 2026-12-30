@@ -262,8 +262,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         """The open blocks mode: its program, the names the editor offers, what is wrong with it
         and the C++ it makes (PAD-1384)."""
         folder = CM.title_dir(self._jjp_label)
-        prog = CM.read_blocks(self._jjp_label, self._jjp_file)
-        choices = CM.blocks_names(port, folder)
+        prog, mine = self._mine_open("jjp", self._jjp_file, CM.read_blocks(self._jjp_label, self._jjp_file))   # PAD-2711
+        choices = dict(CM.blocks_names(port, folder), mine=mine)
         choices["playfield_rpc"] = "modes.jjp_blocks_playfield"   # PAD-2041
         choices["field_shots"] = SP.placed(port, CM.read_title(self._jjp_label).get("shot_lamp", ""))   # PAD-2574
         try:
@@ -545,7 +545,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM)):
         label = self._jjp_need()
         if os.path.basename(fn or "") != self._jjp_file:
             return
-        CM.save_blocks(label, self._jjp_file, program or {})
+        program = self._mine_saved("jjp", self._jjp_file, program or {})   # PAD-2711
+        CM.save_blocks(label, self._jjp_file, program)
         self._blocks_clock("jjp", label, CM, self._jjp_file, program)          # PAD-2665
         port = CM.load_port(label) or {}
         self._jjp_publish(form=dict(CM.read_mode(label, self._jjp_file)), blocks=self._jjp_blocks_state(port), check=self._jjp_check_state(),

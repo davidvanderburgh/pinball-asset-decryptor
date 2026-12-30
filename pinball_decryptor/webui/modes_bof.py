@@ -154,8 +154,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
     def _bof_blocks_state(self, port):
         """The open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
         folder = BM.title_dir(self._bof_label)
-        prog = BM.read_blocks(self._bof_label, self._bof_file)
-        choices = BM.blocks_names(port, folder)
+        prog, mine = self._mine_open("bof", self._bof_file, BM.read_blocks(self._bof_label, self._bof_file))   # PAD-2711
+        choices = dict(BM.blocks_names(port, folder), mine=mine)
         choices["settings"] = BM.SM.setting_ids(BM.read_mode(self._bof_label, self._bof_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.bof_blocks_playfield"   # PAD-2574
         choices["field_shots"] = SP.placed(port, BM.read_title(self._bof_label).get("shot_lamp", ""))
@@ -303,7 +303,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         label = self._bof_need()
         if os.path.basename(fn or "") != self._bof_file:
             return
-        BM.save_blocks(label, self._bof_file, program or {})
+        program = self._mine_saved("bof", self._bof_file, program or {})   # PAD-2711
+        BM.save_blocks(label, self._bof_file, program)
         self._blocks_clock("bof", label, BM, self._bof_file, program)          # PAD-2665
         port = BM.load_port(label) or {}
         self._bof_publish(form=dict(BM.read_mode(label, self._bof_file)), blocks=self._bof_blocks_state(port), check=self._bof_check_state())

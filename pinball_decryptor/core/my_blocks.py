@@ -3,12 +3,13 @@
 An own block is a named stack with up to :data:`MAX_INPUTS` inputs::
 
     {"id": "pay_3f2a", "name": "Pay", "help": "Scores, and counts it.",
-     "inputs": [{"name": "points", "kind": "num", "value": {"k": "num", "v": 1000}}],
+     "inputs": [{"n": 1, "name": "points", "kind": "num", "value": {"k": "num", "v": 1000}}],
      "do": [{"op": "score", "points": {"k": "input", "n": 1}}],
      "vars": [], "timers": [], "shows": [], "menus": []}
 
 A mode calls it with ``{"op": "my", "block": "pay_3f2a", "in1": <value>}``. In the stack a number input is the value
-``{"k": "input", "n": 1}``; a shot or sound input is the text ``"@in2"`` where a shot's or a sound's name goes.
+``{"k": "input", "n": 1}``; a shot or sound input is the text ``"@in2"`` where a shot's or a sound's name goes. An
+input keeps its number ``n`` for good, so taking one out does not shift the others in the modes that call the block.
 
 **A mode carries the own blocks it uses**, in its program's ``my_blocks``, so every way a mode travels (copied, saved as
 text, in a mod pack, sent to a machine) takes them along and the build tools need no other file. The project keeps them
@@ -37,6 +38,7 @@ OP = "my"
 
 MAX_BLOCKS = 100            # in one library
 MAX_INPUTS = 4
+MAX_N = 9                   # the highest number an input may have (it is one digit in a mode's text)
 MAX_NAME = 40
 MAX_HELP = 160
 INPUT_NAME = 24
@@ -46,7 +48,8 @@ KINDS = {"num": "a number", "shot": "a shot", "sound": "a sound"}
 CARRIED = ("vars", "timers", "shows", "menus")
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
-_REF_RE = re.compile(r"^@in([1-%d])$" % MAX_INPUTS)
+_REF_RE = re.compile(r"^@in([1-%d])$" % MAX_N)
+_IN_RE = re.compile(r"^in([1-%d])$" % MAX_N)
 _TRUE = {"k": "cmp", "op": "=", "a": {"k": "num", "v": 1}, "b": {"k": "num", "v": 1}}
 
 
@@ -67,7 +70,7 @@ def clean_def(raw):
     ident, name = raw.get("id"), _text(raw.get("name"), MAX_NAME)
     if not isinstance(ident, str) or not ID_RE.match(ident) or not name:
         return None
-    inputs = []
+    inputs, ns = [], set()
     for n in (raw.get("inputs") if isinstance(raw.get("inputs"), list) else [])[:MAX_INPUTS]:
         n = n if isinstance(n, dict) else {}
         kind = n.get("kind") if n.get("kind") in KINDS else "num"
@@ -76,7 +79,11 @@ def clean_def(raw):
             value = {"k": "num", "v": value if isinstance(value, int) and not isinstance(value, bool) else 0}
         elif kind != "num" and not isinstance(value, str):
             value = ""
-        inputs.append({"name": _text(n.get("name"), INPUT_NAME) or "input %d" % (len(inputs) + 1),
+        num = n.get("n")
+        if not isinstance(num, int) or isinstance(num, bool) or not 1 <= num <= MAX_N or num in ns:
+            num = next(x for x in range(1, MAX_N + 1) if x not in ns)
+        ns.add(num)
+        inputs.append({"n": num, "name": _text(n.get("name"), INPUT_NAME) or "input %d" % num,
                        "kind": kind, "value": value})
     out = {"id": ident, "name": name, "help": _text(raw.get("help"), MAX_HELP), "inputs": inputs,
            "do": [copy.deepcopy(b) for b in raw["do"] if isinstance(b, dict)]}
@@ -165,6 +172,11 @@ def embed(program, library=()):
     defs = {d["id"]: d for d in clean(library)}
     defs.update((d["id"], d) for d in clean(program.get(KEY)))
     used = [copy.deepcopy(defs[i]) for i in used_ids(program, defs.values()) if i in defs]
+    stacks = [s.get("do") for s in program.get("scripts") or () if isinstance(s, dict)] + [d["do"] for d in used]
+    for b in [b for s in stacks for b in _calls(s) if b.get("block") in defs]:
+        ns = {i["n"] for i in defs[b["block"]]["inputs"]}
+        for k in [k for k in b if _IN_RE.match(k) and int(k[2:]) not in ns]:
+            del b[k]                                # the value of an input the block no longer has
     if used:
         program[KEY] = used
     else:
@@ -192,7 +204,10 @@ def _filled(x, values):
         if x.get("k") == "input":
             v = values.get(x.get("n"))
             return copy.deepcopy(v) if isinstance(v, dict) else {"k": "num", "v": 0}
-        return {k: _filled(v, values) for k, v in x.items()}
+        out = {k: _filled(v, values) for k, v in x.items()}
+        if x.get("op") == "callout" and _REF_RE.match(str(x.get("role") or "")) and out["role"].isdigit():
+            out["id"] = int(out.pop("role"))        # a callout of the game's that has a number and no role
+        return out
     if isinstance(x, list):
         return [_filled(v, values) for v in x]
     m = _REF_RE.match(x) if isinstance(x, str) else None
@@ -223,7 +238,8 @@ def expand(program, wrong=None):
             wrong.append((at, "Your block %s uses itself, so it would never end." % d["name"]))
         else:
             values = {}
-            for n, i in enumerate(d["inputs"], 1):
+            for i in d["inputs"]:
+                n = i["n"]
                 v = b.get("in%d" % n)
                 values[n] = v if isinstance(v, dict if i["kind"] == "num" else str) and v else i["value"]
                 if i["kind"] != "num" and not values[n]:
@@ -409,6 +425,82 @@ def refreshed(program, library):
     return out, clean(out.get(KEY)) != have
 
 
+#: what a stack names, by the list of the mode it is in
+def _needs(x, need):
+    """*need* (``{carried list: set of lower-case names}``) with every variable, timer, menu and show *x* names."""
+    if isinstance(x, list):
+        for v in x:
+            _needs(v, need)
+    elif isinstance(x, dict):
+        def add(key, name):
+            if isinstance(name, str) and name.strip():
+                need[key].add(name.strip().lower())
+        if "k" not in x and x.get("op") in ("set", "change"):
+            add("vars", x.get("var"))
+        if x.get("k") == "var":
+            add("vars", x.get("name"))
+        add("timers", x.get("timer"))
+        add("menus", x.get("menu"))
+        if x.get("op") == "show" and x.get("show") == "mine":
+            add("shows", x.get("name"))
+        for v in x.values():
+            _needs(v, need)
+    return need
+
+
+def capture(program):
+    """Each block the program carries, given the mode's own variables, timers, shows and menus its stack names, so a
+    mode that uses it later can be given them. An entry it has already stays as it is: two modes that keep a variable
+    differently do not write over each other. Changes ``my_blocks`` in place and returns the program."""
+    blocks = clean(program.get(KEY))
+    for d in blocks:
+        need = _needs(d["do"], {key: set() for key in CARRIED})
+        for key in CARRIED:
+            kept = [v for v in d[key] if _name(v).lower() in need[key]]
+            have = {_name(v).lower() for v in kept}
+            mine = program.get(key) if isinstance(program.get(key), list) else []
+            for v in mine:
+                if isinstance(v, dict) and _name(v).lower() in need[key] - have:
+                    have.add(_name(v).lower())
+                    kept.append(copy.deepcopy(v))
+            d[key] = kept
+    if blocks:
+        program[KEY] = blocks
+    return program
+
+
+def _same(a, b):
+    """Two definitions that do the same thing under the same words, whatever their ids and a number after the name."""
+    stem = lambda d: re.sub(r" \d+$", "", d["name"]).casefold()        # noqa: E731
+    return stem(a) == stem(b) and all(a[k] == b[k] for k in a if k not in ("id", "name"))
+
+
+def settle(library, programs):
+    """The project's blocks and modes made to agree: ``(library, {key: the program as it must be saved})``.
+    *programs* is ``{key: program}`` of every mode. A mode may have come from another project, from a backup or from
+    another person, with blocks the library lacks or has otherwise. One it lacks joins it. One it has otherwise replaces
+    the library's when no mode here still uses that; else it becomes a block of its own ("Pay 2"), so no mode changes
+    what it does."""
+    library = clean(library)
+    carried = {key: clean(p.get(KEY)) for key, p in programs.items() if isinstance(p, dict) and KEY in p}
+    by = {d["id"]: d for d in library}
+    versions = {}
+    for blocks in carried.values():
+        for d in blocks:
+            versions.setdefault(d["id"], []).append(d)
+    for ident, ds in versions.items():
+        if ident not in by or by[ident] not in ds:
+            library = merged(library, [ds[0]])
+    changed = {}
+    for key, blocks in carried.items():
+        by = {d["id"]: d for d in library}
+        if all(by.get(d["id"]) == d for d in blocks):
+            continue
+        program, library = adopt(library, programs[key])
+        changed[key] = program
+    return library, changed
+
+
 def _renamed(x, ids):
     """*x* with every call of a block in *ids* calling its new id (in place)."""
     for b in _calls(x):
@@ -443,14 +535,16 @@ def _joined(library, blocks):
         if not changed:
             break
         for d in changed:
-            ids[d["id"]] = new_id(d["name"], set(have) | set(ids.values()))
+            twin = next((x for x in library if x["id"] not in ids and _same(x, d)), None)
+            ids[d["id"]] = twin["id"] if twin else new_id(d["name"], set(have) | set(ids.values()))
     out = []
     for d in blocks:
         d = copy.deepcopy(d)
         _renamed(d["do"], ids)
-        fresh = d["id"] not in have or d["id"] in ids
         d["id"] = ids.get(d["id"], d["id"])
-        if fresh:
+        if d["id"] in have:
+            d = copy.deepcopy(have[d["id"]])
+        else:
             d["name"] = free_name(d["name"], [x["name"] for x in library])
             library.append(d)
         out.append(d)

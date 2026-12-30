@@ -48,7 +48,7 @@ VALUE_FIELDS = {
     "hud_text": {"value"}, "hud_counter": {"value"}, "hud_gauge": {"value"}, "hud_award": {"value"}, "fade": {"to", "ms"},
     "hud_progress": {"value"}, "roster_progress": {"done", "of"},
     "hold": {"ms"}, "scoop_hold": {"ms"}, "shake": {"ms"},
-    "my": {"in1", "in2", "in3", "in4"},                                               # PAD-2711
+    "my": {"in%d" % n for n in range(1, 10)},                                               # PAD-2711
     "log": {"value"},                                                                # PAD-2413
     "video_play": {"multiplier"},                                                    # PAD-1668
     "score_weapon": {"points"}, "jjp_title": {"value"},                              # PAD-2041: JJP's own

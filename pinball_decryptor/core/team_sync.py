@@ -376,11 +376,12 @@ def _digest(path, limit=4 << 20):
 
 def _mode_files(project):
     from .mode_groups import is_groups_file
+    from .my_blocks import is_library_file      # PAD-2711: a mode carries the ones it uses
     root = os.path.join(project, "modes")
     out = []
     for d, _dirs, files in os.walk(root):
         for n in files:
-            if is_groups_file(n):               # PAD-2264: how a person sorts their own list is no change to send
+            if is_groups_file(n) or is_library_file(n):               # PAD-2264: how a person sorts their own list is no change to send
                 continue
             p = os.path.join(d, n)
             out.append([os.path.relpath(p, root).replace("\\", "/"), _digest(p)])

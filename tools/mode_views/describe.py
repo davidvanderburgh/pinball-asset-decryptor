@@ -118,7 +118,7 @@ def _ms(v):
 def _my(b):
     """PAD-2711: a block of the user's own: its name as its id has it, and what it is given."""
     name = str(b.get("block") or "?").rsplit("_", 1)[0].replace("_", " ")
-    given = [b["in%d" % n] for n in range(1, 5) if b.get("in%d" % n) is not None]
+    given = [b["in%d" % n] for n in range(1, 10) if b.get("in%d" % n) is not None]
     return "%s%s" % (name[:1].upper() + name[1:],
                      " (%s)" % ", ".join(val(v) if isinstance(v, dict) else str(v) for v in given) if given else "")
 

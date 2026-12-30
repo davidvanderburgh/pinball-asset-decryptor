@@ -110,8 +110,7 @@ class AgentPanel(TabService):
                  command=self._pref("agent_panel_command", str) or "", agents=[],
                  names={k: a["label"] for k, a in agent_setup.PANEL_AGENTS.items() if k != "other"}, items=[], queue=[], status="idle",
                  error="", signin=None, since=0, kept="", hint="", watching=False, outside={"n": 0, "open": ""},
-                 mark={"seq": 0, "ns": "", "keys": []}, allow_all=False)
-        self._see_allow_all()
+                 mark={"seq": 0, "ns": "", "keys": []}, allow_all=bool(self._pref("agent_panel_allow_all", bool)))
         kept = self._pref("agent_panel_folders", dict) or {}
         agent_setup.POINTED = {n: p for n, p in kept.items() if isinstance(n, str) and isinstance(p, str)}
         if on:
@@ -197,7 +196,6 @@ class AgentPanel(TabService):
         self._halt()
         self._remember_pref("agent_panel_agent", key)
         self.set(agent=key)
-        self._see_allow_all()
         self._load()
         self._let_in()
         self._send_kept()
@@ -369,24 +367,14 @@ class AgentPanel(TabService):
         self._change(ask, state=("yes" if picked["yes"] else "no") if done else "gone", said=picked["name"])
         return done
 
-    def _who(self):
-        """The agent in use, as "Allow everything" is kept for it: another command is another agent."""
-        key = self.get("agent")
-        return "other:" + (self.get("command") or "") if key == "other" else key
-
-    def _see_allow_all(self):
-        who = self._who()
-        self.set(allow_all=bool(who) and who in (self._pref("agent_panel_allow_all", list) or []))
-
     @rpc
     def allow_all(self, on):
-        """Answer yes to whatever this agent asks leave for from now on, or ask the user again."""
-        who = self._who()
-        if not who:
-            return False
-        kept = [k for k in self._pref("agent_panel_allow_all", list) or [] if k != who]
-        self._remember_pref("agent_panel_allow_all", kept + [who] if on else kept)
-        self._see_allow_all()
+        """Always allow everything: answer yes to whatever any agent in the panel asks leave for, or ask the user again."""
+        self._remember_pref("agent_panel_allow_all", bool(on))
+        self.set(allow_all=bool(on))
+        sx = self.window.service("shellx")
+        if sx is not None:
+            sx.publish_settings_items()
         if on:
             for row in [r for r in self._items if r["k"] == "ask" and r.get("state") == "open"]:
                 self._allow(row)

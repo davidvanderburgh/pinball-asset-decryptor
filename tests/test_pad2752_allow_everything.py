@@ -1,6 +1,5 @@
-"""Allow everything (PAD-2752): the panel says yes for the user, for one agent, until it is turned off."""
+"""Always allow everything (PAD-2752): the panel says yes for the user, whichever agent it is, until it is turned off."""
 import json
-import sys
 
 from tests.test_pad2632_agent_panel import fake, panel, until  # noqa: F401
 from tests.webui_harness import web_app
@@ -28,25 +27,31 @@ def test_the_open_question_and_the_later_ones_are_allowed(panel, fake):  # noqa:
     assert not panel.open_ask().get("auto") and not panel.s["allow_all"]
 
 
-def test_it_is_kept_for_that_agent_only(tmp_path):
-    one, two = ('"%s" %s' % (sys.executable, n) for n in ("one", "two"))
+def test_it_covers_every_agent_and_is_kept(tmp_path):
     with web_app(tmp_path) as w:
-        w.call("agentpanel.show", True)
-        assert w.call("agentpanel.allow_all", True) is False                    # no agent, nothing to allow
-        w.call("agentpanel.choose", "codex")
-        w.call("agentpanel.allow_all", True)
-        w.call("agentpanel.choose", "claude_code")
-        assert not w.state("agentpanel")["allow_all"]
-        w.call("agentpanel.choose", "other", one)
-        w.call("agentpanel.allow_all", True)
-        w.call("agentpanel.choose", "other", two)
-        assert not w.state("agentpanel")["allow_all"]
-        w.call("agentpanel.choose", "codex")
-        assert w.state("agentpanel")["allow_all"]
+        assert not w.state("agentpanel")["allow_all"]                           # off by default
+        w.call("agentpanel.allow_all", True)                                    # before any agent is picked
+        for key in ("codex", "claude_code"):
+            w.call("agentpanel.choose", key)
+            assert w.state("agentpanel")["allow_all"]
     kept = json.loads((tmp_path / "cfg" / "settings.json").read_text(encoding="utf-8"))
-    assert kept["agent_panel_allow_all"] == ["codex", "other:" + one]
+    assert kept["agent_panel_allow_all"] is True
     with web_app(tmp_path, settings=kept) as w:
         assert w.state("agentpanel")["allow_all"]
+
+
+def test_the_menu_item_turns_it_off_but_never_on(tmp_path):
+    """An agent can press menu items; only the page's dialog, by a call agents are refused, turns it on."""
+    def ticked(w):
+        text = json.dumps(w.state("shell")["settings_items"])
+        return '"checked": true' in text[text.index('"toggle_agent_allow_all"'):][:200]
+    with web_app(tmp_path) as w:
+        w.call("ui.settings_action", "toggle_agent_allow_all")
+        assert not w.state("agentpanel")["allow_all"] and not ticked(w)
+        w.call("agentpanel.allow_all", True)
+        assert ticked(w)
+        w.call("ui.settings_action", "toggle_agent_allow_all")
+        assert not w.state("agentpanel")["allow_all"] and not ticked(w)
 
 
 def test_nothing_is_allowed_after_stop(panel):  # noqa: F811

@@ -40,7 +40,6 @@ html.ap-over .toasts { right: 18px; bottom: 90px; }
 .ap-tool-t { min-width: 0; overflow-wrap: anywhere; }
 .ap-tool + .ap-tool { margin-top: -5px; }
 .ap-ask { padding: 10px 12px; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 8px; display: flex; flex-direction: column; gap: 7px; overflow-wrap: anywhere; }
-.ap-sure { display: flex; flex-direction: column; gap: 4px; padding-top: 7px; border-top: 1px solid var(--warn); }
 .ap-free { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-top: 1px solid var(--warn); background: var(--warn-soft); }
 .ap-free > svg { width: 14px; height: 14px; flex: 0 0 14px; color: var(--warn); }
 .ap-free > span { flex: 1 1 auto; min-width: 0; }

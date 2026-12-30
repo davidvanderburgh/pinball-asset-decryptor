@@ -18307,12 +18307,16 @@
 "{} is taken away from everyone who earned it. This can't be undone.": "{} se les quita a todos los que lo ganaron. No se puede deshacer.",
 "{} loses the trophy {}, and can earn it again in a later game.": "{} pierde el trofeo {} y puede volver a ganarlo en otra partida.",
 "Allowed without asking": "Permitido sin preguntar",
-"Stop asking?": "¿Dejar de preguntar?",
-"Stop asking": "Dejar de preguntar",
-"This agent can then run any command and change any file on this PC without asking you. It stays that way until you press \"Ask me again\" in this panel.": "Este agente podrá ejecutar cualquier comando y cambiar cualquier archivo de este PC sin preguntarte. Seguirá así hasta que pulses «Volver a preguntarme» en este panel.",
-"Allow everything…": "Permitir todo…",
-"Allows this and everything this agent asks for later. PAD checks with you once first.": "Permite esto y todo lo que este agente pida después. PAD te lo confirma una vez antes.",
-"This agent does anything on this PC without asking.": "Este agente hace cualquier cosa en este PC sin preguntar.",
 "Ask me again": "Volver a preguntarme",
-"From now on the agent's questions show in the chat, and you answer each one.": "A partir de ahora las preguntas del agente aparecen en el chat y respondes a cada una."
+"Always allow everything…": "Permitir siempre todo…",
+"Always allow everything": "Permitir siempre todo",
+"Always allow everything?": "¿Permitir siempre todo?",
+"Always allow": "Permitir siempre",
+"Allows this and everything agents ask for later. PAD checks with you once first.": "Permite esto y todo lo que los agentes pidan después. PAD te lo confirma una vez antes.",
+"Everything is allowed. Agents don't ask first.": "Todo está permitido. Los agentes no preguntan antes.",
+"Turns off Always allow everything. Agents' questions show in the chat again.": "Desactiva «Permitir siempre todo». Las preguntas de los agentes vuelven a aparecer en el chat.",
+"Every agent in the agent panel can then run any command and change any file on this PC without asking you.": "Todos los agentes del panel podrán ejecutar cualquier comando y cambiar cualquier archivo de este PC sin preguntarte.",
+"It stays on until you turn it off, also after a restart. \"Ask me again\" in the panel turns it off.": "Sigue activado hasta que lo desactives, también después de reiniciar. «Volver a preguntarme» en el panel lo desactiva.",
+"Agents run commands and change files on this PC without asking you first. Off by default.": "Los agentes ejecutan comandos y cambian archivos en este PC sin preguntarte antes. Desactivado por defecto.",
+"Agents in the agent panel run commands and change files on this PC without asking you first. Off by default.": "Los agentes del panel ejecutan comandos y cambian archivos en este PC sin preguntarte antes. Desactivado por defecto."
 }

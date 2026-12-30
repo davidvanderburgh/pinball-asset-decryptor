@@ -1,4 +1,4 @@
-"""PAD-2752 proof shots: "Allow everything" on the agent panel's permission card.
+"""PAD-2752 proof shots: "Always allow everything" for the agents in the panel.
     python scripts/shot_pad2752.py <repo> <out_dir> before|after
 Serves <repo> on a scratch project with a stand-in Codex that asks leave for three commands; it runs none of them.
 """
@@ -66,7 +66,33 @@ def main():
             def shot(name):
                 time.sleep(.6)
                 page.locator("aside.ap").screenshot(path=os.path.join(out, "%s_%s.png" % (when, name)))
+            base.open_menu(page)
+            time.sleep(.4)
+            page.screenshot(path=os.path.join(out, "%s_agents-menu.png" % when))
+            if when == "after":
+                page.get_by_text("Always allow everything", exact=True).click()
+                page.get_by_role("button", name="Always allow", exact=True).wait_for()
+                time.sleep(.5)
+                page.screenshot(path=os.path.join(out, "after_allow-dialog.png"))
+                page.get_by_role("button", name="Cancel", exact=True).click()
+            else:
+                page.keyboard.press("Escape")
+                page.keyboard.press("Escape")
             call(url, "agentpanel.show", True)
+            page.get_by_text("Your account stays yours").wait_for()
+            if when == "after":
+                box = page.get_by_role("checkbox", name="Always allow everything")
+                box.scroll_into_view_if_needed()
+                box.click()
+                page.get_by_role("button", name="Always allow", exact=True).click()
+                time.sleep(.5)
+                assert box.is_checked()
+                box.click()
+                time.sleep(.5)
+                assert not box.is_checked()
+            else:
+                page.get_by_text("Starting lets AI agents").scroll_into_view_if_needed()
+            shot("agent-page")
             call(url, "agentpanel.choose", "codex")
             call(url, "agentpanel.send", "Convert the radio intro to 44.1 kHz and put it in the ready folder")
             page.get_by_text("The agent asks for permission").wait_for()
@@ -77,9 +103,8 @@ def main():
                     time.sleep(.8)
                 shot("permission-allowed")
             else:
-                page.get_by_role("button", name="Allow everything").click()
-                shot("permission-confirm")
-                page.get_by_role("button", name="Stop asking").click()
+                page.get_by_role("button", name="Always allow everything").click()
+                page.get_by_role("button", name="Always allow", exact=True).click()
                 page.get_by_text("The intro is converted").wait_for()
                 shot("permission-allowed")
                 page.get_by_role("button", name="Ask me again").click()

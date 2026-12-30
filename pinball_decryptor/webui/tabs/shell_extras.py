@@ -298,6 +298,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, MachinesMi
             "toggle_scenes_own_colours": self._toggle_scenes_own_colours,
             "toggle_agent_access": self._toggle_agent_access,
             "toggle_agent_panel": self._toggle_agent_panel,
+            "toggle_agent_allow_all": self._toggle_agent_allow_all,
             "toggle_card_images": self._toggle_card_images,
             "card_tip_on": self._card_tip_on,
             "card_tip_off": self._card_tip_off,
@@ -506,6 +507,10 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, MachinesMi
              "title": AGENT_ACCESS_TIP},
             {"id": "toggle_agent_panel", "icon": "robot", "label": "Agent panel",
              "checked": self._agent_panel_on(), "title": AGENT_PANEL_TIP},
+            {"id": "toggle_agent_allow_all", "icon": "warn", "label": "Always allow everything",
+             "checked": self._agent_allow_all(),
+             "title": "Agents in the agent panel run commands and change files on this PC without asking you first. "
+                      "Off by default."},
             {"id": "agent_setup", "icon": "link", "label": "Connect an agent…",
              "title": "Sets up an AI agent on this PC to use PAD for you, step by step."}]})
         if sys.platform == "win32":
@@ -884,6 +889,18 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, MachinesMi
             return False
         panel.set_enabled(not self._agent_panel_on())
         self.publish_settings_items()
+        return True
+
+    def _agent_allow_all(self):
+        panel = self.window.service("agentpanel")
+        return bool(panel is not None and panel.get("allow_all"))
+
+    def _toggle_agent_allow_all(self):
+        """⚙ → AI agents → Always allow everything (PAD-2752). An agent can press this too, so it only ever turns it
+        off; the page's dialog turns it on, by a call agents are refused."""
+        if self._agent_allow_all():
+            return self.window.service("agentpanel").allow_all(False)
+        self._open_dialog("agent_allow_all")
         return True
 
     def _set_agent_access(self, on):

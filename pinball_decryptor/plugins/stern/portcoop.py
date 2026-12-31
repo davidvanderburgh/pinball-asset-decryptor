@@ -427,8 +427,8 @@ def name_user_site(e, name_call, look):
 
 
 def _movable(x):
-    """The word after a call hook_call may move as it is (pad_mode_runtime.c's own test): no branch, nothing that
-    reads or writes pc."""
+    """The word after a call a two-word hook may move as it is: no branch, nothing that reads or writes pc. (hook_call
+    leaves that word alone since PAD-2791; a card whose mode library is older moves it.)"""
     if x & 0x0E000000 == 0x0A000000 or ((x >> 12) & 0xF) == 15:
         return False
     if x & 0x0C000000 == 0x04000000 and ((x >> 16) & 0xF) == 15:

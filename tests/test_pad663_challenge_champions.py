@@ -164,13 +164,11 @@ def test_the_score_belongs_to_the_game_its_mode_began_in():
     assert "chg_hs.game = chg_game_now();" in restamp[:restamp.index("\n}\n")]
 
 
-def test_hook_call_moves_only_a_call_and_a_plain_word():
+def test_hook_call_wraps_only_a_call():
     R = _host()
     body = R._lift(RUNTIME.read_text(encoding="utf-8"), "static unsigned hook_call(unsigned addr, void *wrapper)")
-    for word in ("0xe59fc00cu", "0xe12fff3cu", "0xe51ff004u"):
-        assert word in body
     assert "(p[0] & 0xFF000000u) != 0xEB000000u" in body           # an unconditional bl, nothing else
-    assert "(w1 & 0x0E000000u) == 0x0A000000u" in body              # the second word is no branch
+    # what it writes, and where the jump goes: test_pad2791_wrapped_call
 
 
 def test_the_docs_say_how():

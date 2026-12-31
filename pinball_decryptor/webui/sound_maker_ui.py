@@ -70,7 +70,9 @@ class SoundMakerMixin:
         own = float(slot.duration or 0)
         if not own:                         # the list is still being measured
             try:
-                own = float(audio.probe_duration(slot.abs_path) or 0)
+                info = audio.detect_audio_info(slot.abs_path)   # a .wav needs no ffprobe
+                own = float((info and info.duration)
+                            or audio.probe_duration(slot.abs_path) or 0)
             except Exception:
                 own = 0.0
         why = maker.problem()

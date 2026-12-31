@@ -115,8 +115,13 @@ audits 0xc435abbd) is left alone. The hook's cases are in `test/padselect_s3_tes
   PREVIOUS (move), bit 3 BACK. The flippers and START are node-bus switches behind
   the bridge board, which only the game brings up, so the menu promises only the
   coin-door buttons and the footer says so.
-- **No sound.** The cabinet amplifier is a TAS57xx the game starts over I2C; the
-  menu does not, so it is silent and the build carries no sound sink.
+- **Sound** (PAD-2793): the same mixer as Spike 2's menu, through ALSA. The cabinet
+  amplifier is a TAS57xx in reset until a program starts it, so the menu starts it as
+  the game does (`s3amp.c`: the power pins on the cabinet chain, then the game's own
+  I2C writes, recorded from two running games), muted until the stream runs, and powers
+  it down before the game starts. `volume=` is set on the amplifier, on the game's own
+  scale: 100 is the game at its loudest. An amplifier that does not answer is a line in
+  the log and a silent menu. A card with no sound on it leaves the amplifier alone.
 - **Linked against stubs** of `libEGL.so.1`, `libGLESv2.so.2`, `libgbm.so.1` and
   `libdrm.so.2` (s3_stublibs.sh: the names and the symbols the menu imports; none
   of the four versions its symbols), so building it needs no card. `make check
@@ -227,9 +232,9 @@ too), so the row on the page is checked from the program (`menu_settings.check`)
   bytes keeps its first tree's time, so the update's checks leave file times out.
 - **no validator bypass**: each `.sidx` lists only its own game's folder and the hook
   binds that image's tree, so each image passes as on its own card.
-- **no machine volume, settings tile or menu sound**: the `s3` menu has no sound output
-  (only the game starts the TAS5711 amp), machine volume only sets the menu's own
-  loudness, and the settings tile's colour correction is the menu rewriting the game's
+- **no machine volume or settings tile**: the machine's volume is in the game's own
+  store, which the menu does not read on Spike 3 (`volume=` sets the menu's loudness),
+  and the settings tile's colour correction is the menu rewriting the game's
   shaders (`colour.c`), which knows only Spike 2's 32-bit program; Spike 3's 64-bit
   rewrite is PAD-2149's, in Python, and has to reach `colour.c` first.
 

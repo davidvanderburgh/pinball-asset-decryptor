@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import pytest
 
+from pinball_decryptor.core import audio
 from pinball_decryptor.webui import multiboot_core as mt
 from tests.test_multiboot_tab import _form
 from tests.test_webui_multiboot import (_add, _no_tools, _raw, _st)      # noqa: F401
@@ -21,6 +22,7 @@ import mkmulticard as mkc                                                # noqa:
 import selectmedia as sm                                                 # noqa: E402
 
 Image = pytest.importorskip("PIL.Image")
+needs_ffmpeg = pytest.mark.skipif(not audio.find_ffmpeg(), reason="needs ffmpeg")
 
 
 def _pic(path, size=(400, 400)):
@@ -39,6 +41,7 @@ def _prepare(out, *extra):
 
 
 # ------------------------------------------------------------ the picture tool
+@needs_ffmpeg
 def test_it_is_cropped_to_the_screen_and_swept_when_dropped(tmp_path):
     out, pic = tmp_path / "set", _pic(tmp_path / "p.png")
     man = _prepare(out, "--backdrop", pic)
@@ -78,8 +81,7 @@ def test_every_maker_passes_it_on(folder, mod, tmp_path, monkeypatch):
             "--art", "0=none", "--art", "1=none", "--soundtrack", "song.mp3", "--backdrop", pic]
     assert not maker.main(argv)
     assert seen[0][seen[0].index("--backdrop") + 1] == pic
-    # the menu is silent on a Spike 3 machine, so its card gets no song
-    assert ("--soundtrack" in seen[0]) == (mod != "mks3multi")
+    assert seen[0][seen[0].index("--soundtrack") + 1] == "song.mp3"
     maker.main(argv[:-2])
     assert "--backdrop" not in seen[1]
 

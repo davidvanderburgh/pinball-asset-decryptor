@@ -32,6 +32,10 @@
 #include "audio.h"
 #include "codec.h"
 #include "log.h"
+#ifdef SEL_S3_AMP
+#include "s3amp.h"
+#define UNMUTE_AFTER_MS 80           /* the stream runs this long before the amplifier is heard */
+#endif
 
 typedef struct snd_pcm snd_pcm_t;
 typedef struct snd_mixer snd_mixer_t;
@@ -164,6 +168,10 @@ struct alsa {
     int err_logged, recovered, reopens, stalls, first_logged, dbg;
     long long last_accept_ms;      /* when the device last took frames (the stall watchdog) */
     int lo_was[NCTL];         /* LINEOUT_SWITCH per MIXER_CTLS before we touched it: 1/0, -1 = none/unknown */
+#ifdef SEL_S3_AMP
+    long long first_ms;               /* the stream's first frames... */
+    int unmuted;                      /* ...and whether the amplifier was told to be heard */
+#endif
 };
 
 static int lineout_switch(const char *ctl, int on, const char *note);
@@ -261,6 +269,13 @@ static int alsa_write(struct audio_sink *s, const short *pcm, int frames)
     }
     if (done > 0) {
         long long t = sel_now_ms();
+#ifdef SEL_S3_AMP
+        if (!a->first_ms) a->first_ms = t;
+        if (!a->unmuted && t - a->first_ms >= UNMUTE_AFTER_MS) {
+            a->unmuted = 1;
+            s3amp_unmute();
+        }
+#endif
         /* the first frames after the first fill: how long the stream took to
          * get going, once per open, for the machine's log */
         if (!a->first_logged && a->last_accept_ms && t - a->last_accept_ms > 50) {
@@ -278,10 +293,24 @@ static void alsa_close(struct audio_sink *s)
     int rc = 0;
     if (a->pcm) {
         snd_pcm_nonblock(a->pcm, 0);
+#ifdef SEL_S3_AMP
+        {
+            /* a buffer of silence behind the last sound: once it is taken the sound has been
+             * played, and the amplifier is muted while the stream still runs */
+            static const short quiet_pcm[CHUNK_FRAMES * 2];
+            int left = (int)(a->latency_us / 1000u) * AUDIO_RATE / 1000 + CHUNK_FRAMES;
+            for (; left > 0; left -= CHUNK_FRAMES)
+                if (snd_pcm_writei(a->pcm, quiet_pcm, CHUNK_FRAMES) < 0) break;
+            s3amp_mute();
+        }
+#endif
         rc = snd_pcm_drain(a->pcm);
         if (rc < 0) sel_log("audio: alsa drain: %s", snd_strerror(rc));
         rc = snd_pcm_close(a->pcm);
     }
+#ifdef SEL_S3_AMP
+    s3amp_stop();
+#endif
     sel_log("audio: alsa closed (%s), %d recover(s), %d reopen(s), %d stall(s)", rc < 0 ? snd_strerror(rc) : "ok",
             a->recovered, a->reopens, a->stalls);
     /* the codecs back as found (after the kernel's own close-time writes),
@@ -432,6 +461,13 @@ struct audio_sink *audio_alsa_open(char *err, int errlen)
     unsigned latency_us = ALSA_LATENCY_US;
 
     snd_lib_error_set_handler(quiet);
+#ifdef SEL_S3_AMP
+    /* codeselect.c started it before the display; no amplifier = nobody hears a stream */
+    if (s3amp_ready() < 0) {
+        snprintf(err, (size_t)errlen, "the cabinet amplifier is not up");
+        return NULL;
+    }
+#endif
     /* the buffer asked for: the build's, or PADSELECT_ALSA_LATENCY_MS (the rig's
      * knob for trying another against a real sink without a rebuild) */
     {
@@ -466,6 +502,20 @@ struct audio_sink *audio_alsa_open(char *err, int errlen)
     return &a->base;
 }
 
+#ifdef SEL_S3_AMP
+/* Spike 3 has no mixer to open: its volume and its mute are the amplifier's own (s3amp.c) */
+static int lineout_switch(const char *ctl, int on, const char *note)
+{
+    (void)ctl; (void)on; (void)note;
+    return -1;
+}
+
+int audio_alsa_mixer(int v63)
+{
+    (void)v63;
+    return -1;
+}
+#else
 /* open ctl and look for simple mixer element `name` (index 0): the open
  * mixer in *mp when the attach worked (the caller closes it once, element
  * or not), the element or NULL.  Every failure is a log line naming the
@@ -552,3 +602,4 @@ int audio_alsa_mixer(int v63)
     if (mixer_set("cabinet", v63) < 0) rc = -1;
     return rc;
 }
+#endif /* SEL_S3_AMP */

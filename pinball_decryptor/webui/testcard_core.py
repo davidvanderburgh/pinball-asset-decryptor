@@ -356,9 +356,6 @@ def is_spike3_source(path):
     return got
 
 
-#: what a Spike 3 test card leaves off, in the words the build says
-S3_NO_SOUND = ("a Spike 3 machine's menu plays no sound (the cabinet amplifier is the game's to "
-               "start), so the sounds are left off this card")
 #: PAD-2147: a Spike 3 test card takes remote access and the menu's Wi-Fi, but no extra room (it is the size of
 #: the card it is made from) and no Wi-Fi start-up (that is the game's, and a test card never starts its game)
 S3_NO_NETWORK = ("extra room and Wi-Fi start-up are left off: a Spike 3 test card is the size of the card it "

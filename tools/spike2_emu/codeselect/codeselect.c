@@ -46,6 +46,9 @@
 #include "input.h"
 #include "art.h"
 #include "audio.h"
+#ifdef SEL_S3_AMP
+#include "s3amp.h"
+#endif
 #include "nvm.h"
 #include "scores.h"
 #include "codec.h"
@@ -737,6 +740,22 @@ static void backdrop_load(struct media *m, const char *name, int w, int h, unsig
 
 /* the stills, the sounds, and the animations (frame 0 each; the rest decode
  * on demand as the menu ticks) */
+#ifdef SEL_S3_AMP
+/* does this card carry a sound at all?  One that does not leaves the amplifier alone */
+static int conf_has_sound(const struct conf *c)
+{
+    int i;
+    if (c->soundtrack[0] || c->sound_move[0] || c->sound_confirm[0]) return 1;
+    for (i = 0; i < c->n; i++) if (c->img[i].music[0] || c->img[i].confirm[0]) return 1;
+    for (i = 0; i < c->ncards; i++) {
+        const struct conf_image *im = conf_card_face(c, i);
+        if (im->music[0] || im->confirm[0]) return 1;
+    }
+    for (i = 0; i < c->ntest; i++) if (c->test[i].kind != TK_IMAGE && c->test[i].kind != TK_SCENE) return 1;   /* a clip may carry sound */
+    return 0;
+}
+#endif
+
 static void media_load(struct media *m, const struct conf *c, const struct layout *L, const struct gfx *g,
                        int with_audio)
 {
@@ -2471,6 +2490,11 @@ int main(int argc, char **argv)
         w = HEADLESS_W;
         h = HEADLESS_H;
     } else {
+#ifdef SEL_S3_AMP
+        /* the amplifier takes the better part of a second to set up: on a thread, while the
+         * display comes up (PAD-2793) */
+        if ((!strcmp(o.audio, "auto") || !strcmp(o.audio, "alsa")) && conf_has_sound(&c)) s3amp_start();
+#endif
         if (egl_stern_init(&egl, 6, 500) < 0) {
             sel_say("error: display bring-up failed");
             gfx_font_free(font);
@@ -2642,7 +2666,15 @@ int main(int argc, char **argv)
             audio_up = 1;
         }
     }
+#ifdef SEL_S3_AMP
+    s3amp_volume(machine_v >= 0 ? (machine_v * 100 + 31) / 63 : volume);
+#endif
     au = audio_open(o.audio, fmt_path, volume, o.audio_dump);
+#ifdef SEL_S3_AMP
+    /* the amplifier carries the volume, as it does for the game: the mix goes out as it is */
+    if (!strcmp(audio_sink_name(au), "alsa")) audio_set_volume(au, 100);
+    else
+#endif
     if (machine_v >= 0 && !strcmp(audio_sink_name(au), "alsa")) {
         audio_alsa_mixer(machine_v);     /* the machine's own curve, on its own mixer */
         audio_set_volume(au, vol_cap);

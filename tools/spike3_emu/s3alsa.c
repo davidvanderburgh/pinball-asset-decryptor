@@ -296,6 +296,58 @@ int snd_pcm_hw_params_get_rate(const void *p, unsigned *v, int *dir)
     return 0;
 }
 
+/* PAD-2793: what the boot menu calls besides (codeselect/audio_alsa.c). It opens the card with
+ * snd_pcm_set_params, writes without blocking and asks how much fits first. The numbers follow
+ * alsa-lib: a buffer of the latency asked for, four periods in it. */
+const char *snd_strerror(int e) { return strerror(e < 0 ? -e : e); }
+int snd_lib_error_set_handler(void *h) { (void)h; return 0; }
+
+int snd_pcm_set_params(void *pcm, int format, int access, unsigned channels, unsigned rate,
+                       int soft_resample, unsigned latency_us)
+{
+    struct params p;
+    (void)soft_resample;
+    defaults(&p);
+    p.format = format; p.access = access; p.channels = channels; p.rate = rate;
+    p.buffer = (unsigned long)((unsigned long long)rate * latency_us / 1000000u);
+    p.period = p.buffer / 4;
+    return snd_pcm_hw_params(pcm, &p);
+}
+
+int snd_pcm_get_params(void *pcm, unsigned long *buffer, unsigned long *period)
+{
+    struct pcm *c = pcm;
+    if (!c)
+        return -EBADFD;
+    *buffer = c->p.buffer;
+    *period = c->p.period;
+    return 0;
+}
+
+unsigned long snd_pcm_sw_params_sizeof(void) { return 64; }
+int snd_pcm_sw_params_current(void *pcm, void *sw) { (void)pcm; memset(sw, 0, 64); return 0; }
+int snd_pcm_sw_params_set_start_threshold(void *pcm, void *sw, unsigned long n)
+{ (void)pcm; (void)sw; (void)n; return 0; }
+int snd_pcm_sw_params_set_avail_min(void *pcm, void *sw, unsigned long n)
+{ (void)pcm; (void)sw; (void)n; return 0; }
+int snd_pcm_sw_params(void *pcm, void *sw) { (void)pcm; (void)sw; return 0; }
+int snd_pcm_state(void *pcm) { return pcm && ((struct pcm *)pcm)->t0 ? 3 : 2; }    /* RUNNING, PREPARED */
+int snd_pcm_recover(void *pcm, int err, int silent) { (void)err; (void)silent; return snd_pcm_prepare(pcm); }
+
+long snd_pcm_avail_update(void *pcm)       /* the room left in the buffer, by the same clock */
+{
+    struct pcm *c = pcm;
+    double queued;
+    if (!c)
+        return -EBADFD;
+    if (c->t0 == 0)
+        return (long)c->p.buffer;
+    queued = (double)c->frames - (wall() - c->t0) * c->p.rate;
+    if (queued < 0)
+        queued = 0;
+    return queued >= c->p.buffer ? 0 : (long)(c->p.buffer - queued);
+}
+
 long snd_pcm_writei(void *pcm, const void *buf, unsigned long frames)
 {
     struct pcm *c = pcm;

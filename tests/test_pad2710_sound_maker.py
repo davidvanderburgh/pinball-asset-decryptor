@@ -261,6 +261,7 @@ def test_a_changed_model_is_noticed(pinned):
     path = maker.ensure("music").model
     with open(path, "wb") as f:
         f.write(b"x" * 600)
+    os.utime(path, (1, 1))      # the same size, maybe in the same clock tick
     maker.ensure("music")
     assert pinned[1][-1] == "music" and pinned[1].count("music") == 2
 
@@ -336,6 +337,18 @@ def test_offered_with_every_maker_that_replaces_sounds():
     makers = all_manufacturers()
     assert [m.key for m in makers if maker.offered(m)] == \
         [m.key for m in makers if sound_search.offered(m)] != []
+
+
+def test_its_own_length_before_the_list_is_measured(tmp_path, ready, monkeypatch):
+    """PAD-2795: on a PC with no ffprobe, a row the list had not measured yet
+    opened at 3 seconds."""
+    from pinball_decryptor.core import audio
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        _open(w, _project(tmp_path))
+        monkeypatch.setattr(audio, "probe_duration", lambda _p: 0.0)
+        _svc(w)._by_rel[SOUND].info = None
+        assert w.call("audio.menu_action", "make_sound", SOUND)
+        assert _snd(w)["own"] == 0.3 and _snd(w)["seconds"] == 0.5
 
 
 @pytest.mark.parametrize("mfr,era", [("stern", "spike2"), ("jjp", None)])

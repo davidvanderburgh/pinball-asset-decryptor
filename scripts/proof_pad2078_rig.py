@@ -36,7 +36,7 @@ PAD2222 = "--pad2222" in sys.argv
 #: simplified color. With --r20 --rows simple=1 every round's fighter has its own word; with --r20normal the simplified
 #: words show
 PAD2257 = "--pad2257" in sys.argv
-TICKET = "PAD-2393" if PR107 else "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
+TICKET = os.environ["PAD_PROOF_WHO"] if os.environ.get("PAD_PROOF_WHO") else "PAD-2393" if PR107 else "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
@@ -52,7 +52,7 @@ CARDS = {"godzilla_le": ("godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw", "1.1
          "godzilla_pro": ("godzilla_pro-1_17_0_spike2.Release.8G.sdcard.raw", "1.17", "Godzilla Pro 1.17"),
          "godzilla_pro_115": ("godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw", "1.15", "Godzilla Pro 1.15")}
 CARD, VER, LABEL = CARDS[TITLE]
-CARD = os.path.join(r"D:\Pinball\images\Stern\spike2", CARD)
+CARD = os.path.join(os.environ.get("PAD_PROOF_CARDS", r"D:\Pinball\images\Stern\spike2"), CARD)
 LEFT, RIGHT, ACTION, START = 60, 59, 34, 36
 LEFT_RAMP, RIGHT_RAMP = 73, 81
 SCOOP = 53                     # the right scoop: where the game's own battles start (and its city select opens)

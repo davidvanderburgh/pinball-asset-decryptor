@@ -658,3 +658,14 @@ def test_mode_file_c_and_code_modes_swap_the_carrier_key_right_before_playing():
     hook = rt[rt.index("static void on_sound_lookup(pm_reg *r)"):]
     assert hook.index("key_is(k, swaps[i].stock)") < hook.index("if (!sound_armed || !sound_key) return;")
     assert "sound_swaps_tick();" in rt
+
+
+def test_godzilla_1_17_carries_a_modes_own_sounds_and_music():
+    """PAD-2078: without carriers of its own the build left a battle's sounds and music off a 1.17 card. Its requests
+    play the same recordings as 1.16's; only the sound ids of the music beds are numbered afresh."""
+    for game, old in (("godzilla_le", "1.16"), ("godzilla_pro", "1.15")):
+        c, was = MS.carriers(game, "1.17"), MS.carriers(game, old)
+        assert (c.calls, c.music, c.swap_calls) == (was.calls, was.music, True)
+        assert len(set(c.beds)) == len(was.beds) == 12 and c.key_mask != was.key_mask
+        a = MS.assign(game, "1.17", [("sound_start", "sound_end", "music")] * 2)
+        assert [x["music_sid"] for x in a] == list(c.beds[:2])

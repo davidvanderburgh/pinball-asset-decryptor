@@ -65,7 +65,9 @@ class Carriers:
     key_mask: int                        # the build's descriptor key mask (measured)
     calls: tuple                         # mono requests, best first
     music: tuple                         # stereo requests, best first
-    status: str = "provisional"          # "provisional" (static test) or "census" (measured in play)
+    #: "provisional" (static test), "census" (measured in play) or "matched" (record for record the
+    #: same requests as a census build of the same game)
+    status: str = "provisional"
     notes: dict = field(default_factory=dict)
     #: item 150 follow-up: sound ids NO request names, each the only name of its stereo record,
     #: longest stock record first. Each holds ONE mode's music bed; the mode points the music
@@ -108,6 +110,12 @@ _MUSIC = (125,)
 # traced is a sid the game might play without a request (none is known).
 _BEDS_LE116 = (618, 105, 576, 555, 357, 422, 88, 768, 122, 172, 547, 548)
 _BEDS_PRO115 = (257, 94, 234, 369, 347, 617, 605, 607, 421, 486, 248, 391)
+# PAD-2078: 1.17 numbers its sids afresh under a new key mask, but every one of its 2030 requests plays
+# records of the same lengths and channels as 1.16's (LE and Pro) and 1.15's (Pro), so the carriers hold
+# request for request. The beds are the free sids whose records have the lengths of the ones above; the
+# long free records that are new in 1.17 (LE sids 40, 16, 75, 38) are left alone.
+_BEDS_LE117 = (210, 101, 643, 760, 779, 822, 746, 410, 465, 557, 224, 596)
+_BEDS_PRO117 = (434, 335, 812, 561, 253, 709, 770, 618, 800, 552, 178, 330)
 
 # status "census": no carrier played in the emulator's census over attract and played games with
 # default adjustments - Premium 1.16 RUN 1 (441 requests), Pro 1.15 RUN 2B (495 requests, two
@@ -117,6 +125,10 @@ TITLES = {
                                       beds=_BEDS_LE116, swap_calls=True),
     ("godzilla_pro", "1.15"): Carriers(key_mask=0xFC0003FF, calls=_JP_CALLS, music=_MUSIC, status="census",
                                        beds=_BEDS_PRO115, swap_calls=True),
+    ("godzilla_le", "1.17"): Carriers(key_mask=0x6FFF0000, calls=_JP_CALLS, music=_MUSIC, status="matched",
+                                      beds=_BEDS_LE117, swap_calls=True),
+    ("godzilla_pro", "1.17"): Carriers(key_mask=0xF0000FBF, calls=_JP_CALLS, music=_MUSIC, status="matched",
+                                       beds=_BEDS_PRO117, swap_calls=True),
 }
 
 

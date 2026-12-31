@@ -106,6 +106,9 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                ("addcab.cfg", 0o100644),
                *(("cabrec%d.bin" % _n, 0o100644) for _n in range(8)),
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
+               # PAD-2714: the machine as a speaker (pad_mode_runtime.c): a whole install too. The script and the
+               # AirPlay receiver it runs never come alone: speaker.cfg names what they use.
+               ("speaker.cfg", 0o100644), ("speaker.sh", 0o100755), ("shairport-sync", 0o100755),
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
                ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644),
@@ -159,7 +162,7 @@ CLIPS_FILE = "clips.cfg"
 #: the extra files that are each enough for an install without a mode (PAD-446, PAD-494, PAD-537)
 STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "wifiqr.cfg",
                     "handicap.cfg",
-                    "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg",
+                    "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "speaker.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg",
                     "history.cfg", "quiet.cfg", "playtimes.cfg", "race.cfg", "duel.cfg", "modeselect.cfg",
                     # Simon (2026-12-09): a fresh project's Write put its service menu (the Example layout's
                     # stand-in rows) on the card with "[error] Modes: the mode runtime could not be put on the
@@ -378,7 +381,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
     if not cfg_path and not assets and not set(STANDALONE_FILES) & {os.path.basename(x) for x in extras}:
         raise mk.Refused("no mode file, no code mode's assets, no clips.cfg, no sounds.cfg, no "
                          "picture.cfg, no attract.cfg, no coop.cfg, no idle.cfg, no wifiqr.cfg, no handicap.cfg, no access.cfg, no comp.cfg, no "
-                         "cabshow.cfg, no scorefeed.cfg, no records.cfg and no settings.cfg - "
+                         "cabshow.cfg, no scorefeed.cfg, no speaker.cfg, no records.cfg and no settings.cfg - "
                          "nothing has been written")
     if extra_cfgs and not cfg_path:
         raise mk.Refused("slot files without a mode.cfg - nothing has been written")
@@ -597,7 +600,7 @@ def main(argv=None):
                         "spoken scores (PAD-1589), cabshow.cfg, the card's "
                         "expression light shows (PAD-1040), comp.cfg, Prolonged "
                         "Competition on the start menu (PAD-1041), scorefeed.cfg, each game's final "
-                        "scores posted to the owner's server (PAD-1204), or records.cfg, the owner's "
+                        "scores posted to the owner's server (PAD-1204), speaker.cfg, the machine as a speaker (PAD-2714), or records.cfg, the owner's "
                         "records on the game's high scores (PAD-1280)")
     p.add_argument("--port", help="the SDK runtime's port file for this game (item 134)")
     p.add_argument("--bundle", help="the project's modes file (PAD-432), for another project to "

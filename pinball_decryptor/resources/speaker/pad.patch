@@ -1,0 +1,116 @@
+--- a/alac.c	2026-12-31 15:43:24.898923200 -0500
++++ b/alac.c	2026-12-31 15:43:25.087220400 -0500
+@@ -384,6 +384,8 @@
+       blockSize = entropy_decode_value(alac, 16, k, rice_kmodifier_mask);
+ 
+       // got blockSize 0s
++      if (blockSize > outputSize - outputCount - 1) // PAD: never past the frame
++        blockSize = outputSize - outputCount - 1;
+       if (blockSize > 0) {
+         memset(&outputBuffer[outputCount + 1], 0, blockSize * sizeof(*outputBuffer));
+         outputCount += blockSize;
+@@ -687,6 +689,10 @@
+       /* now read the number of samples,
+        * as a 32bit integer */
+       outputsamples = readbits(alac, 32);
++      if (outputsamples < 0 || outputsamples > (int32_t)alac->setinfo_max_samples_per_frame) { // PAD
++        *outputsize = 0;
++        return;
++      }
+       *outputsize = outputsamples * alac->bytespersample;
+       if (*outputsize > outbuffer_allocation_size) {
+         fprintf(stderr, "FIXME: Not enough space if the output buffer for audio frame - E2.\n");
+@@ -842,6 +848,10 @@
+       /* now read the number of samples,
+        * as a 32bit integer */
+       outputsamples = readbits(alac, 32);
++      if (outputsamples < 0 || outputsamples > (int32_t)alac->setinfo_max_samples_per_frame) { // PAD
++        *outputsize = 0;
++        return;
++      }
+       *outputsize = outputsamples * alac->bytespersample;
+       if (*outputsize > outbuffer_allocation_size) {
+         fprintf(stderr, "FIXME: Not enough space if the output buffer for audio frame - E3.\n");
+--- a/mdns_tinysvcmdns.c	2026-12-31 15:43:24.790230800 -0500
++++ b/mdns_tinysvcmdns.c	2026-12-31 15:46:22.341369200 -0500
+@@ -53,15 +53,9 @@
+   // Thanks to Paul Lietar for this
+   // room for name + .local + NULL
+   char hostname[100 + 6];
+-  gethostname(hostname, 99);
+-  // according to POSIX, this may be truncated without a final NULL !
+-  hostname[99] = 0;
+-
+-  // will not work if the hostname doesn't end in .local
+-  char *hostend = hostname + strlen(hostname);
+-  if ((strlen(hostname) < strlen(".local")) || (strcmp(hostend - 6, ".local") != 0)) {
+-    strcat(hostname, ".local");
+-  }
++  // PAD: machines of one title share a host name; ap1name starts with this one's hardware address,
++  // so a phone never plays to the machine next to the one it picked
++  snprintf(hostname, sizeof(hostname), "pad-speaker-%.12s.local", ap1name);
+ 
+   if (getifaddrs(&ifalist) < 0) {
+     warn("tinysvcmdns: getifaddrs() failed");
+@@ -98,7 +92,7 @@
+ 
+   // Skip the first one, it was already added by set_hostname
+   for (ifa = ifa->ifa_next; ifa != NULL; ifa = ifa->ifa_next) {
+-    if (ifa->ifa_flags & IFF_LOOPBACK) // Skip loop-back interfaces
++    if ((ifa->ifa_flags & IFF_LOOPBACK) || !ifa->ifa_addr) // Skip loop-back interfaces (PAD: and bare ones)
+       continue;
+     // only check for the named interface, if specified
+     if ((config.interface == NULL) || (strcmp(config.interface, ifa->ifa_name) == 0)) {
+--- a/rtsp.c	2026-12-31 15:43:24.819565800 -0500
++++ b/rtsp.c	2026-12-31 15:43:42.987009400 -0500
+@@ -4684,7 +4684,7 @@
+       free(aeskey);
+     }
+ 
+-    if (pfmtp) {
++    if (pfmtp && !pUncompressedCDAudio) { // PAD: a sender may give both; its samples are then plain PCM
+       conn->stream.type = ast_apple_lossless;
+       debug(3, "An ALAC stream has been detected.");
+ 
+@@ -4709,6 +4709,16 @@
+         conn->stream.fmtp[i++] = atoi(found);
+       }
+       // here we should check the sanity of the fmtp values
++      // PAD: buffers are sized from these, so only CD sound in ordinary packets is taken
++      if (conn->stream.fmtp[1] < 64 || conn->stream.fmtp[1] > 4096 || conn->stream.fmtp[3] != 16 ||
++          conn->stream.fmtp[7] != 2 || conn->stream.fmtp[11] != 44100) {
++        warn("Announce asks for a kind of sound this receiver does not take.");
++        conn->stream.fmtp[1] = 352;
++        conn->stream.fmtp[3] = 16;
++        conn->stream.fmtp[7] = 2;
++        conn->stream.fmtp[11] = 44100;
++        resp->respcode = 456;
++      }
+       // for (i = 0; i < sizeof(conn->stream.fmtp) / sizeof(conn->stream.fmtp[0]); i++)
+       //  debug(1,"  fmtp[%2d] is: %10d",i,conn->stream.fmtp[i]);
+ 
+--- a/shairport.c	2026-12-31 15:43:24.836809400 -0500
++++ b/shairport.c	2026-12-31 15:43:42.987009400 -0500
+@@ -40,6 +40,8 @@
+ #include <sys/stat.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
++#include <grp.h>
++#include <sys/prctl.h>
+ 
+ #include "config.h"
+ 
+@@ -1943,6 +1945,13 @@
+     die("pledge: %s", strerror(errno));
+ #endif
+ 
++  // PAD: it listens to the whole network and needs none of root's rights, so it gives them up first
++  if (geteuid() == 0 && (setgroups(0, NULL) || setgid(65534) || setuid(65534) || setuid(0) == 0)) {
++    fprintf(stderr, "could not give up root\n");
++    exit(EXIT_FAILURE);
++  }
++  prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
++
+   memset(&config, 0, sizeof(config)); // also clears all strings, BTW
+   /* Check if we are called with -V or --version parameter */
+   if (argc >= 2 && ((strcmp(argv[1], "-V") == 0) || (strcmp(argv[1], "--version") == 0))) {

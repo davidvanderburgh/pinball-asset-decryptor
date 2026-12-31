@@ -74,6 +74,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   Set how many plays or months each job lasts. When one is up, the row says what is due, and **Phone alerts** can tell your phone.
 - **Done** in the service log logs a job and starts its count again. Removing a machine deletes its log.
 - **Plays for the service log:** PAD reads them by itself where **Plays and coins** works. For any other machine, or one with no network, type the number the machine shows now and then.
+- **High scores** (Stern Spike 2 with remote access, on My machines and under **Machine care**): **Read the scores** lists them, to change the initials on one or remove it.
+  The machine is backed up first, and **Undo the last change** puts its scores, settings and audits back. The game's own scores can't be removed.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -1359,6 +1361,9 @@ card image with every change since the extract, from every session.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
+- **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
+  Tick it, Write the card, then pick the machine in your iPhone's, iPad's or Mac's AirPlay list (Android needs an app that plays to AirPlay).
+  It works on Stern Spike 2 games, and the music stops at Start.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.

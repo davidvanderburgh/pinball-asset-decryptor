@@ -22,10 +22,11 @@ from ...core.one_look import one_look
 from .base import TabService, rpc
 from .network_boards import BoardsCard
 from .network_lights import LightsPage
+from .network_speaker import SpeakerPage
 from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, live_pages, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
+from ...core import card_extras, live_pages, machine_check, machine_health, machine_scores, machine_screen, pad_ssh_key, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -36,6 +37,8 @@ SEND_INTRO = ("Changes go to the machine over your network instead of writing th
               "multi-boot card). Set up the machine's card for remote access first, from this computer.")
 
 #: the page's lead: what the tab is for, said to someone who has never heard of either
+#: PAD-2715: said before a score is changed
+SCORES_RESTART = 'The game restarts, which takes a minute or two. The machine is backed up first, so you can undo this.'
 INTRO = "For a machine connected to your home network, by the same cable or Wi-Fi Insider Connected uses."
 #: PAD-2383: a Chicago Gaming machine has a network socket on its computer board and no Wi-Fi
 CGC_INTRO = "For a machine connected to your home network, by a cable from its computer board to your router."
@@ -86,7 +89,8 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
-SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
+SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('speaker', 'Speaker', 'music'),
+        ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
         ('league', 'League night', 'trophy'), ('live', 'TV and topper', 'tv'), ('trophies', 'Trophies', 'medal'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
@@ -275,7 +279,7 @@ def _careful_note(count):
             "more slowly, at the %d addresses that didn't answer (%s)..." % (count, when))
 
 
-class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
+class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
     ns = 'network'
     key = 'Network'
     label = 'Network'
@@ -295,6 +299,8 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                  machine_game=_game_name(pad_ssh_key.machine()['game']), machines=_machines_state())
         self.set(lights=None, lights_busy='', room=None)        # PAD-2465, PAD-2616
         self.set(duel=None)                                     # PAD-2600
+        self.set(scores=None, scores_undo=False, scores_makers=list(machine_scores.MAKERS))     # PAD-2715
+        self._scores_back = {}                                  # address: [what undoes each change, newest last]
         self._card_seq = 0
         self._scan_cancel = False
         self._found = {}
@@ -443,6 +449,11 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                 row['on'] = bool(lights['on'] and lights['lights'] and not lights['missing'])
                 if by_modes:
                     row['note'] = ''
+            elif key == 'speaker':                          # PAD-2714
+                speaker = self.get('speaker')
+                if not speaker:
+                    continue
+                row['on'] = bool(speaker['on'] and not speaker['missing'])
             elif key == 'wifi':
                 if not wifi_card.offered(self.mfr):
                     continue
@@ -534,6 +545,7 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             self._publish_boards()                          # PAD-2293
             self._publish_lights()                          # PAD-2465
             self._publish_duel()                            # PAD-2600
+            self._publish_speaker()                         # PAD-2714
         info = self._inspect()
         # PAD-1531: the key box starts empty for a project that never saved one, never with the card's own keys:
         # those may be another person's computer (an image they built with remote access on), and the first tick
@@ -1104,9 +1116,9 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
     def _show_machine(self):
         rec = pad_ssh_key.machine()
         if rec['address'] != self.get('address'):
-            self.set(buttons_press=None)                # it was another machine's
+            self.set(buttons_press=None, scores=None)   # it was another machine's
         self.set(address=rec['address'], machine_game=_game_name(rec['game']), machines=_machines_state())
-        self.set(known=self._known())
+        self.set(known=self._known(), scores_undo=bool(self._scores_back.get(rec['address'])))
         self.phone.refresh()
 
     # ---- PAD-1397: Send to machine
@@ -2324,6 +2336,104 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             machine_backups.restored(m, path)
             return 'Put back %d settings files; the game has started again.' % res['files']
         return self._care('Restoring the settings', work)
+
+    # ---- PAD-2715: the machine's high score tables (core/machine_scores.py)
+    def _scores_job(self, what, work, done):
+        """Run ``work(machine, address)``; the tables it returns are shown, unless another machine is picked by then."""
+        address = self.get('address')
+
+        def run(m):
+            view = work(m, address)
+            view = dict(view, game=_game_name(view['game']) or view['game'])
+
+            def show():
+                if self.get('address') == address:
+                    self.set(scores=view, scores_undo=bool(self._scores_back.get(address)))
+            self.ctx.loop.post(show)
+            return done
+        return self._care(what, run)
+
+    def _score_line(self, stamp, table, line):
+        """The table's name and the line the user pressed, or None when other scores are shown by now."""
+        view = self.get('scores')
+        if self.get('care_busy') or not view or view['stamp'] != stamp:
+            return None
+        got = view['tables'][table]
+        return got['name'], got['lines'][line]
+
+    def _change_score(self, stamp, table, line, initials, done):
+        def work(m, address):
+            from ...core import machine_backups
+            view, back = machine_scores.change(m, stamp, table, line, initials,
+                                               keep=machine_backups.keep_of(
+                                                   getattr(getattr(self.window, 'app', None), '_settings', None) or {}))
+            self._scores_back.setdefault(address, []).append(back)
+            return view
+        return self._scores_job('Changing the scores', work, done)
+
+    @rpc
+    def scores_read(self):
+        """List the machine's high score tables."""
+        return self._scores_job('Reading the scores', lambda m, _a: machine_scores.read(m), 'Read the high scores.')
+
+    @rpc
+    def score_rename(self, stamp, table, line):
+        """Ask for other initials for a line and write them on the machine."""
+        got = self._score_line(stamp, table, line)
+        if not got:
+            return False
+        name, row = got
+        now, team = '/'.join(row['initials']), len(row['initials']) > 1
+        ask = '%s, %s, %s.\n\n%s\n\n%s' % (
+            name, now, format(row['score'], ','),
+            'Type the %d players with / between them, 1 to 3 letters or digits each.' % len(row['initials']) if team
+            else 'Type 1 to 3 letters or digits.', SCORES_RESTART)
+        text = now
+        while True:
+            text = compat.simpledialog.askstring('Change the initials', ask, initialvalue=text)
+            if text is None:
+                return False
+            initials = machine_scores.typed(text, len(row['initials']))
+            if initials:
+                break
+        if initials == row['initials']:
+            return False
+        return self._change_score(stamp, table, line, initials, 'Changed %s to %s. The game has started again.'
+                                  % (now, '/'.join(initials)))
+
+    @rpc
+    def score_remove(self, stamp, table, line):
+        """Take a line out of its table on the machine."""
+        got = self._score_line(stamp, table, line)
+        if not got:
+            return False
+        name, row = got
+        who, more = '/'.join(row['initials']), len(self.get('scores')['tables'][table]['lines']) > 1
+        if not compat.messagebox.askyesno(
+                'Remove the score', '%s, %s, %s.\n\nRemove it from the machine? %s\n\n%s' % (
+                    name, who, format(row['score'], ','),
+                    "The scores below it move up and the game's own score fills the last place." if more
+                    else "The game's own score takes its place.", SCORES_RESTART), icon='warning'):
+            return False
+        return self._change_score(stamp, table, line, None, 'Removed %s, %s. The game has started again.'
+                                  % (who, format(row['score'], ',')))
+
+    @rpc
+    def scores_undo(self):
+        """Put back the backup taken before the last change of the scores."""
+        backs = self._scores_back.get(self.get('address'))
+        if self.get('care_busy') or not backs:
+            return False
+        if not compat.messagebox.askyesno(
+                'Undo the change', "Put back the machine's scores, settings and audits from before the last change?\n\n"
+                'Scores and settings made on the machine since then are lost. The game restarts.', icon='warning'):
+            return False
+
+        def work(m, _address):
+            view = machine_scores.undo(m, backs[-1])
+            backs.pop()
+            return view
+        return self._scores_job('Undoing the change', work, 'The scores are as they were before the change.')
 
     @rpc
     def play_stock_once(self):

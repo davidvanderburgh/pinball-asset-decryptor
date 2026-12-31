@@ -10,13 +10,14 @@ film=1       slow motion of the first battle's VS screen, last seconds, tiebreak
 end=3        1: countdown and time-up sound, 2: dark GI       quick=1  short tiebreaker texts, ATTACK in 3 to 5 s
 music=4      the machine on that Music Mode, the battle with music of its own in modes 1 and 5
 song=125     and the game's sound of that number has a file of its own in that Music Mode
+own=0          with song=: the song itself stays the game's (only the Music Mode has a file)
 """
 import os
 import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -103,7 +104,8 @@ def music(SB, d, project):
     if R["song"] >= 0:
         os.makedirs(os.path.join(project, "audio"), exist_ok=True)
         rel = "audio/idx%04d - song.wav" % R["song"]
-        tone(os.path.join(project, rel), 220)
+        if R["own"]:
+            tone(os.path.join(project, rel), 220)
         data = staged_changes.load(project)
         data["sound_modes"] = {"names": [], "slots": {rel: {str(R["music"]): tone(
             os.path.join(project, "battle", "mode.wav"), 1760)}}}

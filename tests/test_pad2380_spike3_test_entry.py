@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from pathlib import Path
+
 from pinball_decryptor.webui import multiboot_core as mbc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -167,5 +169,14 @@ def test_other_makers_builders_are_not_asked():
 
 def test_the_spike3_entry_leaves_out_clips():
     s3, stern = mbc.S3, mbc.BACKENDS["stern"]
-    assert (s3.test_entry, s3.test_sounds, s3.test_clips) == (True, True, False)
-    assert (stern.test_entry, stern.test_sounds, stern.test_clips, stern.test_screen) == (True, True, True, "")
+    assert (s3.test_entry, s3.sound, s3.test_clips) == (True, True, False)
+    assert (stern.test_entry, stern.sound, stern.test_clips, stern.test_screen) == (True, True, True, "")
+
+
+def test_the_spike3_test_card_words_say_sounds_play():
+    js = Path(mbc.__file__).parent / "static" / "js" / "tabs"
+    card = (js / "testcard.js").read_text(encoding="utf-8")
+    multi = (js / "multiboot.js").read_text(encoding="utf-8")
+    assert "sounds are left off" not in card
+    assert "and plays sounds. Layered tests are left off." in card
+    assert "pictures, videos, scenes and sounds" in multi

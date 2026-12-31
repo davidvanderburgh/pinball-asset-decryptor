@@ -183,9 +183,8 @@ class MultibootBackend:
     test_entry: bool = False
     #: ...what its pictures are fitted to, when not the media tool's own screen ("1920x1080")
     test_screen: str = ""
-    #: ...and whether its menu plays the videos as hardware clips, and sounds
+    #: ...and whether its menu plays the videos as hardware clips
     test_clips: bool = False
-    test_sounds: bool = False
     #: THE MENU IS WORDS ON THE MACHINE'S 128 x 32 DOTS (PAD-2514): a title, the line under it, the heading and the
     #: countdown.  No pictures, sounds or colours, so no media step and no menu program to install, and the tab
     #: draws the machine's own dots itself (webui/dot_menu.py).
@@ -365,7 +364,7 @@ _JJP = "tools/jjp_emu"
 
 STERN = MultibootBackend(
     key="stern", label="Stern Spike 2", own_stores=True, menu_network="pad",
-    test_entry=True, test_clips=True, test_sounds=True,
+    test_entry=True, test_clips=True,
     tool_dir=_SPIKE2, tool=_SPIKE2 + "/mkmulticard.py",
     media_tool=(_SPIKE2 + "/selectmedia.py", "prepare"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_SPIKE2 + "/ensureselect.sh",
@@ -839,7 +838,7 @@ S3 = MultibootBackend(
     editions=True,
     # PAD-2380: the test card's screens in this menu too, at the machine's own screen size; no hardware
     # clips, as on a Spike 3 test card
-    test_entry=True, test_sounds=True, test_screen="1920x1080",
+    test_entry=True, test_screen="1920x1080",
     own_tool=True)
 
 #: A STERN SPIKE 1 CARD OF SEVERAL VERSIONS (PAD-2514): a game and its rethemes on one card, with a menu on the

@@ -216,7 +216,7 @@ def test_the_tab_offers_and_sends_them(tmp_path):
     form = mbc.MultibootForm(images=[mbc.ImageRow(path="C:/x/a.raw", music=str(song)), mbc.ImageRow(path="C:/x/b.raw")],
                              out="C:/x/out.raw", platform="s3", soundtrack=str(song), sound_move="auto")
     args = mbc.prepare_args(form, "/m")
-    assert mbc.S3.sound and mbc.S3.test_sounds
+    assert mbc.S3.sound
     assert args[args.index("--soundtrack") + 1].endswith("song.wav")
     assert args[args.index("--music") + 1].startswith("0=") and args[args.index("--music") + 1].endswith("song.wav")
     assert args[args.index("--sound-move") + 1] == "auto"

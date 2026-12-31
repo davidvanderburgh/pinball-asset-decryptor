@@ -874,7 +874,7 @@ class WebMultibootPanel(_Base):
             "flash": bool(be.flash),
             # Simon (2026-11-26): a TEST CARD entry in the menu (the builder's --test-entry); PAD-2380: Spike 3 too
             "test_entry": be.test_entry,
-            "test_sounds": be.test_sounds,
+            "test_clips": be.test_clips,             # layered tests need them
             # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards, and Spike 3 ones
             # (PAD-2147: Wi-Fi only, their wired port is their own) (core/menu_network.py: padnet on the card's
             # system partition, select.sh / padselect_s3.sh starts it)

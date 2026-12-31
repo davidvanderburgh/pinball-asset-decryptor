@@ -62,7 +62,7 @@ def test_backend_and_capability(manufacturers_by_key):
     # PAD-2148: a loaded card updated in place, its images recovered, a card read off the SD card
     assert S3.update and S3.extract and S3.read_card
     assert not (S3.settings_tile or S3.attract_clip)
-    assert S3.sound and S3.test_sounds                 # PAD-2793
+    assert S3.sound                 # PAD-2793
     # PAD-2088: a high-score table per image; PAD-2148: and its own settings store
     assert S3.scores_column and S3.own_settings
     assert S3.emulate and S3.flash and S3.preview_native

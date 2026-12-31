@@ -147,7 +147,7 @@ function Build({ s }) {
         ${s.source ? s.source + (s.source_ok ? "" : " (not there any more)") : "no card image picked yet"}</span>
       <${Button} drop disabled=${s.busy} onClick=${() => call("testcard.pick_source")}>Pick a Spike 2 or Spike 3 card image…<//>
     </div>
-    ${s.s3 ? html`<span class="small muted">A Spike 3 test card: pictures, videos and scenes. Its menu plays no sound, so sounds are left off. It is the size of the card it is made from, so it has no extra room for network updates.</span>
+    ${s.s3 ? html`<span class="small muted">A Spike 3 test card shows pictures, videos and scenes, and plays sounds. Layered tests are left off. It is the size of the card it is made from, so it has no extra room for network updates.</span>
       <${NetworkBitsS3} s=${s} />`
       : html`<${NetworkBits} s=${s} />`}
     <div class="row">
@@ -172,11 +172,10 @@ export default function TestCardTab() {
   const c = s.counts || {};
   const sub = "A card that boots a Stern Spike 2 or Spike 3 machine straight into a TEST CARD menu, with no game: "
     + "DEFAULT PAD TEST CARD, IMAGES, VIDEOS, SCENES, LAYERED SCENE TESTS and SOUNDS, and Color correction to tune the screen.";
-  const keys = s.s3
-    ? { move: "Flippers move between the entries, START opens one, ACTION goes back. NEXT, PREVIOUS, SELECT and BACK on the coin door do the same.",
-        list: "In a list, START shows the one picked full screen; the flippers then step to the previous and next, and START switches the color correction on and off." }
-    : { move: "Flippers move between the entries, START opens one, ACTION goes back.",
-        list: "In a list, START shows the one picked full screen; the flippers then step to the previous and next, and START switches the color correction on and off (on a sound: plays it again)." };
+  const keys = {
+    move: s.s3 ? "Flippers move between the entries, START opens one, ACTION goes back. NEXT, PREVIOUS, SELECT and BACK on the coin door do the same."
+      : "Flippers move between the entries, START opens one, ACTION goes back.",
+    list: "In a list, START shows the one picked full screen; the flippers then step to the previous and next, and START switches the color correction on and off (on a sound: plays it again)." };
   return html`<div class="page">
     <${PageHead} title="Test card" sub=${sub} />
     <${Card} style="flex:none" title="On the card" sub=${(c.image || 0) + " images, " + (c.video || 0) + " videos, " + (c.scene || 0) + " scenes, " + (c.layered || 0) + " layered scene tests, " + (c.sound || 0) + " sounds"}>

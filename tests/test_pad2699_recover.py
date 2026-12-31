@@ -79,7 +79,8 @@ def test_the_tab_speaks_of_an_update_or_a_card(key, tmp_path):
     form = MultibootForm(images=[ImageRow(path="/t/a"), ImageRow(path="/t/b")], platform=key)
     t = NS(_backend=BACKENDS[key], _loaded_card=multi, _busy=False,
            _loaded_info={"images": [{"recoverable": True}] * 2}, _rows=[ImageRow(path="/t/a"), ImageRow(path="/t/b")],
-           _loaded_form=form, _kept_menu={}, _move_var=NS(get=str), _confirm_var=NS(get=str), _pv_cache={},
+           _loaded_form=form, _kept_menu={}, _move_var=NS(get=str), _backdrop_var=NS(get=str), _soundtrack_var=NS(get=str),
+           _confirm_var=NS(get=str), _pv_cache={},
            _pv_totals={}, _ok=said.ok.append, _error=said.error.append, _write=lambda s: None, form=lambda: form,
            _pk=lambda: {"platform": key}, _selected=lambda: 0, _refresh_tree=lambda **k: None,
            _update_edit_status=lambda: None, _schedule_probe=lambda **k: None, run_cancelled=lambda: False)

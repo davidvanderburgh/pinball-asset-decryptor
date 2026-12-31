@@ -328,6 +328,8 @@ the whole set at most 20 MB - the tools enforce that, the selector only reads):
 | kind | format | notes |
 |---|---|---|
 | art | PNG (any colour type) | pre-scaled to the panel by the tools; decoded with stb_image, downscaled into the panel, 4 B/px in RAM |
+| backdrop | PNG (any colour type), <= 1920x1080 | the picture behind the whole menu and the LOADING frame: cropped to cover the canvas once, at load; see-through parts show the theme's background; the words drawn on it get an outline; missing or unreadable = `backdrop: cannot load ...` and the plain colour |
+| soundtrack | WAV PCM 16-bit 44100 Hz stereo, up to 5 minutes | one song looped under the whole menu; a card with music of its own plays that while highlighted, then the song goes on where it was; a file over 4 MB is read as it plays, not loaded first |
 | anim | animated GIF, <= 512x288, <= 30 frames, <= 1.5 MB | `stb_image`'s per-frame decoder; frame delays from the file; frames beyond 30 are ignored; only the two previous full-size frames are kept while decoding |
 | music, confirm, sound_move, sound_confirm | WAV: RIFF PCM (or extensible-PCM) 16-bit 44100 Hz, 1 or 2 channels | mono is duplicated; anything else is refused with `audio: <file>: unsupported (...)`; clips longer than 120 s are cut |
 
@@ -448,6 +450,8 @@ from booting.
 image=/dev/mmcblk0p3|STERN STOCK|TMNT Pro 1.59.0 - original Stern code|art0.png||
 image=/dev/mmcblk0p7|TMNT 1987|1.59.0 - upscaled cartoon retheme|art1.png|anim1.gif|music1.wav|confirm1.wav
 image=/dev/mmcblk0p7:img2|HEISEI|a games tree inside a shared partition
+#backdrop=backdrop.png   # a picture behind the whole menu (default none: the theme's background)
+#soundtrack=soundtrack.wav   # one song looped under the whole menu (default none)
 sound_move=move.wav
 sound_confirm=confirm.wav
 volume=50          # software mix gain 0-100 (default 50)

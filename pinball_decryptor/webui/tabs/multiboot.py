@@ -129,12 +129,14 @@ class MultibootTab(TabService):
         ("settings_tile", "_settings_var"), ("editions", "_editions_var"),
         ("countdown_word", "_countdown_word_var"),
         ("footer_on", "_footer_var"), ("footer", "_footer_text_var"),
-        ("default", "_default_var"), ("theme", "_theme_var"),
+        ("default", "_default_var"), ("theme", "_theme_var"), ("backdrop", "_backdrop_var"),
+        ("soundtrack", "_soundtrack_var"),
     )
 
     #: Sound fields a ▶ Play / Browse… belongs to: (panel var, Tk label).
     _SOUNDS = {"ed_music": ("_ed_music", "Music"),
                "ed_confirm": ("_ed_confirm", "Confirm sound"),
+               "soundtrack": ("_soundtrack_var", "Background music"),
                "move": ("_move_var", "Move sound"),
                "confirm": ("_confirm_var", "Confirm sound")}
 
@@ -813,7 +815,8 @@ class MultibootTab(TabService):
         var = getattr(panel, attr)
         path = mbp._FILEDIALOG.askopenfilename(
             title="Pick a media file",
-            filetypes=[("WAV audio", "*.wav"), ("All files", "*.*")])
+            filetypes=[("Audio", "*.wav *.mp3 *.ogg *.flac *.m4a *.aac"), ("All files", "*.*")]
+            if field == "soundtrack" else [("WAV audio", "*.wav"), ("All files", "*.*")])
         if path and self._dialog_var(panel, field)[1] is not None:
             panel.sound_picked(field)
             same = var.get() == path
@@ -821,6 +824,18 @@ class MultibootTab(TabService):
             if same:                    # no change for the box to announce
                 panel._update_edit_status()
                 panel.schedule_preview()
+        return True
+
+    @rpc
+    def backdrop_browse(self):
+        """Browse… beside Background picture (Menu settings, PAD-2788)."""
+        panel = self._live()
+        if self._dialog_var(panel, "backdrop")[1] is None:
+            return False
+        path = mbp._FILEDIALOG.askopenfilename(title="Pick a background picture",
+                                               filetypes=mbp._WebImageDialog.FILETYPES["picture"])
+        if path and self._dialog_var(panel, "backdrop")[1] is not None:
+            panel._backdrop_var.set(path)
         return True
 
     @rpc

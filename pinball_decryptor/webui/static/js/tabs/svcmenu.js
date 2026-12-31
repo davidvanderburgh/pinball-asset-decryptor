@@ -339,7 +339,7 @@ function Rows({ s, menu }) {
           <${Button} size="sm" icon="down" disabled=${i === tops.length - 1} title="Later in the menu"
             onClick=${() => call("svcmenu.move", x.key, 1)} />`}
         </div>
-        <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why ? `Not on the card: ${why}.` : x.note}</span>
+        <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why && x.key === "mode_select" ? "On the card, and always on: this game has no room for its menu row." : why ? `Not on the card: ${why}.` : x.note}</span>
         ${x.quiet && x.on ? html`<${QuietTimes} quiet=${x.quiet} />` : null}
         ${x.play && x.on ? html`<${PlayTimes} play=${x.play} />` : null}
       </div>`;

@@ -170,3 +170,20 @@ def test_the_play_options_tab_says_which_still_need_a_mode(tmp_path, monkeypatch
 def test_the_wizard_of_oz_menu_lists_no_modes_of_the_game():
     assert TS.practice_menu("jjp", "WizardOfOz-v08.02", {})[2] is False
     assert TS.practice_menu("jjp", "GunsNRoses-v03.03", {})[2] is True
+
+
+def test_practice_goes_on_a_card_whose_menu_has_no_room_for_its_row(tmp_path):
+    """Bond LE 1.06 and Star Wars LE 1.31: the game program cannot grow, so no row - practice mode is always on."""
+    from pinball_decryptor.plugins.stern import engine as E, menu_settings as MS
+    ports = os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk", "ports")
+    for title, modes in (("james_bond_le-1.06", 28), ("star_wars_le-1.31", 29)):
+        assert title in MS.NO_ROOM
+        said = []
+        job = E._ModeSelectMenu(lambda *a, **k: said.append(a[0]))
+        job.fail("no free address space")
+        assert job.ok and said[0].endswith("so practice mode is always on for this card.")
+        path = E._mode_select_cfg(job, str(tmp_path), os.path.join(ports, title + ".port"), only=True)
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        assert lines[0] == "row\t0x00000000"             # the runtime's "has no row: always on"
+        assert len([ln for ln in lines if ln.startswith("mode\t")]) == modes

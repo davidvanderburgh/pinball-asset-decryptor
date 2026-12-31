@@ -24,6 +24,7 @@ TITLE = sys.argv[sys.argv.index("--title") + 1]
 CARDS = {
     "james_bond_le": ("james_bond_le-1_06_0.Release.16G.sdcard.raw", "1.06", "James Bond LE 1.06", "Right ramp"),
     "james_bond_pro": ("james_bond_pro-1_06_0.Release.16G.sdcard.raw", "1.06", "James Bond Pro 1.06", "Right ramp"),
+    "star_wars_le": ("star_wars_le-1_31_0.Release.8G.sdcard.raw", "1.31", "Star Wars LE 1.31", "Left ramp"),
     "star_wars_elg": ("star_wars_elg-1_10_0_spike2.Release.8G.sdcard.raw", "1.10", "Star Wars ELG 1.10", "Left luke orbit"),
 }
 CARD, M.VER, M.LABEL, M.SHOT = CARDS[TITLE]
@@ -53,6 +54,18 @@ def ball_way(rig, result, keep, stock, want):
     say("over:", ln)
     rig.shot("5_over.png")
     if "--walk" not in sys.argv:
+        if ln is None:                       # no timer of its own and nobody shooting: end it as its own end does
+            say("practice.end:", rig("endmode").strip()[-60:])
+            for _turn in range(6):
+                time.sleep(6)
+                say("drain", rig("drain").strip()[-80:])
+                ln, _m = P.wait_line(rig, r"practice mode: (every player has played|the menu shows).+", 15, keep)
+                if ln:
+                    break
+            result["back"] = ln
+            say("back:", ln)
+            time.sleep(6)
+            rig.shot("6_back.png")
         return 0 if ln else 1
     with open(M.PORT, encoding="utf-8") as f:
         names = {int(n): t for n, t in re.findall(r"^text\s+gmode_name_(\d+)\s+(.+)$", f.read(), re.M)}

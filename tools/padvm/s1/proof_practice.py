@@ -176,8 +176,9 @@ def game(name, flip):
             break
     secs = time.time() - t
     why = next((x.split("is over (")[1].split(")")[0] for x in new().splitlines() if "is over (" in x), "still on")
-    for _ in range(12):
-        bounce(lambda: False, 1.3)                          # a ball that touches nothing is served again
+    for turn in range(12):
+        # a ball that touches nothing is served again, and WWE asks for more hits than the others
+        bounce(lambda: False, 1.3 if turn < 2 else 8)
         home()
         if until(lambda: log().count("the game is over") > overs, 5):
             break

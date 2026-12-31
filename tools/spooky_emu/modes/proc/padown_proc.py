@@ -10,9 +10,23 @@ import sys
 
 PRACTICE_WAIT = 25.0        # many modes play an intro first (Tank Force: 15 s): this long until "did not start"
 AT_BALL = {"houdini": ("master_magician",)}     # it begins on the plunge
-# Hot Wheels' Legend Multiball takes every drained ball for itself while it runs, so the ball would never end: it is
-# stopped when a practice game's flippers go off.
-STOPS = {"hot_wheels": {"legend": lambda g: g.registered_modes["LegendMultiball"].stop()}}
+
+
+def _hw_stop(name):
+    """Ends one of Hot Wheels' two multiballs that keep every drained ball for themselves, so that a practice game's last
+    ball can end.  Each serves a new ball as it stops, to go on with the game: not here, where it would lie in the lane
+    after the game is over."""
+    def stop(g):
+        t = g.trough
+        t.serve = lambda *a, **k: None
+        try:
+            g.registered_modes[name].stop()
+        finally:
+            del t.serve
+    return stop
+
+
+STOPS = {"hot_wheels": {"legend": _hw_stop("LegendMultiball"), "redline": _hw_stop("Redline")}}    # as the flippers go off
 
 
 def lines(title):

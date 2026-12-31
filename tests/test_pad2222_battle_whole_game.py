@@ -144,7 +144,7 @@ def test_the_combos_always_come_right_before_the_last_round(tmp_path):
 #define PM_RGB(r, g, b) 0
 #define pm_snprintf snprintf
 #define pm_log(...) ((void)0)
-struct { int guard, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
+struct { int guard, regive, kept_at, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
          res[NROUND], tot_health[2], wins[2]; unsigned nrounds; unsigned long drain_t0; } b;
 static struct { unsigned rgb; } F;
 static int done;

@@ -475,7 +475,7 @@ def main():
             text = R23M.launcher(text)
         if "--before" in sys.argv:                       # the app builds the battle again as Try it starts
             text = text.replace("sys.exit(host.main())", "from pinball_decryptor.plugins.stern import battle_build as _bb\n"
-                                "_bb.source_file = lambda: %r\nsys.exit(host.main())" % old)
+                                "    _bb.source_file = lambda: %r\n    sys.exit(host.main())" % old)
             assert "_bb.source_file" in text
         f.write(text)
     settings = os.path.join(scratch, "settings.json")

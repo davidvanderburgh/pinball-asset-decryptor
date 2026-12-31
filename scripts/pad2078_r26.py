@@ -118,8 +118,8 @@ def music(SB, d, project):
 def launcher(text):
     """The Music Mode the machine is on, said by sounds.cfg."""
     return text if not R["music"] else text.replace(
-        "sys.exit(host.main())", "from pinball_decryptor.plugins.stern import sound_modes as _s\n_c = _s.cfg_text\n"
-        "_s.cfg_text = lambda *a, **k: _c(*a, **k).rstrip('\\n') + '\\nforce\\t%d\\n'\nsys.exit(host.main())" % R["music"])
+        "sys.exit(host.main())", "from pinball_decryptor.plugins.stern import sound_modes as _s\n    _c = _s.cfg_text\n"
+        "    _s.cfg_text = lambda *a, **k: _c(*a, **k).rstrip('\\n') + '\\nforce\\t%d\\n'\n    sys.exit(host.main())" % R["music"])
 
 
 def setup(SB, d, names, folder):

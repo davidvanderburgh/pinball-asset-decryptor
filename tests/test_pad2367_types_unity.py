@@ -23,6 +23,7 @@ public static class Loader { public static void Log(string s) { Console.WriteLin
 public static class Mathf { public static int CeilToInt(float f) { return (int)Math.Ceiling(f); }
     public static int Clamp(int v, int a, int b) { return v < a ? a : v > b ? b : v; } }
 public class PadRuntime { public List<CMode> All = new List<CMode>();
+    public bool ValidSeen;
     public static Dictionary<string, string> TitleKeys = new Dictionary<string, string>();
     public static bool Attract { get { return !Glue.HasPlayers(); } }
     public void StartMode(CMode m) { m.Running = true; m.Total = 0; m.RunPlayer = Glue.P; Console.WriteLine("STARTS " + m.Name); }
@@ -37,6 +38,8 @@ public static class Files { public static int[] Box(string s) { return s.Split('
 public static class PadVideo { public static bool Any() { return false; } }
 public static class Coop { public static bool Up = false; }
 public static class Boards { public static string Hold(string mode) { return null; } }      // PAD-2629: no weekly challenge
+public static class OwnModes { public static bool Has(string id) { return false; } public static bool Running(string id) { return false; }
+    public static void Start(string id) { } public static void SaveOff() { } }      // the game's own modes in the Practice menu: none here
 public static class PadAttract { public static bool Up = false; public static void Drop(string why) { } }
 public static class PadLevels { public static bool PrOn; public static int PrEn = 1, PrSave = 5, PrQuit = 10;
     public static string SettingsPath(string d) { return Path.Combine(d, "settings.txt"); } }

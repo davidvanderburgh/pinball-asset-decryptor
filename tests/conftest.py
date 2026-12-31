@@ -145,6 +145,30 @@ def pytest_collection_modifyitems(config, items):
 
 
 # ---------------------------------------------------------------------------
+# PAD-2797: millions of objects out of the garbage collector's way.
+# The app harness (webui_harness.web_app) runs a full collection per app, and
+# each one walks every object the worker holds: 1.6 million from collecting
+# the suite, and 4.2 million (850 MB) more once a test had read the recipes of
+# Stern's reference ports.  On the 7 GB macOS runner that meant swap:
+# an app start took up to 36 s, and part 2 of 3 ran out of its 90 minutes.
+# ---------------------------------------------------------------------------
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish():
+    import gc
+    gc.collect()
+    gc.freeze()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _let_go_of_the_port_recipes():
+    yield
+    derive = sys.modules.get("pinball_decryptor.plugins.stern.port_derive")
+    if derive is not None:
+        derive._RECIPES.clear()
+
+
+# ---------------------------------------------------------------------------
 # Capability probes
 # ---------------------------------------------------------------------------
 # Tests use these via @pytest.mark.skipif so the suite degrades cleanly on

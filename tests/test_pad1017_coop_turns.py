@@ -41,6 +41,10 @@ static void coop_awards_end(unsigned n) { (void)n; }
 static int sg_holds_add(void) { return 0; }           /* PAD-1656: no screen game or menu holds a Start here */
 static int prc_held;                                   /* PAD-2004: no practice menu waits in the player change here */
 static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3) { return 0; }
+static int chg_over_set;                               /* PAD-2792: no mode ended this game for every player (test_pad2792_battle_balls.py) */
+static unsigned chg_over_game;
+static int pm_players(void) { return players; }
+static unsigned chg_over_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3) { return 0; }
 static void coop_users_put(unsigned g, unsigned p) { (void)g; (void)p; }   /* PAD-1108's login swap: test_pad1108 */
 static unsigned tu_have, tu_put;                            /* PAD-1267: a team game's kept logins (test_pad1267) */
 static void coop_team_users_keep(void) {}

@@ -214,16 +214,18 @@ class Rig:
     def initials(self):
         """Answers the game's own "enter your initials" screen (30 s for each award, and far more on a busy PC): both
         flippers jump to END on Barrels of Fun, launch or action picks the letter.  Start only where it is the one button
-        that picks (Legends of Valhalla), one step left of A to "done", once for each screen: elsewhere it adds a player."""
+        that picks (Legends of Valhalla), one step left of A to "done", once a game: elsewhere it adds a player."""
         if self.kind in ("spk", "bof"):
             self.flip("l", 1), self.flip("r", 1), time.sleep(0.3), self.flip("l", 0), self.flip("r", 0), time.sleep(0.3)
             self.tap("action"), self.tap("launch"), time.sleep(0.6)
             return
         time.sleep(0.5)
-        if self.kind == "ap":
-            n = open(self.rig + "/rig.log", errors="replace").read().count("mode+ HD_InitialEntryMode")
-            if n > self.asked:
-                self.asked = n
+        if self.kind == "ap" and self.asked:
+            with open(self.rig + "/game.out", errors="replace") as f:
+                f.seek(self.asked)
+                seen = "  HD_InitialEntryMode " in f.read()
+            if seen:
+                self.asked = 0                    # answered: a second Start would begin a game
                 time.sleep(1.5), self.click("l"), time.sleep(0.7), self.tap("startButton", 200)
 
     def shot(self, name):
@@ -247,7 +249,6 @@ class Rig:
     def boot(self):
         self.kill()
         self.boots += 1
-        self.asked = 0                         # initials screens answered
         if os.path.exists(self.log):
             os.remove(self.log)
         run(["find", self.rig, "-name", "pad_settings.cfg", "-delete"])
@@ -296,6 +297,8 @@ class Rig:
             return "NOT ON THE MENU", None
         i in a.shots and self.shot("menu_" + i)
         at = self.size()
+        if self.kind == "ap":
+            self.asked = max(1, os.path.getsize(self.rig + "/game.out"))
         for k in range(4):
             self.home() if k == 2 else None
             self.coin(), time.sleep(0.8)

@@ -17302,11 +17302,20 @@ def _sound_mode_host(params, slot_p, want, audio_edits, taken, parts=(), ident=N
     return best
 
 
+def _record_copies(q):
+    """Whether the stock record *q* can be appended again at another length. One that interleaves
+    variants cannot (:func:`_grows_reencodable`): Foo Fighters LE 1.05's idx 2508, taken for a
+    mode's music bed, stopped the whole build (PAD-2078)."""
+    from .spike2.emulator import bands_of
+    return bands_of(q) == 1
+
+
 def _sound_mode_host_ok(q, slot_p, audio_edits, taken):
     """Whether the stock record *q* can hold a music mode's file for the slot *slot_p*."""
     i, n = q["idx"], int(q.get("length", 0) or 0)
     if (i == slot_p.get("idx") or i in taken or i in audio_edits or q.get("grown")
-            or not q.get("findkey") or i in (getattr(_HOST_EXCLUDE, "idxs", None) or ())):
+            or not q.get("findkey") or i in (getattr(_HOST_EXCLUDE, "idxs", None) or ())
+            or not _record_copies(q)):
         return False
     return q.get("chan") == slot_p.get("chan") and n > 0
 
@@ -28064,7 +28073,7 @@ def _mode_host_record(pc, clen, params, mine, audio_edits):
         i, n = q["idx"], int(q.get("length", 0) or 0)
         if i in mine or i in audio_edits or q.get("grown") or not q.get("findkey"):
             continue
-        if q.get("chan") != chan or n <= 0 or n > clen:
+        if q.get("chan") != chan or n <= 0 or n > clen or not _record_copies(q):
             continue
         if best is None or n > best[0] or (n == best[0] and i < best[1]):
             best = (n, i)
@@ -28131,7 +28140,7 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
             continue
         clen = int(pc.get("length", 0) or 0)
         short = not s.get("music") and want > clen
-        free = cidx not in mine and cidx not in audio_edits
+        free = cidx not in mine and cidx not in audio_edits and _record_copies(pc)
         # PAD-1886: a call copies a plain record before any carrier's own (its carrier's included), so the carriers'
         # records stay as they are for the sounds that need one left alone; only when no plain record fits does it
         # take one, as before. Music keeps its carrier's own.
@@ -28142,7 +28151,7 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
             if kept[1] == cidx:
                 host = cidx if free and cidx not in resv else None
             elif (hq is not None and kept[1] not in mine and kept[1] not in audio_edits and kept[1] not in resv
-                  and not hq.get("grown") and hq.get("findkey")
+                  and not hq.get("grown") and hq.get("findkey") and _record_copies(hq)
                   and hq.get("chan") == pc.get("chan")
                   and 0 < int(hq.get("length", 0) or 0) <= clen):
                 host = kept[1]

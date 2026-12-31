@@ -101,6 +101,16 @@ def test_a_host_never_holds_two_sounds_or_a_replaced_one():
     assert E._mode_host_record(pc, clen, params, mine={1, 11, 12, 30}, audio_edits={}) is None   # 13 too long, 20 stereo
 
 
+def test_a_song_of_variants_is_never_a_host():
+    """PAD-2078: Foo Fighters LE 1.05's idx 2508 holds two variants a frame; its copy cannot be
+    encoded at another length, and taken for a battle's second music bed it stopped the build."""
+    params = [_rec(1, 3.0, chan=2), dict(_rec(11, 2.9, chan=2), stride=4), _rec(12, 1.5, chan=2)]
+    pc = params[0]
+    assert E._mode_host_record(pc, pc["length"], params, mine={1}, audio_edits={}) == 12
+    assert E._sound_mode_host(params, pc, pc["length"], {}, set()) == 12
+    assert not E._record_copies(params[1]) and E._record_copies(params[2])
+
+
 def test_the_swap_names_the_carriers_key_not_the_hosts(tmp_path):
     """The game looks up the CARRIER's record key when it plays the request: a sound on another host
     swaps the carrier's key for its own appended one."""

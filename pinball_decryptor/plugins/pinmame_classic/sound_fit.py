@@ -33,6 +33,7 @@ _ROM = 0x4000                   # the 6809 sees U7 from here on
 _LEAST_BLANK = 24
 
 _MOST_TICKS = 0xFFF0
+NO_ROOM = 0.5                   # seconds: less is as good as nothing
 
 
 def _tick(board):
@@ -48,9 +49,18 @@ Piece = collections.namedtuple("Piece", "chip start first ticks samples")
 class TooLong(SoundChipError):
     """The songs do not fit.  *need* and *free* are seconds."""
 
-    def __init__(self, count, need, free):
+    def __init__(self, count, need, free, opener=None):
+        """*opener*: ``(number of a song, seconds)``, the song that makes
+        that much room when it is replaced too."""
         self.count, self.need, self.free = count, need, free
-        if free < 0.5:
+        self.opener = opener
+        if free < NO_ROOM and opener:
+            super().__init__(
+                "This song alone does not free any room. Replace song "
+                "%d too, and there is room for %s of music in all." % (
+                    opener[0], seconds(opener[1])))
+            return
+        if free < NO_ROOM:
             super().__init__(
                 "There is no free room on the sound chips for %s. Replace "
                 "more songs to make room, or change callouts and effects "
@@ -243,6 +253,31 @@ def _program_room(board, spans):
     return sum(max(0, z - a - 3 - board.rec_size) for a, z in spans)
 
 
+def _most(board, note, spans, program):
+    """The seconds of song there is room for at the speed *note*."""
+    return max((sum(p.ticks for p in _place(
+        board, note, t, [None], spans, program)[0]) for t in PIECES),
+        default=0) * _tick(board)
+
+
+def _opener(board, entry, kept):
+    """``(number, seconds)`` of the song that makes the most room for *entry*
+    when it is replaced as well, or None."""
+    best = None
+    for other in board.songs():
+        if other is entry or not other.clean:
+            continue
+        both = [entry, other]
+        room = _most(
+            board, NOTES[-1],
+            _windows(free_samples(board, both, kept), board.max_bank),
+            _program_room(board, free_program(board, both))
+            - _SONG_BYTES)                      # two songs, not one
+        if room >= 2 and (best is None or room > best[1] + 0.05):
+            best = other.number, room
+    return best
+
+
 def plan(board, songs, kept=()):
     """The :class:`Plan` for *songs*, ``{entry: seconds}``, or
     :class:`TooLong`."""
@@ -252,9 +287,7 @@ def plan(board, songs, kept=()):
     program = _program_room(board, free_program(board, entries))
 
     def most(note):
-        return max((sum(p.ticks for p in _place(
-            board, note, t, [None], spans, program)[0]) for t in PIECES),
-            default=0) * _tick(board)
+        return _most(board, note, spans, program)
     for note in NOTES:
         for target in PIECES:
             placed = _place(board, note, target, lengths, spans, program)
@@ -262,7 +295,10 @@ def plan(board, songs, kept=()):
                 left = max(0.0, most(note) - sum(lengths) * _tick(board))
                 return Plan(note, board.song_fmts[0],
                             dict(zip(entries, placed)), left)
-    raise TooLong(len(entries), sum(songs.values()), most(NOTES[-1]))
+    free = most(NOTES[-1])
+    raise TooLong(len(entries), sum(songs.values()), free,
+                  _opener(board, entries[0], kept)
+                  if len(entries) == 1 and free < NO_ROOM else None)
 
 
 # -- the bytes --------------------------------------------------------------

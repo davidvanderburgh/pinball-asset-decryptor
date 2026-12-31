@@ -1,6 +1,6 @@
 """PAD-2712 proof shots: the Audio and Write tabs of a Data East, Sega, Whitestar or Capcom game.
 
-    python scripts/shot_pad2712.py <out dir> <before|after> <maker key> <shot name> <rom zip> <project folder> [<replacement wav> ...]
+    python scripts/shot_pad2712.py <out dir> <before|after> <maker key> <shot name> <rom zip> <project folder> [<replacement wav> or <sound in the project>=<wav> ...]
 
 before: the window as it was, with no Audio and no Write tab.  after: the Audio tab with the WAVs put on the longest
 sounds (its room chip open) and the Write tab.  The project folder is used as it is: give it a scratch one.
@@ -20,23 +20,26 @@ import webui_shot  # noqa: E402
 
 
 def put_on(project, wavs):
-    """The WAVs as picks for the project's longest sounds, as choosing them on the Audio tab saves it."""
+    """The WAVs as picks for the project's longest song, then its longest sounds, as choosing them on the Audio tab
+    saves it."""
     sys.path.insert(0, os.path.dirname(HERE))
     from pinball_decryptor.core import staged_changes
-    from pinball_decryptor.plugins.williams import dcs_pipeline
-    rel = dcs_pipeline.audio_folders(project)[0]
-    folder = os.path.join(project, *rel.split("/"))
-    longest = sorted((n for n in os.listdir(folder) if n.endswith(".wav")),
-                     key=lambda n: -os.path.getsize(os.path.join(folder, n)))
+
+    def longest(rel):
+        folder = os.path.join(project, *rel.split("/"))
+        names = [n for n in os.listdir(folder) if n.endswith(".wav")] if os.path.isdir(folder) else []
+        return ["%s/%s" % (rel, n) for n in sorted(names, key=lambda n: -os.path.getsize(os.path.join(folder, n)))]
+    rels = longest("audio/songs")[:1] + (longest("audio/sounds") or longest("audio"))
     data = staged_changes.load(project) or {}
-    data["audio"] = {"%s/%s" % (rel, n): w for n, w in zip(longest, wavs)}
+    named = dict(w.split("=", 1) for w in wavs if "=" in w)
+    data["audio"] = named or dict(zip(rels, wavs))
     staged_changes.save(project, data)
 
 
 def main():
     from playwright.sync_api import sync_playwright
     out, prefix, maker, tag, rom, project = sys.argv[1:7]
-    wavs = [os.path.abspath(p) for p in sys.argv[7:]]
+    wavs = [p if "=" in p else os.path.abspath(p) for p in sys.argv[7:]]
     scratch = tempfile.mkdtemp(prefix="PAD-2712-shot-")
     if wavs:
         put_on(project, wavs)
@@ -66,17 +69,21 @@ def main():
                 shot("write")
                 return
             webui_shot.api(url, "ui.select_tab", "audio")
-            chip = page.get_by_text(re.compile("^(Room left|Chips full):")).first
-            chip.wait_for(timeout=30000)
+            chip = page.get_by_text(re.compile("^(Songs fit at|Too long:|No room for|Room for new songs|\d+ sounds? will be cut)")).first
+            try:
+                chip.wait_for(timeout=30000)
+            except Exception:                            # Capcom has no songs, so no room to tell
+                chip = None
             page.get_by_text("Changed", exact=True).first.click()
             time.sleep(2)
             shot("audio")
-            chip.hover()
-            time.sleep(1)
-            shot("audio-room")
+            if chip:
+                chip.hover()
+                time.sleep(1)
+                shot("audio-room")
             webui_shot.api(url, "ui.select_tab", "write")
             time.sleep(3)
-            page.get_by_role("button", name="Build update").click()
+            page.get_by_role("button", name="Build ROM zip").click()
             time.sleep(2)
             yes = page.get_by_role("button", name=re.compile("^(Build|Continue|Yes|OK)$"))
             if yes.count():
@@ -86,8 +93,10 @@ def main():
             finally:
                 time.sleep(1)
                 shot("built")
-                for name in ("OK", "Close"):
-                    page.get_by_role("button", name=name, exact=True).last.click()
+                for name in ("OK", "Close", "OK"):       # the result, and the shelter window in front or behind
+                    button = page.get_by_role("button", name=name, exact=True)
+                    if button.count():
+                        button.last.click()
                     time.sleep(1)
                 shot("write")
     finally:

@@ -1625,6 +1625,9 @@ class SternManufacturer(Manufacturer):
         return out
 
     def sound_modes_offer(self, assets_dir, rels):
+        # parity: Whitestar has no music modes, attract sounds or jukebox: its game program is not changed
+        if self._era == "whitestar":
+            return None
         # PAD-494: the sound bank's sounds, on a title the music modes were
         # proven on (sound_modes.PROVEN)
         from .sound_modes import MAX_MODES, offer, offer_attract, offer_shots, offer_turns

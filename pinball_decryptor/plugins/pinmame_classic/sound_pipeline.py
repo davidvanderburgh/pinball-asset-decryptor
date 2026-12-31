@@ -308,7 +308,9 @@ def words(board, songs, kept=(), long=0):
         plan = fit.plan(board, songs, kept)
     except fit.TooLong as e:
         return {"text": "Too long: %s of songs, %s of room" % (
-            fit.seconds(e.need, up=True), fit.seconds(e.free)),
+            fit.seconds(e.need, up=True), fit.seconds(e.free))
+            if e.free >= fit.NO_ROOM else "No room for %s" % (
+                "this song" if len(songs) == 1 else "these songs"),
             "kind": "err", "head": head,
             "lines": [str(e), "Write stops until the songs fit."] + lines}
     lines.insert(0, "%s, stored at %s. The original instruments play at up to "

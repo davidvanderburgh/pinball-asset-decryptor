@@ -184,6 +184,15 @@ def test_too_long_is_refused_with_the_room(kind):
     assert F.plan(b, {b.songs()[0]: 1.0}).rate == 24000
 
 
+def test_the_song_that_makes_the_room_is_named(monkeypatch):
+    b = board("bsmt")
+    one, two = b.songs()
+    monkeypatch.setattr(F, "free_samples", lambda _b, songs, kept=(): {17: [(0, 0xF000)] if two in songs else []})
+    with pytest.raises(F.TooLong, match="Replace song 2 too, and there is room for") as e:
+        F.plan(b, {one: 5.0})
+    assert e.value.opener[0] == 2
+
+
 def test_no_room_at_all_is_said_plainly():
     assert str(F.TooLong(1, 5.0, 0.0)).startswith("There is no free room on the sound chips for this song.")
 

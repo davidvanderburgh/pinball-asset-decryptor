@@ -17538,8 +17538,8 @@ int pm_challenge_end_ball(void)
  * to player 2's ball, and the challenge's pick played again for them (PAD-696): the battle began a second time. A
  * mode whose challenge game is one game for all its players ends it with pm_challenge_end_game: this ball ends as
  * pm_challenge_end_ball ends it, and the game is over with it. The game's count of players (`data coop_players`,
- * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up, so no
- * later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
+ * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up for the
+ * game's own player change alone (PAD-2792), so no later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
  * starts, with no bonus and no pick played again. */
 
 /* What a later player's ball start is in a game a mode ended for everyone, from the state alone (tests lift it
@@ -17558,6 +17558,12 @@ unsigned pm_players(void)
     return n >= 1 && n <= 4 ? n : 0;
 }
 
+/* PAD-2792 (DoomWalrus666: the Insider Connected icon "covering the username during the Match sequence"): the count
+ * used to stay at the player up from the mode's end on, and the score panel lays out every box from it: player 2's box
+ * was drawn as one nobody plays, no score, the icon in its middle. Now only the player change sees the lower count
+ * (coop_change_wrap), and the bonus, the match and the high scores see every player. */
+static int chg_change_ready(void);
+
 int pm_challenge_end_game(void)
 {
     unsigned p = pm_player(), n = pm_players();
@@ -17565,7 +17571,10 @@ int pm_challenge_end_game(void)
     if (!pm_challenge_end_ball()) return 0;
     chg_over_game = chg_game_now();
     chg_over_set = 1;
-    if (n > p && p) {
+    if (n > p && p && chg_change_ready())
+        say("challenge: its mode ends the game for all %u players - the game is over with this ball (its player change "
+            "sees %u player(s))", n, p);
+    else if (n > p && p) {
         *(volatile unsigned char *)(unsigned long)at = (unsigned char)p;
         say("challenge: its mode ends the game for all %u players - the game's count of players %u -> %u, so the game "
             "is over with this ball", n, n, p);
@@ -22605,6 +22614,34 @@ static void end_launch_tick(void)
     sg_own_launch = 0;
 }
 
+/* PAD-2792 (DoomWalrus666: "A ball was put into the shooter Lane just before the combo phase and it remains there"): a
+ * ball a save was already serving lands in the lane after the save has ended, and a screen game holds the plunger. The
+ * mode sends it out: the waiting flag cleared and the game's launch called, past a screen game's hold for LANE_GO_MS
+ * (the ball device fires on its own steps, a moment after the call). 1 = asked, 0 = no ball waits (or no game, a tilt),
+ * -1 = this port names no launch. Safe to call at every tick: asked at most twice a second. */
+#define LANE_GO_MS 400u
+static unsigned long lane_go_at;
+static int lane_going(void) { return lane_go_at && pm_ms() - lane_go_at < LANE_GO_MS; }
+int pm_lane_launch(void)
+{
+    static unsigned long said;
+    unsigned long now = pm_ms();
+    long w = pm_port_value("ball_launch_wait_flag", 0);
+    if (!pm_ball_launch_known()) return -1;
+    if (!pm_in_game() || ball_tilted() || !sg_ball_waits()) return 0;
+    if (lane_go_at && now - lane_go_at < 500u) return 1;
+    if (!said || now - said > 5000u) {
+        said = now;
+        say("shooter lane: %s sends the waiting ball out", current && current->name ? current->name : "a mode");
+    }
+    lane_go_at = now ? now : 1;
+    if (w > 0) game_flag_clear((unsigned)w);
+    sg_own_launch = 1;
+    ((int (*)(void))(unsigned long)fn("ball_launch"))();
+    sg_own_launch = 0;
+    return 1;
+}
+
 static void game_flag_set(unsigned id)
 {
     unsigned char *bits;
@@ -23798,6 +23835,22 @@ static volatile unsigned *bsv_record(void)
         if (at && !maps_has(at, 0x3c, MAP_R)) at = 0;
     }
     return (volatile unsigned *)(unsigned long)at;
+}
+
+/* PAD-2792: the ball save running now, whoever asked for it: its milliseconds left (its grace with it), 0 none, -1
+ * where this port does not name its record */
+long pm_ball_save_left(void)
+{
+    volatile unsigned *r = bsv_record();
+    if (!r) return -1;
+    return (long)((r[0] + r[1]) * 1000ul / BSV_TPS);
+}
+/* ... and its end, now: 1 = none runs any more. A ball it is serving already still comes */
+int pm_ball_save_end(void)
+{
+    if (!dto_record()) return 0;
+    dto_save_off();
+    return 1;
 }
 
 static unsigned bsv_max(unsigned a, unsigned b) { return a > b ? a : b; }
@@ -27672,7 +27725,7 @@ static int sg_fire_held(pm_reg dev)
 {
     static unsigned said;
     pm_addr d;
-    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || !(d = data("plunger_device"))
+    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || lane_going() || !(d = data("plunger_device"))
         || !maps_has(d, 2, MAP_R) || (dev & 0xFFFFu) != *(const unsigned short *)(unsigned long)d)
         return 0;
     if (said < 8 && ++said)
@@ -27714,7 +27767,7 @@ static int sg_wait_was = -2;                 /* -2 untouched; 0 the game had it 
 static void sg_wait_hold(void)
 {
     long f = pm_port_value("ball_launch_wait_flag", 0);
-    if (sg_fire_only()) return;
+    if (sg_fire_only() || lane_going()) return;
     if (f <= 0 || !(sg.bits & PM_SG_BALL) || !sg_ball_waits() || game_flag((unsigned)f) == 1) return;
     if (sg_wait_was == -2) {
         sg_wait_was = 0;
@@ -34999,10 +35052,26 @@ static unsigned coop_std_change(unsigned r0, unsigned r1, unsigned r2, unsigned 
     return ret;
 }
 
+/* PAD-2792: the player change of a game a mode ended for every player: the count of players is the player up while the
+ * game's own code runs, then what it was. The game over, the mark goes with it; an extra ball leaves it for chg_turn_over */
+static unsigned chg_over_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    volatile unsigned char *at = (volatile unsigned char *)(unsigned long)data("coop_players");
+    unsigned was = *at, p = pm_player(), ret;
+    if (p && p < was) *at = (unsigned char)p;
+    ret = coop_change_game(r0, r1, r2, r3);
+    *at = (unsigned char)was;
+    if (!(ret & 0xff)) chg_over_set = 0;
+    say("challenge: the player change of the game a mode ended - %s, %u player(s) again", ret & 0xff
+        ? "the game goes on (an extra ball)" : "the game is over", was);
+    return ret;
+}
+
 static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
     unsigned n = coop_teammates(), before, down, ret, next, players;
     if (prc_held) return prc_change(r0, r1, r2, r3);           /* PAD-2004 round 6: the practice menu */
+    if (chg_over_set && chg_over_game == chg_game_now() && pm_players()) return chg_over_change(r0, r1, r2, r3);
     if (!n) return coop_change_game(r0, r1, r2, r3);
     if (coop.standard) return coop_std_change(r0, r1, r2, r3);   /* PAD-1224 */
     if (coop.teams) return coop_team_change(r0, r1, r2, r3);   /* PAD-1042 */
@@ -35039,6 +35108,16 @@ static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned
         }
     }
     return ret;
+}
+
+/* the player change wrapped (once: co-op and practice share it), and the count of players readable */
+static int chg_change_ready(void)
+{
+    if (!pm_players()) return 0;
+    if (!coop_change_game && site("coop_player_change") && fn("coop_player_change"))
+        coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
+                                                                                           (void *)coop_change_wrap);
+    return coop_change_game != 0;
 }
 
 /* PAD-1046 (DoomWalrus666, Godzilla: "Player 1 Ball 1 started Gigan and successfully completed 7 shots. Player 2 ...

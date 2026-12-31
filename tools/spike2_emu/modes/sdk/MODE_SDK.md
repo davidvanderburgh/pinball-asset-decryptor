@@ -6850,6 +6850,11 @@ hold is on and no ball is in play. It is refused (0) with no game, a tilt, or no
 when the mode ends or gives the game back. The split flipper battle keeps the ball there through its combos, so no ball
 waits in the shooter lane while the players press their buttons (PAD-2078). Spike 2 only.
 
+A save that was already serving as you ask for the hold still puts its ball in the shooter lane. `pm_ball_save_end()`
+ends the save, and `pm_lane_launch()`, called at every tick, sends such a ball out: with the flippers off it drains and
+stays home. Take the screen game (`pm_screen_game(1)`) only once `pm_trough_kept()` has been 1 and the lane empty for
+about 1.5 s. `pm_ball_save_left()` says how long the save running now still lasts, in milliseconds (PAD-2792).
+
 A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
 ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not
 search with the ball in the lane. Spike 2 only for now.

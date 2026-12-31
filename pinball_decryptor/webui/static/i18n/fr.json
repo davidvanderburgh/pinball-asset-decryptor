@@ -18532,5 +18532,13 @@
 "The picture covers the whole tile, with the name drawn over it. Off by default.": "L'image couvre toute la tuile, avec le nom dessiné par-dessus. Désactivé par défaut.",
 "The picture covers the whole tile. What does not fit is cut off at the edges, but a logo with a see-through background is shown whole.": "L'image couvre toute la tuile. Ce qui dépasse est coupé sur les bords, mais un logo à fond transparent est montré en entier.",
 "Your picture, filling the tile.": "Votre image, remplissant la tuile.",
-"**Fill the whole tile** (✎ on an image) lets its picture or clip cover the whole tile, with the name drawn over it. What does not fit is cut off at the edges. A logo with a see-through background is shown whole. Off by default, and set for each tile on its own.": "**Remplir toute la tuile** (✎ sur une image) fait couvrir toute la tuile à son image ou à son clip, avec le nom dessiné par-dessus. Ce qui dépasse est coupé sur les bords. Un logo à fond transparent est montré en entier. Désactivé par défaut, et réglé pour chaque tuile séparément."
+"**Fill the whole tile** (✎ on an image) lets its picture or clip cover the whole tile, with the name drawn over it. What does not fit is cut off at the edges. A logo with a see-through background is shown whole. Off by default, and set for each tile on its own.": "**Remplir toute la tuile** (✎ sur une image) fait couvrir toute la tuile à son image ou à son clip, avec le nom dessiné par-dessus. Ce qui dépasse est coupé sur les bords. Un logo à fond transparent est montré en entier. Désactivé par défaut, et réglé pour chaque tuile séparément.",
+"Background picture:": "Image de fond :",
+"no picture": "aucune image",
+"Shows this picture behind the whole boot menu. It is cropped to fill the screen, never stretched. Empty: the theme's background color.": "Affiche cette image derrière tout le menu de démarrage. Elle est recadrée pour remplir l'écran, jamais déformée. Vide : la couleur de fond du thème.",
+"Pick a background picture": "Choisissez une image de fond",
+"The background picture file was not found: {}": "Le fichier de l'image de fond est introuvable : {}",
+"background picture": "image de fond",
+"· background {}": "· fond {}",
+"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Image de fond** (Paramètres du menu…) affiche une image derrière tout le menu de démarrage. Elle est recadrée pour remplir l'écran, jamais déformée. Aucune par défaut."
 }

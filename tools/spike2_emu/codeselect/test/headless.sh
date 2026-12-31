@@ -315,6 +315,17 @@ band "$T/snap_full.ppm" 698 380 1300 480 FFFFFF      # its name, over the clip
 grep -qE ", pictures 1:698,[0-9]+,602,460" "$T/snap.out" || {
     echo "headless: FAIL snapshot pictures field of a filled tile"; cat "$T/snap.out"; exit 1; }
 python3 "$HERE/mkmedia.py" over "$T/over.pam" || { echo "headless: FAIL --over-out"; exit 1; }
+# 11b. A PICTURE BEHIND THE WHOLE MENU (PAD-2788): it reaches the corners, the tiles lie
+#      over it, and a file that cannot be opened leaves the frame exactly as without one.
+cp "$T/media/art0.png" "$T/media/backdrop.png"; echo nothing > "$T/media/broken.png"
+for b in backdrop broken gone; do
+    { cat "$T/media.conf"; echo "backdrop=$b.png"; } > "$T/back_$b.conf"
+    snap "$T/snap_back_$b.ppm" "$T/back_$b.conf" --media "$T/media" --highlight 0 --anim-frame 2
+done
+for xy in "0 0" "1359 0" "0 767" "1359 767" "680 400"; do pix "$T/snap_back_backdrop.ppm" $xy C03040; done
+pix "$T/snap_back_backdrop.ppm" 999 262 0000FF       # card 1's clip, over it
+cmp "$T/snap_0_2.ppm" "$T/snap_back_broken.ppm" && cmp "$T/snap_0_2.ppm" "$T/snap_back_gone.ppm" || {
+    echo "headless: FAIL a background that cannot be opened changed the frame"; exit 1; }
 # a frame past the end wraps (6 of 4 -> 2)
 snap "$T/snap_wrap.ppm" "$T/media.conf" --media "$T/media" --highlight 1 --anim-frame 6
 pix "$T/snap_wrap.ppm" 999 262 0000FF

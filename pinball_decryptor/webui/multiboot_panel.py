@@ -1380,6 +1380,11 @@ class WebMultibootPanel(_Base):
             "theme": theme, "custom": theme == mt.CUSTOM_THEME,
             "about": mt.theme_about(theme),
             "colors": colors, "roles_ok": bool(roles),
+            # PAD-2788: the picture behind the whole menu
+            # parity: Spike 1's and Chicago Gaming's menus are words on a dot display, with no picture to draw
+            "backdrop_ok": not self._backend.words_only,
+            "backdrop_tip": ("Shows this picture behind the whole boot menu. It is cropped to fill the screen, "
+                             "never stretched. Empty: the theme's background color."),
             "themes_file": mt.THEMES_JSON,
             "example": mt.countdown_example(
                 self._countdown_word_var.get(),

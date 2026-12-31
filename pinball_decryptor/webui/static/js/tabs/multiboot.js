@@ -794,6 +794,12 @@ function MenuDialog({ s, w }) {
       <div class="kv mb-kv2">
         <span class="k">Theme:</span>
         <${Select} value=${md.theme} options=${md.themes} width=${220} title=${md.about} onChange=${(v) => call("multiboot.pick_theme", v)} />
+        ${md.backdrop_ok ? html`<label class="k" for=${fid("backdrop")} ...${tip(md.backdrop_tip)}>Background picture:</label>
+        <div class="row mb-sound" ...${tip(md.backdrop_tip)}>
+          <${Field} id=${fid("backdrop")} ns=${NS} k="backdrop" value=${s.backdrop} cls="grow" mono placeholder="no picture" />
+          <${Button} drop onClick=${() => call("multiboot.backdrop_browse")}>Browse…<//>
+          <${Button} disabled=${!s.backdrop} onClick=${() => setField(NS, "backdrop", "", { flush: true })}>Clear<//>
+        </div>` : null}
       </div>
       <div class="mb-colors">
         ${md.colors.map((c) => html`<div class="mb-color">

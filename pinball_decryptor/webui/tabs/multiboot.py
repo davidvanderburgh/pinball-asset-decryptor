@@ -129,7 +129,7 @@ class MultibootTab(TabService):
         ("settings_tile", "_settings_var"), ("editions", "_editions_var"),
         ("countdown_word", "_countdown_word_var"),
         ("footer_on", "_footer_var"), ("footer", "_footer_text_var"),
-        ("default", "_default_var"), ("theme", "_theme_var"),
+        ("default", "_default_var"), ("theme", "_theme_var"), ("backdrop", "_backdrop_var"),
     )
 
     #: Sound fields a ▶ Play / Browse… belongs to: (panel var, Tk label).
@@ -821,6 +821,18 @@ class MultibootTab(TabService):
             if same:                    # no change for the box to announce
                 panel._update_edit_status()
                 panel.schedule_preview()
+        return True
+
+    @rpc
+    def backdrop_browse(self):
+        """Browse… beside Background picture (Menu settings, PAD-2788)."""
+        panel = self._live()
+        if self._dialog_var(panel, "backdrop")[1] is None:
+            return False
+        path = mbp._FILEDIALOG.askopenfilename(title="Pick a background picture",
+                                               filetypes=mbp._WebImageDialog.FILETYPES["picture"])
+        if path and self._dialog_var(panel, "backdrop")[1] is not None:
+            panel._backdrop_var.set(path)
         return True
 
     @rpc

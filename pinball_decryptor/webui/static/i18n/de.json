@@ -18532,5 +18532,13 @@
 "The picture covers the whole tile, with the name drawn over it. Off by default.": "Das Bild bedeckt die ganze Kachel, der Name steht darüber. Standardmäßig aus.",
 "The picture covers the whole tile. What does not fit is cut off at the edges, but a logo with a see-through background is shown whole.": "Das Bild bedeckt die ganze Kachel. Was nicht passt, wird an den Rändern abgeschnitten, aber ein Logo mit durchsichtigem Hintergrund wird ganz gezeigt.",
 "Your picture, filling the tile.": "Ihr Bild, das die Kachel füllt.",
-"**Fill the whole tile** (✎ on an image) lets its picture or clip cover the whole tile, with the name drawn over it. What does not fit is cut off at the edges. A logo with a see-through background is shown whole. Off by default, and set for each tile on its own.": "**Ganze Kachel füllen** (✎ an einem Image) lässt das Bild oder den Clip die ganze Kachel bedecken, der Name steht darüber. Was nicht passt, wird an den Rändern abgeschnitten. Ein Logo mit durchsichtigem Hintergrund wird ganz gezeigt. Standardmäßig aus und für jede Kachel einzeln einstellbar."
+"**Fill the whole tile** (✎ on an image) lets its picture or clip cover the whole tile, with the name drawn over it. What does not fit is cut off at the edges. A logo with a see-through background is shown whole. Off by default, and set for each tile on its own.": "**Ganze Kachel füllen** (✎ an einem Image) lässt das Bild oder den Clip die ganze Kachel bedecken, der Name steht darüber. Was nicht passt, wird an den Rändern abgeschnitten. Ein Logo mit durchsichtigem Hintergrund wird ganz gezeigt. Standardmäßig aus und für jede Kachel einzeln einstellbar.",
+"Background picture:": "Hintergrundbild:",
+"no picture": "kein Bild",
+"Shows this picture behind the whole boot menu. It is cropped to fill the screen, never stretched. Empty: the theme's background color.": "Zeigt dieses Bild hinter dem ganzen Boot-Menü. Es wird so zugeschnitten, dass es den Bildschirm füllt, und nie verzerrt. Leer: die Hintergrundfarbe des Designs.",
+"Pick a background picture": "Hintergrundbild auswählen",
+"The background picture file was not found: {}": "Die Datei für das Hintergrundbild wurde nicht gefunden: {}",
+"background picture": "Hintergrundbild",
+"· background {}": "· Hintergrund {}",
+"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Hintergrundbild** (Menü-Einstellungen…) zeigt ein Bild hinter dem ganzen Boot-Menü. Es wird so zugeschnitten, dass es den Bildschirm füllt, und nie verzerrt. Standardmäßig keins."
 }

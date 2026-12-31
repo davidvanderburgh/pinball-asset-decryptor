@@ -34,7 +34,8 @@ cards.
    **Fill the whole tile** to let the picture or clip cover the whole tile,
    with the name drawn over it.
 3. **Set up the menu (optional).** **Menu settings…** holds everything that
-   applies to the whole menu. See [Menu settings](#menu-settings).
+   applies to the whole menu. **Background picture** puts a picture of yours
+   behind all of it. See [Menu settings](#menu-settings).
 4. **Check the size.** The strip under the list names the SD card size you
    need. See [Card size and Compact build](#card-size-and-compact-build).
 5. **Build / flash card…** writes the card. It can also flash it onto an SD

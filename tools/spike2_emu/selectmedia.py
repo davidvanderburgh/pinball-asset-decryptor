@@ -259,12 +259,16 @@ _NUM_RE = r"\d+(?:\.\d+)?"
 ANIM_PARAMS_RE = re.compile(r"^(%s)(?::(%s)(?::(\d+))?)?$" % (_NUM_RE, _NUM_RE))   # START[:SECONDS[:FPS]]
 ART_AT_RE = re.compile(r"^%s$" % _NUM_RE)                                             # T
 SOUND_AT_RE = re.compile(r"^\d+$")                                                    # auto@IDX
-STALE_FULL_RE = re.compile(r"^(?:(?:art|anim|music)\d+(?:-full)?\.(?:png|gif|wav)"
+# THE PICTURE BEHIND THE WHOLE MENU (PAD-2788): made at a 1080-line screen's size, which the
+# menu shrinks to a smaller one; --backdrop-size names another (Spike 2's LCD)
+BACKDROP_FILE = "backdrop.png"
+BACKDROP_SIZE = (1920, 1080)
+STALE_FULL_RE = re.compile(r"^(?:backdrop\.png|(?:art|anim|music)\d+(?:-full)?\.(?:png|gif|wav)"
                            r"|test\d+\.(?:png|gif|wav|padv)"
                            r"|confirm\d+\.wav|(?:move|confirm)\.wav"
                            r"|gart\d+(?:-full)?\.png|ganim\d+(?:-full)?\.gif"
                            r"|(?:gmusic|gconfirm)\d+\.wav)$")
-STALE_VISUAL_RE = re.compile(r"^(?:g?art\d+(?:-full)?\.png|g?anim\d+(?:-full)?\.gif)$")
+STALE_VISUAL_RE = re.compile(r"^(?:backdrop\.png|g?art\d+(?:-full)?\.png|g?anim\d+(?:-full)?\.gif)$")
 
 
 class Refused(Exception):
@@ -649,7 +653,7 @@ def check_output_dir(path):
 # ---- the manifest ---------------------------------------------------------------------------
 def build_manifest(images, sound_move=None, sound_confirm=None, volume=DEFAULT_VOLUME,
                    sources=None, sound_move_source=None, sound_confirm_source=None,
-                   groups=None):
+                   groups=None, backdrop=None, backdrop_source=None):
     """images = [(art|None, anim|None, music|None[, confirm|None]), ...] -> the media.json
     dict.  A row's fourth field is the image's OWN confirm sound; null (or a 3-field row)
     means it falls back to the menu-wide sound_confirm.
@@ -665,7 +669,9 @@ def build_manifest(images, sound_move=None, sound_confirm=None, volume=DEFAULT_V
     sound_move_source / sound_confirm_source are the specs the two MENU sounds were
     rendered from, so a set whose sound was CHANGED (its file is still there, but from
     a different source) reads as stale rather than ready - see the GUI's
-    _sounds_missing (David: "i changed the move sound, but it's not playing")."""
+    _sounds_missing (David: "i changed the move sound, but it's not playing").
+    backdrop / backdrop_source are the picture behind the whole menu and the file it was
+    made from (PAD-2788); left out without one, like the groups."""
     vol = int(volume)
     if not (0 <= vol <= 100):
         raise Refused("volume must be 0..100")
@@ -673,6 +679,9 @@ def build_manifest(images, sound_move=None, sound_confirm=None, volume=DEFAULT_V
            "sound_confirm": sound_confirm or None, "volume": vol,
            "sound_move_source": sound_move_source or None,
            "sound_confirm_source": sound_confirm_source or None}
+    if backdrop:
+        check_media_name(backdrop)
+        out["backdrop"], out["backdrop_source"] = backdrop, backdrop_source or None
     if sources is not None and len(sources) != len(images):
         raise Refused("build_manifest: %d sources for %d images" % (len(sources), len(images)))
     for i, row_in in enumerate(images):
@@ -763,13 +772,13 @@ def validate_manifest(m):
             if extra:
                 raise Refused("media.json: groups[%d] has unknown keys %s"
                               % (gi, sorted(extra)))
-    for k in ("sound_move", "sound_confirm"):
+    for k in ("sound_move", "sound_confirm", "backdrop"):
         v = m.get(k)
         if v is not None:
             if not isinstance(v, str):
                 raise Refused("media.json: %s must be a name or null" % k)
             check_media_name(v)
-    for k in ("sound_move_source", "sound_confirm_source"):
+    for k in ("sound_move_source", "sound_confirm_source", "backdrop_source"):
         v = m.get(k)
         if v is not None and not isinstance(v, str):
             raise Refused("media.json: %s must be a spec string or null" % k)
@@ -836,7 +845,7 @@ def manifest_files(m):
         for k in ("art", "anim", "music", "confirm"):
             if g.get(k) and g[k] not in names:
                 names.append(g[k])
-    for k in ("sound_move", "sound_confirm"):
+    for k in ("sound_move", "sound_confirm", "backdrop"):
         if m.get(k) and m[k] not in names:
             names.append(m[k])
     return names
@@ -848,7 +857,7 @@ def media_costs(m, sizes):
     Biggest card first.  A file two cards name is counted for BOTH: the
     question these rows answer is "which card is expensive", not "what does
     the directory store", and the two differ only when art is reused.
-    `shared` is the menu-wide move/confirm sounds, which no card owns.
+    `shared` is the menu-wide move/confirm sounds and background, which no card owns.
     mkmulticard.py's plan_media derives the same rows for its own refusal.
     """
     rows = []
@@ -857,8 +866,8 @@ def media_costs(m, sizes):
         names = [n for n in names if n and n in sizes]
         big = max(names, key=lambda n: sizes[n]) if names else None
         rows.append((i, sum(sizes[n] for n in names), big, sizes[big] if big else 0))
-    # the menu-wide sounds and (PAD-1279) the test pictures: no card owns them
-    shared_names = [m.get("sound_move"), m.get("sound_confirm")] +         [t.get("file") for t in (m.get("tests") or [])]
+    # the menu-wide sounds, the background picture and (PAD-1279) the test pictures: no card owns them
+    shared_names = [m.get("sound_move"), m.get("sound_confirm"), m.get("backdrop")] +         [t.get("file") for t in (m.get("tests") or [])]
     shared = sum(sizes[n] for n in set(shared_names) if n and n in sizes)
     rows.sort(key=lambda r: -r[1])
     return rows, shared
@@ -884,7 +893,7 @@ def check_budget(sizes, manifest=None):
     rows, shared = media_costs(manifest, sizes) if manifest else ([], 0)
     if rows:
         share = budget_share(len(rows), shared)
-        why.append("  the menu-wide sounds cost %s, leaving %s for %d images: %s each"
+        why.append("  the menu-wide sounds and background cost %s, leaving %s for %d images: %s each"
                    % (fmt_bytes(shared), fmt_bytes(max(0, MEDIA_BUDGET - shared)),
                       len(rows), fmt_bytes(share)))
         why.append("  heaviest: " + ", ".join(
@@ -1316,17 +1325,17 @@ def _edges_see_through(src):
     return sum(1 for a in edge if a < 64) * 2 > len(edge)
 
 
-def fill_png(src, out, size, seek=None, colour=None):
+def fill_png(src, out, size, seek=None, colour=None, whole_logo=True):
     """*src* over a whole tile (PAD-2788): scaled up or down until it covers WxH, the
     middle kept.  A LOGO with nothing round it is kept whole instead - cropping one to
     a tall tile cuts the name off - as wide as the tile's text, in the upper half, on
-    the tile's own colour."""
+    the tile's own colour (not with whole_logo=False: the menu's background)."""
     ff = find_ffmpeg()
     if not ff:
         raise Refused("ffmpeg is required to fill a tile with %s" % src)
     w, h = size
     clip = seek is not None or is_video_path(src)
-    if not clip and _edges_see_through(src):
+    if whole_logo and not clip and _edges_see_through(src):
         pad = CARD_PAD * h // CARD_H                    # the still is larger than the tile it is for
         iw, ih, box = w - 2 * pad, h - 2 * pad, int(h * 0.52)
         vf = ("scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,"
@@ -3469,6 +3478,15 @@ def cmd_prepare(a):
     # without it every image has a card of its own, which is the old rule.
     ncards = int(getattr(a, "cards", 0) or 0) or n
     size = parse_size(a.size) if a.size else panel_size_for(ncards)
+    backdrop = (getattr(a, "backdrop", None) or "").strip()
+    if backdrop in ("", "none"):
+        backdrop = None
+    elif not os.path.isfile(backdrop):
+        raise Refused("--backdrop %s: not a file" % backdrop)
+    # a copy read off a card says nothing about what made it: naming it as the source would
+    # find another card's picture there later
+    own_backdrop = bool(backdrop) and os.path.basename(backdrop) == BACKDROP_FILE and \
+        os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(backdrop)), "media.json"))
     tile, tile_gif = full_still_size(ncards), full_gif_size(ncards)
     fill = set(getattr(a, "fill", None) or [])
     group_fill = set(getattr(a, "group_fill", None) or [])
@@ -3549,6 +3567,15 @@ def cmd_prepare(a):
                 src = keep.get("g%s:%d" % (what, g))
                 if src:
                     groups_out[g][what] = _keep_sound(src, "g%s%d.wav" % (what, g), out)
+        if backdrop:
+            bsize = parse_size(a.backdrop_size) if getattr(a, "backdrop_size", None) else BACKDROP_SIZE
+            bout = os.path.join(out, BACKDROP_FILE)
+            pic = backdrop
+            if os.path.exists(bout) and os.path.samefile(backdrop, bout):
+                pic = shutil.copy(backdrop, os.path.join(work, "own-" + BACKDROP_FILE))
+            fill_png(pic, bout, bsize, whole_logo=False)
+            say("  background: %s -> %s %dx%d, %s" % (os.path.basename(backdrop), BACKDROP_FILE, bsize[0], bsize[1],
+                                                      fmt_bytes(os.path.getsize(bout))))
         for i, img in enumerate(images):
             full = i in fill
             art = _prepare_art(i, img, arts[i], tile if full else size, out, work, card, full=full)
@@ -3641,7 +3668,8 @@ def cmd_prepare(a):
                                           if "move" in keep else a.sound_move),
                        sound_confirm_source=(None if visual_only else _kept_source(confirm_wide)
                                              if "confirm" in keep else confirm_wide),
-                       groups=man_groups)
+                       groups=man_groups, backdrop=BACKDROP_FILE if backdrop else None,
+                       backdrop_source=None if own_backdrop else backdrop)
     if tests_out:
         m["tests"] = tests_out
     with open(os.path.join(out, "media.json"), "w", encoding="utf-8") as f:
@@ -3765,6 +3793,11 @@ def main(argv=None):
                         "them (repeatable); a logo with see-through edges is kept whole")
     s.add_argument("--group-fill", action="append", type=int, default=[], metavar="G",
                    help="the same for random card G")
+    s.add_argument("--backdrop", default=None, metavar="PATH|none",
+                   help="a picture (or a video's first frame) behind the whole menu, cropped to "
+                        "cover the screen")
+    s.add_argument("--backdrop-size", default=None, metavar="WxH",
+                   help="the size it is made at (default %dx%d)" % BACKDROP_SIZE)
     s.add_argument("--logo", action="append", default=[], metavar="N=PICTURE",
                    help="image N's logo for a random card's styles, instead of reading it off "
                         "the card - for an image that is not a Stern card (a BOF .fun)")

@@ -108,6 +108,13 @@ void gfx_fill(struct gfx *g, unsigned rgb)
     gfx_rect(g, 0, 0, g->w, g->h, rgb);
 }
 
+void gfx_copy(struct gfx *g, const struct gfx *from)
+{
+    if (g->w != from->w || g->h != from->h) return;
+    memcpy(g->px, from->px, (size_t)g->w * g->h * 4);
+    mark(g, 0, 0, g->w, g->h);
+}
+
 static void span(struct gfx *g, int y, int x0, int x1, unsigned rgb)
 {
     unsigned char *p;

@@ -752,7 +752,7 @@ def test_list_games_is_read_with_the_fifth_field_and_tokens_carry_the_subdir():
 
 def test_the_cards_sound_and_volume_keys_reach_the_emulator_conf_but_media_does_not():
     outer = _select_outer()
-    assert ("grep -E '^[[:space:]]*(sound_move|sound_confirm|volume|"
+    assert ("grep -E '^[[:space:]]*(backdrop|sound_move|sound_confirm|volume|"
             "machine_volume|mixer_volume|heading|text_size|counter|countdown_word|"
             "footer|theme|settings|back_hold|boot_menu|flip_hold|flip_guard|menu_rows|color_[a-z_]+)[[:space:]]*='") in outer
     assert "media=" not in outer.replace("image=", ""), "media= is the card's path; the rig passes --media"
@@ -771,7 +771,7 @@ def test_the_cards_color_profile_lines_ride_on_the_image_count_gate():
     assert "grep -E '^[[:space:]]*(color_profile|edition)[[:space:]]*='" in gate
     assert "DROPPED" in gate
     verbatim = outer[:outer.index("| grep -vE '^[[:space:]]*color_profile[[:space:]]*=' || true")]
-    assert "|edition|" not in verbatim[verbatim.rindex("grep -E '^[[:space:]]*(sound_move"):]
+    assert "|edition|" not in verbatim[verbatim.rindex("grep -E '^[[:space:]]*(backdrop|sound_move"):]
 
 
 def test_the_rig_applies_the_color_correction_the_way_select_sh_does():

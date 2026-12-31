@@ -527,7 +527,7 @@ def test_media_budget_says_where_it_went(mk, tmp_path, monkeypatch):
     monkeypatch.setattr(mk, "MEDIA_BUDGET", 1024)
     why = mk.media_budget_refusal(media)
     assert "over the 1.0 KB budget" in why
-    assert "the menu-wide sounds cost" in why
+    assert "the menu-wide sounds and background cost" in why
     assert "heaviest: image" in why
     assert "over the share:" in why
     assert why.count("\n") >= 3, "the detail is lines, not one long sentence"
@@ -1038,7 +1038,7 @@ def test_build_manifest_records_the_menu_and_where_each_image_came_from(mk):
     d = json.loads(json.dumps(man))
     assert set(d) == {"tool", "version", "written", "layout", "images", "timeout", "back_hold",
                       "boot_menu", "flip_guard", "menu_rows", "test_entry", "default",
-                      "volume", "machine_volume", "edition", "mixer_volume", "sound_move",
+                      "volume", "machine_volume", "edition", "mixer_volume", "sound_move", "backdrop",
                       "sound_confirm", "heading", "text_size", "counter", "settings",
                       "countdown_word", "footer", "theme", "colors", "groups"}
     # a card that never set one records null, not the selector's own line

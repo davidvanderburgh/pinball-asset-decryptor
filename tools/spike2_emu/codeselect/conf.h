@@ -100,6 +100,9 @@
  *   font=<path>              optional TrueType font
  *   media=<dir>              where the media names resolve (default
  *                            /usr/local/codeselect/media; --media overrides)
+ *   backdrop=<png>           a picture behind the whole menu and its loading
+ *                            screen, cropped to cover the glass (PAD-2788);
+ *                            absent or not readable = the theme's background
  *   sound_move=<wav>         played on every LEFT/RIGHT/-/+ edge
  *   sound_confirm=<wav>      played to completion on START/Select, for every
  *                            image that does not name a <confirm> of its own
@@ -400,6 +403,7 @@ struct conf {
     char font[CONF_STR];
     char media[CONF_STR];          /* media= ("" when absent) */
     char test_dir[CONF_STR];       /* test_dir= (PAD-1279): where test files are, "" = media */
+    char backdrop[CONF_STR];       /* the picture behind the menu, "" when absent */
     char sound_move[CONF_STR];     /* "" when absent */
     char sound_confirm[CONF_STR];  /* "" when absent */
     int volume;        /* volume= 0..100 (-1 when absent; the program defaults to 50) */

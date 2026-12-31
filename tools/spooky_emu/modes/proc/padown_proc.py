@@ -368,7 +368,7 @@ STARTERS = {
         "raid": _sd("start_raid", "RaidInProgress"), "valhalla": _wizard("Valhalla"), "ragnarok": _wizard("Ragnarok"),
         "rage": _sd("Rage", "RageInProgress"), "war_on_land": _sd("starthurryup", "HurryupRunning"),
         "war_at_sea": _at_sea("WarAtSea_MB", "WarAtSea_multiball"), "viking": _at_sea("viking_MB", "viking_multiball"),
-        "clans": (_sd("bloodrageclan", "stop")[0], lambda g: bool(g.getPlayerState("WarOfTheClansIsRunning"))),
+        "clans": (_sd("bloodrageclanwar_directions", "stop")[0], lambda g: bool(g.getPlayerState("WarOfTheClansIsRunning"))),
         "escape_kraken": _sd("EscapeTheKraken", "EscapeTheKrakenInProgress"),
         "rampage": _sd("StartRampage", "RampageInProgress"), "victory": _sd("victorylaps", "victorylapsInProgress")},
     "alice_cooper": dict(

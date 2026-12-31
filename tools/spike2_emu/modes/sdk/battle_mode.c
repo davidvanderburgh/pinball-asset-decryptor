@@ -717,6 +717,7 @@ static struct {
      * each round's end, added up (the tie break); the combo winner's power head start for the last round */
     int tourney, npick, picks[2][NROUND], wins[2], tot_health[2], head[2], hits0[2], round_won;
     int full;                                /* round 23: a whole health bar, in tenths (this round's in a tournament) */
+    int regive;                              /* round 26: the trough holds the drain between two rounds, then it is served again */
     int guard;                               /* round 23: the trough holds a drain with no save, while a round plays */
     unsigned long guard_at, kept_at, save_until;
     int res[NROUND];                              /* round 22: who won each tournament round: 0 not played, 1, 2, 3 a draw */
@@ -1442,6 +1443,13 @@ static void ending(const char *why);
 
 /* the balls drain behind whatever shows: once one ball is left it is held (flippers dead, a ball served to the
  * shooter lane or landing in the scoop stays there); it is home in the lane or the scoop */
+static void regive_off(void)
+{
+    if (!b.regive) return;
+    b.regive = 0;
+    b.kept_at = 0;
+    pm_trough_hold(0);
+}
 static void drain_tick(void)
 {
     int lane, held, kept;
@@ -1451,10 +1459,18 @@ static void drain_tick(void)
     lane = pm_ball_in_shooter_lane();
     held = pm_ball_held();
     kept = b.trough && pm_trough_kept();
+    if (b.regive && !pm_trough_kept()) b.kept_at = 0;
+    else if (b.regive && !b.kept_at) b.kept_at = now_ms();
+    else if (b.regive && now_ms() - b.kept_at >= 300u) {
+        regive_off();
+        if (!b.sg && pm_in_game()) hold(1);        /* a multiball round's last ball: held in the lane as well */
+        pm_log("battle: the ball drained: it is served to the shooter lane (%s)", pm_ball_save(20) ? "on" : "refused");
+    }
     if (!b.sg && pm_in_game() && ((pm_balls_in_play() <= 1 && (lane == 1 || kept)) || el > 20000u)) hold(1);
     if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP || kept) && el > 600u) || el > 25000u) {
         b.draining = 0;
         b.home = 1;
+        regive_off();                              /* the game's own save gave it back, or it was not found */
         pm_log("battle: the ball is home (%s, %lu ms)", lane == 1 || held == PM_HELD_LANE ? "the shooter lane"
                : held == PM_HELD_SCOOP ? "the scoop" : kept ? "the trough" : "not found", el);
     }
@@ -1524,11 +1540,12 @@ static void tie_start(void);
 
 static void round_end(void)
 {
-    int n, over, tie, out = 0;
+    int n, over, tie, out = 0, again = 1;
     clear_timed();
     if (b.guard && pm_trough_kept()) {             /* round 23: home with no save, this very moment: out again first */
         guard_off();
         pm_ball_save(5);
+        again = 0;
     }
     guard_off();
     n = pm_balls_in_play();
@@ -1555,10 +1572,14 @@ static void round_end(void)
         out = pm_drain_all();
         pm_log("battle: the fight is over - %s", out ? "every ball drains" : "the last ball comes to the shooter lane");
     }
+    /* round 26: the game's ball save alone could let the first round's ball go (its drain ended the ball with the save
+     * on), and the battle with it: the trough keeps the ball between any two rounds, and drain_tick serves it again */
+    b.regive = !over && !b.trough && again ? pm_trough_hold(1) : 0;
+    b.kept_at = 0;
     if (out) pm_gfx_cover(1, PM_RGB(6, 6, 14));
     else if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
     else {
-        if (!b.trough) pm_ball_save(30);
+        if (!b.trough && !b.regive) pm_ball_save(30);
         hold(1);                                   /* flippers dead; the served ball is held in the lane */
         pm_log("battle: round %d over - the ball drains and %s", b.round + 1, b.trough ? "stays in the trough"
                : "comes back");
@@ -1895,6 +1916,7 @@ static int end_game(const char *why)
      * match) waits for the ball to reach the drain. The cover stays up until that end of ball, so the game's own
      * screen does not show while the ball rolls down. on_ball_end clears it: there this ball end is that end */
     b.wait_ball = 1;
+    regive_off();
     if (b.trough) { pm_trough_hold(0); b.trough = 0; }   /* round 26: a kept ball would leave the game waiting for it */
     clear_timed();
     lamps_off();
@@ -3479,6 +3501,7 @@ static void begin_fight(void)
     b.home = 0;
     b.served = b.ended = b.wait_ball = 0;
     b.trough = 0;
+    b.regive = 0;
     b.tie_done = b.tie_stage = b.tie_again = 0;
     b.gi = GI_GAME;
     b.idle_t0 = now_ms();

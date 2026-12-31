@@ -938,7 +938,7 @@ def test_combo_ball_stays_in_the_trough():
     end = _fn(src, "round_end")
     assert "b.trough = pm_trough_hold(1);" in end and "b.round + 2u == b.nrounds && b.combo" in end
     assert end.index("pm_trough_hold(1)") < end.index("pm_drain_to_one()")
-    assert "if (!b.trough) pm_ball_save(30);" in end
+    assert "if (!b.trough && !b.regive) pm_ball_save(30);" in end
     begin = _fn(src, "round_begin")
     assert begin.index("pm_trough_hold(0)") < begin.index("hold(0);")
     assert "kept = b.trough && pm_trough_kept();" in _fn(src, "drain_tick")

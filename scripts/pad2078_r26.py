@@ -10,6 +10,7 @@ film=1       slow motion of the first battle's VS screen, last seconds, tiebreak
 end=3        1: countdown and time-up sound, 2: dark GI       quick=1  short tiebreaker texts, ATTACK in 3 to 5 s
 music=4      the machine on that Music Mode, the battle with music of its own in modes 1 and 5
 song=125     and the game's sound of that number has a file of its own in that Music Mode
+mb=2         balls in play each round
 own=0          with song=: the song itself stays the game's (only the Music Mode has a file)
 """
 import os
@@ -17,7 +18,7 @@ import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -132,7 +133,7 @@ def setup(SB, d, names, folder):
     for side, shots in zip(d["sides"], sides):
         side["shots"] = list(shots)
     for r in d["rounds"]:
-        r.update(seconds=R["secs"], balls=1, add_balls=0, lit="all", bonus=0, bonus3=0, bonus4=0, swap=[])
+        r.update(seconds=R["secs"], balls=R["mb"], add_balls=0, lit="all", bonus=0, bonus3=0, bonus4=0, swap=[])
     for side, said in zip(d["fighters"], LONG):
         for f, n in zip(side, said):
             f["name"] = n[:SB.NAME_MAX]

@@ -262,3 +262,16 @@ def test_a_battle_only_music_mode_gets_its_row(tmp_path):
     d["music"]["round1@5"] = sb.store_file(str(p), str(tmp_path / "a.wav"), "music_round1_m5")
     sb.save(str(p), d)
     assert SM.battle_top(str(p)) == 5
+
+
+def test_the_ball_between_two_rounds_never_ends_the_battle():
+    """The rig lost the ball at the first round's end with the game's ball save on ("the ball drained for good"): the
+    trough holds that drain between any two rounds, and the ball is served to the shooter lane again."""
+    src = _mode_src()
+    end, tick, over = _fn(src, "round_end"), _fn(src, "drain_tick"), _fn(src, "end_game")
+    assert "b.regive = !over && !b.trough && again ? pm_trough_hold(1) : 0;" in end
+    assert end.index("b.regive =") < end.index("pm_drain_to_one()")
+    assert "if (!b.trough && !b.regive) pm_ball_save(30);" in end      # Spike 3 has no hold: the save, as before
+    served = tick[tick.index("b.kept_at >= 300u"):]
+    assert served.index("regive_off();") < served.index("hold(1)") < served.index("pm_ball_save(20)")
+    assert tick.count("regive_off();") == 2 and "regive_off();" in over

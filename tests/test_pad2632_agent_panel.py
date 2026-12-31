@@ -161,6 +161,7 @@ for line in sys.stdin:
     elif meth in ("session/cancel", "turn/interrupt"):
         if meth == "turn/interrupt": rpc(id=rid, result={})
         if wait != "hang hard": wait = None; done(True)
+    elif meth == "config/read": rpc(id=rid, result={"config": {}})
     elif rid == "p1" and "result" in m:
         r = m["result"]
         answered(r.get("decision") == "accept" or r.get("action") == "accept" or (r.get("outcome") or {}).get("optionId") in ("y", "a"))

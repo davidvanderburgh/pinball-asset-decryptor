@@ -189,6 +189,7 @@ class BOFManufacturer(Manufacturer):
     display = "Barrels of Fun"
     games = _GAMES
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         # PAD-2426: a Bon Jovi .fun is a disk image with the game's system
         # inside.  The older games' .fun is one encrypted file
         partition_explorer=True,

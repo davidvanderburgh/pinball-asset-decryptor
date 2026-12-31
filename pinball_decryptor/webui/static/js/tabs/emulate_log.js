@@ -3,15 +3,21 @@
 // order, with filters.  A sound plays here from its row; Open takes a row to
 // the Audio or Video tab, selected and playing.  Python half:
 // webui/emulate_log.py (the rows: plugins/stern/emulator_log.py).
+//
+// PAD-2722: the newest row is at the top and slides in, a playing row has a bar that runs for its length, a playing clip's
+// picture plays (emulate_log_ticker.js), and a file the user replaced is marked Yours. Scrolled down, the list holds still.
+// With less motion asked for it is the plain table: same rows, same order, nothing moves.
 
-import { html, useEffect, useRef, useState, Button, Field, Check, Chip, Note, Table, Empty, tip, cx }
+import { html, useEffect, useMemo, useRef, useState, Button, Field, Check, Chip, Note, Table, Empty, tip, cx }
   from "../core/ui.js";
+import { lessMotion } from "../core/rowslide.js";
+import { ClipPic, RowBar, logClock, playingRows } from "./emulate_log_ticker.js";
 import { render } from "../vendor/preact-htm.js";
 import { raw } from "../core/rpc.js";
 import { useNs, loadAll, connect, TOKEN } from "../core/store.js";
 import { applyTheme } from "../core/theme.js";
 
-const POLL_MS = 700;
+const POLL_MS = 300;             // the app reads two small files of this PC: nothing is asked of the emulator
 
 // The rows the app has sent, kept here: each poll asks only for the ones
 // past the last (a long session holds thousands).
@@ -19,6 +25,8 @@ function useLogRows() {
   const [got, setGot] = useState({ rows: [], first: 0, status: "", why: "", counts: {}, project: "",
     root: "", running: false, ok: true });
   const last = useRef(-1);
+  const clock = useRef(null);
+  if (!clock.current) clock.current = logClock();
   useEffect(() => {
     let alive = true;
     let timer = null;
@@ -27,23 +35,38 @@ function useLogRows() {
       try { j = await raw("emulate.log_rows", [last.current]); } catch (err) { j = null; }
       if (!alive) return;
       if (j && j.ok && j.r) {
-        const r = j.r;
+        const { now, ...r } = j.r;
+        clock.current.hear(j.r);
+        const says = JSON.stringify([{ ...r, rows: 0 }, clock.current.key()]);
         setGot((prev) => {
+          if (prev.says === says && !r.rows.length) return prev;       // nothing new: nothing is drawn
           let rows = prev.rows;
           if (rows.length && rows[0].i < r.first) rows = rows.filter((x) => x.i >= r.first);
           if (r.rows.length) rows = rows.concat(r.rows.filter((x) => x.i > last.current));
           last.current = rows.length ? rows[rows.length - 1].i : r.first - 1;
-          return { ...r, rows, ok: true };
+          return { ...r, rows, says, ok: true };
         });
       } else {
-        setGot((prev) => ({ ...prev, ok: false }));
+        setGot((prev) => (prev.ok ? { ...prev, says: "", ok: false } : prev));
       }
       timer = setTimeout(tick, POLL_MS);
     };
     tick();
     return () => { alive = false; clearTimeout(timer); };
   }, []);
-  return got;
+  return [got, clock.current];
+}
+
+// The computer asks for less motion, now
+function useLess() {
+  const [less, setLess] = useState(lessMotion);
+  useEffect(() => {
+    const m = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const on = () => setLess(lessMotion());
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return less;
 }
 
 // One sound at a time plays here; `onChange(i)` tells the page which row's is playing (null: none),
@@ -77,7 +100,8 @@ function LogApp() {
     const z = Math.max(0.6, Math.min(2, Number(shell.zoom) || 1));
     document.documentElement.style.zoom = String(z);
   }, [shell.zoom]);
-  const got = useLogRows();
+  const [got, clock] = useLogRows();
+  const less = useLess();
   const [sounds, setSounds] = useState(true);
   const [clips, setClips] = useState(true);
   const [text, setText] = useState("");
@@ -92,20 +116,40 @@ function LogApp() {
   }, []);
   const wrap = useRef(null);
   const q = text.trim().toLowerCase();
-  const rows = got.rows.filter((r) => (r.kind === "sound" ? sounds : clips)
-    && (!q || r.name.toLowerCase().includes(q) || r.what.toLowerCase().includes(q)));
-  // follow the newest row as it arrives, unless the user scrolled up to look
+  const rows = useMemo(() => got.rows.filter((r) => (r.kind === "sound" ? sounds : clips)
+    && (!q || r.name.toLowerCase().includes(q) || r.what.toLowerCase().includes(q))).reverse(), [got.rows, sounds, clips, q]);
+  // Follow is being at the top, where the newest row is: scrolling down lets go of it, coming back takes it up again
+  const list = () => wrap.current && wrap.current.querySelector(".scroller");
   useEffect(() => {
-    if (!follow || !wrap.current) return;
-    const sc = wrap.current.querySelector(".scroller");
-    if (sc) sc.scrollTop = sc.scrollHeight;
-  }, [rows.length, follow]);
+    const el = list();
+    if (!el) return undefined;
+    const on = () => setFollow(el.scrollTop <= 2);
+    el.addEventListener("scroll", on, { passive: true });
+    return () => el.removeEventListener("scroll", on);
+  }, []);
+  useEffect(() => { const el = list(); if (follow && el) el.scrollTop = 0; }, [follow]);
+  const seen = useRef(-1);             // the newest row while the list followed
+  if (follow) seen.current = got.rows.length ? got.rows[got.rows.length - 1].i : -1;
+  let missed = 0;
+  if (!follow) while (missed < rows.length && rows[missed].i > seen.current) missed += 1;
+  // the rows playing now; drawn again when the first of them is over
+  const live = less || !got.running ? new Map() : playingRows(got.rows, clock);
+  const [, again] = useState(0);
+  const soonest = clock.paused() ? Infinity : Math.min(Infinity, ...live.values());
+  useEffect(() => {
+    if (soonest === Infinity) return undefined;
+    const t = setTimeout(() => again((x) => x + 1), soonest * 1000 + 20);
+    return () => clearTimeout(t);
+  });
   const cols = [
     { key: "at", label: "Time", width: "74px", cls: "mono dim" },
     { key: "kind", label: "", width: "58px",
-      render: (r) => html`<${Chip} sm kind=${r.kind === "sound" ? "info" : "acc"}>${r.kind === "sound" ? "Sound" : "Clip"}<//>` },
+      render: (r) => html`${live.has(r.i) ? html`<${RowBar} r=${r} clock=${clock} />` : null}${!less && r.kind === "video" && r.rel && got.root
+        ? html`<${ClipPic} root=${got.root} r=${r} live=${live.has(r.i)} clock=${clock} />`
+        : html`<${Chip} sm kind=${r.kind === "sound" ? "info" : "acc"}>${r.kind === "sound" ? "Sound" : "Clip"}<//>`}` },
     { key: "name", label: "Name", width: "minmax(0,1fr)",
-      render: (r) => html`<span class=${cx("elog-name", r.part && "elog-part")} ...${tip({ head: r.name, lines: r.tip })}>${r.part ? "\u21b3 " : ""}${r.name}</span>` },
+      render: (r) => html`<span class="elog-who"><span class=${cx("elog-name", r.part && "elog-part")} ...${tip({ head: r.name, lines: r.tip })}>${r.part ? "\u21b1 " : ""}${r.name}</span>${r.replaced
+        ? html`<${Chip} sm kind="ok" title="You replaced this file, and this run played your version.">Yours<//>` : null}</span>` },
     { key: "what", label: "Request / started by", width: "minmax(0,0.8fr)", cls: "dim elog-what" },
     { key: "len", label: "Length", width: "62px", num: true, cls: "mono dim" },
     { key: "act", label: "", width: "118px",
@@ -145,14 +189,17 @@ function LogApp() {
         title="List the video clips the game played" />
       <${Field} sm width=${170} value=${text} onChange=${setText} placeholder="Filter by name or number" />
       <${Check} label="Follow" checked=${follow} onChange=${setFollow}
-        title="Keep the newest row in view as the game plays" />
+        title="Stay at the newest row, at the top. Scroll down and the list holds still." />
       <${Button} size="sm" icon="stop" disabled=${playing == null} onClick=${stopHere}
         title="Stop the sound playing here (Esc)">Stop<//>
     </div>
     ${notice}
     <div class="elog-table" ref=${wrap}>
-      <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.i} selected=${sel} rowHeight=${32}
-        rowClass=${(r) => cx("elog-row", "elog-" + r.kind, r.unplayed && "elog-unplayed")}
+      ${missed ? html`<div class="elog-new"><${Button} size="sm" kind="primary" icon="up" onClick=${() => setFollow(true)}
+        title="Go back to the newest row">${missed} new<//></div>` : null}
+      <${Table} ticker=${follow ? "slide" : "hold"} columns=${cols} rows=${rows} rowKey=${(r) => r.i} selected=${sel} rowHeight=${32}
+        rowClass=${(r) => cx("elog-row", "elog-" + r.kind, r.unplayed && "elog-unplayed",
+          live.has(r.i) && "elog-now")}
         onSelect=${(r) => { setSel(r.i); if (follow) setFollow(false); }}
         onActivate=${(r) => open(r)} empty=${empty} />
     </div>

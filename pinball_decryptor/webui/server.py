@@ -10,6 +10,7 @@ Routes
   POST /api                   one call: {"m": "ns.method", "a": [...], "k": {...}}
   POST /api/prefs             the page's saved pad.* keys: {"set": {...}, "del": [...]}
   POST /api/reply             a modal's answer: {"id": ..., "v": ...}
+  POST /api/splash            the loading screen is drawn / has the ball (splash_handover.py)
   GET  /api/state             the whole UI state and the event number it is at
   GET  /events?since=N        Server-Sent Events after N (or ?poll=1: JSON)
   GET  /media?p=<path>        a local file (audio, video, picture) with Range
@@ -164,6 +165,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(self.app.registry.dispatch(payload))
         if url.path == "/api/prefs":
             return self._json({"ok": ui_prefs.apply(payload)})
+        if url.path == "/api/splash":
+            return self._json(self.app.splash.step(payload))
         if url.path == "/api/reply":
             ok = self.app.dialogs.reply(payload.get("id"), payload.get("v"))
             return self._json({"ok": ok})
@@ -174,6 +177,9 @@ class _Handler(BaseHTTPRequestHandler):
         """PAD-2114: the page, with what it remembers from earlier launches."""
         with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
             html = f.read()
+        splash = getattr(self.app, "splash", None)
+        if splash is not None:
+            html = splash.page(html)
         self._send(HTTPStatus.OK, ui_prefs.page(html), "text/html; charset=utf-8")
 
     def _static(self, rel):

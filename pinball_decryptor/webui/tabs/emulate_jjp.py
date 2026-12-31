@@ -79,7 +79,8 @@ STICK_TIP = ("Writes a USB stick that makes a JJP machine lend its security key 
              "says how; no reinstall, scores and settings are kept). While PAD "
              "uses the key the machine shows SECURITY KEY MISSING; when PAD "
              "stops, the game starts again by itself. Only one of them can use "
-             "the key at a time.")
+             "the key at a time. The stick from the Key Server tab does the "
+             "same and turns on remote access too.")
 
 KEYSERVER_TIP = ("Opens the key server. It lends the security keys plugged "
                  "into this PC to JJP machines and other PCs on your network, "
@@ -255,6 +256,13 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         for v in (self._key_where_var, self._key_server_var,
                   self._key_busid_var):
             v.trace_add("write", self._on_key_setting)
+
+    def use_machine_key(self, address):
+        """Borrow the key from the JJP machine at *address* (PAD-2787, the
+        Key Server tab's button): it lends the one key it has."""
+        self._key_busid_var.set("")
+        self._key_server_var.set(address)
+        self._key_where_var.set("usbip")
 
     def _key_entry(self):
         return {"where": self._key_where_var.get(),

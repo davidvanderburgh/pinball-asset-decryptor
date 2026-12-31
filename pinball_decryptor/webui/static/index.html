@@ -42,6 +42,9 @@ html, body { margin: 0; height: 100%; background: #15171a; }
 .pb-x { opacity: 0; animation: pb-x 1.2s linear infinite alternate, pb-late .8s ease .8s forwards; animation-delay: calc(var(--g, 0) * 16ms - 1.2s), .8s; }
 @keyframes pb-late { to { opacity: 1; } }
 #page-boot.lit .pb-x { display: none; }
+/* PAD-2753: the update window's own ball is still in play over this window; the floor is its room's */
+.pad-carry .pb-x { display: none; }
+.pad-carry #page-boot { background: #0d0f12; }
 #page-boot .arc-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 #page-boot.lit .arc-canvas { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .pb-x { animation: none; opacity: 1; } }
@@ -49,6 +52,8 @@ html, body { margin: 0; height: 100%; background: #15171a; }
 <link rel="stylesheet" href="/static/css/app.css">
 <!-- PAD-2114: the page's saved pad.* keys, put back before main.js runs -->
 <!--pad-prefs-->
+<!-- PAD-2753: the update window's room, when this start is one it waits for -->
+<!--pad-room-->
 <script type="module" src="/static/js/main.js"></script>
 <script type="module" async src="/static/js/arcade/bootfield.js"></script>
 </head>

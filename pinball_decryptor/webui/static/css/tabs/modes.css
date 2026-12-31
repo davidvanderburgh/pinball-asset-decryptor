@@ -472,6 +472,17 @@ html.bp-860 .bk-palette { flex-direction: row; flex-wrap: wrap; border-right: 0;
 .bk-own, .bk.bk-own, .bk-pal.bk-own { background: #b8458f; color: #fff; }
 .bk-mech, .bk.bk-mech, .bk-pal.bk-mech { background: #5d6b7e; color: #fff; }   /* PAD-395: the mechanisms */
 .bk-pal[aria-disabled="true"] { opacity: .4; cursor: not-allowed; filter: grayscale(.6); }
+/* PAD-2711: blocks of the user's own */
+.bk-my, .bk.bk-my, .bk-pal.bk-my { background: #1d8a8a; color: #fff; }
+.bk-pal-mine { display: flex; gap: 3px; }
+.bk-pal-mine > .bk-pal { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bk-pal-more { flex: 0 0 24px; border: 0; border-radius: 6px; background: none; color: var(--ink-3); cursor: pointer; }
+.bk-pal-more:hover { background: var(--panel-3); color: var(--ink); }
+.bk-mines > .bk-mine { flex: 1 1 100%; }
+.bk-pal-mine + .btn, .bk-pal-mine ~ .btn { align-self: flex-start; }
+.bk-make-in { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+.bk-make-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.bk-make-row > .chk { flex: 1 1 auto; min-width: 0; }
 .bk-ownbox { background: #b8458f22; border-color: #b8458f66; }
 .bk-file { max-width: 140px; }
 
@@ -568,12 +579,12 @@ html.bp-860 .pf-field { max-width: none; height: 520px; border-right: 0; border-
 .rc-card .bk-x { background: transparent; color: var(--ink-3); }
 .rc-card .bk-x:hover:not(:disabled) { background: var(--panel); color: var(--ink); }
 .rc-then > .bk-stack { flex: 1 1 auto; min-width: 0; }
-.rc-card .bk, .rc-card .bk.bk-var, .rc-card .bk.bk-timer, .rc-card .bk.bk-own, .rc-card .bk.bk-mech { background: transparent; color: var(--ink);
+.rc-card .bk, .rc-card .bk.bk-var, .rc-card .bk.bk-timer, .rc-card .bk.bk-own, .rc-card .bk.bk-mech, .rc-card .bk.bk-my { background: transparent; color: var(--ink);
   box-shadow: none; border-radius: 0; border-left: 3px solid var(--fam, #3a78c9); }
 .rc-card .bk-line { min-height: 30px; padding: 2px 4px 2px 6px; }
 .rc-card .bk-mode { --fam: #8b5bd6; } .rc-card .bk-score { --fam: #2f9a5b; } .rc-card .bk-var { --fam: #c8553a; }
 .rc-card .bk-timer { --fam: #b0457e; } .rc-card .bk-flow { --fam: #d77a21; } .rc-card .bk-show { --fam: #3a78c9; }
-.rc-card .bk-hud { --fam: #a8457a; } .rc-card .bk-own { --fam: #b8458f; } .rc-card .bk-mech { --fam: #5d6b7e; }
+.rc-card .bk-hud { --fam: #a8457a; } .rc-card .bk-own { --fam: #b8458f; } .rc-card .bk-mech { --fam: #5d6b7e; } .rc-card .bk-my { --fam: #1d8a8a; }
 .rc-card .bk-c .bk-in { background: transparent; }
 .rc-card .bk .chk, .rc-card .bk-w { color: var(--ink); }
 /* a blank to fill reads as an underlined word, not a box */

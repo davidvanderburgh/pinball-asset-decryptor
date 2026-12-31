@@ -51,7 +51,7 @@ class Sim:
     """One game of one blocks program. ``stock``: one of the game's own modes runs (the "stock" condition)."""
 
     def __init__(self, program, videos=None):
-        self.p = program
+        self.p = program = BM.MY.expand(program)            # PAD-2711: each block of the user's own as its stack
         self.videos = dict(videos or {})   # PAD-1668: {name: {"phases": n, "seconds": s}} of the project's video modes
         self.video_due = {}                # name -> the ms its play is over
         self.video_res = {}                # name -> its last play's results (BM.VIDEO_RESULTS)
@@ -419,6 +419,10 @@ class Sim:
                     self.drops_down = {t for t in self.drops_down if t[0] != what}
             elif op == "ball_save":
                 self.events.append(("ball_save", b.get("seconds")))
+                self.ball_save_on = True
+            elif op == "ball_save_stop":        # PAD-2743
+                self.events.append(("ball_save_stop", None))
+                self.ball_save_on = False
             elif op == "multiball":
                 try:
                     nb = self.val(b.get("balls")) if isinstance(b.get("balls"), dict) else int(b.get("balls") or 1)
@@ -548,6 +552,8 @@ class Sim:
             return self.lit is not None
         if k == "lamp_fitted":                  # PAD-2579: every lamp is there here
             return True
+        if k == "ball_save_on":                 # PAD-2743
+            return bool(getattr(self, "ball_save_on", False))
         if k == "drops":                        # PAD-2739
             return self.drop_state(e.get("what") or "*", e.get("target") or 0) == e.get("state")
         if k == "shields_away":

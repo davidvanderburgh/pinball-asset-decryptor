@@ -31,6 +31,8 @@ import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
 import { WatchStrip, VarNow, TimerNow, useWatching } from "./modes_watch.js";   // PAD-2338
+import { MAX_INPUTS, BLOCK_NAME_MAX, HELP_MAX, INPUT_MAX, KIND_WORDS, refOf, defsOf, defOf, usedIds, freeBlockName, newBlockId,
+         nextN, callOf, outOf, defAt, dropInput, soundOps, bring, carry, makeBlock, askMake } from "./modes_myblocks.js";   // PAD-2711
 import { onBits, bitTruth, pickTruth, varRefs, stmtWords, hatWords } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
 
 const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["running", "while it runs"]];
@@ -76,6 +78,13 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 const CHANGE_HOWS = [["add", "plus"], ["sub", "minus"], ["mul", "multiply by"], ["div", "divide by"],
   ["and", "AND"], ["or", "OR"], ["xor", "XOR"], ["clear", "AND NOT"], ["shl", "shift left"], ["shr", "shift right"]];   // PAD-2267
 const TIP = {
+  mine: "The blocks of your own this mode uses. A change here goes into every mode that uses the block.",   // PAD-2711
+  makeMine: "Makes one block of your own out of this block and the ones under it, to use in any mode of this project",
+  myCall: "A block of your own",
+  editMine: "Opens this block to change it. The change goes into every mode that uses it.",
+  input: "What each use of the block fills in for itself",
+  inputValue: "What the block uses where nothing else is filled in",
+  addInput: "Adds something each use of the block can set for itself. Then pick it inside the block, from a value slot's menu or a list of shots or sounds.",
   full: "Fills the window with this mode's blocks. Esc brings the rest back.",   // PAD-2570
   fullOff: "Brings the mode list and the rest of the page back (Esc).",
   saveText: "Saves the mode's blocks as a plain text file, to read or print.",
@@ -103,6 +112,16 @@ const TIP = {
   screen: "The build makes the mode a screen of its own: a panel with its name, and a line the Show words block writes. It costs a little build time.",
   seconds: "How long the mode runs once it starts. 0 = no clock: it runs until a block ends it (or the ball drains, if ticked).",
   drain: "The ball draining ends the mode.",
+  // PAD-2743
+  saveFor: "How long the ball save light stays on: 1 to 120 seconds.",
+  saveMore: "Adds its light, its grace time, who launches a saved ball and how many balls it saves.",
+  saveLight: "The light that shows the ball save. The game's own is its shoot again light.",
+  saveFlash: "The light flashes for this long before it goes out, to warn the player. 0: it does not flash.",
+  saveGrace: "A ball that drains this soon after the light goes out is still saved. 0 to 10000.",
+  saveLaunch: "Whether the game launches a saved ball by itself, or the ball waits in the shooter lane for the player.",
+  saveAuto: "This game always launches a saved ball itself. PAD has found no way to hold the ball for the player here.",
+  saveAgain: "What happens when this block runs while a ball save it can change is still on. Start it over: it gets this block's time and options. Let it run on: nothing changes.",
+  saveMax: "The ball save ends once it has given back this many balls. Leave it empty for no limit.",
   undo: "Undo the last change to the blocks (Ctrl+Z)",
   redo: "Redo the change just undone (Ctrl+Y or Ctrl+Shift+Z)",
   asC: "One way: the mode becomes C for good, starting from the C its blocks made. C can't be turned back into blocks; press Duplicate first to keep a blocks copy.",
@@ -253,6 +272,7 @@ const JTIP = {
   switchHat: "Runs each time the game passes on a switch hit: its shots and the cabinet buttons. Slings, the trough and other switches the game handles itself don't count.",
   ballEnd: "Runs when the player's ball is over, after the last ball drains, whether the mode runs or not.",
   drain: "Runs each time a ball drains, in multiball too, whether the mode runs or not.",
+  ballSaved: "Runs each time a ball save gives a ball back, the game's own or a mode's.",   // PAD-2743
   videoDone: "Runs when its video mode is over. Its result values tell how it went.",
   menus: "A list the player picks from with the flipper buttons: left moves up, right moves down, Action takes the one highlighted. When its seconds run out it takes the one highlighted. The mode's clock waits while it is open.",
   menuHold: "Held: no ball moves while the menu is open, so a ball in the shooter lane waits for the pick.",
@@ -302,13 +322,19 @@ const JJP_VIDEO_WHAT = [["won", "won it (1 or 0)"], ["score", "its own score"], 
 const JJP_PLAYED = [["started", "starts"], ["ended", "ends"]];   // PAD-1512
 const valueWord = (ch, k) => (isJjp(ch) && JJP_VALUE_WORDS[k]) || VALUE_WORDS[k] || k;
 const valueTplWord = (ch, t) => (t.k === "op" && t.op === "&" ? "bits (AND, OR, XOR)" : valueWord(ch, t.k));   // PAD-2267
+// PAD-2743: the Ball save block's options (core/ball_save.py), and which of them this game's modes can keep
+const SAVE_NEW = { flash_ms: 3000, grace_ms: 3000, launch: "auto", again: "restart", max_saves: 0, insert: "" };
+const saveOpts = (ch) => (isJjp(ch) ? ch.ball_save_opts || [] : Object.keys(SAVE_NEW));
+const saveIsFull = (b) => Object.keys(SAVE_NEW).some((k) => k in b);
+const saveFilled = (ch) => Object.fromEntries(saveOpts(ch).map((k) => [k, SAVE_NEW[k]]));
+const newBallSave = (ch) => ({ op: "ball_save", seconds: 15, ...saveFilled(ch) });
 function jjpHats(ch, timers = [], menus = [], vars = []) {
   const sw = (ch.shots || [])[0] || "";
   return [{ kind: "mode_start" }, { kind: "mode_end" }, { kind: "shot", shot: sw, when: "running" },
     { kind: "shot", shot: sw, when: "idle" }, { kind: "any_shot" }, { kind: "switch", when: "running" },   // PAD-2040
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
     { kind: "played", mode: (ch.played || [])[0] || "", when: "started" },
-    { kind: "ball_end" }, { kind: "drain" },                                                 // PAD-2040
+    { kind: "ball_end" }, { kind: "drain" }, { kind: "ball_saved" },                         // PAD-2040, PAD-2743
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },
@@ -327,8 +353,9 @@ function jjpStmts(ch, vars, prog = {}) {
   return [
     ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: sw, lamp, color: "#ffd000", blink: 2 }, { op: "unlight_mode" },
       { op: "end_mode" }, { op: "add_time", seconds: num(5) }, { op: "set_time", seconds: num(10) },
-      { op: "set_time", seconds: num(15), at_least: true }, { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 },
+      { op: "set_time", seconds: num(15), at_least: true },
       ...((ch.places || []).length || ch.all ? [{ op: "place_pass" }] : [])]],   // PAD-2038/2042
+    ["Ball", [newBallSave(ch), { op: "ball_save_stop" }, { op: "multiball", balls: 2, save: 10 }]],   // PAD-2743
     ["Balls and flippers", [{ op: "flippers", to: "off" }, { op: "flippers", to: "on" },
       { op: "hold_ball", to: "on" }, { op: "hold_ball", to: "off" }]],
     ["Score and variables", [{ op: "score", points: num(1000000) }, { op: "score_weapon", points: num(1000000) },
@@ -369,7 +396,7 @@ export function hatTemplates(ch, timers, menus = [], vars = []) {
     { kind: "shot", shot, when: "running" }, { kind: "any_shot", when: "running" },
     { kind: "switch", when: "idle" },                // PAD-675: every playfield switch's hit
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
-    { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "event", event: ev, when: "any" },
+    { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "ball_saved", when: "any" }, { kind: "event", event: ev, when: "any" },
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },          // PAD-1404
@@ -421,9 +448,9 @@ export function stmtTemplates(ch, vars, prog = {}) {
     ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: litShot(ch), insert: "", color: "#ffd000", pattern: "blink" },
       { op: "unlight_mode", mode: "" }, { op: "end_mode" }, { op: "add_time", seconds: num(5) },
       { op: "set_time", seconds: num(10) }, { op: "set_time", seconds: num(15), at_least: true },
-      { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 }, { op: "drain_to_one" },
       { op: "game_wizard", name: ((ch.game_wizards || [])[0] || {}).name || "", how: "light" },
       ...((ch.places || []).length ? [{ op: "place_pass" }] : [])]],   // PAD-2005
+    ["Ball", [newBallSave(ch), { op: "ball_save_stop" }, { op: "multiball", balls: 2, save: 10 }, { op: "drain_to_one" }]],   // PAD-2743
     // PAD-395: the mechanisms the form's Magnet, Scoop and Other mechanisms hold (greyed where the game cannot)
     ["Mechanisms", [{ op: "hold", what: ((ch.mechs || [])[0] || {}).name || "magnet", ms: num(2000) },
       { op: "scoop_hold", ms: num(3000), which: "next" }, { op: "let_go", what: "*" },
@@ -488,10 +515,10 @@ function comboNames(prog) {
 }
 
 const condTemplates = (ch) => isJjp(ch) ? keepHas(ch, "conds", [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
-  { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },   // PAD-2040
+  { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" }, { k: "ball_save_on" },   // PAD-2040
   { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }], (c) => c.k) : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },
-  { k: "shields_away" }, ...dropConds(ch)];
+  { k: "ball_save_on" }, { k: "shields_away" }, ...dropConds(ch)];
 
 // PAD-2739: whether one drop target, or a whole bank, is up or down. A game with no targets whose state can be read has
 // neither piece; a bank of one target is asked about as a target only.
@@ -518,9 +545,9 @@ const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot 
   video_result: "how a video mode went" };
 const COND_WORDS = { cmp: "compare two values", and: "both", or: "either", not: "not", running: "the mode is running",
   can_start: "the mode could start now", lit: "the mode is lit", stock: "a game mode of its own runs",
-  shields_away: "the shield targets face away", played: "the player has played a game mode",
+  ball_save_on: "ball save is on", shields_away: "the shield targets face away", played: "the player has played a game mode",
   lamp_fitted: "a lamp is on this machine", video_playing: "its video mode is playing", drops: "a drop target is up or down" };
-export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
+export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", ball_save_stop: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
@@ -528,7 +555,7 @@ export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: 
   menu_open: "show", menu_close: "show", video_play: "mode",
   jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
   jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
-  game_sounds: "show", music_duck: "show" };
+  game_sounds: "show", music_duck: "show", my: "my" };
 const WHICH = [["title", "title"], ["line", "instruction line"]];
 const COUNTERS = [[1, "counter 1"], [2, "counter 2"], [3, "counter 3"]];
 const GAUGES = [["diamond", "diamonds"], ["segment", "a bar of segments"], ["spike", "spikes"],
@@ -584,7 +611,7 @@ const byItsName = (x) => x.name;
 function Pick({ value, options, onChange, width, title, label, missing = "(not on this card)" }) {
   const opts = options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : typeof o === "object" ? o : { value: o, label: o }));
   if (value != null && value !== "" && !opts.some((o) => o.value === value)) opts.unshift({ value, label: `${value} ${missing}` });
-  if (value == null || value === "") opts.unshift({ value: "", label: "(choose)" });
+  if ((value == null || value === "") && !opts.some((o) => o.value === "")) opts.unshift({ value: "", label: "(choose)" });
   return html`<${Select} sm value=${value ?? ""} options=${opts} onChange=${onChange} width=${width} title=${title} label=${label} />`;
 }
 
@@ -597,9 +624,11 @@ function GameShowPick({ value, opts, pick, onChange }) {
 // PAD-614: the Playfield is every view's shot picker: modes_playfield.js puts its button here (it imports this file,
 // so this one cannot import it back). A shot's list keeps working without it.
 export const pickers = { shot: null };
+// PAD-2711: the inputs of the user's own block being changed, as entries of a list of shots or sounds
+const inputOpts = (ed, kind) => (ed.own ? ed.own.inputs.filter((i) => i.kind === kind).map((i) => ({ value: refOf(i.n), label: "the input " + i.name })) : []);
 function ShotPick({ value, onChange, ed, lamps = false, width }) {
   const P = pickers.shot;
-  return html`<${Pick} value=${value} options=${az(ed.ch.shots)} width=${width} onChange=${onChange} />${P ? html`<${P} value=${value} ed=${ed} lamps=${lamps} onPick=${onChange} />` : null}`;
+  return html`<${Pick} value=${value} options=${[...inputOpts(ed, "shot"), ...az(ed.ch.shots)]} width=${width} onChange=${onChange} />${P ? html`<${P} value=${value} ed=${ed} lamps=${lamps} onPick=${onChange} />` : null}`;
 }
 
 // PAD-598: what a Light or Hand back block lights: a shot's inserts, or one of the game's own lights by name (an
@@ -607,7 +636,7 @@ function ShotPick({ value, onChange, ed, lamps = false, width }) {
 const LAMP = "lamp:";
 function LightPick({ b, path, ed, every }) {
   const lamps = ed.ch.inserts || [];
-  const opts = [...(every ? [{ value: "*", label: "every shot" }] : []),
+  const opts = [...inputOpts(ed, "shot"), ...(every ? [{ value: "*", label: "every shot" }] : []),
     ...az(ed.ch.shots).map((n) => ({ value: n, label: n, group: "Shots" })),
     ...az(lamps).map((n) => ({ value: LAMP + n, label: n, group: "The game's lights" }))];
   if (b.insert && !lamps.includes(b.insert)) opts.unshift({ value: LAMP + b.insert, label: `${b.insert} (not on this game)` });
@@ -618,6 +647,34 @@ function LightPick({ b, path, ed, every }) {
   const P = pickers.shot;
   return html`<${Pick} value=${b.insert ? LAMP + b.insert : b.shot} options=${opts} onChange=${pick} />${P
     ? html`<${P} value=${b.insert ? LAMP + b.insert : b.shot} ed=${ed} lamps=${LAMP} onPick=${pick} />` : null}`;
+}
+
+// PAD-2743 (Ben): the ball save with its light, grace, launch and limit in one block. A block from before (its seconds
+// only) stays the plain save it was, with a button that adds the rest.
+const SAVE_LAUNCH = [["auto", "launch it for the player"], ["manual", "the player launches it"]];
+const SAVE_AGAIN = [["restart", "start it over"], ["keep", "let it run on"]];
+function BallSave({ b, path, ed, set }) {
+  const opts = saveOpts(ed.ch);
+  const has = (k) => opts.includes(k) || (k in b && saveIsFull(b) && b[k] !== SAVE_NEW[k]);
+  const secs = html`<span class="bk-w" ...${tip(TIP.saveFor)}>Ball save for</span><${Num} value=${b.seconds} width=${44} onChange=${(v) => set("seconds", v)} /><span class="bk-w">s</span>`;
+  if (!opts.length && !saveIsFull(b)) return secs;
+  if (!saveIsFull(b)) {
+    return html`${secs}<button type="button" class="bk-add" onClick=${() => ed.edit((d) => { Object.assign(at(d, path), saveFilled(ed.ch)); })}
+      ...${tip(TIP.saveMore)}>+ options</button>`;
+  }
+  const of = (k) => (k in b ? b[k] : SAVE_NEW[k]);
+  const ms = (k, word, t) => (has(k) ? html`<span class="bk-w" ...${tip(t)}>${word}</span><${Num} value=${of(k)} width=${58} title=${t} onChange=${(v) => set(k, v)} /><span class="bk-w">ms</span>` : null);
+  const lamps = az(isJjp(ed.ch) ? ed.ch.lamps : ed.ch.inserts) || [];
+  const lights = [["", "the game's own"], ["none", "none"], ...lamps.map((n) => [n, n])];
+  return html`${secs}
+    ${has("insert") ? html`<span class="bk-w" ...${tip(TIP.saveLight)}>light</span><${Pick} value=${of("insert")} options=${lights} missing="(not on this game)" width=${170} title=${TIP.saveLight} onChange=${(v) => set("insert", v)} />` : null}
+    ${of("insert") === "none" ? null : ms("flash_ms", "flash the last", TIP.saveFlash)}
+    ${ms("grace_ms", "grace", TIP.saveGrace)}
+    ${has("launch") ? html`<span class="bk-w" ...${tip(TIP.saveLaunch)}>saved ball</span><${Pick} value=${of("launch")} options=${SAVE_LAUNCH} title=${TIP.saveLaunch} onChange=${(v) => set("launch", v)} />`
+      : html`<span class="bk-w" ...${tip(TIP.saveAuto)}>a saved ball is launched</span>`}
+    ${has("again") ? html`<span class="bk-w" ...${tip(TIP.saveAgain)}>if one is on</span><${Pick} value=${of("again")} options=${SAVE_AGAIN} title=${TIP.saveAgain} onChange=${(v) => set("again", v)} />` : null}
+    ${has("max_saves") ? html`<span class="bk-w" ...${tip(TIP.saveMax)}>at most</span><${Num} value=${of("max_saves") || null} width=${62} placeholder="no limit" title=${TIP.saveMax}
+      onChange=${(v) => set("max_saves", v === "" ? 0 : v)} /><span class="bk-w">saves</span>` : null}`;
 }
 
 // PAD-2521 (Ben): a light of one color takes a level and no color, so its row has On / Off where a color light has a
@@ -768,7 +825,9 @@ function slotMenu(e, kind, ed, path) {
   const root = e.currentTarget.closest(".bk-ws, .rc-grid") || document;
   const conds = () => condTemplates(ed.ch).map((t) => ({ label: condWord(t), onClick: () => ed.set(path, t) }));
   const values = () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => { ed.set(path, t); typeOver(root, path, t); } }));
-  openMenu(e.currentTarget, kind === "bool" ? conds() : kind === "any" ? [...values(), ...conds()] : values());   // PAD-2413: any = both
+  const inputs = (kind !== "bool" && ed.own ? ed.own.inputs : []).filter((i) => i.kind === "num")
+    .map((i) => ({ label: "the input " + i.name, onClick: () => ed.set(path, { k: "input", n: i.n }) }));   // PAD-2711
+  openMenu(e.currentTarget, kind === "bool" ? conds() : kind === "any" ? [...inputs, ...values(), ...conds()] : [...inputs, ...values()]);   // PAD-2413: any = both
 }
 
 function Slot({ kind, value, path, ed, optional, empty }) {
@@ -790,6 +849,8 @@ function Val({ e, path, ed }) {
   const set = (k, v) => ed.set([...path, k], v);
   switch (e.k) {
     case "num": return html`<${Num} value=${e.v} onChange=${(v) => set("v", v)} width=${96} />`;
+    case "input": return html`<span class="bk-w" ...${tip(TIP.input)}>input</span><${Pick} value=${String(e.n)} missing="(taken out)"
+      options=${(ed.own ? ed.own.inputs : []).filter((i) => i.kind === "num").map((i) => [String(i.n), i.name])} onChange=${(v) => set("n", Number(v))} />`;   // PAD-2711
     case "var": return html`<${Pick} value=${e.name} options=${ed.vars.map((v) => v.name)} missing="(no such variable)"
       onChange=${(v) => set("name", v)} />`;
     case "hits": return isJjp(ed.ch) ? html`<span class="bk-w" ...${tip("How many times the switch was hit since the mode started")}>hits since it started of</span><${ShotPick} value=${e.shot} ed=${ed} onChange=${(v) => set("shot", v)} />`
@@ -836,6 +897,7 @@ function Cond({ e, path, ed }) {
 // ------------------------------------------------------------------ statements
 function StmtBody({ b, path, ed }) {
   const set = (k, v) => ed.set([...path, k], v);
+  if (b.op === "my") return html`<${MyCall} b=${b} path=${path} ed=${ed} />`;   // PAD-2711
   if (isJjp(ed.ch)) {
     const jj = jjpStmtBody(b, path, ed, set);
     if (jj) return jj;
@@ -891,11 +953,11 @@ function StmtBody({ b, path, ed }) {
       <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} title=${TIP.changeHow}
         onChange=${(v) => set("how", v === "add" ? undefined : v)} /><${Slot} kind="num" value=${b.by} path=${[...path, "by"]} ed=${ed} />`;   // PAD-2235
     case "callout": {
-      const opts = az(ed.ch.callouts, byLabel).map((c) => ({ value: c.role || String(c.id), label: c.label }));
+      const opts = [...inputOpts(ed, "sound"), ...az(ed.ch.callouts, byLabel).map((c) => ({ value: c.role || String(c.id), label: c.label }))];
       const cur = b.role || (b.id != null ? String(b.id) : "");
       return html`<span class="bk-w">Say</span><${Pick} value=${cur} options=${opts}
         onChange=${(v) => { const c = (ed.ch.callouts || []).find((x) => (x.role || String(x.id)) === v);
-          ed.edit((d) => { const t = at(d, path); delete t.role; delete t.id; if (c && c.role) t.role = c.role; else t.id = Number(v); }); }} />`;
+          ed.edit((d) => { const t = at(d, path); delete t.role; delete t.id; if (v.startsWith("@in")) t.role = v; else if (c && c.role) t.role = c.role; else t.id = Number(v); }); }} />`;
     }
     case "words": return html`<span class="bk-w">Show</span><${Text} value=${b.text} onChange=${(v) => set("text", v)} placeholder="words" />
       <span class="bk-w">and</span><${Slot} kind="num" optional value=${b.value} path=${[...path, "value"]} ed=${ed} /><span class="bk-w">on its screen</span>`;
@@ -946,7 +1008,8 @@ function StmtBody({ b, path, ed }) {
       <span class="bk-w">balls, ball save</span><${Num} value=${b.save} width=${44} onChange=${(v) => set("save", v)} /><span class="bk-w">s</span>`;
     }
     case "drain_to_one": return html`<span class="bk-w">Take the extra balls away (the flippers off until they drain, one ball back to the plunger)</span>`;
-    case "ball_save": return html`<span class="bk-w">Ball save for</span><${Num} value=${b.seconds} width=${44} onChange=${(v) => set("seconds", v)} /><span class="bk-w">s</span>`;
+    case "ball_save": return html`<${BallSave} b=${b} path=${path} ed=${ed} set=${set} />`;
+    case "ball_save_stop": return html`<span class="bk-w">Stop the ball save</span>`;   // PAD-2743
     case "log": {                                                         // PAD-2413: a line of text, or a value's state
       const data = b.what === "data";
       const as = (v) => { const { what, value, ...rest } = b; ed.set(path, v === "data" ? { ...rest, what: "data", value: null } : rest); };
@@ -990,7 +1053,7 @@ function StmtBody({ b, path, ed }) {
     case "sound": {
       const opts = [["-", "nothing"], ...az(ed.ch.callouts, byLabel).map((c) => [c.role || String(c.id), c.label])];
       const cur = b.fallback == null || b.fallback === "" ? "-" : String(b.fallback);
-      return html`<span class="bk-w">Play the sound</span><${Pick} value=${b.sound} options=${(ed.prog.sounds || []).map((x) => x.name)} missing="(not one of its own)" onChange=${(v) => set("sound", v)} />
+      return html`<span class="bk-w">Play the sound</span><${Pick} value=${b.sound} options=${[...inputOpts(ed, "sound"), ...(ed.prog.sounds || []).map((x) => x.name)]} missing="(not one of its own)" onChange=${(v) => set("sound", v)} />
         <span class="bk-w" ...${tip(TIP.fallback)}>else say</span><${Pick} value=${cur} options=${opts} title=${TIP.fallback}
           onChange=${(v) => set("fallback", v === "-" ? null : (/^[0-9]+$/.test(v) ? Number(v) : v))} />`;
     }
@@ -1084,7 +1147,7 @@ function RowWarn({ list }) {
 // Scroll to a warning's first row and flash it.
 export function showRow(paths) {
   const el = (paths || []).map((p) => document.querySelector(`[data-bk-path="${p.join("/")}"]`)).find(Boolean);
-  if (el) markChanged(el);
+  if (el) markChanged(() => el);
 }
 // A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into;
 // extra: another button after it (PAD-2304: Hide, Show again).
@@ -1118,7 +1181,7 @@ function Stmt({ b, path, ed }) {
         <${Slot} kind="bool" value=${b.cond} path=${[...path, "cond"]} ed=${ed} /><span class="bk-w">then</span>
         <span class="sp"></span>
         <${Check} checked=${Array.isArray(b.else)} label="else" onChange=${(on) => ed.set([...path, "else"], on ? (b.else || []) : null)} />
-        <${RowWarn} list=${warn} /><${Pen} b=${b} path=${path} ed=${ed} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+        <${RowWarn} list=${warn} /><${MakeMine} stack=${stack} i=${i} ed=${ed} /><${Pen} b=${b} path=${path} ed=${ed} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
       <div class="bk-in"><${Stack} list=${b.then || []} path=${[...path, "then"]} ed=${ed} /></div>
       ${Array.isArray(b.else) ? html`<div class="bk-line bk-else"><span class="bk-w b">else</span></div>
         <div class="bk-in"><${Stack} list=${b.else} path=${[...path, "else"]} ed=${ed} /></div>` : null}
@@ -1128,7 +1191,7 @@ function Stmt({ b, path, ed }) {
   const warn = rowOf(ed, path);
   return html`<div class=${cx("bk", "bk-" + (STMT_CLASS[b.op] || "show"), warn.length && "bk-marked")} data-bk-path=${path.join("/")}>
     <div class="bk-line">${grip}<${StmtBody} b=${b} path=${path} ed=${ed} />
-      <span class="sp"></span><${RowWarn} list=${warn} /><${Pen} b=${b} path=${path} ed=${ed} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+      <span class="sp"></span><${RowWarn} list=${warn} /><${MakeMine} stack=${stack} i=${i} ed=${ed} /><${Pen} b=${b} path=${path} ed=${ed} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
     ${b.op === "show" && b.show === "own" ? html`<${ShowSteps} steps=${b.steps || []} path=${[...path, "steps"]} ed=${ed} />` : null}
   </div>`;
 }
@@ -1205,15 +1268,17 @@ function slotAt(e, ed) {
   }
   return el ? { slot: pathOf(el.dataset.bkSlot) } : null;
 }
-function restLines(zone, ed) {
-  const ref = zone.querySelector(".bk-scripts") || zone;
+// mine: the block of the user's own the pointer is in (PAD-2711), whose lines are then the only ones; else they are left out
+function restLines(zone, ed, mine) {
+  const ref = mine || zone.querySelector(".bk-scripts") || zone;
   const box = ref.getBoundingClientRect();
   let m = dragging.lines;
-  if (!m || m.zone !== zone || m.ed !== ed || m.width !== box.width) {
+  if (!m || m.zone !== zone || m.ref !== ref || m.ed !== ed || m.width !== box.width) {
     stopLanding();                                                   // a block still sliding is not where it will be
     const zoom = pageZoom() || 1;
     let opened = 0;                                                  // how far the gaps above are open just now
-    const lines = [...zone.querySelectorAll("[data-bk-gap]")].map((el) => {
+    const gaps = [...(mine || zone).querySelectorAll("[data-bk-gap]")].filter((el) => mine || !(el.closest && el.closest(".bk-mine")));
+    const lines = gaps.map((el) => {
       const r = el.getBoundingClientRect();
       const folded = el.classList.contains("bk-shut");
       const high = folded ? r.bottom - r.top : (el.parentElement.classList.contains("bk-empty") ? LINE_EMPTY : LINE) * zoom;
@@ -1224,7 +1289,7 @@ function restLines(zone, ed) {
     const room = roomFor(dragging.high || ROOM_MIN);
     zone.style.setProperty("--bk-room", room + "px");
     const strip = zone.querySelector(".bk-newscript");
-    m = dragging.lines = { zone, ed, width: box.width, lines, room: room * zoom,
+    m = dragging.lines = { zone, ref, ed, width: box.width, lines, room: room * zoom,
       strip: strip ? strip.getBoundingClientRect().top - box.top - opened : Infinity };
   }
   return { ...m, top: box.top };
@@ -1235,8 +1300,9 @@ function aim(e, ed) {
   const zone = e.currentTarget;
   if (tpl && tpl.hat) return zone.querySelector(".bk-newscript") ? { hat: true } : null;
   if (tpl && !tpl.op) return slotAt(e, ed);
-  const scripts = zone.querySelector(".bk-scripts");
-  const { top, lines, room, strip } = restLines(zone, ed);
+  const mine = e.target && e.target.closest ? e.target.closest(".bk-mine") : null;                // PAD-2711
+  const scripts = mine ? null : zone.querySelector(".bk-scripts");
+  const { top, lines, room, strip } = restLines(zone, ed, mine);
   if (scripts && e.clientY < top) return null;                                       // over the mode's settings
   const now = ed.aim.get();
   const lit = now && now.open && lines.find((l) => l.i === now.i && samePath(l.path, now.path));
@@ -1295,7 +1361,7 @@ export function dropZone(ed) {
         ed.setOver(null);
         const hats = hatsOf(ed), n = ed.prog.scripts.length;
         const slide = lift(zone.closest(".bk-ws") || zone, pageZoom() || 1);
-        ed.startScript(clone(hats.find((h) => h.kind === "mode_start") || hats[0]), clone(from ? at(ed.prog, from)[i] : tpl), taken);
+        ed.startScript(clone(hats.find((h) => h.kind === "mode_start") || hats[0]), from ? outOf(ed.prog, from, ["scripts"], clone(at(ed.prog, from)[i])) : clone(tpl), taken);
         if (slide) slide({ land: [["scripts", n], "script"], x, y, carried: !!from });
         return;
       }
@@ -1341,6 +1407,10 @@ const hatMenu = (ed, pick) => [{ header: "Pick what starts this script" },
 
 function addMenu(ed, path) {
   const out = [];
+  const mine = ed.mine ? defsOf(ed.prog, ed.mine) : [];                              // PAD-2711
+  if (mine.length) {
+    out.push({ header: MY_GROUP }, ...mine.map((d) => ({ label: d.name, onClick: () => ed.insert(path, at(ed.prog, path).length, callOf(d)) })), { sep: true });
+  }
   stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).forEach(([group, items], gi) => {
     if (gi) out.push({ sep: true });
     out.push({ header: group });
@@ -1460,7 +1530,8 @@ function FoldAll({ onAll, openTip, shutTip }) {
 // The sections above the scripts: [name, what is in it, a count or a word for its folded line]; a null is not shown now.
 export function Workspace({ pg, ed, sections, notes, children }) {
   const folds = useFolds(SEC_FOLDS);
-  const list = sections.filter(Boolean);
+  const list = [...sections, mySection(ed)].filter(Boolean);
+  useEffect(() => { if (ed.mineAsked) folds.set([SECTION.my_blocks], true); }, [ed.mineAsked]);   // PAD-2711: one of them opened from its row
   const all = (open) => { folds.set(list.map(([name]) => name), open); pg.folds.all(open); };
   return html`<div class="bk-ws" ...${dropZone(ed)} onClick=${() => ed.setTarget(null)}>
     <${FoldAll} onAll=${all} openTip="Opens every section and script" shutTip="Folds every section and script down to one line" />
@@ -1599,6 +1670,7 @@ export function HatBody({ h, path, ed }) {
     if (h.kind === "switch") return html`<span class="bk-w b" ...${tip(jtip(ed.ch, "switchHat"))}>When any switch is hit</span>${jwhen}`;   // PAD-2040
     if (h.kind === "ball_end") return html`<span class="bk-w b" ...${tip(JTIP.ballEnd)}>When the ball ends</span>`;
     if (h.kind === "drain") return html`<span class="bk-w b" ...${tip(JTIP.drain)}>When a ball drains</span>`;
+    if (h.kind === "ball_saved") return html`<span class="bk-w b" ...${tip(JTIP.ballSaved)}>When a ball is saved</span>`;   // PAD-2743
     if (h.kind === "video_done") return html`<span class="bk-w b" ...${tip(JTIP.videoDone)}>When its video mode is over</span>`;
     if (h.kind === "var_changed") return html`${varChanged(h, ed, set)}${jwhen}`;   // PAD-2234
     if (h.kind === "menu_pick") return html`<span class="bk-w b" ...${tip(JTIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
@@ -1615,6 +1687,7 @@ export function HatBody({ h, path, ed }) {
     case "mode_end": return html`<span class="bk-w b">When the mode ends</span>`;
     case "ball_end": return html`<span class="bk-w b">When the ball drains</span>`;
     case "drain": return html`<span class="bk-w b">When a ball goes into the trough</span>${when}`;
+    case "ball_saved": return html`<span class="bk-w b">When a ball is saved</span>${when}`;   // PAD-2743
     case "shot": return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is made</span>${when}`;
     case "any_shot": return html`<span class="bk-w b">When any shot is made</span>${when}`;
     case "switch": return html`<span class="bk-w b">When any playfield switch is hit</span>${when}`;
@@ -1690,7 +1763,7 @@ function jjpStmtBody(b, path, ed, set) {
   const ch = ed.ch;
   switch (b.op) {
     case "start_mode": return modeTarget(b, ed, set, "Start", html`<span class="bk-w" ...${tip("From a When … is hit while it is not running script: it starts at the next free moment, as a start rule does")}>Start the mode</span>`);
-    case "jjp_sound": return html`<span class="bk-w">Play the game's sound</span><${Pick} value=${b.sound} options=${az(ch.sounds)} width=${300} missing="(not on this game)" onChange=${(v) => set("sound", v)} />`;
+    case "jjp_sound": return html`<span class="bk-w">Play the game's sound</span><${Pick} value=${b.sound} options=${[...inputOpts(ed, "sound"), ...az(ch.sounds)]} width=${300} missing="(not on this game)" onChange=${(v) => set("sound", v)} />`;
     case "jjp_lamp": return html`<span class="bk-w">Light</span><${Pick} value=${b.lamp} options=${az(ch.lamps)} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
       <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />
       <${Pick} value=${String(b.blink ?? 0)} options=${[["0", "solid"], ["1", "flashing once a second"], ["2", "flashing twice a second"], ["4", "flashing 4 times a second"], ["8", "flashing fast"]]}
@@ -1743,7 +1816,7 @@ function jjpStmtBody(b, path, ed, set) {
     case "panel": return html`<span class="bk-w" ...${tip(JTIP.panel)}>Its panel:</span><${Pick} value=${b.show === "on" ? "on" : "off"} options=${[["off", "hidden"], ["on", "shown"]]} onChange=${(v) => set("show", v)} />`;
     case "game_sounds": return html`<span class="bk-w" ...${tip(JTIP.gameSounds)}>The game's own sounds:</span><${Pick} value=${b.which === "all" ? "all" : "none"} options=${[["none", "none"], ["all", "all"]]} onChange=${(v) => set("which", v)} />`;
     case "music_duck": return html`<span class="bk-w" ...${tip(JTIP.musicDuck)}>Callouts keep</span><${Num} value=${b.keep} width=${48} onChange=${(v) => set("keep", v)} /><span class="bk-w">% of the music</span>`;
-    case "sound": return html`<span class="bk-w" ...${tip(JTIP.sound)}>Play its sound</span><${Pick} value=${b.sound} options=${az(ch.own_sounds)} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("sound", v)} />`;
+    case "sound": return html`<span class="bk-w" ...${tip(JTIP.sound)}>Play its sound</span><${Pick} value=${b.sound} options=${[...inputOpts(ed, "sound"), ...az(ch.own_sounds)]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("sound", v)} />`;
     case "music": return html`<span class="bk-w" ...${tip(JTIP.music)}>Play as the music</span><${Pick} value=${b.bed || ""} options=${[["", "its own music"], ...az(ch.own_sounds).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("bed", v)} />`;
     case "clip": return html`<span class="bk-w" ...${tip(jtip(ch, "clip"))}>Play</span><${Pick} value=${b.clip || ""} options=${[["", "nothing (take it away)"], ...az(ch.own_clips).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("clip", v)} />
       <${Pick} value=${isPb(ch) && b.where === "once" ? "full" : b.where || "full"} options=${isPb(ch) ? PB_CLIP_WHERE : JJP_CLIP_WHERE} width=${220} onChange=${(v) => set("where", v)} />`;
@@ -1786,11 +1859,128 @@ export function NewScript({ ed, any }) {
   </div>`;
 }
 
+// ------------------------------------------------------------------ blocks of the user's own (PAD-2711)
+const MY_GROUP = "My blocks";
+const andList = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+// The name a definition carries for a variable, timer or menu of the mode's follows a rename, as the blocks in it do
+function renameIn(d, key, old, name, walk) {
+  (d.my_blocks || []).forEach((def) => {
+    walk(def.do);
+    (def[key] || []).forEach((v) => { if (v.name === old) v.name = name; });
+  });
+}
+// Called by an editor that has the My blocks section: a block's row can open it there
+export function useMine(ed) {
+  if (!ed.mine) return;
+  ed.openMine = (id) => {
+    ed.edit((d) => { if (!(d.my_blocks || []).some((x) => x.id === id)) { const def = defOf(d, ed.mine, id); if (def) carry(d, def); } });
+    ed.askMine(id);
+    setTimeout(() => {
+      const el = document.querySelector(`[data-bk-my="${id}"]`);
+      if (el) markChanged(() => el);
+    }, 80);
+  };
+}
+// The little button on a row: these blocks into one
+function MakeMine({ stack, i, ed }) {
+  if (!ed.mine || stack[0] !== "scripts") return null;
+  const make = () => {
+    const taken = defsOf(ed.prog, ed.mine);
+    askMake({ blocks: at(ed.prog, stack).slice(i), ch: ed.ch, taken: taken.map((d) => d.name), onMake: (o) => {
+      const id = newBlockId(o.name, taken.map((d) => d.id));
+      ed.edit((d) => { makeBlock(d, stack, i, o.n, { ...o, id }); });
+      flash([...stack, i]);
+    } });
+  };
+  return html`<button type="button" class="bk-x bk-dup" aria-label="Make a block of your own" ...${tip(TIP.makeMine)}
+    onClick=${(e) => { e.stopPropagation(); make(); }}><${Icon} name="blocks" /></button>`;
+}
+// The sounds an input can be: the lists of the blocks it is used in
+function soundPicks(ed, def, i) {
+  const defs = defsOf(ed.prog, ed.mine), ops = soundOps(def, i.n, defs);
+  const jjp = isJjp(ed.ch);
+  if (!ops.length) ops.push(jjp ? "jjp_sound" : "callout");
+  const of = (list, group) => list.map((x) => (typeof x === "object" ? { ...x, group } : { value: x, label: x, group }));
+  return [
+    ...(ops.includes("callout") ? of(az(ed.ch.callouts, byLabel).map((c) => ({ value: c.role || String(c.id), label: c.label })), "The game's callouts") : []),
+    ...(ops.includes("jjp_sound") ? of(az(ed.ch.sounds), "The game's sounds") : []),
+    ...(ops.includes("sound") ? of(jjp ? az(ed.ch.own_sounds) : (ed.prog.sounds || []).map((x) => x.name), "Its own sounds") : []),
+  ];
+}
+// What goes in one input: on a row (value may be missing: the block's default), or the default itself
+function InputBox({ def, i, value, path, ed }) {
+  if (i.kind === "num") return html`<${Slot} kind="num" value=${value} path=${path} ed=${ed} empty="(the usual)" />`;
+  if (i.kind === "shot") return html`<${ShotPick} value=${value || i.value} ed=${ed} onChange=${(v) => ed.set(path, v)} />`;
+  return html`<${Pick} value=${value || i.value} options=${[...inputOpts(ed, "sound"), ...soundPicks(ed, def, i)]} width=${180} missing="(not in this mode)" onChange=${(v) => ed.set(path, v)} />`;
+}
+function MyCall({ b, path, ed }) {
+  const def = defOf(ed.prog, ed.mine, b.block);
+  if (!def) return html`<span class="bk-w b">One of your blocks</span><span class="bk-w">(not in this project any more)</span>`;
+  return html`<span class="bk-w b notr" ...${tip(def.help || TIP.myCall)}>${def.name}</span>
+    ${def.inputs.map((i) => html`<span class="bk-w notr" key=${i.n}>${i.name}</span><${InputBox} def=${def} i=${i} value=${b["in" + i.n]} path=${[...path, "in" + i.n]} ed=${ed} />`)}
+    ${ed.openMine ? html`<button type="button" class="bk-x bk-pic" ...${tip(TIP.editMine)} onClick=${(e) => { e.stopPropagation(); ed.openMine(def.id); }}>Edit</button>` : null}`;
+}
+const myTip = (tpl, ed) => { const d = defOf(ed.prog, ed.mine, tpl.block) || {}; return [d.help, HOW_MY].filter(Boolean).join(" "); };
+const HOW_MY = "A block of your own. Drag it into a script, or press it to add it to the script with the lit edge.";
+function MyPalette({ ed, piece }) {
+  const defs = defsOf(ed.prog, ed.mine), page = ed.mine.page;
+  const away = (d) => Promise.resolve(call("modes.my_block_delete", page, d.id)).then((gone) => {
+    if (gone) ed.edit((p) => { if (!usedIds(p, ed.mine).includes(d.id)) p.my_blocks = (p.my_blocks || []).filter((x) => x.id !== d.id); });
+  });
+  const more = (d) => [
+    ...(ed.openMine ? [{ label: "Edit", onClick: () => ed.openMine(d.id) }] : []),
+    { label: "Save to a file…", onClick: () => call("modes.my_blocks_save_file", page, [d.id]) },
+    ...(defs.length > 1 ? [{ label: "Save all to a file…", onClick: () => call("modes.my_blocks_save_file", page, defs.map((x) => x.id)) }] : []),
+    { label: "Delete", onClick: () => away(d) }];
+  return html`${defs.map((d) => html`<div class="bk-pal-mine" key=${d.id}>${piece("bk-my notr", d.name, callOf(d), () => ed.addToTarget(callOf(d)), "my")}
+      <button type="button" class="bk-pal-more" aria-label="More" ...${tip("Change, save or delete this block")} onClick=${(e) => { e.stopPropagation(); openMenu(e.currentTarget, more(d)); }}>⋯</button></div>`)}
+    ${defs.length ? null : html`<div class="small muted">None yet. Press <${Icon} name="blocks" /> on a block to make one of it and the blocks under it.</div>`}
+    <${Button} size="xs" kind="ghost" icon="folder" title="Adds the blocks in a file you saved from another project" onClick=${() => call("modes.my_blocks_load_file", page)}>Load from a file…<//>`;
+}
+// The section over the scripts: the ones this mode uses, and any other opened to change it
+function mySection(ed) {
+  if (!ed.openMine) return null;
+  const used = usedIds(ed.prog, ed.mine);
+  const list = (ed.prog.my_blocks || []).map((def, at_) => ({ def, at_ })).filter(({ def }) => used.includes(def.id) || ed.mineOpen.includes(def.id));
+  return list.length ? [SECTION.my_blocks, html`<div class="bk-vars bk-mines"><span class="lbl" ...${tip(TIP.mine)}>My blocks</span>${list.map(({ def, at_ }) => html`<${MyDef} key=${def.id} def=${def} at_=${at_} ed=${ed} />`)}</div>`, list.length] : null;
+}
+function MyDef({ def, at_, ed }) {
+  const open = ed.mineOpen.includes(def.id), base = ["my_blocks", at_];
+  const names = (ed.mine.uses || {})[def.id] || [];
+  const own = { ...ed, own: def };
+  const others = defsOf(ed.prog, ed.mine).filter((d) => d.id !== def.id).map((d) => d.name);
+  const twin = others.some((n) => n.toLowerCase() === def.name.trim().toLowerCase());
+  const first = { num: { k: "num", v: 0 }, shot: az(ed.ch.shots)[0] || "", sound: "" };
+  const add = (kind) => ed.edit((d) => {
+    const t = at(d, base), i = { n: nextN(t.inputs), kind, name: freeBlockName(KIND_WORDS[kind], t.inputs.map((x) => x.name)), value: clone(first[kind]) };
+    if (kind === "sound") i.value = (soundPicks(ed, def, i)[0] || {}).value || "";
+    t.inputs.push(i);
+  });
+  return html`<div class="bk bk-my bk-mine" data-bk-my=${def.id} data-bk-at=${base.join("/")}>
+    <div class="bk-line">
+      <button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks in it" ...${tip(open ? "Fold it away" : "Open it to change it")}
+        onClick=${(e) => { e.stopPropagation(); ed.flipMine(def.id, !open); }}><${Twist} open=${open} /></button>
+      ${open ? html`<${Text} value=${def.name} max=${BLOCK_NAME_MAX} width=${170} title="Its name" onChange=${(v) => ed.set([...base, "name"], v)} />
+        <${Text} value=${def.help} max=${HELP_MAX} width=${260} title="What it does, shown as its tooltip" placeholder="what it does" onChange=${(v) => ed.set([...base, "help"], v)} />`
+        : html`<span class="bk-w b notr">${def.name}</span><span class="bk-w small notr">${def.help}</span>`}
+      <span class="sp"></span>
+      <span class="bk-w small">${names.length ? html`Used in <span class="notr">${andList(names)}</span>` : "Not used yet"}</span></div>
+    ${open && (!def.name.trim() || twin) ? html`<div class="bk-line"><span class="bk-w b">${twin ? "Another of your blocks has this name. Give this one its own." : "It needs a name. It keeps its last one until you type a new one."}</span></div>` : null}
+    ${open ? html`${def.inputs.map((i, k) => html`<div class="bk-line" key=${i.n}>
+        <span class="bk-w" ...${tip(TIP.input)}>Input (a ${KIND_WORDS[i.kind]})</span><${Text} value=${i.name} max=${INPUT_MAX} width=${120} title="Its name on the block" onChange=${(v) => ed.set([...base, "inputs", k, "name"], v)} />
+        <span class="bk-w" ...${tip(TIP.inputValue)}>usually</span><${InputBox} def=${def} i=${i} value=${i.value} path=${[...base, "inputs", k, "value"]} ed=${ed} />
+        <${X} title="Take this input out. The block keeps its usual value." onClick=${() => ed.edit((d) => dropInput(d, def.id, i.n))} /></div>`)}
+      ${def.inputs.length < MAX_INPUTS ? html`<div class="bk-line"><button type="button" class="bk-add" ...${tip(TIP.addInput)} onClick=${(e) => { e.stopPropagation(); openMenu(e.currentTarget, [
+        { label: "A number", onClick: () => add("num") }, { label: "A shot", onClick: () => add("shot") }, { label: "A sound", onClick: () => add("sound") }]); }}>+ input</button></div>` : null}
+      <div class="bk-in"><${Stack} list=${def.do} path=${[...base, "do"]} ed=${own} /></div>` : null}
+  </div>`;
+}
+
 // ------------------------------------------------------------------ the palette
 export function hatLabel(h) {
   return { mode_start: "When the mode starts", mode_end: "When the mode ends", shot: "When a shot is made",
     any_shot: "When any shot is made", switch: "When any playfield switch is hit", every: "Every N seconds", seconds_left: "When N seconds are left",
-    ball_end: "When the ball drains", drain: "When a ball goes into the trough", event: "When the game does…", timer_done: "When a timer runs out",
+    ball_end: "When the ball drains", drain: "When a ball goes into the trough", ball_saved: "When a ball is saved", event: "When the game does…", timer_done: "When a timer runs out",
     var_changed: "When a variable changes",
     menu_pick: "When the player picks from a menu", video_done: "When a video mode is over",
     challenge: "When the player picks a challenge", battle: "When the player picks a battle",
@@ -1808,13 +1998,14 @@ function jjpHatLabel(h) {
   if (h.kind === "switch") return "When any switch is hit";                        // PAD-2040
   if (h.kind === "ball_end") return "When the ball ends";
   if (h.kind === "drain") return "When a ball drains";
+  if (h.kind === "ball_saved") return "When a ball is saved";
   if (h.kind === "combo") return "When a switch follows a switch (a combo)";
   if (h.kind === "video_done") return "When its video mode is over";
   return hatLabel(h);
 }
 
 export function stmtLabel(b) {
-  return { start_mode: "Start the mode", place_pass: "Let the game's mode run", light_mode: "Light the mode at a shot", unlight_mode: "Put out the light", end_mode: "End the mode", add_time: "Add seconds", set_time: b.at_least ? "Keep time on the clock" : "Set the clock", multiball: "Multiball", ball_save: "Ball save", drain_to_one: "Take the extra balls away",
+  return { start_mode: "Start the mode", place_pass: "Let the game's mode run", light_mode: "Light the mode at a shot", unlight_mode: "Put out the light", end_mode: "End the mode", add_time: "Add seconds", set_time: b.at_least ? "Keep time on the clock" : "Set the clock", multiball: "Multiball", ball_save: "Ball save", ball_save_stop: "Stop the ball save", drain_to_one: "Take the extra balls away",
     score: "Score points", set: "Set a variable", change: "Change a variable", set_hits: "Set the hits of a shot", callout: "Say a callout",
     words: "Show words", fade: "Fade the screen", light_shot: "Light a shot or insert", lights_off: "Hand back lights", gi: "Turn the GI dark", show: "Run a light show", game_show: "Play the game's light show", log: "Write in the log",
     clip: "Play a clip", sound: "Play a sound", music: "Play the music",
@@ -1830,7 +2021,7 @@ export function stmtLabel(b) {
     jjp_lamp_fade: "Fade a lamp", light_show: "Run a show along a lamp row", light_show_off: "Stop the lamp-row show", hold_ball: b.to === "off" ? "Let the balls go" : "Hold every ball",
     score_weapon: "Score with the weapon", panel: b.show === "on" ? "Show its panel" : "Hide its panel",
     game_sounds: b.which === "all" ? "Game sounds back" : "Quiet the game's sounds", music_duck: "Music under callouts",
-    if: b.else ? "If … else" : "If" }[b.op] || b.op;
+    my: "One of your blocks", if: b.else ? "If … else" : "If" }[b.op] || b.op;
 }
 
 // PAD-420: a mechanism block for hardware this machine does not have is left out of the palette (PAD-473: and
@@ -1870,10 +2061,11 @@ export function Palette({ ed }) {
     aria-disabled=${off ? "true" : undefined}
     onDragStart=${(e) => { if (off) { e.preventDefault(); return; } dragging = { tpl: clone(tpl) }; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", "block"); }}
     onDragEnd=${() => { dragging = null; ed.setOver(null); }}
-    onClick=${off ? null : onPress} ...${tip(off ? [off, paletteHelp(ed.ch, part, tpl.hat || tpl)].filter(Boolean).join(" ") : paletteTip(ed.ch, part, tpl.hat || tpl))}>${label}</button>`;
+    onClick=${off ? null : onPress} ...${tip(part === "my" ? myTip(tpl, ed) : off ? [off, paletteHelp(ed.ch, part, tpl.hat || tpl)].filter(Boolean).join(" ") : paletteTip(ed.ch, part, tpl.hat || tpl))}>${label}</button>`;
   const folds = useFolds(PAL_FOLDS);
   const ch = paletteCh(ed.ch);
   const groups = [
+    ...(ed.mine ? [[MY_GROUP, () => html`<${MyPalette} ed=${ed} piece=${piece} />`]] : []),   // PAD-2711
     ["When", () => hatTemplates(ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat", offWhy(ch, "hats", h.kind)))],
     ...stmtTemplates(ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => [group,
       () => items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))]),
@@ -2035,7 +2227,7 @@ function varUse(v, u) {
 // PAD-2567: how often a variable is used, and the list of the places
 const timesWord = (n) => (n === 1 ? "once" : n + " times");
 const HOW = { sets: "set", reads: "read", starts: "starts a script" };
-const PARTS = { hud: "The HUD", info: "The info line", bar: "The bar", meters: "A meter" };
+const PARTS = { my_blocks: "One of your blocks", hud: "The HUD", info: "The info line", bar: "The bar", meters: "A meter" };
 function refWords(refs) {
   const n = (how) => refs.filter((r) => r.how === how).length;
   const said = Object.keys(HOW).filter(n).map((how) => HOW[how] + " " + timesWord(n(how)));
@@ -2511,7 +2703,7 @@ export function FullButton({ full, onFull }) {
 const SECTION = { vars: "Variables", timers: "Timers", menus: "Menus", hud: "Its HUD", info: "Under its name", bar: "The bar", meters: "Meters",
   clips: "Its own clips and sounds", sounds: "Its own clips and sounds", beds: "Its own clips and sounds", music: "Its own clips and sounds",
   game_modes: "The game's modes", block_modes: "The game's modes", keep_rules: "The game's modes", layer: "My other modes",
-  inside: "My other modes", layer_priority: "My other modes", layer_pause: "My other modes", layer_takes_shots: "My other modes" };
+  my_blocks: "My blocks", inside: "My other modes", layer_priority: "My other modes", layer_pause: "My other modes", layer_takes_shots: "My other modes" };
 export function drawnAt(path, root = document, near = false) {
   const one = (sel) => [...root.querySelectorAll(sel)].find((el) => el.getClientRects().length);
   for (let n = path.length; n > 0; n--) {
@@ -2549,13 +2741,19 @@ export function useEd(pg, ch) {
   const lit = useRef(null);
   const aim = lit.current || (lit.current = makeAim());               // PAD-2349: what a drag would drop on, see dropZone
   const setOver = aim.set;
-  const { prog, edit } = pg;
+  const { prog } = pg;
+  const mine = (ch && ch.mine) || null;                              // PAD-2711: the blocks of the user's own this maker's modes can use
+  const [mineOpen, setMineOpen] = useState({ ids: [], asked: 0 });
+  // a mode carries the ones it uses, so a call that any edit puts in brings its block
+  const edit = mine ? (fn, key) => pg.edit((d) => { fn(d); bring(d, mine); }, key) : pg.edit;
   // a stack that an undo (here or in another tab) took away is not picked
   const target = picked && Array.isArray(at(prog, picked)) ? picked : null;
   let opens = null;
   const ed = {
     prog, ch, slug: pg.slug, reveal: pg.reveal, vars: prog.vars || [], timers: prog.timers || [], target, aim, setOver,
-    setTarget, edit,
+    setTarget, edit, mine, mineOpen: mineOpen.ids, mineAsked: mineOpen.asked,
+    askMine: (id) => setMineOpen((o) => ({ ids: [...o.ids.filter((x) => x !== id), id], asked: o.asked + 1 })),
+    flipMine: (id, open) => setMineOpen((o) => ({ ...o, ids: open ? [...o.ids, id] : o.ids.filter((x) => x !== id) })),
     set: (path, v) => edit((d) => put(d, path, v), path.join("/")),
     setComment: (path, v) => edit((d) => {                           // PAD-2404: an empty one leaves no key behind
       const b = at(d, path);
@@ -2620,6 +2818,7 @@ export function useEd(pg, ch) {
       walk(d.info);                                               // PAD-547: what its info line follows
       walk(d.bar);                                                // PAD-721: what its bar fills with
       walk(d.meters);                                             // PAD-2567: what its meters are filled with
+      renameIn(d, "vars", old, name, walk);                       // PAD-2711
     }, "vars/" + i + "/name"),
     renameTimer: (i, name) => edit((d) => {
       const old = (d.timers[i] || {}).name;
@@ -2635,6 +2834,7 @@ export function useEd(pg, ch) {
       walk(d.hud);
       walk(d.info);
       walk(d.bar);                                                // PAD-721
+      renameIn(d, "timers", old, name, walk);                     // PAD-2711
     }, "timers/" + i + "/name"),
     // PAD-1404: a menu renamed: every block, hat and value naming it follows it
     renameMenu: (i, name) => edit((d) => {
@@ -2651,6 +2851,7 @@ export function useEd(pg, ch) {
       walk(d.info);
       walk(d.bar);
       walk(d.meters);
+      renameIn(d, "menus", old, name, walk);                      // PAD-2711
     }, "menus/" + i + "/name"),
     // a clip or sound renamed: every block playing it follows it
     renameMedia: (kind, i, name) => edit((d) => {
@@ -2665,6 +2866,7 @@ export function useEd(pg, ch) {
         Object.values(o).forEach(walk);
       };
       walk(d.scripts);
+      walk((d.my_blocks || []).map((x) => x.do));                 // PAD-2711
     }, kind + "/" + i + "/name"),
     dropAt: (path, i, copy = false) => {
       const drag = dragging;
@@ -2674,10 +2876,11 @@ export function useEd(pg, ch) {
       if (path[0] === "scripts") pg.folds.set(path[1], true);     // PAD-2268
       if (drag.tpl && drag.tpl.op) { ed.insert(path, i, clone(drag.tpl)); setTarget(path); return; }
       if (!drag.from) return;
-      if (copy) { edit((d) => { at(d, path).splice(i, 0, clone(at(d, drag.from)[drag.i])); }); setTarget(path); return; }   // PAD-2306
+      if (copy) { edit((d) => { at(d, path).splice(i, 0, outOf(d, drag.from, path, clone(at(d, drag.from)[drag.i]))); }); setTarget(path); return; }   // PAD-2306
       edit((d) => {
         const src = at(d, drag.from), dst = at(d, path);             // before the splice: it moves the paths below it
-        const [blk] = src.splice(drag.i, 1);
+        const [was] = src.splice(drag.i, 1);
+        const blk = outOf(d, drag.from, path, was);                  // PAD-2711
         let j = i;
         if (samePath(drag.from, path) && drag.i < i) j -= 1;       // the stack closed up above the gap
         dst.splice(j, 0, blk);
@@ -2696,6 +2899,7 @@ export function BlocksEditor({ s, c, pg }) {
   const [shown, away, marks] = splitNotes(hidden.list, s.project || "", c.slug, b.notes, b.marks);
   ed.marks = rowMarks(marks);   // PAD-2223
   ed.varUses = b.var_uses || [];   // PAD-2269
+  useMine(ed);   // PAD-2711
   const scripts = prog.scripts || [];
   const n = (list) => (list || []).length || "";
   const settings = html`<div class="bk-settings row wrap">

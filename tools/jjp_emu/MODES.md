@@ -792,15 +792,15 @@ builders, the Write tab and the Play options tab all ask it:
 
 | Option | Goes on with no custom mode |
 |---|---|
-| `practice` | every title whose menu lists the game's own modes: JJP, Pinball Brothers, and (PAD-2747) Spooky, Barrels of Fun, American Pinball and Dutch Pinball, from `tools/spooky_emu/modes/practice_games.py`. Not The Wizard of Oz: no mode of its own can be started there. The pinHeck games and Alice's Adventures in Wonderland have no practice menu |
+| `practice` | every title whose menu lists the game's own modes: JJP, Pinball Brothers, and (PAD-2747) Spooky, Barrels of Fun, American Pinball and Dutch Pinball, from `tools/spooky_emu/modes/practice_games.py`. Not The Wizard of Oz: no mode of its own can be started there. The pinHeck games and Alice's Adventures in Wonderland have no practice menu. Spike 1: Game of Thrones, Ghostbusters, KISS and WWE, whose port lists the game's own modes |
 | `idle_pause` | where the game's own timers wait: on JJP only The Godfather, and not The Big Lebowski or Alice Cooper |
 | `coop` | everywhere |
 | `competition` | everywhere but Barrels of Fun, whose own draws are not seeded |
 | `handicap` | with `handicap_ball_save` seconds set: they change the game's own ball save |
 | `difficulty` | never: it changes our modes only |
 
-None go alone on pinHeck titles, Spike 1, Chicago Gaming, Pedretti or Alice's Adventures in Wonderland, or on a JJP
-title where custom modes can't run yet.
+Nothing else goes alone on Spike 1. None go alone on pinHeck titles, Chicago Gaming, Pedretti or Alice's Adventures in
+Wonderland, or on a JJP title where custom modes can't run yet.
 
 In attract, hold both flipper buttons about a second and a half (one second on JJP): a PRACTICE menu opens. The flipper
 buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start
@@ -840,6 +840,14 @@ Where it runs:
   The game's own high score table still takes a practice score. On The Big Lebowski Balls Per Game reads 1
   while a practice game runs, except in the game's bowling and wizard games, which set their own. That
   game turns the flippers on by itself at the next ball.
+- Stern Spike 1: every game with a dot matrix display (PAD-2745). There is no menu of its own: the modes are the top row
+  of PAD's settings page (both flippers for 5 s in attract), with Practice Ball Save and Practice Auto Quit under it. The
+  right flipper steps through the modes, the game's own first and then ours, and Start plays the one shown. The pick
+  starts once the game counts the ball as in play. Extra balls are off and the high score tables and the score feed are
+  passed over. `tools/padvm/s1/practice_modes.py` names each game's modes; a mode whose code is not in a program is left
+  out. Not on Transformers The Pin, which has no display to pick a mode on. `practice_row` and the other menu keys
+  below do nothing here, so they are refused.
+- Not on Chicago Gaming and Pedretti titles: a mode there starts only during a game a player started.
 - Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
   `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
 
@@ -1584,6 +1592,13 @@ row of numbered lamps (`jm_strip_fx`), its own sounds, music and clips, the game
 music dip. Each compiles to the calls above (`plugins/jjp/block_modes.py`); a program using none of them
 compiles to the same C++ as before.
 
+**Blocks of the user's own (PAD-2711, every maker's blocks).** A program may hold `my_blocks`, a list of definitions
+(`{id, name, help, inputs: [{n, name, kind: num|shot|sound, value}], do, vars, timers, shows, menus}`), and call one
+with `{"op": "my", "block": <id>, "in<n>": <value>}`. In a definition a number input is `{"k": "input", "n": 1}` and a
+shot or a sound one is the text `"@in2"`. No runtime knows them: `core/my_blocks.py` puts the stack where the call is,
+as an If that is always true, before a build, a check, a bot's read or a watch. `my_blocks.json` in the title's mode
+folder is the list the palette offers. A mode carries the definitions it uses, so it needs that file for nothing.
+
 **Which blocks each maker's games play (PAD-2369).** The palette shows every block of the list below to every
 maker's modes. A block the game cannot run is greyed, and its tip says why (`pinball_decryptor/core/block_reasons.py`,
 one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/block_modes.py`), `pbblocks.py`
@@ -1789,6 +1804,7 @@ The calls are the same in every language. C writes `m->score(1000)`, the others 
 | `game_show(name)` | one of the game's own light shows |
 | `coil(name, ms)` | pulses a coil |
 | `multiball(balls, save)`, `ball_save(seconds)`, `hold_ball(on)`, `flippers(on)`, `balls()` | the playfield |
+| `jm_ball_saver(&s)`, `jm_ball_saver_stop()`, `jm_ball_saver_left()`, `jm_ball_save_on()`, `jm_ball_saves()` | C on Jersey Jack only (PAD-2743): a ball save with its light, its flash, a grace time, who launches a saved ball and a limit on the balls it saves (`jjp_mode.h`). In Blocks every maker has it as **Ball save** |
 | `player()`, `played(mode)` | who is up, 1 to 4; whether they have played one of the game's modes |
 | `saved_get(key, player, none)`, `saved_put(key, value, player)` | a number kept between games. Player 0 is everyone's |
 | `log(text)` | a line in the log |
@@ -2217,7 +2233,8 @@ name too, for titles whose modes are not globals (Guns N' Roses).
 ## The score feed (PAD-2101)
 
 `scorefeed.cfg` in a title's folder (the Network tab's Score feed writes it) makes the runtime post each game's final
-scores, and with `live` each ball, score and player change, to the owner's own server: the same JSON as Stern's
+scores, and with `live` each ball, score and player change, each mode's start and end and how its run went
+(`mode_result`: won or not, its points), to the owner's own server: the same JSON as Stern's
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
 

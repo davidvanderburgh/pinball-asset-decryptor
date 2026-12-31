@@ -35,6 +35,8 @@
 .mb-frame > img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; display: block; }
 .mb-clip { position: absolute; display: block; max-width: none !important; max-height: none !important;
   object-fit: fill !important; pointer-events: none; }
+.mb-clip-fill { object-fit: cover !important; }
+.mb-over { position: absolute; inset: 0; pointer-events: none; }
 .mb-black { position: absolute; inset: 0; background: #000; display: flex; }
 .mb-black img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; }
 .mb-placeholder { margin: auto; padding: 16px 24px; color: #6d7480; text-align: center; white-space: pre-line;
@@ -121,6 +123,7 @@ html.still .mb-bar.thinking::after { animation: none; left: 0; width: 100%; }
   .mb-bar > i, .mb-bar .b-over { transition: none; }
   .mb-bar.thinking::after { animation: none; left: 0; width: 100%; }
   .mb-clip { display: none; }
+  .mb-over { display: none; }
 }
 .mb-size-detail { flex: 1 1 220px; min-width: 0; }
 .mb-size .chk { flex: 0 0 auto; }
@@ -159,6 +162,15 @@ html.still .mb-bar.thinking::after { animation: none; left: 0; width: 100%; }
 .mb-cardpv-art img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .mb-cardpv-card .t { font-weight: 600; font-size: 13px; text-align: center; margin-top: 6px; overflow-wrap: anywhere; }
 .mb-cardpv-card .s { font-size: 11.5px; text-align: center; min-height: 1em; overflow-wrap: anywhere; }
+/* PAD-2788: a picture that fills its tile, the name over it as the menu draws it */
+.mb-cardpv-fill { position: relative; overflow: hidden; max-width: 210px; justify-content: flex-end; }
+.mb-cardpv-fill .mb-cardpv-art { position: absolute; inset: 0; width: auto; aspect-ratio: auto; border-radius: 0; }
+.mb-cardpv-fill .mb-cardpv-art img { width: 100%; height: 100%; object-fit: cover; }
+.mb-cardpv-whole .mb-cardpv-art { padding: 8px 8px 45%; }
+.mb-cardpv-whole .mb-cardpv-art img { object-fit: contain; }
+.mb-cardpv-fill .t, .mb-cardpv-fill .s { position: relative; color: #fff !important;
+  text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px #000, 0 0 6px #000; }
+.mb-cardpv-fill .s { margin-bottom: 14%; }
 .mb-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; }
 .mb-color { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mb-color-lbl { flex: 1 1 auto; min-width: 0; color: var(--ink-2); }

@@ -13,7 +13,7 @@ _PLAIN = {
     "player": "the player up", "women_mult": "the Bond Women multiplier", "combo_chain": "combos in a row",
     "all_played": "the modes the player has played", "weapon_mult": "the weapon multiplier",
     "running": "the mode is running", "stock": "a game mode of its own runs", "can_start": "the mode could start now",
-    "lit": "the mode is lit", "shields_away": "the shield targets face away", "video_playing": "its video mode is playing",
+    "lit": "the mode is lit", "ball_save_on": "ball save is on", "shields_away": "the shield targets face away", "video_playing": "its video mode is playing",
 }
 _ITS_VIDEO = {"won": "whether its video mode was won", "score": "its video mode's score",
               "paid": "what its video mode paid"}

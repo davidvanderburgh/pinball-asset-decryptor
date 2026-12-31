@@ -15,6 +15,7 @@
   537,
   543
  ],
+ "card_sha256": "164cea6e6fcbd7786007854c489cb0452eef34a5de7ebf30b341961f2d0c3725",
  "coil_holds": [
   "electric_gate",
   "orbit_up_down_post",
@@ -359,7 +360,127 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
- "card_sha256": "164cea6e6fcbd7786007854c489cb0452eef34a5de7ebf30b341961f2d0c3725",
+ "practice": [
+  {
+   "lit": 52,
+   "name": "Spooked Librarian",
+   "object": "spooked_librarian",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "Back Off Man",
+   "object": "back_off_man",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "We Got One",
+   "object": "we_got_one",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "He Slimed Me",
+   "object": "he_slimed_me",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "The Ballroom",
+   "object": "the_ballroom",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "Who Brought the Dog",
+   "object": "who_brought",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "Spook Central",
+   "object": "spook_central",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "Gozer the Gozerian",
+   "object": "gozer_gozerian",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "Stay Puft",
+   "object": "stay_puft",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 52,
+   "name": "PKE Frenzy",
+   "object": "pke_frenzy",
+   "running": 48,
+   "start": 20
+  },
+  {
+   "lit": 0,
+   "name": "Storage Facility",
+   "object": "storage_facility",
+   "running": 40,
+   "start": 28
+  },
+  {
+   "lit": 0,
+   "name": "Mass Hysteria",
+   "object": "mass_hysteria",
+   "running": 40,
+   "start": 28
+  },
+  {
+   "lit": 0,
+   "name": "We Came We Saw",
+   "object": "we_came_we_saw",
+   "running": 40,
+   "start": 28
+  },
+  {
+   "lit": 0,
+   "name": "We Are Ready to Believe You",
+   "object": "we_are_ready_to",
+   "running": 40,
+   "start": 28
+  },
+  {
+   "lit": 0,
+   "name": "We Are Ready 2",
+   "object": "we_are_ready_2",
+   "running": 40,
+   "start": 28
+  },
+  {
+   "lit": 0,
+   "name": "Are You a God",
+   "object": "are_you_a_god",
+   "running": 40,
+   "start": 28
+  },
+  {
+   "lit": 0,
+   "name": "Midnight Madness",
+   "object": "madness",
+   "running": 40,
+   "start": 28
+  }
+ ],
  "program_sha256": "0b3d2aa82e2b20b582aa4b47e235452d00e1cbb55da1be5e43d4e2c20f28fe05",
  "program_size": 7090458,
  "rgb_lamps": [

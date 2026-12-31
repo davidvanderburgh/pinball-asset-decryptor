@@ -766,7 +766,12 @@ def merge(drafts, refs, tgt, game, version, family):
     pops = portpops.lines(b)[0] if b else []
     if pops:
         body += ["", "# ---- PAD-2682: the pop bumpers (portpops.py) ----"] + pops
-    slings = portpops.sling_lines(b)[0] if b else []
+    # PAD-2743: the game's own ball save - its record, and the call that gives each ball back
+    from . import portsaver
+    saver = portsaver.missing("\n".join(body), portsaver.lines(b)[0]) if b else []
+    if saver:
+        body += ["", portsaver.HEAD] + saver
+    slings = [line for line in portpops.sling_lines(b)[0] if line not in pops] if b else []    # both may name the lock
     if slings:
         body += ["", "# ---- PAD-2741: the slingshots (portpops.py) ----"] + slings
     # PAD-710: the game's own mode framework, read off this build's program (a mode in the place of one of the game's

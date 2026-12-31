@@ -517,6 +517,14 @@ class ServiceMenuTab(TabService):
 
     # -- Simon (2026-12-02): "choose where things go on the service menu and be able to rename them within the
     # character limits you define" - the pages under Custom Code and the names, the owner's -------------------------
+    @staticmethod
+    def _no_room(project):
+        """PAD-2745: the project's game is one whose menu can take no row of ours (Bond LE, Star Wars LE)."""
+        from ...plugins.stern import editions as Ed, menu_settings as MS
+        from ...plugins.stern.sound_modes import title_key
+        prof = Ed.project_title(project, probe=True) if project else None
+        return prof is not None and title_key(prof) in MS.NO_ROOM
+
     def _layout(self, project, menu):
         """The pages as the card will have them (the owner's, else PAD's own grouping) and the limits."""
         from ...plugins.stern import service_menu as SM
@@ -599,6 +607,7 @@ class ServiceMenuTab(TabService):
                 # Simon (2026-12-03): the names of Special Settings and Machine Settings, and the room each has
                 "roots": (menu or {}).get("roots") or {}, "root_room": (menu or {}).get("root_room") or {},
                 # PAD-1861: settings switched on that the card has no room for (the pages are full), and why
+                "no_room": self._no_room(project),
                 "left_off": {k: v for k, v in ((menu or {}).get("refused") or {}).items()
                              if str(v).startswith(_room_refusal())}}
 

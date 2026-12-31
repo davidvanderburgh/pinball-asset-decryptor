@@ -240,6 +240,7 @@ static struct {
     pmr_ev_t ev;                                                  /* PAD-2366 */
     uintptr_t saved_call;                                         /* ... the game's call as it saves a ball */
     void (*saved_fn)(void);
+    int want_saved;                                               /* PAD-2743: a block of the modes' needs it watched */
     volatile unsigned saved_n;                                    /* ... how often it did */
     int ball_pf;                                                  /* PAD-2133: this ball reached play (a valid playfield) */
     unsigned order;
@@ -584,6 +585,7 @@ static int pl_hc_save[7];                                         /* "saves": se
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
+static void pb_feed_modes(const char *const *names, int n);
 static int pbn_wanted(const char *dir);                           /* PAD-2467: the players' names (pb_names.h) */
 static void pbn_arm(const char *dir);
 static void pbc_arm(void);
@@ -708,7 +710,7 @@ static void pm_init(void)
         else if (!strcmp(k, "gate")) {                            /* PAD-2367: the coils hold_ball holds */
             int l[128], n = pm_list(v, l, 128);
             for (int j = 0; j < n; j++) if (l[j] >= 0 && l[j] < 256) PG.can[l[j]] = 1;
-        } else if (!strcmp(k, "launch")) sscanf(v, "%d %d %d", &PG.launch, &PG.lane, &PG.button);
+        } else if (!strcmp(k, "launch")) sscanf(v, "%d %d %d %d %d", &PG.launch, &PG.lane, &PG.button, &PG.flip[0], &PG.flip[1]);
         else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
         else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
         else if (!strcmp(k, "attract_font")) snprintf(PA.font, sizeof PA.font, "%s", v);
@@ -955,7 +957,7 @@ static void pm_init(void)
     if (same && PL.cp_on) pl_cp_find(b, n, bias);                 /* PAD-2131 */
     if (same) pbp_find(b, n, bias);                               /* PAD-2466: the game's own high scores */
     if (same && a[16]) {                                          /* PAD-2366: start_on ball_saved */
-        int want = 0, hits;
+        int want = PM.want_saved, hits;                           /* PAD-2743: a block of the modes' too */
         uint64_t at = 0;
         for (int i = 0; i < PM.n; i++) want |= (PM.m[i].start_on | PM.m[i].ends_ev) & PMR_EV_SAVED;
         if (want && (hits = pmr_saved_find(b, n, a[16], &at)) == 1) PM.saved_call = at + bias;
@@ -3380,7 +3382,7 @@ static void pm_tick(void)
         const char *live_on[32];
         int n_live = 0;
         for (int i = 0; i < PM.n && n_live < 32; i++) if (PM.m[i].on && !PM.m[i].carried) live_on[n_live++] = PM.m[i].name;
-        feed_modes(live_on, n_live);
+        pb_feed_modes(live_on, n_live);
     }
     pbn_tick();                                                    /* PAD-2467 */
     pbc_tick(g, up, bu);                                           /* PAD-2580 */

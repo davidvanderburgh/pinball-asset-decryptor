@@ -126,14 +126,14 @@ struct pr_data {
 #define PR_CVD_BLUE_YELLOW 2
 
 #ifndef PR_PAGE_KEYS
-#define PR_PAGE_KEYS 9                  /* 11 on Stern Spike 1: captions and their place (PAD-2489) */
+#define PR_PAGE_KEYS 9                  /* 14 on Stern Spike 1: captions and their place (PAD-2489), practice (PAD-2745) */
 #endif
 struct pr_page {                        /* the settings page's rows (padpage.h), from title.cfg */
-    uint8_t rows;                       /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP | PG_IDLE_ROW | PG_CVD | PG_QUIET |
-                                         * PG_CAPTIONS | PG_CAPPLACE; 0 = no page */
+    uint16_t rows;                      /* PG_HANDICAP | PG_DIFFICULTY | PG_COOP | PG_IDLE_ROW | PG_CVD | PG_QUIET |
+                                         * PG_CAPTIONS | PG_CAPPLACE | PG_PRAC | PG_PRAC_SAVE; 0 = no page */
     int8_t start[PR_PAGE_KEYS];         /* what each row starts at: four handicaps, difficulty 0-4, co-op 0-2,
                                          * inactivity pause 0-1, insert colors 0-2, quiet hours 0-1, captions 0-1,
-                                         * their place 0-1 */
+                                         * their place 0-1, practice 0, its ball save and auto quit in fives */
     int16_t left, right;                /* the flipper buttons, by the machine's own numbers */
     uint32_t takes;                     /* bit i: mode i takes the levels (no use_handicap = no) */
     uint8_t share[7];                   /* PAD-2496: the time share of each handicap level, -3 to +3, percent */
@@ -160,6 +160,7 @@ static struct {
     uint64_t co_total;
     uint32_t play_ms, idle_at;          /* the last sign of play; when the clocks stopped (idle) */
     uint8_t idle;
+    int8_t up;                          /* who was up as the running mode started, 0..3: the run is theirs */
 } PR;
 
 #define PRD (PR.d->mode)
@@ -508,6 +509,15 @@ static int pr_lamp_state(int id)
 static void prh_mode_started(void) {}
 static void prh_mode_won(void) {}
 #endif
+#ifndef PR_ENDED                        /* PAD-2750: a host with a score feed tells it how each run went */
+#define PR_ENDED(i, player, won, points) ((void)(i), (void)(player), (void)(won), (void)(points))
+#endif
+/* won: completed, its end shot made, or its time run out when it has neither to reach (as every maker's modes) */
+static int pr_won(int i, const char *why)
+{
+    return *why == 'c' || *why == 'e' || (why[0] == 't' && why[1] == 'i' && why[2] == 'm'
+                                          && !pr_complete(i) && !PRD[i].end_shots.n);
+}
 static void pr_stop(const char *why)
 {
     int i = PR.active;
@@ -523,6 +533,8 @@ static void pr_stop(const char *why)
     if (*why == 'c')
         prh_mode_won();
     PR_SAY("[pad] %s ended (%s): %lu points from %u shots", m->name, why, (unsigned long)PR.total, PR.made);
+    if (PR.in_game)
+        PR_ENDED(i, PR.up, pr_won(i, why), PR.total);
     PR.active = PR_NONE;
 }
 
@@ -532,6 +544,7 @@ static void pr_start(int i, const char *how)
     struct pr_mst *s = &PR.st[PR.side = pr_side_of(prh_player())][i];
     uint32_t now = prh_ms(), secs = pr_seconds(i);
     PR.active = i;
+    PR.up = (int8_t)(prh_player() & 3);
     prh_mode_started();
     PR.started = PR.play_ms = now;
     PR.ends_at = secs ? now + secs * 1000 : 0;

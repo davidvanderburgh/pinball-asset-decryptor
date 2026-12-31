@@ -502,10 +502,10 @@ static void test_load(struct state *st, long long now)
                  t->file);
         switch (testpics_kind(t->file)) {
         case TF_PICTURE:
-            st->t_img = art_load_png(path, e->g->w, e->g->h, st->t_err, sizeof st->t_err);
+            st->t_img = art_load_png(path, e->g->w, e->g->h, 0, st->t_err, sizeof st->t_err);
             break;
         case TF_ANIM:
-            st->t_anim = art_anim_open(path, e->g->w, e->g->h, TEST_ANIM_FRAMES, st->t_err,
+            st->t_anim = art_anim_open(path, e->g->w, e->g->h, 0, TEST_ANIM_FRAMES, st->t_err,
                                        sizeof st->t_err);
             st->t_frame = 0;
             if (st->t_anim) st->t_next_ms = now + anim_delay(st->t_anim, 0);

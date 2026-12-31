@@ -622,6 +622,47 @@ for _key, _name, _url, _size, _sha, _version, _what in (
         sha256=_sha, size=_size, version=_version, what=_what, dest="",
         resume=True, url=_url))
 
+# PAD-2710: "Make a sound" (core.sound_maker) makes an effect or a piece of
+# music from a description, on the processor.  One of the programs, and a model
+# for each of the two kinds, fetched when that kind is first made.
+_AC = "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-"
+_SA = _HF + "audio-cpp/audio.cpp-gguf/resolve/" \
+            "0dc9c9307387635eb7731ae879671026c6994824/Stable-Audio-3-Small-"
+_AC_WHAT = "runs the parts that make a described sound"
+_SA_VERSION = "Stable Audio 3 Small %s q8 (Stability AI, Stability AI " \
+              "Community License)"
+for _key, _name, _url, _size, _sha, _version, _what in (
+        ("program-win-x64", "program-win-x64.zip",
+         _AC + "bin-windows-x64-cpu-portable.zip", 42075187,
+         "ff5bd6f59d5ab11b765f0b1253df74da63b4edf153845d68064ddfa2decc410f",
+         "audio.cpp 0.9.9 (0xShug0, Apache-2.0)", _AC_WHAT),
+        ("program-linux-x64", "program-linux-x64.tar.gz",
+         _AC + "bin-ubuntu-x64-cpu-portable.tar.gz", 81688095,
+         "a5bd44b4b24f59fd2ad04f9ae9910c53ed6212cfda90ccdf045bad4fc2ad388f",
+         "audio.cpp 0.9.9 (0xShug0, Apache-2.0)", _AC_WHAT),
+        ("program-linux-arm64", "program-linux-arm64.tar.gz",
+         _AC + "b583f2ff-bin-ubuntu-arm64-cpu-portable.tar.gz", 72176189,
+         "2cef85296b8cc5152357400adb50a09d502b7c413675816f798ee06f0da084de",
+         "audio.cpp 0.9.9 (0xShug0, Apache-2.0)", _AC_WHAT),
+        ("program-mac-arm64", "program-mac-arm64.tar.gz",
+         _AC + "bin-macos-arm64-metal.tar.gz", 46786811,
+         "bf02f66333e74a22cf30423e9780e4a00f6de9c61ca3236073895c3ef4098e25",
+         "audio.cpp 0.9.9 (0xShug0, Apache-2.0)", _AC_WHAT),
+        ("effect", "effect.gguf",
+         _SA + "SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf", 1683576512,
+         "bfe435d2c5841868a7025433929ee250e51e491be369a279f341221539c71841",
+         _SA_VERSION % "SFX", "makes a described sound effect"),
+        ("music", "music.gguf",
+         _SA + "Music-GGUF/stable-audio-3-small-music-q8_0.gguf", 1683576608,
+         "a6d9176e11b857409b28cf5a69f4fefd8f3e61907b3b10d867f1f4c0a7eb9418",
+         _SA_VERSION % "Music", "makes a described piece of music")):
+    register_host(Payload(
+        key="sound-maker-" + _key,
+        filename="sound_maker_" + _name,
+        release_tag=_version.split(" (")[0],
+        sha256=_sha, size=_size, version=_version, what=_what, dest="",
+        resume=True, url=_url))
+
 # PAD-2607: the model that turns a sentence into a mode's rules (core/mode_writer.py). CTranslate2, which the
 # app has for reading speech, runs it on the processor. One folder of four files.
 for _name, _size, _sha in (

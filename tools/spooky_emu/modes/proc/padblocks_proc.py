@@ -26,7 +26,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "at",                                # PAD-2392: Try it: this block runs now
          "st", "ap", "hold", "hear", "duck",  # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
-         "drop")                              # PAD-2691
+         "drop",                              # PAD-2691
+         "saver", "saveoff", "saved", "saveon")       # PAD-2743
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -340,7 +341,7 @@ def _cond(x):
         return (w, _cond(x), _cond(x))
     if w == "not":
         return ("not", _cond(x))
-    if w in ("run", "can", "lit", "stock", "f", "vplay"):
+    if w in ("run", "can", "lit", "stock", "f", "vplay", "saveon"):
         return (w,)
     if w == "pl":
         return ("pl", x.int())
@@ -356,7 +357,7 @@ def _stmt(x):
     w = x.word()
     if w == "at":                             # PAD-2392: the next block's id, in a watched build only
         return (w, x.int())
-    if w in ("startm", "endm", "unlight", "alloff", "pass"):
+    if w in ("startm", "endm", "unlight", "alloff", "pass", "saveoff"):
         return (w,)
     if w in ("addt", "sett", "setl", "score", "prog"):
         return (w, _val(x))
@@ -371,6 +372,8 @@ def _stmt(x):
         return (w, x.int(), _val(x))
     if w == "if":
         return ("if", _cond(x), _body(x), _body(x))
+    if w == "saver":                          # PAD-2743: seconds, flash ms, grace ms, manual, keep, at most, its lamps
+        return (w,) + tuple(x.int() for _ in range(6)) + ([x.int() for _ in range(max(0, min(8, x.int())))],)
     if w == "lamp":
         return ("lamp", x.int(), x.int(), x.int())
     if w == "light":
@@ -419,7 +422,7 @@ def _hat(x):
         return (w,)
     if w == "vchg":                           # PAD-2369: variable, 0 any change / 1 became, the value, when
         return (w, x.int(), x.int(), x.int(), x.int())
-    if w in ("switch", "every", "left", "timer", "place", "pick"):
+    if w in ("switch", "every", "left", "timer", "place", "pick", "saved"):
         return (w, x.int())
     if w in ("shot", "played"):
         return (w, x.int(), x.int())
@@ -760,6 +763,7 @@ class Player(object):
         self.paused = False                   # PAD-2495: the modes' clocks stand still: no tick()
         self.watched = []                     # PAD-2392: (mode, its Watched), Try it's build in the emulator only
         self.clock = None                     # ... and then the clock the modes keep
+        self.saver = Saver(self)              # PAD-2743
         self.bot_at, self.bot_game = 0.0, None     # PAD-2579
         folder = os.environ.get("PAD_BLK_DIR")
         for m in self.modes if folder else ():
@@ -924,6 +928,8 @@ class Player(object):
             return not m["running"] and self.host.can_start(m)
         if w == "lit":
             return b.lit is not None
+        if w == "saveon":                     # PAD-2743
+            return self.saver.lit()
         if w == "vplay":                      # PAD-2369
             return self.host.video_playing()
         if w == "stock":
@@ -993,6 +999,10 @@ class Player(object):
                 h.redraw()
         elif w == "mb":
             h.multiball(m, s[1], s[2])
+        elif w == "saver":                    # PAD-2743
+            self.saver.start(m, s)
+        elif w == "saveoff":
+            self.saver.stop(m)
         elif w == "save":
             if s[1] > 0:
                 h.ball_save(m, s[1])
@@ -1619,6 +1629,7 @@ class Player(object):
             return
         self.ball_done = True
         self.ball_no += 1
+        self.saver.over("the ball ended")      # PAD-2743
         self.saved(self.host.player_up())      # PAD-2133: what the ball's player saved, before and after its hats
         for m in self.modes:
             b = m["blocks"]
@@ -1640,7 +1651,16 @@ class Player(object):
         for m in self.coded:
             self.code(m, "ball", "start")
 
+    def ball_saved(self):
+        """PAD-2743: the game gives a drained ball back, whoever's ball save it is."""
+        for m in self.modes:
+            for h, body in m["blocks"].scripts:
+                if h[0] == "saved" and _when(h[1], bool(m["running"])):
+                    self.run(m, body)
+        self.saver.saved()
+
     def game_start(self):
+        self.saver.over("a new game")
         self.played.clear()
         self.place_after = []
         self.gm_running = None
@@ -1677,6 +1697,7 @@ class Player(object):
             self.saved(h.player_up())
         self.drops.tick(now)                   # PAD-2691
         self.menu_tick(now)                    # PAD-2369
+        self.saver.tick(now)                   # PAD-2743
         if self.coded:
             self.code_tick(now, in_game)
         up = h.player_up() > 0
@@ -1838,6 +1859,101 @@ class Player(object):
             _m, pips, rgb, lit = self.gauge
             lines[LINE_GAUGE] = (" ".join("O" * lit + "-" * (pips - lit)), rgb)
         return b.panel_on, b.prog, lines
+
+
+class Saver(object):
+    """PAD-2743: a mode's ball save with its light, its grace, its limit and its stop.  The game's own ball save does
+    the saving: its timer is kept at what ours has left, light and grace together, and a longer one of the game's own
+    goes on when ours is over.  The light is ours for as long as it runs: lit, blinking at the end, dark in the grace."""
+
+    def __init__(self, blocks):
+        self.b, self.on = blocks, False
+
+    def lit(self):
+        """Whether one is on, as the light says: the grace is not told."""
+        return self.on and time.time() < self.end
+
+    def start(self, m, s):
+        _w, secs, flash, grace, _manual, keep, most, lamps = s
+        h, now = self.b.host, time.time()
+        if keep and self.lit():
+            h.log("%s: ball save: one is running with %.1f s left, kept as it is" % (m["name"], self.end - now))
+            return
+        left = h.save_left()
+        if left is None or secs < 1 or not h.in_game():
+            h.log("%s: ball save refused: %s" % (m["name"], "no ball is in play" if left is not None else
+                                                 "this game has no ball save to ask"))
+            return
+        if self.on:
+            self.light(None)
+        else:
+            self.game_end = now + left                   # the game's own, which ours never cuts short
+        names = [m["blocks"].name_of("blamp", i) for i in lamps]
+        self.m, self.lamps = m, [n for n in names if n]
+        self.flash, self.grace, self.most, self.n = flash / 1000.0, grace / 1000.0, most, 0
+        self.end, self.on, self.state = now + secs, True, None
+        self.ask(now)
+        h.log("%s: ball save %d s, flashing its last %d ms, grace %d ms, light %s, %s" % (
+            m["name"], secs, flash, grace, ", ".join(self.lamps) or "none",
+            "at most %d saved" % most if most else "no limit"))
+        self.tick(now)
+
+    def ask(self, now):
+        """The game's saver to what is left of ours, in its whole seconds."""
+        want = int(max(self.end + self.grace, self.game_end) - now + 0.99)
+        if self.b.host.save_left() != want:
+            self.b.host.save_set(want)
+
+    def stop(self, m):
+        now = time.time()
+        if not self.on:
+            return
+        if self.end > now + self.flash:
+            self.end = now + self.flash
+            self.ask(now)
+        self.b.host.log("%s: ball save stopped: %d ms of its light left, then %d ms of grace" % (
+            m["name"], max(0, self.end - now) * 1000, self.grace * 1000))
+        self.tick(now)
+
+    def light(self, how):
+        for n in self.lamps:
+            self.b.host.paint(n, how)
+
+    def tick(self, now):
+        if not self.on:
+            return
+        left = self.end - now
+        if left + self.grace <= 0:
+            self.over("its time is up")
+            return
+        if left > 0 and not left - 1 <= (self.b.host.save_left() or 0):
+            self.ask(now)
+        state = 0 if left <= 0 else 2 + int(now * 8) % 2 if left <= self.flash else 1
+        if state != self.state:
+            was, self.state = self.state, state
+            if min(state, 2) != min(was if was is not None else -1, 2):
+                self.b.host.log("ball save: the light %s" % ("is out", "is on", "blinks")[min(state, 2)])
+            self.light(0xffffff if state in (1, 3) else 0)
+
+    def saved(self):
+        if not self.on:
+            return
+        self.n += 1
+        self.b.host.log("ball save of %s: ball %d saved" % (self.m["name"], self.n))
+        if self.most and self.n >= self.most:
+            self.over("its limit is reached")
+        else:
+            self.ask(time.time())                        # some games end their save with the ball it gave back
+
+    def over(self, why):
+        if not self.on:
+            return
+        self.on = False
+        self.light(None)
+        rest = self.game_end - time.time()
+        if why != "the ball ended" and self.b.host.save_left():
+            self.b.host.save_set(max(0, int(rest + 0.99)))
+        self.b.host.log("ball save of %s over (%s): %d saved" % (self.m["name"], why, self.n))
 
 
 def _when(when, ran):
@@ -2014,6 +2130,19 @@ class Host(object):
 
     def ball_save(self, m, secs):
         self.rt.pad_ball_save(m, secs)
+
+    def save_left(self):                       # PAD-2743: the game's own ball save: seconds left, None: it has none
+        try:
+            return self.fn["save_left"](self.rt.game)
+        except Exception as e:                 # noqa: BLE001
+            self.log("the game's ball save cannot be read: %r" % (e,))
+            return None
+
+    def save_set(self, secs):
+        try:
+            self.fn["save_set"](self.rt.game, secs)
+        except Exception as e:                 # noqa: BLE001
+            self.log("the game's ball save cannot be set: %r" % (e,))
 
     def game_sound(self, m, name):
         self.rt.pad_sound(m, "blocks", name)

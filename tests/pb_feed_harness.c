@@ -78,7 +78,7 @@ int main(int argc, char **argv)
             const char *on[16]; int k = 0;
             ln[strcspn(ln, "\n")] = 0;
             for (char *m = strtok(ln[5] ? ln + 6 : ln + 5, "|"); m && k < 16; m = strtok(NULL, "|")) on[k++] = m;
-            feed_modes(on, k);
+            pb_feed_modes(on, k);
         }
         else if (wkh_step(ln)) PR.open = wkh_menu;
         else if (!strncmp(ln, "result ", 7)) {               /* PAD-2293: a mode ended */

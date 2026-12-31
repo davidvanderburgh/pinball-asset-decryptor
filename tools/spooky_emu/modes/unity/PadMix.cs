@@ -202,13 +202,30 @@ public static class Mix {
         if (PadVideo.Gate(r)) foreach (var l in Lanes()) PadVideo.GateBlock(l.Num, on);
     }
 
+    // PAD-2743: the ball a mode's ball save gave back is the player's to launch: from the save until it has left the lane
+    // (or 15 s with no ball seen there)
+    static float saveHandAt = -1f;
+    static bool saveHandIn;
+    public static void SaveHand() { saveHandAt = PadTime.Now; saveHandIn = false; }
+    static bool SaveHandTick() {
+        if (saveHandAt < 0f) return false;
+        bool there = Lanes().Any(l => Glue.SwitchHeld(l.Sw));
+        if (there && !saveHandIn) { saveHandIn = true; Loader.Log("ball save: the ball waits in the lane for the player"); }
+        else if (!there && (saveHandIn || PadTime.Now - saveHandAt > 15f)) {
+            Loader.Log("ball save: " + (saveHandIn ? "the player launched it" : "no ball was seen in the lane"));
+            saveHandAt = -1f;
+        }
+        return saveHandAt >= 0f;
+    }
+
     static void LaunchTick(PadRuntime r, bool playing) {
         var go = Asked(r, m => m.Launch) ?? Practice.Draining;      // the last ball, its flippers off: nothing keeps it here
         var no = Asked(r, m => m.NoLaunch);
-        if (go == null && no == null && !blocked) return;
+        bool save = SaveHandTick() && go == null;
+        if (go == null && no == null && !blocked && !save) return;
         float now = PadTime.Now;
-        bool wait = playing && no != null && go == null && button >= 0;
-        if ((go != null || no != null) && Lanes().Count == 0) return;
+        bool wait = playing && (no != null || save) && go == null && button >= 0;
+        if ((go != null || no != null || save) && Lanes().Count == 0) return;
         if (no != null && go == null && !blocked && by == null && now >= openUntil && playing)
             Loader.Log(no.Name + (button >= 0 ? ": the balls wait for the launch button (auto_launch = no)"
                                               : ": auto_launch = no: this game has no launch button, the balls are not kept back"));
@@ -218,7 +235,7 @@ public static class Mix {
             if (l != null) {
                 openUntil = now + 1f;
                 Block(r, false);
-                Loader.Log(no.Name + ": the launch button: " + l.Coil + " " + Glue.CoilPulse(l.Coil, 0));
+                Loader.Log((no != null ? no.Name : "ball save") + ": the launch button: " + l.Coil + " " + Glue.CoilPulse(l.Coil, 0));
             }
         }
         pressed = down;

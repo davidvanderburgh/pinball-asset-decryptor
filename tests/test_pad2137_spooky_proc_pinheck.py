@@ -278,7 +278,7 @@ def test_coop_off_adds_nothing(tmp_path, monkeypatch):
 def test_online_counts_fire_from_the_mode(tmp_path, monkeypatch):
     pm, r, game, d, clock, drawn = _setup(tmp_path, monkeypatch, "", {"1_a.mode": MODE.replace(
         "start_count = 2\n", "") + "online = start starts 1\nonline = shot slings 2 slingRight\nonline = end ends 1\n"})
-    fd = types.SimpleNamespace(in_game=True, counts={}, count_order=[], counts_full_said=False)
+    fd = types.SimpleNamespace(in_game=True, counts={}, count_order=[], counts_full_said=False, result=lambda *a: None)
     fd.online_add = lambda n, k: pm.Feed.online_add(fd, n, k)
     monkeypatch.setitem(pm._state, "feed", fd)
     r.pad_feed = lambda *a: None                            # the feed's own calls: not this test's

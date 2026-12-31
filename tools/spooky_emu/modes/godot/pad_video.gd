@@ -528,7 +528,7 @@ func finish(why: String, outside: bool) -> void:
 	var named := named_coil()
 	var hc := named if named >= 0 else holder_coil()
 	if rt.host == "cooper":
-		rt.vm_hook_coils(null)
+		rt.vm_hook_coils(rt if rt.al_gate else null)
 		for c in state:
 			if c != hc:
 				rt._Coils.callv(state[c][0], state[c][1])

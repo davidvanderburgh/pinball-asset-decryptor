@@ -106,6 +106,17 @@ def engine(key, label):
     return port.get("engine") or ""
 
 
+def practice_picks(key, label):
+    """PAD-2745: the modes the settings page's practice row lists on the machine: the game's own from its port, then
+    the custom modes. [] where the page has no such row (every other maker picks on a menu of its own)."""
+    from ..core import staged_modes
+    M = store(key)
+    own = (M.load_port(label) or {}).get("practice")
+    if own is None:
+        return []
+    return [m["name"] for m in own] + [said for _file, said in staged_modes.staged(M, label)]
+
+
 def uses_saved(key, label):
     """Whether one of the title's modes made of blocks keeps a variable over games (its Saved Progress row shows)."""
     from .jjp import block_modes as BM

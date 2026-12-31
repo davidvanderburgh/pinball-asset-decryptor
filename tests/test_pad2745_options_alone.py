@@ -55,7 +55,7 @@ def test_the_options_that_do_nothing_alone_are_left_out(MJ):
     assert "idle_pause" not in _alone(MJ, "dp", "big_lebowski") and "idle_pause" not in _alone(MJ, "spooky", "alice")
     assert "idle_pause" in _alone(MJ, "jjp", "Godfather") and "idle_pause" not in _alone(MJ, "jjp", "GunsNRoses")
     assert "idle_pause" in _alone(MJ, "ap", "houdini") and "idle_pause" in _alone(MJ, "bof", "dune")
-    for key, start in (("jjp", "Avatar"), ("spooky", "rob_zombie"), ("dp", "AAIW"), ("s1m", "KISS"), ("cgm", "MM"), ("pgm", "FH2")):
+    for key, start in (("jjp", "Avatar"), ("spooky", "rob_zombie"), ("dp", "AAIW"), ("s1m", "WN"), ("cgm", "MM"), ("pgm", "FH2")):
         assert not _alone(MJ, key, start), start
     assert MJ.play_alone({"handicap": "on"}) == []                      # no ball save seconds: custom modes only
     assert MJ.play_alone({"handicap": "on", "handicap_ball_save": "0 0 0 0 0 0"}) == []
@@ -172,3 +172,30 @@ def test_the_play_options_tab_says_which_still_need_a_mode(tmp_path, monkeypatch
 def test_the_wizard_of_oz_menu_lists_no_modes_of_the_game():
     assert TS.practice_menu("jjp", "WizardOfOz-v08.02", {})[2] is False
     assert TS.practice_menu("jjp", "GunsNRoses-v03.03", {})[2] is True
+
+
+def test_practice_goes_on_a_card_whose_menu_has_no_room_for_its_row(tmp_path):
+    """Bond LE 1.06 and Star Wars LE 1.31: the game program cannot grow, so no row - practice mode is always on."""
+    from pinball_decryptor.plugins.stern import engine as E, menu_settings as MS
+    ports = os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk", "ports")
+    for title, modes in (("james_bond_le-1.06", 28), ("star_wars_le-1.31", 29)):
+        assert title in MS.NO_ROOM
+        said = []
+        job = E._ModeSelectMenu(lambda *a, **k: said.append(a[0]))
+        job.fail("no free address space")
+        assert job.ok and said[0].endswith("so practice mode is always on for this card.")
+        path = E._mode_select_cfg(job, str(tmp_path), os.path.join(ports, title + ".port"), only=True)
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        assert lines[0] == "row\t0x00000000"             # the runtime's "has no row: always on"
+        assert len([ln for ln in lines if ln.startswith("mode\t")]) == modes
+
+
+def test_the_service_menu_tab_says_the_menu_has_no_room(monkeypatch):
+    from pinball_decryptor.plugins.stern import editions as Ed, sound_modes as SMo
+    from pinball_decryptor.webui.tabs import svcmenu
+    cls = next(c for c in vars(svcmenu).values() if isinstance(c, type) and "_no_room" in vars(c))
+    monkeypatch.setattr(Ed, "project_title", lambda project, probe=False: project)
+    monkeypatch.setattr(SMo, "title_key", lambda prof: prof)
+    assert cls._no_room("james_bond_le-1.06") and cls._no_room("star_wars_le-1.31")
+    assert not cls._no_room("james_bond_pro-1.06") and not cls._no_room("")

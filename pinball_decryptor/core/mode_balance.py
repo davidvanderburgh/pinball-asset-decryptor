@@ -23,6 +23,7 @@ import time
 
 from . import block_change as BC
 from . import mode_bot as MB
+from . import my_blocks as MY
 
 #: how hard the mode should be: the share of plays an average player finishes, in percent
 TARGETS = (25, 50, 75)
@@ -91,6 +92,8 @@ def _blocks(stack, at):
             if not isinstance(b, dict):
                 continue
             yield at + (i,), b, ifs
+            if "_my" in b:                      # PAD-2711: inside a block of the user's own: other modes use it too
+                continue
             for arm in ("then", "else"):
                 yield from walk(b.get(arm), at + (i, arm), ifs + [b])
     yield from walk(stack, at, [])
@@ -391,6 +394,7 @@ def _rules(program):
 
 def _bare(program):
     """``program`` without what only shows something: it plays the same on the desk, many times faster."""
+    program = MY.expand(program)
     keep = set(_rules(program))
     for _i, s, _hat in MB._scripts(program):
         for b in MB._walk(s.get("do")):

@@ -29,7 +29,8 @@ class ServiceMenuPageTab(TitleTab):
     def extra(self, maker, SM, label, cfg, engine):
         saved, music = title_store.uses_saved(maker, label), title_store.music_names(maker, label)
         return {"page": machine_page.page(title_store.checker(), engine, cfg, saved, music,
-                                          title_store.caption_parts(maker, label)),
+                                          title_store.caption_parts(maker, label),
+                                          title_store.practice_picks(maker, label)),
                 "saved": saved, "music": len(music)}
 
     @rpc

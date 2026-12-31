@@ -103,6 +103,7 @@ codeselect [--conf PATH] [--out PATH] [--input hw|padsw|none] [--nodebus DEV]
 | `--pick` | - | boot image N instead of rolling a group card's member. Tests and proof runs only; never written to a card, and refused when N is not a member of the card that was confirmed |
 | `--seed` | - | make a group card's roll reproducible. Tests only |
 | `--frames` | 1 | `--snapshot` only: write K frames (1-150) out of ONE load, starting at `--anim-frame` and stepping by one, wrapping; K > 1 makes the `--snapshot` value a printf pattern holding exactly one bare `%d`, the frame number (below) |
+| `--over-out` | off | `--snapshot` only: also write the menu as an RGBA PAM with a see-through hole where each animated picture plays. The Multi-boot tab plays the clips behind it, so a filled tile's name stays on top of its clip |
 | `--invert` | auto | auto = `/games/data/boot_display_cmd` contains the token `-invert` (rotate 180, as boot_display does) |
 | `--preamble` | `min` | `hw` only: how much of the game's node-bus bring-up to replay first |
 | `--font` | conf `font=`, `/usr/local/codeselect/font.ttf`, `/usr/local/spike/VeraMono.ttf` | first that loads wins |
@@ -183,7 +184,13 @@ which is the case wrapping cannot help with.
   (David: the picture is the most important thing on the card); the title shrinks to 48 px and the
   subtitle to 26 px with the lines that still fit (two or three). A card's
   picture is aspect-fitted into its panel and centred (never upscaled; the
-  tools pre-scale). EVERY card plays its GIF, all the time, on the GIF's
+  tools pre-scale). **A picture that fills its tile** (PAD-2788) is one whose
+  file name ends in `-full` (`art0-full.png`, `anim0-full.gif`,
+  `gart0-full.png`, `ganim0-full.gif`): it covers the whole card inside the
+  frame, scaled up or down and centre-cropped, never stretched. The title and
+  subtitle keep their places and are drawn over it in light ink with a dark
+  outline, on a gentle shade. One menu can mix both kinds. An older menu
+  program shows such a picture in the panel. EVERY card plays its GIF, all the time, on the GIF's
   own frame delays (100 ms where the file says 0, clamped 20 ms-10 s) -
   highlighted or not (David, 2026-09-03: "all boot selections should play
   video at the same time all the time"); a card without one shows its

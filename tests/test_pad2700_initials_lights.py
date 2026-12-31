@@ -39,7 +39,7 @@ def project(tmp_path):
 def machine(tmp_path_factory):
     made = {}
 
-    def run(effect, *words, rate=2, lamps=None):
+    def run(effect, *words, rate=8, lamps=None):
         if (effect, rate, lamps) not in made:
             exe = made[effect, rate, lamps] = str(tmp_path_factory.mktemp("lights") / "harness")
             subprocess.run(["gcc", "-O1", "-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-variable", "-I", S1, "-I", ENGINE,
@@ -95,18 +95,35 @@ def test_no_layer_to_spare_leaves_the_page_as_it_was(machine):
 def test_the_speed_changes_how_fast_it_goes(machine):
     def moves(rate):
         return machine("chase", "s=500", "k=----------", "lights", "over", rate=rate)[2][18][0]
-    assert moves(1) * 1.7 < moves(2) and moves(2) * 1.7 < moves(4)
+    assert moves(8) * 1.7 < moves(16)
 
 
 @on_linux
-@pytest.mark.parametrize("rate", [2, 4])
+@pytest.mark.parametrize("effect", ["fire", "sparkle", "pulse", "chase", "rainbow"])
+def test_the_slower_speeds_fade_from_step_to_step(machine, effect):
+    """Each speed takes twice the time of the next, and its lamps glide: no change is a jump."""
+    def jump(rate):
+        out = machine(effect, "s=500", "k=----------", "lights", "over", rate=rate)[0]
+        return int(re.search(r"JUMP (\d+)", out)[1])
+    jumps = [jump(rate) for rate in (1, 2, 4)]
+    assert jumps[0] < jumps[1] < jumps[2] <= 128 and jumps[0] <= 32, jumps
+
+
+def test_every_speed_is_half_the_next():
+    n = [s[2] for s in IL.SPEEDS]
+    assert [s[0] for s in IL.SPEEDS] == ["slowest", "slower", "slow", "normal", "fast"] and n == [1, 2, 4, 8, 16]
+
+
+@on_linux
+@pytest.mark.parametrize("rate", [1, 4, 8, 16])
 @pytest.mark.parametrize("effect", ["fire", "sparkle", "pulse", "chase", "rainbow"])
 def test_a_playfield_of_color_lamps_never_floods_the_node_bus(machine, effect, rate):
     """70 RGB lamps: at most what the game's own busiest shows send (Game of Thrones: 680 to 790 a second), and every lamp gets its turn."""
     lamps = [n for n in range(3, 143, 2)]
     out, _head, leds = machine(effect, "s=500", "k=----------", "lights", "over", rate=rate, lamps=",".join(map(str, lamps)))
     assert int(re.search(r"BUSIEST (\d+)", out)[1]) <= 760
-    assert all(max(leds[3 * n + k][0] for k in range(3)) >= 8 for n in lamps)
+    moved = sum(3 * n in leds and max(leds[3 * n + k][0] for k in range(3)) >= 8 for n in lamps)
+    assert moved == len(lamps) or (effect, rate) == ("sparkle", 1) and moved > len(lamps) / 2      # drawn at random, twice a second
 
 
 def test_no_lights_leave_the_lamp_calls_out():
@@ -210,7 +227,7 @@ def test_the_build_gets_the_pick(project, monkeypatch):
     IL.choose(project, "effect", "sparkle")
     IL.choose(project, "speed", "slow")
     text = IL.defines(project, b"")
-    assert text.splitlines() == ["#define S1_INI_SHOW 2", "#define S1_INI_SHOW_RGB 0xFF8000", "#define S1_INI_SHOW_SPEED 1",
+    assert text.splitlines() == ["#define S1_INI_SHOW 2", "#define S1_INI_SHOW_RGB 0xFF8000", "#define S1_INI_SHOW_SPEED 4",
                                  "#define S1_INI_SHOW_LAMPS {4,7}"]
     assert text in S1V.data_header("x", "x", b"", b"", 0, [], (1, 0), S1V.NO_WIRING, {"ask": 9}, feed={"initials": True, "lights": text})
     IL.choose(project, "effect", "none")

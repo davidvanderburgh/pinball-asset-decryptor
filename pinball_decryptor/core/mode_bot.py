@@ -20,6 +20,7 @@ import threading
 import time
 
 from . import block_watch
+from . import my_blocks as MY
 
 PLAYS = 20
 PLAYS_MAX = 200
@@ -39,7 +40,7 @@ SKILL = "average"
 
 ANY, LIT = "*", "lit"           # a combo step's any shot, and any lit one
 #: hats that run by the clock, not by the player
-_CLOCK_HATS = ("timer_done", "seconds_left", "every", "ball_end", "drain", "mode_end")
+_CLOCK_HATS = ("timer_done", "seconds_left", "every", "ball_end", "drain", "ball_saved", "mode_end")
 #: blocks that only get a mode going, as a start shot's script has them
 _STARTERS = ("start_mode", "light_mode", "unlight_mode")
 #: blocks that show the mode is played: a script with one is not only a start rule
@@ -75,7 +76,7 @@ def _values(e):
 
 def _scripts(program):
     return [(i, s, s.get("hat") if isinstance(s.get("hat"), dict) else {})
-            for i, s in enumerate(program.get("scripts") or []) if isinstance(s, dict)]
+            for i, s in enumerate(MY.expand(program).get("scripts") or []) if isinstance(s, dict)]
 
 
 def combo_shots(hat):
@@ -99,8 +100,9 @@ def _only_starts(hat, stack):
 def needed_shots(program):
     """One line a shot (or combo) the running mode waits for, in the program's order: ``{"key", "name", "shots",
     "combo", "ids"}``. ``ids`` are the blocks that show it counted; none for a shot only lit or only counted."""
-    index = {path: n for n, (path, _b) in enumerate(block_watch.block_ids(program))}
-    by_id = [b for _p, b in block_watch.block_ids(program)]
+    program = MY.expand(program)              # PAD-2711: the blocks of the user's own opened up
+    index = block_watch.block_ids(program)    # several ids share a path inside one of those
+    by_id = [b for _p, b in index]
     lines, at = [], {}
 
     def line(name, shots, combo=False):
@@ -121,7 +123,7 @@ def needed_shots(program):
             row = line(str(hat.get("name") or "").strip() or " + ".join(combo_shots(hat)), combo_shots(hat), True)
         else:
             row = None
-        inside = [index[p] for p in index if p.startswith("scripts/%d/do/" % i)]
+        inside = [n for n, (p, _b) in enumerate(index) if p.startswith("scripts/%d/do/" % i)]
         if row is not None:
             row["ids"] += [n for n in inside if by_id[n].get("op") != "if"]
         for b in _walk(s.get("do")):
@@ -189,6 +191,8 @@ class Brain:
     (None: any)."""
 
     def __init__(self, program, sim, can=None, skill=SKILL, seed=0, now=time.monotonic):
+        if MY.expand(program) is not program:   # PAD-2711: with its own blocks opened up, the desk's very blocks
+            program = sim.p
         self.program, self.fresh = program, sim
         self.skill = SKILLS.get(skill) or SKILLS[SKILL]
         self.rng = random.Random(seed)

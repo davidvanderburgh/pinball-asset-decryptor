@@ -41,7 +41,7 @@ class TrophiesHost:
     # ------------------------------------------------------------------------------------------------ the app's page
     def publish(self):
         """Like the players it changes rarely, so it is not part of the phone page's own publish."""
-        rows, mfr = self.store.view(), self.net.mfr
+        rows = self.store.view()
         live = self.phone.live
         titles = [t["game"] for t in live.records.view()["champions"]] if live.records.any() else []
         titles += [title for _key, title in live.topper.games()] + [self.net.get("machine_game") or ""]
@@ -59,7 +59,7 @@ class TrophiesHost:
                         busy=t["id"] == self._busy, why=self._why.get(t["id"], ""),
                         has=[dict(id=a["id"], name=a["name"], at=a["at"], game=a["game"], score=a["score"]) for a in t["has"]])
                    for t in rows],
-            games=sorted(games.values(), key=str.casefold), modes=list(modes.values()), won=trophies.tells_won(mfr)))
+            games=sorted(games.values(), key=str.casefold), modes=list(modes.values())))
         self._publish_list(rows)
 
     def _publish_list(self, rows):

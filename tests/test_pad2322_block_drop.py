@@ -44,7 +44,7 @@ def got(tmp_path_factory):
     if not node:
         pytest.skip("node is not here")
     tmp = tmp_path_factory.mktemp("drop")
-    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js"))
+    stubs = _stage(tmp, ("modes_blocks.js", "modes_myblocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js"))
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
     js = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pinball_decryptor", "webui", "static", "js")

@@ -3181,6 +3181,8 @@ def cmd_media(a):
     argv += ["--volume", str(volume)]
     # every menu sound and music bed levelled to one peak (item 120)
     argv += ["--peak-dbfs", "%g" % MEDIA_PEAK_DBFS]
+    for i in getattr(a, "fill", None) or []:
+        argv += ["--fill", str(i)]
     if a.size:
         argv += ["--size", a.size]
     if a.visual_only:
@@ -4952,6 +4954,8 @@ def main(argv=None):
     s.add_argument("--primary", required=True)
     s.add_argument("--extra", action="append", default=[], metavar="ISO")
     s.add_argument("--out", required=True)
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[], metavar="N=auto|none|PATH|VIDEO@T")
     s.add_argument("--anim", action="append", default=[], metavar="N=none|PATH[@START[:SECONDS[:FPS]]]")
     s.add_argument("--music", action="append", default=[], metavar="N=PATH[@SECONDS]|none")

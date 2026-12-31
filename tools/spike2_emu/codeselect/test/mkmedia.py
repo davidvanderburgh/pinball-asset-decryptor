@@ -157,6 +157,19 @@ def band(args):
     print("mkmedia band: %s %s holds %d px of %s ok" % (os.path.basename(path), where, n, want))
 
 
+def over(args):
+    """--over-out's PAM of the filled-tile menu: a hole where card 1's clip plays, solid
+    where nothing animates, and the name solid on top of the clip."""
+    with open(args[0], "rb") as f:
+        head, px = f.read().split(b"ENDHDR\n", 1)
+    assert b"WIDTH 1360\nHEIGHT 768\nDEPTH 4\n" in head and len(px) == 1360 * 768 * 4
+    alpha = px[3::4]
+    assert alpha[262 * 1360 + 1284] == 0, "no hole at the clip"
+    assert alpha[262 * 1360 + 361] == 255 and alpha[5 * 1360 + 5] == 255, "a hole where nothing plays"
+    assert max(max(alpha[y * 1360 + 720:y * 1360 + 1280]) for y in range(380, 480)) == 255, "no name"
+    return 0
+
+
 def nvm(args):
     """nvm DIR VALUE [KEYHEX]: the machine's settings store as codeselect's nvm.c reads it
     (/data/nv/<title>/NVM/<generation>): 'MAP0', u16 counts at 0x3c/0x3e, 40-byte audit
@@ -199,6 +212,8 @@ def main():
         pix(sys.argv[2:])
     elif len(sys.argv) >= 8 and sys.argv[1] == "band":
         band(sys.argv[2:])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "over":
+        over(sys.argv[2:])
     elif len(sys.argv) >= 4 and sys.argv[1] == "nvm":
         nvm(sys.argv[2:])
     else:

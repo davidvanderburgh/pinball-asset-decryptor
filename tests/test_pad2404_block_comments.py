@@ -147,7 +147,7 @@ def test_the_editor_sets_clears_copies_and_undoes_a_comment(tmp_path):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not here")
-    stubs = _stage(tmp_path, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js"))
+    stubs = _stage(tmp_path, ("modes_blocks.js", "modes_myblocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js"))
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp_path / "core" / "ui.js").write_text(
         _UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")

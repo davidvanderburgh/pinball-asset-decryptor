@@ -1652,6 +1652,34 @@ own multiball; two players.
 
 `mode_project.BALL_SAVE_PROVEN` lists the proven builds, and the tab greys Ball save on any other build.
 
+## A ball save, light and all (PAD-2743)
+
+`pm_ball_saver(&s)` is a ball save with everything about it said: how long, its light, its grace, who launches a saved
+ball, how many it saves. The blocks have it as **Ball save** (section Ball), with **Stop the ball save**, the hat
+**When a ball is saved** and the condition **ball save is on**.
+
+```c
+struct pm_ball_saver s = { .seconds = 15, .flash_ms = 3000, .grace_ms = 3000 };   /* the rest 0: the game's own light, */
+pm_ball_saver(&s);                                                             /* launched for the player, no limit */
+if (pm_ball_save_on()) pm_ball_saver_stop();                                  /* it flashes and ends as by itself */
+```
+
+It is the game's own save (`site multiball_serve`), so the trough and the launcher do the rest. On top of it the runtime
+keeps:
+
+- **Its time.** The game's rules can hold its countdown still: on Godzilla one does as long as a mode keeps the shots
+  from the game, and a 10 s save lasted 285 s. The runtime then counts by the clock, except while the ball is held, waits
+  in the shooter lane or is being served.
+- **More than one ball.** With one ball in play the game's save ends with the first ball it gives back. The runtime asks
+  for the rest of the time once that ball is out again.
+- **The light, the limit, the launch.** The light is the game's shoot again insert unless one is named. `site
+  ball_save_serve` is the call the game makes for each ball it serves back: it counts them, and a saved ball the player
+  is to launch goes to the shooter lane as at the start of a ball (`value ball_save_launch_flag`).
+
+A save the game itself gave is never cut short: ours runs beside it, and the longer one stands. One of ours goes on after
+its mode ends, until its time is up, a stop, a tilt or the ball's end. `scripts/proof_pad2743_rig.py` proves every option
+of it on the rig.
+
 ## The flippers, in a mode that is the whole game (PAD-1406)
 
 A mode that is the whole game (`pm_own_game`, above) has switched off the rules that would kill the flippers - a
@@ -1748,6 +1776,10 @@ pop bumper power* / *Pop bumpers back to normal*). The coil's power is already a
 the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
 bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
 Every Spike 3 title has the same pair in 64-bit code (PAD-2687), with the same usual 32 ms and the same range.
+The older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have no such pair (PAD-2744). There the runtime changes
+the pulse in the game's own record (`data pop_table`, `data sling_table`) under the game's own lock (`site kick_lock` /
+`kick_unlock`), then clears the "rule sent" mark of that coil (`data kick_service`), so the game sends the rule again. The
+blocks, the calls and the limits are the same.
 
 **Slingshots (PAD-2741).** The same for the slingshots: `pm_sling_power("all", 150)` or `pm_sling_power("Left
 slingshot", 50)`, and `pm_sling_normal(...)` (the blocks: *Set slingshot power* / *Slingshots back to normal*). The
@@ -1756,8 +1788,7 @@ Their usual pulse differs by game and the operator's slingshot setting changes i
 the percent is always of what the machine has now; a mode stays within 8 to 64 ms. AC/DC Remastered ships at 64, so there
 more than 100 changes nothing (the mode log says "stays at 64 ms"). Star Wars Pro and LE keep their third
 slingshot in the pop bumpers' table: `text slingshots` names it 16 bits up (`0x80000`, row 3 of that table), and it
-counts as a slingshot, not as a pop bumper. A dozen older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have
-neither pair: both blocks are greyed there, with the reason.
+counts as a slingshot, not as a pop bumper. The older Spike 2 builds work here too, the way told above for the pops.
 
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.

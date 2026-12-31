@@ -202,6 +202,7 @@ class Keeper:
         self.armed_until = 0.0       # serve reactions enabled until this time
         self.no_serve_until = 0.0    # grace after a launch (no double-serve)
         self.viewer_start = False    # START bit seen in the viewer's file
+        self.map_serves = 0          # balls the map's own trough coil has served, see _asks_for_a_ball
         self.asking = {}             # (node,idx) -> [fires counted, last one's time], see _asks_for_a_ball
         self.write_state()
         self.publish()
@@ -391,9 +392,12 @@ class Keeper:
         once a second until the lane's switch closes.  So after a start (or a
         drain), with every ball home and the lane empty, the coil that fires
         ASK_FIRES times is the trough's, whatever the map says: Whoa Nellie,
-        Can Crusher and Primus carry coil tables that name the wrong one."""
+        Can Crusher and Primus carry coil tables that name the wrong one.
+
+        Not once the map's coil has served a ball: it is the right one, and what fires again and again between
+        games is the coin meter or a show (KISS put a ball in the lane so, and Start was refused; PAD-2745)."""
         now = time.monotonic()
-        if (not self.nballs or self._early() or now >= self.armed_until or self.in_shooter
+        if (self.map_serves > 0 or not self.nballs or self._early() or now >= self.armed_until or self.in_shooter
                 or self.balls < self.nballs):
             return False
         seen = self.asking.setdefault((node, idx), [0, 0.0])
@@ -403,6 +407,7 @@ class Keeper:
         if seen[0] < ASK_FIRES:
             return False
         self.trough_coils = {(node, idx)}
+        self.map_serves = -1 << 30                   # this one is a guess: a later one may still replace it
         self.asking.clear()
         print("trough coil learned: %d,%d (fired %d times for a ball)" % (node, idx, ASK_FIRES), flush=True)
         return True
@@ -449,6 +454,7 @@ class Keeper:
         if (not self.in_shooter and self.balls > 0
                 and now >= self.no_serve_until):
             self.balls -= 1
+            self.map_serves += 1
             self.in_shooter = True
             self.launch_at = now + LAUNCH_AFTER if LAUNCH_AFTER > 0 else None
             self.armed_until = now + ARM_WINDOW   # keep armed for the launch

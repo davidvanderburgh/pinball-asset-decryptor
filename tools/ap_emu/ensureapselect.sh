@@ -33,7 +33,14 @@ ok() {
     echo "[preview] selector: $SEL/dpselect"
     exit 0
 }
-fail() { echo "[selector] error: $*"; exit 1; }
+fail() {
+    if [ "$PREVIEW" = 1 ] && [ "${installed:-0}" = 1 ]; then
+        echo "[selector] not rebuilt ($*); the installed menu program is used"
+        ok
+    fi
+    echo "[selector] error: $*"
+    exit 1
+}
 scripts() {     # the two that are not compiled
     install -m 755 "$SRC/padselect_ap.sh" "$SEL/padselect.sh" && install -m 644 "$SRC/apsw.py" "$SEL/apsw.py" \
         || fail "cannot install into $SEL"
@@ -42,8 +49,11 @@ scripts() {     # the two that are not compiled
 installed=1
 for f in dpselect apsw.py padselect.sh; do [ -f "$SEL/$f" ] || installed=0; done
 if [ "$installed" = 1 ]; then
-    [ "$PREVIEW" = 1 ] && ok
+    # PAD-2788: a menu from before pictures could fill a tile cannot draw the preview the
+    # tab asks for, so that one is rebuilt for a preview too
     stale=0
+    grep -q -e --over-out "$SEL/dpselect" || stale=1
+    [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
     for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/themes.json; do
         [ -e "$f" ] && [ "$f" -nt "$SEL/dpselect" ] && { stale=1; break; }
     done

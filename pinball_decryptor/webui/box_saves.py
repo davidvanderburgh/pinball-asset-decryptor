@@ -73,7 +73,8 @@ class BoxSavesMixin(SaveSlotsMixin):
         core = self._box_core
         cmd = core.rig_cmd_root if self._slots_ok() else core.rig_cmd
         info = self._run_status(cmd("status.sh", **kw))
-        self._boxed = info.get("boxed") == "1"
+        if not self._late:
+            self._boxed = info.get("boxed") == "1"
         return info
 
     def _window_env(self):

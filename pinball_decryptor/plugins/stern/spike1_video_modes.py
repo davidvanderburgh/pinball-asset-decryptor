@@ -39,6 +39,12 @@ RULES_HOOKS = ("_Z33sys_game_do_ball_start_processingv=pad_ball_start",
                # PAD-2450: the display thread's own write to the panel, for the settings page
                "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write")
 #: PAD-2489: a sound script starting a recording, by where it is in image.bin, for the captions (s1_captions.h)
+#: PAD-2745: with practice on: one ball for each player, no extra ball, no high scores (pad_hstd does that one when
+#: the players are asked for their initials)
+PRACTICE_HOOKS = ("_Z29sys_player_get_balls_per_gameh=pad_balls_for",
+                  "_Z30sys_extra_ball_take_extra_ballv=pad_extra_ball",
+                  "_Z27sys_hstd_do_hstd_processingv=pad_hstd_all",
+                  "_Z44sys_tournament_do_tournament_hstd_processingv=pad_hstd_tour")
 CAPTIONS_HOOK = "_ZL20sscr_execute_op_playP12sscr_state_s:_Z36sys_flash_memory_decode_location_pdiyRhRy=pad_decode_pdi"
 #: Ghostbusters LE's LED layer call takes a render callback of 3 arguments and no 5th (padrules_s1.h's S1_LED4)
 LED4 = "_Z19sys_led_layer_allocthjPFvP17led_render_data_sPK11led_layer_sxE"
@@ -303,6 +309,11 @@ class _Chain:
             raise Spike1VideoModeError("the video mode did not build: %s" % str(e).strip()[-600:]) from None
 
 
+def practice_gates(rules):
+    """The calls of the game's own modes' starts *rules* asks to be turned (tools/padvm/s1/practice_modes.py)."""
+    return [ln[len("/* S1P_GATE "):-3].strip() for ln in rules.splitlines() if ln.startswith("/* S1P_GATE ")]
+
+
 def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None, rules=None,
           feed=None):
     """Grow ``game_elf`` (the title's stock game program) by the video mode ``slug`` into ``out_dir/game``, with
@@ -376,6 +387,9 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
             hooks.extend(QUIET_HOOKS)
             if var.get("shaker"):
                 hooks.append(SHAKERS[var["shaker"] - 1] + "=pad_shaker")
+    if rules and "#define S1_PRACTICE 1" in rules:            # PAD-2745
+        hooks.extend(h for h in PRACTICE_HOOKS if not (asks and h.startswith("_Z27sys_hstd_do")))
+        hooks.extend(practice_gates(rules))
     if asks:
         hooks.extend(ASK_HOOKS)
         if feed.get("swaps") and CAPTIONS_HOOK not in hooks:   # PAD-2695

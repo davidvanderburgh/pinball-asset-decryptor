@@ -58,8 +58,8 @@ NOT_HERE = (
     "score_table_title_color", "score_table_line_color", "score_table_font_title", "score_table_font_line",
     "score_table_every", "score_table_seconds",
     # parity: rows of ours cannot go in these games' own menus (the settings page holds only the core's own options)
-    # parity: and the core has no practice, competition or saved values for a row to switch
-    "setting", "competition", "practice", "saved_progress", "musicmode",
+    # parity: and the core has no competition or saved values for a row to switch
+    "setting", "competition", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
     "online", "attract_item", "attract_every", "attract_champions",
     # parity: these games' mode runtime (tools/padvm/padrules.h) follows a form and has nothing for code to call
@@ -338,16 +338,32 @@ def page_table(modes, port, title=None):
             | (16 if cvd else 0) | (32 if quiet_values(title, port)[0] else 0))
     look = PH._mj().parse_captions(title.get("captions", ""))[1] if port.get("maker") == "s1m" else None
     rows |= 192 if look else 0                      # PAD-2489: Captions and Caption Place, this host's two rows more
+    start = list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd, 0]       # Quiet Hours starts Off
+    if look:                                         # and so does Captions; its place as title.cfg has it
+        start += [0, look["place"]]
+    practice = practice_rows(modes, port, title)
+    if practice:                                     # no mode picked, no ball save, Auto Quit at its default
+        rows |= practice
+        start += [0] * (11 - len(start)) + [0, 0, 3]             # core/practice.py QUIT_DEFAULT in its QUIT_STEPs
     if port.get("no_page"):                          # this host draws no page: title.cfg's values are the values
         rows = 0
     if rows and min(left, right) < 0:
         raise RulesError("%s's flipper buttons are not known, so its settings page could not be opened"
                          % port.get("title", "this game"))
     takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
-    start = list(hc) + [df, coop[1] if coop[0] else 0, idle, cvd, 0]       # Quiet Hours starts Off
-    if look:                                         # and so does Captions; its place as title.cfg has it
-        start += [0, look["place"]]
     return rows, start, left, right, takes
+
+
+def practice_rows(modes, port, title=None):
+    """PAD-2745: the settings page's practice rows (padpage.h PG_PRAC, PG_PRAC_SAVE), 0 with title.cfg's ``practice``
+    off or nothing to practice: no mode in *modes* and none of the game's own (the port's "practice" list)."""
+    # parity: practice starts a ball and ends a game through calls named in Spike 1 programs; a ROM names none
+    if port.get("maker") != "s1m" or port.get("no_page") or not (modes or port.get("practice")):
+        return 0
+    title = title if title is not None else ((modes[0].get("_title") if modes else None) or {})
+    if not _pinheck()._mj().parse_practice(title.get("practice", ""))[1]:
+        return 0
+    return 256 | (0 if "ball_save" in (port.get("keys_not_here") or ()) else 512)
 
 
 def page_h(modes, port, title=None):

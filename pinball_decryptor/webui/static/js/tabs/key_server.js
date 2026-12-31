@@ -1,8 +1,9 @@
 // Key Server (PAD-1936): the JJP security keys stay in this PC and machines
-// borrow theirs over the network.  Python half: webui/tabs/key_server.py.
+// borrow theirs over the network, or a key stays in its machine and PAD borrows
+// it (PAD-2787).  Python half: webui/tabs/key_server.py.
 // The rows are the running key server's own (pinball_decryptor/keyserver).
 
-import { html, PageHead, Card, Button, Field, Select, Check, Note, call, useEffect } from "../core/ui.js";
+import { html, PageHead, Card, Button, Field, Select, Seg, Check, Note, call, tip, useEffect } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MoveList } from "../core/movelist.js";
 
@@ -47,7 +48,8 @@ function OtherPc({ o, tips }) {
 
 export default function KeyServer() {
   const s = useNs("key_server");
-  const tips = s.tips || {};
+  const tips = Object.assign({}, s.tips, s.role_tips);
+  const lends = s.keeps === "machine";
   const v = s.view;
   useEffect(() => {
     call("key_server.refresh");
@@ -99,6 +101,12 @@ export default function KeyServer() {
       <//>
       <${Card} title="Set up a JJP machine">
         <div class="stack" style="gap:12px">
+          <div class="row" style="gap:10px" ...${tip(tips.keeps)}>
+            <b>Where does the key stay?</b>
+            <${Seg} ns="key_server" k="keeps" value=${s.keeps || "pc"}
+              options=${[{ value: "pc", label: "In this PC" },
+                         { value: "machine", label: "In the machine" }]} />
+          </div>
           <div class="stack" style="gap:6px">
             <b>With a USB stick</b>
             <span class="small muted">${tips.stick}</span>
@@ -131,6 +139,14 @@ export default function KeyServer() {
                 onClick=${() => call("key_server.setup_network", "remove")}>Take it off<//>
             </div>
           </div>
+          ${lends ? html`<div class="stack" style="gap:6px">
+            <b>Use the machine's key in PAD</b>
+            <span class="small muted">${s.use_text}</span>
+            <div class="row" style="gap:8px">
+              <${Button} kind="primary" disabled=${!(s.machine || "").trim()} title=${tips.use}
+                onClick=${() => call("key_server.use_in_emulate")}>Use this machine's key in Emulate<//>
+            </div>
+          </div>` : null}
         </div>
       <//>
       ${s.msg ? html`<span class=${"small " + (s.bad ? "warn-ink" : "muted")}>${s.msg}</span>` : null}

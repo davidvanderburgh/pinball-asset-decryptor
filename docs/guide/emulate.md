@@ -320,6 +320,7 @@ one of these games keeps its boot, and the next start skips it.
     videos at their own size.
   - 4K needs a fast graphics card. If the game stutters, pick 1080p.
 - **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
+- **Reading the log.** The newest row is at the top, and scrolling down holds the list still. A playing sound or clip has a bar that runs for its length, and a clip's picture plays too. **Yours** marks a file you replaced.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
 
@@ -453,6 +454,11 @@ emulation. Pick the game ISO, plug in the key and press Start.
   key server, so every PC that borrows it sees its game.
 - **Key on another PC?** Pick **On another PC** in the Security key card:
   Start borrows it over the network, Stop hands it back.
+- **Key in your JJP machine?** It can stay there. On the Key Server tab choose
+  **In the machine** and write the setup stick: it turns on remote access and
+  makes the machine lend its key. Then type the machine's address and press
+  **Use this machine's key in Emulate**; the machine shows SECURITY KEY MISSING
+  while PAD has the key, and its game starts again when you press Stop.
 - **The ISO is only read.** The game runs on a temporary overlay, thrown
   away on Stop, so every start begins clean.
 - **The switch matrix** draws every switch, lamp and coil on the game's own

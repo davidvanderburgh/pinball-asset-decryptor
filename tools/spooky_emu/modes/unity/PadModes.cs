@@ -577,6 +577,9 @@ public class PadRuntime {
         }
 
         public void BallSave(IBMode m, int secs) { r.Save((CMode)m, secs, 1); }
+        public double BallSaveLeft() { return Glue.BallSaveLeft(); }      // PAD-2743
+        public void BallSaveSet(double secs) { Glue.BallSaveSet(secs); }
+        public void BallSaveHand() { Mix.SaveHand(); }
         public void GameSound(IBMode m, string name) { r.Sound((CMode)m, "blocks", name); }
         public void FileSound(IBMode m, string name) { Files.PlaySound(r, (CMode)m, "blocks", name); }
 
@@ -1242,6 +1245,7 @@ public class PadRuntime {
     // start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
     public void GameEvent(string ev) {
         Loader.Log("game event " + ev);
+        if (ev == "ball_saved" && HasBlocks) Blocks.BallSaved();      // PAD-2743
         var over = All.Where(m => m.Running && m.EndEvent == ev).ToList();       // PAD-2493
         foreach (var m in over) Stop(m, "game event " + ev);
         foreach (var m in All)
@@ -1606,6 +1610,7 @@ public class PadRuntime {
         Cards.Count("mode_points", m.RunPlayer, m.Total);      // PAD-2496: with its end blocks' points
         if (won) Cards.Count("modes_won", m.RunPlayer, 1);
         PadBot.Log(m, "END (" + (why ?? "completed") + "): " + m.Made + " shots, total " + m.Total);      // PAD-2579
+        if (Feed.On != null) Feed.On.Result(m, won);          // PAD-2750
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
         Types.Ran(m);                            // PAD-2367
         try {
@@ -4339,6 +4344,14 @@ public class Feed {
         foreach (var n in now) if (!running.Contains(n)) { running.Add(n); Live("mode_start", n); }
     }
 
+    // PAD-2750: a run of mode m ended: whose it was, whether it was won, and its points. It goes out before the run's
+    // mode_end, on a board or not, with a handicap or not. A practice game's runs are nobody's.
+    public void Result(CMode m, bool won) {
+        if (!inGame || Practice.Game != null) return;
+        Live("mode_result", m.Name, Math.Max(0, Math.Min(3, m.RunPlayer)) + 1, ",\"won\":" + (won ? "true" : "false") +
+             ",\"points\":" + Math.Max(0L, (long)m.Total).ToString(CultureInfo.InvariantCulture));
+    }
+
     public void GameEnd() {
         if (!inGame) return;
         Modes(new string[0]);                            // PAD-2633: a mode's end goes out before the game's
@@ -4433,15 +4446,16 @@ public class Feed {
         return false;
     }
 
-    void Live(string ev, string mode = null) {
+    // who: whose event it is, 0 for the player up.  run: how a mode's run went, as JSON fields
+    void Live(string ev, string mode = null, int who = 0, string run = "") {
         if (!live) return;
         if (ev == "score") scoreAt = Ms();
         sent = Sent();
         seq++;
         Put(new[] { "live", ev, "{\"source\":\"PAD score feed\",\"event\":\"" + ev + "\",\"seq\":" + seq + ",\"game\":" +
             Str(title) + ",\"game_number\":" + games + ",\"ms\":" + Ms() + ",\"time\":" + Unix() + ",\"players\":" +
-            Math.Max(1, players) + ",\"player\":" + Math.Max(1, player) + ",\"ball\":" + ball + ",\"scores\":" +
-            Scores() + PlayerNames.Json(players) + (mode == null ? "" : ",\"mode\":" + Str(mode) + ",\"kind\":\"card\"") + "}" });
+            Math.Max(1, players) + ",\"player\":" + (who > 0 ? who : Math.Max(1, player)) + ",\"ball\":" + ball + ",\"scores\":" +
+            Scores() + PlayerNames.Json(players) + (mode == null ? "" : ",\"mode\":" + Str(mode) + ",\"kind\":\"card\"" + run) + "}" });
     }
 
     void Put(string[] item) {

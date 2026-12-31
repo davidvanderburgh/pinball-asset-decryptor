@@ -247,10 +247,10 @@ def test_a_hard_mode_is_balanced_and_nothing_changes_until_accepted(tmp_path, pr
         assert w.call("modes.bot_accept", picked) is None
         w.call("modes.blocks_save", slug, got)
         assert _wait(w, lambda: bot(w)["changed"])
-        assert w.call("modes.bot_start", 40, "average")                     # a fresh report
+        assert w.call("modes.bot_start", 160, "average")                    # a fresh report; 40 plays is too few, luck failed it
         assert _wait(w, lambda: bot(w)["state"] in ("done", "failed"), 60)
         r = bot(w)["report"]
-        assert rig.played[-1] == got and r["counted"] == 40 and 0.25 <= r["finished"] / 40.0 <= 0.75
+        assert rig.played[-1] == got and r["counted"] == 160 and 0.25 <= r["finished"] / 160.0 <= 0.75
         assert not bot(w)["balance"]
 
 

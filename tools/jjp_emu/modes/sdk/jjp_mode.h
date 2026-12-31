@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 20       /* 20 (PAD-2691): jm_drop; 19 (PAD-2369): jm_show, jm_game_show, jm_gauge, jm_progress; 18 (PAD-2240): jm_start_mode, jm_end_mode; 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 21       /* 21 (PAD-2743): jm_ball_saver, jm_ball_saver_stop, jm_ball_saver_left, jm_ball_save_on, jm_ball_saves; 20 (PAD-2691): jm_drop; 19 (PAD-2369): jm_show, jm_game_show, jm_gauge, jm_progress; 18 (PAD-2240): jm_start_mode, jm_end_mode; 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -109,6 +109,25 @@ int jm_coil(const char *name, int ms);  /* pulse a coil the form may fire (0 ms 
 int jm_drop(int up, const char *coil, const char *switches);
 int jm_multiball(int balls, int ball_save_seconds);
 int jm_ball_save(int seconds);
+/* A ball save with all its parts (API 20, PAD-2743).  It goes on after the mode ends, unless it is stopped, and ends
+ * with the ball.  It never cuts short a save the game itself is giving.
+ *   seconds     1-120, with the insert lit
+ *   grace_ms    a ball that drains this long after the light went out is still given back
+ *   flash_ms    the insert flashes for this much of the end
+ *   max_saves   this many balls given back end it (0: no limit)
+ *   manual      1: the player launches a saved ball; 0: the game does
+ *   keep        1: while one is running, that one goes on as it is; 0: it starts again with these
+ *   insert      the lamp (lp_/ls_); NULL or "": the game's own shoot again; "none": no light
+ *   rgb         its colour (0: white)
+ * jm_ball_saver_stop ends it as running out does: its flash, then its grace.
+ * jm_ball_saver_left: milliseconds of light left.  jm_ball_save_on: a ball that drains now is given back, by any save.
+ * jm_ball_saves: the balls given back since power up, by any save. */
+struct jm_ball_saver { int seconds, grace_ms, flash_ms, max_saves, manual, keep; const char *insert; unsigned rgb; };
+int jm_ball_saver(const struct jm_ball_saver *s);
+int jm_ball_saver_stop(void);
+int jm_ball_saver_left(void);
+int jm_ball_save_on(void);
+unsigned jm_ball_saves(void);
 int jm_balls(void);                     /* the balls in play now, 1-6 (0: no game).  Since API 10 (PAD-2010). */
 float jm_weapon_mult(void);             /* the game's weapon multiplier now (Godfather 1x-10x; 1.0: none).  API 11 (PAD-2012). */
 long long jm_score_weapon(long long pts); /* score pts times the game's weapon multiplier; returns what it paid.  API 11. */

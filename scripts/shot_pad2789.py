@@ -3,8 +3,8 @@
     python scripts/shot_pad2789.py <repo to run> <out dir> --prefix before|after [--card <Spike 2 card>]
 
 Serves <repo> as shot_pad2268 does on a scratch project made from a The Beatles card.  before: the same action said
-once for each of F, A and B.  after: one block for the left bank and one for any drop target, and the palette's new
-block with the pointer on it.  Nothing is built.
+once for each of F, A and B.  after: one block for the left bank and one for any drop target, then the list of banks
+open.  Nothing is built.
 """
 import argparse
 import os
@@ -48,14 +48,18 @@ def main():
         page.mouse.move(5, 5)
         time.sleep(1)
         print("problems:", page.locator(".bk-problem").count(), flush=True)
-        if after:
-            pal = page.locator(".bk-pal", has_text="drop target").first
-            pal.scroll_into_view_if_needed()
-            pal.hover()
-            time.sleep(1.5)
         path = os.path.join(a.out, "%s_drop-hit.png" % a.prefix)
         page.screenshot(path=path)
         print("shot", path, flush=True)
+        if after:                                   # the banks to pick from
+            box = page.evaluate("""() => { const s = [...document.querySelectorAll('select')].find((x) => /left drop targets/.test((x.selectedOptions[0] || {}).text || ''));
+                let e = s; while (e && !e.getBoundingClientRect().width) e = e.parentElement;
+                const r = e.getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2, e.outerHTML.slice(0, 300)]; }""")
+            page.mouse.click(box[0], box[1])
+            time.sleep(1)
+            path = os.path.join(a.out, "after_drop-hit-banks.png")
+            page.screenshot(path=path)
+            print("shot", path, flush=True)
         browser.close()
 
 

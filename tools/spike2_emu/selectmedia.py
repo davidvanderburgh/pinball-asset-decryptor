@@ -181,6 +181,25 @@ def panel_geometry(n_images):
     inner = cw - 2 * CARD_PAD
     art_h = min(inner * 9 // 16, CARD_H - 2 * CARD_PAD - TEXT_BLOCK)
     return inner, art_h
+
+
+#: A PICTURE THAT FILLS ITS TILE (PAD-2788) says so in its NAME: art0-full.png,
+#: anim0-full.gif, gart0-full.png.  The menu program reads it there (art.c
+#: art_is_full), so it needs no field of its own in images.conf or media.json.
+FULL_SUFFIX = "-full"
+
+
+def tile_size_for(n_images):
+    """(w, h) of a whole card for an n-image menu - what a filled picture covers."""
+    vis = 3 if n_images > 4 else max(1, int(n_images))
+    return (LCD_W - 2 * CARD_MARGIN - (vis - 1) * CARD_GAP) // vis, CARD_H
+
+
+def is_full_name(name):
+    """Whether a media file's name says its picture fills the tile."""
+    return os.path.splitext(os.path.basename(name or ""))[0].endswith(FULL_SUFFIX)
+
+
 DEFAULT_VOLUME = 50
 # Where the sound defaults come from (turtles_pro 1.59 catalog; the art report):
 MOVE_IDX = 1717                 # 0.079 s stereo transient
@@ -229,12 +248,12 @@ _NUM_RE = r"\d+(?:\.\d+)?"
 ANIM_PARAMS_RE = re.compile(r"^(%s)(?::(%s)(?::(\d+))?)?$" % (_NUM_RE, _NUM_RE))   # START[:SECONDS[:FPS]]
 ART_AT_RE = re.compile(r"^%s$" % _NUM_RE)                                             # T
 SOUND_AT_RE = re.compile(r"^\d+$")                                                    # auto@IDX
-STALE_FULL_RE = re.compile(r"^(?:(?:art|anim|music)\d+\.(?:png|gif|wav)"
+STALE_FULL_RE = re.compile(r"^(?:(?:art|anim|music)\d+(?:-full)?\.(?:png|gif|wav)"
                            r"|test\d+\.(?:png|gif|wav|padv)"
                            r"|confirm\d+\.wav|(?:move|confirm)\.wav"
-                           r"|gart\d+\.png|ganim\d+\.gif"
+                           r"|gart\d+(?:-full)?\.png|ganim\d+(?:-full)?\.gif"
                            r"|(?:gmusic|gconfirm)\d+\.wav)$")
-STALE_VISUAL_RE = re.compile(r"^(?:g?art\d+\.png|g?anim\d+\.gif)$")
+STALE_VISUAL_RE = re.compile(r"^(?:g?art\d+(?:-full)?\.png|g?anim\d+(?:-full)?\.gif)$")
 
 
 class Refused(Exception):
@@ -923,6 +942,15 @@ def _fit_panel(size):
     return w, h
 
 
+def full_gif_size(n_images):
+    """The size a filled tile's GIF is made at: the tile's shape, even sides, and no
+    more PIXELS than any other clip (512x288) - what a frame costs the machine to
+    decode is its area.  The menu enlarges it to the tile as it draws."""
+    w, h = tile_size_for(n_images)
+    f = min(1.0, math.sqrt(GIF_MAX_W * GIF_MAX_H / float(w * h)))
+    return 2 * int(w * f / 2), 2 * int(h * f / 2)
+
+
 def _fit_length(seconds, fps, max_seconds=GIF_MAX_SECONDS):
     """The loop's length at *fps*: at most *max_seconds*, GIF_MAX_SECONDS and
     GIF_MAX_FRAMES, at least one frame.  LENGTH IS WHAT GIVES, NEVER THE
@@ -934,12 +962,12 @@ def _fit_length(seconds, fps, max_seconds=GIF_MAX_SECONDS):
     return max(1.0 / fps, seconds)
 
 
-def gif_first_plan(size, seconds=GIF_MAX_SECONDS, fps=GIF_MAX_NATIVE_FPS):
+def gif_first_plan(size, seconds=GIF_MAX_SECONDS, fps=GIF_MAX_NATIVE_FPS, fill=False):
     """Clamp an EXPLICIT request to the contract: <= 512x288 (aspect kept),
     the rate as asked up to GIF_MAX_FPS (the selector's own 20 ms floor), the
     length cut to fit GIF_MAX_SECONDS / GIF_MAX_FRAMES - length first, rate
     kept."""
-    w, h = _fit_panel(size)
+    w, h = size if fill else _fit_panel(size)
     seconds = float(seconds)
     fps = int(fps)
     if seconds <= 0 or fps <= 0:
@@ -948,14 +976,14 @@ def gif_first_plan(size, seconds=GIF_MAX_SECONDS, fps=GIF_MAX_NATIVE_FPS):
     return GifPlan(w, h, _fit_length(seconds, fps), fps)
 
 
-def gif_native_plan(size, fps, max_seconds=GIF_MAX_SECONDS):
+def gif_native_plan(size, fps, max_seconds=GIF_MAX_SECONDS, fill=False):
     """A plan at the SOURCE's own frame rate (GIF_MIN_FPS..GIF_MAX_NATIVE_FPS;
     a 60 fps clip is rendered at 30), its length cut so the loop fits
     GIF_MAX_SECONDS / GIF_MAX_FRAMES - the same length-first rule as
     :func:`gif_first_plan`.  David: "10fps sucks... make it the original
     fps", then "minimum 30fps would be ideal. we can limit them to 5 second
     clips"."""
-    w, h = _fit_panel(size)
+    w, h = size if fill else _fit_panel(size)
     fps = max(GIF_MIN_FPS, min(GIF_MAX_NATIVE_FPS, int(round(fps or 0)) or GIF_MIN_FPS))
     return GifPlan(w, h, _fit_length(GIF_MAX_SECONDS, fps, max_seconds), fps)
 
@@ -1014,12 +1042,17 @@ def gif_ladder(plan):
         out.append(nxt)
 
 
-def gif_fits(info):
-    """None when a gif_info() result meets the contract, else the reason."""
+def gif_fits(info, full=False):
+    """None when a gif_info() result meets the contract, else the reason.  *full*: a
+    filled tile's clip is any shape, up to the same number of pixels."""
     if info["bytes"] > GIF_MAX_BYTES:
         return "%s > %s" % (fmt_bytes(info["bytes"]), fmt_bytes(GIF_MAX_BYTES))
     if info["frames"] > GIF_MAX_FRAMES:
         return "%d frames > %d" % (info["frames"], GIF_MAX_FRAMES)
+    if full:
+        if info["w"] * info["h"] > GIF_MAX_W * GIF_MAX_H:
+            return "%dx%d is more pixels than %dx%d" % (info["w"], info["h"], GIF_MAX_W, GIF_MAX_H)
+        return None
     if info["w"] > GIF_MAX_W or info["h"] > GIF_MAX_H:
         return "%dx%d > %dx%d" % (info["w"], info["h"], GIF_MAX_W, GIF_MAX_H)
     return None
@@ -1254,7 +1287,59 @@ def scale_png(src, out, size, seek=None, colour=None):
     return out
 
 
-def make_gif(src, out, plan, start=0.0, workdir=None, colour=None):
+def _edges_see_through(src):
+    """Whether most of the picture's edge is transparent: a logo on nothing, rather
+    than a picture that ends at its edges (rounded corners alone do not count)."""
+    ff = find_ffmpeg()
+    if not ff:
+        return False
+    n = 24
+    r = run([ff, "-v", "error", "-i", src, "-frames:v", "1", "-vf",
+             "format=rgba,scale=%d:%d:flags=neighbor" % (n, n),
+             "-pix_fmt", "rgba", "-f", "rawvideo", "-"], "ffmpeg decode")
+    px = r.stdout
+    if len(px) != n * n * 4:
+        return False
+    edge = [px[(y * n + x) * 4 + 3] for y in range(n) for x in range(n)
+            if x in (0, n - 1) or y in (0, n - 1)]
+    return sum(1 for a in edge if a < 64) * 2 > len(edge)
+
+
+def fill_png(src, out, size, seek=None, colour=None):
+    """*src* over a whole tile (PAD-2788): scaled up or down until it covers WxH, the
+    middle kept.  A LOGO with nothing round it is kept whole instead - cropping one to
+    a tall tile cuts the name off - as wide as the tile's text, in the upper half, on
+    the tile's own colour."""
+    ff = find_ffmpeg()
+    if not ff:
+        raise Refused("ffmpeg is required to fill a tile with %s" % src)
+    w, h = size
+    clip = seek is not None or is_video_path(src)
+    if not clip and _edges_see_through(src):
+        iw, ih, box = w - 2 * CARD_PAD, h - 2 * CARD_PAD, int(h * 0.52)
+        vf = ("scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,"
+              "pad=%d:%d:(ow-iw)/2:'max(%d,%d+(%d-ih)/2)':color=#00000000"
+              % (iw, ih, w, h, CARD_PAD, CARD_PAD, box))
+    else:
+        vf = ("scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,"
+              "crop=%d:%d,format=rgba" % (w, h, w, h))
+    cmd = [ff, "-y", "-v", "error"]
+    if seek is not None:
+        cmd += ["-ss", "%.3f" % float(seek)]
+    try:
+        os.remove(out)
+    except OSError:
+        pass
+    idx = video_stream(src) if clip else None
+    pick = [] if idx is None else ["-map", "0:v:%d" % idx]
+    run(cmd + ["-i", src] + pick + ["-frames:v", "1", "-vf", vf + colour_vf(colour), out], "ffmpeg scale")
+    if not os.path.isfile(out) or os.path.getsize(out) == 0:
+        raise Refused("ffmpeg wrote no frame from %s%s (past the end of the clip?)"
+                      % (src, " at %.2f s" % float(seek) if seek is not None else ""))
+    return out
+
+
+def make_gif(src, out, plan, start=0.0, workdir=None, colour=None, fill=False):
     """Two-pass palette GIF (palettegen stats_mode=diff, paletteuse bayer 5,
     diff_mode rectangle, -loop 0) of *plan* seconds from *start*.  *colour*, a color
     profile, goes into both passes, so the palette is cut from the corrected frames."""
@@ -1266,8 +1351,9 @@ def make_gif(src, out, plan, start=0.0, workdir=None, colour=None):
     if start:
         pre += ["-ss", "%.3f" % start]
     pre += ["-t", "%.3f" % plan.seconds, "-i", src]
-    fps_scale = "fps=%d,scale=%d:%d:flags=lanczos%s" % (plan.fps, plan.w, plan.h,
-                                                         colour_vf(colour))
+    fit = (":force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d" % (plan.w, plan.h)
+           if fill else ":flags=lanczos")
+    fps_scale = "fps=%d,scale=%d:%d%s%s" % (plan.fps, plan.w, plan.h, fit, colour_vf(colour))
     # Both passes are pinned to the track the picture is in (see video_stream):
     # the first as a mapping, the second as the filtergraph's own input label,
     # because a -lavfi graph picks its unlabelled input the same way ffmpeg does.
@@ -1288,16 +1374,16 @@ def make_gif(src, out, plan, start=0.0, workdir=None, colour=None):
     return out
 
 
-def gif_fit(src, out, plan, start=0.0, workdir=None, log=say, colour=None):
+def gif_fit(src, out, plan, start=0.0, workdir=None, log=say, colour=None, fill=False):
     """Encode along gif_ladder(plan) until the result meets the contract.  Returns
     (gif_info, plan_used, attempts).  Says so when it had to shrink."""
     attempts = 0
     for p in gif_ladder(plan):
         attempts += 1
-        make_gif(src, out, p, start, workdir, colour=colour)
+        make_gif(src, out, p, start, workdir, colour=colour, fill=fill)
         with open(out, "rb") as f:
             info = gif_info(f.read())
-        why = gif_fits(info)
+        why = gif_fits(info, full=fill)
         if why is None:
             if attempts > 1:
                 log("  gif: %s did not fit; shrunk to %r (%s, %d frames)"
@@ -1904,7 +1990,7 @@ def check_media_dir(d, log=say):
             if len(trim_png(data)) != len(data):
                 raise Refused("%s has bytes after IEND" % name)
         elif ext == "gif":
-            why = gif_fits(gif_info(data))
+            why = gif_fits(gif_info(data), full=is_full_name(name))
             if why:
                 raise Refused("%s: %s" % (name, why))
         elif ext == "wav":
@@ -2198,12 +2284,14 @@ def _prepare_confirm(i, card, spec, out, sources, log=say, prefix="confirm"):
     return name
 
 
-def _prepare_art(i, img, spec, size, out, work, card, log=say):
+def _prepare_art(i, img, spec, size, out, work, card, log=say, full=False):
     """art<i>.png from a parsed --art spec (or None for 'none'): the card's logo, a
-    still, or a video frame; kept when the sidecar cache matches.  Returns the name."""
+    still, or a video frame; kept when the sidecar cache matches.  Returns the name.
+    *full*: art<i>-full.png, to cover the whole tile, which is then what *size* is."""
     if spec["kind"] == "none":
         return None
-    target = os.path.join(out, "art%d.png" % i)
+    draw = fill_png if full else scale_png
+    target = os.path.join(out, "art%d%s.png" % (i, FULL_SUFFIX if full else ""))
     name = os.path.basename(target)
     params = {"kind": spec["kind"], "size": list(size)}
     if spec["kind"] == "auto":
@@ -2233,27 +2321,28 @@ def _prepare_art(i, img, spec, size, out, work, card, log=say):
         with open(tmp, "wb") as f:
             f.write(data)
         prof = card_profile(img, card, log)
-        scale_png(tmp, target, size, **_with_colour(prof))
+        draw(tmp, target, size, **_with_colour(prof))
         log("  %s: %s of %s (%s)%s" % (name, path, os.path.basename(img), fmt_bytes(len(data)),
                                        profile_words(prof)))
     elif spec["kind"] == "video":
-        scale_png(src, target, size, seek=spec["at"])
+        draw(src, target, size, seek=spec["at"])
         log("  %s: the frame %.2f s into %s" % (name, spec["at"], src))
     else:
-        scale_png(src, target, size)
+        draw(src, target, size)
         log("  %s: %s (%s)" % (name, src, still_kind(src)))
     write_sidecar(target, stamp, params)
     return name
 
 
-def _prepare_anim(i, img, spec, size, out, work, log=say, card=None):
+def _prepare_anim(i, img, spec, size, out, work, log=say, card=None, full=False):
     """anim<i>.gif from a parsed --anim spec (or None for 'none'): the card's attract
     clip, a video file, or a clip off another card, START seconds in, SECONDS long at
     FPS, down the GIF budget ladder; kept when the sidecar cache matches.  The card's
-    own clip ('auto') is drawn with that card's color profile (:func:`card_profile`)."""
+    own clip ('auto') is drawn with that card's color profile (:func:`card_profile`).
+    *full*: anim<i>-full.gif, cropped to the tile's shape (:func:`full_gif_size`)."""
     if spec["kind"] == "none":
         return None
-    target = os.path.join(out, "anim%d.gif" % i)
+    target = os.path.join(out, "anim%d%s.gif" % (i, FULL_SUFFIX if full else ""))
     name = os.path.basename(target)
     if spec["kind"] == "auto":
         src_path, clip = img, "attract"
@@ -2309,13 +2398,14 @@ def _prepare_anim(i, img, spec, size, out, work, log=say, card=None):
     # and the 5 s cap allow at that rate - length-first budgeting either
     # way (see gif_native_plan / gif_first_plan).
     if spec["fps_explicit"]:
-        plan = gif_first_plan(size, spec["seconds"], spec["fps"])
+        plan = gif_first_plan(size, spec["seconds"], spec["fps"], fill=full)
     else:
         native = probe_fps(src, default=spec["fps"], stream=video_stream(src) or 0)
-        plan = gif_native_plan(size, native, spec["seconds"])
+        plan = gif_native_plan(size, native, spec["seconds"], fill=full)
         log("  %s: the source's own %.3g fps, a %.3g s loop (%d frames)"
             % (name, plan.fps, plan.seconds, plan.frames))
-    gif_fit(src, target, plan, spec["start"], work, log, **_with_colour(prof))
+    fit = dict(_with_colour(prof), fill=True) if full else _with_colour(prof)
+    gif_fit(src, target, plan, spec["start"], work, log, **fit)
     write_sidecar(target, stamp, params)
     return name
 
@@ -2908,15 +2998,19 @@ def render_group_frames(style, logos, size, colors=None):
 
 
 def _prepare_group(g, members, art_style, anim_style, images, size, out, work,
-                   card, log=say, music=None, confirm=None, sources=None, logo_files=None):
+                   card, log=say, music=None, confirm=None, sources=None, logo_files=None,
+                   anim_size=None):
     """gart<g>.png / ganim<g>.gif for one RANDOM card, from its members' logos.
 
     Cached on the member CARDS' stamps and the style, so re-running with the
     same list and the same style costs nothing - the logos are pulled out of
     the card images, which is the slow part.  *logo_files* ({image: picture},
     ``--logo``) names a member's logo outright, for an image that is not a
-    Stern card (a Barrels of Fun .fun, PAD-342)."""
+    Stern card (a Barrels of Fun .fun, PAD-342).  *anim_size* is given for a
+    picture that FILLS the tile: *size* is then the tile's, and this the GIF's."""
     logo_files = logo_files or {}
+    full = anim_size is not None
+    suffix = FULL_SUFFIX if full else ""
     names = {}
     if not members:
         raise Refused("group %d has no members to draw from" % g)
@@ -2936,7 +3030,7 @@ def _prepare_group(g, members, art_style, anim_style, images, size, out, work,
             x = source_stamp(logo_files[m])
             sources.append([x["source"], x["mtime"], x["size"]])
 
-    def logos():
+    def logos(size):
         out_logos = []
         for m in members:
             if m in logo_files:
@@ -2957,7 +3051,7 @@ def _prepare_group(g, members, art_style, anim_style, images, size, out, work,
         return out_logos
 
     if art_style and art_style != "none":
-        target = os.path.join(out, "gart%d.png" % g)
+        target = os.path.join(out, "gart%d%s.png" % (g, suffix))
         name = os.path.basename(target)
         own_file = art_style not in GROUP_ART_STYLES      # a picture of their own
         if own_file and not os.path.isfile(art_style):
@@ -2974,24 +3068,25 @@ def _prepare_group(g, members, art_style, anim_style, images, size, out, work,
         if is_cached(target, art_stamp, params):
             log("  %s: cached (%s)" % (name, art_style))
         elif own_file:
-            scale_png(art_style, target, size)
+            (fill_png if full else scale_png)(art_style, target, size)
             write_sidecar(target, art_stamp, params)
             log("  %s: %s" % (name, art_style))
         else:
-            panel_to_png(render_group_still(art_style, logos(), size), target)
+            panel_to_png(render_group_still(art_style, logos(size), size), target)
             write_sidecar(target, art_stamp, params)
             log("  %s: %s of %d member(s)" % (name, art_style, len(members)))
         names["art"] = name
 
     if anim_style and anim_style != "none":
-        target = os.path.join(out, "ganim%d.gif" % g)
+        target = os.path.join(out, "ganim%d%s.gif" % (g, suffix))
+        size = anim_size or size
         name = os.path.basename(target)
         params = {"style": anim_style, "size": list(size),
                   "members": list(members), "sources": sources, "colour": COLOUR_KEY}
         if is_cached(target, stamp, params):
             log("  %s: cached (%s)" % (name, anim_style))
         else:
-            frames, delay = render_group_frames(anim_style, logos(), size)
+            frames, delay = render_group_frames(anim_style, logos(size), size)
             write_group_gif(frames, delay, target, work=work)
             with open(target, "rb") as f:
                 info = gif_info(f.read())
@@ -3001,7 +3096,7 @@ def _prepare_group(g, members, art_style, anim_style, images, size, out, work,
             # gif_fits() answers with the REASON and None when it fits, so this
             # reads as it does everywhere else in this file - and the reason is
             # what the owner needs ("40 members > 150 frames", not "too big")
-            why = gif_fits(info)
+            why = gif_fits(info, full=full)
             if why:
                 raise Refused("group %d's %s animation does not fit the selector's "
                               "limits (%s)" % (g, anim_style, why))
@@ -3362,6 +3457,12 @@ def cmd_prepare(a):
     # without it every image has a card of its own, which is the old rule.
     ncards = int(getattr(a, "cards", 0) or 0) or n
     size = parse_size(a.size) if a.size else panel_size_for(ncards)
+    tile, tile_gif = tile_size_for(ncards), full_gif_size(ncards)
+    fill = set(getattr(a, "fill", None) or [])
+    group_fill = set(getattr(a, "group_fill", None) or [])
+    for i in sorted(fill):
+        if not 0 <= i < n:
+            raise Refused("--fill %d: there are %d images" % (i, n))
     arts = [parse_art_spec(s) for s in parse_index_spec(a.art, n, "auto")]
     anims = [parse_anim_spec(s, a.start, a.seconds, a.fps) for s in parse_index_spec(a.anim, n, "none")]
     musics = parse_index_spec(a.music, n, "none")
@@ -3425,7 +3526,8 @@ def cmd_prepare(a):
         for g in sorted(group_members):
             groups_out[g] = _prepare_group(
                 g, group_members[g], group_art.get(g), group_anim.get(g),
-                images, size, out, work, card, logo_files=logo_files,
+                images, tile if g in group_fill else size, out, work, card, logo_files=logo_files,
+                anim_size=tile_gif if g in group_fill else None,
                 music=(None if visual_only or "gmusic:%d" % g in keep
                        else group_music.get(g)),
                 confirm=(None if visual_only or "gconfirm:%d" % g in keep
@@ -3436,8 +3538,9 @@ def cmd_prepare(a):
                 if src:
                     groups_out[g][what] = _keep_sound(src, "g%s%d.wav" % (what, g), out)
         for i, img in enumerate(images):
-            art = _prepare_art(i, img, arts[i], size, out, work, card)
-            anim = _prepare_anim(i, img, anims[i], size, out, work, card=card)
+            full = i in fill
+            art = _prepare_art(i, img, arts[i], tile if full else size, out, work, card, full=full)
+            anim = _prepare_anim(i, img, anims[i], tile_gif if full else size, out, work, card=card, full=full)
             if "music:%d" % i in keep:
                 music = _keep_sound(keep["music:%d" % i], "music%d.wav" % i, out)
                 musics[i] = _kept_source(musics[i])
@@ -3645,6 +3748,11 @@ def main(argv=None):
     s.add_argument("--group-confirm", action="append", default=[], metavar="G=SPEC|none",
                    help="random card G's own confirm sound: auto (off its first member's "
                         "card), auto@IDX, synth, a WAV, or none for the menu's")
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture and animation cover its whole tile, the name drawn over "
+                        "them (repeatable); a logo with see-through edges is kept whole")
+    s.add_argument("--group-fill", action="append", type=int, default=[], metavar="G",
+                   help="the same for random card G")
     s.add_argument("--logo", action="append", default=[], metavar="N=PICTURE",
                    help="image N's logo for a random card's styles, instead of reading it off "
                         "the card - for an image that is not a Stern card (a BOF .fun)")

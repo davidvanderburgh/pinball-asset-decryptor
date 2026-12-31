@@ -2677,7 +2677,7 @@ def padv_check(path, name):
 
 def check_media_file(path, kind):
     """Refuse a media file the selector could not use; -> (kind word, size).  `kind` is
-    'art' (PNG <= 1360x768), 'anim' (GIF <= 10 MB, 512x288, 150 frames) or 'wav' (RIFF
+    'art' (PNG <= 1360x768), 'anim' (GIF <= 10 MB, 512x288 or as many pixels, 150 frames) or 'wav' (RIFF
     pcm_s16le 44100 Hz 1-2 ch: music, sound_move, sound_confirm)."""
     name = os.path.basename(path)
     if not MEDIA_NAME_RE.match(name):
@@ -2716,7 +2716,10 @@ def check_media_file(path, kind):
             raise Refused("media %s: anim must be an animated GIF" % name)
         if size > GIF_MAX_BYTES:
             raise Refused("media %s: GIF is %d bytes, over the %d byte cap" % (name, size, GIF_MAX_BYTES))
-        if g[0] > GIF_MAX[0] or g[1] > GIF_MAX[1]:
+        # a picture that fills its tile (PAD-2788: named -full) is the tile's shape,
+        # with no more pixels than any other clip
+        if (g[0] * g[1] > GIF_MAX[0] * GIF_MAX[1] if os.path.splitext(name)[0].endswith("-full")
+                else g[0] > GIF_MAX[0] or g[1] > GIF_MAX[1]):
             raise Refused("media %s: GIF is %dx%d, over %dx%d" % (name, g[0], g[1], GIF_MAX[0], GIF_MAX[1]))
         if g[2] > GIF_MAX_FRAMES:
             raise Refused("media %s: GIF has %d frames, over %d" % (name, g[2], GIF_MAX_FRAMES))

@@ -1577,7 +1577,8 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_drop(1, "coil_...", "switch_...")` (API 20, PAD-2691: stands drop targets up, or with `0` knocks them
-down; the switches are the ones made while they are down), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
+down; the switches are the ones made while they are down), `jm_drop_moving(sw)` (API 22, PAD-2789: 1 while a mode's own
+`jm_drop` is knocking down the target on that switch, so `shot()` can tell it from a ball's hit), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`), and (API 8, PAD-1982) `jm_music_duck(70)` (how much of the music a callout keeps, as `music_duck`; `-1` is back to the form's). Each acts on the mode
 whose callback is running, on the game's proc thread.
@@ -1605,6 +1606,7 @@ one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/bloc
 | Block | JJP | Pinball Brothers | P-ROC (Spooky, AP, DP) | Unity (Spooky) | Godot (Looney Tunes, BoF) | pinHeck (old Spooky) |
 |---|---|---|---|---|---|---|
 | When a variable changes | yes | yes | yes | yes | yes | yes |
+| When a drop target is hit (any, or any of one bank) | yes, where PAD knows the game's drop targets | same | same | same | same | no: PAD knows no drop target coils on these games |
 | Gauge (1 to 12 pips, one at a time, gone at the mode's end) | yes | yes | yes | yes | yes | yes, as a line of text |
 | Progress number | yes | yes | yes | yes | yes | yes |
 | Menus and the item picked | yes | yes | yes | yes | yes | no: a separate board reads the flipper buttons |

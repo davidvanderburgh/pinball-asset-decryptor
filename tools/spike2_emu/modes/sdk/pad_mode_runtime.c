@@ -13982,6 +13982,7 @@ static void fl_done(const char *why, int back);   /* PAD-1406 */
 static void kick_tick(void);              /* PAD-2682 */
 static void kick_done(const char *why);   /* PAD-2682 */
 static void bsv_tick(void);               /* PAD-2743 */
+static void drop_hits_tick(void);         /* PAD-2789 */
 static void bsv_over(const char *why);    /* PAD-2743 */
 static void disc_tick(void);              /* PAD-2742 */
 static void disc_off(const char *why);
@@ -14065,6 +14066,7 @@ static void on_tick(pm_reg *r)
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
     kick_tick();                              /* PAD-2682: the pop bumpers and slings a mode made softer or harder */
     bsv_tick();                               /* PAD-2743: a ball save's light, limit and end */
+    drop_hits_tick();                         /* PAD-2789: the drop targets hit since the last tick */
     disc_tick();                              /* PAD-2742: the spinning disc a mode turns */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
@@ -25181,6 +25183,7 @@ static int drop_refuses(int known, int way, int in_game, int tilted, int made, u
     return 0;
 }
 
+static unsigned long drop_knocked[DROP_N];   /* PAD-2789: when a mode last knocked the bank down, 0 = never */
 static int drop_move(const char *name, int down)
 {
     static const char *const why[] = { "", "this game has no such drop targets", "this game has no coil for that",
@@ -25204,6 +25207,7 @@ static int drop_move(const char *name, int down)
     }
     ((void (*)(void *, unsigned, unsigned))(unsigned long)at)((void *)(unsigned long)obj, 1u, 0u);
     drops[i].last = now;
+    if (down) drop_knocked[i] = now | 1;                    /* PAD-2789: these falls are not hits */
     drops[i].moved++;
     drops[i].starts[drops[i].next++ % DROP_PER_MIN] = now | 1;
     say("drop targets: %s asked the game to %s %s", current && current->name ? current->name : "a mode",
@@ -25416,6 +25420,52 @@ int pm_drop_state(const char *name, int target)
     }
     if ((i = drop_index(name)) < 0 || !(n = drop_levels(i, down))) return -1;
     return drop_state_of(down, n, target);
+}
+
+/* ---- PAD-2789: the drop targets that were hit ----------------------------------------------------------------------
+ * A target that was up and is down has been hit, read each tick for the banks a mode asked about. Not every game has a
+ * shot for each target, and a bank's "completed" shot is no hit, so the switches' own levels are what is watched. */
+#define DROP_HIT_UP_MS     100ul            /* a target a reset did not leave standing falls straight back */
+#define DROP_HIT_KNOCK_MS  1000ul           /* how long after a mode's own knock-down a fall is that one's */
+static struct { int asked; unsigned hits; char was[DROP_TARGETS]; unsigned long up[DROP_TARGETS]; } drop_hit[DROP_N];
+
+/* the decision (tests lift it): was / is = 1 down, 0 up, -1 not known; up_ms = how long it has been seen up; since_knock
+ * = how long since a mode knocked the bank down. A target first seen down is no hit. */
+static int drop_is_hit(int was, int is, unsigned long up_ms, unsigned long since_knock)
+{
+    return was == 0 && is == 1 && up_ms >= DROP_HIT_UP_MS && since_knock >= DROP_HIT_KNOCK_MS;
+}
+
+static void drop_hits_tick(void)
+{
+    int down[DROP_TARGETS], i, play = pm_in_game() && !og.tilted && !ball_tilted();
+    unsigned long now = pm_ms();
+    unsigned n, k;
+    for (i = 0; i < n_drops; i++) {
+        if (!drop_hit[i].asked) continue;
+        n = play ? drop_levels(i, down) : 0;
+        for (k = 0; k < DROP_TARGETS; k++) {
+            int is = k < n ? down[k] : -1, was = drop_hit[i].was[k] - 1;     /* kept one up: 0 = not known */
+            if (drop_is_hit(was, is, now - drop_hit[i].up[k], drop_knocked[i] ? now - drop_knocked[i] : ~0ul)) {
+                drop_hit[i].hits++;
+                say("drop targets: %s target %u hit", drops[i].name, k + 1);
+            }
+            if (!is && was) drop_hit[i].up[k] = now;
+            drop_hit[i].was[k] = (char)(is + 1);
+        }
+    }
+}
+
+unsigned pm_drop_hits(const char *name)
+{
+    int i, all = name && !__builtin_strcmp(name, "*");
+    unsigned n = 0;
+    for (drops_arm(), i = 0; name && i < n_drops; i++)
+        if (all || !__builtin_strcmp(drops[i].name, name)) {
+            drop_hit[i].asked = 1;
+            n += drop_hit[i].hits;
+        }
+    return n;
 }
 
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------

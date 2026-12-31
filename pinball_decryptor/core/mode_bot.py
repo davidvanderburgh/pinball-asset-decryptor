@@ -147,7 +147,7 @@ def finish_rule(program):
         return won
     hats = {i: hat for i, _s, hat in _scripts(program)}
     earned = {b.get("timer") for _i, s, hat in _scripts(program)
-              if hat.get("kind") in ("shot", "any_shot", "combo", "switch", "var_changed")
+              if hat.get("kind") in ("shot", "any_shot", "combo", "switch", "drop_hit", "var_changed")
               and not _only_starts(hat, s.get("do"))
               for b in _walk(s.get("do")) if b.get("op") == "timer_start"}
     out = []

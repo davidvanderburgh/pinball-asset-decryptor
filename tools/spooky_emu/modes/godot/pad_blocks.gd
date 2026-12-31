@@ -30,7 +30,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"hold", "hear", "duck",                         # PAD-2367: a setting row of the mode's, its start_all modes played
 	"vchg", "vdone", "vres", "vplay", "onadd", "flip",     # PAD-2369
 	"drop",                                         # PAD-2691
-	"saver", "saveoff", "saved", "saveon"]         # PAD-2743
+	"saver", "saveoff", "saved", "saveon",         # PAD-2743
+	"dhit"]                                         # PAD-2789
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -354,6 +355,17 @@ static func _hat(rd: Dictionary):
 	if w in ["shot", "played"]:
 		var a := _int(rd)
 		return [w, a, _int(rd)]
+	if w == "dhit":                     # PAD-2789: when, how many switches, then each: switch, made = down?
+		var dwh := _int(rd)
+		var many := _int(rd)
+		var hits := []
+		for _i in range(many):
+			if rd["err"] != "":
+				return null
+			var hsw := _int(rd)
+			if _int(rd) == 1:
+				hits.append(hsw)
+		return [w, dwh, hits]
 	if w == "combo":
 		var c := _int(rd)
 		var ms := _int(rd)
@@ -1369,6 +1381,8 @@ func switch(name: String, ran: Dictionary) -> void:
 				run(m, sc[1])
 			elif hh[0] == "switch" and _when(hh[1], was):
 				run(m, sc[1])
+			elif hh[0] == "dhit" and _when(hh[1], was) and sw in hh[2] and not drop_knocking(name):
+				run(m, sc[1])           # PAD-2789
 			elif hh[0] == "combo" and _when(hh[3], was) and sw >= 0:
 				var c: int = hh[1]
 				var steps: Array = hh[4]
@@ -1770,6 +1784,14 @@ func drop_ask(m: Dictionary, up: bool, coil: String, down_is: bool, sw: Array) -
 			left.append(d)
 	left.append({"m": m, "up": up, "coil": coil, "down_is": down_is, "sw": sw, "tries": 0, "due": 0.0})
 	drops = left
+
+
+# PAD-2789: a mode's own coil is knocking this target down: its switch is no ball's hit
+func drop_knocking(name: String) -> bool:
+	for d in drops:
+		if not d["up"] and d["tries"] > 0 and name in d["sw"]:
+			return true
+	return false
 
 
 # 1 its targets are where they were asked to be, 0 not, -1 nothing can tell

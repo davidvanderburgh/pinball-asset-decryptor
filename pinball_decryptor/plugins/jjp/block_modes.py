@@ -34,6 +34,7 @@ PAD-2234: var_changed {var, test: any | is, value, when} (the variable changed, 
 start of the mode, or read back as saved, is not a change).
 PAD-2743 (API 20): ball_saved {when} (once for each ball a ball save gave back). ball_save's options
 are core/ball_save.py's; ball_save_stop; condition ball_save_on.
+PAD-2789 (API 22): drop_hit {what: a bank of block_drops.py or "*", when} (once for each drop target hit).
 statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
@@ -109,7 +110,9 @@ HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "
         # PAD-2234: Spike 2's When a variable changes, polled in always()
         "var_changed",
         # PAD-2743: Spike 2's When a ball is saved (given back by any ball save), API 20
-        "ball_saved")
+        "ball_saved",
+        # PAD-2789: Spike 2's When a drop target is hit (any of them, or any of one bank), API 22
+        "drop_hit")
 OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save", "score", "set",
        "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log",
        # PAD-2040
@@ -369,7 +372,7 @@ def combo_steps(hat):
 
 def _idle_hat(h):
     k = h.get("kind")
-    return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed", "ball_saved") and h.get("when") in ("idle", "any"))
+    return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed", "ball_saved", "drop_hit") and h.get("when") in ("idle", "any"))
 
 
 _SB = []
@@ -436,6 +439,7 @@ def catalogue(port):
         drop("ops", "jjp_coil")
     if not DR.drops(port):                              # PAD-2691
         drop("ops", "drop")
+        drop("hats", "drop_hit")                        # PAD-2789
     played = st.get("objects") or pl.get("names") or port.get("proc_modes")
     if not played:
         drop("hats", "played")
@@ -523,7 +527,11 @@ def _problems(program, names, marks):
         where = "Script %d (%s)" % (si + 1, hat_words(h))
         if h["kind"] == "shot":
             name_ok("switches", h.get("shot"), where)
-        if h["kind"] in ("shot", "switch", "combo", "var_changed", "ball_saved") and h.get("when", "running") not in WHEN:
+        if h["kind"] == "drop_hit":                     # PAD-2789
+            bad = DR.hat_problem(h, where, drop_names)
+            if bad:
+                out.append(bad)
+        if h["kind"] in ("shot", "switch", "combo", "var_changed", "ball_saved", "drop_hit") and h.get("when", "running") not in WHEN:
             out.append("%s: it says neither while it runs nor while it is not running" % where)
         if h["kind"] in ("every", "seconds_left") and not _pos_num(h.get("seconds")):
             out.append("%s: the seconds must be a number above 0" % where)
@@ -697,6 +705,7 @@ def hat_words(h):
             "switch": "when any switch is hit%s" % _while(h),
             "ball_end": "when the ball ends", "drain": "when a ball drains",
             "ball_saved": "when a ball is saved%s" % _while(h),                               # PAD-2743
+            "drop_hit": "when %s is hit%s" % (DR.hat_words(h), _while(h)),                    # PAD-2789
             "timer_done": "when timer %s runs out" % (h.get("timer") or "?"),
             "combo": "when combo %s is made%s" % (h.get("name") or "?", _while(h)),
             "menu_pick": "when a choice is picked from menu %s" % (h.get("menu") or "?"),
@@ -1320,6 +1329,7 @@ def to_cpp(program, name="", code="", watch=None, port=None):
                 lines += ["    if (i == %d) {   // script %d" % (k, i + 1)] + g.script(s, 2) + ["    }"]
         fn("static void jb_menu_picked(int i)", ["    (void)i;"] + lines, None)
     switchy = [(i, s) for i, s in by.get("switch", [])] + [(i, s) for i, s in by.get("combo", []) if s["hat"] in combos]
+    switchy += by.get("drop_hit", [])                   # PAD-2789: a switch hit too, of any target of its bank
     if switchy:
         lines = []
         for i, s in sorted(switchy, key=lambda x: x[0]):
@@ -1328,6 +1338,11 @@ def to_cpp(program, name="", code="", watch=None, port=None):
             gate = "" if w == "any" else ("run && " if w == "running" else "!run && ")
             if h["kind"] == "switch":
                 lines += ["    if (%s1) {   // script %d: any switch" % (gate, i + 1)] + g.script(s, 2) + ["    }"]
+                continue
+            if h["kind"] == "drop_hit":                 # a target a mode's own jm_drop knocks down is no hit
+                test = " || ".join("jm_is(sw, %s)" % _str(a) for a, _down in DR.hit_switches(port, h.get("what"))) or "0"
+                lines += ["    if (%s(%s) && !jm_drop_moving(sw)) {   // script %d: %s"
+                          % (gate, test, i + 1, hat_words(h).replace("*/", ""))] + g.script(s, 2) + ["    }"]
                 continue
             k = combos.index(h)
             steps = combo_steps(h)[:COMBO_STEPS_MAX]

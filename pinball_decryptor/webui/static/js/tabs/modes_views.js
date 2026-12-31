@@ -111,6 +111,13 @@ export function usedShots(prog) {
   return out;
 }
 
+// PAD-2789: the drop targets a When a drop target is hit waits for, in words
+export function dropHitName(ch, what) {
+  if (!what || what === "*") return "any drop target";
+  const label = (((ch || {}).drops || []).find((m) => m.name === what) || {}).label || `${String(what).replaceAll("_", " ")} drop targets`;
+  return /targets$/.test(label) ? `any of the ${label}` : `the ${label}`;
+}
+
 export function hatWords(h = {}, ch = {}) {
   const when = WHILE[h.when] || "";
   if (isJjp(ch)) {                                    // PAD-2041: the Blocks tab's words for a JJP-family When
@@ -121,6 +128,7 @@ export function hatWords(h = {}, ch = {}) {
       case "ball_end": return "When the ball ends";
       case "drain": return "When a ball drains";
       case "ball_saved": return "When a ball is saved";
+      case "drop_hit": return `When ${dropHitName(ch, h.what)} is hit${when}`;   // PAD-2789
       case "video_done": return "When its video mode is over";
       case "played": return `When the game ${h.when === "ended" ? "ends" : "starts"} ${h.mode || "one of its modes"}`;
       case "game_mode": return `When the game starts ${h.mode || "one of its modes"}, in its place`;
@@ -133,6 +141,7 @@ export function hatWords(h = {}, ch = {}) {
     case "ball_end": return "When the ball drains";
     case "drain": return `When a ball goes into the trough${when}`;
     case "ball_saved": return `When a ball is saved${when}`;                  // PAD-2743
+    case "drop_hit": return `When ${dropHitName(ch, h.what)} is hit${when}`;   // PAD-2789
     case "shot": return `When ${h.shot || "a shot"} is made${when}`;
     case "any_shot": return `When any shot is made${when}`;
     case "switch": return `When any playfield switch is hit${when}`;
@@ -397,7 +406,7 @@ export function ruleLines(stack, ch = {}, depth = 0) {
 
 // ------------------------------------------------------------------ Story: the mode's life (PAD-614)
 // A shot, any-shot or game-event rule has a "when" (not running / runs / any time): the Story moves it between boxes
-export const MOVABLE = new Set(["shot", "any_shot", "switch", "event", "drain", "ball_saved", "combo", "var_changed"]);   // PAD-2234   // PAD-708: a combo too
+export const MOVABLE = new Set(["shot", "any_shot", "switch", "event", "drain", "ball_saved", "drop_hit", "combo", "var_changed"]);   // PAD-2234   // PAD-708: a combo too
 
 // Where each rule sits: waiting / running / any (a movable rule's when), start / end (on the arrows), drain (the
 // ball drains), and the clock's rules inside running

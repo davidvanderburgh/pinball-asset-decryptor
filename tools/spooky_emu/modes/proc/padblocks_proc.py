@@ -27,7 +27,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "st", "ap", "hold", "hear", "duck",  # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
          "drop",                              # PAD-2691
-         "saver", "saveoff", "saved", "saveon")       # PAD-2743
+         "saver", "saveoff", "saved", "saveon",       # PAD-2743
+         "dhit")                              # PAD-2789
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -426,6 +427,9 @@ def _hat(x):
         return (w, x.int())
     if w in ("shot", "played"):
         return (w, x.int(), x.int())
+    if w == "dhit":                           # PAD-2789: when, how many switches, then each: switch, made = down?
+        when, n = x.int(), x.int()
+        return (w, when, [(x.int(), x.int()) for _ in range(n)])
     if w == "combo":
         c, ms, when, n = x.int(), x.int(), x.int(), x.int()
         steps = []
@@ -1559,6 +1563,8 @@ class Player(object):
                     self.run(m, body)
                 elif h[0] == "switch" and _when(h[1], was):
                     self.run(m, body)
+                elif h[0] == "dhit" and _when(h[1], was) and (sw, 1) in h[2] and not self.drops.knocking(name):
+                    self.run(m, body)         # PAD-2789
                 elif h[0] == "combo" and _when(h[3], was) and sw >= 0:
                     c, steps = h[1], h[4]
                     p = b.cstep[c]
@@ -1978,6 +1984,10 @@ class Drops(object):
         # the newest word on a target is the one that counts
         self.q = [d for d in self.q if d["coil"] != coil and not set(d["sw"]) & set(sw)]
         self.q.append({"m": m, "up": bool(up), "coil": coil, "down_is": bool(down_is), "sw": list(sw), "tries": 0, "due": 0.0})
+
+    def knocking(self, name):
+        """PAD-2789: a mode's own coil is knocking this target down: its switch is no ball's hit."""
+        return any(not d["up"] and d["tries"] and name in d["sw"] for d in self.q)
 
     def there(self, d):
         """True: its targets are where they were asked to be; None: nothing can tell."""

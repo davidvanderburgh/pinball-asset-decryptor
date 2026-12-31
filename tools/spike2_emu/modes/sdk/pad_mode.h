@@ -521,6 +521,10 @@ int pm_drop_known(const char *name);
 #define PM_DROP_SOME  1
 #define PM_DROP_DOWN  2
 int pm_drop_state(const char *name, int target);
+/* PAD-2789: how many times a target of the bank was hit since power up ("*" = of any bank): a mode keeps the number it
+ * saw last and acts on each one more. Counted in a game with no tilt, for a bank asked about at least once (ask from the
+ * first tick). A reset, a target found down, and the falls of pm_drop_knock are not hits. */
+unsigned pm_drop_hits(const char *name);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules

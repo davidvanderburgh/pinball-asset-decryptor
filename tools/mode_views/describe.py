@@ -261,6 +261,9 @@ def hat(h):
         return "When the ball drains"
     if k == "ball_saved":                                            # PAD-2743
         return "When a ball is saved%s" % when
+    if k == "drop_hit":                                              # PAD-2789
+        what = str(h.get("what") or "*")
+        return "When %s is hit%s" % ("any drop target" if what == "*" else "a %s drop target" % what.replace("_", " "), when)
     if k == "drain":
         return "When a ball goes into the trough%s" % when
     if k == "event":

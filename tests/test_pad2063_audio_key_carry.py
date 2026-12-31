@@ -74,7 +74,7 @@ def test_this_release_carries_the_released_bank_keys():
         pytest.skip("no carry entries for this Python")
     digests, mine, chain = _raw()
     key, carried = E._audio_chain_fingerprints()
-    # v2.210.0-v2.260.2, v2.200.0, v2.172.1, v2.161.2, v2.71.0, v2.69.0-v2.70.0, v1.930.0, v1.781.7-v1.781.9, v1.781.2-v1.781.6,
+    # v2.260.2, v2.200.0, v2.172.1, v2.161.2, v2.71.0, v2.69.0-v2.70.0, v1.930.0, v1.781.7-v1.781.9, v1.781.2-v1.781.6,
     # v1.736.1-v1.780: ten keys
     assert carried is not None and len(carried) == 10 and len(set(carried)) == 10
     assert key not in carried

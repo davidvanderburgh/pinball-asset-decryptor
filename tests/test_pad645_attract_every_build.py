@@ -8,7 +8,7 @@
   says so (``value switch_edge_shots 0``), is hooked for them alone, and its edges are no second
   shot source (pad_mode_runtime.c ``edge_shots``). Every other port keeps the drain's edges as its
   shots, switch_hit sites or not (Godzilla Pro 1.16, James Bond).
-- A build no carrier was measured on (Batman 66 1.13, the older and locally derived builds) rides
+- A build no carrier was measured on (the older and locally derived builds) rides
   a call read off its own play tables (:func:`.mode_sounds.own_calls`).
 - A card of attract sounds alone is gated by the attract test, not by the sounds-in-turn one.
 Emulator-proven by a rigbatch sweep over the library (docs/plans/pad645_attract_every_build.md)."""
@@ -51,15 +51,19 @@ def test_every_shipped_build_offers_them_but_tmnt_pro_1_58():
                                                                "each of its sounds plays")}
 
 
-def _unmeasured(monkeypatch):
-    """Batman 66 1.13 as a build no carrier was measured for (every shipped one has a list now)."""
+@pytest.fixture
+def unmeasured(monkeypatch):
+    """Batman 66 1.13 as a build no carrier was measured on: PAD-2078 matched its carriers to 1.14's, and every
+    shipped build that offers the attract sounds has some now."""
     prof = MP.profile("batman_1_13")
-    monkeypatch.delitem(MSo.TITLES, (prof.game_dir, prof.version))
+    real = MSo.carriers
+    monkeypatch.setattr(MSo, "carriers", lambda game, version, *a, **k: None
+                        if (game, version) == (prof.game_dir, prof.version) else real(game, version, *a, **k))
     return prof
 
 
-def test_a_build_with_no_measured_carrier_is_offered_them(monkeypatch):
-    prof = _unmeasured(monkeypatch)
+def test_a_build_with_no_measured_carrier_is_offered_them(unmeasured):
+    prof = unmeasured
     assert MSo.carriers(prof.game_dir, prof.version) is None
     assert SMo.attract_refusal(prof) == ""
 
@@ -232,9 +236,9 @@ def _wav(path, seconds, rate=44100, chans=1):
         w.writeframes(b"\x01\x00" * chans * int(seconds * rate))
 
 
-def test_a_build_with_no_measured_carrier_rides_its_own_call(tmp_path, monkeypatch):
+def test_a_build_with_no_measured_carrier_rides_its_own_call(tmp_path, monkeypatch, unmeasured):
     from pinball_decryptor.plugins.stern import mode_write as MW
-    prof = _unmeasured(monkeypatch)
+    prof = unmeasured
     monkeypatch.setattr(MSo, "own_calls", lambda elf, head, sites, params, mask: (701, 702))
     monkeypatch.setattr(MW, "request_record", lambda elf, head, params, sites, r, mask: {701: 46, 702: 48}[r])
     monkeypatch.setattr(E, "_desc_key_mask", lambda params, sites, log=None: 0xE0001FFF)

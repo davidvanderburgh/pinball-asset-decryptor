@@ -11476,7 +11476,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         sound_mode_used = [u for u in sound_mode_used
                                            if int(u["host"]) not in _dead]
                     if sound_modes is not None:   # PAD-1637: the game modes' sounds for a music mode
-                        sound_modes.own_mm = any(_MW_split_key(u.get("key"))[1] > 1 for u in mode_own_used or ())
+                        from . import sound_modes as _SMb
+                        # PAD-2078 round 26: the battle's beds have their music mode in the bed's name, not in the key
+                        sound_modes.own_mm = any(_MW_split_key(u.get("key"))[1] > 1 for u in mode_own_used or ()) or (
+                            bool(mode_own_used) and sound_modes.own_top > 1 and _SMb.battle_top(assets_dir) > 1)
                     if sound_mode_used or (sound_modes is not None and sound_modes.own_mm):
                         # PAD-494: every sound id that plays a slot with a
                         # mode file, that mode's descriptor, off the bank as

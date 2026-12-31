@@ -168,8 +168,10 @@ def test_the_time_is_said_and_learned(tmp_path, monkeypatch):
     os.makedirs(maker._folder())
     maker._learn(2.0)
     assert maker._pace() == (2.0, True)
-    maker._learn(1.0)                           # a busy PC is not a slow one
-    assert maker._pace() == (1.5, True)
+    maker._learn(4.0)                           # a busy PC is not a slow one
+    assert maker._pace() == (2.5, True)
+    maker._learn(1.0)                           # and what it can do counts at once
+    assert maker._pace() == (1.0, True)
     assert maker.clamp(0.01) == 0.5 and maker.clamp(999) == 120
 
 

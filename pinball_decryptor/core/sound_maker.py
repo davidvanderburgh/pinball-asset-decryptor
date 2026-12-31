@@ -273,12 +273,15 @@ def _pace():
 
 
 def _learn(pace):
-    """This go took *pace* times the measured PC.  The goes before count as
-    much as it does: a busy PC is not a slow one."""
+    """This go took *pace* times the measured PC.  A quicker go than the ones
+    before is what the PC can do, and counts at once.  A slower one counts a
+    quarter: a busy PC is not a slow one."""
     was, known = _pace()
+    if known and pace > was:
+        pace = was + (pace - was) / 4
     try:
         _write(os.path.join(_folder(), "pace.json"),
-               {"pace": round((was + pace) / 2 if known else pace, 3)})
+               {"pace": round(pace, 3)})
     except OSError:
         pass
 

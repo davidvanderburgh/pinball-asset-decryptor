@@ -195,12 +195,13 @@ class Rig:
             if self.kind == "bof" and first:  # its ball saver serves a drained ball back, so tilt it first
                 for _ in range(3):
                     self.tap("tilt", 200), time.sleep(4.5)
-            if "ok" not in str(self.ctl("drain")):    # a ball served back waits in the lane: the game launches it itself
-                t = time.time()                       # (Hero From The Sky 7.5 s after it is loaded), else send it out
-                while time.time() - t < 10 and not re.search(r'"in_play": *[1-9]', str(self.ctl("state"))):
-                    time.sleep(0.5)
-                if "ok" not in str(self.ctl("drain")):
-                    self.ctl("plunge"), time.sleep(1), self.ctl("drain")
+            t = time.time()                   # never one out of the shooter lane, as "drain" would: the game launches
+            while not re.search(r'"in_play": *[1-9]', str(self.ctl("state"))):     # it (Hero From The Sky 7.5 s later),
+                if time.time() - t > 10:                                           # else it is sent out first
+                    self.ctl("plunge"), time.sleep(1)
+                    break
+                time.sleep(0.5)
+            self.ctl("drain")
         elif self.kind == "ap":               # a ball served into the lane goes out first
             self.ctl("plunge"), time.sleep(0.8)
             log = open(self.rig + "/rig.log", errors="replace").read()

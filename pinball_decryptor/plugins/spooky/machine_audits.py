@@ -34,7 +34,7 @@ HEADLINE = [
     ("AVG GAME TIME", "Average game time"), ("Avg Game Time", "Average game time"),
     ("TOTAL ON TIME", "Time switched on")]
 #: the games played, by each title's own key
-_PLAYS = ("games_played", "TOTAL GAMES PLAYED", "Games Played", "games_finished")
+_PLAYS = ("games_played", "TOTAL GAMES PLAYED", "Games Played", "games_started")
 
 
 def _json(data):
@@ -242,4 +242,5 @@ def label(title):
 
 
 def report(figures, table=None):
-    return A.report(figures, table or [], next((k for k in _PLAYS if figures.get(k)), _PLAYS[0]))
+    has = {r[0] for r in table or ()} | set(figures)           # the title's own list: a count of 0 is not in *figures*
+    return A.report(figures, table or [], next((k for k in _PLAYS if k in has), _PLAYS[0]))

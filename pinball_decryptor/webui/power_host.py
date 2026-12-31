@@ -152,10 +152,10 @@ class PowerHost:
 
     def forget(self, key):
         if not self.has(key) or not compat.messagebox.askyesno(
-                "Remove machine", "Take %s off My machines?\n\nIts smart plug and schedule are forgotten too."
-                % self._name(key)):
+                "Remove machine", "Take %s off My machines?%s" % (self._name(key), self.shell.machine_goes(key))):
             return False
         self.drop(key)
+        self.shell.service_drop(key)
         return True
 
     # -------------------------------------------------------------------------------- the dialog

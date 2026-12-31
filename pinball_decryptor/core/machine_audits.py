@@ -255,6 +255,34 @@ def weekly(got):
     return [{"week": w["week"], "v": w["v"], "shared": w["shared"]} for w in weeks[part_first:]]
 
 
+def plays(mfr_key, mid, day_end=None):
+    """The games played on a machine, all its games together, for the service log (PAD-2716), or None when nothing was
+    read: ``{"id": mid, "raw": what its counters say, "odo": what was counted since the first reading on top of that one,
+    "until": when it was last read}``.  *odo* never goes down.  With *day_end* also ``"then"``, *odo* at that time (the
+    first reading's when it is from before that)."""
+    read = maker(mfr_key)
+    seed(mid)
+    all_got = [(names(t), got) for t in titles(mid) for got in [readings(mid, t)] if got] if read is not None else []
+    if not all_got:
+        return None
+
+    def count(figures, table):
+        return max(0, int(read.report(figures, table)["plays"] or 0)) if figures else 0
+
+    def odo(cut=float("inf")):
+        n = 0
+        for table, got in all_got:
+            upto = [r for r in got if r["stamp"] <= cut]
+            if upto:
+                n += count(upto[0]["v"], table) + count(_sum(step(a, b) for a, b in zip(upto, upto[1:])), table)
+        return n
+    out = {"id": mid, "raw": sum(count(got[-1]["v"], table) for table, got in all_got), "odo": odo(),
+           "until": max(got[-1]["until"] for _t, got in all_got)}
+    if day_end is not None:
+        out["then"] = odo(max(day_end, min(got[0]["stamp"] for _t, got in all_got)))
+    return out
+
+
 # ------------------------------------------------------------------ the names
 def _names_file():
     return os.path.join(root(), "names.json")

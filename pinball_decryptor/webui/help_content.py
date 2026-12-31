@@ -2215,6 +2215,22 @@ HELP_CONTENT = {
             "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
             "but KISS, which uses that port for its topper, and Transformers The Pin.",
         ]),
+        ("Score feed on Stern SAM", [
+            "A SAM machine has no networking. The score feed goes out of the serial plug on its CPU board instead. A small "
+            "board or a computer beside the machine posts the scores to your server.\n\n"
+            "- **Plug:** **J4**, marked SERIAL A. Pin 3 sends the scores and pin 5 is GND. Leave the others unconnected.\n"
+            "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a MAX3232 level converter, or a PC with a USB to "
+            "RS-232 adapter.\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then build the game file on the Write tab. "
+            "Click **Save the relay program...** and follow the README in the folder.\n"
+            "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
+            "default.\n"
+            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
+            "for three initials after each game. A player who just entered them for a high score is not asked again. The "
+            "page closes by itself after about 45 seconds when nobody types.",
+            {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
+                     "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
+        ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
             "run of the mode, and the board ranks the machines. It works with the score feed off.\n\n"

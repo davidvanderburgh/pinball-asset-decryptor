@@ -672,7 +672,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare, Emulate
+  Map, Write, Mod Pack, Default Settings, Compare, Emulate, Network
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |
@@ -685,6 +685,13 @@ needed, so a PC with WSL but no distro can emulate.
   installs from the game's update screen like Stern's own.
 - **Copy to USB stick…** on the Write tab puts the built `.bin` on a stick
   under Stern's own file name, and lists the DIP switch 8 steps to install it.
+- **Score feed** (Network tab) sends each game's final scores to a server
+  of yours. The machine has no networking, so the scores leave by the serial
+  plug on its CPU board (J4), and an ESP32, an ESP8266, a Raspberry Pi or a
+  PC beside it posts them.
+- **Score feed relay.** PAD saves the program for that board, with the
+  wiring. The feed can also send the scores during a game, and ask every player
+  for initials on the game's own high score page.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

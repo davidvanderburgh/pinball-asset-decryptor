@@ -35,6 +35,7 @@ import zipfile
 from ...core import checksums, staged_changes
 from ...core.extract_feed import NO_FEED
 from ...core.longpath import ext as _lp
+from . import sam_feed_patch, sam_score_feed
 from ..pinmame_classic import sam as sam_id
 from ..pinmame_classic import sam_sound
 from . import spike1 as _s1
@@ -492,7 +493,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
 
     log = log or (lambda *a, **k: None)
     check = cancel or (lambda: False)
-    data, _match = read_image(original_path)
+    data, match = read_image(original_path)
     bank = _bank(data)
     changed = _select_changed_wavs(assets_dir, log)
     song_edits = _select_changed_songs(assets_dir, log)
@@ -573,6 +574,14 @@ def write_image(original_path, assets_dir, output_path, log=None,
         changes += more
         skipped += more_skipped
         written[name] = n_written
+    feed = sam_score_feed.wanted(assets_dir)                 # PAD-2756
+    if feed:
+        try:
+            changes += sam_score_feed.put_in(image, assets_dir, match)
+        except sam_feed_patch.NotFound as e:
+            raise SamAudioError("The score feed cannot go into this game file: %s. Untick Score feed on the Network tab "
+                                "to build without it." % e)
+        log("Score feed: each game's final scores go out of the CPU board's serial plug (J4)")
     if not changes:
         log("  ! nothing changed vs the extract baseline - the build will "
             "be an unmodified copy of the original", "warning")
@@ -603,6 +612,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
             "images": written.get("sam_images", 0),
             "animations": written.get("sam_anim_assets", 0),
             "text": written.get("sam_text", 0),
+            "feed": feed,
             "skipped": skipped}
 
 

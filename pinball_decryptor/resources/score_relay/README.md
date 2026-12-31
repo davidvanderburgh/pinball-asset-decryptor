@@ -1,12 +1,39 @@
-# Score relay for Stern Spike 1
+# Score relay for Stern Spike 1 and Stern SAM
 
-A Spike 1 machine has no networking, so it cannot reach your server by itself. After each game it sends the scores out
-of a USB serial adapter as one line of text. A small board or a computer listens to that line and posts it to your
+These machines have no networking, so they cannot reach your server by themselves. After each game the machine sends the
+scores out of a serial port as one line of text. A small board or a computer listens to that line and posts it to your
 server.
 
-    machine USB port -> FT232R adapter -> ESP32, ESP8266, Raspberry Pi or PC -> your network -> your server
+    Spike 1: machine USB port -> FT232R adapter -> ESP32, ESP8266, Raspberry Pi or PC -> your network -> your server
+    SAM:     CPU board J4 -> level converter -> ESP32, ESP8266 or Raspberry Pi -> your network -> your server
+             CPU board J4 -> USB to RS-232 adapter -> PC -> your network -> your server
 
-## Parts
+The parts and the wiring are different for the two. The rest is the same.
+
+## Parts and wiring: Stern SAM
+
+- **The plug is J4, marked SERIAL A,** on the CPU board in the backbox. It has 9 pins. Only two are used: **pin 3**
+  sends the scores and **pin 5** is GND. Leave pin 2 and the others unconnected.
+- **For an ESP32, an ESP8266 or a Raspberry Pi:** a MAX3232 level converter board, powered with 3.3 V. J4 carries
+  RS-232, which is far more than 3.3 V. **Never wire J4 straight to the board: it can damage it.**
+- **For a PC:** a USB to RS-232 adapter with a 9-pin plug, and no level converter.
+
+Switch the machine off first.
+
+| J4 | Level converter, RS-232 side | Level converter, 3.3 V side | ESP32 | ESP8266 | Raspberry Pi |
+|---|---|---|---|---|---|
+| Pin 3 | RX (R1IN) | RX out (R1OUT) | GPIO 16 | GPIO 13 (marked D7) | GPIO 15 (pin 10) |
+| Pin 5 | GND | GND | GND | GND | GND (pin 6) |
+
+The converter's VCC goes to the board's 3.3 V pin (Raspberry Pi: pin 1). Some converter boards name the two sides
+differently: the scores go into the RS-232 receive pin and come out of the matching 3.3 V pin.
+
+On a PC, J4 pin 3 goes to pin 2 of the adapter's plug, and pin 5 to pin 5.
+
+Power the ESP32, the ESP8266 or the Pi from its own USB supply, not from the machine. Go on with the steps for your
+board below.
+
+## Parts: Stern Spike 1
 
 - **A USB serial adapter with an FT232R chip**, set to 3.3 V. The machine only knows this chip and the FT2232.
   Adapters with a CP2102, CH340, PL2303 or FT231X do not work.
@@ -15,7 +42,7 @@ server.
 
 A Wi-Fi stick or a USB network adapter in the machine does not work.
 
-## Wiring
+## Wiring: Stern Spike 1
 
 Switch the machine off first. Set the adapter to 3.3 V before you connect it: 5 V can damage the board.
 
@@ -62,7 +89,8 @@ and tries every 10 seconds until your server takes them. A game ended by holding
 
 With **Ask players for their initials** ticked in the app, a game sends one POST per player, then the one for the whole
 game. A player's has `"event": "player_score"`, `player`, `score` and `initials`. The whole game's has no `event`, and
-its `names` lists everyone's initials. When the players pick No, nothing is sent.
+its `names` lists everyone's initials. On Spike 1, nothing is sent when the players
+pick No. On SAM, a player who typed nothing has the letter the page opens on, like "A".
 
 With **Also during the game** ticked in the app, the machine also sends a line when a game starts and ends, when one of
 your own modes starts and ends, and every 2 seconds while the scores change. Each has an `event`: `game_start`,
@@ -72,7 +100,8 @@ your own modes starts and ends, and every 2 seconds while the scores change. Eac
 
 The relay prints what it does. On an ESP32, Thonny shows it. An ESP8266 shows it with its blue light.
 
-- **Nothing after a game:** check the adapter's chip, that TX goes to the listening side's RX, and that both GNDs are
-  connected.
-- **"ignored a line that is not a whole report":** a loose wire, or a different speed. It must be 115200.
+- **Nothing after a game:** check that the machine's data wire goes to the listening side's RX, and that both GNDs are
+  connected. On Spike 1, check the adapter's chip. On SAM, check that the wire is on J4 pin 3.
+- **"ignored a line that is not a whole report":** a loose wire, or a different speed. `BAUD` in
+  `score_relay.py` must be 115200 for Spike 1 and 57600 for SAM. The app fills it in when it saves the program.
 - **"not sent":** the server is off, or `URL` is wrong.

@@ -2218,14 +2218,15 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
         asks = hasattr(_SF, "initials_on")                              # PAD-2645: Spike 1 asks for initials
         initials = asks and bool(project) and _SF.initials_on(project)
+        pages = getattr(_SF, "PAGES", False)                            # PAD-2756: SAM's are the game's own page
         self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url,
                  feed_url_tip=getattr(_SF, "URL_TIP", self.FEED_URL_TIP),
                  feed_serial=getattr(_SF, "SERIAL", False), feed_relay_tip=getattr(_SF, "RELAY_TIP", ""),   # PAD-2575
                  feed_note=note, feed_note_kind=kind,
                  feed_initials=initials, feed_initials_label=getattr(_SF, "INITIALS_LABEL", ""),
                  feed_initials_tip=getattr(_SF, "INITIALS_TIP", ""),
-                 feed_sounds=self._feed_sounds(project) if initials else [],
-                 feed_lights=self._feed_lights(project) if initials else None,
+                 feed_sounds=self._feed_sounds(project) if initials and pages else [],
+                 feed_lights=self._feed_lights(project) if initials and pages else None,
                  feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
                  feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
@@ -2247,15 +2248,18 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
-        Spike 1's (PAD-2575) or Stern's."""
+        Spike 1's (PAD-2575), Stern SAM's (PAD-2756) or Stern's."""
         try:
             cgc, s1 = self._cgm_on(), self._s1m_on()
+            sam = bool(getattr(getattr(self.mfr, "capabilities", None), "sam_feed", False))
         except AttributeError:                              # no window (the tests' bare tab)
-            cgc = s1 = False
+            cgc = s1 = sam = False
         if cgc:
             from ...plugins.cgc import score_feed
         elif s1:
             from ...plugins.stern import spike1_score_feed as score_feed
+        elif sam:
+            from ...plugins.stern import sam_score_feed as score_feed
         else:
             from ...plugins.stern import score_feed
         return score_feed
@@ -2433,11 +2437,12 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     @rpc
     def save_score_relay(self):
-        """PAD-2575: write the relay program for a Spike 1 machine's score feed, with the project's address in it, into a
+        """PAD-2575: write the relay program for a Spike 1 or SAM machine's score feed, with the project's address in it, into a
         folder the owner picks."""
         import os
-        from ...plugins.stern import spike1_score_feed as _S1
-        project = self.project()
+        _S1, project = self._project_feed(), self.project()
+        if not hasattr(_S1, "save_relay"):
+            return False
         url = _S1.own(project)[1] if project else ""
         why = _S1.url_problem(url)
         if why:
@@ -2487,7 +2492,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         from ...core import history_log
         from ...plugins.stern import coop_play as _CP, spike1_initials_sounds as _IS
         _SF, project = self._project_feed(), self.project()
-        if kind not in _IS.ROWS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+        if kind not in _IS.ROWS or self._title_feed() or not project or not hasattr(_SF, "PAGES"):
             return False
         label = _IS.ROWS[kind][0].lower()
 
@@ -2518,7 +2523,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         from ...core import history_log
         from ...plugins.stern import spike1_initials_lights as _IL
         _SF, project = self._project_feed(), self.project()
-        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "PAGES"):
             return False
         was = _IL.shown(project, field)
         try:

@@ -42,6 +42,8 @@ CGC_INTRO = "For a machine connected to your home network, by a cable from its c
 #: PAD-2575: a Stern Spike 1 machine's kernel has no networking
 SPIKE1_INTRO = ("This machine has no networking. After each game it can send the scores through a USB serial adapter to "
                 "a server of yours.")
+SAM_INTRO = ("This machine has no networking. After each game it can send the scores through the serial plug on its CPU "
+             "board to a server of yours.")
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 #: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
 BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
@@ -101,6 +103,11 @@ def _maker(mfr):
 def _spike1(mfr):
     # parity: Spike 1's kernel has no networking, so the score feed over USB serial is all its tab has
     return bool(getattr(getattr(mfr, 'capabilities', None), 'spike1_modes', False))
+
+
+def _sam(mfr):
+    # parity: a SAM machine has no networking, so the score feed over its serial plug is all its tab has (PAD-2756)
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'sam_feed', False))
 
 
 def _game_name(game):
@@ -581,8 +588,9 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                  known=self._known(), maker=_maker(self.mfr), check_offered=machine_check.offered(_maker(self.mfr)),
                  health_offered=machine_health.offered(_maker(self.mfr)),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
-                 spike1=_spike1(self.mfr),
-                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else INTRO,
+                 spike1=_spike1(self.mfr), sam=_sam(self.mfr), relay=_spike1(self.mfr) or _sam(self.mfr),
+                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else
+                 SAM_INTRO if _sam(self.mfr) else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -595,6 +603,8 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                         'extract the card into it on the Extract tab, then set them up here.')
     MISSING_SPIKE1 = ('The score feed is saved with a project. Extract this card on the Extract tab to make one, then '
                       'set it up here.')
+    MISSING_SAM = ('The score feed is saved with a project. Extract this game file on the Extract tab to make one, then '
+                   'set it up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
     #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
     #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
@@ -614,6 +624,11 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             if not project or not os.path.isdir(project):
                 return self.MISSING_SPIKE1
             return S1F.title_refusal(S1F.project_title(project))
+        if _sam(self.mfr):                                  # PAD-2756
+            from ...plugins.stern import sam_score_feed as SMF
+            if not project or not os.path.isdir(project):
+                return self.MISSING_SAM
+            return SMF.title_refusal(SMF.project_title(project))
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:

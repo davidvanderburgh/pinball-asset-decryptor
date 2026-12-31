@@ -4854,7 +4854,8 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
         tests, backdrop, soundtrack = media.get("tests") or [], media.get("backdrop"), media.get("soundtrack")
     else:
         # the test pictures belong to no image: they ride along whatever the count
-        tests, backdrop, soundtrack = list(ex.get("tests") or []), ex.get("backdrop"), ex.get("soundtrack")
+        tests = list(ex.get("tests") or [])
+        backdrop, soundtrack = ex.get("backdrop"), ex.get("soundtrack")
         rows = list(ex.get("media") or [])[:n] if same_n else []
         move, confirm = ex.get("sound_move"), ex.get("sound_confirm")
         volume, mixer = ex.get("volume"), ex.get("mixer_volume")

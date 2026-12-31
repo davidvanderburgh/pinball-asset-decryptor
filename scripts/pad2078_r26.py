@@ -110,6 +110,8 @@ def music(SB, d, project):
         data["sound_modes"] = {"names": [], "slots": {rel: {str(R["music"]): tone(
             os.path.join(project, "battle", "mode.wav"), 1760)}}}
         staged_changes.save(project, data)
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    SM.save(project, {"on": ["music_mode"]})              # its row ticked: without it the build leaves the modes out
 
 
 def launcher(text):

@@ -78,13 +78,13 @@ ARM_MAIN = r'''
 %s
 static void say(const char *f, ...) { (void)f; }
 %s
-/* the game's own shape: the call, then the word its wait jumps back to */
+/* the game's own shape: the call, then the word it jumps back to after each sleep, which loads its clock again */
 extern unsigned process(unsigned *clock, unsigned turns);
 extern unsigned site[];
 __asm__(".arm\n.text\n.globl process\n.type process,%%function\nprocess:\n push {r4,r5,r6,lr}\n sub sp, sp, #8\n"
         " str r0, [sp, #4]\n mov r4, r1\n mov r5, #0\n mov r0, #5\n.globl site\nsite:\n bl serve\n"
-        "1: ldr r3, [sp, #4]\n ldr r6, [r3]\n add r5, r5, r6\n subs r4, r4, #1\n bne 1b\n"
-        " mov r0, r5\n add sp, sp, #8\n pop {r4,r5,r6,pc}\n");
+        "1: ldr r3, [sp, #4]\n ldr r6, [r3]\n add r5, r5, r6\n subs r4, r4, #1\n beq 2f\n bl nap\n cmp r3, #1\n b 1b\n"
+        "nap: mov r3, #0\n bx lr\n2: mov r0, r5\n add sp, sp, #8\n pop {r4,r5,r6,pc}\n");
 static int served, wrapped;
 unsigned serve(unsigned a) { served += (int)a; return 0; }
 static unsigned (*game)(unsigned);

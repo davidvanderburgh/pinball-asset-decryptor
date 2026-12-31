@@ -287,7 +287,7 @@ STARTERS = {
         "loop_crash": (lambda g: g.registered_modes["LoopMultiballQualifying"].start_loop_multiball(),
                        _reg("LoopMultiball")[1]),
         "track": _scene("TrackMultiball", "start_multiball"),
-        "legend": (lambda g: g.registered_modes["HeroCars"].legend_mb_start(), _reg("LegendMultiball")[1]),
+        "legend": _reg("LegendMultiball"),
         "redline": _scene("Redline")},
     "oktoberfest": {
         "bumper_cars": _tent("BumperCars"), "chugging": _tent("Chugging"), "duck_hunt": _tent("DuckHunt"),

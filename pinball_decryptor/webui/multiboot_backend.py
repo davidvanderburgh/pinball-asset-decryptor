@@ -782,8 +782,8 @@ AP_GAME_NAMES = {"lov": "Legends of Valhalla", "hotwheels": "Hot Wheels", "okto"
 #: menu's hook, which binds the chosen tree over /games; the signed boot
 #: partition and the rootfs stay image 0's (tools/spike3_emu/mks3multi.py,
 #: MULTIBOOT.md).  Building maps the card through dm-crypt with the user's own
-#: key, so build / verify / inject run as root.  The menu reads the coin door's
-#: NEXT / PREVIOUS / SELECT and starts the cabinet's amplifier itself, as the
+#: key, so build / verify / inject run as root.  The menu reads the flippers,
+#: START and ACTION off the node bus (PAD-2796) and the coin door's buttons, and starts the cabinet's amplifier itself, as the
 #: game does (PAD-2793); the preview draws with a native build of the same menu.
 _S3 = "tools/spike3_emu"
 S3 = MultibootBackend(

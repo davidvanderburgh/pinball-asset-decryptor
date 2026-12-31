@@ -146,10 +146,6 @@ TOP_LINKS = collections.OrderedDict([
     ("spike3", PAD + "/img0/spike3"),
     ("spk", PAD + "/img0/spk"),
 ])
-#: the coin door's service buttons are what the menu reads (stubs_s3.c); the
-#: Spike 3 menu's OWN footer says this (codeselect.c SEL_COIN_DOOR), so a card
-#: whose conf names no footer= draws it too
-FOOTER = "NEXT / PREVIOUS: choose      SELECT: boot"
 CONF_HEADER = [
     "# images.conf - the Spike 3 boot menu (s3select + padselect.sh); written by mks3multi.py",
     "# image=<dir>|<title>|<subtitle>[|<art>|<anim>|<music>[|<confirm>]]   index = order (0-based);",
@@ -441,6 +437,42 @@ def tree_program(tree):
         return rel, f.read()
 
 
+def cabinet_keys(elf):
+    """``{"start_wire": "8.35" | None, "action": "off" | None}`` for images.conf, from the game
+    program *elf* (its bytes): where START is when it is not at node 1 bit 11, and whether there is
+    an ACTION button (Star Wars calls it LOCKDOWN BUTTON) at node 1 bit 2. The menu reads the
+    cabinet's buttons off the node boards itself (PAD-2796). None = the menu's own default, and so
+    is a program that cannot be read: its coin door buttons work whatever this says."""
+    import s3nodes
+    keys = {"start_wire": None, "action": None}
+    fd, tmp = tempfile.mkstemp(prefix="pad_s3keys_")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(elf)
+        at = {(name, node, bit) for name, node, bit, kind in s3nodes.devices(s3nodes.Elf(tmp))
+              if kind == "switch"}
+    except Exception as e:                              # noqa: BLE001 - a picture of the table, not the card
+        print("[card] the cabinet's buttons could not be read from the game (%s); the menu looks for "
+              "START and ACTION in their usual places" % e, flush=True)
+        return keys
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+    start = [(node, bit) for name, node, bit in at if name == "START BUTTON" and node in (1, 8) and bit < 64]
+    if start and (1, 11) not in start:
+        keys["start_wire"] = "%d.%d" % min(start)
+    if start and not any(n in ("ACTION BUTTON", "LOCKDOWN BUTTON") and (node, bit) == (1, 2) for n, node, bit in at):
+        keys["action"] = "off"
+    return keys
+
+
+def with_cabinet(text, keys):
+    """images.conf *text* with the start_wire= and action= of *keys* (:func:`cabinet_keys`)."""
+    keep = [ln for ln in text.splitlines() if not re.match(r"^\s*(start_wire|action)\s*=", ln)]
+    keep += ["%s=%s" % (k, keys[k]) for k in ("start_wire", "action") if keys[k]]
+    return "\n".join(keep) + "\n"
+
+
 def edition_contract(programs):
     """images.conf's edition= for a card whose images' programs are *programs* (``[(name, rel,
     version, bytes)]``, image order), or Refused with what is wrong: every image the SAME game at
@@ -674,7 +706,7 @@ def conf_from_args(a, cards, media, old_text=None):
         rows, move, confirm, volume = media["rows"], media["sound_move"], media["sound_confirm"], media["volume"]
     if a.volume is not None:
         volume = a.volume
-    # no footer= at all: the menu's own, which on Spike 3 names the coin door
+    # no footer= at all: the menu's own, which names the buttons that answer: the flippers, or the coin door's
     footer = None if a.footer_own else a.footer
     entry = mkc.test_entry_wanted(a, parse_conf(old_text or ""))
     default = a.default or 0
@@ -1856,7 +1888,8 @@ def build_card(a):
     free = shutil.disk_usage(os.path.dirname(out) or ".").free
     if free < need + (1 << 30):
         raise Refused("%s has %s free; the card needs %s" % (os.path.dirname(out), _gb(free), _gb(need)))
-    conf = conf_from_args(a, cards, media)
+    # PAD-2796: every image runs in one cabinet, so image 0's game says where its buttons are
+    conf = with_cabinet(conf_from_args(a, cards, media), cabinet_keys(card_program(cards[0], a.keyfile)[1]))
     if getattr(a, "editions", False):
         edition = edition_contract(card_programs(cards, a.keyfile))
         conf = with_edition(conf, edition)
@@ -2013,7 +2046,8 @@ def testcard_card(a):
         raise Refused("the test files need %s and %s's games partition has %s free"
                       % (_gb(need), card.iid, _gb(room)))
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-    conf = testcard_conf(media, colour)
+    conf = with_cabinet(testcard_conf(media, colour),
+                        cabinet_keys(card_program(card, getattr(a, "keyfile", None))[1]))
     build_id = uuid.uuid4().hex
     doc = {"tool": TOOL, "version": VERSION, "built": datetime.datetime.now().isoformat(timespec="seconds"),
            "build_id": build_id, "testcard": True,
@@ -2117,7 +2151,8 @@ def inject_card(a):
                     own = conf_scores(f.read())
                 a.own_scores = ";".join(own.get(i, "") for i in range(len(dirs)))
             stand_ins = [type("C", (), {"label": lambda self: "", "path": d})() for d in dirs]
-            conf = conf_from_args(a, stand_ins, media, old_text)
+            conf = with_cabinet(conf_from_args(a, stand_ins, media, old_text),
+                                cabinet_keys(tree_program(os.path.join(pad, dirs[0]))[1]))
             # PAD-1325: --editions reads every image's EDITION; without either flag the card keeps
             # what it says, and --no-editions gives it its menu back
             with open(conf_p, encoding="utf-8") as f:
@@ -2914,7 +2949,8 @@ def update_card(a):
     if media and entry:
         check_test_files_room(media["test_bytes"], u["room"] - u["size"] + had_tests)
     a.default = a.default or 0
-    conf = conf_from_args(a, cards, media, old_text)
+    conf = with_cabinet(conf_from_args(a, cards, media, old_text),
+                        cabinet_keys(card_program(cards[0], a.keyfile)[1]))
     edition = conf_edition(old_text)
     if getattr(a, "editions", False):
         edition = edition_contract(card_programs(cards, a.keyfile))
@@ -3439,7 +3475,7 @@ def _run_cmd(a):
         return 0
     if a.cmd == "conf":
         cards = _inputs(a)
-        text = conf_from_args(a, cards, None)
+        text = with_cabinet(conf_from_args(a, cards, None), cabinet_keys(card_program(cards[0], a.keyfile)[1]))
         if a.editions:
             text = with_edition(text, edition_contract(card_programs(cards, a.keyfile)))
         sys.stdout.write(text)

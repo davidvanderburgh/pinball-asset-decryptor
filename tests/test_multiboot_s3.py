@@ -262,7 +262,7 @@ def test_the_tips_are_the_spike3_cards():
     panel = mt.MultibootPanel.__new__(mt.MultibootPanel)
     panel._backend = S3
     tip = panel.about_tip()
-    assert "Spike 3" in tip and "NEXT and PREVIOUS" in tip and "SELECT boots" in tip
+    assert "Spike 3" in tip and "The flippers choose and START boots" in tip and "NEXT, PREVIOUS and SELECT" in tip
     assert "Add another Spike 3 card image" in mt.MultibootPanel.ADD_ROW_TEXT_S3
 
 

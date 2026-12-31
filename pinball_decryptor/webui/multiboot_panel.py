@@ -912,10 +912,9 @@ class WebMultibootPanel(_Base):
             "preview_tip": self.PREVIEW_TIP,
             "select_tip": self.SELECT_TIP,
             "flipper_tip": self.FLIPPER_TIP,
-            # the preview's two move buttons, named for the machine's own: a
-            # Spike 3 menu moves on the coin door's PREVIOUS / NEXT (PAD-1263)
-            "flip_left": "◂ Previous" if self._backend.key == "s3" else "◂ Left flipper",
-            "flip_right": "Next ▸" if self._backend.key == "s3" else "Right flipper ▸",
+            # the preview's two move buttons, named for the machine's own
+            "flip_left": "◂ Left flipper",
+            "flip_right": "Right flipper ▸",
             "volume_tip": self.VOLUME_TIP,
             "media_tip": self.MEDIA_TIP,
             "build_tip": self.BUILD_FLASH_TIP,
@@ -1174,8 +1173,8 @@ class WebMultibootPanel(_Base):
         foot = ""
         if self._footer_var.get():
             foot = (self._footer_text_var.get().strip()
-                    or ("NEXT / PREVIOUS: choose    SELECT: boot"
-                        if self._backend.key == "s3"           # the coin door (PAD-1263)
+                    or ("LEFT / RIGHT FLIPPER: choose    START or ACTION: boot"
+                        if self._backend.key == "s3"           # parity: every Spike 3 cabinet has the button
                         else "LEFT / RIGHT FLIPPER: choose    START: boot"))
         return {
             "heading": self._heading_var.get().strip(),
@@ -1319,7 +1318,7 @@ class WebMultibootPanel(_Base):
             "confirm_words": list(mt.IMAGE_CONFIRM_CHOICES),
             "used": self._used(),
             "sounds_note": (
-                # parity: a Spike 3 menu is worked from the coin door, which has no START
+                # parity: a Spike 3 menu is worked from the flippers or the coin door
                 "Music loops while this image is highlighted. The confirm sound plays when you pick this image. "
                 "menu = whatever the whole menu uses. Each list also offers every sound file this menu already "
                 "uses. %s hears either one now, here." % mt.PLAY_NAME
@@ -1396,7 +1395,7 @@ class WebMultibootPanel(_Base):
                 mt.plain_title(row, d) if row is not None else "",
                 mt._int(self._timeout_var, 15)),
             "footer_example": mt.footer_example(
-                self._footer_var.get(), self._footer_text_var.get(), self._backend.key),
+                self._footer_var.get(), self._footer_text_var.get()),
             "editions_tip": mt.EDITIONS_TIP,
             # PAD-1309: Jersey Jack and The Big Lebowski have no BACK hold (Version Select
             # is The Big Lebowski's way back), so the row is not shown for them
@@ -1410,7 +1409,7 @@ class WebMultibootPanel(_Base):
             "menu_rows_ok": self._backend.key == "s3",
             "own_note": own,
             "sounds_note": (
-                # parity: a Spike 3 card's own sounds are encrypted on it, and its menu is worked from the coin door
+                # parity: a Spike 3 card's own sounds are encrypted on it, and its menu is worked from the flippers or the coin door
                 "auto and synth are both generated tones: a short click and a chime. The move sound plays each time "
                 "you move to another image. The confirm sound plays to the end when you pick one, before the game "
                 "loads. A move sound file is cut to 3 s. " + (own + " " if own else "") +

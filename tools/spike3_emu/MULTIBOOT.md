@@ -1,7 +1,8 @@
 # Stern Spike 3 multi-boot (PAD-1263)
 
 Several Spike 3 card images on ONE SD card, with a boot menu the machine shows at
-power-up: NEXT / PREVIOUS on the coin door move the highlight, SELECT boots it, and
+power-up: the flippers move the highlight and START or ACTION boots it (NEXT / PREVIOUS
+and SELECT on the coin door do the same), and
 the countdown boots the remembered choice when nobody presses anything. The menu is
 the code selector every other multi-boot platform carries
 (`tools/spike2_emu/codeselect`), built for the Pi as `s3select`. The builder is
@@ -51,7 +52,7 @@ bytes from its ext4 superblock through PAD's own decryptor, needing no root.
 
 `padselect.sh` (codeselect/padselect_s3.sh), run by `game_monitor` as root:
 
-1. `s3select` draws the menu on the backbox LCD and reads the coin door; it writes
+1. `s3select` draws the menu on the backbox LCD and reads the flippers, START, ACTION and the coin door; it writes
    the chosen index to `/tmp/padselect.choice` and remembers it in
    `/data/padselect.last` (the next power-up's highlight);
 2. the chosen `pad/imgN` is bind-mounted over `/games`, so the game sees exactly
@@ -112,9 +113,22 @@ audits 0xc435abbd) is left alone. The hook's cases are in `test/padselect_s3_tes
 - **Buttons (stubs_s3.c).** `/dev/spidev4.0`, the CPU board's cabinet chain: mode 3,
   100 kHz, 8 bytes each way, active low; the menu sends eight zero bytes, as the
   game's first transfers do. Byte 0: bit 0 SELECT (boots), bit 1 NEXT, bit 2
-  PREVIOUS (move), bit 3 BACK. The flippers and START are node-bus switches behind
-  the bridge board, which only the game brings up, so the menu promises only the
-  coin-door buttons and the footer says so.
+  PREVIOUS (move), bit 3 BACK. Bit 15 is the coin door's interlock.
+- **The flippers, START and ACTION (input_s3bus.c, PAD-2796).** They are switches of node
+  boards 8 and 1, behind the netbridge on `/dev/ttyAMA5`. A thread of its own does what the
+  game does first: `11 02` lifts the power board's playfield force-off, `16` until the power
+  is up, a bus reset, 3 s, the address pass, then a masked `11` scan of nodes 1 and 8 every
+  25 ms (active low). So they answer about 4 s into the menu. With the coin door open the
+  node boards have no power and only the coin door's buttons work; the footer changes as the
+  boards come and go. A button already down when a board first answers is not a press. The
+  game resets the bus itself when it starts, so it finds the boards as it always does.
+  Places: left 8/25, right 8/24, START 1/11, ACTION 1/2 (Star Wars calls it LOCKDOWN
+  BUTTON). The Star Wars Home Edition has START at 8/35 and no ACTION, so the builder reads
+  the places from image 0's game program (`cabinet_keys`) and writes `start_wire=8.35` and
+  `action=off` into `images.conf`. A cabinet with the usual places gets neither line.
+  `PADSELECT_BUS=none` leaves the bus alone. In the emulator `PAD_S3_POWERDIST=1` makes
+  `s3bridge.py` stand in for the Spike 3 power board (forced off at start, off with the
+  door open).
 - **Sound** (PAD-2793): the same mixer as Spike 2's menu, through ALSA. The cabinet
   amplifier is a TAS57xx in reset until a program starts it, so the menu starts it as
   the game does (`s3amp.c`: the power pins on the cabinet chain, then the game's own

@@ -7749,7 +7749,7 @@ def countdown_example(word, title, timeout):
     return "%s %s" % (word, tail) if word else tail
 
 
-def footer_example(show, text, platform=""):
+def footer_example(show, text):
     """What the instructions line under the cards will say, as the field's own
     example: the words typed in it, or a plain sentence for the two answers an
     empty box can be (PAD-190 round 2).
@@ -7762,9 +7762,6 @@ def footer_example(show, text, platform=""):
     if not show:
         return "no line under the cards naming the buttons"
     if not text:
-        # parity: a Spike 3 menu reads only the coin door's buttons (codeselect stubs_s3.c)
-        if platform == "s3":
-            return "the menu's own: the coin door's NEXT, PREVIOUS and SELECT buttons"
         return "the menu's own: the flipper and START buttons this machine has"
     return text
 
@@ -8399,9 +8396,10 @@ class MultibootPanel:
     #: ...and on a Stern Spike 3 machine (PAD-1263).
     ABOUT_TIP_S3 = ("Builds ONE Spike 3 SD card that holds several card images - "
                     "two versions of a game, the stock code and your own build - "
-                    "and a menu the machine shows at power-up: NEXT and PREVIOUS "
-                    "on the coin door choose, SELECT boots, and a countdown boots "
-                    "the remembered choice. The first row's card is the base: its "
+                    "and a menu the machine shows at power-up. The flippers "
+                    "choose and START boots. NEXT, PREVIOUS and SELECT on the "
+                    "coin door do the same. A countdown boots the version you "
+                    "chose last. The first row's card is the base: its "
                     "boot and system partitions are used as they are, and every "
                     "image's games go into its games partition, so the card is "
                     "the same 64 GB as the first one. Building needs your own "

@@ -13,10 +13,12 @@
  *   bit 2 PREVIOUS   -> EV_MINUS   (moves it back)
  *   bit 3 BACK       -> EV_BACK
  *
- * The flippers and START sit on the node bus behind the bridge board, which
- * the game brings up itself; the menu does not, so it promises only the
- * coin-door buttons (input_has) and the countdown boots the highlighted image
- * when nobody presses anything. PADSELECT_SPI overrides the device.
+ * The flippers, START and ACTION sit on the node boards behind the bridge:
+ * input_s3bus.c reads them on its own thread (PAD-2796). The boards have power
+ * with the coin door shut only, and the coin door's buttons are in reach with
+ * it open only, so the menu needs both. PADSELECT_SPI overrides the device.
+ *
+ * THE COIN DOOR: byte 1 bit 7 is its interlock, 0 = shut (PAD-1142).
  *
  * PANEL (PAD-2790): byte 1 of the same reply, bits 4 and 5 (active low), says
  * which LCD the machine has: 0 1920x1080, 1 1360x768, 2 1024x600, 3 800x480.
@@ -40,6 +42,7 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include "input.h"
+#include "input_s3bus.h"
 #include "codec.h"
 #include "log.h"
 #include "s3panel.h"
@@ -64,6 +67,7 @@ struct s3spi {
     int fd;
     long long xfers, fails, changes;
     unsigned char last0;
+    struct s3bus *bus;           /* flippers, START and ACTION, or NULL */
 };
 
 static const struct { int bit, ev; } S3_KEYS[] = {
@@ -145,6 +149,7 @@ static void s3spi_poll(struct input *in, long long now_ms)
     }
     s->xfers++;
     if (rx[0] != s->last0) { s->changes++; s->last0 = rx[0]; }
+    s3bus_door(s->bus, rx[1] >> 7);
     for (k = 0; k < NKEYS; k++)
         input_sample(&s->base, KEY_OF(S3_KEYS[k].ev), !(rx[0] & (1u << S3_KEYS[k].bit)));
 }
@@ -152,6 +157,7 @@ static void s3spi_poll(struct input *in, long long now_ms)
 static void s3spi_close(struct input *in)
 {
     struct s3spi *s = (struct s3spi *)in;
+    s3bus_close(s->bus);
     sel_log("input: spi %lld transfers, %lld failed, %lld changes of the service byte",
             s->xfers, s->fails, s->changes);
     if (s->fd >= 0) close(s->fd);
@@ -176,11 +182,12 @@ struct input *input_hw_open(const struct input_cfg *cfg)
     s->last0 = 0xff;
     s->fd = strcmp(dev, "none") ? s3_spi_open(dev) : -1;
     if (s->fd < 0) {
-        sel_log("input: cannot open %s (%s): no buttons, the countdown boots the highlight",
+        sel_log("input: cannot open %s (%s): no coin-door buttons",
                 dev, strerror(errno));
     } else {
         sel_log("input: Spike 3 coin door on %s (SELECT boots, NEXT / PREVIOUS move)", dev);
     }
+    s->bus = s3bus_open(&s->base, cfg);
     return &s->base;
 }
 

@@ -40,7 +40,7 @@
 #                           libgbm / libdrm ($(S3ROOT), a card's decrypted
 #                           rootfs), as $(BUILD)/s3select.  egl_kms.c (KMS +
 #                           GBM, the game's own display path) and stubs_s3.c
-#                           (the coin door's SPI chain; no codecs, no sound)
+#                           (the coin door's SPI chain, the node bus; no codecs)
 #                           stand in for the Spike 2 hardware files.
 #                           tools/spike3_emu/MULTIBOOT.md.
 #
@@ -220,7 +220,7 @@ BINNAME   = s3select
 PREFIX   ?= /games/pad
 QEMU     ?= qemu-aarch64-static
 export QEMU
-# SEL_COIN_DOOR: the menu's own words name the coin door's buttons (the
+# SEL_COIN_DOOR: the menu's own words name a Spike 3 machine's buttons (the
 # preview's native build in ensures3select.sh is given it too)
 CFLAGS    = -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration \
             -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector \
@@ -247,8 +247,8 @@ AUDLIBS   = -l:libasound.so.2
 # libgcc_s.so.1, which gcc's default dynamic link asks for; the menu throws nothing, so the
 # static helpers are all it needs (the card has libgcc_s, but nothing here loads it)
 LIBC      = -lpthread -lm -static-libgcc
-SRCS = codeselect.c conf.c colour.c settings.c testpics.c video.c gstclip.c overlay.c theme.c gfx.c egl_kms.c input.c input_padsw.c input_jjpio.c input_fast.c input_pipe.c stubs_s3.c s3amp.c log.c art.c audio.c audio_alsa.c audio_fifo.c nvm.c scores.c
-HDRS = conf.h colour.h settings.h testpics.h video.h gstclip.h overlay.h theme.h gfx.h egl_stern.h s3panel.h s3amp.h input.h log.h art.h audio.h codec.h nvm.h scores.h $(BUILD)/theme_table.h
+SRCS = codeselect.c conf.c colour.c settings.c testpics.c video.c gstclip.c overlay.c theme.c gfx.c egl_kms.c input.c input_padsw.c input_jjpio.c input_fast.c input_pipe.c stubs_s3.c input_s3bus.c s3amp.c log.c art.c audio.c audio_alsa.c audio_fifo.c nvm.c scores.c
+HDRS = conf.h colour.h settings.h testpics.h video.h gstclip.h overlay.h theme.h gfx.h egl_stern.h s3panel.h s3amp.h input_s3bus.h input.h log.h art.h audio.h codec.h nvm.h scores.h $(BUILD)/theme_table.h
 else
 # ---- Stern: the ARM cross build against the card rootfs ----
 CC        = $(CROSS)gcc

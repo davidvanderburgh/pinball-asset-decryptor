@@ -14,8 +14,8 @@
 # The top level keeps only this hook, the menu and links into img0, so the
 # boot splash and conagent find what they look for before the menu runs.
 #
-#   1. s3select draws the menu on the backbox LCD and reads the coin door's
-#      buttons; it writes the chosen index to /tmp/padselect.choice;
+#   1. s3select draws the menu on the backbox LCD and reads the flippers,
+#      START, ACTION and the coin door's buttons; it writes the chosen index to /tmp/padselect.choice;
 #   2. the chosen image's tree is bind-mounted over /games, so the game sees
 #      exactly the tree it shipped in, at the path it expects;
 #   3. conagent is restarted (its monitor loop runs the chosen tree's own);

@@ -227,7 +227,7 @@ def test_the_words_fit_a_spike_3_menu(tmp_path):
     from tests.test_webui_multiboot import _add, _raw, _st
     from tests.webui_harness import web_app
     from pinball_decryptor.webui.multiboot_backend import backend_for
-    assert "SELECT" in mbc.footer_example(True, "", "s3") and "flipper" in mbc.footer_example(True, "", "stern")
+    assert "flipper" in mbc.footer_example(True, "")
     with web_app(tmp_path, mfr="stern") as w:
         for name in ("a_pro-1_59_0.Release.8G.sdcard.raw", "b_pro-1_59_0.Other.8G.sdcard.raw"):
             _add(w, _raw(tmp_path, name))
@@ -238,4 +238,11 @@ def test_the_words_fit_a_spike_3_menu(tmp_path):
         w.call("multiboot.menu_settings")
         md = _st(w)["md"]
         for word in ("box", "flipper", "START", "stinger"):
-            assert word not in md["sounds_note"] + md["footer_example"]
+            assert word not in md["sounds_note"]
+
+
+def test_a_card_with_no_sound_does_not_say_sound_off():
+    """PAD-2796: such a card leaves the amplifier alone, and the menu took that for a fault."""
+    path = os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "codeselect", "codeselect.c")
+    src = open(path, encoding="utf-8").read()
+    assert 'if (conf_has_sound(&c)) s3amp_start();\n            else o.audio = "none";' in src

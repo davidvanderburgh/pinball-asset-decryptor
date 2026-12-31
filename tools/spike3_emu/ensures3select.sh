@@ -50,6 +50,7 @@ if [ "$installed" = 1 ]; then
     stale=0
     grep -q -e --over-out "$SEL/s3preview" || stale=1
     grep -q -e "soundtrack: " "$SEL/s3preview" || stale=1    # ...nor a picture or a song for the whole menu
+    grep -q -e "START or ACTION: settings" "$SEL/s3select" || stale=1    # PAD-2796: ...and one the flippers do not work
     [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
     for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect_s3.sh "$SRC"/s3_stublibs.sh "$SRC"/themes.json; do
         [ -e "$f" ] || continue

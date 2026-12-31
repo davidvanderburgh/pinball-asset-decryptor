@@ -173,8 +173,8 @@ export default function TestCardTab() {
   const sub = "A card that boots a Stern Spike 2 or Spike 3 machine straight into a TEST CARD menu, with no game: "
     + "DEFAULT PAD TEST CARD, IMAGES, VIDEOS, SCENES, LAYERED SCENE TESTS and SOUNDS, and Color correction to tune the screen.";
   const keys = s.s3
-    ? { move: "On a Spike 3 machine the coin door's NEXT and PREVIOUS move between the entries, SELECT opens one, BACK goes back.",
-        list: "In a list, SELECT shows the one picked full screen; NEXT and PREVIOUS then step to the next and previous, and SELECT switches the color correction on and off." }
+    ? { move: "Flippers move between the entries, START opens one, ACTION goes back. NEXT, PREVIOUS, SELECT and BACK on the coin door do the same.",
+        list: "In a list, START shows the one picked full screen; the flippers then step to the previous and next, and START switches the color correction on and off." }
     : { move: "Flippers move between the entries, START opens one, ACTION goes back.",
         list: "In a list, START shows the one picked full screen; the flippers then step to the previous and next, and START switches the color correction on and off (on a sound: plays it again)." };
   return html`<div class="page">

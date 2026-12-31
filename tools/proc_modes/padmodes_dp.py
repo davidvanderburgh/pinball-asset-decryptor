@@ -1468,6 +1468,7 @@ def _hook_game(main, rt):
             page.evt_tilt_ball_ending() if tilted else page.evt_ball_ending()
 
     wrap("reset", after=back_in)                   # boot and every game's end empty the mode queue
+    wrap("start_button_pressed", before=_regular_game)
     wrap("start_game", before=lambda: (back_in(), rt.evt_game_starting()))
     wrap("ball_starting", after=rt.evt_ball_starting)
     wrap("ball_ended", before=ball_over)
@@ -1489,6 +1490,21 @@ def _hook_game(main, rt):
     else:
         log("the game has no game.modes.tilt.Tilt: a tilt ends the modes at the ball's end only")
     log("the game's start_game, ball_starting, ball_ended, game_ended, reset and tilt are the modes' events")
+
+
+def _regular_game():
+    """A start from the practice menu is a regular game.  Holding both flippers opens the game's own "Select a Game Mode"
+    under the practice menu, and the flippers move both: a pick could start as the bowling or the wizard game, which
+    have none of what the game's modes draw on (PAD-2747)."""
+    P = _pm().PRACTICE
+    if not (P["open"] or P["armed"]):
+        return
+    gm = sys.modules["game.modes"]
+    if not (gm.Attract.instance.is_active or gm.highscore.HighscoreMatch.instance.is_active):
+        return
+    if gm.AttractMenu.instance.is_enabled():
+        gm.AttractMenu.instance.disable()
+    sys.modules["game"].Main.instance.reset_game_mode()
 
 
 def _practice_balls(cls, main):

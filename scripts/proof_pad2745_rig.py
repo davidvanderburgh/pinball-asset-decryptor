@@ -33,6 +33,7 @@ M.PORT = os.path.join(M.REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "%
 M.LOCK, M.ARM_WAIT = "PAD-2745", 1200
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2004", "PAD-2745")
 the_pick = M.ball_way
+TAPS = (97, 66, 98, 67)                      # Bond: the pop bumpers and the slingshots
 
 
 def ask(rig, out, keep, n):
@@ -80,8 +81,12 @@ def ball_way(rig, result, keep, stock, want):
             say("%s %2d %s: %s" % (turn, n, name, got[:140]))
             if turn == "first" and n % 4 == 0:
                 rig.shot("walk_%02d.png" % n)
-        if turn == "first":
-            time.sleep(60)
+        if turn == "first":                      # bumpers and slings kept busy: the game holds its timers for an idle ball
+            t0, k = time.time(), 0
+            while time.time() - t0 < 150:
+                rig("press", TAPS[k % len(TAPS)], 40)
+                k += 1
+            say("tapped", k, "times")
     return 0
 
 

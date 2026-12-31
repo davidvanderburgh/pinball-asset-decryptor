@@ -12,8 +12,9 @@ import shutil
 import threading
 import time
 
-from ..core import pad_temp
+from ..core import many_lines, pad_temp
 from ..core import translate as T
+from ..core.ordered_threads import OrderedThreads
 from . import translate_text as X
 from .tabs.base import rpc
 
@@ -171,6 +172,33 @@ class TranslateMixin:
         if tr["ear"] is not None:
             tr["ear"].cancel()
 
+    def _tr_each(self, tr, make, rows, take):
+        """*make(row)* for each of *rows*, several at once; *take(row, what it made, its error)* runs here, in the order of
+        the rows.  No more are started once the user stops it or *take* returns True; those under way are still taken."""
+        over = []
+
+        def live():
+            return self._tr_live(tr) and not over
+
+        def one(row):
+            if not live():
+                return None
+            try:
+                return make(row), None
+            except Exception as exc:                            # noqa: BLE001 - *take* decides
+                return None, exc
+
+        def taker(row):
+            def done(got):
+                if got is not None and take(row, *got):
+                    over.append(True)
+            return done
+        with OrderedThreads(many_lines.lanes()[0]) as pool:
+            for row in rows:
+                if not live():
+                    break
+                pool.submit(one, row, done=taker(row))
+
     def _tr_missing(self, tr):
         from ..core import translate_model
         return translate_model.missing(tr["book"].lang)
@@ -316,15 +344,16 @@ class TranslateMixin:
                                names=T.names_in(said, game_title(project)),
                                codes=getattr(tr.get("game"), "codes", None))
             saved = shown = time.monotonic()
-            error = ""
-            for i, row in enumerate(todo):
-                if not self._tr_live(tr):
-                    break
-                try:
-                    got = maker.propose(row["en"])
-                except translate_model.TranslateError as exc:
-                    error = "" if tr["stop"] else str(exc)
-                    break
+            error, n = "", 0
+
+            def take(row, got, exc):
+                nonlocal saved, shown, error, n
+                if exc is not None:
+                    if not isinstance(exc, translate_model.TranslateError):
+                        raise exc
+                    error = error or ("" if tr["stop"] else str(exc))
+                    return True
+                n += 1
                 with tr["lock"]:
                     T.Translation.put(where, row["key"], got or {"text": "", "short": [], "source": "same", "look": ""},
                                       **self._tr_extra(row))
@@ -334,8 +363,10 @@ class TranslateMixin:
                         self._tr_keep(tr)
                         saved = now
                 if now - shown > _SHOW_EVERY:
-                    self._tr_tick(tr, i + 1, len(todo))
+                    self._tr_tick(tr, n, len(todo))
                     shown = now
+                return False
+            self._tr_each(tr, lambda row: maker.propose(row["en"]), todo, take)
             with tr["lock"]:
                 error = self._tr_keep(tr) or error
             return {"error": error, "download": self._tr_size(tr)}
@@ -634,19 +665,20 @@ class TranslateCalloutsMixin(TranslateMixin):
     def _tr_take(self, tr, row, words, lang):
         """*words* spoken for *row*: ``(file, start, end, longer than the original)``."""
         from ..core import voice_takes, voice_world
-        if tr["speaker"] is None:
-            tr["speaker"] = voice_world.Speaker()
-        if tr["dir"] is None:
-            tr["dir"] = pad_temp.mkdtemp(prefix="pad-translate-")
-        if self._tr is not tr:                                  # closed since: nothing would close this one
-            tr["speaker"].close()
-            raise voice_world.VoiceError("closed")
+        with tr["lock"]:
+            if self._tr is not tr:                              # closed since: nothing would close what is made here
+                raise voice_world.VoiceError("closed")
+            if tr["speaker"] is None:
+                tr["speaker"] = voice_world.Speaker()
+            if tr["dir"] is None:
+                tr["dir"] = pad_temp.mkdtemp(prefix="pad-translate-")
         room = row["len"] * _LONGER + _GRACE if row["len"] else float("inf")
         voice, speed = tr["book"].voices.get(row["voice"]) or voice_world.DEFAULT_VOICE, 1.0
         path = ""
         while True:
-            tr["n"] += 1
-            last, path = path, os.path.join(tr["dir"], "%d.wav" % tr["n"])
+            with tr["lock"]:
+                tr["n"] += 1
+                last, path = path, os.path.join(tr["dir"], "%d.wav" % tr["n"])
             tr["speaker"].say(words, voice, speed, path, lang)
             start, end = voice_takes.even_out(path)
             if last:
@@ -695,36 +727,45 @@ class TranslateCalloutsMixin(TranslateMixin):
                 if r["spoken"] and not r["used"]:
                     picks[r["key"]] = self._tr_path(tr, where[r["key"]]["take"])
             off = [r["key"] for r in tr["rows"] if not r["on"] and r["used"]]
-            saved = time.monotonic()
-            for i, row in enumerate(todo):
-                if not self._tr_live(tr):
-                    break
-                self._tr_tick(tr, i, len(todo))
-                words = row["to"]
+            saved = shown = time.monotonic()
+            n = 0
+
+            def take(row, got, exc):
+                nonlocal saved, shown, error, n
+                n += 1
+                now = time.monotonic()
+                if now - shown > _SHOW_EVERY:
+                    self._tr_tick(tr, n, len(todo))
+                    shown = now
                 try:
-                    path, start, end, long = self._tr_take(tr, row, words, lang)
+                    if exc is not None:
+                        raise exc
+                    path, start, end, long = got
                     kept = voice_takes.save(path, start, end, tr["project"], "%s %s" % (row["name"], lang))
                     os.remove(path)
-                except OSError as exc:
-                    error = "The callouts could not be saved in the project folder: %s" % (exc.strerror or exc)
-                    break
-                except (voice_world.VoiceError, ValueError) as exc:
-                    if not self._tr_live(tr):
-                        break
-                    failed.append((row["name"], str(exc)))
+                except OSError as why:
+                    error = error or "The callouts could not be saved in the project folder: %s" % (why.strerror or why)
+                    return True
+                except (voice_world.VoiceError, ValueError) as why:
+                    if error or not self._tr_live(tr):
+                        return True
+                    failed.append((row["name"], str(why)))
                     if voice_world.missing() or (len(failed) >= 3 and not picks):   # no line will come out
-                        error = str(exc)
-                        break
-                    continue
+                        error = str(why)
+                        return True
+                    return False
                 picks[row["key"]] = kept
                 with tr["lock"]:
                     e = where[row["key"]]
                     e["take"] = os.path.relpath(kept, tr["project"]).replace(os.sep, "/")
                     e["voice"] = tr["book"].voices.get(row["voice"])
                     e["long"] = bool(long)
-                    if time.monotonic() - saved > _SAVE_EVERY:
+                    if now - saved > _SAVE_EVERY:
                         self._tr_keep(tr)
-                        saved = time.monotonic()
+                        saved = now
+                return False
+            self._tr_tick(tr, 0, len(todo))
+            self._tr_each(tr, lambda row: self._tr_take(tr, row, row["to"], lang), todo, take)
             with tr["lock"]:
                 error = self._tr_keep(tr) or error
             self._tr_later(lambda: self._tr_spoken(tr, picks, off, failed, error))

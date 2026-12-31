@@ -36,6 +36,7 @@ from ...core import session_log
 from .. import compat
 from ..picker_data import MFR_VISUALS, peek_text, tooltip_text
 from ..shellx_apron import ApronMixin
+from ..shellx_translite import TransliteMixin
 from ..shellx_audits import AuditsMixin
 from ..shellx_cards import CardsMixin
 from ..shellx_card_tip import CardTipMixin
@@ -148,7 +149,7 @@ def _visuals():
     return dict(MFR_VISUALS)
 
 
-class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, MachinesMixin, AuditsMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
+class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, TransliteMixin, MachinesMixin, AuditsMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
                   DonationsMixin, ReportMixin, GettingStartedMixin, ShowMeMixin, AgentMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
@@ -1568,6 +1569,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, MachinesMi
     # ------------------------------------------------------------------
     def on_close(self):
         self._apron_quit()
+        self._tl_quit()
         self.power.close()
         st = self._relink
         if st is not None:

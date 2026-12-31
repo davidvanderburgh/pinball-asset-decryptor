@@ -941,5 +941,10 @@ html.bp-1100 .mrep-tiles { grid-template-columns: repeat(auto-fit, minmax(150px,
 .sxa-grid button { aspect-ratio: 5/3; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; }
 .sxa-grid button:hover, .sxa-grid button:focus-visible { border-color: var(--accent-line); }
 .sxa-grid img { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* Project > Translite (shellx_translite.js), in the same window */
+.sxt-body { grid-template-columns: minmax(330px, 2fr) minmax(0, 3fr); }
+.sxt-first { border-top: 0; padding-top: 0; }
+.sxt-glass { display: flex; align-items: center; justify-content: center; aspect-ratio: var(--ratio); width: min(100%, (min(820px, 100vh - 80px) - 180px) * var(--ratio)); border: 1px solid var(--line-2); border-radius: 4px; background: var(--bg); overflow: hidden; }
+.sxt-glass img { display: block; width: 100%; height: 100%; object-fit: contain; }
 html.bp-900 .sxa-body, html.bp-700 .sxa-body { display: flex; flex-direction: column; overflow: auto; }
 html.bp-900 .sxa-side, html.bp-700 .sxa-side, html.bp-900 .sxa-view, html.bp-700 .sxa-view { overflow: visible; }

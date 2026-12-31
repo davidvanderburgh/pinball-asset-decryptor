@@ -21,6 +21,8 @@ from .rpc import rpc
 
 _CLOSED = {"open": False}
 TITLE = "Make a picture"
+#: what a window that is not a slot's is called in a sentence
+TARGETS = {"apron": "the apron cards", "translite": "the translite"}
 
 
 def _left(seconds):
@@ -117,7 +119,7 @@ class PictureMakerMixin(RepaintMixin):
             return False
         compat.messagebox.showinfo(
             TITLE, "Pictures are being made for %s. Wait until they are done, or stop them there first."
-            % ("the apron cards" if now.get("target") else now["name"]))
+            % (TARGETS.get(now.get("target")) or now["name"]))
         return True
 
     def mp_open_for(self, target, name, project, size, use):
@@ -135,7 +137,7 @@ class PictureMakerMixin(RepaintMixin):
             return True
         if self._mp_job:                    # the same window's, for another project
             compat.messagebox.showinfo(
-                TITLE, "Pictures are still being made for another project's cards. Wait until they are done.")
+                TITLE, "Pictures are still being made for another project. Wait until they are done.")
             return False
         self._mp_clear()
         self._mp_now = {"rel": None, "name": name, "project": project, "size": size,

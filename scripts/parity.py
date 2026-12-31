@@ -540,6 +540,7 @@ CORE_ROWS = [
     ("Play times and a PIN", _core("play_times")),     # PAD-2470 Stern Spike 2 and Spike 3
     ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
     ("Apron cards", _core("apron_cards")),       # PAD-2656 every maker: it needs only a project
+    ("Translite", _core("translite")),           # PAD-2713 the same
     ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds

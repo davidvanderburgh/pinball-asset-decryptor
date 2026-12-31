@@ -16,6 +16,7 @@ from . import staged_originals
 from .checksums import (ATTRACT_FILES_DIR, CHECKSUMS_FILE, MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                         TRACKING_SIDECARS, read_baseline_any)
 from . import apron_cards
+from . import translite
 from . import lineage as lineage_mod
 from .extract_source import read_extract_source, version_hint_from_name
 
@@ -125,6 +126,8 @@ THEMES_DIR = ".modpack_themes"
 _EXTRA_THEMES = "themes"
 #: The project's apron cards (core.apron_cards, PAD-2656): what they say, and their backgrounds as members.
 _EXTRA_APRON = "apron_cards"
+#: ... and its translite (core.translite, PAD-2713), the picture and the logo as members.
+_EXTRA_TRANSLITE = "translite"
 # ... and the Service menu tab's rows (plugins/stern/service_menu.STAGED_KEY: which rows go on the card, in what
 # order): the pack's take the project's place. Without them a pack's themes would be dropped by the Write, which only
 # builds them with the IMAGE SET row ticked.
@@ -315,6 +318,8 @@ def extras_words(extras):
         bits.append("its Service menu rows (in place of this project's)")
     if isinstance(extras.get(_EXTRA_APRON), dict):
         bits.append("its apron cards (in place of this project's)")
+    if isinstance(extras.get(_EXTRA_TRANSLITE), dict):
+        bits.append("its translite (in place of this project's)")
     if len(bits) <= 1:
         return "".join(bits)
     return ", ".join(bits[:-1]) + " and " + bits[-1]
@@ -698,6 +703,7 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
             and not _attract_asks(_staged.get(_EXTRA_ATTRACT)) \
             and not pack_themes(assets_folder)[0] \
             and not apron_cards.exists(assets_folder) \
+            and not translite.exists(assets_folder) \
             and not project_extras(assets_folder).get(_EXTRA_SERVICE_MENU):
         # a project of music modes (PAD-494) or random clips (PAD-553) alone
         # changes no file of the extract, and is still something to pack
@@ -787,6 +793,9 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
     apron_rec, apron_files = apron_cards.pack(assets_folder)
     if apron_rec:
         extras[_EXTRA_APRON] = apron_rec
+    translite_rec, translite_files = translite.pack(assets_folder)
+    if translite_rec:
+        extras[_EXTRA_TRANSLITE] = translite_rec
     carried_card, named_card = pack_card_files(
         card_replacements(assets_folder))
     manifest = {
@@ -831,6 +840,8 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
             rode.append("the Service menu rows")
         if extras.get(_EXTRA_APRON):
             rode.append("the apron cards")
+        if extras.get(_EXTRA_TRANSLITE):
+            rode.append("the translite")
         if rode:
             log_cb("Also packing " + ", ".join(rode)
                    + " — they are project settings, not files.", "info")
@@ -904,6 +915,13 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
             except OSError as err:
                 if log_cb:
                     log_cb("Could not pack %s (an apron card's background) — %s."
+                           % (path, err), "warning")
+        for path, member in translite_files:
+            try:
+                zf.write(path, member, compress_type=zipfile.ZIP_STORED)
+            except OSError as err:
+                if log_cb:
+                    log_cb("Could not pack %s (the translite's picture or logo) — %s."
                            % (path, err), "warning")
 
     return len(changed), zip_path
@@ -1037,7 +1055,8 @@ def inspect_mod_pack(zip_path, assets_folder, transfer=True):
                  and not _local_project_state(n)
                  and not n.startswith((CARD_DIR + "/", MODES_DIR + "/",
                                        CLIPS_DIR + "/", ATTRACT_DIR + "/",
-                                       THEMES_DIR + "/", apron_cards.PACK_DIR + "/"))]
+                                       THEMES_DIR + "/", apron_cards.PACK_DIR + "/",
+                                       translite.PACK_DIR + "/"))]
         try:
             manifest = json.loads(zf.read(MANIFEST_NAME).decode("utf-8"))
         except (KeyError, ValueError, UnicodeDecodeError):
@@ -1328,7 +1347,7 @@ def import_mod_pack(zip_path, assets_folder, log_cb=None, progress_cb=None,
     modes_only = (not plan["names"]
                   and any(isinstance((manifest.get("extras") or {}).get(k), dict)
                           for k in (_EXTRA_SOUND_MODES, _EXTRA_VARIANTS, _EXTRA_ATTRACT,
-                                    _EXTRA_THEMES, _EXTRA_SERVICE_MENU, _EXTRA_APRON)))
+                                    _EXTRA_THEMES, _EXTRA_SERVICE_MENU, _EXTRA_APRON, _EXTRA_TRANSLITE)))
     if log_cb:
         for level, text in mismatch_lines(plan):
             log_cb(text, level)
@@ -1412,6 +1431,7 @@ def import_mod_pack(zip_path, assets_folder, log_cb=None, progress_cb=None,
             extras_in.pop(_EXTRA_ATTRACT)
     theme_rec = extras_in.pop(_EXTRA_THEMES, None)
     apron_rec = extras_in.pop(_EXTRA_APRON, None)
+    translite_rec = extras_in.pop(_EXTRA_TRANSLITE, None)
     extras = apply_extras(assets_folder, extras_in, log_cb=log_cb)
     if isinstance(theme_rec, dict):
         try:
@@ -1434,6 +1454,18 @@ def import_mod_pack(zip_path, assets_folder, log_cb=None, progress_cb=None,
         except (OSError, ValueError, zipfile.BadZipFile) as err:
             if log_cb:
                 log_cb("The pack's apron cards could not be restored — %s." % err, "warning")
+    if isinstance(translite_rec, dict):
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                bad = translite.unpack(zf, translite_rec, assets_folder)
+            extras[_EXTRA_TRANSLITE] = 1
+            if log_cb:
+                log_cb("Restored from the pack: the translite, in place of this project's.", "success")
+                if bad:
+                    log_cb("NOT restored: %d of the translite's pictures, which could not be read." % bad, "warning")
+        except (OSError, ValueError, zipfile.BadZipFile) as err:
+            if log_cb:
+                log_cb("The pack's translite could not be restored — %s." % err, "warning")
     _note_imported(assets_folder, plan.get("pack_lineage"), zip_path)
     card_files = manifest.get("card_files") or []
     card_saved = _unpack_card_files(zip_path, assets_folder, card_files,

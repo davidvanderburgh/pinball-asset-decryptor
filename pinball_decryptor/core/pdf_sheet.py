@@ -139,6 +139,7 @@ class _Page:
         self.ops = []
         self.size = None                                # the page's own (width, height), else the document's
         self.images = []                                # [(JPEG bytes, width, height)], drawn as /Im0, /Im1, ...
+        self.trim = self.bleed = None                   # a print shop's cut line and bleed: (x0, y0, x1, y1)
 
     def image(self, jpeg, x, y, w, h):
         """An RGB JPEG ``(bytes, pixel width, pixel height)`` at *x*, *y*, *w* x *h* points."""
@@ -281,9 +282,10 @@ def _document(pages, pw, ph, title, exact=False):
             b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 "
             b"/Filter /DCTDecode /Length %d >>\nstream\n" % (iw, ih, len(jpeg)) + jpeg + b"\nendstream"))
             for i, (jpeg, iw, ih) in enumerate(pg.images))
-        kids.append(add(("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.2f %.2f] /Contents %d 0 R "
+        boxes = "".join(" /%s [%.4f %.4f %.4f %.4f]" % (k, *v) for k, v in (("TrimBox", pg.trim), ("BleedBox", pg.bleed)) if v)
+        kids.append(add(("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %.2f %.2f]%s /Contents %d 0 R "
                          "/Resources << /Font << /F1 %d 0 R /F2 %d 0 R >>%s >> >>"
-                         % (pages_id, *(pg.size or (pw, ph)), content, f1, f2,
+                         % (pages_id, *(pg.size or (pw, ph)), boxes, content, f1, f2,
                             " /XObject <<%s >>" % pics if pics else "")).encode("latin-1")))
     objs[cat - 1] = ("<< /Type /Catalog /Pages %d 0 R%s >>" % (
         pages_id, " /ViewerPreferences << /PrintScaling /None >>" if exact else "")).encode("latin-1")

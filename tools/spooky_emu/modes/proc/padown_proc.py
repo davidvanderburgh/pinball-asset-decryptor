@@ -18,11 +18,14 @@ def _let_go(name):
     not here, where it would lie in the lane after the game is over."""
     def stop(g):
         t = g.trough
+        told = t.drain_callback
         t.serve = lambda *a, **k: None
         try:
             g.registered_modes[name].stop()
         finally:
             del t.serve
+            if t.drain_callback is None:        # Redline, stopped early, puts back one it never kept: no ball would end
+                t.drain_callback = told
     return stop
 
 

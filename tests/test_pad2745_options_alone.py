@@ -187,3 +187,13 @@ def test_practice_goes_on_a_card_whose_menu_has_no_room_for_its_row(tmp_path):
             lines = f.read().splitlines()
         assert lines[0] == "row\t0x00000000"             # the runtime's "has no row: always on"
         assert len([ln for ln in lines if ln.startswith("mode\t")]) == modes
+
+
+def test_the_service_menu_tab_says_the_menu_has_no_room(monkeypatch):
+    from pinball_decryptor.plugins.stern import editions as Ed, sound_modes as SMo
+    from pinball_decryptor.webui.tabs import svcmenu
+    cls = next(c for c in vars(svcmenu).values() if isinstance(c, type) and "_no_room" in vars(c))
+    monkeypatch.setattr(Ed, "project_title", lambda project, probe=False: project)
+    monkeypatch.setattr(SMo, "title_key", lambda prof: prof)
+    assert cls._no_room("james_bond_le-1.06") and cls._no_room("star_wars_le-1.31")
+    assert not cls._no_room("james_bond_pro-1.06") and not cls._no_room("")

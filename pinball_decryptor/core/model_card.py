@@ -9,6 +9,9 @@ that failed or took the PC with it is not used again.  What a new model needs to
   worker for the card and the one for the processor are two processes;
 - a :class:`Helper` in the app, which starts the right one, and the processor's when the card fails.  Answers that were
   already given are kept, so nothing is done twice.
+
+Measure a new model on a card before its feature uses one: the voices of :mod:`core.voice_groups` were slower there, so they
+use the worker and the helper without a job, on the processor only.
 """
 
 import contextlib
@@ -97,7 +100,7 @@ class Helper:
 
     *start(use)* starts a :class:`Worker`: on the processor when *use* is None, else on the ``(card, library)`` it is.
     *doing* is the work in the log's words ("listen to the callouts").  Fewer items than *least* are not worth waking
-    a card for.  *error*: a kind of :class:`WhisperWorkerError`, raised with a sentence for the user."""
+    a card for.  Without a *job* it is always the processor.  *error*: a kind of :class:`WhisperWorkerError`, raised with a sentence for the user."""
 
     def __init__(self, job, start, doing, log=None, least=1, error=WhisperWorkerError):
         self.job, self.doing, self.least, self.error = job, doing, least, error
@@ -130,7 +133,7 @@ class Helper:
         if self.card:                           # its worker was ended in the middle of an earlier :meth:`each`
             self.card = None
             self.job.finished(checked=self.answered)
-        use = self.job.begin() if count >= self.least and not self.closed else None
+        use = self.job.begin() if self.job and count >= self.least and not self.closed else None
         if use:
             self.card = use[0]
             self.log("Using the graphics card (%s) to %s." % (self.card[1], self.doing))

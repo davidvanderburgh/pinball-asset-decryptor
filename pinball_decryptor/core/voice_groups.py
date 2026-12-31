@@ -5,9 +5,10 @@ voice in it: 192 numbers that lie close together when two sounds have the same s
 are put in groups here (:func:`group`), and the project keeps who says what in ``voices.json``, by each sound's own
 number, so a rename or another run never loses a name the user gave.
 
-The model runs through onnxruntime in a process of its own, as the Voice studio's voice does, on the graphics card where
-there is one that can (:mod:`core.voice_card`, PAD-2707).  Nothing is sent anywhere: the only network use is fetching the
-pinned files once.
+The model runs through onnxruntime in a process of its own, as the Voice studio's voice does.  It stays on the processor:
+in batches on a graphics card (PAD-2707, an RTX 5090 the safe way of :mod:`core.model_card`) it gave the same prints but was
+slower, 57 s against 35 s for 4390 callouts and 7.2 s against 3.7 s for 439.  Nothing is sent anywhere: the only network use
+is fetching the pinned files once.
 """
 
 import base64
@@ -18,7 +19,7 @@ import sys
 import time
 import wave
 
-from . import model_card, payloads, stem_split, voice_card, voice_tts
+from . import model_card, payloads, voice_tts
 from .checksums import VOICE_PRINTS, VOICES_FILE
 from .transcribe_worker import WhisperWorkerError
 
@@ -30,7 +31,6 @@ JOIN = 0.5                      # a line left over joins the voice it is at leas
 LONGEST = 60                    # seconds of a sound that are read
 UNSORTED = 0                    # the voice id of a line that is like none of them
 NAME_MAX = 40
-_CARD_LEAST = 200               # with fewer sounds the processor is done before a graphics card is ready
 _TOLD = 0.1                     # seconds between two moves of the progress
 
 
@@ -63,24 +63,9 @@ def missing():
     return voice_tts.not_there(needed())
 
 
-def download_size():
-    """Bytes :func:`fetch` downloads: what is missing, and what this PC's graphics card needs to help."""
-    return sum(p.size for p in missing()) + voice_card.JOB.download_size()
-
-
 def fetch(progress=None, cancelled=None, log=None, opener=None):
-    """As :func:`voice_tts.fetch`, for what the voices need.  Without the graphics card's part the processor listens."""
-    todo, extra = missing(), voice_card.JOB.download_size()
-    size = sum(p.size for p in todo)
-
-    def part(before):
-        return progress and (lambda done, _size: progress(before + done, size + extra))
-    voice_tts.fetch(part(0), cancelled, log, opener, todo=todo)
-    if extra:
-        try:
-            voice_card.JOB.fetch(part(size), cancelled, log)
-        except stem_split.Cancelled:
-            raise payloads.DownloadCancelled() from None
+    """As :func:`voice_tts.fetch`, for what the voices need."""
+    voice_tts.fetch(progress, cancelled, log, opener, todo=missing())
 
 
 # -- the prints ------------------------------------------------------------------
@@ -99,23 +84,17 @@ class _Worker(model_card.Worker):
 
 
 class Listener:
-    """The model, in its own process, started at the first sound: on the graphics card when there is one that can and
-    enough to listen to, else on the processor.  *log* is told which card, and when it could not do it."""
+    """The model, in its own process, started at the first sound."""
 
-    def __init__(self, log=None):
-        self._helper = model_card.Helper(voice_card.JOB, self._start, "listen to the voices", log, _CARD_LEAST,
-                                         VoicesError)
+    def __init__(self):
+        self._helper = model_card.Helper(None, self._start, "listen to the voices", error=VoicesError)
         self.stop = self._helper.stop           # ends it now, from any thread
         self.close = self._helper.close
 
     @staticmethod
-    def _start(use):
+    def _start(_card):
         voice_tts.check(needed(), VoicesError)
-        cfg = {"model": payloads.cache_path(payloads.HOST_PAYLOADS["VoicePrints"])}
-        if use:
-            cfg.update(card=use[0][0], library=use[1])
-        else:
-            cfg["runtime"] = voice_tts.unpacked_runtime()
+        cfg = {"model": payloads.cache_path(payloads.HOST_PAYLOADS["VoicePrints"]), "runtime": voice_tts.unpacked_runtime()}
         return _Worker("pinball_decryptor.core.voice_groups", "--voice-groups-worker", json.dumps(cfg))
 
     def each(self, paths):
@@ -583,12 +562,6 @@ class _Ears:
             yield at.pop(f), f.result()
 
 
-def _on_card(cfg):
-    """As :meth:`_Ears.each`, on the graphics card.  Python's own onnxruntime is never loaded beside the card's."""
-    prints, bands, pool = voice_card.open_model(cfg["library"], cfg["model"], cfg["card"]), _bands(), _pool()
-    return lambda paths: voice_card.listen(prints, lambda path: ready(path, bands), pool, paths)
-
-
 def _step_back():
     """Let the rest of the computer go first."""
     try:
@@ -606,16 +579,15 @@ def _step_back():
 def worker_main(args):
     _step_back()
     cfg = json.loads(args[0])
-    card = "card" in cfg
 
     def opened():
-        each = _on_card(cfg) if card else _Ears(cfg).each
+        each = _Ears(cfg).each
 
         def do(paths):
             for got in each(paths):
                 yield got and (got[0], None if got[1] is None else base64.b64encode(got[1].tobytes()).decode("ascii"))
         return do
-    return model_card.serve(voice_card.JOB, "voice listener", opened, card)
+    return model_card.serve(None, "voice listener", opened)
 
 
 if __name__ == "__main__":

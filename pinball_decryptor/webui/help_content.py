@@ -229,8 +229,7 @@ HELP_CONTENT = {
         ]),
         ("Voices", [
             "**Find voices** listens to every callout and groups them by who is speaking. "
-            "The first time, what it needs is downloaded. No sound leaves this computer. On Windows, a graphics card "
-            "with 4 GB of memory or more does the listening when there are many callouts.",
+            "The first time, a small file is downloaded. No sound leaves this computer.",
             "- Pick a voice next to the button to show only its lines. **Unsorted** holds "
             "the lines that sound like nobody else.\n"
             "- **Name** names the voice. The name is kept with the project.\n"

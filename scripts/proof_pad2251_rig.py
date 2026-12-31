@@ -471,6 +471,8 @@ def main():
     launcher = os.path.join(scratch, "launch2251.py")
     with open(launcher, "w", encoding="utf-8") as f:
         text = P.LAUNCHER % REPO
+        if R26:
+            text = R23M.launcher(text)
         if "--before" in sys.argv:                       # the app builds the battle again as Try it starts
             text = text.replace("sys.exit(host.main())", "from pinball_decryptor.plugins.stern import battle_build as _bb\n"
                                 "_bb.source_file = lambda: %r\nsys.exit(host.main())" % old)

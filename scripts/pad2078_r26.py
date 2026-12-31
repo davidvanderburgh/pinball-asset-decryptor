@@ -8,13 +8,15 @@ tie=p1.p2    one battle after the other in the one boot, each tiebreaker decided
              e1 e2 (too soon), same (both at once, then p1), none (nobody presses), tilt; x: no tiebreaker expected
 film=1       slow motion of the first battle's VS screen, last seconds, tiebreaker and victory
 end=3        1: countdown and time-up sound, 2: dark GI       quick=1  short tiebreaker texts, ATTACK in 3 to 5 s
+music=4      the machine on that Music Mode, the battle with music of its own in modes 1 and 5
+song=125     and the game's sound of that number has a file of its own in that Music Mode
 """
 import os
 import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -78,6 +80,43 @@ def art(folder, fighters):
                                special="battle/m%d_%d_special.png" % (s, i))
 
 
+def tone(path, hz, secs=20, rate=44100):
+    import math
+    import struct
+    import wave
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        one = [int(6000 * math.sin(2 * math.pi * hz * k / rate)) for k in range(rate)]
+        w.writeframes(b"".join(struct.pack("<hh", v, v) for v in one) * secs)
+    return path
+
+
+def music(SB, d, project):
+    """The battle's music in modes 1 and 5, and the game's own song with a file for the mode the machine is on."""
+    from pinball_decryptor.core import staged_changes
+    os.makedirs(os.path.join(project, "battle"), exist_ok=True)
+    for key, hz in (("round1", 440), ("round1@5", 880)):
+        wav = tone(os.path.join(project, "battle", "tone%d.wav" % hz), hz)
+        d["music"][key] = SB.store_file(project, wav, "music_" + key.replace("@", "_m"))
+    if R["song"] >= 0:
+        os.makedirs(os.path.join(project, "audio"), exist_ok=True)
+        rel = "audio/idx%04d - song.wav" % R["song"]
+        tone(os.path.join(project, rel), 220)
+        data = staged_changes.load(project)
+        data["sound_modes"] = {"names": [], "slots": {rel: {str(R["music"]): tone(
+            os.path.join(project, "battle", "mode.wav"), 1760)}}}
+        staged_changes.save(project, data)
+
+
+def launcher(text):
+    """The Music Mode the machine is on, said by sounds.cfg."""
+    return text if not R["music"] else text.replace(
+        "sys.exit(host.main())", "from pinball_decryptor.plugins.stern import sound_modes as _s\n_c = _s.cfg_text\n"
+        "_s.cfg_text = lambda *a, **k: _c(*a, **k).rstrip('\\n') + '\\nforce\\t%d\\n'\nsys.exit(host.main())" % R["music"])
+
+
 def setup(SB, d, names, folder):
     sides = SIDES
     if not all(x in names for s in SIDES for x in s):        # another title: its first shots, turn about
@@ -94,6 +133,8 @@ def setup(SB, d, names, folder):
         for f, n in zip(side, said):
             f["name"] = n[:SB.NAME_MAX]
     art(folder, d["fighters"])
+    if R["music"]:
+        music(SB, d, os.path.dirname(folder))
     if "tie" in d:
         if R["end"]:
             d["tick"].update(on=bool(R["end"] & 1), secs=8)

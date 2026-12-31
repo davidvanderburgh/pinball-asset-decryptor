@@ -193,4 +193,9 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
 - **Godzilla 1.17** (LE and Pro) got its sound carriers (`mode_sounds.TITLES`). Without them a 1.17 card had none of a battle's
   or a mode's own sounds or music. All 2030 requests play records of the same lengths as 1.16's; only the ids are new.
 
+- **The ball between two rounds**: the game's ball save alone could let the first round's ball go, which ended the battle after
+  round 1. Where the port has it (Spike 2), the trough now holds that drain and `drain_tick` serves the ball to the shooter
+  lane again (`b.regive`). Spike 3 has no trough hold and keeps the save.
+- **Music Mode not ticked** on the Service menu tab: the build notes say the battle's music for modes 2 and up stays off.
+
 Rig proof: proof_pad2251_rig.py --r26 (pad2078_r26.py).

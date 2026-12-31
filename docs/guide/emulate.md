@@ -457,7 +457,7 @@ emulation. Pick the game ISO, plug in the key and press Start.
 - **Key in your JJP machine?** It can stay there. On the Key Server tab choose
   **In the machine** and write the setup stick: it turns on remote access and
   makes the machine lend its key. Then type the machine's address and press
-  **Use this machine's key in Emulate**. The machine shows SECURITY KEY MISSING
+  **Use this machine's key in Emulate**; the machine shows SECURITY KEY MISSING
   while PAD has the key, and its game starts again when you press Stop.
 - **The ISO is only read.** The game runs on a temporary overlay, thrown
   away on Stop, so every start begins clean.

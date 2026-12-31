@@ -503,6 +503,7 @@ decode and re-encode them bit-exact.
 - **Full-size files** (videos, longer sounds, longer text) need an image
   build through the Linux filesystem driver: WSL2 on Windows, `debugfs` on
   macOS (`brew install e2fsprogs`).
+- **A full operator menu** (Spike 2): when it has no room for the practice mode row, practice mode still goes on the card and is always on. The Service menu tab says so.
 - **Standard games report to Insider Connected** (Spike 2 and Spike 3). Co-op, team, split flipper, practice and ENHANCED games stay on the machine, as does any game where a custom mode starts or a changed shot rule acts. Added Pokemon keep every game there.
 - **The machine says what stays off** in a panel at power-up. Write a card built earlier again to get both.
 - **SD card size** builds for a bigger card when the stock card's free
@@ -607,6 +608,9 @@ then work much as they do on Spike 2.
   Replace Text.
 - **Default Settings** edits every operator adjustment (up to 175 on
   Ghostbusters LE).
+- **Practice mode** (Play Options) lets a player play one ball of one mode.
+  With no game on, hold both flippers for 5 seconds, pick with the right
+  flipper and press Start, which needs a credit.
 - **Auto-transcribe, Music ID, per-clip loudness, Flash and Save card as
   image** work as on Spike 2.
 - **A card in a reader** is named, extracted and saved as an image without

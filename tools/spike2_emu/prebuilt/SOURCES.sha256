@@ -34,7 +34,7 @@ src rewind padgl.h
 src rewind padvid.h
 src rewind padsw.h
 bin rewind 8b4d6c32c4285937f752cbb28b2a7e75fa11a386bfe95bc781ae5173f2eafc3a padrewind
-group select guest 6ab54a70e9383e06053c5238bbb3bd3ab4b92c8fd4b4002e84f840aa3a04c3e3
+group select guest b5009936d4ad97cf931bd4347cfd187167199380428febd553eb8a22a698cd9d
 src select buildselect.sh
 src select codeselect/codeselect.c
 src select codeselect/conf.c

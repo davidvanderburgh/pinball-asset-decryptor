@@ -26,6 +26,19 @@
  * one). The menu takes index 1 when it is connected, else the first connected
  * one; PADSELECT_DRM_CONNECTOR=<index> overrides.
  *
+ * WHICH MODE (PAD-2790). Every machine's kernel is handed the same EDID file
+ * (drm.edid_firmware=HDMI-A-2:edid.bin), whatever LCD is behind the LVDS
+ * converter. It lists all four panels Stern fits and its PREFERRED mode is
+ * 1360x768, so the preferred mode says nothing about the machine: sent to a
+ * 1920x1080 panel it is a black screen. The game and Stern's boot splash read
+ * the panel off two bits of the cabinet-input chain and take the mode of that
+ * exact size (glWindow, fallout_le 0.83.0 0xa2d784 and 0xa2c550); so does this.
+ *
+ * WHO OWNS THE SCREEN (PAD-2790). KMS obeys one open file at a time, the DRM
+ * master, and a file opened while another holds it never becomes it by itself.
+ * game_monitor kills the boot splash and starts us in the same breath, so the
+ * dying splash can still be the master when we open the card: ask until it is ours.
+ *
  * No Khronos or libdrm headers are on the box: the few prototypes and the
  * libdrm structs (a stable ABI since 2008) are declared here by hand.
  */
@@ -38,7 +51,9 @@
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
+#include <sys/ioctl.h>
 #include "egl_stern.h"
+#include "s3panel.h"
 #include "log.h"
 
 /* ---- libdrm (xf86drmMode.h / xf86drm.h), by hand ------------------------ */
@@ -191,6 +206,8 @@ extern unsigned glGetError(void);
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define DRM_MODE_PAGE_FLIP_EVENT 0x01
 #define DRM_MODE_TYPE_PREFERRED  (1 << 3)
+#define DRM_IOCTL_SET_MASTER     _IO('d', 0x1e)
+#define MASTER_WAIT_MS           5000
 
 typedef void *(*create_image_fn)(void *, void *, unsigned, void *, const int *);
 typedef void (*image_target_fn)(unsigned, void *);
@@ -204,7 +221,7 @@ static struct {
     struct gbm_bo *bo[NBUF];
     uint32_t fb[NBUF];
     unsigned tex[NBUF], fbo[NBUF];
-    int back, shown, flip_pending, flips_failed;
+    int back, shown, set_failed, flip_pending, flips_failed;
 } K = { .fd = -1 };
 
 /* RGBA8, no depth: the menu is one textured quad */
@@ -239,6 +256,54 @@ static int egl_ok(const char *step)
     return 1;
 }
 
+static int mode_of_size(const drm_conn *c, int w, int h)
+{
+    int i;
+    for (i = 0; i < c->count_modes; i++)
+        if (c->modes[i].hdisplay == w && c->modes[i].vdisplay == h) return i;
+    return -1;
+}
+
+/* the mode of the panel this machine has (see WHICH MODE) */
+static void pick_mode(const drm_conn *c)
+{
+    int w = 0, h = 0, i, m = -1;
+    const char *how = "the panel the machine reports";
+    for (i = 0; i < c->count_modes; i++)
+        sel_log("kms: mode %d: %ux%u@%u%s", i, c->modes[i].hdisplay, c->modes[i].vdisplay,
+                c->modes[i].vrefresh, c->modes[i].type & DRM_MODE_TYPE_PREFERRED ? " (preferred)" : "");
+    if (s3_panel_size(&w, &h) == 0) m = mode_of_size(c, w, h);
+    if (m < 0) { m = mode_of_size(c, 1920, 1080); how = "no such panel mode, the usual panel"; }
+    if (m < 0) {
+        how = "no panel mode, the preferred one";
+        for (i = 0; i < c->count_modes && m < 0; i++)
+            if (c->modes[i].type & DRM_MODE_TYPE_PREFERRED) m = i;
+    }
+    if (m < 0) m = 0;
+    K.mode = c->modes[m];
+    sel_log("kms: mode %d taken (%s)", m, how);
+}
+
+/* the screen is ours to set, or MASTER_WAIT_MS went by (see WHO OWNS THE SCREEN) */
+static void take_screen(int fd)
+{
+    int waited = 0;
+    while (ioctl(fd, DRM_IOCTL_SET_MASTER, 0) != 0) {
+        if (errno != EBUSY) {            /* not a real card (the emulator), or not root: the first frame tells */
+            sel_log("kms: cannot ask for the screen (%s)", strerror(errno));
+            return;
+        }
+        if (waited >= MASTER_WAIT_MS) {
+            sel_log("kms: another program still holds the screen after %d ms", waited);
+            return;
+        }
+        if (!waited) sel_log("kms: another program holds the screen (the boot splash), waiting for it");
+        sel_sleep_ms(20);
+        waited += 20;
+    }
+    if (waited) sel_log("kms: the screen is ours after %d ms", waited);
+}
+
 /* the connector to draw on, its mode and a crtc that can drive it */
 static int pick_output(int fd)
 {
@@ -260,9 +325,7 @@ static int pick_output(int fd)
     }
     if (!c) { sel_log("kms: no connected output with a mode"); drmModeFreeResources(r); return -1; }
     K.conn_id = c->connector_id;
-    K.mode = c->modes[0];
-    for (i = 0; i < c->count_modes; i++)
-        if (c->modes[i].type & DRM_MODE_TYPE_PREFERRED) { K.mode = c->modes[i]; break; }
+    pick_mode(c);
     K.crtc_id = 0;
     if (c->encoder_id) {
         drm_enc *e = drmModeGetEncoder(fd, c->encoder_id);
@@ -372,6 +435,7 @@ static int try_init(struct egl_stern *e)
 
     K.fd = open_card();
     if (K.fd < 0) return -1;
+    take_screen(K.fd);
     e->w = K.mode.hdisplay;
     e->h = K.mode.vdisplay;
     K.gbm = gbm_create_device(K.fd);
@@ -394,7 +458,7 @@ static int try_init(struct egl_stern *e)
     if (!mkimg || !target) { sel_log("kms: no EGL image import (eglCreateImageKHR / OES_EGL_image)"); return -1; }
     for (i = 0; i < NBUF; i++)
         if (make_buffer(e, i, mkimg, target) < 0) return -1;
-    K.back = 0; K.shown = 0; K.flip_pending = 0; K.flips_failed = 0;
+    K.back = 0; K.shown = 0; K.set_failed = 0; K.flip_pending = 0; K.flips_failed = 0;
     glViewport(0, 0, e->w, e->h);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -528,11 +592,14 @@ void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, in
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glFinish();
     if (!K.shown) {
-        if (drmModeSetCrtc(K.fd, K.crtc_id, K.fb[b], 0, 0, &K.conn_id, 1, &K.mode) != 0)
-            sel_log("kms: drmModeSetCrtc failed (%s)", strerror(errno));
-        else
-            sel_log("kms: first frame on crtc %u", K.crtc_id);
-        K.shown = 1;
+        /* refused: every frame asks again, so the menu shows as soon as it can */
+        if (drmModeSetCrtc(K.fd, K.crtc_id, K.fb[b], 0, 0, &K.conn_id, 1, &K.mode) != 0) {
+            if (K.set_failed++ < 3) sel_log("kms: drmModeSetCrtc failed (%s)", strerror(errno));
+            ioctl(K.fd, DRM_IOCTL_SET_MASTER, 0);
+        } else {
+            sel_log("kms: first frame on crtc %u after %d refused", K.crtc_id, K.set_failed);
+            K.shown = 1;
+        }
     } else if (drmModePageFlip(K.fd, K.crtc_id, K.fb[b], DRM_MODE_PAGE_FLIP_EVENT, NULL) == 0) {
         K.flip_pending = 1;
     } else {

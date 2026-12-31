@@ -2139,7 +2139,9 @@ HELP_CONTENT = {
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "and Pedretti machines can't take votes.",
-            "- **Machine care** has the machine's health, logs, recorded games and backups.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
+            "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
+            "backed up first, and **Undo the last change** puts it back.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),

@@ -50,6 +50,8 @@ export const PLACES = [
   net("twitch", "net-twitch", "Twitch chat", "stream viewers vote votes channel bot"),
   net("twitch", "net-twitch-picks", "What chat can pick", "twitch vote choices award handicap"),
   net("care", "net-care", "Machine care", "maintenance cleaning"),
+  net("care", "net-scores", "High scores", "remove delete change initials fake score reset champion",
+    (n) => (n.scores_makers || []).includes(n.maker)),
   at("attractmenu", ".goto-start-menu", "Timing", "start menu countdown seconds"),
   at("attractmenu", ".goto-start-menus", "Custom start menus", "attract"),
   at("defaults", ".dflt-card-coin", "Coin door", "", (s) => s.coin_offer),

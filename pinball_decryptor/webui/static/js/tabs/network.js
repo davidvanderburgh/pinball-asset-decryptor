@@ -8,6 +8,7 @@ import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { CabinetArt } from "../core/press_art.js";
+import { HighScores } from "../core/high_scores.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
@@ -857,6 +858,8 @@ function MachineCare({ n }) {
     <span class="small muted">${jjp ? "The game keeps them on a small partition of its own that a full install wipes." : "The game keeps them on a small part of the card that writing a whole card wipes."}${" "}
       A backup is a small zip; a restore holds the game for a few seconds and keeps what it replaces on the
       machine once.</span>`}
+    ${!(n.scores_makers || []).includes(n.maker) ? null : html`<div class="lbl goto-net-scores">High scores</div>
+      <${HighScores} n=${n} mine=${true} off=${off} />`}
     <div class="lbl">Restart</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.restart_game")}>Restart the game<//>

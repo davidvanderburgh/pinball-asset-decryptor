@@ -4,6 +4,7 @@
 # (tools/spooky_emu/modes/proc/proof_pad2691.py) is staged; a game is started; one target of each group is put down, as a ball does;
 # the mode's start switch is hit. The rig's targets follow the coils: when the log says a coil pulled, its switches read as they do then.
 # PAD-2789: HITS=1 plays When a drop target is hit instead (proof_pad2789.py): the two groups are the one it listens to and the
+# (dune needs BOF_KEYS, the app's title_keys(), in the environment.)
 # one it knocks down itself; what it says has to be one line for each target put down, and none for its own.
 # Leaves run.txt (the block's own lines) and pad.log. rc 0: every coil was answered for and the knock-down round trip was seen.
 set -u

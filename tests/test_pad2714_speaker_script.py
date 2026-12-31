@@ -106,7 +106,7 @@ def test_started_again_when_it_dies(rig):
 
 
 @pytestmark_linux
-def test_goes_with_the_game_and_a_new_one_takes_over(rig):
+def test_a_new_one_takes_over(rig):
     rig.until(lambda: len(rig.lines()) == 1, 5, 1)
     second = rig.start()
     try:
@@ -114,10 +114,29 @@ def test_goes_with_the_game_and_a_new_one_takes_over(rig):
         rig.until(lambda: len(rig.lines()) >= 3, 6, 1)
         assert sorted(l.split()[-2] for l in rig.lines()) == ["down", "up", "up"] or \
             [("down" in l) for l in rig.lines()].count(True) == 1
-        t0 = time.time()                                          # the game is gone: nobody writes the state
-        second.wait(20)
-        assert time.time() - t0 < 16
-        assert rig.lines()[-1].startswith("down")
+        assert second.poll() is None
     finally:
         if second.poll() is None:
             second.kill()
+
+
+@pytestmark_linux
+def test_a_stuck_game_gets_its_speaker_back_and_a_gone_one_ends_it(rig):
+    """A slow card can hold the game up for longer than 10 s at power-on: the script used to end there for good."""
+    rig.p.terminate()
+    rig.p.wait(10)
+    with open(rig.path("speaker.sh")) as f:
+        text = f.read()
+    assert text.count("-lt 60 ]") == 1
+    with open(rig.path("speaker.sh"), "w") as f:
+        f.write(text.replace("-lt 60 ]", "-lt 14 ]"))               # the minute, for a test
+    rig.p = rig.start()
+    rig.until(lambda: len(rig.lines()) == 1, 5, 1)
+    t0 = time.time()
+    while len(rig.lines()) < 2 and time.time() - t0 < 16:           # not a word from the game
+        time.sleep(0.1)
+    assert rig.lines()[-1].startswith("down") and rig.p.poll() is None
+    rig.until(lambda: len(rig.lines()) == 3, 6, 1)                  # it goes on
+    assert " up " in rig.lines()[2]
+    rig.p.wait(25)                                                  # it is gone
+    assert rig.lines()[-1].startswith("down")

@@ -6,8 +6,9 @@
 #   fifo <path>    where the receiver puts the music and the runtime takes it from
 #   state <path>   what the runtime writes twice a second: "1 <seconds>" the speaker may be offered, "0 <seconds>" a game is on
 #   name <text>    what the phone lists it as
-# On 0 the receiver is stopped, so the machine leaves the phone's list and nothing of it runs during a game. When the
-# state file stops changing the game itself is gone, and so is this; the next start of the game brings both back.
+# On 0 the receiver is stopped, so the machine leaves the phone's list and nothing of it runs during a game. It is also
+# stopped when the state file has not changed for 10 s: the game is stuck, or gone. A stuck one (a slow card at power-on)
+# that goes on gets its speaker back; after a minute this ends, and the next start of the game brings both back.
 # The receiver gives up root itself, before it opens the network.
 # The card's own sleep (BusyBox 1.23) takes whole seconds only: a fraction is an error, and no wait at all.
 here=${0%/*}
@@ -46,7 +47,7 @@ echo $$ > "$mine"
 [ -p "$fifo" ] || { rm -f "$fifo"; mkfifo "$fifo"; }
 chmod 666 "$fifo"                           # the receiver writes it as nobody
 
-last= still=0 wait=0
+last= offer= still=0 wait=0
 while :; do
     sleep 1
     read -r other < "$mine" 2>/dev/null
@@ -55,12 +56,14 @@ while :; do
     read -r now < "$state" 2>/dev/null
     if [ -n "$now" ] && [ "$now" != "$last" ]; then
         last=$now
+        offer=$now
         still=0
     else
         still=$((still + 1))
-        [ $still -lt 10 ] || break          # 10 s without a word from the game
+        [ $still -lt 60 ] || break
+        [ $still -lt 10 ] || offer=         # 10 s without a word from the game
     fi
-    case $last in
+    case $offer in
         1*) ;;
         *) stop; continue ;;
     esac

@@ -12,9 +12,9 @@ largest one.  They are done a strip of rows at a time (:class:`Rows`): only the 
 import collections
 import struct
 
-from . import stem_card, stem_split
+from . import model_card, stem_card, stem_split
 
-#: Where it is written down how a card did with cut-outs, see :func:`stem_card._started`
+#: Where it is written down how a card did with cut-outs, see :class:`model_card.Job`
 NOTE = "cutout-card.json"
 _PICTURE = (b"input_image", (1, 3, 1024, 1024))
 RESULT = (b"output_image", (1, 1, 1024, 1024))
@@ -166,36 +166,9 @@ class Pieces:
 
 
 # -------------------------------------------------------------------- the card
-def download_size():
-    """Bytes to download before a card can be used; 0 without such a card."""
-    return stem_card.download_size(NOTE, stem_card.NOTE)
-
-
-def fetch(progress=None, cancel=None, log=None):
-    return stem_card.fetch(progress, cancel, log, "subject cutter", "the work")
-
-
-def begin():
-    """``(card, library)`` to cut on, noted as in use, or None: the processor does it.  A card that failed to split a
-    song is left alone too: it is the same library and the same card."""
-    card = stem_card.chosen(NOTE, stem_card.NOTE)
-    library = stem_card.library() if card is not None else None
-    if library is None:
-        return None
-    try:
-        stem_card._started(card, NOTE)
-    except OSError:
-        return None                                         # no note, no card
-    return card, library
-
-
-def finished(checked=False):
-    """The card in use did nothing wrong."""
-    stem_card.finished(checked, NOTE)
-
-
-def failed(card, why):
-    stem_card._failed(card, why, NOTE)
+#: Which card, the download and the note are the shared ones (PAD-2707).
+JOB = model_card.Job(NOTE, "subject cutter", "the work")
+download_size, fetch, begin, finished, failed = JOB.download_size, JOB.fetch, JOB.begin, JOB.finished, JOB.failed
 
 
 # ------------------------------------------------------------------ the helper

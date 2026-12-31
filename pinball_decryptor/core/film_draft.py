@@ -18,6 +18,7 @@ import subprocess
 import threading
 
 from . import clip_cut, film_keys, film_picture, payloads, picture_search, thumb_cache, video
+from .audio_slots import replace_with_retry
 
 FORMAT = 4                      # of the kept film numbers: a change of what is read or kept makes them again
 READERS = 4                     # the film is read in this many places at once
@@ -939,7 +940,7 @@ def save_draft(project, data):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dict(data, format=1), f)
-    os.replace(tmp, path)
+    replace_with_retry(tmp, path, attempts=3)                   # Windows refuses while a scanner has the old one open
 
 
 def load_draft(project):

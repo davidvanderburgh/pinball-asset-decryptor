@@ -317,6 +317,23 @@ def test_callouts_nobody_has_named_get_lines_that_are_kept_used_and_taken_back(w
     assert w.call("video.draft_songs_back") is True and not audio._assign
 
 
+def test_a_draft_is_kept_though_something_has_the_old_one_open(tmp_path, monkeypatch):
+    """Windows refuses to swap a file in while a virus scanner reads the old one: the choice was lost."""
+    real, refused = os.replace, []
+
+    def _replace(src, dst):
+        if not refused:
+            refused.append(dst)
+            raise PermissionError(13, "Access is denied")
+        return real(src, dst)
+    base = {"rows": {}, "songs": {}}
+    fd.save_draft(str(tmp_path), base)
+    monkeypatch.setattr(os, "replace", _replace)
+    fd.save_draft(str(tmp_path), dict(base, keep={"a": "keep"}))
+    assert refused and fd.load_draft(str(tmp_path))["keep"] == {"a": "keep"}
+    assert not [n for n in os.listdir(tmp_path) if n.endswith(".tmp")]
+
+
 @needs_ffmpeg
 def test_the_lines_are_still_there_after_the_app_was_closed(window):
     w = window

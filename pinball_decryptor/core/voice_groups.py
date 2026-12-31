@@ -5,20 +5,23 @@ voice in it: 192 numbers that lie close together when two sounds have the same s
 are put in groups here (:func:`group`), and the project keeps who says what in ``voices.json``, by each sound's own
 number, so a rename or another run never loses a name the user gave.
 
-The model runs through onnxruntime in a process of its own, as the Voice studio's voice does.  Nothing is sent anywhere:
-the only network use is fetching the pinned model once.
+The model runs through onnxruntime in a process of its own, as the Voice studio's voice does.  It stays on the processor:
+in batches on a graphics card (PAD-2707, an RTX 5090 the safe way of :mod:`core.model_card`) it gave the same prints but was
+slower, 57 s against 35 s for 4390 callouts and 7.2 s against 3.7 s for 439.  Nothing is sent anywhere: the only network use
+is fetching the pinned files once.
 """
 
 import base64
+import contextlib
 import json
 import os
 import sys
-import threading
+import time
 import wave
 
-from . import payloads, voice_tts
+from . import model_card, payloads, voice_tts
 from .checksums import VOICE_PRINTS, VOICES_FILE
-from .transcribe_worker import WhisperWorker, WhisperWorkerError, send_reply
+from .transcribe_worker import WhisperWorkerError
 
 RATE = 16000                    # what the model listens at
 SIZE = 192                      # numbers in a print
@@ -28,7 +31,7 @@ JOIN = 0.5                      # a line left over joins the voice it is at leas
 LONGEST = 60                    # seconds of a sound that are read
 UNSORTED = 0                    # the voice id of a line that is like none of them
 NAME_MAX = 40
-_BATCH = 24                     # sounds asked for at a time: how often the progress moves
+_TOLD = 0.1                     # seconds between two moves of the progress
 
 
 class VoicesError(WhisperWorkerError):
@@ -75,7 +78,7 @@ def key_of(rel):
     return "/".join(key).lstrip("/") if key else rel.lower()
 
 
-class _Worker(WhisperWorker):
+class _Worker(model_card.Worker):
     error_type = VoicesError
     name = "voice listener"
 
@@ -84,41 +87,22 @@ class Listener:
     """The model, in its own process, started at the first sound."""
 
     def __init__(self):
-        self._worker = None
-        self._closed = False
-        self._lock = threading.Lock()
+        self._helper = model_card.Helper(None, self._start, "listen to the voices", error=VoicesError)
+        self.stop = self._helper.stop           # ends it now, from any thread
+        self.close = self._helper.close
 
-    def prints(self, paths):
-        """A print for each of *paths*, None where a file cannot be read or is silent."""
+    @staticmethod
+    def _start(_card):
+        voice_tts.check(needed(), VoicesError)
+        cfg = {"model": payloads.cache_path(payloads.HOST_PAYLOADS["VoicePrints"]), "runtime": voice_tts.unpacked_runtime()}
+        return _Worker("pinball_decryptor.core.voice_groups", "--voice-groups-worker", json.dumps(cfg))
+
+    def each(self, paths):
+        """``(index, print)`` of each of *paths* as it is heard, in any order; None for the print where a file cannot be
+        read or is silent."""
         import numpy as np
-        if self._worker is None:
-            voice_tts.check(needed(), VoicesError)
-            cfg = {"model": payloads.cache_path(payloads.HOST_PAYLOADS["VoicePrints"]),
-                   "runtime": voice_tts.unpacked_runtime()}
-            w = _Worker("pinball_decryptor.core.voice_groups", "--voice-groups-worker", json.dumps(cfg))
-            with self._lock:
-                self._worker = w
-                if self._closed:                                # closed while it started
-                    w.process.kill()
-        got = self._worker.request({"paths": [os.path.abspath(p) for p in paths]})
-        if "error" in got:
-            raise VoicesError(got["error"])
-        return [None if p is None else np.frombuffer(base64.b64decode(p), "<f4") for p in got["prints"]]
-
-    def stop(self):
-        """End it now, from any thread."""
-        with self._lock:
-            self._closed = True
-            if self._worker is not None:
-                try:
-                    self._worker.process.kill()
-                except OSError:
-                    pass
-
-    def close(self):
-        self.stop()
-        if self._worker is not None:
-            self._worker.close()
+        for i, p in self._helper.each([os.path.abspath(p) for p in paths]):
+            yield i, None if p is None else np.frombuffer(base64.b64decode(p), "<f4")
 
 
 def _stamp(path):
@@ -171,17 +155,23 @@ def listen(project, sounds, listener, progress=None, cancelled=None):
         else:
             todo.append((key, path, stamp))
     done, total = len(sounds) - len(todo), len(sounds)
+    told = time.monotonic()
+    if progress:
+        progress(done, total)
     try:
-        for i in range(0, len(todo), _BATCH):
-            if progress:
-                progress(done + i, total)
-            if cancelled and cancelled():
-                break
-            part = todo[i:i + _BATCH]
-            for (key, _path, stamp), p in zip(part, listener.prints([t[1] for t in part])):
-                if p is not None and p.shape == (SIZE,):
-                    out[key] = p
-                    have[key] = (stamp, p)
+        if todo and not (cancelled and cancelled()):
+            with contextlib.closing(listener.each([t[1] for t in todo])) as heard:
+                for i, p in heard:
+                    key, _path, stamp = todo[i]
+                    if p is not None and p.shape == (SIZE,):
+                        out[key] = p
+                        have[key] = (stamp, p)
+                    done += 1
+                    if progress and time.monotonic() - told >= _TOLD:
+                        told = time.monotonic()
+                        progress(done, total)
+                    if cancelled and cancelled():
+                        break
     finally:
         if todo:
             _save_prints(project, have)
@@ -525,11 +515,26 @@ def features(samples, bands):
     return (f - f.mean(0))[:1500]
 
 
+def ready(path, bands):
+    """:func:`features` of the sound at *path*; None when it cannot be read or is silent."""
+    try:
+        samples = read_sound(path)
+    except (OSError, EOFError, wave.Error, ValueError, TypeError):
+        return None
+    return None if samples is None else features(samples, bands)
+
+
+def _pool():
+    from concurrent.futures import ThreadPoolExecutor
+    return ThreadPoolExecutor(max(1, min(12, (os.cpu_count() or 2) - 1)))
+
+
 class _Ears:
+    """The model on the processor, a sound on each thread."""
+
     def __init__(self, cfg):
         if cfg.get("runtime"):
             sys.path.append(cfg["runtime"])
-        from concurrent.futures import ThreadPoolExecutor
         import onnxruntime
         opts = onnxruntime.SessionOptions()
         opts.intra_op_num_threads = 1                           # a sound a thread is quicker than a sound on them all
@@ -537,21 +542,24 @@ class _Ears:
         self.session = onnxruntime.InferenceSession(cfg["model"], opts, providers=["CPUExecutionProvider"])
         self.input = self.session.get_inputs()[0].name
         self.bands = _bands()
-        self.pool = ThreadPoolExecutor(max(1, min(12, (os.cpu_count() or 2) - 1)))
+        self.pool = _pool()
 
     def hear(self, path):
         import numpy as np
-        try:
-            samples = read_sound(path)
-        except (OSError, EOFError, wave.Error, ValueError, TypeError):
+        x = ready(path, self.bands)
+        if x is None:
             return None
-        if samples is None:
-            return None
-        got = self.session.run(None, {self.input: features(samples, self.bands)[None]})[-1][0]
+        got = self.session.run(None, {self.input: x[None]})[-1][0]
         size = float(np.linalg.norm(got))
         if not size > 0:                                        # also not a number
             return None
-        return base64.b64encode((got / size).astype("<f4").tobytes()).decode("ascii")
+        return (got / size).astype("<f4")
+
+    def each(self, paths):
+        from concurrent.futures import as_completed
+        at = {self.pool.submit(self.hear, p): i for i, p in enumerate(paths)}
+        for f in as_completed(at):
+            yield at.pop(f), f.result()
 
 
 def _step_back():
@@ -570,18 +578,16 @@ def _step_back():
 
 def worker_main(args):
     _step_back()
-    try:
-        ears = _Ears(json.loads(args[0]))
-    except Exception as exc:                                    # noqa: BLE001
-        send_reply(fatal="The voice listener could not start: %s" % exc)
-        return 1
-    send_reply(ready=True)
-    for line in sys.stdin:
-        try:
-            send_reply(prints=list(ears.pool.map(ears.hear, json.loads(line)["paths"])))
-        except Exception as exc:                                # noqa: BLE001
-            send_reply(error="The sounds could not be listened to: %s" % exc)
-    return 0
+    cfg = json.loads(args[0])
+
+    def opened():
+        each = _Ears(cfg).each
+
+        def do(paths):
+            for got in each(paths):
+                yield got and (got[0], None if got[1] is None else base64.b64encode(got[1].tobytes()).decode("ascii"))
+        return do
+    return model_card.serve(None, "voice listener", opened)
 
 
 if __name__ == "__main__":

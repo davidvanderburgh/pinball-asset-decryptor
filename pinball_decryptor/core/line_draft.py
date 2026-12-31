@@ -312,18 +312,24 @@ def _prints(lines, samples, cancelled, progress, tell):
     todo = [i for i, s in enumerate(lines) if s[1] - s[0] >= VOICE_LONG]
     folder = pad_temp.mkdtemp(prefix="pad-lines-")
     try:
-        for a in range(0, len(todo), 24):
+        done = 0
+        for a in range(0, len(todo), 512):                      # so many are on the disk at a time
             if cancelled():
                 raise Cancelled()
-            some, paths = todo[a:a + 24], []
+            some, paths = todo[a:a + 512], []
             for i in some:
                 paths.append(os.path.join(folder, "%d.wav" % i))
                 _write(paths[-1], samples[int(lines[i][0] * RATE):int(lines[i][1] * RATE)])
-            for i, p in zip(some, ear.prints(paths)):
-                out[i] = p
+            with contextlib.closing(ear.each(paths)) as heard:
+                for at, p in heard:
+                    out[some[at]] = p
+                    done += 1
+                    if done % 24 == 0 or done == len(todo):
+                        progress(done / len(todo))
+                    if cancelled():
+                        raise Cancelled()
             for p in paths:
                 os.remove(p)
-            progress((a + len(some)) / len(todo))
     finally:
         ear.close()
         shutil.rmtree(folder, ignore_errors=True)

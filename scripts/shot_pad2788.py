@@ -74,8 +74,8 @@ def shoot(out_dir, prefix, pics, wait):
     import site
     env = {"PYTHONPATH": site.getusersitepackages(),
            "PYTHONUSERBASE": os.path.join(os.environ.get("APPDATA", ""), "Python")}
-    if os.environ.get("PAD2788_RIG") != "1":
-        env["PAD_UI_NO_RIG"] = "1"
+    if os.environ.get("PAD2788_RIG") == "1":
+        env["PAD_UI_NO_RIG"] = ""           # webui_shot turns the tools off by itself
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, host], extra_env=env)
     try:
         webui_shot.api(url, "ui.pick_manufacturer", "stern")
@@ -100,6 +100,23 @@ def shoot(out_dir, prefix, pics, wait):
             out = os.path.join(out_dir, "%s_edit.png" % prefix)
             page.screenshot(path=out, full_page=True)
             print("shot", out, flush=True)
+            if os.environ.get("PAD2788_RIG") == "1":
+                # the drawing starts once something was edited: OK, wait for it, then a run of the clip
+                page.get_by_role("button", name="OK", exact=True).click()
+                over = page.locator(".mb-over")
+                try:
+                    over.first.wait_for(timeout=60000)
+                except Exception as exc:                # noqa: BLE001
+                    print("no layer over the clip:", str(exc)[:200], flush=True)
+                time.sleep(3)
+                out = os.path.join(out_dir, "%s_drawn.png" % prefix)
+                page.screenshot(path=out)
+                print("shot", out, flush=True)
+                box = page.locator(".mb-clip-fill").first.locator("..").bounding_box()
+                t0 = time.time()
+                for k in range(12):
+                    page.screenshot(path=os.path.join(out_dir, "%s_run%02d.png" % (prefix, k)), clip=box)
+                print("12 frames in %.2f s" % (time.time() - t0), flush=True)
             browser.close()
     finally:
         proc.terminate()

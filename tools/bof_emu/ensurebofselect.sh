@@ -42,13 +42,23 @@ ok() {
     echo "[preview] selector: $SEL/bofselect"
     exit 0
 }
-fail() { echo "[selector] error: $*"; exit 1; }
+fail() {
+    if [ "$PREVIEW" = 1 ] && [ "${installed:-0}" = 1 ]; then
+        echo "[selector] not rebuilt ($*); the installed menu program is used"
+        ok
+    fi
+    echo "[selector] error: $*"
+    exit 1
+}
 
 installed=1
 for f in $FILES; do [ -f "$SEL/$f" ] || installed=0; done
 if [ "$installed" = 1 ]; then
-    [ "$PREVIEW" = 1 ] && ok
+    # PAD-2788: a menu from before pictures could fill a tile cannot draw the preview the
+    # tab asks for, so that one is rebuilt for a preview too
     stale=0
+    grep -q -e --over-out "$SEL/bofselect" || stale=1
+    [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
     for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect_bof.sh "$SRC"/pad_install_bof.sh "$SRC"/themes.json; do
         [ -e "$f" ] || continue
         [ "$f" -nt "$SEL/bofselect" ] && { stale=1; break; }

@@ -126,6 +126,25 @@ def test_the_layer_over_the_clips_only_when_a_filled_tile_plays_one(tmp_path):
     assert "--over-out" not in mt.preview_snapshot_args("/cs", "/c", "/m", "/f.ppm", 1, 0)
 
 
+def test_a_menu_program_without_the_layer_still_draws(tmp_path):
+    line = mt.snapshot_commands("/cs", "/c", "/m", "/f.ppm", 1, 0, cwd="/r", over="/o.pam")[0][1][-1]
+    yes, no = line.split("; else ")
+    assert line.startswith("if grep -q -e --over-out /cs; then ") and "--over-out /o.pam" in yes
+    assert "--snapshot /f.ppm" in no and "--over-out" not in no
+    assert "over-out" not in mt.snapshot_commands("/cs", "/c", "/m", "/f.ppm", 1, 0, cwd="/r")[0][1][-1]
+
+
+@pytest.mark.parametrize("script,binary", [
+    ("spike3_emu/ensures3select.sh", "s3preview"), ("dp_emu/ensuredpselect.sh", "dpselect"),
+    ("bof_emu/ensurebofselect.sh", "bofselect"), ("spooky_emu/ensurespkselect.sh", "spkselect"),
+    ("ap_emu/ensureapselect.sh", "dpselect"), ("pbio_emu/ensurepbselect.sh", "dpselect")])
+def test_the_preview_replaces_a_menu_from_before_it(script, binary):
+    with open(os.path.join(TOOLS, script), encoding="utf-8") as f:
+        text = f.read()
+    assert 'grep -q -e --over-out "$SEL/%s" || stale=1' % binary in text
+    assert '[ "$PREVIEW" = 1 ] && ok' not in text
+
+
 def test_a_card_says_which_pictures_fill():
     info = {"images": [{"index": i, "title": "T%d" % i, "art": art, "anim": anim, "source": "s%d.raw" % i}
                        for i, (art, anim) in enumerate([("art0.png", ""), ("art1-full.png", ""),

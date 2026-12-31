@@ -5112,12 +5112,17 @@ def snapshot_commands(binary, conf, media_dir, ppm, highlight, frame,
     :data:`ANIM_LABEL` - what a failure of it is named after, and what the
     finished step's own output is read back through."""
     label = (ANIM_LABEL if int(frames) > 1 else "frame %d" % int(frame))
-    return [(label,
-             wsl_command(preview_snapshot_args(binary, conf, media_dir, ppm,
-                                               highlight, frame, rootfs,
-                                               frames, loading, roll_state,
-                                               platform=platform, over=over),
-                         cwd, exe=None))]
+
+    def line(over):
+        return shell_line(preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame, rootfs,
+                                                frames, loading, roll_state, platform=platform, over=over),
+                          wsl(repo_dir()) if cwd is None else cwd, None)
+    if not over:
+        return [(label, wsl_shell(line(None)))]
+    # a menu program from before --over-out (one an install ISO carries) refuses it and
+    # draws nothing: that one is asked for the frame alone
+    return [(label, wsl_shell("if grep -q -e --over-out %s; then %s; else %s; fi"
+                              % (_q(binary), line(over), line(None))))]
 
 
 def plan_commands(form, cwd=None):

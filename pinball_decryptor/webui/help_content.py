@@ -2103,8 +2103,12 @@ HELP_CONTENT = {
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
             "first. A schedule can't ask, so it goes ahead then. PAD has to be open for a schedule to work.",
+            "- **Service log**: on **My machines**, a machine's **More** menu keeps what you did to it: cleaned, waxed, new "
+            "rubbers, new balls, or a repair with a note. Set how many plays or months each job lasts, and its row says "
+            "when one is due. PAD reads the plays from a machine it has remote access to. For any other one, type the "
+            "number the machine shows.",
             "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
-            "score, or when a machine has a problem. They work away from home, while PAD is open on this computer. Turn them "
+            "score, when a machine has a problem, or when it is due for service. They work away from home, while PAD is open on this computer. Turn them "
             "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "

@@ -44,6 +44,7 @@ import "./shellx_history.js";
 import "./shellx_agent.js";     // the gear > AI agents > Connect an agent
 import { CustomGames } from "./custom_games.js";
 import { PowerButton, PowerLine, OwnMachines, addByName, powerMenu } from "./power.js";    // PAD-2601
+import { ServiceChip, serviceMenu } from "./machine_service.js";                              // PAD-2716
 import "./shellx_compare.js";   // Project > Compare projects
 import "./machine_report.js";   // My machines > Plays and coins report
 import "./shellx_reel.js";      // Retheme map > Share reel
@@ -1632,7 +1633,7 @@ function GetLine({ g, running }) {
   </section>`;
 }
 
-function MachineRow({ r, on, remote, view, card, getting, power }) {
+function MachineRow({ r, on, remote, view, card, getting, power, service }) {
   const stern = r.mfr === "stern";
   const updateMenu = (e) => openShellMenu(e.currentTarget, [
     { label: "Download " + r.newer + " from " + r.maker + "…", icon: "download", disabled: getting, onClick: () => call("shellx.machines_get", r.id, "card", "update") },
@@ -1667,6 +1668,7 @@ function MachineRow({ r, on, remote, view, card, getting, power }) {
     ...(r.address && MACH_HEALTH_MAKERS.includes(r.mfr) ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
     ...(r.report ? [{ label: "Plays and coins report", icon: "list", onClick: () => openDialog("machine_report", { id: r.id }) }] : []),
+    ...serviceMenu(r.id),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
       { label: "Restore settings from", icon: "undo", disabled: !(r.backups || []).length,
@@ -1687,6 +1689,7 @@ function MachineRow({ r, on, remote, view, card, getting, power }) {
         ${r.build ? html`<${Chip} kind="info" sm>${r.build}<//>` : null}
         ${(r.games || []).length > 1 ? html`<${Chip} sm kind="info" title=${{ head: "Multi-boot", lines: r.games.map((g, i) => (i + 1) + ". " + g) }}>Multi-boot · ${r.games.length} games<//>` : null}
         ${r.lineage ? html`<${Chip} sm kind=${r.lineage === "Stock" ? "" : "warn"}>${r.lineage}<//>` : null}
+        <${ServiceChip} v=${service} id=${r.id} />
         ${r.address ? html`<${Chip} sm kind=${on === true ? "ok" : ""} title=${MACH.address(r, on)}><${Light} on=${on} />${on === true ? "On · " : on === false ? "Off · " : ""}${r.address}<//>`
           : html`<span class="muted small" ...${tip(MACH.noAddress)}>not on your network yet</span>`}
         ${ready ? html`<button type="button" class="mach-newer mach-ready" onClick=${() => call("shellx.machines_show_ready", r.id)}
@@ -1774,7 +1777,7 @@ function MyMachines({ shell }) {
   const rows = m.rows || [];
   const net = m.network || [];
   const online = m.online || {};
-  const plugs = (sx.power && sx.power.machines) || {};
+  const plugs = (sx.power && sx.power.machines) || {}, due = sx.service_due || {};
   const getting = !!sx.maker_get && GETTING.includes(sx.maker_get.step);
   // PAD-2475: a row slides in when its machine was found while the page was up, not when the page loads its rows
   const loaded = useRef(false), arrive = loaded.current;
@@ -1807,6 +1810,7 @@ function MyMachines({ shell }) {
         ${n.known === false ? html`<span class="t">${n.name || MACH.unknown}</span>`
           : html`<button type="button" class="t mach-name" ...${tip(MACH.netName(n))} onClick=${() => call("shellx.machines_name_network", n.address)}>${n.name || n.title || "A Stern machine"}<${Icon} name="edit" /></button>`}
         ${n.name && n.title ? html`<span class="notr muted">${n.title}</span>` : null}
+        <${ServiceChip} v=${due["net:" + n.address]} id=${"net:" + n.address} />
         ${n.build ? html`<span ...${tip(MACH.runs(n))}><${Chip} kind="info" sm>${n.build}<//></span>` : null}
         ${n.newer ? html`<button type="button" class="mach-newer" ...${tip(MACH.netNewer(n))} onClick=${() => call("shellx.machines_open_page", n.address)}><${Icon} name="star" />${n.newer} is out<${Icon} name="external" /></button>` : null}
       </div>
@@ -1829,6 +1833,7 @@ function MyMachines({ shell }) {
       { sep: true },
       { label: "Remote access on the Network tab", icon: "globe", onClick: () => goMachine("network", n.address) },
       { label: "Machine health", icon: "wave", onClick: () => goMachine("health", n.address) },
+      ...serviceMenu("net:" + n.address),
       ...powerMenu("net:" + n.address),
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
@@ -1881,12 +1886,12 @@ function MyMachines({ shell }) {
       <span class="mach-byhand-ic" aria-hidden="true"><${Icon} name="sd" /></span>
       <div class="grow"><b>${MACH.wayCard}</b> <span class="dim small">${MACH.wayCardText}</span></div>
       <div class="mach-byhand-btns">${add}
-        <${Button} icon="plus" title="Adds any machine by its name alone, to switch it on and off with a smart plug." onClick=${addByName}>Add by name…<//></div>
+        <${Button} icon="plus" title="Adds any machine by its name alone, to keep its service log or switch it on and off with a smart plug." onClick=${addByName}>Add by name…<//></div>
     </div>
-    <${OwnMachines} power=${sx.power} />
+    <${OwnMachines} power=${sx.power} due=${due} />
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} power=${plugs[r.id]} />`)}<//>
+      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} power=${plugs[r.id]} service=${due[r.id]} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         ${overnight}

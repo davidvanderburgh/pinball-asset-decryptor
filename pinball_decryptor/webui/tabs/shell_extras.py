@@ -38,6 +38,7 @@ from ..picker_data import MFR_VISUALS, peek_text, tooltip_text
 from ..shellx_apron import ApronMixin
 from ..shellx_translite import TransliteMixin
 from ..shellx_audits import AuditsMixin
+from ..shellx_service import ServiceMixin
 from ..shellx_cards import CardsMixin
 from ..shellx_card_tip import CardTipMixin
 from ..shellx_disk import DiskMixin
@@ -149,7 +150,7 @@ def _visuals():
     return dict(MFR_VISUALS)
 
 
-class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, TransliteMixin, MachinesMixin, AuditsMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
+class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, TransliteMixin, MachinesMixin, AuditsMixin, ServiceMixin, GetMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
                   DonationsMixin, ReportMixin, GettingStartedMixin, ShowMeMixin, AgentMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
@@ -226,6 +227,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, ApronMixin, TransliteM
         self._reset_init()
         self._tm_init()
         self._team_init()
+        self._service_init()
         self._machines_init()
         self._audits_init()
         self._gs_init()

@@ -6,15 +6,13 @@ There is no way in here to give it anybody else's voice: the voices are the ten 
 """
 
 import json
-import os
 import re
 import sys
-import threading
 import unicodedata
 import wave
 
-from . import payloads, voice_tts
-from .transcribe_worker import WhisperWorker, send_reply
+from . import many_lines, payloads, voice_tts
+from .transcribe_worker import send_reply
 from .voice_tts import VoiceError
 
 LICENCE_URL = "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE"
@@ -51,13 +49,16 @@ def fetch(progress=None, cancelled=None, log=None, opener=None):
 why_not = voice_tts.why_not
 
 
-class _Worker(WhisperWorker):
+class _Worker(many_lines.LinesWorker):
     error_type = VoiceError
     name = "voice"
 
 
-class Speaker(voice_tts.Speaker):
-    """The voice, started at the first line and kept until :meth:`close`."""
+class Speaker:
+    """The voice, started at the first line and kept until :meth:`close`.  Several threads may ask it at once."""
+
+    def __init__(self):
+        self._lines = many_lines.Lines(self._start, VoiceError, "Speaking was stopped.")
 
     def _start(self):
         voice_tts.check(needed())
@@ -66,7 +67,8 @@ class Speaker(voice_tts.Speaker):
         cfg["runtime"] = voice_tts.unpacked_runtime()
         return _Worker("pinball_decryptor.core.voice_world", "--voice-world-worker", json.dumps(cfg))
 
-    def say(self, text, voice, speed, out, lang="de"):              # noqa: D102 (as the Voice studio's)
+    def say(self, text, voice, speed, out, lang="de"):
+        """Speak *text* into the WAV *out*: ``{"seconds"}``."""
         text = " ".join((text or "").split())
         if not re.search(r"\w", text):
             raise VoiceError("There is nothing to say in that line.")
@@ -75,20 +77,14 @@ class Speaker(voice_tts.Speaker):
         if voice not in {v[0] for v in VOICES}:
             raise VoiceError("Pick a voice first.")
         speed = min(SPEEDS[1], max(SPEEDS[0], float(speed or 1)))
-        with self._lock:
-            if self._closed:
-                raise VoiceError("Speaking was stopped.")
-            if self._worker is None:
-                self._worker = self._start()
-            try:
-                got = self._worker.request({"text": text, "voice": voice, "speed": speed, "lang": lang, "out": out})
-            except VoiceError:
-                w, self._worker = self._worker, None
-                w.close()
-                raise
+        got = self._lines.ask({"text": text, "voice": voice, "speed": speed, "lang": lang, "out": out})
         if "error" in got:
             raise VoiceError(got["error"])
         return got
+
+    def close(self):
+        """End the voice's process, now, also in the middle of a line."""
+        self._lines.close()
 
 
 # -- the worker's side ------------------------------------------------------------
@@ -121,7 +117,7 @@ class _Voice:
         import onnxruntime
         self.np, self.cfg = numpy, cfg
         opts = onnxruntime.SessionOptions()
-        opts.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) - 1))
+        opts.intra_op_num_threads = many_lines.lanes()[1]
         opts.log_severity_level = 3
         self.run = {k: onnxruntime.InferenceSession(cfg[k], opts, providers=["CPUExecutionProvider"]) for k in _MODELS}
         with open(cfg["tts"], encoding="utf-8") as f:
@@ -191,16 +187,14 @@ def worker_main(args):
         send_reply(fatal="The voice could not be loaded: %s" % exc)
         return 1
     send_reply(ready=True)
-    for line in sys.stdin:
-        try:
-            ask = json.loads(line)
-            samples = voice.speak(ask["text"], ask["voice"], ask["speed"], ask["lang"])
-            with wave.open(ask["out"], "wb") as w:
-                w.setparams((1, 2, voice.rate, 0, "NONE", ""))
-                w.writeframes(samples.tobytes())
-            send_reply(seconds=len(samples) / float(voice.rate))
-        except Exception as exc:                                # noqa: BLE001
-            send_reply(error="The voice could not say that: %s" % exc)
+
+    def answer(ask):
+        samples = voice.speak(ask["text"], ask["voice"], ask["speed"], ask["lang"])
+        with wave.open(ask["out"], "wb") as w:
+            w.setparams((1, 2, voice.rate, 0, "NONE", ""))
+            w.writeframes(samples.tobytes())
+        return {"seconds": len(samples) / float(voice.rate)}
+    many_lines.answer_lines(answer, "The voice could not say that: %s")
     return 0
 
 

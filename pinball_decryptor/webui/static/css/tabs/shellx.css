@@ -877,6 +877,30 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
 .mrep-find h4 { margin: 0; font-size: 13px; }
 html.bp-1100 .mrep-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 
+/* My machines > Service log (PAD-2716, js/machine_service.js) */
+.msrv .bd { display: flex; flex-direction: column; gap: 12px; }
+.msrv .bd > * { flex: none; }
+.msrv-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.msrv-count > .grow { display: flex; flex-direction: column; gap: 2px; flex: 1 1 280px; }
+.msrv-plays { font-size: 19px; font-weight: 600; }
+.msrv-how { margin: 0; }
+.msrv-jobs { display: flex; flex-direction: column; gap: 8px; }
+.msrv-job { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.msrv-job.due { border-color: var(--warn); }
+.msrv-line { display: grid; grid-template-columns: minmax(130px, 1fr) auto minmax(130px, 1fr) auto; align-items: center; gap: 8px 14px; }
+.msrv-name, .msrv-say { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.msrv-every { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.msrv-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 10px; }
+.msrv-form label { display: flex; flex-direction: column; gap: 4px; }
+.msrv-form label.grow { flex: 1 1 180px; }
+.msrv-day { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; font: inherit; color-scheme: inherit; }
+.msrv-hd h4 { margin: 0; font-size: 13px; }
+.msrv-log { display: flex; flex-direction: column; }
+.msrv-entry { display: flex; align-items: center; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
+.msrv-entry b { flex: 0 0 104px; font-weight: 600; }
+.msrv-note { overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 900px) { .msrv-line { grid-template-columns: 1fr auto; } }
+
 /* PAD-2601: a machine on a smart plug (js/power.js) */
 .mach-power.is-on .i { color: var(--ok); }
 .mach-byhand-btns { display: flex; flex: none; gap: 8px; }

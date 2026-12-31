@@ -4884,6 +4884,10 @@ HELP_CONTENT = {
                          "settings and runs its Guided Setup."}]},
             "- Every image of the same game shares them, across code versions, as a "
             "Stern update keeps them.\n"
+            "- **Fill the whole tile** (✎ on an image) lets its picture or clip "
+            "cover the whole tile, with the name drawn over it. What does not fit "
+            "is cut off at the edges. A logo with a see-through background is shown "
+            "whole. Off by default, and set for each tile on its own.\n"
             "- **Keep its own settings and audits on the machine** and **Keep its "
             "own high scores on the machine** (✎ on an image) are two choices: "
             "an image can keep its own settings and still play into the high-score "

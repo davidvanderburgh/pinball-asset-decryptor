@@ -3254,6 +3254,8 @@ def cmd_media(a):
     argv += ["--sound-move", "none", "--sound-confirm", "none"]
     volume = VOLUME_DEFAULT if a.volume is None else a.volume
     argv += ["--volume", str(volume)]
+    for i in getattr(a, "fill", None) or []:
+        argv += ["--fill", str(i)]
     if a.size:
         argv += ["--size", a.size]
     # PAD-2380: the TEST CARD entry's own files, fitted to the screen named. A pictures-only run
@@ -3371,6 +3373,8 @@ def main(argv=None):
     s.add_argument("--primary", required=True)
     s.add_argument("--extra", action="append", default=[])
     s.add_argument("--out", required=True)
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[])
     s.add_argument("--anim", action="append", default=[])
     s.add_argument("--music", action="append", default=[])

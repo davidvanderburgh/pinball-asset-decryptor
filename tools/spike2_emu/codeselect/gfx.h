@@ -40,6 +40,18 @@ void gfx_blit(struct gfx *g, int x, int y, const unsigned char *rgba, int w, int
 void gfx_blit_part(struct gfx *g, int x, int y, const unsigned char *rgba, int w, int h,
                    int rx, int ry, int rw, int rh);
 
+/* A PICTURE THAT FILLS A TILE (PAD-2788): the sw x sh RGBA image scaled to cover
+ * x, y, w, h (aspect kept, the middle shown, smoothed when it has to grow), drawn
+ * only inside the rounded rectangle cx, cy, cw, ch of radius r */
+void gfx_blit_cover(struct gfx *g, int x, int y, int w, int h, const unsigned char *rgba, int sw, int sh,
+                    int cx, int cy, int cw, int ch, int r);
+/* the image scaled to fit inside x, y, w, h (aspect kept, centred, never enlarged);
+ * returns the height it was drawn at */
+int gfx_blit_fit(struct gfx *g, int x, int y, int w, int h, const unsigned char *rgba, int sw, int sh);
+/* darken the rows from y0 down inside the rounded rectangle x, y, w, h of radius r: nothing
+ * at y0, `alpha` (of 255) from y1 on */
+void gfx_fade_down(struct gfx *g, int x, int y, int w, int h, int r, int y0, int y1, int alpha);
+
 struct gfx_font *gfx_font_load(const char *path);     /* NULL on failure */
 void gfx_font_free(struct gfx_font *f);
 /* ascent (above the baseline) and descent (below, positive) in pixels at px */
@@ -51,6 +63,9 @@ void gfx_text(struct gfx *g, struct gfx_font *f, float px, int x, int baseline,
               const char *s, unsigned rgb);
 void gfx_text_center(struct gfx *g, struct gfx_font *f, float px, int cx, int baseline,
                      const char *s, unsigned rgb);
+/* gfx_text_center with a line `o` pixels wide round every letter, for text over a picture */
+void gfx_text_center_outlined(struct gfx *g, struct gfx_font *f, float px, int cx, int baseline,
+                              const char *s, unsigned rgb, unsigned line_rgb, int o);
 /* The largest size in [min_px, px] at which s fits into max_w pixels - or
  * min_px when nothing in the range fits, so the result is NOT a promise that
  * s fits. Pair it with gfx_ellipsize() wherever the text is not the caller's

@@ -30,7 +30,9 @@ cards.
    back to it if the menu ever fails.
 2. **Dress each one up (optional).** Click **✎** on a row to give it a title,
    a subtitle, a picture or video clip, music, and a confirm sound. The
-   dialog draws the card next to the fields, the way the menu will.
+   dialog draws the card next to the fields, the way the menu will. Tick
+   **Fill the whole tile** to let the picture or clip cover the whole tile,
+   with the name drawn over it.
 3. **Set up the menu (optional).** **Menu settings…** holds everything that
    applies to the whole menu. See [Menu settings](#menu-settings).
 4. **Check the size.** The strip under the list names the SD card size you

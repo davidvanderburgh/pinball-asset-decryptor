@@ -2228,6 +2228,10 @@ def cmd_media(a):
         for spec in specs:
             g, _sep, val = spec.partition("=")
             argv += [flag, "%s=%s" % (g, fix(g, val))]
+    for i in getattr(a, "fill", None) or []:
+        argv += ["--fill", str(i)]
+    for g in getattr(a, "group_fill", None) or []:
+        argv += ["--group-fill", str(g)]
     argv += ["--volume", str(VOLUME_DEFAULT if a.volume is None else a.volume)]
     if a.size:
         argv += ["--size", a.size]
@@ -2366,6 +2370,10 @@ def main(argv=None):
     s.add_argument("--cards", type=int, default=0, metavar="N",
                    help="how many CARDS the menu draws (a random card stands for several images)")
     s.add_argument("--group-members", action="append", default=[], metavar="G=I,J,...")
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture covers its whole tile, the name drawn over it")
+    s.add_argument("--group-fill", action="append", type=int, default=[], metavar="G",
+                   help="the same for random card G")
     s.add_argument("--group-art", action="append", default=[], metavar="G=STYLE|PATH|none",
                    help="random card G's picture: a style drawn from its builds' own stills, or a file")
     s.add_argument("--group-anim", action="append", default=[], metavar="G=STYLE|none")

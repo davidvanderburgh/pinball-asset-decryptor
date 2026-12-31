@@ -107,7 +107,8 @@ class MultibootTab(TabService):
     _EDITOR = (
         ("ed_title", "_ed_title"), ("ed_sub", "_ed_sub"),
         ("ed_media", "_ed_media"), ("ed_picture", "_ed_picture"),
-        ("ed_video", "_ed_video"), ("ed_music", "_ed_music"),
+        ("ed_video", "_ed_video"), ("ed_full", "_ed_full"),
+        ("ed_music", "_ed_music"),
         ("ed_confirm", "_ed_confirm"), ("ed_roll", "_ed_roll"),
         ("ed_roll_norepeat", "_ed_roll_norepeat"),
         ("ed_own_scores", "_ed_own_scores"),

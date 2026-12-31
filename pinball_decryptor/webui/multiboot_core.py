@@ -651,6 +651,8 @@ class ImageRow:
     #: (David, 2026-09-03) - long after the controls that set them were
     #: gone from the dialog.
     anim_start: str = ""
+    #: THE PICTURE COVERS THE WHOLE TILE, the name drawn over it (PAD-2788).
+    full: bool = False
     #: The game code version of this image, when something has reported one
     #: - the table shows it in its own column and leaves the cell blank
     #: until then.  Never typed: it is a fact about the .raw, read off it.
@@ -915,12 +917,14 @@ def card_media_names(form):
     bof = be == "bof"
     out = []
     for ri, row in enumerate(form.images):
+        # a picture that fills its tile says so in its name (selectmedia FULL_SUFFIX)
+        full = "-full" if row_fills(row) else ""
         if is_group(row):
             gi = gi_of.get(ri, 0)
             art = (row.art or "").strip() if row.art_on_card else (
-                "gart%d.png" % gi if group_art_spec(row) != "none" else "")
+                "gart%d%s.png" % (gi, full) if group_art_spec(row) != "none" else "")
             anim = (row.anim or "").strip() if row.anim_on_card else (
-                "ganim%d.gif" % gi if group_anim_spec(row) != "none" else "")
+                "ganim%d%s.gif" % (gi, full) if group_anim_spec(row) != "none" else "")
             music = (row.music or "").strip() if (
                 row.music_on_card and not kept_sound(row, "music", be)) else (
                 "gmusic%d.wav" % gi if _media_value(row.music) != "none" else "")
@@ -931,8 +935,8 @@ def card_media_names(form):
                 music = ""                # a random card has no build of its own to take a bed from
         else:
             i = first.get(ri, 0)
-            art = "art%d.png" % i if art_spec(row) != "none" else ""
-            anim = "anim%d.gif" % i if anim_spec(row) != "none" else ""
+            art = "art%d%s.png" % (i, full) if art_spec(row) != "none" else ""
+            anim = "anim%d%s.gif" % (i, full) if anim_spec(row) != "none" else ""
             music = "music%d.wav" % i if _media_value(row.music) != "none" else ""
             confirm = "confirm%d.wav" % i if confirm_spec(row) != "none" else ""
         out.append((art, anim, music, confirm))
@@ -1002,6 +1006,22 @@ def row_card_index(form, row_index):
     """A row's CARD index, which is its row number - the two are the same thing
     and this says so where the conf's `default_card=` needs it."""
     return int(row_index)
+
+
+def row_fills(row):
+    """Whether this card's picture covers its whole tile (PAD-2788): ticked, and
+    there is a picture to cover it with."""
+    if not row.full:
+        return False
+    if is_group(row):
+        return group_media_kind(row) != "none"
+    return media_kind(row) != "none"
+
+
+def tile_ratio(n_cards):
+    """A tile's shape on an n-card menu as CSS ``w / h`` (selectmedia.tile_size_for)."""
+    vis = 3 if n_cards > 4 else max(1, n_cards)
+    return "%d / 460" % ((1360 - 120 - 36 * (vis - 1)) // vis)
 
 
 def on_card_fields(row):
@@ -1996,6 +2016,8 @@ def preview_dir_for(out):
 _FRAME_RE = re.compile(r"^frame_([0-9a-f]+)_(\d+)_(\d+)\.ppm$")
 #: ...and the LOADING frame beside them, one per card rather than per frame.
 _LOADING_RE = re.compile(r"^loading_([0-9a-f]+)_(\d+)\.ppm$")
+#: ...and what lies OVER the clips, where a filled tile plays one (PAD-2788).
+_OVER_RE = re.compile(r"^over_([0-9a-f]+)_(\d+)\.pam$")
 #: What the selector says it rolled, on its own `loading:` line.
 _ROLL_RE = re.compile(r"card \d+ boots image (\d+)")
 
@@ -2076,10 +2098,24 @@ def stale_frames(preview_dir, keep):
         return []
     out = []
     for name in names:
-        m = _FRAME_RE.match(name) or _LOADING_RE.match(name)
+        m = _FRAME_RE.match(name) or _LOADING_RE.match(name) or _OVER_RE.match(name)
         if m and m.group(1) != keep:
             out.append(os.path.join(preview_dir, name))
     return out
+
+
+def over_path(preview_dir, fingerprint, highlight):
+    """What lies over the clips of a frame: the menu with a hole where each one plays."""
+    return os.path.join(preview_dir, "over_%s_%d.pam" % (fingerprint, highlight))
+
+
+def form_over(form, preview_dir, fingerprint, highlight):
+    """:func:`over_path` when a tile's clip FILLS it - its name is then on top of the
+    clip, not under it - else None: every other menu's clips simply lie on the frame."""
+    if any(row_fills(r) and (group_anim_spec(r) if is_group(r) else anim_spec(r)) != "none"
+           for r in form.images):
+        return over_path(preview_dir, fingerprint, highlight)
+    return None
 
 
 def rootfs_for(selector_dir):
@@ -2867,6 +2903,18 @@ def group_media_args(form):
                  # card").
                  "--group-music", "%d=%s" % (gi, _row_sound_arg(form, row, "music")),
                  "--group-confirm", "%d=%s" % (gi, _row_sound_arg(form, row, "confirm"))]
+        if row_fills(row):
+            args += ["--group-fill", str(gi)]
+    return args
+
+
+def fill_args(form):
+    """``--fill N`` for every image whose picture covers its whole tile (PAD-2788);
+    a random card's own is ``--group-fill``, in :func:`group_media_args`."""
+    args = []
+    for i, _path, ri, mi in form_trees(form):
+        if mi is None and row_fills(form.images[ri]):
+            args += ["--fill", str(i)]
     return args
 
 
@@ -3244,7 +3292,7 @@ def _jjp_media_args(form, media_dir, visual_only=False):
                  "--sound-confirm", _jjp_sound(_menu_sound_arg(form, "confirm"))]
         for i, _path, ri, _mi in form_trees(form):
             args += ["--sound-confirm", "%d=%s" % (i, _jjp_sound(_row_sound_arg(form, form.images[ri], "confirm")))]
-    args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
+    args += fill_args(form) + keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
 
@@ -3274,7 +3322,7 @@ def _bof_media_args(form, media_dir, visual_only=False):
             args += ["--sound-confirm", "%d=%s"
                      % (i, _row_sound_arg(form, form.images[ri], "confirm") if mi is None else "none")]
         args += test_entry_media_args(form)
-    args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
+    args += fill_args(form) + keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
 
@@ -3380,7 +3428,7 @@ def prepare_args(form, media_dir, visual_only=False):
         args += test_args(form)
         # the TEST CARD entry's files (the Test card tab's list, staged by the panel)
         args += test_entry_media_args(form)
-    args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
+    args += fill_args(form) + keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
 
@@ -3913,7 +3961,7 @@ QEMU_ARM = ["sh", "-c",
 
 def preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame,
                           rootfs=DEFAULT_ROOTFS, frames=1, loading=None,
-                          roll_state=None, platform="stern"):
+                          roll_state=None, platform="stern", over=None):
     """``qemu-arm -L <rootfs> <codeselect> --snapshot <ppm> ...``:
     ONE menu frame as the machine would show it - the conf, the media,
     the CARD highlighted, the animation at frame N, the countdown as if just
@@ -3943,6 +3991,8 @@ def preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame,
         # costs one more PPM out of a load that has already happened, and it is
         # the only way to see what a RANDOM card says it rolled.
         args += ["--loading-out", wsl(loading)]
+    if over:
+        args += ["--over-out", wsl(over)]
     if roll_state:
         # THE ROLL'S MEMORY, which is what makes the preview's roll the
         # machine's roll: what was booted last, and what each shuffle has
@@ -4802,7 +4852,7 @@ def media_fingerprint(form):
               group_anim_spec(r) if is_group(r) else anim_spec(r),
               _media_value(r.music), confirm_spec(r), bool(r.art_on_card),
               bool(r.anim_on_card), bool(r.music_on_card),
-              bool(r.confirm_on_card),
+              bool(r.confirm_on_card), row_fills(r),
               # A RANDOM CARD'S PICTURE IS DRAWN FROM ITS MEMBERS, so its
               # member list is part of what the media depends on - without it,
               # adding a song set to a jukebox left the old picture up.
@@ -5057,17 +5107,22 @@ def ensure_selector_commands(form, cwd=None, card=""):
 
 def snapshot_commands(binary, conf, media_dir, ppm, highlight, frame,
                       rootfs=DEFAULT_ROOTFS, cwd=None, frames=1, loading=None,
-                      roll_state=None, platform="stern"):
+                      roll_state=None, platform="stern", over=None):
     """One snapshot step.  A run of frames is ONE step and is labelled
     :data:`ANIM_LABEL` - what a failure of it is named after, and what the
     finished step's own output is read back through."""
     label = (ANIM_LABEL if int(frames) > 1 else "frame %d" % int(frame))
-    return [(label,
-             wsl_command(preview_snapshot_args(binary, conf, media_dir, ppm,
-                                               highlight, frame, rootfs,
-                                               frames, loading, roll_state,
-                                               platform=platform),
-                         cwd, exe=None))]
+
+    def line(over):
+        return shell_line(preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame, rootfs,
+                                                frames, loading, roll_state, platform=platform, over=over),
+                          wsl(repo_dir()) if cwd is None else cwd, None)
+    if not over:
+        return [(label, wsl_shell(line(None)))]
+    # a menu program from before --over-out (one an install ISO carries) refuses it and
+    # draws nothing: that one is asked for the frame alone
+    return [(label, wsl_shell("if grep -q -e --over-out %s; then %s; else %s; fi"
+                              % (_q(binary), line(over), line(None))))]
 
 
 def plan_commands(form, cwd=None):
@@ -5628,6 +5683,11 @@ def bypass_state(info):
     return (not armed and any(st == "bypassed" for st in states)), armed
 
 
+def _names_full(im):
+    """Whether a card's picture fills its tile, as its file's name says (PAD-2788)."""
+    return any(os.path.splitext(str(im.get(k) or ""))[0].endswith("-full") for k in ("art", "anim"))
+
+
 def rows_from_inspect(info):
     """``(rows, warnings)`` - the image list of an inspect report as form
     rows.  A missing source is kept as a row (its device names it); media
@@ -5659,6 +5719,7 @@ def rows_from_inspect(info):
             row.anim, row.anim_on_card = im["anim"], True
         else:
             row.anim = "none"
+        row.full = _names_full(im)
         if im.get("music_source"):
             row.music = split_music_source(im["music_source"])
         elif im.get("music"):
@@ -5764,6 +5825,7 @@ def group_rows(rows, groups):
             if val:
                 setattr(card, key, val)
                 setattr(card, key + "_on_card", True)
+        card.full = _names_full(g)
         card.kept_from = members[0].path
         card.kept_music = card.kept_music_spec = g.get("music") or ""
         card.kept_confirm = card.kept_confirm_spec = g.get("confirm") or ""
@@ -5930,7 +5992,7 @@ def _menu_fields(before, after):
             changed.add("title")
         if (b.subtitle or "").strip() != (a.subtitle or "").strip():
             changed.add("subtitle")
-        if art_spec(b) != art_spec(a) or b.art_on_card != a.art_on_card:
+        if art_spec(b) != art_spec(a) or b.art_on_card != a.art_on_card or row_fills(b) != row_fills(a):
             changed.add("art")
         if anim_spec(b) != anim_spec(a) or b.anim_on_card != a.anim_on_card:
             changed.add("animation")
@@ -7407,6 +7469,12 @@ def _moving_word(row):
 
 
 def cell_media(row):
+    """:func:`_cell_media`, and that it fills the tile when it does."""
+    text = _cell_media(row)
+    return text + ", whole tile" if row_fills(row) else text
+
+
+def _cell_media(row):
     """The table's one Picture cell: what the image shows, in the dialog's
     own words - ``logo``, ``attract video @20s``, ``intro.mp4 @3s``,
     ``logo.png``, ``none`` - and, when the still is not the one its
@@ -7777,6 +7845,11 @@ CLIP_NOTE = ("Shown as a loop of the first 5 seconds, at the video's own "
 #: push its own OK button off the bottom of the screen).  Each of these used
 #: to be either a note standing under the list for ever or a sentence nobody
 #: could see until they had picked the option it described.
+FULL_LABEL = "Fill the whole tile"
+FULL_TIP = "The picture covers the whole tile, with the name drawn over it. Off by default."
+#: ...and what is said under the list while it is ticked.
+FULL_NOTE = ("The picture covers the whole tile. What does not fit is cut off at the edges, "
+             "but a logo with a see-through background is shown whole.")
 MEDIA_NOTES = {
     "logo": ("The game's own logo, taken off its card when the menu is built, "
              "in the colors that game shows (its color profile, if it has one)."),
@@ -7801,9 +7874,12 @@ GROUP_MEDIA_NOTE = ("Every one of these is drawn from the logos of the games "
                     "highlighted.")
 
 
-def media_note(kind, group=False):
+def media_note(kind, group=False, full=False):
     """The grey line under the Picture box for *kind*: what the option that
     is chosen right now does."""
+    if full and kind not in ("none", "card"):
+        note = media_note(kind, group)
+        return FULL_NOTE if kind == "picture" else (note + " " + FULL_NOTE).strip()
     if group:
         return MEDIA_NOTES.get(kind, "") if kind in ("picture", "none", "card") \
             else GROUP_MEDIA_NOTE
@@ -7888,6 +7964,7 @@ PREVIEW_FONT = "TkDefaultFont"
 #: the tab is really in, never a failure.
 PREVIEW_NOTES = {
     "file": "Your picture, fitted to the card.",
+    "full": "Your picture, filling the tile.",
     "video": "The frame this clip starts on.",
     "rendered": "As the menu last drew it.",
     "none": "The picture appears here once the tab has drawn its preview.",
@@ -8694,12 +8771,14 @@ class MultibootPanel:
         self._ed_music = tk.StringVar(value="none")
         self._ed_confirm = tk.StringVar(value="menu")
         self._ed_anim_start = tk.StringVar()
+        #: PAD-2788: the picture covers the whole tile
+        self._ed_full = tk.BooleanVar(value=False)
         self._ed_media_vars = (self._ed_media, self._ed_picture,
                                self._ed_video, self._ed_anim_start)
         for var in (self._ed_title, self._ed_sub, self._ed_music,
                     self._ed_confirm, self._ed_roll, self._ed_roll_norepeat,
                     self._ed_own_scores, self._ed_own_settings,
-                    self._ed_settings_with, self._ed_scores_with):
+                    self._ed_settings_with, self._ed_scores_with, self._ed_full):
             var.trace_add("write", lambda *_a: self._editor_changed())
         # ...and a write to what the image SHOWS is the one time the row's
         # art and animation are derived again from the dialog's choice.
@@ -8914,7 +8993,7 @@ class MultibootPanel:
                                   lambda *_a: self._frame_changed(typed=True))
         # ...and everything that changes the picture asks for a re-render.
         for var in (self._ed_title, self._ed_sub, self._ed_music,
-                    self._ed_confirm, self._ed_roll,
+                    self._ed_confirm, self._ed_roll, self._ed_full,
                     self._ed_roll_norepeat) + self._ed_media_vars + (
                     self._move_var, self._confirm_var, self._volume_var,
                     self._timeout_var, self._back_hold_var, self._boot_menu_var, self._flip_guard_var,
@@ -10207,6 +10286,7 @@ class MultibootPanel:
             self._ed_media.set(kind)
             self._ed_picture.set(path if kind == "picture" else "")
             self._ed_video.set(path if kind == "video" else "")
+            self._ed_full.set(bool(row.full))
             self._ed_music.set(row.music)
             self._ed_confirm.set(row.confirm or "menu")
             self._roll_norepeat_free = None
@@ -10249,6 +10329,8 @@ class MultibootPanel:
                 setattr(row, flag, False)
         row.title = self._ed_title.get()
         row.subtitle = self._ed_sub.get()
+        if self._ed_media.get().strip() != "card":
+            row.full = bool(self._ed_full.get())      # a card's own file is kept as it is
         self._own_scores_from_editor(row)
         if is_group(row):
             draw = self._ed_roll.get().strip()
@@ -10313,7 +10395,7 @@ class MultibootPanel:
             if self._edit_backup is not None and self._edit_backup[0] == i:
                 was = self._edit_backup[1]
                 for name in ("art", "anim", "art_video", "art_time",
-                             "anim_start", "art_on_card", "anim_on_card"):
+                             "anim_start", "art_on_card", "anim_on_card", "full"):
                     setattr(row, name, getattr(was, name))
             return
         path = {"picture": self._ed_picture,
@@ -15347,7 +15429,8 @@ class MultibootPanel:
         argv = snapshot_commands(
             self._pv_bin, os.path.join(pv, "images.conf"), self.media_dir(),
             ppm, preview_highlight(form, hl), 0, rootfs_for(form.selector_dir),
-            loading=loading_path(pv, fp, hl), **self._pk())[0][1]
+            loading=loading_path(pv, fp, hl), over=form_over(form, pv, fp, hl),
+            **self._pk())[0][1]
 
         def step(_label, rc, text):
             if rc != 0 or not os.path.isfile(ppm):
@@ -15512,6 +15595,7 @@ class MultibootPanel:
                                      preview_highlight(form, hl), first,
                                      rootfs, frames=run,
                                      loading=loading_path(pv, fp, hl),
+                                     over=form_over(form, pv, fp, hl),
                                      **self._pk())[0][1]
         draw = ANIM_LABEL if run > 1 else "frame %d" % first
         cmds.append((draw, argv))

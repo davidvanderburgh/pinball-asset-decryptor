@@ -141,20 +141,23 @@ void gfx_rect(struct gfx *g, int x, int y, int w, int h, unsigned rgb)
     for (yy = y; yy < y + h; yy++) span(g, yy, x, x + w, rgb);
 }
 
+/* how far row yy of a w x h rounded rectangle starts in from its left edge */
+static int round_inset(int yy, int w, int h, int r)
+{
+    float dy = 0;
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    if (yy < r) dy = (float)(r - yy) - 0.5f;
+    else if (yy >= h - r) dy = (float)(yy - (h - r)) + 0.5f;
+    if (dy <= 0) return 0;
+    return (int)((float)r - sqrtf((float)r * r - dy * dy) + 0.5f);
+}
+
 void gfx_round_rect(struct gfx *g, int x, int y, int w, int h, int r, unsigned rgb)
 {
     int yy;
-    if (r > w / 2) r = w / 2;
-    if (r > h / 2) r = h / 2;
     for (yy = 0; yy < h; yy++) {
-        int inset = 0;
-        float dy = 0;
-        if (yy < r) dy = (float)(r - yy) - 0.5f;
-        else if (yy >= h - r) dy = (float)(yy - (h - r)) + 0.5f;
-        if (dy > 0) {
-            float fx = (float)r - sqrtf((float)r * r - dy * dy);
-            inset = (int)(fx + 0.5f);
-        }
+        int inset = round_inset(yy, w, h, r);
         span(g, y + yy, x + inset, x + w - inset, rgb);
     }
 }
@@ -193,6 +196,116 @@ void gfx_blit_part(struct gfx *g, int x, int y, const unsigned char *rgba, int w
             if (a == 255) { d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 0xff; }
             else if (a) blend(d, ((unsigned)s[0] << 16) | ((unsigned)s[1] << 8) | s[2], a);
         }
+    }
+}
+
+/* the image mapped onto x, y, w, h and drawn only inside the rounded rectangle: at its own
+ * size it is copied, at any other each pixel is blended from the four round it (16.16 steps) */
+static void blit_scaled(struct gfx *g, int x, int y, int w, int h, const unsigned char *rgba, int sw, int sh,
+                        int cx, int cy, int cw, int ch, int r)
+{
+    int yy, xx, one = w == sw && h == sh;
+    long long stepx = ((long long)sw << 16) / w, stepy = ((long long)sh << 16) / h;
+    mark(g, cx, cy, cx + cw, cy + ch);
+    for (yy = 0; yy < ch; yy++) {
+        int in = round_inset(yy, cw, ch, r), x0 = cx + in, x1 = cx + cw - in, dy = cy + yy, iy, iy1, fy;
+        long long sy, sx;
+        const unsigned char *r0, *r1;
+        unsigned char *d;
+        if (dy < 0 || dy >= g->h || dy < y || dy >= y + h) continue;
+        if (x0 < x) x0 = x;
+        if (x1 > x + w) x1 = x + w;
+        if (x0 < 0) x0 = 0;
+        if (x1 > g->w) x1 = g->w;
+        if (x1 <= x0) continue;
+        d = g->px + ((size_t)dy * g->w + x0) * 4;
+        if (one) {
+            const unsigned char *s = rgba + ((size_t)(dy - y) * sw + (x0 - x)) * 4;
+            for (xx = x0; xx < x1; xx++, s += 4, d += 4) {
+                if (s[3] == 255) memcpy(d, s, 4);
+                else if (s[3]) blend(d, ((unsigned)s[0] << 16) | ((unsigned)s[1] << 8) | s[2], s[3]);
+            }
+            continue;
+        }
+        sy = (dy - y) * stepy + stepy / 2 - 32768;
+        if (sy < 0) sy = 0;
+        iy = (int)(sy >> 16);
+        if (iy > sh - 1) iy = sh - 1;
+        iy1 = iy + 1 < sh ? iy + 1 : iy;
+        fy = (int)(sy >> 8) & 255;
+        r0 = rgba + (size_t)iy * sw * 4;
+        r1 = rgba + (size_t)iy1 * sw * 4;
+        sx = (x0 - x) * stepx + stepx / 2 - 32768;
+        for (xx = x0; xx < x1; xx++, sx += stepx, d += 4) {
+            long long at = sx < 0 ? 0 : sx;
+            int ix = (int)(at >> 16), ix1, fx = (int)(at >> 8) & 255;
+            const unsigned char *a, *b, *c, *e;
+            unsigned wa, wb, wc, we, al;
+            if (ix > sw - 1) ix = sw - 1;
+            ix1 = ix + 1 < sw ? ix + 1 : ix;
+            a = r0 + ix * 4; b = r0 + ix1 * 4; c = r1 + ix * 4; e = r1 + ix1 * 4;
+            wa = (unsigned)((256 - fx) * (256 - fy)); wb = (unsigned)(fx * (256 - fy));
+            wc = (unsigned)((256 - fx) * fy); we = (unsigned)(fx * fy);
+            if ((a[3] & b[3] & c[3] & e[3]) == 255) {
+                d[0] = (unsigned char)((a[0] * wa + b[0] * wb + c[0] * wc + e[0] * we) >> 16);
+                d[1] = (unsigned char)((a[1] * wa + b[1] * wb + c[1] * wc + e[1] * we) >> 16);
+                d[2] = (unsigned char)((a[2] * wa + b[2] * wb + c[2] * wc + e[2] * we) >> 16);
+                d[3] = 0xff;
+                continue;
+            }
+            /* a see-through corner's colour does not count */
+            wa = (wa >> 8) * a[3]; wb = (wb >> 8) * b[3]; wc = (wc >> 8) * c[3]; we = (we >> 8) * e[3];
+            al = wa + wb + wc + we;
+            if (al < 256) continue;
+            blend(d, ((a[0] * wa + b[0] * wb + c[0] * wc + e[0] * we) / al) << 16
+                     | ((a[1] * wa + b[1] * wb + c[1] * wc + e[1] * we) / al) << 8
+                     | ((a[2] * wa + b[2] * wb + c[2] * wc + e[2] * we) / al),
+                  (al >> 8) > 255 ? 255 : al >> 8);
+        }
+    }
+}
+
+void gfx_blit_cover(struct gfx *g, int x, int y, int w, int h, const unsigned char *rgba, int sw, int sh,
+                    int cx, int cy, int cw, int ch, int r)
+{
+    int fw = w, fh = h;
+    if (!rgba || w <= 0 || h <= 0 || sw <= 0 || sh <= 0 || cw <= 0 || ch <= 0) return;
+    /* the longer side hangs over; a rounding pixel is not worth a resample */
+    if ((long long)sw * h >= (long long)w * sh) fw = (int)(((long long)sw * h + sh / 2) / sh);
+    else fh = (int)(((long long)sh * w + sw / 2) / sw);
+    if (abs(fw - sw) <= 1 && abs(fh - sh) <= 1 && sw >= w && sh >= h) { fw = sw; fh = sh; }
+    blit_scaled(g, x - (fw - w) / 2, y - (fh - h) / 2, fw, fh, rgba, sw, sh, cx, cy, cw, ch, r);
+}
+
+int gfx_blit_fit(struct gfx *g, int x, int y, int w, int h, const unsigned char *rgba, int sw, int sh)
+{
+    int fw = sw, fh = sh;
+    if (!rgba || w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return 0;
+    if (fw > w) { fh = (int)((long long)sh * w / sw); fw = w; }
+    if (fh > h) { fw = (int)((long long)sw * h / sh); fh = h; }
+    if (fw < 1) fw = 1;
+    if (fh < 1) fh = 1;
+    x += (w - fw) / 2;
+    y += (h - fh) / 2;
+    blit_scaled(g, x, y, fw, fh, rgba, sw, sh, x, y, fw, fh, 0);
+    return fh;
+}
+
+void gfx_fade_down(struct gfx *g, int x, int y, int w, int h, int r, int y0, int y1, int alpha)
+{
+    int yy, xx;
+    if (y0 < y) y0 = y;
+    if (y1 <= y0) y1 = y0 + 1;
+    mark(g, x, y0, x + w, y + h);
+    for (yy = y0 - y; yy < h; yy++) {
+        int in = round_inset(yy, w, h, r), x0 = x + in, x1 = x + w - in, dy = y + yy;
+        int a = dy >= y1 ? alpha : alpha * (dy - y0) / (y1 - y0);
+        unsigned char *d;
+        if (dy < 0 || dy >= g->h || a <= 0) continue;
+        if (x0 < 0) x0 = 0;
+        if (x1 > g->w) x1 = g->w;
+        d = g->px + ((size_t)dy * g->w + x0) * 4;
+        for (xx = x0; xx < x1; xx++, d += 4) blend(d, 0, (unsigned)a);
     }
 }
 
@@ -440,6 +553,20 @@ void gfx_text_center(struct gfx *g, struct gfx_font *f, float px, int cx, int ba
 {
     int w = gfx_text_width(f, px, s);
     gfx_text(g, f, px, cx - w / 2, baseline, s, rgb);
+}
+
+void gfx_text_center_outlined(struct gfx *g, struct gfx_font *f, float px, int cx, int baseline,
+                              const char *s, unsigned rgb, unsigned line_rgb, int o)
+{
+    int dx, dy;
+    for (dy = -o; dy <= o; dy++)
+        for (dx = -o; dx <= o; dx++) {
+            int d2 = dx * dx + dy * dy;
+            /* the ring alone: the letters themselves cover the middle */
+            if (d2 > o * o + 1 || d2 < (o - 1) * (o - 1) || !d2) continue;
+            gfx_text_center(g, f, px, cx + dx, baseline + dy, s, line_rgb);
+        }
+    gfx_text_center(g, f, px, cx, baseline, s, rgb);
 }
 
 float gfx_fit_px(struct gfx_font *f, const char *s, int max_w, float px, float min_px)

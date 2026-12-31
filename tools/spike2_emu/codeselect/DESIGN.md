@@ -223,7 +223,10 @@ full CLI, the log lines and the test list). What it is:
   animation every card gets a picture panel across its top - the widest
   16:9 the card allows, capped so the text block fits, the text centred
   in what is left (the picture
-  aspect-fitted and centred, never upscaled) above the label, and the text
+  aspect-fitted and centred, never upscaled; or, when its file is named
+  `-full`, covering the whole card with the label drawn over it, PAD-2788:
+  the choice rides on the NAME, so no conf field, manifest key or builder had
+  to learn it) above the label, and the text
   packs below; with no media the picture is the v1 layout byte for byte.
   EVERY card's GIF plays on the file's own frame delays, all the time
   (David: "all boot selections should play video at the same time"); a

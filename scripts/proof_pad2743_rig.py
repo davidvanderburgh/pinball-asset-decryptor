@@ -2,7 +2,8 @@
 
     python scripts/proof_pad2743_rig.py <out dir> <port key> <card .raw> --slot N [--only 2,9]
 
-One blocks mode, SAVES, through the app's Try it (Write's own code), hidden and muted on rig slot N (taken for PAD-2743).
+One blocks mode, SAVES, through the app's Try it (Write's own code), hidden and muted on rig slot N (taken for PAD-2743, or for
+the ticket in PAD_PROOF_WHO).
 A slingshot hit starts the next case, once no ball save is on; the game's timers stand still with no switch hit, so a pop
 bumper is hit all the while. The driver drains the ball where the case says to (CASES), reading the mode's log.
 
@@ -34,7 +35,8 @@ with open(out, "w") as f:
             f.write("%.3f %s\n" % (time.time(), " ".join(map(str, v)))); f.flush(); last = v
         time.sleep(0.025)
 '''
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2743").replace(
+WHO = os.environ.get("PAD_PROOF_WHO", "PAD-2743")    # the ticket whose rig slot this is (a closed one's is taken away)
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", WHO).replace(
     "    modelog) cat",
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    sw)      grep -hiE "bumper|sling" "$PAD_HOME"/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt | sort -u ;;\n'
@@ -42,8 +44,8 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2743").replace(
     '    feed)    cat "$PAD_HOME/padslots/%(slot)s/padball.log" 2>/dev/null | tail -400 ;;\n'
     '    led)     nohup python3 "$2" "$ROOT" "$3" "$4" >/dev/null 2>&1 & ;;\n'
     '    ledoff)  pkill -f "$2 $ROOT" ;;\n'
-    '    hold)    bash riglock.sh use %(slot)s PAD-2743 ball save proof ;;\n'
-    "    modelog) bash riglock.sh use %(slot)s PAD-2743 ball save proof >/dev/null 2>&1; cat")
+    '    hold)    bash riglock.sh use %(slot)s ' + WHO + ' ball save proof ;;\n'
+    "    modelog) bash riglock.sh use %(slot)s " + WHO + " ball save proof >/dev/null 2>&1; cat")
 REPO, say, webui_shot, rig_scratch = P.REPO, P.say, P.webui_shot, P.rig_scratch
 
 
@@ -129,8 +131,8 @@ def main():
         cases = [CASES[i - 1] for i in want]
     held = subprocess.run([r"C:\Program Files\Git\bin\bash.exe", "tools/spike2_emu/riglock.sh", "list"], cwd=REPO,
                           capture_output=True, text=True).stdout
-    if not re.search(r"^%s\s+PAD-2743\b" % slot, held, re.M):
-        print("refused: slot %s is not held by PAD-2743:\n%s" % (slot, held))
+    if not re.search(r"^%s\s+%s\b" % (slot, WHO), held, re.M):
+        print("refused: slot %s is not held by %s:\n%s" % (slot, WHO, held))
         return 2
     os.makedirs(out, exist_ok=True)
     from pinball_decryptor.plugins.stern import block_modes as BM, mode_project as MP
@@ -165,7 +167,7 @@ def main():
     with open(os.path.join(out, "led.py"), "w", encoding="utf-8", newline="\n") as f:
         f.write(LED_PY)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_UI_NO_PREREQS": "1",
-           "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2743", "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
+           "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": WHO, "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
            "PAD_PWLIB": r"C:\tmp\pwlib"}
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     lines = []

@@ -57,7 +57,7 @@ class Rig:
         self.key, self.out = key, out
         self.kind, self.label, self.hit, self.upd = TITLES[key]
         self.lock = REPO + "/tools/spike2_emu/riglock.sh"
-        self.boots, self.slot, self.proc = 0, None, None
+        self.boots, self.slot, self.proc, self.asked = 0, None, None, 0
 
     def say(self, s):
         s = time.strftime("%H:%M:%S ") + s
@@ -213,12 +213,18 @@ class Rig:
 
     def initials(self):
         """Answers the game's own "enter your initials" screen (30 s for each award, and far more on a busy PC): both
-        flippers jump to END on Barrels of Fun, launch or action picks the letter.  Never Start: it would add a player."""
+        flippers jump to END on Barrels of Fun, launch or action picks the letter.  Start only where it is the one button
+        that picks (Legends of Valhalla), one step left of A to "done", once for each screen: elsewhere it adds a player."""
         if self.kind in ("spk", "bof"):
             self.flip("l", 1), self.flip("r", 1), time.sleep(0.3), self.flip("l", 0), self.flip("r", 0), time.sleep(0.3)
             self.tap("action"), self.tap("launch"), time.sleep(0.6)
-        else:
-            time.sleep(0.5)
+            return
+        time.sleep(0.5)
+        if self.kind == "ap":
+            n = open(self.rig + "/rig.log", errors="replace").read().count("mode+ HD_InitialEntryMode")
+            if n > self.asked:
+                self.asked = n
+                time.sleep(1.5), self.click("l"), time.sleep(0.7), self.tap("startButton", 200)
 
     def shot(self, name):
         self.sh(self.shotsh, self.out + "/" + name + ".png")
@@ -241,6 +247,7 @@ class Rig:
     def boot(self):
         self.kill()
         self.boots += 1
+        self.asked = 0                         # initials screens answered
         if os.path.exists(self.log):
             os.remove(self.log)
         run(["find", self.rig, "-name", "pad_settings.cfg", "-delete"])
@@ -317,7 +324,7 @@ class Rig:
                 self.tap(random.choice(own), 90)
             self.until(re.escape(name) + r" of the game's own ENDED|flippers are off|flippers off, |ball_ended|ball ending", at, a.secs, hits)
             took = time.time() - t0
-        off = self.until(r"the flippers are off|flippers off, the ball drains|practice game is over", at, 45)
+        off = self.until(r"the flippers are off|flippers off, the ball drains|practice game is over", at, 80)   # after an intro
         for k in range(14):
             if self.until(r"practice game is over|menu OPEN", at, 0.4):
                 break
@@ -327,7 +334,7 @@ class Rig:
         else:
             self.shot("stuck_" + i)
         self.until(r"practice game is over|menu OPEN", at, 150, self.initials)     # initials and a match may come first
-        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 120)
+        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 120, self.initials if self.kind == "ap" else None)
         self.home()
         log = self.text(at)
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]

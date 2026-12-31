@@ -110,7 +110,9 @@ class Rig:
     def _modes(self, env):
         paths = [p for v in env.values() if v.startswith("/") for p in v.split(":")
                  if os.path.isfile(p)]
-        paths += glob.glob(os.path.join(self.root, "dump", "*.cfg"))
+        # PAD-2078: the port and the modes' picture packs too, which the runtime reads once as it boots
+        for kind in ("*.cfg", "game.port", "*.assets", "*.padgfx"):
+            paths += glob.glob(os.path.join(self.root, "dump", kind))
         paths.append(os.path.join(self.root, "lib", "pad_mode.so"))
         # PAD-2704: the modes changed while the game ran, which a restarted game loads as it boots
         paths += glob.glob(os.path.join(self.root, "dump", "live_*.swap"))

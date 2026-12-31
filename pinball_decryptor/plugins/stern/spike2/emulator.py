@@ -119,6 +119,7 @@ MASTERDIR_MALLOC = 0x346d74  # after malloc: r0 = dir buffer, r5 = record count
 BANDLOOP = 0x347944        # per-record band-build loop head
 BANDOBJ = 0x3480a8         # band-build epilogue: r7 = built codec obj
 CHAIN_STUBS = (0x4bda28, 0x4bdad0, 0x348550)  # stubbed to 0 during the chain
+CONTAINER_FIND = 0x348550  # of those, the sound-container find: r1 = the record's key
 LENGTH_XOR = 0x5572ae9b    # length = this ^ record[16]
 
 VOL = {1: 28, 2: 11}       # mono / stereo mixer volume -> QMUL 22294 / 42905
@@ -1671,8 +1672,18 @@ class Spike2Emu:
         def _stub(eng):
             eng.mu.reg_write(UC_ARM_REG_R0, 0)
             eng.mu.reg_write(UC_ARM_REG_PC, eng.mu.reg_read(UC_ARM_REG_LR))
+        def _stub_find(eng):
+            # PAD-2078: this build's own container find (r1: the 8-byte key), the call
+            # a generic build skips at FIND_BL: its key noted the same way
+            if self._last_find_key is None:
+                try:
+                    self._last_find_key = bytes(eng.mu.mem_read(
+                        eng.mu.reg_read(UC_ARM_REG_R1), 8))
+                except UcError:
+                    pass
+            _stub(eng)
         for a in self.CHAIN_STUBS:
-            self.extra[a] = _stub
+            self.extra[a] = _stub_find if a == CONTAINER_FIND else _stub
         _orig_imp = self._imp
 
         def _capped(sent):
@@ -1724,9 +1735,8 @@ class Spike2Emu:
                     identity=rec[4:16] + rec[20:24])
                 # Sound-container identity key snapshotted at the skipped find
                 # (generic builds only) — pairs this idx with the play-time
-                # descriptor for SFX auto-naming (spike2.sfx_names).  None on the
-                # validated TMNT path (no find-skip) and any record whose read
-                # faulted; naming degrades to unnamed for those.
+                # descriptor for SFX auto-naming (spike2.sfx_names).  None for
+                # any record whose read faulted; naming degrades to unnamed for those.
                 fk = getattr(self, "_last_find_key", None)
                 row["key0"] = _u32(fk, 0) if fk and len(fk) >= 4 else None
                 # The whole 8-byte key, for a build that has to re-point a

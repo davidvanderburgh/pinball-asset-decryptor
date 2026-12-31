@@ -497,6 +497,9 @@ value orbit_gates_ctl     12
 value orbit_gates_off_slot 5
 value song_now_at            0x160
 value gate_devoff         18
+# PAD-2078: the dispatch takes the 64-bit mask in r0:r1 (its first move is r1 to r5; 43 callers load r0/r1), as the Pro's
+value shot_mask_at          0
+value shot_mask_bits        64
 value switch_drain_size     0x180
 value switch_record_size    0x20
 value switch_level_at       0x18

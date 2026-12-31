@@ -821,6 +821,7 @@ def compose_descriptor(template, key8, duration, music):
     units).  A music bed's template must be a looping music descriptor, as
     :func:`engine._music_template_writes` demands of a bed's carrier."""
     from . import engine as E
+    from .image_compact import without_sequence
     t = bytes(template)
     ops = E._op11_payloads(t)
     if not ops:
@@ -834,7 +835,7 @@ def compose_descriptor(template, key8, duration, music):
     # PAD-800: the wait after the play keeps its gap to the end (engine._DESC_WAIT)
     E._move_wait(plain, p, int(duration) - struct.unpack_from("<I", t, E._DESC_DUR_OFF)[0])
     plain[E._DESC_DUR_OFF:E._DESC_DUR_OFF + 4] = struct.pack("<I", int(duration) & 0xFFFFFFFF)
-    return bytes(plain)
+    return without_sequence(bytes(plain))
 
 
 #: PAD-1777: what :func:`write_bank_tables` reads off the plain emulator, the
@@ -1254,7 +1255,8 @@ def seq_descriptor(desc, sid, keys, moves, mask):
         E._move_wait(d, off, int(moves.get(k, 0)))      # PAD-800: its wait moves with it
     dur = struct.unpack_from("<I", d, E._DESC_DUR_OFF)[0]
     struct.pack_into("<I", d, E._DESC_DUR_OFF, max(1, dur + moved) & 0xFFFFFFFF)
-    return bytes(d)
+    from .image_compact import without_sequence
+    return without_sequence(bytes(d))
 
 
 #: PAD-791: music modes' files (or files in turn) a bank can hold whose slots the game plays in

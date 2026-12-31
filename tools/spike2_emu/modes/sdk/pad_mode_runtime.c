@@ -2246,6 +2246,30 @@ static void on_sound_lookup(pm_reg *r)
 }
 
 /* the recording of ours that takes this lookup, if any */
+/* PAD-2078 (DoomWalrus666: a battle with no music for music mode 4 "please use Music Mode 1"): a record swapped for a
+ * mode (pm_sound_swap) comes before the music mode's own and a sound's files in turn. After them its stock key was
+ * no longer the one looked up, and the music mode's song played instead of the mode's */
+static int swap_lookup(pm_reg *r)
+{
+    const unsigned char *k = LOOKUP_KEY(r);
+    int i;
+    for (i = 0; i < SWAPS_MAX; i++)
+        if (swaps[i].request && key_is(k, swaps[i].stock)) {
+            LOOKUP_TAKE(r, swaps[i].ours);
+            if (!swaps[i].looked) {             /* once per record armed: the proof it was the one played */
+                swaps[i].looked = 1;
+                say("sound swap: request %u looked up %02x%02x%02x%02x%02x%02x%02x%02x, took "
+                    "%02x%02x%02x%02x%02x%02x%02x%02x", swaps[i].request,
+                    swaps[i].stock[0], swaps[i].stock[1], swaps[i].stock[2], swaps[i].stock[3],
+                    swaps[i].stock[4], swaps[i].stock[5], swaps[i].stock[6], swaps[i].stock[7],
+                    swaps[i].ours[0], swaps[i].ours[1], swaps[i].ours[2], swaps[i].ours[3],
+                    swaps[i].ours[4], swaps[i].ours[5], swaps[i].ours[6], swaps[i].ours[7]);
+            }
+            return 1;
+        }
+    return 0;
+}
+
 static void sound_lookup_ours(pm_reg *r)
 {
     if (att_live && r[1] && att_lookup(r)) return;   /* PAD-641: its carrier's record, swapped */
@@ -2257,6 +2281,7 @@ static void sound_lookup_ours(pm_reg *r)
     if (spk_live && r[1] && spk_lookup(r)) return;   /* PAD-1589: a spoken score's word */
     if (acl_live && r[1] && acl_lookup(r)) return;   /* PAD-1747: an attract item's sound */
     if (juke_live && r[1] && juke_lookup(r)) return;   /* PAD-685: a song mode's song, the jukebox's */
+    if (swaps_live && r[1] && swap_lookup(r)) return;   /* a mode's own record on its carrier */
 #if PM_A64
     if (msw_live && r[1] && msw_lookup(r)) {           /* PAD-1324: the music mode's record, Spike 3 */
         if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-2145: and its own files in turn, keyed on that record */
@@ -2264,24 +2289,6 @@ static void sound_lookup_ours(pm_reg *r)
     }
 #endif
     if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-565: a sound's files in turn */
-    if (swaps_live && r[1]) {
-        const unsigned char *k = LOOKUP_KEY(r);
-        int i;
-        for (i = 0; i < SWAPS_MAX; i++)
-            if (swaps[i].request && key_is(k, swaps[i].stock)) {
-                LOOKUP_TAKE(r, swaps[i].ours);
-                if (!swaps[i].looked) {         /* once per record armed: the proof it was the one played */
-                    swaps[i].looked = 1;
-                    say("sound swap: request %u looked up %02x%02x%02x%02x%02x%02x%02x%02x, took "
-                        "%02x%02x%02x%02x%02x%02x%02x%02x", swaps[i].request,
-                        swaps[i].stock[0], swaps[i].stock[1], swaps[i].stock[2], swaps[i].stock[3],
-                        swaps[i].stock[4], swaps[i].stock[5], swaps[i].stock[6], swaps[i].stock[7],
-                        swaps[i].ours[0], swaps[i].ours[1], swaps[i].ours[2], swaps[i].ours[3],
-                        swaps[i].ours[4], swaps[i].ours[5], swaps[i].ours[6], swaps[i].ours[7]);
-                }
-                return;
-            }
-    }
     if (!sound_armed || !sound_key) return;
     sound_armed = 0;
     LOOKUP_TAKE(r, sound_key);
@@ -2864,6 +2871,8 @@ static int lamp_hold(const int *list, int n, unsigned rgb, int pattern, unsigned
     return n;
 }
 
+static signed char gi_took[N_LAMPS];      /* PAD-2078: the lamps pm_gi_red / _glow / _dark hold */
+
 /* hud-layers: ONE insert held solid in `rgb`, quietly - a light show paints every insert every tick,
  * and only a level that changed reaches the game (lamp_write). 0 black is still held (dark). */
 static int lamp_paint_as(int k, unsigned rgb, const struct pm_mode *me, unsigned prio)
@@ -3035,7 +3044,12 @@ static int lamp_release_range(int from, int to, const char *what)
     return lamp_release_list(list, n, what);
 }
 
-int pm_lamp_release_all(void) { return lamp_release_range(0, N_LAMP_ALL, "all of the mode's"); }
+int pm_lamp_release_all(void)
+{
+    int k;
+    for (k = 0; k < N_LAMPS; k++) gi_took[k] = 0;   /* PAD-2078: or a later pm_gi_dark(0) let go of new holds */
+    return lamp_release_range(0, N_LAMP_ALL, "all of the mode's");
+}
 int pm_lamp_release_inserts(void) { return lamp_release_range(0, CAB0, "the mode's inserts"); }
 int pm_cab_release_all(void) { return lamp_release_range(CAB0, N_LAMP_ALL, "the mode's cabinet lights"); }
 
@@ -14769,6 +14783,9 @@ static int og_arm(void)
     for (i = 0; i < OG_N; i++) {
         pm_addr a = fn(og_sites[i].site);
         if (!a) continue;
+        if (i == OG_RULE && a == fn(og_sites[OG_SHOT].site)) continue;   /* PAD-2078: one function under both names
+                                                  * (Foo Fighters 1.05): refused as a rule's, no shot reached our modes;
+                                                  * shot_dispatch's veto holds the rules back and hands it to them */
         if (i == OG_DRAIN) {                     /* a register call patched in place (og_drain_patch) */
             if (!og_drain_patch(a)) {
                 say("own game: drain_rule_call at 0x%08" PMA " could not be patched - the game's rules may still serve "
@@ -33385,30 +33402,61 @@ static int gi_red_kind(const char *name, int mono, int has_red)
     return (mono ? gi_red_word(name, "RED") : has_red) ? 2 : 1;
 }
 
-int pm_gi_red(int on)
+/* round 26: *level* of red (0 dark .. 255 full) on every light pm_gi_red takes; the counts for its log line */
+static int gi_red_paint(unsigned level, int *dark, int *ins)
 {
-    static signed char took[N_LAMPS];
-    int list[N_LAMPS], n = 0, k, red = 0, dark = 0, ins = 0, kind;
-    if (!(can & PM_CAN_LAMPS)) return 0;
-    if (!on) {
-        for (k = 0; k < n_lamps; k++) if (took[k]) { took[k] = 0; list[n++] = k; }
-        return lamp_release_list(list, n, "the red GI");
-    }
+    unsigned rgb = PM_RGB(level > 255u ? 255u : level, 0, 0);
+    int k, red = 0, kind;
+    *dark = *ins = 0;
     for (k = 0; k < n_lamps; k++) {
         kind = gi_red_kind(lamps[k].name, lamps[k].mono, !lamps[k].mono && lamps[k].light[0]);
-        if (!kind || !lamp_paint(k, kind == 2 ? PM_RGB(255, 0, 0) : 0)) continue;
-        took[k] = 1;
-        if (kind == 2) red++; else dark++;
+        if (!kind || !lamp_paint(k, kind == 2 ? rgb : 0)) continue;
+        gi_took[k] = 1;
+        if (kind == 2) red++; else ++*dark;
     }
     if (!red)                                      /* no red GI: the inserts that can be red make the playfield red */
         for (k = 0; k < n_lamps; k++)
-            if (!lamps[k].mono && lamps[k].light[0] && !ci_name_gi(lamps[k].name) && lamp_paint(k, PM_RGB(255, 0, 0))) {
-                took[k] = 1;
-                ins++;
+            if (!lamps[k].mono && lamps[k].light[0] && !ci_name_gi(lamps[k].name) && lamp_paint(k, rgb)) {
+                gi_took[k] = 1;
+                ++*ins;
             }
+    return red + *ins;
+}
+static int gi_give_back(const char *what)
+{
+    int list[N_LAMPS], n = 0, k;
+    for (k = 0; k < n_lamps; k++) if (gi_took[k]) { gi_took[k] = 0; list[n++] = k; }
+    return n ? lamp_release_list(list, n, what) : 0;
+}
+
+int pm_gi_red(int on)
+{
+    int red, dark, ins;
+    if (!(can & PM_CAN_LAMPS)) return 0;
+    if (!on) return gi_give_back("the red GI");
+    red = gi_red_paint(255u, &dark, &ins) - ins;
     say("GI: red for %s - %d GI light(s) red, %d dark%s", current && current->name ? current->name : "a mode", red, dark,
         red ? "" : ins ? "; none can be red, so the inserts are" : "; nothing here can be red");
     return red + ins;
+}
+
+/* round 26 (DoomWalrus666: "the red GI should fade in and out"): asked many times a second, so it logs nothing */
+int pm_gi_glow(unsigned level)
+{
+    int dark, ins;
+    return can & PM_CAN_LAMPS ? gi_red_paint(level, &dark, &ins) : 0;
+}
+
+/* round 26 (DoomWalrus666: "GI lighting to go dark when the timer hits 0") */
+int pm_gi_dark(int on)
+{
+    int k, n = 0;
+    if (!(can & PM_CAN_LAMPS)) return 0;
+    if (!on) return gi_give_back("the dark GI");
+    for (k = 0; k < n_lamps; k++)
+        if (gi_red_kind(lamps[k].name, lamps[k].mono, 0) && lamp_paint(k, 0)) { gi_took[k] = 1; n++; }
+    say("GI: dark for %s - %d light(s)", current && current->name ? current->name : "a mode", n);
+    return n;
 }
 
 static void ci_show_start(void)
@@ -43521,6 +43569,21 @@ unsigned pm_music_mode(void)
     return sndm_music();
 }
 
+/* PAD-2078: *id* is a sound of a request whose record a mode has swapped now (pm_sound_swap): the game's own
+ * descriptor must stand, its record is the one the swap is on */
+static int swap_has_sid(unsigned id)
+{
+    pm_addr table = data("sound_requests");
+    int i, j;
+    if (!swaps_live || !table) return 0;
+    for (i = 0; i < SWAPS_MAX; i++) {
+        unsigned r = swaps[i].request;
+        const unsigned *l = r ? req_own_list(r, (unsigned char *)(unsigned long)(table + r * REQ_SIZE)) : 0;
+        for (j = 0; l && j < 64 && l[j]; j++) if (l[j] == id) return 1;
+    }
+    return 0;
+}
+
 /* get_asset_descriptor(id, out), wrapped: the game's own first, then mode m's bytes for the asset */
 static unsigned sndm_resolve(unsigned id, unsigned *out)
 {
@@ -43538,7 +43601,7 @@ static unsigned sndm_resolve(unsigned id, unsigned *out)
     if (!e && sndm_own(m))                    /* PAD-1908: the profile's own sound */
         for (i = 0; i < n_sndm; i++)
             if (sndm[i].id == id && sndm[i].mode == sndm_own(m)) { e = &sndm[i]; break; }
-    if (!e) return d;
+    if (!e || swap_has_sid(id)) return d;
     if (!e->said) {
         e->said = 1;
         say("music modes: asset 0x%x plays mode %u's sound (its descriptor at 0x%08x is the card's)", id, m, d);
@@ -43963,6 +44026,8 @@ static void blist_play(unsigned request)
     if (cur != e->orig && cur != (pm_addr)(unsigned long)e->list[0] && cur != (pm_addr)(unsigned long)e->list[1])
         return;
     own = (unsigned *)(unsigned long)e->orig;
+    for (i = 0; swaps_live && i < SWAPS_MAX; i++)      /* PAD-2078: a mode's record is swapped in on its own sound */
+        if (swaps[i].request == request) { if (cur != e->orig) REQ_LIST_V(rec) = e->orig; return; }
     m = sndm_mode();
     if (m != sndm_last) {
         sndm_last = m;

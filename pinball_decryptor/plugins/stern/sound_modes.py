@@ -1226,6 +1226,10 @@ def left_off_notes(project):
                 text += " That includes the %d you set to play in turn." % turns
             out.append(text + " Each sound will play only its own file. Tick Music Mode there to add them: the "
                        "card then gets a Music Mode row in the operator menu to pick which mode plays.")
+        if battle_top(project) > 1:
+            out.append("The battle's music for music modes 2 and up won't go on the card, because Music Mode is not "
+                       "ticked on the Service menu tab. The battle plays its Music Mode 1 music. Tick Music Mode there "
+                       "to add the others.")
     if "audio_profile" in off:
         prof = audio_profiles.load(project)
         n = len((prof or {}).get("names") or ())

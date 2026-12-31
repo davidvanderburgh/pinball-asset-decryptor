@@ -43,9 +43,9 @@ BATTLE = r"""
 #include <stdio.h>
 #include <string.h>
 static void pm_log(const char *f, ...) { (void)f; }
-enum { P_IDLE, P_READY, P_ROUND, P_COMBO };
+enum { P_IDLE, P_READY, P_ROUND, P_COMBO, P_TIE };
 enum { PM_HELD_LANE = 1, PM_HELD_SCOOP };
-static struct { int phase, round, guard, trough, draining, home, sg; unsigned want;
+static struct { int phase, round, guard, trough, draining, home, sg, regive; unsigned want;
     unsigned long round_t0, round_ms, guard_at, kept_at, save_until, short_t0, clear_t0, lane_t0, drain_t0; } b;
 static unsigned long T;
 static int play, lane, knows = 1, launches, held_on, trh, refuse;
@@ -73,7 +73,8 @@ def _battle():
         i = src.index(line)
         out.append(src[i:src.index("\n", i)].split("/*")[0])
     for sig in ("static unsigned serve_secs(", "static int round_save(", "static int serve_more(",
-                "static void guard_off(", "static void guard_tick(", "static void drain_tick("):
+                "static void guard_off(", "static void guard_tick(", "static void regive_off(",
+                "static void drain_tick("):
         out.append(_lift(src, sig))
     return "\n".join(out)
 

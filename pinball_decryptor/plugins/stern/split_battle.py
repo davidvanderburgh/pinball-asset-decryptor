@@ -292,6 +292,103 @@ def font_file(project, choice):
     if choice in _FACE_KEYS:
         return face_file(choice)
     return asset_path(project, choice) if project and choice else ""
+
+
+#: round 26 (DoomWalrus666: "a beep or bell ... for the last 5 seconds", "the timer numbers bold and flashing red ...
+#: author can choose the color and how many seconds", "a sound when the timer hits zero"): the end of a round. The sounds
+#: are the app's own (battle_end.py makes them) or the owner's WAV; both are off until picked
+TICK_SECS = (1, 15)
+TICK_SOUNDS = (("beep", "Beep"), ("bell", "Bell"), ("chime", "Chime"), ("alarm", "Alarm"), ("tick", "Clock tick"))
+TIMEUP_SOUNDS = (("buzzer", "Buzzer"), ("gong", "Gong"), ("horn", "Horn"), ("bell", "Bell"), ("alarm", "Alarm"))
+TIMER_SECS = (0, 15)
+TIMER_DEFAULT = {"secs": 5, "color": "#ff2020"}
+
+
+def clean_end_sound(v, sounds, secs=False):
+    """One of the end-of-round sounds: on or off, the app's own sound picked for it, the owner's file in its place, and
+    for the countdown the seconds it plays for."""
+    v = v if isinstance(v, dict) else {}
+    f = str(v.get("file") or "")
+    ok = f.startswith(ASSET_DIR + "/") and os.path.splitext(f)[1].lower() == ".wav" and ".." not in f
+    out = {"on": bool(v.get("on")), "sound": v.get("sound") if v.get("sound") in dict(sounds) else sounds[0][0],
+           "file": f if ok else ""}
+    if secs:
+        out["secs"] = _int(v.get("secs"), TICK_SECS[0], TICK_SECS[1], 5)
+    return out
+
+
+#: round 26 (DoomWalrus666: "a TIEBREAKER phase"): when a battle ends level, the first player to press their flipper
+#: button after ATTACK wins it. Each text's (label, words, color, font, seconds); a title or how-to left empty is skipped
+TIE_TEXTS = {
+    "title": ("Title", "WHO WILL BE THE CHAMPION?", "#ffd040", "impact", 4),
+    "how": ("How to play", "When you see ATTACK, press your own flipper button before your rival does. Press it too soon "
+            "and you lose.", "#ffffff", "standard", 7),
+    "ready": ("Get ready", "GET READY...", "#ffffff", "impact", 3),
+    "attack": ("Attack", "ATTACK", "#ff5a10", "impact", 0),
+}
+TIE_WAIT = (0.5, 60.0)
+TIE_WAIT_DEFAULT = (3.0, 10.0)
+TIE_SECS = (1, 15)
+TIE_WORDS_MAX = {"title": 80, "how": 160, "ready": 40, "attack": 20}
+
+
+def _hundredths(v, lo, hi, dflt):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        v = float(dflt)
+    if v != v:
+        v = float(dflt)
+    v = round(min(max(v, lo), hi), 2)
+    return int(v) if v == int(v) else v
+
+
+def clean_tie(v):
+    """The tiebreaker's settings, every field there and in range."""
+    v = v if isinstance(v, dict) else {}
+    lo = _hundredths(v.get("min"), TIE_WAIT[0], TIE_WAIT[1], TIE_WAIT_DEFAULT[0])
+    out = {"on": bool(v.get("on", True)), "min": lo,
+           "max": max(lo, _hundredths(v.get("max"), TIE_WAIT[0], TIE_WAIT[1], TIE_WAIT_DEFAULT[1])),
+           "picture": clean_loading(v.get("picture"))}
+    for key, (_label, words, color, font, secs) in TIE_TEXTS.items():
+        t = v.get(key) if isinstance(v.get(key), dict) else {}
+        said = _clip(_words(t.get("words", words)), TIE_WORDS_MAX[key])
+        f = str(t.get("font") or "")
+        own = f.startswith(ASSET_DIR + "/") and os.path.splitext(f)[1].lower() in FONT_EXTS and ".." not in f
+        out[key] = {"words": said or (words if key in ("ready", "attack") else ""), "color": _colour(t.get("color"), color),
+                    "font": f if f in _FACE_KEYS or own else font}
+        if secs:
+            out[key]["secs"] = _dec(t.get("secs"), TIE_SECS[0], TIE_SECS[1], secs)
+    return out
+
+
+def tie_words(cfg, key):
+    """The words of the tiebreaker's text *key*; the how-to nobody rewrote names the ATTACK text as the owner has it."""
+    words = cfg["tie"][key]["words"]
+    if key == "how" and words == TIE_TEXTS["how"][1]:
+        words = words.replace("ATTACK", cfg["tie"]["attack"]["words"])
+    return words
+
+
+def _end_lines(cfg, end_sounds):
+    """Round 26: battle.cfg's lines for the end of a round and the tiebreaker. *end_sounds* are the cues of the sounds
+    the code mode carries (``tick``, ``timeup``)."""
+    L = []
+    if "tick" in end_sounds:
+        L.append("tick %d tick" % cfg["tick"]["secs"])
+    if "timeup" in end_sounds:
+        L.append("timeup timeup")
+    L.append("timer %d %s" % (cfg["timer"]["secs"], _rgb(cfg["timer"]["color"])))
+    if cfg["gi_dark"]:
+        L.append("gidark 1")
+    t = cfg["tie"]
+    if t["on"]:
+        L.append("tie 1 " + " ".join("%d" % round(v * 1000) for v in (
+            t["min"], t["max"], *(t[k]["secs"] if t[k]["words"] else 0 for k in ("title", "how", "ready")))))
+        L.extend("tiesay %s %s" % (k, tie_words(cfg, k)) for k in TIE_TEXTS if t[k]["words"])
+    return L
+
+
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
@@ -999,6 +1096,7 @@ def defaults(game, port_text=""):
         "fighters": p["fighters"], "locations": p["locations"],
         "rounds": copy.deepcopy(ROUNDS), "combo": dict(COMBO), "music": {},
         "allies": p.get("allies") or [list(x) for x in ALLY_DEFAULTS],
+        "tie": {"title": {"words": p["tie_title"]}} if p.get("tie_title") else {},          # round 26
         **NUMBERS,
     })
 
@@ -1080,6 +1178,7 @@ def _clean(cfg):
     combo = cfg.get("combo") if isinstance(cfg.get("combo"), dict) else {}
     music = cfg.get("music") if isinstance(cfg.get("music"), dict) else {}
     allies = cfg.get("allies") if isinstance(cfg.get("allies"), list) else []
+    timer = cfg.get("timer") if isinstance(cfg.get("timer"), dict) else {}
     out_a = [[clean_ally(a) for a in (allies[k] if k < len(allies) and isinstance(allies[k], list) else [])
               ][:MAX_ALLIES] for k in range(2)]
     return {
@@ -1119,6 +1218,12 @@ def _clean(cfg):
         "text_back": bool(cfg.get("text_back", True)),
         "text_small": "large" if cfg.get("text_small") == "large" else "normal",
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
+        "tick": clean_end_sound(cfg.get("tick"), TICK_SOUNDS, True),          # round 26
+        "timeup": clean_end_sound(cfg.get("timeup"), TIMEUP_SOUNDS),
+        "timer": {"secs": _int(timer.get("secs"), TIMER_SECS[0], TIMER_SECS[1], TIMER_DEFAULT["secs"]),
+                  "color": _colour(timer.get("color"), TIMER_DEFAULT["color"])},
+        "gi_dark": bool(cfg.get("gi_dark")),
+        "tie": clean_tie(cfg.get("tie")),
         "allies_on": bool(cfg.get("allies_on")),                   # round 18
         "allies": out_a,
         "tournament": bool(cfg.get("tournament")),
@@ -1297,7 +1402,7 @@ def intro_cue(side, index):
 
 
 def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=(),
-             sounds=(), ally_sounds=(), inserts=(), ally_anims=()):
+             sounds=(), ally_sounds=(), inserts=(), ally_anims=(), end_sounds=()):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
@@ -1309,7 +1414,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     ``(side, index, "special"|"win", cue)`` of the fighters' own sounds the code mode carries as calls;
     *ally_sounds* the ``(side, index, cue)`` of the allies whose sound it carries (``(side, index)``: the call
     :func:`ally_cue`). PAD-2251: *inserts* are the ``(mask, insert name)`` a shot has by name only
-    (:func:`shot_inserts`): an ``insert`` line each ties it to the shot, so the battle lights it."""
+    (:func:`shot_inserts`): an ``insert`` line each ties it to the shot, so the battle lights it. Round 26:
+    *end_sounds* are the cues of the end-of-round sounds it carries (:func:`_end_lines`)."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
@@ -1336,6 +1442,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         for c in dict.fromkeys(cols + list(cfg["simple_colors"])):
             if _rgb(word_colour(cfg, c)) != _rgb(c):
                 L.append("ink %s %s" % (_rgb(c), _rgb(word_colour(cfg, c))))
+    L.extend(_end_lines(cfg, end_sounds))                        # round 26
     L.append("back %d" % int(cfg["text_back"]))
     L.append("small %d" % dict((k, v) for k, _l, v in TEXT_SMALL)[cfg["text_small"]])
     if cfg["simple_on"]:                                         # round 20: one colour a player
@@ -1574,6 +1681,9 @@ def file_refs(cfg):
     refs += list((cfg.get("music") or {}).values())
     refs.append(cfg.get("loading"))                               # PAD-2200
     refs.append(cfg.get("building"))                              # round 17
+    tie = cfg.get("tie") or {}                                    # round 26
+    refs += [(cfg.get("tick") or {}).get("file"), (cfg.get("timeup") or {}).get("file"), tie.get("picture")]
+    refs += [f for f in ((tie.get(k) or {}).get("font") for k in TIE_TEXTS) if str(f or "").startswith(ASSET_DIR + "/")]
     refs += [v for v in (cfg.get("fonts") or {}).values() if isinstance(v, str) and v.startswith(ASSET_DIR + "/")]
     return list(dict.fromkeys(r for r in refs if isinstance(r, str) and r))
 
@@ -1737,11 +1847,17 @@ def page_state(project, game, port_text):
         "color_token": COLOR_TOKEN, "color_word_max": COLOR_WORD_MAX,          # PAD-2257: and each blank word's name
         "color_names": [[colour_name(f["color"]) for f in side] for side in cfg["fighters"]],
         "simple_names": [colour_name(c) for c in cfg["simple_colors"]],
+        "tick_sounds": [{"value": k, "label": n} for k, n in TICK_SOUNDS],     # round 26
+        "timeup_sounds": [{"value": k, "label": n} for k, n in TIMEUP_SOUNDS],
+        "tick_min": TICK_SECS[0], "tick_max": TICK_SECS[1], "timer_min": TIMER_SECS[0], "timer_max": TIMER_SECS[1],
+        "tie_texts": [{"key": k, "label": v[0], "max": TIE_WORDS_MAX[k]} for k, v in TIE_TEXTS.items()],
+        "tie_wait_min": TIE_WAIT[0], "tie_wait_max": TIE_WAIT[1], "tie_secs_min": TIE_SECS[0], "tie_secs_max": TIE_SECS[1],
         "font_parts": [{"key": k, "label": n} for k, n in FONT_PARTS],
         "font_faces": [{"value": k, "label": n} for k, n, _p in FONT_FACES if k == "standard" or face_file(k)]
                       + [{"value": v, "label": "%s (not on this computer: Standard is used)" % dict(
                           (k, n) for k, n, _p in FONT_FACES)[v]}
-                         for v in dict.fromkeys(cfg["fonts"].values()) if v in _FACE_KEYS and v != "standard"
+                         for v in dict.fromkeys(list(cfg["fonts"].values()) + [cfg["tie"][k]["font"] for k in TIE_TEXTS])
+                         if v in _FACE_KEYS and v != "standard"
                          and not face_file(v)],
         "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
         "hold_min": SPECIAL_HOLD[0], "hold_max": SPECIAL_HOLD[1],

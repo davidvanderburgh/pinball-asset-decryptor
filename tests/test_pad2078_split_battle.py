@@ -938,7 +938,7 @@ def test_combo_ball_stays_in_the_trough():
     end = _fn(src, "round_end")
     assert "b.trough = pm_trough_hold(1);" in end and "b.round + 2u == b.nrounds && b.combo" in end
     assert end.index("pm_trough_hold(1)") < end.index("pm_drain_to_one()")
-    assert "if (!b.trough) pm_ball_save(30);" in end
+    assert "if (!b.trough && !b.regive) pm_ball_save(30);" in end
     begin = _fn(src, "round_begin")
     assert begin.index("pm_trough_hold(0)") < begin.index("hold(0);")
     assert "kept = b.trough && pm_trough_kept();" in _fn(src, "drain_tick")
@@ -1890,7 +1890,7 @@ def test_round22_all_three_characters_are_shown():
     assert "for (n = 0; n < N; n++)" in tour and "draw_building(" in tour and "as_fighter(" in tour and "as_was(" in tour
     # a battle that is no tournament says which building it shows, and only a missing one says there is none
     said = end[end.index("b.bld_said = 1;"):]
-    assert said.index("no building picture in the set") < said.index("if (b.tourney && b.winner >= 0 && real) pm_log")
+    assert said.index("no building picture in the set") < said.index("if (tour) pm_log")
 
 
 def test_round22_an_allys_own_pictures(tmp_path):

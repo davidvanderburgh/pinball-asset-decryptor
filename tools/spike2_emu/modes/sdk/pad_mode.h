@@ -289,6 +289,11 @@ int pm_lamp_release_all(void);                             /* every insert THIS 
  * stay the game's. On a title with no red GI, every insert with a red channel is held red instead. Returns how many
  * lights went red. pm_gi_red(0), pm_lamp_release_all or the mode's end gives them back. */
 int pm_gi_red(int on);
+/* The same lights at a level of red, 0 dark .. 255 full, for a glow that comes and goes: ask it as often as you like.
+ * pm_gi_dark(1) holds every GI light of the playfield dark, the inserts left alone (0: this title has none);
+ * pm_gi_dark(0) or pm_gi_red(0) gives back what any of the three took. */
+int pm_gi_glow(unsigned level);
+int pm_gi_dark(int on);
 /* PAD-1040: the cabinet's EXPRESSION LIGHTS - the blades down the cabinet's sides and the backbox speaker lights
  * (Led Zeppelin, Rush, Foo Fighters...), the port's `cablamp` lines. They are lights of the game's own light table, held
  * on the mode's lamp layer exactly as inserts are, so a mode's cabinet light show covers the game's own while it runs.

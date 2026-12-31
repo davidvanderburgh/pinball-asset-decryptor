@@ -26,7 +26,7 @@ def test_titles_carry_calls_and_music():
     assert not MS.carriers("godzilla_le", "1.16").swap
     # item 163: every other latest build swaps its own sounds in; item 164: Deadpool LE/Pro and Elvira 3
     # too, once a sound census gave them carriers. Batman 66 has none (its end sound re-points its
-    # time-up call, as Godzilla's does)
+    # time-up call, as Godzilla's does); its 1.13 has the carriers of 1.14 (PAD-2078)
     swaps = [k for k, c in MS.TITLES.items() if c.swap]
     assert len(swaps) >= 32 and ("jaws_le", "1.02") in swaps and ("elvira3", "1.13") in swaps
     for key in swaps:
@@ -35,7 +35,7 @@ def test_titles_carry_calls_and_music():
         assert len(c.music) == len(set(c.music)), key
         assert not set(c.calls) & set(c.music), key
         assert not c.beds, key
-    assert MS.carriers("batman", "1.13") is None
+    assert MS.carriers("batman", "1.13").status == "matched"
 
 
 def test_assign_is_distinct_and_stable():
@@ -658,3 +658,40 @@ def test_mode_file_c_and_code_modes_swap_the_carrier_key_right_before_playing():
     hook = rt[rt.index("static void on_sound_lookup(pm_reg *r)"):]
     assert hook.index("key_is(k, swaps[i].stock)") < hook.index("if (!sound_armed || !sound_key) return;")
     assert "sound_swaps_tick();" in rt
+
+
+def test_godzilla_1_17_carries_a_modes_own_sounds_and_music():
+    """PAD-2078: without carriers of its own the build left a battle's sounds and music off a 1.17 card. Its requests
+    play the same recordings as 1.16's; only the sound ids of the music beds are numbered afresh."""
+    for game, old in (("godzilla_le", "1.16"), ("godzilla_pro", "1.15")):
+        c, was = MS.carriers(game, "1.17"), MS.carriers(game, old)
+        assert (c.calls, c.music, c.swap_calls) == (was.calls, was.music, True)
+        assert len(set(c.beds)) == len(was.beds) == 12 and c.key_mask != was.key_mask
+        a = MS.assign(game, "1.17", [("sound_start", "sound_end", "music")] * 2)
+        assert [x["music_sid"] for x in a] == list(c.beds[:2])
+
+
+def test_the_build_that_plays_no_longer_sound_is_offered_none():
+    """PAD-2078: Turtles Pro 1.58 plays no sound past its stock length: the page says so, not a line in the build log."""
+    from pinball_decryptor.webui.tabs.modes import ModesTab
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    assert MS.carriers("turtles_pro", "1.58") is None and MS.carriers("turtles_pro", "1.59")
+    assert "cannot play" in ModesTab._own_extra_why(MP.profile_for_card("turtles_pro", "1.58"))
+    assert not ModesTab._own_extra_why(MP.profile_for_card("turtles_pro", "1.59"))
+
+
+def test_the_newest_versions_carry_a_modes_own_sounds_like_the_version_before():
+    """PAD-2078: eleven builds had no carriers, so a mode's or a battle's own sounds were left off their cards."""
+    for game, ver, old in (
+            ("avengers_infinity_le", "1.12", "1.10"), ("avengers_infinity_pro", "1.12", "1.10"),
+            ("batman", "1.13", "1.14"), ("dungeons_and_dragons_le", "1.11", "1.10"),
+            ("dungeons_and_dragons_pro", "1.11", "1.10"), ("foo_fighters_le", "1.05", "1.04"),
+            ("foo_fighters_pro", "1.05", "1.04"), ("king_kong_le", "1.00", "0.97"),
+            ("king_kong_le", "1.01", "0.97"), ("king_kong_pro", "1.01", "0.97"),
+            ("metallica_spike", "1.05", "1.04")):
+        c, was = MS.carriers(game, ver), MS.carriers(game, old)
+        # (one request of Metallica 1.04's has no like in 1.05)
+        assert len(c.calls) == len(was.calls) - (game == "metallica_spike"), game
+        assert len(c.music) == len(was.music) and c.key_mask != was.key_mask, game
+        assert len(set(c.calls + c.music)) == len(c.calls) + len(c.music), game
+        assert MS.assign(game, ver, [("sound_start", "sound_end", "music")])[0], game

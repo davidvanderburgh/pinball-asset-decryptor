@@ -144,7 +144,7 @@ def test_the_combos_always_come_right_before_the_last_round(tmp_path):
 #define PM_RGB(r, g, b) 0
 #define pm_snprintf snprintf
 #define pm_log(...) ((void)0)
-struct { int guard, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
+struct { int guard, regive, kept_at, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
          res[NROUND], tot_health[2], wins[2]; unsigned nrounds; unsigned long drain_t0; } b;
 static struct { unsigned rgb; } F;
 static int done;
@@ -159,6 +159,7 @@ static void hold(int on) { (void)on; }                                 static vo
 static void note(const char *t, unsigned c, int ms) { (void)t; (void)c; (void)ms; }
 static void tourney_round(void) { b.health[0] = b.health[1] = b.full; }
 static void combo_start(void) { printf("C"); b.trough = 0; if (b.tourney) tourney_round(); }
+static int tied(void) { return 0; }                                    static void tie_start(void) {}
 static void ending(const char *why) { (void)why; done = 1; }
 """ + _lift(src, "static int tourney_round_over(void)") + "\n" + _lift(src, "static void round_end(void)") + r"""
 int main(void)

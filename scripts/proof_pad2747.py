@@ -40,6 +40,7 @@ TITLES = {      # key: (kind, port label, the switch that says the ball is on th
 # what the numbered boards (spk, bof) call the switches the sweep needs, first match first
 NAMES = {"coin1": ("coin_1", "coinLeft", "coin", "coin_drop", "right_coin"), "startButton": ("start", "startButton", "start_button"),
          "launch": ("launch", "launchbutton", "launch_button"), "tilt": ("tilt",),
+         "action": ("action_button", "actionButton", "action"),
          "flipperLwL": ("flipper_button_ll", "leftFlipper", "left_flipper_button"),
          "flipperLwR": ("flipper_button_lr", "rightFlipper", "right_flipper_button")}
 FORMS = {"ap": "ap_emu/appath.sh", "dp": "dp_emu/dppath.sh", "rm": "spooky_emu/spkpath.sh", "spk": "spooky_emu/spkpath.sh",
@@ -204,6 +205,15 @@ class Rig:
         else:
             self.sh(self.T + "/proc/sw.sh", "drain")
 
+    def initials(self):
+        """Answers the game's own "enter your initials" screen (30 s for each award, and far more on a busy PC): both
+        flippers jump to END on Barrels of Fun, launch or action picks the letter.  Never Start: it would add a player."""
+        if self.kind in ("spk", "bof"):
+            self.flip("l", 1), self.flip("r", 1), time.sleep(0.3), self.flip("l", 0), self.flip("r", 0), time.sleep(0.3)
+            self.tap("action"), self.tap("launch"), time.sleep(0.6)
+        else:
+            time.sleep(0.5)
+
     def shot(self, name):
         self.sh(self.shotsh, self.out + "/" + name + ".png")
 
@@ -306,11 +316,12 @@ class Rig:
             if self.until(r"practice game is over|menu OPEN", at, 0.4):
                 break
             self.drain(k == 5)                # a tilt only if it will not end: taps on and on keep the tilt from settling
-            if self.until(r"practice game is over|menu OPEN", at, 5):
+            if self.until(r"practice game is over|menu OPEN", at, 5 if k < 2 else 8, self.initials if k else None):
                 break
         else:
             self.shot("stuck_" + i)
-        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 120)     # initials and a match may come first
+        self.until(r"practice game is over|menu OPEN", at, 150, self.initials)     # initials and a match may come first
+        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 40)
         self.home()
         log = self.text(at)
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]

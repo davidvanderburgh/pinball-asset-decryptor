@@ -105,7 +105,9 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        "online_add", "flippers",
        "ball_save_stop",                                               # PAD-2743
        # PAD-2691
-       "drop")
+       "drop",
+       # PAD-2711: a block of the user's own: its stack is put in its place first
+       "my")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
           "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
           "video_result")                                               # PAD-2369
@@ -293,7 +295,7 @@ def files_used(program):
         v = str(b.get(key) or "") if key else ""
         if J.FILE_RE.match(v) and v not in out:
             out.append(v)
-    for s in J.normalize(program)["scripts"]:
+    for s in J.flat(program)["scripts"]:
         J._walk(s["do"], stmt, [])
     return out
 
@@ -302,7 +304,7 @@ def starts_itself(program):
     """It has a Start the mode or a Light the mode block: its start rule can be its own."""
     J = jb()
     got = []
-    for s in J.normalize(program)["scripts"]:
+    for s in J.flat(program)["scripts"]:
         J._walk(s["do"], lambda b, _p: got.append("other" if b.get("mode") else b.get("op")), [])
     return "start_mode" in got or "light_mode" in got
 
@@ -311,7 +313,7 @@ def modes_started(program):
     """PAD-2240: the modes (by file name, no .mode) this program's Start the mode blocks start."""
     J = jb()
     got = []
-    for s in J.normalize(program)["scripts"]:
+    for s in J.flat(program)["scripts"]:
         J._walk(s["do"], lambda b, _p: got.append(b["mode"]) if b.get("op") == "start_mode" and b.get("mode")
                 else None, [])
     return got
@@ -320,6 +322,12 @@ def modes_started(program):
 # ============================================================================ checks
 def problems(program, names, port, files=None, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then PB's own."""
+    J = jb()
+    return J.MY.problems(J.normalize(program), lambda p, m: _problems(p, names, port, files, m), marks)
+
+
+def _problems(program, names, port, files, marks):
+    """:func:`problems` of a program with no block of the user's own left in it (PAD-2711)."""
     J = jb()
     prog = J.normalize(program)
     names = dict(names or {}, drops=J.DR.choices(port))                          # PAD-2691
@@ -793,8 +801,8 @@ def watch_names(program):
     """PAD-2392: ``{"program", "paths", "vars", "timers"}`` of a watched build, as core.block_watch.Watch takes a
     mode: the names by the numbers the runtime gives them. And ``normalize``, what the program was read by."""
     J = jb()
-    prog = J.normalize(program)
-    return {"normalize": J.normalize, "program": prog, "paths": [p for p, _b in bw().block_ids(prog)],
+    prog = J.flat(program)
+    return {"normalize": J.normalize, "program": J.normalize(program), "paths": [p for p, _b in bw().block_ids(prog)],
             "vars": [v["name"] for v in prog["vars"][:VARS_MAX]],
             "timers": [t["name"] if isinstance(t, dict) else t for t in (prog.get("timers") or [])[:J.MAX_TIMERS]]}
 
@@ -809,7 +817,7 @@ def cfg_lines(program, port, files, slug="mode", watch=None):
     beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's
     name for a watched mode, PAD-2392)."""
     J = jb()
-    prog = J.normalize(program)
+    prog = J.flat(program)
     g = _Cfg(prog, port, files)
     out = [watch_line(g.watch(), watch)] if watch else []
     scripts = []

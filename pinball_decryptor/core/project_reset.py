@@ -301,7 +301,7 @@ def drop_records(assets_dir, kinds):
         gone = _mode_dirs(assets_dir)
         for slug in gone:
             shutil.rmtree(os.path.join(assets_dir, "modes", slug), ignore_errors=True)
-        for name in ("stock.json", "groups.json"):   # groups.json: PAD-2264, the list's folders
+        for name in ("stock.json", "groups.json", "my_blocks.json"):   # PAD-2264: the list's folders; PAD-2711
             try:
                 os.remove(os.path.join(assets_dir, "modes", name))
             except OSError:

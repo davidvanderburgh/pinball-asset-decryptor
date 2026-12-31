@@ -115,6 +115,14 @@ def _ms(v):
     return val(v) + " ms"
 
 
+def _my(b):
+    """PAD-2711: a block of the user's own: its name as its id has it, and what it is given."""
+    name = str(b.get("block") or "?").rsplit("_", 1)[0].replace("_", " ")
+    given = [b["in%d" % n] for n in range(1, 10) if b.get("in%d" % n) is not None]
+    return "%s%s" % (name[:1].upper() + name[1:],
+                     " (%s)" % ", ".join(val(v) if isinstance(v, dict) else str(v) for v in given) if given else "")
+
+
 #: op -> words (b -> str); every op in block_modes.STATEMENTS but "if" (a branch, not a sentence)
 def _disc(b):
     """PAD-2742: the spinning disc block in words."""
@@ -176,6 +184,7 @@ SAY = {
                          "and": "Change %s AND %s", "or": "Change %s OR %s", "xor": "Change %s XOR %s",       # PAD-2267
                          "clear": "Change %s AND NOT %s", "shl": "Change %s shift left %s", "shr": "Change %s shift right %s"}.get(
         b.get("how"), "Add %s to %s") % ((b.get("var"), val(b.get("by"))) if b.get("how") not in (None, "", "add", "sub") else (val(b.get("by")), b.get("var"))),
+    "my": _my,                                                                                     # PAD-2711
     "online_add": lambda b: "Add %s to the online count %s" % (val(b.get("by")), b.get("count")),   # PAD-1479
     "set_hits": lambda b: "Set the hits of %s to %s" % (b.get("shot"), val(b.get("value"))),
     "timer_start": lambda b: "Start the %s timer: %s" % (b.get("timer"), _ms(b.get("ms"))),
@@ -209,7 +218,7 @@ SAY = {
     "menu_close": lambda b: "Close the menu %s" % (b.get("menu") or "?"),
 }
 #: the block's family, as the page colours it (modes_blocks.js STMT_CLASS)
-FAMILY = {"start_mode": "mode", "place_pass": "mode", "light_mode": "mode", "unlight_mode": "mode", "set_hits": "var", "online_add": "var", "end_mode": "mode",
+FAMILY = {"my": "my", "start_mode": "mode", "place_pass": "mode", "light_mode": "mode", "unlight_mode": "mode", "set_hits": "var", "online_add": "var", "end_mode": "mode",
           "add_time": "mode", "set_time": "mode", "multiball": "mode", "ball_save": "mode", "ball_save_stop": "mode", "drain_to_one": "mode", "game_wizard": "mode", "score": "score",
           "drop": "mech", "flippers": "mech", "pop_power": "mech", "sling_power": "mech", "disc": "mech", "pulse": "mech", "device": "mech", "kickback": "mech", "toy": "mech",
           "set": "var", "change": "var", "if": "flow", "callout": "show", "words": "show", "fade": "show", "light_shot": "show",
@@ -220,7 +229,7 @@ FAMILY = {"start_mode": "mode", "place_pass": "mode", "light_mode": "mode", "unl
           "menu_open": "show", "menu_close": "show",                                       # PAD-1404
           "video_play": "mode"}                                                            # PAD-1668
 FAMILY_COLOUR = {"hat": "#c28a12", "mode": "#8b5bd6", "score": "#2f9a5b", "var": "#c8553a", "timer": "#b0457e",
-                 "flow": "#d77a21", "show": "#3a78c9", "hud": "#a8457a", "own": "#b8458f", "mech": "#5d6b7e"}
+                 "flow": "#d77a21", "show": "#3a78c9", "hud": "#a8457a", "own": "#b8458f", "my": "#1d8a8a", "mech": "#5d6b7e"}
 
 
 def say(b):

@@ -4839,6 +4839,16 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         except Exception:                                # noqa: BLE001
             return False
 
+    #: status checks in a row that got no answer in time while a game is up, before the game counts as gone
+    SILENT_POLLS = 6
+    _silent = 0
+
+    def _keeps_quiet(self, late):
+        """PAD-2711: True when a check that ran out of time leaves the tab as it was. On a PC busy with other work the
+        rig can take longer to answer than the check waits, and no answer is not "the game ended"."""
+        self._silent = self._silent + 1 if late else 0
+        return bool(late and self._last_up and self._silent < self.SILENT_POLLS)
+
     def _poll(self):
         self._poll_job = None
         if self._stopped or no_rig():
@@ -4867,6 +4877,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         menu_was_up = self._menu_up()
 
         def run():
+            late = False
             if self._rig_asleep():
                 from ...core import wsl_up
                 info, rt = wsl_up.asleep_info(), None
@@ -4878,6 +4889,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                     stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, timeout=20)
                     text = out.stdout.decode("utf-8", "replace")
+                except subprocess.TimeoutExpired:
+                    text, late = "", True
                 except Exception:                        # noqa: BLE001
                     text = ""
                 info = rig.parse_status(
@@ -4906,6 +4919,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
 
             def apply_and_release():
                 self._poll_busy = False
+                if self._keeps_quiet(late):
+                    return
                 self._polled_once = True
                 self._runtime_apply(rt)
                 self._apply(info)

@@ -46,6 +46,7 @@ import threading
 from dataclasses import dataclass, field
 
 from ...core import mode_groups as MG   # PAD-2264
+from ...core import my_blocks as MY   # PAD-2711
 from ...core import mode_notes as MN
 from . import kept_staging
 from . import live_sounds as LS
@@ -3772,7 +3773,7 @@ def modes_fingerprint(project):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
         for name in sorted(filenames):
-            if MN.is_notes_file(name) or MG.is_groups_file(name):   # PAD-2221, PAD-2264: not part of the build
+            if MN.is_notes_file(name) or MG.is_groups_file(name) or MY.is_library_file(name):   # PAD-2221, PAD-2264: not part of the build
                 continue
             p = os.path.join(dirpath, name)
             try:
@@ -3809,7 +3810,7 @@ def _assets_fingerprints(assets_dir, apart=None):
         inside = apart is not None and (
             os.path.normcase(os.path.abspath(root)) + os.sep).startswith(apart + os.sep)
         for name in files:
-            if MG.is_groups_file(name) and root == os.path.join(assets_dir, MP.MODES_DIRNAME):
+            if (MG.is_groups_file(name) or MY.is_library_file(name)) and root == os.path.join(assets_dir, MP.MODES_DIRNAME):
                 # PAD-2264: the list's folders never reach a card
                 continue
             count += 1

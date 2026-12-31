@@ -381,6 +381,17 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
             except Exception:                          # noqa: BLE001
                 pass
 
+    #: status checks in a row that got no answer in time while a game is up, before the game counts as gone
+    SILENT_POLLS = 6
+    _silent = 0
+    _late = False           # the check under way ran out of time (_run_status)
+
+    def _keeps_quiet(self, late):
+        """PAD-2711: True when a check that ran out of time leaves the tab as it was: on a busy PC the rig can take
+        longer to answer than the check waits, and no answer is not "the game ended"."""
+        self._silent = self._silent + 1 if late else 0
+        return bool(late and self._last_up and self._silent < self.SILENT_POLLS)
+
     def _poll(self):
         self._poll_job = None
         if not self._poll_wanted():
@@ -394,6 +405,7 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
 
         def run():
             info = {}
+            self._late = False
             try:
                 info = self._read_status()
                 if (info.get("running") == "1" and info.get("visible", "1") == "1"
@@ -411,6 +423,9 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
 
             def apply_and_release():
                 self._poll_busy = False
+                if self._keeps_quiet(self._late):
+                    self._schedule_poll()
+                    return
                 self._polled_once = True
                 self._last_poll_at = time.monotonic()
                 try:
@@ -447,6 +462,8 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
                                  stderr=subprocess.DEVNULL, timeout=timeout,
                                  creationflags=_rig.CREATE_FLAGS)
             text = out.stdout.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            text, self._late = "", True
         except Exception:                              # noqa: BLE001
             text = ""
         return _rig.parse_status(text)

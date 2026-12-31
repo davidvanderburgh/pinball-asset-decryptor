@@ -25,6 +25,7 @@ def num(v):
 
 #: one of every block there is (fields as the page's templates make them, modes_blocks.js stmtTemplates)
 EVERY_BLOCK = [
+    {"op": "my", "block": "pay_3f2a", "in1": num(5), "in2": "Left ramp"},                      # PAD-2711
     {"op": "start_mode"}, {"op": "end_mode"}, {"op": "place_pass"},
     {"op": "light_mode", "shot": "Right ramp", "insert": "MR. HENDERSON", "color": "#ffd000", "pattern": "blink"},
     {"op": "unlight_mode", "mode": ""}, {"op": "add_time", "seconds": num(5)}, {"op": "set_time", "seconds": num(10)},

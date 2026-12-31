@@ -524,6 +524,7 @@ CORE_ROWS = [
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
+    ("My blocks", _core("my_blocks")),                   # PAD-2711 every maker whose modes are made of blocks
     ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
@@ -797,6 +798,8 @@ CANT = [
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("My blocks", {"CGC", "Pedretti", "Spike 1"},
+     "their modes are made from a form, not from blocks (PAD-2711)"),
     ("Change a Blocks mode while the game runs", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks (PAD-2704)"),
     ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},

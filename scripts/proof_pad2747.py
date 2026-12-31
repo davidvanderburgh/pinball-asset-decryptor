@@ -203,6 +203,7 @@ class Rig:
             has = re.findall(r"rest: .*? holds (\d+)", log)
             now = re.findall(r"trough: .*?(\d+) (?:left|in the trough)", log)
             if not (has and now and now[-1] == has[-1]):      # never a ball more than the game owns: Hot Wheels has a 7th place
+                self.tap(self.hit)            # a ball that touches nothing for 20 s starts the game's ball search
                 self.ctl("drain")
         elif self.kind == "dp":
             for k in range(1, 7):

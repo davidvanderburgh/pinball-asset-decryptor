@@ -464,6 +464,7 @@ CORE_ROWS = [
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Plays and coins report", _audits),       # PAD-2603 Spike 2, PAD-2628 Spike 3 and six makers
+    ("Change or remove a high score", lambda m: _on(m, "spike2")),       # PAD-2715
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
@@ -473,6 +474,7 @@ CORE_ROWS = [
     ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
+    ("Speaker for a phone's music", _core("speaker")),      # PAD-2714 Stern Spike 2
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
     ("Machine health", _machine_health),      # PAD-2559 Stern, PAD-2573 every maker with remote access
@@ -575,6 +577,7 @@ CORE_ROWS = [
     ("Recover the games off a multi-boot", _recover_images),                    # PAD-2148, PAD-2698 JJP
     ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
+    ("Service log", _my_machines),                                              # PAD-2716 plays typed where they can't be read
     ("Power on and off (smart plug)", _core("machine_power")),                  # PAD-2601 every machine with a power cord
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483

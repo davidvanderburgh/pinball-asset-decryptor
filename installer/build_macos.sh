@@ -252,6 +252,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \
     --hidden-import "pinball_decryptor.plugins.stern.online_coop" \
     --hidden-import "pinball_decryptor.plugins.stern.battle_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.battle_end" \
     --hidden-import "pinball_decryptor.plugins.stern.split_battle" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
@@ -533,6 +534,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_speaker" \
+    --hidden-import "pinball_decryptor.core.speaker" \
     --hidden-import "pinball_decryptor.plugins.stern.room_lights" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_scores" \
     --hidden-import "pinball_decryptor.plugins.stern.score_store" \

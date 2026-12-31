@@ -2079,6 +2079,7 @@ HELP_CONTENT = {
             "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
             "set up here too.",
             "- **Room lights** makes smart lights in the room dim, flash and pulse with the game.",
+            "- **Speaker** lets a phone play its music through the machine while nobody is playing it.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -2103,8 +2104,12 @@ HELP_CONTENT = {
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
             "first. A schedule can't ask, so it goes ahead then. PAD has to be open for a schedule to work.",
+            "- **Service log**: on **My machines**, a machine's **More** menu keeps what you did to it: cleaned, waxed, new "
+            "rubbers, new balls, or a repair with a note. Set how many plays or months each job lasts, and its row says "
+            "when one is due. PAD reads the plays from a machine it has remote access to. For any other one, type the "
+            "number the machine shows.",
             "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
-            "score, or when a machine has a problem. They work away from home, while PAD is open on this computer. Turn them "
+            "score, when a machine has a problem, or when it is due for service. They work away from home, while PAD is open on this computer. Turn them "
             "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
@@ -2135,7 +2140,9 @@ HELP_CONTENT = {
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "and Pedretti machines can't take votes.",
-            "- **Machine care** has the machine's health, logs, recorded games and backups.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
+            "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
+            "backed up first, and **Undo the last change** puts it back.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
@@ -2252,6 +2259,19 @@ HELP_CONTENT = {
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
                      "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
              "kind": "warn"},
+        ]),
+        ("Speaker", [
+            "**Speaker** makes the machine an AirPlay speaker on your home network while it waits for a game. Off by "
+            "default.\n\n"
+            "- Tick **Play music from a phone on the machine**, give it a name if you like, and Write the card.\n"
+            "- On an iPhone, an iPad or a Mac, start a song, tap the AirPlay button and pick the machine.\n"
+            "- The music stops when somebody presses Start. The machine is back in the phone's list a few seconds after the "
+            "game. Press play again.",
+            "The machine has to be on the same home network as the phone, by cable or Wi-Fi. During a game its sound is "
+            "exactly as it was. The machine's volume sets how loud the music can get, and Quiet hours keeps it quiet too.",
+            "Android phones have no AirPlay. They need an app that can play to an AirPlay speaker.",
+            "It works on Stern Spike 2 games.",
+            {"note": "There is no password. Anyone on your home network can play music on the machine.", "kind": "warn"},
         ]),
         ("Room lights", [
             "**Room lights** makes smart lights in the room follow the game. They dim when a game starts, pulse in "

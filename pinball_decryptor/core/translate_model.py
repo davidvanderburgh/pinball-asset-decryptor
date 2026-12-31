@@ -6,14 +6,12 @@ model's own Unigram table read with a few lines of Python: the ``tokenizers`` pa
 
 import json
 import math
-import os
 import re
 import sys
-import threading
 import unicodedata
 
-from . import payloads, voice_tts
-from .transcribe_worker import WhisperWorker, WhisperWorkerError, send_reply
+from . import many_lines, payloads, voice_tts
+from .transcribe_worker import WhisperWorkerError, send_reply
 
 BEAM = 4
 MOST_IDS = 200          # pieces of a line the model takes
@@ -39,19 +37,17 @@ def fetch(lang, progress=None, cancelled=None, log=None, opener=None):
     voice_tts.fetch(progress, cancelled, log, opener, todo=missing(lang))
 
 
-class _Worker(WhisperWorker):
+class _Worker(many_lines.LinesWorker):
     error_type = TranslateError
     name = "translation"
 
 
 class Translator:
-    """The model of one language, started at the first line and kept until :meth:`close`."""
+    """The model of one language, started at the first line and kept until :meth:`close`.  Several threads may ask it at once."""
 
     def __init__(self, lang):
         self.lang = lang
-        self._lock = threading.Lock()
-        self._worker = None
-        self._closed = False
+        self._lines = many_lines.Lines(self._start, TranslateError, "The translation was stopped.")
 
     def _start(self):
         voice_tts.check(needed(self.lang), TranslateError)
@@ -63,34 +59,14 @@ class Translator:
     def __call__(self, text):
         """*text* translated: ``(words, how sure)``, the second the model's own mean log-probability a piece (0 is
         certain, -1 is a guess)."""
-        with self._lock:
-            if self._closed:
-                raise TranslateError("The translation was stopped.")
-            if self._worker is None:
-                self._worker = self._start()
-            try:
-                got = self._worker.request({"text": text})
-            except TranslateError:
-                w, self._worker = self._worker, None
-                w.close()
-                raise
+        got = self._lines.ask({"text": text})
         if "error" in got:
             raise TranslateError(got["error"])
         return got["text"], got["score"]
 
     def close(self):
         """End the model's process, now, also in the middle of a line."""
-        self._closed = True
-        w = self._worker
-        if w is not None:
-            try:
-                w.process.kill()
-            except OSError:
-                pass
-        with self._lock:
-            if self._worker is not None:
-                self._worker.close()
-                self._worker = None
+        self._lines.close()
 
 
 # -- the worker's side ------------------------------------------------------------
@@ -137,6 +113,15 @@ class Pieces:
         return " ".join(text.replace("\u2581", " ").split())
 
 
+def _best(np, row):
+    """``argsort(-row)[:BEAM]`` without sorting the whole vocabulary."""
+    top = np.argpartition(-row, BEAM)[:BEAM + 1]
+    top = top[np.argsort(-row[top])]
+    if (np.diff(row[top]) == 0).any():                          # which of two equals comes first is the full sort's say
+        top = np.argsort(-row)
+    return top[:BEAM]
+
+
 class _Model:
     def __init__(self, cfg):
         if cfg.get("runtime"):
@@ -147,8 +132,12 @@ class _Model:
         with open(cfg["tokenizer"], encoding="utf-8") as f:
             self.pieces = Pieces(json.load(f))
         opts = onnxruntime.SessionOptions()
-        opts.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) - 1))
+        opts.intra_op_num_threads = many_lines.lanes()[1]
         opts.log_severity_level = 3
+        if tuple(int(n) for n in onnxruntime.__version__.split(".")[:2]) < (1, 26):
+            # These unpack the 30 MB word table to 120 MB again at every step of every line, and lines side by side then
+            # wait for the memory.  This has it done once, at loading.  1.26 works on the packed table.
+            opts.add_session_config_entry("session.disable_quant_qdq", "1")
         self.encoder, self.decoder = (
             onnxruntime.InferenceSession(cfg[part], opts, providers=["CPUExecutionProvider"])
             for part in ("encoder", "decoder"))
@@ -171,7 +160,7 @@ class _Model:
             logp = logits - top - np.log(np.exp(logits - top).sum(1, keepdims=True))
             nxt = []
             for i, (seq, score) in enumerate(beams):
-                for t in np.argsort(-logp[i])[:BEAM]:
+                for t in _best(np, logp[i]):
                     nxt.append((seq + [int(t)], score + float(logp[i, t])))
             nxt.sort(key=lambda b: -b[1])
             beams = []
@@ -193,16 +182,14 @@ def worker_main(args):
         send_reply(fatal="The translation could not be loaded: %s" % exc)
         return 1
     send_reply(ready=True)
-    for line in sys.stdin:
-        try:
-            text = json.loads(line)["text"]
-            if not re.search(r"\w", text):
-                send_reply(text=text, score=0.0)
-                continue
-            words, score = model.translate(text)
-            send_reply(text=words, score=score)
-        except Exception as exc:                                # noqa: BLE001
-            send_reply(error="That line could not be translated: %s" % exc)
+
+    def answer(ask):
+        text = ask["text"]
+        if not re.search(r"\w", text):
+            return {"text": text, "score": 0.0}
+        words, score = model.translate(text)
+        return {"text": words, "score": score}
+    many_lines.answer_lines(answer, "That line could not be translated: %s")
     return 0
 
 

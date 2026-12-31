@@ -70,6 +70,12 @@ The **?** in the top bar opens the tips for the tab you are on.
   machine, or transfer its mods to a newer build.
 - **Plays and coins** (Stern Spike 2 and 3, Jersey Jack, Pinball Brothers, Barrels of Fun, Spooky, American Pinball and Dutch Pinball): the row's **More** menu shows what the machine has counted, such as plays, ball times and coins, now and over time.
   PAD reads the counts over remote access, with each settings backup or with **Read now**. On a Stern, the latest games or coins can be missing until the machine saves them.
+- **Service log** (every machine on My machines): the row's **More** menu keeps what you did to the machine: cleaned, waxed, new rubbers, new balls, or a repair with a note.
+  Set how many plays or months each job lasts. When one is up, the row says what is due, and **Phone alerts** can tell your phone.
+- **Done** in the service log logs a job and starts its count again. Removing a machine deletes its log.
+- **Plays for the service log:** PAD reads them by itself where **Plays and coins** works. For any other machine, or one with no network, type the number the machine shows now and then.
+- **High scores** (Stern Spike 2 with remote access, on My machines and under **Machine care**): **Read the scores** lists them, to change the initials on one or remove it.
+  The machine is backed up first, and **Undo the last change** puts its scores, settings and audits back. The game's own scores can't be removed.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -1279,11 +1285,11 @@ card image with every change since the extract, from every session.
 - **No motion:** a phone set to reduce motion gets every change at once.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
+- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, when a machine has a problem, or when it is due for service.
   They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
 - **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
   Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
-- **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores and games in them, and so does anyone you give the code or the name to.
+- **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores, games and service jobs in them, and so does anyone you give the code or the name to.
 - **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
@@ -1355,6 +1361,9 @@ card image with every change since the extract, from every session.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
+- **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
+  Tick it, Write the card, then pick the machine in your iPhone's, iPad's or Mac's AirPlay list (Android needs an app that plays to AirPlay).
+  It works on Stern Spike 2 games, and the music stops at Start.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.

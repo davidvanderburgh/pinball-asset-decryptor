@@ -3,7 +3,7 @@ theirs, and what was found already. core/phone_alerts.py decides what is worth a
 
 phone_host.py owns one of these, as it owns the league's: the machines post their scores to the same server, which runs
 while any of the three is on. :meth:`heard`, :meth:`asked` and :meth:`ticked` are called on the server's threads,
-:meth:`look_at` and :meth:`seen` on workers, everything else on the UI loop."""
+:meth:`look_at`, :meth:`seen` and :meth:`service` on workers, everything else on the UI loop."""
 
 import json
 import logging
@@ -15,7 +15,7 @@ from . import compat
 from ..core import config, phone_alerts, qr
 from ..core.atomic_file import write_json_atomic
 
-KINDS = ("beaten", "high", "health")
+KINDS = ("beaten", "high", "health", "service")
 LOOK_EVERY = 6 * 3600                                       # a machine with no new games is still looked at this often
 
 log = logging.getLogger(__name__)
@@ -221,6 +221,14 @@ class AlertsHost:
             log.exception("phone alerts: the check of a machine")
         else:
             self.net.ctx.loop.post(self._save)
+
+    def service(self, name, jobs):
+        """Jobs of a machine's service log just became due (PAD-2716). Any thread. False: alerts are off, so nobody
+        was told."""
+        if not self.on or not self.kept["service"] or not self.kept["topic"]:
+            return False
+        self._tell(phone_alerts.service_notice(name, jobs))
+        return True
 
     def seen(self, mid, findings):
         """The owner ran Check this machine themselves: what it shows is no news."""

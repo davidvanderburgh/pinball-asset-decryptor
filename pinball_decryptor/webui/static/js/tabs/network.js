@@ -8,6 +8,7 @@ import { SubHead, SubTiles } from "../core/subpages.js";
 import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { CabinetArt } from "../core/press_art.js";
+import { HighScores } from "../core/high_scores.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
@@ -857,6 +858,8 @@ function MachineCare({ n }) {
     <span class="small muted">${jjp ? "The game keeps them on a small partition of its own that a full install wipes." : "The game keeps them on a small part of the card that writing a whole card wipes."}${" "}
       A backup is a small zip; a restore holds the game for a few seconds and keeps what it replaces on the
       machine once.</span>`}
+    ${!(n.scores_makers || []).includes(n.maker) ? null : html`<div class="lbl goto-net-scores">High scores</div>
+      <${HighScores} n=${n} mine=${true} off=${off} />`}
     <div class="lbl">Restart</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.restart_game")}>Restart the game<//>
@@ -915,8 +918,8 @@ function PhoneAlerts({ n, s, p }) {
   const kind = (k, label, title) => html`<${Check} checked=${!!a[k]} wrap label=${label} title=${title}
     onChange=${(v) => tell("kind", k, v)} />`;
   return html`<${Card} cls="net-opt goto-net-alerts" title="Phone alerts">
-      <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, or a
-        machine has a problem. It works away from home too, and the phone page can be closed.</p>
+      <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, a
+        machine has a problem, or it is due for service. It works away from home too, and the phone page can be closed.</p>
       <${Check} checked=${!!a.on} wrap label="Turn on phone alerts" onChange=${(v) => tell("turn", v)}
         title="Sends notices to your phone while PAD is open on this computer. Off by default." />
       ${a.on ? html`<div class="net-phone">
@@ -946,14 +949,16 @@ function PhoneAlerts({ n, s, p }) {
         ${a.on && a.beaten && !a.mine ? html`<${Said} text="Type your initials above, so PAD knows which scores are yours." kind="" />` : null}
         ${kind("high", "A game ends on a new high score", "Anyone's new high score, yours too. On by default.")}
         ${kind("health", "A machine has a problem",
-          "Checks each machine under My machines when it has new games. Tells you once about each problem. On by default.")}</div>
+          "Checks each machine under My machines when it has new games. Tells you once about each problem. On by default.")}
+        ${kind("service", "A machine is due for service",
+          "Tells you once when a job in a machine's service log is due, such as a clean every 500 plays. On by default.")}</div>
       <div class="lbl">Scores</div>
       <${ScoresHere} n=${n} s=${s} p=${p} off="No scores can arrive yet."
         missing="This game has no score feed yet, so it sends no score alerts." />
       <${Said} text=${a.why} kind="err" />
       ${!p.on ? html`<${LetIn} p=${p} />` : null}` : null}
       <span class="small muted">Alerts come while PAD is open on this computer; minimized is fine. They go through ntfy.sh, a
-        free service outside your home. It sees the names, scores and games in them, and so does anyone you
+        free service outside your home. It sees the names, scores, games and service jobs in them, and so does anyone you
         give the code or the name to.</span>
     <//>`;
 }
@@ -1059,6 +1064,7 @@ function PhoneNeeds({ n, s, p }) {
 const SUB_DOES = {
   feed: "Sends every game's scores to a server of yours. Joins online co-op campaigns and mode boards.",
   lights: "Smart lights in the room dim, flash and pulse with the game.",
+  speaker: "Phones play their music through the machine while nobody is playing it.",
   wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
@@ -1078,7 +1084,7 @@ const CGC_DOES = {
   phone: "The machine's scores and its service buttons on a phone in your home, live during a game.",
   care: "How the machine is doing, and its logs.",
 };
-const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with the card; the rest is done over the network
+const SETTINGS = ["feed", "lights", "speaker", "wifi"];          // saved and put on with the card; the rest is done over the network
 
 const S1_DOES = {
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
@@ -1106,6 +1112,7 @@ const SUB_HEAD = {
   lights: ["Room lights", (n, s) => s.feed_modes
     ? "Smart lights in the room follow the game. Saved with this game's modes and put on the machine with them."
     : "Smart lights in the room follow the game. Saved with this project and put on the card when you write it."],
+  speaker: ["Speaker", () => "The machine plays music from your phone while nobody is playing it. Saved with this project and put on the card when you write it."],
   wifi: ["Wi-Fi", () => "How the machine joins your Wi-Fi. Saved with this project and put on the card when you write it."],
   remote: ["Remote access", (n) => byInstall(n)
     ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
@@ -1151,6 +1158,31 @@ function Duel({ n }) {
   <//>`;
 }
 
+// PAD-2714: the machine as a speaker for a phone's music (webui/tabs/network_speaker.py)
+function SpeakerPage({ n }) {
+  const r = n.speaker;
+  if (!r) return null;
+  if (r.missing) return html`<${Card} cls="net-opt goto-net-speaker" title="Speaker"><${Note}>${r.missing}<//><//>`;
+  return html`<${Card} cls="net-opt goto-net-speaker" title="Speaker">
+    <p class="net-does">The machine shows up as an AirPlay speaker on your home network. Music from an iPhone, an iPad or a Mac
+      plays through its own speakers.</p>
+    <${Check} checked=${r.on} wrap label="Play music from a phone on the machine" onChange=${(v) => call("network.speaker_on", v)} />
+    ${r.on ? html`<div class="net-field"><span class="lbl">Name on the phone</span>
+      <${Field} value=${r.name} maxLength=${r.max} placeholder=${r.shown} title="What phones call the machine in their list of speakers. Leave it empty to use the game's name."
+        bad=${r.note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("network.speaker_name", v)} /></div>` : null}
+    <${Said} text=${r.note} kind=${r.note_kind} />
+    ${r.on ? html`<ul class="net-tips small">
+      <li><b>To play:</b> start a song on the phone, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>
+      <li><b>When a game starts</b> the music stops, and the machine leaves the phone's list. It comes back a few seconds
+        after the game. Press play on the phone again.</li>
+      <li><b>The volume</b> is the machine's own, and the phone can turn it down. Quiet hours keeps the music quiet too.</li>
+      <li><b>Android phones</b> have no AirPlay. They need an app that can play to an AirPlay speaker.</li>
+      <li><b>There is no password:</b> anyone on your home network can play music on the machine.</li>
+    </ul>` : null}
+    <${Ways} n=${n} panel="speaker" />
+  <//>`;
+}
+
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
@@ -1176,6 +1208,7 @@ export default function NetworkTab() {
     ${!head ? html`<${Overview} n=${n} s=${s} />` : html`<div class="net-cards" key=${sub}>
       ${sub === "feed" ? html`<${FeedPage} n=${n} s=${s} />`
         : sub === "lights" ? html`<${RoomLights} n=${n} ways=${s.feed_modes ? null : html`<${Ways} n=${n} panel="room_lights" />`} />`
+        : sub === "speaker" ? html`<${SpeakerPage} n=${n} />`
         : sub === "wifi" ? html`<${WifiStartup} n=${n} />`
         : sub === "remote" ? html`<${RemoteAccess} n=${n} /><${SendToMachine} n=${n} />`
         : sub === "screen" ? html`${isCgc(n) ? html`<${MachineButtons} n=${n} />` : html`<${MachineScreen} n=${n} />`}

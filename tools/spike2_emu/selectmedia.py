@@ -195,6 +195,17 @@ def tile_size_for(n_images):
     return (LCD_W - 2 * CARD_MARGIN - (vis - 1) * CARD_GAP) // vis, CARD_H
 
 
+#: The still of a filled tile is made at the size the tile has on a 1920x1080 screen (Spike 3
+#: and most of the others): the menu shrinks it on a smaller one, and never has to enlarge it.
+FULL_STILL_LINES = 1080
+
+
+def full_still_size(n_images):
+    """(w, h) of the PNG a filled tile is drawn from."""
+    w, h = tile_size_for(n_images)
+    return round(w * FULL_STILL_LINES / 768.0), round(h * FULL_STILL_LINES / 768.0)
+
+
 def is_full_name(name):
     """Whether a media file's name says its picture fills the tile."""
     return os.path.splitext(os.path.basename(name or ""))[0].endswith(FULL_SUFFIX)
@@ -1316,10 +1327,11 @@ def fill_png(src, out, size, seek=None, colour=None):
     w, h = size
     clip = seek is not None or is_video_path(src)
     if not clip and _edges_see_through(src):
-        iw, ih, box = w - 2 * CARD_PAD, h - 2 * CARD_PAD, int(h * 0.52)
+        pad = CARD_PAD * h // CARD_H                    # the still is larger than the tile it is for
+        iw, ih, box = w - 2 * pad, h - 2 * pad, int(h * 0.52)
         vf = ("scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,"
               "pad=%d:%d:(ow-iw)/2:'max(%d,%d+(%d-ih)/2)':color=#00000000"
-              % (iw, ih, w, h, CARD_PAD, CARD_PAD, box))
+              % (iw, ih, w, h, pad, pad, box))
     else:
         vf = ("scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,"
               "crop=%d:%d,format=rgba" % (w, h, w, h))
@@ -3457,7 +3469,7 @@ def cmd_prepare(a):
     # without it every image has a card of its own, which is the old rule.
     ncards = int(getattr(a, "cards", 0) or 0) or n
     size = parse_size(a.size) if a.size else panel_size_for(ncards)
-    tile, tile_gif = tile_size_for(ncards), full_gif_size(ncards)
+    tile, tile_gif = full_still_size(ncards), full_gif_size(ncards)
     fill = set(getattr(a, "fill", None) or [])
     group_fill = set(getattr(a, "group_fill", None) or [])
     for i in sorted(fill):

@@ -36,6 +36,9 @@ def test_a_tile_and_its_clip(n, w):
     assert cw % 2 == ch % 2 == 0 and cw * ch <= sm.GIF_MAX_W * sm.GIF_MAX_H
     assert abs(cw / ch - w / 460) < 0.02
     assert mt.tile_ratio(n) == "%d / 460" % w
+    # a still has the tile's size on a 1920x1080 screen, so no menu has to enlarge it
+    fw, fh = sm.full_still_size(n)
+    assert fh == 647 and abs(fw / fh - w / 460) < 0.01
 
 
 def _prepare(out, art, *fill):
@@ -52,8 +55,8 @@ def test_fill_names_the_file_and_sweeps_the_other(tmp_path):
     art = _pic(tmp_path / "p.png")
     out = tmp_path / "set"
     assert _prepare(out, art, 1) == ["art0.png", "art1-full.png"]
-    assert Image.open(out / "art1-full.png").size == (602, 460)
-    assert Image.open(out / "art0.png").size != (602, 460)
+    assert Image.open(out / "art1-full.png").size == sm.full_still_size(2)
+    assert Image.open(out / "art0.png").size != sm.full_still_size(2)
     assert _prepare(out, art) == ["art0.png", "art1.png"]
     assert not (out / "art1-full.png").exists()
     assert _prepare(out, art, 0, 1) == ["art0-full.png", "art1-full.png"]

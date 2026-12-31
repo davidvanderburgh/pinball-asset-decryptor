@@ -150,13 +150,46 @@ static unsigned char *resample(const unsigned char *src, int sw, int sh, int dw,
     return dst;
 }
 
+/* the same average with every pixel counted for exactly the part of it that is covered: what a
+ * whole tile's still, made for a 1080-line screen, is shrunk with (1.4 to 1 on a 768-line one,
+ * where whole pixels only would leave steps in every slanted edge) */
+static unsigned char *resample_exact(const unsigned char *src, int sw, int sh, int dw, int dh)
+{
+    unsigned char *dst;
+    int x, y;
+    if (dw >= sw || dh >= sh) return resample(src, sw, sh, dw, dh);
+    dst = malloc((size_t)dw * dh * 4);
+    if (!dst) return NULL;
+    for (y = 0; y < dh; y++) {
+        float t = (float)y * sh / dh, b = (float)(y + 1) * sh / dh;
+        for (x = 0; x < dw; x++) {
+            float l = (float)x * sw / dw, r = (float)(x + 1) * sw / dw, c[3] = { 0, 0, 0 }, a = 0, n = 0;
+            unsigned char *d = dst + ((size_t)y * dw + x) * 4;
+            int xx, yy, k;
+            for (yy = (int)t; yy < sh && yy < b; yy++) {
+                float wy = (yy + 1 < b ? yy + 1 : b) - (yy > t ? yy : t);
+                const unsigned char *s = src + ((size_t)yy * sw + (int)l) * 4;
+                for (xx = (int)l; xx < sw && xx < r; xx++, s += 4) {
+                    float w = wy * ((xx + 1 < r ? xx + 1 : r) - (xx > l ? xx : l)), wa = w * s[3];
+                    for (k = 0; k < 3; k++) c[k] += wa * s[k];
+                    a += wa;
+                    n += w;
+                }
+            }
+            for (k = 0; k < 3; k++) d[k] = a > 0 ? (unsigned char)(c[k] / a + 0.5f) : 0;
+            d[3] = n > 0 ? (unsigned char)(a / n + 0.5f) : 0;
+        }
+    }
+    return dst;
+}
+
 static struct art_image *make_image(const unsigned char *rgba, int sw, int sh, int max_w, int max_h, int cover)
 {
     struct art_image *im = calloc(1, sizeof *im);
     if (!im) return NULL;
     if (cover) cover_size(sw, sh, max_w, max_h, &im->w, &im->h);
     else fit_size(sw, sh, max_w, max_h, &im->w, &im->h);
-    im->rgba = resample(rgba, sw, sh, im->w, im->h);
+    im->rgba = (cover ? resample_exact : resample)(rgba, sw, sh, im->w, im->h);
     if (!im->rgba) { free(im); return NULL; }
     return im;
 }

@@ -62,6 +62,7 @@ var video = null           # PAD-1675: the video mode playing (pad_video.gd), if
 var PadVideo = null
 var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
 var hold = null            # PAD-2487: the game's own modes held off while ours run (pad_hold.gd), when the title can
+var own = null             # PAD-2747: the game's own modes on the practice menu (pad_own.gd), when practice is on
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
 var PadCode = null         # PAD-2495: a mode's own code (pad_code.gd), loaded when a mode has one
 var blocks = null          # its player over every blocks mode
@@ -429,6 +430,9 @@ func load_modes() -> void:
 	if FileAccess.file_exists(here.path_join("pad_hold.gd")):      # PAD-2487
 		hold = load(here.path_join("pad_hold.gd")).new()
 		hold.setup(self, title)
+	if FileAccess.file_exists(here.path_join("pad_own.gd")):      # PAD-2747
+		own = load(here.path_join("pad_own.gd")).new()
+		own.setup(self, title)
 	if (blocks != null and blocks.claims()) or (hold != null and hold.on) \
 			or all.any(func(x): return not x["in_place"].is_empty()):
 		_place_install()
@@ -974,7 +978,7 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128,
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128, "practice_game": 64,
 	"progress": 32, "setting": 16, "sound_by_mode": 16}     # online: PAD-2137; progress, setting: PAD-2367; the last: PAD-2492
 
 
@@ -1260,7 +1264,7 @@ func playing() -> bool:
 
 
 func _on_switch(sw) -> void:
-	if (all.is_empty() and not cd_any) or not playing() or video != null:     # PAD-1675: a play's buttons are its own
+	if (all.is_empty() and not cd_any and not (pr_game != null and pr_game.has("own"))) or not playing() or video != null:     # PAD-1675: a play's buttons are its own; PAD-2747
 		return
 	if blocks != null and blocks.menu_down(_Switches.items[sw].name):      # PAD-2369: an open menu's button
 		return
@@ -1415,6 +1419,8 @@ func _ball_at(sw) -> void:
 # start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
 func _event(ev: String) -> void:
 	plog("game event %s" % ev)
+	if ev == "ball_saved" and blocks != null:      # PAD-2743
+		blocks.ball_saved()
 	var over := []      # PAD-2493: the ones it ends do not start again on it
 	for m in all:
 		if m["running"] and m["end_event"] == ev:
@@ -1878,6 +1884,7 @@ func _stop(m: Dictionary, why: String) -> void:
 	cd_count("mode_points", m["run_player"], m["total"])      # PAD-2496: with its end blocks' points
 	if won:
 		cd_count("modes_won", m["run_player"], 1)
+	_feed_result(m, won)      # PAD-2750
 	if board_http != null:
 		_board_result(m, won)      # PAD-2293
 	_lamps_off(m)
@@ -3537,6 +3544,7 @@ var pr_last := 0.0
 var pr_ball_at := -1.0
 var pr_flip_at := 0.0       # the last flipper press (or the ball's start)
 var pr_end_at := -1.0
+var pr_own_at := -1.0       # PAD-2747: when the game's own mode had its start
 var pr_started := false
 var pr_flip_off := false
 var pr_balls_old := -1
@@ -3748,6 +3756,11 @@ func pr_lay_out() -> void:
 	if pr_active():
 		for m in all:
 			pr_menu.offer("mode", m, str(m["file"]).get_basename(), ("PRACTICE: " if types else "") + pr_label(m))
+		if own != null:      # PAD-2747: the game's own, but one a mode of ours is named after
+			var ours := all.map(func(x): return pr_label(x))
+			for m in own.all:
+				if not pr_label(m) in ours:
+					pr_menu.offer("game", m, m["name"], ("PRACTICE: " if types else "") + pr_label(m))
 	pr_menu.build()
 
 
@@ -3828,11 +3841,12 @@ func pr_secs_left() -> int:
 func pr_show(on, why: String) -> void:
 	pr_lay_out()
 	if on != null:
-		pr_menu.go_to(on, "mode")
+		pr_menu.go_to(on, "game" if on.has("own") else "mode")
 	pr_armed = null
 	pr_open = true
 	pr_last = b_now()
-	plog("practice: menu OPEN (%s), %d of ours: %s" % [why, pr_menu.plays(), pr_name()])
+	var games: int = pr_menu.items.filter(func(i): return i["kind"] == "game").size()
+	plog("practice: menu OPEN (%s), %d of ours, %d of the game's: %s" % [why, pr_menu.plays() - games, games, pr_name()])
 	pr_draw()
 
 
@@ -3877,8 +3891,11 @@ func pr_game_start() -> void:
 	st_game_start()
 	var pick = pr_menu.chosen() if pr_open else pr_armed
 	pr_armed = null
-	if pick != null and pick["kind"] == "mode" and pr_active():
+	pr_own_at = -1.0
+	if pick != null and pick["kind"] in ["mode", "game"] and pr_active():
 		pr_game = pick["ref"]
+		if pr_game.has("own"):
+			pr_game["running"] = false
 	elif pick != null and pick["kind"] == "type":      # PAD-2367
 		gt_game = pick["ref"]
 		gt_over = gt_game["cfg"].get("game_over", "no").strip_edges().to_lower() == "yes"
@@ -3908,21 +3925,63 @@ func pr_ball_start() -> void:
 		pr_balls_old = _Game.balls_per_game
 	_Game.balls_per_game = _Game.ball
 	plog("practice: the player's last ball (ball %s of %s)" % [_Game.ball, _Game.balls_per_game])
-	if not plays["running"]:
+	if plays.has("own"):      # PAD-2747: once the ball is on the playfield (pr_own_play)
+		pr_own_at = -1.0
+		plays["running"] = false
+	elif not plays["running"]:
 		_start(plays)
 	if pr_save > 0 and pr_game != null:
 		_save(pr_game, pr_save)
 
 
+# PAD-2747: a mode of the game's own, the way the game starts it -> whether it has had its start
+func pr_own_play(m: Dictionary, now: float) -> bool:
+	if pr_own_at < 0.0:
+		var in_lane: bool = own.lane(m) if not valid_seen else false
+		if not own.running(m):
+			if not valid_seen and now - pr_ball_at < own.LANE:
+				pr_flip_at = now      # the ball waits in the lane: the auto quit has not begun
+				return false
+			plog("practice: %s of the game's own is started (%s)" % [m["name"], "the ball is on the playfield" if valid_seen else "%d s in the lane" % int(own.LANE)])
+			own.start(m)
+		elif not in_lane and not valid_seen:
+			return false
+		else:
+			plog("practice: %s of the game's own is started (the game did it on the plunge)" % m["name"])
+		pr_own_at = now
+		pr_flip_at = now
+	var on: bool = own.running(m)
+	if on != m["running"]:
+		m["running"] = on
+		plog("practice: %s of the game's own %s" % [m["name"], "RUNS" if on else "ENDED"])
+	if not on and not pr_started:
+		pr_flip_at = now      # its intro plays: the auto quit has not begun
+	return true
+
+
 func pr_play(now: float, edge: bool) -> void:
 	if edge:
 		pr_flip_at = now
-	if pr_ball_at < 0.0 or pr_flip_off:
-		return
 	var plays = gt_game if gt_over else pr_game
+	if plays.has("own"):
+		own.unstick(plays, now)      # also once the ball is ending
+	if pr_ball_at < 0.0:
+		return
+	if pr_flip_off:
+		if plays.has("own") and _Flippers != null and _Flippers.get("flippers_enabled") == true:      # the game's mode had them put on again
+			_Flippers.disable()
+		if plays.has("own"):      # PAD-2747: a mode of the game's that saves every ball would never end
+			pr_save_off()
+		return
+	var owns: bool = plays.has("own")
+	if owns and not pr_own_play(plays, now):
+		return
 	if plays["running"]:
 		pr_started = true
-	if pr_end_at < 0.0 and ((pr_started and not plays["running"]) or (not pr_started and now - pr_ball_at >= PR_START_WAIT)):
+		if owns:
+			pr_end_at = -1.0      # one in two parts: the next one began
+	if pr_end_at < 0.0 and ((pr_started and not plays["running"]) or (not pr_started
+			and (now - pr_own_at >= own.WAIT if owns else now - pr_ball_at >= PR_START_WAIT))):
 		pr_end_at = now
 		plog("practice: %s %s - the flippers go off in %s s" % [pr_label(plays), "is over" if pr_started else "did not start", PR_END_QUIET])
 	var why := ""
@@ -3937,10 +3996,15 @@ func pr_play(now: float, edge: bool) -> void:
 		_Flippers.disable()
 	if gt_over:      # PAD-2367: nothing brings the ball back, and no more balls are owed
 		gt_no_extra()
-		var t = _trough()
-		if t != null and t.get("ball_save_active") == true and t.has_method("disable_ball_save"):
-			t.disable_ball_save()
+	if gt_over or owns:
+		pr_save_off()
 	plog("practice: %s - the flippers are off, the ball drains" % why)
+
+
+func pr_save_off() -> void:
+	var t = _trough()
+	if t != null and t.get("ball_save_active") == true and t.has_method("disable_ball_save"):
+		t.disable_ball_save()
 
 
 func pr_ball_end() -> void:
@@ -4644,6 +4708,94 @@ func al_coil() -> int:
 	return -1
 
 
+# PAD-2743: the ball a mode's ball save gave back is the player's to launch: from the save until it has left the lane
+# (or 15 s with no ball seen there)
+var save_hand_at := 0.0
+var save_hand_in := false
+
+
+func b_save_hand() -> void:
+	save_hand_at = b_now()
+	save_hand_in = false
+	al_tick()
+
+
+func save_hand_tick() -> bool:
+	if save_hand_at <= 0.0:
+		return false
+	if not playing():
+		save_hand_at = 0.0
+		return false
+	var lane := al_lane()
+	var there := lane >= 0 and al_closed(lane)
+	if there and not save_hand_in:
+		save_hand_in = true
+		plog("ball save: the ball waits in the lane for the player")
+	elif not there and (save_hand_in or b_now() - save_hand_at > 15.0):
+		plog("ball save: " + ("the player launched it" if save_hand_in else "no ball was seen in the lane"))
+		save_hand_at = 0.0
+	return save_hand_at > 0.0
+
+
+# PAD-2743: balls that wait for the player.  Looney Tunes' trough counts the balls it launches itself: that count is kept
+# at 0, and its own Launch button does the rest.  A trough with neither that nor auto_launch_allowed is stopped at its
+# launch coil, which fires for a second after the launch button.  A press the game does not answer launches the ball here.
+var al_gate := false
+var al_gate_bad := false
+var al_count := false      # the trough's count is the one held
+var al_kick := false       # our own launch goes through
+var al_press := -10.0
+var al_down := false
+
+
+func al_button() -> int:
+	for w in ["launch", "launch_button", "action_button", "action"]:
+		var i := find_switch(w)
+		if i >= 0:
+			return i
+	return -1
+
+
+func al_fire(t) -> String:
+	var how := ""
+	al_kick = true
+	if t != null and t.has_method("actually_launch"):
+		t.actually_launch()
+		how = "trough.actually_launch"
+	elif al_coil() >= 0:
+		_coil_pulse(al_coil(), 0)
+		how = "coil %d" % al_coil()
+	al_kick = false
+	return how
+
+
+func al_by_hand(on: bool, t, flag: bool) -> void:
+	var counts: bool = t != null and not flag and t.get("num_balls_to_autoplunge") is int and t.has_method("set_num_to_autoplunge")
+	if counts and on and t.num_balls_to_autoplunge > 0:
+		t.set_num_to_autoplunge(0, "PAD: THE PLAYER LAUNCHES")
+	if counts and on != al_count:
+		al_count = on
+		plog("the balls wait for the plunge" if on else "the game launches its balls itself again")
+	var gate := on and not flag and not counts and not al_gate_bad
+	if gate != al_gate:
+		if hb_by == null and video == null and not vm_hook_coils(self if gate else null):
+			al_gate_bad = true
+			gate = false
+		al_gate = gate
+		if gate:
+			plog("the balls wait for the plunge: the launch coil is held")
+	var n := al_button() if on else -1
+	var down := n >= 0 and al_closed(n)
+	if down and not al_down:
+		al_press = b_now()
+	al_down = down
+	if on and al_press > 0.0 and b_now() - al_press > 0.5:
+		al_press = -10.0
+		var lane := al_lane()
+		if lane >= 0 and al_closed(lane) and hb_by == null:
+			plog("the player's press launches the ball in the shooter lane (%s)" % al_fire(t))
+
+
 func al_tick() -> void:
 	var by = null
 	var no = false
@@ -4651,14 +4803,17 @@ func al_tick() -> void:
 		if m["running"] and m["launch"]:
 			by = m
 		no = no or (m["running"] and m["no_launch"])
+	no = save_hand_tick() or no                     # PAD-2743
 	if by == null and gt_over and pr_flip_off:      # a challenge game that is over: a ball in the lane goes too, to drain
 		by = gt_game
 	var t = _trough()
-	if t != null and t.get("auto_launch_allowed") is bool and (no and by == null) != (al_was != null):
+	var flag: bool = t != null and t.get("auto_launch_allowed") is bool
+	al_by_hand(no and by == null, t, flag)
+	if flag and (no and by == null) != (al_was != null):
 		if al_was == null:
 			al_was = t.auto_launch_allowed
 			t.auto_launch_allowed = false
-			plog("the balls wait for the plunge (auto_launch = no)")
+			plog("the balls wait for the plunge (%s)" % ("a ball save block" if save_hand_at > 0.0 else "auto_launch = no"))
 		else:
 			t.auto_launch_allowed = al_was
 			al_was = null
@@ -4682,18 +4837,11 @@ func al_tick() -> void:
 		return
 	al_tries += 1
 	al_next = now + (AL_AGAIN if al_tries < 4 else AL_SLOW)
-	var how := ""
-	if t != null and t.has_method("actually_launch"):
-		t.actually_launch()
-		how = "trough.actually_launch"
-	else:
-		var c := al_coil()
-		if c < 0:
-			if al_tries == 1:
-				plog("%s: auto_launch: this game's launch coil was not found" % by["name"])
-			return
-		_coil_pulse(c, 0)
-		how = "coil %d" % c
+	var how := al_fire(t)
+	if how == "":
+		if al_tries == 1:
+			plog("%s: auto_launch: this game's launch coil was not found" % by["name"])
+		return
 	if al_tries <= 4:
 		plog("%s: a ball in the shooter lane launched (%s, try %d)" % [by["name"], how, al_tries])
 
@@ -4737,9 +4885,14 @@ func hb_hold(m: Dictionary) -> void:
 
 # Barrels of Fun: Coils asks before each call (vm_hook_coils); true = held back
 func coil_ask(what: String, args: Array) -> bool:
-	if hb_by == null or args.is_empty():
+	if args.is_empty():
 		return false
 	var c := int(args[0])
+	if al_gate and not al_kick and c == al_coil() and b_now() - al_press > 1.0 \
+			and not what in ["turn_off", "release_hold", "manual_disable", "disable_coil"]:
+		return true                # PAD-2743: it waits for the player
+	if hb_by == null or host != "cooper":
+		return false
 	if what in ["turn_off", "release_hold", "manual_disable", "disable_coil"]:
 		if hb_kept.has(c) and hb_kept[c][0] in ["turn_on", "hold", "endless_hold"]:
 			hb_kept.erase(c)      # the game let go of it itself
@@ -4786,7 +4939,7 @@ func hb_release(why: String) -> void:
 	var kept := hb_kept
 	hb_kept = {}
 	if host == "cooper":
-		vm_hook_coils(null)
+		vm_hook_coils(self if al_gate else null)
 	for c in kept:
 		if host == "cooper":
 			_Coils.callv(kept[c][0], kept[c][1])
@@ -5065,6 +5218,26 @@ func b_multiball(m: Dictionary, balls: int, save: int) -> void:
 
 func b_ball_save(m: Dictionary, secs: int) -> void:
 	_save(m, secs)
+
+
+# PAD-2743: the seconds the game's own ball save has left, 0 when it is off, -1 where there is none to ask
+func b_save_left() -> float:
+	var t = _trough()
+	if t == null or not t.has_method("start_ball_save") or not t.has_method("disable_ball_save") or t.get("ball_save_timer") == null:
+		return -1.0
+	return maxf(0.0, t.ball_save_timer) if t.ball_save_active else 0.0
+
+
+func b_save_set(secs: float) -> void:
+	var t = _trough()
+	if t == null:
+		return
+	if secs <= 0.0:
+		t.disable_ball_save()
+	elif t.ball_save_active and t.ball_save_timer > 0.0:
+		t.ball_save_timer = secs
+	else:
+		t.start_ball_save(secs, true)
 
 
 func b_game_sound(m: Dictionary, name: String) -> void:
@@ -6551,7 +6724,16 @@ func _feed_modes(names: Array) -> void:
 			_feed_live("mode_start", n)
 
 
-func _feed_live(event: String, mode := "") -> void:
+# PAD-2750: a run of mode m ended: whose it was, whether it was won, and its points. It goes out before the run's
+# mode_end, on a board or not, with a handicap or not. A practice game's runs are nobody's.
+func _feed_result(m: Dictionary, won: bool) -> void:
+	if feed_in_game and pr_game == null:
+		_feed_live("mode_result", m["name"], clampi(int(m.get("run_player", 0)), 0, 3) + 1,
+			',"won":%s,"points":%d' % ["true" if won else "false", maxi(0, int(m["total"]))])
+
+
+# player: whose event it is, 0 for the player up
+func _feed_live(event: String, mode := "", player := 0, run := "") -> void:
 	if not feed_live:
 		return
 	if event == "score":
@@ -6561,8 +6743,8 @@ func _feed_live(event: String, mode := "") -> void:
 	_feed_put(["live", event, ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,' +
 		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}') % [event, feed_seq,
 		JSON.stringify(feed_title), feed_games, Time.get_ticks_msec(), _feed_time(), maxi(1, feed_players),
-		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json(),
-		',"mode":%s,"kind":"card"' % JSON.stringify(mode) if event.begins_with("mode_") else ""]])
+		player if player > 0 else maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json(),
+		(',"mode":%s,"kind":"card"' % JSON.stringify(mode)) + run if event.begins_with("mode_") else ""]])
 
 
 func _feed_put(item: Array) -> void:

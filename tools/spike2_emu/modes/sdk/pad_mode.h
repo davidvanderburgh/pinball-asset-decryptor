@@ -289,6 +289,11 @@ int pm_lamp_release_all(void);                             /* every insert THIS 
  * stay the game's. On a title with no red GI, every insert with a red channel is held red instead. Returns how many
  * lights went red. pm_gi_red(0), pm_lamp_release_all or the mode's end gives them back. */
 int pm_gi_red(int on);
+/* The same lights at a level of red, 0 dark .. 255 full, for a glow that comes and goes: ask it as often as you like.
+ * pm_gi_dark(1) holds every GI light of the playfield dark, the inserts left alone (0: this title has none);
+ * pm_gi_dark(0) or pm_gi_red(0) gives back what any of the three took. */
+int pm_gi_glow(unsigned level);
+int pm_gi_dark(int on);
 /* PAD-1040: the cabinet's EXPRESSION LIGHTS - the blades down the cabinet's sides and the backbox speaker lights
  * (Led Zeppelin, Rush, Foo Fighters...), the port's `cablamp` lines. They are lights of the game's own light table, held
  * on the mode's lamp layer exactly as inserts are, so a mode's cabinet light show covers the game's own while it runs.
@@ -521,6 +526,10 @@ int pm_drop_known(const char *name);
 #define PM_DROP_SOME  1
 #define PM_DROP_DOWN  2
 int pm_drop_state(const char *name, int target);
+/* PAD-2789: how many times a target of the bank was hit since power up ("*" = of any bank): a mode keeps the number it
+ * saw last and acts on each one more. Counted in a game with no tilt, for a bank asked about at least once (ask from the
+ * first tick). A reset, a target found down, and the falls of pm_drop_knock are not hits. */
+unsigned pm_drop_hits(const char *name);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules
@@ -731,6 +740,32 @@ int pm_balls_in_play(void);
  * 0 = the game refused (no game in play, a tilt) or the port lacks the call. During the game's
  * own multiball it only lengthens that multiball's save (the framework keeps the longer). */
 int pm_ball_save(unsigned seconds);
+/* PAD-2743: a ball save with everything about it said (MODE_SDK.md "A ball save, light and all"). It is the game's own
+ * save, as pm_ball_save's; the runtime runs the light, the limit and the launch on top. One at a time, whichever mode
+ * started it; it goes on after that mode ends, until its time is up, pm_ball_saver_stop, the ball's end, or a tilt.
+ * seconds: 1-120. grace_ms: a ball is still saved this long after the light is out (0-10000). flash_ms: the insert
+ * blinks for the last of the time (0 = never). max_saves: this many balls, then it ends (0 = no limit). manual: 1 = a
+ * saved ball waits in the shooter lane for the player. keep: 1 = one already running keeps its time and nothing
+ * changes; 0 = it starts over with these. insert: the port's name for the light, or several with commas; 0 or "" = the
+ * game's own shoot again insert, "none" = no light. rgb: its colour (0 = white).
+ * pm_ball_saver: 1 = on (or kept), 0 = refused, the reason in mode.log.
+ * pm_ball_saver_stop: the light blinks its last flash_ms and the grace follows, as when the time runs out; 1 = there
+ *   was one. A save the game is giving, or a multiball's, is left as it is.
+ * pm_ball_saver_left: ms until its light goes out; 0 = none.
+ * pm_ball_save_on: 1 = a ball that drains now is given back, by this, any other ball save or the game's own.
+ * pm_ball_saves: how many balls have been given back since power up, by any ball save. A multiball's own balls and a
+ *   ball's first serve do not count. */
+struct pm_ball_saver {
+    unsigned seconds, grace_ms, flash_ms, max_saves;
+    int manual, keep;
+    const char *insert;
+    unsigned rgb;
+};
+int pm_ball_saver(const struct pm_ball_saver *s);
+int pm_ball_saver_stop(void);
+unsigned pm_ball_saver_left(void);
+int pm_ball_save_on(void);
+unsigned pm_ball_saves(void);
 /* PAD-1668: an extra ball for the player up, played as the game's own (its take-an-extra-ball count one higher: the
  * port's `site challenge_extra_ball`, or `data extra_ball_count`). 1 = given; 0 = no game, a tilt, nine waiting, or
  * not on this game. */
@@ -1093,6 +1128,14 @@ int pm_ball_in_shooter_lane(void);
  * ends or gives the game back. pm_trough_kept: 1 while the hold is on and no ball is in play. Spike 2 only. */
 int pm_trough_hold(int on);
 int pm_trough_kept(void);
+/* PAD-2792: a ball waiting in the shooter lane sent out by the mode, a screen game's hold on the plunger or not. 1 = the
+ * game was asked to launch it (call it at every tick until pm_ball_in_shooter_lane() reads 0), 0 = no ball waits, no game
+ * or a tilt, -1 = this port names no launch. With the flippers off and the trough held it drains and stays home. */
+int pm_lane_launch(void);
+/* PAD-2792: the ball save running now, whoever asked for it: milliseconds left, 0 = none, -1 = this port cannot tell;
+ * and its end at once (1 = none runs any more, 0 = this port cannot). A ball already being served still comes. */
+long pm_ball_save_left(void);
+int pm_ball_save_end(void);
 
 #ifdef PM_INPUT_FOLD
 /* PAD-1656: the one step of the input block, shared by the runtime and the desk harness (and lifted by the tests):
@@ -1240,8 +1283,8 @@ int pm_challenge_serve_owed(void);
 int pm_challenge_end_ball(void);
 /* PAD-2222: pm_challenge_end_game() ends it as pm_challenge_end_ball does, and the game with it for every player: in a
  * game of 2-4 (the Split Flipper Battle's two fighters, logged in as players 1 and 2) no later player's ball comes and
- * the challenge's pick is not played again for them. The game's count of players goes down to the player up (the
- * port's `data coop_players`); without it each later player's ball ends as it starts, with no bonus. 1 = done, 0 as
+ * the challenge's pick is not played again for them. The game's player change alone sees the players up to this one,
+ * its bonus, match and high scores see them all (PAD-2792); a port with no `data coop_players`: each later player's ball ends as it starts, with no bonus. 1 = done, 0 as
  * pm_challenge_end_ball. pm_players(): the game's count of players now (1-4), 0 when the port does not name it. */
 int pm_challenge_end_game(void);
 unsigned pm_players(void);

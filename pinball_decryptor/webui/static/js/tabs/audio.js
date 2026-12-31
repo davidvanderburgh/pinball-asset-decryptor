@@ -18,6 +18,7 @@ import { letGo } from "../core/letgo.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
+import { MakeSound } from "./make_sound.js";
 import { SayModal, VoiceTools } from "./voices.js";
 import { TranslateButton, TranslateModal } from "./translate.js";
 import { ContentSearch } from "../core/content_search.js";
@@ -104,6 +105,7 @@ const T = {
   balUndo: "Puts back the loudness boosts the last balancing changed.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
   levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.\n\nThe list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.\n\nSetting it back to 0 the same way clears them.",
+  makeSound: "Makes a new effect or a piece of music for this sound from a description. This PC does the work.",
   voice: "Makes a new callout for this sound. Type a line and a voice speaks it, or record one, then keep the part you want.",
   eq: "Shapes the tone of this replacement before it goes on the card. Cut boom, tame harsh highs, even out the level, or match it to the sound it replaces. The Replacement preview plays it with the EQ.",
   eqPreset: "Fills in ready-made settings. You can change any of them after.",
@@ -866,7 +868,7 @@ function SplitStrip({ data, kind, box, onSeek }) {
 }
 
 // One part: its play button, its level and its waveform. The "file" player is shared, so one part sounds at a time.
-function SplitPart({ path, kind, label, what, levels, used, onUse }) {
+export function SplitPart({ path, kind, label, what, levels, used, onUse, playTip = T.splitPlay, useTip = T.splitUse }) {
   const p = usePlayer("file");
   const strip = useRef(null);
   const mine = p.path === path, on = mine && (p.playing || p.want), calm = still();
@@ -895,7 +897,7 @@ function SplitPart({ path, kind, label, what, levels, used, onUse }) {
   const pos = mine && p.el ? p.pendingPos ?? p.el.currentTime : 0;
   return html`<div class=${cx("aud-split-part", used && "on")}>
     <div class="aud-split-row">
-      <${Button} cls="aud-split-play" size="sm" kind="ghost" icon=${on ? "pause" : "play"} title=${on ? "Pause" : T.splitPlay}
+      <${Button} cls="aud-split-play" size="sm" kind="ghost" icon=${on ? "pause" : "play"} title=${on ? "Pause" : playTip}
         onClick=${() => { if (on) stopPlayer(p); else startPlayer(load(), null); }} />
       <div class="aud-split-name"><div class="b">${label}</div><div class="muted small">${what}</div></div>
       <span class="aud-split-now">
@@ -903,7 +905,7 @@ function SplitPart({ path, kind, label, what, levels, used, onUse }) {
         ${dur ? html`<span class="mono small muted nw">${`${clock(pos)} / ${clock(dur)}`}</span>` : null}
       </span>
       ${used ? html`<span class="aud-split-used"><${Icon} name="check" />In use</span>`
-        : html`<${Button} size="sm" title=${T.splitUse} onClick=${onUse}>Use as replacement<//>`}
+        : html`<${Button} size="sm" title=${useTip} onClick=${onUse}>Use as replacement<//>`}
     </div>
     ${levels === null ? null : html`<${SplitStrip} box=${strip} kind=${kind} data=${levels} onSeek=${seek} />`}
   </div>`;
@@ -1437,6 +1439,8 @@ export default function AudioTab() {
       onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}
       onClick=${() => call("audio.cut_open", selRel)}>Use part…<//>
+    <${Button} size="sm" disabled=${!cur || !selRel} title=${T.makeSound}
+      onClick=${() => { stopAll(); call("audio.ms_open", selRel); }}>Make a sound…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" title=${T.paneRevert} onClick=${() => call("audio.remove_selected")}>Revert<//>`
       : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" title=${T.paneRemove} onClick=${() => call("audio.remove_selected")}>Remove<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
@@ -1550,6 +1554,7 @@ export default function AudioTab() {
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
     ${s.song_cut ? html`<${SongCutModal} key=${s.song_cut.rel} v=${s.song_cut} />` : null}
+    ${s.mksnd && s.mksnd.open ? html`<${MakeSound} key=${s.mksnd.name} d=${s.mksnd} />` : null}
     ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
     <${TranslateModal} ns="audio" />
     ${say ? html`<${SayModal} data=${say} v=${s.vsay} onClose=${() => setSay(null)} />` : null}

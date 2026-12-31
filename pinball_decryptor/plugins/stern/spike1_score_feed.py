@@ -8,6 +8,7 @@ one line of JSON down it after each game, the same JSON a Spike 2 machine posts,
 The setting is kept in the project where Spike 2's is (:mod:`.score_feed`). The tick alone puts the feed on the card;
 the address goes into the relay program, never on the card."""
 import os
+import re
 
 from . import score_feed as _SF
 
@@ -41,6 +42,8 @@ INITIALS_TIP = ("After each game the display asks \"Send scores?\". On Yes, each
 
 #: the Network tab shows the relay's button and no "Also during the game" tick
 SERIAL = True
+#: PAD-2756: its Send scores? and initials pages have sounds and lights of the owner's choosing; SAM's are the game's own
+PAGES = True
 
 TIP = ("After every game the machine sends the players' final scores to a server of your own on your network (a "
        "high-score board on a TV, a spreadsheet, a home automation hub...). This machine has no networking, so the "
@@ -129,14 +132,16 @@ PLAYER_EVENTS = (("player_score", "Each player finished their initials, player 1
                                   "last one."),)
 
 
-def contract(url="", initials=False):
+def contract(url="", initials=False, sample=SAMPLE, fields=FIELDS, names_field=NAMES_FIELD,
+             player_fields=PLAYER_FIELDS):
     """The Network tab's API contract, in Spike 2's shape (:func:`.score_feed.contract`), with *initials* the
-    report of each player beside it. The live events are in the tick's own tooltip."""
+    report of each player beside it (the rest: SAM's own, PAD-2756). The live events are in the tick's own tooltip."""
     import json
     from .. import mode_feed
-    game = dict(SAMPLE, names=NAMES) if initials else SAMPLE
-    fields = FIELDS + (NAMES_FIELD,) if initials else FIELDS
-    out = mode_feed.contract(url, game, fields, PLAYER_SAMPLE, PLAYER_FIELDS, PLAYER_EVENTS, ANSWER)
+    game = dict(sample, names=NAMES) if initials else sample
+    fields = fields + (names_field,) if initials else fields
+    player = dict(PLAYER_SAMPLE, **sample)
+    out = mode_feed.contract(url, game, fields, player, player_fields, PLAYER_EVENTS, ANSWER)
     live = dict(out["live"], title="Before it: one post per player") if initials else None
     return dict(out, body=json.dumps(game, indent=2), answer=ANSWER, live=live)
 
@@ -147,9 +152,10 @@ def relay_dir():
                         "resources", "score_relay")
 
 
-def save_relay(dest, url=""):
+def save_relay(dest, url="", baud=None):
     """Write the relay program into the folder *dest* (made when missing) with *url* as its server; the paths
-    written. An address the relay cannot use leaves the example in."""
+    written. An address the relay cannot use leaves the example in. *baud*: the machine's serial speed, when it is
+    not Spike 1's (SAM, PAD-2756)."""
     import json
     os.makedirs(dest, exist_ok=True)
     out = []
@@ -161,6 +167,10 @@ def save_relay(dest, url=""):
             if text.count(line) != 1:
                 raise ValueError("the relay program has no address line")
             text = text.replace(line, "URL = %s" % json.dumps(url.strip()))
+        if name.endswith(".py") and baud:
+            text, n = re.subn(r"(?m)^BAUD = \d+", "BAUD = %d" % baud, text)
+            if n != 1:
+                raise ValueError("the relay program has no speed line")
         path = os.path.join(dest, name)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)

@@ -940,10 +940,17 @@ class MachinesMixin:
     def _backup_tick(self):
         try:
             self._backup_pass()
-            self._history_pass()
+            if not self._history_pass():
+                self._trophies_look()
             self._cloud_pass()
         finally:
             self.ctx.loop.after(BACKUP_TICK_MS, self._backup_tick)
+
+    def _trophies_look(self):
+        """PAD-2718: games copied by hand, or before the app was closed, earn trophies too."""
+        phone = getattr(self._net(), "phone", None)
+        if phone is not None:
+            phone.trophies.look()
 
     # -- PAD-1790: the games each machine recorded by itself -----------------------
     def _history_pass(self):
@@ -979,6 +986,8 @@ class MachinesMixin:
                 log.exception("game history pass")
             finally:
                 self._collecting = False
+                if phone is not None:                       # PAD-2718: what was played while the app was closed
+                    phone.trophies.look()
         threading.Thread(target=work, name="pad-machine-history", daemon=True).start()
         return True
 

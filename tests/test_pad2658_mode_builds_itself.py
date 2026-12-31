@@ -207,7 +207,7 @@ def page(tmp_path_factory):
     if not node:
         pytest.skip("node is not here")
     tmp = tmp_path_factory.mktemp("arrive")
-    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js", "modes_arrive.js"))
+    stubs = _stage(tmp, ("modes_blocks.js", "modes_myblocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js", "modes_arrive.js"))
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
     for name in ("colsort.js", "blockmotion.js", "motion.js", "undomark.js", "lightfx.js"):

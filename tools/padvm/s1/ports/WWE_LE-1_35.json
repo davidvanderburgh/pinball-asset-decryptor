@@ -17,6 +17,7 @@
   650,
   651
  ],
+ "card_sha256": "1d3610b8dc90fd8c5fc7d5700dbe2d5cd03673ab3c1192273cd6b5dd547cbcf3",
  "coil_holds": [
   "disk_motor_2",
   "ramp_control_gate_left",
@@ -306,7 +307,42 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
- "card_sha256": "1d3610b8dc90fd8c5fc7d5700dbe2d5cd03673ab3c1192273cd6b5dd547cbcf3",
+ "practice": [
+  {
+   "go": "_Z21wrestling_match_startv",
+   "name": "Wrestling Match",
+   "run": "_Z34wrestling_match_is_active_or_gracev"
+  },
+  {
+   "go": "_Z23referee_multiball_startv",
+   "name": "Referee Multiball",
+   "run": "_Z36referee_multiball_is_active_or_gracev"
+  },
+  {
+   "go": "_Z47tag_team_multiball_start_multiball_if_necessaryv",
+   "may": "_Z31tag_team_multiball_ok_for_startv",
+   "name": "Tag Team Multiball",
+   "run": "_Z47tag_team_multiball_is_multiball_active_or_gracev"
+  },
+  {
+   "go": "_Z41royal_rumble_start_multiball_if_necessaryv",
+   "may": "_Z35royal_rumble_multiball_ok_for_startv",
+   "name": "Royal Rumble",
+   "run": "_Z41royal_rumble_multiball_is_active_or_gracev"
+  },
+  {
+   "go": "_Z74tag_team_champion_multiball_start_tag_team_champion_multiball_if_necessaryv",
+   "may": "_Z50tag_team_champion_multiball_ok_for_multiball_startv",
+   "name": "Tag Team Champion",
+   "run": "_Z56tag_team_champion_multiball_is_multiball_active_or_gracev"
+  },
+  {
+   "go": "_Z72world_heavyweight_champion_start_world_heavyweight_champion_if_necessaryv",
+   "may": "_Z39world_heavyweight_champion_ok_for_startv",
+   "name": "World Heavyweight Champion",
+   "run": "_Z45world_heavyweight_champion_is_active_or_gracev"
+  }
+ ],
  "program_sha256": "1785f31f000757af073718986f16f74ff19170f55dd861a22c80e67ac39652be",
  "program_size": 5670338,
  "rgb_lamps": [

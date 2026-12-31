@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from pathlib import Path
+
 from pinball_decryptor.webui import multiboot_core as mbc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -97,10 +99,7 @@ def test_the_files_follow_the_entry(tmp_path):
     assert not d.exists()
 
 
-def test_sounds_and_a_full_card_are_refused():
-    with pytest.raises(mk.Refused, match="no sound"):
-        mk.refuse_test_sounds({"tests": [("s.wav", "Beep", "sound")]})
-    mk.refuse_test_sounds({"tests": [("a.png", "A")]})
+def test_a_full_card_is_refused():
     with pytest.raises(mk.Refused, match="free"):
         mk.check_test_files_room(500_000_000, 100_000_000)
     mk.check_test_files_room(1000, 100_000_000)
@@ -133,9 +132,9 @@ def test_the_media_step_passes_the_test_files_on(tmp_path, monkeypatch):
     mk.main(base)
     mk.main(base + ["--test", "/t/a.png|A", "--test", "/t/b.mp4|B", "--screen", "1920x1080"])
     assert "--test" not in ran[0] and "--screen" not in ran[0]
-    # a pictures-only run of the media tool leaves the tests out
-    assert "--visual-only" in ran[0] and "--visual-only" not in ran[1]
-    assert ran[1][ran[1].index("--sound-move") + 1] == ran[1][ran[1].index("--sound-confirm") + 1] == "none"
+    # PAD-2793: only a pictures-only run leaves the sounds and tests out
+    assert not any("--visual-only" in r for r in ran)
+    assert ran[1][ran[1].index("--sound-move") + 1] == ran[1][ran[1].index("--sound-confirm") + 1] == "synth"
     assert ran[1].count("--test") == 2 and ran[1][ran[1].index("--screen") + 1] == "1920x1080"
 
 
@@ -168,7 +167,16 @@ def test_other_makers_builders_are_not_asked():
         assert mbc.test_entry_args(form) == [] and mbc.test_entry_media_args(form) == []
 
 
-def test_the_spike3_entry_leaves_out_sounds_and_clips():
+def test_the_spike3_entry_leaves_out_clips():
     s3, stern = mbc.S3, mbc.BACKENDS["stern"]
-    assert (s3.test_entry, s3.test_sounds, s3.test_clips) == (True, False, False)
-    assert (stern.test_entry, stern.test_sounds, stern.test_clips, stern.test_screen) == (True, True, True, "")
+    assert (s3.test_entry, s3.sound, s3.test_clips) == (True, True, False)
+    assert (stern.test_entry, stern.sound, stern.test_clips, stern.test_screen) == (True, True, True, "")
+
+
+def test_the_spike3_test_card_words_say_sounds_play():
+    js = Path(mbc.__file__).parent / "static" / "js" / "tabs"
+    card = (js / "testcard.js").read_text(encoding="utf-8")
+    multi = (js / "multiboot.js").read_text(encoding="utf-8")
+    assert "sounds are left off" not in card
+    assert "and plays sounds. Layered tests are left off." in card
+    assert "pictures, videos, scenes and sounds" in multi

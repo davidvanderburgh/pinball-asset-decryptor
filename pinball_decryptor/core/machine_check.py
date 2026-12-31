@@ -440,6 +440,8 @@ def _line(ev, e):
         said = '%s: %s' % (said, e.text)
     elif e.node == fr.MARK_PLAYER:
         said = fr.player_said(e)
+    elif e.node == fr.MARK_MODE_RESULT:
+        said = fr.result_said(e)
     return '%.3fs %s' % (e.ms / 1000, said)
 
 

@@ -48,6 +48,7 @@ VALUE_FIELDS = {
     "hud_text": {"value"}, "hud_counter": {"value"}, "hud_gauge": {"value"}, "hud_award": {"value"}, "fade": {"to", "ms"},
     "hud_progress": {"value"}, "roster_progress": {"done", "of"},
     "hold": {"ms"}, "scoop_hold": {"ms"}, "shake": {"ms"},
+    "my": {"in%d" % n for n in range(1, 10)},                                               # PAD-2711
     "log": {"value"},                                                                # PAD-2413
     "video_play": {"multiplier"},                                                    # PAD-1668
     "score_weapon": {"points"}, "jjp_title": {"value"},                              # PAD-2041: JJP's own
@@ -56,12 +57,12 @@ NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", 
              "combo_chain", "combo_steps", "women_mult", "menu_pick",            # PAD-708, PAD-889, PAD-1404
              "video_result",                                                      # PAD-1668
              "all_played", "weapon_mult", "setting")                              # PAD-2041: JJP's own
-BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit", "shields_away",
+BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit", "ball_save_on", "shields_away",
               "drops",                                                             # PAD-2739
               "played", "lamp_fitted", "video_playing")                           # PAD-2041: JJP's own
 #: value kinds written as a call of their own name, with their fields as keywords: hits(shot="Left ramp")
 CALL_KINDS = {"hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "running", "stock",
-              "can_start", "lit", "shields_away", "drops", "combo_chain", "combo_steps", "women_mult", "menu_pick",
+              "can_start", "lit", "ball_save_on", "shields_away", "drops", "combo_chain", "combo_steps", "women_mult", "menu_pick",
               "video_result", "all_played", "weapon_mult", "setting", "played", "lamp_fitted", "video_playing"}
 BINOPS = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div,
           "&": ast.BitAnd, "|": ast.BitOr, "^": ast.BitXor, "<<": ast.LShift, ">>": ast.RShift}     # PAD-2267
@@ -218,7 +219,7 @@ def _statement(b, depth):
     args = []
     for x in fields:
         v = b[x]
-        if x in vals:
+        if x in vals and not isinstance(v, str):             # PAD-2711: a shot or sound input is a name
             args.append("%s=%s" % (x, _top(expr(v))))
         elif _is_expr(v):
             args.append("%s=%s" % (x, expr(v, value_ctx=False)))
@@ -395,7 +396,8 @@ def read_stack(stmts):
         for kw in call.keywords:
             if kw.arg is None:
                 _err(st, "%s() takes its settings by name (field=value)" % op)
-            b[kw.arg] = read_expr(kw.value, value_ctx=kw.arg in vals)
+            named = op == "my" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)
+            b[kw.arg] = read_expr(kw.value, value_ctx=kw.arg in vals and not named)
         out.append(_with_comment(b, st))
     return out
 

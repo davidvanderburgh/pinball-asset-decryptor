@@ -106,6 +106,17 @@ def engine(key, label):
     return port.get("engine") or ""
 
 
+def practice_picks(key, label):
+    """PAD-2745: the modes the settings page's practice row lists on the machine: the game's own from its port, then
+    the custom modes. [] where the page has no such row (every other maker picks on a menu of its own)."""
+    from ..core import staged_modes
+    M = store(key)
+    own = (M.load_port(label) or {}).get("practice")
+    if own is None:
+        return []
+    return [m["name"] for m in own] + [said for _file, said in staged_modes.staged(M, label)]
+
+
 def uses_saved(key, label):
     """Whether one of the title's modes made of blocks keeps a variable over games (its Saved Progress row shows)."""
     from .jjp import block_modes as BM
@@ -172,5 +183,7 @@ def practice_menu(key, label, cfg):
     if key == "jjp":                                        # parity: dispatch, the names of a JJP game's modes are live
         # parity: The Wizard of Oz has no mode of its own our runtime can start (PAD-2745)
         return "", ours, port.get("engine") != "proc"
-    game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})]
+    # parity: dispatch, PB's port report names the game's modes; the others' are in practice_games.py (PAD-2747)
+    game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})] or [
+        n for _id, n in checker().own_modes(port)]
     return "", ours + [("game", n, pre + n[:31 - len(pre)]) for n in game if n not in names], False

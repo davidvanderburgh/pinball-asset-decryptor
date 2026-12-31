@@ -25,7 +25,7 @@ from .network_lights import LightsPage
 from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, live_pages, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, twitch_votes, wifi_card
+from ...core import card_extras, live_pages, machine_check, machine_health, machine_screen, pad_ssh_key, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -42,6 +42,8 @@ CGC_INTRO = "For a machine connected to your home network, by a cable from its c
 #: PAD-2575: a Stern Spike 1 machine's kernel has no networking
 SPIKE1_INTRO = ("This machine has no networking. After each game it can send the scores through a USB serial adapter to "
                 "a server of yours.")
+SAM_INTRO = ("This machine has no networking. After each game it can send the scores through the serial plug on its CPU "
+             "board to a server of yours.")
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 #: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
 BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
@@ -86,7 +88,7 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
-        ('league', 'League night', 'trophy'), ('live', 'TV and topper', 'tv'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
+        ('league', 'League night', 'trophy'), ('live', 'TV and topper', 'tv'), ('trophies', 'Trophies', 'medal'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
 #: PAD-2443: what a Send of Stern's own card image does to a machine with changes on it
@@ -101,6 +103,11 @@ def _maker(mfr):
 def _spike1(mfr):
     # parity: Spike 1's kernel has no networking, so the score feed over USB serial is all its tab has
     return bool(getattr(getattr(mfr, 'capabilities', None), 'spike1_modes', False))
+
+
+def _sam(mfr):
+    # parity: a SAM machine has no networking, so the score feed over its serial plug is all its tab has (PAD-2756)
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'sam_feed', False))
 
 
 def _game_name(game):
@@ -444,6 +451,10 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                 if not live_pages.offered(self.mfr):
                     continue
                 row.update(on=bool((self.get('live') or {}).get('on')), note='')
+            elif key == 'trophies':                         # PAD-2718
+                if not trophies.offered(self.mfr):
+                    continue
+                row.update(on=bool((self.get('trophies') or {}).get('items')), note='')
             elif not ssh_card.offered(self.mfr):
                 continue
             elif key == 'remote':
@@ -496,7 +507,7 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
         if key != self.get('sub'):
             self._leave_sub()
             self.set(sub=key)
-            if key in ('phone', 'league', 'live', 'twitch'):
+            if key in ('phone', 'league', 'live', 'trophies', 'twitch'):
                 self.phone.shown()
         self._room_sync()               # PAD-2616
         return True
@@ -577,8 +588,9 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                  known=self._known(), maker=_maker(self.mfr), check_offered=machine_check.offered(_maker(self.mfr)),
                  health_offered=machine_health.offered(_maker(self.mfr)),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
-                 spike1=_spike1(self.mfr),
-                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else INTRO,
+                 spike1=_spike1(self.mfr), sam=_sam(self.mfr), relay=_spike1(self.mfr) or _sam(self.mfr),
+                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else
+                 SAM_INTRO if _sam(self.mfr) else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -591,6 +603,8 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                         'extract the card into it on the Extract tab, then set them up here.')
     MISSING_SPIKE1 = ('The score feed is saved with a project. Extract this card on the Extract tab to make one, then '
                       'set it up here.')
+    MISSING_SAM = ('The score feed is saved with a project. Extract this game file on the Extract tab to make one, then '
+                   'set it up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
     #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
     #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
@@ -610,6 +624,11 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             if not project or not os.path.isdir(project):
                 return self.MISSING_SPIKE1
             return S1F.title_refusal(S1F.project_title(project))
+        if _sam(self.mfr):                                  # PAD-2756
+            from ...plugins.stern import sam_score_feed as SMF
+            if not project or not os.path.isdir(project):
+                return self.MISSING_SAM
+            return SMF.title_refusal(SMF.project_title(project))
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:
@@ -2647,6 +2666,12 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
     def live_do(self, what, *args):
         """One of live_host.DOES."""
         return self.phone.live.do(what, *args)
+
+    # ------------------------------------------------------------------ PAD-2718: trophies (webui/trophies_host.py)
+    @rpc
+    def trophies_do(self, what, *args):
+        """One of trophies_host.DOES: a change to the trophies, or to who has them."""
+        return self.phone.trophies.do(what, *args)
 
     @rpc
     def configure(self, enabled, public_keys, project):

@@ -93,17 +93,28 @@ HELP_CONTENT = {
         ("Save card as image",
          "**Save card as image…** copies the whole card into one file as big as the "
          "card. Nothing on the card is changed. For Stern it is in **From SD card** "
-         "mode, for Chicago Gaming beside the file box.\n\n"
+         "mode, for Chicago Gaming in **From card** mode, and for Spooky beside the "
+         "file box.\n\n"
          "- Back a stock card up before modding it.\n"
          "- Save a card before and after a change on the machine, then diff the two on "
          "the Compare tab."),
         ("Save machine logs",
-         "**Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine keeps "
-         "on its SD card into one small zip. It is on the **Select card** tab, under "
-         "**From SD card**. Nothing on the card is changed.\n\n"
-         "- Use it when a machine freezes or restarts, and attach the zip to a problem "
-         "report.\n"
-         "- Do it before you flash the card again. Flashing erases the logs."),
+         "**Save machine logs…** saves the logs a machine keeps on its SD card or SSD into "
+         "one small zip. Nothing on the card or SSD is changed.\n\n"
+         "- Use it when a machine freezes, restarts or won't start, and attach the zip to "
+         "a problem report.\n"
+         "- Switch the machine off, take the card or SSD out and plug it into this PC with a "
+         "reader or a USB adapter.\n"
+         "- **Where the button is:** on the **Select card** tab. Stern, Jersey Jack, Dutch "
+         "Pinball and Chicago Gaming have it beside the drive list, once you pick **From SD "
+         "card**, **From SSD** or **From card**. Pinball Brothers, Spooky, American Pinball, "
+         "Barrels of Fun and Pedretti have it beside the file box.\n"
+         "- **Stern Spike 3:** the card is locked, so add its OTP key first.\n"
+         "- **Spooky:** Rob Zombie, America's Most Haunted, Domino's and Jetsons keep no "
+         "logs on their cards.\n"
+         "- **Chicago Gaming:** a machine that runs from the storage on its board keeps its "
+         "logs there. Use **Save the logs** on the Network tab for those.\n"
+         "- Do it before you write a new image to the card or SSD. That erases the logs."),
         ("Multi-boot cards",
          "On a card with a boot menu, Extract and Build work on the **first** game. A "
          "notice says so and lists the games; a Build copies the others and the menu "
@@ -501,6 +512,24 @@ HELP_CONTENT = {
          "- **Play replacements** (turns Play sequentially on too) plays your "
          "replacement wherever a row has one, so the list sounds like the built "
          "card. Anything still stock-sounding is a clip you haven't replaced."),
+        ("Making a sound",
+         "**Make a sound…**, above the replacement and on the right-click menu, makes an effect or a short piece "
+         "of music from your words. You get three takes. Play them, then press **Use as replacement** on the one "
+         "you want.\n\n"
+         "- Say what makes the sound and what it is like: \"a heavy coin dropping into a metal slot, short "
+         "echo\". English works best.\n"
+         "- It is good at effects and instrumental music. It cannot speak or sing words. **Voice studio…** makes "
+         "spoken lines.\n"
+         "- The length starts at that of the game's own sound. It can be 0.5 to 120 seconds.\n"
+         "- The window says how long this PC needs before you start. The processor does the work, and nothing is "
+         "uploaded.\n"
+         "- The first effect and the first piece of music each download their part once (1.7 GB each). A stopped "
+         "download carries on where it was.\n"
+         "- You can close the window while it works. **Make a sound…** opens it again.\n"
+         "- The one you use is saved in your project's **Made sounds** folder.\n\n"
+         "Powered by Stability AI. Uses Stable Audio 3 Small. What you make is yours to use and share. If you or "
+         "your company earn 1 million US dollars or more a year, its license asks you to get one from Stability "
+         "AI."),
         ("Splitting a song",
          "Right-click a sound and pick **Split vocals and music…** to make two "
          "files from its song: the vocals on their own, and the music without "
@@ -2095,6 +2124,10 @@ HELP_CONTENT = {
             "each moment: waiting for a game, game start, each of your modes, game over and a new high score. The screen plays "
             "the clip as the machine gets there, then goes back to the waiting clip. The clips are silent unless you turn "
             "their sound on.\n"
+            "- **Trophies** are goals of your own. Pick what earns one: a score, a mode, or several games in a row. Name it and "
+            "give it a picture. Each player who reaches it earns it once. The TV page fills the screen with it, and the phone "
+            "page lists every player's trophies. The machine has to send its scores to this computer, and only a player whose "
+            "name was typed on the phone page can earn one.\n"
             "- **Twitch chat** lets the viewers of your stream vote on what happens next in the game. They type the number of "
             "a choice in your chat. The vote shows on the machine's screen, and the winner happens in the game: one of your "
             "modes starts, the player gets an award, or the game gets harder for a moment. Type your channel's name and tick "
@@ -2170,7 +2203,7 @@ HELP_CONTENT = {
             "TX to its RX, and GND to GND.\n"
             "- **In the app:** tick **Score feed**, type your server's address, then Write the card. Click **Save the "
             "relay program...** and follow the README in the folder.\n"
-            "- **Also during the game:** tick it to send a game's start and the scores while it is "
+            "- **Also during the game:** tick it to send a game's start, what happens in it and the scores while it is "
             "played. The TV page and the topper screen then follow the game live. Off by default.\n"
             "- **Initials:** tick **Ask players for their initials** and the display asks **Send scores?** after each "
             "game. The flipper buttons pick Yes or No, and Start confirms. On Yes, each player types three "
@@ -2181,6 +2214,22 @@ HELP_CONTENT = {
             "game's own high score page keeps its sounds.\n\n"
             "Your server gets the same message a Spike 2 machine sends, after each game. It works on every Spike 1 game "
             "but KISS, which uses that port for its topper, and Transformers The Pin.",
+        ]),
+        ("Score feed on Stern SAM", [
+            "A SAM machine has no networking. The score feed goes out of the serial plug on its CPU board instead. A small "
+            "board or a computer beside the machine posts the scores to your server.\n\n"
+            "- **Plug:** **J4**, marked SERIAL A. Pin 3 sends the scores and pin 5 is GND. Leave the others unconnected.\n"
+            "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a MAX3232 level converter, or a PC with a USB to "
+            "RS-232 adapter.\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then build the game file on the Write tab. "
+            "Click **Save the relay program...** and follow the README in the folder.\n"
+            "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
+            "default.\n"
+            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
+            "for three initials after each game. A player who just entered them for a high score is not asked again. The "
+            "page closes by itself after about 45 seconds when nobody types.",
+            {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
+                     "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
         ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
@@ -2379,9 +2428,8 @@ HELP_CONTENT = {
             "To open the menu at the machine, hold both flipper buttons with no game on, for about 1.5 seconds. The "
             "flippers choose a line and Start plays it. Pressing both flippers opens a folder, and pressing them "
             "again goes back.",
-            "Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the "
-            "game's own modes, so you need no custom modes. The Wizard of Oz and the other makers' games list custom "
-            "modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
+            "Tick **Practice menu** to put it on the machine. It lists the game's own modes, so you "
+            "need no custom modes. The Wizard of Oz lists custom modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
         ]),
         ("The lines", [
             "Drag a line to move it. Drop it right under a folder to put it in. The arrow buttons do the same.",
@@ -2418,6 +2466,14 @@ HELP_CONTENT = {
             "On Stern Spike 1 and Chicago Gaming games a saved value lasts until you write the card again.",
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
+        ]),
+        ("Practice mode", [
+            "Lets a player pick one mode before a game and play just that mode. When the mode ends the ball drains, and "
+            "the menu is back to play it again.",
+            "On Stern Spike 1 games: with no game on, hold both flippers for 5 seconds. The right flipper picks the mode "
+            "and Start plays it. It needs a credit like any game.",
+            "Game of Thrones, Ghostbusters, KISS and WWE WrestleMania list the game's own modes and your custom modes. "
+            "Whoa Nellie, Primus and Can Crusher have no modes of their own, so they list your custom modes only.",
         ]),
         ("Handicap levels", [
             "**Levels...** on the Handicap card sets what each level from -3 to +3 does: how long custom modes last, and "
@@ -3080,8 +3136,7 @@ HELP_CONTENT = {
          "plays with it.\n"
          "- A picture is kept pixel for pixel, only fitted down when it is bigger "
          "than the screen."),
-        ("Spike 3 and Send to machine",
-         "A Spike 3 test card plays no sounds.\n\n"
+        ("Send to machine",
          "**Send to machine** puts a test card on a Spike 2 or Spike 3 machine over "
          "remote access, without taking the card out."),
         ("On the machine",
@@ -3470,9 +3525,12 @@ HELP_CONTENT = {
     ],
     "Key Server": [
         ("What it is for",
-         "The JJP security keys stay plugged into this PC. A machine, or PAD on "
-         "another PC, borrows its key over your network. One key serves one user "
-         "at a time, and this PC has to be on for a machine to start its game."),
+         "- **The keys stay in this PC.** A machine, or PAD on another PC, borrows "
+         "its key over your network. This PC has to be on for a machine to start "
+         "its game.\n"
+         "- **Or a key stays in its machine.** PAD borrows it from there to run the "
+         "game on this PC. The machine has to be on.\n"
+         "- One key serves one user at a time."),
         ("The key server",
          "- **Start the key server** runs it in the notification area. PAD can be "
          "closed.\n"
@@ -3482,19 +3540,29 @@ HELP_CONTENT = {
          "- The row says who has the key. **Take back** frees it.\n"
          "- **Share keys with the network** asks Windows for permission once."),
         ("Setting up a machine", [
+            "Pick where the key stays first: **In this PC** or **In the machine**.",
             "Pick the USB stick from the list of sticks plugged into this PC and "
             "press **Write the setup stick**. On the machine, open the service "
             "menu's USB Update screen with the stick in. Hold the left flipper "
             "button and press Plus, Minus, Plus, Minus, then ENTER twice. The game "
-            "restarts. The machine then has remote access and borrows its key from "
-            "this PC. The tab shows these steps too.",
-            "**Write a take-off stick** takes remote access and key borrowing off "
-            "the machine again. It runs the same way.",
+            "restarts. The machine then has remote access, and it borrows its key "
+            "from this PC or lends its own. The tab shows these steps too.",
+            "**Write a take-off stick** takes remote access and key borrowing or "
+            "lending off the machine again. It runs the same way.",
             {"note": "Nothing is reinstalled. Scores, audits and settings stay. "
                      "Remote access lets in only the PC that wrote the stick."},
             "A machine that already has remote access needs no stick: type its "
             "address and press **Set up over the network**.",
-            "A key plugged into the machine itself is always used first."]),
+            "A machine that borrows still uses a key plugged into the machine "
+            "itself first."]),
+        ("Using the key that stays in the machine", [
+            "Choose **In the machine**, set the machine up, and type its address. "
+            "The **Network** tab finds it. Then press **Use this machine's key in "
+            "Emulate**.",
+            "**Start** on the Emulate tab takes the key over the network. The "
+            "machine shows SECURITY KEY MISSING meanwhile. **Stop** hands the key "
+            "back and the machine's game starts again by itself.",
+            "The machine and PAD cannot use the key at the same time."]),
     ],
     "Emulate JJP": [
         ("What it runs",
@@ -3512,7 +3580,9 @@ HELP_CONTENT = {
             "- Key on another PC? Pick **On another PC** in the Security key card, enter "
             "the key server and bus ID, and **Test**: **Start** borrows it over the "
             "network and **Stop** hands it back.\n"
-            "- Key in your JJP machine? Write a **Key sharing stick for a JJP machine** "
+            "- Key in your JJP machine? The **Key Server** tab sets the machine up to "
+            "lend it, with remote access. For key lending alone, write a **Key sharing "
+            "stick for a JJP machine** "
             "there and run it on the machine with the game's hot fix. Then type the "
             "machine's IP address and leave the bus ID empty. While PAD uses the key "
             "the machine shows SECURITY KEY MISSING; it plays again after **Stop**.",
@@ -4386,7 +4456,12 @@ HELP_CONTENT = {
             "the one before ends, with no request of its own. Each part gets a row of its "
             "own as it starts, under the song (`↳`, `part 2 of 3`), with its file and length.\n"
             "- Untick **Sounds** or **Clips**, or type in the filter, to see only some. "
-            "**Follow** keeps the newest row in view; scrolling up to look turns it off.\n"
+            "The newest row is at the top. Scroll down and the list holds still while new "
+            "rows arrive; the button at the top counts them and takes you back up.\n"
+            "- While a sound or clip plays, a bar in its row runs for its length, and a "
+            "clip's picture plays too. With your computer set to show less motion, it is "
+            "a plain table.\n"
+            "- **Yours** marks a file you replaced that this run played.\n"
             "- The list stays after Stop, even after the app is closed, until the next "
             "Start.\n"
             "- Sounds are named from the project's record of the game's sound requests. "
@@ -4723,7 +4798,7 @@ HELP_CONTENT = {
          "whole menu rather than one image:\n\n"
          "- the heading, the lines under the cards, and one text size for every card\n"
          "- the move and confirm sounds (*auto* takes a click and a stinger from the "
-         "primary image, *synth* makes tones) and the volume\n"
+         "primary image, *synth* makes tones; on a Spike 3 card both make tones) and the volume\n"
          "- the countdown (0 = wait for START) and which image is highlighted at "
          "power-up\n"
          "- the menu program's WSL path. Leave it empty and the app builds and "
@@ -4807,6 +4882,16 @@ HELP_CONTENT = {
                          "settings and runs its Guided Setup."}]},
             "- Every image of the same game shares them, across code versions, as a "
             "Stern update keeps them.\n"
+            "- **Fill the whole tile** (✎ on an image) lets its picture or clip "
+            "cover the whole tile, with the name drawn over it. What does not fit "
+            "is cut off at the edges. A logo with a see-through background is shown "
+            "whole. Off by default, and set for each tile on its own.\n"
+            "- **Background picture** (Menu settings…) shows a picture behind the "
+            "whole boot menu. It is cropped to fill the screen, never stretched. "
+            "None by default.\n"
+            "- **Background music** (Menu settings…) plays one song under the whole "
+            "boot menu, and starts over when it ends. An image with its own music "
+            "plays that instead while it is highlighted. None by default.\n"
             "- **Keep its own settings and audits on the machine** and **Keep its "
             "own high scores on the machine** (✎ on an image) are two choices: "
             "an image can keep its own settings and still play into the high-score "
@@ -5689,6 +5774,9 @@ PREVIEW_HELP = {
                 "start there and reset to it. Left empty, it starts at 0. **Used** says how many times "
                 "your blocks use it, or that it is not used. A shared variable also counts the other modes "
                 "that share it. Press the number to list the places.\n"
+                "- **My blocks**: the puzzle piece on a block makes a stack into a block of "
+                "your own, to use in every mode of the project. **Edit** it once and every "
+                "mode that uses it changes.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"
                 "- **Blocks**, **Rule cards**, **Story**, **Playfield**, **Shot table**, "
                 "**Timeline**, **Node graph** and **Script** are views of the same mode: "

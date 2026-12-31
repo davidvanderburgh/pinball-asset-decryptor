@@ -136,6 +136,7 @@ def _controller(playfield, monkeypatch, host):
     ctl.pos = {}
     ctl.lcd = None
     ctl.clips = None                    # PAD-827's CLIPS list: no run log here
+    ctl.sounds = None                   # PAD-1071: the same
     # the status bar's Pause / volume poll rides every tick (PAD-204); no
     # control file, and a block path that can never be a live rig's
     monkeypatch.setattr(playfield, "SW_PATH", os.devnull)

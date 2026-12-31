@@ -58,9 +58,8 @@ Spike3ExtractPipeline / Spike3WritePipeline). All three were hidden only because
 
 The Spike 3 menu (`s3select`, codeselect `make PLATFORM=s3`) already compiles the test
 card screens: `settings.c`, `testpics.c`, `video.c` (testcard=on: "nothing boots: the
-test card menu until power-off"). It plays no sound on Spike 3 (the cabinet amplifier is
-started by the game over I2C), so SOUNDS items are left off a Spike 3 test card with a
-sentence.
+test card menu until power-off"). Since PAD-2793 it starts the cabinet
+amplifier itself, so SOUNDS items go on a Spike 3 test card too.
 
 A Spike 3 card cannot be made small the Spike 2 way (fresh p3/p5/p6 around p1+p2): every
 partition past p1 is LUKS2 under the board's OTP key. So a Spike 3 test card is the

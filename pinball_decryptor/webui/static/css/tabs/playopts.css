@@ -61,6 +61,11 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .bt-sides { gap: 6px; align-items: center; }
 .bt-fighters { display: flex; flex-direction: column; gap: 8px; max-height: 62vh; overflow: auto; padding-right: 4px; }
 .bt-fighter { padding: 8px 10px; border-radius: 8px; background: var(--bg-2); }
+.bt-end .row { flex-wrap: wrap; gap: 6px; }
+.bt-tie { padding: 6px 0; border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25)); }
+.bt-tie-k { flex: 0 0 76px; }
+.bt-tie-look { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.bt-tie-look > * { flex-shrink: 0; }
 .bt-color { width: 34px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 .bt-does { flex: 1 1 200px; }
 /* PAD-2078 round 15: the fighters' quick colours */

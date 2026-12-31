@@ -18,11 +18,13 @@ out in round 1 (ko=1), or three 12 s rounds run out (ko=0); the balls are draine
 player to win each round (win) and how, by knockout or on time (how), is steered through whose shots are pressed; every
 round must be played, at 2-0 too. Filmed (film=1) in slow motion: the VS screen, an ally coming in, the victory.
 p1=48+76,p2=89+90 name the switches (Spike 3: their names) that count for each player; without them every playfield
-switch is tried in turn. --r23 <key=value,...>: round 23's scenarios, see pad2078_r23.py. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
+switch is tried in turn. --r23 <key=value,...>: round 23's scenarios, see pad2078_r23.py. --r26
+<key=value,...>: round 26's, see pad2078_r26.py. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
 """
 import json
 import os
 import re
+import shutil
 import site
 import sys
 import time
@@ -127,6 +129,12 @@ R23 = "--r23" in sys.argv
 if R23:
     import pad2078_r23 as R23M
     R23M.args(sys.argv[sys.argv.index("--r23") + 1])
+R26 = "--r26" in sys.argv                            # round 26's go the same way through this script as round 23's
+if R26:
+    import pad2078_r26 as R23M
+    R23M.args(sys.argv[sys.argv.index("--r26") + 1])
+    R23 = True
+SOUNDS = "--sounds" in sys.argv                       # no battle: one mode a shot starts, with four sounds of its own
 TOUR = bool(R23 and R23M.R["tour"] or R22 or (R21 and R21["tour"]))
 SLOW = 0.25                                          # the film's game speed
 
@@ -392,6 +400,67 @@ def r22_play(rig, find, wait, shot, film, result, sws, out):
     return 0 if all(c[1] for c in checks) else 1
 
 
+def sound_mode(project, game, ver, say):
+    """A mode with its own start, shot and end sound and music, each at a pitch of its own (a build whose start menu
+    cannot offer the battle carries them the same way)."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    import pad2078_r26 as T
+    prof = MP.profile_for_card(game, ver)
+    spec = MP.blank_spec(prof, "SOUND TEST")
+    # one plain target starts it (a loop or a ramp may need two switches, or start one of the game's own modes)
+    spec.start_shot = next((x[0] for x in prof.shots if "target" in x[0].lower()), spec.start_shot)
+    spec.scoring_shots = [n for n in (x[0] for x in prof.shots) if n != spec.start_shot]   # a ramp needs two switches: score on any
+    spec.start_count, spec.seconds, spec.countdown = 1, 20, False
+    files = (("sound_start", 660, 1), ("sound_shot", 1100, 1), ("end_sound", 1760, 1), ("music", 440, 4))
+    if "--no-music" in sys.argv:                      # a card whose image.bin leaves no room for a mode's music
+        files = files[:3]
+    for key, _hz, _secs in files:
+        setattr(spec, key, key + ".wav")
+    slug, spec = MP.new_mode(project, spec=spec)
+    for key, hz, secs in files:
+        T.tone(os.path.join(project, "modes", slug, key + ".wav"), hz, secs)
+    say("sound mode:", slug, "started by", spec.start_shot, "scoring", spec.scoring_shots)
+    return spec.start_shot
+
+
+def nearest_first(sws, swl, shot):
+    """*sws* with the switches named most like *shot* first: the mode starts before a sweep starts a multiball of
+    the game's own (Turtles)."""
+    words = set(shot.lower().split())
+    names = {int(f[0]): set(re.findall(r"[a-z0-9]+", f[4].lower()))
+             for f in (ln.split(None, 4) for ln in swl.splitlines()) if len(f) >= 5 and f[0].isdigit()}
+    return sorted(sws, key=lambda sw: -len(words & names.get(sw, set())))
+
+
+def sound_run(rig, b, sws, say, keep):
+    """A game, a ball, every playfield switch in turn until the mode has started and ended: its sounds' log lines."""
+    time.sleep(45)
+    for _ in range(3):
+        rig("coin")
+    time.sleep(3)
+    rig("press", b["start"], 200)
+    time.sleep(12)
+    said, t0 = [], time.time()
+    say("plunge:", rig("plunge").strip()[-80:])
+    while time.time() - t0 < 150:
+        for sw in sws:
+            rig("press", sw, 120)
+            time.sleep(0.25)
+            new = rig.new_lines()
+            keep.extend(new)
+            said += [x for x in new if "own sound" in x or "sound swap" in x or "SOUND TEST" in x]
+        if any("own sound: end" in x or "ended" in x for x in said):
+            break
+        rig("plunge")
+    time.sleep(6)
+    said += [x for x in rig.new_lines() if "own sound" in x or "sound swap" in x or "SOUND TEST" in x]
+    for x in said:
+        say("  " + x.strip()[:200])
+    swaps = {m.group(1) for x in said for m in [re.search(r"sound swap: request (\d+) .*took", x)] if m}
+    say("swapped in:", sorted(swaps))
+    return 0 if len(swaps) >= 3 else 1
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
     slot = sys.argv[sys.argv.index("--slot") + 1] if "--slot" in sys.argv else ""
@@ -411,6 +480,10 @@ def main():
     project = os.path.join(scratch, "Battle Extract")
     os.makedirs(os.path.join(project, "modes"))
     P.PROJ.make(project, "Right scoop", media=False)
+    if "--r26" in sys.argv:                          # the battle alone: an older version may refuse the video mode
+        for name in os.listdir(os.path.join(project, "modes")):
+            path = os.path.join(project, "modes", name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": ver}, f)
     from pinball_decryptor.plugins.stern import battle_build as BB, split_battle as SB
@@ -443,7 +516,8 @@ def main():
                 f["sprite"] = dict(f.get("sprite") or {}, idle="battle/f%d_%d_idle.png" % (k, i),
                                    special="battle/f%d_%d_special.png" % (k, i))
     if R23:
-        sides23 = R23M.setup(SB, d, [n for n, _ in SB.port_shots(port_text)])
+        sides23 = R23M.setup(SB, d, [n for n, _ in SB.port_shots(port_text)],
+                             *([os.path.join(project, "battle")] if R26 else []))
     SB.save(project, d)
     if R23 and R23M.R["play"]:                       # the operator's rows, as the Service menu tab saves them (1-based)
         from pinball_decryptor.plugins.stern import service_menu as SM
@@ -455,7 +529,11 @@ def main():
         d = SB.load(project, game, port_text)
         say("r21:", R21, {k: d[k] for k in ("health", "damage", "win_wait", "win_speed", "victory")},
             [r["seconds"] for r in d["rounds"]])
+    if SOUNDS:
+        SB.set_on(project, False)
     say("battle built:", BB.refresh(project, log=say), game)
+    if SOUNDS:
+        sound_start = sound_mode(project, game, ver, say)
     name = (d.get("title") or "SPLIT FLIPPER BATTLE").upper()
     result.update(game=game, title=name,
                   fighters=[[x.get("name") for x in side] for side in d.get("fighters", [])])
@@ -464,9 +542,11 @@ def main():
     launcher = os.path.join(scratch, "launch2251.py")
     with open(launcher, "w", encoding="utf-8") as f:
         text = P.LAUNCHER % REPO
+        if R26:
+            text = R23M.launcher(text)
         if "--before" in sys.argv:                       # the app builds the battle again as Try it starts
             text = text.replace("sys.exit(host.main())", "from pinball_decryptor.plugins.stern import battle_build as _bb\n"
-                                "_bb.source_file = lambda: %r\nsys.exit(host.main())" % old)
+                                "    _bb.source_file = lambda: %r\n    sys.exit(host.main())" % old)
             assert "_bb.source_file" in text
         f.write(text)
     settings = os.path.join(scratch, "settings.json")
@@ -487,6 +567,8 @@ def main():
         env.update(PAD_NB_TRACE="1", WSLENV="PAD_NB_TRACE")
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
+    with open(os.path.join(out, "url.txt"), "w", encoding="utf-8") as f:      # to stop its game by hand
+        f.write(url)
     rc, keep, pos, n_shot = 1, [], [0], [0]
     api, state = P.webui_shot.api, P.webui_shot.state
 
@@ -539,7 +621,8 @@ def main():
             return 2
         # the first-run card copy can take minutes; a boot whose line is missing (Avengers, twice) still has its entry:
         # the start menu below decides
-        result["listed"] = wait(r"battle: .+ on the Challenge list|battle: off|champion page 0 showed category 2", 900)[0]
+        result["listed"] = wait(r"SOUND TEST" if SOUNDS else
+                                r"battle: .+ on the Challenge list|battle: off|champion page 0 showed category 2", 900)[0]
         if not result["listed"] or "battle: off" in result["listed"]:
             return 1
         for _ in range(12):                              # a card's first run: the list is still being written
@@ -557,6 +640,9 @@ def main():
         say("buttons", b)
         if not (b["left"] and b["right"] and b["start"]):
             return 1
+        if SOUNDS:
+            rc = sound_run(rig, b, nearest_first(sws, swl, sound_start), say, keep)
+            return rc
         L, R, S = b["left"], b["right"], b["start"]
         time.sleep(60)
         shot("attract")
@@ -652,7 +738,9 @@ def main():
                     time.sleep(1)
                     shot("vs%d" % k)
             if R23:
-                rc = R23M.play(rig, find, wait, shot, film, result, swl, L, S, say, sides23, SLOW)
+                R23M.R["action"] = b["action"]
+                rc = R23M.play(rig, find, wait, shot, film, result, swl, L, S, say, sides23, SLOW,
+                               *([R, entry] if R26 else []))
                 return rc
             rc = r22_play(rig, find, wait, shot, film, result, sws, out)
             return rc

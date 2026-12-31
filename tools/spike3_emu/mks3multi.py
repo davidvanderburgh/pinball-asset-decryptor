@@ -146,10 +146,6 @@ TOP_LINKS = collections.OrderedDict([
     ("spike3", PAD + "/img0/spike3"),
     ("spk", PAD + "/img0/spk"),
 ])
-#: the coin door's service buttons are what the menu reads (stubs_s3.c); the
-#: Spike 3 menu's OWN footer says this (codeselect.c SEL_COIN_DOOR), so a card
-#: whose conf names no footer= draws it too
-FOOTER = "NEXT / PREVIOUS: choose      SELECT: boot"
 CONF_HEADER = [
     "# images.conf - the Spike 3 boot menu (s3select + padselect.sh); written by mks3multi.py",
     "# image=<dir>|<title>|<subtitle>[|<art>|<anim>|<music>[|<confirm>]]   index = order (0-based);",
@@ -441,6 +437,42 @@ def tree_program(tree):
         return rel, f.read()
 
 
+def cabinet_keys(elf):
+    """``{"start_wire": "8.35" | None, "action": "off" | None}`` for images.conf, from the game
+    program *elf* (its bytes): where START is when it is not at node 1 bit 11, and whether there is
+    an ACTION button (Star Wars calls it LOCKDOWN BUTTON) at node 1 bit 2. The menu reads the
+    cabinet's buttons off the node boards itself (PAD-2796). None = the menu's own default, and so
+    is a program that cannot be read: its coin door buttons work whatever this says."""
+    import s3nodes
+    keys = {"start_wire": None, "action": None}
+    fd, tmp = tempfile.mkstemp(prefix="pad_s3keys_")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(elf)
+        at = {(name, node, bit) for name, node, bit, kind in s3nodes.devices(s3nodes.Elf(tmp))
+              if kind == "switch"}
+    except Exception as e:                              # noqa: BLE001 - a picture of the table, not the card
+        print("[card] the cabinet's buttons could not be read from the game (%s); the menu looks for "
+              "START and ACTION in their usual places" % e, flush=True)
+        return keys
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+    start = [(node, bit) for name, node, bit in at if name == "START BUTTON" and node in (1, 8) and bit < 64]
+    if start and (1, 11) not in start:
+        keys["start_wire"] = "%d.%d" % min(start)
+    if start and not any(n in ("ACTION BUTTON", "LOCKDOWN BUTTON") and (node, bit) == (1, 2) for n, node, bit in at):
+        keys["action"] = "off"
+    return keys
+
+
+def with_cabinet(text, keys):
+    """images.conf *text* with the start_wire= and action= of *keys* (:func:`cabinet_keys`)."""
+    keep = [ln for ln in text.splitlines() if not re.match(r"^\s*(start_wire|action)\s*=", ln)]
+    keep += ["%s=%s" % (k, keys[k]) for k in ("start_wire", "action") if keys[k]]
+    return "\n".join(keep) + "\n"
+
+
 def edition_contract(programs):
     """images.conf's edition= for a card whose images' programs are *programs* (``[(name, rel,
     version, bytes)]``, image order), or Refused with what is wrong: every image the SAME game at
@@ -576,8 +608,7 @@ _TEST_LINE_RE = re.compile(r"^\s*(?:test|test_dir|test_(?:%s))\s*=" % "|".join(m
 
 def plan_menu_media(media_dir, n, test_entry=False):
     """mkmulticard's plan_media for a menu of *n* games. With the TEST CARD entry the test files
-    are planned apart (``test_files``), at the Spike 3 screen's size, and a test with a sound is
-    refused: the menu plays none on a Spike 3 machine."""
+    are planned apart (``test_files``), at the Spike 3 screen's size."""
     if not media_dir:
         return None
     was, mkc.PNG_MAX = mkc.PNG_MAX, SCREEN
@@ -586,7 +617,6 @@ def plan_menu_media(media_dir, n, test_entry=False):
     finally:
         mkc.PNG_MAX = was
     if test_entry:
-        refuse_test_sounds(media)
         if any(not mkc.test_parts(t)[2] for t in media["tests"]):
             raise Refused("a test of the TEST CARD entry needs its kind: --test KIND:PATH|LABEL, KIND one of %s"
                           % ", ".join(mkc.TEST_KINDS))
@@ -595,15 +625,7 @@ def plan_menu_media(media_dir, n, test_entry=False):
     return media
 
 
-def refuse_test_sounds(media):
-    sounds = [t for t in (media.get("tests") or []) if mkc.test_parts(t)[2] == "sound"]
-    if sounds:
-        raise Refused("%d test sound(s): the menu plays no sound on a Spike 3 machine "
-                      "(the cabinet amplifier is the game's to start); leave them off" % len(sounds))
-
-
-#: no sounds: the Spike 3 menu plays none
-TEST_ENTRY_SUBTITLE = "test pictures, videos and scenes"
+TEST_ENTRY_SUBTITLE = mkc.TEST_ENTRY_SUBTITLE
 
 
 def with_test_entry(text, on, media=None, old_text=None):
@@ -684,7 +706,7 @@ def conf_from_args(a, cards, media, old_text=None):
         rows, move, confirm, volume = media["rows"], media["sound_move"], media["sound_confirm"], media["volume"]
     if a.volume is not None:
         volume = a.volume
-    # no footer= at all: the menu's own, which on Spike 3 names the coin door
+    # no footer= at all: the menu's own, which names the buttons that answer: the flippers, or the coin door's
     footer = None if a.footer_own else a.footer
     entry = mkc.test_entry_wanted(a, parse_conf(old_text or ""))
     default = a.default or 0
@@ -693,7 +715,9 @@ def conf_from_args(a, cards, media, old_text=None):
                        rows, move, confirm, volume, theme=a.theme, colors=mkc.parse_color_flags(a.color),
                        heading=a.heading, text_size=a.text_size, counter=a.counter,
                        countdown_word=a.countdown_word, footer=footer,
-                       back_hold=getattr(a, "back_hold", None), menu_rows=getattr(a, "menu_rows", None))
+                       back_hold=getattr(a, "back_hold", None), menu_rows=getattr(a, "menu_rows", None),
+                       backdrop=(media or {}).get("backdrop"),
+                       soundtrack=(media or {}).get("soundtrack"))
     # PAD-2088: which high-score table each image plays into
     text = with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
     # PAD-2148: which images keep a store of their own
@@ -1864,7 +1888,8 @@ def build_card(a):
     free = shutil.disk_usage(os.path.dirname(out) or ".").free
     if free < need + (1 << 30):
         raise Refused("%s has %s free; the card needs %s" % (os.path.dirname(out), _gb(free), _gb(need)))
-    conf = conf_from_args(a, cards, media)
+    # PAD-2796: every image runs in one cabinet, so image 0's game says where its buttons are
+    conf = with_cabinet(conf_from_args(a, cards, media), cabinet_keys(card_program(cards[0], a.keyfile)[1]))
     if getattr(a, "editions", False):
         edition = edition_contract(card_programs(cards, a.keyfile))
         conf = with_edition(conf, edition)
@@ -1999,15 +2024,12 @@ def testcard_card(a):
     small the Spike 2 way (fresh partitions around boot and rootfs): it is --primary's card,
     copied, laid out as a multi-boot card with no other image - its games tree in pad/img0 (the
     boot splash and conagent find theirs through the top links), the menu in pad/ with
-    testcard=on, and the test files in pad/testcard. Sounds are not put on it: the menu plays
-    none on a Spike 3 machine (the amplifier is the game's to start)."""
+    testcard=on, and the test files in pad/testcard."""
     _need_root()
     card = Card(a.primary, getattr(a, "keyfile", None))
     # the test pictures and clips are the Spike 3 screen's size (selectmedia prepare --screen)
     mkc.PNG_MAX = SCREEN
     media = mkc.plan_media(a.media_dir, 1, tests_apart=True) if a.media_dir else None
-    if media:
-        refuse_test_sounds(media)
     colour = mkc.parse_testcard_colour(a.color)
     check_selector_dir(a.selector_dir)
     out = os.path.abspath(a.out)
@@ -2024,7 +2046,8 @@ def testcard_card(a):
         raise Refused("the test files need %s and %s's games partition has %s free"
                       % (_gb(need), card.iid, _gb(room)))
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-    conf = testcard_conf(media, colour)
+    conf = with_cabinet(testcard_conf(media, colour),
+                        cabinet_keys(card_program(card, getattr(a, "keyfile", None))[1]))
     build_id = uuid.uuid4().hex
     doc = {"tool": TOOL, "version": VERSION, "built": datetime.datetime.now().isoformat(timespec="seconds"),
            "build_id": build_id, "testcard": True,
@@ -2128,7 +2151,8 @@ def inject_card(a):
                     own = conf_scores(f.read())
                 a.own_scores = ";".join(own.get(i, "") for i in range(len(dirs)))
             stand_ins = [type("C", (), {"label": lambda self: "", "path": d})() for d in dirs]
-            conf = conf_from_args(a, stand_ins, media, old_text)
+            conf = with_cabinet(conf_from_args(a, stand_ins, media, old_text),
+                                cabinet_keys(tree_program(os.path.join(pad, dirs[0]))[1]))
             # PAD-1325: --editions reads every image's EDITION; without either flag the card keeps
             # what it says, and --no-editions gives it its menu back
             with open(conf_p, encoding="utf-8") as f:
@@ -2607,7 +2631,8 @@ def inspect_card(a):
         ("default", conf["default"]), ("heading", conf.get("heading")),
         ("text_size", conf.get("text_size")), ("counter", conf.get("counter")),
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
-        ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
+        ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
+        ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}),
         # no colour correction on this card (the Spike 3 menu has no settings tile)
         ("settings", "off"), ("edition", conf_edition(text)),
@@ -2924,7 +2949,8 @@ def update_card(a):
     if media and entry:
         check_test_files_room(media["test_bytes"], u["room"] - u["size"] + had_tests)
     a.default = a.default or 0
-    conf = conf_from_args(a, cards, media, old_text)
+    conf = with_cabinet(conf_from_args(a, cards, media, old_text),
+                        cabinet_keys(card_program(cards[0], a.keyfile)[1]))
     edition = conf_edition(old_text)
     if getattr(a, "editions", False):
         edition = edition_contract(card_programs(cards, a.keyfile))
@@ -3228,8 +3254,8 @@ def _sha(p):
 # ============================================================================== media
 def cmd_media(a):
     """The menu's pictures and sounds through selectmedia.py. A Spike 3 card's
-    stills and clips are inside its encrypted games tree, so 'auto' is no
-    picture; the menu is silent on the machine (stubs_s3.c), so no sounds."""
+    stills, clips and sounds are inside its encrypted games tree, so 'auto' is
+    no picture, and for the move and confirm sounds the built-in click and chime."""
     import selectmedia
     images = [os.path.abspath(a.primary)] + [os.path.abspath(e) for e in a.extra]
     n = len(images)
@@ -3251,14 +3277,27 @@ def cmd_media(a):
             say("anim %d: 'auto' - no attract clip the tools can take; none" % i)
             spec = "none"
         argv += ["--anim", "%d=%s" % (i, spec)]
-    argv += ["--sound-move", "none", "--sound-confirm", "none"]
+    for m in a.music:
+        argv += ["--music", m]
+    if a.soundtrack:
+        argv += ["--soundtrack", a.soundtrack]
+    argv += ["--sound-move", "synth" if a.sound_move == "auto" else a.sound_move]
+    for s in (a.sound_confirm or ["synth"]):
+        argv += ["--sound-confirm", re.sub(r"(^|=)auto$", r"\1synth", s)]
+    for k in a.keep_sound:
+        argv += ["--keep-sound", k]
     volume = VOLUME_DEFAULT if a.volume is None else a.volume
+    if not 0 <= volume <= 100:
+        raise Refused("--volume %d: 0-100" % volume)
     argv += ["--volume", str(volume)]
+    if getattr(a, "backdrop", None):
+        argv += ["--backdrop", a.backdrop]
+    for i in getattr(a, "fill", None) or []:
+        argv += ["--fill", str(i)]
     if a.size:
         argv += ["--size", a.size]
-    # PAD-2380: the TEST CARD entry's own files, fitted to the screen named. A pictures-only run
-    # leaves tests out, so with tests the menu's sounds are "none" by name (above) instead
-    if a.visual_only or not a.test:
+    # PAD-2380: the TEST CARD entry's own files, fitted to the screen named
+    if a.visual_only:
         argv += ["--visual-only"]
     for spec in a.test:
         argv += ["--test", spec]
@@ -3371,12 +3410,18 @@ def main(argv=None):
     s.add_argument("--primary", required=True)
     s.add_argument("--extra", action="append", default=[])
     s.add_argument("--out", required=True)
+    s.add_argument("--backdrop", default=None, metavar="PATH|none",
+                   help="a picture behind the whole menu, cropped to cover the screen")
+    s.add_argument("--soundtrack", default=None, metavar="PATH|none",
+                   help="one song under the whole menu, for every card without music of its own")
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[])
     s.add_argument("--anim", action="append", default=[])
     s.add_argument("--music", action="append", default=[])
-    s.add_argument("--sound-move", default="none")
+    s.add_argument("--sound-move", default="auto", metavar="auto|synth|PATH|none")
     s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
-                   help="accepted and unused: the menu is silent on a Spike 3 machine")
+                   help="a sound read back from a loaded card, put on as it is")
     s.add_argument("--sound-confirm", action="append", default=[])
     s.add_argument("--cards", type=int, default=0)
     s.add_argument("--volume", type=int)
@@ -3430,7 +3475,7 @@ def _run_cmd(a):
         return 0
     if a.cmd == "conf":
         cards = _inputs(a)
-        text = conf_from_args(a, cards, None)
+        text = with_cabinet(conf_from_args(a, cards, None), cabinet_keys(card_program(cards[0], a.keyfile)[1]))
         if a.editions:
             text = with_edition(text, edition_contract(card_programs(cards, a.keyfile)))
         sys.stdout.write(text)

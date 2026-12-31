@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padlights_proc.py  padchat_proc.py  padcaptions.py  padapiav.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padcode_proc.py  padmix_proc.py  padhold_proc.py  padown_proc.py  padlights_proc.py  padchat_proc.py  padcaptions.py  padapiav.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -310,6 +310,12 @@ class DpBallSave(object):
 
     def disable(self):
         self._bs().disable()
+
+    def set_time(self, secs):
+        """PAD-2743: *secs* seconds from now, shorter or longer: its own enable() only ever makes it longer."""
+        if self.time_remaining() > secs:
+            self._bs().disable()
+        self._bs().enable(secs)
 
 
 def _tilt_mode():
@@ -1468,10 +1474,23 @@ def _hook_game(main, rt):
             page.evt_tilt_ball_ending() if tilted else page.evt_ball_ending()
 
     wrap("reset", after=back_in)                   # boot and every game's end empty the mode queue
+    wrap("start_button_pressed", before=_regular_game)
     wrap("start_game", before=lambda: (back_in(), rt.evt_game_starting()))
     wrap("ball_starting", after=rt.evt_ball_starting)
     wrap("ball_ended", before=ball_over)
     wrap("game_ended", before=rt.evt_game_ending)
+    bs = getattr(sys.modules.get("game.modes.ballsave"), "BallSave", None)
+    if bs is not None and hasattr(bs, "ball_saved"):       # PAD-2743: the trough's one call per ball its save gives back
+        orig_saved = bs.ball_saved
+
+        def ball_saved(self, *a, **k):
+            r = orig_saved(self, *a, **k)
+            try:
+                rt.evt_ball_saved()
+            except Exception:
+                log("ball_saved: %s" % traceback.format_exc())
+            return r
+        bs.ball_saved = ball_saved
     _practice_balls(cls, main)
     t = sys.modules.get("game.modes.tilt")
     tc = getattr(t, "Tilt", None) if t is not None else None
@@ -1489,6 +1508,21 @@ def _hook_game(main, rt):
     else:
         log("the game has no game.modes.tilt.Tilt: a tilt ends the modes at the ball's end only")
     log("the game's start_game, ball_starting, ball_ended, game_ended, reset and tilt are the modes' events")
+
+
+def _regular_game():
+    """A start from the practice menu is a regular game.  Holding both flippers opens the game's own "Select a Game Mode"
+    under the practice menu, and the flippers move both: a pick could start as the bowling or the wizard game, which
+    have none of what the game's modes draw on (PAD-2747)."""
+    P = _pm().PRACTICE
+    if not (P["open"] or P["armed"]):
+        return
+    gm = sys.modules["game.modes"]
+    if not (gm.Attract.instance.is_active or gm.highscore.HighscoreMatch.instance.is_active):
+        return
+    if gm.AttractMenu.instance.is_enabled():
+        gm.AttractMenu.instance.disable()
+    sys.modules["game"].Main.instance.reset_game_mode()
 
 
 def _practice_balls(cls, main):

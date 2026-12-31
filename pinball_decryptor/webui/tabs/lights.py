@@ -278,7 +278,7 @@ class LightsTab(PatternCalls, TabService):
         self.set(project="", available=False, why="", reading=False, lights=[], rows=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
                  stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", maker=None,
-                 ai={"busy": False, "note": ""}, back=None,
+                 ai={"busy": False, "note": ""}, back=None, grow=None,
                  fx=[{"key": k, "label": v[0], "group": v[1], "uses": v[2]} for k, v in CS.FX.items()],
                  presets=[{"key": p[0], "label": p[1]} for p in CS.PRESETS],
                  styles=[{"key": k, "label": v[0]} for k, v in _auto_styles().items()],
@@ -459,6 +459,7 @@ class LightsTab(PatternCalls, TabService):
     def forget_project(self):
         """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
         self._project = None
+        self.set(grow=None)
 
     def on_project(self, folder):
         if self.shown():                # PAD-1546: else on_show reads it
@@ -551,6 +552,7 @@ class LightsTab(PatternCalls, TabService):
         from ...core import staged_changes
         from ...plugins.stern import cab_shows as CS
         self._read_id += 1
+        self.set(grow=None)
         mk = self._maker()
         if mk:
             self._maker_read(mk)
@@ -1159,6 +1161,7 @@ class LightsTab(PatternCalls, TabService):
         s["name"] = ("%s copy" % s["name"])[:CS.NAME_MAX]
         self._shows.insert(i + 1, s)
         self._keep_old(None)
+        self.set(grow=None)
         self._save("show \"%s\" added" % s["name"])
         return i + 1
 
@@ -1169,6 +1172,7 @@ class LightsTab(PatternCalls, TabService):
             return False
         s = self._shows.pop(i)
         self._keep_old(None)
+        self.set(grow=None)
         return self._save("show \"%s\" taken out" % s["name"])
 
     @rpc
@@ -1228,33 +1232,61 @@ class LightsTab(PatternCalls, TabService):
                                "audio extracted on the Extract tab, then try again.")
             return False
         style = style if style in CA.STYLES else CA.DEFAULT_STYLE
+        gid = self._grow("listen", i, "auto")
         self.set(making=True, auto_note="Listening to %s..." % song["name"])
-        name, slot = show["name"], show["slot"]
+        name, slot, project = show["name"], show["slot"], self._project
 
         def work():
             note, made = "", None
             try:
                 wav = _wav_for(song["path"])
-                made, info = CA.make(wav, style, name=name, slot=slot)
+                heard = CA.analyse(wav)
+                self.ctx.loop.post(lambda: self._heard(gid, i, heard))
+                made, info = CA.make(wav, style, name=name, slot=slot, info=heard)
                 note = "Made from the song: %s, %d blade step(s), %d speaker step(s)." % (
                     CA.describe(info), len(made["blades"]), len(made["speakers"]))
             except CA.AutoError as e:
                 note = "The show could not be made from the song: %s." % e
             except Exception as e:                      # noqa: BLE001 - said on the page
                 note = "The show could not be made from the song: %s" % e
-            self.ctx.loop.post(lambda: self._auto_done(i, name, made, note))
+            self.ctx.loop.post(lambda: self._auto_done(i, name, made, note, project))
         threading.Thread(target=work, daemon=True, name="lights-auto").start()
         return True
 
-    def _auto_done(self, i, name, made, note):
+    def _auto_done(self, i, name, made, note, project):
         self.set(making=False, auto_note=note)
-        if made is None or not 0 <= i < len(self._shows) or self._shows[i]["name"] != name:
+        if made is None or project != self._project or not 0 <= i < len(self._shows) or self._shows[i]["name"] != name:
+            self.set(grow=None)
             return
+        if self.get("grow"):
+            self.set(grow=dict(self.get("grow"), state="done"))
         self._keep_old(i)
         self._shows[i] = self._with_steps(self._shows[i], dict(made, loop=False))
         if self._maker():
             self._shows[i] = self._maker_norm(self._shows[i])
         self._save("show \"%s\" made from its song" % name)
+
+    # -- PAD-2731: the page shows the show growing out of its song (static/js/tabs/lights_grow.js) -----------------------
+    def _grow(self, state, i, how, info=None):
+        """Show *i* is being made (*state* ``listen``) or was just written (``done``): what the page draws of it. A
+        number of its own each time, so the page plays each once."""
+        self._grow_id = getattr(self, "_grow_id", 0) + 1
+        self.set(grow=dict({"id": self._grow_id, "project": self._project, "i": i, "how": how, "state": state},
+                           **self._heard_of(info)))
+        return self._grow_id
+
+    @staticmethod
+    def _heard_of(info):
+        """What was heard in the song, of cab_auto.analyse's *info* (None: nothing): its beats, its bars and its loud
+        parts (``[start, end, opens with a drop]``), in ms."""
+        info = info or {}
+        return {"beats": list(info.get("beats") or []), "bars": list(info.get("bars") or []),
+                "loud": [[x["start"], x["end"], bool(x.get("drop"))] for x in info.get("sections") or [] if x["kind"] == "loud"]}
+
+    def _heard(self, gid, i, info):
+        now = self.get("grow")
+        if now and now["id"] == gid:                    # not another show's since
+            self.set(grow=dict(now, state="heard", **self._heard_of(info)))
 
     @staticmethod
     def _with_steps(show, steps):
@@ -1277,7 +1309,7 @@ class LightsTab(PatternCalls, TabService):
             return False
         self._shows[at] = self._with_steps(self._shows[at], old)
         self._keep_old(None)
-        self.set(auto_note="")
+        self.set(auto_note="", grow=None)
         return self._save("show \"%s\" has its old steps back" % self._shows[at]["name"])
 
     # -- PAD-2625: a show written with an AI chat ------------------------------------------------------------------
@@ -1461,9 +1493,11 @@ class LightsTab(PatternCalls, TabService):
         show = self._maker_norm(show) if mk else CS.norm_show(show)
         if "remix" not in ((self.get("stock_meta") or {}).get("sets") or ["remix"]):
             show = CW.one_set(show)
+        i += how == "new"
+        if not self.get("making"):                      # else the page is growing the one being made
+            self._grow("done", i, "ai", getattr(self, "_ai_info", {}).get(self._ai_key(song)))
         if how == "new":
             show["name"] = CS.name_apart(show["name"], {x["name"] for x in self._shows})
-            i += 1
             self._shows.insert(i, show)
             self._keep_old(None)
             self._save("show \"%s\" added from an AI's answer" % show["name"])

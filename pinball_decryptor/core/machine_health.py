@@ -382,6 +382,9 @@ class HealthState:
             elif e.node == fr.MARK_PLAYER:
                 self._event(e, 'mark', 'player %d' % e.id, fr.player_said(e))
                 return
+            elif e.node == fr.MARK_MODE_RESULT:
+                self._event(e, 'mark', e.text, fr.result_said(e))
+                return
             self._event(e, 'mark', e.text, what)
         elif k == LIVE:
             if e.id == 1:

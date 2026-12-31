@@ -30,9 +30,12 @@ cards.
    back to it if the menu ever fails.
 2. **Dress each one up (optional).** Click **✎** on a row to give it a title,
    a subtitle, a picture or video clip, music, and a confirm sound. The
-   dialog draws the card next to the fields, the way the menu will.
+   dialog draws the card next to the fields, the way the menu will. Tick
+   **Fill the whole tile** to let the picture or clip cover the whole tile,
+   with the name drawn over it.
 3. **Set up the menu (optional).** **Menu settings…** holds everything that
-   applies to the whole menu. See [Menu settings](#menu-settings).
+   applies to the whole menu, such as a **Background picture** behind it and
+   **Background music** while it is up. See [Menu settings](#menu-settings).
 4. **Check the size.** The strip under the list names the SD card size you
    need. See [Card size and Compact build](#card-size-and-compact-build).
 5. **Build / flash card…** writes the card. It can also flash it onto an SD
@@ -83,6 +86,8 @@ build.
 | **Count the cards under them** | The `< 3 / 7 >` line under the cards (five cards or more). Untick it for artwork cards. |
 | **Countdown says** | The word in `starting The Beatles in 9 s`. Your word also replaces LOADING while the game starts. |
 | **Same text size on every card** | Draws every title at one size, so a long name doesn't end up smaller than its neighbours. |
+| **Background picture** | A picture of yours behind the whole menu. It is cropped to cover the screen. |
+| **Background music** | One song that plays the whole time the menu is up and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that while it is highlighted, then the song carries on. |
 | **Move / confirm sounds** | *auto* takes a click and a stinger from the primary image, *synth* makes tones, or pick a WAV. |
 | **Countdown** | Seconds before the countdown boots. 0 waits for START. |
 | **Hold BACK** | Seconds BACK (EXIT on some machines) must be held during a game to restart into the menu. 3 unless you change it; 0 turns it off. Not on Jersey Jack or The Big Lebowski. |
@@ -429,16 +434,18 @@ two versions of a game. **Build / flash card…** writes one SD card image the s
 as the first one (64 GB) and can write it to an SD card.
 
 1. **Flash it** onto a 64 GB (or bigger) SD card and put it in the machine.
-2. **Every power-up**: NEXT and PREVIOUS on the coin door choose, SELECT boots, and the
-   countdown boots the image you chose last.
+2. **Every power-up**: the flippers choose, START or ACTION boots (on a cabinet with no ACTION button, START), and the countdown boots
+   the image you chose last. NEXT, PREVIOUS and SELECT on the coin door do the same.
 3. **Back to the menu without switching off:** during a game, hold **BACK** on the coin
    door for 3 seconds. The machine restarts into the menu.
 
 - Building needs your own board's Spike 3 key, the one Extract and Emulate use.
 - The first row's card is the base: the new card keeps its boot and system partitions
   unchanged. Every image runs on that system.
-- The menu reads only the coin-door buttons (the flippers and START only work once a
-  game is running) and has no sound.
+- The flippers and START work about 4 seconds after the menu appears, and only while the
+  coin door is shut. The line under the pictures always names the buttons that work.
+- The menu plays music and move and confirm sounds; *auto* and *synth*
+  both make tones for move and confirm on Spike 3.
 - All the images share one set of settings and audits unless you choose otherwise: an
   adjustment made in one image applies in every image, and the audits add up across
   them. Tick **Keep its own settings and audits on the machine** (✎ on an image) and
@@ -463,7 +470,7 @@ as the first one (64 GB) and can write it to an SD card.
 - **Recover** turns each image on a card back into a card of its own, named after the
   card it came from. It keeps the multi-boot card's boot and system partitions.
 - The menu can carry a **TEST CARD** entry with the Test card tab's pictures, videos and
-  scenes. It plays no sounds.
+  scenes.
 - **Send to machine** puts a multi-boot card on a machine over remote access, without
   taking the card out.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.

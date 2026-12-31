@@ -16,13 +16,14 @@
 #include "overlay.h"
 #include "log.h"
 
-/* PAD-1586: the buttons the footers name. A Spike 3 machine's menu reads only the coin door
- * (stubs_s3.c: SELECT, NEXT = plus, PREVIOUS = minus, BACK), so a SEL_COIN_DOOR build names
- * those; every other build keeps the flipper words, byte for byte. */
+/* PAD-1586: the buttons the footers name. A Spike 3 machine's menu is worked from the coin door
+ * (SELECT, NEXT = plus, PREVIOUS = minus, BACK) or, with that shut, from the flippers, START and
+ * ACTION (PAD-2796), so a SEL_COIN_DOOR build writes a mark for each and keys_line() puts in the
+ * names of those that answer; every other build has the flipper words in its strings. */
 #ifdef SEL_COIN_DOOR
-#define K_MOVE "PREVIOUS / NEXT"
-#define K_GO   "SELECT"
-#define K_BACK "BACK"
+#define K_MOVE "\001"
+#define K_GO   "\002"
+#define K_BACK "\003"
 #else
 #define K_MOVE "LEFT / RIGHT FLIPPER"
 #define K_GO   "START"
@@ -502,10 +503,10 @@ static void test_load(struct state *st, long long now)
                  t->file);
         switch (testpics_kind(t->file)) {
         case TF_PICTURE:
-            st->t_img = art_load_png(path, e->g->w, e->g->h, st->t_err, sizeof st->t_err);
+            st->t_img = art_load_png(path, e->g->w, e->g->h, 0, st->t_err, sizeof st->t_err);
             break;
         case TF_ANIM:
-            st->t_anim = art_anim_open(path, e->g->w, e->g->h, TEST_ANIM_FRAMES, st->t_err,
+            st->t_anim = art_anim_open(path, e->g->w, e->g->h, 0, TEST_ANIM_FRAMES, st->t_err,
                                        sizeof st->t_err);
             st->t_frame = 0;
             if (st->t_anim) st->t_next_ms = now + anim_delay(st->t_anim, 0);
@@ -727,10 +728,39 @@ static void text_fit(struct settings_env *e, const char *s, float px, float min_
     else gfx_text(e->g, e->font, p, align < 0 ? x : x - w, base, cut, rgb);
 }
 
+/* do the flippers and START answer (a picture of a screen shows them)? 2 = in a cabinet with no
+ * ACTION button, where the coin door's BACK is the way out of a screen */
+static int cabinet_keys(const struct settings_env *e)
+{
+    if (e->in && !(input_has(e->in, EV_LEFT) && input_has(e->in, EV_START))) return 0;
+    return e->c && e->c->no_action ? 2 : 1;
+}
+
+/* a line naming buttons, with K_MOVE, K_GO and K_BACK as the names of those that answer */
+static const char *keys_line(const struct settings_env *e, const char *line, char *out, size_t max)
+{
+    static const char *const NAMES[3][3] = { { "PREVIOUS / NEXT", "SELECT", "BACK" },
+                                             { "LEFT / RIGHT FLIPPER", "START", "ACTION" },
+                                             { "LEFT / RIGHT FLIPPER", "START", "COIN DOOR BACK" } };
+    int cab = cabinet_keys(e);
+    size_t k = 0;
+    for (out[0] = 0; *line && k + 1 < max; line++) {
+        if (*line >= 1 && *line <= 3) {
+            snprintf(out + k, max - k, "%s", NAMES[cab][*line - 1]);
+            k += strlen(out + k);
+        } else {
+            out[k++] = *line;
+            out[k] = 0;
+        }
+    }
+    return out;
+}
+
 static void draw_footer(struct settings_env *e, const char *line)
 {
     float s = S(e);
-    text_fit(e, line, 28 * s, 18 * s, e->g->w - (int)(80 * s), e->g->w / 2, (int)(728 * s), 0,
+    char named[400];
+    text_fit(e, keys_line(e, line, named, sizeof named), 28 * s, 18 * s, e->g->w - (int)(80 * s), e->g->w / 2, (int)(728 * s), 0,
              TH(e, FOOTER));
 }
 
@@ -1106,7 +1136,11 @@ static void draw_caption(struct state *st, int visual)
         else if (c->ncolour > 0) keys = K_MOVE ": previous / next      " K_GO ": corrected / not";
         else keys = K_MOVE ": previous / next";
         snprintf(buf, sizeof buf, "%s%s%s", hint, *hint ? "      " : "", keys);
-        text_fit(e, buf, 20 * s, 12 * s, W - (int)(60 * s), W / 2, y + (int)(78 * s), 0, 0xB8BCC4);
+        {
+            char named[800];
+            text_fit(e, keys_line(e, buf, named, sizeof named), 20 * s, 12 * s, W - (int)(60 * s), W / 2,
+                     y + (int)(78 * s), 0, 0xB8BCC4);
+        }
     }
 }
 
@@ -1436,6 +1470,9 @@ void settings_run(struct settings_env *e)
     st.move_voice = -1;
     st.t_voice = -1;
     sel_say(e->testcard ? "settings: the test card menu" : "settings: open");
+#ifdef SEL_COIN_DOOR
+    int cab = cabinet_keys(e);
+#endif
     draw(&st);
     last = sel_now_ms();
     while (!*e->stop && st.screen != S_DONE) {
@@ -1446,7 +1483,7 @@ void settings_run(struct settings_env *e)
             sel_say("key: %s", input_event_name(ev));
 #ifdef SEL_COIN_DOOR
             /* PAD-1586: no ACTION button on a Spike 3 machine's coin door: BACK backs out of a
-             * test card's screens instead */
+             * test card's screens as well */
             if (ev == EV_BACK && e->testcard) ev = EV_ACTION;
 #endif
             if (ev == EV_BACK) continue;        /* ignored, as in the menu */
@@ -1456,6 +1493,10 @@ void settings_run(struct settings_env *e)
             if (st.screen == S_DONE) break;
         }
         if (st.screen == S_DONE) break;
+#ifdef SEL_COIN_DOOR
+        /* the coin door was opened or shut: other buttons answer now, and the footers name them */
+        if (cabinet_keys(e) != cab) { cab = cabinet_keys(e); dirty = 1; }
+#endif
         /* A HELD FLIPPER REPEATS while a value is being changed: the gamma of
          * one channel is 40 presses from end to end */
         if (st.editing && st.hold_ev) {

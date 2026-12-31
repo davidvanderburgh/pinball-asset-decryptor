@@ -21,5 +21,7 @@ export function dismissPageBoot() {
   if (instant) { end(); return; }
   const fade = () => { el.classList.add("out"); setTimeout(end, FADE_MS + 40); };
   el.style.pointerEvents = "none";           // the app is there to be used from now on
-  if (el.leaveField) el.leaveField(end, fade); else fade();
+  const leave = () => { if (el.leaveField) el.leaveField(end, fade); else fade(); };
+  // after an update: the ball comes over from the update window first, then it opens up as ever (bootfield.js)
+  if (el.handover) el.handover.then(leave); else leave();
 }

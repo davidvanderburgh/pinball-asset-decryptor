@@ -128,7 +128,8 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
     # PAD-2369's blocks have a proof of their own
     newer = _load("pad_proof_pad2369_t2039", os.path.join(MODES, "proc", "proof_pad2369.py")).programs(
         "a", "b", "c.mp4", own=sorted(port["game_shows"])[0])
-    for prog in (blk, two) + tuple(newer):
+    saver = _load("pad_proof_pad2743_t2039", os.path.join(MODES, "proc", "proof_pad2743.py")).program("a", "b", "c", "d")
+    for prog in (blk, two, saver) + tuple(newer):
         for s in prog["scripts"]:
             used["hats"].add(s["hat"]["kind"])
 
@@ -139,6 +140,8 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
             J._walk(s["do"], st, [])
     place = {"game_mode", "place_pass"}      # PAD-2042's place proof plays these (tests/test_pad2042_jjp_spooky_place.py)
     place.add("drop")                        # PAD-2691's plays it: proc/proof_pad2691.py
+    place.add("drop_hit")                    # PAD-2789's plays it: proc/proof_pad2789.py
+    place.add("my")                          # PAD-2711: expanded before a build, tests/test_pad2711_my_blocks.py
     for k in used:
         assert used[k] == set(cat[k]) - place, k
 

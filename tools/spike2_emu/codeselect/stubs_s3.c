@@ -13,15 +13,24 @@
  *   bit 2 PREVIOUS   -> EV_MINUS   (moves it back)
  *   bit 3 BACK       -> EV_BACK
  *
- * The flippers and START sit on the node bus behind the bridge board, which
- * the game brings up itself; the menu does not, so it promises only the
- * coin-door buttons (input_has) and the countdown boots the highlighted image
- * when nobody presses anything. PADSELECT_SPI overrides the device.
+ * The flippers, START and ACTION sit on the node boards behind the bridge:
+ * input_s3bus.c reads them on its own thread (PAD-2796). The boards have power
+ * with the coin door shut only, and the coin door's buttons are in reach with
+ * it open only, so the menu needs both. PADSELECT_SPI overrides the device.
  *
- * LEFT OUT: the Spike 2 codecs (codec.c), the Spike 2 node bus and bridge MCU
- * (input_hw.c) and an ALSA sink. A Spike 3 cabinet's amplifier is a TAS57xx
- * that only the game's own I2C sequence starts, so the menu is silent on the
- * machine: its sound sink is none.
+ * THE COIN DOOR: byte 1 bit 7 is its interlock, 0 = shut (PAD-1142).
+ *
+ * PANEL (PAD-2790): byte 1 of the same reply, bits 4 and 5 (active low), says
+ * which LCD the machine has: 0 1920x1080, 1 1360x768, 2 1024x600, 3 800x480.
+ * The game and Stern's boot splash read it there (they keep the reply one byte
+ * along, so their "input 20 and 21" are these two bits).
+ *
+ * AMPLIFIER PINS (PAD-2793): the last byte SENT carries the speaker amplifier's
+ * power pins (s3amp.c). Every transfer sends them as they stand: a poll that
+ * sent zeros while the menu plays would switch the amplifier off.
+ *
+ * LEFT OUT: the Spike 2 codecs (codec.c) and the Spike 2 node bus and bridge
+ * MCU (input_hw.c). Sound is audio_alsa.c, behind s3amp.c.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -32,10 +41,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
-#include "audio.h"
 #include "input.h"
+#include "input_s3bus.h"
 #include "codec.h"
 #include "log.h"
+#include "s3panel.h"
+#include "s3amp.h"
 
 /* linux/spi/spidev.h, by hand */
 struct spi_xfer {
@@ -56,6 +67,7 @@ struct s3spi {
     int fd;
     long long xfers, fails, changes;
     unsigned char last0;
+    struct s3bus *bus;           /* flippers, START and ACTION, or NULL */
 };
 
 static const struct { int bit, ev; } S3_KEYS[] = {
@@ -63,25 +75,81 @@ static const struct { int bit, ev; } S3_KEYS[] = {
 };
 #define NKEYS ((int)(sizeof S3_KEYS / sizeof *S3_KEYS))
 
-static void s3spi_poll(struct input *in, long long now_ms)
+volatile unsigned char s3_chain_pins;
+
+/* one look at the chain: seven zero bytes and the amplifier's pins out, its eight bytes in */
+static int s3_xfer(int fd, unsigned char rx[8])
 {
-    struct s3spi *s = (struct s3spi *)in;
-    unsigned char tx[8] = { 0 }, rx[8];
+    unsigned char tx[8] = { 0, 0, 0, 0, 0, 0, 0, s3_chain_pins };
     struct spi_xfer x;
-    int k;
-    (void)now_ms;
-    if (s->fd < 0) return;
-    memset(rx, 0xff, sizeof rx);
+    memset(rx, 0xff, 8);
     memset(&x, 0, sizeof x);
     x.tx_buf = (uint64_t)(uintptr_t)tx;
     x.rx_buf = (uint64_t)(uintptr_t)rx;
     x.len = sizeof tx;
-    if (ioctl(s->fd, SPI_IOC_MESSAGE_1, &x) < 0) {
+    return ioctl(fd, SPI_IOC_MESSAGE_1, &x);
+}
+
+/* the chain, set up as the game sets it up, or -1 */
+static int s3_spi_open(const char *path)
+{
+    uint8_t mode = 3;
+    uint32_t speed = 100000;
+    int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return -1;
+    if (ioctl(fd, SPI_IOC_WR_MODE, &mode) < 0 || ioctl(fd, SPI_IOC_WR_MAX_SPEED, &speed) < 0)
+        sel_log("input: %s: setting mode 3 / 100 kHz failed (%s), reading anyway", path, strerror(errno));
+    return fd;
+}
+
+/* s3amp.c's own way onto the chain */
+int s3_chain_open(void)
+{
+    const char *path = getenv("PADSELECT_SPI");
+    return s3_spi_open(path && *path ? path : S3_SPI_DEFAULT);
+}
+
+int s3_chain_send(int fd)
+{
+    unsigned char rx[8];
+    return s3_xfer(fd, rx);
+}
+
+int s3_panel_size(int *w, int *h)
+{
+    static const int size[4][2] = { { 1920, 1080 }, { 1360, 768 }, { 1024, 600 }, { 800, 480 } };
+    const char *path = getenv("PADSELECT_SPI");
+    unsigned char rx[8];
+    int fd, k;
+    if (!path || !*path) path = S3_SPI_DEFAULT;
+    fd = s3_spi_open(path);
+    if (fd < 0 || s3_xfer(fd, rx) < 0) {
+        sel_log("panel: %s does not answer (%s): size unknown", path, strerror(errno));
+        if (fd >= 0) close(fd);
+        return -1;
+    }
+    close(fd);
+    k = (~rx[1] >> 4) & 3;
+    *w = size[k][0];
+    *h = size[k][1];
+    sel_log("panel: type %d, %dx%d (input byte 1 = 0x%02x)", k, *w, *h, rx[1]);
+    return 0;
+}
+
+static void s3spi_poll(struct input *in, long long now_ms)
+{
+    struct s3spi *s = (struct s3spi *)in;
+    unsigned char rx[8];
+    int k;
+    (void)now_ms;
+    if (s->fd < 0) return;
+    if (s3_xfer(s->fd, rx) < 0) {
         if (s->fails++ < 3) sel_log("input: spi transfer failed (%s)", strerror(errno));
         return;
     }
     s->xfers++;
     if (rx[0] != s->last0) { s->changes++; s->last0 = rx[0]; }
+    s3bus_door(s->bus, rx[1] >> 7);
     for (k = 0; k < NKEYS; k++)
         input_sample(&s->base, KEY_OF(S3_KEYS[k].ev), !(rx[0] & (1u << S3_KEYS[k].bit)));
 }
@@ -89,6 +157,7 @@ static void s3spi_poll(struct input *in, long long now_ms)
 static void s3spi_close(struct input *in)
 {
     struct s3spi *s = (struct s3spi *)in;
+    s3bus_close(s->bus);
     sel_log("input: spi %lld transfers, %lld failed, %lld changes of the service byte",
             s->xfers, s->fails, s->changes);
     if (s->fd >= 0) close(s->fd);
@@ -102,8 +171,6 @@ struct input *input_hw_open(const struct input_cfg *cfg)
 {
     struct s3spi *s = calloc(1, sizeof *s);
     const char *dev = getenv("PADSELECT_SPI");
-    uint8_t mode = 3;
-    uint32_t hz = 100000;
     int k;
     if (!s) return NULL;
     /* the Spike 2 default (/dev/spidev1.0) means "the machine's": Spike 3's is spidev4.0 */
@@ -113,15 +180,14 @@ struct input *input_hw_open(const struct input_cfg *cfg)
     for (k = 0; k < KEY_COUNT; k++) s->base.present[k] = 0;
     for (k = 0; k < NKEYS; k++) s->base.present[KEY_OF(S3_KEYS[k].ev)] = 1;
     s->last0 = 0xff;
-    s->fd = strcmp(dev, "none") ? open(dev, O_RDWR | O_CLOEXEC) : -1;
+    s->fd = strcmp(dev, "none") ? s3_spi_open(dev) : -1;
     if (s->fd < 0) {
-        sel_log("input: cannot open %s (%s): no buttons, the countdown boots the highlight",
+        sel_log("input: cannot open %s (%s): no coin-door buttons",
                 dev, strerror(errno));
     } else {
-        if (ioctl(s->fd, SPI_IOC_WR_MAX_SPEED, &hz) < 0 || ioctl(s->fd, SPI_IOC_WR_MODE, &mode) < 0)
-            sel_log("input: %s: setting mode 3 / 100 kHz failed (%s), reading anyway", dev, strerror(errno));
         sel_log("input: Spike 3 coin door on %s (SELECT boots, NEXT / PREVIOUS move)", dev);
     }
+    s->bus = s3bus_open(&s->base, cfg);
     return &s->base;
 }
 
@@ -138,15 +204,3 @@ void codec_snapshot(const char *when) { (void)when; }
 void codec_after_reset(void) { }
 int  codec_power_up(void) { return 0; }
 void codec_restore(void) { }
-
-struct audio_sink *audio_alsa_open(char *err, int errlen)
-{
-    snprintf(err, (size_t)errlen, "no sound on Spike 3: the cabinet amplifier is started by the game");
-    return NULL;
-}
-
-int audio_alsa_mixer(int v63)
-{
-    (void)v63;
-    return -1;
-}

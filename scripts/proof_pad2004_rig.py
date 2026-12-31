@@ -66,6 +66,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    modelog) bash riglock.sh use %(slot)s PAD-2004 mode-select proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw"
+LOCK, ARM_WAIT = "PAD-2004", 300   # the name the slot is locked under; s the card may take to be copied and boot
 VER, LABEL = "1.16", "Godzilla Pro 1.16"
 PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "godzilla_pro-1.16.port")
 TITLE = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else ""
@@ -144,7 +145,7 @@ def main():
     tmp = os.path.join(scratch, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
-           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2004",
+           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": LOCK,
            "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
     if os.environ.get("PAD_RIG_DISTRO", "PAD-Runtime") != "PAD-Runtime":
         env["PAD_RUNTIME"] = "0"                   # PAD-2021: the rig in the default distro (PAD-Runtime down)
@@ -178,7 +179,7 @@ def main():
                 say("emulate:", json.dumps(em, default=str)[:900])
             except Exception as e:                           # noqa: BLE001
                 say("emulate state:", e)
-        ln, _m = P.wait_line(rig, r"practice mode: (armed|off)", 300, keep)
+        ln, _m = P.wait_line(rig, r"practice mode: (armed|off)", ARM_WAIT, keep)
         result["armed"] = ln
         say("armed:", ln)
         if not ln or "armed" not in ln:

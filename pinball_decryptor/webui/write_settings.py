@@ -28,6 +28,15 @@ def _feed_spike1(p):
         ", players asked for their initials" + _initials_sounds(p) if SF.initials_on(p) else "")
 
 
+def _feed_sam(p):
+    SF = _stern("sam_score_feed")
+    if not SF.wanted(p):
+        return ""
+    return "Score feed: each game's final scores go to the relay" + (
+        ", and its events during the game" if SF.live_on(p) else "") + (
+        ", players asked for their initials" if SF.initials_on(p) else "")
+
+
 def _initials_sounds(p):
     said = [x for x in (_stern("spike1_initials_sounds").said(p),        # PAD-2695
                         _stern("spike1_initials_lights").said(p)) if x]   # PAD-2700
@@ -108,6 +117,8 @@ def _cgc_feed(p):
     return "Score feed: each game's final scores go to your server" if feed.wanted(p) else ""
 
 
+SAM = (("", "Network", _feed_sam),)                             # PAD-2756
+
 CGC = (("", "Network", _cgc_feed), ("", "Network", _room_lights))
 
 
@@ -117,8 +128,8 @@ def _table(mfr):
     key = getattr(mfr, "key", "")
     if key == "cgc":
         return CGC
-    # parity: dispatch, each era's build has its own settings; SAM and Whitestar take none of them
-    return {"spike1": SPIKE1, "spike2": SPIKE2, "spike3": SPIKE2}.get(
+    # parity: dispatch, each era's build has its own settings; Whitestar takes none of them
+    return {"sam": SAM, "spike1": SPIKE1, "spike2": SPIKE2, "spike3": SPIKE2}.get(
         getattr(mfr, "_era", "spike2"), ()) if key == "stern" else ()
 
 

@@ -64,6 +64,7 @@ def _tab(tmp_path, backend=JJP):
     form = MultibootForm(images=[ImageRow(path="/t/a.iso"), ImageRow(path="/t/b.iso")], platform="jjp")
     t = NS(_backend=backend, _loaded_card=ISO, _busy=False, _loaded_info={"images": [{"pieces": 4}, {"pieces": 3}]},
            _rows=[ImageRow(path="/t/a.iso"), ImageRow(path="/t/b.iso")], _loaded_form=form, _kept_menu={},
+           _backdrop_var=NS(get=lambda: ""), _soundtrack_var=NS(get=lambda: "none"),
            _move_var=NS(get=lambda: "", set=lambda v: None), _confirm_var=NS(get=lambda: "", set=lambda v: None),
            _pv_cache={}, _pv_totals={}, _pv_shown=None, _loading=False, _ok=said.ok.append, _error=said.error.append,
            _write=said.log.append, form=lambda: form, _pk=lambda: {"platform": "jjp"}, _selected=lambda: 0,

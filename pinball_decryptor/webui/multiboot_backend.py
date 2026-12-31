@@ -183,9 +183,8 @@ class MultibootBackend:
     test_entry: bool = False
     #: ...what its pictures are fitted to, when not the media tool's own screen ("1920x1080")
     test_screen: str = ""
-    #: ...and whether its menu plays the videos as hardware clips, and sounds
+    #: ...and whether its menu plays the videos as hardware clips
     test_clips: bool = False
-    test_sounds: bool = False
     #: THE MENU IS WORDS ON THE MACHINE'S 128 x 32 DOTS (PAD-2514): a title, the line under it, the heading and the
     #: countdown.  No pictures, sounds or colours, so no media step and no menu program to install, and the tab
     #: draws the machine's own dots itself (webui/dot_menu.py).
@@ -365,7 +364,7 @@ _JJP = "tools/jjp_emu"
 
 STERN = MultibootBackend(
     key="stern", label="Stern Spike 2", own_stores=True, menu_network="pad",
-    test_entry=True, test_clips=True, test_sounds=True,
+    test_entry=True, test_clips=True,
     tool_dir=_SPIKE2, tool=_SPIKE2 + "/mkmulticard.py",
     media_tool=(_SPIKE2 + "/selectmedia.py", "prepare"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_SPIKE2 + "/ensureselect.sh",
@@ -782,9 +781,9 @@ AP_GAME_NAMES = {"lov": "Legends of Valhalla", "hotwheels": "Hot Wheels", "okto"
 #: menu's hook, which binds the chosen tree over /games; the signed boot
 #: partition and the rootfs stay image 0's (tools/spike3_emu/mks3multi.py,
 #: MULTIBOOT.md).  Building maps the card through dm-crypt with the user's own
-#: key, so build / verify / inject run as root.  The menu reads the coin door's
-#: NEXT / PREVIOUS / SELECT and is silent (the amplifier is the game's to
-#: start); the preview draws with a native build of the same menu.
+#: key, so build / verify / inject run as root.  The menu reads the flippers,
+#: START and ACTION off the node bus (PAD-2796) and the coin door's buttons, and starts the cabinet's amplifier itself, as the
+#: game does (PAD-2793); the preview draws with a native build of the same menu.
 _S3 = "tools/spike3_emu"
 S3 = MultibootBackend(
     key="s3", label="Stern Spike 3", menu_network="pad",
@@ -831,14 +830,14 @@ S3 = MultibootBackend(
     preview_native=True, conf_font="/var/tmp/s3select/font.ttf",
     root_steps=frozenset(("selector", "build", "verify", "inject", "update", "extract")),
     # PAD-2148: own_settings - the menu's hook binds an image's own /data/nv store over the title's
-    sound=False, scores_column=True, own_settings=True, own_stores=True, emulate=True, flash=True,
+    sound=True, scores_column=True, own_settings=True, own_stores=True, emulate=True, flash=True,
     tab_sub=("Several Spike 3 game images on one SD card, with a boot menu the "
              "machine shows on power-up."),
     add_choices=frozenset({"_add_image"}),
     # PAD-1325: a card of editions (each Written with EDITION in its menu) boots by the setting
     editions=True,
     # PAD-2380: the test card's screens in this menu too, at the machine's own screen size; no hardware
-    # clips and no sound, as on a Spike 3 test card
+    # clips, as on a Spike 3 test card
     test_entry=True, test_screen="1920x1080",
     own_tool=True)
 

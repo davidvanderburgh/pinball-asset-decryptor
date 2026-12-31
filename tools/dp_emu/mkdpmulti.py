@@ -61,6 +61,7 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padcode_proc.py", "spooky_emu/modes/proc/padcode_proc.py"),
                  ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
                  ("padhold_proc.py", "spooky_emu/modes/proc/padhold_proc.py"),
+                 ("padown_proc.py", "spooky_emu/modes/proc/padown_proc.py"),
                  ("padlights_proc.py", "spooky_emu/modes/proc/padlights_proc.py"),
                  ("padchat_proc.py", "spooky_emu/modes/proc/padchat_proc.py"),
                  ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"),
@@ -363,7 +364,9 @@ def conf_from_args(a, targets, media, titles_default, subtitles_default):
                        heading=a.heading, text_size=a.text_size, counter=a.counter,
                        countdown_word=a.countdown_word, footer=footer, learn=bool(getattr(a, "learn", False)),
                        default_card=getattr(a, "default_card", None),
-                       back_hold=getattr(a, "back_hold", None))
+                       back_hold=getattr(a, "back_hold", None),
+                       backdrop=(media or {}).get("backdrop"),
+                       soundtrack=(media or {}).get("soundtrack"))
 
 
 # ============================================================================== the zip
@@ -671,7 +674,8 @@ def inspect_zip(path, media_out=None):
         ("default", conf["default"]), ("heading", conf.get("heading")),
         ("text_size", conf.get("text_size")), ("counter", conf.get("counter")),
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
-        ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
+        ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
+        ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}), ("switches", conf["switches"]),
         ("trees", pu.trees(build)), ("media_files", media_files), ("media", media_man), ("warnings", warnings)])
     if media_out:
@@ -963,6 +967,10 @@ def cmd_media(a):
         argv += ["--anim", "%d=%s" % (i, spec)]
     for m in a.music:
         argv += ["--music", m]
+    if getattr(a, "backdrop", None):
+        argv += ["--backdrop", a.backdrop]
+    if getattr(a, "soundtrack", None):
+        argv += ["--soundtrack", a.soundtrack]
     argv += ["--sound-move", "synth" if a.sound_move == "auto" else a.sound_move]
     for s in (a.sound_confirm or ["synth"]):
         argv += ["--sound-confirm", re.sub(r"(^|=)auto$", r"\1synth", s)]
@@ -972,6 +980,8 @@ def cmd_media(a):
     if not 0 <= volume <= 100:
         raise Refused("--volume %d: 0-100" % volume)
     argv += ["--volume", str(volume)]
+    for i in getattr(a, "fill", None) or []:
+        argv += ["--fill", str(i)]
     if a.size:
         argv += ["--size", a.size]
     if a.visual_only:
@@ -1068,6 +1078,12 @@ def main(argv=None):
     s.add_argument("--primary", required=True)
     s.add_argument("--extra", action="append", default=[])
     s.add_argument("--out", required=True)
+    s.add_argument("--backdrop", default=None, metavar="PATH|none",
+                   help="a picture behind the whole menu, cropped to cover the screen")
+    s.add_argument("--soundtrack", default=None, metavar="PATH|none",
+                   help="one song looped under the whole menu")
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[])
     s.add_argument("--anim", action="append", default=[])
     s.add_argument("--music", action="append", default=[])

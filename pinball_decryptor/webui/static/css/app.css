@@ -1309,7 +1309,7 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .rail .item .am-n { margin-left: auto; font-family: var(--mono); font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 10px;
   color: var(--accent); background: var(--accent-soft); font-variant-numeric: tabular-nums; }
 .rail .item .am-fill { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; border-radius: 1px; background: var(--line); overflow: hidden; }
-.rail .item .am-fill i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .18s linear; }
+.rail .item .am-fill i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur) linear; }
 .am-flip { position: fixed; z-index: 3900; pointer-events: none; display: grid; align-items: center; overflow: hidden; border-radius: 4px;
   background: var(--panel); color: var(--ink); }
 .am-flip > span { grid-area: 1 / 1; padding: 0 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; backface-visibility: hidden; }

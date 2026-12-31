@@ -6,7 +6,7 @@ import json
 import pytest
 
 from pinball_decryptor.core import staged_changes
-from pinball_decryptor.plugins.stern import sound_modes
+from pinball_decryptor.plugins.stern import sound_modes, split_battle
 
 SONG = "audio/idx0000 - music.wav"
 
@@ -99,3 +99,16 @@ def test_emulate_tab_note_with_edits_on_top(tmp_path):
         assert emu._left_off_notes(str(proj)) == []
         w.run(lambda: emu.emulate_overrides_var.set(True))
         assert emu._left_off_notes(str(proj)) == sound_modes.left_off_notes(str(proj))
+
+
+def test_battle_music_for_other_modes_unticked(tmp_path):
+    """PAD-2078 round 26: the battle's own music for modes 2 and up stays off the same way, and the note says so."""
+    proj = tmp_path / "battle"
+    proj.mkdir()
+    data = {split_battle.STAGED_KEY: {"on": True, "music": {"round1": "a.wav", "round1@5": "b.wav"}}}
+    staged_changes.save(str(proj), data)
+    notes = sound_modes.left_off_notes(str(proj))
+    assert len(notes) == 1 and notes[0].startswith("The battle's music for music modes 2 and up won't go on the card")
+    data[split_battle.STAGED_KEY]["on"] = False
+    staged_changes.save(str(proj), data)
+    assert sound_modes.left_off_notes(str(proj)) == []

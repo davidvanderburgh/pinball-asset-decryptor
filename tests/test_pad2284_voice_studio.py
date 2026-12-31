@@ -286,6 +286,7 @@ def test_the_microphones_are_not_listed_afresh_while_sound_plays(tmp_path, voice
     asked = []
     monkeypatch.setattr(voice_record, "why_not", lambda: "")
     monkeypatch.setattr(voice_record, "inputs", lambda refresh=True: asked.append(refresh) or ["Mic One"])
+    monkeypatch.setattr(preview_audio, "open_streams", set())      # an earlier test may have left one open
     folder = _project(tmp_path)
     with web_app(tmp_path, mfr="stern", era="spike2") as w:
         _open(w, folder)

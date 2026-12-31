@@ -11,6 +11,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/power                          a machine's smart plug on or off           (key)
     POST /p/names                          who plays: up to four names                (key)
     GET  /p/players                        the Players list, read when /p/state's number for it changes (key)
+    GET  /p/trophies                       who earned which trophy, read when /p/state's number for it changes (key)
     POST /p/player                         {id, level | name | remove}: change one    (key)
     POST /p/photo                          a player's photo for a high score         (key)
     POST /p/photo/skip                     no photo for that one                     (key)
@@ -23,6 +24,7 @@ computer only. This one answers other devices, so it has these routes and nothin
                                            League night's standings (static/night)   (no key: typed in on a TV)
     GET  /tv, /overlay, /live/<file>       the scoreboard for a TV and the one for a stream (static/live)   (no key: the same)
     GET  /live/state?after=N               what those two show, at once when it is not state N any more
+    GET  /live/trophy/<id>.png             the picture of a trophy that was earned
     GET  /topper                           a screen on top of the machine: the user's clips (core/topper.py)     (no key: the same)
     GET  /live/topper?after=N&machine=..   what it plays now, as /live/state
     GET  /live/clip/<id>                   one clip, whole or a part of it
@@ -41,7 +43,7 @@ What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, 
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``,
 ``topper_state(machine)``, ``topper_clip(id)``, ``score_posted(address, doc)``, ``type_names(names)``,
-``names_for(address, game, plain, levels)``, ``players_list()``, ``change_player(id, what, value)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
+``names_for(address, game, plain, levels)``, ``players_list()``, ``trophies_list()``, ``trophy_picture(id)``, ``change_player(id, what, value)``, ``voice(rev, player)``, ``champions(address, game, mode)``,
 ``champion_picture(id, w, h, kind)``, ``photo_taken(offer, jpeg, initials)``, ``photo_skipped(offer)``."""
 
 import hmac
@@ -92,7 +94,7 @@ MOMENT_TEXT = ("Round {} winner", "Round {} winners", "Winner of the night", "Wi
 _JS = "text/javascript; charset=utf-8"
 _CSS = "text/css; charset=utf-8"
 SHARED = {"listmove.js": _JS, "bracketmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": _CSS,
-          "moments.js": _JS, "moments.css": _CSS, "gamemoments.js": _JS}
+          "moments.js": _JS, "moments.css": _CSS, "gamemoments.js": _JS, "trophymoment.js": _JS}
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
     "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",
@@ -113,7 +115,7 @@ PAGE_TEXT = (
     "New high score", "Take a photo", "Take another", "Use this photo", "No photo", "Your initials", "Sending the photo…",
     "Sent. The machine shows it between games.", "The photo could not be sent.", "That photo could not be opened.",
     "The machine shows your photo beside your score between games. It stays on your home network.",
-    "Today's best", "Champion", "Game over",
+    "Today's best", "Champion", "Game over", "Trophies", "New trophy",
 ) + MOMENT_TEXT
 #: everything static/night/night.js says
 NIGHT_TEXT = (
@@ -125,7 +127,7 @@ NIGHT_TEXT = (
 ) + MOMENT_TEXT
 #: everything static/live says
 LIVE_TEXT = (
-    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores", "New champion",
+    "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores", "New champion", "Latest trophies", "New trophy",
     "No scores yet. They show here once a machine sends its first game to this computer.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
     "Nothing to play yet. Pick a clip for the topper screen in the app.",
@@ -685,7 +687,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(200, _file("phone.css"), "text/css; charset=utf-8")
         if url.path.startswith("/p/") and url.path[len("/p/"):] in SHARED:
             return self._shared(url.path[len("/p/"):])
-        if url.path not in ("/p/state", "/p/players", "/p/screen"):
+        if url.path not in ("/p/state", "/p/players", "/p/trophies", "/p/screen"):
             return self._answer(404)
         if not self._keyed():
             return self._answer(403)
@@ -694,6 +696,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(hub.state())
         if url.path == "/p/players":
             return self._json(hub.players_list())
+        if url.path == "/p/trophies":
+            return self._json(hub.trophies_list())
         return self._frame(parse_qs(url.query))
 
     do_HEAD = do_GET
@@ -727,6 +731,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._shared(name)
         if name.startswith("clip/"):
             return self._clip(name[len("clip/"):])
+        trophy = re.fullmatch(r"trophy/([0-9a-f]{12})\.png", name)
+        if trophy:
+            png = hub.trophy_picture(trophy[1])
+            return self._answer(200, png, "image/png") if png else self._answer(404)
         if name not in ("state", "topper"):
             return self._answer(404)
         self.server.screen_seen(self.client_address[0], "live")

@@ -29,7 +29,7 @@ and [Multi-boot cards](multi-boot.md).
   Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
   Network, Play Statistics, Service Menu, Play Options, Start Menu, Visual
   Pinball
-- **Inside the tabs:** Auto-transcribe, Music ID
+- **Inside the tabs:** Save machine logs, Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -54,7 +54,7 @@ and [Multi-boot cards](multi-boot.md).
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
   Attract, Video Modes, Network, Play Statistics, Service Menu, Play
   Options, Start Menu, Speaker lights, Visual Pinball
-- **Inside the tabs:** Auto-transcribe
+- **Inside the tabs:** Save machine logs, Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -135,8 +135,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
   Service Menu, Play Options, Visual Pinball
-- **Inside the tabs:** Direct SD, Flash, Save card as image,
-  Auto-transcribe, Music ID
+- **Inside the tabs:** Direct SD, Flash, Save card as image, Save machine
+  logs, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -236,7 +236,8 @@ per scene.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
   Menu, Visual Pinball
-- **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe, Music ID
+- **Inside the tabs:** Apply Delta, Direct SSD, Save machine logs,
+  Auto-transcribe, Music ID
 
 - **Unencrypted.** Both games ship plain files.
 - **The Big Lebowski:** give Extract a full image plus the deltas you need
@@ -269,7 +270,7 @@ per scene.
   Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
   Modes, Network, Play Statistics, Service Menu, Play Options, Start Menu,
   Hot rails, Visual Pinball
-- **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
+- **Inside the tabs:** Direct SSD, Flash, Save machine logs, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
   Sonic-era engine. The app recognises each title's scheme from the image.
@@ -318,7 +319,7 @@ per scene.
   *Security key not found*.
 - **Onto the game's SSD:** the same dialog can write the install straight
   onto the SSD in a dock on this PC.
-- **Key Server tab:** keeps the security keys in one PC, and a machine borrows its key over the network. One setup stick turns on remote access and key borrowing, and an undo stick hands the key back.
+- **Key Server tab:** keeps the security keys in one PC, and a machine borrows its key over the network. One setup stick turns on remote access and key borrowing, and an undo stick hands the key back. A key can also stay in its machine and be lent to PAD on this PC.
 - **ISOs built by app version 0.218.0 or older** carry short file names
   the installer can't find. Build the ISO again before making a stick.
 
@@ -339,7 +340,7 @@ Sonic's support was worked out.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
   Compare, Emulate, Modes, Video Modes, Service Menu, Play Options
-- **Inside the tabs:** Auto-transcribe
+- **Inside the tabs:** Save machine logs, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name.
@@ -395,7 +396,7 @@ write the update again, or install the official update.
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Play Statistics, Service Menu, Play Options, Start
   Menu, Backbox lights, Visual Pinball
-- **Inside the tabs:** Apply Delta, Auto-transcribe
+- **Inside the tabs:** Apply Delta, Save machine logs, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
@@ -425,7 +426,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes,
   Attract, Video Modes, Network, Play Statistics, Service Menu, Play
   Options, Start Menu, Backboard lights, Visual Pinball
-- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
+- **Inside the tabs:** Flash, Save card as image, Save machine logs,
+  Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).
@@ -501,6 +503,7 @@ decode and re-encode them bit-exact.
 - **Full-size files** (videos, longer sounds, longer text) need an image
   build through the Linux filesystem driver: WSL2 on Windows, `debugfs` on
   macOS (`brew install e2fsprogs`).
+- **A full operator menu** (Spike 2): when it has no room for the practice mode row, practice mode still goes on the card and is always on. The Service menu tab says so.
 - **Standard games report to Insider Connected** (Spike 2 and Spike 3). Co-op, team, split flipper, practice and ENHANCED games stay on the machine, as does any game where a custom mode starts or a changed shot rule acts. Added Pokemon keep every game there.
 - **The machine says what stays off** in a panel at power-up. Write a card built earlier again to get both.
 - **SD card size** builds for a bigger card when the stock card's free
@@ -541,7 +544,7 @@ picks Spike 2, Spike 3, Spike 1, SAM or Whitestar. Architecture notes:
   Card, Modes, Attract, Video Modes, Play Options, Network, Play Statistics,
   Plugins, Service Menu, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
-  Auto-transcribe, Music ID
+  Save machine logs, Auto-transcribe, Music ID
 
 A Spike 3 card is a Spike 2 card's game files inside an encrypted
 partition. The app unlocks it on this PC with keys you supply, so the tabs
@@ -605,6 +608,9 @@ then work much as they do on Spike 2.
   Replace Text.
 - **Default Settings** edits every operator adjustment (up to 175 on
   Ghostbusters LE).
+- **Practice mode** (Play Options) lets a player play one ball of one mode.
+  With no game on, hold both flippers for 5 seconds, pick with the right
+  flipper and press Start, which needs a credit.
 - **Auto-transcribe, Music ID, per-clip loudness, Flash and Save card as
   image** work as on Spike 2.
 - **A card in a reader** is named, extracted and saved as an image without
@@ -623,7 +629,7 @@ then work much as they do on Spike 2.
   spoken "Enter your initials". Each can be your own file or no sound.
 - **Initials lights.** The playfield lights play a fire while the page is up.
   Sparkle, pulse, chase, rainbow or no lights can be picked instead, with a
-  color and a speed. Flashers stay off.
+  color and a speed from slowest to fast. Flashers stay off.
 - **Score feed limits.** PAD saves the program for that board, with the
   wiring. Not on KISS, whose topper uses the port, or Transformers The Pin.
 
@@ -666,7 +672,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare, Emulate
+  Map, Write, Mod Pack, Default Settings, Compare, Emulate, Network
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |
@@ -679,6 +685,13 @@ needed, so a PC with WSL but no distro can emulate.
   installs from the game's update screen like Stern's own.
 - **Copy to USB stick…** on the Write tab puts the built `.bin` on a stick
   under Stern's own file name, and lists the DIP switch 8 steps to install it.
+- **Score feed** (Network tab) sends each game's final scores to a server
+  of yours. The machine has no networking, so the scores leave by the serial
+  plug on its CPU board (J4), and an ESP32, an ESP8266, a Raspberry Pi or a
+  PC beside it posts them.
+- **Score feed relay.** PAD saves the program for that board, with the
+  wiring. The feed can also send the scores during a game, and ask every player
+  for initials on the game's own high score page.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

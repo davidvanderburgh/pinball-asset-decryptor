@@ -29,14 +29,17 @@ import proof_pad1668_rig as P  # noqa: E402
 #: two lengths), off (timed, the operator's BATTLE TOURNAMENT row Off), unused (left in Not used: the battle's step)
 PR104 = sys.argv[sys.argv.index("--pr104") + 1] if "--pr104" in sys.argv else ""
 #: PR #107 (PAD-2393): the battle and its tournament are two entries in a SPLIT FLIPPER folder with SWAP TEXT on, as the
-#: Start menu tab lays them out. --pr107 tournament|normal: which entry Start is pressed on
+#: Start menu tab lays them out. --pr107 tournament|normal: which entry Start is pressed on. With --play the fight is
+#: played to its end, a ball drained every few hits
 PR107 = sys.argv[sys.argv.index("--pr107") + 1] if "--pr107" in sys.argv else ""
 PAD2222 = "--pad2222" in sys.argv
+#: PAD-2791: how many rounds the battle and its tournament play
+N_ROUNDS = int(sys.argv[sys.argv.index("--nrounds") + 1]) if "--nrounds" in sys.argv else 3
 #: PAD-2257: helper messages that name the color ({COLOR}), player 2's a long one, a typed word on some fighters and one
 #: simplified color. With --r20 --rows simple=1 every round's fighter has its own word; with --r20normal the simplified
 #: words show
 PAD2257 = "--pad2257" in sys.argv
-TICKET = "PAD-2393" if PR107 else "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
+TICKET = os.environ["PAD_PROOF_WHO"] if os.environ.get("PAD_PROOF_WHO") else "PAD-2393" if PR107 else "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
@@ -52,7 +55,7 @@ CARDS = {"godzilla_le": ("godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw", "1.1
          "godzilla_pro": ("godzilla_pro-1_17_0_spike2.Release.8G.sdcard.raw", "1.17", "Godzilla Pro 1.17"),
          "godzilla_pro_115": ("godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw", "1.15", "Godzilla Pro 1.15")}
 CARD, VER, LABEL = CARDS[TITLE]
-CARD = os.path.join(r"D:\Pinball\images\Stern\spike2", CARD)
+CARD = os.path.join(os.environ.get("PAD_PROOF_CARDS", r"D:\Pinball\images\Stern\spike2"), CARD)
 LEFT, RIGHT, ACTION, START = 60, 59, 34, 36
 LEFT_RAMP, RIGHT_RAMP = 73, 81
 SCOOP = 53                     # the right scoop: where the game's own battles start (and its city select opens)
@@ -390,6 +393,11 @@ def main():
                 d = SB.set_path(d, path, v)
         if R20:
             d["simple_on"], d["simple_colors"] = True, ["#00ff00", "#ff4040"]
+            if N_ROUNDS != 3:
+                for path in ("n_rounds", "tour.n_rounds"):
+                    d = SB.set_path(d, path, N_ROUNDS)
+                for r in d["rounds"]:
+                    r.update(seconds=35)
             d["helper_on"], d["helper"] = True, ["SHOOT FOR GREEN SHOTS", "SHOOT FOR RED SHOTS"]
         if PAD2257:
             # with --r20normal the longest message and word there can be: two lines
@@ -554,6 +562,9 @@ def main():
             return rc
         if PR107:
             rc = pr107_walk(rig, wait, shot, result, keep)
+            if rc == 0 and "--play" in sys.argv:             # PAD-2791: and the whole fight, balls drained on the way
+                pos[0] = len(keep)
+                rc = r20_play(rig, wait, shot, result, keep, pos, PR107 == "tournament", result["checks"], drains=True)
             return rc
         if PR104:
             rc = pr104_walk(rig, wait, shot, result, keep)
@@ -1486,13 +1497,22 @@ def r20_walk(rig, wait, find, shot, result, keep, pos):
                                                         if ROWV.get("battle_simple") == 1 else
                                                         "simple - one a player, helper text on") in ln)))
     time.sleep(5)
+    return r20_play(rig, wait, shot, result, keep, pos, tour, checks)
+
+
+def r20_play(rig, wait, shot, result, keep, pos, tour, checks, drains=False):
+    """the fighter select to the battle's end. drains: a ball down the drain every few hits, so the ball save has to
+    give it back (PAD-2791)"""
+    def leds(tag):
+        result.setdefault("leds", {})[tag] = rig("leds").strip().splitlines()
+
     shot("r20_select_p1")
     picks = []
     if tour:
         for side in (1, 2):
-            for k in range(3):
+            for k in range(N_ROUNDS):
                 rig("press", ACTION, 150)
-                picks.append(wait(r"battle: player %d's fighter %d of 3 is" % (side, k + 1), 20)[0])
+                picks.append(wait(r"battle: player %d's fighter %d of %d is" % (side, k + 1, N_ROUNDS), 20)[0])
                 time.sleep(1.2)
                 if k == 1:
                     shot("r20_select_p%d" % side)
@@ -1541,7 +1561,11 @@ def r20_walk(rig, wait, find, shot, result, keep, pos):
         time.sleep(1.2)
         shot("r20_frozen_b")
     ends, t0, n = [], time.time(), 0
-    while time.time() - t0 < 420:
+    while time.time() - t0 < (1200 if drains else 420):
+        if drains and n % 8 == 7:
+            rig("drain")
+            time.sleep(3.0)
+            rig("plunge")                                    # nothing to launch when the game launched it itself
         rig("press", RIGHT_RAMP, 150)
         time.sleep(2.0)
         keep.extend(rig.new_lines())
@@ -1563,7 +1587,7 @@ def r20_walk(rig, wait, find, shot, result, keep, pos):
         time.sleep(2.5)
         shot("r20_ending_%d" % k)
     result["over"] = wait(r"battle: over", 120)[0] or next((x for x in ends if "battle: over" in x), None)
-    checks.append(("six picks", len([x for x in picks if x]) == 6 or not tour))
+    checks.append(("every pick", len([x for x in picks if x]) == 2 * N_ROUNDS or not tour))
     checks.append(("over", bool(result["over"])))
     result["r20_checks"] = checks
     for c in checks:

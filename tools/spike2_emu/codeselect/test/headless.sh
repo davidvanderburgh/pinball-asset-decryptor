@@ -302,6 +302,53 @@ grep -qF "highlight 0 (STERN STOCK) from --highlight, frame 0 of 0," "$T/snap.ou
     echo "headless: FAIL snapshot frame count without an animation"; cat "$T/snap.out"; exit 1; }
 grep -qF ", pictures 1:899,255,200,112" "$T/snap.out" || {
     echo "headless: FAIL snapshot pictures field"; cat "$T/snap.out"; exit 1; }
+# 11a. A PICTURE THAT FILLS ITS TILE (PAD-2788) is one whose file is named -full: the
+#      picture reaches the tile's edges, the name is drawn over it, 'pictures' is the
+#      whole tile, and --over-out is the menu with a hole where the clip plays.
+cp "$T/media/art0.png" "$T/media/art0-full.png"; cp "$T/media/anim1.gif" "$T/media/anim1-full.gif"
+sed -e 's/art0\.png/art0-full.png/; s/anim1\.gif/anim1-full.gif/' "$T/media.conf" > "$T/full.conf"
+snap "$T/snap_full.ppm" "$T/full.conf" --media "$T/media" --highlight 1 --anim-frame 2 --over-out "$T/over.pam"
+pix "$T/snap_full.ppm" 361 262 C03040                # card 0: its still, where the panel was...
+pix "$T/snap_full.ppm" 76 262 C03040                 # ...and out to the tile's left edge
+pix "$T/snap_full.ppm" 1284 262 0000FF               # card 1's clip, out to its right edge
+band "$T/snap_full.ppm" 698 380 1300 480 FFFFFF      # its name, over the clip
+grep -qE ", pictures 1:698,[0-9]+,602,460" "$T/snap.out" || {
+    echo "headless: FAIL snapshot pictures field of a filled tile"; cat "$T/snap.out"; exit 1; }
+python3 "$HERE/mkmedia.py" over "$T/over.pam" || { echo "headless: FAIL --over-out"; exit 1; }
+# 11b. A PICTURE BEHIND THE WHOLE MENU (PAD-2788): it reaches the corners, the tiles lie
+#      over it, and a file that cannot be opened leaves the frame exactly as without one.
+cp "$T/media/art0.png" "$T/media/backdrop.png"; echo nothing > "$T/media/broken.png"
+for b in backdrop broken gone; do
+    { cat "$T/media.conf"; echo "backdrop=$b.png"; } > "$T/back_$b.conf"
+    snap "$T/snap_back_$b.ppm" "$T/back_$b.conf" --media "$T/media" --highlight 0 --anim-frame 2
+done
+for xy in "0 0" "1359 0" "0 767" "1359 767" "680 400"; do pix "$T/snap_back_backdrop.ppm" $xy C03040; done
+pix "$T/snap_back_backdrop.ppm" 999 262 0000FF       # card 1's clip, over it
+cmp "$T/snap_0_2.ppm" "$T/snap_back_broken.ppm" && cmp "$T/snap_0_2.ppm" "$T/snap_back_gone.ppm" || {
+    echo "headless: FAIL a background that cannot be opened changed the frame"; exit 1; }
+
+# 11c. ONE SONG UNDER THE WHOLE MENU (PAD-2788): a card without music plays it, from its first
+#      sample and unbroken; a file this long (over 4 MB) is mapped, not loaded.
+python3 - "$T/media/soundtrack.wav" <<'EOF'
+import array, sys, wave
+w = wave.open(sys.argv[1], "wb"); w.setparams((2, 2, 44100, 0, "NONE", ""))
+w.writeframes(array.array("h", [v for i in range(44100 * 30) for v in (4000 + i % 20000,) * 2]).tobytes()); w.close()
+EOF
+{ grep -v "^sound_\|^volume" "$T/media.conf"; echo "volume=100"; echo "soundtrack=soundtrack.wav"; } > "$T/song.conf"
+rm -f "$T/choice" "$T/last" "$T/song.log"
+run "$T/song.ppm" "$T/song.conf" --no-invert --media "$T/media" --anim-frame 2 \
+    --audio-dump "$T/song.raw" --log "$T/song.log"
+grep -q "soundtrack: soundtrack.wav under every card" "$T/song.log" || { echo "headless: FAIL no soundtrack line"; exit 1; }
+python3 - "$T/song.raw" <<'EOF' || exit 1
+import array, sys
+d = array.array("h"); d.frombytes(open(sys.argv[1], "rb").read()); d = d[::2]
+at = next((i for i, v in enumerate(d) if v), None)
+if at is None:
+    raise SystemExit("headless: FAIL the soundtrack is silent")
+gain, n = d[at] / 4000.0, 30000
+if any(abs(d[at + i] - gain * (4000 + i % 20000)) > 12 for i in range(0, n, 7)):
+    raise SystemExit("headless: FAIL the soundtrack is not the song from its start")
+EOF
 # a frame past the end wraps (6 of 4 -> 2)
 snap "$T/snap_wrap.ppm" "$T/media.conf" --media "$T/media" --highlight 1 --anim-frame 6
 pix "$T/snap_wrap.ppm" 999 262 0000FF

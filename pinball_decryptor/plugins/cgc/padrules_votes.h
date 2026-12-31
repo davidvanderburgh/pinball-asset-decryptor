@@ -1,5 +1,6 @@
 /* padrules_votes.h - PAD-2580: what the chat's vote can have done on a Chicago Gaming remake, and (PAD-2633) which mode
- * runs, for the feed's live events, and (PAD-2690) the handicap that came with each player's name.
+ * runs, for the feed's live events, and (PAD-2690) the handicap that came with each player's name, and (PAD-2750) how
+ * each run of a mode went.
  *
  * The vote is asked for and drawn by the score feed's library (tools/cgc_emu/cgc_chat.h); the game's score, lamps and
  * modes are the modes' library's.  The feed finds `pad_votes` by name, writes one wish at a time and adds 1 to `ask`;
@@ -8,8 +9,9 @@
  * Included twice by each host: at its top for the struct (its lamps ask pad_votes.dark first), then with PV_HOST after
  * padrules.h for the rest.  The host gives pv_unpay(points) and, where the game has a ball save to ask for, PV_SAVE. */
 #ifndef PV_MAGIC
-#define PV_MAGIC 0x33565450u            /* "PTV3": another shape of the struct, another number */
+#define PV_MAGIC 0x34565450u            /* "PTV4": another shape of the struct, another number */
 #define PV_MODES 24
+#define PV_ENDS 8                       /* the last runs kept for the feed, which looks some 100 times a second */
 enum { PV_NONE, PV_MODE, PV_PAY, PV_UNPAY, PV_BALL_SAVE };
 struct pad_votes {
     uint32_t magic;                     /* set last */
@@ -24,7 +26,18 @@ struct pad_votes {
     volatile int active;                /* the mode running now, 1 up; 0 none */
     int levels;                         /* the card has the Handicap option: the feed asks for the names' levels */
     volatile signed char level[4];      /* the feed's: the handicap that came with each player's name, 0 none */
+    struct { int mode, player, won; int64_t points; } end[PV_ENDS];     /* run k at k % PV_ENDS: mode 0 up, player 1..4 */
+    volatile uint32_t ends;             /* how many runs ended since power-on; written after the run's own fields */
 };
+#define PR_ENDED(i, who, was_won, pts) do { \
+        uint32_t k_ = pad_votes.ends; \
+        pad_votes.end[k_ % PV_ENDS].mode = (i); \
+        pad_votes.end[k_ % PV_ENDS].player = (who) + 1; \
+        pad_votes.end[k_ % PV_ENDS].won = (was_won); \
+        pad_votes.end[k_ % PV_ENDS].points = (int64_t)(pts); \
+        __sync_synchronize(); \
+        pad_votes.ends = k_ + 1; \
+    } while (0)
 #endif
 
 #if defined PV_HOST && !defined PV_HOST_IN

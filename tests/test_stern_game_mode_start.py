@@ -40,7 +40,8 @@ def test_list_is_sorted_and_has_no_repeated_names():
 
 
 def test_no_list_without_a_start_the_runtime_can_call():
-    assert _port("james_bond_le-1.06") == []          # its wizards start through a selector table
+    # PAD-2745: Bond's modes are plain C: its gmode rows (its wizards start through a selector table, not listed)
+    assert {m["route"] for m in _port("james_bond_le-1.06")} == {"gmode"}
     assert GMS.modes_for_port(os.path.join(PORTS, "no-such.port")) == []
     assert GMS.modes_for_port("") == []
     # a block named but without its object, and a wizard without the slot rows: nothing

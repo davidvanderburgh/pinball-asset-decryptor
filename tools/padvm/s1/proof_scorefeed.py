@@ -11,7 +11,7 @@ the real relay program (resources/score_relay), which posts to a server here. Th
 
 PROOF_LIVE=1 (PAD-2669): the program has the "Also during the game" tick. What came during a game goes to <prefix>_live.json,
 timed against the lines of the game's log, and the topper screen's moments are made from it. PROOF_START="node:idx" is a
-switch that starts a custom mode, pressed on every ball. PROOF_SKIP_TWO=1 leaves the second game out.
+switch that starts a custom mode, pressed on every ball; "a,b" presses b once a's mode has had 11 seconds. PROOF_SKIP_TWO=1 leaves the second game out.
 
 stop.sh ends every Spike 1 run in this WSL, so nothing else may be using the rig."""
 import http.server
@@ -208,8 +208,10 @@ def play(number, players, before_end=None):
             ball("plunge")
         time.sleep(2)
         if os.environ.get("PROOF_START"):
-            ball("press", os.environ["PROOF_START"], "0.15")
-            time.sleep(1)
+            for k, w in enumerate(os.environ["PROOF_START"].split(",")):
+                time.sleep(11 if k else 0)                            # the mode before it has run out
+                ball("press", w, "0.15")
+                time.sleep(1)
         for w in hit[turn % 3:][:5 + turn % 4]:
             ball("press", w, "0.15")
             time.sleep(0.45)
@@ -242,8 +244,8 @@ def pictures(name, at, secs=14):
     s1dmd.render_capture_montage(b"".join(out), os.path.join(OUT, "%s_%s.png" % (PFX, name)), max_frames=40, scale=2, gap=6)
 
 
-env = dict(os.environ, S1_PAD_OVERLAY=GROWN, S1_TTYUSB0=os.ttyname(usb_s), S1_PIVOT="1", PAD_HIDDEN="1", PAD_AUDIO="0",
-           PAD_LABEL="PAD-2575")
+env = dict(os.environ, S1_PAD_OVERLAY=GROWN, S1_TTYUSB0=os.ttyname(usb_s), S1_PIVOT=os.environ.get("S1_PIVOT", "1"), PAD_HIDDEN="1", PAD_AUDIO="0",
+           PAD_LABEL=os.environ.get("PAD_LABEL", "PAD-2575"))
 ok = False
 try:
     with open(os.path.join(OUT, PFX + "_start.log"), "w") as f:

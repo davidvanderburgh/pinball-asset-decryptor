@@ -294,6 +294,8 @@ PADMODE_BUNDLE = "pad_modes.zip"
 #: clip at 512x288 (David, 2026-09-03: original fps, 5 s clips).
 MEDIA_BUDGET = 96 << 20
 PNG_MAX = (1360, 768)                         # the panel; the tools pre-scale
+#: the picture behind the whole menu (PAD-2788): a 1080-line screen's own size
+BACKDROP_MAX = (1920, 1080)
 GIF_MAX = (512, 288)
 GIF_MAX_FRAMES = 150
 GIF_MAX_BYTES = 10 << 20                      # 10 MiB
@@ -362,7 +364,7 @@ DEVICE_RE = re.compile(r"^(/dev/mmcblk0p|p)(\d+)(?::([A-Za-z0-9._-]+))?$")
 #: menu with ditto. Bootmenu - no service menu option (always boots to menu)"): the games' BOOT MENU / BOOT MENU TIMER
 #: rows may change the menu (padmenu.so's /data/padmenu.boot, read by the selector at power-up); absent: they never do
 CONF_KEYS = ("default", "timeout", "back_hold", "boot_menu", "flip_guard", "menu_rows", "heading", "text_size", "counter", "countdown_word", "footer", "font",
-             "sound_move", "sound_confirm", "volume",
+             "backdrop", "soundtrack", "sound_move", "sound_confirm", "volume",
              "mixer_volume", "media", "theme", "machine_volume", "start_wire", "action")
 
 #: THE CABINET'S START AND ACTION BUTTONS (PAD-2217).  The selector reads START at node 1 bit 11 and
@@ -2153,7 +2155,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
                        counter=None, countdown_word=None, footer=None, scores=None,
                        colours=None, settings=None, edition=None, hiscores=None, tests=None,
                        testcard=False, back_hold=None, test_dir=None, boot_menu=None, flip_guard=None,
-                       test_entry=None, menu_rows=None, start_wire=None, action=None):
+                       test_entry=None, menu_rows=None, start_wire=None, action=None, backdrop=None, soundtrack=None):
     """images.conf text.  v2 (item 90 media): `media` is one (art, anim, music, confirm) per image
     (names relative to the media dir, '' = none; a 3-tuple without the confirm is accepted).  The
     line is written only as wide as it needs to be: 7 fields when any image names a confirm of its
@@ -2206,6 +2208,8 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         if len(m) != len(MEDIA_ROW):
             raise Refused("images.conf: a media row is (art, anim, music, confirm), got %r" % (m,))
         rows.append(tuple(_media_name_ok(x or "", what) for x, what in zip(m, MEDIA_FIELDS)))
+    backdrop = _media_name_ok(backdrop or "", "backdrop")
+    soundtrack = _media_name_ok(soundtrack or "", "soundtrack")
     sound_move = _media_name_ok(sound_move or "", "sound_move")
     sound_confirm = _media_name_ok(sound_confirm or "", "sound_confirm")
     # THE TEST CARD ENTRY (`test_entry` = (title, subtitle)) is the last image line, so
@@ -2365,6 +2369,10 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
             out.append("edition=%s|%s|%d" % (edition["store"], edition["key"], edition["values"]))
     if font:
         out.append("font=%s" % font)
+    if backdrop:
+        out.append("backdrop=%s" % backdrop)
+    if soundtrack:
+        out.append("soundtrack=%s" % soundtrack)
     if sound_move:
         out.append("sound_move=%s" % sound_move)
     if sound_confirm:
@@ -2379,7 +2387,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         out.append("mixer_volume=%d" % mixer_volume)
     if media_dir:
         out.append("media=%s" % media_dir)
-    elif any_media or sound_move or sound_confirm or tests:
+    elif any_media or backdrop or soundtrack or sound_move or sound_confirm or tests:
         out.append("media=%s" % MEDIA_DIR)
     if theme:
         out.append("theme=%s" % theme)
@@ -2428,7 +2436,8 @@ def parse_images_conf(text):
             "start_wire": None, "action": None,
             "heading": None, "text_size": None,
             "counter": None, "countdown_word": None, "footer": None, "font": None,
-            "sound_move": None, "sound_confirm": None, "volume": None, "mixer_volume": None, "media_dir": None,
+            "backdrop": None, "soundtrack": None, "sound_move": None, "sound_confirm": None, "volume": None, "mixer_volume": None,
+            "media_dir": None,
             "theme": None, "colors": {}, "machine_volume": None, "debug_log": None, "scores": {}, "hiscores": {},
             "colours": {}, "settings": None, "edition": None, "tests": [], "testcard": False,
             "test_entry": None}
@@ -2556,7 +2565,7 @@ def parse_images_conf(text):
                 conf["settings"] = None
         elif key == "font":
             conf["font"] = val.strip() or None
-        elif key in ("sound_move", "sound_confirm"):
+        elif key in ("backdrop", "soundtrack", "sound_move", "sound_confirm"):
             conf[key] = _media_name_ok(val.strip(), key) or None
         elif key == "volume":
             conf["volume"] = "machine" if val.strip().lower() == "machine" else _int_range(val.strip(), key, 0, 100)
@@ -2584,7 +2593,7 @@ def parse_images_conf(text):
 
 
 def conf_media_names(conf):
-    """Every media file name a parsed conf refers to (per-image fields + the two sounds)."""
+    """Every media file name a parsed conf refers to (per-image fields, the background and the two sounds)."""
     names = []
     for row in conf.get("media", []):
         names += [x for x in row if x]
@@ -2593,7 +2602,7 @@ def conf_media_names(conf):
     # than a plain image does
     for g in conf.get("groups", []):
         names += [x for x in g["media"] if x]
-    names += [conf.get(k) for k in ("sound_move", "sound_confirm") if conf.get(k)]
+    names += [conf.get(k) for k in ("backdrop", "soundtrack", "sound_move", "sound_confirm") if conf.get(k)]
     return sorted(set(names))
 
 
@@ -2677,7 +2686,7 @@ def padv_check(path, name):
 
 def check_media_file(path, kind):
     """Refuse a media file the selector could not use; -> (kind word, size).  `kind` is
-    'art' (PNG <= 1360x768), 'anim' (GIF <= 10 MB, 512x288, 150 frames) or 'wav' (RIFF
+    'art' (PNG <= 1360x768), 'anim' (GIF <= 10 MB, 512x288 or as many pixels, 150 frames) or 'wav' (RIFF
     pcm_s16le 44100 Hz 1-2 ch: music, sound_move, sound_confirm)."""
     name = os.path.basename(path)
     if not MEDIA_NAME_RE.match(name):
@@ -2703,12 +2712,14 @@ def check_media_file(path, kind):
         return "scene overlay", size
     with open(path, "rb") as f:
         data = f.read()
-    if kind == "art":
+    if kind in ("art", "backdrop"):
         d = png_info(data)
+        cap = BACKDROP_MAX if kind == "backdrop" else PNG_MAX
         if d is None:
-            raise Refused("media %s: art must be a PNG" % name)
-        if d[0] > PNG_MAX[0] or d[1] > PNG_MAX[1]:
-            raise Refused("media %s: PNG is %dx%d, larger than the %dx%d panel (pre-scale it)" % (name, d[0], d[1], PNG_MAX[0], PNG_MAX[1]))
+            raise Refused("media %s: %s must be a PNG" % (name, "the background" if kind == "backdrop" else "art"))
+        if d[0] > cap[0] or d[1] > cap[1]:
+            raise Refused("media %s: PNG is %dx%d, larger than the %dx%d %s (pre-scale it)"
+                          % ((name,) + d + tuple(cap) + ("screen" if kind == "backdrop" else "panel",)))
         return "png %dx%d" % d, size
     if kind == "anim":
         g = gif_info(data)
@@ -2716,7 +2727,10 @@ def check_media_file(path, kind):
             raise Refused("media %s: anim must be an animated GIF" % name)
         if size > GIF_MAX_BYTES:
             raise Refused("media %s: GIF is %d bytes, over the %d byte cap" % (name, size, GIF_MAX_BYTES))
-        if g[0] > GIF_MAX[0] or g[1] > GIF_MAX[1]:
+        # a picture that fills its tile (PAD-2788: named -full) is the tile's shape,
+        # with no more pixels than any other clip
+        if (g[0] * g[1] > GIF_MAX[0] * GIF_MAX[1] if os.path.splitext(name)[0].endswith("-full")
+                else g[0] > GIF_MAX[0] or g[1] > GIF_MAX[1]):
             raise Refused("media %s: GIF is %dx%d, over %dx%d" % (name, g[0], g[1], GIF_MAX[0], GIF_MAX[1]))
         if g[2] > GIF_MAX_FRAMES:
             raise Refused("media %s: GIF has %d frames, over %d" % (name, g[2], GIF_MAX_FRAMES))
@@ -2864,6 +2878,8 @@ def plan_media(media_dir, n_images, tests_apart=False):
         tests.append((name, str(e.get("label") or ""), kind, sound))
     out = {"rows": rows, "group_rows": group_rows, "tests": tests,
            "test_files": test_files, "test_bytes": test_bytes,
+           "backdrop": take(man.get("backdrop"), "backdrop", "backdrop") or None,
+           "soundtrack": take(man.get("soundtrack"), "wav", "soundtrack") or None,
            "sound_move": take(man.get("sound_move"), "wav", "sound_move") or None,
            "sound_confirm": take(man.get("sound_confirm"), "wav", "sound_confirm") or None,
            "volume": None, "mixer_volume": None, "files": files, "total": total, "kinds": kinds,
@@ -2883,7 +2899,7 @@ def media_costs(media):
 
     Biggest card first.  A file two cards name is counted for BOTH: the
     question these rows answer is "which card is expensive", not "what does
-    the directory store".  `shared` is the two menu-wide sounds, which no card
+    the directory store".  `shared` is the two menu-wide sounds and the background, which no card
     owns.  selectmedia.py's media_costs derives the same rows for the staging
     tool's own refusal - the two agree the way the rest of that contract does.
     """
@@ -2893,8 +2909,8 @@ def media_costs(media):
         names = [n for n in row if n and n in sizes]
         big = max(names, key=lambda n: sizes[n]) if names else None
         rows.append((i, sum(sizes[n] for n in names), big, sizes[big] if big else 0))
-    # the menu-wide sounds and (PAD-1279) the test pictures: no card owns them
-    shared_names = [media.get("sound_move"), media.get("sound_confirm")] + \
+    # the menu-wide sounds, the background and (PAD-1279) the test pictures: no card owns them
+    shared_names = [media.get("sound_move"), media.get("sound_confirm"), media.get("backdrop"), media.get("soundtrack")] + \
         [n for t in (media.get("tests") or []) for n in (test_parts(t)[0], test_parts(t)[3])
          if n not in (media.get("test_files") or {})]
     shared = sum(sizes[n] for n in set(shared_names) if n and n in sizes)
@@ -2919,7 +2935,7 @@ def media_budget_refusal(media):
            % (_mb(media["total"]), _mb(MEDIA_BUDGET), len(media["files"]))]
     if rows:
         share = media_share(len(rows), shared)
-        why.append("  the menu-wide sounds cost %s, leaving %s for %d images: %s each"
+        why.append("  the menu-wide sounds and background cost %s, leaving %s for %d images: %s each"
                    % (_mb(shared), _mb(max(0, MEDIA_BUDGET - shared)), len(rows), _mb(share)))
         why.append("  heaviest: " + ", ".join(
             "image %d asks %s%s" % (i, _mb(b), " (%s %s)" % (big, _mb(bb)) if big else "")
@@ -4835,10 +4851,11 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
     if media is not None:
         rows, move, confirm = media["rows"], media["sound_move"], media["sound_confirm"]
         volume, mixer = media["volume"], media["mixer_volume"]
-        tests = media.get("tests") or []
+        tests, backdrop, soundtrack = media.get("tests") or [], media.get("backdrop"), media.get("soundtrack")
     else:
         # the test pictures belong to no image: they ride along whatever the count
         tests = list(ex.get("tests") or [])
+        backdrop, soundtrack = ex.get("backdrop"), ex.get("soundtrack")
         rows = list(ex.get("media") or [])[:n] if same_n else []
         move, confirm = ex.get("sound_move"), ex.get("sound_confirm")
         volume, mixer = ex.get("volume"), ex.get("mixer_volume")
@@ -4970,7 +4987,8 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
                               colours=colours, settings=settings, edition=edition, hiscores=hiscores,
                               tests=tests, back_hold=back_hold, boot_menu=boot_menu, flip_guard=flip_guard,
                               test_entry=test_entry, test_dir=test_dir, menu_rows=menu_rows,
-                              start_wire=start_wire, action=action)
+                              start_wire=start_wire, action=action,
+                              backdrop=backdrop, soundtrack=soundtrack)
 
 
 # ============================================================================= the JSON sidecars
@@ -5038,6 +5056,7 @@ def build_manifest(plan, conf, sources=None, existing=None, written=None, versio
         ("volume", conf["volume"]), ("machine_volume", conf.get("machine_volume")),
         ("edition", conf.get("edition")),
         ("mixer_volume", conf["mixer_volume"]),
+        ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
         ("sound_move", conf["sound_move"]),
         ("sound_confirm", conf["sound_confirm"]),
         ("heading", conf.get("heading")),
@@ -7477,6 +7496,8 @@ def render_images_conf_text(conf):
         [s for (_d, _t, s) in conf["images"]], conf["default"], conf["timeout"], conf["font"],
         conf["media"], conf["sound_move"], conf["sound_confirm"], volume, conf["mixer_volume"],
         media_dir=conf.get("media_dir"), theme=conf.get("theme"), colors=conf.get("colors"),
+        backdrop=conf.get("backdrop"),
+        soundtrack=conf.get("soundtrack"),
         machine_volume=mv, debug_log=bool(conf.get("debug_log")), groups=conf.get("groups"),
         default_card=conf.get("default_card"),
         # the card's own LOOK keys, or a card that carries one reads back as a card that
@@ -9627,6 +9648,9 @@ def inspect_card(card, media_out=None):
         ("volume", conf["volume"]), ("machine_volume", conf.get("machine_volume")),
         ("edition", conf.get("edition")),
         ("mixer_volume", conf["mixer_volume"]),
+        ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
+        ("backdrop_source", (media_man or {}).get("backdrop_source")),
+        ("soundtrack_source", (media_man or {}).get("soundtrack_source")),
         ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         # The SPECS those two were rendered from (media.json's, not the conf's -
         # the conf only knows the file name that landed).  Same reason as

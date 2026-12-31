@@ -30,10 +30,14 @@ WHY = {
     "light_show_off": "This game has no row of numbered lamps for a show to run along.",
     "jjp_coil": "PAD has found no coils in this game that a mode can fire.",
     "drop": "This game has no drop targets that a coil can move.",
+    "drop_hit": "This game has no drop targets that PAD can read.",          # PAD-2789
     "game_mode": _PLACE, "place_pass": _PLACE,
     "played": _MODES, "stock": _MODES, "all_played": _MODES,
     "drain": _BALLS, "balls": _BALLS, "multiball": _BALLS,
     "ball_save": "PAD has found no ball saver in this game that a mode can start.",
+    "ball_save_stop": "PAD has found no way to stop a ball save in this game.",          # PAD-2743
+    "ball_save_on": "PAD has found no way to tell whether this game's ball save is on.",
+    "ball_saved": "PAD has found no way to tell when this game saves a ball.",
     "music": "PAD has found no way to stop and start this game's music.",
     "flippers": "PAD has found no safe way to switch this game's flippers off and on.",
     "menu_open": "PAD has not found the buttons a menu needs in this game.",

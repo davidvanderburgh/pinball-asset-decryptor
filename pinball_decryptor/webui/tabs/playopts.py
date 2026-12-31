@@ -350,6 +350,37 @@ class PlayOptionsTab(TabService):
         return {"png": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
 
     @rpc
+    def battle_tie_preview(self, key):
+        """Round 26: the tiebreaker's text *key* (title, how, ready, attack) over its background, as the machine shows
+        it - ``{"png": data URL}``, or ``{"error": why}``."""
+        import base64
+        from ...plugins.stern import battle_end as BE
+        from ...plugins.stern import split_battle as SB
+        project, cfg = self._battle_cfg()
+        if cfg is None or key not in SB.TIE_TEXTS:
+            return {"error": "The battle is not offered for this card's game."}
+        try:
+            png = BE.preview(project, cfg, key)
+        except Exception as e:                              # noqa: BLE001 - a font or picture that does not draw
+            return {"error": "The preview could not be drawn: %s" % e}
+        return {"png": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
+
+    @rpc
+    def battle_sound(self, key):
+        """Round 26: the countdown ("tick") or time-up ("timeup") sound as the machine plays it - ``{"wav": data URL}``,
+        or ``{"error": why}``."""
+        import base64
+        from ...plugins.stern import battle_end as BE
+        project, cfg = self._battle_cfg()
+        if cfg is None or key not in ("tick", "timeup"):
+            return {"error": "The battle is not offered for this card's game."}
+        try:
+            wav = BE.sound_bytes(project, cfg, key)
+        except Exception as e:                              # noqa: BLE001 - a file that does not read
+            return {"error": "The sound could not be played: %s" % e}
+        return {"wav": "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")}
+
+    @rpc
     def battle_reset(self):
         """Back to the game's preset and the default rounds (whether it is on stays)."""
         from ...plugins.stern import split_battle as SB

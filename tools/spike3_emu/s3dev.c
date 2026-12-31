@@ -191,6 +191,8 @@ static void spi_pace(uint64_t ns)
     nanosleep(&ts, NULL);
 }
 
+static void amp_chain(uint8_t pins);
+
 static int spi_ioctl(unsigned long cmd, void *arg)
 {
     unsigned nr = (cmd >> 0) & 0xff, type = (cmd >> 8) & 0xff;
@@ -209,12 +211,15 @@ static int spi_ioctl(unsigned long cmd, void *arg)
         uint64_t ns = 0;
         for (i = 0; i < n; i++) {
             uint8_t *rx = (uint8_t *)(uintptr_t)t[i].rx_buf;
+            const uint8_t *tx = (const uint8_t *)(uintptr_t)t[i].tx_buf;
             uint32_t hz = t[i].speed_hz ? t[i].speed_hz : spi_speed;
             unsigned bits = t[i].bits_per_word ? t[i].bits_per_word : (spi_bits ? spi_bits : 8);
             if (rx)
                 for (j = 0; j < t[i].len; j++)
                     rx[j] = j < (unsigned)live_len ? live[j] : 0xff;
             total += t[i].len;
+            if (tx && t[i].len == 8)
+                amp_chain(tx[7]);
             if (hz)
                 ns += (uint64_t)t[i].len * bits * 1000000000ull / hz;
             ns += (uint64_t)t[i].delay_usecs * 1000;
@@ -270,32 +275,87 @@ static struct chip *chip_at(unsigned a)
  * go up and down but volume stays high"). As on Spike 2 (alsastub.c,
  * PAD-1302) the gain scales ONLY what goes to the speakers: s3alsa.so reads
  * pad_s3_amp_gain_q16 (65536 = the game's full level, never above it).
- * PAD_GAME_VOLUME=0 plays full level as before. */
+ * PAD_GAME_VOLUME=0 plays full level as before.
+ *
+ * PAD-2793: AND ITS POWER. The amp is held in reset by the cabinet chain: bits
+ * 0x08, 0x20 and 0x04 of the last of the eight bytes SENT are its reset and
+ * power pins, all 0 at power-up. Out of reset its registers are the part's own
+ * (0x05 = 0x40 = every channel shut down, master 0x07 = 0xff = mute), so until
+ * a program raises the pins, clears 0x05's bit 6 and sets the volume, the
+ * speakers get nothing - as on the machine. The games all do; the boot menu has
+ * to as well, and here a menu that forgets is silent. Before, the speakers
+ * played whatever was written. PAD_S3_AMP_STRICT=1 also refuses the amp's
+ * address while it is in reset, as the part would (off by default: the game
+ * raises the pins on another thread, which a loaded PC can hold up). */
 #define AMP_ADDR 0x1b
-int pad_s3_amp_gain_q16 = 65536;
+#define AMP_PINS 0x2c
+#define AMP_RESET 0x08
+int pad_s3_amp_gain_q16 = 0;
 static uint8_t amp_reg[256];
 static int amp_seen;
+static uint8_t amp_pins;
+static void amp_level(void);
+
+static void amp_defaults(void)
+{
+    amp_seen = 1;
+    memset(amp_reg, 0, sizeof amp_reg);
+    amp_reg[0x05] = 0x40;
+    amp_reg[0x07] = 0xff;
+    amp_reg[0x08] = amp_reg[0x09] = amp_reg[0x0a] = 0x30;
+    amp_reg[0x1b] = 0x40;                  /* the oscillator trim: done */
+}
+
+static int i2c_trace(void)
+{
+    static int trace = -1;
+    if (trace < 0)
+        trace = getenv("PAD_S3_I2C_TRACE") && *getenv("PAD_S3_I2C_TRACE") == '1';
+    return trace;
+}
+
+static void amp_chain(uint8_t pins)        /* the last byte sent on the cabinet chain */
+{
+    if (pins == amp_pins)
+        return;
+    if (i2c_trace())
+        fprintf(stderr, "[s3dev] cabinet chain byte 7 = 0x%02x\n", pins);
+    amp_pins = pins;
+    if (!(pins & AMP_RESET) || !amp_seen)
+        amp_defaults();
+    amp_level();
+}
 
 static void amp_write(unsigned reg, uint8_t v)
 {
-    static int on = -1, last_steps = -2;
-    int master, ch, steps, k;
-    double g = 65536.0;
-    if (!amp_seen) {                       /* unwritten: 0 dB, as at power-up */
-        amp_seen = 1;
-        amp_reg[0x07] = amp_reg[0x08] = amp_reg[0x09] = 0x30;
-    }
+    if (!amp_seen)
+        amp_defaults();
     amp_reg[reg & 0xff] = v;
-    if (reg != 0x07 && reg != 0x08 && reg != 0x09)
-        return;
+    if (reg == 0x05 || (reg >= 0x07 && reg <= 0x09))
+        amp_level();
+}
+
+static void amp_level(void)
+{
+    static int on = -1, last_steps = -2, last_up = -1;
+    int master, ch, steps, k, up;
+    double g = 65536.0;
+    up = (amp_pins & AMP_PINS) == AMP_PINS && !(amp_reg[0x05] & 0x40);
+    if (up != last_up) {
+        last_up = up;
+        last_steps = -2;
+        fprintf(stderr, "[s3dev] speaker amp %s\n", up ? "on" : "off");
+    }
     if (on < 0) {
         const char *e = getenv("PAD_GAME_VOLUME");
         on = !(e && e[0] == '0' && !e[1]);
         if (!on)
             fprintf(stderr, "[s3dev] PAD_GAME_VOLUME=0: the game's volume is ignored, full level\n");
     }
-    if (!on)
+    if (!up || !on) {
+        pad_s3_amp_gain_q16 = up ? 65536 : 0;
         return;
+    }
     master = amp_reg[0x07];
     ch = amp_reg[0x08] < amp_reg[0x09] ? amp_reg[0x08] : amp_reg[0x09];   /* the louder */
     steps = (master == 0xff || ch == 0xff) ? -1 : (master - 0x30) + (ch - 0x30);
@@ -319,6 +379,16 @@ static void amp_write(unsigned reg, uint8_t v)
 struct i2c_msg_a64 { uint16_t addr, flags, len, pad; uint8_t *buf; };
 struct i2c_rdwr_a64 { struct i2c_msg_a64 *msgs; uint32_t nmsgs; };
 
+static uint8_t amp_ptr;
+
+static int amp_strict(void)
+{
+    static int v = -1;
+    if (v < 0)
+        v = getenv("PAD_S3_AMP_STRICT") && *getenv("PAD_S3_AMP_STRICT") == '1';
+    return v;
+}
+
 static int i2c_ioctl(int fd, unsigned long cmd, void *arg)
 {
     switch (cmd) {
@@ -341,6 +411,10 @@ static int i2c_ioctl(int fd, unsigned long cmd, void *arg)
         for (i = 0; i < d->nmsgs; i++) {
             struct i2c_msg_a64 *m = &d->msgs[i];
             struct chip *c = chip_at(m->addr);
+            if (m->addr == AMP_ADDR && !(amp_pins & AMP_RESET) && amp_strict()) {
+                errno = ENXIO;                         /* in reset: nobody answers */
+                return -1;
+            }
             if (m->flags & 1) {                        /* I2C_M_RD */
                 static uint8_t said_rd[128];
                 if (!said_rd[m->addr & 127]) {         /* what the game reads, once each */
@@ -349,19 +423,21 @@ static int i2c_ioctl(int fd, unsigned long cmd, void *arg)
                             m->addr, m->len, c ? c->ptr : 0);
                 }
                 for (j = 0; j < m->len; j++)
-                    m->buf[j] = c ? c->reg[c->ptr++] : 0;
+                    m->buf[j] = m->addr == AMP_ADDR ? amp_reg[amp_ptr++] : c ? c->reg[c->ptr++] : 0;
             } else if (m->len > 0) {
-                static int trace = -1, traced;
-                if (trace < 0)
-                    trace = getenv("PAD_S3_I2C_TRACE") && *getenv("PAD_S3_I2C_TRACE") == '1';
-                if (trace && traced < 20000) {         /* PAD-1560: what the game writes */
+                static int traced;
+                if (i2c_trace() && traced < 20000) {         /* PAD-1560: what the game writes */
                     traced++;
                     fprintf(stderr, "[s3dev] i2c 0x%02x w 0x%02x:", m->addr, m->buf[0]);
-                    for (j = 1; j < m->len && j < 17; j++)
+                    for (j = 1; j < m->len && j < 21; j++)
                         fprintf(stderr, " %02x", m->buf[j]);
-                    fprintf(stderr, "%s\n", m->len > 17 ? " ..." : "");
+                    fprintf(stderr, "%s\n", m->len > 21 ? " ..." : "");
                 }
-                if (m->addr == AMP_ADDR)                  /* auto-increment, as the part does */
+                if (m->addr == AMP_ADDR)
+                    amp_ptr = m->buf[0];
+                /* auto-increment, as the part does - within its one-byte registers: 0x20 and up are
+                 * 4 to 20 bytes wide and written whole, so their bytes are not other registers */
+                if (m->addr == AMP_ADDR && m->buf[0] < 0x20)
                     for (j = 1; j < m->len; j++)
                         amp_write(m->buf[0] + j - 1, m->buf[j]);
                 if (c) {

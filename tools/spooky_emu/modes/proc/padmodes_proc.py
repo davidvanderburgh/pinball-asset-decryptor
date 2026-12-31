@@ -135,6 +135,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padhold_proc", _ph)
             HO = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(HO)
+try:                                    # PAD-2747: the game's own modes in a practice game (padown_proc.py)
+    from . import padown_proc as OWN
+except (ImportError, ValueError):
+    try:
+        import padown_proc as OWN
+    except ImportError:
+        _po = os.path.join(_HERE, "padown_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            OWN = imp.load_source("padown_proc", _po)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padown_proc", _po)
+            OWN = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(OWN)
 try:                                    # PAD-2375: American Pinball's titles whose screen and sound are apiav's (padapiav.py)
     from . import padapiav as AV
 except (ImportError, ValueError):
@@ -1521,8 +1536,10 @@ def page_wanted():
 
 def plays_alone():
     """Whether title.cfg asks for a play option that does something to the game itself, so it needs no custom mode:
-    co-op, competition, the pause of the timers, a handicap on the game's own ball save (PAD-2745)."""
-    return bool(COOP["on"] or COMP["on"] or IDLE["on"] or LEVELS["hc_on"] and any(HC["save"]))
+    co-op, competition, the pause of the timers, a handicap on the game's own ball save (PAD-2745), practice of the
+    game's own modes (PAD-2747)."""
+    return bool(COOP["on"] or COMP["on"] or IDLE["on"] or LEVELS["hc_on"] and any(HC["save"])
+                or PRACTICE["on"] and PRACTICE["own"])
 
 
 def join(game, mode_dir=None):
@@ -2015,13 +2032,18 @@ def setting_help(label):
 # player's last, with the Practice Ball Save on it.  1.5 s after the mode ends, or when no flipper is pressed for
 # Practice Auto Quit seconds, the flippers go off and the ball drains, which ends the game.  The score feed posts
 # nothing of it, and 4 s after it the menu is back on the same pick.  Held on to 5 s, the settings page opens instead.
+# After ours the menu lists the game's own modes (PAD-2747: title.cfg's practice_game lines, padown_proc.py).  One of
+# those starts when the ball reaches the playfield, or PR_OWN_LANE seconds after the ball's start.
+PR_OWN_LANE = 30.0
+PR_OWN_INTRO = 40.0          # the longest the auto quit waits while the game holds the flippers off for an intro
 PR_SAVES = tuple(range(0, 61, 5))
 PR_QUITS = tuple(range(0, 121, 5))
 PR_HOLD, PR_IDLE, PR_END_QUIET, PR_START_WAIT, PR_AGAIN = 1.5, 30.0, 1.5, 5.0, 4.0
 PRACTICE = {"on": False, "en": 1, "save": 0, "quit": 15,
             "open": False, "menu": None, "title": {}, "idle": 30.0, "left": 0,      # PAD-2372
             "armed": None, "game": None, "again": None, "again_at": 0.0,
-            "old_balls": None, "ball_at": 0.0, "flip_at": 0.0, "end_at": 0.0, "started": False, "flip_off": False}
+            "old_balls": None, "ball_at": 0.0, "flip_at": 0.0, "end_at": 0.0, "started": False, "flip_off": False,
+            "own": [], "own_at": 0.0}
 
 
 def pr_secs(steps):
@@ -2327,6 +2349,8 @@ def pr_lay_out(modes):
     if pr_active():
         cands += [("mode", m, os.path.splitext(m["file"])[0], ("PRACTICE: " if ty else "") + pr_label(m))
                   for m in pr_picks(modes)]
+        ours = set(pr_label(m)[:31] for m in pr_picks(modes))
+        cands += [("game", m, m["name"], ("PRACTICE: " if ty else "") + m["name"]) for m in P["own"] if m["name"] not in ours]
     P["menu"].build(cands)
     return P["menu"]
 
@@ -2379,7 +2403,8 @@ def load_practice(title):
     on = (title.get("practice") or "off").strip().lower() in ("on", "yes")
     PRACTICE.update(on=on, en=1, save=0, quit=15, open=False, menu=None, title=title, armed=None,
                     game=None, again=None, again_at=0.0,
-                    old_balls=None, ball_at=0.0, end_at=0.0, started=False, flip_off=False)
+                    old_balls=None, ball_at=0.0, end_at=0.0, started=False, flip_off=False,
+                    own=OWN.load(title) if on else [], own_at=0.0)
     if not on:
         return
     got = {}
@@ -4111,10 +4136,12 @@ def _page_class(base):
             P = PRACTICE
             pr_lay_out(rt.pad_modes)
             if on is not None:
-                P["menu"].go_to(on, "mode")
+                P["menu"].go_to(on, "game" if on.get("own") else "mode")
             P["open"], P["armed"] = True, None
             self.pr_last, self.pr_chord = time.time(), False
-            log("practice: menu OPEN (%s), %d of ours: %s" % (why, sum(i["kind"] != "folder" for i in P["menu"].items), self.pr_name(rt)))
+            n = [i["kind"] for i in P["menu"].items]
+            log("practice: menu OPEN (%s), %d of ours, %d of the game's: %s" % (
+                why, n.count("mode") + n.count("type"), n.count("game"), self.pr_name(rt)))
             self.pr_draw(rt)
 
         def pr_close(self, why):
@@ -4605,7 +4632,7 @@ def _attract_class(base):
 
 # ============================================================================ the mode files
 #: keys a mode file may give on several lines (PAD-1508), newline-joined as mkjjpmodes.py reads them
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8, "practice_row": 128,
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8, "practice_row": 128, "practice_game": 64,
               "progress": 32, "setting": 16, "sound_by_mode": 16}   # online: PAD-2137; progress, setting: PAD-2367; the last: PAD-2492
 
 
@@ -5060,6 +5087,7 @@ def _runtime_class(base):
             seen = []
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
                                                      "player": _player_index, "item": _item, "priority": PRIORITY,
+                                                     "save_left": own_save_left, "save_set": own_save_set,
                                                      "running": _running_modes,
                                                      "side": lambda g: self.pad_side_key(),
                                                      "setting": setting_value,          # PAD-2367
@@ -5079,6 +5107,13 @@ def _runtime_class(base):
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
                 m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"] or self.blocks.coded      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []
+            if title.get("practice_game") and not want_all:      # PAD-2747: a practice game sees the ball reach the playfield
+                names = [n for n in _switch_names(game).values() if is_playfield(n)]
+                for n in names:
+                    if n not in seen:
+                        seen.append(n)
+                        self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_switch)
+                names = []
             for m in modes:
                 for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", []) + m.get("start_at", [])
                           + (m["hold_on"] if isinstance(m.get("hold_on"), list) else []) + names
@@ -5263,18 +5298,20 @@ def _runtime_class(base):
         def pr_game_start(self):
             P = PRACTICE
             kind, m = P["menu"].chosen() if P["open"] else P["armed"] or ("", None)
-            P.update(armed=None, again_at=0.0, game=None, flip_off=False, started=False, ball_at=0.0, end_at=0.0)
+            P.update(armed=None, again_at=0.0, game=None, flip_off=False, started=False, ball_at=0.0, end_at=0.0, own_at=0.0)
             pg = _state.get("page")
             if pg is not None:
                 pg.st_game_start()                  # PAD-2367
             TYPES.update(game=None, over=False, had=set(), best={})
-            if kind == "mode":
+            if kind in ("mode", "game"):
                 P["game"] = m
+                if kind == "game":
+                    m["running"] = False
             elif kind == "type":
                 TYPES["game"], TYPES["over"] = m, (m["cfg"].get("game_over") or "no").strip().lower() == "yes"
                 log('game type: "%s" picked%s' % (m["cfg"]["game_type"].strip(), " - each player has one ball at it" if TYPES["over"] else ""))
             if P["open"] and pg is not None:
-                pg.pr_close("a practice game" if kind == "mode" else "a game type" if kind else "a normal game")
+                pg.pr_close("a practice game" if kind in ("mode", "game") else "a game type" if kind else "a normal game")
             if P["game"] is not None:
                 log('practice: "%s" picked - a practice game (ball save %d s, auto quit %d s)' % (
                     pr_label(P["game"]), P["save"], P["quit"]))
@@ -5304,11 +5341,66 @@ def _runtime_class(base):
                 return
             now = time.time()
             P.update(ball_at=now, flip_at=now, end_at=0.0, started=False)
+            if m.get("own"):
+                P["own_at"], m["running"] = 0.0, False
+                if m["at_ball"]:
+                    self.pr_own_start(m, "with the ball")
+                elif P["save"] > 0:
+                    self.pad_ball_save(m, P["save"])
+                return
             if not m["running"]:
                 self.pad_start(m)
                 P["started"] = bool(m["running"])
             if P["save"] > 0 and not T["over"]:
                 self.pad_ball_save(m, P["save"])
+
+        def pr_own_start(self, m, why):
+            """PAD-2747: a mode of the game's own, the way the game starts it. Failing, the ball plays on."""
+            P = PRACTICE
+            P["own_at"] = P["flip_at"] = time.time()
+            self.pr_watch_flippers()
+            log("practice: %s of the game's own is started (%s)" % (m["name"], why))
+            try:
+                m["go"](self.game)
+            except Exception:
+                log("practice: %s would not start: %s" % (m["name"], traceback.format_exc()))
+            if m["at_ball"] and P["save"] > 0:
+                self.pad_ball_save(m, P["save"])
+
+        def pr_watch_flippers(self):
+            """Notes in PRACTICE["held_off"] when the game itself turns the flippers off, as in a mode's intro."""
+            g = self.game
+            PRACTICE["held_off"] = False
+            if getattr(g, "pad_flippers", None) is not None:
+                return
+            g.pad_flippers = orig = g.enable_flippers
+
+            def enable_flippers(*a, **k):
+                PRACTICE["held_off"] = not (a[0] if a else k.get("enable", True))
+                return orig(*a, **k)
+            g.enable_flippers = enable_flippers
+
+        def pr_own_tick(self, m, now):
+            """Whether the game's own mode has had its start; keeps its "running" as the game has it."""
+            P = PRACTICE
+            if not P["own_at"]:
+                if not self.valid_seen and now - P["ball_at"] < PR_OWN_LANE:
+                    P["flip_at"] = now              # the ball waits in the lane: the auto quit has not begun
+                    return False
+                self.pr_own_start(m, "the ball is on the playfield" if self.valid_seen else "%d s in the lane" % PR_OWN_LANE)
+            try:
+                on = bool(m["on"](self.game))
+            except Exception:
+                on = False
+                if not m.get("said"):
+                    m["said"] = True
+                    log("practice: %s: cannot see whether it runs: %s" % (m["name"], traceback.format_exc()))
+            if on != m["running"]:
+                m["running"] = on
+                log("practice: %s of the game's own %s" % (m["name"], "RUNS" if on else "ENDED"))
+            if (not on and not P["started"]) or (P.get("held_off") and now - P["own_at"] < PR_OWN_INTRO):
+                P["flip_at"] = now                  # its intro plays: the auto quit has not begun
+            return True
 
         def pr_drain(self):
             """The mode of a game type whose ball is over, or None: a ball in the shooter lane is sent out to drain."""
@@ -5324,11 +5416,18 @@ def _runtime_class(base):
                 if getattr(self.game, "flippers_enabled", None) is True and now - P.get("off_at", 0.0) >= 0.25:
                     P["off_at"] = now
                     self.game.enable_flippers(False)
+                if m.get("own") and now - P.get("save_at", 0.0) >= 0.5:
+                    P["save_at"] = now
+                    self.pr_save_off()              # PAD-2747: the game's own mode can start a ball save of its own
+                return
+            if m.get("own") and not self.pr_own_tick(m, now):
                 return
             if m["running"]:
                 P["started"] = True
-            if not P["end_at"] and ((P["started"] and not m["running"]) or
-                                    (not P["started"] and now - P["ball_at"] >= PR_START_WAIT)):
+            late = now - P["own_at"] >= OWN.PRACTICE_WAIT if m.get("own") else now - P["ball_at"] >= PR_START_WAIT
+            if P["end_at"] and m["running"] and m.get("own"):
+                P["end_at"] = 0.0                   # a mode of the game's in two parts: the next one began
+            if not P["end_at"] and ((P["started"] and not m["running"]) or (not P["started"] and late)):
                 P["end_at"] = now
                 log("practice: %s %s - the flippers go off in %g s" % (
                     pr_label(m), "is over" if P["started"] else "did not start", PR_END_QUIET))
@@ -5344,14 +5443,27 @@ def _runtime_class(base):
                 self.game.enable_flippers(False)
             except Exception:
                 log("practice: the flippers would not go off: %s" % traceback.format_exc())
-            if TYPES["over"]:                       # PAD-2367: nothing brings the ball back
+            if TYPES["over"] or m.get("own"):       # PAD-2367: nothing brings the ball back
+                P["save_at"] = now
+                self.pr_save_off()
+            if m.get("stop") and m["running"]:
                 try:
-                    bs = getattr(self.game, "ball_save", None)
-                    if bs is not None and bs.is_active():
-                        bs.disable()
+                    m["stop"](self.game)
                 except Exception:
-                    log("game type: the ball save would not end: %s" % traceback.format_exc())
+                    log("practice: %s would not stop: %s" % (m["name"], traceback.format_exc()))
             log("practice: %s - the flippers are off, the ball drains" % why)
+
+        def pr_save_off(self):
+            try:
+                t = getattr(self.game, "trough", None)
+                if _timed_trough(t) and t.is_ball_save_active():       # it also saves a ball that hit too few switches
+                    t.playfield_validated = True
+                    t.enable_ball_save(time=0)
+                bs = getattr(self.game, "ball_save", None)
+                if bs is not None and bs.is_active():
+                    bs.disable()
+            except Exception:
+                log("practice: the ball save would not end: %s" % traceback.format_exc())
 
         def pr_ball_end(self):
             P = PRACTICE
@@ -5478,6 +5590,7 @@ def _runtime_class(base):
 
         def evt_ball_saved(self):
             self.pad_event("ball_saved")
+            self.blocks.ball_saved()              # PAD-2743
 
         def pad_ball_over_cards(self):
             """PAD-2496: the ball's length for the longest ball, and no character list left up."""
@@ -6424,6 +6537,8 @@ def _runtime_class(base):
                 if result is not None:
                     self.blocks.video_done(m, *result)
                 self.blocks.ended(m, ow)
+            if _state.get("feed") is not None:     # PAD-2750
+                _state["feed"].result(m["name"], m.get("run_player", 0) + 1, m["total"], won)
             self.pad_board(m, won)
             self.mix.stopped(m)                    # PAD-2367
             self.pad_lamps(m, False)
@@ -6858,6 +6973,7 @@ def _runtime_class(base):
 
         def pad_ball_save(self, m, secs, balls=1):
             g = self.game
+            secs = save_most(g, secs)                 # PAD-2743
             try:
                 if _timed_trough(getattr(g, "trough", None)):             # PAD-2375: it saves every ball
                     g.trough.enable_ball_save(time=secs)
@@ -8425,6 +8541,13 @@ class Feed(object):
                 self.running.append(n)
                 self._live("mode_start", n)
 
+    def result(self, name, player, points, won):
+        """PAD-2750: a run of a mode of ours ended: whose it was (1 to 4), its points, and whether it was won. Sent before
+        the run's mode_end, on a board or not, with a handicap or not. A practice game's runs are nobody's."""
+        if self.in_game and PRACTICE["game"] is None:
+            self._live("mode_result", name, max(1, min(4, player)), ',"won":%s,"points":%d' % (
+                "true" if won else "false", max(0, int(points))))
+
     def game_end(self, scores, players):
         if not self.in_game:
             return
@@ -8495,21 +8618,22 @@ class Feed(object):
         self.counts[name] += int(n)
         return True
 
-    def live_json(self, event, mode=None):
+    def live_json(self, event, mode=None, player=0, run=""):
         self.seq += 1
         return ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,"ms":%d,"time":%s,'
                 '"players":%d,"player":%d,"ball":%d,"scores":%s%s%s}' % (
                     event, self.seq, _json_str(self.title), self.games, int((time.time() - self.t0) * 1000),
-                    self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores(),
-                    self._names(), "" if mode is None else ',"mode":%s,"kind":"card"' % _json_str(mode)))
+                    self._time(), max(1, self.players), player or max(1, self.player), self.ball, self._scores(),
+                    self._names(), "" if mode is None else ',"mode":%s,"kind":"card"%s' % (_json_str(mode), run)))
 
-    def _live(self, event, mode=None):
+    def _live(self, event, mode=None, player=0, run=""):
+        """*player*: whose event it is, 0 for the player up. *run*: how a mode's run went, as JSON fields."""
         if not self.live:
             return
         if event == "score":
             self.score_at = time.time()
         self.sent = (self.players, list(self.scores))
-        self._put(("live", event, self.live_json(event, mode)))
+        self._put(("live", event, self.live_json(event, mode, player, run)))
 
     def _put(self, item):
         with self.cv:
@@ -9196,6 +9320,23 @@ def _extra_balls(game):
         return -1
 
 
+def _save_ticks(bs):
+    """PAD-2743: how many counts a second a procgame ball save's timer has: Rick and Morty's counts tenths (its
+    timer_countdown asks for itself again after 0.1 s)."""
+    try:
+        f = getattr(bs, "timer_countdown", None)
+        return 10 if 0.1 in getattr(f, "__func__", f).__code__.co_consts else 1
+    except Exception:
+        return 1
+
+
+SAVE_MOST = 90            # s: a save counted in tenths is shown in two digits, and 100 s ends that game
+
+
+def save_most(game, secs):
+    return min(secs, SAVE_MOST) if _save_ticks(getattr(game, "ball_save", None)) == 10 else secs
+
+
 def own_save_left(game):
     """PAD-2496: the seconds left of the ball save that runs now, 0 for none."""
     t = getattr(game, "trough", None)
@@ -9205,7 +9346,8 @@ def own_save_left(game):
     try:
         if bs is None or not bs.is_active():
             return 0
-        return max(0, int(bs.time_remaining() if hasattr(bs, "time_remaining") else getattr(bs, "timer", 0)))
+        return max(0, int(bs.time_remaining() if hasattr(bs, "time_remaining") else
+                          getattr(bs, "timer", 0) // _save_ticks(bs)))
     except Exception:
         return 0
 
@@ -9213,6 +9355,7 @@ def own_save_left(game):
 def own_save_set(game, secs):
     """PAD-2496: the ball save that runs now, or none, to secs seconds."""
     t, bs = getattr(game, "trough", None), getattr(game, "ball_save", None)
+    secs = save_most(game, secs)
     if _timed_trough(t):
         t.enable_ball_save(time=secs)
     elif secs <= 0:
@@ -9220,9 +9363,11 @@ def own_save_set(game, secs):
         if getattr(bs, "mode_begin", 0):
             bs.mode_begin = 0
     elif isinstance(getattr(bs, "timer", None), (int, float)) and bs.timer > 0:     # procgame's: its countdown runs on
-        bs.timer = secs
+        bs.timer = secs * _save_ticks(bs)
         if getattr(bs, "mode_begin", 0):
-            bs.timer_hold = secs
+            bs.timer_hold = bs.timer
+    elif hasattr(bs, "set_time"):                                                  # The Big Lebowski's (padmodes_dp.py)
+        bs.set_time(secs)
     elif hasattr(game, "enable_ball_saver"):
         game.enable_ball_saver(num_balls_to_save=1, time=secs, now=True, allow_multiple_saves=False)
     else:

@@ -945,41 +945,109 @@ static void *hook_wrap_at(unsigned addr, void *wrapper, int opens_with_push)
     return t;
 }
 
-/* PAD-663: a CALL wrapped where it is made - `bl <target>` and the plain word after it (`cmp r0, #0`) - so one call
- * of a function the game makes from many places (its bus dispatch) is ours to answer. `wrapper` is called as the
- * target would be, with the caller's r0-r3 and stack, and returns what the call returns; the target's address, for
- * the wrapper to call itself, comes back (0 when refused: the first word is not an unconditional bl, or the second
- * reads or writes pc). Six words:
- *   0 ldr ip,[pc,#12] -> t[5]   1 blx ip   2 the second word   3 ldr pc,[pc,#-4] -> t[4]   4 addr + 8   5 wrapper
- * ip is the call's to lose (a veneer may change it at any bl). (tests read the constants) */
+/* ---- PAD-2791: slots within a `bl`'s reach of the game's code ------------------------------------------------
+ * A hook that writes two words at its site is only safe where nothing jumps to the second one. The game's ball save
+ * process does just that: it waits by branching to the word after the call hook_call wraps, and ran the address we had
+ * put there as an instruction. A library is mapped too far away for a `bl`, so the jump to our wrapper sits in a slot
+ * near the game (`ldr pc, [pc, #-4]` and the wrapper), and the site changes by ONE word.
+ * The room: the end of the code's own last page, past the program's last byte, or, where that is short, a page the linker
+ * left unmapped between the code and the data (every program short of the first has the second). Nothing of the game's
+ * is in either, nor of PAD's: what it adds to a program is a segment of its own. (tests lift these) */
+#define NEAR_REACH 0x1fffff0ul            /* a bl's 32 MB, less the pipeline's 8 */
+#define NEAR_PLENTY 48                    /* slots: more calls than any title has wrapped (about 30) */
+extern void *mmap(void *, __SIZE_TYPE__, int, int, int, long);
+extern int munmap(void *, __SIZE_TYPE__);
+static unsigned *near_slots;
+static int near_used, near_n;
+
+struct near_code { unsigned long lo, end, next; };   /* the code's first byte, its end, the next segment's start */
+
+/* the program's own headers: the segment `addr` is in, and where the one after it starts (0 = none) */
+static int near_segment(unsigned long base, unsigned long addr, struct near_code *c)
+{
+    const unsigned char *e = (const unsigned char *)base;
+    unsigned long at, n, i;
+    if (*(const unsigned *)base != 0x464c457fu || e[4] != 1) return 0;
+    at = base + *(const unsigned *)(base + 28);
+    n = *(const unsigned short *)(base + 44);
+    if (at + n * 32ul > base + 0x1000ul) return 0;
+    c->lo = c->end = c->next = 0;
+    for (i = 0; i < n; i++) {
+        const unsigned *h = (const unsigned *)(at + i * 32ul);
+        if (h[0] == 1 && h[2] <= addr && addr < (unsigned long)h[2] + h[5]) c->lo = h[2], c->end = (unsigned long)h[2] + h[5];
+    }
+    for (i = 0; i < n && c->end; i++) {
+        const unsigned *h = (const unsigned *)(at + i * 32ul);
+        if (h[0] == 1 && h[2] >= c->end && (!c->next || h[2] < c->next)) c->next = h[2];
+    }
+    return c->end != 0;
+}
+
+static int near_room(unsigned long addr)
+{
+    static int tried;
+    struct near_code c;
+    unsigned long base = 0, page, tail;
+    void *got;
+    int i, room;
+    if (tried) return near_n != 0;
+    tried = 1;
+    for (i = 0; i < n_maps; i++)
+        if ((maps[i].how & (MAP_R | MAP_GAME)) == (MAP_R | MAP_GAME) && (!base || maps[i].lo < base)) base = maps[i].lo;
+    if (!base || !near_segment(base, addr, &c)) return 0;
+    tail = (c.end + 7ul) & ~7ul;
+    room = (int)((((c.end + 0xffful) & ~0xffful) - tail) / 8ul);
+    for (page = (c.end + 0xffful) & ~0xffful; room < NEAR_PLENTY && page + 0x1000ul <= (c.next & ~0xffful); page += 0x1000ul) {
+        got = mmap((void *)page, 0x1000, 7, 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS */, -1, 0);   /* a hint: its place if free */
+        if (got == (void *)-1l || !got) continue;
+        if ((unsigned long)got == page) {
+            near_slots = (unsigned *)got;
+            near_n = 0x1000 / 8;
+            break;
+        }
+        munmap(got, 0x1000);
+    }
+    if (!near_n && room > 0 && !mprotect((void *)(tail & ~0xffful), 0x1000, 7)) {
+        near_slots = (unsigned *)tail;
+        near_n = room;
+    }
+    if (near_n) say("hooks: %d slots for wrapped calls at 0x%08lx, the game's code 0x%08lx-0x%08lx", near_n,
+                    (unsigned long)near_slots, c.lo, c.end);
+    else say("hooks: no room for wrapped calls near the game's code (0x%08lx-0x%08lx)", c.lo, c.end);
+    return near_n != 0;
+}
+
+/* the `bl` at `addr` that lands on `to`; 0 = out of reach */
+static unsigned near_bl(unsigned long addr, unsigned long to)
+{
+    long d = (long)to - (long)addr - 8;
+    if (d < -(long)NEAR_REACH || d > (long)NEAR_REACH || (d & 3)) return 0;
+    return 0xEB000000u | ((unsigned)(d >> 2) & 0xFFFFFFu);
+}
+
+/* PAD-663: a CALL wrapped where it is made, so one call of a function the game makes from many places (its bus
+ * dispatch) is ours to answer. `wrapper` is called as the target would be, with the caller's r0-r3 and stack, and
+ * returns what the call returns; the target's address, for the wrapper to call itself, comes back (0 when refused:
+ * the word is not an unconditional bl, or there is no slot near it). PAD-2791: the word after the call is the game's:
+ * it may be jumped to. */
 static unsigned hook_call(unsigned addr, void *wrapper)
 {
-    unsigned *p = (unsigned *)(unsigned long)addr, *t, w1, target;
-    int i;
-    if (!addr || !wrapper || (tramp_used + 1) * 16 > TRAMP_WORDS) return 0;
+    unsigned *p = (unsigned *)(unsigned long)addr, *t, bl;
+    unsigned target;
+    if (!addr || !wrapper) return 0;
     if ((p[0] & 0xFF000000u) != 0xEB000000u) return 0;                 /* bl, always */
-    w1 = p[1];
-    if ((w1 & 0x0C000000u) == 0x04000000u && ((w1 >> 16) & 0xF) == 15) return 0;
-    if ((w1 & 0x0C000000u) == 0x00000000u && (((w1 >> 16) & 0xF) == 15 || (!(w1 & 0x02000000u) && (w1 & 0xF) == 15)))
-        return 0;
-    if (((w1 >> 12) & 0xF) == 15 || (w1 & 0x0E000000u) == 0x0A000000u) return 0;   /* writes pc, or a branch */
-    target = addr + 8 + (unsigned)(((int)(p[0] << 8)) >> 6);
-    t = tramp + tramp_used++ * 16;
-    for (i = 0; i < 16; i++) t[i] = 0;
-    t[0] = 0xe59fc00cu;                       /* ldr ip, [pc, #12] -> t[5] */
-    t[1] = 0xe12fff3cu;                       /* blx ip */
-    t[2] = w1;                                /* the word after the call, as it was */
-    t[3] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] -> t[4] */
-    t[4] = addr + 8u;
-    t[5] = (unsigned)(unsigned long)wrapper;
-    t[14] = p[0];
-    t[15] = p[1];
-    mprotect(tramp, sizeof tramp, 7);
-    mprotect((void *)(unsigned long)(addr & ~0xfffu), 0x2000, 7);
-    __builtin___clear_cache((char *)t, (char *)(t + 16));
-    p[1] = (unsigned)(unsigned long)t;
-    p[0] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] */
-    __builtin___clear_cache((char *)p, (char *)(p + 2));
+    if (!near_room(addr) || near_used >= near_n) return 0;
+    t = near_slots + near_used * 2;
+    bl = near_bl(addr, (unsigned long)t);
+    if (!bl) return 0;
+    near_used++;
+    target = bl_target(addr, p[0]);
+    t[0] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] -> t[1] */
+    t[1] = (unsigned)(unsigned long)wrapper;
+    __builtin___clear_cache((char *)t, (char *)(t + 2));
+    mprotect((void *)(unsigned long)(addr & ~0xfffu), 0x1000, 7);
+    p[0] = bl;
+    __builtin___clear_cache((char *)p, (char *)(p + 1));
     return target;
 }
 
@@ -2178,6 +2246,30 @@ static void on_sound_lookup(pm_reg *r)
 }
 
 /* the recording of ours that takes this lookup, if any */
+/* PAD-2078 (DoomWalrus666: a battle with no music for music mode 4 "please use Music Mode 1"): a record swapped for a
+ * mode (pm_sound_swap) comes before the music mode's own and a sound's files in turn. After them its stock key was
+ * no longer the one looked up, and the music mode's song played instead of the mode's */
+static int swap_lookup(pm_reg *r)
+{
+    const unsigned char *k = LOOKUP_KEY(r);
+    int i;
+    for (i = 0; i < SWAPS_MAX; i++)
+        if (swaps[i].request && key_is(k, swaps[i].stock)) {
+            LOOKUP_TAKE(r, swaps[i].ours);
+            if (!swaps[i].looked) {             /* once per record armed: the proof it was the one played */
+                swaps[i].looked = 1;
+                say("sound swap: request %u looked up %02x%02x%02x%02x%02x%02x%02x%02x, took "
+                    "%02x%02x%02x%02x%02x%02x%02x%02x", swaps[i].request,
+                    swaps[i].stock[0], swaps[i].stock[1], swaps[i].stock[2], swaps[i].stock[3],
+                    swaps[i].stock[4], swaps[i].stock[5], swaps[i].stock[6], swaps[i].stock[7],
+                    swaps[i].ours[0], swaps[i].ours[1], swaps[i].ours[2], swaps[i].ours[3],
+                    swaps[i].ours[4], swaps[i].ours[5], swaps[i].ours[6], swaps[i].ours[7]);
+            }
+            return 1;
+        }
+    return 0;
+}
+
 static void sound_lookup_ours(pm_reg *r)
 {
     if (att_live && r[1] && att_lookup(r)) return;   /* PAD-641: its carrier's record, swapped */
@@ -2189,6 +2281,7 @@ static void sound_lookup_ours(pm_reg *r)
     if (spk_live && r[1] && spk_lookup(r)) return;   /* PAD-1589: a spoken score's word */
     if (acl_live && r[1] && acl_lookup(r)) return;   /* PAD-1747: an attract item's sound */
     if (juke_live && r[1] && juke_lookup(r)) return;   /* PAD-685: a song mode's song, the jukebox's */
+    if (swaps_live && r[1] && swap_lookup(r)) return;   /* a mode's own record on its carrier */
 #if PM_A64
     if (msw_live && r[1] && msw_lookup(r)) {           /* PAD-1324: the music mode's record, Spike 3 */
         if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-2145: and its own files in turn, keyed on that record */
@@ -2196,24 +2289,6 @@ static void sound_lookup_ours(pm_reg *r)
     }
 #endif
     if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-565: a sound's files in turn */
-    if (swaps_live && r[1]) {
-        const unsigned char *k = LOOKUP_KEY(r);
-        int i;
-        for (i = 0; i < SWAPS_MAX; i++)
-            if (swaps[i].request && key_is(k, swaps[i].stock)) {
-                LOOKUP_TAKE(r, swaps[i].ours);
-                if (!swaps[i].looked) {         /* once per record armed: the proof it was the one played */
-                    swaps[i].looked = 1;
-                    say("sound swap: request %u looked up %02x%02x%02x%02x%02x%02x%02x%02x, took "
-                        "%02x%02x%02x%02x%02x%02x%02x%02x", swaps[i].request,
-                        swaps[i].stock[0], swaps[i].stock[1], swaps[i].stock[2], swaps[i].stock[3],
-                        swaps[i].stock[4], swaps[i].stock[5], swaps[i].stock[6], swaps[i].stock[7],
-                        swaps[i].ours[0], swaps[i].ours[1], swaps[i].ours[2], swaps[i].ours[3],
-                        swaps[i].ours[4], swaps[i].ours[5], swaps[i].ours[6], swaps[i].ours[7]);
-                }
-                return;
-            }
-    }
     if (!sound_armed || !sound_key) return;
     sound_armed = 0;
     LOOKUP_TAKE(r, sound_key);
@@ -2796,6 +2871,8 @@ static int lamp_hold(const int *list, int n, unsigned rgb, int pattern, unsigned
     return n;
 }
 
+static signed char gi_took[N_LAMPS];      /* PAD-2078: the lamps pm_gi_red / _glow / _dark hold */
+
 /* hud-layers: ONE insert held solid in `rgb`, quietly - a light show paints every insert every tick,
  * and only a level that changed reaches the game (lamp_write). 0 black is still held (dark). */
 static int lamp_paint_as(int k, unsigned rgb, const struct pm_mode *me, unsigned prio)
@@ -2967,7 +3044,12 @@ static int lamp_release_range(int from, int to, const char *what)
     return lamp_release_list(list, n, what);
 }
 
-int pm_lamp_release_all(void) { return lamp_release_range(0, N_LAMP_ALL, "all of the mode's"); }
+int pm_lamp_release_all(void)
+{
+    int k;
+    for (k = 0; k < N_LAMPS; k++) gi_took[k] = 0;   /* PAD-2078: or a later pm_gi_dark(0) let go of new holds */
+    return lamp_release_range(0, N_LAMP_ALL, "all of the mode's");
+}
 int pm_lamp_release_inserts(void) { return lamp_release_range(0, CAB0, "the mode's inserts"); }
 int pm_cab_release_all(void) { return lamp_release_range(CAB0, N_LAMP_ALL, "the mode's cabinet lights"); }
 
@@ -9401,7 +9483,7 @@ int pm_spare_output(unsigned node, unsigned output)
     pm_addr tab = data("coil_table"), cnt = data("coil_count"), base, rec;
     unsigned n, d, board = 0;
     if (!(can & PM_CAN_SPARE_COILS) || node > 63 || output > 8) return 0;
-    if (!tab && fn("coil_used")) {     /* the older framework: the game's own "a coil there" (Mando LE 1.44 0x3a1710),
+    if ((!tab || COIL_REC_OLD) && fn("coil_used")) {   /* the older framework: the game's own "a coil there" (Mando LE 1.44 0x3a1710),
                                         * which walks its device records for a coil on that board and output */
         unsigned (*used)(unsigned, unsigned) = (unsigned (*)(unsigned, unsigned))(unsigned long)fn("coil_used");
         if (node > 30 || (used(node, output) & 0xffu)) return 0;
@@ -9561,7 +9643,7 @@ static void spare_arm(void)
     static const char *const old_outs[] = { "coil_frame", "coil_used", 0 };   /* the older framework */
     if ((data("sw_struct") && (!PM_A64 || data("sw_blocks"))) || (data("sw_listen") && data("sw_boards")))
         can |= PM_CAN_SPARE_SWITCHES;             /* PAD-1329: Spike 3's node blocks are a table of their own */
-    if ((have_sites(outs) && data("coil_table") && data("coil_count")) || (!data("coil_table") && have_sites(old_outs)))
+    if ((have_sites(outs) && data("coil_table") && data("coil_count")) || ((!data("coil_table") || COIL_REC_OLD) && have_sites(old_outs)))
         can |= PM_CAN_SPARE_COILS;
     if (can & (PM_CAN_SPARE_SWITCHES | PM_CAN_SPARE_COILS))
         say("spare inputs %s (%s 0x%08" PMA "), spare outputs %s (fire 0x%08" PMA ", %s 0x%08" PMA "): each command at most %u ms, "
@@ -13981,6 +14063,9 @@ static void fl_tick(void);                /* PAD-1406 */
 static void fl_done(const char *why, int back);   /* PAD-1406 */
 static void kick_tick(void);              /* PAD-2682 */
 static void kick_done(const char *why);   /* PAD-2682 */
+static void bsv_tick(void);               /* PAD-2743 */
+static void drop_hits_tick(void);         /* PAD-2789 */
+static void bsv_over(const char *why);    /* PAD-2743 */
 static void disc_tick(void);              /* PAD-2742 */
 static void disc_off(const char *why);
 static void fz_done(const char *why, int back);   /* PAD-2078 */
@@ -14013,6 +14098,7 @@ static void trace_edge(unsigned id, unsigned closed);
 static volatile unsigned ph_presses;             /* PAD-2466: switches closed, in a game or not */
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
+static void lane_look(void);
 static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
 static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
@@ -14054,12 +14140,15 @@ static void on_tick(pm_reg *r)
     switches_deliver();
     btn_tick();                               /* PAD-1403: the cabinet buttons' shots */
     in_tick();                                /* PAD-1656: the buttons right now, before the modes' ticks */
+    lane_look();                              /* PAD-2743: the ball in the shooter lane left it */
     sg_tick();                                /* PAD-1656: a screen game lasts, or is given back */
     spare_tick();                             /* PAD-826: spare inputs' closes as shots; spare outputs' ends */
     stock_balls_tick();                      /* PAD-687: how long two balls have been in play */
     dto_tick();                               /* PAD-733: dead flippers until the balls drain to one */
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
     kick_tick();                              /* PAD-2682: the pop bumpers and slings a mode made softer or harder */
+    bsv_tick();                               /* PAD-2743: a ball save's light, limit and end */
+    drop_hits_tick();                         /* PAD-2789: the drop targets hit since the last tick */
     disc_tick();                              /* PAD-2742: the spinning disc a mode turns */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
@@ -14294,6 +14383,7 @@ static void on_ball_end(pm_reg *r)
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
     kick_done("the ball ended");              /* PAD-2682 */
+    bsv_over("the ball ended");               /* PAD-2743 */
     fz_done("the ball ended", 0);             /* PAD-2078 */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
@@ -14693,6 +14783,9 @@ static int og_arm(void)
     for (i = 0; i < OG_N; i++) {
         pm_addr a = fn(og_sites[i].site);
         if (!a) continue;
+        if (i == OG_RULE && a == fn(og_sites[OG_SHOT].site)) continue;   /* PAD-2078: one function under both names
+                                                  * (Foo Fighters 1.05): refused as a rule's, no shot reached our modes;
+                                                  * shot_dispatch's veto holds the rules back and hands it to them */
         if (i == OG_DRAIN) {                     /* a register call patched in place (og_drain_patch) */
             if (!og_drain_patch(a)) {
                 say("own game: drain_rule_call at 0x%08" PMA " could not be patched - the game's rules may still serve "
@@ -17464,8 +17557,8 @@ int pm_challenge_end_ball(void)
  * to player 2's ball, and the challenge's pick played again for them (PAD-696): the battle began a second time. A
  * mode whose challenge game is one game for all its players ends it with pm_challenge_end_game: this ball ends as
  * pm_challenge_end_ball ends it, and the game is over with it. The game's count of players (`data coop_players`,
- * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up, so no
- * later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
+ * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up for the
+ * game's own player change alone (PAD-2792), so no later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
  * starts, with no bonus and no pick played again. */
 
 /* What a later player's ball start is in a game a mode ended for everyone, from the state alone (tests lift it
@@ -17484,6 +17577,12 @@ unsigned pm_players(void)
     return n >= 1 && n <= 4 ? n : 0;
 }
 
+/* PAD-2792 (DoomWalrus666: the Insider Connected icon "covering the username during the Match sequence"): the count
+ * used to stay at the player up from the mode's end on, and the score panel lays out every box from it: player 2's box
+ * was drawn as one nobody plays, no score, the icon in its middle. Now only the player change sees the lower count
+ * (coop_change_wrap), and the bonus, the match and the high scores see every player. */
+static int chg_change_ready(void);
+
 int pm_challenge_end_game(void)
 {
     unsigned p = pm_player(), n = pm_players();
@@ -17491,7 +17590,10 @@ int pm_challenge_end_game(void)
     if (!pm_challenge_end_ball()) return 0;
     chg_over_game = chg_game_now();
     chg_over_set = 1;
-    if (n > p && p) {
+    if (n > p && p && chg_change_ready())
+        say("challenge: its mode ends the game for all %u players - the game is over with this ball (its player change "
+            "sees %u player(s))", n, p);
+    else if (n > p && p) {
         *(volatile unsigned char *)(unsigned long)at = (unsigned char)p;
         say("challenge: its mode ends the game for all %u players - the game's count of players %u -> %u, so the game "
             "is over with this ball", n, n, p);
@@ -22531,6 +22633,34 @@ static void end_launch_tick(void)
     sg_own_launch = 0;
 }
 
+/* PAD-2792 (DoomWalrus666: "A ball was put into the shooter Lane just before the combo phase and it remains there"): a
+ * ball a save was already serving lands in the lane after the save has ended, and a screen game holds the plunger. The
+ * mode sends it out: the waiting flag cleared and the game's launch called, past a screen game's hold for LANE_GO_MS
+ * (the ball device fires on its own steps, a moment after the call). 1 = asked, 0 = no ball waits (or no game, a tilt),
+ * -1 = this port names no launch. Safe to call at every tick: asked at most twice a second. */
+#define LANE_GO_MS 400u
+static unsigned long lane_go_at;
+static int lane_going(void) { return lane_go_at && pm_ms() - lane_go_at < LANE_GO_MS; }
+int pm_lane_launch(void)
+{
+    static unsigned long said;
+    unsigned long now = pm_ms();
+    long w = pm_port_value("ball_launch_wait_flag", 0);
+    if (!pm_ball_launch_known()) return -1;
+    if (!pm_in_game() || ball_tilted() || !sg_ball_waits()) return 0;
+    if (lane_go_at && now - lane_go_at < 500u) return 1;
+    if (!said || now - said > 5000u) {
+        said = now;
+        say("shooter lane: %s sends the waiting ball out", current && current->name ? current->name : "a mode");
+    }
+    lane_go_at = now ? now : 1;
+    if (w > 0) game_flag_clear((unsigned)w);
+    sg_own_launch = 1;
+    ((int (*)(void))(unsigned long)fn("ball_launch"))();
+    sg_own_launch = 0;
+    return 1;
+}
+
 static void game_flag_set(unsigned id)
 {
     unsigned char *bits;
@@ -23338,6 +23468,13 @@ static void dto_ball_end(void)
  * service clears the mark before it reads the row, so nothing set here is lost. A mode leaves the power as it is: the
  * pulse's LENGTH is what changes, as the operator's setting does.
  * Here the two tables are one list of rows: 1 to 15 the slings', 17 to 31 the pops' (KICK_POPS + the row). The names:
+ * The older framework (PAD-2744) has no such pair, and its records are read and written here as its own setting does it:
+ * under `site kick_lock` / `kick_unlock`, which the coil service holds for a pass. `data pop_table` and `sling_table` point
+ * at the records. The service sends a rule while its coil's flag byte has bit 2 clear, then sets it: clearing it after a
+ * new pulse has the rule sent again (`data kick_service`: the coils' rows at +0x8c, each board's flags from +0xc).
+ * A coil the game has switched off (the byte after its number in the record is 0) is told so only while the bit is set:
+ * the bit of one already off is left alone, and one switched off right behind our change gets it back (kick_settle) -
+ * or its board would keep firing it after the ball, on the old rule, until the next one starts.
  * `text slingshots 0x2=Left slingshot, ...` (bit i = row i of the list: 0x80000 is a sling the game keeps in its pops'
  * table, Star Wars) and `text pop_bumpers 0x2=Left pop bumper, ...` (bit i = row i of the pops' own table); two bits =
  * two switches on one coil. */
@@ -23375,11 +23512,81 @@ static unsigned kick_ms_for(unsigned stock, int percent, unsigned hi)
     return ms > hi ? hi : ms;
 }
 
+/* PAD-2744: is this the older framework, whose records are written here? */
+static int kick_old(int slings)
+{
+    return data(slings ? "sling_table" : "pop_table") && data("kick_service") && fn("kick_lock") && fn("kick_unlock");
+}
+
+#define KICK_AT(at) (*(volatile unsigned *)(unsigned long)(at))
+#define KICK_COILS 40u
+
+/* row i's record there, 0 = the table is not up yet: ms at +0x12, its coil at `*coil` */
+static pm_addr kick_record(unsigned i, unsigned *coil)
+{
+    int sling = i < KICK_POPS;
+    pm_addr table = KICK_AT(data(sling ? "sling_table" : "pop_table"));
+    *coil = sling ? 0x1fu : 0x1bu;
+    return table ? table + (sling ? 0x24u : 0x20u) * (i % KICK_POPS) : 0;
+}
+
+static unsigned kick_unsent;              /* rows whose bit we cleared while their board had a rule: bit i = row i */
+
+/* the coil service's flag byte for the record's coil, 0 = none; `*on` = the game has the coil on. Under the lock */
+static volatile unsigned char *kick_flag(pm_addr rec, unsigned at, int *on)
+{
+    unsigned coil = *(volatile unsigned char *)(unsigned long)(rec + at);
+    pm_addr service = data("kick_service"), rows = KICK_AT(service + 0x8c), flags;
+    volatile unsigned char *row;
+    *on = *(volatile unsigned char *)(unsigned long)(rec + at + 1u) != 0;
+    if (!rows || coil < 1 || coil > KICK_COILS) return 0;
+    row = (volatile unsigned char *)(unsigned long)(rows + 54u * (coil - 1));
+    flags = KICK_AT(service + 0xc + 4u * (row[0] & 15u));
+    return flags ? (volatile unsigned char *)(unsigned long)(flags + row[1] + 1u) : 0;
+}
+
+static void kick_write_old(unsigned i, unsigned ms)
+{
+    unsigned at, held;
+    int on;
+    pm_addr rec = kick_record(i, &at);
+    volatile unsigned char *flag;
+    if (!rec) return;
+    held = ((unsigned (*)(void))(unsigned long)fn("kick_lock"))();
+    *(volatile unsigned short *)(unsigned long)(rec + 0x12) = (unsigned short)ms;
+    flag = kick_flag(rec, at, &on);
+    if (flag && on && *flag & 4u) *flag &= (unsigned char)~4u, kick_unsent |= 1u << i;
+    ((void (*)(unsigned))(unsigned long)fn("kick_unlock"))(held);
+}
+
+/* a coil switched off before the service sent its new rule: the bit goes back, so its board is told it is off */
+static void kick_settle(void)
+{
+    unsigned i, at, held;
+    int on;
+    if (!kick_unsent) return;
+    held = ((unsigned (*)(void))(unsigned long)fn("kick_lock"))();
+    for (i = 1; i < KICK_ROWS; i++) {
+        pm_addr rec;
+        volatile unsigned char *flag;
+        if (!(kick_unsent >> i & 1u)) continue;
+        rec = kick_record(i, &at);
+        flag = rec ? kick_flag(rec, at, &on) : 0;
+        if (flag && !(*flag & 4u)) {
+            if (on) continue;                          /* the service has it still to send */
+            *flag |= 4u;
+        }
+        kick_unsent &= ~(1u << i);
+    }
+    ((void (*)(unsigned))(unsigned long)fn("kick_unlock"))(held);
+}
+
 /* how many rows one of the two tables has; 0 = the port has not got its pair */
 static unsigned kick_rows(int slings)
 {
     long n = pm_port_value(slings ? "sling_rows" : "pop_rows", 0);
-    if (!fn(slings ? "sling_get" : "pop_get") || !fn(slings ? "sling_set" : "pop_set") || n < 1) return 0;
+    if (n < 1 || (!kick_old(slings) && (!fn(slings ? "sling_get" : "pop_get") || !fn(slings ? "sling_set" : "pop_set"))))
+        return 0;
     return n >= (long)KICK_POPS ? KICK_POPS - 1 : (unsigned)n;
 }
 
@@ -23411,6 +23618,12 @@ static int kick_read(unsigned i, unsigned *power, unsigned *ms)
 {
     unsigned char p = 0;
     unsigned short v = 0;
+    if (kick_old(i < KICK_POPS)) {
+        unsigned coil;
+        pm_addr rec = kick_record(i, &coil);
+        *power = 0, *ms = rec ? *(volatile unsigned short *)(unsigned long)(rec + 0x12) : 0;
+        return *ms != 0;
+    }
     ((void (*)(unsigned, unsigned char *, unsigned short *))(unsigned long)fn(i < KICK_POPS ? "sling_get" : "pop_get"))(
         i % KICK_POPS, &p, &v);
     *power = p, *ms = v;
@@ -23419,6 +23632,7 @@ static int kick_read(unsigned i, unsigned *power, unsigned *ms)
 
 static void kick_write(unsigned i, unsigned power, unsigned ms)
 {
+    if (kick_old(i < KICK_POPS)) { kick_write_old(i, ms); return; }
     ((void (*)(unsigned, unsigned, unsigned))(unsigned long)fn(i < KICK_POPS ? "sling_set" : "pop_set"))(
         i % KICK_POPS, power, ms);
 }
@@ -23485,6 +23699,7 @@ static void kick_done(const char *why)
 static void kick_tick(void)
 {
     unsigned k;
+    kick_settle();
     if (!kick_live) return;
     if (!pm_in_game()) { kick_done("the game ended"); return; }
     if (og.tilted || ball_tilted()) { kick_done("the ball was tilted"); return; }
@@ -23543,6 +23758,439 @@ int pm_pop_normal(const char *which) { return kick_ask(0, which, 0); }
 int pm_sling_known(void) { return kick_rows(1) != 0; }
 int pm_sling_power(const char *which, long long percent) { return kick_ask(1, which, kick_percent(percent)); }
 int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
+
+/* ---- PAD-2743: a ball save with its light, its grace, its limit and its launch (pm_ball_saver) ------------------
+ * The save is the game's own: `site multiball_serve` puts a countdown and a grace into the multiball record (`data
+ * multiball_record`: +0 and +4, 62 ticks a second), and the process it starts gives back every ball that drains while
+ * either is left. The serve only ever raises the two, and other saves use them too (the game's at the ball's start, a
+ * multiball's, a pm_ball_save): so what is ours is counted here beside what is not, and a stop, a limit or a shorter
+ * restart takes away ours alone.
+ * For each ball it serves, that process makes one call (`site ball_save_serve`, portsaver.py) that arms the auto
+ * plunger when `value ball_save_launch_flag` is set. Our wrap there counts the ball, and for a manual launch clears
+ * the flag and leaves the call unmade: the ball is then the player's, as at the start of a ball. A multiball's own
+ * balls come the same way, and are told apart by the balls the record asks for (+0xa) going up.
+ * The game asks its own rules before each step of the countdown (message 0x6c), and any of them may say no. So a countdown
+ * the game leaves standing goes on by the clock (bsv_clock), except while the ball is held or in the shooter lane, or
+ * being served. (PAD-2791: the 10 s save that lasted 285 on Godzilla was not a rule's doing but ours: the wrap of the
+ * serve's call spoiled the word the process waits at, the one that loads the game's clock. The game counts right now.)
+ * With one ball in play the game's save is over once it has given that ball back: ours asks for the rest of its time
+ * (bsv_ask) as soon as the ball is out again.
+ * The serve takes a ball waiting in the shooter lane for one of its own: it launches it and counts it as given back.
+ * So a save begun there (a mode that starts with the ball) keeps its time and asks once the player has launched, and one
+ * begun as the ball starts, before it is in the lane, does too (bsv_fresh). */
+#define BSV_TPS 62u
+#define BSV_STOOD_MS 500ul                    /* the game counts every few ticks: longer than this, it stands */
+#define BSV_SERVE_MS 2000ul
+#define BSV_ASK_MS 8000ul                      /* the longest a ball given back takes to be out again */
+#define BSV_WAIT_SAY_MS 30000ul              /* a save that waits this long for its ball says why */
+#define BSV_GRACE_MAX 10000u
+#define BSV_BLINK_MS 125ul
+#define BSV_LAMPS 8
+struct bsv_span { unsigned c, g; };            /* ticks of the countdown, of the grace after it */
+static struct {
+    int on, manual;
+    unsigned flash;                           /* ticks */
+    unsigned max, saves;
+    unsigned rgb;
+    int lamp[BSV_LAMPS], n;
+    int phase;                     /* what the log said of the light: 0 on, 1 blinking, 2 out */
+    int lit;                                  /* -1 = the insert is not ours; 0 dark, 1 lit */
+    unsigned long moved, served;              /* ms: up to when its time is taken; the last ball it gave back */
+    unsigned long waits;                      /* ms: up to when its log says why it waits */
+    int stood;                                /* said in the log */
+    int asking;                               /* the game ended the save with the ball it gave back: ask again */
+    int ends;                                 /* stopped before its ball was launched: it runs out where it is */
+    struct bsv_span ours, rest, last;          /* ours; every other save's; the record as we left it */
+} bsv = { .lit = -1 };
+static pm_addr bsv_arm_game;                   /* the call's own target; 0 = not hooked */
+static volatile unsigned bsv_saves;            /* balls given back, all saves */
+static unsigned bsv_said;                      /* of them, said in the log */
+static volatile int bsv_owed;                  /* balls the process is serving that are not saves (a multiball's) */
+static unsigned bsv_target;
+static const struct pm_mode bsv_owner = { "the ball save", 0, 0, 0, 0, 0 };
+
+/* `d` ticks go by on a save: its countdown first, then its grace (tests lift it) */
+static void bsv_run(struct bsv_span *s, unsigned d)
+{
+    if (s->c >= d) { s->c -= d; return; }
+    d -= s->c;
+    s->c = 0;
+    s->g = s->g > d ? s->g - d : 0;
+}
+
+/* the record read again: what went by comes off both, and a raise is some other save's (tests lift it) */
+static void bsv_follow(struct bsv_span *ours, struct bsv_span *rest, struct bsv_span *last, unsigned c, unsigned g)
+{
+    if (c > last->c || g > last->g) {
+        if (c > last->c) rest->c = c;
+        if (g > last->g || c > last->c) rest->g = g;
+    } else {
+        unsigned d = last->c + last->g - c - g;
+        bsv_run(ours, d);
+        bsv_run(rest, d);
+    }
+    last->c = c;
+    last->g = g;
+    if (!c && !g) ours->c = ours->g = rest->c = rest->g = 0;
+}
+
+/* the ticks to take off a save the game's countdown leaves standing, `*moved` being the ms its time is taken up to
+ * (tests lift it) */
+static unsigned bsv_clock(unsigned long now, unsigned long *moved, int went, int waits)
+{
+    unsigned d;
+    if (went || waits) { *moved = now; return 0; }
+    if (now - *moved < BSV_STOOD_MS) return 0;
+    d = (unsigned)((now - *moved) * BSV_TPS / 1000ul);
+    *moved += d * 1000ul / BSV_TPS;
+    return d;
+}
+
+static volatile unsigned *bsv_record(void)
+{
+    static pm_addr at;
+    if (!at) {
+        at = dto_record();
+        if (at && !maps_has(at, 0x3c, MAP_R)) at = 0;
+    }
+    return (volatile unsigned *)(unsigned long)at;
+}
+
+/* PAD-2792: the ball save running now, whoever asked for it: its milliseconds left (its grace with it), 0 none, -1
+ * where this port does not name its record */
+long pm_ball_save_left(void)
+{
+    volatile unsigned *r = bsv_record();
+    if (!r) return -1;
+    return (long)((r[0] + r[1]) * 1000ul / BSV_TPS);
+}
+/* ... and its end, now: 1 = none runs any more. A ball it is serving already still comes */
+int pm_ball_save_end(void)
+{
+    if (!dto_record()) return 0;
+    dto_save_off();
+    return 1;
+}
+
+static unsigned bsv_max(unsigned a, unsigned b) { return a > b ? a : b; }
+
+/* a ball has just started and has not been seen in the lane yet: looked at every tick */
+static int bsv_fresh(void)
+{
+    static unsigned was;
+    static unsigned long at;
+    static int fresh;
+    int ev = pm_event("ball_start");
+    unsigned p = pm_in_game() ? pm_player() : 0;
+    unsigned key = p ? p | (ev >= 0 ? event_count(ev) : stock_ball_ends) << 3 : 0;
+    if (key != was) {
+        was = key;
+        at = pm_ms();
+        fresh = key != 0;
+    }
+    if (fresh && (pm_ball_held() > 0 || pm_ms() - at >= BSV_ASK_MS)) fresh = 0;
+    return fresh;
+}
+
+/* the record made to say what the two of them say */
+static void bsv_put(volatile unsigned *r)
+{
+    r[0] = bsv.last.c = bsv_max(bsv.ours.c, bsv.rest.c);
+    r[1] = bsv.last.g = bsv_max(bsv.ours.g, bsv.rest.g);
+}
+
+/* how many of the balls being served are a multiball's: the balls asked for went up past the balls in play */
+static void bsv_owed_look(const volatile unsigned *r)
+{
+    const volatile unsigned char *b = (const volatile unsigned char *)r;
+    unsigned want = b[0xb] ? b[0xa] : 0;
+    int now = pm_balls_in_play();
+    if (now < 0) return;
+    if (want > bsv_target) bsv_owed = want > (unsigned)now ? (int)want - now : 0;
+    else if (want <= (unsigned)now) bsv_owed = 0;
+    bsv_target = want;
+}
+
+static int bsv_live(void) { return bsv.on && (bsv.ours.c || bsv.ours.g); }
+
+/* the record looked at; one the game emptied as it gave a ball back is not our save's end */
+static void bsv_look(const volatile unsigned *r)
+{
+    if (bsv.asking) return;
+    if (bsv.on && bsv_live() && !r[0] && !r[1] && (bsv.last.c || bsv.last.g) && bsv.saves
+        && pm_ms() - bsv.served < BSV_ASK_MS) {
+        bsv.asking = 1;
+        bsv.rest.c = bsv.rest.g = bsv.last.c = bsv.last.g = 0;
+        return;
+    }
+    bsv_follow(&bsv.ours, &bsv.rest, &bsv.last, r[0], r[1]);
+}
+
+/* the game's own save asked for, `c` ticks and `g` of grace */
+/* The serve's sixth argument, kept in the record's byte 0xc: 1 = a waiting ball is the player's to launch. With 0 the
+ * process fires the auto plunger for any ball it finds in the lane, whatever the flags say (Pokemon LE 0.88 did, a
+ * second after a ball given back came to rest there). */
+static int bsv_ask(volatile unsigned *r, unsigned c, unsigned g, int manual)
+{
+    unsigned ok;
+    int now = pm_balls_in_play();
+    struct bsv_span rest = { r[0], r[1] };         /* a save of the game's own, begun since: never cut short */
+    if (now < 1) now = 1;
+    OG_SELF(ok = ((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
+                  fn("multiball_serve"))((unsigned)now, 0, c, g, 0, manual != 0));
+    if (!(ok & 0xffu)) return 0;
+    bsv.rest = rest;
+    bsv.asking = 0;
+    bsv.last.c = r[0], bsv.last.g = r[1];
+    return 1;
+}
+
+static unsigned bsv_serve_wrap(unsigned a, unsigned b, unsigned c, unsigned d)
+{
+    unsigned (*game)(unsigned, unsigned, unsigned, unsigned) =
+        (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)bsv_arm_game;
+    volatile unsigned *r = bsv_record();
+    long f = pm_port_value("ball_save_launch_flag", 0);
+    if (!r || !pm_in_game()) return game(a, b, c, d);
+    bsv_owed_look(r);
+    if (bsv_owed > 0) { bsv_owed--; return game(a, b, c, d); }
+    bsv_saves++;
+    bsv_look(r);
+    if (!bsv_live()) return game(a, b, c, d);
+    bsv.saves++;
+    bsv.served = pm_ms();
+    if (bsv.max && bsv.saves >= bsv.max) {        /* the last one: ours is over, and the process ends with this serve */
+        bsv.ours.c = bsv.ours.g = 0;
+        bsv_put(r);
+    }
+    if (!bsv.manual || f <= 0) return game(a, b, c, d);
+    game_flag_clear((unsigned)f);
+    game_flag_set((unsigned)pm_port_value("ball_launch_wait_flag", f - 1));
+    return 0;
+}
+
+static void bsv_arm(void)
+{
+    if (!fn("ball_save_serve") || !fn("multiball_serve")) return;
+    if (pm_port_value("ball_save_launch_flag", 0) <= 0) return;
+    bsv_arm_game = (pm_addr)hook_call(fn("ball_save_serve"), (void *)bsv_serve_wrap);
+    if (bsv_arm_game) say("ball save: each ball it gives back is seen at 0x%08" PMA, fn("ball_save_serve"));
+    else say("ball save: the call at 0x%08" PMA " is not one we can wrap - no limit, no manual launch", fn("ball_save_serve"));
+}
+
+/* the insert solid, blinking for the last `flash` ticks, the game's again at the end (tests lift it): 1 / 0 / -1 */
+static int bsv_light(unsigned left, unsigned flash, unsigned long ms)
+{
+    if (!left) return -1;
+    if (left > flash) return 1;
+    return !(ms / BSV_BLINK_MS & 1ul);
+}
+
+static void bsv_show(int lit)
+{
+    int i;
+    if (lit == bsv.lit) return;
+    bsv.lit = lit;
+    for (i = 0; i < bsv.n; i++) {
+        int k = bsv.lamp[i];
+        if (lit >= 0) { lamp_paint_as(k, lit ? bsv.rgb : 0, &bsv_owner, 255u); continue; }
+        lamp_under_drop(k, &bsv_owner);
+        if (lamp_held[k].owner == &bsv_owner) lamp_hand_down(k);
+    }
+}
+
+static void bsv_over(const char *why)
+{
+    if (!bsv.on) return;
+    bsv_show(-1);
+    bsv.on = bsv.asking = 0;
+    say("ball save: over (%s), %u ball(s) saved", why, bsv.saves);
+    if (bsv.rest.c || bsv.rest.g)
+        say("ball save: the game's own goes on - %u ms, and %u ms of grace", bsv.rest.c * 1000u / BSV_TPS,
+            bsv.rest.g * 1000u / BSV_TPS);
+}
+
+/* The game's save process stands still while the ball has hit nothing, and once it goes on it gives a drained ball
+ * back before it looks at the time: a save our clock ended meanwhile gave one more (Godzilla LE 1.17). Asked to begin
+ * again with no time at all, the balls in play as they are, it ends at once. Not while it still serves a ball.
+ * Godzilla LE 1.17's still counts one as owed then, and stays: asked once more, for no ball, it ends (`again`). */
+static unsigned long bsv_finish_at;            /* ms: when it was asked to end; 0 = nothing to look after */
+static void bsv_finish(volatile unsigned *r, int again)
+{
+    int now = pm_balls_in_play();
+    bsv_finish_at = 0;
+    if (!bsv.stood || r[0] || r[1] || !((volatile unsigned char *)r)[0xb] || bsv_owed > 0 || now < 1) return;
+    if (pm_ms() - bsv.served < BSV_SERVE_MS) return;
+    OG_SELF(((unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
+             fn("multiball_serve"))(again ? 0u : (unsigned)now, 0, 0, 0, 1, 0));
+    if (!again) bsv_finish_at = pm_ms() ? pm_ms() : 1;
+}
+
+static void bsv_tick(void)
+{
+    volatile unsigned *r;
+    unsigned was, d;
+    int phase, fresh = bsv_fresh();
+    if (!bsv_arm_game && !bsv.on) return;
+    if (!(r = bsv_record())) return;
+    if (!pm_in_game()) { bsv_over("the game ended"); bsv_owed = 0; bsv_target = 0; return; }
+    bsv_owed_look(r);
+    if (bsv_said != bsv_saves) {
+        bsv_said = bsv_saves;
+        say("ball save: a ball was given back (%u since power up; %u by this save%s)", bsv_said, bsv.on ? bsv.saves : 0,
+            bsv.on && bsv.manual ? ", the player launches it" : "");
+    }
+    if (!bsv.on && bsv_finish_at && pm_ms() - bsv_finish_at >= BSV_STOOD_MS) bsv_finish(r, 1);
+    if (!bsv.on) return;
+    if (og.tilted || ball_tilted()) { bsv_over("the ball was tilted"); return; }
+    was = bsv.ours.c + bsv.ours.g;
+    bsv_look(r);
+    if (!bsv.asking) bsv.waits = pm_ms();
+    if (bsv.asking && bsv_live()) {                                  /* its time waits for the ball */
+        unsigned long now = pm_ms();
+        if (!bsv.ends) bsv.moved = now;
+        if (now - bsv.waits >= BSV_WAIT_SAY_MS) {
+            long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
+            say("ball save: still waits for the ball - held %d (launch flag %d, lane switch %ld at %d; a ball waits %d), ball starting %d, "
+                "%d ball(s) in play", pm_ball_held(), f > 0 ? game_flag((unsigned)f) : -1, sw,
+                sw > 0 && sw < N_SWITCH_IDS ? switch_held((unsigned)sw) : -1, sg_ball_waits(), fresh,
+                pm_balls_in_play());
+            bsv.waits = now;
+        }
+        if (fresh || pm_ball_held() > 0) bsv.served = now;
+        else if (now - bsv.served >= BSV_SERVE_MS && pm_balls_in_play() >= 1
+                 && bsv_ask(r, bsv_max(bsv.ours.c, 1u), bsv.ours.g, bsv.manual))
+            say("ball save: the ball is out%s, %u ms left", bsv.saves ? " again - it goes on" : " - its time runs",
+                pm_ball_saver_left());
+        else if (now - bsv.served >= BSV_ASK_MS) { bsv_over("the game would not go on with it"); return; }
+    }
+    d = bsv_clock(pm_ms(), &bsv.moved, bsv.ours.c + bsv.ours.g != was,
+                  !(bsv.asking && bsv.ends) && (pm_ball_held() > 0 || pm_ms() - bsv.served < BSV_SERVE_MS));
+    if (d && bsv.asking) {
+        bsv_run(&bsv.ours, d);                                       /* nothing of it is with the game yet */
+    } else if (d) {
+        if (!bsv.stood) say("ball save: the game's countdown stands still - its time goes on by the clock");
+        bsv.stood = 1;
+        bsv_run(&bsv.ours, d);
+        bsv_put(r);
+    }
+    bsv_show(bsv_light(bsv.ours.c, bsv.flash, pm_ms()));
+    phase = !bsv.ours.c ? 2 : bsv.ours.c <= bsv.flash;
+    if (phase != bsv.phase) {
+        if (phase == 1) say("ball save: the light blinks (%u ms left)", pm_ball_saver_left());
+        if (phase == 2) say("ball save: the light is out (%u ms of grace left)", bsv.ours.g * 1000u / BSV_TPS);
+        bsv.phase = phase;
+    }
+    if (!bsv_live()) {
+        int full = bsv.max && bsv.saves >= bsv.max;
+        bsv_over(full ? "it saved all it was to" : "its time is up");
+        if (bsv.manual && (bsv.rest.c || bsv.rest.g)) bsv_ask(r, bsv.rest.c, bsv.rest.g, 0);   /* the game's own way again */
+        if (!full) bsv_finish(r, 0);
+    }
+}
+
+/* the inserts a save lights: the names given, or the game's own shoot again (an outlane's own light is not it) */
+static void bsv_lamps(const char *names)
+{
+    int k;
+    bsv.n = 0;
+    if (!(can & PM_CAN_LAMPS) || (names && str_eq(names, "none"))) return;
+    if (!names || !names[0]) {
+        for (k = 0; k < n_lamps && bsv.n < BSV_LAMPS; k++)
+            if (__builtin_strstr(lamps[k].name, "AGAIN")) bsv.lamp[bsv.n++] = k;
+        return;
+    }
+    while (*names && bsv.n < BSV_LAMPS) {
+        char one[40];
+        unsigned n = 0;
+        while (*names == ' ' || *names == ',') names++;
+        while (*names && *names != ',') { if (n < sizeof one - 1) one[n++] = *names; names++; }
+        while (n && one[n - 1] == ' ') n--;
+        one[n] = 0;
+        if (n && (k = pm_lamp_find(one)) >= 0) bsv.lamp[bsv.n++] = k;
+    }
+}
+
+int pm_ball_saver(const struct pm_ball_saver *s)
+{
+    volatile unsigned *r = bsv_record();
+    struct bsv_span want, old;
+    int lane;
+    if (!s || !s->seconds || !multiball_ok()) return 0;
+    if (!pm_in_game() || og.tilted || ball_tilted()) {
+        say("ball save: refused (%s)", pm_in_game() ? "the ball is tilted" : "no game in play");
+        return 0;
+    }
+    if (!r) return pm_ball_save(s->seconds);          /* no record to read: the plain save, its light the game's */
+    if (bsv.on) bsv_look(r);
+    if (bsv_live() && s->keep) {
+        say("ball save: one is running already (%u ms left) - it keeps its time", pm_ball_saver_left());
+        return 1;
+    }
+    want.c = (s->seconds > 120u ? 120u : s->seconds) * BSV_TPS;
+    want.g = (s->grace_ms > BSV_GRACE_MAX ? BSV_GRACE_MAX : s->grace_ms) * BSV_TPS / 1000u;
+    lane = bsv_fresh() || pm_ball_held() == PM_HELD_LANE;
+    if (!bsv.on) {
+        old.c = old.g = 0;
+    } else {
+        old = bsv.ours;
+        bsv.ours.c = bsv.ours.g = 0;
+        if (!bsv.asking) bsv_put(r);                   /* the serve only raises: ours goes first */
+    }
+    insider_taint("a mode of ours gives a ball save", 0);
+    if (lane) bsv.asking = 1;
+    else if (!bsv_ask(r, want.c, want.g, s->manual)) {
+        if (bsv.on) { bsv.ours = old; if (!bsv.asking) bsv_put(r); }
+        say("ball save: the game refused");
+        return 0;
+    }
+    bsv_show(-1);                                      /* a restart may name another insert */
+    bsv.on = 1;
+    bsv.ours = want;
+    bsv.phase = 0;
+    bsv.stood = 0;
+    bsv.ends = 0;
+    bsv.moved = bsv.waits = pm_ms();
+    bsv.served = lane ? bsv.moved : bsv.moved - BSV_SERVE_MS;
+    bsv.manual = s->manual != 0;
+    bsv.flash = (s->flash_ms > 120000u ? 120000u : s->flash_ms) * BSV_TPS / 1000u;
+    bsv.max = s->max_saves;
+    bsv.saves = 0;
+    bsv.rgb = s->rgb ? s->rgb & 0xffffffu : 0xffffffu;
+    bsv_lamps(s->insert);
+    bsv_show(bsv_light(bsv.ours.c, bsv.flash, pm_ms()));
+    say("ball save: %u s, %u ms of grace, the light (%s%s) blinks its last %u ms, %s, %u ball(s) at most%s%s", s->seconds,
+        s->grace_ms, bsv.n ? lamps[bsv.lamp[0]].name : "none", bsv.n > 1 ? " and more" : "", s->flash_ms,
+        bsv.manual ? "the player launches" : "launched for the player", bsv.max, bsv.max ? "" : " (no limit)",
+        lane ? ", once the ball in the shooter lane is out" : "");
+    return 1;
+}
+
+int pm_ball_saver_stop(void)
+{
+    volatile unsigned *r = bsv_record();
+    if (!r || !bsv.on) return 0;
+    bsv_look(r);
+    if (!bsv_live()) return 0;
+    if (bsv.ours.c > bsv.flash) {
+        bsv.ours.c = bsv.flash;
+        if (!bsv.asking) bsv_put(r);
+    }
+    if (bsv.asking && !bsv.saves) bsv.ends = 1;
+    say("ball save: stopped - its last %u ms, then the grace", pm_ball_saver_left());
+    return 1;
+}
+
+unsigned pm_ball_saver_left(void) { return bsv.on ? bsv.ours.c * 1000u / BSV_TPS : 0; }
+
+int pm_ball_save_on(void)
+{
+    volatile unsigned *r = bsv_record();
+    return r && pm_in_game() && (r[0] || r[1] || bsv_live());
+}
+
+unsigned pm_ball_saves(void) { return bsv_saves; }
+
 
 /* ---- PAD-2742: the spinning disc (The Beatles' record, the Turtles' pizza) and the magnet under it ----------------
  * The magnet is one of the port's held coils (`text disc_magnet`): coil_ask above, with its limits. The MOTOR is the
@@ -24674,6 +25322,7 @@ static int drop_refuses(int known, int way, int in_game, int tilted, int made, u
     return 0;
 }
 
+static unsigned long drop_knocked[DROP_N];   /* PAD-2789: when a mode last knocked the bank down, 0 = never */
 static int drop_move(const char *name, int down)
 {
     static const char *const why[] = { "", "this game has no such drop targets", "this game has no coil for that",
@@ -24697,6 +25346,7 @@ static int drop_move(const char *name, int down)
     }
     ((void (*)(void *, unsigned, unsigned))(unsigned long)at)((void *)(unsigned long)obj, 1u, 0u);
     drops[i].last = now;
+    if (down) drop_knocked[i] = now | 1;                    /* PAD-2789: these falls are not hits */
     drops[i].moved++;
     drops[i].starts[drops[i].next++ % DROP_PER_MIN] = now | 1;
     say("drop targets: %s asked the game to %s %s", current && current->name ? current->name : "a mode",
@@ -24909,6 +25559,52 @@ int pm_drop_state(const char *name, int target)
     }
     if ((i = drop_index(name)) < 0 || !(n = drop_levels(i, down))) return -1;
     return drop_state_of(down, n, target);
+}
+
+/* ---- PAD-2789: the drop targets that were hit ----------------------------------------------------------------------
+ * A target that was up and is down has been hit, read each tick for the banks a mode asked about. Not every game has a
+ * shot for each target, and a bank's "completed" shot is no hit, so the switches' own levels are what is watched. */
+#define DROP_HIT_UP_MS     100ul            /* a target a reset did not leave standing falls straight back */
+#define DROP_HIT_KNOCK_MS  1000ul           /* how long after a mode's own knock-down a fall is that one's */
+static struct { int asked; unsigned hits; char was[DROP_TARGETS]; unsigned long up[DROP_TARGETS]; } drop_hit[DROP_N];
+
+/* the decision (tests lift it): was / is = 1 down, 0 up, -1 not known; up_ms = how long it has been seen up; since_knock
+ * = how long since a mode knocked the bank down. A target first seen down is no hit. */
+static int drop_is_hit(int was, int is, unsigned long up_ms, unsigned long since_knock)
+{
+    return was == 0 && is == 1 && up_ms >= DROP_HIT_UP_MS && since_knock >= DROP_HIT_KNOCK_MS;
+}
+
+static void drop_hits_tick(void)
+{
+    int down[DROP_TARGETS], i, play = pm_in_game() && !og.tilted && !ball_tilted();
+    unsigned long now = pm_ms();
+    unsigned n, k;
+    for (i = 0; i < n_drops; i++) {
+        if (!drop_hit[i].asked) continue;
+        n = play ? drop_levels(i, down) : 0;
+        for (k = 0; k < DROP_TARGETS; k++) {
+            int is = k < n ? down[k] : -1, was = drop_hit[i].was[k] - 1;     /* kept one up: 0 = not known */
+            if (drop_is_hit(was, is, now - drop_hit[i].up[k], drop_knocked[i] ? now - drop_knocked[i] : ~0ul)) {
+                drop_hit[i].hits++;
+                say("drop targets: %s target %u hit", drops[i].name, k + 1);
+            }
+            if (!is && was) drop_hit[i].up[k] = now;
+            drop_hit[i].was[k] = (char)(is + 1);
+        }
+    }
+}
+
+unsigned pm_drop_hits(const char *name)
+{
+    int i, all = name && !__builtin_strcmp(name, "*");
+    unsigned n = 0;
+    for (drops_arm(), i = 0; name && i < n_drops; i++)
+        if (all || !__builtin_strcmp(drops[i].name, name)) {
+            drop_hit[i].asked = 1;
+            n += drop_hit[i].hits;
+        }
+    return n;
 }
 
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------
@@ -26250,6 +26946,27 @@ static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
     rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, (unsigned)pm_ms());
 }
 
+/* PAD-2718: how a run of a mode of ours went, for the app's Trophies: the mode's name as a TEXT, then MARK 17 with
+ * id = the player | 256 when the mode was won, a and b = the points. */
+static void rec_named(const char *name, unsigned what, unsigned id, unsigned a, unsigned b)
+{
+    static void (*rec_text)(unsigned, const char *);
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    if (rec_text) rec_text('M', name);
+    rec_event(0x60 /* MARK */, what, id, a, b);
+}
+static void rec_result(const char *mode, unsigned player, unsigned long long points, int won)
+{
+    rec_named(mode, 17, player | (won ? 256u : 0u), (unsigned)points, (unsigned)(points >> 32));
+}
+/* ... and MARK 18: what kind of game it was (the report's game_type), as the game ends */
+static void rec_game_type(const char *type)
+{
+    if (type[0]) rec_named(type, 18, 0, 0, (unsigned)pm_ms());
+}
+
 /* ---- PAD-2341: WHO IS PLAYING, for the app's Play statistics (MODE_SDK.md "Who is playing") ------------------------
  * A player is named in the flight recorder: a 'P' TEXT, then MARK 16 "player" with id = the player and a = where the
  * name is from: 0 the Insider Connected login (its 32 hex digits), 1 the initials entered for a high score, 2 the
@@ -26940,11 +27657,30 @@ static int sg_hides(unsigned id)
     return 0;
 }
 
+/* PAD-2743: the launch flag can outlive its ball. Godzilla LE 1.17 and Star Wars Home Edition 1.10 kept it set with the
+ * ball long gone by the player's own plunge, and a ball save begun then waited for that ball for good. So a ball seen
+ * on the shooter lane switch, and off it for LANE_LEFT_MS, waits there no longer, whatever the flag says; the next one
+ * on the switch does again. A lane whose switch nobody has seen close is told by the flag alone. Looked at each tick. */
+#define LANE_LEFT_MS 1000ul
+static unsigned long lane_off;               /* ms: the ball seen on the switch left it; 0 = on it, or none seen */
+static int lane_seen;
+static void lane_look(void)
+{
+    long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
+    if (sw <= 0 || sw >= N_SWITCH_IDS || !pm_in_game()) { lane_seen = 0; lane_off = 0; return; }
+    if (switch_held((unsigned)sw)) { lane_seen = 1; lane_off = 0; }
+    else if (lane_seen && !lane_off) lane_off = pm_ms() | 1ul;
+    else if (lane_seen && f > 0 && game_flag((unsigned)f) != 1) { lane_seen = 0; lane_off = 0; }
+}
+
+static int lane_left(void) { return lane_seen && lane_off && pm_ms() - lane_off >= LANE_LEFT_MS; }
+
 /* a ball waits in the shooter lane now (the port's launch flag, or its shooter lane switch) */
 static int sg_ball_waits(void)
 {
     long f = pm_port_value("ball_launch_flag", 0), sw = dto_shooter_id();
     int lv = -1;
+    if (lane_left()) return 0;
     if (sw > 0 && sw < N_SWITCH_IDS && edge.records) lv = switch_held((unsigned)sw);   /* the drain's own record */
     else if (sw > 0) lv = sw_level(sw);      /* X-Men 0.98: the switch service's table read 0 with the ball there */
     return (f > 0 && game_flag((unsigned)f) == 1) || lv > 0;
@@ -27056,7 +27792,7 @@ static int sg_fire_held(pm_reg dev)
 {
     static unsigned said;
     pm_addr d;
-    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || !(d = data("plunger_device"))
+    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || lane_going() || !(d = data("plunger_device"))
         || !maps_has(d, 2, MAP_R) || (dev & 0xFFFFu) != *(const unsigned short *)(unsigned long)d)
         return 0;
     if (said < 8 && ++said)
@@ -27098,7 +27834,7 @@ static int sg_wait_was = -2;                 /* -2 untouched; 0 the game had it 
 static void sg_wait_hold(void)
 {
     long f = pm_port_value("ball_launch_wait_flag", 0);
-    if (sg_fire_only()) return;
+    if (sg_fire_only() || lane_going()) return;
     if (f <= 0 || !(sg.bits & PM_SG_BALL) || !sg_ball_waits() || game_flag((unsigned)f) == 1) return;
     if (sg_wait_was == -2) {
         sg_wait_was = 0;
@@ -32666,30 +33402,61 @@ static int gi_red_kind(const char *name, int mono, int has_red)
     return (mono ? gi_red_word(name, "RED") : has_red) ? 2 : 1;
 }
 
-int pm_gi_red(int on)
+/* round 26: *level* of red (0 dark .. 255 full) on every light pm_gi_red takes; the counts for its log line */
+static int gi_red_paint(unsigned level, int *dark, int *ins)
 {
-    static signed char took[N_LAMPS];
-    int list[N_LAMPS], n = 0, k, red = 0, dark = 0, ins = 0, kind;
-    if (!(can & PM_CAN_LAMPS)) return 0;
-    if (!on) {
-        for (k = 0; k < n_lamps; k++) if (took[k]) { took[k] = 0; list[n++] = k; }
-        return lamp_release_list(list, n, "the red GI");
-    }
+    unsigned rgb = PM_RGB(level > 255u ? 255u : level, 0, 0);
+    int k, red = 0, kind;
+    *dark = *ins = 0;
     for (k = 0; k < n_lamps; k++) {
         kind = gi_red_kind(lamps[k].name, lamps[k].mono, !lamps[k].mono && lamps[k].light[0]);
-        if (!kind || !lamp_paint(k, kind == 2 ? PM_RGB(255, 0, 0) : 0)) continue;
-        took[k] = 1;
-        if (kind == 2) red++; else dark++;
+        if (!kind || !lamp_paint(k, kind == 2 ? rgb : 0)) continue;
+        gi_took[k] = 1;
+        if (kind == 2) red++; else ++*dark;
     }
     if (!red)                                      /* no red GI: the inserts that can be red make the playfield red */
         for (k = 0; k < n_lamps; k++)
-            if (!lamps[k].mono && lamps[k].light[0] && !ci_name_gi(lamps[k].name) && lamp_paint(k, PM_RGB(255, 0, 0))) {
-                took[k] = 1;
-                ins++;
+            if (!lamps[k].mono && lamps[k].light[0] && !ci_name_gi(lamps[k].name) && lamp_paint(k, rgb)) {
+                gi_took[k] = 1;
+                ++*ins;
             }
+    return red + *ins;
+}
+static int gi_give_back(const char *what)
+{
+    int list[N_LAMPS], n = 0, k;
+    for (k = 0; k < n_lamps; k++) if (gi_took[k]) { gi_took[k] = 0; list[n++] = k; }
+    return n ? lamp_release_list(list, n, what) : 0;
+}
+
+int pm_gi_red(int on)
+{
+    int red, dark, ins;
+    if (!(can & PM_CAN_LAMPS)) return 0;
+    if (!on) return gi_give_back("the red GI");
+    red = gi_red_paint(255u, &dark, &ins) - ins;
     say("GI: red for %s - %d GI light(s) red, %d dark%s", current && current->name ? current->name : "a mode", red, dark,
         red ? "" : ins ? "; none can be red, so the inserts are" : "; nothing here can be red");
     return red + ins;
+}
+
+/* round 26 (DoomWalrus666: "the red GI should fade in and out"): asked many times a second, so it logs nothing */
+int pm_gi_glow(unsigned level)
+{
+    int dark, ins;
+    return can & PM_CAN_LAMPS ? gi_red_paint(level, &dark, &ins) : 0;
+}
+
+/* round 26 (DoomWalrus666: "GI lighting to go dark when the timer hits 0") */
+int pm_gi_dark(int on)
+{
+    int k, n = 0;
+    if (!(can & PM_CAN_LAMPS)) return 0;
+    if (!on) return gi_give_back("the dark GI");
+    for (k = 0; k < n_lamps; k++)
+        if (gi_red_kind(lamps[k].name, lamps[k].mono, 0) && lamp_paint(k, 0)) { gi_took[k] = 1; n++; }
+    say("GI: dark for %s - %d light(s)", current && current->name ? current->name : "a mode", n);
+    return n;
 }
 
 static void ci_show_start(void)
@@ -34383,10 +35150,26 @@ static unsigned coop_std_change(unsigned r0, unsigned r1, unsigned r2, unsigned 
     return ret;
 }
 
+/* PAD-2792: the player change of a game a mode ended for every player: the count of players is the player up while the
+ * game's own code runs, then what it was. The game over, the mark goes with it; an extra ball leaves it for chg_turn_over */
+static unsigned chg_over_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    volatile unsigned char *at = (volatile unsigned char *)(unsigned long)data("coop_players");
+    unsigned was = *at, p = pm_player(), ret;
+    if (p && p < was) *at = (unsigned char)p;
+    ret = coop_change_game(r0, r1, r2, r3);
+    *at = (unsigned char)was;
+    if (!(ret & 0xff)) chg_over_set = 0;
+    say("challenge: the player change of the game a mode ended - %s, %u player(s) again", ret & 0xff
+        ? "the game goes on (an extra ball)" : "the game is over", was);
+    return ret;
+}
+
 static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
     unsigned n = coop_teammates(), before, down, ret, next, players;
     if (prc_held) return prc_change(r0, r1, r2, r3);           /* PAD-2004 round 6: the practice menu */
+    if (chg_over_set && chg_over_game == chg_game_now() && pm_players()) return chg_over_change(r0, r1, r2, r3);
     if (!n) return coop_change_game(r0, r1, r2, r3);
     if (coop.standard) return coop_std_change(r0, r1, r2, r3);   /* PAD-1224 */
     if (coop.teams) return coop_team_change(r0, r1, r2, r3);   /* PAD-1042 */
@@ -34423,6 +35206,16 @@ static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned
         }
     }
     return ret;
+}
+
+/* the player change wrapped (once: co-op and practice share it), and the count of players readable */
+static int chg_change_ready(void)
+{
+    if (!pm_players()) return 0;
+    if (!coop_change_game && site("coop_player_change") && fn("coop_player_change"))
+        coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
+                                                                                           (void *)coop_change_wrap);
+    return coop_change_game != 0;
 }
 
 /* PAD-1046 (DoomWalrus666, Godzilla: "Player 1 Ball 1 started Gigan and successfully completed 7 shots. Player 2 ...
@@ -37699,6 +38492,7 @@ static void live_game_end(const struct feed_report *r);   /* PAD-1575, below */
 static void feed_queue(const struct feed_report *r, const char *why)
 {
     struct feed_report *q;
+    rec_game_type(r->type);                             /* PAD-2718 */
     if (!feed.post) {                                   /* PAD-2293: no feed address - the boards alone */
         say("mode boards: game %u over (%s)", ++feed.number, why);
         mb_queue(r, feed.number);
@@ -37843,6 +38637,8 @@ struct live_event {                             /* what one event says (tests li
     unsigned long ms;
     long when;
     const char (*names)[NM_NAME_MAX];           /* PAD-2467: the four, or 0 */
+    int result, won;                            /* PAD-2718: result: won and points say how the mode's run went */
+    unsigned long long points;
 };
 
 /* One live event as JSON into out: its length, or 0 when it does not fit. (tests lift it verbatim: its braces are
@@ -37878,7 +38674,9 @@ static unsigned live_json(char *out, unsigned cap, const struct live_event *e, c
     if (e->mode) {
         feed_json_str(md, sizeof md, e->mode);
         feed_json_str(t, sizeof t, e->kind ? e->kind : "");
-        m = feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\"\x7d", md, t);
+        m = e->result ? feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\",\"won\":%s,\"points\":%llu\x7d",
+                                 md, t, e->won ? "true" : "false", e->points)
+                      : feed_fmt(out + n, cap - n, ",\"mode\":\"%s\",\"kind\":\"%s\"\x7d", md, t);
     } else
         m = feed_fmt(out + n, cap - n, "\x7d");
     if (m <= 0 || (unsigned)m >= cap - n) return 0;
@@ -37933,6 +38731,8 @@ static struct {
     unsigned rtail;
     volatile unsigned char ring[LIVE_RING], ring_p[LIVE_RING], ring_b[LIVE_RING];
     unsigned ev_p, ev_b;                        /* the bus event at hand's player and ball (0: as now) */
+    int result, won;                            /* PAD-2718: a mode_result is being queued: how the run went */
+    unsigned long long points;
     int ended;                                  /* a game_end went out: the bus's stragglers of that game are not sent */
     unsigned seq, player, ball[4];
     pm_addr player_at, count_at;                /* scorefeed.cfg's players line: the game's own bytes (0: counted) */
@@ -38013,6 +38813,9 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
     e.ms = pm_ms();
     e.when = now.s > 1500000000l ? now.s : 0;
     e.names = (const char (*)[NM_NAME_MAX])nm.s.name;
+    e.result = lv.result;
+    e.won = lv.won;
+    e.points = lv.points;
     len = live_json(body, sizeof body, &e, feed.title);
     live_q_push(&lv.q, body, len, e.seq, score, merge);
 }
@@ -38023,6 +38826,21 @@ static void live_emit(const char *event, const char *mode, const char *kind)
     if (p > players) players = p;
     if (!players) players = 1;
     live_emit_as(event, mode, kind, feed.number + 1, players, 0);
+}
+
+/* PAD-2718: a run of a mode ended (pm_board_result): whose it was, whether it was won, and its points. Not after the
+ * game's end went out: it would read as the next game's (the flight recorder has it). */
+static void live_result(const char *mode, unsigned player, unsigned long long points, int won)
+{
+    unsigned was = lv.ev_p;
+    if (!lv.on || lv.ended) return;
+    lv.ev_p = player;
+    lv.result = 1;
+    lv.won = won;
+    lv.points = points;
+    live_emit("mode_result", mode, "card");
+    lv.result = 0;
+    lv.ev_p = was;
 }
 
 static void live_ring(int to_next_game);
@@ -38674,6 +39492,10 @@ int pm_board_result(const char *mode, unsigned player, long long points, int won
 {
     const char *no = 0;
     int preset;
+    if (mode && mode[0] && player >= 1 && player <= 4) {        /* PAD-2718: for the app, board or no board */
+        rec_result(mode, player, points > 0 ? (unsigned long long)points : 0ull, won);
+        live_result(mode, player, points > 0 ? (unsigned long long)points : 0ull, won);
+    }
     if (!feed.armed || mb_of(mode) < 0) return 0;
     if (feed.reported) return 0;                        /* the game it belongs to is posted already */
     preset = diff_preset();
@@ -41251,7 +42073,10 @@ static int s3rule_start(pm_addr obj, pm_addr f, const char **why)
     return 1;
 }
 
-/* PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
+#endif
+
+/* PAD-2745: on Spike 2 too, for James Bond, whose modes are plain C the same way.
+ * PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
  * `gmode_*_<n>` rows (plugins/stern/spike3_c_modes.py reads them from the game program):
  *   site  gmode_start_<n>   the mode's start function, called with
  *   data  gmode_obj_<n>     its one object, or
@@ -41295,6 +42120,7 @@ static int gmode_running(unsigned n)
     return -1;
 }
 
+#if PM_A64
 /* PAD-2506: the game's mode `id` of the block lines (block_start_<id>) runs: 1, 0, -1 cannot tell. On a C++ title the
  * id is its `rule` row's; on a plain-C one it is the `gmode` row with the same start (Star Wars ELG numbers them apart) */
 static int gm_running64(unsigned id)
@@ -41313,6 +42139,8 @@ static int gm_running64(unsigned id)
     }
     return row[id] > 1 ? gmode_running(row[id] - 2u) : -1;
 }
+
+#endif
 
 /* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 2 = called and not seen running yet
  * (Star Wars ELG's starts launch a process that raises the flag a moment later: on_startm_tick watches), 0 with `why` */
@@ -41362,6 +42190,7 @@ static int gmode_start(unsigned n, const char **why)
     return gmode_running(n) == 0 ? 2 : 1;
 }
 
+#if PM_A64
 /* a mode of the game's by its id - a `rule` row's, else a gmode number - runs for the player up: 1, 0, -1 cannot tell */
 static int s3mode_running(unsigned id)
 {
@@ -42740,6 +43569,21 @@ unsigned pm_music_mode(void)
     return sndm_music();
 }
 
+/* PAD-2078: *id* is a sound of a request whose record a mode has swapped now (pm_sound_swap): the game's own
+ * descriptor must stand, its record is the one the swap is on */
+static int swap_has_sid(unsigned id)
+{
+    pm_addr table = data("sound_requests");
+    int i, j;
+    if (!swaps_live || !table) return 0;
+    for (i = 0; i < SWAPS_MAX; i++) {
+        unsigned r = swaps[i].request;
+        const unsigned *l = r ? req_own_list(r, (unsigned char *)(unsigned long)(table + r * REQ_SIZE)) : 0;
+        for (j = 0; l && j < 64 && l[j]; j++) if (l[j] == id) return 1;
+    }
+    return 0;
+}
+
 /* get_asset_descriptor(id, out), wrapped: the game's own first, then mode m's bytes for the asset */
 static unsigned sndm_resolve(unsigned id, unsigned *out)
 {
@@ -42757,7 +43601,7 @@ static unsigned sndm_resolve(unsigned id, unsigned *out)
     if (!e && sndm_own(m))                    /* PAD-1908: the profile's own sound */
         for (i = 0; i < n_sndm; i++)
             if (sndm[i].id == id && sndm[i].mode == sndm_own(m)) { e = &sndm[i]; break; }
-    if (!e) return d;
+    if (!e || swap_has_sid(id)) return d;
     if (!e->said) {
         e->said = 1;
         say("music modes: asset 0x%x plays mode %u's sound (its descriptor at 0x%08x is the card's)", id, m, d);
@@ -43182,6 +44026,8 @@ static void blist_play(unsigned request)
     if (cur != e->orig && cur != (pm_addr)(unsigned long)e->list[0] && cur != (pm_addr)(unsigned long)e->list[1])
         return;
     own = (unsigned *)(unsigned long)e->orig;
+    for (i = 0; swaps_live && i < SWAPS_MAX; i++)      /* PAD-2078: a mode's record is swapped in on its own sound */
+        if (swaps[i].request == request) { if (cur != e->orig) REQ_LIST_V(rec) = e->orig; return; }
     m = sndm_mode();
     if (m != sndm_last) {
         sndm_last = m;
@@ -48294,8 +49140,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
         if (!s3rule_start(obj, f, why)) return 0;            /* Start(this) */
         return s3rule_running(n) == 0 ? 2 : 1;               /* PAD-2530: 2 = called, not seen running yet */
     }
-    if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
 #endif
+    if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
         long s = pm_port_value("stock_slot_start", -1);
@@ -48392,9 +49238,13 @@ static void on_startm_tick(pm_reg *regs)
     prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     ftq_tick();                                               /* Simon (2026-12-12): FLIPPER TECHNIQUES */
     if (!startm.pending) return;
-#if PM_A64
     if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
-        if (s3mode_running(startm.n) == 1)
+#if PM_A64
+        int up = s3mode_running(startm.n);
+#else
+        int up = gmode_running(startm.n);
+#endif
+        if (up == 1)
             say("start a mode: %s started (the game's own start, %s %u, player %u)",
                 startm_name(startm.route, startm.n, nm, sizeof nm), startm.route, startm.n, pm_player());
         else if (pm_ms() - startm.at > STARTM_SEEN_MS)
@@ -48405,7 +49255,6 @@ static void on_startm_tick(pm_reg *regs)
         startm.pending = startm.called = 0;
         return;
     }
-#endif
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
         if (!startm.waited) {
@@ -49326,10 +50175,8 @@ static int prc_running(int i)
         struct pm_stock_rule *x = pm_stock_rule(n);
         k = x ? pm_stock_active(x) : -1;
 #endif
-#if PM_A64
     } else if (str_eq(r, "gmode")) {
         k = gmode_running(n);
-#endif
     } else if (str_eq(r, "wizard")) {
         const unsigned *o = wizm_obj((int)n, 0);
         k = o ? wizm_active(o) : -1;
@@ -52216,6 +53063,7 @@ static void pad_mode_start(void)
     }
     lamps_arm();                                    /* the port's named inserts (lights section) */
     stock_arm();                                    /* item 160: the port's `rule` lines (stock rules section) */
+    bsv_arm();                                      /* PAD-2743: each ball a save gives back */
     multiball_arm();                                /* item 167: a multiball of the mode's own */
     coils_arm();                                    /* PAD-381: a magnet grab of the mode's own */
     spare_arm();                                    /* PAD-826: spare switch inputs and driver outputs */

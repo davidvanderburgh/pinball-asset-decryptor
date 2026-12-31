@@ -72,10 +72,20 @@ int main(void)
         for (k = 0; k < 4 * 96; k++) names[k / 96][k % 96] = "\360\237\216\261"[k % 4];
         e.names = (const char (*)[NM_NAME_MAX])names;
         printf("bignames %u\n", live_json(out, sizeof out, &e, "Godzilla Premium/LE 1.16 with a long name of sixty-three chars"));
+        e.result = 1;                        /* PAD-2718: and how a mode's run went */
+        e.points = 18446744073709551615ull;
+        printf("bigresult %u\n", live_json(out, sizeof out, &e, "Godzilla Premium/LE 1.16 with a long name of sixty-three chars"));
+        e.result = 0;
         memset(names, 0, sizeof names);
         strcpy(names[1], "Zo\303\253 \"Z\"");
         e.players = 2;
         printf("names %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
+        e.mode = 0;
+        e.mode = "Hedorah";
+        e.result = e.won = 1;
+        e.points = 5000000000ull;
+        printf("result %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
+        e.result = 0;
         e.mode = 0;
         printf("names2 %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
         names[1][0] = 0;
@@ -143,9 +153,12 @@ def test_an_event_is_json_with_the_whole_game(run):
     mode = json.loads(_line(run, "mode"))
     assert mode["time"] is None and mode["mode"] == 'Ghidorah "Battle"' and mode["kind"] == "card"
     named = json.loads(_line(run, "names"))                                         # PAD-2467
-    assert list(named) == [f[0] for f in SF.LIVE_FIELDS] == list(SF.LIVE_SAMPLE)     # the contract's own order
+    result = json.loads(_line(run, "result"))                                      # PAD-2718
+    assert (result["mode"], result["won"], result["points"]) == ("Hedorah", True, 5_000_000_000)
+    assert list(result) == [f[0] for f in SF.LIVE_FIELDS]                           # the contract's own order
+    assert list(named) == list(result)[:-2] == list(SF.LIVE_SAMPLE)
     assert named["names"] == ["", 'Zoë "Z"']
-    fields = [f[0] for f in SF.LIVE_FIELDS if f[0] != "names"]                       # only once names are typed
+    fields = [f for f in named if f != "names"]                                      # only once names are typed
     assert list(mode) == list(json.loads(_line(run, "nonames"))) + ["mode", "kind"] == fields
     assert list(doc) == fields[:-2]                                                  # mode and kind: mode events
     assert list(json.loads(_line(run, "names2")))[-1] == "names"
@@ -154,6 +167,7 @@ def test_an_event_is_json_with_the_whole_game(run):
 def test_the_biggest_event_fits_and_a_small_buffer_says_so(run):
     assert 0 < int(_line(run, "big")) < 640
     assert 640 < int(_line(run, "bignames")) < 1472
+    assert 640 < int(_line(run, "bigresult")) < 1472                               # PAD-2718
     assert _line(run, "small") == "0"
 
 
@@ -319,7 +333,7 @@ def test_the_contract_shows_the_live_events():
     from pinball_decryptor.plugins.stern import score_feed as SF
     c = SF.contract("http://10.0.0.7:9000/s")["live"]
     assert json.loads(c["body"]) == SF.LIVE_SAMPLE
-    assert [f["name"] for f in c["fields"]] == list(SF.LIVE_SAMPLE)
+    assert [f["name"] for f in c["fields"]] == list(SF.LIVE_SAMPLE) + ["won", "points"]       # PAD-2718: a mode_result's
     assert [e["name"] for e in c["events"]][0] == "game_start" and "1.5 s" in c["answer"]
 
 

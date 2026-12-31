@@ -260,6 +260,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.sam_text" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_text" \
     --hidden-import "pinball_decryptor.plugins.stern.sam_audio" \
+    --hidden-import "pinball_decryptor.plugins.stern.sam_feed_patch" \
+    --hidden-import "pinball_decryptor.plugins.stern.sam_score_feed" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_sound" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_play" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_switches" \
@@ -517,6 +519,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.wifi_qr" \
     --hidden-import "pinball_decryptor.plugins.stern.portwifi" \
     --hidden-import "pinball_decryptor.plugins.stern.portpops" \
+    --hidden-import "pinball_decryptor.plugins.stern.portsaver" \
     --hidden-import "pinball_decryptor.plugins.stern.handicap" \
     --hidden-import "pinball_decryptor.plugins.stern.accessibility" \
     --hidden-import "pinball_decryptor.plugins.stern.captions" \

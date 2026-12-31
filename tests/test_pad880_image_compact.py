@@ -322,3 +322,27 @@ def test_the_bank_plan_counts_image_bin_without_the_records_the_banks_play(
     assert any("come out of it, which nothing plays any more" in m for m in lines)
     with pytest.raises(E.SoundRoomError):
         _plan(monkeypatch, tmp_path, 600 * MB, compact=False)
+
+
+def test_a_copy_in_sounds_cfg_names_its_sequence_table_where_it_moved():
+    """PAD-2078: the music modes' descriptors kept the old offset, and Led Zeppelin LE 1.22 crashed at the first
+    song a music mode played."""
+    layout = IC.Layout(*([None] * len(IC.Layout._fields)))._replace(moves=[(0, 0, 100), (500, 100, 1000)])
+    song, plain = _song_desc(900), b"\x05\x00\x01" + struct.pack("<I", 9) + b"\x11\x01\x00"
+    text = "# c\nsetting\t0x1\t4\nsound\t2\t76\t%s\nsound\t2\t9\t%s\nrandom\t%s\n" % (
+        song.hex(), plain.hex(), song.hex())
+    got = IC.moved_sounds_cfg(text, layout).split("\n")
+    assert got[2] == "sound\t2\t76\t" + _song_desc(500).hex()
+    assert got[:2] + got[3:] == text.split("\n")[:2] + text.split("\n")[3:]
+    # nothing moved: the same text; a table that was dropped is refused, never named wrong
+    assert IC.moved_sounds_cfg(text, layout._replace(moves=[(0, 0, 5000)])) == text
+    with pytest.raises(IC.CompactError):
+        IC.moved_sounds_cfg(text, layout._replace(moves=[(0, 0, 100)]))
+
+
+def test_a_bank_s_copy_has_no_sequence_op():
+    """PAD-2078: the game looks a bank descriptor's table up in the bank, which has none."""
+    d = _song_desc(900) + b"\0" * 20
+    got = IC.without_sequence(d)
+    assert len(got) == len(d) and [op for _p, op in IC.script_ops(got)] == [0x0b, 0x11, 0x00]
+    assert got[:7] == d[:7] and IC.without_sequence(got) == got

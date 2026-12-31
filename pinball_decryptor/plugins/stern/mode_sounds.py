@@ -65,7 +65,9 @@ class Carriers:
     key_mask: int                        # the build's descriptor key mask (measured)
     calls: tuple                         # mono requests, best first
     music: tuple                         # stereo requests, best first
-    status: str = "provisional"          # "provisional" (static test) or "census" (measured in play)
+    #: "provisional" (static test), "census" (measured in play) or "matched" (record for record the
+    #: same requests as a census build of the same game)
+    status: str = "provisional"
     notes: dict = field(default_factory=dict)
     #: item 150 follow-up: sound ids NO request names, each the only name of its stereo record,
     #: longest stock record first. Each holds ONE mode's music bed; the mode points the music
@@ -108,6 +110,12 @@ _MUSIC = (125,)
 # traced is a sid the game might play without a request (none is known).
 _BEDS_LE116 = (618, 105, 576, 555, 357, 422, 88, 768, 122, 172, 547, 548)
 _BEDS_PRO115 = (257, 94, 234, 369, 347, 617, 605, 607, 421, 486, 248, 391)
+# PAD-2078: 1.17 numbers its sids afresh under a new key mask, but every one of its 2030 requests plays
+# records of the same lengths and channels as 1.16's (LE and Pro) and 1.15's (Pro), so the carriers hold
+# request for request. The beds are the free sids whose records have the lengths of the ones above; the
+# long free records that are new in 1.17 (LE sids 40, 16, 75, 38) are left alone.
+_BEDS_LE117 = (210, 101, 643, 760, 779, 822, 746, 410, 465, 557, 224, 596)
+_BEDS_PRO117 = (434, 335, 812, 561, 253, 709, 770, 618, 800, 552, 178, 330)
 
 # status "census": no carrier played in the emulator's census over attract and played games with
 # default adjustments - Premium 1.16 RUN 1 (441 requests), Pro 1.15 RUN 2B (495 requests, two
@@ -117,6 +125,10 @@ TITLES = {
                                       beds=_BEDS_LE116, swap_calls=True),
     ("godzilla_pro", "1.15"): Carriers(key_mask=0xFC0003FF, calls=_JP_CALLS, music=_MUSIC, status="census",
                                        beds=_BEDS_PRO115, swap_calls=True),
+    ("godzilla_le", "1.17"): Carriers(key_mask=0x6FFF0000, calls=_JP_CALLS, music=_MUSIC, status="matched",
+                                      beds=_BEDS_LE117, swap_calls=True),
+    ("godzilla_pro", "1.17"): Carriers(key_mask=0xF0000FBF, calls=_JP_CALLS, music=_MUSIC, status="matched",
+                                       beds=_BEDS_PRO117, swap_calls=True),
 }
 
 
@@ -293,6 +305,52 @@ _SWAP = {
     # PAD-420: venom_le-1.07 carriers matched record for record (lengths, channels); not yet censused
     ("venom_pro", "1.07"): (0xBFFF0000, (943, 928, 937, 881, 882, 942, 939, 1580, 944, 914, 941, 899, 915, 886, 925, 905, 1829, 1775, 916, 880, 875),
         (124, 117, 140, 106, 95), "provisional"),
+    # PAD-2078: these builds' carriers matched record for record (lengths, channels) with the build named;
+    # not yet censused. Metallica 1.04's request 658 has no like in 1.05 and is left out.
+    # avengers_infinity_le-1.10
+    ("avengers_infinity_le", "1.12"): (0xFBF20001, (686, 693, 743, 756, 734, 690, 695, 815, 689, 814, 639, 822, 597, 735, 713, 586, 672, 699, 714,
+         731, 596),
+        (104, 76, 106, 82, 92), "matched"),
+    # avengers_infinity_pro-1.10
+    ("avengers_infinity_pro", "1.12"): (0xFEFE0001, (686, 693, 743, 756, 734, 690, 695, 815, 689, 814, 639, 822, 597, 735, 713, 586, 672, 699, 714,
+         731, 596),
+        (104, 76, 106, 82, 92), "matched"),
+    # batman-1.14
+    ("batman", "1.13"): (0x780005FF, (715, 1222, 1048, 921, 1334, 386, 1044, 1041, 1219, 1380, 1633, 385, 1074, 420, 664, 1013,
+         1251, 387, 667, 883, 490),
+        (1486, 1159, 1198, 679, 1405), "matched"),
+    # dungeons_and_dragons_le-1.10
+    ("dungeons_and_dragons_le", "1.11"): (0xFFFF0000, (1139, 1122, 1278, 1137, 846, 1141, 1134, 827, 1102, 1098, 848, 1143, 1079, 855, 1150, 849,
+         1144, 851, 1146, 1048, 850),
+        (68, 87, 65, 126, 76), "matched"),
+    # dungeons_and_dragons_pro-1.10
+    ("dungeons_and_dragons_pro", "1.11"): (0x00003FFF, (1139, 1122, 1278, 1137, 846, 1141, 1134, 827, 1102, 1098, 848, 1143, 1079, 855, 1150, 849,
+         1144, 851, 1146, 1048, 850),
+        (68, 87, 65, 126, 76), "matched"),
+    # foo_fighters_le-1.04
+    ("foo_fighters_le", "1.05"): (0xFFF0000F, (901, 875, 321, 314, 281, 316, 315, 280, 805, 322, 900, 320, 312, 327, 352, 339, 184, 313, 317,
+         200, 806),
+        (63, 64), "matched"),
+    # foo_fighters_pro-1.04
+    ("foo_fighters_pro", "1.05"): (0xFFE0001F, (901, 875, 321, 314, 281, 316, 315, 280, 805, 322, 900, 320, 312, 327, 352, 339, 184, 313, 317,
+         200, 806),
+        (63, 64), "matched"),
+    # king_kong_le-0.97
+    ("king_kong_le", "1.00"): (0x80007FFF, (742, 743, 741, 746, 745, 739, 747, 744, 732, 760, 731, 730, 763, 984, 989, 727, 917, 909, 964,
+         714, 721),
+        (67, 68, 85, 65, 71), "matched"),
+    # king_kong_le-0.97
+    ("king_kong_le", "1.01"): (0xFE0001FF, (742, 743, 741, 746, 745, 739, 747, 744, 732, 760, 731, 730, 763, 984, 989, 727, 917, 909, 964,
+         714, 721),
+        (67, 68, 85, 65, 71), "matched"),
+    # king_kong_pro-0.97
+    ("king_kong_pro", "1.01"): (0xC0003FF7, (742, 743, 741, 746, 745, 739, 747, 744, 732, 760, 731, 730, 763, 984, 989, 727, 917, 909, 964,
+         714, 721),
+        (67, 68, 85, 65, 71), "matched"),
+    # metallica_spike-1.04
+    ("metallica_spike", "1.05"): (0x80003FFF, (753, 752, 723, 733, 727, 728, 742, 716, 732, 719, 724, 743, 741, 754, 755, 103, 722, 731, 744,
+         729),
+        (82,), "matched"),
 }
 for (_g, _v), (_m, _c, _mu, _st) in _SWAP.items():
     TITLES[(_g, _v)] = Carriers(key_mask=_m, calls=_c, music=_mu, status=_st, swap=True)
@@ -336,6 +394,11 @@ TITLES_A64 = {
     ("walking_dead_remastered_le", "0.95"): Carriers(key_mask=0, calls=(651, 830, 110, 251, 104), music=(164, 103, 133, 128),
                                                     status="census", swap=True),
 }
+
+
+#: PAD-2078: builds whose audio engine plays no sound past its stock length (engine.audio_grow_gate), so nothing of a
+#: mode's own can ride there: no carriers, and the Modes tab says why
+FIXED_LENGTH = frozenset({("turtles_pro", "1.58")})
 
 
 def profile_carriers(profile_key):

@@ -4,6 +4,7 @@
   "flippers": [5, 2],
   "flippers_about": "What a freeze stops, by the game's flipper list (bit 0 = its first flipper). Player 1 has the left button: the lower left (0x1) and upper left (0x4) flippers. Player 2 the right flipper (0x2). Proven on the LE 1.16 rig by the board rules each freeze cleared.",
   "title": "SPLIT FLIPPER KAIJU BATTLE",
+  "tie_title": "WHO IS THE KING OF THE MONSTERS?",
   "old_titles": ["KAIJU BATTLE"],
   "sides": [
     {"title": "CHOOSE YOUR GODZILLA"},

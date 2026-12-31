@@ -3916,7 +3916,8 @@ def _spare(port, key):
         out += ("in",)                       # the struct (Spike 3's node blocks too, PAD-1329), or the older listeners
     if key not in SPARE_NO_OUTPUTS and "coil_frame" in port["site"] and (
             ("coil_off" in port["site"] and all(port["data"].get(n) for n in ("coil_table", "coil_count")))
-            or ("coil_used" in port["site"] and not port["data"].get("coil_table"))):   # the older framework
+            or ("coil_used" in port["site"] and (                                       # the older framework, whose
+                not port["data"].get("coil_table") or port["value"].get("coil_rec_old")))):   # table may be named (PAD-2742)
         out += ("out",)
     return out
 
@@ -5147,7 +5148,7 @@ def start_shots_taken(project):
         if not BM.is_blocks(project, slug):
             continue
         try:
-            program = BM.load(project, slug)
+            program = BM.flat(BM.load(project, slug))
         except (OSError, BM.BlocksError):
             continue
         for script in program.get("scripts") or ():

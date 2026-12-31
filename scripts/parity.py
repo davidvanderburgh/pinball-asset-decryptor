@@ -107,7 +107,8 @@ def _score_feed(mfr):
     """A machine's scores sent to the app's Network tab: a score_feed module
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
-        return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes)    # PAD-2575: Spike 1's, over USB serial
+        return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes      # PAD-2575: Spike 1's, over USB serial
+                    or mfr.capabilities.sam_feed)                                # PAD-2756: SAM's, over its serial plug
     from pinball_decryptor.plugins import proc_modes
     if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True
@@ -484,6 +485,7 @@ CORE_ROWS = [
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed, its moments too (PAD-2686)
+    ("Trophies", _core("trophies")),                     # PAD-2718 every maker with Score feed
     ("Topper screen", _core("live_pages")),              # PAD-2669 the same
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
@@ -513,15 +515,18 @@ CORE_ROWS = [
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC, PAD-2591 the PC-program makers
     ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
+    ("Sound and video log", lambda m: _on(m, "spike2")),       # PAD-1071, PAD-2722
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
+    ("Make a sound", _core("sound_maker")),             # PAD-2710, every maker with Replace Audio
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Search sounds by content", _core("sound_search")),     # PAD-2653, every maker with Replace Audio
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
+    ("My blocks", _core("my_blocks")),                   # PAD-2711 every maker whose modes are made of blocks
     ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
@@ -624,6 +629,8 @@ CORE_ROWS = [
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
     ("Drop targets in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True, bof=True, ap=True)),     # PAD-2691
+    ("Ball save with its light, grace and limit in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True,
+                                                                          bof=True, ap=True, dp=True)),      # PAD-2743
     ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3", jjp=True, spooky=True, bof=True,
                                                                     pb=True)),       # PAD-2683, PAD-2688
     # the emulator
@@ -689,6 +696,8 @@ _NO_CARD = "a build there is an update file or a drive image, not an SD card tha
 CANT = [
     ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
     ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
+    ("Ball save with its light, grace and limit in a mode", {"CGC", "Pedretti", "Spike 1"},
+     "it is a block, and a mode there is made of rules, not blocks"),
     ("Leave a sound out of the game", {"Spike 3"},
      "its sounds have no size limit to make room under, so there is nothing to gain"),
     ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
@@ -791,6 +800,8 @@ CANT = [
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("My blocks", {"CGC", "Pedretti", "Spike 1"},
+     "their modes are made from a form, not from blocks (PAD-2711)"),
     ("Change a Blocks mode while the game runs", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks (PAD-2704)"),
     ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},
@@ -810,7 +821,7 @@ CANT = [
      "the inserts on these remakes light in one color each, so there is no color to change (PAD-2609)"),
     ("Attract", {"CGC", "Pedretti", "Spike 1"},
      "a mode of ours only runs while a ball is in play there, so it can't add a screen between games"),
-    ("Practice mode", {"CGC", "Pedretti", "Spike 1"},
+    ("Practice mode", {"CGC", "Pedretti"},
      "a practice game stops after its one mode, and our modes can't end a ball or a game there"),
     ("Competition", {"CGC", "Pedretti", "Spike 1"},
      "our modes can't switch the game's own random awards to a fixed order there"),

@@ -20,7 +20,7 @@ import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Ch
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
 import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, CoopExtra, ColourBlind, LampColours, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField, WordsBox } from "./modes_new.js";
-import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
+import { NewScript, useModeProgram, keepFolds, useEd, useMine, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView, EXT_LANG } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -816,6 +816,7 @@ function JjpBlocks({ j, pg }) {
   const b = j.blocks || {};
   const ed = useEd(pg, b.choices || {});
   ed.marks = rowMarks(b.marks);   // PAD-2223
+  useMine(ed);                    // PAD-2711
   const scripts = pg.prog.scripts || [];
   const n = (list) => (list || []).length || "";
   const sections = [                                              // PAD-2268: each folds away

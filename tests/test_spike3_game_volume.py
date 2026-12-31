@@ -28,6 +28,7 @@ HARNESS = r"""
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 int snd_pcm_open(void **, const char *, int, int);
@@ -49,8 +50,21 @@ static void amp(int reg, int v)          /* one register, as the game writes it 
     ioctl(bus, 0x0703, (void *)(uintptr_t)0x1b);
     if (ioctl(bus, 0x0707, &d) != 1) { perror("I2C_RDWR"); exit(3); }
 }
+/* the amplifier's three power pins up on the cabinet chain (the last byte sent), then it runs */
+static void amp_start(void)
+{
+    uint8_t tx[8] = { 0, 0, 0, 0, 0, 0, 0, 0x2c }, rx[8];
+    struct { uint64_t tx, rx; uint32_t len, hz; uint16_t delay; uint8_t bits, cs, tn, rn, wd, pad; } x =
+        { (uintptr_t)tx, (uintptr_t)rx, 8 };
+    int fd = open("/dev/spidev4.0", O_RDWR);
+    if (fd < 0 || ioctl(fd, _IOW('k', 0, char[32]), &x) < 0) { perror("spi"); exit(4); }
+    close(fd);
+    amp(0x05, 0x8e);
+    amp(0x07, 0x30);
+}
 int main(int argc, char **argv)
 {
+    int up = 0;
     void *pcm, *p = malloc(snd_pcm_hw_params_sizeof());
     static short s[2 * 1024];
     int i, a;
@@ -63,9 +77,12 @@ int main(int argc, char **argv)
     snd_pcm_hw_params_set_channels(pcm, p, 2);
     snd_pcm_hw_params_set_rate(pcm, p, 48000, 0);
     snd_pcm_hw_params(pcm, p);
-    /* each argument: "reg=value,reg=value" amp writes, then one period of PCM */
+    /* each argument: "reg=value,reg=value" amp writes, then one period of PCM; "off" = PCM
+     * into an amplifier nothing has started yet */
     for (a = 1; a < argc; a++) {
         char *t = argv[a];
+        if (!strcmp(t, "off")) t += 3;
+        else if (!up) { up = 1; amp_start(); }
         while (*t) {
             int reg = (int)strtol(t, &t, 16), v;
             if (*t++ != '=') break;
@@ -116,11 +133,12 @@ def _run(exe, tmp_path, steps, **env):
 
 
 def test_the_amp_volume_scales_the_speakers_not_the_capture(harness, tmp_path):
-    # boot (0 dB, nothing written), the game's level after Guided Setup (0x64
+    # before anything started the amplifier (silent, as the cabinet is), 0 dB, the game's level after Guided Setup (0x64
     # = -26 dB), Service Plus (0x62), mute (0xff), then back to 0x30 = 0 dB
-    log, play, cap = _run(harness, tmp_path, ["", "7=30,8=64,9=64,a=64", "8=62,9=62,a=62",
+    log, play, cap = _run(harness, tmp_path, ["off", "", "7=30,8=64,9=64,a=64", "8=62,9=62,a=62",
                                               "8=ff,9=ff,a=ff", "8=30,9=30"])
-    assert cap == [10000] * 5                         # the capture is the game's own PCM
+    assert play.pop(0) == 0                           # PAD-2793: in reset until a program starts it
+    assert cap == [10000] * 6                         # the capture is the game's own PCM
     assert play[0] == 10000
     assert play[1] == round(10000 * 10 ** (-26 / 20))    # 501
     assert play[2] == round(10000 * 10 ** (-25 / 20))    # one dB louder

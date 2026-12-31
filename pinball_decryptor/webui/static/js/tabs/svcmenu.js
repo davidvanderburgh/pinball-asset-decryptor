@@ -339,7 +339,7 @@ function Rows({ s, menu }) {
           <${Button} size="sm" icon="down" disabled=${i === tops.length - 1} title="Later in the menu"
             onClick=${() => call("svcmenu.move", x.key, 1)} />`}
         </div>
-        <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why ? `Not on the card: ${why}.` : x.note}</span>
+        <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why && x.key === "mode_select" ? "On the card, and always on: this game has no room for its menu row." : why ? `Not on the card: ${why}.` : x.note}</span>
         ${x.quiet && x.on ? html`<${QuietTimes} quiet=${x.quiet} />` : null}
         ${x.play && x.on ? html`<${PlayTimes} play=${x.play} />` : null}
       </div>`;
@@ -1142,6 +1142,7 @@ function MenuMap({ lay, settings, onOpen }) {
       it inside.
       Click a name to rename it. On the machine a list shows its folders first, then its settings.</p>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
+    ${lay.no_room ? html`<p class="small mm-left-off">This game's menu has no room for these settings, so none of them show on the machine. Practice Mode still goes on the card if you add it, and is always on.</p>` : null}
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
     <div class="mm-scroll" ref=${fitRef}><div class="mm-fit" style=${{ width: W * fit + "px", height: H * fit + "px" }}><div class="mm" style=${{ width: W + "px", height: H + "px", transform: fit < 1 ? `scale(${fit})` : "", transformOrigin: "0 0" }}

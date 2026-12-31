@@ -62,8 +62,10 @@ OPS_AT = 7
 DESC_READ = 0x400
 #: What an override set's manifest records as ``image_rev``: a set holding an ``image.bin``
 #: stamped lower is built again (``emulate_core.overrides_reason``).  1: PAD-938, the song
-#: sequence tables moved with their offsets.
-IMAGE_REV = 1
+#: sequence tables moved with their offsets.  2: PAD-2710, the set's manifest names the keys its
+#: replaced sounds moved to (``engine.moved_sound_keys``).  3: PAD-2078, the music modes' copies in
+#: ``sounds.cfg`` name the sequence tables where they moved to.
+IMAGE_REV = 3
 
 Layout = collections.namedtuple(
     "Layout", "moves offsets region region_at region_len md_off size saved gone windows",
@@ -741,6 +743,52 @@ def sequence_writes(layout, fields, tables, read):
             out[new[table] + 8] = b"".join(
                 struct.pack("<Q", translate(layout, t)) for t in tracks)
     return out
+
+
+def moved_copy(desc, layout):
+    """PAD-2078: a copy of a descriptor kept outside image.bin (``sounds.cfg``'s, which the
+    runtime hands the game) with the sequence table it names (:data:`OP_SEQ`) named where
+    *layout* put it.  A copy left as it was sent the game to other bytes: Led Zeppelin crashed
+    at the first song a music mode played."""
+    import struct
+    d = bytearray(desc)
+    for p, op in script_ops(desc):
+        if op == OP_SEQ:
+            at = struct.unpack_from("<Q", desc, p + 2)[0]
+            new = translate(layout, at)
+            if new is None:
+                raise CompactError("a song's sequence table (offset %d) would be dropped" % at)
+            struct.pack_into("<Q", d, p + 2, new)
+    return bytes(d)
+
+
+def moved_sounds_cfg(text, layout):
+    """PAD-2078: ``sounds.cfg``'s *text* with every ``sound`` line's descriptor
+    :func:`moved_copy`'d.  No other line holds a script."""
+    out = []
+    for line in text.split("\n"):
+        f = line.split("\t")
+        if f[0] == "sound" and len(f) > 3:
+            f[3] = moved_copy(bytes.fromhex(f[3]), layout).hex()
+            line = "\t".join(f)
+        out.append(line)
+    return "\n".join(out)
+
+
+def without_sequence(desc):
+    """PAD-2078: *desc* with its sequence ops (:data:`OP_SEQ`) taken out, as long as it was
+    (zeros after the end).  A descriptor in a sound bank has its table looked up in that bank,
+    where there is none: the table is image.bin's."""
+    ops = script_ops(desc)
+    if not any(op == OP_SEQ for _p, op in ops):
+        return bytes(desc)
+    out, at = bytearray(desc[:OPS_AT]), OPS_AT
+    for p, op in ops:
+        at = p + OP_LEN[op]
+        if op != OP_SEQ:
+            out += desc[p:at]
+    out += desc[at:]
+    return bytes(out) + bytes(len(desc) - len(out))
 
 
 def read_descriptors(emu, path, md_off):

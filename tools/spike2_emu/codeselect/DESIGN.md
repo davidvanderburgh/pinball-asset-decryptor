@@ -135,7 +135,9 @@ image (index = order, 0-based; fields 4-7 optional media file names in the
 media directory, 3-field and 6-field lines stay valid; up to 16 images),
 plus `default=`, `timeout=` (0 = wait for START/ACTION), an optional
 `font=`, `media=` (default
-`/usr/local/codeselect/media`), `sound_move=`, `sound_confirm=` (the confirm
+`/usr/local/codeselect/media`), `backdrop=` (a PNG behind the whole
+menu, none by default), `soundtrack=` (a WAV looped under the whole menu,
+none by default), `sound_move=`, `sound_confirm=` (the confirm
 sound for every image that names no `<confirm>` of its own), `volume=`
 (0-100 software gain, default 50 - or `machine`: the machine's own MASTER
 VOLUME SETTING, read off the card's `/data/nv/<title>/NVM` mirror by nvm.c,
@@ -223,7 +225,10 @@ full CLI, the log lines and the test list). What it is:
   animation every card gets a picture panel across its top - the widest
   16:9 the card allows, capped so the text block fits, the text centred
   in what is left (the picture
-  aspect-fitted and centred, never upscaled) above the label, and the text
+  aspect-fitted and centred, never upscaled; or, when its file is named
+  `-full`, covering the whole card with the label drawn over it, PAD-2788:
+  the choice rides on the NAME, so no conf field, manifest key or builder had
+  to learn it) above the label, and the text
   packs below; with no media the picture is the v1 layout byte for byte.
   EVERY card's GIF plays on the file's own frame delays, all the time
   (David: "all boot selections should play video at the same time"); a

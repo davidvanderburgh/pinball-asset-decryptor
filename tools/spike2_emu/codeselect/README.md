@@ -103,6 +103,7 @@ codeselect [--conf PATH] [--out PATH] [--input hw|padsw|none] [--nodebus DEV]
 | `--pick` | - | boot image N instead of rolling a group card's member. Tests and proof runs only; never written to a card, and refused when N is not a member of the card that was confirmed |
 | `--seed` | - | make a group card's roll reproducible. Tests only |
 | `--frames` | 1 | `--snapshot` only: write K frames (1-150) out of ONE load, starting at `--anim-frame` and stepping by one, wrapping; K > 1 makes the `--snapshot` value a printf pattern holding exactly one bare `%d`, the frame number (below) |
+| `--over-out` | off | `--snapshot` only: also write the menu as an RGBA PAM with a see-through hole where each animated picture plays. The Multi-boot tab plays the clips behind it, so a filled tile's name stays on top of its clip |
 | `--invert` | auto | auto = `/games/data/boot_display_cmd` contains the token `-invert` (rotate 180, as boot_display does) |
 | `--preamble` | `min` | `hw` only: how much of the game's node-bus bring-up to replay first |
 | `--font` | conf `font=`, `/usr/local/codeselect/font.ttf`, `/usr/local/spike/VeraMono.ttf` | first that loads wins |
@@ -183,7 +184,13 @@ which is the case wrapping cannot help with.
   (David: the picture is the most important thing on the card); the title shrinks to 48 px and the
   subtitle to 26 px with the lines that still fit (two or three). A card's
   picture is aspect-fitted into its panel and centred (never upscaled; the
-  tools pre-scale). EVERY card plays its GIF, all the time, on the GIF's
+  tools pre-scale). **A picture that fills its tile** (PAD-2788) is one whose
+  file name ends in `-full` (`art0-full.png`, `anim0-full.gif`,
+  `gart0-full.png`, `ganim0-full.gif`): it covers the whole card inside the
+  frame, scaled up or down and centre-cropped, never stretched. The title and
+  subtitle keep their places and are drawn over it in light ink with a dark
+  outline, on a gentle shade. One menu can mix both kinds. An older menu
+  program shows such a picture in the panel. EVERY card plays its GIF, all the time, on the GIF's
   own frame delays (100 ms where the file says 0, clamped 20 ms-10 s) -
   highlighted or not (David, 2026-09-03: "all boot selections should play
   video at the same time all the time"); a card without one shows its
@@ -321,6 +328,8 @@ the whole set at most 20 MB - the tools enforce that, the selector only reads):
 | kind | format | notes |
 |---|---|---|
 | art | PNG (any colour type) | pre-scaled to the panel by the tools; decoded with stb_image, downscaled into the panel, 4 B/px in RAM |
+| backdrop | PNG (any colour type), <= 1920x1080 | the picture behind the whole menu and the LOADING frame: cropped to cover the canvas once, at load; see-through parts show the theme's background; the words drawn on it get an outline; missing or unreadable = `backdrop: cannot load ...` and the plain colour |
+| soundtrack | WAV PCM 16-bit 44100 Hz stereo, up to 5 minutes | one song looped under the whole menu; a card with music of its own plays that while highlighted, then the song goes on where it was; a file over 4 MB is read as it plays, not loaded first |
 | anim | animated GIF, <= 512x288, <= 30 frames, <= 1.5 MB | `stb_image`'s per-frame decoder; frame delays from the file; frames beyond 30 are ignored; only the two previous full-size frames are kept while decoding |
 | music, confirm, sound_move, sound_confirm | WAV: RIFF PCM (or extensible-PCM) 16-bit 44100 Hz, 1 or 2 channels | mono is duplicated; anything else is refused with `audio: <file>: unsupported (...)`; clips longer than 120 s are cut |
 
@@ -441,6 +450,8 @@ from booting.
 image=/dev/mmcblk0p3|STERN STOCK|TMNT Pro 1.59.0 - original Stern code|art0.png||
 image=/dev/mmcblk0p7|TMNT 1987|1.59.0 - upscaled cartoon retheme|art1.png|anim1.gif|music1.wav|confirm1.wav
 image=/dev/mmcblk0p7:img2|HEISEI|a games tree inside a shared partition
+#backdrop=backdrop.png   # a picture behind the whole menu (default none: the theme's background)
+#soundtrack=soundtrack.wav   # one song looped under the whole menu (default none)
 sound_move=move.wav
 sound_confirm=confirm.wav
 volume=50          # software mix gain 0-100 (default 50)

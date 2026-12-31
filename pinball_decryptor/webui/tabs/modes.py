@@ -50,6 +50,7 @@ from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
+from ..modes_myblocks import MyBlocksMixin   # PAD-2711
 from ..modes_bot import BotMixin   # PAD-2554
 from ..modes_balance import BalanceMixin   # PAD-2665
 from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
@@ -273,7 +274,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, MyBlocksMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -2217,14 +2218,15 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
         asks = hasattr(_SF, "initials_on")                              # PAD-2645: Spike 1 asks for initials
         initials = asks and bool(project) and _SF.initials_on(project)
+        pages = getattr(_SF, "PAGES", False)                            # PAD-2756: SAM's are the game's own page
         self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url,
                  feed_url_tip=getattr(_SF, "URL_TIP", self.FEED_URL_TIP),
                  feed_serial=getattr(_SF, "SERIAL", False), feed_relay_tip=getattr(_SF, "RELAY_TIP", ""),   # PAD-2575
                  feed_note=note, feed_note_kind=kind,
                  feed_initials=initials, feed_initials_label=getattr(_SF, "INITIALS_LABEL", ""),
                  feed_initials_tip=getattr(_SF, "INITIALS_TIP", ""),
-                 feed_sounds=self._feed_sounds(project) if initials else [],
-                 feed_lights=self._feed_lights(project) if initials else None,
+                 feed_sounds=self._feed_sounds(project) if initials and pages else [],
+                 feed_lights=self._feed_lights(project) if initials and pages else None,
                  feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
                  feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
@@ -2246,15 +2248,18 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
-        Spike 1's (PAD-2575) or Stern's."""
+        Spike 1's (PAD-2575), Stern SAM's (PAD-2756) or Stern's."""
         try:
             cgc, s1 = self._cgm_on(), self._s1m_on()
+            sam = bool(getattr(getattr(self.mfr, "capabilities", None), "sam_feed", False))
         except AttributeError:                              # no window (the tests' bare tab)
-            cgc = s1 = False
+            cgc = s1 = sam = False
         if cgc:
             from ...plugins.cgc import score_feed
         elif s1:
             from ...plugins.stern import spike1_score_feed as score_feed
+        elif sam:
+            from ...plugins.stern import sam_score_feed as score_feed
         else:
             from ...plugins.stern import score_feed
         return score_feed
@@ -2432,11 +2437,12 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     @rpc
     def save_score_relay(self):
-        """PAD-2575: write the relay program for a Spike 1 machine's score feed, with the project's address in it, into a
+        """PAD-2575: write the relay program for a Spike 1 or SAM machine's score feed, with the project's address in it, into a
         folder the owner picks."""
         import os
-        from ...plugins.stern import spike1_score_feed as _S1
-        project = self.project()
+        _S1, project = self._project_feed(), self.project()
+        if not hasattr(_S1, "save_relay"):
+            return False
         url = _S1.own(project)[1] if project else ""
         why = _S1.url_problem(url)
         if why:
@@ -2486,7 +2492,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         from ...core import history_log
         from ...plugins.stern import coop_play as _CP, spike1_initials_sounds as _IS
         _SF, project = self._project_feed(), self.project()
-        if kind not in _IS.ROWS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+        if kind not in _IS.ROWS or self._title_feed() or not project or not hasattr(_SF, "PAGES"):
             return False
         label = _IS.ROWS[kind][0].lower()
 
@@ -2517,7 +2523,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         from ...core import history_log
         from ...plugins.stern import spike1_initials_lights as _IL
         _SF, project = self._project_feed(), self.project()
-        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "SERIAL"):
+        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "PAGES"):
             return False
         was = _IL.shown(project, field)
         try:
@@ -4896,6 +4902,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             return ""
         if MS.profile_carriers(p.key) is not None:
             return ""
+        if (p.game_dir, p.version) in MS.FIXED_LENGTH:
+            return ("%s cannot play a mode's own start sound, shot sound or music. A newer version of the game can."
+                    % p.label)
         return ("the app has not found spare sounds on %s to carry a mode's own start sound, "
                 "shot sound and music, so they cannot be picked here." % p.label)
 
@@ -5918,6 +5927,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         except (OSError, ValueError) as e:
             data["blocks"] = {"error": "Its blocks could not be read: %s" % e}
             return
+        program, mine = self._mine_open("stern", slug, program)   # PAD-2711
         self._watch_opened(slug, program)               # PAD-2338
         from ...plugins.stern import code_modes as CM
         marks = []
@@ -5932,7 +5942,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                           "var_uses": BM.var_uses(project, self._blocks_modes(), slug, [   # PAD-2269; PAD-2567: C modes too
                               (s, n, CM.source_path(project, s)) for s, n in self._code_list
                               if not BM.is_blocks(project, s)]),
-                          "choices": self._blocks_choices()}
+                          "choices": dict(self._blocks_choices(), mine=mine)}
         if not self._refusal():
             data["status"] = ("Ready to build." if not problems else
                               "To fix before it can be built: " + " ".join(problems))
@@ -6013,6 +6023,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         if not isinstance(program, dict):
             return None
         try:
+            program = self._mine_saved("stern", slug, program)      # PAD-2711
             BM.save(project, slug, program)
         except (OSError, ValueError) as e:
             self._tryit_note("%s could not be saved: %s" % (slug, e))
@@ -6021,7 +6032,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}
-        self._live_blocks_saved(project, slug)          # PAD-2704: into the running game with it
+        for s in (slug, *self._mine_others):            # PAD-2711: the modes a changed block of the user's own is in too
+            self._live_blocks_saved(project, s)         # PAD-2704: into the running game with it
         return {"problems": b.get("problems", []), "notes": b.get("notes", [])}
 
     @rpc

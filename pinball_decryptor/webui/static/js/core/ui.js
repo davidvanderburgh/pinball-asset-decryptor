@@ -144,6 +144,7 @@ const P = {
   more: "M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
   // PAD-1549: a place on the playfield (the ring map)
   map: "M12 21s-6.5-5.6-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21zM12 7.3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  medal: "M12 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM8.4 13.2 6.8 21l5.2-2.6 5.2 2.6-1.6-7.8M12 6.8v4.4",      // PAD-2718
   tv: "M3 5h18v12H3zM8.5 20.5h7M12 17v3.5",       // PAD-2608
   pad: "M3 7h18v10H3zM7 12h.01M10.5 12h.01M13.5 12h.01M17 12h.01",       // PAD-2513: a door's row of buttons
   trophy: "M7 4h10v5a5 5 0 0 1-10 0zM7 5.5H4V7a3 3 0 0 0 3 3M17 5.5h3V7a3 3 0 0 1-3 3M12 14v3.5M8.5 20h7M9.5 20l.6-2.5h3.8l.6 2.5",
@@ -696,13 +697,15 @@ window.addEventListener("drop", async (e) => {
 // the row is swept once its replacement is set.
 // waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
 // the top of the view stays where it is when others come in above it.
+// ticker: newest first, and rows come in by themselves (PAD-2722).  "slide": they slide in at the top; "hold": the rows on
+// screen stay where they are.  A list scrolled down holds either way.
 // agent: the tab this list is of; what an agent changed in it is found by it (agentmark.js, PAD-2671).
 // mark: {seq, keys} of the last Undo or Redo (undomark.js): the first of those rows is scrolled into view and all of them flash.
 // marked: each row carries its key (data-rk).  flown: the keys of rows that leave the list by their own flight (rowflight.js).
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize, keepOthers,
-                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark, agent }) {
+                        onFileDrop, fileDropOk, landing, waiting, marked, flown, mark, agent, ticker }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -758,7 +761,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   const wrap = useRef(null);
   const slider = useRef(null);
   if (!slider.current) slider.current = rowSlider();
-  const list = { rows, rowKey, rowHeight, first, last, flown };
+  const list = { rows, rowKey, rowHeight, first, last, flown, ticker };
   slider.current.before(list, wrap.current, scroller.current);
   // PAD-2346: files landing
   const came = useRef(null);
@@ -773,13 +776,14 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     return () => clearTimeout(t);
   });
   const before = useRef(null);     // the list as last drawn
-  const topWas = waiting && before.current && before.current.rows !== rows && scroller.current ? scroller.current.scrollTop : 0;
+  const holds = waiting || ticker;
+  const topWas = holds && before.current && before.current.rows !== rows && scroller.current ? scroller.current.scrollTop : 0;
   useLayoutEffect(() => {
     const old = before.current;
-    before.current = waiting && rows ? { rows, rowKey } : null;
-    if (!topWas || !old || !rows || !scroller.current) return;
+    before.current = holds && rows ? { rows, rowKey } : null;
+    if ((!topWas && ticker !== "hold") || !old || !rows || !scroller.current) return;
     const hand = byHand();         // a sort or a filter does as it always did; rows of a running Extract still hold
-    if (hand && !old.rows.some(waiting)) return;
+    if (hand && !ticker && !old.rows.some(waiting)) return;
     const by = shiftOf(old, { rows, rowKey }, Math.floor(topWas / rowHeight), hand);
     if (by) { scroller.current.scrollTop = topWas + by * rowHeight; onScroll(); }
   });

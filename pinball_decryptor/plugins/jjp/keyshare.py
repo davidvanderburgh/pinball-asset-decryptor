@@ -41,16 +41,19 @@ SERVER_LOG = "/jjpe/temp/padkeyshare.log"
 PADKEYSHARE_SH = """#!/bin/sh
 # PAD key sharing (PAD-1416).  Sourced by rungame.sh once per boot: starts the
 # key server as its own systemd unit, so the game restarting never stops it.
-if [ -r $JJPEDIR/padkeyshare/padkeyshare.py ]; then
-    if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --unit=padkeyshare --quiet /usr/bin/python3 \\
-            $JJPEDIR/padkeyshare/padkeyshare.py --log %(log)s >/dev/null 2>&1 \\
-            && echo "PAD key sharing: the security key is offered to PAD on port 3240"
-    elif ! pgrep -f padkeyshare/padkeyshare.py >/dev/null 2>&1; then
+# One server only: a start while it runs does nothing.  Where systemd-run
+# cannot start it, it is started directly instead.
+if [ -r $JJPEDIR/padkeyshare/padkeyshare.py ] \\
+        && ! pgrep -f "padkeyshare/[p]adkeyshare.py" >/dev/null 2>&1; then
+    if command -v systemd-run >/dev/null 2>&1 \\
+            && systemd-run --unit=padkeyshare --quiet /usr/bin/python3 \\
+                $JJPEDIR/padkeyshare/padkeyshare.py --log %(log)s >/dev/null 2>&1; then
+        :
+    else
         setsid /usr/bin/python3 $JJPEDIR/padkeyshare/padkeyshare.py \\
             --log %(log)s </dev/null >/dev/null 2>&1 &
-        echo "PAD key sharing: the security key is offered to PAD on port 3240"
     fi
+    echo "PAD key sharing: the security key is offered to PAD on port 3240"
 fi
 """ % {"log": SERVER_LOG}
 
@@ -87,6 +90,11 @@ remove)
     systemctl stop @NAME@ 2>/dev/null
     # one started without systemd, and a key it still holds: stop and hand back now
     pkill -f "@NAME@/@NAME@[.]py" 2>/dev/null
+    # it takes a moment to go, and a new start does nothing while one is there (PAD-2787)
+    for _wait in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -f "@NAME@/@NAME@[.]py" >/dev/null 2>&1 || break
+        sleep 0.5
+    done
     V=${PAD_STICK_VHCI:-/sys/devices/platform/vhci_hcd.0}
     if [ -w "$V/detach" ]; then
         awk 'NR>1 && $3=="006" {print $2+0}' "$V/status" 2>/dev/null \

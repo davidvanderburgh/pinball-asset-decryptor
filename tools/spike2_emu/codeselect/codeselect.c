@@ -46,6 +46,9 @@
 #include "input.h"
 #include "art.h"
 #include "audio.h"
+#ifdef SEL_S3_AMP
+#include "s3amp.h"
+#endif
 #include "nvm.h"
 #include "scores.h"
 #include "codec.h"
@@ -127,14 +130,20 @@
  * and what it says (Simon, 2026-11-22: "The short menu is OK at power up") */
 #define PEEK_MS 2500
 #ifdef SEL_COIN_DOOR
-/* Spike 3 (PAD-2141): the menu cannot read the flippers, so the coin door's SELECT opens it */
+/* Spike 3 (PAD-2141): the coin door's SELECT opens it. The flippers answer only some 4 s after the
+ * menu starts (input_s3bus.c: the node boards are switched on and reset first), later than this
+ * screen lasts; held when they do answer, the right one opens it as well (PAD-2796) */
 #define PEEK_TEXT "Hold SELECT on the coin door for the boot menu"
 #define PEEK_EV   EV_SELECT
+#define PEEK_EV2  EV_RIGHT
 #define PEEK_KEY  "SELECT"
+#define PEEK_NONE "SELECT"
 #else
 #define PEEK_TEXT "Hold the right flipper for the boot menu"
 #define PEEK_EV   EV_RIGHT
+#define PEEK_EV2  EV_RIGHT
 #define PEEK_KEY  "the right flipper"
+#define PEEK_NONE "right flipper"
 #endif
 /* select.sh --reboot's note: the game asked for the menu (CODESELECT_MENU_FLAG overrides) */
 #define MENU_FLAG "/data/codeselect.menu"
@@ -147,19 +156,28 @@
  * anything outside this program that has to quote the footer (the GUI's
  * Multi-boot preview) can lift the text from here instead of retyping it. */
 #ifdef SEL_COIN_DOOR
-/* A Stern Spike 3 machine (PAD-1263, make PLATFORM=s3 and its preview build):
- * the menu reads only the coin door's NEXT / PREVIOUS / SELECT (stubs_s3.c) -
- * the flippers and START are node-bus switches only the game brings up - so
- * its own words name those buttons. */
+/* A Stern Spike 3 machine (PAD-1263, make PLATFORM=s3 and its preview build)
+ * is worked from two places, and only one at a time: with the coin door shut
+ * the flippers, START and ACTION (input_s3bus.c, PAD-2796), with it open the
+ * coin door's NEXT / PREVIOUS / SELECT (stubs_s3.c), as the node boards then
+ * have no power. The words follow whichever answers: `action` in this build
+ * is 0 for the coin door, 1 for the flippers, and 2 for the flippers of a
+ * cabinet with no ACTION button (action=off: the Star Wars Home Edition). */
+#define BY_KEYS(action, door, both, flippers) ((action) == 2 ? (flippers) : (action) ? (both) : (door))
 #define FOOT_START   "NEXT / PREVIOUS: choose      SELECT: boot"
-#define FOOT_ACTION  FOOT_START
+#define FOOT_ACTION  "LEFT / RIGHT FLIPPER: choose      START or ACTION: boot"
 #define FOOT_SETTINGS        "NEXT / PREVIOUS: choose      SELECT: settings"
-#define FOOT_SETTINGS_ACTION FOOT_SETTINGS
+#define FOOT_FLIPPERS "LEFT / RIGHT FLIPPER: choose      START: boot"
+#define FOOT_SETTINGS_FLIPPERS "LEFT / RIGHT FLIPPER: choose      START: settings"
+#define PRESS_FLIPPERS "press START to boot "
+#define PRESS_SETTINGS_FLIPPERS "press START for the settings"
+#define FOOT_SETTINGS_ACTION "LEFT / RIGHT FLIPPER: choose      START or ACTION: settings"
 #define PRESS_START  "press SELECT to boot "
-#define PRESS_ACTION PRESS_START
+#define PRESS_ACTION "press START or ACTION to boot "
 #define PRESS_SETTINGS        "press SELECT for the settings"
-#define PRESS_SETTINGS_ACTION PRESS_SETTINGS
+#define PRESS_SETTINGS_ACTION "press START or ACTION for the settings"
 #else
+#define BY_KEYS(action, none, both, flippers) ((action) ? (both) : (none))
 #define FOOT_START   "LEFT / RIGHT FLIPPER: choose      START: boot"
 #define FOOT_ACTION  "LEFT / RIGHT FLIPPER: choose      START or ACTION: boot"
 /* ...and the menu's own footer while the SETTINGS tile is highlighted, which
@@ -210,6 +228,7 @@ struct opts {
      * is ever written to a card: a jukebox that always picked the same member
      * would look exactly like one that was working. */
     int highlight_card; /* --highlight-card: a CARD index, for a keeping group's card */
+    const char *over;    /* --over-out: with --snapshot, also what lies over the clips (write_over) */
     const char *loading; /* --loading-out: with --snapshot, ALSO write the
                           * LOADING frame - the one the machine draws once the
                           * card is confirmed, which for a random card is the
@@ -268,6 +287,8 @@ static void usage(FILE *f)
         "                     --anim-frame and stepping by one (wrapping); K > 1 makes the\n"
         "                     --snapshot value a printf pattern holding exactly one %%d, the\n"
         "                     frame number (default 1: one frame, the value used as it stands)\n"
+        "  --over-out FILE.pam  --snapshot only: also write the menu with a see-through hole where\n"
+        "                     each animated picture plays, so a page can play the clips behind it\n"
         "  --invert / --no-invert  rotate 180 degrees (default: auto from " BOOTDISP_CMD ")\n"
         "  --preamble min|full  node-bus bring-up to replay before scanning (default min)\n"
         "  --font PATH        TrueType font (default conf font=, " DEF_FONT ", " CARD_FONT ")\n"
@@ -408,6 +429,7 @@ static int parse_args(struct opts *o, int argc, char **argv)
         if (!strcmp(a, "--highlight")) { if (!v) goto missing; o->highlight = atoi(v); i++; continue; }
         if (!strcmp(a, "--frames")) { if (!v) goto missing; o->frames = atoi(v); i++; continue; }
         if (!strcmp(a, "--highlight-card")) { if (!v) goto missing; o->highlight_card = atoi(v); i++; continue; }
+        if (!strcmp(a, "--over-out")) { if (!v) goto missing; o->over = v; i++; continue; }
         if (!strcmp(a, "--loading-out")) { if (!v) goto missing; o->loading = v; i++; continue; }
         if (!strcmp(a, "--roll-state")) { if (!v) goto missing; o->roll_state = v; i++; continue; }
         if (!strcmp(a, "--pick")) { if (!v) goto missing; o->pick = atoi(v); i++; continue; }
@@ -601,6 +623,17 @@ static void panel_rect(const struct layout *L, int slot, int *px, int *py, int *
     *ph = L->art_h;
 }
 
+/* what shows of a tile inside its frame, and that opening's corner radius */
+static void tile_rect(const struct layout *L, int slot, int on, int *px, int *py, int *pw, int *ph, int *r)
+{
+    int t = (int)((on ? 8 : 3) * L->s), rad = (int)(22 * L->s);
+    *px = card_x(L, slot) + t;
+    *py = L->top + t;
+    *pw = L->cw - 2 * t;
+    *ph = L->ch - 2 * t;
+    *r = rad > t ? rad - t : 0;
+}
+
 /* --------------------------------------------------------------- media */
 
 struct clip_cache {
@@ -632,8 +665,9 @@ struct media {
     struct audio_clip *own_confirm[CONF_MAX_MENU];
     struct audio_clip *move, *confirm;
     /* every WAV is decoded once and shared by name: at most one music and one
-     * confirm per image, plus the two menu-wide sounds */
-    struct clip_cache cache[CONF_MAX_MENU * 2 + 2];
+     * confirm per image, plus the two menu-wide sounds and the soundtrack */
+    struct clip_cache cache[CONF_MAX_MENU * 2 + 3];
+    const struct audio_clip *soundtrack;    /* under every card with no music of its own */
     int ncache;
     int n_art, n_anim, n_music, n_own_confirm, logged;
     /* EVERY animation plays, all the time (David, 2026-09-03: "all boot
@@ -656,6 +690,16 @@ struct media {
     /* the SETTINGS tile's card (PAD-307), or -1: its panel shows the test card */
     int settings_card;
     int testcard_card;            /* the TEST CARD ENTRY's card, or -1 */
+    /* THE CARDS WHOSE PICTURE FILLS THE TILE (PAD-2788), their names drawn over it; art.h's
+     * art_is_full says it from the file's name, so a card with a picture and an animation of
+     * different kinds follows the one it shows */
+    unsigned char full[CONF_MAX_MENU];
+    /* THE PICTURE BEHIND THE MENU (PAD-2788), already cropped to the canvas and flattened on
+     * the theme's background; NULL = that plain colour */
+    struct gfx back;
+    /* --over-out alone: every ANIMATED picture is drawn as this plain colour (1 black,
+     * 2 white), which is how what lies over the clips is told from the clips */
+    int solid;
 };
 
 static void media_path(const struct media *m, const char *name, char *out, int outlen)
@@ -684,9 +728,49 @@ static struct audio_clip *media_clip(struct media *m, const char *name)
     return c;
 }
 
+/* a full redraw copies these pixels where it used to fill a colour, so the picture is scaled
+ * and cropped here, once */
+static void backdrop_load(struct media *m, const char *name, int w, int h, unsigned rgb)
+{
+    char path[CONF_STR * 2 + 2], err[300];
+    struct art_image *im;
+    media_path(m, name, path, sizeof path);
+    im = art_load_png(path, w, h, 1, err, sizeof err);
+    if (!im) {
+        sel_log("backdrop: cannot load %s (%s): the plain background is used", name, err);
+        return;
+    }
+    if (gfx_init(&m->back, w, h) == 0) {
+        gfx_fill(&m->back, rgb);
+        gfx_blit_cover(&m->back, 0, 0, w, h, im->rgba, im->w, im->h, 0, 0, w, h, 0);
+        sel_log("backdrop: %s %dx%d over %dx%d", name, im->w, im->h, w, h);
+    } else {
+        memset(&m->back, 0, sizeof m->back);
+        sel_log("backdrop: out of memory: the plain background is used");
+    }
+    art_image_free(im);
+}
+
 /* the stills, the sounds, and the animations (frame 0 each; the rest decode
  * on demand as the menu ticks) */
-static void media_load(struct media *m, const struct conf *c, const struct layout *L, int with_audio)
+#ifdef SEL_S3_AMP
+/* does this card carry a sound at all?  One that does not leaves the amplifier alone */
+static int conf_has_sound(const struct conf *c)
+{
+    int i;
+    if (c->soundtrack[0] || c->sound_move[0] || c->sound_confirm[0]) return 1;
+    for (i = 0; i < c->n; i++) if (c->img[i].music[0] || c->img[i].confirm[0]) return 1;
+    for (i = 0; i < c->ncards; i++) {
+        const struct conf_image *im = conf_card_face(c, i);
+        if (im->music[0] || im->confirm[0]) return 1;
+    }
+    for (i = 0; i < c->ntest; i++) if (c->test[i].kind != TK_IMAGE && c->test[i].kind != TK_SCENE) return 1;   /* a clip may carry sound */
+    return 0;
+}
+#endif
+
+static void media_load(struct media *m, const struct conf *c, const struct layout *L, const struct gfx *g,
+                       int with_audio)
 {
     int i;
     char path[CONF_STR * 2 + 2], err[300];
@@ -695,19 +779,25 @@ static void media_load(struct media *m, const struct conf *c, const struct layou
     for (i = 0; i < c->ncards; i++) if (conf_image_is_testcard(c, c->cards[i].image)) m->testcard_card = i;
     for (i = 0; i < c->ncards; i++) {
         const struct conf_image *im = conf_card_face(c, i);
+        int full;
         if (im->art[0]) {
             media_path(m, im->art, path, sizeof path);
-            m->art[i] = art_load_png(path, L->inner, L->art_h, err, sizeof err);
-            if (m->art[i]) { m->n_art++; sel_log("art: image %d %s -> %dx%d", i, im->art, m->art[i]->w, m->art[i]->h); }
+            full = art_is_full(im->art);
+            m->art[i] = art_load_png(path, full ? L->cw : L->inner, full ? L->ch : L->art_h, full, err, sizeof err);
+            if (m->art[i]) {
+                m->full[i] = (unsigned char)full; m->n_art++; sel_log("art: image %d %s -> %dx%d", i, im->art, m->art[i]->w, m->art[i]->h); }
             else sel_log("art: cannot load %s (%s)", im->art, err);
         }
         if (im->anim[0]) {
             media_path(m, im->anim, path, sizeof path);
-            m->anim[i] = art_anim_open(path, L->inner, L->art_h, ANIM_MAX_FRAMES, err, sizeof err);
+            full = art_is_full(im->anim);
+            m->anim[i] = art_anim_open(path, full ? L->cw : L->inner, full ? L->ch : L->art_h, full,
+                                       ANIM_MAX_FRAMES, err, sizeof err);
             if (m->anim[i]) {
                 const struct art_anim *a = m->anim[i];
                 int k, ms = 0;
                 for (k = 0; k < a->n; k++) ms += a->delay_ms[k];
+                m->full[i] = (unsigned char)full;
                 m->n_anim++;
                 sel_log("anim: image %d %d frames %dx%d, a %.1f s loop, decoded a frame at a time",
                         i, a->n, a->w, a->h, ms / 1000.0);
@@ -724,10 +814,30 @@ static void media_load(struct media *m, const struct conf *c, const struct layou
             else sel_log("confirm: image %d cannot use %s: the menu-wide sound is used instead", i, im->confirm);
         }
     }
+    if (c->backdrop[0]) backdrop_load(m, c->backdrop, g->w, g->h, L->th.rgb[TH_BACKGROUND]);
     if (with_audio) {
         m->move = media_clip(m, c->sound_move);
         m->confirm = media_clip(m, c->sound_confirm);
+        if (c->soundtrack[0] && (m->soundtrack = media_clip(m, c->soundtrack)) != NULL) {
+            for (i = 0; i < c->ncards; i++) if (!m->music[i]) m->music[i] = (struct audio_clip *)m->soundtrack;
+            sel_log("soundtrack: %s under every card without music of its own", c->soundtrack);
+        }
     }
+}
+
+/* what is playing under the menu, and where the soundtrack was when it last stopped: a card
+ * with music of its own, or a settings screen, interrupts it and it goes on from there */
+struct music { int voice, song_pos; const struct audio_clip *clip; };
+
+static void music_to(struct music *mu, struct audio *au, const struct media *m, const struct audio_clip *want)
+{
+    if (want == mu->clip) return;
+    if (mu->voice >= 0) {
+        if (mu->clip == m->soundtrack) mu->song_pos = audio_pos(au, mu->voice);
+        audio_stop(au, mu->voice);
+    }
+    mu->clip = want;
+    mu->voice = want ? audio_play_at(au, want, 1, want == m->soundtrack ? mu->song_pos : 0) : -1;
 }
 
 /* how long frame `frame` of an animation stays up: the loop's period for a
@@ -864,6 +974,7 @@ static void media_free(struct media *m)
         art_anim_free(m->anim[i]);
     }
     for (i = 0; i < m->ncache; i++) audio_clip_free(m->cache[i].clip);
+    if (m->back.px) gfx_free(&m->back);
 }
 
 /* the picture image i shows right now: its animation's current frame
@@ -974,6 +1085,11 @@ static void draw_panel(struct gfx *g, const struct layout *L, const struct media
         gfx_gear(g, px + pw / 2, py + ph / 2, r, on ? TH(L, TITLE_HL) : TH(L, TITLE));
         return;
     }
+    if (m->solid && m->anim[i]) {
+        const struct art_image *a = card_picture(m, i);
+        if (a) gfx_rect(g, px + (pw - a->w) / 2, py + (ph - a->h) / 2, a->w, a->h, m->solid == 2 ? 0xffffff : 0);
+        return;
+    }
     pic = card_picture(m, i);
     if (!pic && i == m->testcard_card) {
         testcard_picture(g, px, py, pw, ph);
@@ -1056,6 +1172,64 @@ static void layout_text_px(struct layout *L, struct gfx_font *f, const struct co
     }
 }
 
+/* whether card i's picture is up and fills its tile: a file that did not load leaves the
+ * ordinary card, never a name over nothing */
+static int card_fills(const struct media *m, int i)
+{
+    return m->full[i] && card_picture(m, i) != NULL;
+}
+
+/* the picture over everything inside the tile's frame.  It is laid out on the WHOLE tile and
+ * the frame covers its edge, so the thicker frame of the highlighted card does not shift it. */
+static void draw_full_picture(struct gfx *g, const struct layout *L, const struct media *m,
+                              int i, int slot, int on)
+{
+    const struct art_image *pic = card_picture(m, i);
+    int x, y, w, h, r;
+    tile_rect(L, slot, on, &x, &y, &w, &h, &r);
+    if (m->solid && m->anim[i]) {
+        gfx_round_rect(g, x, y, w, h, r, m->solid == 2 ? 0xffffff : 0);
+        return;
+    }
+    /* a see-through picture (a logo) shows the card, not the frame before it */
+    gfx_round_rect(g, x, y, w, h, r, on ? TH(L, CARD_HL) : TH(L, CARD));
+    gfx_blit_cover(g, card_x(L, slot), L->top, L->cw, L->ch, pic->rgba, pic->w, pic->h, x, y, w, h, r);
+}
+
+/* THE NAME'S COLOUR ON A PICTURE is the theme's when that is light enough to read inside the
+ * dark outline; a light theme's dark ink gives way to white */
+static unsigned ink_over_picture(unsigned rgb, int on)
+{
+    unsigned y = (((rgb >> 16) & 255) * 77 + ((rgb >> 8) & 255) * 150 + (rgb & 255) * 29) >> 8;
+    if (y >= 130)                 /* a third of the way to white: a picture is busier than the card */
+        return ((((rgb >> 16) & 255) * 2 + 255) / 3) << 16 | ((((rgb >> 8) & 255) * 2 + 255) / 3) << 8
+               | ((rgb & 255) * 2 + 255) / 3;
+    return on ? 0xffffff : 0xd4d8e0;
+}
+
+static void tile_text(struct gfx *g, struct gfx_font *f, float px, int cx, int baseline,
+                      const char *s, unsigned rgb, int outline)
+{
+    if (outline > 0) gfx_text_center_outlined(g, f, px, cx, baseline, s, rgb, 0x101216, outline);
+    else gfx_text_center(g, f, px, cx, baseline, s, rgb);
+}
+
+/* the ground every full draw starts on: the backdrop, or the theme's plain colour */
+static void draw_ground(struct gfx *g, const struct media *m, unsigned rgb)
+{
+    if (m->back.px) gfx_copy(g, &m->back);
+    else gfx_fill(g, rgb);
+}
+
+/* a line of words straight on the ground: outlined, as a filled tile's name is, over a backdrop */
+static void ground_text(struct gfx *g, struct gfx_font *f, const struct media *m, float px, int cx,
+                        int baseline, const char *s, unsigned rgb, int bright)
+{
+    int o = m->back.px ? (int)(px / 14) : 0;
+    if (m->back.px && o < 2) o = 2;
+    tile_text(g, f, px, cx, baseline, s, o ? ink_over_picture(rgb, bright) : rgb, o);
+}
+
 static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
                       const struct conf *c, const struct media *m,
                       int i, int slot, int on)
@@ -1064,7 +1238,7 @@ static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
     float s = L->s;
     int x = card_x(L, slot), top = L->top, cw = L->cw, ch = L->ch, inner = L->inner;
     struct card_text t;
-    int base, sub_y, k, line_h;
+    int base, sub_y, k, line_h, full;
     /* every line below is drawn through gfx_ellipsize() into cut[]: wrapping
      * splits on spaces, so ONE long word (or a title with none) is still wider
      * than the card, and gfx_fit_px() bottoms out before it shrinks that far */
@@ -1106,8 +1280,11 @@ static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
         return;
     }
 
-    /* the art layout: the panel on top, the text packed below it */
-    draw_panel(g, L, m, i, slot, on);
+    /* the art layout: the panel on top, the text packed below it - or the picture over the
+     * whole tile and the text, in the same place, on top of it */
+    full = card_fills(m, i);
+    if (full) draw_full_picture(g, L, m, i, slot, on);
+    else draw_panel(g, L, m, i, slot, on);
     {
         /* THE TEXT IS CENTRED IN WHAT THE PICTURE LEAVES (David: "the rest
          * needs to be better vertically centered to look more
@@ -1116,25 +1293,31 @@ static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
          * of the zone between the panel and the card's bottom edge. */
         int zone_top = top + L->pad + L->art_h;
         int zone_h = (top + ch - L->pad) - zone_top;
-        int title_h, sub_h, block_h, y0, gap = (int)(14 * s);
+        int title_h, sub_h, block_h, y0, gap = (int)(14 * s), o = (int)(2.5f * s + 0.5f);
+        unsigned ink_t = on ? TH(L, TITLE_HL) : TH(L, TITLE), ink_s = on ? TH(L, SUBTITLE_HL) : TH(L, SUBTITLE);
         line_h = (int)(32 * s);
         title_h = (int)(t.tl * t.tpx * 1.15f);
         sub_h = t.nl ? gap + t.nl * line_h : 0;
         block_h = title_h + sub_h;
         y0 = zone_top + (zone_h - block_h) / 2;
         if (y0 < zone_top) y0 = zone_top;
+        if (full && (im->title[0] || t.nl)) {
+            int fx, fy, fw, fh, fr;
+            tile_rect(L, slot, on, &fx, &fy, &fw, &fh, &fr);
+            gfx_fade_down(g, fx, fy, fw, fh, fr, y0 - (int)(70 * s), y0 + block_h / 2, 96);
+            ink_t = ink_over_picture(ink_t, on);
+            ink_s = ink_over_picture(ink_s, on);
+        }
         /* baselines: a line's ascent is ~0.93 of its size in this face */
         base = y0 + (int)(t.tpx * 0.93f);
         for (k = 0; k < t.tl; k++) {
             gfx_ellipsize(f, t.tpx, t.tlines[k], inner, cut, sizeof cut);
-            gfx_text_center(g, f, t.tpx, x + cw / 2, base + (int)(k * t.tpx * 1.15f), cut,
-                            on ? TH(L, TITLE_HL) : TH(L, TITLE));
+            tile_text(g, f, t.tpx, x + cw / 2, base + (int)(k * t.tpx * 1.15f), cut, ink_t, full ? o : 0);
         }
         sub_y = y0 + title_h + gap + (int)(t.spx * 0.93f);
         for (k = 0; k < t.nl; k++) {
             gfx_ellipsize(f, t.spx, t.lines[k], inner, cut, sizeof cut);
-            gfx_text_center(g, f, t.spx, x + cw / 2, sub_y + k * line_h, cut,
-                            on ? TH(L, SUBTITLE_HL) : TH(L, SUBTITLE));
+            tile_text(g, f, t.spx, x + cw / 2, sub_y + k * line_h, cut, ink_s, full ? (o > 2 ? o - 1 : o) : 0);
         }
     }
 }
@@ -1326,17 +1509,43 @@ static void draw_chevron(struct gfx *g, int ax, int cy, int len, int t,
     }
 }
 
+/* the arrow in the words' colour, on a dark one two pixels bigger over a backdrop */
+static void ground_chevron(struct gfx *g, const struct media *m, int ax, int cy, int len, int t,
+                           int dir, unsigned rgb)
+{
+    if (m->back.px) {
+        draw_chevron(g, ax - 3 * dir, cy, len + 2, t + 6, dir, 0x101216);
+        rgb = ink_over_picture(rgb, 1);
+    }
+    draw_chevron(g, ax, cy, len, t, dir, rgb);
+}
+
 /* THE INSTRUCTIONS LINE this menu draws: the conf's own words when it set
  * footer= (BEN, PAD-190: "make the instructions also customizable and/or
  * visible"), else this program's own wording for the buttons the machine HAS.
  * An empty footer= is a CHOICE, as an empty heading= is - the line is left off
  * the glass - so "" and "the key was absent" are different answers and only
  * the absent one can still follow the Action button. */
+/* do the live menu's words name the ACTION button - on Spike 3, the flippers and START with it? */
+#ifdef SEL_COIN_DOOR
+#define ACTION_WHAT "flippers and START"
+static int names_action(const struct conf *c, const struct input *in)
+{
+    return input_has(in, EV_LEFT) && input_has(in, EV_START) ? (c->no_action ? 2 : 1) : 0;
+}
+#else
+#define ACTION_WHAT "ACTION button"
+static int names_action(const struct conf *c, const struct input *in)
+{
+    return !c->no_action && input_has(in, EV_ACTION);
+}
+#endif
+
 static const char *menu_footer(const struct conf *c, int action)
 {
     if (c->footer_set)
         return c->footer;
-    return action ? FOOT_ACTION : FOOT_START;
+    return BY_KEYS(action, FOOT_START, FOOT_ACTION, FOOT_FLIPPERS);
 }
 
 /* THE COUNTDOWN LINE, built: "<word> <title> in <secs> s", or the title and
@@ -1366,7 +1575,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
     int W = g->w, slot;
     char buf[300], widest[300], cut[300], press[300];
 
-    gfx_fill(g, TH(L, BACKGROUND));
+    draw_ground(g, m, TH(L, BACKGROUND));
     /* THE HEADING IS THE CONF'S when it set one (heading=), and it is then
      * somebody's own words rather than this program's constant - so it is
      * shrunk to the glass and cut with "..." like every other line that is not
@@ -1378,7 +1587,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
         if (*head) {
             float hpx = gfx_fit_px(f, head, wmax, 60 * s, 30 * s);
             gfx_ellipsize(f, hpx, head, wmax, cut, sizeof cut);
-            gfx_text_center(g, f, hpx, W / 2, (int)(96 * s), cut, TH(L, HEADING));
+            ground_text(g, f, m, hpx, W / 2, (int)(96 * s), cut, TH(L, HEADING), 1);
         }
     }
 
@@ -1395,8 +1604,8 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
             int len = (int)(26 * s), t = (int)(7 * s);
             int inset = (L->gap - len) / 2;
             if (inset < 0) inset = 0;
-            draw_chevron(g, card_x(L, 0) - L->gap + inset, cy, len, t, +1, TH(L, HEADING));
-            draw_chevron(g, card_x(L, L->vis) - inset, cy, len, t, -1, TH(L, HEADING));
+            ground_chevron(g, m, card_x(L, 0) - L->gap + inset, cy, len, t, +1, TH(L, HEADING));
+            ground_chevron(g, m, card_x(L, L->vis) - inset, cy, len, t, -1, TH(L, HEADING));
         }
     }
     for (slot = 0; slot < L->vis; slot++) {
@@ -1409,7 +1618,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
      * layout that has it: two to four cards are all on the glass at once. */
     if (L->carousel && c->counter) {
         snprintf(buf, sizeof buf, "<   %d / %d   >", hl + 1, L->n);
-        gfx_text_center(g, f, 26 * s, W / 2, (int)(626 * s), buf, TH(L, FOOTER));
+        ground_text(g, f, m, 26 * s, W / 2, (int)(626 * s), buf, TH(L, FOOTER), 0);
     }
 
     /* Both bottom lines are SHRUNK and then CUT to the glass. Shrinking alone
@@ -1431,7 +1640,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
      * named a button nothing on this machine is wired to. */
     {
         const char *foot = conf_card_is_settings(c, hl) && !c->footer_set
-                           ? (action ? FOOT_SETTINGS_ACTION : FOOT_SETTINGS)
+                           ? BY_KEYS(action, FOOT_SETTINGS, FOOT_SETTINGS_ACTION, FOOT_SETTINGS_FLIPPERS)
                            : menu_footer(c, action);
         const char *title = conf_card_face(c, boots)->title;
         /* "starting", not "booting" (PAD-141): the machine is already up, and
@@ -1445,12 +1654,12 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
         if (*foot) {
             float fpx = gfx_fit_px(f, foot, wmax, 30 * s, 20 * s);
             gfx_ellipsize(f, fpx, foot, wmax, cut, sizeof cut);
-            gfx_text_center(g, f, fpx, W / 2, (int)(662 * s), cut, TH(L, FOOTER));
+            ground_text(g, f, m, fpx, W / 2, (int)(662 * s), cut, TH(L, FOOTER), 0);
         }
         if (conf_card_is_settings(c, hl))
-            snprintf(press, sizeof press, "%s", action ? PRESS_SETTINGS_ACTION : PRESS_SETTINGS);
+            snprintf(press, sizeof press, "%s", BY_KEYS(action, PRESS_SETTINGS, PRESS_SETTINGS_ACTION, PRESS_SETTINGS_FLIPPERS));
         else
-            snprintf(press, sizeof press, "%s%s", action ? PRESS_ACTION : PRESS_START,
+            snprintf(press, sizeof press, "%s%s", BY_KEYS(action, PRESS_START, PRESS_ACTION, PRESS_FLIPPERS),
                      title);
         /* THE SIZE COMES FROM THE LONGEST FORM THIS LINE TAKES, which is the
          * 'press ...' one for the menu's own word but can be the countdown
@@ -1470,7 +1679,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
             snprintf(buf, sizeof buf, "%s", press);
         cpx = gfx_fit_px(f, widest, wmax, 38 * s, 24 * s);
         gfx_ellipsize(f, cpx, buf, wmax, cut, sizeof cut);
-        gfx_text_center(g, f, cpx, W / 2, (int)(718 * s), cut, TH(L, COUNTDOWN));
+        ground_text(g, f, m, cpx, W / 2, (int)(718 * s), cut, TH(L, COUNTDOWN), 1);
     }
 
     /* THE WAY BACK, SAID ON THE GLASS.  Simon, 2026-11-22: "the only problem is
@@ -1494,7 +1703,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
             const int wmax = W - (int)(40 * s);
             float px = gfx_fit_px(f, buf, wmax, 20 * s, 14 * s);
             gfx_ellipsize(f, px, buf, wmax, cut, sizeof cut);
-            gfx_text_center(g, f, px, W / 2, (int)(756 * s), cut, TH(L, FOOTER));
+            ground_text(g, f, m, px, W / 2, (int)(756 * s), cut, TH(L, FOOTER), 0);
         }
     }
 
@@ -1510,7 +1719,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
         snprintf(buf, sizeof buf, "SOUND OFF: %s", sound_off);
         px = gfx_fit_px(f, buf, wmax, 20 * s, 14 * s);
         gfx_ellipsize(f, px, buf, wmax, cut, sizeof cut);
-        gfx_text_center(g, f, px, W / 2, (int)(30 * s), cut, TH(L, FOOTER));
+        ground_text(g, f, m, px, W / 2, (int)(30 * s), cut, TH(L, FOOTER), 0);
     }
 }
 
@@ -1600,7 +1809,7 @@ static const char *loading_word(const struct conf *c)
 
 /* the LOADING frame: the chosen card's picture (when it has one) above the
  * line; this frame stays on the LCD until the game's first frame */
-static void draw_loading(struct gfx *g, struct gfx_font *f, const struct theme *th,
+static void draw_loading(struct gfx *g, struct gfx_font *f, const struct media *m, const struct theme *th,
                          const char *word, const char *title, const char *subtitle,
                          const struct art_image *pic)
 {
@@ -1608,15 +1817,22 @@ static void draw_loading(struct gfx *g, struct gfx_font *f, const struct theme *
     char buf[300], cut[300];
     int y = (int)(400 * s), wmax = g->w - (int)(80 * s);
     float px;
-    gfx_fill(g, th->rgb[TH_BACKGROUND]);
+    draw_ground(g, m, th->rgb[TH_BACKGROUND]);
     if (pic) {
-        gfx_blit(g, (g->w - pic->w) / 2, (int)(200 * s), pic->rgba, pic->w, pic->h);
-        y = (int)(200 * s) + pic->h + (int)(90 * s);
+        /* A TILE-HIGH PICTURE is shown whole, and small enough to leave the words room */
+        int top = (int)(200 * s), room = (int)(360 * s), ph = pic->h;
+        if (ph > room) {
+            top = (int)(120 * s);
+            ph = gfx_blit_fit(g, 0, top, g->w, room, pic->rgba, pic->w, pic->h);
+        } else {
+            gfx_blit(g, (g->w - pic->w) / 2, top, pic->rgba, pic->w, pic->h);
+        }
+        y = top + ph + (int)(90 * s);
     }
     snprintf(buf, sizeof buf, "%s %s...", word, title);
     px = gfx_fit_px(f, buf, wmax, 64 * s, 30 * s);
     gfx_ellipsize(f, px, buf, wmax, cut, sizeof cut);
-    gfx_text_center(g, f, px, g->w / 2, y, cut, th->rgb[TH_TITLE_HL]);
+    ground_text(g, f, m, px, g->w / 2, y, cut, th->rgb[TH_TITLE_HL], 1);
     /* AND THE SUBTITLE, which is where a jukebox keeps the difference.  Its
      * members are one title with different song sets, so the title alone says
      * "LOADING Godzilla Premium 1..." whichever one the roll landed on - and
@@ -1624,8 +1840,8 @@ static void draw_loading(struct gfx *g, struct gfx_font *f, const struct theme *
     if (subtitle && *subtitle) {
         float spx = gfx_fit_px(f, subtitle, wmax, 34 * s, 22 * s);
         gfx_ellipsize(f, spx, subtitle, wmax, cut, sizeof cut);
-        gfx_text_center(g, f, spx, g->w / 2, y + (int)(px * 1.25f), cut,
-                        th->rgb[TH_SUBTITLE_HL]);
+        ground_text(g, f, m, spx, g->w / 2, y + (int)(px * 1.25f), cut,
+                    th->rgb[TH_SUBTITLE_HL], 0);
     }
 }
 
@@ -1774,6 +1990,49 @@ static const char *media_dir(const struct opts *o, const struct conf *c)
     return o->media ? o->media : *c->media ? c->media : DEF_MEDIA;
 }
 
+/* --over-out: the menu with a HOLE where every animated picture shows, as an RGBA PAM, so the
+ * Multi-boot tab can play the clips behind it: a picture that fills its tile has the name, the
+ * shading and the rounded corners on top of it, and a clip laid over the frame would hide them.
+ * Worked out rather than drawn twice: the same frame with the clips black, then white - what
+ * differs is how much of a clip shows through. */
+static int write_over(struct gfx *g, struct gfx_font *font, const struct layout *L, const struct conf *c,
+                      struct media *m, int hl, int boots, int remain, int action,
+                      const char *path, int invert)
+{
+    size_t n = (size_t)g->w * (size_t)g->h, i;
+    unsigned char *dark = malloc(n * 4);
+    FILE *f;
+    int ok;
+    if (!dark) return -1;
+    m->solid = 1;
+    draw_menu(g, font, L, c, m, hl, boots, remain, action, NULL);
+    memcpy(dark, gfx_pixels(g, invert), n * 4);
+    m->solid = 2;
+    draw_menu(g, font, L, c, m, hl, boots, remain, action, NULL);
+    m->solid = 0;
+    {
+        const unsigned char *light = gfx_pixels(g, invert);
+        for (i = 0; i < n; i++) {
+            unsigned char *d = dark + i * 4;
+            const unsigned char *l = light + i * 4;
+            int k, through = 0, a;
+            for (k = 0; k < 3; k++) if (l[k] - d[k] > through) through = l[k] - d[k];
+            a = 255 - through;
+            for (k = 0; k < 3; k++) {
+                int v = a ? (d[k] * 255 + a / 2) / a : 0;
+                d[k] = (unsigned char)(v > 255 ? 255 : v);
+            }
+            d[3] = (unsigned char)a;
+        }
+    }
+    f = fopen(path, "wb");
+    if (!f) { free(dark); return -1; }
+    fprintf(f, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", g->w, g->h);
+    ok = fwrite(dark, 4, n, f) == n;
+    free(dark);
+    return fclose(f) == 0 && ok ? 0 : -1;
+}
+
 /* --snapshot: the menu frame the machine shows the moment the menu appears -
  * the countdown at its full value - with EVERY card's animation at frame
  * --anim-frame (0 when unset; past the end each wraps to its own length),
@@ -1807,7 +2066,7 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
 
     memset(&media, 0, sizeof media);
     snprintf(media.dir, sizeof media.dir, "%s", media_dir(o, c));
-    media_load(&media, c, L, 0);
+    media_load(&media, c, L, g, 0);
     media_log(&media);
     /* the run's length and the 'frame F of N' on the line are the
      * HIGHLIGHTED card's; every animation is pinned at the frame asked for
@@ -1857,16 +2116,22 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
         where[0] = 0;
         for (i = 0; i < n; i++) {
             const struct art_image *pic;
-            int slot = image_slot(L, hl, i), px, py, pw, ph, rx, ry;
+            int slot = image_slot(L, hl, i), px, py, pw, ph, rx, ry, rw, rh;
             if (!media.anim[i] || !L->art_h || slot < 0) continue;
             pic = card_picture(&media, i);
             if (!pic) continue;
-            panel_rect(L, slot, &px, &py, &pw, &ph);
-            rx = px + (pw - pic->w) / 2;
-            ry = py + (ph - pic->h) / 2;
-            if (invert) { rx = g->w - rx - pic->w; ry = g->h - ry - pic->h; }
+            if (media.full[i]) {
+                /* the whole tile, which the picture covers; --over-out's holes trim it */
+                rx = card_x(L, slot); ry = L->top; rw = L->cw; rh = L->ch;
+            } else {
+                panel_rect(L, slot, &px, &py, &pw, &ph);
+                rw = pic->w; rh = pic->h;
+                rx = px + (pw - rw) / 2;
+                ry = py + (ph - rh) / 2;
+            }
+            if (invert) { rx = g->w - rx - rw; ry = g->h - ry - rh; }
             wn += snprintf(where + wn, sizeof where - wn, "%s%d:%d,%d,%d,%d",
-                           wn ? ";" : "", i, rx, ry, pic->w, pic->h);
+                           wn ? ";" : "", i, rx, ry, rw, rh);
             if (wn >= (int)sizeof where - 1) break;
         }
         /* WHICH CARD the highlighted image landed on.  `highlight` echoes the
@@ -1882,6 +2147,10 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
                 frame, frames, timeout, invert,
                 fontpath, media.dir, menu_footer(c, action), wn ? where : "none");
     }
+    if (o->over && *o->over
+        && write_over(g, font, L, c, &media, hl, conf_card_is_settings(c, hl) ? home_card(c, hl) : hl,
+                      timeout > 0 ? timeout : -1, action, o->over, invert) < 0)
+        sel_log("cannot write %s: %s", o->over, strerror(errno));
     /* THE LOADING FRAME, when it is asked for: what the machine draws the
      * moment the card is confirmed.  A RANDOM card ROLLS for it, because that
      * frame is the one place the player is told which build they got, and a
@@ -1911,7 +2180,7 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
         if (o->roll_state && *o->roll_state
             && conf_write_last(o->roll_state, boot, hl, &bags) < 0)
             sel_log("cannot write %s: %s", o->roll_state, strerror(errno));
-        draw_loading(g, font, &L->th, loading_word(c),
+        draw_loading(g, font, &media, &L->th, loading_word(c),
                      c->img[boot].title, c->img[boot].subtitle,
                      loading_picture(c, &media, hl, boot));
         if (gfx_write_ppm(g, o->loading, invert) < 0)
@@ -2014,9 +2283,8 @@ int main(int argc, char **argv)
     int stall_ms = getenv("PADSELECT_STALL_MS") ? atoi(getenv("PADSELECT_STALL_MS")) : 0;
     int audio_up = 0;         /* the bridge brought the audio section up (hw only) */
     int action;                       /* this title has a lockdown-bar ACTION button */
-    int music_voice = -1;
+    struct music mu = { -1, 0, NULL };
     int move_voice = -1;              /* the last move sound's voice (PAD-141) */
-    const struct audio_clip *music_clip = NULL;
     const char *how, *fmt_path;
     long long start, deadline, last_key;   /* sel_now_ms() values: long long, see log.h */
     /* when the cache is due to be re-aimed on the highlight; 0 = not due.
@@ -2235,7 +2503,13 @@ int main(int argc, char **argv)
      * unless the card says the cabinet has none (action=off: the Home
      * Editions, the beatles, Iron Maiden, PAD-2217); padsw needs the list to
      * name it */
+#ifdef SEL_COIN_DOOR
+    /* Spike 3: a picture of the menu shows it with the coin door shut; the live menu starts on the
+     * coin door's words and changes them once the flippers answer */
+    action = !snapshot ? 0 : c.no_action ? 2 : 1;
+#else
     action = c.no_action ? 0 : !strcmp(o.input, "hw") ? 1 : input_padsw_has_action(tables);
+#endif
     /* the snapshot is what the PLAYER sees: boot_display's -invert compensates
      * for an LCD mounted upside down, so it is applied only when asked for */
     invert = o.invert >= 0 ? o.invert : snapshot ? 0 : detect_invert();
@@ -2250,6 +2524,14 @@ int main(int argc, char **argv)
         w = HEADLESS_W;
         h = HEADLESS_H;
     } else {
+#ifdef SEL_S3_AMP
+        /* the amplifier takes the better part of a second to set up: on a thread, while the
+         * display comes up (PAD-2793) */
+        if (!strcmp(o.audio, "auto") || !strcmp(o.audio, "alsa")) {
+            if (conf_has_sound(&c)) s3amp_start();
+            else o.audio = "none";       /* nothing to play is not SOUND OFF on the glass (PAD-2796) */
+        }
+#endif
         if (egl_stern_init(&egl, 6, 500) < 0) {
             sel_say("error: display bring-up failed");
             gfx_font_free(font);
@@ -2421,7 +2703,15 @@ int main(int argc, char **argv)
             audio_up = 1;
         }
     }
+#ifdef SEL_S3_AMP
+    s3amp_volume(machine_v >= 0 ? (machine_v * 100 + 31) / 63 : volume);
+#endif
     au = audio_open(o.audio, fmt_path, volume, o.audio_dump);
+#ifdef SEL_S3_AMP
+    /* the amplifier carries the volume, as it does for the game: the mix goes out as it is */
+    if (!strcmp(audio_sink_name(au), "alsa")) audio_set_volume(au, 100);
+    else
+#endif
     if (machine_v >= 0 && !strcmp(audio_sink_name(au), "alsa")) {
         audio_alsa_mixer(machine_v);     /* the machine's own curve, on its own mixer */
         audio_set_volume(au, vol_cap);
@@ -2431,7 +2721,7 @@ int main(int argc, char **argv)
     }
     memset(&media, 0, sizeof media);
     snprintf(media.dir, sizeof media.dir, "%s", media_dir(&o, &c));
-    media_load(&media, &c, &L, audio_active(au));
+    media_load(&media, &c, &L, &g, audio_active(au));
     media_log(&media);
     /* THE FRAME CACHE (art.h): clips decoded once, on a thread below this one,
      * and played from RAM - on the machine a frame costs 13 ms to decode,
@@ -2535,7 +2825,7 @@ int main(int argc, char **argv)
     if (c.boot_menu == BOOT_MENU_HIDDEN && !pinned && !asked_menu) {
         long long t0 = sel_now_ms(), until = t0 + PEEK_MS;
         int want = 0, ev;
-        draw_loading(&g, font, &L.th, "STARTING", conf_card_face(&c, home)->title,
+        draw_loading(&g, font, &media, &L.th, "STARTING", conf_card_face(&c, home)->title,
                      conf_card_face(&c, home)->subtitle, card_picture(&media, home));
         {
             const float s = (float)g.h / 768.0f;
@@ -2551,8 +2841,8 @@ int main(int argc, char **argv)
         while (!g_stop && !want) {
             long long now = sel_now_ms();
             while ((ev = input_poll(in, now)) != EV_NONE)
-                if (ev == PEEK_EV) want = 1;
-            if (input_held(in, PEEK_EV)) want = 1;
+                if (ev == PEEK_EV || ev == PEEK_EV2) want = 1;
+            if (input_held(in, PEEK_EV) || input_held(in, PEEK_EV2)) want = 1;
             if (now >= until) break;
             audio_pump(au, now);
             present(&g, &egl, headless, invert);
@@ -2560,7 +2850,7 @@ int main(int argc, char **argv)
         }
         if (!want) {
             chosen = home;
-            sel_say("boot menu hidden: no %s - booting card %d", PEEK_KEY, chosen + 1);
+            sel_say("boot menu hidden: no %s - booting card %d", PEEK_NONE, chosen + 1);
             goto testcard_done;
         }
         sel_say("boot menu hidden: %s - the menu opens", PEEK_KEY);
@@ -2580,8 +2870,7 @@ menu_again:
     remain_shown = deadline ? timeout : -1;
     dirty = 0;
     screen_texture(&g, &egl, headless, invert);
-    music_clip = media.music[hl];
-    if (music_clip) music_voice = audio_play(au, music_clip, 1);
+    music_to(&mu, au, &media, media.music[hl]);
 
     /* the loop's own account: how many passes, the longest one (a stall this
      * long is a press that can be missed on a polled backend and a hitch in
@@ -2682,7 +2971,7 @@ menu_again:
             se.video_gpu = video_gpu_wanted(headless);
             se.ctx = &pctx;
             se.stop = &g_stop;
-            if (music_voice >= 0) { audio_stop(au, music_voice); music_voice = -1; music_clip = NULL; }
+            music_to(&mu, au, &media, NULL);
             settings_run(&se);
             open_settings = 0;
             now = sel_now_ms();
@@ -2706,14 +2995,11 @@ menu_again:
                     (old_hl == 0 && hl == n - 1) || (old_hl == n - 1 && hl == 0) ? " - wrap" : "");
             /* the cache follows, once the scrolling stops (item 109) */
             if (!pinned) reaim_due = now + cache_settle_ms();
-            /* a new card: its music takes over (hard switch); the
-             * animations all keep running - they were never paused */
-            if (media.music[hl] != music_clip) {
-                if (music_voice >= 0) audio_stop(au, music_voice);
-                music_clip = media.music[hl];
-                music_voice = music_clip ? audio_play(au, music_clip, 1) : -1;
-            }
         }
+        /* a new card: its music takes over (hard switch); the animations all keep
+         * running - they were never paused.  Every pass, not only on a move: the
+         * settings screens stop the music and come back on the same card */
+        music_to(&mu, au, &media, media.music[hl]);
         /* THE CACHE FOLLOWS THE HIGHLIGHT, on a settle rather than on every
          * press.  Everything else about the animations is untouched: every
          * clip's timeline keeps ticking whether or not its frames are cached
@@ -2747,9 +3033,9 @@ menu_again:
         /* padsw resolves its switch list a moment into the run, so the Action
          * button can appear (or, on a list rewritten under us, go away) after
          * the first frame: repaint the footer when it does */
-        if ((!c.no_action && input_has(in, EV_ACTION)) != action) {
-            action = !action;
-            sel_log("footer: ACTION button %s%s", action ? "resolved" : "no longer resolved",
+        if (names_action(&c, in) != action) {
+            action = names_action(&c, in);
+            sel_log("footer: " ACTION_WHAT " %s%s", action ? "resolved" : "no longer resolved",
                     c.footer_set ? " (the conf's own footer= is drawn either way)" : "");
             dirty = 1;
         }
@@ -2766,7 +3052,9 @@ menu_again:
                 if (!moved[i]) continue;
                 if (!dirty) {
                     int slot = image_slot(&L, hl, i);
-                    if (slot >= 0) draw_panel(&g, &L, &media, i, slot, i == hl);
+                    /* a picture under the card's name takes the name with it */
+                    if (slot >= 0 && card_fills(&media, i)) draw_card(&g, font, &L, &c, &media, i, slot, i == hl);
+                    else if (slot >= 0) draw_panel(&g, &L, &media, i, slot, i == hl);
                 }
                 media.paints[i]++;      /* what the tick was FOR (media_stats) */
                 media_check(&media, i);
@@ -2862,7 +3150,7 @@ testcard_done:
             if (conf_write_last(o.last, boot, -1, &bags) < 0)
                 sel_log("cannot write %s: %s (continuing)", o.last, strerror(errno));
             lastimg = boot;
-            if (music_voice >= 0) { audio_stop(au, music_voice); music_voice = -1; music_clip = NULL; }
+            music_to(&mu, au, &media, NULL);
             memset(&se, 0, sizeof se);
             pctx.g = &g;
             pctx.egl = &egl;
@@ -2905,7 +3193,7 @@ testcard_done:
         /* the LOADING frame names the MEMBER under the GROUP's picture: the
          * card said "a different song set every power-up", so this is the one
          * moment the player is told which set they got */
-        draw_loading(&g, font, &L.th, loading_word(&c),
+        draw_loading(&g, font, &media, &L.th, loading_word(&c),
                      c.img[boot].title, c.img[boot].subtitle,
                      loading_picture(&c, &media, chosen, boot));
         if (headless) {
@@ -2929,7 +3217,7 @@ testcard_done:
             if (cc) snprintf(cwhich, sizeof cwhich, "image %d sound %s", chosen, conf_card_face(&c, chosen)->confirm);
             else if ((cc = media.confirm) != NULL) snprintf(cwhich, sizeof cwhich, "menu sound %s", c.sound_confirm);
             else snprintf(cwhich, sizeof cwhich, "no sound");
-            if (music_voice >= 0) audio_stop(au, music_voice);
+            music_to(&mu, au, &media, NULL);
             if (cc) cv = audio_play(au, cc, 0);
             while (!g_stop) {
                 long long now = sel_now_ms();

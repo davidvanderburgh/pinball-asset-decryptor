@@ -119,7 +119,8 @@ def title_extras(mod, label):
     lines = [(k, v) for _n, k, v in checker.parse_cfg(raw.decode("utf-8", "replace"))]
     captions_only = any(mod is module(c) for c in _ONLY_CAPTIONS) or getattr(mod, "only_captions", lambda _l: False)(label)
     if captions_only:
-        lines = [(k, v) for k, v in lines if k == "captions"]
+        # PAD-2745: and practice, on a Spike 1 game with modes of its own (play_alone below asks its port)
+        lines = [(k, v) for k, v in lines if k == "captions" or k == "practice" and mod is module("spike1_modes")]
     last = dict(lines)
     out = []
     items = [v for k, v in lines if k == "attract_item"]
@@ -139,7 +140,7 @@ def title_extras(mod, label):
         (checker.captions_on(last), "captions")) if on]
     if access and (captions_only or getattr(mod, "has_access", lambda _l: True)(label)):
         out.append(("access", ", ".join(access[:-1]) + " and " * (len(access) > 1) + access[-1]))
-    if not captions_only:
+    if not captions_only or "practice" in last:
         play = [dict(checker.PLAY_WORDS)[k] for k in checker.play_alone(last, mod.load_port(label))]
         if play:
             out.append(("play", _joined(play)))

@@ -154,6 +154,10 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
   operator rows are NUMBER OF ROUNDS: NORMAL (`battlerounds.cfg`) and NUMBER OF ROUNDS: TOURNAMENT
   (`battletrounds.cfg`), min to n, starting at n; a set with min = n has no row. Projects saved before this keep the
   1 to 3 the row offered for the normal battle.
+- **Every ball of a round is saved until 2 s before it ends** (PAD-2792): `b.want` counts the round's balls and the
+  added ones (six at most), and each save serves until all of them are in play. One cut short is on again at once.
+- **The combos' turns wait until every ball is home** (PAD-2792): the intro stays up, the plunger is held only then, and
+  a ball a save still serves to the shooter lane is sent out to drain (`pm_lane_launch`). A stuck ball holds it 25 s.
 - **A match cannot end early**: the ball save is asked for again before it lapses (pm_ball_save holds 120 s at most, a
   round up to 300), and on Spike 2 the trough hold keeps a ball that drained with no save from ending the ball. A tilt
   still ends the fight.
@@ -171,3 +175,31 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
   player's colour, for words only, to a contrast of 7:1 with the rim (`ink` lines); `back` puts a dark plate behind
   the fight's small words, `small` makes them a quarter bigger.
 - **More than three a side**: the VS screen and the victory show every fighter picked, in rows.
+
+## Round 26 (DoomWalrus666): the end of a round, the tiebreaker, one building for a tournament
+
+- **cfg lines**: `tick <s> <cue>`, `timeup <cue>`, `timer <s> <rgb>`, `gidark 1`, `tie 1 <min> <max> <title> <how> <ready>`
+  (milliseconds; a title or how-to of 0 is skipped), `tiesay <title|how|ready|attack> <words>`. No `tie` line: no tiebreaker.
+- **Sounds** (`battle_end.py`) are made in code, or the owner's WAV. A countdown sound is cut to 0.9 s: the game skips a
+  call that is still sounding, so a longer one would lose every second tick. A knockout has neither sound.
+- **GI**: `pm_gi_dark` from the round's end to the next round's start; `pm_gi_glow(level)` for the tiebreaker's red fade;
+  `pm_gi_red` as before. All three hold the same lamps and give them back together.
+- **Tiebreaker** (`P_TIE`, `step_tie`): round wins equal, or in the normal battle the healths equal. The last ball is kept in
+  the trough so the game goes on, and is let go when it is decided. Presses before the wait do not count. A press in the
+  wait loses, the first after ATTACK wins, both in one tick play it again. Nobody in 60 s: more health, then more hits, or a
+  draw. The victory after it is the ordinary one, of the two who played the last round.
+- **Pictures** `tiebg`, `tie_title`, `tie_how`, `tie_ready` and `tie_attack` (four frames of fire) are drawn at build.
+- **Victory**: the building is 1.12 times its old size. A tournament's losers go through one building together, and the
+  winners stand closer, bigger and overlapping, each still growing and doing its special move in turn.
+- **Names** on the VS screens and by the health bars are fitted to their boxes.
+- **Music**: a song a battle has borrowed (`pm_sound_swap`) comes before the music mode's own file for that song. Before, the
+  game's song for that music mode played over the battle's Music Mode 1.
+- **Godzilla 1.17** (LE and Pro) got its sound carriers (`mode_sounds.TITLES`). Without them a 1.17 card had none of a battle's
+  or a mode's own sounds or music. All 2030 requests play records of the same lengths as 1.16's; only the ids are new.
+
+- **The ball between two rounds**: the game's ball save alone could let the first round's ball go, which ended the battle after
+  round 1. Where the port has it (Spike 2), the trough now holds that drain and `drain_tick` serves the ball to the shooter
+  lane again (`b.regive`). Spike 3 has no trough hold and keeps the save.
+- **Music Mode not ticked** on the Service menu tab: the build notes say the battle's music for modes 2 and up stays off.
+
+Rig proof: proof_pad2251_rig.py --r26 (pad2078_r26.py).

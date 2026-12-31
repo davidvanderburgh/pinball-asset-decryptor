@@ -180,15 +180,17 @@ def _adapt(M, key):
         setattr(M, name, fn)
 
 
-def captions_on(M, label):
-    """PAD-2489: whether *label*'s title.cfg asks for captions, which go on the card with no custom mode."""
+def goes_alone(M, label):
+    """Whether *label*'s title.cfg asks for something that goes on the card with no custom mode: captions (PAD-2489),
+    or practice on a game with modes of its own to pick (PAD-2745)."""
     from ..core import staged_modes
-    return "captions" in dict(staged_modes.title_extras(M, label)).get("access", "")
+    got = dict(staged_modes.title_extras(M, label))
+    return "captions" in got.get("access", "") or bool(got.get("play"))
 
 
 def project_modes(key, card_path):
     """``(label, folder)`` of the person's modes for the card *card_path*: the title's mode folder when it holds
-    mode files or asks for captions (PAD-2489); None when the card is no title of this platform or the person has made
+    mode files or asks for captions or practice (goes_alone); None when the card is no title of this platform or the person has made
     neither for it."""
     M = maker(key)
     label = M.label_for_card(card_path)
@@ -196,6 +198,6 @@ def project_modes(key, card_path):
         return None
     folder = M.title_dir(label, seed=False)
     if not os.path.isdir(folder) or not (any(fn.endswith(".mode") for fn in os.listdir(folder))
-                                         or captions_on(M, label)):
+                                         or goes_alone(M, label)):
         return None
     return label, folder

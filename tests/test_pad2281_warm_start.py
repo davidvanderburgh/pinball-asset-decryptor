@@ -236,6 +236,27 @@ def test_a_library_put_in_again_unchanged_is_not_a_changed_emulator(tmp_path, mo
     assert rig._libs(["/pad_mode.so", "/gone.so"]) != was
 
 
+@pytest.mark.parametrize("name", ["game.port", "kaiju_battle.assets", "kaiju_battle.padgfx", "mode.cfg"])
+def test_a_changed_port_or_picture_pack_is_a_boot(tmp_path, name):
+    """PAD-2078: a corrected Foo Fighters port was not used until the next full boot: the saved boot still held the
+    old one. Whatever the runtime reads once as it boots counts as a changed mode."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad2078_rig", os.path.join(ROOT, "tools", "spike2_emu", "warmstart.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    rig = m.Rig.__new__(m.Rig)
+    rig.root = str(tmp_path)
+    (tmp_path / "dump").mkdir()
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "pad_mode.so").write_bytes(b"so")
+    f = tmp_path / "dump" / name
+    f.write_bytes(b"one")
+    was = rig._modes({})
+    assert rig._modes({}) == was
+    f.write_bytes(b"two")
+    assert rig._modes({}) != was
+
+
 def test_a_start_before_the_editions_are_read_says_the_same_model():
     from pinball_decryptor.webui.tabs.emulate import EmulateTab as E
     tab = type("T", (), {"_editions": None,

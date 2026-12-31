@@ -292,9 +292,10 @@ function Screen({ pv, tipText, busy, openFull, full }) {
   if (f) {
     inner = html`<div class=${cx("mb-frame", reveal && "crt-on")} key=${"crt" + reveal}>
       <img src=${mediaUrl(f.src)} alt="The boot menu, as the selector drew it" draggable="false" decoding="sync" />
-      ${(pv.clips || []).map((c) => html`<img class="mb-clip" key=${c.i} alt="" draggable="false"
+      ${(pv.clips || []).map((c) => html`<img class=${cx("mb-clip", c.fill && "mb-clip-fill")} key=${c.i} alt="" draggable="false"
         src=${mediaUrl(c.src) + "&v=" + c.v}
         style=${`left:${(100 * c.x) / f.w}%;top:${(100 * c.y) / f.h}%;width:${(100 * c.w) / f.w}%;height:${(100 * c.h) / f.h}%`} />`)}
+      ${pv.over ? html`<img class="mb-over" src=${mediaUrl(pv.over)} alt="" draggable="false" />` : null}
       ${pv.black ? html`<div class="mb-black">${pv.black.src ? html`<img src=${mediaUrl(pv.black.src)} alt="" />` : null}</div>` : null}
     </div>`;
   } else if (pv.sketch) {
@@ -601,6 +602,7 @@ function EditDialog({ s, w }) {
                 <${Button} drop onClick=${() => call("multiboot.edit_browse", ed.file_kind)}>Browse…<//>
               </div>` : null}
           </div>
+          ${ed.fill ? html`<${Check} ns=${NS} k="ed_full" checked=${s.ed_full} label=${ed.fill.label} title=${ed.fill.tip} />` : null}
           ${ed.note ? html`<span class="small muted">${ed.note}</span>` : null}
         <//>`}
         ${ed.members ? html`<${Members} m=${ed.members} />` : null}
@@ -683,7 +685,7 @@ function Members({ m }) {
 function CardPreview({ card }) {
   const col = (k, d) => hex(card.colors, k, d);
   return html`<div class="mb-cardpv" style=${`background:${col("background", "0b0e13")}`}>
-      <div class="mb-cardpv-card" style=${`background:${col("card_hl", "263041")};border-color:${col("frame_hl", "ffc42d")}`}>
+      <div class=${cx("mb-cardpv-card", card.fill && "mb-cardpv-fill", card.fill === "whole" && "mb-cardpv-whole")} style=${`background:${col("card_hl", "263041")};border-color:${col("frame_hl", "ffc42d")}${card.fill ? `;aspect-ratio:${card.ratio}` : ""}`}>
         <div class="mb-cardpv-art" style=${card.img ? "" : `border:1px dashed ${col("label", "5d6673")}`}>
           ${card.img ? html`<img src=${mediaUrl(card.img)} alt="" />` : null}
         </div>
@@ -700,11 +702,11 @@ const TEST_ENTRY_TIP = { head: "TEST CARD entry", lines: [
   "Adds TEST CARD as one of the menu's choices: it opens the test card screens (pictures, videos, scenes and sounds) without a separate test card. ACTION on the test card's top screen goes back to the games.",
   "Its files are the Test card tab's list when the card is built, plus the default PAD test card. Remembered as the last choice like a game.",
   "Not with editions (No menu: boot the edition ...)." ] };
-// PAD-2380: the same entry on a Spike 3 card, whose menu plays no sound and no layered tests
+// PAD-2380: the same entry on a Spike 3 card, whose menu plays no layered tests
 const TEST_ENTRY_TIP_S3 = { head: "TEST CARD entry", lines: [
-  "Adds TEST CARD to the end of the menu. Picking it opens the test screens with your pictures, videos and scenes.",
+  "Adds TEST CARD to the end of the menu. Picking it opens the test screens with your pictures, videos, scenes and sounds.",
   "Going back from the test screens returns to the menu.",
-  "Sounds and layered tests are left out: the Spike 3 menu cannot play them.",
+  "Layered tests are left out: the Spike 3 menu cannot play them.",
   "A card that boots by edition has no menu, so it cannot have this entry." ] };
 
 // Simon (2026-11-26): the boot menu on the network with no game running, as a test card is
@@ -759,6 +761,7 @@ function MenuDialog({ s, w }) {
     <div class="stack mb-md" onKeyDown=${okOnEnter(ok)}>
     ${w.sound === false ? null : html`<${Box} legend="Sounds">
       <div class="kv mb-kv2">
+        <${SoundRow} label="Background music:" field="soundtrack" value=${s.soundtrack} words=${md.song_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <${SoundRow} label="Move sound:" field="move" value=${s.move} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <${SoundRow} label="Confirm sound:" field="confirm" value=${s.confirm} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <label class="k" for=${fid("volume")}>Volume:</label>
@@ -766,6 +769,7 @@ function MenuDialog({ s, w }) {
       </div>
       ${w.machine_volume ? html`<${Check} ns=${NS} k="machine_vol" checked=${s.machine_vol} wrap
         label="On the machine, play at its own volume setting (recommended)" />` : null}
+      <span class="small muted">${md.song_note}</span>
       <span class="small muted">${md.sounds_note}</span>
     <//>`}
     <${Box} legend="Look">
@@ -792,6 +796,12 @@ function MenuDialog({ s, w }) {
       <div class="kv mb-kv2">
         <span class="k">Theme:</span>
         <${Select} value=${md.theme} options=${md.themes} width=${220} title=${md.about} onChange=${(v) => call("multiboot.pick_theme", v)} />
+        ${md.backdrop_ok ? html`<label class="k" for=${fid("backdrop")} ...${tip(md.backdrop_tip)}>Background picture:</label>
+        <div class="row mb-sound" ...${tip(md.backdrop_tip)}>
+          <${Field} id=${fid("backdrop")} ns=${NS} k="backdrop" value=${s.backdrop} cls="grow" mono placeholder="no picture" />
+          <${Button} drop onClick=${() => call("multiboot.backdrop_browse")}>Browse…<//>
+          <${Button} disabled=${!s.backdrop} onClick=${() => setField(NS, "backdrop", "", { flush: true })}>Clear<//>
+        </div>` : null}
       </div>
       <div class="mb-colors">
         ${md.colors.map((c) => html`<div class="mb-color">
@@ -858,7 +868,7 @@ function MenuDialog({ s, w }) {
     ${w.test_entry ? html`<${Box} legend="Test card">
       <${Check} ns=${NS} k="test_entry" checked=${s.test_entry} wrap
         label="Add a TEST CARD entry to the menu (the Test card tab's list, and the default PAD test card)"
-        title=${w.test_sounds ? TEST_ENTRY_TIP : TEST_ENTRY_TIP_S3} />
+        title=${w.test_clips ? TEST_ENTRY_TIP : TEST_ENTRY_TIP_S3} />
       <span class="small muted">The list is the one on the Test card tab, as it is when the card is built; it goes on the card with the games, so the card needs room for it.</span>
     <//>` : null}
     </div>

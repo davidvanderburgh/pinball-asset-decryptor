@@ -430,7 +430,13 @@ class _WebImageDialog:
                 else mt.media_file(row))
             note = PREVIEW_NOTES["missing"] if (named or "").strip() \
                 else PREVIEW_NOTES["none"]
-        self.card = {"img": img, "note": note}
+        fill = ""
+        if self._index < len(form.images) and mt.row_fills(form.images[self._index]):
+            # a logo on nothing stays whole, as the menu will draw it (selectmedia.fill_png)
+            fill = "whole" if what == "file" and _edges_see_through(value) else "cover"
+            if what == "file" and img:
+                note = PREVIEW_NOTES["full"]
+        self.card = {"img": img, "note": note, "fill": fill}
         panel._dirty("editor")
 
     # -- a video's first frame, fetched off the loop (Tk's _want_frame) --
@@ -697,6 +703,19 @@ def _save_png(image, tag, key):
     return path
 
 
+def _open_picture(path):
+    """The picture at *path*, opened.  A see-through one the menu program drew (.pam) is read
+    here: Pillow has no reader for that kind."""
+    if not path.endswith(".pam"):
+        return mt.Image.open(path)
+    with open(path, "rb") as fh:
+        head, end, body = fh.read().partition(b"ENDHDR\n")
+    size = dict(line.split(None, 1) for line in head.split(b"\n")[1:] if b" " in line)
+    if not end or not head.startswith(b"P7") or size.get(b"DEPTH") != b"4":
+        raise ValueError("%s is not a picture the menu drew" % path)
+    return mt.Image.frombytes("RGBA", (int(size[b"WIDTH"]), int(size[b"HEIGHT"])), body)
+
+
 def _png_of(path):
     """The PPM (or any picture) at *path* as a PNG the page can show:
     ``(png path, width, height)``.  Raises when it cannot be read."""
@@ -704,14 +723,27 @@ def _png_of(path):
     key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
     digest = hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:20]
     png = os.path.join(_PNG_DIR, "frame_%s.png" % digest)
-    with mt.Image.open(path) as img:
+    with _open_picture(path) as img:
         img.load()
         size = img.size
         if not os.path.isfile(png):
             os.makedirs(_PNG_DIR, exist_ok=True)
-            img.convert("RGB").save(png, "PNG", compress_level=1)
+            img.convert("RGBA" if path.endswith(".pam") else "RGB").save(png, "PNG", compress_level=1)
             _prune_pngs()
     return png, size[0], size[1]
+
+
+def _edges_see_through(path):
+    """selectmedia.py's own question of a picture that is to fill its tile: is most of
+    its edge transparent, so that it is a logo rather than a picture?"""
+    try:
+        with mt.Image.open(path) as img:
+            a = img.convert("RGBA").getchannel("A").resize((24, 24), mt.Image.NEAREST)
+    except Exception:                                   # noqa: BLE001
+        return False
+    px = a.load()
+    edge = [px[x, y] for y in range(24) for x in range(24) if x in (0, 23) or y in (0, 23)]
+    return sum(1 for v in edge if v < 64) * 2 > len(edge)
 
 
 def band_keys(bands, files):
@@ -842,7 +874,7 @@ class WebMultibootPanel(_Base):
             "flash": bool(be.flash),
             # Simon (2026-11-26): a TEST CARD entry in the menu (the builder's --test-entry); PAD-2380: Spike 3 too
             "test_entry": be.test_entry,
-            "test_sounds": be.test_sounds,
+            "test_clips": be.test_clips,             # layered tests need them
             # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards, and Spike 3 ones
             # (PAD-2147: Wi-Fi only, their wired port is their own) (core/menu_network.py: padnet on the card's
             # system partition, select.sh / padselect_s3.sh starts it)
@@ -880,10 +912,9 @@ class WebMultibootPanel(_Base):
             "preview_tip": self.PREVIEW_TIP,
             "select_tip": self.SELECT_TIP,
             "flipper_tip": self.FLIPPER_TIP,
-            # the preview's two move buttons, named for the machine's own: a
-            # Spike 3 menu moves on the coin door's PREVIOUS / NEXT (PAD-1263)
-            "flip_left": "◂ Previous" if self._backend.key == "s3" else "◂ Left flipper",
-            "flip_right": "Next ▸" if self._backend.key == "s3" else "Right flipper ▸",
+            # the preview's two move buttons, named for the machine's own
+            "flip_left": "◂ Left flipper",
+            "flip_right": "Right flipper ▸",
             "volume_tip": self.VOLUME_TIP,
             "media_tip": self.MEDIA_TIP,
             "build_tip": self.BUILD_FLASH_TIP,
@@ -1044,6 +1075,7 @@ class WebMultibootPanel(_Base):
             "frame": ({"src": frame["src"], "w": frame["w"],
                        "h": frame["h"]} if frame else None),
             "clips": self._web_clips() if frame else [],
+            "over": self._web_over() if frame else None,
             "black": self._web_black,
             "caption": getattr(self, "_pv_full", "") or "",
             "error": bool(self._pv_error),
@@ -1141,8 +1173,8 @@ class WebMultibootPanel(_Base):
         foot = ""
         if self._footer_var.get():
             foot = (self._footer_text_var.get().strip()
-                    or ("NEXT / PREVIOUS: choose    SELECT: boot"
-                        if self._backend.key == "s3"           # the coin door (PAD-1263)
+                    or ("LEFT / RIGHT FLIPPER: choose    START or ACTION: boot"
+                        if self._backend.key == "s3"           # parity: every Spike 3 cabinet has the button
                         else "LEFT / RIGHT FLIPPER: choose    START: boot"))
         return {
             "heading": self._heading_var.get().strip(),
@@ -1170,7 +1202,8 @@ class WebMultibootPanel(_Base):
         if not base or not rects or not frame or \
                 frame["ppm"] != os.path.abspath(base):
             return []
-        names = mt.card_media_names(self.form())
+        form = self.form()
+        names = mt.card_media_names(form)
         clips = []
         for i, rect in sorted(rects.items()):
             name = names[i][1] if 0 <= i < len(names) else ""
@@ -1183,8 +1216,22 @@ class WebMultibootPanel(_Base):
                 continue
             x, y, w, h = rect
             clips.append({"i": i, "src": path, "v": int(st.st_mtime_ns),
-                          "x": x, "y": y, "w": w, "h": h})
+                          "x": x, "y": y, "w": w, "h": h,
+                          "fill": mt.row_fills(form.images[i])})
         return clips
+
+    def _web_over(self):
+        """The picture that lies over the clips (PAD-2788): on a tile its clip fills, the
+        name and the shading are on top of the clip.  None when no clip fills one."""
+        clips = self._web_clips()
+        if not any(c["fill"] for c in clips):
+            return None
+        hl = mt._int(self._hl_var, mt._int(self._default_var, 0))
+        path = mt.over_path(os.path.dirname(self._web_frame["ppm"]), self._pv_fp, hl)
+        try:
+            return _png_of(path)[0]
+        except Exception:                               # noqa: BLE001
+            return None             # a menu program from before it: the clips alone
 
     def _pub_busy(self, out):
         if self._busy and self._cancel_pending:
@@ -1229,7 +1276,10 @@ class WebMultibootPanel(_Base):
             "file_label": "Video file:" if shown == "video"
             else "Picture file:",
             "file_live": kind == shown,
-            "note": mt.media_note(kind, d._group),
+            "note": mt.media_note(kind, d._group, bool(self._ed_full.get())),
+            # PAD-2788: no tick where there is no picture, or only the card's own file
+            "fill": ({"label": mt.FULL_LABEL, "tip": mt.FULL_TIP}
+                     if kind not in ("none", "card") else None),
             "confirm_note": mt.image_confirm_note(self._ed_confirm.get(),
                                                   self._confirm_var.get()),
             "rolls": [{"value": k, "label": label}
@@ -1268,6 +1318,11 @@ class WebMultibootPanel(_Base):
             "confirm_words": list(mt.IMAGE_CONFIRM_CHOICES),
             "used": self._used(),
             "sounds_note": (
+                # parity: a Spike 3 menu is worked from the flippers or the coin door
+                "Music loops while this image is highlighted. The confirm sound plays when you pick this image. "
+                "menu = whatever the whole menu uses. Each list also offers every sound file this menu already "
+                "uses. %s hears either one now, here." % mt.PLAY_NAME
+                if self._backend.key == "s3" else
                 "Music loops while this image is highlighted. The "
                 "confirm sound plays when you press START on it - not "
                 "as you scroll past, which is the menu's move click. "
@@ -1276,6 +1331,7 @@ class WebMultibootPanel(_Base):
                 "already uses. %s hears either one now, here."
                 % mt.PLAY_NAME),
             "card": {"img": d.card.get("img"), "note": d.card.get("note"),
+                     "fill": d.card.get("fill"), "ratio": mt.tile_ratio(len(self._rows)),
                      "title": self._ed_title.get(),
                      "sub": self._ed_sub.get(),
                      "colors": self.menu_colors()},
@@ -1328,6 +1384,11 @@ class WebMultibootPanel(_Base):
             "theme": theme, "custom": theme == mt.CUSTOM_THEME,
             "about": mt.theme_about(theme),
             "colors": colors, "roles_ok": bool(roles),
+            # PAD-2788: the picture behind the whole menu
+            # parity: Spike 1's and Chicago Gaming's menus are words on a dot display, with no picture to draw
+            "backdrop_ok": not self._backend.words_only,
+            "backdrop_tip": ("Shows this picture behind the whole boot menu. It is cropped to fill the screen, "
+                             "never stretched. Empty: the theme's background color."),
             "themes_file": mt.THEMES_JSON,
             "example": mt.countdown_example(
                 self._countdown_word_var.get(),
@@ -1348,6 +1409,13 @@ class WebMultibootPanel(_Base):
             "menu_rows_ok": self._backend.key == "s3",
             "own_note": own,
             "sounds_note": (
+                # parity: a Spike 3 card's own sounds are encrypted on it, and its menu is worked from the flippers or the coin door
+                "auto and synth are both generated tones: a short click and a chime. The move sound plays each time "
+                "you move to another image. The confirm sound plays to the end when you pick one, before the game "
+                "loads. A move sound file is cut to 3 s. " + (own + " " if own else "") +
+                "Each list also offers every sound file this menu already uses. " + mt.PLAY_NAME +
+                " hears either one now, here. The volume is how loud the menu plays on the machine."
+                if self._backend.key == "s3" else
                 "auto = a click and a stinger pulled from the primary "
                 "image; synth = generated tones. The move sound plays "
                 "on a flipper press, never over itself, and a file is "
@@ -1356,10 +1424,16 @@ class WebMultibootPanel(_Base):
                 + (own + " " if own else "") +
                 "Under those words, each list offers every sound "
                 "file this menu already uses. " +
-                mt.PLAY_NAME + " hears either one now, here. With the box "
-                "ticked the menu follows the machine's MASTER VOLUME "
-                "(the coin-door setting) and the number above is only "
-                "how loud the preview plays here."),
+                mt.PLAY_NAME + " hears either one now, here." +
+                (" With the box "
+                 "ticked the menu follows the machine's MASTER VOLUME "
+                 "(the coin-door setting) and the number above is only "
+                 "how loud the preview plays here." if self._backend.machine_volume else "")),
+            # PAD-2788: one song under the whole menu
+            "song_words": ["none"],
+            "song_note": ("Background music plays one song under the whole menu, and starts over when it ends. "
+                          "A song over 5 minutes is cut there. An image with its own music plays that instead "
+                          "while it is highlighted."),
             "colors_note": (
                 "Make your own…: start from the theme shown, then "
                 "change any color - type it (RRGGBB) or click its "

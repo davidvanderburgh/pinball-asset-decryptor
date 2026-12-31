@@ -256,7 +256,7 @@ def _spans(session):
             if cur is not None:
                 cur["hi"] = e.ms                          # a new game over the old one: that one never ended
             cur = {"lo": e.ms, "hi": last, "finished": False, "balls": [], "players": 1,
-                   "who": {}, "turns": [], "up": 0,
+                   "who": {}, "turns": [], "up": 0, "modes": [], "type": "",
                    "unix": e.a if e.a > 1000000000 else session.start + e.ms // 1000}
             scores = cur["scores"] = {}
             ball_from = e.ms
@@ -265,6 +265,12 @@ def _spans(session):
         elif e.node == FR.MARK_PLAYER:
             if named is not None and 1 <= e.id <= 4 and e.a <= FR.PLAYER_NAME and e.text:
                 named["who"].setdefault(str(e.id), ["", "", ""])[e.a] = e.text
+        elif e.node == FR.MARK_MODE_RESULT:               # PAD-2718: a mode the game's end stopped says so after it
+            if named is not None and e.text:
+                named["modes"].append([*FR.mode_result(e), e.text])
+        elif e.node == FR.MARK_GAME_TYPE:
+            if named is not None:
+                named["type"] = e.text
         elif cur is None:
             continue
         elif e.node == FR.MARK_BALL_START:
@@ -316,7 +322,8 @@ def count_game(session, span, shots, names):
         for k, v in seen.items():
             add("hits", _key(k), [x[0] for x in v], 0)
             add("hits", _key(k), at[k], 1)
-    return {"who": span["who"], "by": by,
+    own = {k: span[k] for k in ("modes", "type") if span[k]}     # only a card made since PAD-2718 says them
+    return {"who": span["who"], "by": by, **own,
             "start": span["unix"], "seconds": (span["hi"] - span["lo"]) // 1000, "finished": span["finished"],
             "players": span["players"], "scores": span["scores"], "balls": span["balls"], "shots": made,
             "hits": {_key(k): [len(v), len(at[k])] for k, v in sorted(seen.items())}}
@@ -697,6 +704,21 @@ def played(mid):
              [(name, g["scores"][p - 1] if g["finished"] and p <= len(g["scores"]) else None,
                [ms for q, ms in g["balls"] if q == p]) for p, (_who, name) in enumerate(g["seats"], 1)])
             for g in _games(mid, recordings(mid)[0])]
+
+
+def finished(mid, since=0):
+    """Machine *mid*'s games from unix time *since* on that were played to their end, for core/trophies.py: ``[{'title',
+    'start', 'end', 'names', 'scores', 'type', 'modes': [[player, won, points, mode]]}]``, oldest first.  A name is what
+    the machine or the owner said ('' for a player nobody named); an Insider login without a name is nobody's."""
+    out = []
+    for g in _games(mid, recordings(mid)[0]):
+        if not g["finished"] or g["start"] < since:
+            continue
+        names = ["" if name.startswith("Insider player ") and key.startswith("login:") else name
+                 for (_who, name), key in zip(g["seats"], g["keys"])]
+        out.append({"title": title_name(g["title"]), "start": g["start"], "end": g["start"] + g["seconds"], "names": names,
+                    "scores": list(g["scores"]), "type": g.get("type", ""), "modes": g.get("modes", [])})
+    return out
 
 
 def rename(mid, person, name):

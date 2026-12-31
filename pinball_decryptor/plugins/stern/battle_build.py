@@ -25,6 +25,7 @@ import shutil
 
 from . import code_modes as CM
 from . import mode_project as MP
+from . import battle_end as BE
 from . import split_battle as SB
 
 SLUG = "kaiju_battle"
@@ -979,7 +980,7 @@ def refresh(project, log=None):
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 8,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 9, "end": BE.made_from(project, cfg),
                  "ally_flip": [bool(a.get("flip")) for side in cfg.get("allies") or () for a in side],
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
@@ -1002,6 +1003,7 @@ def refresh(project, log=None):
     face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
     pics = loading_picture(project, cfg) + pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     pics += ending_pictures(project, cfg)                  # round 17: the building, its fire and smoke
+    pics += BE.tie_pictures(project, cfg)                  # round 26: the tiebreaker's texts and its ruined city
     if cfg["helper_on"]:
         pics += helper_dot()                               # round 20
     from . import coop_play as CP
@@ -1043,14 +1045,20 @@ def refresh(project, log=None):
         else:
             assets["beds"][bed] = dst
     clips, calls = intro_files(out, intros, say)
-    more, lines = sound_files(out, sounds, CALLS_MAX - len(calls), say)   # round 16: the fighters' own sounds
+    ends = BE.sound_plan(cfg)                              # round 26: the countdown and time-up sounds come first
+    more, lines = sound_files(out, sounds, CALLS_MAX - len(calls) - len(ends), say)   # round 16: the fighters' own sounds
     calls.update(more)
-    if lines:
+    for key, cue in ends:
+        with open(os.path.join(out, "snd_%s.wav" % cue), "wb") as f:
+            f.write(BE.sound_bytes(project, cfg, key))
+        calls[cue] = {"wav": "snd_%s.wav" % cue, "duck": False}
+    if lines or ends:
         text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
                            gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims, ally_anims=ally_anims,
                            intros=[(k, i) for k, i, _c, _s in intros],
                            sounds=[ln for ln in lines if ln[2] != "ally"],
-                           ally_sounds=[(k, i, cue) for k, i, w, cue in lines if w == "ally"])
+                           ally_sounds=[(k, i, cue) for k, i, w, cue in lines if w == "ally"],
+                           end_sounds=[cue for _k, cue in ends])
     if clips:
         assets["clips"] = clips
     if calls:

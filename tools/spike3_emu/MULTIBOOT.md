@@ -1,7 +1,8 @@
 # Stern Spike 3 multi-boot (PAD-1263)
 
 Several Spike 3 card images on ONE SD card, with a boot menu the machine shows at
-power-up: NEXT / PREVIOUS on the coin door move the highlight, SELECT boots it, and
+power-up: the flippers move the highlight and START or ACTION boots it (NEXT / PREVIOUS
+and SELECT on the coin door do the same), and
 the countdown boots the remembered choice when nobody presses anything. The menu is
 the code selector every other multi-boot platform carries
 (`tools/spike2_emu/codeselect`), built for the Pi as `s3select`. The builder is
@@ -51,7 +52,7 @@ bytes from its ext4 superblock through PAD's own decryptor, needing no root.
 
 `padselect.sh` (codeselect/padselect_s3.sh), run by `game_monitor` as root:
 
-1. `s3select` draws the menu on the backbox LCD and reads the coin door; it writes
+1. `s3select` draws the menu on the backbox LCD and reads the flippers, START, ACTION and the coin door; it writes
    the chosen index to `/tmp/padselect.choice` and remembers it in
    `/data/padselect.last` (the next power-up's highlight);
 2. the chosen `pad/imgN` is bind-mounted over `/games`, so the game sees exactly
@@ -65,6 +66,19 @@ bytes from its ext4 superblock through PAD's own decryptor, needing no root.
 Any failure (no menu, no choice, no such directory, the bind refused) boots img0 the
 same way; if even that bind fails, img0's game runs straight from its directory. The
 hook's cases are `test/padselect_s3_test.sh` (every branch).
+
+**The screen mode (PAD-2790).** The kernel is handed one EDID file for the backbox LCD
+(`drm.edid_firmware=HDMI-A-2:edid.bin`, the same file on all nine stored cards). It lists the
+four panels Stern fits - 1360x768 (first, *preferred*), 1920x1080, 1024x600, 800x480 - so the
+preferred mode says nothing about the machine. The panel is byte 1, bits 4 and 5 (active low) of
+the cabinet-input chain `/dev/spidev4.0`: 0 = 1920x1080, 1 = 1360x768, 2 = 1024x600, 3 = 800x480.
+The game, Stern's `boot_display` and `s3select` all take the mode of that exact size. The menu
+used to take the preferred one, a black screen on a 1920x1080 machine while the countdown ran.
+`s3kms.c` now lists the same four modes and shows nothing in one the panel is not.
+
+**The splash's hold on the screen.** `game_monitor` does not wait for `boot_display` to end. A
+program that opens the display while another is its DRM master is refused every frame, so
+`s3select` asks for it until the splash lets go (5 s at most).
 
 Every image runs on **image 0's rootfs**. All eleven stored cards carry the same
 Buildroot release; `plan` says so when the images' versions differ. `/data` (the
@@ -99,11 +113,29 @@ audits 0xc435abbd) is left alone. The hook's cases are in `test/padselect_s3_tes
 - **Buttons (stubs_s3.c).** `/dev/spidev4.0`, the CPU board's cabinet chain: mode 3,
   100 kHz, 8 bytes each way, active low; the menu sends eight zero bytes, as the
   game's first transfers do. Byte 0: bit 0 SELECT (boots), bit 1 NEXT, bit 2
-  PREVIOUS (move), bit 3 BACK. The flippers and START are node-bus switches behind
-  the bridge board, which only the game brings up, so the menu promises only the
-  coin-door buttons and the footer says so.
-- **No sound.** The cabinet amplifier is a TAS57xx the game starts over I2C; the
-  menu does not, so it is silent and the build carries no sound sink.
+  PREVIOUS (move), bit 3 BACK. Bit 15 is the coin door's interlock.
+- **The flippers, START and ACTION (input_s3bus.c, PAD-2796).** They are switches of node
+  boards 8 and 1, behind the netbridge on `/dev/ttyAMA5`. A thread of its own does what the
+  game does first: `11 02` lifts the power board's playfield force-off, `16` until the power
+  is up, a bus reset, 3 s, the address pass, then a masked `11` scan of nodes 1 and 8 every
+  25 ms (active low). So they answer about 4 s into the menu. With the coin door open the
+  node boards have no power and only the coin door's buttons work; the footer changes as the
+  boards come and go. A button already down when a board first answers is not a press. The
+  game resets the bus itself when it starts, so it finds the boards as it always does.
+  Places: left 8/25, right 8/24, START 1/11, ACTION 1/2 (Star Wars calls it LOCKDOWN
+  BUTTON). The Star Wars Home Edition has START at 8/35 and no ACTION, so the builder reads
+  the places from image 0's game program (`cabinet_keys`) and writes `start_wire=8.35` and
+  `action=off` into `images.conf`. A cabinet with the usual places gets neither line.
+  `PADSELECT_BUS=none` leaves the bus alone. In the emulator `PAD_S3_POWERDIST=1` makes
+  `s3bridge.py` stand in for the Spike 3 power board (forced off at start, off with the
+  door open).
+- **Sound** (PAD-2793): the same mixer as Spike 2's menu, through ALSA. The cabinet
+  amplifier is a TAS57xx in reset until a program starts it, so the menu starts it as
+  the game does (`s3amp.c`: the power pins on the cabinet chain, then the game's own
+  I2C writes, recorded from two running games), muted until the stream runs, and powers
+  it down before the game starts. `volume=` is set on the amplifier, on the game's own
+  scale: 100 is the game at its loudest. An amplifier that does not answer is a line in
+  the log and a silent menu. A card with no sound on it leaves the amplifier alone.
 - **Linked against stubs** of `libEGL.so.1`, `libGLESv2.so.2`, `libgbm.so.1` and
   `libdrm.so.2` (s3_stublibs.sh: the names and the symbols the menu imports; none
   of the four versions its symbols), so building it needs no card. `make check
@@ -214,9 +246,9 @@ too), so the row on the page is checked from the program (`menu_settings.check`)
   bytes keeps its first tree's time, so the update's checks leave file times out.
 - **no validator bypass**: each `.sidx` lists only its own game's folder and the hook
   binds that image's tree, so each image passes as on its own card.
-- **no machine volume, settings tile or menu sound**: the `s3` menu has no sound output
-  (only the game starts the TAS5711 amp), machine volume only sets the menu's own
-  loudness, and the settings tile's colour correction is the menu rewriting the game's
+- **no machine volume or settings tile**: the machine's volume is in the game's own
+  store, which the menu does not read on Spike 3 (`volume=` sets the menu's loudness),
+  and the settings tile's colour correction is the menu rewriting the game's
   shaders (`colour.c`), which knows only Spike 2's 32-bit program; Spike 3's 64-bit
   rewrite is PAD-2149's, in Python, and has to reach `colour.c` first.
 

@@ -101,6 +101,16 @@ def test_a_host_never_holds_two_sounds_or_a_replaced_one():
     assert E._mode_host_record(pc, clen, params, mine={1, 11, 12, 30}, audio_edits={}) is None   # 13 too long, 20 stereo
 
 
+def test_a_song_of_variants_is_never_a_host():
+    """PAD-2078: Foo Fighters LE 1.05's idx 2508 holds two variants a frame; its copy cannot be
+    encoded at another length, and taken for a battle's second music bed it stopped the build."""
+    params = [_rec(1, 3.0, chan=2), dict(_rec(11, 2.9, chan=2), stride=4), _rec(12, 1.5, chan=2)]
+    pc = params[0]
+    assert E._mode_host_record(pc, pc["length"], params, mine={1}, audio_edits={}) == 12
+    assert E._sound_mode_host(params, pc, pc["length"], {}, set()) == 12
+    assert not E._record_copies(params[1]) and E._record_copies(params[2])
+
+
 def test_the_swap_names_the_carriers_key_not_the_hosts(tmp_path):
     """The game looks up the CARRIER's record key when it plays the request: a sound on another host
     swaps the carrier's key for its own appended one."""
@@ -112,6 +122,23 @@ def test_the_swap_names_the_carriers_key_not_the_hosts(tmp_path):
     E._mode_swap_keys(used, [carrier, host, own_host], lambda *a, **k: None)
     assert (used[0]["stock_key"], used[0]["our_key"]) == ((b"C" * 8).hex(), (b"N" * 8).hex())
     assert (used[1]["stock_key"], used[1]["our_key"]) == ((b"S" * 8).hex(), (b"O" * 8).hex())
+
+
+def test_the_swap_waits_for_a_replaced_carriers_new_key():
+    """PAD-2078: the project replaced the very song a mode's music borrows. The play tables name the new
+    record, so the game looks up its new key; a carrier grown for a mode's sound keeps the stock one."""
+    carrier = {"idx": 1, "grown": True, "stock_findkey": b"C" * 8, "findkey": b"R" * 8}
+    host = {"idx": 11, "grown": True, "stock_findkey": b"H" * 8, "findkey": b"N" * 8}
+
+    def key(hosts=(), more=()):
+        used = [{"key": "music:round1", "swap": True, "idx": 11, "carrier_idx": 1, "request": 76}, *more]
+        E._mode_swap_keys(used, [carrier, host], lambda *a, **k: None, hosts)
+        return used[0]["stock_key"], used[0]["our_key"]
+
+    assert key() == ((b"R" * 8).hex(), (b"N" * 8).hex())
+    assert key(hosts={1}) == ((b"C" * 8).hex(), (b"N" * 8).hex())            # a music mode's file sits in it
+    own = {"key": "call:won", "swap": True, "idx": 1, "carrier_idx": 1, "request": 76}
+    assert key(more=[own]) == ((b"C" * 8).hex(), (b"N" * 8).hex())           # another sound of the mode's does
 
 
 def test_the_swap_titles_calls_are_shared_and_godzilla_premium_music_keeps_its_beds():

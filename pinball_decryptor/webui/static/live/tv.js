@@ -1,7 +1,8 @@
 // PAD-2608: the scoreboard for a TV: the games being played, today's best and the champions.
 import { $, t, say, node, digits, countScore, nameOf, follow, LANG } from "./live.js";
 import { places, glide } from "./listmove.js";
-import { arrives, champion, crowning, goesOn, leaves, onScreen, ranked, watcher } from "./moments.js";
+import { AFTER, arrives, champion, crowning, goesOn, leaves, onScreen, ranked, watcher } from "./moments.js";
+import { cupUrl, earned, trophyNews } from "./trophymoment.js";
 
 // PAD-2657: a browser that asks for less motion gets every change at once
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
@@ -138,18 +139,64 @@ function drawChampions(champions) {
   }));
 }
 
+// one moment at a time has the page
+let turn = Promise.resolve();
+const inTurn = (go) => (turn = turn.then(go, go));
+
 // a title keeps its old champion until the new one's moment is over
 const crowns = crowning({
-  play: (c) => champion({ head: t("New champion"), game: c.game, who: c.who || t("Player {}", c.player), score: digits(c.score) },
-    () => settle(c)),
+  play: (c) => inTurn(() => champion({ head: t("New champion"), game: c.game, who: c.who || t("Player {}", c.player), score: digits(c.score) },
+    () => settle(c))),
 });
 
-function drawLists(today, champions) {
-  const shown = champions.map((c) => (crowns.has(c.key) ? held.get(c.key) : c)).filter(Boolean), now = JSON.stringify([today, shown]);
+// ---------------------------------------------------------------- PAD-2718: the trophies earned last. A new one is listed once its moment is over
+const TROPHIES = 3, newTrophies = trophyNews(), coming = new Set(), cups = new Map();
+
+function drawTrophies(list) {
+  $("trophies").hidden = !list.length;
+  order($("trophies-list"), keyed(cups, list.map((x) => ({ key: x.id })), () => {
+    const el = node("article"), picture = node("img"), title = node("b"), who = node("span", "who");
+    picture.alt = "";
+    el.append(picture, title, who);
+    return { el, picture, title, who };
+  }).map((x, n) => {
+    const src = list[n].picture || cupUrl();
+    if (x.picture.getAttribute("src") !== src) x.picture.src = src;
+    say(x.title, list[n].title);
+    say(x.who, list[n].who);
+    return x.el;
+  }));
+}
+
+const listed = (trophies) => trophies.filter((x) => !coming.has(x.id)).slice(0, TROPHIES);
+
+function takeTrophies(trophies) {
+  const fresh = newTrophies(trophies, performance.now());
+  if (STILL.matches) { coming.clear(); return; }
+  for (const x of fresh) {
+    coming.add(x.id);
+    // after the champion of the same game, whose moment waits for its score to land
+    setTimeout(() => inTurn(() => earned({ head: t("New trophy"), title: x.title, who: x.who, picture: x.picture }, () => hang(x.id))), AFTER + 500);
+  }
+}
+
+// The new trophy takes its place in the list, its picture unseen: the one in dots flies there.
+function hang(id) {
+  coming.delete(id);
+  draw(last);
+  const picture = cups.get(id)?.picture;
+  if (!picture || !picture.isConnected || !picture.getBoundingClientRect().width) return null;
+  picture.style.visibility = "hidden";
+  return { rect: picture.getBoundingClientRect(), show: () => { picture.style.visibility = ""; } };
+}
+
+function drawLists(today, champions, trophies) {
+  const shown = champions.map((c) => (crowns.has(c.key) ? held.get(c.key) : c)).filter(Boolean), now = JSON.stringify([today, shown, trophies]);
   if (now === told) return;
   told = now;
   drawToday(today);
   drawChampions(shown);
+  drawTrophies(trophies);
 }
 
 // The new champion takes its place in the list, unseen: the dots go there.
@@ -236,14 +283,15 @@ function fitGames(list) {
   games.style.fontSize = top[0] + "px";
 }
 
-// Both lists in one size. When even the smallest letters a room can read are too big, the games played longest ago go,
+// The lists in one size. When even the smallest letters a room can read are too big, the games played longest ago go,
 // from the longer list first.
 function fitSide() {
   const side = $("side"), least = innerHeight * 0.021;
   if (side.hidden) return;
-  const rows = [$("today-list"), $("champions-list")].map((el) => [...el.children]);
-  for (const el of rows.flat()) el.hidden = false;
+  const rows = [$("today-list"), $("champions-list")].map((el) => [...el.children]), won = [...$("trophies-list").children];
+  for (const el of [...rows.flat(), ...won]) el.hidden = false;
   side.style.fontSize = least + "px";
+  while (over(side) && won.length > 1) won.pop().hidden = true;
   while (over(side) && rows[0].length + rows[1].length > 2) {
     const tall = rows.map((els) => (els.length > 1 ? els.reduce((n, el) => n + el.offsetHeight, 0) : 0));
     rows[tall[0] > tall[1] ? 0 : 1].pop().hidden = true;
@@ -256,18 +304,19 @@ let last = null;
 function draw(state) {
   const fresh = state === last ? { landed: [], crowned: [] } : news(state, performance.now()), was = last;
   last = state;
+  if (state !== was) takeTrophies(state.trophies);
   say($("note"), "");
   $("main").classList.remove("away");
   slides = [];
-  let coming = [];
+  let landed = [];
   if (STILL.matches) {
     crowns.drop();
   } else {
     const rows = state.today.flatMap((g) => g.top.map((p) => ({ ...p, key: g.key })));
-    coming = rows.filter((p) => fresh.landed.includes(p.id)).map((p) => [p, cardScore(p)]);
+    landed = rows.filter((p) => fresh.landed.includes(p.id)).map((p) => [p, cardScore(p)]);
     for (const c of fresh.crowned) if (!crowns.has(c.key)) held.set(c.key, was.champions.find((x) => x.key === c.key));
     crowns.take(fresh.crowned, state.champions);
-    if (coming.length) {
+    if (landed.length) {
       for (const box of [$("side"), $("today-list"), $("champions-list")]) sliding(box);
       for (const [key, x] of games) {
         sliding(x.rows);
@@ -276,15 +325,15 @@ function draw(state) {
       }
     }
   }
-  const list = drawCards(state.machines), any = state.today.length + state.champions.length;
-  drawLists(state.today, state.champions);
+  const list = drawCards(state.machines), trophies = listed(state.trophies), any = state.today.length + state.champions.length + trophies.length;
+  drawLists(state.today, state.champions, trophies);
   $("games").hidden = !list.length;
   $("side").hidden = !any;
   $("main").hidden = !list.length && !any;
   $("main").className = list.length && any ? "" : "alone";
   say($("empty"), $("main").hidden ? t("No scores yet. They show here once a machine sends its first game to this computer.") : "");
   if (!$("main").hidden) fit(list);
-  coming.forEach(([p, from], n) => arrives(games.get(p.key)?.lines.get(p.id), digits(p.score), from || cardScore(p), n * 160));        // measured before anything glides
+  landed.forEach(([p, from], n) => arrives(games.get(p.key)?.lines.get(p.id), digits(p.score), from || cardScore(p), n * 160));        // measured before anything glides
   for (const [box, from] of slides) glide(from, box, SLIDE);
 }
 
@@ -297,6 +346,7 @@ function lost(seconds) {
 
 say($("today-title"), t("Today's best"));
 say($("champions-title"), t("Champions"));
+say($("trophies-title"), t("Latest trophies"));
 document.title = t("Live scores");
 addEventListener("resize", () => last && draw(last));
 // a TV that shows the page all evening must not go to sleep

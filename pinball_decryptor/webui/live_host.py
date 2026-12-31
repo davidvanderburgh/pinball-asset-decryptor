@@ -151,6 +151,10 @@ class LiveHost:
             self._heard = heard
             self.publish()
 
+    def modes(self):
+        """The names of the open project's own modes, once :meth:`look` read them."""
+        return self._modes[1]
+
     def look(self):
         """Read the open project's modes, on a worker."""
         self._looked = time.monotonic()
@@ -171,6 +175,7 @@ class LiveHost:
                 if got != self._modes:
                     self._modes = got
                     self.publish()
+                    self.phone.trophies.publish()
             self.net.ctx.loop.post(done)
         threading.Thread(target=work, daemon=True, name="pad-topper-modes").start()
 
@@ -186,7 +191,7 @@ class LiveHost:
             self.net.ctx.loop.post(self._changed)
 
     def shown(self, machines):
-        return dict(self.records.view(), machines=[
+        return dict(self.records.view(), trophies=self.phone.trophies.shown(), machines=[
             {"id": m["source"], "game": league.base_game(m["game"]), **{k: m[k] for k in (
                 "playing", "player", "ball", "scores", "names", "modes", "last", "silent", "ended")}} for m in machines])
 

@@ -24,7 +24,12 @@ class CGCManufacturer(Manufacturer):
     key = "cgc"
     display = "Chicago Gaming Company"
     games = _GAMES
+    # The machine itself runs from the storage on its board, which can't be pulled
+    card_logs_help = ("Saves the system logs on a Chicago Gaming card into one small zip file. They show how the card started "
+                      "and installed. A machine that runs from the storage on its board keeps its logs there, not on the "
+                      "card: use Save the logs on the Network tab for those. Nothing on the card changes.")
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         mod_transfer=True,
         transcribe=True,

@@ -69,6 +69,8 @@ typedef struct { int node, idx; } sw_t;
 static unsigned char nodes[16][8], nodes_seen[16];
 static int closed(sw_t s) { return s.node >= 0 && nodes_seen[s.node] && !(nodes[s.node][s.idx >> 3] & (1u << (s.idx & 7))); }
 static void find(void);
+static volatile int practising;  /* as padvm_s1.c has it (PAD-2745) */
+#define PRACTISING practising
 #include "s1_scorefeed.h"
 #include "s1_initials.h"
 
@@ -123,7 +125,7 @@ void g_adj_menu(const unsigned short *list, unsigned short first, unsigned short
 
 /* ---- the lamps: light n has LEDs 3n and on, RGB when n is odd; 200 has none ---- */
 static struct { int alpha, level, asks, changes, low, high; } led[1024];
-static int lights_log, no_layer, layers, lamp_calls, lamp_busiest;
+static int lights_log, no_layer, layers, lamp_calls, lamp_busiest, lamp_jump;
 #ifdef SHOW
 static int lamp_rate;
 static int64_t lamp_second;
@@ -150,6 +152,7 @@ void g_leda(unsigned short n, struct led_layer_s *l, unsigned char level, unsign
     if (++lamp_rate > lamp_busiest) lamp_busiest = lamp_rate;
     if (!led[n].asks++) led[n].low = led[n].high = level;
     if (led[n].alpha != alpha || led[n].level != level) led[n].changes++; else printf("SAID TWICE %u\n", n);
+    if (led[n].alpha == alpha && abs(led[n].level - level) > lamp_jump) lamp_jump = abs(led[n].level - level);
     led[n].alpha = alpha; led[n].level = level;
     if (level < led[n].low) led[n].low = level;
     if (level > led[n].high) led[n].high = level;
@@ -164,7 +167,7 @@ static void lights_line(void)
 {
     int held = 0;
     for (int i = 0; i < 1024; i++) held += led[i].alpha != 0;
-    printf("LIGHTS layers %d calls %d held %d\nBUSIEST %d\n", layers, lamp_calls, held, lamp_busiest);
+    printf("LIGHTS layers %d calls %d held %d\nBUSIEST %d\nJUMP %d\n", layers, lamp_calls, held, lamp_busiest, lamp_jump);
     for (int i = 0; i < 1024; i++) if (led[i].asks) printf("LED %d changes %d from %d to %d\n", i, led[i].changes, led[i].low, led[i].high);
 }
 
@@ -262,6 +265,7 @@ int main(int argc, char **argv)
         else if (!strncmp(a, "hs=", 3)) hs = a + 3;
         else if (!strcmp(a, "pictures")) pictures = fopen("pictures.bin", "wb");
         else if (!strcmp(a, "early")) early = 1;
+        else if (!strcmp(a, "practice")) practising = 1;
         else if (!strcmp(a, "die")) die = 1;
         else if (!strcmp(a, "lights")) lights_log = 1;
         else if (!strcmp(a, "nolayer")) no_layer = 1;
@@ -290,7 +294,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "over")) {
             int64_t from = fake_now;
             was_up = 0;
-            if (!ini_game_end() && feed_keep()) feed_line(0);
+            if (!PRACTISING && !ini_game_end() && feed_keep()) feed_line(0);
             if (early) { want_down[2] = 1; boards(); key_until = fake_now + 400; next_key = key_until + 200; }
             if (!setjmp(dead)) pad_hstd();
             else { died = die = 0; for (int j = 0; j < 400; j++) { fake_now += 16; boards(); panel(); feed_tick(); } }

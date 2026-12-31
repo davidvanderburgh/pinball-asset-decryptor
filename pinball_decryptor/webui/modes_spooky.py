@@ -32,6 +32,7 @@ from ..core import shot_places as SP
 from ..plugins.spooky import custom_modes as SM
 from ..plugins import mode_sounds as MSND, title_store
 from ..plugins import mode_access as _MA
+from .modes_myblocks import MyBlocksMixin   # PAD-2711
 from . import modes_maker_views as MV
 from .modes_places import places   # PAD-2367
 from .modes_code import code   # PAD-2495
@@ -47,7 +48,7 @@ WATCHES = True
 
 
 class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own("spk", lambda: SM),
-                       code("spk", lambda: SM)):
+                       code("spk", lambda: SM), MyBlocksMixin):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None
@@ -163,8 +164,8 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
     def _spk_blocks_state(self, port):
         """PAD-2039: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
         folder = SM.title_dir(self._spk_label)
-        prog = SM.read_blocks(self._spk_label, self._spk_file)
-        choices = SM.blocks_names(port, folder)
+        prog, mine = self._mine_open("spk", self._spk_file, SM.read_blocks(self._spk_label, self._spk_file))   # PAD-2711
+        choices = dict(SM.blocks_names(port, folder), mine=mine)
         choices["settings"] = SM.setting_ids(SM.read_mode(self._spk_label, self._spk_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
         choices["field_shots"] = SP.placed(port, SM.read_title(self._spk_label).get("shot_lamp", ""))   # PAD-2574
@@ -352,7 +353,8 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         label = self._spk_need()
         if os.path.basename(fn or "") != self._spk_file:
             return
-        SM.save_blocks(label, self._spk_file, program or {})
+        program = self._mine_saved("spk", self._spk_file, program or {})   # PAD-2711
+        SM.save_blocks(label, self._spk_file, program)
         self._blocks_clock("spk", label, SM, self._spk_file, program)          # PAD-2665
         port = SM.load_port(label) or {}
         self._spk_publish(form=dict(SM.read_mode(label, self._spk_file)), blocks=self._spk_blocks_state(port), check=self._spk_check_state())

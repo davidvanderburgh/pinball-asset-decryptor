@@ -1,6 +1,6 @@
-"""Score relay for the score feed on Stern Spike 1 machines.
+"""Score relay for the score feed on Stern Spike 1 and Stern SAM machines.
 
-The machine sends one line of JSON after each game out of a USB serial adapter. This program listens to that line and
+The machine sends one line of JSON after each game out of a serial port. This program listens to that line and
 posts it to your server. The same file runs on an ESP32 or an ESP8266 with MicroPython (save it there as main.py) and on
 a Raspberry Pi or a PC with Python 3. README.md, beside this file, has the parts and the wiring.
 """
@@ -24,9 +24,9 @@ TX_PIN = 17                                 # not wired, but the board wants one
 PORT = "/dev/serial0"                       # Windows: "COM3" or so (needs: pip install pyserial)
 # ----------------------------------------------------------------------------------------------------------------------
 
-BAUD = 115200
+BAUD = 115200                               # the machine's speed: 115200 for Spike 1, 57600 for SAM
 LINE_MAX = 2048                             # longer than any report: noise is dropped, never kept
-LIVE = ("game_start", "mode_start", "mode_end", "score", "game_end")    # what happens in a game: old news if it waits
+LIVE = ("game_start", "mode_start", "mode_result", "mode_end", "score", "game_end")   # what happens in a game: old news if it waits
 KEEP = 20                                   # reports kept while the server is away; the oldest goes first
 RETRY_S = 10
 TIMEOUT_S = 5
@@ -197,7 +197,7 @@ def open_computer():
     tty.setraw(fd)
     mode = termios.tcgetattr(fd)
     mode[2] = (mode[2] | termios.CLOCAL | termios.CREAD) & ~getattr(termios, "CRTSCTS", 0)
-    mode[4] = mode[5] = termios.B115200
+    mode[4] = mode[5] = getattr(termios, "B%d" % BAUD)
     termios.tcsetattr(fd, termios.TCSANOW, mode)
 
     def read():

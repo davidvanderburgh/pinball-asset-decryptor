@@ -669,7 +669,7 @@ def check_update_dir(u):
 def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move, sound_confirm, volume,
                 switches, theme=None, colors=None, heading=None, text_size=None, counter=None,
                 countdown_word=None, footer=None, font=True, learn=False, groups=None, default_card=None,
-                header=None, back_hold=None, menu_rows=None, scores=None, hiscores=None):
+                header=None, back_hold=None, menu_rows=None, scores=None, hiscores=None, backdrop=None, soundtrack=None):
     """images.conf text.  ``groups`` are RANDOM cards (mkmulticard's check_groups shape: title,
     subtitle, media, members, keep, pos, roll), written as the Stern card writes them: a
     ``group=`` line before the image it sits in front of.  The menu and the hook need nothing
@@ -754,12 +754,16 @@ def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move,
         out.append("footer=%s" % mkc.conf_footer(footer))
     if font:
         out.append("font=%s/font.ttf" % PADSELECT_DIR)
+    if backdrop:
+        out.append("backdrop=%s" % mkc._media_name_ok(backdrop, "backdrop"))
+    if soundtrack:
+        out.append("soundtrack=%s" % mkc._media_name_ok(soundtrack, "soundtrack"))
     if sound_move:
         out.append("sound_move=%s" % mkc._media_name_ok(sound_move, "sound_move"))
     if sound_confirm:
         out.append("sound_confirm=%s" % mkc._media_name_ok(sound_confirm, "sound_confirm"))
     out.append("volume=%d" % (VOLUME_DEFAULT if volume is None else mkc._int_range(volume, "volume", 0, 100)))
-    if any_media or sound_move or sound_confirm:
+    if any_media or backdrop or soundtrack or sound_move or sound_confirm:
         out.append("media=%s" % MEDIA_DIR)
     if theme:
         out.append("theme=%s" % theme)
@@ -783,7 +787,7 @@ def parse_conf(text):
     cards, render_conf's shape], 'default', 'default_card', ...}."""
     out = {"images": [], "media": [], "groups": [], "default": None, "default_card": None, "timeout": None,
            "back_hold": None, "menu_rows": None, "heading": None, "text_size": None, "counter": None, "countdown_word": None, "footer": None,
-           "font": None, "sound_move": None, "sound_confirm": None, "volume": None, "theme": None,
+           "font": None, "backdrop": None, "soundtrack": None, "sound_move": None, "sound_confirm": None, "volume": None, "theme": None,
            "colors": {}, "switches": {}, "media_dir": None, "scores": {}, "hiscores": {}}
     for line in text.splitlines():
         if not line or line.startswith("#") or "=" not in line:
@@ -852,7 +856,9 @@ def conf_from_args(a, programs, media, default_titles):
                        counter=a.counter, countdown_word=a.countdown_word, footer=footer,
                        learn=bool(getattr(a, "learn", False)), groups=groups,
                        default_card=getattr(a, "default_card", None),
-                       back_hold=getattr(a, "back_hold", None), scores=scores, hiscores=hiscores)
+                       back_hold=getattr(a, "back_hold", None), scores=scores, hiscores=hiscores,
+                       backdrop=(media or {}).get("backdrop"),
+                       soundtrack=(media or {}).get("soundtrack"))
 
 
 # ============================================================================== plan
@@ -1388,7 +1394,8 @@ def inspect_fun(fun, media_out=None):
         ("default", conf["default"]), ("heading", conf.get("heading")),
         ("text_size", conf.get("text_size")), ("counter", conf.get("counter")),
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
-        ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
+        ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
+        ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}), ("switches", conf["switches"]),
         ("media_files", media_files), ("media", media_man), ("trees", pu.trees(build)), ("warnings", warnings)])
     if media_out:
@@ -2195,6 +2202,10 @@ def cmd_media(a):
                 resolved[("music_source", i)] = spec
             spec = aud["music"].get(i, "none")
         argv += ["--music", "%d=%s" % (i, spec)]
+    if getattr(a, "backdrop", None):
+        argv += ["--backdrop", a.backdrop]
+    if getattr(a, "soundtrack", None):
+        argv += ["--soundtrack", a.soundtrack]
     argv += ["--sound-move", sound(a.sound_move, "move", "sound_move_source")]
     for spec in a.sound_confirm or ["none"]:
         idx, sep, val = spec.partition("=")
@@ -2228,6 +2239,10 @@ def cmd_media(a):
         for spec in specs:
             g, _sep, val = spec.partition("=")
             argv += [flag, "%s=%s" % (g, fix(g, val))]
+    for i in getattr(a, "fill", None) or []:
+        argv += ["--fill", str(i)]
+    for g in getattr(a, "group_fill", None) or []:
+        argv += ["--group-fill", str(g)]
     argv += ["--volume", str(VOLUME_DEFAULT if a.volume is None else a.volume)]
     if a.size:
         argv += ["--size", a.size]
@@ -2366,6 +2381,14 @@ def main(argv=None):
     s.add_argument("--cards", type=int, default=0, metavar="N",
                    help="how many CARDS the menu draws (a random card stands for several images)")
     s.add_argument("--group-members", action="append", default=[], metavar="G=I,J,...")
+    s.add_argument("--backdrop", default=None, metavar="PATH|none",
+                   help="a picture behind the whole menu, cropped to cover the screen")
+    s.add_argument("--soundtrack", default=None, metavar="PATH|none",
+                   help="one song looped under the whole menu")
+    s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
+                   help="image N's picture covers its whole tile, the name drawn over it")
+    s.add_argument("--group-fill", action="append", type=int, default=[], metavar="G",
+                   help="the same for random card G")
     s.add_argument("--group-art", action="append", default=[], metavar="G=STYLE|PATH|none",
                    help="random card G's picture: a style drawn from its builds' own stills, or a file")
     s.add_argument("--group-anim", action="append", default=[], metavar="G=STYLE|none")

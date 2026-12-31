@@ -10,6 +10,9 @@
  "points_scale": 1,
  "points_round": 0,
  "points_note": "AddScore adds the points to the player's score as they are (no multiplier, no rounding); the runtime calls it as the game's own switch handlers do",
+ "save_lamps": [
+  "lamp_20"
+ ],
  "switches": [
   "switch_0",
   "switch_1",

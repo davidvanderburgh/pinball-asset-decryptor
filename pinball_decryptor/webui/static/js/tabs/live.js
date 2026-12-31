@@ -108,7 +108,7 @@ export function LivePage({ n, s }) {
           <${Said} text=${v.why} kind="err" /><${LetIn} p=${p} />` : null}
       <//>
       <${Card} cls="net-opt" title="Scores from the machine">
-        <p class="net-does">${n.spike1 ? "This machine sends its scores after each game, through the relay program."
+        <p class="net-does">${n.relay ? "This machine sends its scores after each game, through the relay program."
           : "Each machine has to send its scores to this computer. This sets it for the open game."}</p>
         <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the TV, stream and topper pages first."
           missing="This game can't send its scores." />

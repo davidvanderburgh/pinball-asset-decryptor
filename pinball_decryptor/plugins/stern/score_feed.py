@@ -372,6 +372,7 @@ LIVE_EVENTS = (
     ("player_change", "the next player is up"),
     ("score", "a score changed, or a player joined: sent at most twice a second while scores change"),
     ("mode_start", "a mode, multiball or bonus began: mode is its name, kind what it is"),
+    ("mode_result", "how a run of a mode you added went, just before its mode_end: won and points say it"),
     ("mode_end", "it ended"),
     ("tilt", "the game was tilted"),
     ("jackpot", "a jackpot was scored (not every game tells)"),
@@ -393,9 +394,12 @@ LIVE_FIELDS = (
     ("scores", "array of integers", "every player's score now, player 1 first"),
     ("names", "array of strings", "only when names were typed on the phone page: each player's, player 1 first "
      "(\"\" for one without a name)"),
-    ("mode", "string", 'mode_start and mode_end only: the mode\'s name ("Multiball" and "Bonus" for those)'),
-    ("kind", "string", 'mode_start and mode_end only: "card" (a mode of your card), "game" (one of the game\'s own '
+    ("mode", "string", 'mode_start, mode_result and mode_end only: the mode\'s name ("Multiball" and "Bonus" for those)'),
+    ("kind", "string", 'mode_start, mode_result and mode_end only: "card" (a mode of your card), "game" (one of the game\'s own '
      'modes, on a card with modes), "multiball" or "bonus"'),
+    ("won", "true or false", "mode_result only: whether the mode was won. A mode with nothing to win counts as won when "
+     "its time ran out"),
+    ("points", "integer", "mode_result only: the points that run scored. player is whose run it was"),
 )
 LIVE_SAMPLE = {"source": "PAD score feed", "event": "mode_start", "seq": 42, "game": "Godzilla Premium/LE 1.16",
                "game_number": 3, "ms": 812345, "time": 1794510083, "players": 2, "player": 2, "ball": 1,

@@ -517,6 +517,8 @@ def _mark(ev, e, t, modes, refused, crashes, balls, players, scores):
         ev.add(t, "mark", "Player %d" % e.id if e.id else "Player", "player %d up" % e.id if e.id else "player up")
     elif n == FR.MARK_PLAYER:
         ev.add(t, "mark", "Player %d" % e.id, FR.player_said(e))
+    elif n == FR.MARK_MODE_RESULT:
+        ev.add(t, "mark", "Player %d" % FR.mode_result(e)[0], FR.result_said(e))
     else:
         what = FR.MARKS.get(n, "mark %d" % n)
         ev.add(t, "mark", "Game", what + (" " + e.text if e.text else ""))

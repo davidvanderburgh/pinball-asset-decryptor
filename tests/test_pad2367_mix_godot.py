@@ -13,7 +13,10 @@ MODES = """
     class Trough:
         var num_balls_in_play := 1
         var shooter_switch := 30
-        var auto_launch_allowed := true
+        var auto_launch_allowed = true
+        var num_balls_to_autoplunge := 0
+        func set_num_to_autoplunge(n, _who):
+            num_balls_to_autoplunge = n
         var launched := 0
         var ball_save_active := false
         func add_balls(_n):
@@ -140,6 +143,17 @@ DRIVER = """
         P._stop(mode("By hand"), "the test")
         P.al_tick()
         print("STORY given back %s" % t.auto_launch_allowed)
+        # PAD-2743: Looney Tunes' trough has no such flag, it counts the balls it launches itself
+        t.auto_launch_allowed = null
+        t.num_balls_to_autoplunge = 2
+        P.al_tick()
+        print("STORY its count left alone %d" % t.num_balls_to_autoplunge)
+        P._start(mode("By hand"))
+        P.al_tick()
+        print("STORY its count %d, coil held %s, launched %d" % [t.num_balls_to_autoplunge, P.al_gate, t.launched])
+        P._stop(mode("By hand"), "the test")
+        P.al_tick()
+        t.auto_launch_allowed = true
         # ---- the score's strip
         P._start(mode("Bar"))
         await get_tree().process_frame
@@ -184,6 +198,6 @@ def test_the_five_keys(tmp_path):
                  "blocks: sfx muted false keep 0.40", "over: sfx muted false at -7.0, dips true",
                  'held ["pulse 3", "release 9"]', 'let go ["pulse 3", "release 9", "pulse 7", "pulse 8"]',
                  "timers stopped: 0.5 s gone", 'a minute ["pulse 8"]', "at once 0", "half a second later 1", "again 2", "not without the mode 2",
-                 "by hand allowed false launched 2", "given back true",
+                 "by hand allowed false launched 2", "given back true", "its count left alone 2", "its count 0, coil held false, launched 2",
                  "bar (0.0, 0.0) (1000.0, 400.0) clip true picture (0.0, 0.0) (1000.0, 500.0)"):
         assert want in text, (want, text)

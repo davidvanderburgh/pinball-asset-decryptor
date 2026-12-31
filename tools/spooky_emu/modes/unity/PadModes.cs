@@ -379,6 +379,7 @@ public class SideState { public int Hits, RunsGame; public bool RanThisGame; pub
 public class PadRuntime {
     // keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
     static readonly Dictionary<string, int> Repeatable = new Dictionary<string, int> {
+        { "practice_game", 64 },                     // PAD-2747
         { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 }, { "online", 8 }, { "practice_row", 128 },
         { "progress", 32 }, { "setting", 16 }, { "sound_by_mode", 16 } };   // online: PAD-2137; the last: PAD-2492
     public const int ModeId = 9001;
@@ -576,6 +577,9 @@ public class PadRuntime {
         }
 
         public void BallSave(IBMode m, int secs) { r.Save((CMode)m, secs, 1); }
+        public double BallSaveLeft() { return Glue.BallSaveLeft(); }      // PAD-2743
+        public void BallSaveSet(double secs) { Glue.BallSaveSet(secs); }
+        public void BallSaveHand() { Mix.SaveHand(); }
         public void GameSound(IBMode m, string name) { r.Sound((CMode)m, "blocks", name); }
         public void FileSound(IBMode m, string name) { Files.PlaySound(r, (CMode)m, "blocks", name); }
 
@@ -1004,6 +1008,7 @@ public class PadRuntime {
     }
 
     // ------------------------------------------------------------------ start rules (PAD-1424)
+    public bool ValidSeen { get { return validSeen; } }
     bool validSeen, mbWas;
     float mbSince, rulesAt;
     HashSet<string> lastRunning;
@@ -1240,6 +1245,7 @@ public class PadRuntime {
     // start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
     public void GameEvent(string ev) {
         Loader.Log("game event " + ev);
+        if (ev == "ball_saved" && HasBlocks) Blocks.BallSaved();      // PAD-2743
         var over = All.Where(m => m.Running && m.EndEvent == ev).ToList();       // PAD-2493
         foreach (var m in over) Stop(m, "game event " + ev);
         foreach (var m in All)
@@ -1369,7 +1375,9 @@ public class PadRuntime {
         if (active && ball > 0 && (player != tPlayer || ball != tBall)) {
             if (ballLive) OnBallEnd("the ball ended");
             tPlayer = player; tBall = ball;
-            if (!tilted) OnBallStart();
+            // past the last ball the count goes up once more, for the initials: no ball is served (PAD-2747)
+            int of = Glue.BallsPerGame();
+            if (!tilted && (of <= 0 || ball <= of)) OnBallStart();
         }
         if (tilted && !tTilted && ballLive) OnBallEnd("tilt");
         tActive = active; tTilted = tilted;
@@ -1602,6 +1610,7 @@ public class PadRuntime {
         Cards.Count("mode_points", m.RunPlayer, m.Total);      // PAD-2496: with its end blocks' points
         if (won) Cards.Count("modes_won", m.RunPlayer, 1);
         PadBot.Log(m, "END (" + (why ?? "completed") + "): " + m.Made + " shots, total " + m.Total);      // PAD-2579
+        if (Feed.On != null) Feed.On.Result(m, won);          // PAD-2750
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
         Types.Ran(m);                            // PAD-2367
         try {
@@ -2705,7 +2714,7 @@ public static class Practice {
     public const float MenuHold = 1.5f, EndQuiet = 1.5f, StartWait = 5f, AgainAfter = 4f;
     public static CMode Game;                         // the practice game's pick, kept until the menu is back
     static bool open, opening, chord, lWas, rWas, flipOff, started;
-    static float heldAt = -1f, last, againAt = -1f, ballAt = -1f, endAt = -1f, flipAt;
+    static float heldAt = -1f, last, againAt = -1f, ballAt = -1f, endAt = -1f, flipAt, offAt;
     static int shownLeft;
     static float idle = 30f;                          // title.cfg practice_count
     static CMode again;
@@ -2720,13 +2729,54 @@ public static class Practice {
     static CMode Plays { get { return Game ?? (Types.Over ? Types.Game : null); } }
     // ... once its flippers are off: a ball left in the shooter lane is launched, so it can drain
     public static CMode Draining { get { return flipOff ? Plays : null; } }
+    public static bool DrainingOwn { get { return flipOff && IsOwn(Plays); } }
     static List<CMode> Picks(PadRuntime r) { return r.All.Where(m => !m.Challenge).ToList(); }
     static string Label(CMode m) { return (m.Get("title", m.Name) ?? m.Name).ToUpperInvariant(); }
     static string Name() { return menu.Label(menu.Sel); }
     static string TitleKey(string k, string def) { string v; return PadRuntime.TitleKeys.TryGetValue(k, out v) && v.Trim().Length > 0 ? v.Trim() : def; }
 
     // what the menu can start: the game types (PAD-2367), then practice on each mode.  A line's number is its place here
-    static List<CMode> Items(PadRuntime r) { return On ? Types.All.Concat(Picks(r)).ToList() : Types.All.ToList(); }
+    // (then, PAD-2747, the modes of the game's own)
+    static List<CMode> Items(PadRuntime r) { return On ? Types.All.Concat(Picks(r)).Concat(Own(r)).ToList() : Types.All.ToList(); }
+
+    // PAD-2747: title.cfg's practice_game = <id> | <NAME>: the game's own modes, which own_*.cs starts the game's way
+    public const float OwnWait = 25f, OwnLane = 30f;      // seconds for its intro, and for a ball that no switch saw leave the lane
+    static List<CMode> own;
+    static float ownAt = -1f;
+    static bool IsOwn(CMode m) { return own != null && own.Contains(m); }
+    static List<CMode> Own(PadRuntime r) {
+        if (own != null) return own;
+        own = new List<CMode>();
+        var ours = new HashSet<string>(Picks(r).Select(Label));
+        foreach (var row in TitleKey("practice_game", "").Split('\n')) {
+            int bar = row.IndexOf('|');
+            if (bar < 1) continue;
+            string id = row.Substring(0, bar).Trim(), name = row.Substring(bar + 1).Trim();
+            bool has = false;
+            try { has = OwnModes.Has(id); } catch (Exception) { }
+            if (!has) Loader.Log("practice: the game has no " + id);
+            else if (!ours.Contains(name.ToUpperInvariant())) own.Add(new CMode { File = id, Name = name, Title = name });
+        }
+        return own;
+    }
+
+    // whether the game's own mode has had its start
+    static bool OwnPlay(PadRuntime r, CMode m, float now) {
+        bool on = false;
+        try { on = OwnModes.Running(m.File); } catch (Exception) { }
+        if (ownAt < 0f) {
+            if (!r.ValidSeen && now - ballAt < OwnLane) { flipAt = now; return false; }      // in the lane: the auto quit has not begun
+            Loader.Log("practice: " + m.Name + " of the game's own is started (" + (r.ValidSeen ? "the ball is on the playfield" : (int)OwnLane + " s in the lane") + ")");
+            try { if (!on) OwnModes.Start(m.File); } catch (Exception e) { Loader.Log("practice: " + m.Name + " FAILED: " + e); }
+            ownAt = flipAt = now;
+        }
+        if (on != m.Running) {
+            m.Running = on;
+            Loader.Log("practice: " + m.Name + " of the game's own " + (on ? "RUNS" : "ENDED"));
+        }
+        if (!on && !started) flipAt = now;      // its intro plays: the auto quit has not begun
+        return true;
+    }
     // Items' number the menu is on, -1 for a normal game
     static int Picked { get { return menu == null ? -1 : menu.Pick; } }
 
@@ -2744,6 +2794,7 @@ public static class Practice {
         for (int i = 0; i < p.Count; i++) {
             string type = p[i].Get("game_type", "").Trim();
             if (i < Types.All.Count) { if (Boards.Hold(p[i].Name) == null) menu.Offer("type", i, type, type); }      // PAD-2629
+            else if (IsOwn(p[i])) menu.Offer("game", i, p[i].Name, (Types.Any ? "PRACTICE: " : "") + Label(p[i]));      // PAD-2747
             else menu.Offer("mode", i, p[i].File.Substring(0, p[i].File.Length - 5), (Types.Any ? "PRACTICE: " : "") + Label(p[i]));
         }
         menu.Build();
@@ -2755,7 +2806,7 @@ public static class Practice {
         bool l = PadPage.IsReady && Glue.SwitchHeld(PadPage.LeftSw), rt = PadPage.IsReady && Glue.SwitchHeld(PadPage.RightSw);
         bool lEdge = l != lWas, rEdge = rt != rWas;
         lWas = l; rWas = rt;
-        if (Plays != null && !PadRuntime.Attract) { Play(now, lEdge || rEdge); return; }
+        if (Plays != null && !PadRuntime.Attract) { Play(r, now, lEdge || rEdge); return; }
         if (!Menu) { if (open) Close("Practice Mode is Off"); return; }
         if (PadPage.IsOpen || !PadRuntime.Attract || PadVideo.Any() || Types.Entering) {
             if (open) {
@@ -2805,10 +2856,10 @@ public static class Practice {
     // on: the practice mode to open on, null for the first line
     static void Open(PadRuntime r, CMode on, string why) {
         LayOut(r);
-        int i = on == null || !On ? -1 : Picks(r).IndexOf(on);
-        if (i >= 0) menu.Goto(Types.All.Count + i);
+        int i = on == null || !On ? -1 : Items(r).IndexOf(on);
+        if (i >= 0) menu.Goto(i);
         open = true; last = PadTime.Now; armed = -1;
-        Loader.Log("practice: menu OPEN (" + why + "), " + Items(r).Count + " of ours: " + Name());
+        Loader.Log("practice: menu OPEN (" + why + "), " + Items(r).Count(m => !IsOwn(m)) + " of ours, " + Items(r).Count(IsOwn) + " of the game's: " + Name());
         Types.Under(true);
         Draw(r);
     }
@@ -2849,19 +2900,29 @@ public static class Practice {
         Types.BallStart(r);                      // PAD-2367
         if (Plays == null) return;
         if (Types.Over) Types.NoExtra();
-        ballAt = flipAt = PadTime.Now; endAt = -1f; started = false;
+        ballAt = flipAt = PadTime.Now; endAt = ownAt = -1f; started = false;
         string lb;
         try { lb = Glue.LastBall() ?? "no player"; } catch (Exception e) { lb = "FAILED: " + e.Message; }
         Loader.Log("practice: the player's last ball (" + lb + ")");
-        if (!Plays.Running) r.StartMode(Plays);
+        if (IsOwn(Plays)) Plays.Running = false;             // PAD-2747: it starts on the playfield
+        else if (!Plays.Running) r.StartMode(Plays);
         if (Game != null && PadLevels.PrSave > 0) Loader.Log("practice: ball save " + PadLevels.PrSave + " s: " + Glue.BallSave(PadLevels.PrSave, 1));
     }
 
-    static void Play(float now, bool edge) {
+    static void Play(PadRuntime r, float now, bool edge) {
         if (edge) flipAt = now;
-        if (ballAt < 0f || flipOff) return;
-        if (Plays.Running) started = true;
-        if (endAt < 0f && ((started && !Plays.Running) || (!started && now - ballAt >= StartWait))) {
+        if (ballAt < 0f) return;
+        bool owns = IsOwn(Plays);
+        if (flipOff) {
+            if (owns && now - offAt >= 0.5f) {                // the game's mode may put them on again, or save the ball again
+                offAt = now;
+                try { Glue.FlippersOff(); OwnModes.SaveOff(); } catch (Exception) { }
+            }
+            return;
+        }
+        if (owns && !OwnPlay(r, Plays, now)) return;
+        if (Plays.Running) { started = true; if (owns) endAt = -1f; }      // one in two parts: the next one began
+        if (endAt < 0f && ((started && !Plays.Running) || (!started && (owns ? now - ownAt >= OwnWait : now - ballAt >= StartWait)))) {
             endAt = now;
             Loader.Log("practice: " + Label(Plays) + (started ? " is over" : " did not start") + " - flippers off in " + EndQuiet + " s");
         }
@@ -2869,7 +2930,7 @@ public static class Practice {
         if (endAt > 0f && now - endAt >= EndQuiet) why = "the mode is over";
         else if (Game != null && PadLevels.PrQuit > 0 && now - flipAt >= PadLevels.PrQuit) why = "no flipper for " + PadLevels.PrQuit + " s";
         if (why == null) return;
-        flipOff = true;
+        flipOff = true; offAt = now;
         try { Glue.FlippersOff(); } catch (Exception e) { Loader.Log("practice: flippers off FAILED: " + e.Message); }
         if (Types.Over) {
             Types.NoExtra();
@@ -4283,6 +4344,14 @@ public class Feed {
         foreach (var n in now) if (!running.Contains(n)) { running.Add(n); Live("mode_start", n); }
     }
 
+    // PAD-2750: a run of mode m ended: whose it was, whether it was won, and its points. It goes out before the run's
+    // mode_end, on a board or not, with a handicap or not. A practice game's runs are nobody's.
+    public void Result(CMode m, bool won) {
+        if (!inGame || Practice.Game != null) return;
+        Live("mode_result", m.Name, Math.Max(0, Math.Min(3, m.RunPlayer)) + 1, ",\"won\":" + (won ? "true" : "false") +
+             ",\"points\":" + Math.Max(0L, (long)m.Total).ToString(CultureInfo.InvariantCulture));
+    }
+
     public void GameEnd() {
         if (!inGame) return;
         Modes(new string[0]);                            // PAD-2633: a mode's end goes out before the game's
@@ -4377,15 +4446,16 @@ public class Feed {
         return false;
     }
 
-    void Live(string ev, string mode = null) {
+    // who: whose event it is, 0 for the player up.  run: how a mode's run went, as JSON fields
+    void Live(string ev, string mode = null, int who = 0, string run = "") {
         if (!live) return;
         if (ev == "score") scoreAt = Ms();
         sent = Sent();
         seq++;
         Put(new[] { "live", ev, "{\"source\":\"PAD score feed\",\"event\":\"" + ev + "\",\"seq\":" + seq + ",\"game\":" +
             Str(title) + ",\"game_number\":" + games + ",\"ms\":" + Ms() + ",\"time\":" + Unix() + ",\"players\":" +
-            Math.Max(1, players) + ",\"player\":" + Math.Max(1, player) + ",\"ball\":" + ball + ",\"scores\":" +
-            Scores() + PlayerNames.Json(players) + (mode == null ? "" : ",\"mode\":" + Str(mode) + ",\"kind\":\"card\"") + "}" });
+            Math.Max(1, players) + ",\"player\":" + (who > 0 ? who : Math.Max(1, player)) + ",\"ball\":" + ball + ",\"scores\":" +
+            Scores() + PlayerNames.Json(players) + (mode == null ? "" : ",\"mode\":" + Str(mode) + ",\"kind\":\"card\"" + run) + "}" });
     }
 
     void Put(string[] item) {

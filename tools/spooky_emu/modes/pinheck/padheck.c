@@ -531,6 +531,7 @@ static void pc_idle(int i, int sw);
 static void blk_switch(int sw, u32 ran, u32 now);
 static void blk_ball_end(void);
 static void blk_ball_start(void);
+static void blk_saved(void);
 static void blk_game_start(void);
 static void blk_tick(u32 now);
 static void blk_lamps(void);
@@ -1704,6 +1705,8 @@ static void raise_ev(int ev, u32 now)
         if (ev & (1 << k))
             break;
     log3(-1, "event ", 0, 0, name[k]);
+    if (ev & EV_BALL_SAVED)
+        blk_saved();                                /* PAD-2743 */
     for (i = 0; i < D.count; i++)                   /* PAD-2493: ends_on = event; one that ends does not start on it */
         if (R.m[i].running && D.mode[i].ends_on == ENDS_EVENT && (D.mode[i].ends_ev & ev)) {
             ended |= 1u << i;

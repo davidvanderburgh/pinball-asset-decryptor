@@ -34,6 +34,129 @@ function FileBtn({ path, kind, file, label, tip }) {
   </span>`;
 }
 
+// round 26: plays an end-of-round sound as the machine will, the app's own or the owner's file
+let heard = null;
+function HearButton({ k, what }) {
+  const [on, setOn] = useState(false);
+  const stop = () => { if (heard) { heard.audio.pause(); heard.off(); heard = null; } };
+  useEffect(() => () => { if (heard && heard.k === k) { heard.audio.pause(); heard = null; } }, []);
+  const toggle = () => {
+    const mine = heard && heard.k === k;
+    stop();
+    if (mine) return;
+    call("playopts.battle_sound", k).then((r) => {
+      if (!r || !r.wav) return;
+      stop();
+      const audio = new Audio(r.wav);
+      const off = () => setOn(false);
+      heard = { audio, k, off };
+      audio.onended = () => { off(); if (heard && heard.audio === audio) heard = null; };
+      audio.play().catch(off);
+      setOn(true);
+    });
+  };
+  return html`<${Button} size="xs" kind="ghost" icon=${on ? "stop" : "play"} title=${on ? "Stop." : `Plays the ${what} sound here.`}
+    onClick=${toggle}>${on ? "Stop" : "Play"}<//>`;
+}
+
+// round 26 (DoomWalrus666): the last seconds of a round - its timer, its sounds and the playfield going dark
+function RoundEnd({ b }) {
+  const c = b.cfg;
+  const sound = (k, sounds, what, tip) => html`<${Select} sm width=${130} value=${c[k].file ? "" : c[k].sound} disabled=${!!c[k].file}
+      options=${c[k].file ? [{ value: "", label: "Your own" }] : sounds || []} title="Picks one of the built-in sounds. A file of your own plays instead of it."
+      onChange=${(v) => set(`${k}.sound`, v)} />
+    <${FileBtn} path=${`${k}.file`} kind="sound" file=${c[k].file} label="Your own…" tip=${tip} />
+    <${HearButton} k=${k} what=${what} />`;
+  return html`<h4 class="bt-h">End of the round</h4>
+    <div class="po-kvs bt-kvs bt-end">
+      <span class="k">Timer flashes for the last</span><span><${NumField} value=${c.timer.secs} path="timer.secs" min=${b.timer_min ?? 0} max=${b.timer_max || 15}
+        title="Makes the timer bold and flashes it in the color beside this for the last seconds of a round. 0 never flashes it. 5 seconds by default." />
+        <span class="small muted"> seconds, in</span>
+        <input type="color" class="bt-color" value=${c.timer.color} title="The color the timer flashes in. Red by default."
+          onChange=${(e) => set("timer.color", e.target.value)} /></span>
+      <span class="k"><${Check} checked=${c.tick.on} label="Countdown sound" title="Plays a sound once a second as a round runs out. Off by default."
+        onChange=${(v) => set("tick.on", v)} /></span>
+      <span class="row">${c.tick.on ? html`<span class="small muted">last</span><${NumField} value=${c.tick.secs} path="tick.secs" min=${b.tick_min || 1} max=${b.tick_max || 15}
+        title="How many seconds before the end the sound starts. 5 by default." /><span class="small muted">seconds</span>
+        ${sound("tick", b.tick_sounds, "countdown", "Pick a WAV sound of your own to play each second. Only its first 0.9 seconds play, so it ends before the next one.")}` : null}</span>
+      <span class="k"><${Check} checked=${c.timeup.on} label="Time's up sound" title="Plays a sound when the timer reaches 0. A knockout doesn't play it. Off by default."
+        onChange=${(v) => set("timeup.on", v)} /></span>
+      <span class="row">${c.timeup.on ? sound("timeup", b.timeup_sounds, "time's up", "Pick a WAV sound of your own to play when the timer reaches 0. Up to 10 seconds.") : null}</span>
+    </div>
+    <${Check} checked=${c.gi_dark} wrap label="Playfield lights out between rounds"
+      title="Turns the playfield's general lighting off when the timer reaches 0. It comes back on when the next round's timer starts. Off by default."
+      onChange=${(v) => set("gi_dark", v)} />`;
+}
+
+// round 26 (DoomWalrus666: "a TIEBREAKER phase"): a level battle is settled by the first flipper press after ATTACK
+function TieCard({ b }) {
+  const t = b.cfg.tie;
+  const [shown, setShown] = useState("title");
+  const [got, setGot] = useState(null);
+  const key = JSON.stringify([shown, t.picture, t[shown], t.attack.words]);
+  useEffect(() => {
+    if (!t.on) return undefined;
+    let live = true;
+    call("playopts.battle_tie_preview", shown).then((r) => { if (live) setGot(r || {}); });
+    return () => { live = false; };
+  }, [key, t.on]);
+  const tips = {
+    title: "The first words, over both fighters. Leave it empty to skip them.",
+    how: "Tells the players what to do. Leave it empty to skip it.",
+    ready: "The words before the wait. They disappear, then the fighters shake and glow until the attack words come up.",
+    attack: "The words that start the race, in flames. They stay up until a player presses.",
+  };
+  const secs = { title: "4", how: "7", ready: "3" };
+  const wait = (k, v, other) => { const n = Math.round(parseFloat(String(v).replace(",", ".")) * 100) / 100;
+    if (Number.isFinite(n) && n !== t[k]) set("tie", { ...t, [k]: n, ...(k === "min" ? { max: Math.max(n, other) } : { min: Math.min(n, other) }) }); };
+  return html`<${Card} cls="po-opt goto-battle-tie" title="Tiebreaker">
+    <p class="po-does">When a battle ends level, the two fighters meet in a ruined city for one last move. After a wait
+      nobody knows, ATTACK appears. The first player to press their flipper button wins the battle, and pressing too soon
+      loses it. A battle is level with the same health left, a tournament with the same number of rounds won.</p>
+    <${Check} checked=${t.on} wrap label="Play a tiebreaker when the battle is level"
+      title="Settles a level battle with a race to press the flipper button. On by default. Off: more health left over all the rounds wins, then more hits, and if both are the same it is a draw."
+      onChange=${(v) => set("tie.on", v)} />
+    ${t.on ? html`
+    <div class="po-kvs bt-kvs">
+      <span class="k">Wait before the attack</span><span>
+        <${Field} sm type="number" width=${72} value=${String(t.min)} min=${b.tie_wait_min || 0.5} max=${b.tie_wait_max || 60} step="0.01"
+          title="The shortest wait. Each tiebreaker waits a random time between the two numbers, and the screen never shows it. 3 seconds by default."
+          onCommit=${(v) => wait("min", v, t.max)} />
+        <span class="small muted">to</span>
+        <${Field} sm type="number" width=${72} value=${String(t.max)} min=${b.tie_wait_min || 0.5} max=${b.tie_wait_max || 60} step="0.01"
+          title="The longest wait. Hundredths work, like 7.27. 10 seconds by default."
+          onCommit=${(v) => wait("max", v, t.min)} />
+        <span class="small muted">seconds</span></span>
+      <span class="k">Background</span><span><${FileBtn} path="tie.picture" kind="picture" file=${t.picture} label="Choose a picture…"
+        tip="Shows your picture behind the tiebreaker. With none, a built-in ruined city at sunset is used." /></span>
+    </div>
+    ${(b.tie_texts || []).map((x) => {
+      const v = t[x.key];
+      const own = v.font.startsWith("battle/");
+      const opts = own ? [{ value: v.font, label: "Your file: " + v.font.split("/").pop() }, ...(b.font_faces || [])] : (b.font_faces || []);
+      return html`<div class="bt-tie" key=${x.key} onFocusCapture=${() => setShown(x.key)}>
+        <div class="row" style="gap:6px"><span class="small muted bt-tie-k">${x.label}</span>
+          <${Field} sm width="100%" value=${v.words} maxLength=${x.max} title=${tips[x.key]}
+            onCommit=${(w) => { if (w !== v.words) set(`tie.${x.key}.words`, w); }} /></div>
+        <div class="row bt-tie-look"><span class="bt-tie-k"></span>
+          <input type="color" class="bt-color" value=${v.color} title="The color of these words."
+            onChange=${(e) => { setShown(x.key); set(`tie.${x.key}.color`, e.target.value); }} />
+          <${Select} sm width=${200} value=${v.font} options=${opts} title="The font of these words."
+            onChange=${(f) => { setShown(x.key); set(`tie.${x.key}.font`, f); }} />
+          <${FileBtn} path=${`tie.${x.key}.font`} kind="font" file=${own ? v.font : ""} label="Font file…"
+            tip="Pick a font file of your own (TTF or OTF) for these words. It is kept in the project." />
+          ${"secs" in v ? html`<${DecField} value=${v.secs} path=${`tie.${x.key}.secs`} width=${58} min=${b.tie_secs_min || 1} max=${b.tie_secs_max || 15}
+            title=${`How long these words stay up. ${secs[x.key]} seconds by default.`} /><span class="small muted">seconds</span>` : null}
+        </div></div>`;
+    })}
+    <div class="row" style="gap:8px;margin:8px 0 6px"><span class="small muted">Show</span>
+      <${Select} sm width=${160} value=${shown} options=${(b.tie_texts || []).map((x) => ({ value: x.key, label: x.label }))} onChange=${setShown}
+        title="Picks which of the four texts the picture shows, as the machine draws it." /></div>
+    ${got && got.png ? html`<img class="bt-tieprev" src=${got.png} alt="The tiebreaker as the machine shows it"
+      style="width:100%;display:block;border-radius:6px" />` : got && got.error ? html`<p class="hint">${got.error}</p>` : html`<p class="hint">Drawing the picture…</p>`}` : null}
+  <//>`;
+}
+
 function RoundsCard({ b, pre = "" }) {
   const c = playedRounds(b.cfg);
   return html`<${Card} cls="po-opt" title="Rounds">
@@ -164,6 +287,7 @@ function FightCard({ b, pre = "" }) {
     </div>
     ${c.harm_var ? html`<h4 class="bt-h">Damage of each shot</h4><${HarmRows} b=${b} pre=${pre} />` : null}
     ${(pre || !b.tour_own) && (b.warnings || []).length ? b.warnings.map((w) => html`<${Note} kind="warn" key=${w}>${w}<//>`) : null}
+    <${RoundEnd} b=${b} />
     <h4 class="bt-h">Victory sequence</h4>
     <p class="small muted">When the battle is over the flippers go dead, the playfield turns red and the balls drain. Then the winner glows and shakes, and the victory screen plays.</p>
     <div class="po-kvs bt-kvs">
@@ -492,8 +616,8 @@ function SetPicker({ b, view, onView }) {
         title="Gives the tournament the normal battle's health, rounds and other fight settings again.">Same as the normal battle<//>` : null}
     </div>
     <p class="po-does">The Battle Tournament can have its own number of rounds, health, round lengths, combo phase and other fight
-      settings. Until you change one, it plays by the normal battle's. Auto quit, fighter size, fighters, allies,
-      places, fonts and music are the same for both.</p>
+      settings. Until you change one, it plays by the normal battle's. Auto quit, fighter size, the end of the round, the
+      tiebreaker, fighters, allies, places, fonts and music are the same for both.</p>
   <//>`;
 }
 
@@ -690,6 +814,7 @@ export function BattlePage({ p }) {
       ${c.tournament ? html`<${SetPicker} b=${b} view=${view} onView=${setView} />` : null}
       <${RoundsCard} b=${fb} pre=${pre} />
       <${FightCard} b=${fb} pre=${pre} />
+      <${TieCard} b=${b} />
       <${ExtrasCard} b=${b} onAllies=${() => setAllies(true)} />
       <${ColorsCard} b=${b} />
       <${FontsCard} b=${b} />

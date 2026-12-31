@@ -91,7 +91,9 @@ def place_name(h):
 #: what PB plays (pbblocks.h)
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
         "drain", "timer_done", "combo", "menu_pick", "game_mode",
-        "var_changed", "video_done")                                    # PAD-2369
+        "var_changed", "video_done",                                    # PAD-2369
+        "ball_saved",                                                   # PAD-2743
+        "drop_hit")                                                     # PAD-2789
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
@@ -102,15 +104,23 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        "place_pass",
        # PAD-2369
        "online_add", "flippers",
+       "ball_save_stop",                                               # PAD-2743
        # PAD-2691
-       "drop")
+       "drop",
+       # PAD-2711: a block of the user's own: its stack is put in its place first
+       "my")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
           "combo_steps", "op", "menu_pick", "setting", "all_played",      # PAD-2367: the last two
           "video_result")                                               # PAD-2369
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
-         "video_playing")                                                # PAD-2369
+         "video_playing",                                               # PAD-2369
+         "ball_save_on")                                                # PAD-2743
+#: PAD-2743: the ball save block with its light, grace, limit and stop reads and writes the game's own timer
+SAVER = ("save_add", "ball_save_mode", "tm_running", "live_balls")
+SAVE_OPTS = ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
+         "ball_save_stop": SAVER, "ball_save_on": SAVER, "ball_saved": ("live_balls",),            # PAD-2743
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
          "stock": ("tm_running",), "played": ("tm_running",), "all_played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
          "game_mode": ("place",), "place_pass": ("place",)}     # PAD-2038: "place" = the game's mode starts found
@@ -130,7 +140,9 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
          "hold", "hear", "duck",                      # PAD-2367: hold_ball, game_sounds, music_duck
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
-         "drop")                                      # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
+         "drop",                                     # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
+         "saver", "saveoff", "saved", "saveon",       # PAD-2743: the full ball save, its stop, a ball saved, is one on
+         "dhit")                                     # PAD-2789: a drop target hit: when, how many switches, then each: switch, made = down?
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -179,6 +191,7 @@ def catalogue(port):
         out["ops"] = [o for o in out["ops"] if o != "game_show"]
     if not jb().DR.drops(port):                                                  # PAD-2691
         out["ops"] = [o for o in out["ops"] if o != "drop"]
+        out["hats"] = [h for h in out["hats"] if h != "drop_hit"]                # PAD-2789
     # parity: only a FAST Neuron switches a driver by itself; the other boards' one switch is every coil's (PAD-2369)
     if (port or {}).get("proto") != "fast" or None in menu_buttons(port):
         out["ops"] = [o for o in out["ops"] if o != "flippers"]
@@ -285,7 +298,7 @@ def files_used(program):
         v = str(b.get(key) or "") if key else ""
         if J.FILE_RE.match(v) and v not in out:
             out.append(v)
-    for s in J.normalize(program)["scripts"]:
+    for s in J.flat(program)["scripts"]:
         J._walk(s["do"], stmt, [])
     return out
 
@@ -294,7 +307,7 @@ def starts_itself(program):
     """It has a Start the mode or a Light the mode block: its start rule can be its own."""
     J = jb()
     got = []
-    for s in J.normalize(program)["scripts"]:
+    for s in J.flat(program)["scripts"]:
         J._walk(s["do"], lambda b, _p: got.append("other" if b.get("mode") else b.get("op")), [])
     return "start_mode" in got or "light_mode" in got
 
@@ -303,7 +316,7 @@ def modes_started(program):
     """PAD-2240: the modes (by file name, no .mode) this program's Start the mode blocks start."""
     J = jb()
     got = []
-    for s in J.normalize(program)["scripts"]:
+    for s in J.flat(program)["scripts"]:
         J._walk(s["do"], lambda b, _p: got.append(b["mode"]) if b.get("op") == "start_mode" and b.get("mode")
                 else None, [])
     return got
@@ -312,6 +325,12 @@ def modes_started(program):
 # ============================================================================ checks
 def problems(program, names, port, files=None, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then PB's own."""
+    J = jb()
+    return J.MY.problems(J.normalize(program), lambda p, m: _problems(p, names, port, files, m), marks)
+
+
+def _problems(program, names, port, files, marks):
+    """:func:`problems` of a program with no block of the user's own left in it (PAD-2711)."""
     J = jb()
     prog = J.normalize(program)
     names = dict(names or {}, drops=J.DR.choices(port))                          # PAD-2691
@@ -474,6 +493,14 @@ class _Cfg:
             return "o %d %s %s" % (ARITH.index(op), self.val(v.get("a")), self.val(v.get("b")))
         return "n 0"
 
+    def save_lamps(self):
+        """The game's own ball save lights, for a block that names none."""
+        return self.J.BS.inserts(self.lamp_names())
+
+    def lamp_names(self):
+        """The game's lamps' names, for its ball save light (PAD-2743)."""
+        return sorted((self.port or {}).get("lamp_ids") or ())
+
     def cond(self, c):
         if not isinstance(c, dict):
             return "f"
@@ -492,6 +519,8 @@ class _Cfg:
             return "stock"
         if k == "video_playing":                         # PAD-2369
             return "vplay"
+        if k == "ball_save_on":                          # PAD-2743
+            return "saveon"
         if k == "played":
             g = self.nm.game_mode(c.get("mode"))
             return "pl %s" % g if g else "f"
@@ -551,6 +580,14 @@ class _Cfg:
             return "%s %s" % ("setl" if b.get("at_least") else "sett", self.val(b.get("seconds")))
         if op == "multiball":
             return "mb %d %d" % (max(2, min(6, J._int(b.get("balls"), 2))), max(0, J._int(b.get("save"), 10)))
+        if op == "ball_save" and J.BS.is_full(b):        # PAD-2743: ms but for the first; its lamps; how many, 0: all
+            f = J.BS.filled(b)
+            lamps = [] if f["insert"] == "none" else [f["insert"]] if f["insert"] else self.save_lamps()
+            ids = [i for i in map(nm.lamp_id, lamps) if i is not None]
+            return " ".join(str(v) for v in ["saver", f["seconds"], f["flash_ms"], f["grace_ms"], int(f["launch"] == "manual"),
+                                             int(f["again"] == "keep"), f["max_saves"], len(ids)] + ids)
+        if op == "ball_save_stop":
+            return "saveoff"
         if op == "ball_save":
             return "save %d" % max(0, J._int(b.get("seconds"), 10))
         if op == "score":
@@ -695,6 +732,11 @@ class _Cfg:
             return "ballend"
         if k == "drain":
             return "drain"
+        if k == "ball_saved":                           # PAD-2743
+            return "saved %d" % w
+        if k == "drop_hit":                             # PAD-2789
+            sw = [(nm.switch(s), d) for s, d in J.DR.hit_switches(self.port, h.get("what"))]
+            return "dhit %d %d %s" % (w, len(sw), " ".join("%d %d" % x for x in sw)) if sw else None
         if k == "video_done":                           # PAD-2369
             return "vdone"
         if k == "var_changed":
@@ -765,8 +807,8 @@ def watch_names(program):
     """PAD-2392: ``{"program", "paths", "vars", "timers"}`` of a watched build, as core.block_watch.Watch takes a
     mode: the names by the numbers the runtime gives them. And ``normalize``, what the program was read by."""
     J = jb()
-    prog = J.normalize(program)
-    return {"normalize": J.normalize, "program": prog, "paths": [p for p, _b in bw().block_ids(prog)],
+    prog = J.flat(program)
+    return {"normalize": J.normalize, "program": J.normalize(program), "paths": [p for p, _b in bw().block_ids(prog)],
             "vars": [v["name"] for v in prog["vars"][:VARS_MAX]],
             "timers": [t["name"] if isinstance(t, dict) else t for t in (prog.get("timers") or [])[:J.MAX_TIMERS]]}
 
@@ -781,7 +823,7 @@ def cfg_lines(program, port, files, slug="mode", watch=None):
     beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's
     name for a watched mode, PAD-2392)."""
     J = jb()
-    prog = J.normalize(program)
+    prog = J.flat(program)
     g = _Cfg(prog, port, files)
     out = [watch_line(g.watch(), watch)] if watch else []
     scripts = []

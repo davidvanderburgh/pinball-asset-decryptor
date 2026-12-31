@@ -14,6 +14,7 @@ import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 import { LeaguePage } from "./league.js";
 import { LivePage } from "./live.js";
+import { TrophiesPage } from "./trophies.js";
 import { TwitchPage } from "./twitch.js";
 import { RoomLights } from "./room_lights.js";
 import { PlayButton } from "./modes_dialogs.js";
@@ -1064,6 +1065,7 @@ const SUB_DOES = {
   phone: "The scores, the machine's screen and its buttons on a phone in your home. Alerts reach the phone anywhere.",
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
+  trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
   twitch: "Viewers of your stream vote in chat on what happens next in the game.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
@@ -1081,9 +1083,14 @@ const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with t
 const S1_DOES = {
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
   live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
+  trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
 };
 
-const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
+// PAD-2756: a SAM game sends its scores out of its CPU board's own serial plug
+const SAM_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through the serial plug on the machine's CPU board." };
+
+const settingsSub = (s, n) => n.sam ? "Saved with this project and put in the game file when you write it"
+  : n.relay ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
@@ -1094,6 +1101,7 @@ const remoteSub = (n) => byInstall(n)
 const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
+    : n.sam ? "Where the machine sends its scores. Saved with this project and put in the game file when you write it."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
   lights: ["Room lights", (n, s) => s.feed_modes
     ? "Smart lights in the room follow the game. Saved with this game's modes and put on the machine with them."
@@ -1108,6 +1116,7 @@ const SUB_HEAD = {
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
   live: ["TV and topper", () => "Pages for other screens: your machines' live scores, and your own clips on top of the machine. They work on your home network only."],
+  trophies: ["Trophies", () => "Goals of your own for the people who play here. This computer gives a trophy to the player who earns it."],
   twitch: ["Twitch chat", () => "Viewers vote in your Twitch chat on what happens next in the game."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };
@@ -1118,12 +1127,12 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${n.spike1 ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false && !n.spike1 ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
+    ${n.offered === false && !n.relay ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
     ${group("Network settings", settingsSub(s, n), settings)}
-    ${group(n.spike1 ? "On your screens" : "Remote access", n.spike1 ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
+    ${group(n.relay ? "On your screens" : "Remote access", n.relay ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
 }
 
 // PAD-2600: two machines of one game race each other (plugins/stern/duel.py). The tick is the Service menu tab's DUEL row.
@@ -1145,13 +1154,13 @@ function Duel({ n }) {
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
-    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.spike1 ? "Score feed" : "Score feed and Online co-op"}>
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.relay ? "Score feed" : "Score feed and Online co-op"}>
       <${Note}>${n.online_missing}<//>
       ${n.online_reading && s.reading && s.reading.state === "reading"
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
+  if (isCgc(n) || n.relay) return html`<${ScoreFeed} s=${s} n=${n} />`;
   return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }
@@ -1174,6 +1183,7 @@ export default function NetworkTab() {
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`
         : sub === "live" ? html`<${LivePage} n=${n} s=${s} />`
+        : sub === "trophies" ? html`<${TrophiesPage} n=${n} s=${s} />`
         : sub === "twitch" ? html`<${TwitchPage} n=${n} s=${s} />`
         : html`${n.health_offered ? html`<${HealthCard} n=${n} />` : null}<${MachineCare} n=${n} />`}
     </div>`}

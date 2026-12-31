@@ -57,7 +57,7 @@ def jb():
 _PROC = {
     "hats": ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
              "drain", "timer_done", "combo", "game_mode"),
-    "ops": ("place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
+    "ops": ("my", "place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
             "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text",
             "hud_counter", "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off",
             "lights_off", "light_show", "light_show_off", "jjp_sound", "hold_ball", "game_sounds", "music_duck", "jjp_coil", "log", "sound", "music",
@@ -74,21 +74,28 @@ _PROC = {
 #: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played; nor can it
 #: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
 #: PAD-2369: it hears a variable change, and draws the gauge as a line of its text
-_PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed",),
+_PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed", "ball_saved"),
                 ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck"))
-                + ("hud_gauge",),
+                + ("hud_gauge", "ball_save_stop"), conds=_PROC["conds"] + ("ball_save_on",),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 #: PAD-2369: what padblocks_proc.py plays on top of those: variable changes, a video mode's result, online counts, menus,
 #: the gauge, clips and the flippers; PAD-2691: drop targets (no pinHeck game has a coil for one, so padblocks.c has no word)
-_PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done"),
+_PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done", "drop_hit"),          # PAD-2789: the last
               "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers", "drop",
                       "show", "game_show"),
               "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
 #: Unity and Godot: the same but "show": the games' lamps have no places in anything they carry
 _UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "show"))
-ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] for k in _PROC},
-              "unity": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC},
-              "godot": {k: _PROC[k] + _UNITY_MORE[k] for k in _PROC}, "pinheck": _PINHECK}
+#: PAD-2743: the full ball save, its stop, When a ball is saved and "ball save is on".  Who launches a saved ball is
+#: not among the options: these games launch it themselves, with nothing of theirs found that holds it back
+SAVE_OPTS = {"proc": ("flash_ms", "grace_ms", "again", "max_saves", "insert"),
+             "unity": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert"),
+             "godot": ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert"),
+             "pinheck": ("flash_ms", "grace_ms", "again", "max_saves", "insert")}
+_SAVER = {"hats": ("ball_saved",), "ops": ("ball_save_stop",), "values": (), "conds": ("ball_save_on",)}
+ENGINE_HAS = {"proc": {k: _PROC[k] + _PROC_MORE[k] + _SAVER[k] for k in _PROC},
+              "unity": {k: _PROC[k] + _UNITY_MORE[k] + _SAVER[k] for k in _PROC},
+              "godot": {k: _PROC[k] + _UNITY_MORE[k] + _SAVER[k] for k in _PROC}, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
 #: it as it always has) and it lasts until the machine is switched off (notes() says so)
@@ -174,7 +181,7 @@ def catalogue(port):
     if not port.get("coils") and not port.get("coil_holds"):
         out["ops"] = [o for o in out["ops"] if o != "jjp_coil"]
     if not jb().DR.drops(port):                                                  # PAD-2691
-        _without(out, ops=("drop",))
+        _without(out, ops=("drop",), hats=("drop_hit",))
     if not port.get("lamps"):
         out["ops"] = [o for o in out["ops"] if o not in ("jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off",
                                                         "light_show", "light_show_off", "light_mode",
@@ -309,6 +316,13 @@ def _cfg_class():
             P._Cfg.__init__(self, prog, port, files)
             self.nm = _Names(port)
 
+        def save_lamps(self):
+            """By their names; pinHeck's lamps have only numbers, so its ports say which (PAD-2743)."""
+            return list(self.port.get("save_lamps") or P._Cfg.save_lamps(self))
+
+        def lamp_names(self):
+            return list(self.port.get("lamps") or ())
+
         def hat(self, h):
             if (h or {}).get("kind") == "game_mode":        # PAD-2042: place <the game's mode in the bgm table>
                 g = self.nm.game_mode(place_mode(h, self.port))
@@ -426,7 +440,7 @@ def blk_lines(program, port, slug="mode", watch=None):
     *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's name for a watched mode,
     PAD-2392)."""
     P, J = pb(), jb()
-    prog = J.normalize(program)
+    prog = J.flat(program)
     files = files_used(prog)[:FILES_MAX]
     g = _cfg_class()(prog, port, files)
     watched = [P.watch_line(g.watch(), watch)] if watch else []
@@ -496,6 +510,12 @@ def watch_names(program):
 
 def problems(program, names, port, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then the runtime's."""
+    J = jb()
+    return J.MY.problems(J.normalize(program), lambda p, m: _problems(p, names, port, m), marks)
+
+
+def _problems(program, names, port, marks):
+    """:func:`problems` of a program with no block of the user's own left in it (PAD-2711)."""
     P, J = pb(), jb()
     prog = J.normalize(program)
     names = dict(names or {}, drops=J.DR.choices(port))                          # PAD-2691

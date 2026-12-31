@@ -1652,6 +1652,34 @@ own multiball; two players.
 
 `mode_project.BALL_SAVE_PROVEN` lists the proven builds, and the tab greys Ball save on any other build.
 
+## A ball save, light and all (PAD-2743)
+
+`pm_ball_saver(&s)` is a ball save with everything about it said: how long, its light, its grace, who launches a saved
+ball, how many it saves. The blocks have it as **Ball save** (section Ball), with **Stop the ball save**, the hat
+**When a ball is saved** and the condition **ball save is on**.
+
+```c
+struct pm_ball_saver s = { .seconds = 15, .flash_ms = 3000, .grace_ms = 3000 };   /* the rest 0: the game's own light, */
+pm_ball_saver(&s);                                                             /* launched for the player, no limit */
+if (pm_ball_save_on()) pm_ball_saver_stop();                                  /* it flashes and ends as by itself */
+```
+
+It is the game's own save (`site multiball_serve`), so the trough and the launcher do the rest. On top of it the runtime
+keeps:
+
+- **Its time.** The game's rules can hold its countdown still: on Godzilla one does as long as a mode keeps the shots
+  from the game, and a 10 s save lasted 285 s. The runtime then counts by the clock, except while the ball is held, waits
+  in the shooter lane or is being served.
+- **More than one ball.** With one ball in play the game's save ends with the first ball it gives back. The runtime asks
+  for the rest of the time once that ball is out again.
+- **The light, the limit, the launch.** The light is the game's shoot again insert unless one is named. `site
+  ball_save_serve` is the call the game makes for each ball it serves back: it counts them, and a saved ball the player
+  is to launch goes to the shooter lane as at the start of a ball (`value ball_save_launch_flag`).
+
+A save the game itself gave is never cut short: ours runs beside it, and the longer one stands. One of ours goes on after
+its mode ends, until its time is up, a stop, a tilt or the ball's end. `scripts/proof_pad2743_rig.py` proves every option
+of it on the rig.
+
 ## The flippers, in a mode that is the whole game (PAD-1406)
 
 A mode that is the whole game (`pm_own_game`, above) has switched off the rules that would kill the flippers - a
@@ -1709,6 +1737,12 @@ what each target is called, in the same order (`dropbanks.SWITCHES`, `SWITCHES3`
 list: there the place is `n` and the switches' own names (`n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top`). On Spike 3 it is
 `b` and each switch's node board and input (`b 9:13,9:14,9:15 ...`), found in the switch service's own map.
 
+**One was hit (PAD-2789).** `pm_drop_hits(name)` (the blocks' *When a drop target is hit*) counts the targets that went from
+up to down since power up, of one bank or, with `"*"`, of every bank. Keep the last number and act on what it grew by: two
+targets hit together count two. Only in a game and not tilted. A target counts once it has stood for 100 ms; the first
+look after boot never counts, and neither does a target `pm_drop_knock` knocked down in the last second. The game's own knock-down
+cannot be told from a ball, so it does count.
+
 **The game's ball devices (PAD-1406).** With the game's rules off, a ball in a scoop is kicked out at once, but one in a
 lock stays there until ball search (emulator: Godzilla Pro's scoop, Turtles Pro's locks). The framework holds and lets go
 of every lock, scoop and eject through one call, keep(device, n): how many balls the device keeps, the rest ejected its own
@@ -1748,6 +1782,10 @@ pop bumper power* / *Pop bumpers back to normal*). The coil's power is already a
 the coil is on: 8 to 48 ms, 32 being the usual. It goes through the framework's own pair, the one the operator's pop
 bumper setting uses. Everything is put back when the mode or the ball ends, on a tilt and at the end of the game.
 Every Spike 3 title has the same pair in 64-bit code (PAD-2687), with the same usual 32 ms and the same range.
+The older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have no such pair (PAD-2744). There the runtime changes
+the pulse in the game's own record (`data pop_table`, `data sling_table`) under the game's own lock (`site kick_lock` /
+`kick_unlock`), then clears the "rule sent" mark of that coil (`data kick_service`), so the game sends the rule again. The
+blocks, the calls and the limits are the same.
 
 **Slingshots (PAD-2741).** The same for the slingshots: `pm_sling_power("all", 150)` or `pm_sling_power("Left
 slingshot", 50)`, and `pm_sling_normal(...)` (the blocks: *Set slingshot power* / *Slingshots back to normal*). The
@@ -1756,8 +1794,7 @@ Their usual pulse differs by game and the operator's slingshot setting changes i
 the percent is always of what the machine has now; a mode stays within 8 to 64 ms. AC/DC Remastered ships at 64, so there
 more than 100 changes nothing (the mode log says "stays at 64 ms"). Star Wars Pro and LE keep their third
 slingshot in the pop bumpers' table: `text slingshots` names it 16 bits up (`0x80000`, row 3 of that table), and it
-counts as a slingshot, not as a pop bumper. A dozen older Spike 2 builds (`turtles_pro-1.58`, `rush_le-1.18` ...) have
-neither pair: both blocks are greyed there, with the reason.
+counts as a slingshot, not as a pop bumper. The older Spike 2 builds work here too, the way told above for the pops.
 
 The magnet's limit stays the game's own: X-Men's longest magnet command is its grab, 2.5 s on the LE (1.2 s on the
 Pro), and a hold is never longer; a mode grabs again after the runtime's 3 s.
@@ -6819,6 +6856,11 @@ hold is on and no ball is in play. It is refused (0) with no game, a tilt, or no
 when the mode ends or gives the game back. The split flipper battle keeps the ball there through its combos, so no ball
 waits in the shooter lane while the players press their buttons (PAD-2078). Spike 2 only.
 
+A save that was already serving as you ask for the hold still puts its ball in the shooter lane. `pm_ball_save_end()`
+ends the save, and `pm_lane_launch()`, called at every tick, sends such a ball out: with the flippers off it drains and
+stays home. Take the screen game (`pm_screen_game(1)`) only once `pm_trough_kept()` has been 1 and the lane empty for
+about 1.5 s. `pm_ball_save_left()` says how long the save running now still lasts, in milliseconds (PAD-2792).
+
 A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
 ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not
 search with the ball in the lane. Spike 2 only for now.
@@ -8070,6 +8112,7 @@ each thing that happens while a game is played, to the same address:
 | `player_change` | the player-up byte changed in a game |
 | `score` | a score changed: at most twice a second (LIVE_SCORE_MS), while scores change; and at once as a player joins |
 | `mode_start` / `mode_end` | with `mode` (its name) and `kind`: `card` a mode of the card's own (the base and its layers, looked at ten times a second), `game` one of the game's own modes where the runtime follows their starts (`block_name_<n>`: a card with modes), `multiball` / `bonus` the port's events of those names, on the bus or a site (Godzilla's `mball_start`: through the runtime's event counters, events_arm, armed for this on a card of only the feed) |
+| `mode_result` | how a run of a mode of the card's own went, just before its `mode_end`: `mode`, `kind` `card`, `won` (true or false), `points` (what that run scored), and `player` is whose run it was. Sent wherever the mode calls `pm_board_result` (PAD-2718); a mode that is the whole game sends one for each player who played it |
 | `tilt` | the port's tilt event |
 | `ball_end` | the bus's ball_end |
 | `game_end` | a game's report is queued: its final scores and number, just before the report itself |

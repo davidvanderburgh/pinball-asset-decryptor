@@ -40,7 +40,7 @@
 #                           libgbm / libdrm ($(S3ROOT), a card's decrypted
 #                           rootfs), as $(BUILD)/s3select.  egl_kms.c (KMS +
 #                           GBM, the game's own display path) and stubs_s3.c
-#                           (the coin door's SPI chain; no codecs, no sound)
+#                           (the coin door's SPI chain, the node bus; no codecs)
 #                           stand in for the Spike 2 hardware files.
 #                           tools/spike3_emu/MULTIBOOT.md.
 #
@@ -220,11 +220,12 @@ BINNAME   = s3select
 PREFIX   ?= /games/pad
 QEMU     ?= qemu-aarch64-static
 export QEMU
-# SEL_COIN_DOOR: the menu's own words name the coin door's buttons (the
+# SEL_COIN_DOOR: the menu's own words name a Spike 3 machine's buttons (the
 # preview's native build in ensures3select.sh is given it too)
 CFLAGS    = -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration \
             -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector \
-            -DSEL_COIN_DOOR \
+            -DSEL_COIN_DOOR -DSEL_S3_AMP \
+            -DALSA_LATENCY_US=60000 -DALSA_LEAD_MS=60 -DALSA_START_PERIODS=1 \
             -DDEF_CONF='"$(PREFIX)/images.conf"' \
             -DDEF_OUT='"/tmp/padselect.choice"' \
             -DDEF_LAST='"/data/padselect.last"' \
@@ -234,20 +235,20 @@ CFLAGS    = -std=gnu17 -O2 -Wall -Werror=implicit-function-declaration \
             -DCARD_FONT='"$(PREFIX)/font.ttf"' \
             -I$(BUILD) $(EXTRA_CFLAGS)
 LDPRE     =
-# LINKED against stubs of the four display libraries (s3_stublibs.sh: their
+# LINKED against stubs of the four display libraries and ALSA (s3_stublibs.sh: their
 # names and the symbols the menu imports), so a build needs no card; RUN
 # against the card's own. `make check S3ROOT=<a card's rootfs>` proves every
 # import resolves in a card's real libraries.
 S3STUBS   = $(BUILD)/stublibs
 LDPOST    = -L$(S3STUBS) -Wl,--allow-shlib-undefined
 GLLIBS    = -l:libEGL.so.1 -l:libGLESv2.so.2 -l:libgbm.so.1 -l:libdrm.so.2
-AUDLIBS   =
+AUDLIBS   = -l:libasound.so.2
 # -static-libgcc (PAD-1325): the pinned cross kit (xgcc.pins, PAD-1295) carries libgcc.a but no
 # libgcc_s.so.1, which gcc's default dynamic link asks for; the menu throws nothing, so the
 # static helpers are all it needs (the card has libgcc_s, but nothing here loads it)
 LIBC      = -lpthread -lm -static-libgcc
-SRCS = codeselect.c conf.c colour.c settings.c testpics.c video.c gstclip.c overlay.c theme.c gfx.c egl_kms.c input.c input_padsw.c input_jjpio.c input_fast.c input_pipe.c stubs_s3.c log.c art.c audio.c audio_fifo.c nvm.c scores.c
-HDRS = conf.h colour.h settings.h testpics.h video.h gstclip.h overlay.h theme.h gfx.h egl_stern.h input.h log.h art.h audio.h codec.h nvm.h scores.h $(BUILD)/theme_table.h
+SRCS = codeselect.c conf.c colour.c settings.c testpics.c video.c gstclip.c overlay.c theme.c gfx.c egl_kms.c input.c input_padsw.c input_jjpio.c input_fast.c input_pipe.c stubs_s3.c input_s3bus.c s3amp.c log.c art.c audio.c audio_alsa.c audio_fifo.c nvm.c scores.c
+HDRS = conf.h colour.h settings.h testpics.h video.h gstclip.h overlay.h theme.h gfx.h egl_stern.h s3panel.h s3amp.h input_s3bus.h input.h log.h art.h audio.h codec.h nvm.h scores.h $(BUILD)/theme_table.h
 else
 # ---- Stern: the ARM cross build against the card rootfs ----
 CC        = $(CROSS)gcc

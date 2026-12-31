@@ -497,6 +497,9 @@ value orbit_gates_ctl     12
 value orbit_gates_off_slot 5
 value song_now_at            0x160
 value gate_devoff         18
+# PAD-2078: the dispatch takes the 64-bit mask in r0:r1 (its first move is r1 to r5; 43 callers load r0/r1), as the Pro's
+value shot_mask_at          0
+value shot_mask_bits        64
 value switch_drain_size     0x180
 value switch_record_size    0x20
 value switch_level_at       0x18
@@ -1088,3 +1091,7 @@ site sling_get            0x002037e8 0xe92d4038 0xe1a05001
 site sling_set            0x0020381c 0xe92d4038 0xe1a04001
 value sling_rows 2
 text slingshots 0x2=Left slingshot, 0x4=Right slingshot
+
+# ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
+site ball_save_serve      0x002aa92c 0xebfff5cf 0xe59d3008
+value ball_save_launch_flag 14

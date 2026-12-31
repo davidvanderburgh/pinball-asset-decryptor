@@ -24,6 +24,7 @@ class PBManufacturer(Manufacturer):
     display = "Pinball Brothers"
     games = _GAMES
     capabilities = Capabilities(
+        card_logs=True,             # PAD-2734
         # PAD-2426: the ISOs are Clonezilla backups of the game disk
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,

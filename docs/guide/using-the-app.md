@@ -181,18 +181,30 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
 - **Save card as image…** copies the whole card into one file. The card's
   unused space is left blank. Take this backup before you mod a stock card.
   - **Stern:** the button is in **From SD card** mode and saves a `.raw` file.
-  - **Chicago Gaming:** it is beside the file box on the **Select card** tab
-    and saves an `.img` file you can extract. Cactus Canyon is only sold on
+  - **Chicago Gaming:** it is in **From card** mode and saves an `.img` file
+    you can extract. Cactus Canyon is only sold on
     a card, so start there.
   - It checks the free space first and won't save onto the card it reads.
   - The file only gets its name once the whole card is read, so a
     cancelled read can't pass for a backup.
-- **Save machine logs…** saves the logs a Stern Spike 1 or Spike 2 machine
-  keeps on its SD card into one small zip. The button is on the
-  **Select card** tab, under **From SD card**. Nothing on the card is changed.
-  - Use it when a machine freezes or restarts, and attach the zip to a
-    problem report.
-  - Do it before you flash the card again. Flashing erases the logs.
+- **Save machine logs…** saves the logs a machine keeps on its SD card or SSD
+  into one small zip. Nothing on the card or SSD is changed.
+  - Use it when a machine freezes, restarts or won't start, and attach the
+    zip to a problem report.
+  - Switch the machine off, take the card or SSD out and plug it into this PC
+    with a reader or a USB adapter.
+  - **Stern, Jersey Jack, Dutch Pinball, Chicago Gaming:** the button is on
+    the **Select card** tab beside the drive list, once you pick **From SD
+    card**, **From SSD** or **From card**.
+  - **Pinball Brothers, Spooky, American Pinball, Barrels of Fun, Pedretti:**
+    it is beside the file box on the **Select card** tab.
+  - A Stern Spike 3 card is locked, so add its OTP key first.
+  - Rob Zombie, America's Most Haunted, Domino's and Jetsons keep no logs on
+    their cards.
+  - A Chicago Gaming machine that runs from the storage on its board keeps
+    its logs there. Use **Save the logs** on the Network tab for those.
+  - Do it before you write a new image to the card or SSD. That erases the
+    logs.
 - **Leave `.checksums.md5` alone.** It is how the Replace tabs and Write
   tell what you changed.
 - **Source control** gets the project ready for a team to keep in Git,
@@ -241,9 +253,41 @@ build.
   - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
+- **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement. Each part shows its waveform with level bars as it plays, and a click on it jumps to that spot.
 
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)
+
+### Making a sound
+
+**Make a sound…** makes an effect or a short piece of music from a description.
+It is above the replacement and on the right-click menu, for every maker with
+the Audio tab.
+
+1. Say what makes the sound and what it is like: "a heavy coin dropping into a
+   metal slot, short echo". English works best.
+2. Pick **Effect** or **Music**, and the length. It starts at the length of the
+   game's own sound and can be 0.5 to 120 seconds.
+3. The window says how long this PC needs before you start. You get three takes.
+4. Play them, then press **Use as replacement** on the one you want.
+
+- It is good at effects and instrumental music. It cannot speak or sing words.
+  For a spoken line, use **Voice studio…**.
+- An effect starts right away, without silence before it.
+- The first effect and the first piece of music each download their part once
+  (1.7 GB each). A stopped download carries on where it was. After that it works
+  without the internet, and nothing is ever uploaded.
+- The processor does the work, so a graphics card makes no difference. On a fast
+  PC three 20 second takes are done in less than a minute.
+- You can close the window while it works. **Make a sound…** opens it again.
+- The one you use is saved in your project's `Made sounds` folder.
+- It needs 4 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a
+  Mac with an Apple chip.
+- Sexual descriptions are refused.
+- Powered by Stability AI. It uses
+  [Stable Audio 3 Small](https://stability.ai/community-license-agreement).
+- What you make is yours to use and share. If you or your company earn 1 million US
+  dollars or more a year, that license asks you to get one from Stability AI.
 
 ### Splitting a song
 
@@ -438,6 +482,42 @@ channel). Together they have to stay under about 2,180 MB.
 - One file in several music modes of the same sound is stored once, as long
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
+
+### A ball save in a mode
+
+One block starts a ball save, on every game with a Blocks page.
+
+- **Where:** **Modes > New mode > Blocks**, then **Ball save** under **Ball**.
+- **What you set:** how long it runs, which light shows it, how long that light
+  flashes at the end, the grace time after it, and how many balls it saves.
+- **If one is already on:** pick whether it starts over or runs on.
+- **Who launches a saved ball:** the game, or the player. Spooky's older games,
+  American Pinball and Dutch Pinball always launch it themselves.
+- **End it early:** use **Stop the ball save**. The light still flashes and the
+  grace time still counts.
+- **React to it:** start a script with **When a ball is saved**, or ask whether
+  **ball save is on**.
+
+### Blocks of your own
+
+Turn blocks you use often into one block, and use it in every mode of the
+project. Change it once and every mode that uses it changes.
+
+- **Where:** **Modes**, on a mode's **Blocks** page, on every game with a Blocks
+  page.
+- **Make one:** point at the first block of the stack and press the puzzle
+  piece. Give it a name and pick how many of the blocks under it go in.
+- **Inputs:** tick up to 4 numbers, shots or sounds that should differ from one
+  use to the next. The rest is the same everywhere.
+- **Use it:** drag it from **My blocks**, at the top of the palette, into any
+  script.
+- **Change it:** press **Edit** on the block. On a Stern Spike 2 game, a change
+  also goes into the game **Try it** is running.
+- **Another project:** **Save to a file** in the menu beside the block, then
+  **Load from a file** in the other project. A mode you copy or put in a mod
+  pack takes its blocks along.
+- **Its own clips and sounds:** a file the block plays must be in each mode that
+  uses it. Make the sound an input to pick one per mode.
 
 ### A mode from a sentence
 
@@ -1040,13 +1120,15 @@ countdown running. The tab's **?** explains each control.
 - To let the operator pick fewer rounds, set a lower **Minimum number of
   rounds** on the Split Flipper Battle page.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
+- **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
+- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background and wait.
 - **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 
 ### Practice menu (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
 
-- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the game's own modes, so you need no custom modes; The Wizard of Oz and the other makers' games list custom modes only.
+- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. Tick **Practice menu** to put it on the machine. It lists the game's own modes, so you need no custom modes (The Wizard of Oz lists custom modes only).
 - **Try it first.** The preview works like the menu on the machine, and nothing you do there is saved.
 - **Open it at the machine.** With no game on, hold both flipper buttons for about 1.5 seconds (1 second on Jersey Jack).
 
@@ -1197,24 +1279,24 @@ card image with every change since the extract, from every session.
 - **No motion:** a phone set to reduce motion gets every change at once.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
+- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
   They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
 - **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
   Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
 - **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores and games in them, and so does anyone you give the code or the name to.
-- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
+- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Players list** (Phone page, every machine with **Score feed** but Stern Spike 1): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
+- **Players list** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
   Pick saved names on the phone before a game, and each player gets their own level on their turns.
 - **Before a saved handicap works:** on Stern Spike 2 and Spike 3, write the card with **Handicap per player** ticked.
   On the other makers, tick **Handicap** on the Play options tab and install the game again. It makes your custom modes easier or harder for each player.
 - **Changing the Players list:** add, rename or remove names in the app or on the phone. Removing a name keeps that player's photo and scores.
 - **Suggested handicap:** after five games against other players, the app can suggest a level. It changes only when you say so.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming, Stern Spike 1 and SAM): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed** but Stern Spike 1) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern Spike 1 and SAM) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
@@ -1241,11 +1323,23 @@ card image with every change since the extract, from every session.
 - **Topper clip files:** PAD keeps its own copy of each clip, so you can move or delete the file you picked.
 - **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
+- **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
+- **Trophies** (Network tab, machines with **Score feed**) are goals you make yourself: set a goal, name it and give it a picture.
+  Each player who reaches it earns the trophy once. The TV page fills the screen with it, and the phone page lists every player's trophies.
+- **What a trophy can be for:** a score, a mode, the best run of a mode, or several games, wins or days in a row.
+  Tick **Only for the first player to do it** and only one player can ever earn it.
+- **Before a trophy can be earned:** press **Send scores here** on the Trophies page, and type the players' names on the phone page before a game.
+  A player without a name earns nothing.
+- **Trophies for modes:** a mode you made with PAD can be won, or have a number of points to beat. If an older version of PAD put your modes on the machine, write them again.
+  On Stern Spike 2 and Spike 3, a trophy can also be for playing one of the game's own modes to its end.
+- **Trophies by initials:** on a machine whose **Score feed** asks for the players' initials, the initials put in after the game count as the names. The modes of that game earn their trophies then.
+- **When a trophy is given:** a score counts when the game is over. Challenge games and team games earn no score trophies. Only games played after you made the trophy count.
+- **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
-  It works on every machine that sends its scores over the network, so Stern Spike 1 and Pedretti machines can't take votes.
+  It works on every machine that sends its scores over the network, so Stern Spike 1, Stern SAM and Pedretti machines can't take votes.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
   Set the machine's score feed to this computer and to send during the game, then Write the card and keep PAD open while you play.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.

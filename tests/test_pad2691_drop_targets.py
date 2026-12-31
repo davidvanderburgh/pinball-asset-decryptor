@@ -34,6 +34,13 @@ def _src(*p):
         return f.read()
 
 
+@pytest.fixture(autouse=True)
+def _folders_put_back(monkeypatch, tmp_path):
+    """proof_pad2691.py points every maker's modes folder at its own: put back, or the worker's next tests open them."""
+    for k in ("PB", "SPOOKY", "AP", "BOF", "JJP"):
+        monkeypatch.setenv("PAD_%s_MODES_DIR" % k, str(tmp_path / "home"))
+
+
 def _proof():
     spec = importlib.util.spec_from_file_location(
         "pad_proof2691", os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc", "proof_pad2691.py"))

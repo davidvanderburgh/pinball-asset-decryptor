@@ -7749,7 +7749,7 @@ def countdown_example(word, title, timeout):
     return "%s %s" % (word, tail) if word else tail
 
 
-def footer_example(show, text):
+def footer_example(show, text, platform=""):
     """What the instructions line under the cards will say, as the field's own
     example: the words typed in it, or a plain sentence for the two answers an
     empty box can be (PAD-190 round 2).
@@ -7762,6 +7762,9 @@ def footer_example(show, text):
     if not show:
         return "no line under the cards naming the buttons"
     if not text:
+        # parity: a Spike 3 menu reads only the coin door's buttons (codeselect stubs_s3.c)
+        if platform == "s3":
+            return "the menu's own: the coin door's NEXT, PREVIOUS and SELECT buttons"
         return "the menu's own: the flipper and START buttons this machine has"
     return text
 

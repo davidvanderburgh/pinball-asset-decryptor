@@ -4798,7 +4798,7 @@ HELP_CONTENT = {
          "whole menu rather than one image:\n\n"
          "- the heading, the lines under the cards, and one text size for every card\n"
          "- the move and confirm sounds (*auto* takes a click and a stinger from the "
-         "primary image, *synth* makes tones) and the volume\n"
+         "primary image, *synth* makes tones; on a Spike 3 card both make tones) and the volume\n"
          "- the countdown (0 = wait for START) and which image is highlighted at "
          "power-up\n"
          "- the menu program's WSL path. Leave it empty and the app builds and "

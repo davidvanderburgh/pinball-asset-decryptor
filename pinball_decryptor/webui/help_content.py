@@ -2079,6 +2079,7 @@ HELP_CONTENT = {
             "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
             "set up here too.",
             "- **Room lights** makes smart lights in the room dim, flash and pulse with the game.",
+            "- **Speaker** lets a phone play its music through the machine while nobody is playing it.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -2258,6 +2259,19 @@ HELP_CONTENT = {
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
                      "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
              "kind": "warn"},
+        ]),
+        ("Speaker", [
+            "**Speaker** makes the machine an AirPlay speaker on your home network while it waits for a game. Off by "
+            "default.\n\n"
+            "- Tick **Play music from a phone on the machine**, give it a name if you like, and Write the card.\n"
+            "- On an iPhone, an iPad or a Mac, start a song, tap the AirPlay button and pick the machine.\n"
+            "- The music stops when somebody presses Start. The machine is back in the phone's list a few seconds after the "
+            "game. Press play again.",
+            "The machine has to be on the same home network as the phone, by cable or Wi-Fi. During a game its sound is "
+            "exactly as it was. The machine's volume sets how loud the music can get, and Quiet hours keeps it quiet too.",
+            "Android phones have no AirPlay. They need an app that can play to an AirPlay speaker.",
+            "It works on Stern Spike 2 games.",
+            {"note": "There is no password. Anyone on your home network can play music on the machine.", "kind": "warn"},
         ]),
         ("Room lights", [
             "**Room lights** makes smart lights in the room follow the game. They dim when a game starts, pulse in "

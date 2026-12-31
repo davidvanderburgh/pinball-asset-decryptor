@@ -48,6 +48,12 @@ def _video_mode(p):
     return "Video mode: %s" % got[0] if got else ""
 
 
+def _speaker(p):
+    from ..core import speaker
+    on, name = speaker.load(p)
+    return "Speaker: phones can play music through the machine" if on and not speaker.name_problem(name) else ""
+
+
 def _room_lights(p):
     rec = _stern("room_lights").wanted(p)
     n = len(rec["lights"]) if rec else 0
@@ -92,6 +98,7 @@ SPIKE1 = (
 SPIKE2 = (
     ("", "Network", _feed),
     ("", "Network", _room_lights),
+    ("", "Network", _speaker),
     ("", "Play options", _on("Phone Wi-Fi QR codes", "wifi_qr")),
     ("", "Play options", _offline_insider),
     ("", "Modes", _records),

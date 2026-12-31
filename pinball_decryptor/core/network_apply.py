@@ -38,6 +38,7 @@ WAYS = {
     'buttons_built': ('build', 'send'),                 # PAD-2513: every machine but Stern's
     'score_feed': ('build', 'send'),
     'room_lights': ('build', 'send'),
+    'speaker': ('build', 'send'),
 }
 WAY_NOTES = {
     'remote_access': 'Remote access has to reach the card once by hand (the first two ways, or the button below): '
@@ -49,6 +50,7 @@ WAY_NOTES = {
     'score_feed': 'The score feed is part of the code PAD builds into the game, so it needs a build: it cannot be '
                   'put straight onto a card or a machine.',
     'room_lights': 'The machine tells the lights with code PAD builds into the game, so it needs a build.',
+    'speaker': 'The music goes through code PAD builds into the game, so it needs a build.',
 }
 
 

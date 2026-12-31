@@ -22,6 +22,7 @@ from ...core.one_look import one_look
 from .base import TabService, rpc
 from .network_boards import BoardsCard
 from .network_lights import LightsPage
+from .network_speaker import SpeakerPage
 from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
@@ -88,7 +89,8 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
-SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
+SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('speaker', 'Speaker', 'music'),
+        ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
         ('league', 'League night', 'trophy'), ('live', 'TV and topper', 'tv'), ('trophies', 'Trophies', 'medal'), ('twitch', 'Twitch chat', 'chat'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
@@ -277,7 +279,7 @@ def _careful_note(count):
             "more slowly, at the %d addresses that didn't answer (%s)..." % (count, when))
 
 
-class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
+class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
     ns = 'network'
     key = 'Network'
     label = 'Network'
@@ -447,6 +449,11 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
                 row['on'] = bool(lights['on'] and lights['lights'] and not lights['missing'])
                 if by_modes:
                     row['note'] = ''
+            elif key == 'speaker':                          # PAD-2714
+                speaker = self.get('speaker')
+                if not speaker:
+                    continue
+                row['on'] = bool(speaker['on'] and not speaker['missing'])
             elif key == 'wifi':
                 if not wifi_card.offered(self.mfr):
                     continue
@@ -538,6 +545,7 @@ class NetworkTab(BoardsCard, LightsPage, RoomPage, TabService):
             self._publish_boards()                          # PAD-2293
             self._publish_lights()                          # PAD-2465
             self._publish_duel()                            # PAD-2600
+            self._publish_speaker()                         # PAD-2714
         info = self._inspect()
         # PAD-1531: the key box starts empty for a project that never saved one, never with the card's own keys:
         # those may be another person's computer (an image they built with remote access on), and the first tick

@@ -43,7 +43,6 @@ WATCH_FIRST_MS = 20 * 1000
 BACKUP_TICK_MS = 30 * 60 * 1000
 BACKUP_FIRST_MS = 90 * 1000
 
-PLUG_GOES = "\n\nIts smart plug and schedule are forgotten too."
 ADD_TITLE = "Pick the card image or update file your machine runs"
 
 
@@ -160,6 +159,7 @@ class MachinesMixin:
         self._mach_last = (rows, on, unlinked)
         self._mach_loaded = True
         self.power.follow(rows, unlinked)
+        self._service_look()
         self._machines_set()
         if self._mach_open:
             self._machines_probe()
@@ -509,7 +509,7 @@ class MachinesMixin:
         if not compat.messagebox.askyesno(
                 "Forget machine", "Forget the machine at %s?\n\nNothing on the machine changes. Find my machines "
                 "finds it again when it is on and lets this computer in.%s"
-                % (address, PLUG_GOES if self.power.has("net:" + address) else "")):
+                % (address, self.machine_goes("net:" + address))):
             return False
         try:
             host, port = remote_send.parse_address(address)
@@ -518,6 +518,7 @@ class MachinesMixin:
             pass
         pad_ssh_key.forget_machine(address)
         self.power.drop("net:" + address)
+        self.service_drop("net:" + address)
         self._machines_refresh()
         return True
 
@@ -943,6 +944,7 @@ class MachinesMixin:
             if not self._history_pass():
                 self._trophies_look()
             self._cloud_pass()
+            self._service_look()                        # PAD-2716: months pass with no machine on the network too
         finally:
             self.ctx.loop.after(BACKUP_TICK_MS, self._backup_tick)
 
@@ -1271,10 +1273,11 @@ class MachinesMixin:
                 "Take %s off My machines?\n\nThe %s and any project stay "
                 "where they are.%s" % (m.get("name") or "this machine",
                                        machines.noun(m.get("manufacturer")),
-                                       PLUG_GOES if self.power.has(mid) else "")):
+                                       self.machine_goes(mid))):
             return False
         machines.remove(self.app._settings, mid)
         self.power.drop(mid)
+        self.service_drop(mid)
         self._mach_save()
         self._machines_refresh()
         return True

@@ -915,8 +915,8 @@ function PhoneAlerts({ n, s, p }) {
   const kind = (k, label, title) => html`<${Check} checked=${!!a[k]} wrap label=${label} title=${title}
     onChange=${(v) => tell("kind", k, v)} />`;
   return html`<${Card} cls="net-opt goto-net-alerts" title="Phone alerts">
-      <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, or a
-        machine has a problem. It works away from home too, and the phone page can be closed.</p>
+      <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, a
+        machine has a problem, or it is due for service. It works away from home too, and the phone page can be closed.</p>
       <${Check} checked=${!!a.on} wrap label="Turn on phone alerts" onChange=${(v) => tell("turn", v)}
         title="Sends notices to your phone while PAD is open on this computer. Off by default." />
       ${a.on ? html`<div class="net-phone">
@@ -946,14 +946,16 @@ function PhoneAlerts({ n, s, p }) {
         ${a.on && a.beaten && !a.mine ? html`<${Said} text="Type your initials above, so PAD knows which scores are yours." kind="" />` : null}
         ${kind("high", "A game ends on a new high score", "Anyone's new high score, yours too. On by default.")}
         ${kind("health", "A machine has a problem",
-          "Checks each machine under My machines when it has new games. Tells you once about each problem. On by default.")}</div>
+          "Checks each machine under My machines when it has new games. Tells you once about each problem. On by default.")}
+        ${kind("service", "A machine is due for service",
+          "Tells you once when a job in a machine's service log is due, such as a clean every 500 plays. On by default.")}</div>
       <div class="lbl">Scores</div>
       <${ScoresHere} n=${n} s=${s} p=${p} off="No scores can arrive yet."
         missing="This game has no score feed yet, so it sends no score alerts." />
       <${Said} text=${a.why} kind="err" />
       ${!p.on ? html`<${LetIn} p=${p} />` : null}` : null}
       <span class="small muted">Alerts come while PAD is open on this computer; minimized is fine. They go through ntfy.sh, a
-        free service outside your home. It sees the names, scores and games in them, and so does anyone you
+        free service outside your home. It sees the names, scores, games and service jobs in them, and so does anyone you
         give the code or the name to.</span>
     <//>`;
 }

@@ -1,5 +1,5 @@
 """Phone alerts (PAD-2552): a notice on a phone whose page is closed, when a score of yours is beaten, a game ends on a
-new high score, or the machine check finds something.
+new high score, the machine check finds something, or a job of the service log is due.
 
 The machines post their scores to core/phone_page.py's server. :class:`Watcher` reads those posts and says what is worth
 a notice, :class:`Problems` does the same for the machine check, and :class:`Sender` hands a notice to ntfy (ntfy.sh), a
@@ -390,3 +390,9 @@ def problem_notice(name, findings, say=str):
         text += " " + say("And %d more problems." % (len(findings) - 1))
     return {"title": say("%s needs a look" % name), "tag": "wrench",
             "text": text + " " + say("Check this machine in PAD says more.")}
+
+
+# ------------------------------------------------------------------------------------------------ the service log
+def service_notice(name, jobs, say=str):
+    """*jobs*, in words ("Clean the playfield"), just became due on the machine *name* (PAD-2716)."""
+    return {"title": say("%s is due for service" % name), "tag": "broom", "text": " ".join(say(j + ".") for j in jobs)}

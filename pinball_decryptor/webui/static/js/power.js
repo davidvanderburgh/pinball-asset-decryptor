@@ -4,6 +4,7 @@ import { html, useEffect, useState, Button, Check, Field, Icon, Modal, Select, c
 import { call } from "./core/rpc.js";
 import { openDialog, registerDialog } from "./core/dialogs.js";
 import { MoveList } from "./core/movelist.js";
+import { ServiceChip, serviceMenu } from "./machine_service.js";
 
 const lang = () => document.documentElement.lang || undefined;
 const DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -51,18 +52,20 @@ export async function addByName() {
   if (key) setUp(key);
 }
 
-export function OwnMachines({ power }) {
+export function OwnMachines({ power, due = {} }) {
   const own = ((power && power.own) || []).map((k) => power.machines[k]).filter(Boolean);
   if (!own.length) return null;
   return html`<section class="mach">
-    <div><h2 class="h2" style="margin:0">Machines added by name</h2><p class="dim small" style="margin:2px 0 0">PAD switches these on and off. It has no card or network address for them.</p></div>
+    <div><h2 class="h2" style="margin:0">Machines added by name</h2><p class="dim small" style="margin:2px 0 0">PAD switches these on and off with a smart plug and keeps their service log. It has no card or network address for them.</p></div>
     <${MoveList} class="mach-list">${own.map((v) => html`<div class="mach-item" key=${v.key} data-power=${v.key}><div class="mach-row">
       <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="power" /></span>
-      <div class="stack grow" style="gap:2px;min-width:0"><span class="t notr">${v.name}</span>
+      <div class="stack grow" style="gap:2px;min-width:0"><div class="row wrap" style="gap:4px 10px;align-items:baseline"><span class="t notr">${v.name}</span>
+          <${ServiceChip} v=${due[v.key]} id=${v.key} /></div>
         ${v.plug ? html`<${PowerLine} v=${v} />` : html`<span class="muted small">no smart plug yet</span>`}</div>
       <div class="row mach-acts">
         ${v.plug ? html`<${PowerButton} v=${v} />` : html`<${Button} size="sm" icon="power" onClick=${() => setUp(v.key)}>${WINDOW}<//>`}
         <${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${(e) => openMenu(e.currentTarget, [
+          ...serviceMenu(v.key),
           ...powerMenu(v.key),
           { label: "Rename…", icon: "edit", onClick: () => call("shellx.power_rename", v.key) },
           { sep: true },

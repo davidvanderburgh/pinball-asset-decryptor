@@ -14,8 +14,8 @@ AT_BALL = {"houdini": ("master_magician",)}     # it begins on the plunge
 
 def _let_go(name):
     """Ends one of the three modes (two of Hot Wheels', one of Oktoberfest's) that keep every drained ball for themselves,
-    so that a practice game's last ball can end.  Hot Wheels' two serve a new ball as it stops, to go on with the game: not here, where it would lie in the lane
-    after the game is over."""
+    so that a practice game's last ball can end.  Hot Wheels' two serve a new ball as they stop, to go on with the game:
+    not here, where it would lie in the lane after the game is over."""
     def stop(g):
         t = g.trough
         t.serve = lambda *a, **k: None
@@ -335,7 +335,8 @@ STARTERS = {
         "fud_frenzy": _tent("FudFrenzy"), "ring_toss": _tent("RingToss"), "rockin": _tent("RockinExpress"),
         "rotor": _tent("Rotor"), "sky_slide": _tent("SkySlide"), "stein_race": _tent("SteinRace"),
         "tap_it": _tent("TapIt"), "target_shooting": _tent("TargetShooting"), "juggling": _tent("Juggling"),
-        "looper": _tent("Looper"), "flipper_meister": _tent("FlipperMeister"), "duck_derby": (lambda g: _only_while_on(g, "DuckDerby", "add_ball").start(), _reg("DuckDerby")[1]),
+        "looper": _tent("Looper"), "flipper_meister": _tent("FlipperMeister"),
+        "duck_derby": (lambda g: _only_while_on(g, "DuckDerby", "add_ball").start(), _reg("DuckDerby")[1]),
         "stein_slinging": _reg("SteinSlinging"), "corkscrew": _scene("RollerCoasterMultiball"),
         "uber": (lambda g: g.registered_modes["FoodStand"].start_uber_feature(), _reg("Uber")[1]),
         "calorie_coma": _scene("CalorieComa")},

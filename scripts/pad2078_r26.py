@@ -126,6 +126,14 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
     mine = [[sw[x] for x in side if x in sw] for side in sides]
     say("switches", sw, "tilt", tilt)
     lights = lambda k: gi.setdefault(k, rig("gi").splitlines()[1:9])                                     # noqa: E731
+
+    def home(more=""):
+        """The one ball drains, once: a second drain fired while the first is on its way back puts a ball the machine
+        does not have in the trough, and the game ends the ball for it."""
+        for _ in range(6):
+            rig("drain")
+            if find(r"battle: the ball is home" + more, 9)[0]:
+                return
     for no, how in enumerate(R["tie"].split("."), 1):
         name, ok = "battle %d (%s)" % (no, how), lambda what, good: checks.append(("%s: %s" % (name, what), bool(good)))  # noqa: B023
         if no > 1 and not again(rig, find, wait, L, S, RB, entry, say):
@@ -170,15 +178,9 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
             shot("between")
             if no == 1 and rnd == 1:
                 lights("between")
-            for _ in range(40):
-                rig("drain")
-                if find(r"battle: the ball is home", 0.6)[0]:
-                    break
+            home()
         if how != "x":
-            for _ in range(60):
-                rig("drain")
-                if find(r"battle: the ball is home|battle: the tiebreaker - ATTACK comes", 0.5)[0]:
-                    break
+            home(r"|battle: the tiebreaker - ATTACK comes")
             if filmed:
                 rig("speed", 0.5)
                 films.append(threading.Thread(target=film, args=("tie", 66)))
@@ -229,10 +231,8 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
         say("  end:", (end or "(not seen)").strip()[-110:])
         if how in ("p1", "p2", "e1", "e2"):
             ok("the right one wins", end and ("player %d wins" % {"p1": 1, "p2": 2, "e1": 2, "e2": 1}[how]) in end)
-        for _ in range(40 if how == "x" else 2):
-            rig("drain")
-            if find(r"battle: the balls are home", 0.4)[0]:
-                break
+        if how == "x":
+            home(r"|battle: the balls are home|battle: the victory screen")
         if filmed:
             rig("speed", slow)
         wait(r"battle: the victory screen", 90)
@@ -245,9 +245,6 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
             for k in range(6 if no == 1 else 1):
                 shot("victory%d" % k)
                 time.sleep(0.3)
-        for _ in range(3):
-            rig("drain")
-            time.sleep(0.5)
         over = wait(r"battle: over", 150)[0]
         ok("the game is over", over)
         time.sleep(8)

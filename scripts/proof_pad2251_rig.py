@@ -494,6 +494,8 @@ def main():
         env.update(PAD_NB_TRACE="1", WSLENV="PAD_NB_TRACE")
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
+    with open(os.path.join(out, "url.txt"), "w", encoding="utf-8") as f:      # to stop its game by hand
+        f.write(url)
     rc, keep, pos, n_shot = 1, [], [0], [0]
     api, state = P.webui_shot.api, P.webui_shot.state
 

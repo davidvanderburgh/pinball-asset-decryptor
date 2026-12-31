@@ -262,12 +262,3 @@ def test_a_battle_only_music_mode_gets_its_row(tmp_path):
     d["music"]["round1@5"] = sb.store_file(str(p), str(tmp_path / "a.wav"), "music_round1_m5")
     sb.save(str(p), d)
     assert SM.battle_top(str(p)) == 5
-
-
-def test_the_save_between_rounds_outlives_the_rounds_own():
-    """A round's save lasts as long as the round and lapses as the next one is asked for. On the emulator that lapse took
-    the new save with it (5 battles of 7), and the drain between two rounds ended the battle."""
-    src = _mode_src()
-    assert "if (!b.trough) b.resave = pm_ball_save(30);" in _fn(src, "round_end")
-    tick = _fn(src, "drain_tick")
-    assert tick.index("b.resave && el >= RESAVE_MS") < tick.index("pm_ball_save(30)") < tick.index("b.home = 1;")

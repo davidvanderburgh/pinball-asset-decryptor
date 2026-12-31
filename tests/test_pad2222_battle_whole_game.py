@@ -144,13 +144,13 @@ def test_the_combos_always_come_right_before_the_last_round(tmp_path):
 #define PM_RGB(r, g, b) 0
 #define pm_snprintf snprintf
 #define pm_log(...) ((void)0)
-struct { int resave, guard, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
+struct { int guard, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
          res[NROUND], tot_health[2], wins[2]; unsigned nrounds; unsigned long drain_t0; } b;
 static struct { unsigned rgb; } F;
 static int done;
 #define fig(s) (&F)
 static void clear_timed(void) {}      static void guard_off(void) {}   static void lamps_off(void) {}
-static int pm_trough_kept(void) { return 0; }                          static int pm_ball_save(int s) { return s > 0; }
+static int pm_trough_kept(void) { return 0; }                          static void pm_ball_save(int s) { (void)s; }
 static int pm_balls_in_play(void) { return 1; }                        static unsigned long now_ms(void) { return 0; }
 static int pm_trough_hold(int on) { return on; }                       static int pm_drain_all(void) { return 1; }
 static void pm_gfx_cover(int on, int c) { (void)on; (void)c; }         static int pm_drain_to_one(void) { return 0; }

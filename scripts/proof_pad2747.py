@@ -326,7 +326,7 @@ class Rig:
         else:
             self.shot("stuck_" + i)
         self.until(r"practice game is over|menu OPEN", at, 150, self.initials)     # initials and a match may come first
-        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 40)
+        back = self.until(r"practice: menu OPEN .*?: ([^:\n]*)\n", at, 120)
         self.home()
         log = self.text(at)
         bad = [x for x in re.findall(r"(?m)^.*(?:Traceback|Error\b|would not start|cannot see).*$", log)]

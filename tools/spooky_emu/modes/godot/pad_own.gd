@@ -70,6 +70,22 @@ func lane(m: Dictionary) -> bool:
 	return true
 
 
+# Factory Mayhem takes a ball off the count for each part that runs out of power, even the last one while it is still out:
+# that ball then drains uncounted, and neither the mode nor the ball ends.  Count it again; the game does the rest.
+func _recount(m: Dictionary, now: float) -> void:
+	var tr = at("trough")
+	if tr.num_balls_in_play > 0:
+		stuck_at = -1.0
+	elif stuck_at < 0.0:
+		stuck_at = now
+	elif now - stuck_at >= STUCK:
+		stuck_at = -1.0
+		rt.plog("practice: %s lost count of its last ball: it is counted again" % m["name"])
+		tr.num_balls_in_play = 1
+		if tr.num_balls() + tr.num_balls_in_lock() + tr.num_balls_missing >= rt._Game.num_balls_total:
+			tr.check_switches()
+
+
 # every frame of a practice game.  Looney Tunes: a toon the player earns holds the ball for its intro; here the ball is in
 # play, and one that drains during the intro makes the toon's ending clip and its start cut each other off.  Nothing then
 # calls the toon's wrap_up, which the end of the ball waits for.  Factory Mayhem's and Tazmania's own ending clip can be cut
@@ -79,6 +95,9 @@ func unstick(m: Dictionary, now: float) -> void:
 		return
 	var over := "wrap_up" if str(m["own"]).begins_with("toon_") else "ending_finished"
 	var t = at(m["own"]) if running(m) else null
+	if m["own"] == "factory_mayhem" and t != null and t.get("finishing_up") == false:
+		_recount(m, now)
+		return
 	var waits: bool = t != null and t.get("finishing_up") == true and t.has_method(over)
 	if waits and rt.get_node("/root/Values").flags.trough.num_balls_in_play > 0:
 		waits = false

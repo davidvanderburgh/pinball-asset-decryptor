@@ -186,6 +186,8 @@ def test_a_toon_cut_off_in_its_intro_still_ends():
     body = own.split("func unstick(", 1)[1].split("\nfunc ", 1)[0]
     assert "finishing_up" in body and "num_balls_in_play > 0" in body and "t.call(over)" in body
     assert '"wrap_up"' in body and '"ending_finished"' in body      # Factory Mayhem and Tazmania end with the second
+    count = own.split("func _recount(", 1)[1].split("\nfunc ", 1)[0]      # Factory Mayhem counts its last ball away
+    assert "tr.num_balls_in_play = 1" in count and "tr.check_switches()" in count and "_recount(m, now)" in body
     play = run.split("func pr_play(", 1)[1].split("\nfunc ", 1)[0]
     assert play.index("own.unstick(") < play.index("if pr_ball_at < 0.0:")      # the ball is ending: nothing below runs
 

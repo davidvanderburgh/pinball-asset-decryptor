@@ -313,12 +313,17 @@ _UNDRESS = re.compile(
     r"ohne kleid\w*|sans vetements)\b")
 
 
+def plain(description):
+    """*description* in small letters without accents, as the rules read it."""
+    s = unicodedata.normalize("NFKD", description).casefold()
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return " ".join(s.replace("_", " ").replace("\u2019", "'").split())
+
+
 def refusal(description, repaint=False):
     """Why *description* is not painted, or "".  *repaint*: it changes a
     picture, which can be a photo of somebody."""
-    s = unicodedata.normalize("NFKD", description).casefold()
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    s = " ".join(s.replace("_", " ").replace("\u2019", "'").split())
+    s = plain(description)
     if _SEXUAL.search(s):
         return "Sexual pictures are not made here. Describe something else."
     if repaint and _UNDRESS.search(s):
@@ -1110,18 +1115,24 @@ def repaint(words, jobs, folder, files, seed, versions=1, on_picture=None,
 def keep(path, project, description):
     """Copy a picked picture into the project's own folder, named after its
     description; its path there."""
-    folder = os.path.join(project, MADE_PICTURES_DIR)
+    return keep_as(path, os.path.join(project, MADE_PICTURES_DIR),
+                   description, "picture", ".png")
+
+
+def keep_as(path, folder, description, spare, ext):
+    """Copy *path* into *folder* under a name of its own: the start of its
+    description, or *spare* when that makes none.  Also for a made sound."""
     os.makedirs(folder, exist_ok=True)
     s = re.sub(r"[^\w -]+", "", unicodedata.normalize("NFC", description))
     s = " ".join(s.split())
     if len(s) > 48:                     # cut between two words where it can
         s = s[:49].rsplit(" ", 1)[0][:48]
-    s = s.strip(" -_") or "picture"
+    s = s.strip(" -_") or spare
     if re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", s):
-        s += " picture"
+        s += " " + spare
     n = 1
     while True:
-        out = os.path.join(folder, s + ("" if n == 1 else " %d" % n) + ".png")
+        out = os.path.join(folder, s + ("" if n == 1 else " %d" % n) + ext)
         try:
             with open(out, "xb") as f, open(path, "rb") as src:
                 shutil.copyfileobj(src, f)

@@ -168,6 +168,13 @@ class Names:
                 firsts += n < len(v["idx"])
         return v["name"] or "", rels, idxs, firsts
 
+    def add_moved(self, moved):
+        """PAD-2710: the run's replaced sounds that play from a record of their own, ``{stock key:
+        new key}`` (:func:`.engine.moved_sound_keys`): the new key names the same Audio tab file."""
+        for old, new in (moved or {}).items():
+            if new and old in self._keys:
+                self._keys = dict(self._keys, **{new: self._keys[old]})
+
     def idx_of_key(self, key):
         idx = self._keys.get(str(key or "").lower())
         return idx if idx in self._files else None

@@ -518,6 +518,7 @@ CORE_ROWS = [
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
+    ("Make a sound", _core("sound_maker")),             # PAD-2710, every maker with Replace Audio
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Search sounds by content", _core("sound_search")),     # PAD-2653, every maker with Replace Audio
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe

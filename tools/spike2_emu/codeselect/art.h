@@ -54,7 +54,13 @@ struct art_anim {
 
 /* Decode a PNG and fit it into max_w x max_h (aspect kept, never upscaled).
  * NULL + err on failure. */
-struct art_image *art_load_png(const char *path, int max_w, int max_h, char *err, int errlen);
+/* a picture made to fill its card's whole tile (PAD-2788): the name's stem ends in
+ * "-full" (art0-full.png, anim0-full.gif) */
+int art_is_full(const char *name);
+
+/* `cover` != 0: max_w x max_h is what the picture must COVER, so it is only ever scaled
+ * down to the smallest size that still does (gfx_blit_cover scales and crops the rest) */
+struct art_image *art_load_png(const char *path, int max_w, int max_h, int cover, char *err, int errlen);
 void art_image_free(struct art_image *im);
 
 /* Open an animated GIF: reads the file, counts its frames and reads their
@@ -62,7 +68,7 @@ void art_image_free(struct art_image *im);
  * NULL + err when the file cannot be read, is not a GIF, has no frames or
  * its first frame does not decode.  Frames are fitted like art_load_png;
  * at most max_frames are counted (the rest of the file is never read). */
-struct art_anim *art_anim_open(const char *path, int max_w, int max_h, int max_frames,
+struct art_anim *art_anim_open(const char *path, int max_w, int max_h, int cover, int max_frames,
                                char *err, int errlen);
 /* Frame k (wrapped to n), DECODED ON DEMAND: the frame after the current one
  * costs one decode, an earlier one a rewind and the decodes up to it.  Never

@@ -86,6 +86,25 @@ static void fit_size(int sw, int sh, int max_w, int max_h, int *dw, int *dh)
     if (*dh > max_h) *dh = max_h;
 }
 
+/* the size a sw x sh picture is kept at to COVER w x h: the smallest that still does, and
+ * its own when it is smaller than that (it is enlarged as it is drawn, so an animation's
+ * cached frames stay as small as its file) */
+static void cover_size(int sw, int sh, int w, int h, int *dw, int *dh)
+{
+    *dw = sw;
+    *dh = sh;
+    if (w < 1 || h < 1 || sw <= w || sh <= h) return;
+    if ((long long)sw * h >= (long long)w * sh) { *dh = h; *dw = (int)(((long long)sw * h + sh / 2) / sh); }
+    else { *dw = w; *dh = (int)(((long long)sh * w + sw / 2) / sw); }
+}
+
+int art_is_full(const char *name)
+{
+    const char *dot = name ? strrchr(name, '.') : NULL;
+    size_t n = dot ? (size_t)(dot - name) : name ? strlen(name) : 0;
+    return n > 5 && !memcmp(name + n - 5, "-full", 5);
+}
+
 /* box filter (area average, alpha-weighted colour) from sw x sh into dw x dh;
  * a 1:1 size is a memcpy */
 static unsigned char *resample(const unsigned char *src, int sw, int sh, int dw, int dh)
@@ -131,11 +150,12 @@ static unsigned char *resample(const unsigned char *src, int sw, int sh, int dw,
     return dst;
 }
 
-static struct art_image *make_image(const unsigned char *rgba, int sw, int sh, int max_w, int max_h)
+static struct art_image *make_image(const unsigned char *rgba, int sw, int sh, int max_w, int max_h, int cover)
 {
     struct art_image *im = calloc(1, sizeof *im);
     if (!im) return NULL;
-    fit_size(sw, sh, max_w, max_h, &im->w, &im->h);
+    if (cover) cover_size(sw, sh, max_w, max_h, &im->w, &im->h);
+    else fit_size(sw, sh, max_w, max_h, &im->w, &im->h);
     im->rgba = resample(rgba, sw, sh, im->w, im->h);
     if (!im->rgba) { free(im); return NULL; }
     return im;
@@ -143,7 +163,7 @@ static struct art_image *make_image(const unsigned char *rgba, int sw, int sh, i
 
 /* ------------------------------------------------------------------- PNG */
 
-struct art_image *art_load_png(const char *path, int max_w, int max_h, char *err, int errlen)
+struct art_image *art_load_png(const char *path, int max_w, int max_h, int cover, char *err, int errlen)
 {
     int len = 0, w = 0, h = 0, comp = 0;
     unsigned char *buf = read_file(path, &len, err, errlen);
@@ -156,7 +176,7 @@ struct art_image *art_load_png(const char *path, int max_w, int max_h, char *err
         snprintf(err, errlen, "%s: %s", path, stbi_failure_reason());
         return NULL;
     }
-    im = make_image(px, w, h, max_w, max_h);
+    im = make_image(px, w, h, max_w, max_h, cover);
     stbi_image_free(px);
     if (!im) snprintf(err, errlen, "%s: out of memory", path);
     return im;
@@ -177,7 +197,7 @@ struct gifdec {
     unsigned char *buf;
     int len;
     unsigned char *prev, *prevprev;   /* the last two composited frames, full size */
-    int max_w, max_h;
+    int max_w, max_h, cover;
 };
 
 static void gifdec_drop_state(struct gifdec *d)
@@ -311,7 +331,7 @@ static int anim_decode_next(struct art_anim *a)
         d->prev = t ? t : malloc((size_t)stride);
         if (d->prev) memcpy(d->prev, u, (size_t)stride);
     }
-    im = make_image(u, d->g.w, d->g.h, d->max_w, d->max_h);
+    im = make_image(u, d->g.w, d->g.h, d->max_w, d->max_h, d->cover);
     if (!im) { snprintf(a->err, sizeof a->err, "out of memory"); return 0; }
     if (!a->first.rgba) { a->w = im->w; a->h = im->h; }  /* the very first decode sets the size */
     else if (im->w != a->w || im->h != a->h) {   /* cannot happen: one GIF, one size */
@@ -328,7 +348,7 @@ static int anim_decode_next(struct art_anim *a)
     return 1;
 }
 
-struct art_anim *art_anim_open(const char *path, int max_w, int max_h, int max_frames,
+struct art_anim *art_anim_open(const char *path, int max_w, int max_h, int cover, int max_frames,
                                char *err, int errlen)
 {
     struct art_anim *a;
@@ -345,6 +365,7 @@ struct art_anim *art_anim_open(const char *path, int max_w, int max_h, int max_f
     }
     d->max_w = max_w;
     d->max_h = max_h;
+    d->cover = cover;
     a = calloc(1, sizeof *a);
     if (!a) { gifdec_free(d); snprintf(err, errlen, "%s: out of memory", path); return NULL; }
     a->dec = d;

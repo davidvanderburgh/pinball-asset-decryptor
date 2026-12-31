@@ -210,6 +210,7 @@ struct opts {
      * is ever written to a card: a jukebox that always picked the same member
      * would look exactly like one that was working. */
     int highlight_card; /* --highlight-card: a CARD index, for a keeping group's card */
+    const char *over;    /* --over-out: with --snapshot, also what lies over the clips (write_over) */
     const char *loading; /* --loading-out: with --snapshot, ALSO write the
                           * LOADING frame - the one the machine draws once the
                           * card is confirmed, which for a random card is the
@@ -408,6 +409,7 @@ static int parse_args(struct opts *o, int argc, char **argv)
         if (!strcmp(a, "--highlight")) { if (!v) goto missing; o->highlight = atoi(v); i++; continue; }
         if (!strcmp(a, "--frames")) { if (!v) goto missing; o->frames = atoi(v); i++; continue; }
         if (!strcmp(a, "--highlight-card")) { if (!v) goto missing; o->highlight_card = atoi(v); i++; continue; }
+        if (!strcmp(a, "--over-out")) { if (!v) goto missing; o->over = v; i++; continue; }
         if (!strcmp(a, "--loading-out")) { if (!v) goto missing; o->loading = v; i++; continue; }
         if (!strcmp(a, "--roll-state")) { if (!v) goto missing; o->roll_state = v; i++; continue; }
         if (!strcmp(a, "--pick")) { if (!v) goto missing; o->pick = atoi(v); i++; continue; }
@@ -601,6 +603,17 @@ static void panel_rect(const struct layout *L, int slot, int *px, int *py, int *
     *ph = L->art_h;
 }
 
+/* what shows of a tile inside its frame, and that opening's corner radius */
+static void tile_rect(const struct layout *L, int slot, int on, int *px, int *py, int *pw, int *ph, int *r)
+{
+    int t = (int)((on ? 8 : 3) * L->s), rad = (int)(22 * L->s);
+    *px = card_x(L, slot) + t;
+    *py = L->top + t;
+    *pw = L->cw - 2 * t;
+    *ph = L->ch - 2 * t;
+    *r = rad > t ? rad - t : 0;
+}
+
 /* --------------------------------------------------------------- media */
 
 struct clip_cache {
@@ -656,6 +669,13 @@ struct media {
     /* the SETTINGS tile's card (PAD-307), or -1: its panel shows the test card */
     int settings_card;
     int testcard_card;            /* the TEST CARD ENTRY's card, or -1 */
+    /* THE CARDS WHOSE PICTURE FILLS THE TILE (PAD-2788), their names drawn over it; art.h's
+     * art_is_full says it from the file's name, so a card with a picture and an animation of
+     * different kinds follows the one it shows */
+    unsigned char full[CONF_MAX_MENU];
+    /* --over-out alone: every ANIMATED picture is drawn as this plain colour (1 black,
+     * 2 white), which is how what lies over the clips is told from the clips */
+    int solid;
 };
 
 static void media_path(const struct media *m, const char *name, char *out, int outlen)
@@ -695,19 +715,25 @@ static void media_load(struct media *m, const struct conf *c, const struct layou
     for (i = 0; i < c->ncards; i++) if (conf_image_is_testcard(c, c->cards[i].image)) m->testcard_card = i;
     for (i = 0; i < c->ncards; i++) {
         const struct conf_image *im = conf_card_face(c, i);
+        int full;
         if (im->art[0]) {
             media_path(m, im->art, path, sizeof path);
-            m->art[i] = art_load_png(path, L->inner, L->art_h, err, sizeof err);
-            if (m->art[i]) { m->n_art++; sel_log("art: image %d %s -> %dx%d", i, im->art, m->art[i]->w, m->art[i]->h); }
+            full = art_is_full(im->art);
+            m->art[i] = art_load_png(path, full ? L->cw : L->inner, full ? L->ch : L->art_h, full, err, sizeof err);
+            if (m->art[i]) {
+                m->full[i] = (unsigned char)full; m->n_art++; sel_log("art: image %d %s -> %dx%d", i, im->art, m->art[i]->w, m->art[i]->h); }
             else sel_log("art: cannot load %s (%s)", im->art, err);
         }
         if (im->anim[0]) {
             media_path(m, im->anim, path, sizeof path);
-            m->anim[i] = art_anim_open(path, L->inner, L->art_h, ANIM_MAX_FRAMES, err, sizeof err);
+            full = art_is_full(im->anim);
+            m->anim[i] = art_anim_open(path, full ? L->cw : L->inner, full ? L->ch : L->art_h, full,
+                                       ANIM_MAX_FRAMES, err, sizeof err);
             if (m->anim[i]) {
                 const struct art_anim *a = m->anim[i];
                 int k, ms = 0;
                 for (k = 0; k < a->n; k++) ms += a->delay_ms[k];
+                m->full[i] = (unsigned char)full;
                 m->n_anim++;
                 sel_log("anim: image %d %d frames %dx%d, a %.1f s loop, decoded a frame at a time",
                         i, a->n, a->w, a->h, ms / 1000.0);
@@ -974,6 +1000,11 @@ static void draw_panel(struct gfx *g, const struct layout *L, const struct media
         gfx_gear(g, px + pw / 2, py + ph / 2, r, on ? TH(L, TITLE_HL) : TH(L, TITLE));
         return;
     }
+    if (m->solid && m->anim[i]) {
+        const struct art_image *a = card_picture(m, i);
+        if (a) gfx_rect(g, px + (pw - a->w) / 2, py + (ph - a->h) / 2, a->w, a->h, m->solid == 2 ? 0xffffff : 0);
+        return;
+    }
     pic = card_picture(m, i);
     if (!pic && i == m->testcard_card) {
         testcard_picture(g, px, py, pw, ph);
@@ -1056,6 +1087,48 @@ static void layout_text_px(struct layout *L, struct gfx_font *f, const struct co
     }
 }
 
+/* whether card i's picture is up and fills its tile: a file that did not load leaves the
+ * ordinary card, never a name over nothing */
+static int card_fills(const struct media *m, int i)
+{
+    return m->full[i] && card_picture(m, i) != NULL;
+}
+
+/* the picture over everything inside the tile's frame.  It is laid out on the WHOLE tile and
+ * the frame covers its edge, so the thicker frame of the highlighted card does not shift it. */
+static void draw_full_picture(struct gfx *g, const struct layout *L, const struct media *m,
+                              int i, int slot, int on)
+{
+    const struct art_image *pic = card_picture(m, i);
+    int x, y, w, h, r;
+    tile_rect(L, slot, on, &x, &y, &w, &h, &r);
+    if (m->solid && m->anim[i]) {
+        gfx_round_rect(g, x, y, w, h, r, m->solid == 2 ? 0xffffff : 0);
+        return;
+    }
+    /* a see-through picture (a logo) shows the card, not the frame before it */
+    gfx_round_rect(g, x, y, w, h, r, on ? TH(L, CARD_HL) : TH(L, CARD));
+    gfx_blit_cover(g, card_x(L, slot), L->top, L->cw, L->ch, pic->rgba, pic->w, pic->h, x, y, w, h, r);
+}
+
+/* THE NAME'S COLOUR ON A PICTURE is the theme's when that is light enough to read inside the
+ * dark outline; a light theme's dark ink gives way to white */
+static unsigned ink_over_picture(unsigned rgb, int on)
+{
+    unsigned y = (((rgb >> 16) & 255) * 77 + ((rgb >> 8) & 255) * 150 + (rgb & 255) * 29) >> 8;
+    if (y >= 130)                 /* a third of the way to white: a picture is busier than the card */
+        return ((((rgb >> 16) & 255) * 2 + 255) / 3) << 16 | ((((rgb >> 8) & 255) * 2 + 255) / 3) << 8
+               | ((rgb & 255) * 2 + 255) / 3;
+    return on ? 0xffffff : 0xd4d8e0;
+}
+
+static void tile_text(struct gfx *g, struct gfx_font *f, float px, int cx, int baseline,
+                      const char *s, unsigned rgb, int outline)
+{
+    if (outline > 0) gfx_text_center_outlined(g, f, px, cx, baseline, s, rgb, 0x101216, outline);
+    else gfx_text_center(g, f, px, cx, baseline, s, rgb);
+}
+
 static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
                       const struct conf *c, const struct media *m,
                       int i, int slot, int on)
@@ -1064,7 +1137,7 @@ static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
     float s = L->s;
     int x = card_x(L, slot), top = L->top, cw = L->cw, ch = L->ch, inner = L->inner;
     struct card_text t;
-    int base, sub_y, k, line_h;
+    int base, sub_y, k, line_h, full;
     /* every line below is drawn through gfx_ellipsize() into cut[]: wrapping
      * splits on spaces, so ONE long word (or a title with none) is still wider
      * than the card, and gfx_fit_px() bottoms out before it shrinks that far */
@@ -1106,8 +1179,11 @@ static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
         return;
     }
 
-    /* the art layout: the panel on top, the text packed below it */
-    draw_panel(g, L, m, i, slot, on);
+    /* the art layout: the panel on top, the text packed below it - or the picture over the
+     * whole tile and the text, in the same place, on top of it */
+    full = card_fills(m, i);
+    if (full) draw_full_picture(g, L, m, i, slot, on);
+    else draw_panel(g, L, m, i, slot, on);
     {
         /* THE TEXT IS CENTRED IN WHAT THE PICTURE LEAVES (David: "the rest
          * needs to be better vertically centered to look more
@@ -1116,25 +1192,31 @@ static void draw_card(struct gfx *g, struct gfx_font *f, const struct layout *L,
          * of the zone between the panel and the card's bottom edge. */
         int zone_top = top + L->pad + L->art_h;
         int zone_h = (top + ch - L->pad) - zone_top;
-        int title_h, sub_h, block_h, y0, gap = (int)(14 * s);
+        int title_h, sub_h, block_h, y0, gap = (int)(14 * s), o = (int)(2.5f * s + 0.5f);
+        unsigned ink_t = on ? TH(L, TITLE_HL) : TH(L, TITLE), ink_s = on ? TH(L, SUBTITLE_HL) : TH(L, SUBTITLE);
         line_h = (int)(32 * s);
         title_h = (int)(t.tl * t.tpx * 1.15f);
         sub_h = t.nl ? gap + t.nl * line_h : 0;
         block_h = title_h + sub_h;
         y0 = zone_top + (zone_h - block_h) / 2;
         if (y0 < zone_top) y0 = zone_top;
+        if (full && (im->title[0] || t.nl)) {
+            int fx, fy, fw, fh, fr;
+            tile_rect(L, slot, on, &fx, &fy, &fw, &fh, &fr);
+            gfx_fade_down(g, fx, fy, fw, fh, fr, y0 - (int)(70 * s), y0 + block_h / 2, 96);
+            ink_t = ink_over_picture(ink_t, on);
+            ink_s = ink_over_picture(ink_s, on);
+        }
         /* baselines: a line's ascent is ~0.93 of its size in this face */
         base = y0 + (int)(t.tpx * 0.93f);
         for (k = 0; k < t.tl; k++) {
             gfx_ellipsize(f, t.tpx, t.tlines[k], inner, cut, sizeof cut);
-            gfx_text_center(g, f, t.tpx, x + cw / 2, base + (int)(k * t.tpx * 1.15f), cut,
-                            on ? TH(L, TITLE_HL) : TH(L, TITLE));
+            tile_text(g, f, t.tpx, x + cw / 2, base + (int)(k * t.tpx * 1.15f), cut, ink_t, full ? o : 0);
         }
         sub_y = y0 + title_h + gap + (int)(t.spx * 0.93f);
         for (k = 0; k < t.nl; k++) {
             gfx_ellipsize(f, t.spx, t.lines[k], inner, cut, sizeof cut);
-            gfx_text_center(g, f, t.spx, x + cw / 2, sub_y + k * line_h, cut,
-                            on ? TH(L, SUBTITLE_HL) : TH(L, SUBTITLE));
+            tile_text(g, f, t.spx, x + cw / 2, sub_y + k * line_h, cut, ink_s, full ? (o > 2 ? o - 1 : o) : 0);
         }
     }
 }
@@ -1610,8 +1692,15 @@ static void draw_loading(struct gfx *g, struct gfx_font *f, const struct theme *
     float px;
     gfx_fill(g, th->rgb[TH_BACKGROUND]);
     if (pic) {
-        gfx_blit(g, (g->w - pic->w) / 2, (int)(200 * s), pic->rgba, pic->w, pic->h);
-        y = (int)(200 * s) + pic->h + (int)(90 * s);
+        /* A TILE-HIGH PICTURE is shown whole, and small enough to leave the words room */
+        int top = (int)(200 * s), room = (int)(360 * s), ph = pic->h;
+        if (ph > room) {
+            top = (int)(120 * s);
+            ph = gfx_blit_fit(g, 0, top, g->w, room, pic->rgba, pic->w, pic->h);
+        } else {
+            gfx_blit(g, (g->w - pic->w) / 2, top, pic->rgba, pic->w, pic->h);
+        }
+        y = top + ph + (int)(90 * s);
     }
     snprintf(buf, sizeof buf, "%s %s...", word, title);
     px = gfx_fit_px(f, buf, wmax, 64 * s, 30 * s);
@@ -1774,6 +1863,49 @@ static const char *media_dir(const struct opts *o, const struct conf *c)
     return o->media ? o->media : *c->media ? c->media : DEF_MEDIA;
 }
 
+/* --over-out: the menu with a HOLE where every animated picture shows, as an RGBA PAM, so the
+ * Multi-boot tab can play the clips behind it: a picture that fills its tile has the name, the
+ * shading and the rounded corners on top of it, and a clip laid over the frame would hide them.
+ * Worked out rather than drawn twice: the same frame with the clips black, then white - what
+ * differs is how much of a clip shows through. */
+static int write_over(struct gfx *g, struct gfx_font *font, const struct layout *L, const struct conf *c,
+                      struct media *m, int hl, int boots, int remain, int action,
+                      const char *path, int invert)
+{
+    size_t n = (size_t)g->w * (size_t)g->h, i;
+    unsigned char *dark = malloc(n * 4);
+    FILE *f;
+    int ok;
+    if (!dark) return -1;
+    m->solid = 1;
+    draw_menu(g, font, L, c, m, hl, boots, remain, action, NULL);
+    memcpy(dark, gfx_pixels(g, invert), n * 4);
+    m->solid = 2;
+    draw_menu(g, font, L, c, m, hl, boots, remain, action, NULL);
+    m->solid = 0;
+    {
+        const unsigned char *light = gfx_pixels(g, invert);
+        for (i = 0; i < n; i++) {
+            unsigned char *d = dark + i * 4;
+            const unsigned char *l = light + i * 4;
+            int k, through = 0, a;
+            for (k = 0; k < 3; k++) if (l[k] - d[k] > through) through = l[k] - d[k];
+            a = 255 - through;
+            for (k = 0; k < 3; k++) {
+                int v = a ? (d[k] * 255 + a / 2) / a : 0;
+                d[k] = (unsigned char)(v > 255 ? 255 : v);
+            }
+            d[3] = (unsigned char)a;
+        }
+    }
+    f = fopen(path, "wb");
+    if (!f) { free(dark); return -1; }
+    fprintf(f, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", g->w, g->h);
+    ok = fwrite(dark, 4, n, f) == n;
+    free(dark);
+    return fclose(f) == 0 && ok ? 0 : -1;
+}
+
 /* --snapshot: the menu frame the machine shows the moment the menu appears -
  * the countdown at its full value - with EVERY card's animation at frame
  * --anim-frame (0 when unset; past the end each wraps to its own length),
@@ -1857,16 +1989,22 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
         where[0] = 0;
         for (i = 0; i < n; i++) {
             const struct art_image *pic;
-            int slot = image_slot(L, hl, i), px, py, pw, ph, rx, ry;
+            int slot = image_slot(L, hl, i), px, py, pw, ph, rx, ry, rw, rh;
             if (!media.anim[i] || !L->art_h || slot < 0) continue;
             pic = card_picture(&media, i);
             if (!pic) continue;
-            panel_rect(L, slot, &px, &py, &pw, &ph);
-            rx = px + (pw - pic->w) / 2;
-            ry = py + (ph - pic->h) / 2;
-            if (invert) { rx = g->w - rx - pic->w; ry = g->h - ry - pic->h; }
+            if (media.full[i]) {
+                /* the whole tile, which the picture covers; --over-out's holes trim it */
+                rx = card_x(L, slot); ry = L->top; rw = L->cw; rh = L->ch;
+            } else {
+                panel_rect(L, slot, &px, &py, &pw, &ph);
+                rw = pic->w; rh = pic->h;
+                rx = px + (pw - rw) / 2;
+                ry = py + (ph - rh) / 2;
+            }
+            if (invert) { rx = g->w - rx - rw; ry = g->h - ry - rh; }
             wn += snprintf(where + wn, sizeof where - wn, "%s%d:%d,%d,%d,%d",
-                           wn ? ";" : "", i, rx, ry, pic->w, pic->h);
+                           wn ? ";" : "", i, rx, ry, rw, rh);
             if (wn >= (int)sizeof where - 1) break;
         }
         /* WHICH CARD the highlighted image landed on.  `highlight` echoes the
@@ -1882,6 +2020,10 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
                 frame, frames, timeout, invert,
                 fontpath, media.dir, menu_footer(c, action), wn ? where : "none");
     }
+    if (o->over && *o->over
+        && write_over(g, font, L, c, &media, hl, conf_card_is_settings(c, hl) ? home_card(c, hl) : hl,
+                      timeout > 0 ? timeout : -1, action, o->over, invert) < 0)
+        sel_log("cannot write %s: %s", o->over, strerror(errno));
     /* THE LOADING FRAME, when it is asked for: what the machine draws the
      * moment the card is confirmed.  A RANDOM card ROLLS for it, because that
      * frame is the one place the player is told which build they got, and a
@@ -2766,7 +2908,9 @@ menu_again:
                 if (!moved[i]) continue;
                 if (!dirty) {
                     int slot = image_slot(&L, hl, i);
-                    if (slot >= 0) draw_panel(&g, &L, &media, i, slot, i == hl);
+                    /* a picture under the card's name takes the name with it */
+                    if (slot >= 0 && card_fills(&media, i)) draw_card(&g, font, &L, &c, &media, i, slot, i == hl);
+                    else if (slot >= 0) draw_panel(&g, &L, &media, i, slot, i == hl);
                 }
                 media.paints[i]++;      /* what the tick was FOR (media_stats) */
                 media_check(&media, i);

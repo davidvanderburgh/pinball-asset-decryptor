@@ -703,6 +703,19 @@ def _save_png(image, tag, key):
     return path
 
 
+def _open_picture(path):
+    """The picture at *path*, opened.  A see-through one the menu program drew (.pam) is read
+    here: Pillow has no reader for that kind."""
+    if not path.endswith(".pam"):
+        return mt.Image.open(path)
+    with open(path, "rb") as fh:
+        head, end, body = fh.read().partition(b"ENDHDR\n")
+    size = dict(line.split(None, 1) for line in head.split(b"\n")[1:] if b" " in line)
+    if not end or not head.startswith(b"P7") or size.get(b"DEPTH") != b"4":
+        raise ValueError("%s is not a picture the menu drew" % path)
+    return mt.Image.frombytes("RGBA", (int(size[b"WIDTH"]), int(size[b"HEIGHT"])), body)
+
+
 def _png_of(path):
     """The PPM (or any picture) at *path* as a PNG the page can show:
     ``(png path, width, height)``.  Raises when it cannot be read."""
@@ -710,7 +723,7 @@ def _png_of(path):
     key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
     digest = hashlib.sha1(repr(key).encode("utf-8")).hexdigest()[:20]
     png = os.path.join(_PNG_DIR, "frame_%s.png" % digest)
-    with mt.Image.open(path) as img:
+    with _open_picture(path) as img:
         img.load()
         size = img.size
         if not os.path.isfile(png):

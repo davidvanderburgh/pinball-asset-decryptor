@@ -1,15 +1,16 @@
 """PAD-2710 emulator proof: an effect and a 20 s bed made in the "Make a sound" window play in the slots they replaced.
 
     python scripts/proof_pad2710_rig.py <out dir> --slot N --project <sounds of a Spike 2 card> --payloads <dir>
-                                        --effect <rel> --music <rel>
+                                        --effect <rel> --music <rel> [--do stock|make|made]
 
-The app is served headless from this tree on rig slot N (muted, hidden).  Run 1 boots the card with the project as it
-is; run 2 makes both sounds through the window's own calls, uses them, and boots again through the right-click menu's
-"See it in the game".  In each run the game is asked for both sounds twice (tryit.sh startmode sound), and what its
+The app is served headless from this tree on rig slot N (muted, hidden).  "stock" boots the card with the project as
+it is; "make" makes both sounds through the window's own calls and uses them (no rig); "made" boots again through the
+right-click menu's "See it in the game".  A slot's lock lapses in minutes without a run in it, so take one after
+"make"; every rig command checks that the slot is still ours, and the script ends without touching it when it is not.  In each run the game is asked for both sounds twice (tryit.sh startmode sound), and what its
 sound card was given is cut out of the rig's capture.  measure() then finds the slot's file in each cut by
 correlation, so the level is that of the sound itself, whatever else the game was playing.
 
-Saved in <out>: result.json, <run>_<name>_<n>.wav, mode logs.
+Saved in <out>: result_<do>.json, <run>_<name>_<n>.wav, mode logs.
 """
 import json
 import os
@@ -36,17 +37,32 @@ export PAD_SLOT=%(slot)s PAD_HOME=/mnt/wsl/paddata/spike2 HOME=/home/david
 RIG=%(rig)s
 cd "$RIG" || exit 9
 . "$RIG/padpath.sh"
+bash riglock.sh use %(slot)s PAD-2710 "made sounds proof" > /dev/null 2>&1 || { echo LOSTSLOT; exit 7; }
 D=$PAD_HOME/padslots/%(slot)s/root/dump
+games() {
+    for p in $(pgrep -x game); do
+        e=$(tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null)
+        echo "$e" | grep -qx PAD_SLOT=%(slot)s || continue
+        echo "$(echo "$e" | sed -n 's/^PAD_LABEL=//p' | grep . || echo unlabelled) $(ps -o pid=,etime= -p $p)"
+    done | sort -k1,1 -u
+}
 case "$1" in
     shot)    bash glshot.sh "$2" ;;
     modelog) cat "$D/mode.log" 2>/dev/null ;;
     ask)     bash modes/tryit.sh startmode sound "$2" $3 ;;
     size)    stat -c %%s "$D/audio.raw" 2>/dev/null || echo 0 ;;
     cut)     tail -c +$(($2 / 4 * 4 + 1)) "$D/audio.raw" | head -c "$3" > "$4" ;;
-    note)    bash riglock.sh use %(slot)s PAD-2710 "made sounds proof" ;;
-    ps)      ps -eo pid,etime,args | grep -E 'qemu|watch.sh' | grep "padslots/%(slot)s" | grep -v grep | cut -c1-160 ;;
+    up)      # every game in this slot, whoever's: "<label> <pid> <age>"
+             games ;;
+    stop)    # the rig's own stop, and only when every game in the slot is ours
+             games | grep -qv '^PAD-2710 ' && { echo "not stopped, another ticket's game is here:"; games; exit 0; }
+             bash killgame.sh > /dev/null 2>&1; games ;;
 esac
 """
+
+
+class LostSlot(Exception):
+    pass
 
 
 class Rig(_Rig):
@@ -56,6 +72,12 @@ class Rig(_Rig):
         with open(self.win, "w", encoding="utf-8", newline="\n") as f:
             f.write(HELPER % {"slot": slot, "rig": win_to_wsl(os.path.join(REPO, "tools", "spike2_emu"))})
         self.sh = win_to_wsl(self.win)
+
+    def __call__(self, *args, **kw):
+        out = super().__call__(*args, **kw)
+        if "LOSTSLOT" in out:
+            raise LostSlot("rig %s is someone else's now" % self.slot)
+        return out
 
     def size(self):
         return int(re.sub(r"\D", "", self("size").strip().splitlines()[-1]) or 0)
@@ -110,8 +132,13 @@ def main():
         return 2
     os.makedirs(out, exist_ok=True)
     rig = Rig(slot, out)
-    say(rig("note").strip())
-    from pinball_decryptor.plugins.stern import see_in_game
+    do = opt("--do", "stock")
+    if do != "make":
+        there = rig("up").strip()
+        if there:
+            print("refused: a game is already running in rig %s: %s" % (slot, there))
+            return 3
+    from pinball_decryptor.plugins.stern import engine, see_in_game
     asks = {k: see_in_game.resolve(project, "audio", r)[1].targets[-1].args[1:] for k, r in rels.items()}
     say("asks", asks)
     result = {"asks": asks, "slots": rels, "runs": {}}
@@ -140,8 +167,10 @@ def main():
         if emu().get("up") or emu().get("running"):
             api("emulate.toggle")
         t0 = time.time()
-        while time.time() - t0 < 90 and rig("ps").strip():
-            time.sleep(4)
+        while rig("up").strip() and time.time() - t0 < 20:
+            time.sleep(2)
+        left = rig("stop").strip()
+        say("stopped" if not left else "STILL UP: " + left)
 
     def run(name, first):
         """Boot through See it in the game, then ask for both sounds twice each."""
@@ -159,7 +188,9 @@ def main():
         time.sleep(5)
         rig("shot", win_to_wsl(os.path.join(out, name + "_frame.png")))
         for n in (1, 2):
+            moved = engine.read_override_manifest(os.path.join(tmp, "spike2_overrides")).get("sound_keys")
             for kind, (request, *key) in asks.items():
+                request, *key = see_in_game.moved_args(("sound", request, *key), moved)[1:]
                 before, since = len(rig("modelog").splitlines()), rig.size()
                 rig("ask", request, *key)
                 secs = 27 if kind == "music" else 7
@@ -182,7 +213,7 @@ def main():
         with open(os.path.join(out, name + "_mode.log"), "w", encoding="utf-8") as f:
             f.write(rig("modelog"))
 
-    made = {}
+    made, ours = {}, True
     try:
         time.sleep(3)
         api("ui.pick_manufacturer", "stern")
@@ -194,10 +225,9 @@ def main():
             if a.get("rows") and not a.get("scanning") and "still checking" not in (a.get("status") or ""):
                 break
             time.sleep(2)
-        if "--made-only" not in sys.argv:
+        if do == "stock":
             run("stock", "effect")
-            stop()
-        for kind, rel in rels.items():
+        for kind, rel in rels.items() if do == "make" else ():
             assert api("audio.ms_open", rel), snd()
             t0 = time.time()
             assert api("audio.ms_start", WORDS[kind], kind, 20 if kind == "music" else snd()["seconds"]), snd()
@@ -211,16 +241,22 @@ def main():
             made[kind] = os.path.join(project, "Made sounds", names[-1][1])
             result.setdefault("made", {})[kind] = {"three_takes_s": took, "file": names[-1][1], "words": WORDS[kind]}
             say("made", kind, took, "s", names[-1][1])
-        run("made", "effect")
+        if do == "made":
+            assigned = webui_shot.state(url)["audio"]
+            say("assigned:", assigned.get("status"))
+            for kind in rels:
+                made[kind] = os.path.join(project, "Made sounds", opt("--made-" + kind))
+            run("made", "effect")
+        ours = True
+    except LostSlot as e:
+        ours = False
+        say("STOPPED:", e)
     finally:
-        try:
+        if do != "make" and ours:
             stop()
-        except Exception as e:                           # noqa: BLE001
-            say("stop:", e)
         proc.terminate()
-        with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(out, "result_%s.json" % do), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1)
-        say("rig after:", rig("ps").strip() or "(nothing running)")
     say("RESULT", json.dumps({n: [(h["kind"], h["match"], h["level_db"]) for h in r["heard"]]
                               for n, r in result["runs"].items()}))
     return 0

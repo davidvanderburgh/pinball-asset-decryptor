@@ -285,8 +285,8 @@ the Audio tab.
   Mac with an Apple chip.
 - Sexual descriptions are refused.
 - Powered by Stability AI. It uses
-  [Stable Audio 3 Small](https://stability.ai/community-license-agreement). What
-  you make is yours to use and share. If you or your company earn 1 million US
+  [Stable Audio 3 Small](https://stability.ai/community-license-agreement).
+- What you make is yours to use and share. If you or your company earn 1 million US
   dollars or more a year, that license asks you to get one from Stability AI.
 
 ### Splitting a song

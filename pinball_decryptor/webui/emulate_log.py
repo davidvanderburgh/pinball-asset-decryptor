@@ -202,7 +202,10 @@ class EmulateLogMixin:
         of its own, so Start never waits for it; the game takes far longer to boot. Which files is
         settled by what is in the folder now: nothing assigned after Start is in the run."""
         from ..plugins.stern import emulator_log as EL
+        from ..plugins.stern.see_in_game import run_moved
         lg, (d, n) = self._elog_get(), self._elog_dir_slot()
+        # PAD-2710: the set is built, so the keys its replaced sounds play under are known
+        lg.names.add_moved(run_moved(getattr(self, "_live_set", None)))
 
         def work():
             try:

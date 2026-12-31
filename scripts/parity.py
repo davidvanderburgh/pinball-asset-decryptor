@@ -575,6 +575,7 @@ CORE_ROWS = [
     ("Recover the games off a multi-boot", _recover_images),                    # PAD-2148, PAD-2698 JJP
     ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
+    ("Service log", _my_machines),                                              # PAD-2716 plays typed where they can't be read
     ("Power on and off (smart plug)", _core("machine_power")),                  # PAD-2601 every machine with a power cord
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483

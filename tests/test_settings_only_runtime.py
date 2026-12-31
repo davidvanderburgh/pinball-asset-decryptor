@@ -58,9 +58,9 @@ def test_the_runtime_arms_the_rows_and_nothing_else_on_such_a_card():
     gate = src[src.index("    mset_arm();                               /* PAD-1382"):src.index("if (!insider_arm()) {")]
     assert "|| acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()" in gate          # the "no modes" way out, before the score gate
     assert 'mset_cfg_only() ? "settings.cfg"' in gate
-    # the armed line's slots match its arguments (19 %s: 18 names and the file; Simon 2026-12-14: + the start menu; PAD-2389: + the notice; PAD-2339: + quiet hours; PAD-2470: + play times; PAD-2461: + race your best; PAD-2600: + duel)
+    # the armed line's slots match its arguments (20 %s: 19 names and the file; Simon 2026-12-14: + the start menu; PAD-2389: + the notice; PAD-2339: + quiet hours; PAD-2470: + play times; PAD-2461: + race your best; PAD-2600: + duel; PAD-2714: + speaker)
     line = gate[gate.index('say("armed: '):]
-    assert line[:line.index("only (")].count("%s") == 18
+    assert line[:line.index("only (")].count("%s") == 19
 
 
 def test_the_write_names_it_and_does_not_call_it_a_modes_card():

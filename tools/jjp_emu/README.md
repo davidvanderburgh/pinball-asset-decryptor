@@ -174,6 +174,12 @@ restarting never stops it. The stick checks for python3 and usbip-host first
 and changes nothing without them. The other button writes the stick that
 takes it out.
 
+The Key Server tab's machine setup stick does the same with remote access
+(PAD-2787, [`keysetup.py`](../../pinball_decryptor/plugins/jjp/keysetup.py)):
+*Where does the key stay? In the machine*. A machine either lends its key or
+borrows one from a PC, never both, so setting one up takes the other off once
+the new one is in.
+
 ONE AT A TIME. The key is a Sentinel HL Pro: its licence manager refuses other
 computers (the ACC lists every feature as `"acc":"Loc"`), so the machine and a
 PC can never share it at once. A PC's attach takes it from the machine; the

@@ -186,7 +186,10 @@ def test_over_the_network_sends_the_key_client_and_starts_it():
     ok, text = keysetup.over_network("192.168.4.77", "remove",
                                      connect=lambda address, log: m)
     assert ok and "needs its own key" in text
-    assert 'pkill -f "padkeyclient/[p]adkeyclient.py"' in m.calls[0][0]
+    # the removal script itself stops the running client (keyshare.RUNME_SH)
+    data = tarfile.open(fileobj=io.BytesIO(m.calls[0][1]))
+    runme = data.extractfile("hotfix/runme.sh").read()
+    assert b"ACTION=remove" in runme and b'pkill -f "padkeyclient/padkeyclient[.]py"' in runme
 
 
 def test_over_the_network_says_why_it_failed():

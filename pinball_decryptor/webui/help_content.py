@@ -3503,9 +3503,12 @@ HELP_CONTENT = {
     ],
     "Key Server": [
         ("What it is for",
-         "The JJP security keys stay plugged into this PC. A machine, or PAD on "
-         "another PC, borrows its key over your network. One key serves one user "
-         "at a time, and this PC has to be on for a machine to start its game."),
+         "- **The keys stay in this PC.** A machine, or PAD on another PC, borrows "
+         "its key over your network. This PC has to be on for a machine to start "
+         "its game.\n"
+         "- **Or a key stays in its machine.** PAD borrows it from there to run the "
+         "game on this PC. The machine has to be on.\n"
+         "- One key serves one user at a time."),
         ("The key server",
          "- **Start the key server** runs it in the notification area. PAD can be "
          "closed.\n"
@@ -3515,19 +3518,29 @@ HELP_CONTENT = {
          "- The row says who has the key. **Take back** frees it.\n"
          "- **Share keys with the network** asks Windows for permission once."),
         ("Setting up a machine", [
+            "Pick where the key stays first: **In this PC** or **In the machine**.",
             "Pick the USB stick from the list of sticks plugged into this PC and "
             "press **Write the setup stick**. On the machine, open the service "
             "menu's USB Update screen with the stick in. Hold the left flipper "
             "button and press Plus, Minus, Plus, Minus, then ENTER twice. The game "
-            "restarts. The machine then has remote access and borrows its key from "
-            "this PC. The tab shows these steps too.",
-            "**Write a take-off stick** takes remote access and key borrowing off "
-            "the machine again. It runs the same way.",
+            "restarts. The machine then has remote access, and it borrows its key "
+            "from this PC or lends its own. The tab shows these steps too.",
+            "**Write a take-off stick** takes remote access and key borrowing or "
+            "lending off the machine again. It runs the same way.",
             {"note": "Nothing is reinstalled. Scores, audits and settings stay. "
                      "Remote access lets in only the PC that wrote the stick."},
             "A machine that already has remote access needs no stick: type its "
             "address and press **Set up over the network**.",
-            "A key plugged into the machine itself is always used first."]),
+            "A machine that borrows still uses a key plugged into the machine "
+            "itself first."]),
+        ("Using the key that stays in the machine", [
+            "Choose **In the machine**, set the machine up, and type its address. "
+            "The **Network** tab finds it. Then press **Use this machine's key in "
+            "Emulate**.",
+            "**Start** on the Emulate tab takes the key over the network. The "
+            "machine shows SECURITY KEY MISSING meanwhile. **Stop** hands the key "
+            "back and the machine's game starts again by itself.",
+            "The machine and PAD cannot use the key at the same time."]),
     ],
     "Emulate JJP": [
         ("What it runs",
@@ -3545,7 +3558,9 @@ HELP_CONTENT = {
             "- Key on another PC? Pick **On another PC** in the Security key card, enter "
             "the key server and bus ID, and **Test**: **Start** borrows it over the "
             "network and **Stop** hands it back.\n"
-            "- Key in your JJP machine? Write a **Key sharing stick for a JJP machine** "
+            "- Key in your JJP machine? The **Key Server** tab sets the machine up to "
+            "lend it, with remote access. For key lending alone, write a **Key sharing "
+            "stick for a JJP machine** "
             "there and run it on the machine with the game's hot fix. Then type the "
             "machine's IP address and leave the bus ID empty. While PAD uses the key "
             "the machine shows SECURITY KEY MISSING; it plays again after **Stop**.",

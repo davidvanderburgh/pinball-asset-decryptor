@@ -12,9 +12,9 @@ PRACTICE_WAIT = 25.0        # many modes play an intro first (Tank Force: 15 s):
 AT_BALL = {"houdini": ("master_magician",)}     # it begins on the plunge
 
 
-def _hw_stop(name):
-    """Ends one of Hot Wheels' two multiballs that keep every drained ball for themselves, so that a practice game's last
-    ball can end.  Each serves a new ball as it stops, to go on with the game: not here, where it would lie in the lane
+def _let_go(name):
+    """Ends one of the three modes (two of Hot Wheels', one of Oktoberfest's) that keep every drained ball for themselves,
+    so that a practice game's last ball can end.  Hot Wheels' two serve a new ball as it stops, to go on with the game: not here, where it would lie in the lane
     after the game is over."""
     def stop(g):
         t = g.trough
@@ -26,7 +26,8 @@ def _hw_stop(name):
     return stop
 
 
-STOPS = {"hot_wheels": {"legend": _hw_stop("LegendMultiball"), "redline": _hw_stop("Redline")}}    # as the flippers go off
+STOPS = {"hot_wheels": {"legend": _let_go("LegendMultiball"), "redline": _let_go("Redline")},
+         "oktoberfest": {"duck_derby": _let_go("DuckDerby")}}    # as the flippers go off
 
 
 def lines(title):
@@ -57,12 +58,18 @@ class _Done(object):
         pass
 
 
+def _only_while_on(g, name, what):
+    """The mode, whose intro's end sends balls out even when the mode was stopped during the intro: now only while it
+    runs."""
+    r = g.registered_modes[name]
+    if what not in vars(r):
+        do = getattr(r, what)
+        setattr(r, what, lambda *a, **k: do(*a, **k) if r.is_started() else None)
+    return r
+
+
 def _redline(g):
-    """Its intro's end starts the multiball, even when the mode was stopped during the intro: only while it runs."""
-    r = g.registered_modes["Redline"]
-    if "start_multiball" not in vars(r):
-        begin = r.start_multiball
-        r.start_multiball = lambda *a, **k: begin(*a, **k) if r.is_started() else None
+    r = _only_while_on(g, "Redline", "start_multiball")
     g.registered_modes["SceneController"].request_scene(r.get_scene("intro"))
 
 
@@ -328,7 +335,7 @@ STARTERS = {
         "fud_frenzy": _tent("FudFrenzy"), "ring_toss": _tent("RingToss"), "rockin": _tent("RockinExpress"),
         "rotor": _tent("Rotor"), "sky_slide": _tent("SkySlide"), "stein_race": _tent("SteinRace"),
         "tap_it": _tent("TapIt"), "target_shooting": _tent("TargetShooting"), "juggling": _tent("Juggling"),
-        "looper": _tent("Looper"), "flipper_meister": _tent("FlipperMeister"), "duck_derby": _reg("DuckDerby"),
+        "looper": _tent("Looper"), "flipper_meister": _tent("FlipperMeister"), "duck_derby": (lambda g: _only_while_on(g, "DuckDerby", "add_ball").start(), _reg("DuckDerby")[1]),
         "stein_slinging": _reg("SteinSlinging"), "corkscrew": _scene("RollerCoasterMultiball"),
         "uber": (lambda g: g.registered_modes["FoodStand"].start_uber_feature(), _reg("Uber")[1]),
         "calorie_coma": _scene("CalorieComa")},

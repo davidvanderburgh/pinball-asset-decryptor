@@ -179,7 +179,7 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
         does not have in the trough, and the game ends the ball for it."""
         for _ in range(6):
             rig("drain")
-            if find(r"battle: the ball is home" + more, 9)[0]:
+            if find(r"battle: (?:the|every) ball is home" + more, 9)[0]:
                 return
     for no, how in enumerate(R["tie"].split("."), 1):
         name, ok = "battle %d (%s)" % (no, how), lambda what, good: checks.append(("%s: %s" % (name, what), bool(good)))  # noqa: B023

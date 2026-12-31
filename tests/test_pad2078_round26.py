@@ -275,3 +275,40 @@ def test_the_ball_between_two_rounds_never_ends_the_battle():
     served = tick[tick.index("b.kept_at >= 300u"):]
     assert served.index("regive_off();") < served.index("hold(1)") < served.index("pm_ball_save(20)")
     assert tick.count("regive_off();") == 2 and "regive_off();" in over
+
+
+def test_a_shot_reaches_the_battle_where_one_function_has_both_names():
+    """Foo Fighters 1.05: rule_dispatch and shot_dispatch are one function. Refused as a rule's, a shot never reached our
+    modes, so nobody could score in a battle: only shot_dispatch's veto, which hands the shot on, may sit there."""
+    import re
+    from pathlib import Path
+    sdk = Path(__file__).resolve().parent.parent / "tools/spike2_emu/modes/sdk"
+    both = []
+    for port in (sdk / "ports").glob("*.port"):
+        at = dict(re.findall(r"(?m)^site (shot_dispatch|rule_dispatch)\s+(\S+)", port.read_text(encoding="utf-8")))
+        if len(at) == 2 and len(set(at.values())) == 1:
+            both.append(port.stem)
+    assert {"foo_fighters_le-1.05", "foo_fighters_pro-1.05"} <= set(both)
+    src = (sdk / "pad_mode_runtime.c").read_text(encoding="utf-8")
+    arm = src[src.index("static int og_arm(void)\n{"):]
+    arm = arm[:arm.index("\n}\n")]
+    guard = "if (i == OG_RULE && a == fn(og_sites[OG_SHOT].site)) continue;"
+    assert guard in arm and arm.index(guard) < arm.index("if (i == OG_SPAWN)")
+    assert "if (n == OG_SHOT) on_shot(r);" in src
+
+
+def test_ports_of_one_dispatch_read_the_shot_from_the_same_register():
+    """Foo Fighters LE 1.05 did not say its shots come in r0:r1, so they were read from leftover registers: one press
+    scored for both players. Ports whose dispatch begins with the same two instructions take their shots the same way."""
+    import re
+    from pathlib import Path
+    ports = Path(__file__).resolve().parent.parent / "tools/spike2_emu/modes/sdk/ports"
+    seen = {}
+    for port in ports.glob("*.port"):
+        text = port.read_text(encoding="utf-8")
+        site = re.search(r"(?m)^site shot_dispatch\s+\S+ (\S+ \S+)", text)
+        at = re.search(r"(?m)^value shot_mask_at\s+(\d+)", text)
+        if site:
+            seen.setdefault(site.group(1), {}).setdefault(at.group(1) if at else "2", []).append(port.stem)
+    assert not {k: v for k, v in seen.items() if len(v) > 1}
+    assert "foo_fighters_le-1.05" in seen["0xe92d4070 0xe1a05001"]["0"]

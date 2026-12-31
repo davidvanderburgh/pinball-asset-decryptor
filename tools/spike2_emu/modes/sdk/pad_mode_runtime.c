@@ -14783,6 +14783,9 @@ static int og_arm(void)
     for (i = 0; i < OG_N; i++) {
         pm_addr a = fn(og_sites[i].site);
         if (!a) continue;
+        if (i == OG_RULE && a == fn(og_sites[OG_SHOT].site)) continue;   /* PAD-2078: one function under both names
+                                                  * (Foo Fighters 1.05): refused as a rule's, no shot reached our modes;
+                                                  * shot_dispatch's veto holds the rules back and hands it to them */
         if (i == OG_DRAIN) {                     /* a register call patched in place (og_drain_patch) */
             if (!og_drain_patch(a)) {
                 say("own game: drain_rule_call at 0x%08" PMA " could not be patched - the game's rules may still serve "

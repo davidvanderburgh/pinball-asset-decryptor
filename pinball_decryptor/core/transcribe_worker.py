@@ -72,7 +72,7 @@ class WhisperWorker:
     def close(self):
         try:
             self.process.stdin.close()
-        except BrokenPipeError:
+        except OSError:             # Windows says EINVAL when it is gone already
             pass
         try:
             self.process.wait(timeout=2)

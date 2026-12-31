@@ -315,6 +315,7 @@ HATS = {
     "ball_end": "When the ball drains",
     "drain": "When a ball goes into the trough",      # PAD-690: every ball, one a ball save serves back too
     "ball_saved": "When a ball is saved",             # PAD-2743: given back by any ball save, the game's own too
+    "drop_hit": "When a drop target is hit",          # PAD-2789: any of them, or any of one bank
     "event": "When the game does something",
     "timer_done": "When a timer runs out",
     "challenge": "When the player picks a challenge",
@@ -1854,7 +1855,7 @@ def _flat_note_pairs(program):
                    "runs in its place (When the game starts one of its modes): here it just ends the mode.",
             blocks(lambda b: b.get("op") == "end_mode" and b.get("won")))
     idle = [s for s in program["scripts"] if (s.get("hat") or {}).get("kind") in ("mode_end", "ball_end")
-            or ((s.get("hat") or {}).get("kind") in ("shot", "any_shot", "switch", "event", "drain", "ball_saved",
+            or ((s.get("hat") or {}).get("kind") in ("shot", "any_shot", "switch", "event", "drain", "ball_saved", "drop_hit",
                                                                  "combo")
                 and (s.get("hat") or {}).get("when") == "idle")]
     if any(b.get("op") in ("hold", "scoop_hold", "shield", "building") for s in idle for b in _walk(s.get("do") or [])):
@@ -2000,7 +2001,7 @@ def _check_hat(hat, n, ctx):
         _check_shot(hat.get("shot"), where + "'s When", ctx)
     if kind == "combo":                                                              # PAD-708
         _check_combo(hat, where, ctx)
-    if kind in ("shot", "any_shot", "switch", "event", "drain", "ball_saved", "combo", "spare_switch",
+    if kind in ("shot", "any_shot", "switch", "event", "drain", "ball_saved", "drop_hit", "combo", "spare_switch",
                 "var_changed") and \
             hat.get("when", "any") not in WHEN:
         ctx["out"].append("%s's When has no while." % where)
@@ -2014,6 +2015,14 @@ def _check_hat(hat, n, ctx):
             ctx["out"].append("%s's spare switch reads low or high when closed." % where)
     if kind == "drain" and ctx.get("drain") is False:
         ctx["out"].append("%s waits for a ball in the trough, which this card's game does not report." % where)
+    if kind == "drop_hit":                                                           # PAD-2789
+        what, known = drop_bank(hat), ctx["drop_names"]
+        if what != "*" and not HOLD_RE.match(what):
+            ctx["out"].append("%s's When has no drop targets chosen." % where)
+        elif known is not None and not known:
+            ctx["out"].append("%s waits for a drop target to be hit, which this card's game cannot tell." % where)
+        elif known is not None and what != "*" and what not in known:
+            ctx["out"].append("%s waits for the %s drop targets, which this card's game has not got." % (where, what))
     if kind == "event":
         ev = hat.get("event")
         if not ev:
@@ -2830,6 +2839,11 @@ def _check_bool(e, where, ctx, depth=0):
         elif known is not None and what != "*" and n > len(known[what]):
             ctx["out"].append("%s asks about target %d of the %s drop targets, which have %d."
                               % (where, n, what, len(known[what])))
+
+
+def drop_bank(hat):
+    """PAD-2789: the bank a When a drop target is hit waits for: "*" = any of them."""
+    return str((hat or {}).get("what") or "*")
 
 
 def _drop_target(e):
@@ -3830,6 +3844,10 @@ def to_c(program, slug, probes=False, timer=False):
                 test = "(menu_got[%d] >= 0)" % t if t is not None else "(0)"
             elif kind == "ball_saved":                   # PAD-2743: run once a ball given back (the tick's loop)
                 gate = {"idle": "!run.on", "running": "run.on"}.get(when)
+                test = "(%s)" % (gate or "1")
+            elif kind == "drop_hit":                     # PAD-2789: run once a target hit (the tick's loop, one a bank)
+                g.drops = True                           # its banks found at boot
+                gate = {"idle": "dh_idle", "running": "dh_on && run.on"}.get(when)
                 test = "(%s)" % (gate or "1")
             elif kind == "video_done":                   # PAD-1668: its answer came this tick (vm_link.h)
                 t = g.video(hat.get("video"))
@@ -5424,7 +5442,12 @@ def to_c(program, slug, probes=False, timer=False):
         L.append("    pm_set_text(words, line);")
         L.append("}")
         L.append("")
-    L.append("static void on_tick(void)")
+    drop_hats = {}                                  # PAD-2789: bank -> its When a drop target is hit scripts
+    for (_n, hat, _b), (_i, code) in zip(bodies["drop_hit"], hat_code["drop_hit"]):
+        drop_hats.setdefault(drop_bank(hat), []).append(code)
+    if drop_hats:
+        L.append("static int dh_on;   /* PAD-2789: it ran as the last tick ended: the target that starts it is not one hit while it runs */")
+    L.append("static void %s(void)" % ("tick_all" if drop_hats else "on_tick"))
     L.append("{")
     L.append("    unsigned seconds = 0;")
     L.append("    int in_game = pm_in_game();")
@@ -5689,6 +5712,19 @@ def to_c(program, slug, probes=False, timer=False):
         L.extend("        " + line if line else line for code in saved_scripts for line in code.split("\n"))
         L.append("        }")
         L.append("    }")
+    for bank, code in drop_hats.items():            # PAD-2789
+        L.append("    {                                 /* PAD-2789: once for each drop target hit */")
+        L.append("        static unsigned hits_seen;")
+        L.append("        static int hits_known;")
+        L.append("        unsigned hits_now = pm_drop_hits(%s);" % _c_str(bank))
+        L.append("        if (!hits_known) hits_known = 1, hits_seen = hits_now;   /* what came before this mode is not its */")
+        L.append("        for (; hits_seen != hits_now; hits_seen++) {")
+        L.append("            int dh_idle = !run.on && !dh_on && counting();")
+        L.append("            if (!in_game || (run.on && pm_paused())) continue;")
+        L.append("            (void)dh_idle;")
+        L.extend("        " + line if line else line for c in code for line in c.split("\n"))
+        L.append("        }")
+        L.append("    }")
     if g.videos:
         L.append("    {                                 /* PAD-1668: a video mode it played is over: its answer came */")
         L.append("        int k;")
@@ -5801,6 +5837,12 @@ def to_c(program, slug, probes=False, timer=False):
     if meters:
         L.append("    if (run.on) meters_show(!under_layer && !pm_display_covered() && !pm_aside());   /* PAD-1405 */")
     L.append("}")
+    if drop_hats:
+        L.append("static void on_tick(void)          /* PAD-2789 */")
+        L.append("{")
+        L.append("    tick_all();")
+        L.append("    dh_on = run.on;")
+        L.append("}")
     L.append("")
     L.append("/* PAD-622: a drain while it runs ends it as its clock would - an Award it ended on, then its TOTAL - and the")
     L.append(" * game's end of ball (its bonus, the next ball, a challenge game's end) waits for that, as it does for the")
@@ -7143,6 +7185,9 @@ def _hat_words(hat):
         return "when the spare switch on board %s input %s closes, %s" % (hat.get("node"), hat.get("input"), when)
     if kind == "ball_saved":                                                         # PAD-2743
         return "when a ball is saved, %s" % when
+    if kind == "drop_hit":                                                           # PAD-2789
+        return "when %s is hit, %s" % ("any drop target" if drop_bank(hat) == "*" else
+                                       "a %s drop target" % drop_bank(hat).replace("_", " "), when)
     if kind == "drain":
         return "when a ball goes into the trough, %s" % when
     if kind == "every":

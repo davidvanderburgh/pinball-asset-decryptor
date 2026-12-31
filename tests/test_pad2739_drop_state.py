@@ -19,7 +19,7 @@ SDK = ROOT / "tools" / "spike2_emu" / "modes" / "sdk"
 RUNTIME = (SDK / "pad_mode_runtime.c").read_text(encoding="utf-8")
 PORTS = sorted((SDK / "ports").glob("*.port")) + sorted((SDK / "ports" / "spike3").glob("*.port"))
 _A = RUNTIME.index("/* ---- PAD-2739: whether the drop targets")
-SECTION = RUNTIME[_A:RUNTIME.index("/* ---- PAD-1406: the game's ball devices", _A)]
+SECTION = RUNTIME[_A:RUNTIME.index("/* ---- PAD-2789: the drop targets that were hit", _A)]
 
 
 @pytest.mark.parametrize("path", PORTS, ids=lambda p: p.parent.name + "-" + p.stem)

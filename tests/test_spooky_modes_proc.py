@@ -353,6 +353,7 @@ def test_health_counts_ride_along_with_the_runtime(mk, port, tmp_path, monkeypat
     shutil.copy(os.path.join(MODES, "proc", "padcode_proc.py"), str(pad))
     shutil.copy(os.path.join(MODES, "proc", "padmix_proc.py"), str(pad))
     shutil.copy(os.path.join(MODES, "proc", "padhold_proc.py"), str(pad))
+    shutil.copy(os.path.join(MODES, "proc", "padown_proc.py"), str(pad))
     shutil.copy(os.path.join(MODES, "proc", "padlights_proc.py"), str(pad))
     shutil.copy(os.path.join(MODES, "proc", "padchat_proc.py"), str(pad))
     shutil.copy(os.path.join(MODES, "proc", "padapiav.py"), str(pad))

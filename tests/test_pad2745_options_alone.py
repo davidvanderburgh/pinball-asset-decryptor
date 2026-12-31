@@ -42,8 +42,8 @@ def _alone(MJ, key, start, cfg=ON):
 
 @pytest.mark.parametrize("key,start,practice", [
     ("jjp", "Wonka", True), ("jjp", "GunsNRoses", True), ("pb", "queen", True), ("pb", "alien", True),
-    ("jjp", "WizardOfOz", False), ("spooky", "beetlejuice", False), ("spooky", "legends_of_tera", False),
-    ("bof", "dune", False), ("ap", "houdini", False), ("dp", "big_lebowski", False)])
+    ("jjp", "WizardOfOz", False), ("spooky", "beetlejuice", True), ("spooky", "legends_of_tera", True),
+    ("bof", "dune", True), ("ap", "houdini", True), ("dp", "big_lebowski", True)])            # PAD-2747: these makers too
 def test_practice_goes_alone_where_its_menu_lists_the_games_own_modes(MJ, key, start, practice):
     got = _alone(MJ, key, start)
     assert ("practice" in got) == practice
@@ -90,13 +90,15 @@ def test_the_builders_take_a_folder_of_options_only(tmp_path, MJ):
     cfg = tmp_path / "title.cfg"
     port = {k: TS.store(k).load_port([t["label"] for t in TS.store(k).titles() if t["label"].startswith(s)][-1])
             for k, s in (("jjp", "GunsNRoses"), ("pb", "queen"), ("spooky", "beetlejuice"))}
+    port["bare"] = dict(port["spooky"], game="no_such_game")               # a title with no modes of its own to list
 
     def refused(problems):
         return any(p.startswith("no .mode") for p in problems)
     cfg.write_text("practice = on\n")
     assert not refused(MJ.check_modes(str(tmp_path), port["jjp"])[1])
     assert not refused(spk.check_modes(str(tmp_path), port["pb"])[1])
-    assert refused(spk.check_modes(str(tmp_path), port["spooky"])[1])
+    assert not refused(spk.check_modes(str(tmp_path), port["spooky"])[1])
+    assert refused(spk.check_modes(str(tmp_path), port["bare"])[1])
     cfg.write_text("coop = on\n")
     assert not refused(spk.check_modes(str(tmp_path), port["spooky"])[1])
     cfg.write_text("practice = off\ndifficulty = on\n")

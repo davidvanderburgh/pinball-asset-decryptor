@@ -25,6 +25,8 @@
 struct audio_clip {
     int frames;
     short *pcm;               /* frames*2 interleaved stereo */
+    void *map;                /* a long file is read as it plays: its mmap, else NULL */
+    unsigned long map_len;
 };
 
 struct audio_clip *audio_load_wav(const char *path, char *err, int errlen);
@@ -71,6 +73,9 @@ const char *audio_sink_name(const struct audio *a);  /* "alsa" | "fifo" | "dump"
 const char *audio_missing(const struct audio *a);
 /* start a clip on a free voice; loop = restart at the end. Voice id or -1. */
 int  audio_play(struct audio *a, const struct audio_clip *c, int loop);
+/* ...starting at a frame (taken modulo the clip), and where a voice is now */
+int  audio_play_at(struct audio *a, const struct audio_clip *c, int loop, int frame);
+int  audio_pos(const struct audio *a, int voice);
 void audio_stop(struct audio *a, int voice);         /* short fade, then free */
 int  audio_playing(const struct audio *a, int voice);
 /* ...and still playing THIS clip: not stopped, and not stolen by another */

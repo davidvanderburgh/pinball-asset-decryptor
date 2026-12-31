@@ -718,6 +718,10 @@ static struct {
     int tourney, npick, picks[2][NROUND], wins[2], tot_health[2], head[2], hits0[2], round_won;
     int full;                                /* round 23: a whole health bar, in tenths (this round's in a tournament) */
     int regive;                              /* round 26: the trough holds the drain between two rounds, then it is served again */
+    /* PAD-2792: the balls this round is to have in play (added ones too); when fewer were first seen with no save
+     * running; and since when the lane and the playfield are empty, as the balls go home before the combos */
+    unsigned want;
+    unsigned long short_t0, clear_t0, lane_t0;
     int guard;                               /* round 23: the trough holds a drain with no save, while a round plays */
     unsigned long guard_at, kept_at, save_until;
     int res[NROUND];                              /* round 22: who won each tournament round: 0 not played, 1, 2, 3 a draw */
@@ -1114,6 +1118,7 @@ static void flipper_ability_refused(int s, const char *kind, unsigned value)
     pm_log("battle: player %d's %s hits instead (the game keeps its flippers)", s + 1, kind);
     harm(!s, b.full * (int)value * 2 / 100, kind);
 }
+static int serve_more(unsigned n);
 /* what an ability of *kind* and *value* does for player s (a fighter's special, or (round 18) an ally's) */
 static void apply_kind(int s, const char *kind, unsigned value)
 {
@@ -1145,8 +1150,7 @@ static void apply_kind(int s, const char *kind, unsigned value)
     else if (s_eq(kind, "lightall")) b.until_all[s] = until;
     else if (s_eq(kind, "power")) power_up(s, (int)(power_need(s) * value / 100u));                 /* round 18: allies only */
     else if (s_eq(kind, "addball")) {
-        if (!pm_multiball_add(value ? value : 1, 15))
-            pm_log("battle: the added ball was refused");
+        if (!serve_more(value ? value : 1)) pm_log("battle: the added ball was refused");
     }
 }
 
@@ -1323,7 +1327,7 @@ static void flips_tick(void)
                              || b.phase == P_QUIT || b.phase == P_TIE);
     /* a drain to one still running has them dead already (and refuses ours): its end gives them back as the ball
      * comes home, and the screen game takes them then */
-    if (!want || (b.draining && !b.sg) || pm_flippers_off() || now_ms() - last < 500u) return;
+    if (!want || (b.draining && !b.sg && !(b.trough && pm_trough_kept())) || pm_flippers_off() || now_ms() - last < 500u) return;
     last = now_ms();
     if (pm_flippers(0)) pm_log("battle: the flippers are off (no round playing)");
 }
@@ -1336,9 +1340,23 @@ static int round_save(unsigned secs)
 {
     if (secs > 120u) secs = 120u;
     if (secs < 1u) secs = 1u;
-    if (!pm_ball_save(secs)) return 0;
+    /* PAD-2792 (DoomWalrus666: "every single ball should continue to be saved ... for the remainder of the round"):
+     * the save serves until every ball of the round is in play again, not only as many as are left */
+    if (!(b.want >= 2 ? pm_multiball_start(b.want, secs) : pm_ball_save(secs))) return 0;
     b.save_until = now_ms() + secs * 1000u;
+    b.short_t0 = 0;
     return 1;
+}
+/* PAD-2792: n more balls in this round, saved with the others until it ends (0: refused) */
+static int serve_more(unsigned n)
+{
+    unsigned long end = b.round_t0 + b.round_ms, now = now_ms();
+    unsigned was = b.want;
+    if (b.phase != P_ROUND || now >= end) return 0;
+    b.want = b.want + n > 6u ? 6u : b.want + n;
+    if (round_save(serve_secs((unsigned)((end - now) / 1000u)))) return 1;
+    b.want = was;
+    return 0;
 }
 static void guard_off(void)
 {
@@ -1349,9 +1367,20 @@ static void guard_off(void)
 }
 static void guard_tick(void)
 {
-    unsigned long now = now_ms(), end = b.round_t0 + b.round_ms, stop = cfg.r[b.round].balls >= 2 || b.added
-                                                                      ? SERVE_STOP_MS : 0;
+    unsigned long now = now_ms(), end = b.round_t0 + b.round_ms, stop = b.want >= 2 ? SERVE_STOP_MS : 0;
     if (now >= end) return;
+    /* PAD-2792: fewer balls than the round has and no save running (it was cut short): on again at once, for all of
+     * them. Where the port cannot tell that a save runs, after the 6 s its serves may take */
+    if (b.want >= 2 && pm_balls_in_play() < (int)b.want && pm_ball_save_left() <= 0 && now + stop + 1000u < end) {
+        if (!b.short_t0) b.short_t0 = now;
+        if (now - b.short_t0 >= (pm_ball_save_left() < 0 ? 6000u : 500u) && now >= b.guard_at) {
+            b.guard_at = now + 3000u;
+            pm_log("battle: round %d - %d of %u balls in play and no save: all of them come back (%s)", b.round + 1,
+                   pm_balls_in_play(), b.want,
+                   round_save((unsigned)((end - now - stop + 999u) / 1000u)) ? "on" : "refused");
+            return;
+        }
+    } else b.short_t0 = 0;
     if (now + SAVE_AHEAD_MS >= b.save_until && b.save_until + 500u + stop < end && now >= b.guard_at) {
         b.guard_at = now + 5000u;
         pm_log("battle: round %d - the ball save is renewed (%s)", b.round + 1,
@@ -1367,11 +1396,11 @@ static void guard_tick(void)
     }
     if (!pm_trough_kept()) { b.kept_at = 0; return; }
     if (!b.kept_at) { b.kept_at = now; return; }
-    if (now - b.kept_at < 500u) return;
+    if (now - b.kept_at < 500u || now + SERVE_STOP_MS >= end) return;   /* PAD-2792: so late, round_end has it */
     guard_off();
     b.guard_at = now + 3000u;
     pm_log("battle: round %d - a ball drained with no save: it is served again (%s)", b.round + 1,
-           round_save((unsigned)((end - now + 999u) / 1000u)) ? "on" : "refused");
+           round_save((unsigned)((end - now - stop + 999u) / 1000u)) ? "on" : "refused");
 }
 
 enum { GI_GAME, GI_RED, GI_DARK, GI_GLOW };
@@ -1408,10 +1437,10 @@ static void round_begin(void)
     b.guard = 0;
     b.guard_at = b.kept_at = 0;
     b.save_until = now_ms();
-    if (r->balls >= 2) {
-        if (!pm_multiball_start(r->balls, serve_secs(r->secs)))
-            pm_log("battle: round %d's multiball was refused", b.round + 1);
-        b.save_until = now_ms() + serve_secs(r->secs) * 1000u;
+    b.short_t0 = b.clear_t0 = b.lane_t0 = 0;
+    b.want = r->balls < 1 ? 1u : r->balls > 6 ? 6u : r->balls;
+    if (b.want >= 2) {
+        if (!round_save(serve_secs(r->secs))) pm_log("battle: round %d's multiball was refused", b.round + 1);
     } else if (!round_save(r->secs))
         pm_log("battle: round %d's ball save was refused", b.round + 1);
     music(round_bed(b.round));
@@ -1450,10 +1479,14 @@ static void regive_off(void)
     b.kept_at = 0;
     pm_trough_hold(0);
 }
+#define CLEAR_MS 1500u                       /* PAD-2792: a ball a save had begun to serve is in the lane by then */
 static void drain_tick(void)
 {
     int lane, held, kept;
     unsigned long el;
+    /* PAD-2792 (DoomWalrus666: "All balls should be drained before the combo phase begins"): with the trough holding, a
+     * ball that comes to the lane (a serve begun before the save ended) goes out and drains, early or late */
+    if (b.trough && (b.phase == P_COMBO || b.phase == P_TIE)) pm_lane_launch();
     if (!b.draining) return;
     el = now_ms() - b.drain_t0;
     lane = pm_ball_in_shooter_lane();
@@ -1465,6 +1498,22 @@ static void drain_tick(void)
         regive_off();
         if (!b.sg && pm_in_game()) hold(1);        /* a multiball round's last ball: held in the lane as well */
         pm_log("battle: the ball drained: it is served to the shooter lane (%s)", pm_ball_save(20) ? "on" : "refused");
+    }
+    if (b.trough) {                                /* home: none in play and the lane empty, for a moment */
+        unsigned long now = now_ms();
+        if (!kept || lane == 1) b.clear_t0 = 0;
+        else if (!b.clear_t0) b.clear_t0 = now;
+        if (lane != 1) b.lane_t0 = 0;
+        else if (!b.lane_t0) b.lane_t0 = now;
+        /* a port that names no launch: the lane is its home, once the game has had 5 s to send the ball out itself */
+        if (!(b.clear_t0 && now - b.clear_t0 >= CLEAR_MS) && el <= 25000u
+            && !(b.lane_t0 && now - b.lane_t0 >= 5000u && pm_balls_in_play() <= 1 && pm_lane_launch() < 0)) return;
+        b.draining = 0;
+        b.home = 1;
+        hold(1);                                   /* only now: it holds the plunger too */
+        pm_log("battle: %s (%lu ms)", kept && lane != 1 ? "every ball is home in the trough" : lane == 1
+               ? "a ball stays in the shooter lane: it could not be sent out" : "a ball is not home yet", el);
+        return;
     }
     if (!b.sg && pm_in_game() && ((pm_balls_in_play() <= 1 && (lane == 1 || kept)) || el > 20000u)) hold(1);
     if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP || kept) && el > 600u) || el > 25000u) {
@@ -1541,8 +1590,10 @@ static void tie_start(void);
 static void round_end(void)
 {
     int n, over, tie, out = 0, again = 1;
+    int combos = b.combo && b.round + 2u == b.nrounds && (b.tourney || (b.health[0] > 0 && b.health[1] > 0));
     clear_timed();
-    if (b.guard && pm_trough_kept()) {             /* round 23: home with no save, this very moment: out again first */
+    /* round 23: home with no save, this very moment: out again first (PAD-2792: but not when the combos come next) */
+    if (b.guard && pm_trough_kept() && !combos) {
         guard_off();
         pm_ball_save(5);
         again = 0;
@@ -1580,7 +1631,10 @@ static void round_end(void)
     else if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
     else {
         if (!b.trough && !b.regive) pm_ball_save(30);
-        hold(1);                                   /* flippers dead; the served ball is held in the lane */
+        if (b.trough) {                            /* PAD-2792: no save, dead flippers, and a plunger that still fires */
+            pm_ball_save_end();
+            pm_flippers(0);
+        } else hold(1);                            /* flippers dead; the served ball is held in the lane */
         pm_log("battle: round %d over - the ball drains and %s", b.round + 1, b.trough ? "stays in the trough"
                : "comes back");
     }
@@ -1658,7 +1712,8 @@ static void combo_start(void)
     b.combo_seq[0] = 0;
     music(3);
     phase(P_COMBO);
-    if (cfg.combo_intro) {                         /* round 6: both players' portraits first */
+    if (cfg.combo_intro || b.draining) {           /* round 6: both players' portraits first; PAD-2792: none, but
+                                                    * the balls still drain - they show until the balls are home */
         b.combo_stage = C_INTRO;
         b.combo_t0 = now_ms();
         b.who = 0;
@@ -2885,7 +2940,10 @@ static void draw_combo(void)
         }
         pm_snprintf(line, sizeof line, "%lu", ((unsigned long)lim_s * 1000u > used
                                                ? (unsigned long)lim_s * 1000u - used + 999u : 0u) / 1000u);
-        text(line, 680, b.combo_stage == C_INTRO ? 400 : 660, 56, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6.2f);
+        if (b.combo_stage == C_INTRO && used >= (unsigned long)lim_s * 1000u)     /* PAD-2792: the count is out, */
+            text("BALLS DRAINING", 680, 400, 40, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6.2f);  /* a ball is not */
+        else
+            text(line, 680, b.combo_stage == C_INTRO ? 400 : 660, 56, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6.2f);
         return;
     }
     if (b.combo_stage == C_OVER) {
@@ -3834,17 +3892,16 @@ static void step_round(const struct pm_input *in)
     lit_note();
     for (s = 0; s < 2; s++) ally_check(s, in);     /* round 18: the allies' triggers (Action only for an Action ally) */
     if (r->add_balls && !b.added && el >= (unsigned long)r->add_at * 1000u) {
-        unsigned long rest = b.round_ms > el ? (b.round_ms - el) / 1000u : 5u;
         b.added = 1;
         note("MORE BALLS!", 0, 1500);
-        if (!pm_multiball_add(r->add_balls, serve_secs((unsigned)rest)))
+        if (!serve_more(r->add_balls))
             pm_log("battle: round %d's added balls were refused", b.round + 1);
         else pm_log("battle: round %d - %u balls added at %lu s", b.round + 1, r->add_balls, el / 1000u);
     }
     /* round 10: the multiball's serves end SERVE_STOP_MS before the clock does; a last ball left alone then keeps a
      * save of its own, so its drain in those seconds does not end the battle */
-    if ((r->balls >= 2 || b.added) && !b.last_save && b.round_ms > SERVE_STOP_MS && el + SERVE_STOP_MS >= b.round_ms
-        && pm_balls_in_play() <= 1) {
+    if (b.want >= 2 && !b.guard && !b.last_save && b.round_ms > SERVE_STOP_MS && el + SERVE_STOP_MS >= b.round_ms
+        && pm_balls_in_play() <= 1) {              /* PAD-2792: with the trough holding, it stays there instead */
         b.last_save = 1;
         pm_log("battle: round %d - one ball left as the serves end: its own save %s", b.round + 1,
                pm_ball_save(5) ? "is on" : "was refused");
@@ -3873,7 +3930,8 @@ static void step_combo(const struct pm_input *in)
     int got = 0;
     switch (b.combo_stage) {
     case C_INTRO:                                   /* round 6: both portraits, then player 1's turn */
-        if (used >= (unsigned long)cfg.combo_intro * 1000u) combo_turn(0);
+        /* PAD-2792: the turns wait for the balls (drain_tick gives up on a stuck one after 25 s) */
+        if (used >= (unsigned long)cfg.combo_intro * 1000u && (b.home || !b.draining)) combo_turn(0);
         return;
     case C_TURN:                                    /* round 6: the next player's portrait while they change places */
         if (used >= (unsigned long)cfg.combo_pause * 1000u) combo_show_now();

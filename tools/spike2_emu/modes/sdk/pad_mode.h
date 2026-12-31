@@ -526,6 +526,10 @@ int pm_drop_known(const char *name);
 #define PM_DROP_SOME  1
 #define PM_DROP_DOWN  2
 int pm_drop_state(const char *name, int target);
+/* PAD-2789: how many times a target of the bank was hit since power up ("*" = of any bank): a mode keeps the number it
+ * saw last and acts on each one more. Counted in a game with no tilt, for a bank asked about at least once (ask from the
+ * first tick). A reset, a target found down, and the falls of pm_drop_knock are not hits. */
+unsigned pm_drop_hits(const char *name);
 /* PAD-1406: THE GAME'S BALL DEVICES - locks, scoops, VUKs - for the mode that has the whole game, by the game's own name
  * for them ("UPPER LOCK", "left_scoop": any case, _ for a space). pm_device_keep(name, n): the device keeps n balls and
  * the framework ejects the rest, its own way (the device's power, its retries) - the call the game's own lock rules
@@ -1124,6 +1128,14 @@ int pm_ball_in_shooter_lane(void);
  * ends or gives the game back. pm_trough_kept: 1 while the hold is on and no ball is in play. Spike 2 only. */
 int pm_trough_hold(int on);
 int pm_trough_kept(void);
+/* PAD-2792: a ball waiting in the shooter lane sent out by the mode, a screen game's hold on the plunger or not. 1 = the
+ * game was asked to launch it (call it at every tick until pm_ball_in_shooter_lane() reads 0), 0 = no ball waits, no game
+ * or a tilt, -1 = this port names no launch. With the flippers off and the trough held it drains and stays home. */
+int pm_lane_launch(void);
+/* PAD-2792: the ball save running now, whoever asked for it: milliseconds left, 0 = none, -1 = this port cannot tell;
+ * and its end at once (1 = none runs any more, 0 = this port cannot). A ball already being served still comes. */
+long pm_ball_save_left(void);
+int pm_ball_save_end(void);
 
 #ifdef PM_INPUT_FOLD
 /* PAD-1656: the one step of the input block, shared by the runtime and the desk harness (and lifted by the tests):
@@ -1271,8 +1283,8 @@ int pm_challenge_serve_owed(void);
 int pm_challenge_end_ball(void);
 /* PAD-2222: pm_challenge_end_game() ends it as pm_challenge_end_ball does, and the game with it for every player: in a
  * game of 2-4 (the Split Flipper Battle's two fighters, logged in as players 1 and 2) no later player's ball comes and
- * the challenge's pick is not played again for them. The game's count of players goes down to the player up (the
- * port's `data coop_players`); without it each later player's ball ends as it starts, with no bonus. 1 = done, 0 as
+ * the challenge's pick is not played again for them. The game's player change alone sees the players up to this one,
+ * its bonus, match and high scores see them all (PAD-2792); a port with no `data coop_players`: each later player's ball ends as it starts, with no bonus. 1 = done, 0 as
  * pm_challenge_end_ball. pm_players(): the game's count of players now (1-4), 0 when the port does not name it. */
 int pm_challenge_end_game(void);
 unsigned pm_players(void);

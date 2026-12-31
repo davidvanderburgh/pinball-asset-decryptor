@@ -792,7 +792,7 @@ builders, the Write tab and the Play options tab all ask it:
 
 | Option | Goes on with no custom mode |
 |---|---|
-| `practice` | JJP and Pinball Brothers, whose menu lists the game's own modes. Not The Wizard of Oz: no mode of its own can be started there. Spike 1: Game of Thrones, Ghostbusters, KISS and WWE, whose port lists the game's own modes |
+| `practice` | every title whose menu lists the game's own modes: JJP, Pinball Brothers, and (PAD-2747) Spooky, Barrels of Fun, American Pinball and Dutch Pinball, from `tools/spooky_emu/modes/practice_games.py`. Not The Wizard of Oz: no mode of its own can be started there. The pinHeck games and Alice's Adventures in Wonderland have no practice menu. Spike 1: Game of Thrones, Ghostbusters, KISS and WWE, whose port lists the game's own modes |
 | `idle_pause` | where the game's own timers wait: on JJP only The Godfather, and not The Big Lebowski or Alice Cooper |
 | `coop` | everywhere |
 | `competition` | everywhere but Barrels of Fun, whose own draws are not seeded |
@@ -804,10 +804,12 @@ Wonderland, or on a JJP title where custom modes can't run yet.
 
 In attract, hold both flipper buttons about a second and a half (one second on JJP): a PRACTICE menu opens. The flipper
 buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start
-them (JJP's game types and modes, Pinball Brothers' modes). Start plays the one shown. 30 s with no press
+them (JJP's game types and modes, Pinball Brothers' modes, and the modes `practice_games.py` lists for
+Spooky, American Pinball, Barrels of Fun and Dutch Pinball). Start plays the one shown. 30 s with no press
 closes the menu. Holding the flippers on for 5 s opens PAD's settings page instead, as before.
 
-A practice game is one ball. The picked mode starts as the ball goes into play. When the mode ends, or
+A practice game is one ball. The picked mode starts when the ball reaches the playfield. On the
+`practice_games.py` makers it starts 30 s after the ball was served if no switch says so. When the mode ends, or
 the auto quit time passes, the flippers go off and the ball drains. Then the game ends, and the menu opens
 again on the same pick, so Start plays it again.
 
@@ -1577,7 +1579,8 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_drop(1, "coil_...", "switch_...")` (API 20, PAD-2691: stands drop targets up, or with `0` knocks them
-down; the switches are the ones made while they are down), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
+down; the switches are the ones made while they are down), `jm_drop_moving(sw)` (API 22, PAD-2789: 1 while a mode's own
+`jm_drop` is knocking down the target on that switch, so `shot()` can tell it from a ball's hit), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`), and (API 8, PAD-1982) `jm_music_duck(70)` (how much of the music a callout keeps, as `music_duck`; `-1` is back to the form's). Each acts on the mode
 whose callback is running, on the game's proc thread.
@@ -1605,6 +1608,7 @@ one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/bloc
 | Block | JJP | Pinball Brothers | P-ROC (Spooky, AP, DP) | Unity (Spooky) | Godot (Looney Tunes, BoF) | pinHeck (old Spooky) |
 |---|---|---|---|---|---|---|
 | When a variable changes | yes | yes | yes | yes | yes | yes |
+| When a drop target is hit (any, or any of one bank) | yes, where PAD knows the game's drop targets | same | same | same | same | no: PAD knows no drop target coils on these games |
 | Gauge (1 to 12 pips, one at a time, gone at the mode's end) | yes | yes | yes | yes | yes | yes, as a line of text |
 | Progress number | yes | yes | yes | yes | yes | yes |
 | Menus and the item picked | yes | yes | yes | yes | yes | no: a separate board reads the flipper buttons |

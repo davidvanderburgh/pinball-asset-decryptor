@@ -3,9 +3,12 @@
 # block in a real game on its rig: one slot, hidden and muted, as root in PAD-Runtime (python3 with the repo's needs). The mode DROP
 # (tools/spooky_emu/modes/proc/proof_pad2691.py) is staged; a game is started; one target of each group is put down, as a ball does;
 # the mode's start switch is hit. The rig's targets follow the coils: when the log says a coil pulled, its switches read as they do then.
+# PAD-2789: HITS=1 plays When a drop target is hit instead (proof_pad2789.py): the two groups are the one it listens to and the
+# (dune needs BOF_KEYS, the app's title_keys(), in the environment.)
+# one it knocks down itself; what it says has to be one line for each target put down, and none for its own.
 # Leaves run.txt (the block's own lines) and pad.log. rc 0: every coil was answered for and the knock-down round trip was seen.
 set -u
-TITLE=$1; O=$2; UP=${3:-*}; DOWN=${4:-}; WHO=PAD-2691
+TITLE=$1; O=$2; UP=${3:-*}; DOWN=${4:-}; WHO=${WHO:-PAD-2691}; HITS=${HITS:-}; STAGE=proof_pad2691.py; [ -n "$HITS" ] && STAGE=proof_pad2789.py
 W=$(cd "$(dirname "$0")/.." && pwd); L=$W/tools/spike2_emu/riglock.sh; IM="/mnt/e/D-drive backup 2026-12-23/Pinball/images"
 say() { echo "$(date +%H:%M:%S) $*"; }
 case $TITLE in
@@ -22,7 +25,7 @@ case $TITLE in
 esac
 case $K in pb) M=pb ;; bof) M=bof ;; ap) M=ap ;; *) M=spooky ;; esac
 rm -rf "$O"; mkdir -p "$O"
-python3 "$W/tools/spooky_emu/modes/proc/proof_pad2691.py" $M $LABEL "$O" "$UP" "$DOWN" > "$O/stage.txt" 2>&1 || { cat "$O/stage.txt"; exit 1; }
+python3 "$W/tools/spooky_emu/modes/proc/$STAGE" $M $LABEL "$O" "$UP" "$DOWN" > "$O/stage.txt" 2>&1 || { cat "$O/stage.txt"; exit 1; }
 PAD=$(sed -n 's/^PAD=//p' "$O/stage.txt"); HIT=$(sed -n 's/^STARTSW=//p' "$O/stage.txt")
 S=
 for _ in $(seq 360); do S=$(bash "$L" take --any $WHO "drop targets $TITLE" 2>/dev/null | sed -n 's/^slot=//p'); [ -n "$S" ] && break; sleep 5; done
@@ -36,7 +39,7 @@ case $K in
     unity|looney) export SPK_PAD_OVERLAY=$PAD; T=$W/tools/spooky_emu; . "$T/spkpath.sh"; LOG=$SPK_RIG/logs/padunity.log
         [ $K = looney ] && LOG=$SPK_RIG/tmp/pad_modes.log || JOINED='PadRuntime added'
         set_() { python3 "$T/sw.py" "$1" "$([ "$2" = 1 ] && echo on || echo off)"; }; tap() { python3 "$T/sw.py" "$1" pulse 200; }
-        act() { python3 "$T/sw.py" "$1"; }; COIN=coin START=start; [ $K = looney ] && COIN=$(python3 "$T/sw.py" --list | awk '/coin/{print $1; exit}') ;;
+        act() { python3 "$T/sw.py" "$1"; }; COIN=coin START=start ;;
     rm) export SPK_PAD_OVERLAY=$PAD; T=$W/tools/spooky_emu; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"; LOG=$SPP_RIG/game/$D/pad/padmodes.log
         HIT=$(sed -n 's/^START=//p' "$O/stage.txt")
         set_() { bash "$T/proc/sw.sh" sw "$1" "$2"; }; tap() { bash "$T/proc/sw.sh" tap "$1" 150; }; COIN=coin1 START=startButton
@@ -71,11 +74,33 @@ rm -f "$LOG"; say "rig $S, booting $TITLE"
 timeout 1500 bash "$T/watch.sh" "$UPD" > "$O/boot.out" 2>&1 < /dev/null & WP=$!
 wl "$JOINED" 900 || { say "FAIL boot"; tail -3 "$O/boot.out"; exit 3; }
 sleep 20; say "up"
+[ $K = looney ] && COIN=$(python3 "$T/sw.py" --list | awk '/coin/{print $1; exit}')      # its list is there once it is up
+COIN=${COIN:-coin}
 for k in $(seq 12); do
     tap $COIN; sleep 1.3; tap $COIN; sleep 1.3; tap $START; sleep 9
     act plunge; sleep 4; grep -qaiE "$BALL|ball 1 of player" "$LOG" && break
 done > /dev/null 2>&1
 say "a game is on (try $k)"
+if [ -n "$HITS" ]; then
+    put() { set_ "$1" "$2" < /dev/null > /dev/null 2>&1; sleep "${3:-1.5}"; }
+    sed -n 's/^SW=\*|//p' "$O/stage.txt" | tr -d '\r' | tr ' ' '\n' > "$O/all.txt"
+    while IFS=: read -r s d; do put "$s" $((1 - d)) 0.1; done < "$O/all.txt"
+    set -- $(sed -n 's/^SW=//p' "$O/stage.txt" | tr -d '\r' | head -1 | cut -d'|' -f2); A=${1%:*}; AD=${1#*:}; B=${2:-}; WANT="any idle runs one any"
+    sleep 2; put "$A" "$AD"; put "$A" $((1 - AD))                       # not running
+    for k in 1 2 3 4; do tap "$HIT" > /dev/null 2>&1; wl 'DROP says: runs' 5 && break; done
+    put "$A" "$AD"
+    [ -n "$B" ] && { put "${B%:*}" "${B#*:}"; WANT="$WANT one any"; put "${B%:*}" $((1 - ${B#*:})); }
+    put "$A" $((1 - AD))
+    if [ -n "$DOWN" ]; then
+        follow & FP=$!
+        wl 'DROP: drop targets, coil .*: (asked )?down$' 25 || { grep -a DROP "$LOG" | tail -20; say "FAIL it knocked nothing down"; exit 4; }
+        sleep 3
+    fi
+    grep -a 'DROP' "$LOG" | cut -c1-170 | tail -45
+    GOT=$(grep -aoE 'DROP says: [a-z]+' "$LOG" | cut -d' ' -f3 | tr '\n' ' ' | sed 's/ $//')
+    [ "$GOT" = "$WANT" ] || { say "FAIL it said: $GOT; not: $WANT"; exit 4; }
+    say "OK $GOT"; exit 0
+fi
 grep '^up' "$O/units.txt" | while IFS='|' read -r way coil val sws; do     # one target of each down, as a ball does
     s=${sws%% *}; set_ "$s" $((1 - val)) < /dev/null > /dev/null 2>&1; say "target $s of $coil is down"
 done

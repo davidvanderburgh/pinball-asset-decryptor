@@ -154,6 +154,7 @@ static int pm_trough_kept(void) { return 0; }                          static vo
 static int pm_balls_in_play(void) { return 1; }                        static unsigned long now_ms(void) { return 0; }
 static int pm_trough_hold(int on) { return on; }                       static int pm_drain_all(void) { return 1; }
 static void pm_gfx_cover(int on, int c) { (void)on; (void)c; }         static int pm_drain_to_one(void) { return 0; }
+static void pm_ball_save_end(void) {}  static void pm_flippers(int on) { (void)on; }
 static void hold(int on) { (void)on; }                                 static void phase(int p) { (void)p; }
 static void note(const char *t, unsigned c, int ms) { (void)t; (void)c; (void)ms; }
 static void tourney_round(void) { b.health[0] = b.health[1] = b.full; }

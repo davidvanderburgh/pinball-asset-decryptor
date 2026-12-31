@@ -247,7 +247,7 @@ AUDLIBS   =
 # static helpers are all it needs (the card has libgcc_s, but nothing here loads it)
 LIBC      = -lpthread -lm -static-libgcc
 SRCS = codeselect.c conf.c colour.c settings.c testpics.c video.c gstclip.c overlay.c theme.c gfx.c egl_kms.c input.c input_padsw.c input_jjpio.c input_fast.c input_pipe.c stubs_s3.c log.c art.c audio.c audio_fifo.c nvm.c scores.c
-HDRS = conf.h colour.h settings.h testpics.h video.h gstclip.h overlay.h theme.h gfx.h egl_stern.h input.h log.h art.h audio.h codec.h nvm.h scores.h $(BUILD)/theme_table.h
+HDRS = conf.h colour.h settings.h testpics.h video.h gstclip.h overlay.h theme.h gfx.h egl_stern.h s3panel.h input.h log.h art.h audio.h codec.h nvm.h scores.h $(BUILD)/theme_table.h
 else
 # ---- Stern: the ARM cross build against the card rootfs ----
 CC        = $(CROSS)gcc

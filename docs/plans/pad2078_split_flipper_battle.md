@@ -154,6 +154,10 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
   operator rows are NUMBER OF ROUNDS: NORMAL (`battlerounds.cfg`) and NUMBER OF ROUNDS: TOURNAMENT
   (`battletrounds.cfg`), min to n, starting at n; a set with min = n has no row. Projects saved before this keep the
   1 to 3 the row offered for the normal battle.
+- **Every ball of a round is saved until 2 s before it ends** (PAD-2792): `b.want` counts the round's balls and the
+  added ones (six at most), and each save serves until all of them are in play. One cut short is on again at once.
+- **The combos' turns wait until every ball is home** (PAD-2792): the intro stays up, the plunger is held only then, and
+  a ball a save still serves to the shooter lane is sent out to drain (`pm_lane_launch`). A stuck ball holds it 25 s.
 - **A match cannot end early**: the ball save is asked for again before it lapses (pm_ball_save holds 120 s at most, a
   round up to 300), and on Spike 2 the trough hold keeps a ball that drained with no save from ending the ball. A tilt
   still ends the fight.

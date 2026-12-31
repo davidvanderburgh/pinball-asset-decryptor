@@ -945,41 +945,109 @@ static void *hook_wrap_at(unsigned addr, void *wrapper, int opens_with_push)
     return t;
 }
 
-/* PAD-663: a CALL wrapped where it is made - `bl <target>` and the plain word after it (`cmp r0, #0`) - so one call
- * of a function the game makes from many places (its bus dispatch) is ours to answer. `wrapper` is called as the
- * target would be, with the caller's r0-r3 and stack, and returns what the call returns; the target's address, for
- * the wrapper to call itself, comes back (0 when refused: the first word is not an unconditional bl, or the second
- * reads or writes pc). Six words:
- *   0 ldr ip,[pc,#12] -> t[5]   1 blx ip   2 the second word   3 ldr pc,[pc,#-4] -> t[4]   4 addr + 8   5 wrapper
- * ip is the call's to lose (a veneer may change it at any bl). (tests read the constants) */
+/* ---- PAD-2791: slots within a `bl`'s reach of the game's code ------------------------------------------------
+ * A hook that writes two words at its site is only safe where nothing jumps to the second one. The game's ball save
+ * process does just that: it waits by branching to the word after the call hook_call wraps, and ran the address we had
+ * put there as an instruction. A library is mapped too far away for a `bl`, so the jump to our wrapper sits in a slot
+ * near the game (`ldr pc, [pc, #-4]` and the wrapper), and the site changes by ONE word.
+ * The room: the end of the code's own last page, past the program's last byte, or, where that is short, a page the linker
+ * left unmapped between the code and the data (every program short of the first has the second). Nothing of the game's
+ * is in either, nor of PAD's: what it adds to a program is a segment of its own. (tests lift these) */
+#define NEAR_REACH 0x1fffff0ul            /* a bl's 32 MB, less the pipeline's 8 */
+#define NEAR_PLENTY 48                    /* slots: more calls than any title has wrapped (about 30) */
+extern void *mmap(void *, __SIZE_TYPE__, int, int, int, long);
+extern int munmap(void *, __SIZE_TYPE__);
+static unsigned *near_slots;
+static int near_used, near_n;
+
+struct near_code { unsigned long lo, end, next; };   /* the code's first byte, its end, the next segment's start */
+
+/* the program's own headers: the segment `addr` is in, and where the one after it starts (0 = none) */
+static int near_segment(unsigned long base, unsigned long addr, struct near_code *c)
+{
+    const unsigned char *e = (const unsigned char *)base;
+    unsigned long at, n, i;
+    if (*(const unsigned *)base != 0x464c457fu || e[4] != 1) return 0;
+    at = base + *(const unsigned *)(base + 28);
+    n = *(const unsigned short *)(base + 44);
+    if (at + n * 32ul > base + 0x1000ul) return 0;
+    c->lo = c->end = c->next = 0;
+    for (i = 0; i < n; i++) {
+        const unsigned *h = (const unsigned *)(at + i * 32ul);
+        if (h[0] == 1 && h[2] <= addr && addr < (unsigned long)h[2] + h[5]) c->lo = h[2], c->end = (unsigned long)h[2] + h[5];
+    }
+    for (i = 0; i < n && c->end; i++) {
+        const unsigned *h = (const unsigned *)(at + i * 32ul);
+        if (h[0] == 1 && h[2] >= c->end && (!c->next || h[2] < c->next)) c->next = h[2];
+    }
+    return c->end != 0;
+}
+
+static int near_room(unsigned long addr)
+{
+    static int tried;
+    struct near_code c;
+    unsigned long base = 0, page, tail;
+    void *got;
+    int i, room;
+    if (tried) return near_n != 0;
+    tried = 1;
+    for (i = 0; i < n_maps; i++)
+        if ((maps[i].how & (MAP_R | MAP_GAME)) == (MAP_R | MAP_GAME) && (!base || maps[i].lo < base)) base = maps[i].lo;
+    if (!base || !near_segment(base, addr, &c)) return 0;
+    tail = (c.end + 7ul) & ~7ul;
+    room = (int)((((c.end + 0xffful) & ~0xffful) - tail) / 8ul);
+    for (page = (c.end + 0xffful) & ~0xffful; room < NEAR_PLENTY && page + 0x1000ul <= (c.next & ~0xffful); page += 0x1000ul) {
+        got = mmap((void *)page, 0x1000, 7, 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS */, -1, 0);   /* a hint: its place if free */
+        if (got == (void *)-1l || !got) continue;
+        if ((unsigned long)got == page) {
+            near_slots = (unsigned *)got;
+            near_n = 0x1000 / 8;
+            break;
+        }
+        munmap(got, 0x1000);
+    }
+    if (!near_n && room > 0 && !mprotect((void *)(tail & ~0xffful), 0x1000, 7)) {
+        near_slots = (unsigned *)tail;
+        near_n = room;
+    }
+    if (near_n) say("hooks: %d slots for wrapped calls at 0x%08lx, the game's code 0x%08lx-0x%08lx", near_n,
+                    (unsigned long)near_slots, c.lo, c.end);
+    else say("hooks: no room for wrapped calls near the game's code (0x%08lx-0x%08lx)", c.lo, c.end);
+    return near_n != 0;
+}
+
+/* the `bl` at `addr` that lands on `to`; 0 = out of reach */
+static unsigned near_bl(unsigned long addr, unsigned long to)
+{
+    long d = (long)to - (long)addr - 8;
+    if (d < -(long)NEAR_REACH || d > (long)NEAR_REACH || (d & 3)) return 0;
+    return 0xEB000000u | ((unsigned)(d >> 2) & 0xFFFFFFu);
+}
+
+/* PAD-663: a CALL wrapped where it is made, so one call of a function the game makes from many places (its bus
+ * dispatch) is ours to answer. `wrapper` is called as the target would be, with the caller's r0-r3 and stack, and
+ * returns what the call returns; the target's address, for the wrapper to call itself, comes back (0 when refused:
+ * the word is not an unconditional bl, or there is no slot near it). PAD-2791: the word after the call is the game's:
+ * it may be jumped to. */
 static unsigned hook_call(unsigned addr, void *wrapper)
 {
-    unsigned *p = (unsigned *)(unsigned long)addr, *t, w1, target;
-    int i;
-    if (!addr || !wrapper || (tramp_used + 1) * 16 > TRAMP_WORDS) return 0;
+    unsigned *p = (unsigned *)(unsigned long)addr, *t, bl;
+    unsigned target;
+    if (!addr || !wrapper) return 0;
     if ((p[0] & 0xFF000000u) != 0xEB000000u) return 0;                 /* bl, always */
-    w1 = p[1];
-    if ((w1 & 0x0C000000u) == 0x04000000u && ((w1 >> 16) & 0xF) == 15) return 0;
-    if ((w1 & 0x0C000000u) == 0x00000000u && (((w1 >> 16) & 0xF) == 15 || (!(w1 & 0x02000000u) && (w1 & 0xF) == 15)))
-        return 0;
-    if (((w1 >> 12) & 0xF) == 15 || (w1 & 0x0E000000u) == 0x0A000000u) return 0;   /* writes pc, or a branch */
-    target = addr + 8 + (unsigned)(((int)(p[0] << 8)) >> 6);
-    t = tramp + tramp_used++ * 16;
-    for (i = 0; i < 16; i++) t[i] = 0;
-    t[0] = 0xe59fc00cu;                       /* ldr ip, [pc, #12] -> t[5] */
-    t[1] = 0xe12fff3cu;                       /* blx ip */
-    t[2] = w1;                                /* the word after the call, as it was */
-    t[3] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] -> t[4] */
-    t[4] = addr + 8u;
-    t[5] = (unsigned)(unsigned long)wrapper;
-    t[14] = p[0];
-    t[15] = p[1];
-    mprotect(tramp, sizeof tramp, 7);
-    mprotect((void *)(unsigned long)(addr & ~0xfffu), 0x2000, 7);
-    __builtin___clear_cache((char *)t, (char *)(t + 16));
-    p[1] = (unsigned)(unsigned long)t;
-    p[0] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] */
-    __builtin___clear_cache((char *)p, (char *)(p + 2));
+    if (!near_room(addr) || near_used >= near_n) return 0;
+    t = near_slots + near_used * 2;
+    bl = near_bl(addr, (unsigned long)t);
+    if (!bl) return 0;
+    near_used++;
+    target = bl_target(addr, p[0]);
+    t[0] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] -> t[1] */
+    t[1] = (unsigned)(unsigned long)wrapper;
+    __builtin___clear_cache((char *)t, (char *)(t + 2));
+    mprotect((void *)(unsigned long)(addr & ~0xfffu), 0x1000, 7);
+    p[0] = bl;
+    __builtin___clear_cache((char *)p, (char *)(p + 1));
     return target;
 }
 
@@ -13996,6 +14064,7 @@ static void fl_done(const char *why, int back);   /* PAD-1406 */
 static void kick_tick(void);              /* PAD-2682 */
 static void kick_done(const char *why);   /* PAD-2682 */
 static void bsv_tick(void);               /* PAD-2743 */
+static void drop_hits_tick(void);         /* PAD-2789 */
 static void bsv_over(const char *why);    /* PAD-2743 */
 static void disc_tick(void);              /* PAD-2742 */
 static void disc_off(const char *why);
@@ -14079,6 +14148,7 @@ static void on_tick(pm_reg *r)
     fl_tick();                                /* PAD-1406: a whole-game mode's flippers off */
     kick_tick();                              /* PAD-2682: the pop bumpers and slings a mode made softer or harder */
     bsv_tick();                               /* PAD-2743: a ball save's light, limit and end */
+    drop_hits_tick();                         /* PAD-2789: the drop targets hit since the last tick */
     disc_tick();                              /* PAD-2742: the spinning disc a mode turns */
     coop_tick();                              /* PAD-1017: the game's own "BALL %d" back after a co-op game */
     hand_tick();                              /* PAD-1033: a player's handicap pick */
@@ -17484,8 +17554,8 @@ int pm_challenge_end_ball(void)
  * to player 2's ball, and the challenge's pick played again for them (PAD-696): the battle began a second time. A
  * mode whose challenge game is one game for all its players ends it with pm_challenge_end_game: this ball ends as
  * pm_challenge_end_ball ends it, and the game is over with it. The game's count of players (`data coop_players`,
- * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up, so no
- * later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
+ * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up for the
+ * game's own player change alone (PAD-2792), so no later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
  * starts, with no bonus and no pick played again. */
 
 /* What a later player's ball start is in a game a mode ended for everyone, from the state alone (tests lift it
@@ -17504,6 +17574,12 @@ unsigned pm_players(void)
     return n >= 1 && n <= 4 ? n : 0;
 }
 
+/* PAD-2792 (DoomWalrus666: the Insider Connected icon "covering the username during the Match sequence"): the count
+ * used to stay at the player up from the mode's end on, and the score panel lays out every box from it: player 2's box
+ * was drawn as one nobody plays, no score, the icon in its middle. Now only the player change sees the lower count
+ * (coop_change_wrap), and the bonus, the match and the high scores see every player. */
+static int chg_change_ready(void);
+
 int pm_challenge_end_game(void)
 {
     unsigned p = pm_player(), n = pm_players();
@@ -17511,7 +17587,10 @@ int pm_challenge_end_game(void)
     if (!pm_challenge_end_ball()) return 0;
     chg_over_game = chg_game_now();
     chg_over_set = 1;
-    if (n > p && p) {
+    if (n > p && p && chg_change_ready())
+        say("challenge: its mode ends the game for all %u players - the game is over with this ball (its player change "
+            "sees %u player(s))", n, p);
+    else if (n > p && p) {
         *(volatile unsigned char *)(unsigned long)at = (unsigned char)p;
         say("challenge: its mode ends the game for all %u players - the game's count of players %u -> %u, so the game "
             "is over with this ball", n, n, p);
@@ -22551,6 +22630,34 @@ static void end_launch_tick(void)
     sg_own_launch = 0;
 }
 
+/* PAD-2792 (DoomWalrus666: "A ball was put into the shooter Lane just before the combo phase and it remains there"): a
+ * ball a save was already serving lands in the lane after the save has ended, and a screen game holds the plunger. The
+ * mode sends it out: the waiting flag cleared and the game's launch called, past a screen game's hold for LANE_GO_MS
+ * (the ball device fires on its own steps, a moment after the call). 1 = asked, 0 = no ball waits (or no game, a tilt),
+ * -1 = this port names no launch. Safe to call at every tick: asked at most twice a second. */
+#define LANE_GO_MS 400u
+static unsigned long lane_go_at;
+static int lane_going(void) { return lane_go_at && pm_ms() - lane_go_at < LANE_GO_MS; }
+int pm_lane_launch(void)
+{
+    static unsigned long said;
+    unsigned long now = pm_ms();
+    long w = pm_port_value("ball_launch_wait_flag", 0);
+    if (!pm_ball_launch_known()) return -1;
+    if (!pm_in_game() || ball_tilted() || !sg_ball_waits()) return 0;
+    if (lane_go_at && now - lane_go_at < 500u) return 1;
+    if (!said || now - said > 5000u) {
+        said = now;
+        say("shooter lane: %s sends the waiting ball out", current && current->name ? current->name : "a mode");
+    }
+    lane_go_at = now ? now : 1;
+    if (w > 0) game_flag_clear((unsigned)w);
+    sg_own_launch = 1;
+    ((int (*)(void))(unsigned long)fn("ball_launch"))();
+    sg_own_launch = 0;
+    return 1;
+}
+
 static void game_flag_set(unsigned id)
 {
     unsigned char *bits;
@@ -23659,9 +23766,10 @@ int pm_sling_normal(const char *which) { return kick_ask(1, which, 0); }
  * plunger when `value ball_save_launch_flag` is set. Our wrap there counts the ball, and for a manual launch clears
  * the flag and leaves the call unmade: the ball is then the player's, as at the start of a ball. A multiball's own
  * balls come the same way, and are told apart by the balls the record asks for (+0xa) going up.
- * The game asks its own rules before each step of the countdown (message 0x6c), and any of them may say no: on Godzilla
- * one does for as long as a mode keeps the shots from the game, and a 10 s save lasted 285. So a countdown the game leaves
- * standing goes on by the clock (bsv_clock), except while the ball is held or in the shooter lane, or being served.
+ * The game asks its own rules before each step of the countdown (message 0x6c), and any of them may say no. So a countdown
+ * the game leaves standing goes on by the clock (bsv_clock), except while the ball is held or in the shooter lane, or
+ * being served. (PAD-2791: the 10 s save that lasted 285 on Godzilla was not a rule's doing but ours: the wrap of the
+ * serve's call spoiled the word the process waits at, the one that loads the game's clock. The game counts right now.)
  * With one ball in play the game's save is over once it has given that ball back: ours asks for the rest of its time
  * (bsv_ask) as soon as the ball is out again.
  * The serve takes a ball waiting in the shooter lane for one of its own: it launches it and counts it as given back.
@@ -23743,6 +23851,22 @@ static volatile unsigned *bsv_record(void)
         if (at && !maps_has(at, 0x3c, MAP_R)) at = 0;
     }
     return (volatile unsigned *)(unsigned long)at;
+}
+
+/* PAD-2792: the ball save running now, whoever asked for it: its milliseconds left (its grace with it), 0 none, -1
+ * where this port does not name its record */
+long pm_ball_save_left(void)
+{
+    volatile unsigned *r = bsv_record();
+    if (!r) return -1;
+    return (long)((r[0] + r[1]) * 1000ul / BSV_TPS);
+}
+/* ... and its end, now: 1 = none runs any more. A ball it is serving already still comes */
+int pm_ball_save_end(void)
+{
+    if (!dto_record()) return 0;
+    dto_save_off();
+    return 1;
 }
 
 static unsigned bsv_max(unsigned a, unsigned b) { return a > b ? a : b; }
@@ -25195,6 +25319,7 @@ static int drop_refuses(int known, int way, int in_game, int tilted, int made, u
     return 0;
 }
 
+static unsigned long drop_knocked[DROP_N];   /* PAD-2789: when a mode last knocked the bank down, 0 = never */
 static int drop_move(const char *name, int down)
 {
     static const char *const why[] = { "", "this game has no such drop targets", "this game has no coil for that",
@@ -25218,6 +25343,7 @@ static int drop_move(const char *name, int down)
     }
     ((void (*)(void *, unsigned, unsigned))(unsigned long)at)((void *)(unsigned long)obj, 1u, 0u);
     drops[i].last = now;
+    if (down) drop_knocked[i] = now | 1;                    /* PAD-2789: these falls are not hits */
     drops[i].moved++;
     drops[i].starts[drops[i].next++ % DROP_PER_MIN] = now | 1;
     say("drop targets: %s asked the game to %s %s", current && current->name ? current->name : "a mode",
@@ -25430,6 +25556,52 @@ int pm_drop_state(const char *name, int target)
     }
     if ((i = drop_index(name)) < 0 || !(n = drop_levels(i, down))) return -1;
     return drop_state_of(down, n, target);
+}
+
+/* ---- PAD-2789: the drop targets that were hit ----------------------------------------------------------------------
+ * A target that was up and is down has been hit, read each tick for the banks a mode asked about. Not every game has a
+ * shot for each target, and a bank's "completed" shot is no hit, so the switches' own levels are what is watched. */
+#define DROP_HIT_UP_MS     100ul            /* a target a reset did not leave standing falls straight back */
+#define DROP_HIT_KNOCK_MS  1000ul           /* how long after a mode's own knock-down a fall is that one's */
+static struct { int asked; unsigned hits; char was[DROP_TARGETS]; unsigned long up[DROP_TARGETS]; } drop_hit[DROP_N];
+
+/* the decision (tests lift it): was / is = 1 down, 0 up, -1 not known; up_ms = how long it has been seen up; since_knock
+ * = how long since a mode knocked the bank down. A target first seen down is no hit. */
+static int drop_is_hit(int was, int is, unsigned long up_ms, unsigned long since_knock)
+{
+    return was == 0 && is == 1 && up_ms >= DROP_HIT_UP_MS && since_knock >= DROP_HIT_KNOCK_MS;
+}
+
+static void drop_hits_tick(void)
+{
+    int down[DROP_TARGETS], i, play = pm_in_game() && !og.tilted && !ball_tilted();
+    unsigned long now = pm_ms();
+    unsigned n, k;
+    for (i = 0; i < n_drops; i++) {
+        if (!drop_hit[i].asked) continue;
+        n = play ? drop_levels(i, down) : 0;
+        for (k = 0; k < DROP_TARGETS; k++) {
+            int is = k < n ? down[k] : -1, was = drop_hit[i].was[k] - 1;     /* kept one up: 0 = not known */
+            if (drop_is_hit(was, is, now - drop_hit[i].up[k], drop_knocked[i] ? now - drop_knocked[i] : ~0ul)) {
+                drop_hit[i].hits++;
+                say("drop targets: %s target %u hit", drops[i].name, k + 1);
+            }
+            if (!is && was) drop_hit[i].up[k] = now;
+            drop_hit[i].was[k] = (char)(is + 1);
+        }
+    }
+}
+
+unsigned pm_drop_hits(const char *name)
+{
+    int i, all = name && !__builtin_strcmp(name, "*");
+    unsigned n = 0;
+    for (drops_arm(), i = 0; name && i < n_drops; i++)
+        if (all || !__builtin_strcmp(drops[i].name, name)) {
+            drop_hit[i].asked = 1;
+            n += drop_hit[i].hits;
+        }
+    return n;
 }
 
 /* ---- PAD-1406: the game's ball devices - locks, scoops, VUKs - for the mode that has the whole game ---------------
@@ -27617,7 +27789,7 @@ static int sg_fire_held(pm_reg dev)
 {
     static unsigned said;
     pm_addr d;
-    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || !(d = data("plunger_device"))
+    if (!sg_owner || !(sg.bits & PM_SG_BALL) || sg_own_launch || lane_going() || !(d = data("plunger_device"))
         || !maps_has(d, 2, MAP_R) || (dev & 0xFFFFu) != *(const unsigned short *)(unsigned long)d)
         return 0;
     if (said < 8 && ++said)
@@ -27659,7 +27831,7 @@ static int sg_wait_was = -2;                 /* -2 untouched; 0 the game had it 
 static void sg_wait_hold(void)
 {
     long f = pm_port_value("ball_launch_wait_flag", 0);
-    if (sg_fire_only()) return;
+    if (sg_fire_only() || lane_going()) return;
     if (f <= 0 || !(sg.bits & PM_SG_BALL) || !sg_ball_waits() || game_flag((unsigned)f) == 1) return;
     if (sg_wait_was == -2) {
         sg_wait_was = 0;
@@ -34975,10 +35147,26 @@ static unsigned coop_std_change(unsigned r0, unsigned r1, unsigned r2, unsigned 
     return ret;
 }
 
+/* PAD-2792: the player change of a game a mode ended for every player: the count of players is the player up while the
+ * game's own code runs, then what it was. The game over, the mark goes with it; an extra ball leaves it for chg_turn_over */
+static unsigned chg_over_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    volatile unsigned char *at = (volatile unsigned char *)(unsigned long)data("coop_players");
+    unsigned was = *at, p = pm_player(), ret;
+    if (p && p < was) *at = (unsigned char)p;
+    ret = coop_change_game(r0, r1, r2, r3);
+    *at = (unsigned char)was;
+    if (!(ret & 0xff)) chg_over_set = 0;
+    say("challenge: the player change of the game a mode ended - %s, %u player(s) again", ret & 0xff
+        ? "the game goes on (an extra ball)" : "the game is over", was);
+    return ret;
+}
+
 static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
     unsigned n = coop_teammates(), before, down, ret, next, players;
     if (prc_held) return prc_change(r0, r1, r2, r3);           /* PAD-2004 round 6: the practice menu */
+    if (chg_over_set && chg_over_game == chg_game_now() && pm_players()) return chg_over_change(r0, r1, r2, r3);
     if (!n) return coop_change_game(r0, r1, r2, r3);
     if (coop.standard) return coop_std_change(r0, r1, r2, r3);   /* PAD-1224 */
     if (coop.teams) return coop_team_change(r0, r1, r2, r3);   /* PAD-1042 */
@@ -35015,6 +35203,16 @@ static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned
         }
     }
     return ret;
+}
+
+/* the player change wrapped (once: co-op and practice share it), and the count of players readable */
+static int chg_change_ready(void)
+{
+    if (!pm_players()) return 0;
+    if (!coop_change_game && site("coop_player_change") && fn("coop_player_change"))
+        coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
+                                                                                           (void *)coop_change_wrap);
+    return coop_change_game != 0;
 }
 
 /* PAD-1046 (DoomWalrus666, Godzilla: "Player 1 Ball 1 started Gigan and successfully completed 7 shots. Player 2 ...

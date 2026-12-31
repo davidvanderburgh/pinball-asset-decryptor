@@ -1737,6 +1737,12 @@ what each target is called, in the same order (`dropbanks.SWITCHES`, `SWITCHES3`
 list: there the place is `n` and the switches' own names (`n 3_BANK_BOT,3_BANK_MID,3_BANK_TOP bottom,middle,top`). On Spike 3 it is
 `b` and each switch's node board and input (`b 9:13,9:14,9:15 ...`), found in the switch service's own map.
 
+**One was hit (PAD-2789).** `pm_drop_hits(name)` (the blocks' *When a drop target is hit*) counts the targets that went from
+up to down since power up, of one bank or, with `"*"`, of every bank. Keep the last number and act on what it grew by: two
+targets hit together count two. Only in a game and not tilted. A target counts once it has stood for 100 ms; the first
+look after boot never counts, and neither does a target `pm_drop_knock` knocked down in the last second. The game's own knock-down
+cannot be told from a ball, so it does count.
+
 **The game's ball devices (PAD-1406).** With the game's rules off, a ball in a scoop is kicked out at once, but one in a
 lock stays there until ball search (emulator: Godzilla Pro's scoop, Turtles Pro's locks). The framework holds and lets go
 of every lock, scoop and eject through one call, keep(device, n): how many balls the device keeps, the rest ejected its own
@@ -6849,6 +6855,11 @@ brings a ball back out, and `pm_trough_hold(0)` gives the drain back to the game
 hold is on and no ball is in play. It is refused (0) with no game, a tilt, or no drain hook, and given back by itself
 when the mode ends or gives the game back. The split flipper battle keeps the ball there through its combos, so no ball
 waits in the shooter lane while the players press their buttons (PAD-2078). Spike 2 only.
+
+A save that was already serving as you ask for the hold still puts its ball in the shooter lane. `pm_ball_save_end()`
+ends the save, and `pm_lane_launch()`, called at every tick, sends such a ball out: with the flippers off it drains and
+stays home. Take the screen game (`pm_screen_game(1)`) only once `pm_trough_kept()` has been 1 and the lane empty for
+about 1.5 s. `pm_ball_save_left()` says how long the save running now still lasts, in milliseconds (PAD-2792).
 
 A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
 ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not

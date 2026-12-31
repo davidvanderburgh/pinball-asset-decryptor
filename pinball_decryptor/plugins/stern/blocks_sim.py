@@ -106,6 +106,7 @@ class Sim:
                     "vc_last"):
             setattr(out, key, dict(getattr(self, key)))
         out.events = list(self.events)
+        out.drops_down, out.drops_knocked = set(self.drops_down), set(self.drops_knocked)
         out.combo_at = dict(self.combo_at)
         return out
 
@@ -222,6 +223,19 @@ class Sim:
             self.start()
         self._vc_poll()                         # PAD-2234: the C looks at the next moment
         return self.starts > before
+
+    def drop_hit(self, what, target=1):
+        """PAD-2789: the ball knocks down target ``target`` of bank ``what``; one already down cannot be hit."""
+        if self.drop_state(what, target) == "down":
+            return
+        self.drops_down.add((what, target))
+        self._steps = 0
+        was = self.running
+        for s in self.scripts:
+            h = s.get("hat") or {}
+            if h.get("kind") == "drop_hit" and BM.drop_bank(h) in ("*", what) and self._when(h, was):
+                self.run(s.get("do"))
+        self._vc_poll()
 
     def switches(self, n=1):
         """PAD-675: ``n`` playfield switch hits that are no shot (a slingshot, a pop)."""

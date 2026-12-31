@@ -287,7 +287,8 @@ public class BProgram {
         "hold", "hear", "duck",                             // PAD-2367: a setting row of the mode's, its start_all modes played
         "vchg", "vdone", "vres", "vplay", "onadd", "flip",              // PAD-2369
         "drop",                                                                // PAD-2691
-        "saver", "saveoff", "saved", "saveon" };                        // PAD-2743
+        "saver", "saveoff", "saved", "saveon",                          // PAD-2743
+        "dhit" };                                                       // PAD-2789
 
     public BProgram(string text, string name) {
         Name = name;
@@ -483,6 +484,11 @@ public class BProgram {
         if (w == "switch" || w == "every" || w == "left" || w == "timer" || w == "place" || w == "pick" || w == "saved") return new BHat { W = w, I = new[] { x.Int() } };
         if (w == "shot" || w == "played") return new BHat { W = w, I = new[] { x.Int(), x.Int() } };
         if (w == "vchg") return new BHat { W = w, I = new[] { x.Int(), x.Int(), x.Int(), x.Int() } };     // PAD-2369
+        if (w == "dhit") {                   // PAD-2789: when, how many switches, then each: switch, made = down?
+            var l = new List<int> { x.Int() };
+            for (int n = x.Int(); n > 0; n--) { l.Add(x.Int()); l.Add(x.Int()); }
+            return new BHat { W = w, I = l.ToArray() };
+        }
         if (w == "combo") {
             int c = x.Int(), ms = x.Int(), when = x.Int(), n = x.Int();
             var steps = new List<List<int>>();
@@ -1287,6 +1293,7 @@ public class BPlayer {
                 var hh = sc.Hat;
                 if (hh.W == "shot" && hh.I[0] == sw && sw >= 0 && When(hh.I[1], was)) Run(m, sc.Body);
                 else if (hh.W == "switch" && When(hh.I[0], was)) Run(m, sc.Body);
+                else if (hh.W == "dhit" && sw >= 0 && When(hh.I[0], was) && DropOf(hh, sw, 1) && !Knocking(name)) Run(m, sc.Body);
                 else if (hh.W == "combo" && When(hh.I[2], was) && sw >= 0) {
                     int c = hh.I[0], p = b.CStep[c];
                     if (p < hh.Steps.Count && hh.Steps[p].Contains(sw)) p++;
@@ -1538,6 +1545,49 @@ public class BPlayer {
         return got;
     }
 
+    // PAD-2789: a When a drop target is hit names this switch, one made while its target is down (1) or up (0)
+    static bool DropOf(BHat hh, int sw, int downIs) {
+        for (int k = 1; k + 1 < hh.I.Length; k += 2) if (hh.I[k] == sw && hh.I[k + 1] == downIs) return true;
+        return false;
+    }
+    // a mode's own coil is knocking this target down: its switch is no ball's hit
+    bool Knocking(string name) { return drops.Any(d => !d.Up && d.Tries > 0 && d.Sw.Contains(name)); }
+
+    // The targets whose switch is made while they stand UP: a hit opens it, and the game reports only made switches, so
+    // these are looked at.  A hit is one that stood for a tenth of a second and is now down; not known is no hit.
+    // Judged by whether the mode ran at the look before, so a hit that starts it is not one while it runs.
+    Dictionary<string, double> dropUp = new Dictionary<string, double>();     // switch -> up since
+    HashSet<IBMode> dropRan = new HashSet<IBMode>();
+
+    void DropHits(double now) {
+        var looked = new Dictionary<string, bool>();                          // switch -> hit just now
+        bool live = h.Playing();
+        foreach (var m in Modes) {
+            if (m.Blocks.Code != null) continue;
+            var names = m.Blocks.Names["bsw"];
+            foreach (var sc in m.Blocks.Scripts.ToList()) {
+                var hh = sc.Hat;
+                if (hh.W != "dhit") continue;
+                for (int k = 1; k + 1 < hh.I.Length; k += 2) {
+                    if (hh.I[k + 1] != 0 || hh.I[k] < 0 || hh.I[k] >= names.Count) continue;
+                    string n = names[hh.I[k]];
+                    bool hit;
+                    if (!looked.TryGetValue(n, out hit)) {
+                        int on = h.SwitchOn(n);
+                        double since;
+                        bool up = dropUp.TryGetValue(n, out since);
+                        hit = live && on == 0 && up && now - since >= 0.1 && !Knocking(n);
+                        if (on != 1) dropUp.Remove(n); else if (!up) dropUp[n] = now;
+                        looked[n] = hit;
+                    }
+                    if (hit && When(hh.I[0], dropRan.Contains(m))) Run(m, sc.Body);
+                }
+            }
+        }
+        dropRan.Clear();
+        foreach (var m in Modes) if (m.BRunning) dropRan.Add(m);
+    }
+
     void DropTick(double now) {
         if (drops.Count == 0) return;
         bool live = h.Playing();
@@ -1570,6 +1620,7 @@ public class BPlayer {
         lastBalls = balls;
         SaveTick(now);                       // PAD-2743
         DropTick(now);                       // PAD-2691
+        DropHits(now);                       // PAD-2789
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
         if (placeAfter.Count > 0) PlaceTick(inGame);
         CodeTick(now, inGame);

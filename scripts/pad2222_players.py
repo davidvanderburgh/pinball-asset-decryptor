@@ -33,7 +33,11 @@ def game_pid(slot):
         # is qemu-arm, and the kernel names the process after the game program.
         if comm == "game" or re.search(r"arm-binfmt|qemu-arm", os.path.basename(exe) + " " + cmd.split(" ")[0]):
             seen.append("%s root=%s %s" % (d, root, cmd[:120]))
-            if want in root or want in cmd:
+            try:                                         # a game in its own root says its slot only in its environment
+                mine = b"PAD_SLOT=%s" % slot.encode() in open("/proc/%s/environ" % d, "rb").read().split(b"\0")
+            except OSError:
+                mine = False
+            if want in root or want in cmd or mine:
                 found.append((int(d), cmd))
             elif root == "//" or "padslots" not in root:
                 others.append((int(d), cmd))

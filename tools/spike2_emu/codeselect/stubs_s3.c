@@ -18,6 +18,11 @@
  * coin-door buttons (input_has) and the countdown boots the highlighted image
  * when nobody presses anything. PADSELECT_SPI overrides the device.
  *
+ * PANEL (PAD-2790): byte 1 of the same reply, bits 4 and 5 (active low), says
+ * which LCD the machine has: 0 1920x1080, 1 1360x768, 2 1024x600, 3 800x480.
+ * The game and Stern's boot splash read it there (they keep the reply one byte
+ * along, so their "input 20 and 21" are these two bits).
+ *
  * LEFT OUT: the Spike 2 codecs (codec.c), the Spike 2 node bus and bridge MCU
  * (input_hw.c) and an ALSA sink. A Spike 3 cabinet's amplifier is a TAS57xx
  * that only the game's own I2C sequence starts, so the menu is silent on the
@@ -36,6 +41,7 @@
 #include "input.h"
 #include "codec.h"
 #include "log.h"
+#include "s3panel.h"
 
 /* linux/spi/spidev.h, by hand */
 struct spi_xfer {
@@ -63,20 +69,60 @@ static const struct { int bit, ev; } S3_KEYS[] = {
 };
 #define NKEYS ((int)(sizeof S3_KEYS / sizeof *S3_KEYS))
 
-static void s3spi_poll(struct input *in, long long now_ms)
+/* one look at the chain: eight zero bytes out, its eight bytes in */
+static int s3_xfer(int fd, unsigned char rx[8])
 {
-    struct s3spi *s = (struct s3spi *)in;
-    unsigned char tx[8] = { 0 }, rx[8];
+    unsigned char tx[8] = { 0 };
     struct spi_xfer x;
-    int k;
-    (void)now_ms;
-    if (s->fd < 0) return;
-    memset(rx, 0xff, sizeof rx);
+    memset(rx, 0xff, 8);
     memset(&x, 0, sizeof x);
     x.tx_buf = (uint64_t)(uintptr_t)tx;
     x.rx_buf = (uint64_t)(uintptr_t)rx;
     x.len = sizeof tx;
-    if (ioctl(s->fd, SPI_IOC_MESSAGE_1, &x) < 0) {
+    return ioctl(fd, SPI_IOC_MESSAGE_1, &x);
+}
+
+/* the chain, set up as the game sets it up, or -1 */
+static int s3_spi_open(const char *path)
+{
+    uint8_t mode = 3;
+    uint32_t speed = 100000;
+    int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return -1;
+    if (ioctl(fd, SPI_IOC_WR_MODE, &mode) < 0 || ioctl(fd, SPI_IOC_WR_MAX_SPEED, &speed) < 0)
+        sel_log("input: %s: setting mode 3 / 100 kHz failed (%s), reading anyway", path, strerror(errno));
+    return fd;
+}
+
+int s3_panel_size(int *w, int *h)
+{
+    static const int size[4][2] = { { 1920, 1080 }, { 1360, 768 }, { 1024, 600 }, { 800, 480 } };
+    const char *path = getenv("PADSELECT_SPI");
+    unsigned char rx[8];
+    int fd, k;
+    if (!path || !*path) path = S3_SPI_DEFAULT;
+    fd = s3_spi_open(path);
+    if (fd < 0 || s3_xfer(fd, rx) < 0) {
+        sel_log("panel: %s does not answer (%s): size unknown", path, strerror(errno));
+        if (fd >= 0) close(fd);
+        return -1;
+    }
+    close(fd);
+    k = (~rx[1] >> 4) & 3;
+    *w = size[k][0];
+    *h = size[k][1];
+    sel_log("panel: type %d, %dx%d (input byte 1 = 0x%02x)", k, *w, *h, rx[1]);
+    return 0;
+}
+
+static void s3spi_poll(struct input *in, long long now_ms)
+{
+    struct s3spi *s = (struct s3spi *)in;
+    unsigned char rx[8];
+    int k;
+    (void)now_ms;
+    if (s->fd < 0) return;
+    if (s3_xfer(s->fd, rx) < 0) {
         if (s->fails++ < 3) sel_log("input: spi transfer failed (%s)", strerror(errno));
         return;
     }
@@ -102,8 +148,6 @@ struct input *input_hw_open(const struct input_cfg *cfg)
 {
     struct s3spi *s = calloc(1, sizeof *s);
     const char *dev = getenv("PADSELECT_SPI");
-    uint8_t mode = 3;
-    uint32_t hz = 100000;
     int k;
     if (!s) return NULL;
     /* the Spike 2 default (/dev/spidev1.0) means "the machine's": Spike 3's is spidev4.0 */
@@ -113,13 +157,11 @@ struct input *input_hw_open(const struct input_cfg *cfg)
     for (k = 0; k < KEY_COUNT; k++) s->base.present[k] = 0;
     for (k = 0; k < NKEYS; k++) s->base.present[KEY_OF(S3_KEYS[k].ev)] = 1;
     s->last0 = 0xff;
-    s->fd = strcmp(dev, "none") ? open(dev, O_RDWR | O_CLOEXEC) : -1;
+    s->fd = strcmp(dev, "none") ? s3_spi_open(dev) : -1;
     if (s->fd < 0) {
         sel_log("input: cannot open %s (%s): no buttons, the countdown boots the highlight",
                 dev, strerror(errno));
     } else {
-        if (ioctl(s->fd, SPI_IOC_WR_MAX_SPEED, &hz) < 0 || ioctl(s->fd, SPI_IOC_WR_MODE, &mode) < 0)
-            sel_log("input: %s: setting mode 3 / 100 kHz failed (%s), reading anyway", dev, strerror(errno));
         sel_log("input: Spike 3 coin door on %s (SELECT boots, NEXT / PREVIOUS move)", dev);
     }
     return &s->base;

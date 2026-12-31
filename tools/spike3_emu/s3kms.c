@@ -13,7 +13,13 @@
  *   /dev/dri/card0|1   an eventfd: readable exactly when a flip is pending, so
  *                      the game's poll() on it behaves like the real device
  *   two connectors     both connected, 1920x1080@60 ($PAD_S3_W / $PAD_S3_H),
- *                      each with its own encoder and crtc: the Pi 4 has two
+ *                      each with its own encoder and crtc. The SECOND lists
+ *                      the four modes of the EDID file every Spike 3 kernel is
+ *                      given for it (HDMI-A-2:edid.bin), 1360x768 first and
+ *                      preferred as there, and shows nothing in a mode the
+ *                      machine's panel is not (PAD-2790: the boot menu took
+ *                      the preferred one and was black on a real machine).
+ *                      The Pi 4 has two
  *                      HDMI outputs and the game picks its screen BY INDEX
  *                      in drmModeRes.connectors - display_number 1, the
  *                      SECOND, on pokemon_le 0.82.0 (glWindow, 0x926c9c:
@@ -162,6 +168,8 @@ static void ktrace(const char *what, uint32_t crtc, int n)
         t.tv_nsec / 1000,(long)syscall(SYS_gettid), what, crtc, n);
 }
 
+static int wrong_mode;                    /* the second output is in a mode its panel cannot show */
+
 static void init_once(void)
 {
     static int done;
@@ -232,6 +240,29 @@ static void fill_mode(drmModeModeInfo *m)
     snprintf(m->name, sizeof m->name, "%dx%d", scr_w, scr_h);
 }
 
+/* the second output's modes, in the kernel's order for Stern's edid.bin. The
+ * panel's own size ($PAD_S3_W / $PAD_S3_H) goes last when it is none of them. */
+static int panel_modes(drmModeModeInfo *m)
+{
+    static const struct { int w, h, clock; } edid[4] = {
+        { 1360, 768, 85470 }, { 1920, 1080, 142380 }, { 1024, 600, 51200 }, { 800, 480, 33780 } };
+    int i, have = 0;
+    for (i = 0; i < 4; i++) {
+        fill_mode(m + i);
+        m[i].clock = edid[i].clock;
+        m[i].htotal += edid[i].w - m[i].hdisplay; m[i].vtotal += edid[i].h - m[i].vdisplay;
+        m[i].hsync_start += edid[i].w - m[i].hdisplay; m[i].hsync_end += edid[i].w - m[i].hdisplay;
+        m[i].vsync_start += edid[i].h - m[i].vdisplay; m[i].vsync_end += edid[i].h - m[i].vdisplay;
+        m[i].hdisplay = edid[i].w; m[i].vdisplay = edid[i].h;
+        m[i].type = i ? 0x40 : 0x48;      /* DRIVER, the first one PREFERRED too */
+        snprintf(m[i].name, sizeof m[i].name, "%dx%d", edid[i].w, edid[i].h);
+        have |= edid[i].w == scr_w && edid[i].h == scr_h;
+    }
+    if (have) return 4;
+    fill_mode(m + 4); m[4].type = 0x40;
+    return 5;
+}
+
 drmModeRes *drmModeGetResources(int fd)
 {
     drmModeRes *r = calloc(1, sizeof *r);
@@ -261,7 +292,9 @@ drmModeConnector *drmModeGetConnector(int fd, uint32_t id)
     c->connector_id = id; c->encoder_id = ENC_ID + (id - CONN_ID);
     c->connector_type = CONN_HDMIA; c->connector_type_id = 1 + (id - CONN_ID);
     c->connection = 1; c->mmWidth = 527; c->mmHeight = 296; c->subpixel = 1;
-    c->count_modes = 1; c->modes = malloc(sizeof *c->modes); fill_mode(c->modes);
+    c->modes = malloc(5 * sizeof *c->modes);
+    if (id == CONN_ID + 1) c->count_modes = panel_modes(c->modes);
+    else { c->count_modes = 1; fill_mode(c->modes); }
     c->count_encoders = 1; c->encoders = malloc(4); c->encoders[0] = c->encoder_id;
     say("[s3kms] drmModeGetConnector %u (HDMI-A-%u)\n", id, c->connector_type_id);
     return c;
@@ -384,14 +417,20 @@ static void show_fb(uint32_t crtc, uint32_t fb)
         say("[s3kms] flip %u: crtc %u fb %u (bo %u %ux%u) display %u%s\n", flips, crtc, fb, h,
             bo ? bo->w : 0, bo ? bo->h : 0, d,
             pad_s3_present_bo ? "" : " - no bridge, nothing shown");
-    if (bo && pad_s3_present_bo) pad_s3_present_bo(h, bo->w, bo->h, d);
+    if (bo && pad_s3_present_bo && !(crtc == CRTC_ID + 1 && wrong_mode)) pad_s3_present_bo(h, bo->w, bo->h, d);
 }
 
 int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
                    uint32_t *conns, int count, drmModeModeInfo *mode)
 {
-    (void)fd; (void)x; (void)y; (void)conns; (void)count; (void)mode;
+    (void)fd; (void)x; (void)y; (void)conns; (void)count;
     say("[s3kms] SetCrtc %u fb %u\n", crtc, fb);
+    if (crtc == CRTC_ID + 1 && mode) {
+        wrong_mode = mode->hdisplay != scr_w || mode->vdisplay != scr_h;
+        if (wrong_mode)
+            say("[s3kms] SetCrtc %u: %ux%u sent to a %dx%d panel: a real machine's screen stays BLACK\n",
+                crtc, mode->hdisplay, mode->vdisplay, scr_w, scr_h);
+    }
     if (fb) show_fb(crtc, fb);
     return 0;
 }

@@ -6,7 +6,10 @@ writes <out-dir>/<prefix>_multiboot.png (the Multi-boot tab, Spike 3, four image
 a picture) and <prefix>_edit.png (the Edit image dialog of the third).  The picture folder
 holds wide0.png wide1.png tall2.png tall3.png, and tall2.gif when PAD2788_CLIP=1.  The images
 are empty stand-ins, so nothing here can build a card.  PAD2788_FULL=1 ticks "Fill the whole
-tile" on the last two; PAD2788_RIG=1 lets the preview draw the menu with the real menu program.
+tile" on the last two; PAD2788_MENU=1 shoots <prefix>_menu_settings.png and <prefix>_background.png
+(the drawn menu) instead, with the picture PAD2788_BACKDROP names behind it; PAD2788_RIG=1 lets the preview draw the menu with the real menu program.
+PAD2788_SOUNDS=1 shoots <prefix>_menu_music.png (Menu settings, its Sounds) with PAD2788_SONG as
+the background music; PAD2788_PLATFORM=stern shows a Spike 2 card instead of a Spike 3 one.
 The server runs from THIS tree against a scratch settings folder.
 """
 
@@ -27,12 +30,12 @@ from pinball_decryptor.webui import multiboot_panel as mp
 from pinball_decryptor.webui.tabs import multiboot as mbtab
 from pinball_decryptor.webui import host
 SPEC = json.load(open(%(spec)r))
-mbtab.multiboot_platform = lambda mfr: "s3"
+mbtab.multiboot_platform = lambda mfr: SPEC["platform"]
 _orig = mp.WebMultibootPanel.on_shown
 def on_shown(self, *a, **k):
     if not getattr(self, "_pad2788_done", False):
         self._pad2788_done = True
-        self.set_platform("s3")
+        self.set_platform(SPEC["platform"])
         for s in SPEC["rows"]:
             self.add_image(s["path"])
             row = self._rows[-1]
@@ -40,6 +43,10 @@ def on_shown(self, *a, **k):
             if s["full"]:
                 row.full = True
         self._out_var.set(SPEC["out"])
+        if SPEC["backdrop"]:
+            self._backdrop_var.set(SPEC["backdrop"])
+        if SPEC["song"] and hasattr(self, "_soundtrack_var"):
+            self._soundtrack_var.set(SPEC["song"])
         self._refresh_tree(select=2)
     return _orig(self, *a, **k)
 mp.WebMultibootPanel.on_shown = on_shown
@@ -48,6 +55,31 @@ sys.exit(host.main(sys.argv[1:]))
 
 NAMES = (("MASTER", "1.12.0"), ("NEW VEGAS", "1.12.0 - desert music"),
          ("TV SERIES", "1.12.0 - show clips"), ("FO3 / FO4", "1.11.0"))
+
+
+def menu_shots(page, out_dir, prefix):
+    page.get_by_text("Menu settings", exact=False).first.click(timeout=8000)
+    time.sleep(2)
+    # a nudge, so the preview draws the menu with the real menu program
+    page.get_by_role("button", name="OK", exact=True).last.click()
+    time.sleep(float(os.environ.get("PAD2788_DRAW", "45")))
+    out = os.path.join(out_dir, "%s_background.png" % prefix)
+    page.screenshot(path=out)
+    print("shot", out, flush=True)
+    page.get_by_text("Menu settings", exact=False).first.click(timeout=8000)
+    time.sleep(2)
+    out = os.path.join(out_dir, "%s_menu_settings.png" % prefix)
+    page.screenshot(path=out)
+    print("shot", out, flush=True)
+
+
+def music_shot(page, out_dir, prefix):
+    page.get_by_text("Menu settings", exact=False).first.click(timeout=8000)
+    time.sleep(2)
+    time.sleep(1)
+    out = os.path.join(out_dir, "%s_menu_music.png" % prefix)
+    page.screenshot(path=out)
+    print("shot", out, flush=True)
 
 
 def shoot(out_dir, prefix, pics, wait):
@@ -63,7 +95,9 @@ def shoot(out_dir, prefix, pics, wait):
                      "full": full and i > 1})
     spec = os.path.join(scratch, "spec.json")
     with open(spec, "w", encoding="utf-8") as f:
-        json.dump({"rows": rows, "out": os.path.join(scratch, "out", "fallout_multi.raw")}, f)
+        json.dump({"rows": rows, "out": os.path.join(scratch, "out", "fallout_multi.raw"),
+                   "backdrop": os.environ.get("PAD2788_BACKDROP", ""),
+                   "song": os.environ.get("PAD2788_SONG", ""), "platform": os.environ.get("PAD2788_PLATFORM", "s3")}, f)
     os.makedirs(os.path.join(scratch, "out"))
     host = os.path.join(scratch, "host.py")
     with open(host, "w", encoding="utf-8") as f:
@@ -92,6 +126,14 @@ def shoot(out_dir, prefix, pics, wait):
             if got.count():
                 got.first.click()
                 time.sleep(1)
+            if os.environ.get("PAD2788_SOUNDS") == "1":
+                music_shot(page, out_dir, prefix)
+                browser.close()
+                return
+            if os.environ.get("PAD2788_MENU") == "1":
+                menu_shots(page, out_dir, prefix)
+                browser.close()
+                return
             out = os.path.join(out_dir, "%s_multiboot.png" % prefix)
             page.screenshot(path=out)
             print("shot", out, flush=True)

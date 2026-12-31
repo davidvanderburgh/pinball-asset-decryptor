@@ -62,7 +62,7 @@ static const char *const PB_W[] = {
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
     "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
     "vchg", "vdone", "vres", "vplay", "onadd", "flip", "drop",
-    "saver", "saveoff", "saved", "saveon", NULL};
+    "saver", "saveoff", "saved", "saveon", "dhit", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -83,6 +83,7 @@ enum {
     PBW_ONADD, PBW_FLIP,                                          /* PAD-2369: an online count, the flippers */
     PBW_DROP,                                                     /* PAD-2691: drop targets */
     PBW_SAVER, PBW_SAVEOFF, PBW_SAVED, PBW_SAVEON,                /* PAD-2743: the full ball save, its stop, a ball saved, is one on */
+    PBW_DHIT,                                                     /* PAD-2789: a drop target hit */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -377,6 +378,11 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         case PBW_PLACE:                                           /* PAD-2038: place t:<hex> */
             s->a0 = (int)pb_tok(&x);
             if (s->a0 >= 0 && s->a0 < PM.ngm) PM.gm[s->a0].claimed = 1; else x.bad = 1;
+            break;
+        case PBW_DHIT:                                            /* PAD-2789: dhit <when> <n>, then <switch> <made = down?> each */
+            s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x);
+            s->a2 = x.pc;                                         /* where its switches stand in the code */
+            for (int k = 0; k < 2 * s->a1 && !x.bad; k++) (void)pb_tok(&x);
             break;
         case PBW_COMBO: {
             if (b->ncb >= PB_COMBOS) { x.bad = 1; break; }
@@ -1483,6 +1489,19 @@ static int pb_when(int when, int ran)
     return when == 2 || (when == 0 && ran) || (when == 1 && !ran);
 }
 
+/* PAD-2789: a drop target of this When has just gone down, by a ball: not by a mode's own knock-down on its way */
+static int pb_drop_hit(const pb_t *b, const pb_script_t *h, int sw)
+{
+    int mine = 0;
+    for (int k = 0; k < h->a1; k++) if (b->code[h->a2 + 2 * k] == sw && b->code[h->a2 + 2 * k + 1]) mine = 1;
+    for (int k = 0; mine && k < PB_DROPS; k++) {
+        const pb_drop_t *d = &pb_dq[k];
+        if (!d->on || d->up || !d->tries) continue;
+        for (int c = 0; c < d->n; c++) if (d->sw[c] == sw) mine = 0;
+    }
+    return mine;
+}
+
 /* pm_switch: a switch made while the ball is in play (ran: who ran before it) */
 static void pb_saved(int p);                                      /* PAD-2133, below */
 
@@ -1500,6 +1519,7 @@ static void pb_switch(int sw, int up, const int *ran)
             pb_script_t *h = &b->s[s];
             if (h->hat == PBW_SHOT && h->a0 == sw && pb_when(h->a1, ran[i])) pb_run(i, s);
             else if (h->hat == PBW_SWITCH && pb_when(h->a0, ran[i])) pb_run(i, s);
+            else if (h->hat == PBW_DHIT && pb_when(h->a0, ran[i]) && pb_drop_hit(b, h, sw)) pb_run(i, s);
             else if (h->hat == PBW_COMBO) {
                 int c = h->a0;
                 pb_combo_t *k = &b->cb[c];

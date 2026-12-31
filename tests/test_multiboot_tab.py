@@ -1924,7 +1924,7 @@ def test_a_half_written_state_costs_the_tab_its_state_not_the_startup():
     menu = menu_from_state({"volume": "not a number", "timeout": None,
                             "default": 2, "bypass": False})
     assert menu.pop("compact") is False
-    assert menu == {"move": "auto", "confirm": "auto", "volume": 50,
+    assert menu == {"move": "auto", "confirm": "auto", "volume": 50, "backdrop": "", "soundtrack": "none",
                     "timeout": 15, "back_hold": 3, "default": 2,
                     # Simon, 2026-11-22: a state from before the Boot menu choice is a menu at power-up
                     "boot_menu": "menu", "flip_guard": 60, "test_entry": False,

@@ -1277,24 +1277,24 @@ card image with every change since the extract, from every session.
 - **No motion:** a phone set to reduce motion gets every change at once.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
+- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, or when a machine has a problem.
   They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
 - **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
   Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
 - **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores and games in them, and so does anyone you give the code or the name to.
-- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1): type up to four on the phone before a game.
+- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Players list** (Phone page, every machine with **Score feed** but Stern Spike 1): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
+- **Players list** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
   Pick saved names on the phone before a game, and each player gets their own level on their turns.
 - **Before a saved handicap works:** on Stern Spike 2 and Spike 3, write the card with **Handicap per player** ticked.
   On the other makers, tick **Handicap** on the Play options tab and install the game again. It makes your custom modes easier or harder for each player.
 - **Changing the Players list:** add, rename or remove names in the app or on the phone. Removing a name keeps that player's photo and scores.
 - **Suggested handicap:** after five games against other players, the app can suggest a level. It changes only when you say so.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming and Stern Spike 1): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming, Stern Spike 1 and SAM): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed** but Stern Spike 1) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern Spike 1 and SAM) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
@@ -1321,6 +1321,7 @@ card image with every change since the extract, from every session.
 - **Topper clip files:** PAD keeps its own copy of each clip, so you can move or delete the file you picked.
 - **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
+- **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Trophies** (Network tab, machines with **Score feed**) are goals you make yourself: set a goal, name it and give it a picture.
@@ -1336,7 +1337,7 @@ card image with every change since the extract, from every session.
 - **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
-  It works on every machine that sends its scores over the network, so Stern Spike 1 and Pedretti machines can't take votes.
+  It works on every machine that sends its scores over the network, so Stern Spike 1, Stern SAM and Pedretti machines can't take votes.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
   Set the machine's score feed to this computer and to send during the game, then Write the card and keep PAD open while you play.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.

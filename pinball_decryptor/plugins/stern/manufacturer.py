@@ -308,6 +308,7 @@ _SAM_CAPS = Capabilities(
     extract=True,
     capture=True,
     emulate_sam=True,       # PAD-2512: the game plays in PinMAME
+    sam_feed=True,          # PAD-2756. parity: SAM's own serial plug; the other eras have their own score feeds
     write=True,
     modpack=True,
     mod_transfer=True,

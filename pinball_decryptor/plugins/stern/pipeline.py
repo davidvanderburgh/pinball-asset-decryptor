@@ -2036,6 +2036,11 @@ class SamWritePipeline(BasePipeline):
         elif frames:
             summary = ("Wrote %d animation frame(s)%s to %s."
                        % (frames, skipped, self.output_path))
+        elif result.get("text"):
+            summary = ("Wrote %d changed line(s) of display text%s to %s."
+                       % (result["text"], skipped, self.output_path))
+        elif result.get("feed"):
+            summary = "Wrote the score feed%s to %s." % (skipped, self.output_path)
         else:
             summary = None
         if summary is None:
@@ -2045,6 +2050,10 @@ class SamWritePipeline(BasePipeline):
         else:
             if frames and (sounds or pictures):
                 summary += "  And %d animation frame(s)." % frames
+            if result.get("text") and (sounds or pictures or frames):
+                summary += "  And %d changed line(s) of display text." % result["text"]
+            if result.get("feed") and (sounds or pictures or frames or result.get("text")):
+                summary += "  And the score feed."          # PAD-2756
             summary += usb
         self._done(True, summary)
 

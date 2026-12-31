@@ -1086,7 +1086,11 @@ const S1_DOES = {
   trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
 };
 
-const settingsSub = (s, n) => n.spike1 ? "Saved with this project and put on the card when you write it" : s.feed_modes
+// PAD-2756: a SAM game sends its scores out of its CPU board's own serial plug
+const SAM_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through the serial plug on the machine's CPU board." };
+
+const settingsSub = (s, n) => n.sam ? "Saved with this project and put in the game file when you write it"
+  : n.relay ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
@@ -1097,6 +1101,7 @@ const remoteSub = (n) => byInstall(n)
 const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
+    : n.sam ? "Where the machine sends its scores. Saved with this project and put in the game file when you write it."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
   lights: ["Room lights", (n, s) => s.feed_modes
     ? "Smart lights in the room follow the game. Saved with this game's modes and put on the machine with them."
@@ -1122,12 +1127,12 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${n.spike1 ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false && !n.spike1 ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
+    ${n.offered === false && !n.relay ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
     ${group("Network settings", settingsSub(s, n), settings)}
-    ${group(n.spike1 ? "On your screens" : "Remote access", n.spike1 ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
+    ${group(n.relay ? "On your screens" : "Remote access", n.relay ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
 }
 
 // PAD-2600: two machines of one game race each other (plugins/stern/duel.py). The tick is the Service menu tab's DUEL row.
@@ -1149,13 +1154,13 @@ function Duel({ n }) {
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
-    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.spike1 ? "Score feed" : "Score feed and Online co-op"}>
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.relay ? "Score feed" : "Score feed and Online co-op"}>
       <${Note}>${n.online_missing}<//>
       ${n.online_reading && s.reading && s.reading.state === "reading"
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  if (isCgc(n) || n.spike1) return html`<${ScoreFeed} s=${s} n=${n} />`;
+  if (isCgc(n) || n.relay) return html`<${ScoreFeed} s=${s} n=${n} />`;
   return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }

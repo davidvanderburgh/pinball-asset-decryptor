@@ -104,3 +104,8 @@ tools/dp_emu/prebuilt/** binary
 tools/*/prebuilt/SOURCES.sha256 text eol=lf diff
 # the pinned download lists of the Python environments: micromamba reads them on Linux
 tools/ap_emu/locks/*.txt text eol=lf
+
+# PAD-2756: the feed program in a SAM game file, and what it was built from
+pinball_decryptor/resources/sam_feed/*.bin binary
+tools/sam_feed/** text eol=lf
+pinball_decryptor/resources/sam_feed/source.sha256 text eol=lf

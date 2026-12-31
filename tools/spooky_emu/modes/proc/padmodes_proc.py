@@ -5430,6 +5430,11 @@ def _runtime_class(base):
             if TYPES["over"] or m.get("own"):       # PAD-2367: nothing brings the ball back
                 P["save_at"] = now
                 self.pr_save_off()
+            if m.get("stop") and m["running"]:
+                try:
+                    m["stop"](self.game)
+                except Exception:
+                    log("practice: %s would not stop: %s" % (m["name"], traceback.format_exc()))
             log("practice: %s - the flippers are off, the ball drains" % why)
 
         def pr_save_off(self):

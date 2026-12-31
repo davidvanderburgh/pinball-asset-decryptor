@@ -10,6 +10,9 @@ import sys
 
 PRACTICE_WAIT = 25.0        # many modes play an intro first (Tank Force: 15 s): this long until "did not start"
 AT_BALL = {"houdini": ("master_magician",)}     # it begins on the plunge
+# Hot Wheels' Legend Multiball takes every drained ball for itself while it runs, so the ball would never end: it is
+# stopped when a practice game's flippers go off.
+STOPS = {"hot_wheels": {"legend": lambda g: g.registered_modes["LegendMultiball"].stop()}}
 
 
 def lines(title):
@@ -114,11 +117,6 @@ def _jail_wizard(g):
     g.modes.add(g.jail_escape_wizard)
 
 
-def _secret_wizard(g):
-    g.modes.add(g.secret_wizard)
-    g.secret_wizard.start_secret_mission_wizard()
-
-
 def _master_magician(g):
     g.houdini_letters.houdini_letter_status = 2
     g.houdini_letters.start_master_mag()
@@ -127,8 +125,15 @@ def _master_magician(g):
 # ---------------------------------------------------------------- Legends of Valhalla: flags on its score display
 def _legend(name):
     def start(g):
-        g.score_display.cancelskillshot()
-        g.score_display.start_battle(name)
+        s = g.score_display
+        s.cancelskillshot()
+        if s.selector_layer is None:        # the battle menu makes it, and nobody opened that menu here
+            from procgame import dmd
+            s.selector_layer = dmd.GroupedLayer(1366, 768, [])
+            s.selector_layer.enabled = False
+        g.battle_index = list(g.battle_data).index(name)
+        s.start_battle(name)
+        s.activate_music()
     return start, lambda g: g.score_display.BattleRunning == name
 
 
@@ -316,7 +321,6 @@ STARTERS = {
         "movie_wizard": (lambda g: g.modes.add(g.movie_wizard), _in("movie_wizard")),
         "secret": (lambda g: g.secret_missions.start_mission(eject=False),
                    lambda g: g.secret_missions.mission_status == 3),
-        "secret_wizard": (_secret_wizard, _in("secret_wizard")),
         "master_magician": (_master_magician, _in("mastermag"))},
     "legends_of_valhalla": {
         "banshee": _legend("Banshee"), "draugar": _legend("Draugar"), "deargdue": _legend("Deargdue"),
@@ -361,5 +365,6 @@ def load(title):
     our modes but with no file and nothing for the mode engine to run."""
     game = (title.get("trace_game") or "").strip()
     have = STARTERS.get(game, {})
+    stops = STOPS.get(game, {})
     return [{"own": i, "name": name, "title": name, "file": "", "cfg": {}, "running": False, "go": have[i][0],
-             "on": have[i][1], "at_ball": i in AT_BALL.get(game, ())} for i, name in lines(title) if i in have]
+             "on": have[i][1], "at_ball": i in AT_BALL.get(game, ()), "stop": stops.get(i)} for i, name in lines(title) if i in have]

@@ -53,7 +53,7 @@ GAMES = {
         ("jail", "JAIL ESCAPE"), ("jail_wizard", "JAIL ESCAPE WIZARD"), ("grim", "THE GRIM GAME"),
         ("beyond", "THE MAN FROM BEYOND"), ("terror", "TERROR ISLAND"), ("haldane", "HALDANE OF THE SECRET SERVICE"),
         ("master", "THE MASTER MYSTERY"), ("movie_wizard", "MOVIE WIZARD"), ("secret", "SECRET MISSION"),
-        ("secret_wizard", "SECRET MISSION WIZARD"), ("master_magician", "MASTER MAGICIAN")),
+        ("master_magician", "MASTER MAGICIAN")),        # it brings its own second half, the last secret missions, along
     "legends_of_valhalla": (
         ("banshee", "BANSHEE"), ("draugar", "DRAUGAR"), ("deargdue", "DEARGDUE"), ("fossegrimen", "FOSSEGRIMEN"),
         ("leanansidhe", "LEANAN SIDHE"), ("jormungandr", "JORMUNGANDR"), ("dullahan", "DULLAHAN"),

@@ -122,7 +122,8 @@ html.still .mb-bar.thinking::after { animation: none; left: 0; width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .mb-bar > i, .mb-bar .b-over { transition: none; }
   .mb-bar.thinking::after { animation: none; left: 0; width: 100%; }
-  .mb-clip, .mb-over { display: none; }
+  .mb-clip { display: none; }
+  .mb-over { display: none; }
 }
 .mb-size-detail { flex: 1 1 220px; min-width: 0; }
 .mb-size .chk { flex: 0 0 auto; }

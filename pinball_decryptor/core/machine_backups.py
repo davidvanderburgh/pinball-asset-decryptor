@@ -224,7 +224,7 @@ def _seen(mid, name, stamp, address):
 
 
 def _mark(path, why, stamp):
-    """Say in the backup's own record what took it (``auto``, ``send``, ``write``, ``by hand``) and when."""
+    """Say in the backup's own record what took it (``auto``, ``send``, ``write``, ``scores``, ``by hand``) and when."""
     with zipfile.ZipFile(path) as z:
         m = json.loads(z.read(machine_care.MANIFEST).decode("utf-8"))
         tar = (m.get("root") or "nv") + ".tar"          # PAD-2628: each maker's backup names its own folder

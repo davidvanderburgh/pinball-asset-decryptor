@@ -11275,7 +11275,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     gr_path, img_path, mode_own_used, log),
                                 keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
                                 **({"silence": _silence} if _silence else {}))
-                            _mode_swap_keys(mode_own_used, params, log)
+                            _mode_swap_keys(mode_own_used, params, log, _sm_hosts(sound_mode_used))
                             if cancel():
                                 return None, None, None, None, None
                             _save_grown_consumed(gr_path, img_path, _greads,
@@ -11438,7 +11438,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
                             **({"silence": _silence} if _silence else {}),
                             **({"bank_beds": bank_beds} if bank_beds else {}))
-                        _mode_swap_keys(mode_own_used, params, log)
+                        _mode_swap_keys(mode_own_used, params, log, _sm_hosts(sound_mode_used))
                         # The re-point may move a key inside the region the
                         # fingerprint covers: file the map under the bank as
                         # it now stands too, so the restore below still hits.
@@ -27957,12 +27957,17 @@ def _mode_swap_idx(used):
     return {int(u["idx"]) for u in used or () if u.get("swap") and u.get("idx") is not None}
 
 
-def _mode_swap_keys(used, params, log):
+def _mode_swap_keys(used, params, log, hosts=()):
     """Item 163: each swapped sound's ``stock_key`` (its carrier's own record key, what the game
     looks up) and ``key`` (the appended record's, which the mode swaps in), read off the grown
     bank's params, into its *used* entry for the mode file (``swap <request> <stock> <ours>``).
-    An entry whose keys are not there is taken out and logged (the mode then plays the game's own)."""
+    An entry whose keys are not there is taken out and logged (the mode then plays the game's own).
+
+    PAD-2078: a carrier whose own sound the project replaced is looked up by its NEW record's key: the play
+    tables were re-pointed at it. Only a record grown to hold a mode's sound (this build's, or a music mode's:
+    *hosts*) keeps the stock key."""
     byidx = {p["idx"]: p for p in params}
+    keep = _mode_swap_idx(used) | {int(i) for i in hosts or ()}
     for u in list(used or ()):
         if not u.get("swap") or u.get("bank") is not None:
             continue
@@ -27971,7 +27976,7 @@ def _mode_swap_keys(used, params, log):
         if u.get("carrier_idx") is not None and int(u["carrier_idx"]) != int(u["idx"]):
             # hud-layers: a shared carrier - the game looks up the CARRIER's record, not the host's
             c = byidx.get(int(u["carrier_idx"]), {})
-            old = c.get("stock_findkey") if c.get("grown") else c.get("findkey")
+            old = c.get("stock_findkey" if c.get("grown") and int(u["carrier_idx"]) in keep else "findkey")
         if not p.get("grown") or not old or not new or bytes(old) == bytes(new):
             used.remove(u)
             log("Modes: %s's own %s is not put on this card: its record's key did not come out of "

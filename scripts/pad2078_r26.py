@@ -210,7 +210,8 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
                 time.sleep(max(0, R["secs"] - 4 - (time.time() - t0)))
                 for k in range(4):
                     shot("timer%d" % k)
-            find(r"battle: (?:tournament )?round %d (?:goes to|is a draw|over)|battle: the end|a tie - " % rnd, 90)
+            ln, _m = find(r"battle: (?:tournament )?round %d (?:goes to|is a draw|over)|battle: the end|a tie - " % rnd, 90)
+            end = ln if ln and "battle: the end" in ln else None
             for t in films:
                 t.join()
             films = []

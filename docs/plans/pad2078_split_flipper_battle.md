@@ -190,4 +190,7 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
 - **Names** on the VS screens and by the health bars are fitted to their boxes.
 - **Music**: a song a battle has borrowed (`pm_sound_swap`) comes before the music mode's own file for that song. Before, the
   game's song for that music mode played over the battle's Music Mode 1.
+- **Godzilla 1.17** (LE and Pro) got its sound carriers (`mode_sounds.TITLES`). Without them a 1.17 card had none of a battle's
+  or a mode's own sounds or music. All 2030 requests play records of the same lengths as 1.16's; only the ids are new.
+
 Rig proof: proof_pad2251_rig.py --r26 (pad2078_r26.py).

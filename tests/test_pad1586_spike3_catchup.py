@@ -169,7 +169,7 @@ def test_spike3_test_card_conf_is_the_test_card_menu():
     assert "testcard=on" in bare and not any(l.startswith("test_dir=") for l in bare)
 
 
-def test_spike3_test_card_refuses_sounds(monkeypatch, tmp_path):
+def test_spike3_test_card_takes_sounds(monkeypatch, tmp_path):
     mk = _mks3()
     monkeypatch.setattr(mk, "_need_root", lambda: None)
     monkeypatch.setattr(mk.mkc, "PNG_MAX", mk.mkc.PNG_MAX)      # the build raises it in its process
@@ -179,8 +179,10 @@ def test_spike3_test_card_refuses_sounds(monkeypatch, tmp_path):
     a = types.SimpleNamespace(primary="c.raw", keyfile=None, media_dir=str(tmp_path), color=None,
                               selector_dir=str(tmp_path), out=str(tmp_path / "o.raw"), force=False,
                               workdir=None)
-    with pytest.raises(mk.Refused, match="plays no sound"):
+    # PAD-2793: past the media, so the first thing it can refuse is the empty menu folder
+    with pytest.raises(mk.Refused) as why:
         mk.testcard_card(a)
+    assert "sound" not in str(why.value)
 
 
 def test_spike3_build_work_dir_falls_back_to_the_card_store_disk(monkeypatch, tmp_path):

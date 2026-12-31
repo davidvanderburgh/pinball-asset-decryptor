@@ -75,7 +75,13 @@ def menu_shots(page, out_dir, prefix):
 
 def music_shot(page, out_dir, prefix):
     page.get_by_text("Menu settings", exact=False).first.click(timeout=8000)
-    time.sleep(2)
+    time.sleep(3)
+    # the Sounds, or the end of the window on a platform that has none
+    page.evaluate("""() => { const e = [...document.querySelectorAll('legend, label, div, span')]
+        .filter(x => x.children.length === 0 && /^Move sound/.test(x.textContent)).pop();
+        if (e) return e.scrollIntoView({block: 'center'});
+        for (const d of document.querySelectorAll('*'))
+            if (d.scrollHeight > d.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(d).overflowY)) d.scrollTop = 1e6; }""")
     time.sleep(1)
     out = os.path.join(out_dir, "%s_menu_music.png" % prefix)
     page.screenshot(path=out)

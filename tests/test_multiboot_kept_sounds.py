@@ -339,9 +339,8 @@ def test_recovering_the_images_leaves_a_kept_sound_alone(tmp_path):
 
 # ------------------------------------------------------------ every maker
 @pytest.mark.parametrize("platform,ext", [("stern", ".raw"), ("spooky", ".iso"), ("jjp", ".iso"),
-                                          ("dp", ".iso"), ("bof", ".fun"), ("ap", ".pkg"), ("pb", ".upd")])
+                                          ("dp", ".iso"), ("bof", ".fun"), ("ap", ".pkg"), ("pb", ".upd"), ("s3", ".raw")])
 def test_every_makers_media_step_is_told(tmp_path, platform, ext):
-    # parity: a Spike 3 menu plays no sounds, so it has none to keep
     assert platform in mt.BACKENDS
     wav = _tone(tmp_path / "m.wav", 3000)
     rows = [mt.ImageRow(path=str(tmp_path / (n + ext)), title=n, music=wav, kept_music=wav,

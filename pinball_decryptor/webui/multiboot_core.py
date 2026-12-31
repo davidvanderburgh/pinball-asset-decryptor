@@ -4764,9 +4764,8 @@ def colour_profile_line(img, col):
 
 def test_entry_words(be):
     """The TEST CARD entry's title and subtitle as *be*'s builder writes them (mkmulticard and mks3multi
-    TEST_ENTRY_TITLE / _SUBTITLE): a menu that plays no sounds does not name them."""
-    return "TEST CARD", ("test pictures, videos, scenes and sounds" if be.test_sounds
-                         else "test pictures, videos and scenes")
+    TEST_ENTRY_TITLE / _SUBTITLE)."""
+    return "TEST CARD", "test pictures, videos, scenes and sounds"
 
 
 def write_preview_conf(form):
@@ -14048,9 +14047,6 @@ class MultibootPanel:
         from . import testcard_core as tc
         be = self._backend
         items = list(tc.shared().items)
-        if not be.test_sounds and any(it.kind == "sound" for it in items):
-            self._log_sink("[test card] " + tc.S3_NO_SOUND)
-            items = [it for it in items if it.kind != "sound"]
         folder = os.path.join(tempfile.gettempdir(), "pad_multiboot_testcard")
         self._ok("Getting the TEST CARD entry's %d file%s ready\u2026" % (len(items), "" if len(items) == 1 else "s"))
         self._stage_busy = True

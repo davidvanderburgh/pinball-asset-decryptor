@@ -409,11 +409,8 @@ class TestCardTab(TabService):
         try:
             s3 = tc.is_spike3_source(source)  # parity: dispatch, each era has its own test card builder
             if s3:  # parity: dispatch, each era has its own test card builder
-                # PAD-1586: a Spike 3 test card carries no sounds; PAD-2147: remote access and the menu's Wi-Fi,
-                # but no extra room and no Wi-Fi start-up
-                if any(it.kind == "sound" for it in items):
-                    self._say("test card: " + tc.S3_NO_SOUND)
-                items = [it for it in items if it.kind != "sound"]
+                # PAD-2147: a Spike 3 test card has remote access and the menu's Wi-Fi, but no extra room and
+                # no Wi-Fi start-up
                 net = tc.clean_network(net)
                 if net["room"] or net["wifi"]:
                     self._say("test card: " + tc.S3_NO_NETWORK)

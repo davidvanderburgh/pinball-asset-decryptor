@@ -34,7 +34,7 @@ src rewind padgl.h
 src rewind padvid.h
 src rewind padsw.h
 bin rewind 8b4d6c32c4285937f752cbb28b2a7e75fa11a386bfe95bc781ae5173f2eafc3a padrewind
-group select guest 5d1d14bc4387df824fd8d6588af50a415586a51f39cd3538cca35a44be45dd11
+group select guest 9db988170f56939920cd96d2ecf236e95d3bb5b43f2b434c8b3afb6bb4a12204
 src select buildselect.sh
 src select codeselect/codeselect.c
 src select codeselect/conf.c
@@ -100,7 +100,7 @@ src select codeselect/materialize.py
 src select codeselect/images.conf.example
 src select codeselect/third_party/stb_truetype.h
 src select codeselect/third_party/stb_image.h
-bin select 36125238a3b2fc25c2f49ee46f3d352a2a3444a9e676f4ea19ea3cc584856f3f codeselect
+bin select cf5997845596c1893c4ebf73a38bd898830ad58596bb91a4fec37628f50b3c70 codeselect
 bin select 5d1bd3c9b493ddc17182e7de0aad97c25cb6a87524be0f5a4c734987e480a96d padmenu.so
 compiler guest arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
 compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

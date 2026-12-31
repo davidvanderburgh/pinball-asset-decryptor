@@ -24,7 +24,9 @@ HOST_Update dispatch), the same footing as Spike 2's netbridge.py:
             reply_len-1 from the node, then its node status byte - 0x00 for a
             complete reply, 0x04 for a timeout (the rest left 0x55, as the
             board's buffer is). reply_len 0 = a write, no answer.
-  0x10..1f  forwarded to the power distribution board (not answered yet)
+  0x10..1f  forwarded to the power distribution board: a legacy one, which
+            answers nothing itself, or with PAD_S3_POWERDIST=1 a Spike 3 one
+            (Bridge.power)
   0x29      WS2812_SetNumLEDs: the bridge's own LED strip outputs, channel 0..3
             in byte 0, then a u16 LED count (3 bytes) or four u16 part
             lengths (9 bytes). Not answered.
@@ -72,6 +74,9 @@ T0 = time.time()
 BASELINE_SCANS = int(os.environ.get("PAD_S3_BASELINE_SCANS", "1"))
 LINE_HZ = int(os.environ.get("PAD_S3_LINE_HZ", "60"))     # ADC_GetLineFrequency
 LINE_V = int(os.environ.get("PAD_S3_LINE_V", "120"))      # ADC_GetLineVoltage
+# PAD-2796: a SPIKE 3 POWER BOARD instead of the legacy one (Bridge.power): the node boards are off
+# until a program sends host cmd 0x11 `02`, and whenever the coin door is open.
+POWERDIST = os.environ.get("PAD_S3_POWERDIST") == "1"
 FLASH = (0x10000100, 0x10012B40)  # the range HOST_Update's 0x30 handler CRCs
 
 
@@ -292,6 +297,44 @@ class Bridge:
         # the game's boot discovery (PAD-1180, see discover())
         self.discovered = set()   # boards it has found and blocked
         self.offered = set()      # boards handed out in this pass, not yet blocked
+        self.powerdist = POWERDIST
+        self.force_off = True     # the power board's own start: the playfield forced off
+        self.override = False     # ...and its coin-door override
+        self.door = lambda: False  # is the coin door open? (main() reads the SPI chain's interlock)
+        self.was_on = not self.powerdist
+
+    def reset_boards(self):
+        """Every node board as it is after a bus reset or a power cut: found by nobody, read by nobody."""
+        self.discovered.clear()
+        self.offered.clear()
+        for n in self.nodes.values():
+            n.in_service, n.registered, n.scans, n.rx, n.queue = False, 0, 0, 0, []
+
+    def powered(self):
+        """Do the node boards have power? Always with a legacy power board. A Spike 3 one (read off its
+        firmware, powerdist_ext.hex): not forced off, and the coin door shut or overridden."""
+        on = not self.powerdist or (not self.force_off and (self.override or not self.door()))
+        if on != self.was_on:
+            self.was_on = on
+            self.log.write("%9.3f # [power] node boards %s\n" % (time.time() - T0, "on" if on else "off"))
+            self.reset_boards()
+        return on
+
+    def power(self, cmd, ident, p):
+        """Host cmds 0x11 and 0x16 as the Spike 3 power board takes them. 0x11: bit 1 says bit 0 is the
+        new `forced off`, bit 3 that bit 2 is the new door override. 0x16: the door, then three states,
+        of which the game waits for the second to be 2."""
+        if cmd == 0x11 and p:
+            if p[0] & 2:
+                self.force_off = bool(p[0] & 1)
+            if p[0] & 8:
+                self.override = bool(p[0] & 4)
+            self.powered()
+            return None
+        if cmd == 0x16:
+            st = 2 if self.powered() else 0
+            return frame(cmd, ident, bytes([1 if self.door() else 0, st, st, st]))
+        return None
 
     def discover(self):
         """The board the game's BOOT DISCOVERY finds next, 0 when it has them
@@ -329,10 +372,8 @@ class Bridge:
         if data[0] == 0xF1 and nid == 0:
             if self.discovered:
                 self.log.write("# [discover] bus reset: the boards are found again\n")
-            self.discovered.clear()
-            self.offered.clear()
-            for n in self.nodes.values():
-                n.in_service = False
+            # the boot menu may have read them before the game did (PAD-2796): a reset board starts over
+            self.reset_boards()
         elif data[0] == 0xF0 and len(data) > 1 and data[1] in (0x10, 0x20) \
                 and nid in self.offered and nid not in self.discovered:
             self.discovered.add(nid)
@@ -433,6 +474,8 @@ class Bridge:
         REPLY goes back unmasked - measured: masking it too put up DEVICE
         MALFUNCTION alerts and lost the Start button; plain, Start starts."""
         model = self.nodes.get(node & 0x3F)
+        if not self.powered():
+            return b"\x55" * (reply_len - 1) + b"\x04"
         if node & 0x40:
             data = unmask(node, data)
         st = None
@@ -456,8 +499,8 @@ class Bridge:
         0 (s3nodes.active_low_masks: the playfield switches, by location).
         Found with the service menu's Ball Trough Test, which draws the
         game's own reading live: trough, shooter lane, jam and scoop show a
-        ball for wire 0. Cabinet buttons - on the cabinet board, and the
-        flipper buttons wired to playfield node 8 - stay active high.
+        ball for wire 0. The cabinet board's switches and the flipper buttons
+        on node 8 are active low as well (PAD-1090, PAD-1189).
         PAD_S3_ACTIVE_LOW=<ids> / PAD_S3_ACTIVE_HIGH=<ids> force whole boards."""
         ids = lambda v: {int(x) for x in os.environ.get(v, "").replace(",", " ").split() if x.isdigit()}
         lo, hi = ids("PAD_S3_ACTIVE_LOW"), ids("PAD_S3_ACTIVE_HIGH")
@@ -478,7 +521,7 @@ class Bridge:
         raised mid-enumeration is answered with F0 again - on a slow boot the
         fixed 30 s after registration ran out first and the game sent 45,000
         F0s a minute and never reached attract."""
-        if not data:
+        if not data or not self.powered():
             return
         raw = data
         if node & 0x40:
@@ -521,6 +564,8 @@ class Bridge:
         self.counts[cmd] = self.counts.get(cmd, 0) + 1
         if cmd == 0x20:
             return frame(0x20, ident, bytes(self.version) + bytes([BOARD_REV & 0xFF]))
+        if self.powerdist and cmd in (0x11, 0x16):
+            return self.power(cmd, ident, p)
         if 0x10 <= cmd <= 0x1F:
             # A Spike 1/2 ("legacy") power distribution board never answers
             # its UART, so netbridge's HOST_Update answers these itself once
@@ -546,6 +591,8 @@ class Bridge:
             # returns the LOWEST node address raising a request (0: none) -
             # the attention poll, not a count. At boot it is the game's board
             # discovery (discover()); after that, switch requests only.
+            if not self.powered():
+                return frame(0x25, ident, b"\x00")
             a = self.discover()
             if a:
                 return frame(0x25, ident, bytes([a]))
@@ -732,6 +779,14 @@ def main():
     if elf:
         br.version = fw_version(elf)
     br.attach_inputs(os.path.join(d, "nodesw"))
+
+    def door_open(path=os.path.join(d, "spi.in")):
+        try:
+            with open(path, "rb") as f:
+                return bool(f.read()[1] & 0x80)       # SPI bit 15, 0 = shut (close_coin_door)
+        except (OSError, IndexError):
+            return False
+    br.door = door_open
     try:
         import s3motors
         br.steppers = s3motors.Steppers(br.sw, log)

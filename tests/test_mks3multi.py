@@ -65,7 +65,7 @@ def test_the_games_partition_is_laid_out_for_the_menu(tmp_path):
     _stock_tree(games)
     sel = _selector(tmp_path / "sel")
     conf = mk.render_conf(["img0", "img1"], ["A", "B"], ["a", "b"], 0, 15, [], None, None, 50,
-                          footer=mk.FOOTER)
+                          footer="NEXT: choose   SELECT: boot")
     mk._lay_out(str(games), conf, sel, None, None, {"tool": mk.TOOL})
     mk._link_top(str(games))
     pad = games / "pad"
@@ -106,7 +106,7 @@ def test_a_tree_without_a_game_is_refused(tmp_path):
 
 def test_images_conf_names_the_trees_and_the_coin_door():
     conf = mk.render_conf(["img0", "img1"], ["FALLOUT LE 0.81.0", "FALLOUT LE 0.82.0"],
-                          ["Stock", "Newer code"], 1, 20, [], None, None, 50, footer=mk.FOOTER)
+                          ["Stock", "Newer code"], 1, 20, [], None, None, 50, footer="NEXT: choose   SELECT: boot")
     lines = conf.splitlines()
     assert "image=img0|FALLOUT LE 0.81.0|Stock" in lines
     assert "image=img1|FALLOUT LE 0.82.0|Newer code" in lines

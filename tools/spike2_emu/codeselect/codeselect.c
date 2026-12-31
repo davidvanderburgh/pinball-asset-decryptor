@@ -130,14 +130,18 @@
  * and what it says (Simon, 2026-11-22: "The short menu is OK at power up") */
 #define PEEK_MS 2500
 #ifdef SEL_COIN_DOOR
-/* Spike 3 (PAD-2141): the menu cannot read the flippers, so the coin door's SELECT opens it */
+/* Spike 3 (PAD-2141): the coin door's SELECT opens it. The flippers answer only some 4 s after the
+ * menu starts (input_s3bus.c: the node boards are switched on and reset first), later than this
+ * screen lasts; held when they do answer, the right one opens it as well (PAD-2796) */
 #define PEEK_TEXT "Hold SELECT on the coin door for the boot menu"
 #define PEEK_EV   EV_SELECT
+#define PEEK_EV2  EV_RIGHT
 #define PEEK_KEY  "SELECT"
 #define PEEK_NONE "SELECT"
 #else
 #define PEEK_TEXT "Hold the right flipper for the boot menu"
 #define PEEK_EV   EV_RIGHT
+#define PEEK_EV2  EV_RIGHT
 #define PEEK_KEY  "the right flipper"
 #define PEEK_NONE "right flipper"
 #endif
@@ -152,19 +156,28 @@
  * anything outside this program that has to quote the footer (the GUI's
  * Multi-boot preview) can lift the text from here instead of retyping it. */
 #ifdef SEL_COIN_DOOR
-/* A Stern Spike 3 machine (PAD-1263, make PLATFORM=s3 and its preview build):
- * the menu reads only the coin door's NEXT / PREVIOUS / SELECT (stubs_s3.c) -
- * the flippers and START are node-bus switches only the game brings up - so
- * its own words name those buttons. */
+/* A Stern Spike 3 machine (PAD-1263, make PLATFORM=s3 and its preview build)
+ * is worked from two places, and only one at a time: with the coin door shut
+ * the flippers, START and ACTION (input_s3bus.c, PAD-2796), with it open the
+ * coin door's NEXT / PREVIOUS / SELECT (stubs_s3.c), as the node boards then
+ * have no power. The words follow whichever answers: `action` in this build
+ * is 0 for the coin door, 1 for the flippers, and 2 for the flippers of a
+ * cabinet with no ACTION button (action=off: the Star Wars Home Edition). */
+#define BY_KEYS(action, door, both, flippers) ((action) == 2 ? (flippers) : (action) ? (both) : (door))
 #define FOOT_START   "NEXT / PREVIOUS: choose      SELECT: boot"
-#define FOOT_ACTION  FOOT_START
+#define FOOT_ACTION  "LEFT / RIGHT FLIPPER: choose      START or ACTION: boot"
 #define FOOT_SETTINGS        "NEXT / PREVIOUS: choose      SELECT: settings"
-#define FOOT_SETTINGS_ACTION FOOT_SETTINGS
+#define FOOT_FLIPPERS "LEFT / RIGHT FLIPPER: choose      START: boot"
+#define FOOT_SETTINGS_FLIPPERS "LEFT / RIGHT FLIPPER: choose      START: settings"
+#define PRESS_FLIPPERS "press START to boot "
+#define PRESS_SETTINGS_FLIPPERS "press START for the settings"
+#define FOOT_SETTINGS_ACTION "LEFT / RIGHT FLIPPER: choose      START or ACTION: settings"
 #define PRESS_START  "press SELECT to boot "
-#define PRESS_ACTION PRESS_START
+#define PRESS_ACTION "press START or ACTION to boot "
 #define PRESS_SETTINGS        "press SELECT for the settings"
-#define PRESS_SETTINGS_ACTION PRESS_SETTINGS
+#define PRESS_SETTINGS_ACTION "press START or ACTION for the settings"
 #else
+#define BY_KEYS(action, none, both, flippers) ((action) ? (both) : (none))
 #define FOOT_START   "LEFT / RIGHT FLIPPER: choose      START: boot"
 #define FOOT_ACTION  "LEFT / RIGHT FLIPPER: choose      START or ACTION: boot"
 /* ...and the menu's own footer while the SETTINGS tile is highlighted, which
@@ -1513,11 +1526,26 @@ static void ground_chevron(struct gfx *g, const struct media *m, int ax, int cy,
  * An empty footer= is a CHOICE, as an empty heading= is - the line is left off
  * the glass - so "" and "the key was absent" are different answers and only
  * the absent one can still follow the Action button. */
+/* do the live menu's words name the ACTION button - on Spike 3, the flippers and START with it? */
+#ifdef SEL_COIN_DOOR
+#define ACTION_WHAT "flippers and START"
+static int names_action(const struct conf *c, const struct input *in)
+{
+    return input_has(in, EV_LEFT) && input_has(in, EV_START) ? (c->no_action ? 2 : 1) : 0;
+}
+#else
+#define ACTION_WHAT "ACTION button"
+static int names_action(const struct conf *c, const struct input *in)
+{
+    return !c->no_action && input_has(in, EV_ACTION);
+}
+#endif
+
 static const char *menu_footer(const struct conf *c, int action)
 {
     if (c->footer_set)
         return c->footer;
-    return action ? FOOT_ACTION : FOOT_START;
+    return BY_KEYS(action, FOOT_START, FOOT_ACTION, FOOT_FLIPPERS);
 }
 
 /* THE COUNTDOWN LINE, built: "<word> <title> in <secs> s", or the title and
@@ -1612,7 +1640,7 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
      * named a button nothing on this machine is wired to. */
     {
         const char *foot = conf_card_is_settings(c, hl) && !c->footer_set
-                           ? (action ? FOOT_SETTINGS_ACTION : FOOT_SETTINGS)
+                           ? BY_KEYS(action, FOOT_SETTINGS, FOOT_SETTINGS_ACTION, FOOT_SETTINGS_FLIPPERS)
                            : menu_footer(c, action);
         const char *title = conf_card_face(c, boots)->title;
         /* "starting", not "booting" (PAD-141): the machine is already up, and
@@ -1629,9 +1657,9 @@ static void draw_menu(struct gfx *g, struct gfx_font *f, const struct layout *L,
             ground_text(g, f, m, fpx, W / 2, (int)(662 * s), cut, TH(L, FOOTER), 0);
         }
         if (conf_card_is_settings(c, hl))
-            snprintf(press, sizeof press, "%s", action ? PRESS_SETTINGS_ACTION : PRESS_SETTINGS);
+            snprintf(press, sizeof press, "%s", BY_KEYS(action, PRESS_SETTINGS, PRESS_SETTINGS_ACTION, PRESS_SETTINGS_FLIPPERS));
         else
-            snprintf(press, sizeof press, "%s%s", action ? PRESS_ACTION : PRESS_START,
+            snprintf(press, sizeof press, "%s%s", BY_KEYS(action, PRESS_START, PRESS_ACTION, PRESS_FLIPPERS),
                      title);
         /* THE SIZE COMES FROM THE LONGEST FORM THIS LINE TAKES, which is the
          * 'press ...' one for the menu's own word but can be the countdown
@@ -2475,7 +2503,13 @@ int main(int argc, char **argv)
      * unless the card says the cabinet has none (action=off: the Home
      * Editions, the beatles, Iron Maiden, PAD-2217); padsw needs the list to
      * name it */
+#ifdef SEL_COIN_DOOR
+    /* Spike 3: a picture of the menu shows it with the coin door shut; the live menu starts on the
+     * coin door's words and changes them once the flippers answer */
+    action = !snapshot ? 0 : c.no_action ? 2 : 1;
+#else
     action = c.no_action ? 0 : !strcmp(o.input, "hw") ? 1 : input_padsw_has_action(tables);
+#endif
     /* the snapshot is what the PLAYER sees: boot_display's -invert compensates
      * for an LCD mounted upside down, so it is applied only when asked for */
     invert = o.invert >= 0 ? o.invert : snapshot ? 0 : detect_invert();
@@ -2493,7 +2527,10 @@ int main(int argc, char **argv)
 #ifdef SEL_S3_AMP
         /* the amplifier takes the better part of a second to set up: on a thread, while the
          * display comes up (PAD-2793) */
-        if ((!strcmp(o.audio, "auto") || !strcmp(o.audio, "alsa")) && conf_has_sound(&c)) s3amp_start();
+        if (!strcmp(o.audio, "auto") || !strcmp(o.audio, "alsa")) {
+            if (conf_has_sound(&c)) s3amp_start();
+            else o.audio = "none";       /* nothing to play is not SOUND OFF on the glass (PAD-2796) */
+        }
 #endif
         if (egl_stern_init(&egl, 6, 500) < 0) {
             sel_say("error: display bring-up failed");
@@ -2804,8 +2841,8 @@ int main(int argc, char **argv)
         while (!g_stop && !want) {
             long long now = sel_now_ms();
             while ((ev = input_poll(in, now)) != EV_NONE)
-                if (ev == PEEK_EV) want = 1;
-            if (input_held(in, PEEK_EV)) want = 1;
+                if (ev == PEEK_EV || ev == PEEK_EV2) want = 1;
+            if (input_held(in, PEEK_EV) || input_held(in, PEEK_EV2)) want = 1;
             if (now >= until) break;
             audio_pump(au, now);
             present(&g, &egl, headless, invert);
@@ -2996,9 +3033,9 @@ menu_again:
         /* padsw resolves its switch list a moment into the run, so the Action
          * button can appear (or, on a list rewritten under us, go away) after
          * the first frame: repaint the footer when it does */
-        if ((!c.no_action && input_has(in, EV_ACTION)) != action) {
-            action = !action;
-            sel_log("footer: ACTION button %s%s", action ? "resolved" : "no longer resolved",
+        if (names_action(&c, in) != action) {
+            action = names_action(&c, in);
+            sel_log("footer: " ACTION_WHAT " %s%s", action ? "resolved" : "no longer resolved",
                     c.footer_set ? " (the conf's own footer= is drawn either way)" : "");
             dirty = 1;
         }

@@ -434,16 +434,17 @@ two versions of a game. **Build / flash card…** writes one SD card image the s
 as the first one (64 GB) and can write it to an SD card.
 
 1. **Flash it** onto a 64 GB (or bigger) SD card and put it in the machine.
-2. **Every power-up**: NEXT and PREVIOUS on the coin door choose, SELECT boots, and the
-   countdown boots the image you chose last.
+2. **Every power-up**: the flippers choose, START or ACTION boots (on a cabinet with no ACTION button, START), and the countdown boots
+   the image you chose last. NEXT, PREVIOUS and SELECT on the coin door do the same.
 3. **Back to the menu without switching off:** during a game, hold **BACK** on the coin
    door for 3 seconds. The machine restarts into the menu.
 
 - Building needs your own board's Spike 3 key, the one Extract and Emulate use.
 - The first row's card is the base: the new card keeps its boot and system partitions
   unchanged. Every image runs on that system.
-- The menu reads only the coin-door buttons (the flippers and START only work once a
-  game is running). It plays music and move and confirm sounds; *auto* and *synth*
+- The flippers and START work about 4 seconds after the menu appears, and only while the
+  coin door is shut. The line under the pictures always names the buttons that work.
+- The menu plays music and move and confirm sounds; *auto* and *synth*
   both make tones for move and confirm on Spike 3.
 - All the images share one set of settings and audits unless you choose otherwise: an
   adjustment made in one image applies in every image, and the audits add up across

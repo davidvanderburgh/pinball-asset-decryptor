@@ -49,6 +49,7 @@ if [ "$installed" = 1 ]; then
     # tab asks for, so that one is rebuilt for a preview too
     stale=0
     grep -q -e --over-out "$SEL/s3preview" || stale=1
+    grep -q -e "soundtrack: " "$SEL/s3preview" || stale=1    # ...nor a picture or a song for the whole menu
     [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
     for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect_s3.sh "$SRC"/s3_stublibs.sh "$SRC"/themes.json; do
         [ -e "$f" ] || continue

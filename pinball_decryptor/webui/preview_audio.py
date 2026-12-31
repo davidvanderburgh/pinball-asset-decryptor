@@ -62,7 +62,7 @@ CHANNELS = 2
 #: audio.c's VOICES / FADE_FRAMES / CLIP_CAP_S, kept in step by name.
 VOICES = 4
 FADE_FRAMES = 882
-CLIP_CAP_SECONDS = 120
+CLIP_CAP_SECONDS = 300        # a whole soundtrack (selectmedia.SOUNDTRACK_MAX_SECONDS)
 #: media.json's own default (selectmedia.DEFAULT_VOLUME).
 DEFAULT_VOLUME = 50
 #: Frames per callback.  ~23 ms: short enough that the move click lands with

@@ -66,6 +66,19 @@ Any failure (no menu, no choice, no such directory, the bind refused) boots img0
 same way; if even that bind fails, img0's game runs straight from its directory. The
 hook's cases are `test/padselect_s3_test.sh` (every branch).
 
+**The screen mode (PAD-2790).** The kernel is handed one EDID file for the backbox LCD
+(`drm.edid_firmware=HDMI-A-2:edid.bin`, the same file on all nine stored cards). It lists the
+four panels Stern fits - 1360x768 (first, *preferred*), 1920x1080, 1024x600, 800x480 - so the
+preferred mode says nothing about the machine. The panel is byte 1, bits 4 and 5 (active low) of
+the cabinet-input chain `/dev/spidev4.0`: 0 = 1920x1080, 1 = 1360x768, 2 = 1024x600, 3 = 800x480.
+The game, Stern's `boot_display` and `s3select` all take the mode of that exact size. The menu
+used to take the preferred one, a black screen on a 1920x1080 machine while the countdown ran.
+`s3kms.c` now lists the same four modes and shows nothing in one the panel is not.
+
+**The splash's hold on the screen.** `game_monitor` does not wait for `boot_display` to end. A
+program that opens the display while another is its DRM master is refused every frame, so
+`s3select` asks for it until the splash lets go (5 s at most).
+
 Every image runs on **image 0's rootfs**. All eleven stored cards carry the same
 Buildroot release; `plan` says so when the images' versions differ. `/data` (the
 settings, audits and scores) is one store shared by every image.

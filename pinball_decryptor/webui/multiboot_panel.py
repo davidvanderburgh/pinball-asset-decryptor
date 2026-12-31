@@ -1380,6 +1380,11 @@ class WebMultibootPanel(_Base):
             "theme": theme, "custom": theme == mt.CUSTOM_THEME,
             "about": mt.theme_about(theme),
             "colors": colors, "roles_ok": bool(roles),
+            # PAD-2788: the picture behind the whole menu
+            # parity: Spike 1's and Chicago Gaming's menus are words on a dot display, with no picture to draw
+            "backdrop_ok": not self._backend.words_only,
+            "backdrop_tip": ("Shows this picture behind the whole boot menu. It is cropped to fill the screen, "
+                             "never stretched. Empty: the theme's background color."),
             "themes_file": mt.THEMES_JSON,
             "example": mt.countdown_example(
                 self._countdown_word_var.get(),
@@ -1412,6 +1417,11 @@ class WebMultibootPanel(_Base):
                 "ticked the menu follows the machine's MASTER VOLUME "
                 "(the coin-door setting) and the number above is only "
                 "how loud the preview plays here."),
+            # PAD-2788: one song under the whole menu
+            "song_words": ["none"],
+            "song_note": ("Background music plays one song under the whole menu, and starts over when it ends. "
+                          "A song over 5 minutes is cut there. An image with its own music plays that instead "
+                          "while it is highlighted."),
             "colors_note": (
                 "Make your own…: start from the theme shown, then "
                 "change any color - type it (RRGGBB) or click its "

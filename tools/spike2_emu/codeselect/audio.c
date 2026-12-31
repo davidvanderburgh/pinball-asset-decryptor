@@ -18,6 +18,7 @@
 #include <string.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include "audio.h"
 #include "log.h"
 
@@ -25,13 +26,51 @@
 #define PUMP_MS     5               /* the pump thread's period: a 60 ms buffer gets 12 visits */
 #define MIX_MAX     4096            /* frames per pump */
 #define FADE_FRAMES 882             /* 20 ms: a stopped voice ramps out instead of clicking */
-#define CLIP_CAP_S  120             /* longer WAVs are cut, with a log line */
+#define CLIP_CAP_S  300             /* longer WAVs are cut, with a log line */
+#define MAP_OVER    (4L * 1024 * 1024)   /* a file over this is mapped, not loaded */
 #define NULL_LEAD_MS 200
 
 /* ------------------------------------------------------------------- WAV */
 
 static unsigned rd16(const unsigned char *p) { return p[0] | (p[1] << 8); }
 static unsigned rd32(const unsigned char *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24); }
+
+/* A LONG STEREO FILE IS NOT LOADED (PAD-2788): a whole song is 40 MB, which is seconds
+ * off an SD card before the first frame and twice that in memory while it is copied.  It
+ * is mapped, and its pages come in as it plays.  Only the plain layout (a PCM fmt chunk
+ * and data at an even offset, both in the first 4 KB); NULL sends any other file to the
+ * ordinary loader. */
+static struct audio_clip *map_wav(FILE *f, long n)
+{
+    unsigned char h[4096];
+    unsigned pos = 12, fmt = 0;
+    size_t got = fread(h, 1, sizeof h, f);
+    struct audio_clip *c;
+    void *m;
+    if (got < 44 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) return NULL;
+    while (pos + 8 <= got) {
+        unsigned len = rd32(h + pos + 4), body = pos + 8;
+        if (!memcmp(h + pos, "fmt ", 4) && len >= 16 && body + 16 <= got) fmt = body;
+        else if (!memcmp(h + pos, "data", 4)) {
+            if (!fmt || (body & 1) || rd16(h + fmt) != 1 || rd16(h + fmt + 2) != 2 ||
+                rd32(h + fmt + 4) != AUDIO_RATE || rd16(h + fmt + 14) != 16) return NULL;
+            if (len > (unsigned long)n - body) len = (unsigned)(n - body);
+            if (len < 4) return NULL;
+            m = mmap(NULL, (size_t)n, PROT_READ, MAP_PRIVATE, fileno(f), 0);
+            if (m == MAP_FAILED) return NULL;
+            c = calloc(1, sizeof *c);
+            if (!c) { munmap(m, (size_t)n); return NULL; }
+            c->map = m;
+            c->map_len = (unsigned long)n;
+            c->pcm = (short *)((char *)m + body);
+            c->frames = (int)(len / 4);
+            return c;
+        }
+        if (len > (unsigned long)n) return NULL;
+        pos = body + len + (len & 1);
+    }
+    return NULL;
+}
 
 struct audio_clip *audio_load_wav(const char *path, char *err, int errlen)
 {
@@ -51,6 +90,11 @@ struct audio_clip *audio_load_wav(const char *path, char *err, int errlen)
         snprintf(err, errlen, "%s: %ld bytes is not a usable WAV", path, n);
         fclose(f);
         return NULL;
+    }
+    if (n > MAP_OVER) {
+        c = map_wav(f, n);
+        if (c) { fclose(f); return c; }
+        fseek(f, 0, SEEK_SET);
     }
     buf = malloc((size_t)n);
     if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) {
@@ -119,7 +163,8 @@ struct audio_clip *audio_load_wav(const char *path, char *err, int errlen)
 void audio_clip_free(struct audio_clip *c)
 {
     if (!c) return;
-    free(c->pcm);
+    if (c->map) munmap(c->map, c->map_len);
+    else free(c->pcm);
     free(c);
 }
 
@@ -334,15 +379,16 @@ const char *audio_missing(const struct audio *a)
     return a && !a->sink ? a->missing : "";
 }
 
-int audio_play(struct audio *a, const struct audio_clip *c, int loop)
+int audio_play_at(struct audio *a, const struct audio_clip *c, int loop, int frame)
 {
     int i;
     if (!a || !a->sink || !c || c->frames <= 0) return -1;
+    frame = frame > 0 ? frame % c->frames : 0;
     pthread_mutex_lock(&a->lock);
     for (i = 0; i < VOICES; i++) {
         if (!a->v[i].active) {
             a->v[i].clip = c;
-            a->v[i].pos = 0;
+            a->v[i].pos = frame;
             a->v[i].loop = loop;
             a->v[i].active = 1;
             a->v[i].fade_left = 0;
@@ -355,12 +401,27 @@ int audio_play(struct audio *a, const struct audio_clip *c, int loop)
         if (!a->v[i].loop) break;
     if (i == VOICES) i = 0;
     a->v[i].clip = c;
-    a->v[i].pos = 0;
+    a->v[i].pos = frame;
     a->v[i].loop = loop;
     a->v[i].active = 1;
     a->v[i].fade_left = 0;
     pthread_mutex_unlock(&a->lock);
     return i;
+}
+
+int audio_play(struct audio *a, const struct audio_clip *c, int loop)
+{
+    return audio_play_at(a, c, loop, 0);
+}
+
+int audio_pos(const struct audio *a, int voice)
+{
+    int r;
+    if (!a || voice < 0 || voice >= VOICES) return 0;
+    pthread_mutex_lock((pthread_mutex_t *)&a->lock);
+    r = a->v[voice].active ? a->v[voice].pos : 0;
+    pthread_mutex_unlock((pthread_mutex_t *)&a->lock);
+    return r;
 }
 
 void audio_stop(struct audio *a, int voice)

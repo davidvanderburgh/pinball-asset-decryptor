@@ -393,7 +393,8 @@ class DiffMulti:
             colors=mkc.parse_color_flags(a.color), heading=a.heading, text_size=a.text_size, counter=a.counter,
             countdown_word=a.countdown_word, footer=None if a.footer_own else a.footer,
             learn=bool(getattr(a, "learn", False)), default_card=getattr(a, "default_card", None),
-            back_hold=getattr(a, "back_hold", None))
+            back_hold=getattr(a, "back_hold", None), backdrop=(media or {}).get("backdrop"),
+                       soundtrack=(media or {}).get("soundtrack"))
 
     def check_selector_dir(self, d):
         if not d or not os.path.isdir(d):
@@ -590,7 +591,7 @@ class DiffMulti:
             ("hook", hook), ("install_step", hook), ("builds", dict(builds)), ("images", images), ("groups", []),
             ("trees", pu.trees(build, self.cut(build), not self.one_file))]
             + [(k, conf.get(k)) for k in ("default_card", "timeout", "back_hold", "default", "heading", "text_size",
-                                          "counter", "countdown_word", "footer", "volume", "sound_move",
+                                          "counter", "countdown_word", "footer", "volume", "backdrop", "soundtrack", "sound_move",
                                           "sound_confirm", "theme")]
             + [("colors", conf.get("colors") or {}), ("switches", conf["switches"]), ("media_files", media_files),
                ("media", media_man), ("warnings", warnings)])
@@ -787,6 +788,10 @@ class DiffMulti:
                 argv += [flag, "%d=%s" % (i, spec)]
         for m in a.music:
             argv += ["--music", m]
+        if getattr(a, "backdrop", None):
+            argv += ["--backdrop", a.backdrop]
+        if getattr(a, "soundtrack", None):
+            argv += ["--soundtrack", a.soundtrack]
         argv += ["--sound-move", "synth" if a.sound_move == "auto" else a.sound_move]
         for s in (a.sound_confirm or ["synth"]):
             argv += ["--sound-confirm", re.sub(r"(^|=)auto$", r"\1synth", s)]
@@ -865,6 +870,8 @@ class DiffMulti:
         s.add_argument("--out", required=True)
         for f in ("--art", "--anim", "--music", "--keep-sound", "--sound-confirm"):
             s.add_argument(f, action="append", default=[])
+        s.add_argument("--backdrop", default=None)
+        s.add_argument("--soundtrack", default=None)
         s.add_argument("--fill", action="append", type=int, default=[])
         s.add_argument("--sound-move", default="none")
         s.add_argument("--cards", type=int, default=0)

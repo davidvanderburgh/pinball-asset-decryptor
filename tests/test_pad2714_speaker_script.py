@@ -16,6 +16,14 @@ def test_line_ends():
         assert b"\r" not in f.read()
 
 
+def test_waits_are_whole_seconds():
+    """The card's BusyBox sleep refuses 0.5 and returns at once: the loop then ran out before the game had said a word."""
+    import re
+    with open(SCRIPT, encoding="utf-8") as f:
+        waits = re.findall(r"^[^#\n]*?\bsleep (\S+?);?(?:\s|$)", f.read(), re.M)
+    assert len(waits) == 2 and all(w.isdigit() for w in waits), waits
+
+
 pytestmark_linux = pytest.mark.skipif(
     not sys.platform.startswith("linux") or not shutil.which("ip"), reason="runs the machine's shell script")
 
@@ -84,7 +92,7 @@ def test_offered_only_while_no_game_is_on(rig):
     line = rig.lines()[0]
     assert line.startswith("[-a][Godzilla LE's speaker][-o][pipe][--][%s] up " % rig.fifo)
     assert os.stat(rig.fifo).st_mode & 0o777 == 0o666
-    assert rig.until(lambda: len(rig.lines()) == 2, 5, 0) < 2
+    assert rig.until(lambda: len(rig.lines()) == 2, 5, 0) < 3
     assert rig.lines()[1].startswith("down")
     rig.until(lambda: len(rig.lines()) == 3, 6, 1)
 

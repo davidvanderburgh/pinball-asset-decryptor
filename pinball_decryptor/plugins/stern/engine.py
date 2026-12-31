@@ -12698,6 +12698,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 if _line.startswith("phone wi-fi qr codes: "):   # PAD-1894: its own name too
                     log("Phone Wi-Fi QR codes: %s." % _line[len("phone wi-fi qr codes: "):].rstrip("."), "info")
                     continue
+                if _line.startswith("speaker: "):        # PAD-2714: _speaker_for_build said it already
+                    continue
                 if _line.startswith("screen times: "):   # PAD-1115: _screen_times_for_build said each one already
                     continue
                 if _line.startswith("prolonged competition: "):   # PAD-1041: its own name too

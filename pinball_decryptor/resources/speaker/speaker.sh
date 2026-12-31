@@ -9,6 +9,7 @@
 # On 0 the receiver is stopped, so the machine leaves the phone's list and nothing of it runs during a game. When the
 # state file stops changing the game itself is gone, and so is this; the next start of the game brings both back.
 # The receiver gives up root itself, before it opens the network.
+# The card's own sleep (BusyBox 1.23) takes whole seconds only: a fraction is an error, and no wait at all.
 here=${0%/*}
 cfg=$here/speaker.cfg
 receiver=$here/shairport-sync
@@ -33,7 +34,7 @@ stop() {
     [ -n "$pid" ] || return
     kill "$pid" 2>/dev/null                 # it says goodbye to the phones first
     n=0
-    while kill -0 "$pid" 2>/dev/null && [ $n -lt 10 ]; do sleep 0.2; n=$((n + 1)); done
+    while kill -0 "$pid" 2>/dev/null && [ $n -lt 2 ]; do sleep 1; n=$((n + 1)); done
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pid=
@@ -47,7 +48,7 @@ chmod 666 "$fifo"                           # the receiver writes it as nobody
 
 last= still=0 wait=0
 while :; do
-    sleep 0.5
+    sleep 1
     read -r other < "$mine" 2>/dev/null
     [ "$other" = $$ ] || break
     now=
@@ -57,14 +58,14 @@ while :; do
         still=0
     else
         still=$((still + 1))
-        [ $still -lt 20 ] || break          # 10 s without a word from the game
+        [ $still -lt 10 ] || break          # 10 s without a word from the game
     fi
     case $last in
         1*) ;;
         *) stop; continue ;;
     esac
     [ $wait -gt 0 ] && { wait=$((wait - 1)); continue; }
-    wait=4                                  # the network is looked at every 2 s
+    wait=1                                  # the network is looked at every 2 s
     was=$address
     address=$(ip -4 addr show 2>/dev/null | sed -n 's/^ *inet \([0-9.]*\).*/\1/p' | grep -v '^127\.')
     if [ -n "$pid" ]; then

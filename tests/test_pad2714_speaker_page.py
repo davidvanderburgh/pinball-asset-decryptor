@@ -117,3 +117,62 @@ def test_a_changed_receiver_is_refused(tmp_path, monkeypatch):
         SPK.payload()
     with pytest.raises(SPK.SpeakerError):
         SPK.payload("aarch64")
+
+
+def _mode_install():
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(root, "tools", "spike2_emu", "mode_install.py")
+    spec = importlib.util.spec_from_file_location("mode_install", path)
+    mi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mi)
+    return mi, os.path.dirname(path)
+
+
+def test_the_card_tools_know_the_speakers_files():
+    mi, d = _mode_install()
+    modes = dict(mi.EXTRA_FILES)
+    assert modes["speaker.cfg"] == 0o100644 and modes["speaker.sh"] == modes["shairport-sync"] == 0o100755
+    assert "speaker.cfg" in mi.STANDALONE_FILES and "speaker.sh" not in mi.STANDALONE_FILES
+    for sh in ("cardmodes.sh", "tryit.sh"):
+        with open(os.path.join(d, "modes", sh), encoding="utf-8") as f:
+            text = f.read()
+        assert all(n in text for n in ("speaker.cfg", "speaker.sh", "shairport-sync")), sh
+
+
+def test_a_card_with_nothing_else_carries_the_runtime_and_the_speaker(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    monkeypatch.setattr(MW, "find_port", lambda prof, elf: MP.port_path(prof))
+    prof = next(p for p in MP.profiles().values() if MP.port_path(p).endswith("godzilla_le-1.16.port"))
+    plan = MW.speaker_plan(str(tmp_path), b"elf", prof)
+    MW.speaker_into(plan, None, str(tmp_path / "scratch"), "Godzilla", only=True)
+    assert plan.port == MP.port_path(prof)
+    assert [os.path.basename(p) for p in plan.speaker_files] == ["speaker.cfg", "shairport-sync", "speaker.sh"]
+    assert open(plan.speaker_files[0]).read().endswith("only\n")
+    assert any(x.startswith("speaker: while no game is on") and x.endswith('"Godzilla"') for x in plan.lines)
+
+
+def test_the_name_on_the_card_is_the_owners_or_the_games(tmp_path):
+    proj = str(tmp_path)
+    prof = next(p for p in MP.profiles().values() if MP.port_path(p).endswith("godzilla_le-1.16.port"))
+    SPK.save(proj, True, "Bar")
+    assert MS.card_name(proj, prof) == "Bar"
+    SPK.save(proj, True, "")
+    assert MS.card_name(proj, prof) == "Godzilla"
+
+
+def test_the_build_gate(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine as E, mode_write as MW, score_feed as SF
+    prof = next(p for p in MP.profiles().values() if MP.port_path(p).endswith("godzilla_le-1.16.port"))
+    monkeypatch.setattr(MW, "host_refusal", lambda: "")
+    monkeypatch.setattr(SF, "project_title", lambda project, probe=False: prof)
+    proj, said = str(tmp_path), []
+    log = lambda text, *a: said.append(text)
+    yes, no = (lambda: (True, "")), (lambda: (False, "no tools"))
+    assert E._speaker_for_build(proj, False, log, yes) == (None, "") and said == []         # not asked for: not a word
+    SPK.save(proj, True, "Bar")
+    assert E._speaker_for_build(proj, False, log, yes) == (prof, "Bar") and '"Bar"' in said.pop() and not said
+    assert E._speaker_for_build(proj, True, log, yes) == (None, "") and "direct-SD" in said.pop()
+    assert E._speaker_for_build(proj, False, log, no) == (None, "") and "no tools" in said.pop()
+    monkeypatch.setattr(SPK, "HASHES", {"armv7/shairport-sync": "0" * 64})
+    assert E._speaker_for_build(proj, False, log, yes) == (None, "") and "install the app again" in said.pop()

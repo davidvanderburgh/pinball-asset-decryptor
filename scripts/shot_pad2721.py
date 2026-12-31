@@ -6,7 +6,7 @@
 Serves <repo> on scratch settings with the scratch project of shot_pad2462.py.  Before: the window with the result, and the
 clip at work.  After: the same, <out>/after_cutout-picture-motion.gif and after_cutout-clip-motion.gif at real speed, and with
 --reduced a computer set to reduce motion, where nothing must move.  Always cuts on the processor.  --masks keeps what the
-model found there, so that the next run has it at once; a frame then takes the PACE seconds a graphics card would.
+model found there, so that the next run has it at once; a frame then takes PACE seconds, to keep the film short.
 """
 import base64
 import hashlib

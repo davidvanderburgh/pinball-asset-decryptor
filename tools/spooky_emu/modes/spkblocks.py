@@ -57,7 +57,7 @@ def jb():
 _PROC = {
     "hats": ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
              "drain", "timer_done", "combo", "game_mode"),
-    "ops": ("place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
+    "ops": ("my", "place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
             "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text",
             "hud_counter", "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off",
             "lights_off", "light_show", "light_show_off", "jjp_sound", "hold_ball", "game_sounds", "music_duck", "jjp_coil", "log", "sound", "music",
@@ -440,7 +440,7 @@ def blk_lines(program, port, slug="mode", watch=None):
     *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's name for a watched mode,
     PAD-2392)."""
     P, J = pb(), jb()
-    prog = J.normalize(program)
+    prog = J.flat(program)
     files = files_used(prog)[:FILES_MAX]
     g = _cfg_class()(prog, port, files)
     watched = [P.watch_line(g.watch(), watch)] if watch else []
@@ -510,6 +510,12 @@ def watch_names(program):
 
 def problems(program, names, port, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then the runtime's."""
+    J = jb()
+    return J.MY.problems(J.normalize(program), lambda p, m: _problems(p, names, port, m), marks)
+
+
+def _problems(program, names, port, marks):
+    """:func:`problems` of a program with no block of the user's own left in it (PAD-2711)."""
     P, J = pb(), jb()
     prog = J.normalize(program)
     names = dict(names or {}, drops=J.DR.choices(port))                          # PAD-2691

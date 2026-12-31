@@ -85,6 +85,24 @@ def plan_sound(project, rel, clips, starts):
     return plan
 
 
+def run_moved(live_set):
+    """The keys the replaced sounds of the run on *live_set* (``{"out": its override set}``) moved
+    to; none in a run without edits."""
+    from .engine import read_override_manifest
+    return read_override_manifest(live_set["out"]).get("sound_keys") or {} if live_set else {}
+
+
+def moved_args(args, moved):
+    """A direct request's *args* for a run whose edits gave sounds a record of their own (PAD-2710):
+    *moved* is its set's ``sound_keys`` (:func:`.engine.moved_sound_keys`). The stock key names a
+    record whose audio the build took out, so the game is asked for the new one, or, for a sound
+    in a sound bank, for its request alone."""
+    if len(args) < 3 or args[0] != "sound" or args[2].lower() not in (moved or {}):
+        return args
+    now = moved[args[2].lower()]
+    return args[:2] + ((now,) if now else ())
+
+
 def _scene_plan(plan, project, dirs, starts, label, why):
     """The modes that name one of the scene directories *dirs*, those of the scene the fewest modes
     name first: a screen of one mode's own says more than one that many of them share."""
@@ -202,10 +220,11 @@ _KEY = re.compile(r"\[pad\] sound key ([0-9a-fA-F]{16})")
 _CLIP = re.compile(r" serving \d+x\d+ \d+ frames (?:\(acked [^)]*\) )?(\S+)")
 
 
-def heard_reader(project, kind, rel):
+def heard_reader(project, kind, rel, moved=None):
     """A function that says whether *rel* is in what ``tryit.sh heard`` printed: the game's own
     plays, read from the run's logs. A sound counts from the line that says the mode started, by
-    the recording that was played, or by its request in a project extracted before the keys."""
+    the recording that was played, or by its request in a project extracted before the keys.
+    *moved*: the run's ``sound_keys`` (:func:`moved_args`)."""
     if kind == VIDEO:
         from .clip_seen import names_of, project_game
         paths = {g for g, (r, _n) in names_of(project, project_game(project)).items() if r == rel}
@@ -213,6 +232,8 @@ def heard_reader(project, kind, rel):
                                for m in _CLIP.finditer(out.partition("@@cliplog ")[2]))
     from .emulator_log import Names
     names = Names(project)
+    if moved:
+        names.add_moved(moved)
 
     def sound(out):
         on = False

@@ -1590,6 +1590,13 @@ row of numbered lamps (`jm_strip_fx`), its own sounds, music and clips, the game
 music dip. Each compiles to the calls above (`plugins/jjp/block_modes.py`); a program using none of them
 compiles to the same C++ as before.
 
+**Blocks of the user's own (PAD-2711, every maker's blocks).** A program may hold `my_blocks`, a list of definitions
+(`{id, name, help, inputs: [{n, name, kind: num|shot|sound, value}], do, vars, timers, shows, menus}`), and call one
+with `{"op": "my", "block": <id>, "in<n>": <value>}`. In a definition a number input is `{"k": "input", "n": 1}` and a
+shot or a sound one is the text `"@in2"`. No runtime knows them: `core/my_blocks.py` puts the stack where the call is,
+as an If that is always true, before a build, a check, a bot's read or a watch. `my_blocks.json` in the title's mode
+folder is the list the palette offers. A mode carries the definitions it uses, so it needs that file for nothing.
+
 **Which blocks each maker's games play (PAD-2369).** The palette shows every block of the list below to every
 maker's modes. A block the game cannot run is greyed, and its tip says why (`pinball_decryptor/core/block_reasons.py`,
 one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/block_modes.py`), `pbblocks.py`

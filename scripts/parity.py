@@ -518,12 +518,14 @@ CORE_ROWS = [
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
+    ("Make a sound", _core("sound_maker")),             # PAD-2710, every maker with Replace Audio
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Search sounds by content", _core("sound_search")),     # PAD-2653, every maker with Replace Audio
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
+    ("My blocks", _core("my_blocks")),                   # PAD-2711 every maker whose modes are made of blocks
     ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
@@ -797,6 +799,8 @@ CANT = [
      "PAD's mode runtime there follows a form and has nothing for code to call (PAD-2495)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("My blocks", {"CGC", "Pedretti", "Spike 1"},
+     "their modes are made from a form, not from blocks (PAD-2711)"),
     ("Change a Blocks mode while the game runs", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks (PAD-2704)"),
     ("Let a bot play a mode", {"CGC", "Pedretti", "Spike 1"},

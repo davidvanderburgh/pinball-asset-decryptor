@@ -15,7 +15,7 @@ import os
 import re
 import shutil
 
-from . import mode_groups, staged_modes
+from . import mode_groups, my_blocks, staged_modes
 from .checksums import read_baseline_any
 
 #: a record's key in a pack / share / export, and the folder its files sit in there
@@ -25,7 +25,8 @@ DIR_NAME = "Title modes"
 #: never leave this PC: they hold an address and this machine's own key (plugins/mode_feed.py, mode_boards.py)
 SECRETS = ("scorefeed.cfg", "onlinecoop.json", "modeboards.json", "roomlights.json")
 #: a Write makes these again from what the project itself carries, or the person's own list folders
-_REMADE = ("clips.cfg", "themes.cfg", "sounds.cfg", "pad_defaults.seed", mode_groups.GROUPS_NAME)
+_REMADE = ("clips.cfg", "themes.cfg", "sounds.cfg", "pad_defaults.seed", mode_groups.GROUPS_NAME,
+           my_blocks.LIBRARY_NAME)     # PAD-2711: a mode carries the blocks of the user's own that it uses
 _JUNK = ("thumbs.db", "desktop.ini")
 _LEFT_FILES = frozenset(n.lower() for n in SECRETS + _REMADE + _JUNK)
 _LEFT_DIRS = frozenset(("clips", "themes", "sounds", "speak", "build"))

@@ -16,6 +16,15 @@ import os
 import random
 import re
 
+try:
+    from . import my_blocks as MY
+except ImportError:         # loaded by its path (the build tools): from its own file
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("pad_my_blocks", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "my_blocks.py"))
+    MY = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(MY)
+
 #: how many of the last blocks that ran the page is told of in one go: a burst longer than this shows its end
 RECENT = 24
 
@@ -23,17 +32,20 @@ RECENT = 24
 def block_ids(program):
     """``[(path, block)]``; a block's id is its place in the list. Each script's hat, then its blocks from the top,
     an If's ``then`` and ``else`` right after it. What is not a block is passed over but keeps its place in the path,
-    so a path is the editor's own even in a damaged file."""
+    so a path is the editor's own even in a damaged file. PAD-2711: a block of the user's own is one row there, so the
+    blocks inside it all have the path of its call."""
+    program = MY.expand(program)
     out = []
 
-    def stack(blocks, at):
+    def stack(blocks, at, own=False):
         for i, b in enumerate(blocks if isinstance(blocks, list) else []):
             if not isinstance(b, dict):
                 continue
-            here = "%s/%d" % (at, i)
+            here = at if own else "%s/%d" % (at, i)
             out.append((here, b))
             for arm in ("then", "else"):
-                stack(b.get(arm), "%s/%s" % (here, arm))
+                inside = own or "_my" in b
+                stack(b.get(arm), here if inside else "%s/%s" % (here, arm), inside)
 
     scripts = program.get("scripts") if isinstance(program, dict) else None
     for i, s in enumerate(scripts if isinstance(scripts, list) else []):

@@ -113,7 +113,7 @@ def got(tmp_path_factory):
     if not node:
         pytest.skip("node is not here")
     tmp = tmp_path_factory.mktemp("motion")
-    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js"))
+    stubs = _stage(tmp, ("modes_blocks.js", "modes_myblocks.js", "modes_shownum.js", "modes_palette_help.js", "modes_views.js"))
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     ui = _UI.replace("export const html = () => null;", "export const html = (text, ...vals) => vals;")
     assert ui != _UI

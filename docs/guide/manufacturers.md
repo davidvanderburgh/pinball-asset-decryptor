@@ -319,7 +319,7 @@ per scene.
   *Security key not found*.
 - **Onto the game's SSD:** the same dialog can write the install straight
   onto the SSD in a dock on this PC.
-- **Key Server tab:** keeps the security keys in one PC, and a machine borrows its key over the network. One setup stick turns on remote access and key borrowing, and an undo stick hands the key back.
+- **Key Server tab:** keeps the security keys in one PC, and a machine borrows its key over the network. One setup stick turns on remote access and key borrowing, and an undo stick hands the key back. A key can also stay in its machine and be lent to PAD on this PC.
 - **ISOs built by app version 0.218.0 or older** carry short file names
   the installer can't find. Build the ISO again before making a stick.
 

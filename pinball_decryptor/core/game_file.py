@@ -330,7 +330,7 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
             except (KeyError, ValueError, OSError):
                 pass
         # the modes, their loose files and compiled code (Stern projects)
-        from . import mode_groups
+        from . import mode_groups, my_blocks
         modes_root = os.path.join(project, "modes")
         titled = bool(mfr is not None and staged_modes.capability(mfr))
         if titled:                                          # PAD-2363
@@ -373,7 +373,7 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
                     parts.append((member, path))
             for leaf in sorted(os.listdir(modes_root)):
                 path = os.path.join(modes_root, leaf)
-                if mode_groups.is_groups_file(leaf):        # PAD-2264: the folders travel with the modes above
+                if mode_groups.is_groups_file(leaf) or my_blocks.is_library_file(leaf):        # PAD-2264: the folders travel with the modes above
                     continue
                 if os.path.isfile(path) and not leaf.endswith(".tmp") and not leaf.startswith("."):
                     head["modes_root"].append(leaf)

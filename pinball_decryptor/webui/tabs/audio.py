@@ -251,6 +251,7 @@ from ..shellx_common import open_dialog, reveal_menu_label, reveal_picked
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import WAITING, LiveExtractMixin
 from ..song_cut import SongCutMixin
+from ..sound_maker_ui import SoundMakerMixin
 from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
@@ -474,7 +475,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
+class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, SoundMakerMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
                SavedSteps, TabService):
     _u_label = "Replace Audio"        # PAD-2618: Undo / Redo (undo_steps.py)
     #: a sound's loudness and EQ, a set for each audio profile: the part of a step -> its key in audio_profiles.snapshot
@@ -1065,6 +1066,7 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
     def on_close(self):
         self._ci.close()
         self._split_quit()
+        self._ms_quit()
         self.stop_all_preview_playback()
         self.voice_close()
         self.voices_say_close()
@@ -5212,6 +5214,8 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                           "icon": "play"})
         items.append({"label": "Use part of a song…", "action": "part",
                       "icon": "audio"})
+        items.append({"label": "Make a sound…", "action": "make_sound",
+                      "icon": "audio"})
         items.append({"label": "Split vocals and music…", "action": "split",
                       "icon": "music"})
         siblings = self._dup_siblings(rel)
@@ -5334,6 +5338,8 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
             return {"open": "cut", "data": self.cut_open(rel)}
         elif action == "split":
             return self._split_open(rel)
+        elif action == "make_sound":
+            return self.ms_open(rel)
         elif action == "fanout":
             self._fanout_to_copies(rel)
         elif action == "revert":

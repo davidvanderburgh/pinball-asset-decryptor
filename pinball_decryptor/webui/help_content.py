@@ -512,6 +512,24 @@ HELP_CONTENT = {
          "- **Play replacements** (turns Play sequentially on too) plays your "
          "replacement wherever a row has one, so the list sounds like the built "
          "card. Anything still stock-sounding is a clip you haven't replaced."),
+        ("Making a sound",
+         "**Make a sound…**, above the replacement and on the right-click menu, makes an effect or a short piece "
+         "of music from your words. You get three takes. Play them, then press **Use as replacement** on the one "
+         "you want.\n\n"
+         "- Say what makes the sound and what it is like: \"a heavy coin dropping into a metal slot, short "
+         "echo\". English works best.\n"
+         "- It is good at effects and instrumental music. It cannot speak or sing words. **Voice studio…** makes "
+         "spoken lines.\n"
+         "- The length starts at that of the game's own sound. It can be 0.5 to 120 seconds.\n"
+         "- The window says how long this PC needs before you start. The processor does the work, and nothing is "
+         "uploaded.\n"
+         "- The first effect and the first piece of music each download their part once (1.7 GB each). A stopped "
+         "download carries on where it was.\n"
+         "- You can close the window while it works. **Make a sound…** opens it again.\n"
+         "- The one you use is saved in your project's **Made sounds** folder.\n\n"
+         "Powered by Stability AI. Uses Stable Audio 3 Small. What you make is yours to use and share. If you or "
+         "your company earn 1 million US dollars or more a year, its license asks you to get one from Stability "
+         "AI."),
         ("Splitting a song",
          "Right-click a sound and pick **Split vocals and music…** to make two "
          "files from its song: the vocals on their own, and the music without "
@@ -3493,9 +3511,12 @@ HELP_CONTENT = {
     ],
     "Key Server": [
         ("What it is for",
-         "The JJP security keys stay plugged into this PC. A machine, or PAD on "
-         "another PC, borrows its key over your network. One key serves one user "
-         "at a time, and this PC has to be on for a machine to start its game."),
+         "- **The keys stay in this PC.** A machine, or PAD on another PC, borrows "
+         "its key over your network. This PC has to be on for a machine to start "
+         "its game.\n"
+         "- **Or a key stays in its machine.** PAD borrows it from there to run the "
+         "game on this PC. The machine has to be on.\n"
+         "- One key serves one user at a time."),
         ("The key server",
          "- **Start the key server** runs it in the notification area. PAD can be "
          "closed.\n"
@@ -3505,19 +3526,29 @@ HELP_CONTENT = {
          "- The row says who has the key. **Take back** frees it.\n"
          "- **Share keys with the network** asks Windows for permission once."),
         ("Setting up a machine", [
+            "Pick where the key stays first: **In this PC** or **In the machine**.",
             "Pick the USB stick from the list of sticks plugged into this PC and "
             "press **Write the setup stick**. On the machine, open the service "
             "menu's USB Update screen with the stick in. Hold the left flipper "
             "button and press Plus, Minus, Plus, Minus, then ENTER twice. The game "
-            "restarts. The machine then has remote access and borrows its key from "
-            "this PC. The tab shows these steps too.",
-            "**Write a take-off stick** takes remote access and key borrowing off "
-            "the machine again. It runs the same way.",
+            "restarts. The machine then has remote access, and it borrows its key "
+            "from this PC or lends its own. The tab shows these steps too.",
+            "**Write a take-off stick** takes remote access and key borrowing or "
+            "lending off the machine again. It runs the same way.",
             {"note": "Nothing is reinstalled. Scores, audits and settings stay. "
                      "Remote access lets in only the PC that wrote the stick."},
             "A machine that already has remote access needs no stick: type its "
             "address and press **Set up over the network**.",
-            "A key plugged into the machine itself is always used first."]),
+            "A machine that borrows still uses a key plugged into the machine "
+            "itself first."]),
+        ("Using the key that stays in the machine", [
+            "Choose **In the machine**, set the machine up, and type its address. "
+            "The **Network** tab finds it. Then press **Use this machine's key in "
+            "Emulate**.",
+            "**Start** on the Emulate tab takes the key over the network. The "
+            "machine shows SECURITY KEY MISSING meanwhile. **Stop** hands the key "
+            "back and the machine's game starts again by itself.",
+            "The machine and PAD cannot use the key at the same time."]),
     ],
     "Emulate JJP": [
         ("What it runs",
@@ -3535,7 +3566,9 @@ HELP_CONTENT = {
             "- Key on another PC? Pick **On another PC** in the Security key card, enter "
             "the key server and bus ID, and **Test**: **Start** borrows it over the "
             "network and **Stop** hands it back.\n"
-            "- Key in your JJP machine? Write a **Key sharing stick for a JJP machine** "
+            "- Key in your JJP machine? The **Key Server** tab sets the machine up to "
+            "lend it, with remote access. For key lending alone, write a **Key sharing "
+            "stick for a JJP machine** "
             "there and run it on the machine with the game's hot fix. Then type the "
             "machine's IP address and leave the bus ID empty. While PAD uses the key "
             "the machine shows SECURITY KEY MISSING; it plays again after **Stop**.",
@@ -5717,6 +5750,9 @@ PREVIEW_HELP = {
                 "start there and reset to it. Left empty, it starts at 0. **Used** says how many times "
                 "your blocks use it, or that it is not used. A shared variable also counts the other modes "
                 "that share it. Press the number to list the places.\n"
+                "- **My blocks**: the puzzle piece on a block makes a stack into a block of "
+                "your own, to use in every mode of the project. **Edit** it once and every "
+                "mode that uses it changes.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"
                 "- **Blocks**, **Rule cards**, **Story**, **Playfield**, **Shot table**, "
                 "**Timeline**, **Node graph** and **Script** are views of the same mode: "

@@ -50,6 +50,7 @@ from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
+from ..modes_myblocks import MyBlocksMixin   # PAD-2711
 from ..modes_bot import BotMixin   # PAD-2554
 from ..modes_balance import BalanceMixin   # PAD-2665
 from ..mode_writer_ui import ModeWriterMixin   # PAD-2607: a Blocks mode from a sentence
@@ -273,7 +274,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, MyBlocksMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -5918,6 +5919,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         except (OSError, ValueError) as e:
             data["blocks"] = {"error": "Its blocks could not be read: %s" % e}
             return
+        program, mine = self._mine_open("stern", slug, program)   # PAD-2711
         self._watch_opened(slug, program)               # PAD-2338
         from ...plugins.stern import code_modes as CM
         marks = []
@@ -5932,7 +5934,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                           "var_uses": BM.var_uses(project, self._blocks_modes(), slug, [   # PAD-2269; PAD-2567: C modes too
                               (s, n, CM.source_path(project, s)) for s, n in self._code_list
                               if not BM.is_blocks(project, s)]),
-                          "choices": self._blocks_choices()}
+                          "choices": dict(self._blocks_choices(), mine=mine)}
         if not self._refusal():
             data["status"] = ("Ready to build." if not problems else
                               "To fix before it can be built: " + " ".join(problems))
@@ -6013,6 +6015,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         if not isinstance(program, dict):
             return None
         try:
+            program = self._mine_saved("stern", slug, program)      # PAD-2711
             BM.save(project, slug, program)
         except (OSError, ValueError) as e:
             self._tryit_note("%s could not be saved: %s" % (slug, e))
@@ -6021,7 +6024,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}
-        self._live_blocks_saved(project, slug)          # PAD-2704: into the running game with it
+        for s in (slug, *self._mine_others):            # PAD-2711: the modes a changed block of the user's own is in too
+            self._live_blocks_saved(project, s)         # PAD-2704: into the running game with it
         return {"problems": b.get("problems", []), "notes": b.get("notes", [])}
 
     @rpc

@@ -253,9 +253,41 @@ build.
   - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
+- **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement. Each part shows its waveform with level bars as it plays, and a click on it jumps to that spot.
 
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)
+
+### Making a sound
+
+**Make a sound…** makes an effect or a short piece of music from a description.
+It is above the replacement and on the right-click menu, for every maker with
+the Audio tab.
+
+1. Say what makes the sound and what it is like: "a heavy coin dropping into a
+   metal slot, short echo". English works best.
+2. Pick **Effect** or **Music**, and the length. It starts at the length of the
+   game's own sound and can be 0.5 to 120 seconds.
+3. The window says how long this PC needs before you start. You get three takes.
+4. Play them, then press **Use as replacement** on the one you want.
+
+- It is good at effects and instrumental music. It cannot speak or sing words.
+  For a spoken line, use **Voice studio…**.
+- An effect starts right away, without silence before it.
+- The first effect and the first piece of music each download their part once
+  (1.7 GB each). A stopped download carries on where it was. After that it works
+  without the internet, and nothing is ever uploaded.
+- The processor does the work, so a graphics card makes no difference. On a fast
+  PC three 20 second takes are done in less than a minute.
+- You can close the window while it works. **Make a sound…** opens it again.
+- The one you use is saved in your project's `Made sounds` folder.
+- It needs 4 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a
+  Mac with an Apple chip.
+- Sexual descriptions are refused.
+- Powered by Stability AI. It uses
+  [Stable Audio 3 Small](https://stability.ai/community-license-agreement).
+- What you make is yours to use and share. If you or your company earn 1 million US
+  dollars or more a year, that license asks you to get one from Stability AI.
 
 ### Splitting a song
 
@@ -465,6 +497,27 @@ One block starts a ball save, on every game with a Blocks page.
   grace time still counts.
 - **React to it:** start a script with **When a ball is saved**, or ask whether
   **ball save is on**.
+
+### Blocks of your own
+
+Turn blocks you use often into one block, and use it in every mode of the
+project. Change it once and every mode that uses it changes.
+
+- **Where:** **Modes**, on a mode's **Blocks** page, on every game with a Blocks
+  page.
+- **Make one:** point at the first block of the stack and press the puzzle
+  piece. Give it a name and pick how many of the blocks under it go in.
+- **Inputs:** tick up to 4 numbers, shots or sounds that should differ from one
+  use to the next. The rest is the same everywhere.
+- **Use it:** drag it from **My blocks**, at the top of the palette, into any
+  script.
+- **Change it:** press **Edit** on the block. On a Stern Spike 2 game, a change
+  also goes into the game **Try it** is running.
+- **Another project:** **Save to a file** in the menu beside the block, then
+  **Load from a file** in the other project. A mode you copy or put in a mod
+  pack takes its blocks along.
+- **Its own clips and sounds:** a file the block plays must be in each mode that
+  uses it. Make the sound an input to pick one per mode.
 
 ### A mode from a sentence
 

@@ -25,6 +25,7 @@ from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
 from ..plugins import mode_sounds as MSND, title_store
 from ..plugins import mode_access as _MA
+from .modes_myblocks import MyBlocksMixin   # PAD-2711
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_code import code   # PAD-2495
@@ -38,7 +39,7 @@ SETTINGS_KEY = "pb_modes"
 
 
 class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", lambda: PM),
-                   code("pb", lambda: PM)):
+                   code("pb", lambda: PM), MyBlocksMixin):
     _pb_label = ""
     _pb_file = ""
     _pb_build = None
@@ -155,8 +156,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
     def _pb_blocks_state(self, port):
         """PAD-2035: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
         folder = PM.title_dir(self._pb_label)
-        prog = PM.read_blocks(self._pb_label, self._pb_file)
-        choices = PM.blocks_names(port, folder)
+        prog, mine = self._mine_open("pb", self._pb_file, PM.read_blocks(self._pb_label, self._pb_file))   # PAD-2711
+        choices = dict(PM.blocks_names(port, folder), mine=mine)
         choices["settings"] = PM.SM.setting_ids(PM.read_mode(self._pb_label, self._pb_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         choices["field_shots"] = SP.placed(port, PM.read_title(self._pb_label).get("shot_lamp", ""))   # PAD-2574
@@ -327,7 +328,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         label = self._pb_need()
         if os.path.basename(fn or "") != self._pb_file:
             return
-        PM.save_blocks(label, self._pb_file, program or {})
+        program = self._mine_saved("pb", self._pb_file, program or {})   # PAD-2711
+        PM.save_blocks(label, self._pb_file, program)
         self._blocks_clock("pb", label, PM, self._pb_file, program)          # PAD-2665
         port = PM.load_port(label) or {}
         self._pb_publish(form=dict(PM.read_mode(label, self._pb_file)), blocks=self._pb_blocks_state(port), check=self._pb_check_state())

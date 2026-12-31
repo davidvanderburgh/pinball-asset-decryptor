@@ -12,6 +12,7 @@ asset playing either way.
 A click while one is waiting takes its place. Nothing here stops or restarts a run: an emulator
 that is up on the project's card is used as it is, and the text says when it lacks the last edits.
 """
+import dataclasses
 import os
 import re
 import threading
@@ -257,9 +258,11 @@ class SeeInGameMixin(SeeCard):
     def _see_play(self, alive, say, plan, project):
         why = ""
         from ..plugins.stern import see_in_game as SSG
-        seen = None if plan.kind == SIG.IMAGE else SSG.heard_reader(project, plan.kind, plan.rel)
+        moved = SSG.run_moved(self._live_set)       # PAD-2710
+        seen = None if plan.kind == SIG.IMAGE else SSG.heard_reader(project, plan.kind, plan.rel, moved)
         for target in plan.targets:
-            state, line, since = self._see_request(alive, say, target)
+            state, line, since = self._see_request(
+                alive, say, dataclasses.replace(target, args=SSG.moved_args(target.args, moved)) if moved else target)
             if not alive():
                 return ""
             if state == "ended":

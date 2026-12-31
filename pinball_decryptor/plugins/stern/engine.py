@@ -10548,6 +10548,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         mode_sound_used = None
         mode_own_used = []
         params = None               # PAD-2337: the finished sound table, when this Write changes sounds
+        _silence = {}               # PAD-2685: the sounds left out, {silent record: {stock key: stock length}}
         # PAD-494: the music modes' files that went into the bank, and the runtime's table
         sound_mode_used = []
         # PAD-1909: each ticked MODE n LOUDNESS row's default, on top of mode n's files' own loudness (Spike 2)
@@ -13181,6 +13182,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                       # sounds of the game's); with modes they are the modes'
                       "sound_banks": ({"added": [r for r, _s in bank_new]}
                                       if bank_new and mode_plan is None else None),
+                      # PAD-2710: where the game finds each sound that moved, for an override set
+                      "sound_keys": moved_sound_keys(
+                          params, set(bank_plan.game) | set(bank_plan.seq_grown) if bank_plan is not None else (),
+                          keep=_mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used), silence=_silence),
                       "epoch": (_p3_epoch if mode_plan is not None else None)}
                      if grow_jobs or boot_grow else None)
         # Only a plan that actually carries a staged file (the firmware, a
@@ -20234,6 +20239,7 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
                 own_out = (grow_plan or {}).get("own_clips") or {}
                 # PAD-606: new sound bank files of a build without modes
                 banks_out = (grow_plan or {}).get("sound_banks") or {}
+                sound_keys = (grow_plan or {}).get("sound_keys") or {}
                 modes_out = _write_override_modes(
                     out_dir, (grow_plan or {}).get("modes"), log,
                     also_added=list(own_out.get("added") or ())
@@ -20310,6 +20316,8 @@ def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None,
         manifest["own_clips"] = own_out
     if banks_out.get("added"):
         manifest["sound_banks"] = banks_out
+    if sound_keys:
+        manifest["sound_keys"] = sound_keys
     if modes_out:
         manifest["modes"] = modes_out
     elif modes_left_out:
@@ -20677,6 +20685,26 @@ def _carry_run_card_program(reader, fw_node, by_file, grow_plan,
            "without it the game shows GAME VALIDATION ERROR)" if count
            else ""), "info")
     return total
+
+
+def moved_sound_keys(params, banked=(), keep=(), silence=None):
+    """``{stock record key: the key it plays under now}`` (hex) for the sounds this build gave a
+    record of their own (PAD-2710). A play table names the new record, and the stock one's audio
+    is taken out of ``image.bin``, so whoever asks the game for the stock key hears noise.
+    ``""`` for the sounds *banked* in a sound bank: those play only by their request. *keep* and
+    *silence* as :func:`_plan_descriptor_repoint` has them: a mode's own sound leaves its host's
+    recording where it was, and the sounds left out play a silent record."""
+    banked, keep = {int(i) for i in banked}, {int(i) for i in keep}
+    out = {}
+    for p in params or ():
+        old, new = bytes(p.get("stock_findkey") or b""), bytes(p.get("findkey") or b"")
+        if p.get("grown") and p.get("idx") not in keep and new:
+            for k in {old} | {bytes(k) for k in (silence or {}).get(p.get("idx"), ())}:
+                if k and k != new:
+                    out[k.hex()] = new.hex()
+        elif p.get("idx") in banked and not p.get("grown") and new:
+            out[new.hex()] = ""
+    return out
 
 
 def _write_override_manifest(out_dir, data):

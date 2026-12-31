@@ -62,8 +62,9 @@ OPS_AT = 7
 DESC_READ = 0x400
 #: What an override set's manifest records as ``image_rev``: a set holding an ``image.bin``
 #: stamped lower is built again (``emulate_core.overrides_reason``).  1: PAD-938, the song
-#: sequence tables moved with their offsets.
-IMAGE_REV = 1
+#: sequence tables moved with their offsets.  2: PAD-2710, the set's manifest names the keys its
+#: replaced sounds moved to (``engine.moved_sound_keys``).
+IMAGE_REV = 2
 
 Layout = collections.namedtuple(
     "Layout", "moves offsets region region_at region_len md_off size saved gone windows",

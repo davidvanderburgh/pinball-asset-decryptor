@@ -285,6 +285,7 @@ from ...core import block_change as BC
 from ...core import block_vars as BV
 from ...core import block_watch as BW
 from ...core import block_words as BWD
+from ...core import my_blocks as MY
 from . import more_kaiju as MK
 
 BLOCKS_FILE = "blocks.json"
@@ -399,7 +400,7 @@ RESETS = {"ball": "each ball", "mode": "each time the mode starts", "game": "eac
 #: PAD-1402: the variables a mode keeps between games (the card's saved progress, pm_saved_get / pm_saved_put)
 SAVED_RESETS = ("saved", "saved_all")
 SHARED_RESETS = ("ball", "game") + SAVED_RESETS
-STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", "if", "callout", "words",
+STATEMENTS = (MY.OP, "start_mode", "end_mode", "score", "set", "change", "online_add", "if", "callout", "words",
               "light_shot", "lights_off", "add_time", "set_time", "multiball", "log", "clip", "sound",
               "show", "timer_start", "timer_stop", "hud_text", "hud_counter", "hud_gauge", "hud_award",
               "hud_progress",                                            # PAD-690: the panel's number, live
@@ -788,6 +789,10 @@ def normalize(data):
     out["info"] = _norm_info(out.get("info"))
     out["meters"] = _norm_meters(out.get("meters"))       # PAD-1405
     out["menus"] = _norm_menus(out.get("menus"))          # PAD-1404
+    if MY.KEY in out:                                    # PAD-2711: the blocks of the user's own it uses
+        out[MY.KEY] = MY.clean(out[MY.KEY])
+        if not out[MY.KEY]:
+            del out[MY.KEY]
     for s in out["scripts"]:
         for b in _walk(s.get("do")):
             # PAD-372: Add seconds takes a value; one saved before held a plain number
@@ -795,6 +800,12 @@ def normalize(data):
             if b.get("op") == "add_time" and isinstance(secs, (int, float)) and not isinstance(secs, bool):
                 b["seconds"] = {"k": "num", "v": b["seconds"]}
     return out
+
+
+def flat(program):
+    """PAD-2711: *program* as it is built, checked and played: each block of the user's own replaced by its stack
+    (core/my_blocks.py). Never what is saved or edited."""
+    return MY.expand(normalize(program))
 
 
 def _norm_shows(shows):
@@ -1092,16 +1103,17 @@ def shows_timer(project, slug, program):
 def save(project, slug, program):
     """Write the program and the C it makes, the C first so a mode is never left with blocks
     that disagree with its C. Returns the C file's path."""
-    program = normalize(program)
+    program = MY.embed(normalize(program))
+    built = flat(program)
     folder = MP.mode_folder(project, slug)
     os.makedirs(folder, exist_ok=True)
     src = os.path.join(folder, slug + ".c")
-    if uses_kit(program):
+    if uses_kit(built):
         _copy_kit(folder)
-    _write(src, to_c(program, slug, timer=shows_timer(project, slug, program)))
+    _write(src, to_c(built, slug, timer=shows_timer(project, slug, built)))
     text = json.dumps(program, indent=2) + "\n"
     _write(blocks_path(project, slug), text)
-    _sync_assets(project, slug, program)
+    _sync_assets(project, slug, built)
     return src
 
 
@@ -1119,7 +1131,7 @@ def refresh(project):
         if not is_blocks(project, slug):
             continue
         try:
-            program = load(project, slug)
+            program = flat(load(project, slug))
             text = to_c(program, slug, timer=shows_timer(project, slug, program))
         except Exception:                               # noqa: BLE001 - never a build broken by this
             continue
@@ -1491,6 +1503,16 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     whether a Let the game's mode run block can hand that one back).
     The C is written anyway (a missing shot is 0 to the game, which never matches),
     so a half-made program always saves."""
+    kw = {k: v for k, v in locals().items() if k not in ("program", "marks")}
+    return MY.problems(normalize(program), lambda p, m: _problems(p, marks=m, **kw), marks)
+
+
+def _problems(program, shots=None, events=None, folder=None, mechs=None, scoop=None, shield=None, game_shows=None, shaker=None,
+              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
+              drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
+              pulses=None, devices=None, kickbacks=None, drops=None, toys=None, show_numbers=None, show_hangs=None, marks=None,
+              pops=None, drop_names=None, slings=None, disc=None):
+    """:func:`problems` of a program with no block of the user's own left in it (PAD-2711)."""
     program = normalize(program)
     out = []
     names = [str(v.get("name") or "") for v in program["vars"]]
@@ -1707,8 +1729,22 @@ NOTHING_STARTS = ("No block starts the mode yet: put Start the mode in a script,
 
 
 def _note_pairs(program):
-    """:func:`notes` as ``(text, paths)``: see :func:`note_marks`."""
-    program = normalize(program)
+    """:func:`notes` as ``(text, paths)``: see :func:`note_marks`. PAD-2711: a row inside a block of the user's own is
+    said of its call, once."""
+    raw = normalize(program)
+    out = []
+    for text, paths in _flat_note_pairs(MY.expand(raw)):
+        at = []
+        for p in paths:
+            p = MY.call_path(raw, p)
+            if p not in at:
+                at.append(p)
+        out.append((text, at))
+    return out
+
+
+def _flat_note_pairs(program):
+    """:func:`_note_pairs` of a program with no block of the user's own left in it."""
     scripts = program["scripts"]
 
     def blocks(test, only=None):
@@ -3509,7 +3545,7 @@ def lit_ident(slug):
 
 def uses_saved(program):
     """PAD-1402: whether *program* keeps a variable between games (the card's saved progress)."""
-    return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in (program or {}).get("vars") or [])
+    return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in MY.expand(program or {}).get("vars") or [])
 
 
 def saved_key(slug, name, shared=False):
@@ -3609,7 +3645,7 @@ def var_uses(project, modes, skip="", c_modes=()):
         if slug == skip:
             continue
         try:
-            program = load(project, slug)
+            program = flat(load(project, slug))
         except (OSError, ValueError):
             continue
         counts = var_counts(program)
@@ -3639,7 +3675,7 @@ def started_by(project, slugs, slug):
         if other == slug:
             continue
         try:
-            p = load(project, other)
+            p = flat(load(project, other))
         except (OSError, ValueError):
             continue
         if any(b.get("op") == "start_mode" and b.get("mode") == slug
@@ -3658,7 +3694,7 @@ def start_clashes(project, slugs, slug, program):
         if other == slug:
             continue
         try:
-            p = load(project, other)
+            p = flat(load(project, other))
         except (OSError, ValueError):
             continue
         for v in p["vars"]:
@@ -3673,7 +3709,8 @@ def start_clashes(project, slugs, slug, program):
 def watch_names(program):
     """PAD-2338: ``(paths, vars, timers)``: the editor's path of each block by its number in ``to_c(..., probes=True)``,
     and the names of the variables and timers by theirs."""
-    g = _Gen(normalize(program), "")
+    program = flat(program)
+    g = _Gen(program, "")
     return [p for p, _b in BW.block_ids(program)], [n for n, _r in g.var_names], list(g.timer_names)
 
 
@@ -3703,7 +3740,7 @@ def to_c(program, slug, probes=False, timer=False):
     """The C a program makes: one mode for the Mode SDK, in the template's shape. ``timer`` (:func:`shows_timer`): it
     writes the seconds left into its screen's timer. ``probes`` (PAD-2338): Try it's
     build, which says which block runs and can stop at one (sdk/blk_watch.h); never a card's."""
-    program = normalize(program)
+    program = flat(program)
     g = _Gen(program, slug, probes)
     name = program["name"] or slug.upper()
     from . import mode_tryit as MT

@@ -783,8 +783,8 @@ AP_GAME_NAMES = {"lov": "Legends of Valhalla", "hotwheels": "Hot Wheels", "okto"
 #: partition and the rootfs stay image 0's (tools/spike3_emu/mks3multi.py,
 #: MULTIBOOT.md).  Building maps the card through dm-crypt with the user's own
 #: key, so build / verify / inject run as root.  The menu reads the coin door's
-#: NEXT / PREVIOUS / SELECT and is silent (the amplifier is the game's to
-#: start); the preview draws with a native build of the same menu.
+#: NEXT / PREVIOUS / SELECT and starts the cabinet's amplifier itself, as the
+#: game does (PAD-2793); the preview draws with a native build of the same menu.
 _S3 = "tools/spike3_emu"
 S3 = MultibootBackend(
     key="s3", label="Stern Spike 3", menu_network="pad",
@@ -831,15 +831,15 @@ S3 = MultibootBackend(
     preview_native=True, conf_font="/var/tmp/s3select/font.ttf",
     root_steps=frozenset(("selector", "build", "verify", "inject", "update", "extract")),
     # PAD-2148: own_settings - the menu's hook binds an image's own /data/nv store over the title's
-    sound=False, scores_column=True, own_settings=True, own_stores=True, emulate=True, flash=True,
+    sound=True, scores_column=True, own_settings=True, own_stores=True, emulate=True, flash=True,
     tab_sub=("Several Spike 3 game images on one SD card, with a boot menu the "
              "machine shows on power-up."),
     add_choices=frozenset({"_add_image"}),
     # PAD-1325: a card of editions (each Written with EDITION in its menu) boots by the setting
     editions=True,
     # PAD-2380: the test card's screens in this menu too, at the machine's own screen size; no hardware
-    # clips and no sound, as on a Spike 3 test card
-    test_entry=True, test_screen="1920x1080",
+    # clips, as on a Spike 3 test card
+    test_entry=True, test_sounds=True, test_screen="1920x1080",
     own_tool=True)
 
 #: A STERN SPIKE 1 CARD OF SEVERAL VERSIONS (PAD-2514): a game and its rethemes on one card, with a menu on the

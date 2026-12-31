@@ -23,10 +23,12 @@
  * The game and Stern's boot splash read it there (they keep the reply one byte
  * along, so their "input 20 and 21" are these two bits).
  *
- * LEFT OUT: the Spike 2 codecs (codec.c), the Spike 2 node bus and bridge MCU
- * (input_hw.c) and an ALSA sink. A Spike 3 cabinet's amplifier is a TAS57xx
- * that only the game's own I2C sequence starts, so the menu is silent on the
- * machine: its sound sink is none.
+ * AMPLIFIER PINS (PAD-2793): the last byte SENT carries the speaker amplifier's
+ * power pins (s3amp.c). Every transfer sends them as they stand: a poll that
+ * sent zeros while the menu plays would switch the amplifier off.
+ *
+ * LEFT OUT: the Spike 2 codecs (codec.c) and the Spike 2 node bus and bridge
+ * MCU (input_hw.c). Sound is audio_alsa.c, behind s3amp.c.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -37,11 +39,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
-#include "audio.h"
 #include "input.h"
 #include "codec.h"
 #include "log.h"
 #include "s3panel.h"
+#include "s3amp.h"
 
 /* linux/spi/spidev.h, by hand */
 struct spi_xfer {
@@ -69,10 +71,12 @@ static const struct { int bit, ev; } S3_KEYS[] = {
 };
 #define NKEYS ((int)(sizeof S3_KEYS / sizeof *S3_KEYS))
 
-/* one look at the chain: eight zero bytes out, its eight bytes in */
+volatile unsigned char s3_chain_pins;
+
+/* one look at the chain: seven zero bytes and the amplifier's pins out, its eight bytes in */
 static int s3_xfer(int fd, unsigned char rx[8])
 {
-    unsigned char tx[8] = { 0 };
+    unsigned char tx[8] = { 0, 0, 0, 0, 0, 0, 0, s3_chain_pins };
     struct spi_xfer x;
     memset(rx, 0xff, 8);
     memset(&x, 0, sizeof x);
@@ -92,6 +96,19 @@ static int s3_spi_open(const char *path)
     if (ioctl(fd, SPI_IOC_WR_MODE, &mode) < 0 || ioctl(fd, SPI_IOC_WR_MAX_SPEED, &speed) < 0)
         sel_log("input: %s: setting mode 3 / 100 kHz failed (%s), reading anyway", path, strerror(errno));
     return fd;
+}
+
+/* s3amp.c's own way onto the chain */
+int s3_chain_open(void)
+{
+    const char *path = getenv("PADSELECT_SPI");
+    return s3_spi_open(path && *path ? path : S3_SPI_DEFAULT);
+}
+
+int s3_chain_send(int fd)
+{
+    unsigned char rx[8];
+    return s3_xfer(fd, rx);
 }
 
 int s3_panel_size(int *w, int *h)
@@ -180,15 +197,3 @@ void codec_snapshot(const char *when) { (void)when; }
 void codec_after_reset(void) { }
 int  codec_power_up(void) { return 0; }
 void codec_restore(void) { }
-
-struct audio_sink *audio_alsa_open(char *err, int errlen)
-{
-    snprintf(err, (size_t)errlen, "no sound on Spike 3: the cabinet amplifier is started by the game");
-    return NULL;
-}
-
-int audio_alsa_mixer(int v63)
-{
-    (void)v63;
-    return -1;
-}

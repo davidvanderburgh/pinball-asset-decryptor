@@ -78,8 +78,7 @@ def test_every_maker_passes_it_on(folder, mod, tmp_path, monkeypatch):
             "--art", "0=none", "--art", "1=none", "--soundtrack", "song.mp3", "--backdrop", pic]
     assert not maker.main(argv)
     assert seen[0][seen[0].index("--backdrop") + 1] == pic
-    # the menu is silent on a Spike 3 machine, so its card gets no song
-    assert ("--soundtrack" in seen[0]) == (mod != "mks3multi")
+    assert seen[0][seen[0].index("--soundtrack") + 1] == "song.mp3"
     maker.main(argv[:-2])
     assert "--backdrop" not in seen[1]
 

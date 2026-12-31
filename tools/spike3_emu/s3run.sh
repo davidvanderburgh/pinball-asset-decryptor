@@ -948,6 +948,8 @@ fi
 [ -n "$PRELOAD" ] && [ "${PAD_S3_SPEED_LOG:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_SPEED_LOG=1"
 # PAD-1560: PAD_S3_I2C_TRACE=1 logs every amp-bus write to game.err ([s3dev] i2c)
 [ -n "$PRELOAD" ] && [ "${PAD_S3_I2C_TRACE:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_I2C_TRACE=1"
+# PAD-2793: PAD_S3_AMP_STRICT=1: the speaker amp answers nobody while the cabinet chain holds it in reset
+[ -n "$PRELOAD" ] && [ "${PAD_S3_AMP_STRICT:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_AMP_STRICT=1"
 # PAD-1560: the speakers follow the game's volume (s3dev.so reads the amp);
 # PAD_GAME_VOLUME=0 plays full level, as on Spike 2
 [ -n "$PRELOAD" ] && [ "${PAD_GAME_VOLUME:-1}" = 0 ] && PRELOAD="$PRELOAD PAD_GAME_VOLUME=0"

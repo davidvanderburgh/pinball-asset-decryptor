@@ -302,7 +302,7 @@ else
         "$PADNET" start >/dev/null 2>&1 &
         PADNET_PID=$!
     fi
-    "$BIN" --conf "$CONF" --out "$OUT" --input hw --audio none ${LOG:+--log "$LOG"} </dev/null
+    "$BIN" --conf "$CONF" --out "$OUT" --input hw --audio auto ${LOG:+--log "$LOG"} </dev/null
     rc=$?
     if [ -n "$PADNET_PID" ]; then
         # logged after the menu: the menu starts its log afresh

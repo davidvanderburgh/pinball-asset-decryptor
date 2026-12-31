@@ -1319,6 +1319,11 @@ class WebMultibootPanel(_Base):
             "confirm_words": list(mt.IMAGE_CONFIRM_CHOICES),
             "used": self._used(),
             "sounds_note": (
+                # parity: a Spike 3 menu is worked from the coin door, which has no START
+                "Music loops while this image is highlighted. The confirm sound plays when you pick this image. "
+                "menu = whatever the whole menu uses. Each list also offers every sound file this menu already "
+                "uses. %s hears either one now, here." % mt.PLAY_NAME
+                if self._backend.key == "s3" else
                 "Music loops while this image is highlighted. The "
                 "confirm sound plays when you press START on it - not "
                 "as you scroll past, which is the menu's move click. "
@@ -1391,7 +1396,7 @@ class WebMultibootPanel(_Base):
                 mt.plain_title(row, d) if row is not None else "",
                 mt._int(self._timeout_var, 15)),
             "footer_example": mt.footer_example(
-                self._footer_var.get(), self._footer_text_var.get()),
+                self._footer_var.get(), self._footer_text_var.get(), self._backend.key),
             "editions_tip": mt.EDITIONS_TIP,
             # PAD-1309: Jersey Jack and The Big Lebowski have no BACK hold (Version Select
             # is The Big Lebowski's way back), so the row is not shown for them
@@ -1405,6 +1410,13 @@ class WebMultibootPanel(_Base):
             "menu_rows_ok": self._backend.key == "s3",
             "own_note": own,
             "sounds_note": (
+                # parity: a Spike 3 card's own sounds are encrypted on it, and its menu is worked from the coin door
+                "auto and synth are both generated tones: a short click and a chime. The move sound plays each time "
+                "you move to another image. The confirm sound plays to the end when you pick one, before the game "
+                "loads. A move sound file is cut to 3 s. " + (own + " " if own else "") +
+                "Each list also offers every sound file this menu already uses. " + mt.PLAY_NAME +
+                " hears either one now, here. The volume is how loud the menu plays on the machine."
+                if self._backend.key == "s3" else
                 "auto = a click and a stinger pulled from the primary "
                 "image; synth = generated tones. The move sound plays "
                 "on a flipper press, never over itself, and a file is "
@@ -1413,10 +1425,11 @@ class WebMultibootPanel(_Base):
                 + (own + " " if own else "") +
                 "Under those words, each list offers every sound "
                 "file this menu already uses. " +
-                mt.PLAY_NAME + " hears either one now, here. With the box "
-                "ticked the menu follows the machine's MASTER VOLUME "
-                "(the coin-door setting) and the number above is only "
-                "how loud the preview plays here."),
+                mt.PLAY_NAME + " hears either one now, here." +
+                (" With the box "
+                 "ticked the menu follows the machine's MASTER VOLUME "
+                 "(the coin-door setting) and the number above is only "
+                 "how loud the preview plays here." if self._backend.machine_volume else "")),
             # PAD-2788: one song under the whole menu
             "song_words": ["none"],
             "song_note": ("Background music plays one song under the whole menu, and starts over when it ends. "

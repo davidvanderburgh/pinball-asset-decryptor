@@ -4764,9 +4764,8 @@ def colour_profile_line(img, col):
 
 def test_entry_words(be):
     """The TEST CARD entry's title and subtitle as *be*'s builder writes them (mkmulticard and mks3multi
-    TEST_ENTRY_TITLE / _SUBTITLE): a menu that plays no sounds does not name them."""
-    return "TEST CARD", ("test pictures, videos, scenes and sounds" if be.test_sounds
-                         else "test pictures, videos and scenes")
+    TEST_ENTRY_TITLE / _SUBTITLE)."""
+    return "TEST CARD", "test pictures, videos, scenes and sounds"
 
 
 def write_preview_conf(form):
@@ -7750,7 +7749,7 @@ def countdown_example(word, title, timeout):
     return "%s %s" % (word, tail) if word else tail
 
 
-def footer_example(show, text):
+def footer_example(show, text, platform=""):
     """What the instructions line under the cards will say, as the field's own
     example: the words typed in it, or a plain sentence for the two answers an
     empty box can be (PAD-190 round 2).
@@ -7763,6 +7762,9 @@ def footer_example(show, text):
     if not show:
         return "no line under the cards naming the buttons"
     if not text:
+        # parity: a Spike 3 menu reads only the coin door's buttons (codeselect stubs_s3.c)
+        if platform == "s3":
+            return "the menu's own: the coin door's NEXT, PREVIOUS and SELECT buttons"
         return "the menu's own: the flipper and START buttons this machine has"
     return text
 
@@ -14048,9 +14050,6 @@ class MultibootPanel:
         from . import testcard_core as tc
         be = self._backend
         items = list(tc.shared().items)
-        if not be.test_sounds and any(it.kind == "sound" for it in items):
-            self._log_sink("[test card] " + tc.S3_NO_SOUND)
-            items = [it for it in items if it.kind != "sound"]
         folder = os.path.join(tempfile.gettempdir(), "pad_multiboot_testcard")
         self._ok("Getting the TEST CARD entry's %d file%s ready\u2026" % (len(items), "" if len(items) == 1 else "s"))
         self._stage_busy = True

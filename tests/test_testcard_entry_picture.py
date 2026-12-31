@@ -41,9 +41,10 @@ def test_the_preview_shows_the_entry_as_the_card_will(tmp_path, mk):
 
 
 def test_the_spike_3_preview_says_what_a_spike_3_card_says(tmp_path):
-    """Its menu plays no sounds, so its entry does not name them."""
+    """PAD-2793: its menu plays sounds too, so its entry says what a Spike 2 card's does."""
     s3 = open(os.path.join(os.path.dirname(os.path.dirname(CS)), "spike3_emu", "mks3multi.py"), encoding="utf-8").read()
-    subtitle = re.search(r'^TEST_ENTRY_SUBTITLE = "(.*)"$', s3, re.M).group(1)
+    assert re.search(r'^TEST_ENTRY_SUBTITLE = mkc.TEST_ENTRY_SUBTITLE$', s3, re.M)
+    subtitle = "test pictures, videos, scenes and sounds"
     form = _app_form(tmp_path, platform="s3", test_entry=True)
     images = [ln for ln in mbc.write_preview_conf(form).splitlines() if ln.startswith("image=")]
     assert images[-1] == "image=testcard|TEST CARD|" + subtitle

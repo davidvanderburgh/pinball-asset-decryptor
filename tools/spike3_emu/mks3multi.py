@@ -576,8 +576,7 @@ _TEST_LINE_RE = re.compile(r"^\s*(?:test|test_dir|test_(?:%s))\s*=" % "|".join(m
 
 def plan_menu_media(media_dir, n, test_entry=False):
     """mkmulticard's plan_media for a menu of *n* games. With the TEST CARD entry the test files
-    are planned apart (``test_files``), at the Spike 3 screen's size, and a test with a sound is
-    refused: the menu plays none on a Spike 3 machine."""
+    are planned apart (``test_files``), at the Spike 3 screen's size."""
     if not media_dir:
         return None
     was, mkc.PNG_MAX = mkc.PNG_MAX, SCREEN
@@ -586,7 +585,6 @@ def plan_menu_media(media_dir, n, test_entry=False):
     finally:
         mkc.PNG_MAX = was
     if test_entry:
-        refuse_test_sounds(media)
         if any(not mkc.test_parts(t)[2] for t in media["tests"]):
             raise Refused("a test of the TEST CARD entry needs its kind: --test KIND:PATH|LABEL, KIND one of %s"
                           % ", ".join(mkc.TEST_KINDS))
@@ -595,15 +593,7 @@ def plan_menu_media(media_dir, n, test_entry=False):
     return media
 
 
-def refuse_test_sounds(media):
-    sounds = [t for t in (media.get("tests") or []) if mkc.test_parts(t)[2] == "sound"]
-    if sounds:
-        raise Refused("%d test sound(s): the menu plays no sound on a Spike 3 machine "
-                      "(the cabinet amplifier is the game's to start); leave them off" % len(sounds))
-
-
-#: no sounds: the Spike 3 menu plays none
-TEST_ENTRY_SUBTITLE = "test pictures, videos and scenes"
+TEST_ENTRY_SUBTITLE = mkc.TEST_ENTRY_SUBTITLE
 
 
 def with_test_entry(text, on, media=None, old_text=None):
@@ -2001,15 +1991,12 @@ def testcard_card(a):
     small the Spike 2 way (fresh partitions around boot and rootfs): it is --primary's card,
     copied, laid out as a multi-boot card with no other image - its games tree in pad/img0 (the
     boot splash and conagent find theirs through the top links), the menu in pad/ with
-    testcard=on, and the test files in pad/testcard. Sounds are not put on it: the menu plays
-    none on a Spike 3 machine (the amplifier is the game's to start)."""
+    testcard=on, and the test files in pad/testcard."""
     _need_root()
     card = Card(a.primary, getattr(a, "keyfile", None))
     # the test pictures and clips are the Spike 3 screen's size (selectmedia prepare --screen)
     mkc.PNG_MAX = SCREEN
     media = mkc.plan_media(a.media_dir, 1, tests_apart=True) if a.media_dir else None
-    if media:
-        refuse_test_sounds(media)
     colour = mkc.parse_testcard_colour(a.color)
     check_selector_dir(a.selector_dir)
     out = os.path.abspath(a.out)
@@ -3231,8 +3218,8 @@ def _sha(p):
 # ============================================================================== media
 def cmd_media(a):
     """The menu's pictures and sounds through selectmedia.py. A Spike 3 card's
-    stills and clips are inside its encrypted games tree, so 'auto' is no
-    picture; the menu is silent on the machine (stubs_s3.c), so no sounds."""
+    stills, clips and sounds are inside its encrypted games tree, so 'auto' is
+    no picture, and for the move and confirm sounds the built-in click and chime."""
     import selectmedia
     images = [os.path.abspath(a.primary)] + [os.path.abspath(e) for e in a.extra]
     n = len(images)
@@ -3254,8 +3241,18 @@ def cmd_media(a):
             say("anim %d: 'auto' - no attract clip the tools can take; none" % i)
             spec = "none"
         argv += ["--anim", "%d=%s" % (i, spec)]
-    argv += ["--sound-move", "none", "--sound-confirm", "none"]
+    for m in a.music:
+        argv += ["--music", m]
+    if a.soundtrack:
+        argv += ["--soundtrack", a.soundtrack]
+    argv += ["--sound-move", "synth" if a.sound_move == "auto" else a.sound_move]
+    for s in (a.sound_confirm or ["synth"]):
+        argv += ["--sound-confirm", re.sub(r"(^|=)auto$", r"\1synth", s)]
+    for k in a.keep_sound:
+        argv += ["--keep-sound", k]
     volume = VOLUME_DEFAULT if a.volume is None else a.volume
+    if not 0 <= volume <= 100:
+        raise Refused("--volume %d: 0-100" % volume)
     argv += ["--volume", str(volume)]
     if getattr(a, "backdrop", None):
         argv += ["--backdrop", a.backdrop]
@@ -3263,9 +3260,8 @@ def cmd_media(a):
         argv += ["--fill", str(i)]
     if a.size:
         argv += ["--size", a.size]
-    # PAD-2380: the TEST CARD entry's own files, fitted to the screen named. A pictures-only run
-    # leaves tests out, so with tests the menu's sounds are "none" by name (above) instead
-    if a.visual_only or not a.test:
+    # PAD-2380: the TEST CARD entry's own files, fitted to the screen named
+    if a.visual_only:
         argv += ["--visual-only"]
     for spec in a.test:
         argv += ["--test", spec]
@@ -3381,15 +3377,15 @@ def main(argv=None):
     s.add_argument("--backdrop", default=None, metavar="PATH|none",
                    help="a picture behind the whole menu, cropped to cover the screen")
     s.add_argument("--soundtrack", default=None, metavar="PATH|none",
-                   help="accepted and unused: the menu is silent on a Spike 3 machine")
+                   help="one song under the whole menu, for every card without music of its own")
     s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
                    help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[])
     s.add_argument("--anim", action="append", default=[])
     s.add_argument("--music", action="append", default=[])
-    s.add_argument("--sound-move", default="none")
+    s.add_argument("--sound-move", default="auto", metavar="auto|synth|PATH|none")
     s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
-                   help="accepted and unused: the menu is silent on a Spike 3 machine")
+                   help="a sound read back from a loaded card, put on as it is")
     s.add_argument("--sound-confirm", action="append", default=[])
     s.add_argument("--cards", type=int, default=0)
     s.add_argument("--volume", type=int)

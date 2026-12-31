@@ -326,7 +326,7 @@ class Rig:
                 time.sleep(2), self.shot("%s_%d" % (i, k))
         if a.end and runs:
             t0, own = time.time(), [s for s in self.sws if not re.search(
-                r"(?i)trough|shooter|flip|coin|start|tilt|door|slam|launch|enter|exit|up$|down$|credit|service|action|button|volume|opto.?jam", s)]
+                r"(?i)trough|shooter|flip|coin|start|tilt|door|slam|launch|enter|exit|up$|down$|credit|service|action|button|volume|interlock|opto.?jam", s)]
             def hits():
                 self.click(random.choice("lr"))
                 self.tap(random.choice(own), 90)

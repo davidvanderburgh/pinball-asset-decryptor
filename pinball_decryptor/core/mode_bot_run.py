@@ -34,7 +34,7 @@ END_RE = re.compile(r"^END \((.*?)\): .*?total (-?\d+)")
 START_RE = re.compile(r"^START \(")
 NOT_RE = re.compile(r"^not started\b[^:]*: ?(.*)$")
 PATH_MAX = 400                  # points of one flight's path: more than any real one has
-_HANDS_ON = ("shot", "any_shot", "combo", "switch", "var_changed")
+_HANDS_ON = ("shot", "any_shot", "combo", "switch", "drop_hit", "var_changed")
 
 
 class BotError(Exception):

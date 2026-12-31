@@ -33,7 +33,7 @@ import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195
 import { WatchStrip, VarNow, TimerNow, useWatching } from "./modes_watch.js";   // PAD-2338
 import { MAX_INPUTS, BLOCK_NAME_MAX, HELP_MAX, INPUT_MAX, KIND_WORDS, refOf, defsOf, defOf, usedIds, freeBlockName, newBlockId,
          nextN, callOf, outOf, defAt, dropInput, soundOps, bring, carry, makeBlock, askMake } from "./modes_myblocks.js";   // PAD-2711
-import { onBits, bitTruth, pickTruth, varRefs, stmtWords, hatWords } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
+import { onBits, bitTruth, pickTruth, varRefs, stmtWords, hatWords, dropHitName } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
 
 const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["running", "while it runs"]];
 const SPARE_CLOSED = [["low", "reads low when closed"], ["high", "reads high when closed"]];   // PAD-826
@@ -273,6 +273,7 @@ const JTIP = {
   ballEnd: "Runs when the player's ball is over, after the last ball drains, whether the mode runs or not.",
   drain: "Runs each time a ball drains, in multiball too, whether the mode runs or not.",
   ballSaved: "Runs each time a ball save gives a ball back, the game's own or a mode's.",   // PAD-2743
+  dropHit: "Runs each time a drop target is hit, once for each target. Pick any drop target, or one bank. A target a block knocks down doesn't count.",   // PAD-2789
   videoDone: "Runs when its video mode is over. Its result values tell how it went.",
   menus: "A list the player picks from with the flipper buttons: left moves up, right moves down, Action takes the one highlighted. When its seconds run out it takes the one highlighted. The mode's clock waits while it is open.",
   menuHold: "Held: no ball moves while the menu is open, so a ball in the shooter lane waits for the pick.",
@@ -334,7 +335,7 @@ function jjpHats(ch, timers = [], menus = [], vars = []) {
     { kind: "shot", shot: sw, when: "idle" }, { kind: "any_shot" }, { kind: "switch", when: "running" },   // PAD-2040
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
     { kind: "played", mode: (ch.played || [])[0] || "", when: "started" },
-    { kind: "ball_end" }, { kind: "drain" }, { kind: "ball_saved" },                         // PAD-2040, PAD-2743
+    { kind: "ball_end" }, { kind: "drain" }, { kind: "ball_saved" }, ...dropHats(ch),        // PAD-2040, PAD-2743, PAD-2789
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },
@@ -396,7 +397,7 @@ export function hatTemplates(ch, timers, menus = [], vars = []) {
     { kind: "shot", shot, when: "running" }, { kind: "any_shot", when: "running" },
     { kind: "switch", when: "idle" },                // PAD-675: every playfield switch's hit
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
-    { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "ball_saved", when: "any" }, { kind: "event", event: ev, when: "any" },
+    { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "ball_saved", when: "any" }, ...dropHats(ch), { kind: "event", event: ev, when: "any" },
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
     { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },          // PAD-1404
@@ -519,6 +520,15 @@ const condTemplates = (ch) => isJjp(ch) ? keepHas(ch, "conds", [{ k: "cmp", op: 
   { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }], (c) => c.k) : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },
   { k: "ball_save_on" }, { k: "shields_away" }, ...dropConds(ch)];
+
+// PAD-2789: When a drop target is hit: any of them, or any of one bank ("a bank" of one is that target). Offered where the
+// game's modes can tell its targets apart from its other switches
+const dropHitBanks = (ch) => (isJjp(ch) ? az(ch.drops || [], byLabel) : dropsRead(ch));
+function dropHitOpts(ch, now) {
+  const l = dropHitBanks(ch).map((m) => [m.name, dropHitName(ch, m.name)]);
+  return l.length > 1 || now === "*" ? [["*", dropHitName(ch, "*")], ...l] : l;
+}
+const dropHats = (ch) => dropHitOpts(ch).slice(0, 1).map(([what]) => ({ kind: "drop_hit", what, when: "running" }));
 
 // PAD-2739: whether one drop target, or a whole bank, is up or down. A game with no targets whose state can be read has
 // neither piece; a bank of one target is asked about as a target only.
@@ -1664,6 +1674,7 @@ function varChanged(h, ed, set) {
 export function HatBody({ h, path, ed }) {
   const set = (k, v) => ed.set([...path, k], v);
   const when = html`<${Pick} value=${h.when || "any"} options=${WHEN} onChange=${(v) => set("when", v)} />`;
+  const dropHit = h.kind === "drop_hit" && html`<span class="bk-w b" ...${tip(JTIP.dropHit)}>When</span><${Pick} value=${h.what || "*"} options=${dropHitOpts(ed.ch, h.what || "*")} width=${260} missing="(not on this game)" onChange=${(v) => set("what", v)} /><span class="bk-w b">is hit</span>`;   // PAD-2789
   if (isJjp(ed.ch)) {
     const jwhen = html`<${Pick} value=${h.when === "idle" || h.when === "any" ? h.when : "running"} options=${JJP_WHEN} onChange=${(v) => set("when", v)} />`;
     if (h.kind === "shot") return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is hit</span>${jwhen}`;
@@ -1671,6 +1682,7 @@ export function HatBody({ h, path, ed }) {
     if (h.kind === "ball_end") return html`<span class="bk-w b" ...${tip(JTIP.ballEnd)}>When the ball ends</span>`;
     if (h.kind === "drain") return html`<span class="bk-w b" ...${tip(JTIP.drain)}>When a ball drains</span>`;
     if (h.kind === "ball_saved") return html`<span class="bk-w b" ...${tip(JTIP.ballSaved)}>When a ball is saved</span>`;   // PAD-2743
+    if (dropHit) return html`${dropHit}${jwhen}`;
     if (h.kind === "video_done") return html`<span class="bk-w b" ...${tip(JTIP.videoDone)}>When its video mode is over</span>`;
     if (h.kind === "var_changed") return html`${varChanged(h, ed, set)}${jwhen}`;   // PAD-2234
     if (h.kind === "menu_pick") return html`<span class="bk-w b" ...${tip(JTIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
@@ -1688,6 +1700,7 @@ export function HatBody({ h, path, ed }) {
     case "ball_end": return html`<span class="bk-w b">When the ball drains</span>`;
     case "drain": return html`<span class="bk-w b">When a ball goes into the trough</span>${when}`;
     case "ball_saved": return html`<span class="bk-w b">When a ball is saved</span>${when}`;   // PAD-2743
+    case "drop_hit": return html`${dropHit}${when}`;   // PAD-2789
     case "shot": return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is made</span>${when}`;
     case "any_shot": return html`<span class="bk-w b">When any shot is made</span>${when}`;
     case "switch": return html`<span class="bk-w b">When any playfield switch is hit</span>${when}`;
@@ -1980,7 +1993,7 @@ function MyDef({ def, at_, ed }) {
 export function hatLabel(h) {
   return { mode_start: "When the mode starts", mode_end: "When the mode ends", shot: "When a shot is made",
     any_shot: "When any shot is made", switch: "When any playfield switch is hit", every: "Every N seconds", seconds_left: "When N seconds are left",
-    ball_end: "When the ball drains", drain: "When a ball goes into the trough", ball_saved: "When a ball is saved", event: "When the game does…", timer_done: "When a timer runs out",
+    ball_end: "When the ball drains", drain: "When a ball goes into the trough", ball_saved: "When a ball is saved", drop_hit: "When a drop target is hit", event: "When the game does…", timer_done: "When a timer runs out",
     var_changed: "When a variable changes",
     menu_pick: "When the player picks from a menu", video_done: "When a video mode is over",
     challenge: "When the player picks a challenge", battle: "When the player picks a battle",

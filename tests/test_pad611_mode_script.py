@@ -79,6 +79,7 @@ EVERY_HAT = [{"kind": "mode_start"}, {"kind": "mode_end"}, {"kind": "shot", "sho
              {"kind": "any_shot", "when": "idle"},
              {"kind": "switch", "when": "idle"}, {"kind": "every", "seconds": 5}, {"kind": "seconds_left", "seconds": 10},
              {"kind": "ball_end"}, {"kind": "drain", "when": "running"}, {"kind": "ball_saved", "when": "any"},
+             {"kind": "drop_hit", "what": "left", "when": "running"}, {"kind": "drop_hit", "what": "*", "when": "any"},   # PAD-2789
              {"kind": "event", "event": "ball_saved", "when": "any"},
              {"kind": "timer_done", "timer": "window"},
              {"kind": "var_changed", "var": "combo", "test": "is", "value": 3, "when": "running"},   # PAD-2234

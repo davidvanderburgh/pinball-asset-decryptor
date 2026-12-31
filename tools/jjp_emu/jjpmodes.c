@@ -7092,6 +7092,17 @@ JMAPI int jm_drop(int up, const char *coil, const char *switches)
     drop_ask(m, up != 0, ci, n, sw);
     return 1;
 }
+/* PAD-2789: a mode's jm_drop is knocking this target down: its switch is no ball's hit.  An entry stays in the queue for a
+ * second after its coil fires, so the switch it makes always comes while it is there. */
+JMAPI int jm_drop_moving(const char *sw)
+{
+    const volatile unsigned char *o = sw && *sw ? sym(sw) : NULL;
+    for (int k = 0; o && k < DROPS_MAX; k++) {
+        if (!dropq[k].m || dropq[k].up || !dropq[k].tries) continue;
+        for (int s = 0; s < dropq[k].n; s++) if (dropq[k].sw[s] == o) return 1;
+    }
+    return 0;
+}
 JMAPI int jm_multiball(int balls, int save)
 {
     pm_t *m = jm("jm_multiball");

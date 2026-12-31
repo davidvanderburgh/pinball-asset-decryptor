@@ -159,12 +159,41 @@ def choices(port):
     return [{k: g[k] for k in ("name", "label", "knock")} for g in drops(port)]
 
 
+def hit_switches(port, what):
+    """PAD-2789: the switches of one group, or of every group ("*"): ``[(switch, made = down?)]``, each once."""
+    out = []
+    for g in drops(port):
+        if what in ("*", g["name"]):
+            out += [(s, u["down_is"]) for u in g["units"] for s in u["switches"]]
+    return list(dict.fromkeys(out))
+
+
 def moves(port, what, to):
     """A drop block as coils: ``(1 up / 0 down, [(coil, [switches], down_is)])``, or None when this game cannot do it."""
     up = to != "down"
     got = [(u["up"] if up else u["down"], u["switches"], u["down_is"]) for g in drops(port)
            if what == "*" and up or what == g["name"] and (up or g["knock"]) for u in g["units"]]
     return (1 if up else 0, got) if got else None
+
+
+def hat_words(h):
+    """PAD-2789: which targets a When a drop target is hit waits for."""
+    what = str((h or {}).get("what") or "*")
+    return "any drop target" if what == "*" else "a %s drop target" % what.replace("_", " ")
+
+
+def hat_problem(h, where, known):
+    """:func:`problem` of a When a drop target is hit (PAD-2789)."""
+    what = str(h.get("what") or "")
+    if not what:
+        return "%s: no drop targets picked" % where
+    if known is None:
+        return None
+    if not known:
+        return "%s: this game has no drop targets PAD can read" % where
+    if what != "*" and what not in known:
+        return "%s: this game has no %s drop targets" % (where, what.replace("_", " "))
+    return None
 
 
 def problem(b, where, known):

@@ -236,7 +236,7 @@ JJP_CARD_LOG = "/jjpe/temp/jjpselect.log"
 DEVICES = ("rootA", "rootB")
 DEVICE_RE = re.compile(r"^root([AB])(?::([A-Za-z0-9._-]+))?$")
 CONF_KEYS = ("default", "timeout", "heading", "text_size", "counter", "countdown_word", "footer", "font",
-             "backdrop", "sound_move", "sound_confirm", "volume",
+             "backdrop", "soundtrack", "sound_move", "sound_confirm", "volume",
              "volume_max", "media", "theme", "jjp_update", "log", "learn")
 JJP_UPDATE_POLICIES = ("refuse", "allow")
 #: THE MENU'S VOLUME ON A JJP MACHINE (item 120).  JJP runs its amplifier chain at full
@@ -888,7 +888,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
                        colors=None, heading=None, text_size=None, counter=None, countdown_word=None,
                        footer=None,
                        jjp_update="refuse", debug_log=False,
-                       keys=None, learn=False, scores=None, hiscores=None, backdrop=None):
+                       keys=None, learn=False, scores=None, hiscores=None, backdrop=None, soundtrack=None):
     """images.conf for the JJP hook + selector: the same grammar the Stern builder writes (an
     image line as wide as it needs to be, the global keys after) with JJP's device tokens and
     its one extra key, jjp_update=.  *scores* and *hiscores* are the images that keep their own
@@ -915,6 +915,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
             raise Refused("images.conf: title/subtitle %r may not contain '|' or a newline" % s)
     rows = [tuple(mkc._media_name_ok(x or "", what) for x, what in zip(m, mkc.MEDIA_FIELDS)) for m in rows]
     backdrop = mkc._media_name_ok(backdrop or "", "backdrop")
+    soundtrack = mkc._media_name_ok(soundtrack or "", "soundtrack")
     sound_move = mkc._media_name_ok(sound_move or "", "sound_move")
     sound_confirm = mkc._media_name_ok(sound_confirm or "", "sound_confirm")
     if not (0 <= int(default) < len(devices)):
@@ -959,6 +960,8 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         out.append("font=%s" % font)
     if backdrop:
         out.append("backdrop=%s" % backdrop)
+    if soundtrack:
+        out.append("soundtrack=%s" % soundtrack)
     if sound_move:
         out.append("sound_move=%s" % sound_move)
     if sound_confirm:
@@ -967,7 +970,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
     out.append("volume_max=%d" % VOLUME_MAX)
     if media_dir:
         out.append("media=%s" % media_dir)
-    elif any_media or backdrop or sound_move or sound_confirm:
+    elif any_media or backdrop or soundtrack or sound_move or sound_confirm:
         out.append("media=%s" % MEDIA_DIR)
     if theme:
         out.append("theme=%s" % theme)
@@ -1003,7 +1006,7 @@ def parse_images_conf(text):
     out = {"images": [], "media": [], "default": None, "timeout": None, "heading": None,
            "text_size": None, "counter": None, "countdown_word": None, "footer": None,
            "font": None,
-           "backdrop": None, "sound_move": None, "sound_confirm": None, "volume": None, "volume_max": None, "media_dir": None,
+           "backdrop": None, "soundtrack": None, "sound_move": None, "sound_confirm": None, "volume": None, "volume_max": None, "media_dir": None,
            "theme": None, "colors": {}, "jjp_update": None, "log": None, "learn": None, "keys": {},
            "scores": {}, "hiscores": {}}
     for raw in (text or "").splitlines():
@@ -1035,7 +1038,7 @@ def parse_images_conf(text):
             out["text_size"] = val.strip().lower() if val.strip().lower() in mkc.TEXT_SIZES else None
         elif key == "counter":
             out["counter"] = val.strip().lower() if val.strip().lower() in mkc.COUNTERS else None
-        elif key in ("heading", "countdown_word", "footer", "font", "backdrop", "sound_move", "sound_confirm", "theme",
+        elif key in ("heading", "countdown_word", "footer", "font", "backdrop", "soundtrack", "sound_move", "sound_confirm", "theme",
                      "jjp_update", "log", "learn"):
             out[key] = val
         elif key in KEY_NAMES:
@@ -1075,10 +1078,12 @@ def conf_for_args(devices, args, existing=None, media=None, default_titles=None,
     if media is not None:
         rows, move, confirm, volume = media["rows"], media["sound_move"], media["sound_confirm"], media["volume"]
         backdrop = media.get("backdrop")
+        soundtrack = media.get("soundtrack")
     else:
         rows = list(ex.get("media") or [])[:n] if same_n else []
         move, confirm, volume = ex.get("sound_move"), ex.get("sound_confirm"), ex.get("volume")
         backdrop = ex.get("backdrop")
+        soundtrack = ex.get("soundtrack")
     if getattr(args, "volume", None) is not None:
         volume = args.volume
     elif volume is not None and int(volume) > VOLUME_MAX:
@@ -1130,7 +1135,7 @@ def conf_for_args(devices, args, existing=None, media=None, default_titles=None,
                               counter=counter, countdown_word=countdown_word, footer=footer,
                               jjp_update=policy,
                               debug_log=bool(getattr(args, "debug_log", False)) or learn, keys=keys,
-                              learn=learn, scores=scores, hiscores=hiscores, backdrop=backdrop)
+                              learn=learn, scores=scores, hiscores=hiscores, backdrop=backdrop, soundtrack=soundtrack)
 
 
 # ============================================================================= the installer
@@ -1521,7 +1526,7 @@ def build_manifest(conf, sources, infos, idents, staged=None, split_size=None, i
         ("layout", "jjp-ab"),
         ("images", rows),
         ("timeout", conf["timeout"]), ("default", conf["default"]), ("volume", conf["volume"]),
-        ("backdrop", conf.get("backdrop")),
+        ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
         ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("heading", conf.get("heading")), ("text_size", conf.get("text_size")),
         ("counter", conf.get("counter")), ("countdown_word", conf.get("countdown_word")),
@@ -2164,7 +2169,7 @@ def inspect_iso(iso, media_out=None):
             ("text_size", conf.get("text_size")),
             ("counter", conf.get("counter")), ("countdown_word", conf.get("countdown_word")),
             ("footer", conf.get("footer")),
-            ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")),
+            ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
             ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
             ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}), ("jjp_update", conf.get("jjp_update")),
             ("log", conf.get("log")), ("keys", dict(conf.get("keys") or {})), ("media_files", media_files),
@@ -3178,6 +3183,8 @@ def cmd_media(a):
         argv += ["--music", m]
     if getattr(a, "backdrop", None):
         argv += ["--backdrop", a.backdrop]
+    if getattr(a, "soundtrack", None):
+        argv += ["--soundtrack", a.soundtrack]
     argv += ["--sound-move", a.sound_move]
     for s in (a.sound_confirm or ["synth"]):
         argv += ["--sound-confirm", s]
@@ -4965,6 +4972,8 @@ def main(argv=None):
     s.add_argument("--out", required=True)
     s.add_argument("--backdrop", default=None, metavar="PATH|none",
                    help="a picture behind the whole menu, cropped to cover the screen")
+    s.add_argument("--soundtrack", default=None, metavar="PATH|none",
+                   help="one song looped under the whole menu")
     s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
                    help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[], metavar="N=auto|none|PATH|VIDEO@T")

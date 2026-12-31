@@ -694,7 +694,8 @@ def conf_from_args(a, cards, media, old_text=None):
                        heading=a.heading, text_size=a.text_size, counter=a.counter,
                        countdown_word=a.countdown_word, footer=footer,
                        back_hold=getattr(a, "back_hold", None), menu_rows=getattr(a, "menu_rows", None),
-                       backdrop=(media or {}).get("backdrop"))
+                       backdrop=(media or {}).get("backdrop"),
+                       soundtrack=(media or {}).get("soundtrack"))
     # PAD-2088: which high-score table each image plays into
     text = with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
     # PAD-2148: which images keep a store of their own
@@ -2608,7 +2609,7 @@ def inspect_card(a):
         ("default", conf["default"]), ("heading", conf.get("heading")),
         ("text_size", conf.get("text_size")), ("counter", conf.get("counter")),
         ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
-        ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")),
+        ("volume", conf["volume"]), ("backdrop", conf.get("backdrop")), ("soundtrack", conf.get("soundtrack")),
         ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}),
         # no colour correction on this card (the Spike 3 menu has no settings tile)
@@ -3379,6 +3380,8 @@ def main(argv=None):
     s.add_argument("--out", required=True)
     s.add_argument("--backdrop", default=None, metavar="PATH|none",
                    help="a picture behind the whole menu, cropped to cover the screen")
+    s.add_argument("--soundtrack", default=None, metavar="PATH|none",
+                   help="accepted and unused: the menu is silent on a Spike 3 machine")
     s.add_argument("--fill", action="append", type=int, default=[], metavar="N",
                    help="image N's picture covers its whole tile, the name drawn over it")
     s.add_argument("--art", action="append", default=[])

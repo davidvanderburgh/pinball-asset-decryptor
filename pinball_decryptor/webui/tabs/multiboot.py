@@ -130,11 +130,13 @@ class MultibootTab(TabService):
         ("countdown_word", "_countdown_word_var"),
         ("footer_on", "_footer_var"), ("footer", "_footer_text_var"),
         ("default", "_default_var"), ("theme", "_theme_var"), ("backdrop", "_backdrop_var"),
+        ("soundtrack", "_soundtrack_var"),
     )
 
     #: Sound fields a ▶ Play / Browse… belongs to: (panel var, Tk label).
     _SOUNDS = {"ed_music": ("_ed_music", "Music"),
                "ed_confirm": ("_ed_confirm", "Confirm sound"),
+               "soundtrack": ("_soundtrack_var", "Background music"),
                "move": ("_move_var", "Move sound"),
                "confirm": ("_confirm_var", "Confirm sound")}
 
@@ -813,7 +815,8 @@ class MultibootTab(TabService):
         var = getattr(panel, attr)
         path = mbp._FILEDIALOG.askopenfilename(
             title="Pick a media file",
-            filetypes=[("WAV audio", "*.wav"), ("All files", "*.*")])
+            filetypes=[("Audio", "*.wav *.mp3 *.ogg *.flac *.m4a *.aac"), ("All files", "*.*")]
+            if field == "soundtrack" else [("WAV audio", "*.wav"), ("All files", "*.*")])
         if path and self._dialog_var(panel, field)[1] is not None:
             panel.sound_picked(field)
             same = var.get() == path

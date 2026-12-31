@@ -18540,5 +18540,11 @@
 "The background picture file was not found: {}": "Le fichier de l'image de fond est introuvable : {}",
 "background picture": "image de fond",
 "· background {}": "· fond {}",
-"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Image de fond** (Paramètres du menu…) affiche une image derrière tout le menu de démarrage. Elle est recadrée pour remplir l'écran, jamais déformée. Aucune par défaut."
+"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Image de fond** (Paramètres du menu…) affiche une image derrière tout le menu de démarrage. Elle est recadrée pour remplir l'écran, jamais déformée. Aucune par défaut.",
+"Background music:": "Musique de fond :",
+"background music": "musique de fond",
+"The background music file was not found: {}": "Le fichier de la musique de fond est introuvable : {}",
+"· music {}": "· musique {}",
+"Background music plays one song under the whole menu, and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that instead while it is highlighted.": "La musique de fond joue un morceau sous tout le menu et recommence à la fin. Un morceau de plus de 5 minutes est coupé là. Une image qui a sa propre musique joue celle-ci tant qu'elle est en surbrillance.",
+"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Musique de fond** (Réglages du menu…) joue un morceau sous tout le menu de démarrage et recommence à la fin. Une image qui a sa propre musique joue celle-ci tant qu'elle est en surbrillance. Aucune par défaut."
 }

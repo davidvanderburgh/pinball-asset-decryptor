@@ -761,6 +761,7 @@ function MenuDialog({ s, w }) {
     <div class="stack mb-md" onKeyDown=${okOnEnter(ok)}>
     ${w.sound === false ? null : html`<${Box} legend="Sounds">
       <div class="kv mb-kv2">
+        <${SoundRow} label="Background music:" field="soundtrack" value=${s.soundtrack} words=${md.song_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <${SoundRow} label="Move sound:" field="move" value=${s.move} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <${SoundRow} label="Confirm sound:" field="confirm" value=${s.confirm} words=${md.sound_words} used=${md.used} playTip=${w.play_tip} stopTip=${w.stop_tip} />
         <label class="k" for=${fid("volume")}>Volume:</label>
@@ -768,6 +769,7 @@ function MenuDialog({ s, w }) {
       </div>
       ${w.machine_volume ? html`<${Check} ns=${NS} k="machine_vol" checked=${s.machine_vol} wrap
         label="On the machine, play at its own volume setting (recommended)" />` : null}
+      <span class="small muted">${md.song_note}</span>
       <span class="small muted">${md.sounds_note}</span>
     <//>`}
     <${Box} legend="Look">

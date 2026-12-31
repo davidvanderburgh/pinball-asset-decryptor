@@ -35,7 +35,8 @@ cards.
    with the name drawn over it.
 3. **Set up the menu (optional).** **Menu settings…** holds everything that
    applies to the whole menu. **Background picture** puts a picture of yours
-   behind all of it. See [Menu settings](#menu-settings).
+   behind all of it. **Background music** plays one song the whole time the
+   menu is up. See [Menu settings](#menu-settings).
 4. **Check the size.** The strip under the list names the SD card size you
    need. See [Card size and Compact build](#card-size-and-compact-build).
 5. **Build / flash card…** writes the card. It can also flash it onto an SD
@@ -86,6 +87,7 @@ build.
 | **Count the cards under them** | The `< 3 / 7 >` line under the cards (five cards or more). Untick it for artwork cards. |
 | **Countdown says** | The word in `starting The Beatles in 9 s`. Your word also replaces LOADING while the game starts. |
 | **Same text size on every card** | Draws every title at one size, so a long name doesn't end up smaller than its neighbours. |
+| **Background music** | One song that plays the whole time the menu is up and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that while it is highlighted, then the song carries on. |
 | **Move / confirm sounds** | *auto* takes a click and a stinger from the primary image, *synth* makes tones, or pick a WAV. |
 | **Countdown** | Seconds before the countdown boots. 0 waits for START. |
 | **Hold BACK** | Seconds BACK (EXIT on some machines) must be held during a game to restart into the menu. 3 unless you change it; 0 turns it off. Not on Jersey Jack or The Big Lebowski. |

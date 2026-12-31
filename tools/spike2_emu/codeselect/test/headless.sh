@@ -326,6 +326,29 @@ for xy in "0 0" "1359 0" "0 767" "1359 767" "680 400"; do pix "$T/snap_back_back
 pix "$T/snap_back_backdrop.ppm" 999 262 0000FF       # card 1's clip, over it
 cmp "$T/snap_0_2.ppm" "$T/snap_back_broken.ppm" && cmp "$T/snap_0_2.ppm" "$T/snap_back_gone.ppm" || {
     echo "headless: FAIL a background that cannot be opened changed the frame"; exit 1; }
+
+# 11c. ONE SONG UNDER THE WHOLE MENU (PAD-2788): a card without music plays it, from its first
+#      sample and unbroken; a file this long (over 4 MB) is mapped, not loaded.
+python3 - "$T/media/soundtrack.wav" <<'EOF'
+import array, sys, wave
+w = wave.open(sys.argv[1], "wb"); w.setparams((2, 2, 44100, 0, "NONE", ""))
+w.writeframes(array.array("h", [v for i in range(44100 * 30) for v in (4000 + i % 20000,) * 2]).tobytes()); w.close()
+EOF
+{ grep -v "^sound_\|^volume" "$T/media.conf"; echo "volume=100"; echo "soundtrack=soundtrack.wav"; } > "$T/song.conf"
+rm -f "$T/choice" "$T/last" "$T/song.log"
+run "$T/song.ppm" "$T/song.conf" --no-invert --media "$T/media" --anim-frame 2 \
+    --audio-dump "$T/song.raw" --log "$T/song.log"
+grep -q "soundtrack: soundtrack.wav under every card" "$T/song.log" || { echo "headless: FAIL no soundtrack line"; exit 1; }
+python3 - "$T/song.raw" <<'EOF' || exit 1
+import array, sys
+d = array.array("h"); d.frombytes(open(sys.argv[1], "rb").read()); d = d[::2]
+at = next((i for i, v in enumerate(d) if v), None)
+if at is None:
+    raise SystemExit("headless: FAIL the soundtrack is silent")
+gain, n = d[at] / 4000.0, 30000
+if any(abs(d[at + i] - gain * (4000 + i % 20000)) > 12 for i in range(0, n, 7)):
+    raise SystemExit("headless: FAIL the soundtrack is not the song from its start")
+EOF
 # a frame past the end wraps (6 of 4 -> 2)
 snap "$T/snap_wrap.ppm" "$T/media.conf" --media "$T/media" --highlight 1 --anim-frame 6
 pix "$T/snap_wrap.ppm" 999 262 0000FF

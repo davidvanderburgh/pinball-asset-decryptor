@@ -136,7 +136,8 @@ media directory, 3-field and 6-field lines stay valid; up to 16 images),
 plus `default=`, `timeout=` (0 = wait for START/ACTION), an optional
 `font=`, `media=` (default
 `/usr/local/codeselect/media`), `backdrop=` (a PNG behind the whole
-menu, none by default), `sound_move=`, `sound_confirm=` (the confirm
+menu, none by default), `soundtrack=` (a WAV looped under the whole menu,
+none by default), `sound_move=`, `sound_confirm=` (the confirm
 sound for every image that names no `<confirm>` of its own), `volume=`
 (0-100 software gain, default 50 - or `machine`: the machine's own MASTER
 VOLUME SETTING, read off the card's `/data/nv/<title>/NVM` mirror by nvm.c,

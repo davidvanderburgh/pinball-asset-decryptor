@@ -18540,5 +18540,11 @@
 "The background picture file was not found: {}": "No se encontró el archivo de la imagen de fondo: {}",
 "background picture": "imagen de fondo",
 "· background {}": "· fondo {}",
-"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Imagen de fondo** (Ajustes del menú…) muestra una imagen detrás de todo el menú de arranque. Se recorta para llenar la pantalla y nunca se deforma. Ninguna por defecto."
+"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Imagen de fondo** (Ajustes del menú…) muestra una imagen detrás de todo el menú de arranque. Se recorta para llenar la pantalla y nunca se deforma. Ninguna por defecto.",
+"Background music:": "Música de fondo:",
+"background music": "música de fondo",
+"The background music file was not found: {}": "No se encontró el archivo de la música de fondo: {}",
+"· music {}": "· música {}",
+"Background music plays one song under the whole menu, and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that instead while it is highlighted.": "La música de fondo reproduce una canción durante todo el menú y vuelve a empezar cuando termina. Una canción de más de 5 minutos se corta ahí. Una imagen con música propia reproduce esa mientras está resaltada.",
+"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Música de fondo** (Ajustes del menú…) reproduce una canción durante todo el menú de arranque y vuelve a empezar cuando termina. Una imagen con música propia reproduce esa mientras está resaltada. Ninguna por defecto."
 }

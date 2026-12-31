@@ -463,6 +463,8 @@ int conf_load(struct conf *c, const char *path, char *err, int errlen)
             copy_field(c->test_dir, val);
         } else if (!strcmp(key, "backdrop")) {
             copy_field(c->backdrop, val);
+        } else if (!strcmp(key, "soundtrack")) {
+            copy_field(c->soundtrack, val);
         } else if (!strcmp(key, "sound_move")) {
             copy_field(c->sound_move, val);
         } else if (!strcmp(key, "sound_confirm")) {

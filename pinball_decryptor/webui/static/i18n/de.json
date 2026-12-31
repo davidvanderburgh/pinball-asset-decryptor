@@ -18540,5 +18540,11 @@
 "The background picture file was not found: {}": "Die Datei für das Hintergrundbild wurde nicht gefunden: {}",
 "background picture": "Hintergrundbild",
 "· background {}": "· Hintergrund {}",
-"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Hintergrundbild** (Menü-Einstellungen…) zeigt ein Bild hinter dem ganzen Boot-Menü. Es wird so zugeschnitten, dass es den Bildschirm füllt, und nie verzerrt. Standardmäßig keins."
+"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Hintergrundbild** (Menü-Einstellungen…) zeigt ein Bild hinter dem ganzen Boot-Menü. Es wird so zugeschnitten, dass es den Bildschirm füllt, und nie verzerrt. Standardmäßig keins.",
+"Background music:": "Hintergrundmusik:",
+"background music": "Hintergrundmusik",
+"The background music file was not found: {}": "Die Datei für die Hintergrundmusik wurde nicht gefunden: {}",
+"· music {}": "· Musik {}",
+"Background music plays one song under the whole menu, and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that instead while it is highlighted.": "Die Hintergrundmusik spielt ein Lied unter dem ganzen Menü und beginnt am Ende von vorn. Ein Lied über 5 Minuten wird dort abgeschnitten. Ein Image mit eigener Musik spielt stattdessen diese, solange es markiert ist.",
+"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Hintergrundmusik** (Menüeinstellungen…) spielt ein Lied unter dem ganzen Boot-Menü und beginnt am Ende von vorn. Ein Image mit eigener Musik spielt stattdessen diese, solange es markiert ist. Standardmäßig keine."
 }

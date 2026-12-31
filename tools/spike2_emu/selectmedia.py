@@ -262,8 +262,13 @@ SOUND_AT_RE = re.compile(r"^\d+$")                                              
 # THE PICTURE BEHIND THE WHOLE MENU (PAD-2788): made at a 1080-line screen's size, which the
 # menu shrinks to a smaller one; --backdrop-size names another (Spike 2's LCD)
 BACKDROP_FILE = "backdrop.png"
+# ONE SONG UNDER THE WHOLE MENU (PAD-2788): played whole, so it may be much longer than a tile's
+# bed; five minutes is 53 MB of the 96 MB budget.  Only a song that is cut gets a fade.
+SOUNDTRACK_FILE = "soundtrack.wav"
+SOUNDTRACK_MAX_SECONDS = 300.0
+SOUNDTRACK_FADE_MS = 3000
 BACKDROP_SIZE = (1920, 1080)
-STALE_FULL_RE = re.compile(r"^(?:backdrop\.png|(?:art|anim|music)\d+(?:-full)?\.(?:png|gif|wav)"
+STALE_FULL_RE = re.compile(r"^(?:backdrop\.png|soundtrack\.wav|(?:art|anim|music)\d+(?:-full)?\.(?:png|gif|wav)"
                            r"|test\d+\.(?:png|gif|wav|padv)"
                            r"|confirm\d+\.wav|(?:move|confirm)\.wav"
                            r"|gart\d+(?:-full)?\.png|ganim\d+(?:-full)?\.gif"
@@ -653,7 +658,8 @@ def check_output_dir(path):
 # ---- the manifest ---------------------------------------------------------------------------
 def build_manifest(images, sound_move=None, sound_confirm=None, volume=DEFAULT_VOLUME,
                    sources=None, sound_move_source=None, sound_confirm_source=None,
-                   groups=None, backdrop=None, backdrop_source=None):
+                   groups=None, backdrop=None, backdrop_source=None, soundtrack=None,
+                   soundtrack_source=None):
     """images = [(art|None, anim|None, music|None[, confirm|None]), ...] -> the media.json
     dict.  A row's fourth field is the image's OWN confirm sound; null (or a 3-field row)
     means it falls back to the menu-wide sound_confirm.
@@ -671,7 +677,8 @@ def build_manifest(images, sound_move=None, sound_confirm=None, volume=DEFAULT_V
     a different source) reads as stale rather than ready - see the GUI's
     _sounds_missing (David: "i changed the move sound, but it's not playing").
     backdrop / backdrop_source are the picture behind the whole menu and the file it was
-    made from (PAD-2788); left out without one, like the groups."""
+    made from (PAD-2788); left out without one, like the groups.  soundtrack /
+    soundtrack_source are the song under the whole menu, the same way."""
     vol = int(volume)
     if not (0 <= vol <= 100):
         raise Refused("volume must be 0..100")
@@ -682,6 +689,9 @@ def build_manifest(images, sound_move=None, sound_confirm=None, volume=DEFAULT_V
     if backdrop:
         check_media_name(backdrop)
         out["backdrop"], out["backdrop_source"] = backdrop, backdrop_source or None
+    if soundtrack:
+        check_media_name(soundtrack)
+        out["soundtrack"], out["soundtrack_source"] = soundtrack, soundtrack_source or None
     if sources is not None and len(sources) != len(images):
         raise Refused("build_manifest: %d sources for %d images" % (len(sources), len(images)))
     for i, row_in in enumerate(images):
@@ -772,13 +782,13 @@ def validate_manifest(m):
             if extra:
                 raise Refused("media.json: groups[%d] has unknown keys %s"
                               % (gi, sorted(extra)))
-    for k in ("sound_move", "sound_confirm", "backdrop"):
+    for k in ("sound_move", "sound_confirm", "backdrop", "soundtrack"):
         v = m.get(k)
         if v is not None:
             if not isinstance(v, str):
                 raise Refused("media.json: %s must be a name or null" % k)
             check_media_name(v)
-    for k in ("sound_move_source", "sound_confirm_source", "backdrop_source"):
+    for k in ("sound_move_source", "sound_confirm_source", "backdrop_source", "soundtrack_source"):
         v = m.get(k)
         if v is not None and not isinstance(v, str):
             raise Refused("media.json: %s must be a spec string or null" % k)
@@ -845,7 +855,7 @@ def manifest_files(m):
         for k in ("art", "anim", "music", "confirm"):
             if g.get(k) and g[k] not in names:
                 names.append(g[k])
-    for k in ("sound_move", "sound_confirm", "backdrop"):
+    for k in ("sound_move", "sound_confirm", "backdrop", "soundtrack"):
         if m.get(k) and m[k] not in names:
             names.append(m[k])
     return names
@@ -867,7 +877,7 @@ def media_costs(m, sizes):
         big = max(names, key=lambda n: sizes[n]) if names else None
         rows.append((i, sum(sizes[n] for n in names), big, sizes[big] if big else 0))
     # the menu-wide sounds, the background picture and (PAD-1279) the test pictures: no card owns them
-    shared_names = [m.get("sound_move"), m.get("sound_confirm"), m.get("backdrop")] +         [t.get("file") for t in (m.get("tests") or [])]
+    shared_names = [m.get("sound_move"), m.get("sound_confirm"), m.get("backdrop"), m.get("soundtrack")] +         [t.get("file") for t in (m.get("tests") or [])]
     shared = sum(sizes[n] for n in set(shared_names) if n and n in sizes)
     rows.sort(key=lambda r: -r[1])
     return rows, shared
@@ -3462,6 +3472,38 @@ def _test_padv(src, out, work, log=say):
     return "%dx%d, %d frames at %g fps, %s" % (w, h, n, fps, fmt_bytes(os.path.getsize(out)))
 
 
+def _menu_wide_file(a, key, name):
+    """``(path or None, own)`` for --backdrop / --soundtrack.  *own* is a copy read off a card:
+    that says nothing about what made it, and naming it as the source would find another card's
+    file there later."""
+    path = (getattr(a, key, None) or "").strip()
+    if path in ("", "none"):
+        return None, False
+    if not os.path.isfile(path):
+        raise Refused("--%s %s: not a file" % (key, path))
+    return path, os.path.basename(path) == name and \
+        os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(path)), "media.json"))
+
+
+def _aside(src, target, work):
+    """*src*, or a copy of it in *work* when it is the very file about to be written."""
+    if os.path.exists(target) and os.path.samefile(src, target):
+        return shutil.copy(src, os.path.join(work, "own-" + os.path.basename(target)))
+    return src
+
+
+def _prepare_soundtrack(src, out, work, log=say):
+    """soundtrack.wav: the whole song, so that its loop is the song's own; one over
+    SOUNDTRACK_MAX_SECONDS is cut there and faded out."""
+    target = os.path.join(out, SOUNDTRACK_FILE)
+    song = _aside(src, target, work)
+    whole = _duration_of(song)
+    cut = bool(whole) and whole > SOUNDTRACK_MAX_SECONDS + 0.05
+    normalise_wav(song, target, SOUNDTRACK_MAX_SECONDS, SOUNDTRACK_FADE_MS if cut else 0)
+    log("  %s: %s (%s)" % (SOUNDTRACK_FILE, src, "the first %.4g s of %.4g s, faded out" % (SOUNDTRACK_MAX_SECONDS, whole)
+                           if cut else "%.4g s" % whole if whole else "whole"))
+
+
 def cmd_prepare(a):
     global TEST_PNG_MAX
     if getattr(a, "screen", None):
@@ -3478,15 +3520,8 @@ def cmd_prepare(a):
     # without it every image has a card of its own, which is the old rule.
     ncards = int(getattr(a, "cards", 0) or 0) or n
     size = parse_size(a.size) if a.size else panel_size_for(ncards)
-    backdrop = (getattr(a, "backdrop", None) or "").strip()
-    if backdrop in ("", "none"):
-        backdrop = None
-    elif not os.path.isfile(backdrop):
-        raise Refused("--backdrop %s: not a file" % backdrop)
-    # a copy read off a card says nothing about what made it: naming it as the source would
-    # find another card's picture there later
-    own_backdrop = bool(backdrop) and os.path.basename(backdrop) == BACKDROP_FILE and \
-        os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(backdrop)), "media.json"))
+    backdrop, own_backdrop = _menu_wide_file(a, "backdrop", BACKDROP_FILE)
+    soundtrack, own_soundtrack = _menu_wide_file(a, "soundtrack", SOUNDTRACK_FILE)
     tile, tile_gif = full_still_size(ncards), full_gif_size(ncards)
     fill = set(getattr(a, "fill", None) or [])
     group_fill = set(getattr(a, "group_fill", None) or [])
@@ -3570,12 +3605,11 @@ def cmd_prepare(a):
         if backdrop:
             bsize = parse_size(a.backdrop_size) if getattr(a, "backdrop_size", None) else BACKDROP_SIZE
             bout = os.path.join(out, BACKDROP_FILE)
-            pic = backdrop
-            if os.path.exists(bout) and os.path.samefile(backdrop, bout):
-                pic = shutil.copy(backdrop, os.path.join(work, "own-" + BACKDROP_FILE))
-            fill_png(pic, bout, bsize, whole_logo=False)
+            fill_png(_aside(backdrop, bout, work), bout, bsize, whole_logo=False)
             say("  background: %s -> %s %dx%d, %s" % (os.path.basename(backdrop), BACKDROP_FILE, bsize[0], bsize[1],
                                                       fmt_bytes(os.path.getsize(bout))))
+        if soundtrack and not visual_only:
+            _prepare_soundtrack(soundtrack, out, work)
         for i, img in enumerate(images):
             full = i in fill
             art = _prepare_art(i, img, arts[i], tile if full else size, out, work, card, full=full)
@@ -3640,7 +3674,7 @@ def cmd_prepare(a):
     # it was written and reads as already at the mark.  A sound kept off the loaded card
     # stays as the card had it.
     if getattr(a, "peak_dbfs", None) is not None:
-        names = [move, confirm] + [r[2] for r in rows] + [r[3] for r in rows]
+        names = [move, confirm, SOUNDTRACK_FILE if soundtrack else None] + [r[2] for r in rows] + [r[3] for r in rows]
         for g in sorted(groups_out):
             names += [groups_out[g].get("music"), groups_out[g].get("confirm")]
         kept = set(k.replace(":", "") + ".wav" for k in keep)
@@ -3669,7 +3703,9 @@ def cmd_prepare(a):
                        sound_confirm_source=(None if visual_only else _kept_source(confirm_wide)
                                              if "confirm" in keep else confirm_wide),
                        groups=man_groups, backdrop=BACKDROP_FILE if backdrop else None,
-                       backdrop_source=None if own_backdrop else backdrop)
+                       backdrop_source=None if own_backdrop else backdrop,
+                       soundtrack=SOUNDTRACK_FILE if soundtrack and not visual_only else None,
+                       soundtrack_source=None if own_soundtrack else soundtrack)
     if tests_out:
         m["tests"] = tests_out
     with open(os.path.join(out, "media.json"), "w", encoding="utf-8") as f:
@@ -3796,6 +3832,9 @@ def main(argv=None):
     s.add_argument("--backdrop", default=None, metavar="PATH|none",
                    help="a picture (or a video's first frame) behind the whole menu, cropped to "
                         "cover the screen")
+    s.add_argument("--soundtrack", default=None, metavar="PATH|none",
+                   help="one song looped under the whole menu, whole (over %g s it is cut); a card "
+                        "with its own music plays that instead" % SOUNDTRACK_MAX_SECONDS)
     s.add_argument("--backdrop-size", default=None, metavar="WxH",
                    help="the size it is made at (default %dx%d)" % BACKDROP_SIZE)
     s.add_argument("--logo", action="append", default=[], metavar="N=PICTURE",

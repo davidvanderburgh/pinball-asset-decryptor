@@ -649,8 +649,9 @@ struct media {
     struct audio_clip *own_confirm[CONF_MAX_MENU];
     struct audio_clip *move, *confirm;
     /* every WAV is decoded once and shared by name: at most one music and one
-     * confirm per image, plus the two menu-wide sounds */
-    struct clip_cache cache[CONF_MAX_MENU * 2 + 2];
+     * confirm per image, plus the two menu-wide sounds and the soundtrack */
+    struct clip_cache cache[CONF_MAX_MENU * 2 + 3];
+    const struct audio_clip *soundtrack;    /* under every card with no music of its own */
     int ncache;
     int n_art, n_anim, n_music, n_own_confirm, logged;
     /* EVERY animation plays, all the time (David, 2026-09-03: "all boot
@@ -785,7 +786,26 @@ static void media_load(struct media *m, const struct conf *c, const struct layou
     if (with_audio) {
         m->move = media_clip(m, c->sound_move);
         m->confirm = media_clip(m, c->sound_confirm);
+        if (c->soundtrack[0] && (m->soundtrack = media_clip(m, c->soundtrack)) != NULL) {
+            for (i = 0; i < c->ncards; i++) if (!m->music[i]) m->music[i] = (struct audio_clip *)m->soundtrack;
+            sel_log("soundtrack: %s under every card without music of its own", c->soundtrack);
+        }
     }
+}
+
+/* what is playing under the menu, and where the soundtrack was when it last stopped: a card
+ * with music of its own, or a settings screen, interrupts it and it goes on from there */
+struct music { int voice, song_pos; const struct audio_clip *clip; };
+
+static void music_to(struct music *mu, struct audio *au, const struct media *m, const struct audio_clip *want)
+{
+    if (want == mu->clip) return;
+    if (mu->voice >= 0) {
+        if (mu->clip == m->soundtrack) mu->song_pos = audio_pos(au, mu->voice);
+        audio_stop(au, mu->voice);
+    }
+    mu->clip = want;
+    mu->voice = want ? audio_play_at(au, want, 1, want == m->soundtrack ? mu->song_pos : 0) : -1;
 }
 
 /* how long frame `frame` of an animation stays up: the loop's period for a
@@ -2216,9 +2236,8 @@ int main(int argc, char **argv)
     int stall_ms = getenv("PADSELECT_STALL_MS") ? atoi(getenv("PADSELECT_STALL_MS")) : 0;
     int audio_up = 0;         /* the bridge brought the audio section up (hw only) */
     int action;                       /* this title has a lockdown-bar ACTION button */
-    int music_voice = -1;
+    struct music mu = { -1, 0, NULL };
     int move_voice = -1;              /* the last move sound's voice (PAD-141) */
-    const struct audio_clip *music_clip = NULL;
     const char *how, *fmt_path;
     long long start, deadline, last_key;   /* sel_now_ms() values: long long, see log.h */
     /* when the cache is due to be re-aimed on the highlight; 0 = not due.
@@ -2782,8 +2801,7 @@ menu_again:
     remain_shown = deadline ? timeout : -1;
     dirty = 0;
     screen_texture(&g, &egl, headless, invert);
-    music_clip = media.music[hl];
-    if (music_clip) music_voice = audio_play(au, music_clip, 1);
+    music_to(&mu, au, &media, media.music[hl]);
 
     /* the loop's own account: how many passes, the longest one (a stall this
      * long is a press that can be missed on a polled backend and a hitch in
@@ -2884,7 +2902,7 @@ menu_again:
             se.video_gpu = video_gpu_wanted(headless);
             se.ctx = &pctx;
             se.stop = &g_stop;
-            if (music_voice >= 0) { audio_stop(au, music_voice); music_voice = -1; music_clip = NULL; }
+            music_to(&mu, au, &media, NULL);
             settings_run(&se);
             open_settings = 0;
             now = sel_now_ms();
@@ -2908,14 +2926,11 @@ menu_again:
                     (old_hl == 0 && hl == n - 1) || (old_hl == n - 1 && hl == 0) ? " - wrap" : "");
             /* the cache follows, once the scrolling stops (item 109) */
             if (!pinned) reaim_due = now + cache_settle_ms();
-            /* a new card: its music takes over (hard switch); the
-             * animations all keep running - they were never paused */
-            if (media.music[hl] != music_clip) {
-                if (music_voice >= 0) audio_stop(au, music_voice);
-                music_clip = media.music[hl];
-                music_voice = music_clip ? audio_play(au, music_clip, 1) : -1;
-            }
         }
+        /* a new card: its music takes over (hard switch); the animations all keep
+         * running - they were never paused.  Every pass, not only on a move: the
+         * settings screens stop the music and come back on the same card */
+        music_to(&mu, au, &media, media.music[hl]);
         /* THE CACHE FOLLOWS THE HIGHLIGHT, on a settle rather than on every
          * press.  Everything else about the animations is untouched: every
          * clip's timeline keeps ticking whether or not its frames are cached
@@ -3066,7 +3081,7 @@ testcard_done:
             if (conf_write_last(o.last, boot, -1, &bags) < 0)
                 sel_log("cannot write %s: %s (continuing)", o.last, strerror(errno));
             lastimg = boot;
-            if (music_voice >= 0) { audio_stop(au, music_voice); music_voice = -1; music_clip = NULL; }
+            music_to(&mu, au, &media, NULL);
             memset(&se, 0, sizeof se);
             pctx.g = &g;
             pctx.egl = &egl;
@@ -3133,7 +3148,7 @@ testcard_done:
             if (cc) snprintf(cwhich, sizeof cwhich, "image %d sound %s", chosen, conf_card_face(&c, chosen)->confirm);
             else if ((cc = media.confirm) != NULL) snprintf(cwhich, sizeof cwhich, "menu sound %s", c.sound_confirm);
             else snprintf(cwhich, sizeof cwhich, "no sound");
-            if (music_voice >= 0) audio_stop(au, music_voice);
+            music_to(&mu, au, &media, NULL);
             if (cc) cv = audio_play(au, cc, 0);
             while (!g_stop) {
                 long long now = sel_now_ms();

@@ -30,6 +30,7 @@ import re
 from . import blocks_sim as BS
 from . import block_modes as BM
 from . import mode_project as MP
+from ...core import my_blocks as MY
 
 SHEET_FILE = "sheet.json"               # a mode's own words, in its folder
 PROJECT_FILE = "rules_sheet.json"        # the sheet's settings, in the project's modes folder
@@ -906,7 +907,7 @@ def maker_modes(cm, label):
         try:
             form = dict(cm.read_mode(label, fn))
             kind = cm.mode_kind(label, fn)
-            prog = cm.read_blocks(label, fn) if kind == "blocks" else None
+            prog = MY.inlined(cm.read_blocks(label, fn)) if kind == "blocks" else None
         except (OSError, ValueError) as e:
             left.append((slug, "it does not load (%s)" % e))
             continue
@@ -1063,7 +1064,7 @@ def project_modes(project, profile=None):
             continue
         if BM.is_blocks(project, slug):
             try:
-                prog = BM.load(project, slug)
+                prog = MY.inlined(BM.load(project, slug))   # PAD-2711: the rules its own blocks make
             except (OSError, ValueError) as e:
                 left.append((slug, slug, "its blocks do not load (%s)" % e))
                 continue

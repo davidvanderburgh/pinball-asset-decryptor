@@ -48,6 +48,7 @@ VALUE_FIELDS = {
     "hud_text": {"value"}, "hud_counter": {"value"}, "hud_gauge": {"value"}, "hud_award": {"value"}, "fade": {"to", "ms"},
     "hud_progress": {"value"}, "roster_progress": {"done", "of"},
     "hold": {"ms"}, "scoop_hold": {"ms"}, "shake": {"ms"},
+    "my": {"in%d" % n for n in range(1, 10)},                                               # PAD-2711
     "log": {"value"},                                                                # PAD-2413
     "video_play": {"multiplier"},                                                    # PAD-1668
     "score_weapon": {"points"}, "jjp_title": {"value"},                              # PAD-2041: JJP's own
@@ -218,7 +219,7 @@ def _statement(b, depth):
     args = []
     for x in fields:
         v = b[x]
-        if x in vals:
+        if x in vals and not isinstance(v, str):             # PAD-2711: a shot or sound input is a name
             args.append("%s=%s" % (x, _top(expr(v))))
         elif _is_expr(v):
             args.append("%s=%s" % (x, expr(v, value_ctx=False)))
@@ -395,7 +396,8 @@ def read_stack(stmts):
         for kw in call.keywords:
             if kw.arg is None:
                 _err(st, "%s() takes its settings by name (field=value)" % op)
-            b[kw.arg] = read_expr(kw.value, value_ctx=kw.arg in vals)
+            named = op == "my" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)
+            b[kw.arg] = read_expr(kw.value, value_ctx=kw.arg in vals and not named)
         out.append(_with_comment(b, st))
     return out
 

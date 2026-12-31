@@ -78,6 +78,7 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_watch.py"))
     BW = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(BW)
+    MY = BW.MY
     _spec = _ilu.spec_from_file_location("pad_block_words", os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_words.py"))
     BWD = _ilu.module_from_spec(_spec)
@@ -96,6 +97,7 @@ else:
     from ...core import block_vars as BV
     from ...core import block_watch as BW
     from ...core import block_words as BWD
+    from ...core import my_blocks as MY
     from . import block_drops as DR
 
 FORMAT = 1
@@ -122,7 +124,9 @@ OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save
        # PAD-2743: a ball save's last flash and grace, now
        "ball_save_stop",
        # PAD-2691: drop targets stood back up, or knocked down (block_drops.py)
-       "drop")
+       "drop",
+       # PAD-2711: a block of the user's own (core/my_blocks.py): its stack is put in its place before anything is made
+       "my")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op",
           "player", "timer_left", "combo_chain", "combo_steps", "menu_pick", "video_result",
           "weapon_mult", "setting")
@@ -227,12 +231,23 @@ def normalize(program):
         out["shows"] = shows
     out["scripts"] = [{"hat": dict((s or {}).get("hat") or {}), "do": list((s or {}).get("do") or [])}
                       for s in p.get("scripts") or [] if ((s or {}).get("hat") or {}).get("kind") in HATS]
+    own = MY.clean(p.get(MY.KEY))                        # PAD-2711: the blocks of the user's own it uses
+    if own:
+        out[MY.KEY] = own
     return out
+
+
+def flat(program):
+    """PAD-2711: *program* as it is built, checked and played: each block of the user's own replaced by its stack
+    (core/my_blocks.py). Never what is saved or edited."""
+    prog = normalize(program)
+    out = MY.expand(prog)
+    return prog if out is prog else normalize(out)
 
 
 def uses_saved(program):
     """PAD-2133: whether *program* keeps a variable on the machine over games (saved progress)."""
-    return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in (program or {}).get("vars") or [])
+    return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in MY.expand(program or {}).get("vars") or [])
 
 
 def start_of(v):
@@ -256,7 +271,7 @@ def saved_key(slug, name):
 def saved_vars(program, slug):
     """PAD-2133: ``[(index, key, for everyone)]`` of *program*'s saved variables (*slug*: its mode's)."""
     return [(i, saved_key(slug, v["name"]), v["reset"] == "saved_all")
-            for i, v in enumerate(normalize(program)["vars"]) if v["reset"] in SAVED_RESETS]
+            for i, v in enumerate(flat(program)["vars"]) if v["reset"] in SAVED_RESETS]
 
 
 def starter(defaults=None, name="New Mode"):
@@ -287,7 +302,7 @@ def load(path):
 def save(path, program):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(normalize(program), f, indent=1)
+        json.dump(MY.embed(normalize(program)), f, indent=1)
         f.write("\n")
     os.replace(tmp, path)
 
@@ -295,7 +310,7 @@ def save(path, program):
 def media_used(program):
     """PAD-2040: the files of its own its blocks play: (sound files, music beds), for the .mode's
     sound_files and music_files (the runtime makes only those)."""
-    prog = normalize(program)
+    prog = flat(program)
     sounds, beds = [], []
 
     def stmt(b, _path):
@@ -437,6 +452,11 @@ def problems(program, names=None, marks=None):
     title's {switches, lamps, sound, coil_pulse} lists, to check its picks against (and its
     own ``files``, when known).  *marks*, a list, is given ``[{"text", "paths"}]``: the rows each
     line is about (PAD-2223, core/row_marks.py)."""
+    return MY.problems(normalize(program), lambda p, m: _problems(p, names, m), marks)
+
+
+def _problems(program, names, marks):
+    """:func:`problems` of a program with no block of the user's own left in it."""
     prog = normalize(program)
     names = names or {}
     out = []
@@ -1138,8 +1158,8 @@ _RESET_WORDS = {"mode": "each time it starts", "kept": "kept", "saved": "saved, 
 def watch_names(program):
     """PAD-2392: ``{"program", "paths", "vars", "timers"}`` of a watched build, as core.block_watch.Watch takes a
     mode: the names by the numbers :func:`to_cpp` gives them. And ``normalize``, what the program was read by."""
-    prog = normalize(program)
-    return {"normalize": normalize, "program": prog, "paths": [p for p, _b in BW.block_ids(prog)],
+    raw, prog = normalize(program), flat(program)
+    return {"normalize": normalize, "program": raw, "paths": [p for p, _b in BW.block_ids(prog)],
             "vars": [v["name"] for v in prog["vars"]], "timers": [t["name"] for t in prog.get("timers") or []]}
 
 
@@ -1171,7 +1191,7 @@ def _watch_helpers(prog, g, blocks, key):
 def to_cpp(program, name="", code="", watch=None, port=None):
     """The C++ a program makes (jjp_mode.h): one function per moment, its scripts in order. *watch*: Try it's name for
     a watched mode (PAD-2392); *port*: the game's, for the drop targets' coils and switches (PAD-2691)."""
-    prog = normalize(program)
+    prog = flat(program)
     g = _Gen(prog, port)
     by = {}
     for i, s in enumerate(prog["scripts"]):

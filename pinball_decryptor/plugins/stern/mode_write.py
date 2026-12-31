@@ -46,6 +46,7 @@ import threading
 from dataclasses import dataclass, field
 
 from ...core import mode_groups as MG   # PAD-2264
+from ...core import my_blocks as MY   # PAD-2711
 from ...core import mode_notes as MN
 from . import kept_staging
 from . import live_sounds as LS
@@ -531,7 +532,7 @@ def with_saver(port, elf, scratch):
 
 
 def with_pops(port, elf, scratch):
-    """PAD-2682, PAD-2741: a port without the game's two calls for its pop bumpers or its slingshots (a port of an older
+    """PAD-2682, PAD-2741: a port without the game's own controls for its pop bumpers or its slingshots (a port of an older
     build, or one made before these were read) gets them from THIS card's program (portpops.py), in a copy beside the
     build (the port itself is left as it is). The port as it was when it has them already, the game has none, or the
     program cannot be read."""
@@ -541,10 +542,10 @@ def with_pops(port, elf, scratch):
             text = f.read()
     except OSError:
         return port
-    kinds = [(names, rows, reader) for setter, names, rows, reader in (
-        (portpops.SET, portpops.NAMES, portpops.ROWS, portpops.lines),
-        (portpops.SLING_SET, portpops.SLING_NAMES, portpops.SLING_ROWS, portpops.sling_lines))
-        if not re.search(r"^site %s\s|^value %s 0\s*$" % (setter, rows), text, re.M)]
+    kinds = [(names, rows, reader) for setter, table, names, rows, reader in (
+        (portpops.SET, portpops.TABLE, portpops.NAMES, portpops.ROWS, portpops.lines),
+        (portpops.SLING_SET, portpops.SLING_TABLE, portpops.SLING_NAMES, portpops.SLING_ROWS, portpops.sling_lines))
+        if not re.search(r"^site %s\s|^data %s\s|^value %s 0\s*$" % (setter, table, rows), text, re.M)]
     if not kinds:
         return port
     new = []
@@ -555,7 +556,7 @@ def with_pops(port, elf, scratch):
             lines = reader(program)[0]
             if lines:
                 text = re.sub(r"^(?:value %s|text %s)\b.*\n?" % (rows, names), "", text, flags=re.M)
-                new += lines
+                new += [line for line in lines if line not in new and line not in text]     # both may name the lock
     except Exception:                                   # noqa: BLE001 - a program it cannot read: the port as it was
         return port
     if not new:
@@ -3772,7 +3773,7 @@ def modes_fingerprint(project):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
         for name in sorted(filenames):
-            if MN.is_notes_file(name) or MG.is_groups_file(name):   # PAD-2221, PAD-2264: not part of the build
+            if MN.is_notes_file(name) or MG.is_groups_file(name) or MY.is_library_file(name):   # PAD-2221, PAD-2264: not part of the build
                 continue
             p = os.path.join(dirpath, name)
             try:
@@ -3809,7 +3810,7 @@ def _assets_fingerprints(assets_dir, apart=None):
         inside = apart is not None and (
             os.path.normcase(os.path.abspath(root)) + os.sep).startswith(apart + os.sep)
         for name in files:
-            if MG.is_groups_file(name) and root == os.path.join(assets_dir, MP.MODES_DIRNAME):
+            if (MG.is_groups_file(name) or MY.is_library_file(name)) and root == os.path.join(assets_dir, MP.MODES_DIRNAME):
                 # PAD-2264: the list's folders never reach a card
                 continue
             count += 1

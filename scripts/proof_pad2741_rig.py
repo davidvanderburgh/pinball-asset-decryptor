@@ -19,27 +19,53 @@ import re
 import site
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import proof_pad1668_rig as P  # noqa: E402
 
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2741").replace(
+TICKET = os.environ.get("PAD_PROOF_TICKET", "PAD-2741")            # who holds the rig
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     "    modelog) cat",
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    rules)   for f in "$PAD_HOME/padslots/%(slot)s/gzwatch.log" "$PAD_HOME/padslots/%(slot)s/root/dump/gzwatch.log"; do '
     '[ -f "$f" ] && { grep -aE "^\\[nbts\\] .*cmd=41 " "$f"; break; }; done ;;\n'
     '    slings)  grep -hiE "sling" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" ;;\n'
+    '    shots)   grep -iE "target|spinner|orbit|ramp made" "$PAD_HOME/padslots/%(slot)s/root/dump/tables/$2/switch_list.txt" '
+    '| grep -viE "lower|opto|x2|motor|kicker|eject" ;;\n'
     '    logs)    find "$PAD_HOME/padslots/%(slot)s" -maxdepth 2 -name "*.log" | head -20 ;;\n'
-    "    modelog) bash riglock.sh use %(slot)s PAD-2741 slingshot proof >/dev/null 2>&1; cat")
+    "    hold)    ;;\n    modelog) cat").replace(
+    'case "$1" in', "bash riglock.sh use %(slot)s " + TICKET + ' pop and sling power proof >/dev/null 2>&1 || '
+    '{ echo LOCK-LOST; exit 75; }\ncase "$1" in', 1)               # no command reaches a rig that is not ours
 REPO, say, webui_shot, rig_scratch = P.REPO, P.say, P.webui_shot, P.rig_scratch
 
 
-def program(first, has_pops, drain=False):
+class OurRig(P.Rig):
+    """The rig, held for as long as the proof runs: a lock lapses after 5 idle minutes, and a card's copy takes longer."""
+
+    def __init__(self, slot, out):
+        super().__init__(slot, out)
+        self.over = threading.Event()
+        threading.Thread(target=self._hold, daemon=True).start()
+
+    def _hold(self):
+        while not self.over.wait(60):
+            super().__call__("hold")
+
+    def __call__(self, *args, **kw):
+        got = super().__call__(*args, **kw)
+        if "LOCK-LOST" in got:
+            raise SystemExit("slot %s is someone else's now: stopped" % self.slot)
+        return got
+
+
+def program(first, pop, drain=False):                              # pop: the name of the first pop bumper, "" = none
     n = lambda v: {"k": "num", "v": v}                                                     # noqa: E731
     var = lambda name: {"k": "var", "name": name}                                          # noqa: E731
     slings = lambda which, v, op="sling_power": {"op": op, "which": which, "to": "set", "percent": n(v)}   # noqa: E731
+    pops = lambda which, v: [slings(which, v, "pop_power")] if pop else []                 # noqa: E731
     log = lambda t: {"op": "log", "text": t}                                               # noqa: E731
     wait = {"op": "timer_start", "timer": "t", "ms": n(3000)}
     step = lambda k, do: {"op": "if", "cond": {"k": "cmp", "op": "=", "a": var("step"), "b": n(k)},   # noqa: E731
@@ -48,7 +74,7 @@ def program(first, has_pops, drain=False):
         return {"name": "SLINGS", "seconds": 0, "ends_on_drain": True, "game_modes": "stack", "scripts": [
             {"hat": {"kind": "switch", "when": "idle"}, "do": [{"op": "start_mode"}]},
             {"hat": {"kind": "any_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
-            {"hat": {"kind": "mode_start"}, "do": [log("STEP all 50"), slings("all", 50)]}]}
+            {"hat": {"kind": "mode_start"}, "do": [log("STEP all 50"), slings("all", 50), *pops("all", 50)]}]}
     return {
         "name": "SLINGS", "seconds": 0, "ends_on_drain": True, "game_modes": "block",
         "vars": [{"name": "step", "reset": "mode"}, {"name": "ran", "reset": "game"}], "timers": [{"name": "t"}],
@@ -57,14 +83,14 @@ def program(first, has_pops, drain=False):
             {"hat": {"kind": "any_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": "=", "a": var("ran"), "b": n(0)},
-                 "then": [log("STEP all 150"), slings("all", 150), wait],
-                 "else": [log("STEP all 50"), slings("all", 50)]},
+                 "then": [log("STEP all 150"), slings("all", 150), *pops("all", 150), wait],
+                 "else": [log("STEP all 50"), slings("all", 50), *pops("all", 50)]},
                 {"op": "change", "var": "ran", "how": "add", "by": n(1)}]},
             {"hat": {"kind": "timer_done", "timer": "t"}, "do": [
                 {"op": "change", "var": "step", "how": "add", "by": n(1)},
-                step(1, [log("STEP one 25"), slings(first, 25), wait]),
+                step(1, [log("STEP one 25"), slings(first, 25), *pops(pop, 25), wait]),
                 step(2, [log("STEP normal"), {"op": "sling_power", "which": "all", "to": "normal"},
-                         *([slings("all", 75, "pop_power")] if has_pops else []), wait]),
+                         *pops("all", 75), wait]),
                 step(3, [log("STEP all 150 again"), slings("all", 150), wait]),
                 step(4, [log("STEP mode ends"), {"op": "end_mode"}])]}]}
 
@@ -117,22 +143,28 @@ def main():
     drain_only = "--drain" in sys.argv
     held = subprocess.run([r"C:\Program Files\Git\bin\bash.exe", "tools/spike2_emu/riglock.sh", "list"], cwd=REPO,
                           capture_output=True, text=True).stdout
-    if not re.search(r"^%s\s+PAD-2741\b" % slot, held, re.M):
-        print("refused: slot %s is not held by PAD-2741:\n%s" % (slot, held))
+    if not re.search(r"^%s\s+%s\b" % (slot, TICKET), held, re.M):
+        print("refused: slot %s is not held by %s:\n%s" % (slot, TICKET, held))
         return 2
     os.makedirs(out, exist_ok=True)
     from pinball_decryptor.plugins.stern import block_modes as BM, mode_project as MP
-    prof = MP.profiles()[re.sub(r"[-.]", "_", key)]
+    want = re.sub(r"[-.]", "_", key)
+    if want not in MP.profiles():                          # no shipped port: the one the app works out for itself
+        from pinball_decryptor.plugins.stern import port_derive, title_reader
+        game, version, elf = title_reader.game_program(card)
+        got = port_derive.ensure_port(elf, game, version)
+        say("derived", got.path or got.missing)
+    prof = MP.profiles()[want]
     result = {"title": prof.label, "slings": list(prof.slingshots), "pops": list(prof.pop_bumpers)}
-    rig = P.Rig(slot, out)
+    rig = OurRig(slot, out)
     scratch = rig_scratch.make("pad2741rig-")
-    project = os.path.join(scratch, "%s Extract" % prof.label)
+    project = os.path.join(scratch, "%s Extract" % prof.label.replace(":", ""))
     bdir = os.path.join(project, "modes", "slings")
     os.makedirs(bdir)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": key.rsplit("-", 1)[1]}, f)
     with open(os.path.join(bdir, "blocks.json"), "w", encoding="utf-8") as f:
-        json.dump(program(prof.slingshots[0], bool(prof.pop_bumpers), drain_only), f, indent=1)
+        json.dump(program(prof.slingshots[0], (prof.pop_bumpers or ("",))[0], drain_only), f, indent=1)
     BM.save(project, "slings", BM.load(project, "slings"))
     result["problems"] = BM.problems(BM.load(project, "slings"), **BM.card_checks(prof))
     say("problems", result["problems"])
@@ -150,11 +182,11 @@ def main():
     with open(os.path.join(cfgdir, "audio_ctl.json"), "w", encoding="utf-8") as f:
         json.dump({"gain": 0.0, "muted": True}, f)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_UI_NO_PREREQS": "1",
-           "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2741", "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
+           "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": TICKET, "PAD_HIDDEN": "1", "PAD_AUDIO": "0",
            "PAD_PWLIB": r"C:\tmp\pwlib", "PAD_NB_TRACE": "1", "PAD_NB_HWID": "3e8",
            "WSLENV": (os.environ.get("WSLENV", "") + ":PAD_NB_TRACE/u:PAD_NB_HWID/u").lstrip(":")}
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
-    log, sling_sw = "", []
+    log, sling_sw, shot_sw = "", [], []
 
     def wait_for(pat, secs, every=2.0, n=1):
         nonlocal log
@@ -167,10 +199,15 @@ def main():
         return False
 
     def start_mode(pat, n=1):
-        for sw in sling_sw * 6:                          # the slingshots' own switches: each hit starts it and scores
-            if wait_for(pat, 1, 0.5, n):
-                return True
-            rig("press", sw, 60)
+        for k in range(4):
+            # the slingshots' own switches: each hit starts it and scores; then real shots, for a game (The Munsters)
+            # that tells a mode of its shots only
+            for sw in sling_sw * 2 + shot_sw[:6]:
+                if wait_for(pat, 1, 0.5, n):
+                    return True
+                rig("press", sw, 60)
+            if k < 3:                                    # a game that first asks which character to play: launch picks it
+                say("plunge", rig("plunge").strip()[-80:])
         return wait_for(pat, 5, 1, n)
 
     try:
@@ -200,6 +237,7 @@ def main():
             time.sleep(5)
         sling_sw = [ln.split()[0] for ln in table.splitlines() if re.match(r"\s*\d+\s", ln) and "arget" not in ln]
         say("slingshot switches", table)
+        shot_sw = [ln.split()[0] for ln in rig("shots", key.rsplit("-", 1)[0]).splitlines() if re.match(r"\s*\d+\s", ln)]
         for _ in range(6):
             say("coin", rig("coin").strip()[-80:])
             say("game", rig("game").strip()[-120:])
@@ -207,7 +245,7 @@ def main():
                 break
         result["game_started"] = "in_game 0 -> 1" in log
         say("plunge", rig("plunge").strip()[-80:])
-        time.sleep(6)
+        time.sleep(40 if key.startswith("turtles") else 6)  # a switch hit while the turtle is picked is ignored for good
         if drain_only:
             result["started"] = start_mode("STEP all 50")
         else:
@@ -220,7 +258,7 @@ def main():
             result["started_2"] = start_mode("STEP all 50")
             time.sleep(3)
             say("tilt", rig("tilt").strip()[-120:])
-            time.sleep(20)
+            wait_for(r"in_game 0 -> 1", 60, 2, 2)            # hands off till the next ball: Elvira stays tilted while switches are hit
             for _ in range(3):
                 say("plunge", rig("plunge").strip()[-80:])
                 time.sleep(8)
@@ -249,20 +287,26 @@ def main():
         result["log"] = [ln[-150:] for ln in log.splitlines() if "slings:" in ln or "pops:" in ln or "STEP" in ln]
         result["rule_frames"] = len(rules.splitlines())
         result["checks"], result["bad"] = check(log, rules)
+        if not result.get("started") or not result["log"]:
+            result["bad"].append("the mode never started: nothing was proven")
+        if prof.pop_bumpers and not any("pops: " in ln for ln in result["log"]):
+            result["bad"].append("no pop bumper changed")
         print("\n".join(result["log"] + result["checks"] + ["BAD " + b for b in result["bad"]]))
         return 1 if result["bad"] else 0
     finally:
         with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, default=str)
         try:
+            rig("hold")                                # a game that is someone else's now is not ours to stop
             webui_shot.api(url, "ui.select_tab", "emulate")
             st = webui_shot.state(url).get("emulate", {})
             if st.get("up") or st.get("running"):
                 webui_shot.api(url, "emulate.toggle")
                 time.sleep(15)
-        except Exception as e:                        # noqa: BLE001
+        except (Exception, SystemExit) as e:          # noqa: BLE001
             print("stop:", e, flush=True)
         proc.terminate()
+        rig.over.set()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("FINISHED")
 

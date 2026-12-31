@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 
+from ..core import my_blocks as MY
 from ..core import weekly as W
 from ..mode_board_server import (BoardError, NAME_MAX, SOURCE, WEEK_MODES_MAX, WEEK_MODES_MIN, _HEX16,  # noqa: F401
                                  _HEX64, check_weekly, clear_machine, load_board, save_board, week_mode)
@@ -138,6 +139,7 @@ def _ops(blocks):
 
 def block_rules(program):
     """The rules of a blocks mode."""
+    program = MY.inlined(program)                       # PAD-2711: what its own blocks do, not what they are called
     out = {k: v for k, v in program.items() if k not in BLOCK_LOOKS and k != "scripts" and v not in (None, "", [], {})}
     scripts = []
     for s in program.get("scripts") or ():

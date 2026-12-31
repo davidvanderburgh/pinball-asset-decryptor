@@ -498,6 +498,27 @@ One block starts a ball save, on every game with a Blocks page.
 - **React to it:** start a script with **When a ball is saved**, or ask whether
   **ball save is on**.
 
+### Blocks of your own
+
+Turn blocks you use often into one block, and use it in every mode of the
+project. Change it once and every mode that uses it changes.
+
+- **Where:** **Modes**, on a mode's **Blocks** page, on every game with a Blocks
+  page.
+- **Make one:** point at the first block of the stack and press the puzzle
+  piece. Give it a name and pick how many of the blocks under it go in.
+- **Inputs:** tick up to 4 numbers, shots or sounds that should differ from one
+  use to the next. The rest is the same everywhere.
+- **Use it:** drag it from **My blocks**, at the top of the palette, into any
+  script.
+- **Change it:** press **Edit** on the block. On a Stern Spike 2 game, a change
+  also goes into the game **Try it** is running.
+- **Another project:** **Save to a file** in the menu beside the block, then
+  **Load from a file** in the other project. A mode you copy or put in a mod
+  pack takes its blocks along.
+- **Its own clips and sounds:** a file the block plays must be in each mode that
+  uses it. Make the sound an input to pick one per mode.
+
 ### A mode from a sentence
 
 Type what a mode should do, such as "a 30 second hurry-up on the left ramp

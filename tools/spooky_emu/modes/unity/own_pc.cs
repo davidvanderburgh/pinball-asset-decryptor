@@ -96,9 +96,12 @@ public static class OwnModes {
                 else Add("firstkillmode", "firstkillMode", 28);
                 break;
             case "house": {
-                g.housemode.startMode();                  // Ultraman's starts its multiball itself, Halloween's in a second call
+                g.housemode.startMode();                  // then Halloween's multiball is a call of its own
                 var mb = g.housemode.GetType().GetMethod("StartMultiball", All);
-                if (mb != null) mb.Invoke(g.housemode, null);
+                if (mb != null) { mb.Invoke(g.housemode, null); break; }
+                var hp = g.housemode.GetType().GetField("mike_health", All);         // Ultraman's: Jirah is beaten and
+                hp.SetValue(g.housemode, Convert.ChangeType(0, hp.FieldType));       // the ball goes over the crossover
+                g.housemode.GetType().GetMethod("sw_crossover_active", All).Invoke(g.housemode, null);
                 break;
             }
             case "hedge":

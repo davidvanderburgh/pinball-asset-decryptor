@@ -1362,8 +1362,8 @@ card image with every change since the extract, from every session.
 - **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
-  Tick it, Write the card, then pick the machine in your iPhone's, iPad's or Mac's AirPlay list. It stops at Start.
-  It works on Stern Spike 2 games. Android phones need an app that can play to an AirPlay speaker.
+  Tick it, Write the card, then pick the machine in your iPhone's, iPad's or Mac's AirPlay list (Android needs an app that plays to AirPlay).
+  It works on Stern Spike 2 games, and the music stops at Start.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
   The machine tells a WLED light directly, and any other light through Home Assistant.

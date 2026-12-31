@@ -144,7 +144,12 @@ func _winchester(id: String) -> void:
 	elif id == "seance_multiball":
 		at("seance_control").start_multiball()
 	elif id == "echoes":
-		at("mementos").start_memento_wizard()
+		var mem = at("mementos")               # lit first: Echoes begins when the ballroom scene that lights it closes
+		mem.set_player_data("memento_wizard_ready", true)
+		mem.check_wizard_ready()
+		if not mem.wizard_lit:
+			mem.start_wizard_indication()
+		mem.start_memento_wizard()
 	elif id == "reckoning":
 		at("angry_spirits").start_reckoning(null, null)
 	else:

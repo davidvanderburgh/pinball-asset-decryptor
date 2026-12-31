@@ -2035,6 +2035,7 @@ def setting_help(label):
 # After ours the menu lists the game's own modes (PAD-2747: title.cfg's practice_game lines, padown_proc.py).  One of
 # those starts when the ball reaches the playfield, or PR_OWN_LANE seconds after the ball's start.
 PR_OWN_LANE = 30.0
+PR_OWN_INTRO = 40.0          # the longest the auto quit waits while the game holds the flippers off for an intro
 PR_SAVES = tuple(range(0, 61, 5))
 PR_QUITS = tuple(range(0, 121, 5))
 PR_HOLD, PR_IDLE, PR_END_QUIET, PR_START_WAIT, PR_AGAIN = 1.5, 30.0, 1.5, 5.0, 4.0
@@ -5356,6 +5357,7 @@ def _runtime_class(base):
             """PAD-2747: a mode of the game's own, the way the game starts it. Failing, the ball plays on."""
             P = PRACTICE
             P["own_at"] = P["flip_at"] = time.time()
+            self.pr_watch_flippers()
             log("practice: %s of the game's own is started (%s)" % (m["name"], why))
             try:
                 m["go"](self.game)
@@ -5363,6 +5365,19 @@ def _runtime_class(base):
                 log("practice: %s would not start: %s" % (m["name"], traceback.format_exc()))
             if m["at_ball"] and P["save"] > 0:
                 self.pad_ball_save(m, P["save"])
+
+        def pr_watch_flippers(self):
+            """Notes in PRACTICE["held_off"] when the game itself turns the flippers off, as in a mode's intro."""
+            g = self.game
+            PRACTICE["held_off"] = False
+            if getattr(g, "pad_flippers", None) is not None:
+                return
+            g.pad_flippers = orig = g.enable_flippers
+
+            def enable_flippers(*a, **k):
+                PRACTICE["held_off"] = not (a[0] if a else k.get("enable", True))
+                return orig(*a, **k)
+            g.enable_flippers = enable_flippers
 
         def pr_own_tick(self, m, now):
             """Whether the game's own mode has had its start; keeps its "running" as the game has it."""
@@ -5382,7 +5397,7 @@ def _runtime_class(base):
             if on != m["running"]:
                 m["running"] = on
                 log("practice: %s of the game's own %s" % (m["name"], "RUNS" if on else "ENDED"))
-            if not on and not P["started"]:
+            if (not on and not P["started"]) or (P.get("held_off") and now - P["own_at"] < PR_OWN_INTRO):
                 P["flip_at"] = now                  # its intro plays: the auto quit has not begun
             return True
 

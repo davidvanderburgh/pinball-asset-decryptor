@@ -57,6 +57,15 @@ class _Done(object):
         pass
 
 
+def _redline(g):
+    """Its intro's end starts the multiball, even when the mode was stopped during the intro: only while it runs."""
+    r = g.registered_modes["Redline"]
+    if "start_multiball" not in vars(r):
+        begin = r.start_multiball
+        r.start_multiball = lambda *a, **k: begin(*a, **k) if r.is_started() else None
+    g.registered_modes["SceneController"].request_scene(r.get_scene("intro"))
+
+
 def _mission(i):
     def start(g):
         skill = g.registered_modes["SkillShot"]
@@ -313,7 +322,7 @@ STARTERS = {
                        _reg("LoopMultiball")[1]),
         "track": _scene("TrackMultiball", "start_multiball"),
         "legend": _reg("LegendMultiball"),
-        "redline": _scene("Redline")},
+        "redline": (_redline, _reg("Redline")[1])},
     "oktoberfest": {
         "bumper_cars": _tent("BumperCars"), "chugging": _tent("Chugging"), "duck_hunt": _tent("DuckHunt"),
         "fud_frenzy": _tent("FudFrenzy"), "ring_toss": _tent("RingToss"), "rockin": _tent("RockinExpress"),

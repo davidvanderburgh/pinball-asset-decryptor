@@ -4902,6 +4902,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             return ""
         if MS.profile_carriers(p.key) is not None:
             return ""
+        if (p.game_dir, p.version) in MS.FIXED_LENGTH:
+            return ("%s cannot play a mode's own start sound, shot sound or music. A newer version of the game can."
+                    % p.label)
         return ("the app has not found spare sounds on %s to carry a mode's own start sound, "
                 "shot sound and music, so they cannot be picked here." % p.label)
 

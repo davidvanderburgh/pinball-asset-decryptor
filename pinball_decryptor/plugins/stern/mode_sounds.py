@@ -351,10 +351,6 @@ _SWAP = {
     ("metallica_spike", "1.05"): (0x80003FFF, (753, 752, 723, 733, 727, 728, 742, 716, 732, 719, 724, 743, 741, 754, 755, 103, 722, 731, 744,
          729),
         (82,), "matched"),
-    # turtles_pro-1.59
-    ("turtles_pro", "1.58"): (0xE0001FFF, (698, 693, 726, 578, 701, 700, 731, 739, 694, 589, 502, 544, 690, 586, 735, 654, 679, 737, 433,
-         580, 573),
-        (428, 96, 90, 92, 94), "matched"),
 }
 for (_g, _v), (_m, _c, _mu, _st) in _SWAP.items():
     TITLES[(_g, _v)] = Carriers(key_mask=_m, calls=_c, music=_mu, status=_st, swap=True)
@@ -398,6 +394,11 @@ TITLES_A64 = {
     ("walking_dead_remastered_le", "0.95"): Carriers(key_mask=0, calls=(651, 830, 110, 251, 104), music=(164, 103, 133, 128),
                                                     status="census", swap=True),
 }
+
+
+#: PAD-2078: builds whose audio engine plays no sound past its stock length (engine.audio_grow_gate), so nothing of a
+#: mode's own can ride there: no carriers, and the Modes tab says why
+FIXED_LENGTH = frozenset({("turtles_pro", "1.58")})
 
 
 def profile_carriers(profile_key):

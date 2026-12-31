@@ -126,6 +126,7 @@ def setup(SB, d, names, folder):
     sides = SIDES
     if not all(x in names for s in SIDES for x in s):        # another title: its first shots, turn about
         play = [x for x in names if not re.search(r"button|flipper|skill|slingshot|return|start|outlane|vuk|eject|saucer|scoop|lock", x, re.I)]
+        play.sort(key=lambda x: bool(re.search(r"spinner|radio|overlord|flash|ramp$", x, re.I)))    # one press rarely scores these
         sides = (play[0:8:2], play[1:8:2])
     d.update(tournament=bool(R["tour"]), win_wait=1, health=100, damage=5, power_fill=1000, tour_set={},
              n_rounds=R["n"], min_rounds=R["n"], victory=10)

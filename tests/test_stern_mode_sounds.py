@@ -671,15 +671,24 @@ def test_godzilla_1_17_carries_a_modes_own_sounds_and_music():
         assert [x["music_sid"] for x in a] == list(c.beds[:2])
 
 
+def test_the_build_that_plays_no_longer_sound_is_offered_none():
+    """PAD-2078: Turtles Pro 1.58 plays no sound past its stock length: the page says so, not a line in the build log."""
+    from pinball_decryptor.webui.tabs.modes import ModesTab
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    assert MS.carriers("turtles_pro", "1.58") is None and MS.carriers("turtles_pro", "1.59")
+    assert "cannot play" in ModesTab._own_extra_why(MP.profile_for_card("turtles_pro", "1.58"))
+    assert not ModesTab._own_extra_why(MP.profile_for_card("turtles_pro", "1.59"))
+
+
 def test_the_newest_versions_carry_a_modes_own_sounds_like_the_version_before():
-    """PAD-2078: twelve builds had no carriers, so a mode's or a battle's own sounds were left off their cards."""
+    """PAD-2078: eleven builds had no carriers, so a mode's or a battle's own sounds were left off their cards."""
     for game, ver, old in (
             ("avengers_infinity_le", "1.12", "1.10"), ("avengers_infinity_pro", "1.12", "1.10"),
             ("batman", "1.13", "1.14"), ("dungeons_and_dragons_le", "1.11", "1.10"),
             ("dungeons_and_dragons_pro", "1.11", "1.10"), ("foo_fighters_le", "1.05", "1.04"),
             ("foo_fighters_pro", "1.05", "1.04"), ("king_kong_le", "1.00", "0.97"),
             ("king_kong_le", "1.01", "0.97"), ("king_kong_pro", "1.01", "0.97"),
-            ("metallica_spike", "1.05", "1.04"), ("turtles_pro", "1.58", "1.59")):
+            ("metallica_spike", "1.05", "1.04")):
         c, was = MS.carriers(game, ver), MS.carriers(game, old)
         # (one request of Metallica 1.04's has no like in 1.05)
         assert len(c.calls) == len(was.calls) - (game == "metallica_spike"), game

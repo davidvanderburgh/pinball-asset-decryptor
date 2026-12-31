@@ -1117,6 +1117,7 @@
 "{} “Correct its colors for the machine” on: clearing puts the game's own picture back as it shipped, without that correction.": "{} “Correct its colours for the machine” on: clearing puts the game's own picture back as it shipped, without that correction.",
 "{}% is the color as picked; lower is darker, down to black at {}%.": "{}% is the colour as picked; lower is darker, down to black at {}%.",
 "{}'s inserts each have one color of their own, so there are no lamp colors to change.": "{}'s inserts each have one colour of their own, so there are no lamp colours to change.",
+"{}. The gray scores are the game's own.": "{}. The grey scores are the game's own.",
 "{}. These {} colors stay easy to tell apart on the playfield inserts, even side by side.": "{}. These {} colours stay easy to tell apart on the playfield inserts, even side by side.",
 "{}: add lines in Scenes, or open the Text padlock (Advanced, beside Preview colors).": "{}: add lines in Scenes, or open the Text padlock (Advanced, beside Preview colours).",
 "{}: canceled": "{}: cancelled",

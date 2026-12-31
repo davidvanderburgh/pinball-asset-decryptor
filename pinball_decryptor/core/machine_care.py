@@ -32,7 +32,7 @@ import tarfile
 import time
 import zipfile
 
-from . import machine_screen, maker_machines
+from . import machine_screen, maker_machines, remote_send
 from .maker_machines import AP_CONFIG, PB_GAMEDIR
 
 SETTINGS_DIR = '/data/nv'
@@ -732,9 +732,18 @@ JJP_README = ('Logs from a Jersey Jack Pinball machine, collected by Pinball Ass
 #: started is a game cut off by a power-off or a restart, not one in play)
 GAME_ON = ('grep -E "^\\[trace\\] [0-9]+ ms game [0-9]+ (start|over)" %s 2>/dev/null | tail -n 1; '
            'echo "now $(date +%%s) up $(cut -d" " -f1 /proc/uptime)"')
+#: PAD-2715: when the game program started, in 1/100 s of uptime: a game from before that was cut off by a restart of
+#: the program alone
+GAME_UP = remote_send.PIDS_FN + r'''
+for p in $(pids_of $PAD_GAMES); do
+  read -r s < "/proc/$p/stat" 2>/dev/null || continue
+  set -- ${s##*) }; shift 19; echo "game up $1"
+done
+'''
 JJP_INPUT_TRACE = '/jjpe/temp/pad_input_trace.log'
 _GAME_LINE = re.compile(r'^\[trace\] \d+ ms game (\d+) (start at (-?\d+)|over)')
 _GAME_CLOCK = re.compile(r'^now (\d+) up ([\d.]+)')
+_GAME_UP = re.compile(r'^game up (\d+)$', re.M)
 #: how often the wait looks, and the longest it waits before grabbing anyway
 GAME_POLL = 10.0
 GAME_WAIT_CAP = 90 * 60
@@ -746,7 +755,7 @@ def game_in_play(machine):
     trace = _p(machine)['trace']
     if not trace:
         return None                             # PAD-2157: no PAD mode runtime records games there
-    text = _sh(machine, GAME_ON % trace, 30)
+    text = _sh(machine, GAME_ON % trace + '\n' + GAME_UP, 30)
     game = clock = None
     for line in text.splitlines():
         game = _GAME_LINE.match(line.strip()) or game
@@ -757,6 +766,9 @@ def game_in_play(machine):
     if clock:
         now, booted = int(clock.group(1)), int(clock.group(1)) - float(clock.group(2))
         if started < booted - 60:                      # cut off by a power-off: no game over line will come
+            return None
+        up = [int(t) / 100 for t in _GAME_UP.findall(text)]
+        if up and started < booted + min(up) - 10:     # cut off by a restart of the game
             return None
         return int(game.group(1)), max(0, now - started)
     return int(game.group(1)), 0
@@ -948,20 +960,52 @@ def read_backup(path):
     return manifest, raw
 
 
+#: PAD-2715: on a multi-boot card an image with settings of its own has them mounted over its game's folder
+#: (codeselect/select.sh).  Moving the whole folder away would put the backup into the settings the images share, under
+#: that mount, and the next restore's rm -rf would empty the image's own: its files are changed in place instead.
+OWN_NV = r'''
+own() { grep -q " /data/$1 " /proc/mounts; }
+empty() { for f in "$1"/* "$1"/.[!.]*; do rm -rf "$f"; done; }
+move_nv() {  # move_nv <from> <to>: every game's settings, a mounted one's by its files
+  mkdir -p "$2"
+  for d in "$1"/*; do
+    [ -e "$d" ] || continue
+    t="$2/${d##*/}"
+    if own "$d" || own "$t"; then
+      mkdir -p "$t"; empty "$t"
+      cp -a "$d/." "$t/"; empty "$d"
+    else mv "$d" "$t"; fi
+  done
+}
+'''
 RESTORE = r'''
 set -e
 cd /data
+''' + OWN_NV + r'''
 rm -rf nv.pad-new && mkdir nv.pad-new
 tar xf /dump/pad-settings-restore.tar -C nv.pad-new
 [ -d nv.pad-new/nv ]
+if grep -q " /data/nv.pad-old/" /proc/mounts; then echo "a mount is left in nv.pad-old" >&2; exit 1; fi
 rm -rf nv.pad-old
-if [ -d nv ]; then mv nv nv.pad-old; fi
-mv nv.pad-new/nv nv && rmdir nv.pad-new
+if grep -q " /data/nv/" /proc/mounts; then
+  move_nv nv nv.pad-old
+  move_nv nv.pad-new/nv nv; rm -rf nv.pad-new
+else
+  if [ -d nv ]; then mv nv nv.pad-old; fi
+  mv nv.pad-new/nv nv && rmdir nv.pad-new
+fi
 rm -f /dump/pad-settings-restore.tar
 sync
 cd /data && find nv -type f | sort | while read f; do echo "$(sha1sum "$f" | cut -d" " -f1) $f"; done
 '''
-ROLL_BACK = 'cd /data && [ -d nv.pad-old ] && { rm -rf nv; mv nv.pad-old nv; sync; }; rm -rf /data/nv.pad-new'
+ROLL_BACK = 'cd /data && ' + OWN_NV.strip() + r'''
+if [ -d nv.pad-old ] && ! grep -q " /data/nv.pad-old/" /proc/mounts; then
+  if grep -q " /data/nv/" /proc/mounts; then
+    for d in nv/*; do if own "$d"; then empty "$d"; else rm -rf "$d"; fi; done
+    move_nv nv.pad-old nv; rm -rf nv.pad-old
+  else rm -rf nv; mv nv.pad-old nv; fi
+  sync
+fi; rm -rf /data/nv.pad-new'''
 #: PAD-1587: /jjpe/perm is a partition (its folder can't be renamed away): what is on it goes into a tar first, it
 #: is emptied and filled from the backup; the rollback empties it and unpacks that tar
 #: PAD-2157: the same refill for a Pinball Brothers machine's nvram folder (its base, the game folder, is looked up)

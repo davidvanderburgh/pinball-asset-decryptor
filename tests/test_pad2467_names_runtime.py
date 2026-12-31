@@ -252,7 +252,7 @@ def test_the_live_posts_ask_and_the_app_may_not_answer():
     send = R._lift(src, "static void live_send_step(void)")
     assert "X-PAD-Names: 1" in send and "nm_whole(" in send
     assert "nm_no_answer(lv.req_seq)" in R._lift(src, "static void live_post_done(const char *why)")
-    assert re.search(r"int voice = nm_snd == .*\n\s*long r = voice \? nm_write\(", src)
+    assert re.search(r"int voice = nm_snd == .*\n(?:.*\n){0,6}?.*\br = voice \? nm_write\(", src)
     assert "X-PAD-Names" not in R._lift(src, "static void feed_send_step(void)")    # a report's answer is not read
 
 

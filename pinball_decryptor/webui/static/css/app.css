@@ -756,6 +756,21 @@ html.bp-1100 .mach-remote { grid-template-columns: minmax(0, 1fr); }
 .care-hist tr.care-crash td { color: var(--err, #c0392b); }
 .mach-remote-acts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-items: center; margin-top: 4px; }
 .mach-remote-acts .row { gap: 6px; }
+/* PAD-2715: the machine's high scores (core/high_scores.js) */
+.mach-h.hs-top { align-self: start; padding-top: 7px; }
+.hs-box { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hs-list { max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.hs-list table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.hs-list th { text-align: left; padding: 9px 10px 3px; font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.hs-list td { padding: 3px 0 3px 10px; font-variant-numeric: tabular-nums; }
+.hs-list tbody tr:last-child td { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.hs-list tbody:last-child tr:last-child td { border-bottom: 0; }
+.hs-place { width: 14px; color: var(--ink-3, var(--ink-2)); }
+.hs-who { font-weight: 700; white-space: pre; }
+.hs-score { text-align: right; }
+.hs-list .own .hs-who, .hs-list .own .hs-score { color: var(--ink-3, var(--ink-2)); font-weight: 400; }
+.hs-acts { width: 1%; padding-right: 10px !important; }
+.hs-acts div { display: grid; grid-template-columns: auto 78px; gap: 6px; }
 .mach-hist { display: flex; flex-direction: column; gap: 6px; min-width: 0; }   /* PAD-1790 */
 .mach-hist-t { border-collapse: collapse; width: 100%; font-size: 12px; }
 .mach-hist-t th, .mach-hist-t td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }

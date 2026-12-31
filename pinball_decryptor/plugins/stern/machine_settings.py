@@ -64,7 +64,7 @@ def parse_store(data):
         if at + _ADJ_LEN > len(d):
             break
         dflt, lo, hi, rid, live, check = struct.unpack_from("<6I", d, at + 20)
-        if (check & 0xFF) != (0xFF - (live & 0xFF)):
+        if check & 0xFF != ~sum(d[at + 36:at + 40]) & 0xFF:     # PAD-2715: all four bytes, so a score passes too
             continue
         out[d[at:at + 20]] = {"default": dflt, "min": lo, "max": hi, "id": rid, "live": live}
     return out

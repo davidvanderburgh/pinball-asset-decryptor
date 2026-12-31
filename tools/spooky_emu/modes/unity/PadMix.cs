@@ -14,7 +14,7 @@ using UnityEngine;
 namespace PadModes {
 
 public static class Mix {
-    const float Fade = 0.3f, HoldMax = 60f, Rest = 0.5f, Again = 2.5f, Slow = 10f;
+    const float Fade = 0.3f, HoldMax = 60f, Rest = 0.5f, Again = 2.5f, Slow = 10f, RestOwn = 15f;
 
     // ---- the mode file ----
     // null = everything is heard, else the channels heard. These games play fanfares as effects: both words are one.
@@ -250,7 +250,7 @@ public static class Mix {
                 l.Since = 0f; l.Tries = 0;
                 continue;
             }
-            if (l.Since == 0f) { l.Since = now; l.Next = now + Rest; }
+            if (l.Since == 0f) { l.Since = now; l.Next = now + (Practice.DrainingOwn ? RestOwn : Rest); }      // PAD-2747: some of the game's own modes keep a ball there for up to 8 s
             if (now < l.Next) continue;
             l.Tries++;
             l.Next = now + (l.Tries < 4 ? Again : Slow);

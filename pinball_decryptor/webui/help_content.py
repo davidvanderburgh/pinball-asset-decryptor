@@ -2428,9 +2428,8 @@ HELP_CONTENT = {
             "To open the menu at the machine, hold both flipper buttons with no game on, for about 1.5 seconds. The "
             "flippers choose a line and Start plays it. Pressing both flippers opens a folder, and pressing them "
             "again goes back.",
-            "Tick **Practice menu** to put it on the machine. On Jersey Jack and Pinball Brothers games it lists the "
-            "game's own modes, so you need no custom modes. The Wizard of Oz and the other makers' games list custom "
-            "modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
+            "Tick **Practice menu** to put it on the machine. It lists the game's own modes, so you "
+            "need no custom modes. The Wizard of Oz lists custom modes only. Rob Zombie, Jetsons and Domino's have no such menu.",
         ]),
         ("The lines", [
             "Drag a line to move it. Drop it right under a folder to put it in. The arrow buttons do the same.",
@@ -4888,6 +4887,12 @@ HELP_CONTENT = {
             "cover the whole tile, with the name drawn over it. What does not fit "
             "is cut off at the edges. A logo with a see-through background is shown "
             "whole. Off by default, and set for each tile on its own.\n"
+            "- **Background picture** (Menu settings…) shows a picture behind the "
+            "whole boot menu. It is cropped to fill the screen, never stretched. "
+            "None by default.\n"
+            "- **Background music** (Menu settings…) plays one song under the whole "
+            "boot menu, and starts over when it ends. An image with its own music "
+            "plays that instead while it is highlighted. None by default.\n"
             "- **Keep its own settings and audits on the machine** and **Keep its "
             "own high scores on the machine** (✎ on an image) are two choices: "
             "an image can keep its own settings and still play into the high-score "

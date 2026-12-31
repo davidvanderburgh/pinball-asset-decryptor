@@ -18532,5 +18532,19 @@
 "The picture covers the whole tile, with the name drawn over it. Off by default.": "La imagen cubre todo el mosaico, con el nombre dibujado encima. Desactivado por defecto.",
 "The picture covers the whole tile. What does not fit is cut off at the edges, but a logo with a see-through background is shown whole.": "La imagen cubre todo el mosaico. Lo que no cabe se recorta por los bordes, pero un logotipo con fondo transparente se muestra entero.",
 "Your picture, filling the tile.": "Tu imagen, llenando el mosaico.",
-"**Fill the whole tile** (✎ on an image) lets its picture or clip cover the whole tile, with the name drawn over it. What does not fit is cut off at the edges. A logo with a see-through background is shown whole. Off by default, and set for each tile on its own.": "**Llenar todo el mosaico** (✎ en una imagen) hace que su imagen o clip cubra todo el mosaico, con el nombre dibujado encima. Lo que no cabe se recorta por los bordes. Un logotipo con fondo transparente se muestra entero. Desactivado por defecto, y se ajusta en cada mosaico por separado."
+"**Fill the whole tile** (✎ on an image) lets its picture or clip cover the whole tile, with the name drawn over it. What does not fit is cut off at the edges. A logo with a see-through background is shown whole. Off by default, and set for each tile on its own.": "**Llenar todo el mosaico** (✎ en una imagen) hace que su imagen o clip cubra todo el mosaico, con el nombre dibujado encima. Lo que no cabe se recorta por los bordes. Un logotipo con fondo transparente se muestra entero. Desactivado por defecto, y se ajusta en cada mosaico por separado.",
+"Background picture:": "Imagen de fondo:",
+"no picture": "sin imagen",
+"Shows this picture behind the whole boot menu. It is cropped to fill the screen, never stretched. Empty: the theme's background color.": "Muestra esta imagen detrás de todo el menú de arranque. Se recorta para llenar la pantalla y nunca se deforma. Vacío: el color de fondo del tema.",
+"Pick a background picture": "Elija una imagen de fondo",
+"The background picture file was not found: {}": "No se encontró el archivo de la imagen de fondo: {}",
+"background picture": "imagen de fondo",
+"· background {}": "· fondo {}",
+"**Background picture** (Menu settings…) shows a picture behind the whole boot menu. It is cropped to fill the screen, never stretched. None by default.": "**Imagen de fondo** (Ajustes del menú…) muestra una imagen detrás de todo el menú de arranque. Se recorta para llenar la pantalla y nunca se deforma. Ninguna por defecto.",
+"Background music:": "Música de fondo:",
+"background music": "música de fondo",
+"The background music file was not found: {}": "No se encontró el archivo de la música de fondo: {}",
+"· music {}": "· música {}",
+"Background music plays one song under the whole menu, and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that instead while it is highlighted.": "La música de fondo reproduce una canción durante todo el menú y vuelve a empezar cuando termina. Una canción de más de 5 minutos se corta ahí. Una imagen con música propia reproduce esa mientras está resaltada.",
+"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Música de fondo** (Ajustes del menú…) reproduce una canción durante todo el menú de arranque y vuelve a empezar cuando termina. Una imagen con música propia reproduce esa mientras está resaltada. Ninguna por defecto."
 }

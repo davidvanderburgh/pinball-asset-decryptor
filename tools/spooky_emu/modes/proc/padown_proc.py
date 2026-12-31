@@ -251,6 +251,9 @@ def _rug(n):
 def _car(n):
     def start(_g):
         _dp_ready()
+        for c in _dp("car.CarMode").instances:      # as in _rug: the icon is there before a multiball can want it
+            if getattr(c, "icon", None) is None:
+                c.icon = _dp("icons.RunningIcon")(9070671, c.seq_car_icon.animation.copy())
         s = _dp("car.CarSelection").instance
         s.add_self()
         s.mode_index = n - 1

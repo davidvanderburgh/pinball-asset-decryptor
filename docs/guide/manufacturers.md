@@ -238,6 +238,8 @@ in the socket the old one came from.
 - A new song can be any length that fits in the free room on the chips. The
   Audio tab shows how much is left. If the songs do not fit, Write stops
   and says so.
+- Some games' chips are nearly full. Jurassic Park has no room for a new
+  song and Monopoly has a few seconds. Callouts and effects always fit.
 - More seconds of song means a lower sound quality, from 24 kHz down to
   6 kHz. All new songs on a game share it.
 - Every other sound keeps its original length. A longer one is cut and a

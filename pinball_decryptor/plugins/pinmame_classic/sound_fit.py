@@ -50,6 +50,13 @@ class TooLong(SoundChipError):
 
     def __init__(self, count, need, free):
         self.count, self.need, self.free = count, need, free
+        if free < 0.5:
+            super().__init__(
+                "There is no free room on the sound chips for %s. Replace "
+                "more songs to make room, or change callouts and effects "
+                "instead: those always fit." % (
+                    "this song" if count == 1 else "these %d songs" % count))
+            return
         super().__init__(
             "%s %s of room. %s is free. Shorten %s, or replace more songs "
             "with shorter ones." % (

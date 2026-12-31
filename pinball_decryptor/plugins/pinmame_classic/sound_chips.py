@@ -178,7 +178,7 @@ def _base(name):
 
 
 OLD_BOARD = ("This game has an older sound board, which makes its music on a "
-             "synthesizer chip. Its sounds cannot be replaced yet.")
+             "synthesizer chip. Its sounds cannot be replaced.")
 
 
 def read_board(source):

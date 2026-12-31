@@ -4,6 +4,7 @@ players, so the score panel at the match draws player 2's box as player 2's."""
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -163,6 +164,7 @@ def test_the_sources():
 
 
 @needs_cc
+@pytest.mark.skipif(sys.platform == "darwin", reason="Apple clang refuses PM_REGISTER's ELF section name")
 def test_the_battle_compiles(tmp_path):
     """Its C is built with each card, not with the runtime: a slip here only showed as a card that would not build."""
     (tmp_path / "t.c").write_text('static const char BATTLE_CFG[] = "";\n#include "battle_mode.c"\n')

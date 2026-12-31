@@ -27,6 +27,7 @@ import { TabSkeleton } from "./core/skeleton.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { CabinetArt } from "./core/press_art.js";
+import { HighScores } from "./core/high_scores.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
@@ -1343,7 +1344,7 @@ const MACH = {
   // PAD-1588: settings and score backups by themselves
   backup: { head: "Back up settings and scores by itself", lines: ["For each machine here that this computer reaches over remote access: once a day, while it is on, PAD copies its adjustments, audits and high scores to this computer when they changed. It only reads them: the game goes on.", "Also before a Send to the machine, and before a whole card for its game is written.", "A card written whole loses them; Restore (the row's More menu) puts a kept backup back."] },
   keep: "How many backups each machine keeps; older ones are deleted.",
-  why: { auto: "by itself", send: "before a Send", write: "before a card write", "by hand": "by hand" },
+  why: { auto: "by itself", send: "before a Send", write: "before a card write", scores: "before a score was changed", "by hand": "by hand" },
   last: (r) => ({ head: "Settings and scores backed up " + r.backup_last, lines: [r.backups.length + " kept on this computer, the newest " + (MACH.why[r.backups[0].why] || "") + " (" + r.backups[0].files + " files).", "Restore any of them from the row's More menu."] }),
   none: { head: "No settings backup yet", lines: ["PAD takes one by itself the next time it finds the machine on your network, unless the switch under the list is off. More > Back up settings now takes one at once."] },
   // PAD-1632: the Remote panel of a row, a project picked by hand, and the page's summary line
@@ -1493,6 +1494,8 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
           <${Button} size="sm" icon="save" disabled=${careOff} title=${MACH.backupTip} onClick=${() => call("network.backup_settings")}>Back up…<//>
           <${Button} size="sm" icon="undo" disabled=${careOff} title=${MACH.restoreTip} onClick=${() => call("network.restore_settings")}>Restore…<//>
         </div>
+        ${!(n.scores_makers || []).includes(mfr) ? null : html`<span class="mach-h hs-top">High scores</span>
+        <${HighScores} n=${n} mine=${mine} off=${careOff} size="sm" />`}
         ${!MACH_HEALTH_MAKERS.includes(mfr) ? null : html`<span class="mach-h">Machine health</span>
         <div class="row wrap">
           <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}

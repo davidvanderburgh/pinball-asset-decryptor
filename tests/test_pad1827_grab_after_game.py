@@ -41,6 +41,9 @@ def test_a_game_in_play_is_seen_and_one_over_or_never_started_is_not():
     assert C.game_in_play(Playing([''])) is None                          # modes that do not record games
     # started before the machine last started: a power-off cut it, no over line will ever come
     assert C.game_in_play(Playing([START % (NOW - 4000) + '\n' + clock(up=600)])) is None
+    # PAD-2715: the game program itself started after it, so a restart of the game cut it off
+    assert C.game_in_play(Playing([START % (NOW - 125) + '\n' + clock() + 'game up 55000\n'])) is None
+    assert C.game_in_play(Playing([START % (NOW - 125) + '\n' + clock() + 'game up 3000\ngame up 55000\n'])) == (7, 125)
     # no uptime (no /proc): the start line is all there is to go by
     assert C.game_in_play(Playing([START % (NOW - 30) + '\nnow %d up \n' % NOW])) == (7, 0)
 
@@ -48,7 +51,7 @@ def test_a_game_in_play_is_seen_and_one_over_or_never_started_is_not():
 def test_it_reads_the_trace_of_the_machine_it_is():
     m = Playing([clock()])
     C.game_in_play(m)
-    assert C.INPUT_TRACE in m.looks[0] and 'jjpe' not in m.looks[0]
+    assert C.INPUT_TRACE in m.looks[0].splitlines()[0] and 'jjpe' not in m.looks[0].splitlines()[0]
     m = Playing([clock()], jjp=True)
     C.game_in_play(m)
     assert '/jjpe/temp/pad_input_trace.log ' in m.looks[0]

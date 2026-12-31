@@ -143,7 +143,7 @@ def _text(answer):
     return answer[1] if isinstance(answer, tuple) else answer
 
 
-def _bytes_of(machine, command, timeout=60):
+def _bytes_of(machine, command, timeout=60, most=MAX_BYTES):
     """A command's output as bytes (``SshMachine.sh`` answers text): its own session on the machine's connection."""
     if hasattr(machine, 'raw'):                                 # a stand-in machine (tests)
         return machine.raw(command)
@@ -153,7 +153,7 @@ def _bytes_of(machine, command, timeout=60):
         chan.exec_command(command)
         chan.shutdown_write()
         out = io.BytesIO()
-        while out.tell() < MAX_BYTES:
+        while out.tell() < most:
             got = chan.recv(1 << 16)
             if not got:
                 break

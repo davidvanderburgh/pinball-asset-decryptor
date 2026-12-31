@@ -233,7 +233,10 @@ def _rug(n):
     def start(_g):
         _dp_ready()
         R = _dp("rug.RugMode")
-        R.instance = R.instances[n - 1]
+        R.instance = r = R.instances[n - 1]
+        # the game holds the ball through the intro and makes the icon after it; here the ball rolls, and a multiball
+        # started before the icon is there would stop the game
+        r.icon = _dp("icons.RunningIcon")(13505306, r.seq_icon.animation.copy(), timer_support=True)
         R.instance.add_self()
         R.instance.start_mode()
         _dp("rug.RugStartup").instance.remove_self()

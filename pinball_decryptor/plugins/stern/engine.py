@@ -23980,6 +23980,17 @@ _ENCODER_KEY_CARRIED = {
     "6a245aeaeff5d6970385a9c9878a6e94d6505dc3":
         {"files": {"spike2/emulator.py": "0545f6e22e2d8b974e682958c9ab6653db4592f9"},
          "mine": "cf30d62a399a3210316682b9189e6779"},
+    # PAD-2800: this release to v2.260.2, 3.12 then 3.14.  PAD-2078 left the sequence table out of
+    # a bank's descriptors (made at every build, never kept) and noted the sound keys of TMNT Pro
+    # 1.58's records; every kept sound encodes to the same bytes.  v2.261.0 to v2.264.0 carried nothing.
+    "eb6ef3442fe1fa06c64156e4f364b48f29ca1076":
+        {"files": {"spike2/emulator.py": "5eb92e05f76a96505acf651a73d567c26ec71db6",
+                   "bank_build.py": "baa3296c881139bf780f816fdbb5ab07e6fa2306"},
+         "mine": "3eb14c365cc42fce5346dc2396dbe0aa"},
+    "61b90a44fd4f4d1348da4d42125382defe5b3da8":
+        {"files": {"spike2/emulator.py": "b8afb6401a18ee00be0d3b69b36b573be41a9f22",
+                   "bank_build.py": "5c28bc7a859303720b1d3efe18e2abf0870b987f"},
+         "mine": "47669e50a1eb9edf4f9a45a3210d7055"},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -24105,6 +24116,11 @@ _CHAIN_KEY_CARRIED = {
         {"files": {"spike2/emulator.py": "5194080656c91d1160c1a84992d50f92c376986e"}},
     "905066a5b8e5a24e938c9965d5295fb1f84244eb":
         {"files": {"spike2/emulator.py": "e4e4c137dbb141296cc37a3323eb2a706a732f70"}},
+    # PAD-2800: this release to v2.260.2 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "0138c3c12e1616cc06b22fc2e5b03dc7b4d8f273":
+        {"files": {"spike2/emulator.py": "1af5da4da8d23082e09d4e17d687ac7530f5f40d"}},
+    "bc3795fa57bec98f55ffc5b5b90d85c0f3fc35ce":
+        {"files": {"spike2/emulator.py": "8c960d9f76b5d731ad79ebac1697b8d68e6106bf"}},
 }
 
 

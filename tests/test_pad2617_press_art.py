@@ -66,6 +66,7 @@ class Net:
 
     def __init__(self):
         self.s = {"address": "192.0.2.10"}
+        self._scores_back = {}                                  # PAD-2715: _show_machine asks it
 
     def get(self, k):
         return self.s.get(k)

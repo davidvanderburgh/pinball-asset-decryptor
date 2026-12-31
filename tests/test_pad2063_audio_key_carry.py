@@ -23,10 +23,10 @@ HERE = os.path.dirname(os.path.abspath(E.__file__))
 #: The code parts' sha1s of this release's audio keys, ``{python: (encoder, chain)}``.
 #: An edit that moves one fails :func:`test_the_audio_keys_are_pinned`.
 PINNED = {
-    (3, 12): ("d134ed081195426541c9e034db305a37a7697f47",
-              "c7a2cdcb14c5f78f0f196ac703cdbf3524da24a5"),
-    (3, 14): ("6a245aeaeff5d6970385a9c9878a6e94d6505dc3",
-              "905066a5b8e5a24e938c9965d5295fb1f84244eb"),
+    (3, 12): ("eb6ef3442fe1fa06c64156e4f364b48f29ca1076",
+              "0138c3c12e1616cc06b22fc2e5b03dc7b4d8f273"),
+    (3, 14): ("61b90a44fd4f4d1348da4d42125382defe5b3da8",
+              "bc3795fa57bec98f55ffc5b5b90d85c0f3fc35ce"),
 }
 
 
@@ -74,9 +74,9 @@ def test_this_release_carries_the_released_bank_keys():
         pytest.skip("no carry entries for this Python")
     digests, mine, chain = _raw()
     key, carried = E._audio_chain_fingerprints()
-    # v2.200.0, v2.172.1, v2.161.2, v2.71.0, v2.69.0-v2.70.0, v1.930.0, v1.781.7-v1.781.9, v1.781.2-v1.781.6,
-    # v1.736.1-v1.780: nine keys
-    assert carried is not None and len(carried) == 9 and len(set(carried)) == 9
+    # v2.260.2, v2.200.0, v2.172.1, v2.161.2, v2.71.0, v2.69.0-v2.70.0, v1.930.0, v1.781.7-v1.781.9, v1.781.2-v1.781.6,
+    # v1.736.1-v1.780: ten keys
+    assert carried is not None and len(carried) == 10 and len(set(carried)) == 10
     assert key not in carried
     # the per-sound key is the released one: its code is carried whole
     old = E._ENCODER_KEY_CARRIED[hashlib.sha1(E._encoder_code(digests, mine)).hexdigest()]

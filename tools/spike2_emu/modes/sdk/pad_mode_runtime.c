@@ -58641,8 +58641,8 @@ static void nm_arm(void)
  * so the music follows it.
  *   - the game writes nothing while nothing of its sounds, which is most of attract: then the thread here writes;
  *   - while a sound of the game's does play in attract, the music is mixed under it in the game's own write (hl_writei);
- *   - from the press of Start, or a player in the game's memory, until MSPK_BACK_MS after the last: MSPK_FADE frames of
- *     fade, then nothing. The game's writes are handed on as they are, and what the receiver still sends is thrown away.
+ *   - from the press of Start, or the game leaving attract (its own word for it, mode_mask: the player number stays 1 in
+ *     attract on some titles), until MSPK_BACK_MS after attract is back: MSPK_FADE frames of fade, then nothing. The game's writes are handed on as they are, and what the receiver still sends is thrown away.
  * One lock is held over every call either side makes on a card, as the library's handles are not made for two threads. The
  * game waits for it in short naps; the thread here only ever tries it, and writes no more than the card has room for, so
  * it never blocks inside it.
@@ -58651,7 +58651,7 @@ static void nm_arm(void)
  * speaker.cfg (beside the runtime, or /dump for a rig), written with the card (plugins/stern/machine_speaker.py):
  *   fifo <path>      state <path>
  *   name <text>      what the phone lists it as (the script's)
- *   start <id>       the game's Start switch: the music stops on the press, not when the game has a player
+ *   start <id>       the game's Start switch: the music stops on the press, not when attract ends
  *   only             the card carries no modes: nothing else is armed
  * It scores nothing and touches no rule, so it arms before the score gate. */
 static int mspk_cfg_only(void) { return mspk.on && mspk.only; }
@@ -58667,8 +58667,8 @@ static const char *const MSPK_FILES[] = { "/usr/local/padmode/speaker.cfg", "/du
 #define MSPK_ONE     32768                      /* a gain of 1 */
 #define MSPK_DUCK    16384                      /* the music under a sound of the game's */
 #define MSPK_IDLE_MS 40ul                       /* the game has written nothing for so long: the thread writes */
-#define MSPK_BACK_MS 5000ul                     /* no player for so long: the game is over */
-#define MSPK_HOLD_MS 30000ul                    /* a press of Start with no player yet: a start menu is up */
+#define MSPK_BACK_MS 5000ul                     /* attract for so long: the game is over */
+#define MSPK_HOLD_MS 30000ul                    /* a press of Start and still attract: a start menu is up, or no credit */
 #define MSPK_BLOCK   512u                       /* frames mixed at a time */
 
 struct mspk_card {
@@ -58889,12 +58889,19 @@ static int mspk_drain(void *pcm)
     return r;
 }
 
-/* a game is on, from the press of Start: 1 */
+/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times') */
+static int mspk_attract(void)
+{
+    pm_addr a = data("mode_mask");
+    return a && (*(volatile const unsigned short *)(unsigned long)a & (unsigned)pm_port_value("mode_mask_attract", 0x10));
+}
+
+/* a game is on, from the press of Start: 1. A boot, before its attract, counts as one */
 static int mspk_busy(unsigned long ms)
 {
     static unsigned long play_ms, press_ms;
     static int played, pressed;
-    if (pm_player()) { play_ms = ms; played = 1; pressed = 0; }
+    if (!mspk_attract()) { play_ms = ms; played = 1; pressed = 0; }
     if (mspk.start && switch_held(mspk.start)) { press_ms = ms; pressed = 1; }
     if (played && ms - play_ms > MSPK_BACK_MS) played = 0;
     if (pressed && ms - press_ms > MSPK_HOLD_MS) pressed = 0;
@@ -59084,13 +59091,13 @@ static void mspk_arm(void)
     }
     mspk.on = 1;                                /* it was asked for, whether or not it can be done: `only` still counts */
     if (mspk.start && !edge.records && !edge_arm(&why)) {
-        say("speaker: Start is not watched (%s) - the music stops when the game has a player", why ? why : "?");
+        say("speaker: Start is not watched (%s) - the music stops when attract ends", why ? why : "?");
         mspk.start = 0;
     }
     start = (thread_fn)dlsym((void *)0, "pthread_create");
     mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
     why = !mspk.fifo[0] || !mspk.state[0] ? "speaker.cfg names no fifo or no state file"
-          : !data("cur_player") ? "the port does not say when a game is on" : !start || !mset_nap ? "no thread to be had" : 0;
+          : !data("mode_mask") ? "the port does not say when a game is on" : !start || !mset_nap ? "no thread to be had" : 0;
     if (!why) {
         if (!hl_next_writei)                    /* the health log is off: these are ours to take */
             hl_next_writei = (long (*)(void *, const void *, unsigned long))hl_slot("snd_pcm_writei", "libasound.so.2",

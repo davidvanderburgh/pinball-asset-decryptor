@@ -34,7 +34,17 @@ static unsigned long now_ms = 1000;
 static unsigned player;
 static int held_start;
 static unsigned long pm_ms(void) { return now_ms; }
-static unsigned pm_player(void) { return player; }
+/* the game's word for what it is doing: 0x10 attract, 0 in play */
+static int pm_port_value(const char *n, int d) { (void)n; return d; }
+extern void *mmap(void *, unsigned long, int, int, int, long);
+static pm_addr data(const char *n)
+{
+    static unsigned short *mask;                /* low in memory: an address of the game's has 32 bits */
+    (void)n;
+    if (!mask) mask = mmap(0, 4096, 3, 0x02 | 0x20 | 0x40, -1, 0);
+    *mask = player ? 0 : 0x10;
+    return (pm_addr)(unsigned long)mask;
+}
 static int switch_held(unsigned id) { return id == 7 && held_start; }
 static void note_thread(const char *n, int *said) { (void)n; (void)said; }
 static int str_starts(const char *s, const char *p) { return !strncmp(s, p, strlen(p)); }

@@ -10223,6 +10223,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-1204: the score feed - scorefeed.cfg beside the runtime (the modes' delivery)
     feed_prof, feed_url, feed_lights = _feed_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _feed_on = bool(feed_url or feed_lights)
+    # PAD-2714: the machine as a speaker - speaker.cfg, the receiver and its script beside the runtime (the modes' delivery)
+    spk_prof, spk_name = _speaker_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    _spk_on = bool(spk_name)
     # PAD-1280: the owner's records on the game's high scores - records.cfg beside the runtime (the modes' delivery)
     rec_prof, rec_list = _records_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _rec_on = bool(rec_list)
@@ -10272,6 +10275,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         cabs_prof, cabs_shows, _cabs_on = None, [], False
         # PAD-2529: the score feed and the room lights are spike3_modes.feed_wanted's and lights_wanted's
         feed_prof, feed_url, feed_lights, _feed_on = None, "", None, False
+        # parity: the speaker's part of the runtime is built for Spike 2's two sound cards, and its receiver for that CPU
+        if _spk_on:
+            log("Speaker: left out of this build: it works on Spike 2 machines only so far.", "warning")
+        spk_prof, spk_name, _spk_on = None, "", False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False
 
@@ -10291,7 +10298,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and not boot_edits and not mode_list and not code_list
         and not variant_slots and not sound_modes and not editions
         and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
-        and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
+        and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _spk_on and not _rec_on
         and not stock_mode_edits and shader_prof is None
         and not own_clips and full_job is None and not score_edits
         # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
@@ -10305,7 +10312,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and not boot_edits and not mode_list and not code_list
             and not variant_slots and not sound_modes and not editions
             and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
-            and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
+            and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _spk_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
             and not own_clips and full_job is None and not score_edits and not wifi_menu
             and not _s3_scene_sets                      # PAD-2144: a Spike 3 card's themes
@@ -11048,7 +11055,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 retire_touched=(set(_bank_touched.values()) if (
                                     mode_list or code_list or sound_mode_used or _clips_on
                                     or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on
-                                    or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
+                                    or _cabs_on or _comp_on or _stime_on or _feed_on or _spk_on or _rec_on)
                                     else None),
                                 # (PR #85: image.bin grown before, so a bank or a trim)
                                 bank_all=bool(_bank_only),
@@ -12425,6 +12432,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else "High score records" if _rec_on and not _feed_on and not _stime_on   # PAD-1280
                 else "Room lights" if feed_lights and not feed_url and not _stime_on   # PAD-2465
                 else "Score feed" if _feed_on and not _stime_on
+                else "Speaker" if _spk_on and not _stime_on   # PAD-2714
                 else "Image sets" if _scenes_on and not _stime_on
                 else "Screen times" if _stime_on
                 else "Offline Insider's power-up notice" if _icn_on
@@ -12433,7 +12441,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg
+                         or _comp_on or _stime_on or _feed_on or _spk_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12444,7 +12452,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "card without the earlier build's music modes, or keep a music mode or "
                 "another mode feature in the project.")
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
-                or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
+                or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _spk_on or _rec_on or settings_cfg
                 or _scenes_on
                 or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
@@ -12467,7 +12475,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if _comp_on else "Adding the records on the high scores..."
                          if _rec_on and not _feed_on and not _stime_on else "Adding the room lights..."
                          if feed_lights and not feed_url and not _stime_on else "Adding the score feed..."
-                         if _feed_on and not _stime_on else "Adding the screen times..."
+                         if _feed_on and not _stime_on else "Adding the speaker..."
+                         if _spk_on and not _stime_on else "Adding the screen times..."
                          if _stime_on else "Adding the service menu settings...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
             try:
@@ -12479,7 +12488,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
                     variant_prof, sound_modes_prof, picture_prof, attract_prof, coop_prof, idle_prof,
-                    hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof, scenes_prof, acc_prof, _menu_prof,
+                    hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, spk_prof, rec_prof, scenes_prof, acc_prof, _menu_prof,
                     wqr_prof, icn_prof))                        # PAD-1894: a Wi-Fi QR card alone names its game too
                 # PAD-1040: each show's song, as the sound ids that start it on this card
                 _cabs_sids = (_cab_sids_for_build(disk_f, parts, grow_work, log, gr_path, img_path, cabs_shows,
@@ -12569,6 +12578,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     screen_times=stime_lines, screen_prof=stime_prof,  # PAD-1115
                     score_feed=feed_url, score_feed_prof=feed_prof,   # PAD-1204
                     room_lights=feed_lights,                           # PAD-2465
+                    speaker=spk_name, speaker_prof=spk_prof,           # PAD-2714
                     online_setting=online_setting,                     # Simon: ONLINE CO-OP
                     records=rec_list, records_prof=rec_prof,          # PAD-1280
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
@@ -12727,6 +12737,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                               if _rec_on and not _feed_on and not _stime_on
                               else "adding the room lights" if feed_lights and not feed_url and not _stime_on
                               else "adding the score feed" if _feed_on and not _stime_on
+                              else "adding the speaker" if _spk_on and not _stime_on
                               else "adding the screen times"), t0)
 
         # PAD-444: the own copies' bank entries and files, on the bank the
@@ -13087,6 +13098,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "score_feed": (feed_url if getattr(mode_plan, "scorefeed_file", "") else ""),
                 # PAD-2465: the lights in the room the machine tells what to do (how many)
                 "room_lights": (len(feed_lights["lights"]) if feed_lights and getattr(mode_plan, "scorefeed_file", "") else 0),
+                # PAD-2714: the machine as a speaker (the name phones list)
+                "speaker": (spk_name if getattr(mode_plan, "speaker_files", None) else ""),
                 # PAD-1280: the owner's records on the game's high scores (their names)
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
@@ -14808,6 +14821,48 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     if lights:
         log("Room lights: %s." % _RL.how(lights), "info")
     return prof, url, lights
+
+
+def _speaker_for_build(assets_dir, dest_is_device, log, ext4_available=None):
+    """PAD-2714: ``(profile, the name phones list)`` of the card the speaker goes on, or ``(None, "")`` when the project
+    does not ask for it or it is left out (one warning says why). The modes' gate, as the score feed's."""
+    from ...core import speaker as _SK
+    from . import machine_speaker as _SP
+    from . import mode_write as _MW
+    from . import score_feed as _SF
+    on, name = _SK.load(assets_dir)
+    if not on:
+        return None, ""
+    why = _SK.name_problem(name)
+    if not why and dest_is_device:
+        why = "a direct-SD write cannot add files to the card; build an image file to carry it"
+    why = why or _MW.host_refusal()
+    if not why:
+        if ext4_available is None:
+            from ...core import ext4_grow
+            ext4_available = ext4_grow.available
+        ok, e4 = ext4_available()
+        if not ok:
+            why = "this system cannot write new files into the card image (%s)" % e4
+    if not why:
+        try:
+            _SK.payload("armv7")
+        except _SK.SpeakerError as e:
+            why = str(e)
+    prof = None
+    if not why:
+        prof = _SF.project_title(assets_dir, probe=True)
+        if prof is None:                                # a build the app has no port for yet
+            prof = _SF.derive_title(assets_dir, say=lambda label: log(
+                "Speaker: %s is new to the app, so it first works out how the game plays. The first time takes "
+                "a few minutes." % label, "info"))
+        why = _SP.title_refusal(prof)
+    if why:
+        log("Speaker: left out of this build: %s." % why.rstrip("."), "warning")
+        return None, ""
+    name = _SP.card_name(assets_dir, prof)
+    log("Speaker: %s." % (_SP.HOW % name), "info")
+    return prof, name
 
 
 def _spoken_in(sounds_cfg):
@@ -18951,6 +19006,7 @@ _P2_CARRIES = (("names", "modes"), ("variants", "random clips"), ("music_modes",
                ("picture", "picture settings"), ("attract", "attract items"), ("coop", "co-op play"),
                ("idle", "inactivity pausing the timers"), ("wifi_qr", "phone Wi-Fi QR codes"),
                ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"), ("room_lights", "room lights"),
+               ("speaker", "the speaker"),
                ("records", "high score records"), ("service_menu", "service menu settings"),
                ("offline_notice", "Offline Insider's power-up notice"))
 
@@ -18984,7 +19040,7 @@ def _install_modes(output_path, modes, landed, planned, log):
                                                  or modes.get("wifi_qr")
                                                  or modes.get("handicap") or modes.get("difficulty")
                                                  or modes.get("comp")
-                                                 or modes.get("score_feed") or modes.get("room_lights")
+                                                 or modes.get("score_feed") or modes.get("room_lights") or modes.get("speaker")
                                                  or modes.get("records")
                                                  or modes.get("service_menu") or modes.get("offline_notice"))
            else "Random clips" if modes.get("variants") else "Music modes"
@@ -18998,6 +19054,7 @@ def _install_modes(output_path, modes, landed, planned, log):
            else "Prolonged Competition" if modes.get("comp")   # PAD-1041
            else "Score feed" if modes.get("score_feed")   # PAD-1204
            else "Room lights" if modes.get("room_lights")   # PAD-2465
+           else "Speaker" if modes.get("speaker")   # PAD-2714
            else "High score records" if modes.get("records")   # PAD-1280
            else "Offline Insider's power-up notice"
            if modes.get("offline_notice") and not modes.get("service_menu")   # PAD-2389
@@ -19116,6 +19173,10 @@ def _install_modes(output_path, modes, landed, planned, log):
         from . import score_feed as _SF
         log("Score feed on the card: %s. It changes no score: on its own it keeps the card on Insider Connected."
             % (_SF.HOW % modes["score_feed"]), "success")
+    if modes.get("speaker"):                  # PAD-2714
+        from . import machine_speaker as _SP
+        log("Speaker on the card: %s. On its own it keeps the card on Insider Connected."
+            % (_SP.HOW % modes["speaker"]), "success")
     if modes.get("room_lights"):              # PAD-2465
         log("Room lights on the card: while a game is played, the machine tells %d light%s what to do. They change no "
             "score: on their own they keep the card on Insider Connected."
@@ -19124,7 +19185,7 @@ def _install_modes(output_path, modes, landed, planned, log):
                                   or modes.get("picture") or modes.get("attract") or modes.get("coop")
                                   or modes.get("idle") or modes.get("wifi_qr") or modes.get("handicap")
                                   or modes.get("difficulty") or modes.get("comp")
-                                  or modes.get("score_feed") or modes.get("room_lights")
+                                  or modes.get("score_feed") or modes.get("room_lights") or modes.get("speaker")
                                   or modes.get("records")
                                   or modes.get("themes")       # PAD-1462: a themes-only card is no "0 mode(s)"
                                   or modes.get("offline_notice")   # PAD-2389

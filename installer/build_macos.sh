@@ -534,6 +534,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
+    --hidden-import "pinball_decryptor.plugins.stern.machine_speaker" \
+    --hidden-import "pinball_decryptor.core.speaker" \
     --hidden-import "pinball_decryptor.plugins.stern.room_lights" \
     --hidden-import "pinball_decryptor.plugins.ap.room_lights" \
     --hidden-import "pinball_decryptor.plugins.bof.room_lights" \

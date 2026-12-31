@@ -765,6 +765,8 @@ class ModePlan:
     comp_file: str = ""
     #: PAD-1204: ``scorefeed.cfg`` beside the mode files, each game's final scores posted to the owner's server ("" = none)
     scorefeed_file: str = ""
+    #: PAD-2714: ``speaker.cfg``, the AirPlay receiver and its script: the machine as a speaker ([] = no)
+    speaker_files: list = field(default_factory=list)
     #: PAD-1280: ``records.cfg`` beside the mode files, the owner's records on the high scores ("" = none)
     records_file: str = ""
     #: PAD-1402: ``saved.cfg`` beside the mode files, the modes' saved progress ("" = none)
@@ -1016,7 +1018,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          idle_prof=None, wifi_qr=False, wifi_qr_prof=None,
          handicap=False, handicap_prof=None, handicap_setting=0, difficulty_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
-         score_feed_prof=None, room_lights=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
+         score_feed_prof=None, room_lights=None, speaker="", speaker_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
          video_setting=0, comp_setting=0, battle_idle_setting=0,
          battle_row_settings=None, dex="", dex_prof=None, offline=False, offline_prof=None):
@@ -1166,6 +1168,10 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                                    or picture_prof)
             feed_into(result, game_elf, scratch, score_feed, only=True, online_setting=online_setting,
                       lights=room_lights)
+        if speaker:                                  # PAD-2714: the machine as a speaker, alone or with the above
+            if result is None:
+                result = speaker_plan(project, game_elf, speaker_prof)
+            speaker_into(result, game_elf, scratch, speaker, only=True)
         if records:                                  # PAD-1280: the owner's records, alone or with the above
             if result is None:
                 result = records_plan(project, game_elf, records_prof or score_feed_prof or screen_prof or comp_prof
@@ -1311,6 +1317,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if score_feed or room_lights:                    # PAD-1204, PAD-2465
         feed_into(result, game_elf, scratch, score_feed, only=False, online_setting=online_setting,
                   lights=room_lights)
+    if speaker:                                      # PAD-2714
+        speaker_into(result, game_elf, scratch, speaker, only=False)
     from . import mode_boards as MBS                 # PAD-2293: the boards this project's modes are on
     MBS.into_plan(result, game_elf, scratch)
     if records:                                      # PAD-1280
@@ -1517,6 +1525,34 @@ def records_into(result, game_elf, scratch, records):
 
 
 # ---- PAD-1204: the score feed --------------------------------------------------------------------
+def speaker_plan(project, game_elf, prof):
+    """PAD-2714: a plan carrying only the speaker: the runtime and the title's port, with :func:`speaker_into`'s files."""
+    from . import machine_speaker as MSP
+    why = MSP.title_refusal(prof)
+    if why:
+        raise ModeWriteError(why)
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows how to see a game on"
+                             % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
+def speaker_into(result, game_elf, scratch, name, only):
+    """PAD-2714: the speaker's files for *result*'s card, which phones list as *name*; *only* when the card carries no
+    modes (the runtime then arms this and what else the card asked for, and nothing more)."""
+    from . import machine_speaker as MSP
+    why = MSP.title_refusal(result.profile)
+    if why:
+        raise ModeWriteError(why)
+    try:
+        result.speaker_files = MSP.write_files(os.path.join(scratch, "speaker"), name, game_elf, only)
+    except MSP.SpeakerError as e:
+        raise ModeWriteError(str(e)) from None
+    result.lines.append("speaker: %s" % (MSP.HOW % name))
+
+
 def feed_plan(project, game_elf, prof):
     """A plan carrying only the score feed: no mode, no scene; the runtime and the title's port on p2 with
     ``scorefeed.cfg`` (:func:`feed_into`)."""
@@ -3530,6 +3566,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, SF.CFG_NAME)
             shutil.copyfile(result.scorefeed_file, dst)
             extras.append(dst)
+        if getattr(result, "speaker_files", None):     # PAD-2714: speaker.cfg, speaker.sh and the receiver
+            for src in result.speaker_files:
+                dst = os.path.join(out_dir, os.path.basename(src))
+                shutil.copyfile(src, dst)
+                extras.append(dst)
         if getattr(result, "records_file", ""):        # PAD-1280: records.cfg, the owner's records
             from . import mode_records as MRec
             dst = os.path.join(out_dir, MRec.CFG_NAME)

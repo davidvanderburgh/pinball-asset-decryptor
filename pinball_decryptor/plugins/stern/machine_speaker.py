@@ -1,0 +1,69 @@
+"""PAD-2714: a Stern Spike 2 machine as a speaker (core/speaker.py; pad_mode_runtime.c "the machine as a speaker").
+
+The card gets ``speaker.cfg``, the AirPlay receiver and its script beside the mode runtime. The runtime starts the script
+with the game, mixes the music into the game's own two sound cards while no game is on, and hands the game's sound on
+untouched while one is. It changes no score: a card with nothing else on it stays on Insider Connected."""
+import os
+
+from ...core import speaker as core
+from ...core.speaker import CFG_NAME, RECEIVER_NAME, SCRIPT_NAME, SpeakerError  # noqa: F401 - the card writer's names
+
+FIFO, STATE = "/run/pad-speaker.pcm", "/run/pad-speaker.state"
+NO_TITLE = "The app cannot tell which game this project is for."
+NO_PORT = "The app does not know %s well enough to see when a game is being played."
+HOW = 'while no game is on, phones on your Wi-Fi can play music through the machine. They list it as "%s"'
+
+
+def port_ok(port):
+    """Whether a parsed port says when a game is on (pad_mode_runtime.c mspk_arm)."""
+    return bool(port) and "mode_mask" in port.get("data", {})
+
+
+def title_refusal(prof):
+    """Why ``prof``'s game cannot be a speaker, or ``""``."""
+    if prof is None:
+        return NO_TITLE
+    from . import mode_project as MP
+    try:
+        port = MP.read_port(MP.port_path(prof))
+    except (OSError, MP.ModeProjectError):
+        return NO_PORT % prof.label
+    return "" if port_ok(port) else NO_PORT % prof.label
+
+
+def title_name(prof):
+    """The game's plain name: a profile's label less its version ("Godzilla Premium/LE 1.17": "Godzilla")."""
+    import re
+    label = getattr(prof, "label", "") or ""
+    label = re.sub(r"\s+v?\d+(\.\d+)+.*$", "", label)
+    return re.sub(r"\s+\(?(Premium/LE|Premium|LE|Pro)\)?$", "", label).strip()
+
+
+def card_name(project, prof):
+    """The name the phone lists for *project*'s card."""
+    return core.shown_name(core.load(project)[1], title_name(prof))
+
+
+def cfg_text(name, game_elf, only):
+    """``speaker.cfg``; *only* when the card carries nothing else of the runtime's."""
+    from .handicap import start_button
+    try:
+        start = start_button(game_elf) if game_elf else None
+    except Exception:                                   # noqa: BLE001 - a build the reader cannot read: the player count tells
+        start = None
+    return ("# PAD-2714: the machine as a speaker while no game is on\n"
+            "fifo %s\nstate %s\nname %s\n" % (FIFO, STATE, name)
+            + ("start %d\n" % start if start else "") + ("only\n" if only else ""))
+
+
+def write_files(folder, name, game_elf, only):
+    """The speaker's files for a card, put in *folder*; their paths, ``speaker.cfg`` first."""
+    files = {CFG_NAME: cfg_text(name, game_elf, only).encode("utf-8")}
+    files.update(core.payload("armv7"))
+    os.makedirs(folder, exist_ok=True)
+    out = []
+    for n, body in files.items():
+        out.append(os.path.join(folder, n))
+        with open(out[-1], "wb") as f:
+            f.write(body)
+    return out

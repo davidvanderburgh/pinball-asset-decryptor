@@ -24,6 +24,7 @@ switch is tried in turn. --r23 <key=value,...>: round 23's scenarios, see pad207
 import json
 import os
 import re
+import shutil
 import site
 import sys
 import time
@@ -417,6 +418,10 @@ def main():
     project = os.path.join(scratch, "Battle Extract")
     os.makedirs(os.path.join(project, "modes"))
     P.PROJ.make(project, "Right scoop", media=False)
+    if "--r26" in sys.argv:                          # the battle alone: an older version may refuse the video mode
+        for name in os.listdir(os.path.join(project, "modes")):
+            path = os.path.join(project, "modes", name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card), "card_version": ver}, f)
     from pinball_decryptor.plugins.stern import battle_build as BB, split_battle as SB

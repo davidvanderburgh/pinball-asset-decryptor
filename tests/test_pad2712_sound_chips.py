@@ -1,5 +1,6 @@
 """PAD-2712: Data East / Sega / Whitestar sounds read from the chips and written to new ones, on made-up chips."""
 import os
+import shutil
 import wave
 import zipfile
 
@@ -246,6 +247,25 @@ def test_a_long_callout_is_said_in_the_room_line(project):
     tone(out / "audio" / "sounds" / name, 9.0)
     room = P.room(str(out), {}, {}, lambda: False)
     assert room["kind"] == "warn" and room["text"] == "1 sound will be cut"
+
+
+def test_a_mod_pack_carries_the_sounds_to_another_project(project, tmp_path):
+    from pinball_decryptor.core import modpack
+    src, out, _kind = project
+    other = tmp_path / "other"
+    shutil.copytree(out, other)
+    rels = ["audio/songs/song_001.wav",
+            "audio/sounds/" + next(n for n in files(out, "sounds") if n.startswith("u36_000200"))]
+    for rel in rels:
+        tone(out / rel, 0.1, 900)
+    modpack.export_mod_pack(str(out), str(tmp_path / "pack.zip"))
+    result = modpack.import_mod_pack(str(tmp_path / "pack.zip"), str(other))
+    assert sorted(result["applied"]) == rels
+    assert all((out / r).read_bytes() == (other / r).read_bytes() for r in rels)
+    ok, text, log = write(src, other)
+    assert ok, (text, log)
+    assert write(src, out)[0]
+    assert (out / "new.zip").read_bytes() == (other / "new.zip").read_bytes()
 
 
 def test_revert_brings_the_originals_back(project):

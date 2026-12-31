@@ -481,7 +481,7 @@ while read -r kind a b c; do
             # they count THIS session's rewinds and presses. Put back from the
             # save, a changed count reads as a rewind to every helper.
             RWKEEP=$(mktemp)
-            dd if="$R$a" of="$RWKEEP" bs=1 skip=1120 count=40 status=none
+            dd if="$R$a" of="$RWKEEP" bs=1 skip=1120 count=52 status=none
             dd if="$DDIR/rings/$b" of="$R$a" bs=4k conv=notrunc status=none
             dd if="$RWKEEP" of="$R$a" bs=1 seek=1120 conv=notrunc status=none
             rm -f "$RWKEEP"

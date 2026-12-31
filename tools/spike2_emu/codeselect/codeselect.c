@@ -131,10 +131,12 @@
 #define PEEK_TEXT "Hold SELECT on the coin door for the boot menu"
 #define PEEK_EV   EV_SELECT
 #define PEEK_KEY  "SELECT"
+#define PEEK_NONE "SELECT"
 #else
 #define PEEK_TEXT "Hold the right flipper for the boot menu"
 #define PEEK_EV   EV_RIGHT
 #define PEEK_KEY  "the right flipper"
+#define PEEK_NONE "right flipper"
 #endif
 /* select.sh --reboot's note: the game asked for the menu (CODESELECT_MENU_FLAG overrides) */
 #define MENU_FLAG "/data/codeselect.menu"
@@ -269,6 +271,8 @@ static void usage(FILE *f)
         "                     --anim-frame and stepping by one (wrapping); K > 1 makes the\n"
         "                     --snapshot value a printf pattern holding exactly one %%d, the\n"
         "                     frame number (default 1: one frame, the value used as it stands)\n"
+        "  --over-out FILE.pam  --snapshot only: also write the menu with a see-through hole where\n"
+        "                     each animated picture plays, so a page can play the clips behind it\n"
         "  --invert / --no-invert  rotate 180 degrees (default: auto from " BOOTDISP_CMD ")\n"
         "  --preamble min|full  node-bus bring-up to replay before scanning (default min)\n"
         "  --font PATH        TrueType font (default conf font=, " DEF_FONT ", " CARD_FONT ")\n"
@@ -2702,7 +2706,7 @@ int main(int argc, char **argv)
         }
         if (!want) {
             chosen = home;
-            sel_say("boot menu hidden: no %s - booting card %d", PEEK_KEY, chosen + 1);
+            sel_say("boot menu hidden: no %s - booting card %d", PEEK_NONE, chosen + 1);
             goto testcard_done;
         }
         sel_say("boot menu hidden: %s - the menu opens", PEEK_KEY);

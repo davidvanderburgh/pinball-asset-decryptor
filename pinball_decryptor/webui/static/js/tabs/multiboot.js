@@ -292,9 +292,10 @@ function Screen({ pv, tipText, busy, openFull, full }) {
   if (f) {
     inner = html`<div class=${cx("mb-frame", reveal && "crt-on")} key=${"crt" + reveal}>
       <img src=${mediaUrl(f.src)} alt="The boot menu, as the selector drew it" draggable="false" decoding="sync" />
-      ${(pv.clips || []).map((c) => html`<img class="mb-clip" key=${c.i} alt="" draggable="false"
+      ${(pv.clips || []).map((c) => html`<img class=${cx("mb-clip", c.fill && "mb-clip-fill")} key=${c.i} alt="" draggable="false"
         src=${mediaUrl(c.src) + "&v=" + c.v}
         style=${`left:${(100 * c.x) / f.w}%;top:${(100 * c.y) / f.h}%;width:${(100 * c.w) / f.w}%;height:${(100 * c.h) / f.h}%`} />`)}
+      ${pv.over ? html`<img class="mb-over" src=${mediaUrl(pv.over)} alt="" draggable="false" />` : null}
       ${pv.black ? html`<div class="mb-black">${pv.black.src ? html`<img src=${mediaUrl(pv.black.src)} alt="" />` : null}</div>` : null}
     </div>`;
   } else if (pv.sketch) {
@@ -601,6 +602,7 @@ function EditDialog({ s, w }) {
                 <${Button} drop onClick=${() => call("multiboot.edit_browse", ed.file_kind)}>Browse…<//>
               </div>` : null}
           </div>
+          ${ed.fill ? html`<${Check} ns=${NS} k="ed_full" checked=${s.ed_full} label=${ed.fill.label} title=${ed.fill.tip} />` : null}
           ${ed.note ? html`<span class="small muted">${ed.note}</span>` : null}
         <//>`}
         ${ed.members ? html`<${Members} m=${ed.members} />` : null}
@@ -683,7 +685,7 @@ function Members({ m }) {
 function CardPreview({ card }) {
   const col = (k, d) => hex(card.colors, k, d);
   return html`<div class="mb-cardpv" style=${`background:${col("background", "0b0e13")}`}>
-      <div class="mb-cardpv-card" style=${`background:${col("card_hl", "263041")};border-color:${col("frame_hl", "ffc42d")}`}>
+      <div class=${cx("mb-cardpv-card", card.fill && "mb-cardpv-fill", card.fill === "whole" && "mb-cardpv-whole")} style=${`background:${col("card_hl", "263041")};border-color:${col("frame_hl", "ffc42d")}${card.fill ? `;aspect-ratio:${card.ratio}` : ""}`}>
         <div class="mb-cardpv-art" style=${card.img ? "" : `border:1px dashed ${col("label", "5d6673")}`}>
           ${card.img ? html`<img src=${mediaUrl(card.img)} alt="" />` : null}
         </div>

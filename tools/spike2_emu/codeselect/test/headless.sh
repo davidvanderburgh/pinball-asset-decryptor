@@ -302,6 +302,19 @@ grep -qF "highlight 0 (STERN STOCK) from --highlight, frame 0 of 0," "$T/snap.ou
     echo "headless: FAIL snapshot frame count without an animation"; cat "$T/snap.out"; exit 1; }
 grep -qF ", pictures 1:899,255,200,112" "$T/snap.out" || {
     echo "headless: FAIL snapshot pictures field"; cat "$T/snap.out"; exit 1; }
+# 11a. A PICTURE THAT FILLS ITS TILE (PAD-2788) is one whose file is named -full: the
+#      picture reaches the tile's edges, the name is drawn over it, 'pictures' is the
+#      whole tile, and --over-out is the menu with a hole where the clip plays.
+cp "$T/media/art0.png" "$T/media/art0-full.png"; cp "$T/media/anim1.gif" "$T/media/anim1-full.gif"
+sed -e 's/art0\.png/art0-full.png/; s/anim1\.gif/anim1-full.gif/' "$T/media.conf" > "$T/full.conf"
+snap "$T/snap_full.ppm" "$T/full.conf" --media "$T/media" --highlight 1 --anim-frame 2 --over-out "$T/over.pam"
+pix "$T/snap_full.ppm" 361 262 C03040                # card 0: its still, where the panel was...
+pix "$T/snap_full.ppm" 76 262 C03040                 # ...and out to the tile's left edge
+pix "$T/snap_full.ppm" 1284 262 0000FF               # card 1's clip, out to its right edge
+band "$T/snap_full.ppm" 698 380 1300 480 FFFFFF      # its name, over the clip
+grep -qE ", pictures 1:698,[0-9]+,602,460" "$T/snap.out" || {
+    echo "headless: FAIL snapshot pictures field of a filled tile"; cat "$T/snap.out"; exit 1; }
+python3 "$HERE/mkmedia.py" over "$T/over.pam" || { echo "headless: FAIL --over-out"; exit 1; }
 # a frame past the end wraps (6 of 4 -> 2)
 snap "$T/snap_wrap.ppm" "$T/media.conf" --media "$T/media" --highlight 1 --anim-frame 6
 pix "$T/snap_wrap.ppm" 999 262 0000FF

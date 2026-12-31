@@ -430,7 +430,13 @@ class _WebImageDialog:
                 else mt.media_file(row))
             note = PREVIEW_NOTES["missing"] if (named or "").strip() \
                 else PREVIEW_NOTES["none"]
-        self.card = {"img": img, "note": note}
+        fill = ""
+        if self._index < len(form.images) and mt.row_fills(form.images[self._index]):
+            # a logo on nothing stays whole, as the menu will draw it (selectmedia.fill_png)
+            fill = "whole" if what == "file" and _edges_see_through(value) else "cover"
+            if what == "file" and img:
+                note = PREVIEW_NOTES["full"]
+        self.card = {"img": img, "note": note, "fill": fill}
         panel._dirty("editor")
 
     # -- a video's first frame, fetched off the loop (Tk's _want_frame) --
@@ -709,9 +715,22 @@ def _png_of(path):
         size = img.size
         if not os.path.isfile(png):
             os.makedirs(_PNG_DIR, exist_ok=True)
-            img.convert("RGB").save(png, "PNG", compress_level=1)
+            img.convert("RGBA" if path.endswith(".pam") else "RGB").save(png, "PNG", compress_level=1)
             _prune_pngs()
     return png, size[0], size[1]
+
+
+def _edges_see_through(path):
+    """selectmedia.py's own question of a picture that is to fill its tile: is most of
+    its edge transparent, so that it is a logo rather than a picture?"""
+    try:
+        with mt.Image.open(path) as img:
+            a = img.convert("RGBA").getchannel("A").resize((24, 24), mt.Image.NEAREST)
+    except Exception:                                   # noqa: BLE001
+        return False
+    px = a.load()
+    edge = [px[x, y] for y in range(24) for x in range(24) if x in (0, 23) or y in (0, 23)]
+    return sum(1 for v in edge if v < 64) * 2 > len(edge)
 
 
 def band_keys(bands, files):
@@ -1044,6 +1063,7 @@ class WebMultibootPanel(_Base):
             "frame": ({"src": frame["src"], "w": frame["w"],
                        "h": frame["h"]} if frame else None),
             "clips": self._web_clips() if frame else [],
+            "over": self._web_over() if frame else None,
             "black": self._web_black,
             "caption": getattr(self, "_pv_full", "") or "",
             "error": bool(self._pv_error),
@@ -1170,7 +1190,8 @@ class WebMultibootPanel(_Base):
         if not base or not rects or not frame or \
                 frame["ppm"] != os.path.abspath(base):
             return []
-        names = mt.card_media_names(self.form())
+        form = self.form()
+        names = mt.card_media_names(form)
         clips = []
         for i, rect in sorted(rects.items()):
             name = names[i][1] if 0 <= i < len(names) else ""
@@ -1183,8 +1204,22 @@ class WebMultibootPanel(_Base):
                 continue
             x, y, w, h = rect
             clips.append({"i": i, "src": path, "v": int(st.st_mtime_ns),
-                          "x": x, "y": y, "w": w, "h": h})
+                          "x": x, "y": y, "w": w, "h": h,
+                          "fill": mt.row_fills(form.images[i])})
         return clips
+
+    def _web_over(self):
+        """The picture that lies over the clips (PAD-2788): on a tile its clip fills, the
+        name and the shading are on top of the clip.  None when no clip fills one."""
+        clips = self._web_clips()
+        if not any(c["fill"] for c in clips):
+            return None
+        hl = mt._int(self._hl_var, mt._int(self._default_var, 0))
+        path = mt.over_path(os.path.dirname(self._web_frame["ppm"]), self._pv_fp, hl)
+        try:
+            return _png_of(path)[0]
+        except Exception:                               # noqa: BLE001
+            return None             # a menu program from before it: the clips alone
 
     def _pub_busy(self, out):
         if self._busy and self._cancel_pending:
@@ -1229,7 +1264,10 @@ class WebMultibootPanel(_Base):
             "file_label": "Video file:" if shown == "video"
             else "Picture file:",
             "file_live": kind == shown,
-            "note": mt.media_note(kind, d._group),
+            "note": mt.media_note(kind, d._group, bool(self._ed_full.get())),
+            # PAD-2788: no tick where there is no picture, or only the card's own file
+            "fill": ({"label": mt.FULL_LABEL, "tip": mt.FULL_TIP}
+                     if kind not in ("none", "card") else None),
             "confirm_note": mt.image_confirm_note(self._ed_confirm.get(),
                                                   self._confirm_var.get()),
             "rolls": [{"value": k, "label": label}
@@ -1276,6 +1314,7 @@ class WebMultibootPanel(_Base):
                 "already uses. %s hears either one now, here."
                 % mt.PLAY_NAME),
             "card": {"img": d.card.get("img"), "note": d.card.get("note"),
+                     "fill": d.card.get("fill"), "ratio": mt.tile_ratio(len(self._rows)),
                      "title": self._ed_title.get(),
                      "sub": self._ed_sub.get(),
                      "colors": self.menu_colors()},

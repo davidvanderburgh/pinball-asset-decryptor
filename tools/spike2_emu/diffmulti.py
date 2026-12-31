@@ -796,6 +796,8 @@ class DiffMulti:
         if not 0 <= volume <= 100:
             raise Refused("--volume %d: 0-100" % volume)
         argv += ["--volume", str(volume)]
+        for i in a.fill:
+            argv += ["--fill", str(i)]
         if a.size:
             argv += ["--size", a.size]
         if a.visual_only:
@@ -863,6 +865,7 @@ class DiffMulti:
         s.add_argument("--out", required=True)
         for f in ("--art", "--anim", "--music", "--keep-sound", "--sound-confirm"):
             s.add_argument(f, action="append", default=[])
+        s.add_argument("--fill", action="append", type=int, default=[])
         s.add_argument("--sound-move", default="none")
         s.add_argument("--cards", type=int, default=0)
         s.add_argument("--volume", type=int)

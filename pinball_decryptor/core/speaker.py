@@ -19,6 +19,12 @@ NAME_MAX = 50
 DEFAULT_NAME = "Pinball"
 
 
+def offered(mfr):
+    """Whether *mfr*'s current platform can be a speaker."""
+    # parity: Spike 2 first (PAD-2714). Another platform needs the mixing in its own runtime and a receiver for its CPU
+    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2"
+
+
 class SpeakerError(ValueError):
     """The speaker cannot go on the card."""
 

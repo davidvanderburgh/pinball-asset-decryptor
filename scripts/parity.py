@@ -473,6 +473,7 @@ CORE_ROWS = [
     ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2, PAD-2529 the others
+    ("Speaker for a phone's music", _core("speaker")),      # PAD-2714 Stern Spike 2
     ("Room on the card checked before a build starts",             # PAD-176, PAD-2380, PAD-2515
      lambda mfr: _on(mfr, "spike2", "spike3", "spike1")),
     ("Machine health", _machine_health),      # PAD-2559 Stern, PAD-2573 every maker with remote access

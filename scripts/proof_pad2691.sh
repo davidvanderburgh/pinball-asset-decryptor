@@ -39,7 +39,7 @@ case $K in
     unity|looney) export SPK_PAD_OVERLAY=$PAD; T=$W/tools/spooky_emu; . "$T/spkpath.sh"; LOG=$SPK_RIG/logs/padunity.log
         [ $K = looney ] && LOG=$SPK_RIG/tmp/pad_modes.log || JOINED='PadRuntime added'
         set_() { python3 "$T/sw.py" "$1" "$([ "$2" = 1 ] && echo on || echo off)"; }; tap() { python3 "$T/sw.py" "$1" pulse 200; }
-        act() { python3 "$T/sw.py" "$1"; }; COIN=coin START=start; [ $K = looney ] && COIN=$(python3 "$T/sw.py" --list | awk '/coin/{print $1; exit}') ;;
+        act() { python3 "$T/sw.py" "$1"; }; COIN=coin START=start ;;
     rm) export SPK_PAD_OVERLAY=$PAD; T=$W/tools/spooky_emu; . "$T/spkpath.sh"; . "$T/proc/sppath.sh"; LOG=$SPP_RIG/game/$D/pad/padmodes.log
         HIT=$(sed -n 's/^START=//p' "$O/stage.txt")
         set_() { bash "$T/proc/sw.sh" sw "$1" "$2"; }; tap() { bash "$T/proc/sw.sh" tap "$1" 150; }; COIN=coin1 START=startButton
@@ -74,6 +74,8 @@ rm -f "$LOG"; say "rig $S, booting $TITLE"
 timeout 1500 bash "$T/watch.sh" "$UPD" > "$O/boot.out" 2>&1 < /dev/null & WP=$!
 wl "$JOINED" 900 || { say "FAIL boot"; tail -3 "$O/boot.out"; exit 3; }
 sleep 20; say "up"
+[ $K = looney ] && COIN=$(python3 "$T/sw.py" --list | awk '/coin/{print $1; exit}')      # its list is there once it is up
+COIN=${COIN:-coin}
 for k in $(seq 12); do
     tap $COIN; sleep 1.3; tap $COIN; sleep 1.3; tap $START; sleep 9
     act plunge; sleep 4; grep -qaiE "$BALL|ball 1 of player" "$LOG" && break

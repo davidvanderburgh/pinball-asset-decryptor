@@ -1,7 +1,5 @@
 """PAD-2712: Data East / Sega / Whitestar sounds read from the chips and written to new ones, on made-up chips."""
 import os
-import re
-import shutil
 import wave
 import zipfile
 

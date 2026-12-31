@@ -69,7 +69,7 @@ def main():
                 shot("write")
                 return
             webui_shot.api(url, "ui.select_tab", "audio")
-            chip = page.get_by_text(re.compile("^(Songs fit at|Too long:|No room for|Room for new songs|\d+ sounds? will be cut)")).first
+            chip = page.get_by_text(re.compile(r"^(Songs fit at|Too long:|No room for|Room for new songs|\d+ sounds? will be cut)")).first
             try:
                 chip.wait_for(timeout=30000)
             except Exception:                            # Capcom has no songs, so no room to tell

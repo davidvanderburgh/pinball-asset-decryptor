@@ -158,6 +158,7 @@ static void hold(int on) { (void)on; }                                 static vo
 static void note(const char *t, unsigned c, int ms) { (void)t; (void)c; (void)ms; }
 static void tourney_round(void) { b.health[0] = b.health[1] = b.full; }
 static void combo_start(void) { printf("C"); b.trough = 0; if (b.tourney) tourney_round(); }
+static int tied(void) { return 0; }                                    static void tie_start(void) {}
 static void ending(const char *why) { (void)why; done = 1; }
 """ + _lift(src, "static int tourney_round_over(void)") + "\n" + _lift(src, "static void round_end(void)") + r"""
 int main(void)

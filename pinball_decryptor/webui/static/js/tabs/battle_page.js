@@ -138,7 +138,7 @@ function TieCard({ b }) {
         <div class="row" style="gap:6px"><span class="small muted bt-tie-k">${x.label}</span>
           <${Field} sm width="100%" value=${v.words} maxLength=${x.max} title=${tips[x.key]}
             onCommit=${(w) => { if (w !== v.words) set(`tie.${x.key}.words`, w); }} /></div>
-        <div class="row" style="gap:6px;margin-top:4px"><span class="bt-tie-k"></span>
+        <div class="row bt-tie-look"><span class="bt-tie-k"></span>
           <input type="color" class="bt-color" value=${v.color} title="The color of these words."
             onChange=${(e) => { setShown(x.key); set(`tie.${x.key}.color`, e.target.value); }} />
           <${Select} sm width=${200} value=${v.font} options=${opts} title="The font of these words."
@@ -814,6 +814,7 @@ export function BattlePage({ p }) {
       ${c.tournament ? html`<${SetPicker} b=${b} view=${view} onView=${setView} />` : null}
       <${RoundsCard} b=${fb} pre=${pre} />
       <${FightCard} b=${fb} pre=${pre} />
+      <${TieCard} b=${b} />
       <${ExtrasCard} b=${b} onAllies=${() => setAllies(true)} />
       <${ColorsCard} b=${b} />
       <${FontsCard} b=${b} />
@@ -822,7 +823,6 @@ export function BattlePage({ p }) {
       <${ShotsCard} b=${b} />
       <${PlacesCard} b=${b} />
       <${MusicCard} b=${b} />
-      <${TieCard} b=${b} />
     </div>
     ${fighters ? html`<${FightersDialog} b=${b} onClose=${() => setFighters(false)} />` : null}
     ${allies ? html`<${AlliesDialog} b=${b} onClose=${() => setAllies(false)} />` : null}

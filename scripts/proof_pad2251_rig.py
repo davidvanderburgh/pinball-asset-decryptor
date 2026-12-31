@@ -18,7 +18,8 @@ out in round 1 (ko=1), or three 12 s rounds run out (ko=0); the balls are draine
 player to win each round (win) and how, by knockout or on time (how), is steered through whose shots are pressed; every
 round must be played, at 2-0 too. Filmed (film=1) in slow motion: the VS screen, an ally coming in, the victory.
 p1=48+76,p2=89+90 name the switches (Spike 3: their names) that count for each player; without them every playfield
-switch is tried in turn. --r23 <key=value,...>: round 23's scenarios, see pad2078_r23.py. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
+switch is tried in turn. --r23 <key=value,...>: round 23's scenarios, see pad2078_r23.py. --r26
+<key=value,...>: round 26's, see pad2078_r26.py. --before <battle_mode.c>: builds with that engine instead, for the shots of how it was.
 """
 import json
 import os
@@ -127,6 +128,11 @@ R23 = "--r23" in sys.argv
 if R23:
     import pad2078_r23 as R23M
     R23M.args(sys.argv[sys.argv.index("--r23") + 1])
+R26 = "--r26" in sys.argv                            # round 26's go the same way through this script as round 23's
+if R26:
+    import pad2078_r26 as R23M
+    R23M.args(sys.argv[sys.argv.index("--r26") + 1])
+    R23 = True
 TOUR = bool(R23 and R23M.R["tour"] or R22 or (R21 and R21["tour"]))
 SLOW = 0.25                                          # the film's game speed
 
@@ -443,7 +449,8 @@ def main():
                 f["sprite"] = dict(f.get("sprite") or {}, idle="battle/f%d_%d_idle.png" % (k, i),
                                    special="battle/f%d_%d_special.png" % (k, i))
     if R23:
-        sides23 = R23M.setup(SB, d, [n for n, _ in SB.port_shots(port_text)])
+        sides23 = R23M.setup(SB, d, [n for n, _ in SB.port_shots(port_text)],
+                             *([os.path.join(project, "battle")] if R26 else []))
     SB.save(project, d)
     if R23 and R23M.R["play"]:                       # the operator's rows, as the Service menu tab saves them (1-based)
         from pinball_decryptor.plugins.stern import service_menu as SM
@@ -652,7 +659,9 @@ def main():
                     time.sleep(1)
                     shot("vs%d" % k)
             if R23:
-                rc = R23M.play(rig, find, wait, shot, film, result, swl, L, S, say, sides23, SLOW)
+                R23M.R["action"] = b["action"]
+                rc = R23M.play(rig, find, wait, shot, film, result, swl, L, S, say, sides23, SLOW,
+                               *([R, entry] if R26 else []))
                 return rc
             rc = r22_play(rig, find, wait, shot, film, result, sws, out)
             return rc

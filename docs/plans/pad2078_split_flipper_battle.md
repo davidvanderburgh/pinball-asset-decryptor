@@ -171,3 +171,23 @@ Rig proof: proof_pad2251_rig.py --r22, on Godzilla LE 1.17, Avengers LE 1.12 and
   player's colour, for words only, to a contrast of 7:1 with the rim (`ink` lines); `back` puts a dark plate behind
   the fight's small words, `small` makes them a quarter bigger.
 - **More than three a side**: the VS screen and the victory show every fighter picked, in rows.
+
+## Round 26 (DoomWalrus666): the end of a round, the tiebreaker, one building for a tournament
+
+- **cfg lines**: `tick <s> <cue>`, `timeup <cue>`, `timer <s> <rgb>`, `gidark 1`, `tie 1 <min> <max> <title> <how> <ready>`
+  (milliseconds; a title or how-to of 0 is skipped), `tiesay <title|how|ready|attack> <words>`. No `tie` line: no tiebreaker.
+- **Sounds** (`battle_end.py`) are made in code, or the owner's WAV. A countdown sound is cut to 0.9 s: the game skips a
+  call that is still sounding, so a longer one would lose every second tick. A knockout has neither sound.
+- **GI**: `pm_gi_dark` from the round's end to the next round's start; `pm_gi_glow(level)` for the tiebreaker's red fade;
+  `pm_gi_red` as before. All three hold the same lamps and give them back together.
+- **Tiebreaker** (`P_TIE`, `step_tie`): round wins equal, or in the normal battle the healths equal. The last ball is kept in
+  the trough so the game goes on, and is let go when it is decided. Presses before the wait do not count. A press in the
+  wait loses, the first after ATTACK wins, both in one tick play it again. Nobody in 60 s: more health, then more hits, or a
+  draw. The victory after it is the ordinary one, of the two who played the last round.
+- **Pictures** `tiebg`, `tie_title`, `tie_how`, `tie_ready` and `tie_attack` (four frames of fire) are drawn at build.
+- **Victory**: the building is 1.12 times its old size. A tournament's losers go through one building together, and the
+  winners stand closer, bigger and overlapping, each still growing and doing its special move in turn.
+- **Names** on the VS screens and by the health bars are fitted to their boxes.
+- **Music**: a song a battle has borrowed (`pm_sound_swap`) comes before the music mode's own file for that song. Before, the
+  game's song for that music mode played over the battle's Music Mode 1.
+Rig proof: proof_pad2251_rig.py --r26 (pad2078_r26.py).

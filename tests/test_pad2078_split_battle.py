@@ -1890,7 +1890,7 @@ def test_round22_all_three_characters_are_shown():
     assert "for (n = 0; n < N; n++)" in tour and "draw_building(" in tour and "as_fighter(" in tour and "as_was(" in tour
     # a battle that is no tournament says which building it shows, and only a missing one says there is none
     said = end[end.index("b.bld_said = 1;"):]
-    assert said.index("no building picture in the set") < said.index("if (b.tourney && b.winner >= 0 && real) pm_log")
+    assert said.index("no building picture in the set") < said.index("if (tour) pm_log")
 
 
 def test_round22_an_allys_own_pictures(tmp_path):

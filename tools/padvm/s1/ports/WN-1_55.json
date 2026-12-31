@@ -14,6 +14,7 @@
   514,
   515
  ],
+ "card_sha256": "92b7d8c494c4aceefd3fb4f6acec3c47d8968b1cba5b6a550349a6482336c458",
  "coil_holds": [
   "left_flasher",
   "right_flasher"
@@ -149,7 +150,7 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
- "card_sha256": "92b7d8c494c4aceefd3fb4f6acec3c47d8968b1cba5b6a550349a6482336c458",
+ "practice": [],
  "program_sha256": "9ecbf26309f9cf01c0236f6d83f92d361d6507a8f1e1967ade07a0f21ad11e88",
  "program_size": 4265388,
  "rgb_lamps": [],

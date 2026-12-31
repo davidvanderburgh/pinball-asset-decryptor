@@ -27,7 +27,9 @@ LOOKS = {
                 "hint": (_ONE,), "choices": 7, "loud_practice": True, "plus_zero": True},
     # PAD-2450, PAD-2519: the file with the operator's values is on the game card, so writing the card again starts
     # them over. Pedretti's update goes on from a USB drive and leaves the file alone
-    "spike1": dict(_DOTS, until_card=True, order=_DOTS["order"] + ("captions",)),
+    # PAD-2745: its top row picks the mode itself, and Start plays it (padvm/padpage.h pg_draw)
+    "spike1": dict(_DOTS, until_card=True, order=("practice",) + _DOTS["order"] + ("captions",), pick=True,
+                   hints={"practice": ("R:PICK A MODE", "R:NEXT MODE START:PLAY")}),
     # its inserts light in one color each, so there is no color row
     "cgc": dict(_DOTS, until_card=True, order=tuple(k for k in _DOTS["order"] if k != "access")),
     "pedretti": _DOTS,
@@ -48,7 +50,7 @@ def _signed(n, zero):
     return "%+d" % n if n or zero else "0"
 
 
-def _group(MJ, name, cfg, uses_saved, music, look, parts):
+def _group(MJ, name, cfg, uses_saved, music, look, parts, picks=()):
     if name in ("handicap", "difficulty"):
         rows = MJ.level_rows({name: cfg.get(name, "")})
         if name == "handicap":
@@ -66,6 +68,11 @@ def _group(MJ, name, cfg, uses_saved, music, look, parts):
         return MJ.quiet_rows(cfg)
     if name == "captions":
         return [] if parts is None else MJ.caption_rows(cfg, parts)
+    if name == "practice" and look.get("pick"):
+        return [dict(r, label="Practice", values=["Off"] + list(picks), default="Off") if r["key"] == "practice"
+                else dict(r, values=[v if v == "Off" else v + " seconds" for v in r["values"]],
+                          default=r["default"] if r["default"] == "Off" else r["default"] + " seconds")
+                for r in MJ.practice_rows(cfg)] if picks else []
     if name == "practice":
         return [r if r["key"] == "practice" else dict(
             r, values=[v if v == "Off" else v + " s" for v in r["values"]],
@@ -84,23 +91,26 @@ def _group(MJ, name, cfg, uses_saved, music, look, parts):
         for i in range(len(music))]
 
 
-def page(MJ, engine, cfg, uses_saved=False, music=(), parts=None):
+def page(MJ, engine, cfg, uses_saved=False, music=(), parts=None, picks=()):
     """``{"rows": [{key, group, heading, values, at}], "hint": [...], "choices": n}`` of a title whose title.cfg is
     *cfg*, on a machine nobody has changed yet; None for a runtime with no page. *choices*: 0 = the screen shows the
     row's value alone, n = a list of up to n choices about it. *dots*: a dot-matrix display. *more*: the runtime also
-    has the rows that come with the modes (Saved Progress, Music Mode). *parts*: MJ.caption_parts of the title."""
+    has the rows that come with the modes (Saved Progress, Music Mode). *parts*: MJ.caption_parts of the title. *picks*: the names of the modes a
+    practice row lists itself (Spike 1)."""
     look = LOOKS.get(engine)
     if look is None:
         return None
     rows = []
     for name in look["order"]:
-        for r in _group(MJ, name, cfg, uses_saved, list(music), look, parts):
+        for r in _group(MJ, name, cfg, uses_saved, list(music), look, parts, list(picks)):
             if r["key"] in look.get("without", ()):
                 continue
             values, at = list(r["values"]), r["values"].index(r["default"])
             if look.get("capitals") or name == "practice" and look.get("loud_practice"):
                 values = [v.upper() for v in values]
             rows.append({"key": r["key"], "group": name, "label": r["label"], "values": values, "at": at})
+            if r["key"] in look.get("hints", {}):
+                rows[-1]["hints"] = list(look["hints"][r["key"]])      # at Off, then on any other value
     for i, r in enumerate(rows):
         r["heading"] = look.get("heading", "%s  (%d of %d)") % (
             look.get("short", {}).get(r["key"], r["label"].upper()), i + 1, len(rows))

@@ -15602,8 +15602,11 @@ class _ModeSelectMenu(_MusicModeMenu):
         if self.why or self.ok:
             return
         self.why = str(why).rstrip(".") or "unknown"
-        self.log("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
-                 "practice mode." % self.why, "warning")
+        # PAD-2745: a program with no room for a row (Bond LE, Star Wars LE) still gets practice mode. A row word of
+        # 0 is "no row" to the runtime: always on
+        self.ok, self.setting = True, type("_Row", (), {"live": 0})()
+        self.log("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so practice mode is "
+                 "always on for this card." % self.why, "warning")
 
 
 def _start_menu_due(project):

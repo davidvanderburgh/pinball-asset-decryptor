@@ -87,7 +87,7 @@ def test_no_mode_is_needed(tmp_path, monkeypatch):
     (tmp_path / "title.cfg").write_text("colour_blind = on\n", encoding="utf-8")
     assert staged_modes.title_extras(M, "x") == []
     (tmp_path / "title.cfg").write_text("colour_blind = on\ncaptions = on top\n", encoding="utf-8")
-    assert staged_modes.title_extras(M, "x") == [("access", "captions")] and padrules_modes.captions_on(M, "x")
+    assert staged_modes.title_extras(M, "x") == [("access", "captions")] and padrules_modes.goes_alone(M, "x")
     assert captions.on_folder(str(tmp_path))
 
 

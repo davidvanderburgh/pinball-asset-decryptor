@@ -39,21 +39,37 @@
 #define PG_QUIET 32
 #define PG_CAPTIONS 64              /* PR_PAGE_KEYS 11 only, a host that shows a callout's words (PAD-2489) */
 #define PG_CAPPLACE 128
+#define PG_PRAC 256                 /* PR_PAGE_KEYS 14 only: practice (PAD-2745), the top row, and its auto quit */
+#define PG_PRAC_SAVE 512            /* and its ball save, on a game whose ball save can be started */
 #define PG_KEYS PR_PAGE_KEYS        /* hcap1-4, difficulty, coop, idle_pause, colour_blind, quiet_hours; captions, capplace */
 #if PR_PAGE_KEYS > 9
 #define PG_MORE(...) , __VA_ARGS__
 #else
 #define PG_MORE(...)
 #endif
+#if PR_PAGE_KEYS > 11
+#define PG_PRACTICE 11              /* PG.v's index of each; a host has pgh_modes() and pgh_mode_name() for the row */
+#define PG_PRSAVE 12
+#define PG_PRQUIT 13
+static int pgh_modes(void);
+static const char *pgh_mode_name(int v);
+#define PG_LAST(...) , __VA_ARGS__
+#else
+#define PG_LAST(...)
+#endif
 
 static const char *const PG_KEY[PG_KEYS] = {"hcap1", "hcap2", "hcap3", "hcap4", "difficulty", "coop",
-                                            "idle_pause", "colour_blind", "quiet_hours" PG_MORE("captions", "capplace")};
-static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0, 0 PG_MORE(0, 0)},
-                         PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2, 1 PG_MORE(1, 1)};
+                                            "idle_pause", "colour_blind", "quiet_hours" PG_MORE("captions", "capplace")
+                                            PG_LAST("practice", "prsave", "prquit")};
+static const signed char PG_LOW[PG_KEYS] = {-3, -3, -3, -3, 0, 0, 0, 0, 0 PG_MORE(0, 0) PG_LAST(0, 0, 0)},
+                         PG_HIGH[PG_KEYS] = {3, 3, 3, 3, 4, 2, 1, 2, 1 PG_MORE(1, 1) PG_LAST(0, 12, 24)};
 static const char *const PG_DIFF[5] = {"VERY EASY", "EASY", "MEDIUM", "HARD", "EXTRA HARD"};
 static const char *const PG_COOPS[3] = {"OFF", "CO-OP", "TEAMS"};
 static const char *const PG_CVDS[3] = {"OFF", "RED-GREEN", "BLUE-YELLOW"};
 static const char PG_HINT[] = "L:NEXT R:CHANGE L+R:SAVE";
+#if PR_PAGE_KEYS > 11
+static const char PG_HINT_PICK[] = "R:PICK A MODE", PG_HINT_PLAY[] = "R:NEXT MODE START:PLAY";
+#endif
 
 static struct {
     signed char v[PG_KEYS], kept[PG_KEYS];   /* the page's values; the ones in the file (or the starting ones) */
@@ -66,16 +82,34 @@ static struct {
 #if PR_PAGE_KEYS > 9
     int captions, cap_top;
 #endif
+#if PR_PAGE_KEYS > 11
+    volatile signed char again;                /* a practice game is over: the page opens again on this mode */
+#endif
 } PG;
 
 static int pg_on(int k)
 {
-    static const unsigned char bit[PG_KEYS] = {PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_DIFFICULTY,
-                                               PG_COOP, PG_IDLE_ROW, PG_CVD, PG_QUIET PG_MORE(PG_CAPTIONS, PG_CAPPLACE)};
+    static const unsigned short bit[PG_KEYS] = {PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_HANDICAP, PG_DIFFICULTY,
+                                               PG_COOP, PG_IDLE_ROW, PG_CVD, PG_QUIET PG_MORE(PG_CAPTIONS, PG_CAPPLACE)
+                                               PG_LAST(PG_PRAC, PG_PRAC_SAVE, PG_PRAC)};
     return PG_PAGE.rows & bit[k];
 }
 static int pg_rows(void) { int n = 0; for (int k = 0; k < PG_KEYS; k++) n += pg_on(k) != 0; return n; }
-static int pg_key(int row) { for (int k = 0; k < PG_KEYS; k++) if (pg_on(k) && !row--) return k; return 0; }
+static int pg_key(int row)
+{
+#if PR_PAGE_KEYS > 11
+    for (int k = PG_PRACTICE; k < PG_KEYS; k++) if (pg_on(k) && !row--) return k;      /* practice's come first */
+#endif
+    for (int k = 0; k < PG_KEYS; k++) if (pg_on(k) && !row--) return k;
+    return 0;
+}
+static int pg_high(int k)
+{
+#if PR_PAGE_KEYS > 11
+    if (k == PG_PRACTICE) return pgh_modes();
+#endif
+    return PG_HIGH[k];
+}
 
 /* mkjjpmodes.level_scale: seconds, or a count of shots, at a handicap level and a difficulty */
 static unsigned pg_scale(unsigned n, int hcap, int diff, int count, unsigned cap)
@@ -183,7 +217,7 @@ static void pg_load(void)
 
 static void pg_save(void)
 {
-    char b[256];
+    char b[384];
     int n = 0, changed = 0;
     for (int k = 0; k < PG_KEYS; k++) changed |= PG.v[k] != PG.kept[k];
     if (!changed) return;
@@ -206,6 +240,9 @@ static void pg_close(const char *why)
     PG.open = PG.chord = PG.opening = 0;
     PG.held_at = 0;
     pg_at_once();
+#if PR_PAGE_KEYS > 11
+    PG.v[PG_PRACTICE] = 0;                                  /* a mode is picked for the open page alone, never kept */
+#endif
     pg_say(why);
     pg_save();
 }
@@ -235,7 +272,7 @@ static void pg_button(int which, int down)
     if (which == 0) PG.row = (unsigned char)((PG.row + 1) % pg_rows());
     else {
         int k = pg_key(PG.row);
-        PG.v[k] = PG.v[k] >= PG_HIGH[k] ? PG_LOW[k] : (signed char)(PG.v[k] + 1);
+        PG.v[k] = PG.v[k] >= pg_high(k) ? PG_LOW[k] : (signed char)(PG.v[k] + 1);
     }
 }
 
@@ -245,6 +282,17 @@ static void pg_tick(int playing_game)
     int64_t now;
     if (!PG_PAGE.rows) return;
     now = PG_NOW();
+#if PR_PAGE_KEYS > 11
+    if (PG.again && !playing_game && !PG.open) {
+        PG.open = 1;
+        PG.opening = PG.down[0] || PG.down[1];              /* a button still held from the game changes nothing */
+        PG.row = 0;
+        PG.last = now;
+        PG.v[PG_PRACTICE] = PG.again;
+        PG.again = 0;
+        pg_say("open again, on the mode just played");
+    }
+#endif
     if (PG.open) {
         if (playing_game) pg_close("closed, a game started");
         else if (!PG.down[0] && !PG.down[1] && now - PG.last >= PG_IDLE) pg_close("closed, 20 seconds with no press");
@@ -264,12 +312,22 @@ static void pg_tick(int playing_game)
 static void pg_heading(int row, char *b, unsigned cap)
 {
     int k = pg_key(row);
+#if PR_PAGE_KEYS > 11
+    if (k >= PG_PRACTICE) {
+        PG_SNPRINTF(b, cap, "%s", k == PG_PRACTICE ? "PRACTICE" : k == PG_PRSAVE ? "PRACTICE BALL SAVE" : "PRACTICE AUTO QUIT");
+        return;
+    }
+#endif
     if (k < 4) PG_SNPRINTF(b, cap, "PLAYER %d HANDICAP", k + 1);
     else PG_SNPRINTF(b, cap, "%s", k == 4 ? "MODE DIFFICULTY" : k == 5 ? "CO-OP PLAY" : k == 6 ? "INACTIVITY PAUSE"
                              : k == 7 ? "COLOR BLIND" : k == 8 ? "QUIET HOURS" : k == 9 ? "CAPTIONS" : "CAPTION PLACE");
 }
 static void pg_value(int k, int v, char *b, unsigned cap)
 {
+#if PR_PAGE_KEYS > 11
+    if (k == PG_PRACTICE) { PG_SNPRINTF(b, cap, "%s", pgh_mode_name(v)); return; }
+    if (k > PG_PRACTICE && v) { PG_SNPRINTF(b, cap, "%d SECONDS", v * 5); return; }
+#endif
     if (k < 4) PG_SNPRINTF(b, cap, v > 0 ? "+%d" : "%d", v);
     else PG_SNPRINTF(b, cap, "%s", k == 4 ? PG_DIFF[v] : k == 5 ? PG_COOPS[v] : k == 7 ? PG_CVDS[v]
                              : k == 10 ? (v ? "TOP" : "BOTTOM") : v ? "ON" : "OFF");
@@ -279,6 +337,7 @@ static void pg_value(int k, int v, char *b, unsigned cap)
 static int pg_draw(uint8_t *sh)
 {
     char b[32];
+    const char *hint = PG_HINT;
     int k = pg_key(PG.row), big;
     if (!PG.open) return 0;
     r_box(sh, 0, VMD_H, 0);
@@ -289,7 +348,10 @@ static int pg_draw(uint8_t *sh)
     pg_value(k, PG.v[k], b, sizeof b);
     big = r_width(b, 2) <= VMD_W - 2 ? 2 : 1;                /* BLUE-YELLOW is too wide for the big letters */
     r_words(sh, b, (VMD_W - r_width(b, big)) / 2, big == 2 ? 9 : 12, big, 15);
-    r_words(sh, PG_HINT, (VMD_W - r_width(PG_HINT, 1)) / 2, 25, 1, 7);
+#if PR_PAGE_KEYS > 11
+    if (k == PG_PRACTICE) hint = PG.v[k] ? PG_HINT_PLAY : PG_HINT_PICK;
+#endif
+    r_words(sh, hint, (VMD_W - r_width(hint, 1)) / 2, 25, 1, 7);
     return 1;
 }
 

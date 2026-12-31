@@ -90,7 +90,7 @@ The last row is how much of what could apply each platform has.
 | Save and load modes as a file | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Copy a mode to another game | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Write a mode from a sentence | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Practice mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
+| Practice mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Game controller | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Inactivity pauses timers | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | · | · | · |
 | Accessibility | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
@@ -288,7 +288,7 @@ Why a cell is · (can't apply there):
 - **Accessibility** (CGC): the inserts on these remakes light in one color each, so there is no color to swap, and modes there can't play a spoken score.
 - **Lamp colors** (CGC): the inserts on these remakes light in one color each, so there is no color to change (PAD-2609).
 - **Attract** (CGC, Pedretti, Spike 1): a mode of ours only runs while a ball is in play there, so it can't add a screen between games.
-- **Practice mode** (CGC, Pedretti, Spike 1): a practice game stops after its one mode, and our modes can't end a ball or a game there.
+- **Practice mode** (CGC, Pedretti): a practice game stops after its one mode, and our modes can't end a ball or a game there.
 - **Competition** (CGC, Pedretti, Spike 1): our modes can't switch the game's own random awards to a fixed order there.
 - **Saved progress** (CGC, Pedretti, Spike 1): our modes can't tell which player is signed in there, so there is nobody to save progress for.
 - **Partition Explorer** (AP): an American Pinball update is a set of loose files, with no disk image to look inside.

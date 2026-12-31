@@ -2452,6 +2452,14 @@ HELP_CONTENT = {
             "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them here "
             "until you update the machine again.",
         ]),
+        ("Practice mode", [
+            "Lets a player pick one mode before a game and play just that mode. When the mode ends the ball drains, and "
+            "the menu is back to play it again.",
+            "On Stern Spike 1 games: with no game on, hold both flippers for 5 seconds. The right flipper picks the mode "
+            "and Start plays it. It needs a credit like any game.",
+            "Game of Thrones, Ghostbusters, KISS and WWE WrestleMania list the game's own modes and your custom modes. "
+            "Whoa Nellie, Primus and Can Crusher have no modes of their own, so they list your custom modes only.",
+        ]),
         ("Handicap levels", [
             "**Levels...** on the Handicap card sets what each level from -3 to +3 does: how long custom modes last, and "
             "on most games how many seconds the game's own ball save gains or loses.",

@@ -13,7 +13,6 @@ public static class OwnModes {
             case "gasStation": return "gasStationMode";
             case "gasChase": return "gasChaseMode";
             case "grandpa": return "grandpaMode";
-            case "subJ_dummydoor": return "doorMode";
             case "subB_hitch": return "hitchhikerMode";
             case "subC_woods": return "woodsChaseMode";
             default: return id.Substring(id.IndexOf('_') + 1) + "Mode";      // subA_grave: graveMode
@@ -21,6 +20,7 @@ public static class OwnModes {
     }
     public static bool Has(string id) { return true; }
     public static bool Running(string id) {
+        if (id == "subJ_dummydoor") return Glue.G.doorMode.doorModeStarted;      // its class also runs the door itself, always
         return GameDoors.Running().Any(n => string.Equals(n, Class(id), StringComparison.OrdinalIgnoreCase));
     }
 
@@ -36,6 +36,13 @@ public static class OwnModes {
         if (id == "gasStation") { g.add_mode(new gasStationMode(g)); return; }
         if (id == "gasChase") { g.add_mode(new gasChaseMode(g)); return; }
         if (id == "grandpa") { g.add_mode(new grandpaMode(g)); return; }
+        if (id == "subJ_dummydoor") {
+            // in a game the door's magnet has to catch the ball first; here the ball is elsewhere, so it begins as if the
+            // first hit had freed that ball: with its multiball
+            g.doorMode.startDummyDoorPhase1();
+            g.doorMode.startDoorPhase2(true);
+            return;
+        }
         var list = g.doorMode.doorModeList[g.getCurrentPlayerIndex()];
         list.Remove(id);                                 // first in the door's list, wherever it was
         g.doorMode.addModeStart(id);

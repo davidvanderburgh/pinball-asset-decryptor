@@ -1371,7 +1371,9 @@ public class PadRuntime {
         if (active && ball > 0 && (player != tPlayer || ball != tBall)) {
             if (ballLive) OnBallEnd("the ball ended");
             tPlayer = player; tBall = ball;
-            if (!tilted) OnBallStart();
+            // past the last ball the count goes up once more, for the initials: no ball is served (PAD-2747)
+            int of = Glue.BallsPerGame();
+            if (!tilted && (of <= 0 || ball <= of)) OnBallStart();
         }
         if (tilted && !tTilted && ballLive) OnBallEnd("tilt");
         tActive = active; tTilted = tilted;

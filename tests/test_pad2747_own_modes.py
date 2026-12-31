@@ -184,7 +184,8 @@ def test_lebowskis_own_game_menu_does_not_pick_for_the_practice_menu(monkeypatch
 def test_a_toon_cut_off_in_its_intro_still_ends():
     own, run = _read("godot", "pad_own.gd"), _read("godot", "pad_modes.gd")
     body = own.split("func unstick(", 1)[1].split("\nfunc ", 1)[0]
-    assert "finishing_up" in body and "num_balls_in_play <= 0" in body and "t.wrap_up()" in body
+    assert "finishing_up" in body and "num_balls_in_play > 0" in body and "t.call(over)" in body
+    assert '"wrap_up"' in body and '"ending_finished"' in body      # Factory Mayhem and Tazmania end with the second
     play = run.split("func pr_play(", 1)[1].split("\nfunc ", 1)[0]
     assert play.index("own.unstick(") < play.index("if pr_ball_at < 0.0:")      # the ball is ending: nothing below runs
 
@@ -193,3 +194,8 @@ def test_evil_deads_held_balls_wait_and_midnight_madness_ends():
     lane = _read("unity", "PadMix.cs")
     assert "Practice.DrainingOwn ? RestOwn : Rest" in lane      # Hero From The Sky keeps two balls in the lanes for 7.5 s
     assert "m.timeOver()" in _read("unity", "own_ed.cs").split("void SaveOff()", 1)[1].split("public static", 1)[0]
+
+
+def test_the_initials_after_the_last_ball_are_no_ball():
+    track = _read("unity", "PadModes.cs").split("public void Track(", 1)[1].split("internal bool Playing", 1)[0]
+    assert "(of <= 0 || ball <= of)) OnBallStart();" in track

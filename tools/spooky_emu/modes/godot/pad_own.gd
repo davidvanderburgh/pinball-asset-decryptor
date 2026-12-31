@@ -72,12 +72,16 @@ func lane(m: Dictionary) -> bool:
 
 # every frame of a practice game.  Looney Tunes: a toon the player earns holds the ball for its intro; here the ball is in
 # play, and one that drains during the intro makes the toon's ending clip and its start cut each other off.  Nothing then
-# calls the toon's wrap_up, which the end of the ball waits for.
+# calls the toon's wrap_up, which the end of the ball waits for.  Factory Mayhem's and Tazmania's own ending clip can be cut
+# off by the end of the ball the same way: their ending_finished.
 func unstick(m: Dictionary, now: float) -> void:
-	if game != "legends_of_tera" or not str(m["own"]).begins_with("toon_"):
+	if game != "legends_of_tera":
 		return
+	var over := "wrap_up" if str(m["own"]).begins_with("toon_") else "ending_finished"
 	var t = at(m["own"]) if running(m) else null
-	var waits: bool = t != null and t.get("finishing_up") == true and rt.get_node("/root/Values").flags.trough.num_balls_in_play <= 0
+	var waits: bool = t != null and t.get("finishing_up") == true and t.has_method(over)
+	if waits and rt.get_node("/root/Values").flags.trough.num_balls_in_play > 0:
+		waits = false
 	if waits and rt._Game.screen_is_up:
 		for c in rt._Game.play_screen_clip.get_connections():
 			if c["callable"].get_object().get("is_in_fallback_loop") == false:
@@ -89,7 +93,7 @@ func unstick(m: Dictionary, now: float) -> void:
 	elif now - stuck_at >= STUCK:
 		stuck_at = -1.0
 		rt.plog("practice: %s waits for a clip that was cut off: it is ended" % m["name"])
-		t.wrap_up()
+		t.call(over)
 
 
 func start(m: Dictionary) -> void:

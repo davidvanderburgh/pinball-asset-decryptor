@@ -14,6 +14,15 @@ D=$DT_DIR/$1; S=/var/tmp/PAD-2789.$1; ML=$DUMP/mode.log; R=$JOB_OUT/results.txt
 SP=$DUMP/spare_in         # an input an older test left pinned on this rig: aside for the run, back after it
 trap '[ -f "$SP.pad2789" ] && mv -f "$SP.pad2789" "$SP"; cp "$ML" "$JOB_OUT/mode.log" 2>/dev/null; rm -rf "$S"; job_cleanup' EXIT
 rm -rf "$S"; mkdir -p "$S"; : > "$R"; bad=0
+# DT_NV: a run's nvram folder to start from (a rig may hold another test's settings, like Stranger Things' Default Game
+# Mode on a challenge, which opens every game with a multiball); the rig's own go back after the run
+if [ -n "${DT_NV:-}" ]; then
+    G=${1%%-*}; NVK=$ROOT/data/PAD-2789.keep; rm -rf "$NVK"; mkdir -p "$NVK/nv"
+    mv "$ROOT/data/nv/$G" "$NVK/nv/" 2>/dev/null; mv "$ROOT/data/nvram-$G.bin" "$NVK/" 2>/dev/null
+    trap '[ -f "$SP.pad2789" ] && mv -f "$SP.pad2789" "$SP"; cp "$ML" "$JOB_OUT/mode.log" 2>/dev/null; rm -rf "$S"; job_cleanup
+          rm -rf "$ROOT/data/nv/$G" "$ROOT/data/nvram-$G.bin"; cp -a "$NVK/." "$ROOT/data/"; rm -rf "$NVK"' EXIT
+    mkdir -p "$ROOT/data/nv"; cp -a "$DT_NV/nv/$G" "$ROOT/data/nv/"; cp -a "$DT_NV/nvram-$G.bin" "$ROOT/data/"
+fi
 bash "$W/tools/spike2_emu/modes/sdk/build_mode.sh" -o "$S/pad_mode.so" "$D"/mode?.c > "$JOB_OUT/build.txt" 2>&1 < /dev/null \
     || job_fail "compile: $(tail -1 "$JOB_OUT/build.txt")"
 cp "$D/game.port" "$S/game.port"

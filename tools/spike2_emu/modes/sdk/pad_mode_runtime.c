@@ -945,16 +945,63 @@ static void *hook_wrap_at(unsigned addr, void *wrapper, int opens_with_push)
     return t;
 }
 
+/* PAD-2789: THE WORD AFTER A HOOKED CALL MAY BE ONE THE GAME JUMPS TO. The jump a call is replaced with takes two words,
+ * its second an address. Every Spike 2 game's ball save process branches to the word after `ball_save_serve` when it
+ * waits between two balls it gives back, and ran our address as an instruction: what that did hung on where this object
+ * was loaded (Stranger Things LE 1.13 crashed with two modes on the card and played on with one). call_branched() = 1
+ * when a branch near `addr` lands on that word: then only the call is changed, into a call of a jump placed in reach
+ * (tests lift the three) */
+static int branch_lands(unsigned at, unsigned w, unsigned to)
+{
+    unsigned off = (w & 0x00FFFFFFu) << 2;
+    if ((w & 0x0F000000u) != 0x0A000000u || (w >> 28) == 0xFu) return 0;       /* b, any condition */
+    if (off & 0x02000000u) off |= 0xFC000000u;
+    return at + 8u + off == to;
+}
+
+static int call_branched(unsigned addr)
+{
+    unsigned q, lo = addr > 0x4000u ? addr - 0x4000u : 0;
+    for (q = lo; q < addr + 0x4000u; q += 4) {
+        if ((q == lo || !(q & 0xFFFu)) && !maps_has(q, 4, MAP_R)) { q = (q | 0xFFFu) - 3u; continue; }
+        if (branch_lands(q, *(const unsigned *)(unsigned long)q, addr + 4u)) return 1;
+    }
+    return 0;
+}
+
+/* Two free words a `bl` at addr reaches: the game's code ends inside a page, and the rest of that page is mapped with
+ * it and used by nothing. 0 = no room there. A pair already holding a jump is another call's. */
+static unsigned near_words(unsigned addr)
+{
+    extern unsigned long getauxval(unsigned long);
+    const unsigned *ph = (const unsigned *)getauxval(3);                       /* AT_PHDR: Elf32_Phdr, 8 words each */
+    unsigned long n = getauxval(5), i;                                         /* AT_PHNUM */
+    unsigned at = 0, end = 0;
+    if (!ph || getauxval(4) != 32) return 0;                                   /* AT_PHENT */
+    for (i = 0; i < n; i++)
+        if (ph[i * 8] == 1u && addr >= ph[i * 8 + 2] && addr < ph[i * 8 + 2] + ph[i * 8 + 5]) {
+            at = (ph[i * 8 + 2] + ph[i * 8 + 5] + 7u) & ~7u;
+            end = (at + 0xFFFu) & ~0xFFFu;
+        }
+    for (i = 0; i < n; i++)                                                    /* the next part begins in that page */
+        if (ph[i * 8] == 1u && ph[i * 8 + 2] >= at && (ph[i * 8 + 2] & ~0xFFFu) < end) return 0;
+    if (!at || end - addr > 0x01F00000u) return 0;
+    for (; at + 8u <= end; at += 8u)
+        if (maps_has(at, 8, MAP_R | MAP_X) && *(const unsigned *)(unsigned long)at != 0xe51ff004u) return at;
+    return 0;
+}
+
 /* PAD-663: a CALL wrapped where it is made - `bl <target>` and the plain word after it (`cmp r0, #0`) - so one call
  * of a function the game makes from many places (its bus dispatch) is ours to answer. `wrapper` is called as the
  * target would be, with the caller's r0-r3 and stack, and returns what the call returns; the target's address, for
  * the wrapper to call itself, comes back (0 when refused: the first word is not an unconditional bl, or the second
  * reads or writes pc). Six words:
  *   0 ldr ip,[pc,#12] -> t[5]   1 blx ip   2 the second word   3 ldr pc,[pc,#-4] -> t[4]   4 addr + 8   5 wrapper
- * ip is the call's to lose (a veneer may change it at any bl). (tests read the constants) */
+ * ip is the call's to lose (a veneer may change it at any bl). (tests read the constants)
+ * PAD-2789: with a branch of the game's onto the second word, that word stays and the call goes by near_words(). */
 static unsigned hook_call(unsigned addr, void *wrapper)
 {
-    unsigned *p = (unsigned *)(unsigned long)addr, *t, w1, target;
+    unsigned *p = (unsigned *)(unsigned long)addr, *t, *c, w1, target, near = 0;
     int i;
     if (!addr || !wrapper || (tramp_used + 1) * 16 > TRAMP_WORDS) return 0;
     if ((p[0] & 0xFF000000u) != 0xEB000000u) return 0;                 /* bl, always */
@@ -963,6 +1010,7 @@ static unsigned hook_call(unsigned addr, void *wrapper)
     if ((w1 & 0x0C000000u) == 0x00000000u && (((w1 >> 16) & 0xF) == 15 || (!(w1 & 0x02000000u) && (w1 & 0xF) == 15)))
         return 0;
     if (((w1 >> 12) & 0xF) == 15 || (w1 & 0x0E000000u) == 0x0A000000u) return 0;   /* writes pc, or a branch */
+    if (call_branched(addr) && !(near = near_words(addr))) return 0;
     target = addr + 8 + (unsigned)(((int)(p[0] << 8)) >> 6);
     t = tramp + tramp_used++ * 16;
     for (i = 0; i < 16; i++) t[i] = 0;
@@ -977,6 +1025,16 @@ static unsigned hook_call(unsigned addr, void *wrapper)
     mprotect(tramp, sizeof tramp, 7);
     mprotect((void *)(unsigned long)(addr & ~0xfffu), 0x2000, 7);
     __builtin___clear_cache((char *)t, (char *)(t + 16));
+    if (near) {
+        c = (unsigned *)(unsigned long)near;
+        mprotect((void *)(unsigned long)(near & ~0xfffu), 0x1000, 7);
+        c[1] = (unsigned)(unsigned long)t;
+        c[0] = 0xe51ff004u;                   /* ldr pc, [pc, #-4] */
+        __builtin___clear_cache((char *)c, (char *)(c + 2));
+        p[0] = 0xeb000000u | (((near - addr - 8u) >> 2) & 0x00FFFFFFu);        /* bl near: lr is not read after it */
+        __builtin___clear_cache((char *)p, (char *)(p + 1));
+        return target;
+    }
     p[1] = (unsigned)(unsigned long)t;
     p[0] = 0xe51ff004u;                       /* ldr pc, [pc, #-4] */
     __builtin___clear_cache((char *)p, (char *)(p + 2));

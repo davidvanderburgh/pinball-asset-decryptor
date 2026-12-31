@@ -104,3 +104,78 @@ def test_the_lines_are_staged_only_with_practice_on(tmp_path, key, start):
 def test_the_runtimes_keep_every_line():
     assert re.search(r'\{ "practice_game", 64 \}', _read("unity", "PadModes.cs"))
     assert re.search(r'"practice_game": 64', _read("godot", "pad_modes.gd"))
+
+
+# ---------------------------------------------------------------- faults the emulator runs found
+class _Mode(object):
+    def __init__(self, trough):
+        self.on, self.trough, self.sent = False, trough, 0
+
+    def start(self):
+        self.on = True
+
+    def stop(self):
+        self.on = False
+        self.trough.serve()
+        self.trough.drain_callback = None            # Hot Wheels' Redline: "put back" what it never kept
+
+    def is_started(self):
+        return self.on
+
+    def add_ball(self):
+        self.sent += 1
+
+
+class _Trough(object):
+    def __init__(self):
+        self.served, self.drain_callback = 0, "the game's"
+
+    def serve(self):
+        self.served += 1
+
+
+class _Game(object):
+    def __init__(self, name):
+        self.trough = _Trough()
+        self.registered_modes = {name: _Mode(self.trough)}
+
+
+def test_a_mode_that_keeps_the_balls_lets_go_of_them():
+    import padown_proc
+    g = _Game("Redline")
+    m = g.registered_modes["Redline"]
+    m.start()
+    padown_proc.STOPS["hot_wheels"]["redline"](g)
+    assert not m.on and g.trough.served == 0
+    assert g.trough.drain_callback == "the game's"     # the last ball ends the game
+    g.trough.serve()
+    assert g.trough.served == 1                        # and the next game gets its ball
+
+
+def test_a_stopped_modes_intro_sends_out_no_ball():
+    import padown_proc
+    g = _Game("DuckDerby")
+    m = g.registered_modes["DuckDerby"]
+    padown_proc.STARTERS["oktoberfest"]["duck_derby"][0](g)
+    m.add_ball()
+    m.on = False
+    m.add_ball()
+    assert m.sent == 1
+
+
+@pytest.mark.parametrize("menu,want", (({"open": True, "armed": None}, "regular"), ({"open": False, "armed": None}, "bowling")))
+def test_lebowskis_own_game_menu_does_not_pick_for_the_practice_menu(monkeypatch, menu, want):
+    from types import SimpleNamespace as NS
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "proc_modes"))
+    import padmodes_dp as DP
+    under = NS(on=True)
+    under.is_enabled, under.disable = lambda: under.on, lambda: setattr(under, "on", False)
+    main = NS(game_mode="bowling")
+    main.reset_game_mode = lambda: setattr(main, "game_mode", "regular")
+    here = NS(instance=NS(is_active=True))
+    monkeypatch.setitem(sys.modules, "game", NS(Main=NS(instance=main)))
+    monkeypatch.setitem(sys.modules, "game.modes", NS(Attract=here, AttractMenu=NS(instance=under),
+                                                      highscore=NS(HighscoreMatch=here)))
+    monkeypatch.setattr(DP, "_pm", lambda: NS(PRACTICE=menu))
+    DP._regular_game()
+    assert main.game_mode == want and under.on == (want == "bowling")

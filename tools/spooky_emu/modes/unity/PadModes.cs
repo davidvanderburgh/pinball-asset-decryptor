@@ -2722,6 +2722,7 @@ public static class Practice {
     static CMode Plays { get { return Game ?? (Types.Over ? Types.Game : null); } }
     // ... once its flippers are off: a ball left in the shooter lane is launched, so it can drain
     public static CMode Draining { get { return flipOff ? Plays : null; } }
+    public static bool DrainingOwn { get { return flipOff && IsOwn(Plays); } }
     static List<CMode> Picks(PadRuntime r) { return r.All.Where(m => !m.Challenge).ToList(); }
     static string Label(CMode m) { return (m.Get("title", m.Name) ?? m.Name).ToUpperInvariant(); }
     static string Name() { return menu.Label(menu.Sel); }

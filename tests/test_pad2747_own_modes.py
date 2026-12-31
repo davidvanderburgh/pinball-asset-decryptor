@@ -179,3 +179,17 @@ def test_lebowskis_own_game_menu_does_not_pick_for_the_practice_menu(monkeypatch
     monkeypatch.setattr(DP, "_pm", lambda: NS(PRACTICE=menu))
     DP._regular_game()
     assert main.game_mode == want and under.on == (want == "bowling")
+
+
+def test_a_toon_cut_off_in_its_intro_still_ends():
+    own, run = _read("godot", "pad_own.gd"), _read("godot", "pad_modes.gd")
+    body = own.split("func unstick(", 1)[1].split("\nfunc ", 1)[0]
+    assert "finishing_up" in body and "num_balls_in_play <= 0" in body and "t.wrap_up()" in body
+    play = run.split("func pr_play(", 1)[1].split("\nfunc ", 1)[0]
+    assert play.index("own.unstick(") < play.index("if pr_ball_at < 0.0:")      # the ball is ending: nothing below runs
+
+
+def test_evil_deads_held_balls_wait_and_midnight_madness_ends():
+    lane = _read("unity", "PadMix.cs")
+    assert "Practice.DrainingOwn ? RestOwn : Rest" in lane      # Hero From The Sky keeps two balls in the lanes for 7.5 s
+    assert "m.timeOver()" in _read("unity", "own_ed.cs").split("void SaveOff()", 1)[1].split("public static", 1)[0]

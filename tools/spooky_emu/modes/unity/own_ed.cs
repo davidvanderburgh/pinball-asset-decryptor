@@ -31,6 +31,10 @@ public static class OwnModes {
         var b = Glue.G.ballsavemode;
         b.infiniteNormalSave = false;
         if (b.standardSaveActive || b.multiballSaveActive) b.disable_saves();
+        // Midnight Madness serves three balls on the launch button and only ends once its time is up: its time is up
+        if (!Glue.G.trough.multiballLaunchAutomatic)
+            foreach (var m in Glue.G.modes.OfType<midnightMadnessMode>().ToList())
+                if (m.modeStarted) { Loader.Log("practice: Midnight Madness: its time is up"); m.timeOver(); }
     }
 
     public static void Start(string id) {

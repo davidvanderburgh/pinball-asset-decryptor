@@ -3959,9 +3959,11 @@ func pr_own_play(m: Dictionary, now: float) -> bool:
 func pr_play(now: float, edge: bool) -> void:
 	if edge:
 		pr_flip_at = now
+	var plays = gt_game if gt_over else pr_game
+	if plays.has("own"):
+		own.unstick(plays, now)      # also once the ball is ending
 	if pr_ball_at < 0.0:
 		return
-	var plays = gt_game if gt_over else pr_game
 	if pr_flip_off:
 		if plays.has("own") and _Flippers != null and _Flippers.get("flippers_enabled") == true:      # the game's mode had them put on again
 			_Flippers.disable()

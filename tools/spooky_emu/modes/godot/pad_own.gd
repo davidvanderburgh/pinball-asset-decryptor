@@ -11,6 +11,8 @@ extends RefCounted
 const WAIT := 25.0          # many modes play an intro first: this long until "did not start"
 const LANE := 30.0          # a ball that lies in the lane this long: the mode is started there
 
+const STUCK := 10.0         # a toon that finishes with no ball and no clip left to wait for: this long until it is ended
+
 const SONGS := ["song_runaway", "song_give", "song_life", "song_nice", "song_medicine", "song_baby", "song_faith",
 	"song_wanted", "song_prayer"]                                      # Bon Jovi, by the game's own number
 const LOVE := ["love_ramps", "love_spinner", "love_orbits", "love_targets", "love_frenzy"]
@@ -23,6 +25,7 @@ const THIRTEENTHS := {"13th_webs": "webs", "13th_halls": "loops", "13th_summons"
 var rt = null
 var game := ""
 var all := []
+var stuck_at := -1.0
 
 
 func setup(runtime, title: Dictionary) -> void:
@@ -65,6 +68,28 @@ func lane(m: Dictionary) -> bool:
 		rt._Audio.play_music(rt.get_node("/root/Values").songs[n].menu_loop, pm.priority, true, true, true, false)
 		rt.get_node("/root/Events").update_song_select.emit(0, pm.menu_options)
 	return true
+
+
+# every frame of a practice game.  Looney Tunes: a toon the player earns holds the ball for its intro; here the ball is in
+# play, and one that drains during the intro makes the toon's ending clip and its start cut each other off.  Nothing then
+# calls the toon's wrap_up, which the end of the ball waits for.
+func unstick(m: Dictionary, now: float) -> void:
+	if game != "legends_of_tera" or not str(m["own"]).begins_with("toon_"):
+		return
+	var t = at(m["own"]) if running(m) else null
+	var waits: bool = t != null and t.get("finishing_up") == true and rt.get_node("/root/Values").flags.trough.num_balls_in_play <= 0
+	if waits and rt._Game.screen_is_up:
+		for c in rt._Game.play_screen_clip.get_connections():
+			if c["callable"].get_object().get("is_in_fallback_loop") == false:
+				waits = false      # a clip plays: it calls the toon when it is over
+	if not waits:
+		stuck_at = -1.0
+	elif stuck_at < 0.0:
+		stuck_at = now
+	elif now - stuck_at >= STUCK:
+		stuck_at = -1.0
+		rt.plog("practice: %s waits for a clip that was cut off: it is ended" % m["name"])
+		t.wrap_up()
 
 
 func start(m: Dictionary) -> void:

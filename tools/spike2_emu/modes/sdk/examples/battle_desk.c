@@ -204,6 +204,25 @@ int main(int argc, char **argv)
                 combo_over();
                 if (tour) tourney_round();
             } else if (b.phase != P_READY) done = 1;
+            if (b.phase == P_TIE) {             /* round 26: the tiebreaker - about 0.25 s to react, a jumpy one at times */
+                static struct pm_input press, none;
+                unsigned long at[2] = { 0, 0 };
+                int stage = -1;
+                b.draining = 0; b.home = 1;
+                while (b.phase == P_TIE) {
+                    clk += 16;
+                    if (b.tie_stage != stage) {
+                        stage = b.tie_stage;
+                        for (s = 0; s < 2; s++)
+                            at[s] = stage == TI_ATTACK ? clk + 180 + (unsigned long)(140 * u01())
+                                    : stage == TI_COUNT && u01() < 0.05 ? clk + (unsigned long)(u01() * b.tie_wait) : 0;
+                    }
+                    press = none;
+                    press.b[PM_BTN_LEFT].pressed = at[0] && clk >= at[0];
+                    press.b[PM_BTN_RIGHT].pressed = at[1] && clk >= at[1];
+                    step_tie(&press);
+                }
+            }
         }
         printf("M %d %d %d %d %d %d\n", m, b.winner + 1, (int)b.round + 1, b.health[0], b.health[1], b.full);
     }

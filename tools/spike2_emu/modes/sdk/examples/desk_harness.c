@@ -1219,6 +1219,8 @@ int pm_trough_hold(int on) { (void)on; return 0; }   /* PAD-2078 round 13: no tr
 int pm_trough_kept(void) { return 0; }
 int pm_drain_all(void) { return in_game && balls_in_play > 0; }   /* PAD-2078 round 21: the desk's drain does the rest */
 int pm_gi_red(int on) { printf("%6lu GI %s\n", now_ms, on ? "RED" : "THE GAME'S"); return on ? 1 : 0; }
+int pm_gi_glow(unsigned level) { static int said; if (!said++) printf("%6lu GI GLOWS (%u)\n", now_ms, level); return 1; }
+int pm_gi_dark(int on) { printf("%6lu GI %s\n", now_ms, on ? "DARK" : "THE GAME'S"); return on ? 1 : 0; }
 int pm_ball_held(void)
 {
     if (!in_game || balls_in_play >= 2) return 0;

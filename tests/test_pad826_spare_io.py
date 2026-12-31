@@ -153,8 +153,9 @@ def _port_lines(path):
     out = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         p = line.split()
-        if len(p) >= 3 and p[0] in ("site", "data") and p[1] in ("coil_frame", "coil_off", "sw_struct", "coil_table",
-                                                                 "coil_count", "sw_listen", "sw_boards", "coil_used"):
+        if len(p) >= 3 and p[0] in ("site", "data", "value") and p[1] in ("coil_frame", "coil_off", "sw_struct", "coil_table",
+                                                                 "coil_count", "sw_listen", "sw_boards", "coil_used",
+                                                                 "coil_rec_old"):
             out[p[1]] = p[2:]
     return out
 
@@ -177,7 +178,8 @@ def test_the_ports_carry_the_wrappers_by_their_words():
             old += 1
             assert {"sw_listen", "sw_boards", "coil_used"} <= set(lines), path.name
             assert lines["coil_used"][1] == "0xe92d43f8", path.name                  # push {r3-r9, lr}
-            assert "coil_off" not in lines and "coil_table" not in lines, path.name
+            assert "coil_off" not in lines, path.name
+            assert "coil_table" not in lines or "coil_rec_old" in lines, path.name   # PAD-2742: its table, in the older rows
     assert full == 71                                                            # the newer framework's builds (PAD-1555: + 10; PAD-2185: + 2)
     assert old == 10
 

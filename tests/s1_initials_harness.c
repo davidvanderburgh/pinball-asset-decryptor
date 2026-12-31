@@ -69,6 +69,8 @@ typedef struct { int node, idx; } sw_t;
 static unsigned char nodes[16][8], nodes_seen[16];
 static int closed(sw_t s) { return s.node >= 0 && nodes_seen[s.node] && !(nodes[s.node][s.idx >> 3] & (1u << (s.idx & 7))); }
 static void find(void);
+static volatile int practising;  /* as padvm_s1.c has it (PAD-2745) */
+#define PRACTISING practising
 #include "s1_scorefeed.h"
 #include "s1_initials.h"
 
@@ -263,6 +265,7 @@ int main(int argc, char **argv)
         else if (!strncmp(a, "hs=", 3)) hs = a + 3;
         else if (!strcmp(a, "pictures")) pictures = fopen("pictures.bin", "wb");
         else if (!strcmp(a, "early")) early = 1;
+        else if (!strcmp(a, "practice")) practising = 1;
         else if (!strcmp(a, "die")) die = 1;
         else if (!strcmp(a, "lights")) lights_log = 1;
         else if (!strcmp(a, "nolayer")) no_layer = 1;
@@ -291,7 +294,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "over")) {
             int64_t from = fake_now;
             was_up = 0;
-            if (!ini_game_end() && feed_keep()) feed_line(0);
+            if (!PRACTISING && !ini_game_end() && feed_keep()) feed_line(0);
             if (early) { want_down[2] = 1; boards(); key_until = fake_now + 400; next_key = key_until + 200; }
             if (!setjmp(dead)) pad_hstd();
             else { died = die = 0; for (int j = 0; j < 400; j++) { fake_now += 16; boards(); panel(); feed_tick(); } }

@@ -170,6 +170,12 @@ def test_a_high_score_is_not_asked_twice(machine):
 
 
 @on_linux
+def test_a_practice_game_sets_no_high_score_and_asks_nobody(machine):
+    out = machine("practice", "s=500,70", "hs=1:KAT", "k=s" + "sss", "over", "read")
+    assert "HIGH SCORE" not in out and machine.sent == [] and "TOOK 0 s" in out
+
+
+@on_linux
 def test_high_score_letters_cannot_break_the_line(machine):
     machine("s=500", 'hs=1:A"\\', "k=s", "over", "read")
     assert machine.sent[0]["initials"] == "A"

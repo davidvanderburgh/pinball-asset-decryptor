@@ -26,6 +26,7 @@ from pinball_decryptor.plugins.stern import block_watch as SBW  # noqa: E402
 from pinball_decryptor.plugins.stern import blocks_sim as BS  # noqa: E402
 from pinball_decryptor.webui.modes_balance import TRIAL_UNBUILT, BalanceMixin  # noqa: E402
 from pinball_decryptor.webui.modes_bot_pages import MakerPage, with_clock  # noqa: E402
+from pinball_decryptor.webui.modes_myblocks import MyBlocksMixin  # noqa: E402
 from pinball_decryptor.webui.tabs.modes import ModesTab  # noqa: E402
 
 EXAMPLES = sorted(glob.glob(os.path.join(HERE, "mode_examples", "blocks", "*.json")))
@@ -537,7 +538,7 @@ def test_a_makers_clock_is_accepted_and_undone_in_its_form(name, page, title, tm
     fn = M.new_mode(label, "Ramps", "blocks")
     state = {"on": True, "kind": "blocks", "open": fn, "label": label}
 
-    class Tab(BalanceMixin):
+    class Tab(BalanceMixin, MyBlocksMixin):
         jjp_build_code = _bot_show = lambda self: None
         _bot_busy = lambda self: False                                      # noqa: E731
 

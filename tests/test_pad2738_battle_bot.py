@@ -346,11 +346,13 @@ def test_the_setup_page_is_left_before_the_coins():
     assert body.index("self.r.past_setup()") < body.index("B.Battle(")
 
 
-def test_a_spike3_run_is_ready_without_a_watched_mode():
+def test_a_spike3_run_is_ready_without_a_watched_mode(monkeypatch):
     """The battle is a program, not blocks: a Spike 3 run has no watch for it, and the bot waited for one for ever."""
     from types import SimpleNamespace
 
+    from pinball_decryptor.webui import emulate_core
     from pinball_decryptor.webui.battle_bot import BattlePage
+    monkeypatch.setattr(emulate_core, "linux_root_head", lambda: ["sudo", "-n"])   # a Linux that asks for a password has no command
     page = BattlePage(SimpleNamespace(_watch_s3=None, _s3_slot=lambda: 2, _tryit_live_now=lambda: None))
     assert page.has({"tried": True}) and page.has({"tried": False}) is None
     assert "2" in " ".join(page.command())

@@ -140,7 +140,10 @@ def test_a_cache_without_each_records_whole_key_is_derived_again():
     without it left every mode's music off the card with "names no record"."""
     from pinball_decryptor.plugins.stern.engine import _params_cache_current
     assert _params_cache_current([{"idx": 0, "key0": 1, "findkey": b"12345678"}])
-    assert _params_cache_current([{"idx": 0, "key0": None, "findkey": None}])   # a faulted find
+    faulted = {"idx": 1, "key0": None, "findkey": None}
+    assert _params_cache_current([faulted, {"idx": 0, "key0": 1, "findkey": b"12345678"}])
+    # PAD-2078: no key in any row (Teenage Mutant Ninja Turtles Pro 1.58 before its keys were read)
+    assert not _params_cache_current([faulted])
     assert not _params_cache_current([{"idx": 0, "key0": 1}])                   # before findkey
     assert not _params_cache_current([{"idx": 0}])                              # before key0
     assert not _params_cache_current([])

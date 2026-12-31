@@ -12903,12 +12903,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
             # (a build that patches image.bin in place composes into a copy: the
             # extracted file is the next build's stock one)
+            _scfg = next((p for p in (mode_payload or {}).get("extras") or ()     # PAD-2078
+                          if os.path.basename(str(p)) == "sounds.cfg"), None)
             _got = _compact_after_build(
                 gr_path, img_path, patched_gr, _cave_rebuild, params, bank_plan, _cands,
                 _mode_swap_idx(mode_own_used) | _sm_hosts(sound_mode_used),
                 _mode_sids(mode_own_used, sound_mode_used, bank_plan),
                 None if grow_places is not None else audio_inplace, grow_work, log,
-                reads=_greads, **({"already": _drop_layout} if _drop_layout is not None else {}))
+                reads=_greads, **({"already": _drop_layout} if _drop_layout is not None else {}),
+                **({"sounds_cfg": _scfg} if _scfg else {}))
             if _got is not None:
                 img_path, patched_gr = _got
                 if image_grow_job is None:
@@ -23378,8 +23381,11 @@ def _params_cache_current(params):
     SFX naming) and ``findkey`` (the whole container key, None where the find faulted).
     An older cache lacks them and is derived again, once: without ``findkey`` a mode's
     music bed names no record and its music is silently left off the card (a Godzilla
-    Pro 1.15 cache from before the key was recorded, hud-layers 2026-09-27)."""
-    return bool(params) and "key0" in params[0] and "findkey" in params[0]
+    Pro 1.15 cache from before the key was recorded, hud-layers 2026-09-27).  PAD-2078: so is
+    one with no key in any row (Teenage Mutant Ninja Turtles Pro 1.58, whose keys were not
+    read then)."""
+    return (bool(params) and "key0" in params[0] and "findkey" in params[0]
+            and any(p.get("findkey") for p in params))
 
 
 def _params_for(gr_path, img_path, log, progress):
@@ -29292,7 +29298,7 @@ def _drop_unused(gr_path, img_path, params, sites, marks, replaced, used, work, 
 
 
 def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cands, keep,
-                         mode, inplace, work, log, reads=None, already=None):
+                         mode, inplace, work, log, reads=None, already=None, sounds_cfg=None):
     """PAD-880: take the bodies of the game's own records nothing plays any more out of
     the finished *img_path* (:mod:`.image_compact`).  Returns ``(image.bin, program)`` to put
     on the card whole, or ``None`` (the build as it was, with the reason logged).
@@ -29304,7 +29310,8 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
     *patched_gr* the program the input plays with.  *reads* are the offsets the derive of a
     grown bank read, when this build has them; the card's kept map stands in for a build that
     patches in place.  *already* is the layout the sounds marked not used left (PAD-2685,
-    :func:`_drop_unused`)."""
+    :func:`_drop_unused`).  *sounds_cfg* is the staged ``sounds.cfg``, whose descriptors name
+    image.bin's sequence tables too (PAD-2078, :func:`.image_compact.moved_sounds_cfg`)."""
     from . import image_compact as IC, sidx
     try:
         dead = _dead_keys(gr_path, img_path, params, plan, cands, keep, mode, log)
@@ -29363,6 +29370,12 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
                                 known=(IC.known_rows(params), reads if reads is not None
                                        else _load_consumed(gr_path, img_path)),
                                 **({"already": already} if already is not None else {}))
+        cfg = None
+        if sounds_cfg:
+            with open(_lp(sounds_cfg), encoding="utf-8", newline="") as f:
+                old = f.read()
+            cfg = IC.moved_sounds_cfg(old, layout)
+            cfg = cfg if cfg != old else None
     except Exception as e:                                  # noqa: BLE001
         log("image.bin keeps the replaced sounds' own records (%s); it is written as the "
             "build made it." % e, "warning")
@@ -29374,6 +29387,9 @@ def _compact_after_build(gr_path, img_path, patched_gr, cave, params, plan, cand
                     pass
         return None
     os.replace(_lp(dst), _lp(src))
+    if cfg is not None:
+        with open(_lp(sounds_cfg), "w", encoding="utf-8", newline="") as f:
+            f.write(cfg)
     if already is not None:
         layout = layout._replace(gone=layout.gone - already.gone)
     log("image.bin: the game's own recordings of %d replaced sound(s), which nothing plays "
@@ -30328,7 +30344,8 @@ def _bank_descriptor(desc, sid, extent, held, key, mask):
         d[o:o + 8] = bytes(key)
     if extent is not None and int(extent) < len(d):
         d[int(extent):] = bytes(len(d) - int(extent))
-    return bytes(d[:SB.DESC_SLOT])
+    from .image_compact import without_sequence
+    return without_sequence(bytes(d))[:SB.DESC_SLOT]
 
 
 def _bank_mode_descs(gr_path, img_path, params, sites, plan, cat, places, rows, log):

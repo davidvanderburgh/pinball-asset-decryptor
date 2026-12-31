@@ -20,6 +20,7 @@ import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
 import { MakeSound } from "./make_sound.js";
 import { SayModal, VoiceTools } from "./voices.js";
+import { VoiceGather } from "./voices_gather.js";
 import { TranslateButton, TranslateModal } from "./translate.js";
 import { ContentSearch } from "../core/content_search.js";
 import { testCol } from "../core/testtick.js";
@@ -1541,6 +1542,7 @@ export default function AudioTab() {
         <${Check} cls="small" checked=${s.play_subst} label="Play replacements" title=${T.subst}
           onChange=${(v) => call("audio.set_play_subst", v)} />
       </div>
+      <${VoiceGather} v=${s.voices} rows=${rows} wrapRef=${wrapRef} rowH=${ROW_H} />
       <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture}>
         <${Table} cls="aud-tbl" agent="audio" mark=${s.undo_mark} columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}

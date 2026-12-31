@@ -5,20 +5,66 @@ The tab's ``voices`` key is what the toolbar shows; ``vsay`` is the state of the
 """
 
 import csv
+import itertools
 import os
 import re
 import shutil
 import threading
+import time
 
 from ..core import pad_temp
 from . import compat
 from .tabs.base import rpc
 
 _MENU_MOST = 14                     # voices the right-click menu lists; the rest are reached by name
+_LIVE_EVERY = 0.25                  # seconds between two pictures of the voices while listening
+_LIVE_MOST = 8                      # lines named in one of them, or in one move by hand: these are seen to travel
 
 
 def _lines_word(n):
     return "%s line%s" % (format(n, ","), "" if n == 1 else "s")
+
+
+def _mark(marks, vid):
+    """The number the voice *vid*'s mark is drawn from, kept in *marks*; no two voices have the same."""
+    if not vid:
+        return 0
+    if vid not in marks:
+        used = set(marks.values())
+        marks[vid] = next(m for m in itertools.count(vid) if m not in used)
+    return marks[vid]
+
+
+class _Picture:
+    """What the page is shown of a run while it listens.  Anything that goes wrong in here ends the picture, never the
+    run."""
+
+    def __init__(self, voices, marks):
+        self.voices, self.error, self._at = voices, "", 0.0
+        self.marks = dict(marks)                # a voice from before keeps its mark
+
+    def _try(self, work):
+        if not self.error:
+            try:
+                return work()
+            except Exception as exc:                            # noqa: BLE001
+                self.error = str(exc) or exc.__class__.__name__
+        return None
+
+    def add(self, key, p, new):
+        self._try(lambda: self.voices.add(key, p, new))
+
+    def now(self, rel_of):
+        """The picture, or None when it is too soon for another or there is nobody in it yet."""
+        def work():
+            self.voices.look()
+            if time.monotonic() - self._at < _LIVE_EVERY:
+                return None
+            self._at = time.monotonic()
+            groups, placed = self.voices.take(_LIVE_MOST)
+            return {"end": False, "groups": [{"id": _mark(self.marks, v), "n": n, "name": name} for v, name, n in groups],
+                    "placed": [[rel_of[k], _mark(self.marks, v)] for k, v in placed]} if groups else None
+        return self._try(work)
 
 
 class VoicesMixin:
@@ -28,6 +74,10 @@ class VoicesMixin:
     _vg_ids = {}                    # rel -> voice id, of the listed sounds
     _vg_keys = {}                   # rel -> what the project's files know it by, worked out once
     _vg_job = None                  # the run in progress: {"stop", "listener"}
+    _vg_end = None                  # PAD-2720: how the last run's picture ends: {"seq", "groups": [voice id], "placed"}
+    _vg_moved = None                # the last move by hand, for the page to show
+    _vg_marks = {}                  # voice id -> the number its mark is drawn from
+    _vg_seq = 0
     _sy = None                      # the open "Speak the lines" dialog's things
 
     # -- the project's voices -----------------------------------------------------
@@ -38,13 +88,14 @@ class VoicesMixin:
             if self._vg_dir is not None and project != self._vg_dir:
                 self._vg_stop()
             self._vg_dir, self._vg_pick, self._vg_keys = project, None, {}
+            self._vg_end, self._vg_moved, self._vg_marks = None, None, {}
             self._vg = voice_groups.Voices(project) if project else None
         self._vg_index()
 
     def _vg_forget(self):
         self._vg_stop()
-        self._vg = self._vg_dir = self._vg_pick = None
-        self._vg_ids = {}
+        self._vg = self._vg_dir = self._vg_pick = self._vg_end = self._vg_moved = None
+        self._vg_ids, self._vg_marks = {}, {}
         self.set(voices=None)
 
     def _vg_index(self):
@@ -75,11 +126,21 @@ class VoicesMixin:
             self._vg_pick = None
         order = sorted((v for v in n if v), key=lambda v: (-n[v], v)) + ([0] if 0 in n else [])
         job = self._vg_job
+        live, end = job and job.get("live"), self._vg_end
+        if end and not job:
+            live = {"seq": end["seq"], "end": True, "placed": end["placed"],
+                    "groups": [{"id": self._vg_mark(v), "n": n[v], "name": self._vg.label(v)}
+                               for v in end["groups"] + [v for v in order if v not in end["groups"]] if v in n]}
         self.set(voices={
+            "live": live or None, "moved": self._vg_moved,
             "offered": bool(self._vg_offered()), "have": bool(n),
             "pick": "" if self._vg_pick is None else str(self._vg_pick),
             "options": [{"value": str(v), "label": "%s (%s)" % (self._vg.label(v), format(n[v], ","))} for v in order],
             "busy": job["what"] if job else "", "done": job["done"] if job else 0, "total": job["total"] if job else 0})
+
+    def _vg_mark(self, vid):
+        """The number the voice's mark is drawn from: the one it had while it was being found."""
+        return _mark(self._vg_marks, vid)
 
     def _vg_label(self, rel):
         vid = self._vg_ids.get(rel)
@@ -135,7 +196,9 @@ class VoicesMixin:
         if not compat.messagebox.askyesno("Find voices", text):
             return False
         job = self._vg_job = {"stop": False, "listener": None, "what": "fetch" if size else "listen", "done": 0,
-                              "total": len(rels)}
+                              "total": len(rels), "live": None,
+                              "picture": _Picture(voice_groups.Live(self._vg, len(rels)), self._vg_marks)}
+        self._vg_end = self._vg_moved = None
         self._vg_show()
         threading.Thread(target=self._vg_run, args=(job, self._scan_dir, rels), daemon=True, name="pad-audio-voices").start()
         return True
@@ -143,11 +206,17 @@ class VoicesMixin:
     def _vg_run(self, job, project, rels):
         from ..core import payloads, voice_groups
         error, got = "", None
+        picture, rel_of = job["picture"], {}
 
         def tick(what, done, total):
+            live = picture.now(rel_of) if what == "listen" else None
+
             def show():
                 if self._vg_job is job:
                     job.update(what=what, done=done, total=total)
+                    if live:
+                        self._vg_seq += 1
+                        job["live"] = dict(live, seq=self._vg_seq)
                     self._vg_show()
             self._after(0, show)
         try:
@@ -164,9 +233,10 @@ class VoicesMixin:
                 path = self._stock_path(rel)            # the game's own sound, also where a build has written over it
                 if path:
                     sounds.append((voice_groups.key_of(rel), path))
+                    rel_of[sounds[-1][0]] = rel
             job["listener"] = voice_groups.Listener()
             prints = voice_groups.listen(project, sounds, job["listener"], cancelled=lambda: job["stop"],
-                                         progress=lambda d, t: tick("listen", d, t))
+                                         progress=lambda d, t: tick("listen", d, t), heard=picture.add)
             if not job["stop"]:
                 keys = [k for k, _p in sounds if k in prints]
                 got = (keys, voice_groups.group([prints[k] for k in keys]))
@@ -177,9 +247,12 @@ class VoicesMixin:
         finally:
             if job["listener"] is not None:
                 job["listener"].close()
-        self._after(0, lambda: self._vg_done(job, project, got, error))
+        if picture.error:
+            self._after(0, lambda: self.log("Find voices: the groups could not be shown while listening: %s"
+                                            % picture.error, "warning"))
+        self._after(0, lambda: self._vg_done(job, project, got, error, rel_of))
 
-    def _vg_done(self, job, project, got, error):
+    def _vg_done(self, job, project, got, error, rel_of):
         from ..core import voice_groups
         mine = self._vg_job is job
         if mine:
@@ -198,9 +271,29 @@ class VoicesMixin:
         if self._vg is None:
             self._vg = voice_groups.Voices(project)
         self._vg.regroup(keys, groups)
+        if job["live"]:
+            try:
+                self._vg_ending(job, keys, rel_of)
+            except Exception as exc:                            # noqa: BLE001 - the voices are found and must be kept
+                self._vg_end = None
+                self.log("Find voices: the picture of the voices stopped: %s" % (exc or exc.__class__.__name__), "info")
         loose = len(keys) - sum(map(len, groups))
         self.log("Find voices: %s in %d voices, %d unsorted." % (_lines_word(len(keys)), len(groups), loose), "success")
         self._vg_saved()
+
+    def _vg_ending(self, job, keys, rel_of):
+        """The picture ends on the voices the project keeps: each has the mark it had while listening."""
+        from ..core import voice_groups
+        live, lines = job["picture"].voices, self._vg.lines
+        shown = live.match(lines)
+        self._vg_marks = {v: _mark(job["picture"].marks, m) for v, m in shown.items()}
+        fresh = {}
+        for k in keys:
+            if lines.get(k) and shown.get(lines[k]) != live.at.get(k, 0):
+                fresh.setdefault(lines[k], []).append(k)
+        self._vg_seq += 1
+        self._vg_end = {"seq": self._vg_seq, "groups": sorted(shown, key=lambda v: live.order.index(shown[v])),
+                        "placed": [[rel_of[k], self._vg_mark(v)] for k, v in voice_groups.spread(fresh, _LIVE_MOST)]}
 
     def _vg_stop(self):
         job, self._vg_job = self._vg_job, None
@@ -289,7 +382,7 @@ class VoicesMixin:
             return self.voices_name(self._vg_ids.get(rels[0]))
         if action == "voice_only":
             return self.voices_pick(str(self._vg_ids.get(rels[0], "")))
-        to = action[len("voice_to_"):]
+        to, was = action[len("voice_to_"):], dict(self._vg_ids)
         if to == "new":
             name = compat.simpledialog.askstring(
                 "Move to another voice", "Who says %s? Type a voice's name, or a new one."
@@ -299,14 +392,31 @@ class VoicesMixin:
             vid = self._vg.named(name)
             if name.strip().lower() == "unsorted":
                 vid = 0
-            self._vg.move(rels, vid, name)
+            self._note_move(was, rels, self._vg.move(rels, vid, name))
         else:
             try:
-                self._vg.move(rels, int(to))
+                self._note_move(was, rels, self._vg.move(rels, int(to)))
             except (KeyError, ValueError):
                 return False
         self._vg_saved()
         return True
+
+    def _note_move(self, was, rels, vid):
+        """The lines *rels* just went to the voice *vid*: what the page shows of it.  *was*: whose they were."""
+        rels = [r for r in rels if was.get(r) != vid]
+        if not rels:
+            return
+        def count(v):
+            return sum(x == v for x in was.values())
+        left = {}
+        for r in rels:
+            if was.get(r) is not None:
+                left[was[r]] = left.get(was[r], 0) + 1
+        def side(v, change):
+            return {"id": self._vg_mark(v), "name": self._vg.label(v), "was": count(v), "now": count(v) + change}
+        self._vg_seq += 1
+        self._vg_moved = {"seq": self._vg_seq, "rels": rels[:_LIVE_MOST], "to": side(vid, len(rels)),
+                          "from": [side(v, -left[v]) for v in sorted(left, key=lambda v: (-left[v], v))[:3]]}
 
     # -- replacing a voice's lines ----------------------------------------------------------
     def _vg_lines(self):

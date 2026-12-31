@@ -113,6 +113,7 @@ NAMES = (
     _n("pad_replace_", STERN, "Partition Explorer replace over a hole"),
     _n("pad_game_", STERN, "title read staging"),
     _n("pad_s3prog_", STERN, "Spike 3 settings: patched game program for its .sidx record"),
+    _n("pad_s3keys_", STERN, "Spike 3 card build: the game program its cabinet buttons are read from"),
     _n("pad_card_size_", STERN, "card size check"),
     _n("pad_scbin_", STERN, "scene code copy"),
     _n("pad-film-cut-", STERN, "Film cut staging"),

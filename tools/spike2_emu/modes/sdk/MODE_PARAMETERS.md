@@ -294,7 +294,7 @@ lacks a function switches off only its own flag (the boot log's `armed: ... can 
 Kinds, for `pm_stock_mode_running()` (item 140): `PM_STOCK_ANY`, `PM_STOCK_MULTIBALL`,
 `PM_STOCK_BATTLE`.
 
-The 304 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
+The 306 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
 F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 
 | Call | What | Used by | Measured |
@@ -523,6 +523,8 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_lamp_release_shot(shots)` | the same for a shot's inserts | none | desk |
 | `pm_lamp_release_all()` | every insert the calling mode holds | F `lamp_probe.c` | item mode-leds RUN 5 |
 | `pm_gi_red(on)` | PAD-2078 round 21: 1 = the playfield's GI turns red: each GI light that can be red is held red, the others dark (the coin door's and the backbox's are left alone). On a game with no red GI the color inserts turn red instead. 0 = the lights go back to the game. Gives the count of lights that are red | `battle_mode.c` | PAD-2078, emulator |
+| `pm_gi_glow(level)` | the same lights as `pm_gi_red` at a level of red, 0 dark to 255 full, for a glow that comes and goes. Ask it as often as you like | `battle_mode.c` | PAD-2078, emulator |
+| `pm_gi_dark(on)` | 1 = every GI light of the playfield is held dark, the inserts left alone (0 back: this title has none). 0, or `pm_gi_red(0)`, gives back what any of the three took | `battle_mode.c` | PAD-2078, emulator |
 | `pm_lamp_release_inserts()` | PAD-1040: every insert the calling mode holds, its cabinet lights kept | none | desk |
 | `pm_cab_count()` | PAD-1040: how many cabinet expression lights (blades, speaker lights) the port's `cablamp` lines name; 0 = none | F | PAD-1040, emulator: 96 blade pixels + 23 speaker lights on Led Zeppelin LE 1.22 |
 | `pm_cab_at(i)` | the i-th cabinet light's name (`EXPRESSIVE LIGHTING L 1`) | none | desk |

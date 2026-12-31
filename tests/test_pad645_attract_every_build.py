@@ -51,8 +51,15 @@ def test_every_shipped_build_offers_them_but_tmnt_pro_1_58():
                                                                "each of its sounds plays")}
 
 
-def test_a_build_with_no_measured_carrier_is_offered_them():
+def _unmeasured(monkeypatch):
+    """Batman 66 1.13 as a build no carrier was measured for (every shipped one has a list now)."""
     prof = MP.profile("batman_1_13")
+    monkeypatch.delitem(MSo.TITLES, (prof.game_dir, prof.version))
+    return prof
+
+
+def test_a_build_with_no_measured_carrier_is_offered_them(monkeypatch):
+    prof = _unmeasured(monkeypatch)
     assert MSo.carriers(prof.game_dir, prof.version) is None
     assert SMo.attract_refusal(prof) == ""
 
@@ -227,7 +234,7 @@ def _wav(path, seconds, rate=44100, chans=1):
 
 def test_a_build_with_no_measured_carrier_rides_its_own_call(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import mode_write as MW
-    prof = MP.profile("batman_1_13")
+    prof = _unmeasured(monkeypatch)
     monkeypatch.setattr(MSo, "own_calls", lambda elf, head, sites, params, mask: (701, 702))
     monkeypatch.setattr(MW, "request_record", lambda elf, head, params, sites, r, mask: {701: 46, 702: 48}[r])
     monkeypatch.setattr(E, "_desc_key_mask", lambda params, sites, log=None: 0xE0001FFF)

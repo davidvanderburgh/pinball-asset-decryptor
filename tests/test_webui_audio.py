@@ -4,6 +4,7 @@ Every manufacturer the tab shows for, every page call against a synthetic
 project folder of tiny WAVs, the modal answers through the harness, and the
 window attributes the run logic reads (pending_audio_assignments & co)."""
 
+import dataclasses
 import json
 import os
 import struct
@@ -112,7 +113,11 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
         assert btn.cget("state") == "normal"
 
 
-def test_no_audio_tab_without_write(tmp_path):
+def test_no_audio_tab_without_write(tmp_path, monkeypatch):
+    # every maker can write since PAD-2712: one with it switched off
+    from pinball_decryptor.plugins.pinmame_classic import manufacturer as M
+    monkeypatch.setattr(M.DataEastManufacturer, "capabilities", dataclasses.replace(
+        M.DataEastManufacturer.capabilities, write=False, replace_audio=False))
     with web_app(tmp_path, mfr="data_east") as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert not tabs["audio"]["visible"]

@@ -24,6 +24,7 @@ from ...core.transcribe import TranscribePipeline
 from ...core.usb_update import UsbUpdate
 from ...core.musicid import MusicIdPipeline
 from ..pinmame_classic import capture as _wscapture
+from ..pinmame_classic import sound_pipeline as _wssounds
 from ..pinmame_classic.formats import detect_game as _ws_detect
 from ..pinmame_classic.games import GAME_DB as _PMC_GAME_DB
 from ..pinmame_classic import sam as _sam
@@ -66,6 +67,12 @@ from .spike3_games import SPIKE3_DB, spike3_key_for_path, spike3_display
 # Spike 2 flow is unchanged until a Spike 1 .iso / MAME .zip is loaded).
 _WHITESTAR_DB = {k: v for k, v in _PMC_GAME_DB.items()
                  if v["manufacturer"] == "Stern"}
+
+
+def _whitestar_name(path):
+    """The Whitestar game of a ROM zip, or None."""
+    key = _ws_detect(path, _WHITESTAR_DB)
+    return _WHITESTAR_DB[key]["display"] if key else None
 
 
 def _rom_file(path):
@@ -290,10 +297,14 @@ _SPIKE3_CAPS = Capabilities(
     audio_duration_names=True,
 )
 
-# Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
-# — you can't repack a MAME ROM; extraction is a libpinmame attract capture).
-# parity: Whitestar has no Write, so no Default Settings tab (PAD-2424)
-_WHITESTAR_CAPS = Capabilities(extract=False, capture=True)
+# Whitestar: every sound is read from the sound chips and put back on them
+# (PAD-2712, pinmame_classic/sound_pipeline.py), and the DMD animations are a
+# libpinmame attract capture.
+# parity: nothing here writes the game ROM, where the settings, the text and
+# the display's pictures are (PAD-2424, PAD-2159, PAD-2158)
+_WHITESTAR_CAPS = Capabilities(
+    extract=True, capture=True, write=True, modpack=True, replace_audio=True,
+    audio_level_offset=True)
 # SAM has the same libpinmame capture of the DMD animations...
 _CAPTURE_ERAS = ("whitestar", "sam")
 # ...and, from PAD-582, every sound read straight out of the code update and
@@ -815,18 +826,29 @@ class SternManufacturer(Manufacturer):
     def write_build_button(self):
         # SAM builds the game's code update, not a card
         # parity: SAM builds a code update, not a card
-        return "Build game file" if self._era == "sam" \
+        if self._era == "sam":
+            return "Build game file"
+        # parity: a Whitestar build is a zip of ROM files, not a card
+        return "Build ROM zip" if self._era == "whitestar" \
             else "Build SD-card image"
 
-    # The Extract tab's Basic box, for SAM (the only Stern era with both a
-    # basic extract and a capture): the sounds, and the capture runs attract
+    # The Extract tab's Basic box, for SAM and Whitestar (the Stern eras with
+    # both a basic extract and a capture): the sounds, and the capture runs attract
     # mode only.
-    capture_basic_label = (
-        "Basic extract (every sound, picture, font and animation frame)")
+    @property
+    def capture_basic_label(self):
+        # parity: dispatch, each era has its own basic extract
+        if self._era == "whitestar":
+            return _wssounds.BASIC_LABEL
+        return "Basic extract (every sound, picture, font and animation frame)"
+
     capture_simulates_gameplay = False
 
     def capture_help_text(self, basic, capture):
-        # parity: only SAM has both a basic extract and a capture
+        # parity: dispatch, each era has its own basic extract
+        if self._era == "whitestar":
+            return _wssounds.capture_help(basic, capture)
+        # parity: only SAM and Whitestar have a basic extract and a capture
         if self._era != "sam":
             return None
         if basic and capture:
@@ -1040,8 +1062,9 @@ class SternManufacturer(Manufacturer):
         # parity: dispatch, each era has its own extract phases
         if self._era == "sam":
             return SamExtractPipeline.PHASES
-        if self._era in _CAPTURE_ERAS:
-            return _wscapture.PHASES
+        # parity: dispatch, each era has its own extract phases
+        if self._era == "whitestar":
+            return _wssounds.EXTRACT_PHASES
         # parity: dispatch, each era has its own extract phases
         if self._era == "spike1":
             return self._SPIKE1_EXTRACT_PHASES
@@ -1056,6 +1079,9 @@ class SternManufacturer(Manufacturer):
         if self._era == "sam":
             return SamWritePipeline.PHASES
         # parity: dispatch, each era has its own write phases
+        if self._era == "whitestar":
+            return _wssounds.WRITE_PHASES
+        # parity: dispatch, each era has its own write phases
         if self._era == "spike3":
             from .spike3_write import PHASES as _S3_WRITE_PHASES
             return _S3_WRITE_PHASES
@@ -1069,9 +1095,11 @@ class SternManufacturer(Manufacturer):
 
     @property
     def combined_phases(self):
-        # SAM's Basic + Capture: the sounds, then the capture (Whitestar has
-        # no Basic box, so it never asks)
-        # parity: only SAM has a basic extract plus capture; Whitestar has no basic box
+        # Basic + Capture: the sounds, then the capture
+        # parity: dispatch, each era has its own phases
+        if self._era == "whitestar":
+            return _wssounds.COMBINED_PHASES
+        # parity: only SAM and Whitestar have a basic extract plus capture
         return SamExtractPlusCapturePipeline.PHASES \
             if self._era == "sam" else ()
 
@@ -1096,8 +1124,7 @@ class SternManufacturer(Manufacturer):
         # for the user's flashing tools (and the app's own re-detect) — regard-
         # less of whether the original was named .img/.bin/.raw.  Spike 1
         # updates ship as ".iso" (still a raw MBR image), so a built Spike 1
-        # card keeps that extension.  Whitestar is MAME capture-only (no
-        # build), so it pins nothing.
+        # card keeps that extension.  Whitestar builds a zip of its ROMs.
         # parity: dispatch, each era has its own output file extension
         if self._era == "spike1":
             return ".iso"
@@ -1106,6 +1133,9 @@ class SternManufacturer(Manufacturer):
         if self._era == "sam":
             return ".bin"
         # Spike 3 (PAD-1186): a secure SD-card image, raw like Spike 2's
+        # parity: dispatch, each era has its own output file extension
+        if self._era == "whitestar":
+            return ".zip"
         # parity: dispatch, each era has its own output file extension
         return ".raw" if self._era in ("spike2", "spike3") else ""
 
@@ -1129,10 +1159,36 @@ class SternManufacturer(Manufacturer):
 
     def audio_grows(self, assets_dir=None):
         # Always on where the era can grow; only the engine-level
-        # PAD_STERN_AUDIO_GROW=0 turns it off.  Whitestar is capture-only.
+        # PAD_STERN_AUDIO_GROW=0 turns it off.
+        # parity: Whitestar's songs can grow on the chips (audio_slot_grows)
+        if self._era == "whitestar":
+            return True
         if os.environ.get("PAD_STERN_AUDIO_GROW") == "0":
             return False
         return self._era in self._GROW_ERAS
+
+    def audio_slot_grows(self, rel):
+        # parity: on Whitestar a song can grow, every other sound is fitted
+        return self._era != "whitestar" or _wssounds.is_song(rel)
+
+    def audio_slot_dirs(self, assets_dir):
+        # parity: dispatch, each era has its own sound folders
+        if self._era == "whitestar":
+            return [os.path.join(assets_dir, *rel.split("/"))
+                    for rel in _wssounds.audio_folders(assets_dir)]
+        return super().audio_slot_dirs(assets_dir)
+
+    def audio_room(self, assets_dir, assigned, levels, stop):
+        # parity: dispatch, only Whitestar's chips have a room to add up
+        if self._era == "whitestar":
+            return _wssounds.room(assets_dir, assigned, levels, stop)
+        return super().audio_room(assets_dir, assigned, levels, stop)
+
+    def write_install_help(self):
+        # parity: only Whitestar's build goes on chips somebody has to burn
+        if self._era == "whitestar":
+            return _wssounds.INSTALL_HELP
+        return super().write_install_help()
 
     def audio_unused(self, assets_dir=None):
         if os.environ.get("PAD_STERN_AUDIO_GROW") == "0":
@@ -1157,6 +1213,9 @@ class SternManufacturer(Manufacturer):
                     "original's length. A longer one makes the game's sound "
                     "file bigger, so it needs that much free room on the "
                     "card.")
+        # parity: dispatch, each era has its own audio length rule
+        if self._era == "whitestar":
+            return _wssounds.LENGTH_NOTE
         # parity: dispatch, each era has its own audio length rule
         if self._era == "sam":
             return ("Each replacement is cut to the original's length, or "
@@ -1712,6 +1771,11 @@ class SternManufacturer(Manufacturer):
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, duration_names=duration_names)
         # parity: dispatch, each era has its own extract pipeline
+        if self._era == "whitestar":
+            return _wssounds.ExtractPipeline(
+                input_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, detect=_whitestar_name)
+        # parity: dispatch, each era has its own extract pipeline
         if self._era == "spike1":
             return Spike1ExtractPipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
@@ -1760,12 +1824,18 @@ class SternManufacturer(Manufacturer):
             return _wscapture.SamCapturePipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, **cap_kwargs)
-        return _wscapture.CapturePipeline(
-            input_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
-            game_db=_WHITESTAR_DB,
-            duration_seconds=kwargs.get("duration_seconds", 180.0),
-            frame_cb=kwargs.get("frame_cb"),
-            capture_ready_cb=None)
+
+        def capture(*args):
+            return _wscapture.CapturePipeline(
+                *args, game_db=_WHITESTAR_DB,
+                duration_seconds=kwargs.get("duration_seconds", 180.0),
+                frame_cb=kwargs.get("frame_cb"), capture_ready_cb=None)
+        if kwargs.get("also_run_static"):
+            return _wssounds.ExtractPlusCapturePipeline(
+                input_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, detect=_whitestar_name, make_capture=capture)
+        return capture(input_path, output_dir, log_cb, phase_cb, progress_cb,
+                       done_cb)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb,
@@ -1775,6 +1845,11 @@ class SternManufacturer(Manufacturer):
             return SamWritePipeline(
                 original_path, assets_dir, output_path,
                 log_cb, phase_cb, progress_cb, done_cb)
+        # parity: dispatch, each era has its own write pipeline
+        if self._era == "whitestar":
+            return _wssounds.WritePipeline(
+                original_path, assets_dir, output_path, log_cb, phase_cb,
+                progress_cb, done_cb, detect=_whitestar_name)
         # parity: dispatch, each era has its own write pipeline
         if self._era == "spike1":
             return Spike1WritePipeline(
@@ -2208,6 +2283,11 @@ class SternManufacturer(Manufacturer):
                 source, assets_dir, rels, log_cb, phase_cb, progress_cb,
                 done_cb)
         # parity: dispatch, each era has its own revert pipeline
+        if self._era == "whitestar":
+            return _wssounds.RevertPipeline(
+                source, assets_dir, rels, log_cb, phase_cb, progress_cb,
+                done_cb, detect=_whitestar_name)
+        # parity: dispatch, each era has its own revert pipeline
         if self._era == "spike1":
             return Spike1RevertPipeline(
                 source, assets_dir, rels, log_cb, phase_cb, progress_cb,
@@ -2232,6 +2312,14 @@ class SternManufacturer(Manufacturer):
             rename_after=rename_after)
 
     def extract_input_help(self):
+        # parity: dispatch, each era has its own help text
+        if self._era == "whitestar":
+            return ("Pick a MAME-format ROM zip for a Whitestar game (named "
+                    "by its romset, e.g. `lotr.zip`, `simpprty.zip`).  Basic "
+                    "extract turns every sound and song on the sound chips "
+                    "into a WAV.  The PinMAME capture runs the game in "
+                    "attract mode (libpinmame) and records its DMD "
+                    "animations + audio.")
         # parity: dispatch, each era has its own help text
         if self._era == "spike3":
             return ("Select a Stern Spike 3 secure SD-card image (.raw) or a "

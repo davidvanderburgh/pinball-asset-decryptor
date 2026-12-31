@@ -188,7 +188,7 @@ class Rig:
     def home(self):
         """A multiball can leave a ball in the lane at game over; on the machine it is launched and rolls home."""
         if self.kind == "ap":
-            self.plunge(), time.sleep(1), self.sh(self.T + "/ctl.sh", "drain"), time.sleep(1.5)
+            self.ctl("reset"), time.sleep(1.5)
 
     def drain(self, first=True):
         if self.kind in ("spk", "bof"):
@@ -197,8 +197,13 @@ class Rig:
                     self.tap("tilt", 200), time.sleep(4.5)
             if "ok" not in str(self.ctl("drain")):    # a ball served back waits in the lane: send it out first
                 self.ctl("plunge"), time.sleep(1), self.ctl("drain")
-        elif self.kind == "ap":
-            self.sh(self.T + "/ctl.sh", "drain")
+        elif self.kind == "ap":               # a ball served into the lane goes out first
+            self.ctl("plunge"), time.sleep(0.8)
+            log = open(self.rig + "/rig.log", errors="replace").read()
+            has = re.findall(r"rest: .*? holds (\d+)", log)
+            now = re.findall(r"trough: .*?(\d+) (?:left|in the trough)", log)
+            if not (has and now and now[-1] == has[-1]):      # never a ball more than the game owns: Hot Wheels has a 7th place
+                self.ctl("drain")
         elif self.kind == "dp":
             for k in range(1, 7):
                 self.tap("trough%d" % k, 120)

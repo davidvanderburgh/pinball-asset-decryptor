@@ -681,7 +681,7 @@ static struct {
     int draining, home;
     int trough;                              /* round 13: the ball kept in the trough through the combos */
     int cheer;                               /* the ending: the winner's blow (1), then its special (2) */
-    unsigned long drain_t0;
+    unsigned long drain_t0; int resave;   /* round 26: the save is asked once more (drain_tick) */
     int winner;                              /* -1 a draw */
     unsigned long fin_t0;                    /* round 21: the winner's own moment began (ms), 0 the balls still drain */
     int ko, gi;                              /* ... a health was at 0; the GI as we have it (GI_*) */
@@ -1442,12 +1442,19 @@ static void ending(const char *why);
 
 /* the balls drain behind whatever shows: once one ball is left it is held (flippers dead, a ball served to the
  * shooter lane or landing in the scoop stays there); it is home in the lane or the scoop */
+#define RESAVE_MS 400u
 static void drain_tick(void)
 {
     int lane, held, kept;
     unsigned long el;
     if (!b.draining) return;
     el = now_ms() - b.drain_t0;
+    /* round 26: the round's own save lasts as long as the round, so it lapses as this one is asked for, and when its
+     * lapse came last it took this one with it: the drain then ended the battle a round early. Asked once more after it */
+    if (b.resave && el >= RESAVE_MS) {
+        b.resave = 0;
+        if (!b.trough && pm_in_game()) pm_ball_save(30);
+    }
     lane = pm_ball_in_shooter_lane();
     held = pm_ball_held();
     kept = b.trough && pm_trough_kept();
@@ -1534,7 +1541,7 @@ static void round_end(void)
     n = pm_balls_in_play();
     lamps_off();
     b.draining = 1;
-    b.home = 0;
+    b.home = b.resave = 0;
     b.drain_t0 = now_ms();
     over = b.tourney ? tourney_round_over() : b.health[0] <= 0 || b.health[1] <= 0 || b.round + 1u >= b.nrounds;
     /* round 13 (DoomWalrus666: "A ball should not be put into the shooter Lane during the combo battle"): before the
@@ -1558,7 +1565,7 @@ static void round_end(void)
     if (out) pm_gfx_cover(1, PM_RGB(6, 6, 14));
     else if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
     else {
-        if (!b.trough) pm_ball_save(30);
+        if (!b.trough) b.resave = pm_ball_save(30);
         hold(1);                                   /* flippers dead; the served ball is held in the lane */
         pm_log("battle: round %d over - the ball drains and %s", b.round + 1, b.trough ? "stays in the trough"
                : "comes back");

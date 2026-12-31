@@ -7,14 +7,14 @@ secs=15      seconds a round                              wins=12  who is hit fo
 tie=p1.p2    one battle after the other in the one boot, each tiebreaker decided so: p1 p2 (first after ATTACK),
              e1 e2 (too soon), same (both at once, then p1), none (nobody presses), tilt; x: no tiebreaker expected
 film=1       slow motion of the first battle's VS screen, last seconds, tiebreaker and victory
-end=1        countdown, time-up sound and dark GI on      quick=1  short tiebreaker texts, ATTACK in 3 to 5 s
+end=3        1: countdown and time-up sound, 2: dark GI       quick=1  short tiebreaker texts, ATTACK in 3 to 5 s
 """
 import os
 import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=1, quick=1, play=0, min=0)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -96,8 +96,9 @@ def setup(SB, d, names, folder):
     art(folder, d["fighters"])
     if "tie" in d:
         if R["end"]:
-            d["tick"].update(on=True, secs=8)
-            d["timeup"]["on"] = d["gi_dark"] = True
+            d["tick"].update(on=bool(R["end"] & 1), secs=8)
+            d["timeup"]["on"] = bool(R["end"] & 1)
+            d["gi_dark"] = bool(R["end"] & 2)
         if R["quick"]:
             d["tie"].update(min=3, max=5)
             for k, v in (("title", 2.5), ("how", 3), ("ready", 1.5)):

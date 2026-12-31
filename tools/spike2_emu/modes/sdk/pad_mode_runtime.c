@@ -9401,7 +9401,7 @@ int pm_spare_output(unsigned node, unsigned output)
     pm_addr tab = data("coil_table"), cnt = data("coil_count"), base, rec;
     unsigned n, d, board = 0;
     if (!(can & PM_CAN_SPARE_COILS) || node > 63 || output > 8) return 0;
-    if (!tab && fn("coil_used")) {     /* the older framework: the game's own "a coil there" (Mando LE 1.44 0x3a1710),
+    if ((!tab || COIL_REC_OLD) && fn("coil_used")) {   /* the older framework: the game's own "a coil there" (Mando LE 1.44 0x3a1710),
                                         * which walks its device records for a coil on that board and output */
         unsigned (*used)(unsigned, unsigned) = (unsigned (*)(unsigned, unsigned))(unsigned long)fn("coil_used");
         if (node > 30 || (used(node, output) & 0xffu)) return 0;
@@ -9561,7 +9561,7 @@ static void spare_arm(void)
     static const char *const old_outs[] = { "coil_frame", "coil_used", 0 };   /* the older framework */
     if ((data("sw_struct") && (!PM_A64 || data("sw_blocks"))) || (data("sw_listen") && data("sw_boards")))
         can |= PM_CAN_SPARE_SWITCHES;             /* PAD-1329: Spike 3's node blocks are a table of their own */
-    if ((have_sites(outs) && data("coil_table") && data("coil_count")) || (!data("coil_table") && have_sites(old_outs)))
+    if ((have_sites(outs) && data("coil_table") && data("coil_count")) || ((!data("coil_table") || COIL_REC_OLD) && have_sites(old_outs)))
         can |= PM_CAN_SPARE_COILS;
     if (can & (PM_CAN_SPARE_SWITCHES | PM_CAN_SPARE_COILS))
         say("spare inputs %s (%s 0x%08" PMA "), spare outputs %s (fire 0x%08" PMA ", %s 0x%08" PMA "): each command at most %u ms, "

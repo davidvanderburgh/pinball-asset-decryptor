@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from pinball_decryptor.core import audio
 from pinball_decryptor.webui import multiboot_core as mt
 from tests.test_multiboot_tab import _form
 from tests.test_webui_multiboot import (_add, _no_tools, _raw, _st)      # noqa: F401
@@ -18,6 +19,7 @@ sys.path.insert(0, os.path.join(TOOLS, "spike2_emu"))
 import selectmedia as sm                                                 # noqa: E402
 
 Image = pytest.importorskip("PIL.Image")
+needs_ffmpeg = pytest.mark.skipif(not audio.find_ffmpeg(), reason="needs ffmpeg")
 
 
 def _pic(path, size=(400, 200), edge=255):
@@ -51,6 +53,7 @@ def _prepare(out, art, *fill):
         return [im["art"] for im in json.load(f)["images"]]
 
 
+@needs_ffmpeg
 def test_fill_names_the_file_and_sweeps_the_other(tmp_path):
     art = _pic(tmp_path / "p.png")
     out = tmp_path / "set"
@@ -63,6 +66,7 @@ def test_fill_names_the_file_and_sweeps_the_other(tmp_path):
     assert not (out / "art0.png").exists() and not (out / "art1.png").exists()
 
 
+@needs_ffmpeg
 def test_a_logo_is_kept_whole_and_a_picture_is_cropped(tmp_path):
     out = tmp_path / "set"
     _prepare(out, _pic(tmp_path / "logo.png", edge=0), 0)

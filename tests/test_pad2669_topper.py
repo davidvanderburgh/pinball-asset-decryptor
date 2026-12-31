@@ -389,6 +389,7 @@ def test_pick_try_and_remove(on, host, monkeypatch, tmp_path):                  
     assert row(on, "start")["clip"] is None and os.listdir(on.live.topper.folder) == []
 
 
+@needs_ffmpeg
 def test_a_file_that_cant_be_used_says_why(on, monkeypatch, tmp_path):
     src = tmp_path / "x.mp4"
     src.write_text("no")

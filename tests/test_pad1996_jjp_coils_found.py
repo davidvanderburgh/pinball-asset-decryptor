@@ -60,7 +60,7 @@ def test_a_found_late_coil_says_when():
 
 def test_a_pulse_or_hold_of_a_coil_not_found_yet_looks_again():
     src = _src("jjpmodes.c")
-    fire = _fn(src, "static void coil_fire(pm_t *m, int ci, int ms, const char *why)")
+    fire = _fn(src, "static int coil_fire(pm_t *m, int ci, int ms, const char *why)")
     hold = _fn(src, "static void coil_hold(pm_t *m, const char *why)")
     for body in (fire, hold):
         assert "coil_find(c)" in body

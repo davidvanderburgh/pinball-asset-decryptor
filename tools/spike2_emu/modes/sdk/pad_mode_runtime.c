@@ -35067,17 +35067,6 @@ static unsigned chg_over_change(unsigned r0, unsigned r1, unsigned r2, unsigned 
     return ret;
 }
 
-static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3);
-/* the player change wrapped (once: co-op and practice share it), and the count of players readable */
-static int chg_change_ready(void)
-{
-    if (!pm_players()) return 0;
-    if (!coop_change_game && site("coop_player_change") && fn("coop_player_change"))
-        coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
-                                                                                           (void *)coop_change_wrap);
-    return coop_change_game != 0;
-}
-
 static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
     unsigned n = coop_teammates(), before, down, ret, next, players;
@@ -35119,6 +35108,16 @@ static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned
         }
     }
     return ret;
+}
+
+/* the player change wrapped (once: co-op and practice share it), and the count of players readable */
+static int chg_change_ready(void)
+{
+    if (!pm_players()) return 0;
+    if (!coop_change_game && site("coop_player_change") && fn("coop_player_change"))
+        coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
+                                                                                           (void *)coop_change_wrap);
+    return coop_change_game != 0;
 }
 
 /* PAD-1046 (DoomWalrus666, Godzilla: "Player 1 Ball 1 started Gigan and successfully completed 7 shots. Player 2 ...

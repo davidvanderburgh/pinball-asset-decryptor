@@ -2720,7 +2720,10 @@ static void draw_combo(void)
         }
         pm_snprintf(line, sizeof line, "%lu", ((unsigned long)lim_s * 1000u > used
                                                ? (unsigned long)lim_s * 1000u - used + 999u : 0u) / 1000u);
-        text(line, 680, b.combo_stage == C_INTRO ? 400 : 660, 56, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6.2f);
+        if (b.combo_stage == C_INTRO && used >= (unsigned long)lim_s * 1000u)     /* PAD-2792: the count is out, */
+            text("BALLS DRAINING", 680, 400, 40, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6.2f);  /* a ball is not */
+        else
+            text(line, 680, b.combo_stage == C_INTRO ? 400 : 660, 56, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6.2f);
         return;
     }
     if (b.combo_stage == C_OVER) {

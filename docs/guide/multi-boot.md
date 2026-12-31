@@ -443,7 +443,8 @@ as the first one (64 GB) and can write it to an SD card.
 - The first row's card is the base: the new card keeps its boot and system partitions
   unchanged. Every image runs on that system.
 - The menu reads only the coin-door buttons (the flippers and START only work once a
-  game is running) and has no sound.
+  game is running). It plays music and move and confirm sounds; *auto* and *synth*
+  both make tones for move and confirm on Spike 3.
 - All the images share one set of settings and audits unless you choose otherwise: an
   adjustment made in one image applies in every image, and the audits add up across
   them. Tick **Keep its own settings and audits on the machine** (✎ on an image) and
@@ -468,7 +469,7 @@ as the first one (64 GB) and can write it to an SD card.
 - **Recover** turns each image on a card back into a card of its own, named after the
   card it came from. It keeps the multi-boot card's boot and system partitions.
 - The menu can carry a **TEST CARD** entry with the Test card tab's pictures, videos and
-  scenes. It plays no sounds.
+  scenes.
 - **Send to machine** puts a multi-boot card on a machine over remote access, without
   taking the card out.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.

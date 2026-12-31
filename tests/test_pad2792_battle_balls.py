@@ -71,7 +71,7 @@ def _battle():
     for line in ("#define SERVE_STOP_MS", "#define SAVE_AHEAD_MS", "#define CLEAR_MS"):
         i = src.index(line)
         out.append(src[i:src.index("\n", i)].split("/*")[0])
-    for sig in ("static unsigned serve_secs(", "static int round_save(", "static int more_balls(",
+    for sig in ("static unsigned serve_secs(", "static int round_save(", "static int serve_more(",
                 "static void guard_off(", "static void guard_tick(", "static void drain_tick("):
         out.append(_lift(src, sig))
     return "\n".join(out)
@@ -85,15 +85,15 @@ int main(void)
     int r;
     b.phase = P_ROUND; b.want = 2; b.round_t0 = 0; b.round_ms = 60000; play = 2;
     round_save(serve_secs(60)); printf("%u/%u ", asked, asked_s);
-    T = 30000; r = more_balls(3); printf("%d %u %u/%u ", r, b.want, asked, asked_s);      /* 2 + 3, to the round's end */
+    T = 30000; r = serve_more(3); printf("%d %u %u/%u ", r, b.want, asked, asked_s);      /* 2 + 3, to the round's end */
     play = 5; left = 0; asked = 0; b.guard = 1; guard_tick(); printf("%u ", asked);  /* all in play: nothing asked */
     T = 40000; play = 3; guard_tick(); printf("%u ", asked);
     T = 40600; guard_tick(); printf("%u/%u ", asked, asked_s);                     /* cut short: all five come back */
     T = 45000; play = 2; asked = 0; guard_tick(); T = 46000; guard_tick(); printf("%u ", asked);  /* its save runs */
     left = 0; T = 57500; guard_tick(); T = 58600; guard_tick(); printf("%u ", asked);  /* none served as it ends */
-    T = 50000; refuse = 1; r = more_balls(1); printf("%d %u ", r, b.want); refuse = 0;
-    r = more_balls(4); printf("%d %u ", r, b.want);                                       /* six at most */
-    b.phase = P_COMBO; printf("%d", more_balls(1));                                /* no round plays */
+    T = 50000; refuse = 1; r = serve_more(1); printf("%d %u ", r, b.want); refuse = 0;
+    r = serve_more(4); printf("%d %u ", r, b.want);                                       /* six at most */
+    b.phase = P_COMBO; printf("%d", serve_more(1));                                /* no round plays */
     return 0;
 }
 """)
@@ -147,7 +147,7 @@ int main(void)
 
 def test_the_sources():
     src, rt = _read("battle_mode.c"), _read("pad_mode_runtime.c")
-    assert "more_balls(" in _lift(src, "static void apply_kind(") and "pm_multiball_add(" not in src
+    assert "serve_more(" in _lift(src, "static void apply_kind(") and "pm_multiball_add(" not in src
     assert "(b.home || !b.draining)) combo_turn(0);" in _lift(src, "static void step_combo(")
     assert "cfg.combo_intro || b.draining" in _lift(src, "static void combo_start(")
     end = _lift(src, "static void round_end(")
@@ -160,3 +160,12 @@ def test_the_sources():
     hdr, doc = _read("pad_mode.h"), _read("MODE_PARAMETERS.md") + _read("MODE_SDK.md")
     for name in ("pm_lane_launch", "pm_ball_save_left", "pm_ball_save_end"):
         assert " %s(void);" % name in hdr and "`%s()`" % name in doc, name
+
+
+@needs_cc
+def test_the_battle_compiles(tmp_path):
+    """Its C is built with each card, not with the runtime: a slip here only showed as a card that would not build."""
+    (tmp_path / "t.c").write_text('static const char BATTLE_CFG[] = "";\n#include "battle_mode.c"\n')
+    r = subprocess.run([CC, "-std=gnu17", "-fsyntax-only", "-I", SDK, str(tmp_path / "t.c")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

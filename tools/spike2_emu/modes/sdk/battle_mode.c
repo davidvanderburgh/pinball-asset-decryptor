@@ -1078,7 +1078,7 @@ static void flipper_ability_refused(int s, const char *kind, unsigned value)
     pm_log("battle: player %d's %s hits instead (the game keeps its flippers)", s + 1, kind);
     harm(!s, b.full * (int)value * 2 / 100, kind);
 }
-static int more_balls(unsigned n);
+static int serve_more(unsigned n);
 /* what an ability of *kind* and *value* does for player s (a fighter's special, or (round 18) an ally's) */
 static void apply_kind(int s, const char *kind, unsigned value)
 {
@@ -1110,7 +1110,7 @@ static void apply_kind(int s, const char *kind, unsigned value)
     else if (s_eq(kind, "lightall")) b.until_all[s] = until;
     else if (s_eq(kind, "power")) power_up(s, (int)(power_need(s) * value / 100u));                 /* round 18: allies only */
     else if (s_eq(kind, "addball")) {
-        if (!more_balls(value ? value : 1)) pm_log("battle: the added ball was refused");
+        if (!serve_more(value ? value : 1)) pm_log("battle: the added ball was refused");
     }
 }
 
@@ -1308,7 +1308,7 @@ static int round_save(unsigned secs)
     return 1;
 }
 /* PAD-2792: n more balls in this round, saved with the others until it ends (0: refused) */
-static int more_balls(unsigned n)
+static int serve_more(unsigned n)
 {
     unsigned long end = b.round_t0 + b.round_ms, now = now_ms();
     unsigned was = b.want;
@@ -3557,7 +3557,7 @@ static void step_round(const struct pm_input *in)
     if (r->add_balls && !b.added && el >= (unsigned long)r->add_at * 1000u) {
         b.added = 1;
         note("MORE BALLS!", 0, 1500);
-        if (!more_balls(r->add_balls))
+        if (!serve_more(r->add_balls))
             pm_log("battle: round %d's added balls were refused", b.round + 1);
         else pm_log("battle: round %d - %u balls added at %lu s", b.round + 1, r->add_balls, el / 1000u);
     }

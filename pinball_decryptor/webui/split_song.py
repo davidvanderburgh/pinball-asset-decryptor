@@ -8,6 +8,7 @@ import os
 import threading
 
 from . import compat
+from .job_dock import NOT_HERE, dock_of
 from .rpc import rpc
 
 _CLOSED = {"open": False}
@@ -27,6 +28,17 @@ class SplitSongMixin:
 
     def _split_set(self, **kw):
         self.set(split=dict(self.get("split") or _CLOSED, **kw))
+        if self._split_job:
+            st = self.get("split")
+            dock_of(self).run("split", "Split vocals and music", "music", name=os.path.basename(self._split_job["src"]),
+                              pct=st.get("pct"), text=st.get("text", ""), reopen=self._split_again)
+
+    def _split_again(self):
+        """The dock's chip: the window again."""
+        if not dock_of(self).show("audio"):
+            return NOT_HERE
+        self._split_set(open=True)
+        return ""
 
     def _split_open(self, rel):
         from ..core import stem_split
@@ -132,12 +144,15 @@ class SplitSongMixin:
                      "success")
             self._split_fresh = parts["vocals"]
             self._split_done(parts)
+            dock_of(self).end("split")
         elif err:
             self.log("Splitting %s: %s" % (name, err), "error")
             self._split_set(state="error", error=err, retry=True)
+            dock_of(self).end("split", failed=True)
         else:
             self.log("Stopped splitting %s." % name, "info")
             self.set(split=dict(_CLOSED))
+            dock_of(self).gone("split")
 
     def _split_stop(self):
         if self._split_job:

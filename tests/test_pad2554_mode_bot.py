@@ -372,6 +372,9 @@ def test_the_tab_lets_the_bot_play_the_open_mode(tmp_path, preview_on, monkeypat
         b = w.state("modes")["bot"]
         assert b["state"] == "done", b["text"]
         assert b["report"]["plays"] == 3 and b["name"] == "CAN DO" and not b["changed"]
+        assert w.chips() == {"bot:" + slug: "done"}
+        w.call("ui.select_tab", "audio")
+        assert w.call("dock.open", "bot:" + slug) is True and w.state("shell")["tab"] == "modes"
         assert tried == [1] and _wait(w, lambda: stopped == [1]) and made[0].waited
         # an edit: the report stays, and says that it is about the mode as it was
         w.call("modes.blocks_save", slug, mode_b())
@@ -427,6 +430,7 @@ def test_a_try_it_that_fails_is_said_in_the_panel(tmp_path, preview_on, monkeypa
         assert w.call("modes.bot_start", 20, "average")
         assert _wait(w, lambda: w.state("modes")["bot"]["state"] == "failed")
         assert "no card is picked." in w.state("modes")["bot"]["text"]
+        assert list(w.chips().values()) == ["failed"]
 
 
 # ---------------------------------------------------------------- the helper itself

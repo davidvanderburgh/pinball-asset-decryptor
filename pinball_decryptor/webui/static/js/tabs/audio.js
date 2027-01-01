@@ -100,7 +100,7 @@ const T = {
   paneRevert: "Puts the original sound back in place of the changed one.",
   splitGo: "Splits the song into its vocals and its music. Nothing is uploaded: this PC does the work.",
   splitStop: "Stops the split. Nothing is saved.",
-  splitClose: "Closes this window. The split carries on, and the log says when it is done.",
+  splitClose: "Closes this window. The split carries on. Its icon in the status bar shows how far it is, and opens this window again.",
   splitPlay: "Plays this part.",
   splitUse: "Makes this part the replacement for the sound.",
   splitFolder: "Opens the folder both parts are saved in.",
@@ -906,7 +906,7 @@ export function FilePlay({ path, title }) {
 }
 
 // PAD-2286: a song split into its vocals and its music. Python (webui/split_song.py) holds the state, so a
-// split carries on while the window is closed and the menu opens it again.
+// split carries on while the window is closed (the dock, core/dock.js).
 // PAD-2479: the song's waveform stands over the split and then parts into the two, once per split.
 const SPLIT_PARTS = [["vocals", "Vocals", "The singing on its own"], ["instrumental", "Instrumental", "The music without the singing"]];
 // a waveform on its dark strip; with onSeek a press or a drag on it moves the playhead
@@ -1025,7 +1025,7 @@ export function SplitModal({ d }) {
       <span class="grow"></span><${Button} onClick=${close}>Close<//>`
     : html`<span class="grow"></span><${Button} onClick=${close}>Close<//>
       ${d.retry ? html`<${Button} kind="primary" title=${T.splitGo} onClick=${go}>Try again<//>` : null}`;
-  return html`<${Modal} title="Split vocals and music" icon="music" onClose=${close} footer=${foot}>
+  return html`<${Modal} dock="split" title="Split vocals and music" icon="music" onClose=${close} footer=${foot}>
     <div class="stack" style="gap:12px">
       <div class="mono ellip" ...${tip(d.name)}>${d.name}</div>
       ${(st === "ask" || st === "work") && song !== null ? html`<${SplitStrip} box=${strip} data=${song} />` : null}

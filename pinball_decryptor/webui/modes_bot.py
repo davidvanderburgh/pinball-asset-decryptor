@@ -20,11 +20,30 @@ from ..core import mode_bot_run as MR
 from ..core import rigslot
 from ..core import shot_ways as SW
 from . import emu_windows
+from .job_dock import NOT_HERE, dock_of
 from .modes_bot_pages import log_title, page_of        # noqa: F401  (log_title: the tests')
+from .shellx_common import open_dialog
 from .tabs.base import rpc
 
 NO_FIELD = "The playfield window is closed. It opens again the next time the game starts."
 WATCH_WAIT_S = 60
+
+
+def bot_dock(tab, job, key, title, reopen):
+    """Tell the dock how far *tab*'s bot is with *job* (the battle's bot too)."""
+    dock, state, rep = dock_of(tab), job["state"], job["report"] or {}
+    if tab._bot_busy():
+        bal, run = job.get("balance"), job.get("run")
+        if bal is None:
+            part = rep.get("matches", rep.get("plays", 0)) / max(1, job["plays"])
+        else:                                               # a round: half of it looks for values, half plays them
+            part = ((run["report"] or {}).get("plays", 0) / max(1, run["plays"]) + 1 if run else bal["part"]) / 2
+            part = (bal["round"] - 1 + part) / bal["rounds"] if bal["round"] else 0
+        dock.run(key, title, "robot", pct=100 * part, text=(run or job)["text"], reopen=reopen)
+    elif state in ("done", "failed"):
+        dock.end(key, failed=state == "failed")
+    else:
+        dock.gone(key)
 
 
 class BotMixin:
@@ -86,6 +105,22 @@ class BotMixin:
                 now["balance"] = self._balance_state(job)
         if now != self.get("bot"):
             self.set(bot=now)
+        if self._bot is not None:
+            bot_dock(self, self._bot, "bot:" + self._bot["slug"], "A bot plays %s" % self._bot["name"],
+                     lambda job=self._bot: self._bot_again(job))
+
+    def _bot_again(self, job):
+        """The dock's chip: the window again, with the mode it is about."""
+        if not dock_of(self).show(self.ns):
+            return NOT_HERE
+        there = page_of(self).open()
+        if there is None or there[0] != job["slug"]:
+            self.select(job["slug"])
+            there = page_of(self).open()
+        if there is None or (there[2], there[0]) != (job["project"], job["slug"]):
+            return NOT_HERE
+        open_dialog(self.ctx, "mode_bot")
+        return ""
 
     @staticmethod
     def _bot_rolls(job):

@@ -310,6 +310,7 @@ static void pm_saved_hook(void);                                  /* PAD-2366 */
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v);
 static void pl_load(void);                                       /* PAD-2130 */
 static void pb_loaded(pm_mode_t *m);
+static uintptr_t pb_bias;                                         /* PAD-2746: the game's, once it is loaded */
 
 static volatile uint16_t pm_q[512];
 static int pm_firing_sw = -1;          /* the switch a start rule fired on, as it fires (-1 none) */
@@ -1012,6 +1013,7 @@ static void pm_init(void)
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
     for (int c = 0; c < PM.ncalls; c++) PM.calls[c] += bias;
     pm_shared_map();
+    pb_bias = bias;                                                /* PAD-2746 */
     for (int i = 0; i < PM.n; i++) pb_loaded(&PM.m[i]);
     PM.on = 1;
     if (role == 1) pbt_init(PM.dir, PM.fast ? "fast" : "io");      /* PAD-2376: the input trace */
@@ -2047,6 +2049,7 @@ static void pl_load(void)
     if (role == 1 && (saved || PL.sv_on)) {
         char sp[700];
         pm_path(sp, sizeof sp, "pad_saved.progress");
+        PB.keeps = 1;                                              /* PAD-2746 */
         ps_init(sp);
         pl_saved_check("boot");
     }

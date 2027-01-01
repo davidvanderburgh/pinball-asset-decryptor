@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import bz2
 import ctypes
+import errno
 import gzip
 import lzma
 import os
@@ -148,6 +149,11 @@ def _win_allocated_ranges(f, size):
 
 
 def _posix_allocated_ranges(f, size):
+    """None when the drive cannot say, which is not the same as "no data".
+    PAD-2817: macOS hands SEEK_DATA to the drive's own filesystem, and Mac OS
+    Extended answers ENOTTY, a network share ENOTSUP, others what they like.
+    Any error was read as "nothing but hole from here", so a card on such a
+    drive was copied as 7.9 GB of zeros.  Only ENXIO means that."""
     seek_data = getattr(os, "SEEK_DATA", None)
     seek_hole = getattr(os, "SEEK_HOLE", None)
     if seek_data is None:
@@ -159,11 +165,18 @@ def _posix_allocated_ranges(f, size):
         while pos < size:
             try:
                 d = os.lseek(fd, pos, seek_data)
-            except OSError:          # ENXIO: no data past pos
-                break
+            except OSError as e:
+                if e.errno != errno.ENXIO:
+                    return None
+                break                # no data past pos
             h = min(os.lseek(fd, d, seek_hole), size)
             out.append((d, h - d))
             pos = h
+        # "All hole" of a file that takes room is a wrong answer, and a Mac's
+        # file with no blocks can be one its cloud drive has yet to fetch.
+        # Reading it all costs time; believing it costs the card.
+        if not out and (sys.platform == "darwin" or os.fstat(fd).st_blocks):
+            return None
     except OSError:
         return None
     return out

@@ -1234,6 +1234,25 @@ static const struct pm_mode drawn_owner = { "drawn screens", 0, 0, 0, 0, 0 };   
  * while its practice game is on */
 static const struct pm_mode ftq_owner = { "flipper techniques", 0, 0, 0, 0, 0 };
 static int ftq_live;
+/* PAD-2778: TIMED GAME (timed_game.h, after the timed practice) */
+static int tmg_on(void);
+static int tmg_one_ball(void);
+static int tmg_no_extra(void);
+static int tmg_cursor(void);
+static int tmg_pending(void);
+static int tmg_wanted(void);
+static int tmg_on_line(void);
+static unsigned tmg_report_minutes(void);
+static const char *tmg_entry_name(void);
+static const char *tmg_menu_name(const char *name, int headed);
+static void tmg_sign(const char *w);
+static void tmg_begin(const char *how, int out);
+static void tmg_tick(void);
+static void tmg_ball_end(void);
+static void tmg_scores_end(void);
+static void tmg_place(const char *p);
+static void tmg_line_arm(void);
+static unsigned tmg_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3);
 /* PAD-2389: the power-up notice that Insider Connected is off (section "THE INSIDER NOTICE"), while it shows */
 static const struct pm_mode icn_owner = { "insider notice", 0, 0, 0, 0, 0 };
 static int icn_live;
@@ -14390,6 +14409,7 @@ static void on_ball_end(pm_reg *r)
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
     ftq_ball_end();                           /* Simon (2026-12-12): FLIPPER TECHNIQUES' drain after its time */
+    tmg_ball_end();                           /* PAD-2778: TIMED GAME - time left shoots again */
     prc_ball_end();                           /* PAD-2004 round 2: the next player's turn, or the practice menu */
     beh.tilts = pm_event("tilt") >= 0 ? event_count(pm_event("tilt")) : 0;
     if (disp_linger_until) disp_release("the ball ended");
@@ -18208,6 +18228,7 @@ static unsigned chg_scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
     int on, changed = 0, team;
     unsigned slot;
     coop_scores_end();                                           /* PAD-2092: an Enhanced Standard game's own board */
+    tmg_scores_end();                                            /* PAD-2778: a timed game's, one for each length */
     on = chg_hs.on;
     team = chg_hs.team;
     slot = chg_hs.slot;
@@ -20144,6 +20165,7 @@ static int frame_wrap_step(int n, int sub, int left, int right, unsigned *eat)
  * free practice (a placeholder given a time: a normal game with the ball save); one of the game's modes keeps its
  * stock and only gains the ball save (ftq kind 2) */
 #define FRAME_FREE_STOCK (-10001)
+#define FRAME_TIMED_STOCK (-10002)          /* PAD-2778: TIMED GAME, modeselect.cfg `timed <folder path>|<name>` */
 /* Simon (2026-12-15: "expose "coop play" fully for editing - please check that we can duplicate its current functions
  * and then edit them as needed"): a co-op entry - modeselect.cfg `coopgame <folder path>|<name>|<kind>|<style>` - plays
  * one of co-op's games (kind 1 CO-OP, 2 ENHANCED STANDARD, 3 2 VS 1, 4 2 VS 2, 5 3 VS 1) at a style (1 NORMAL,
@@ -20162,7 +20184,7 @@ static int frame_wrap_step(int n, int sub, int left, int right, unsigned *eat)
  * alone (comp.cfg's flag, PAD-1041), so the entry puts the game-mode pick on its index and that flag on while it shows */
 #define FRAME_COMP_KIND 16u
 #define FRAME_PLAYS_GAME(kind) (FRAME_GAME_IS(kind) || (kind) == FRAME_COMP_KIND)
-#define FRAME_SPECIAL(s) ((s) == FRAME_HOLD_STOCK || (s) == FRAME_FREE_STOCK || FRAME_IS_COOP(s))
+#define FRAME_SPECIAL(s) ((s) == FRAME_HOLD_STOCK || (s) == FRAME_FREE_STOCK || (s) == FRAME_TIMED_STOCK || FRAME_IS_COOP(s))
 /* ... and modeselect.cfg `coop_own hidden`: co-op's own entries are left off the start menu (the practice menu's co-op
  * entries stand in for them); the games stay on, so those entries still play them */
 static int msel_coop_own_hidden;
@@ -21178,6 +21200,7 @@ static void frame_caption(long cmsg, int stock, int back, int arriving)
     const char *w = back ? 0 : frame_folder_word ? frame_folder_word   /* Simon (2026-12-15): a top folder's own word */
                    : FRAME_IS_COOP(stock) && frame_coop_caption(stock) ? frame_coop_caption(stock)   /* Simon
                      * (2026-12-15): a co-op entry is lettered as co-op's own: CO-OP or TEAMS */
+                   : stock == FRAME_TIMED_STOCK ? "TIMED GAME"                /* PAD-2778 */
                    : stock ? pw_word(PW_GROUP, "PRACTICE") : cap > 0 ? message_text((unsigned)cap) : 0;
     if (cmsg <= 0) return;
     if (flist_up && !back) return;                                   /* Simon (2026-12-13): the list's blank stays */
@@ -21622,6 +21645,7 @@ static void challenge_menu_frame(pm_reg *r)
     }
     for (k = 0; k < N_OWN_CHALLENGE; k++)
         if (own_challenge[k].fn && (!own_challenge[k].stock || msel_shows()   /* PAD-2004: Off hides them */
+                                    || own_challenge[k].stock == FRAME_TIMED_STOCK   /* PAD-2778: nor a timed game */
                                     || FRAME_IS_COOP(own_challenge[k].stock))   /* Simon (2026-12-15): not co-op's */
             && (!FRAME_IS_COOP(own_challenge[k].stock) || frame_coop_offered(own_challenge[k].stock))
             && !own_unused[k]                                   /* Simon (2026-12-20): left in Not used */
@@ -22368,6 +22392,7 @@ static int challenge_balls_veto(pm_reg *r, unsigned n)
     /* PAD-619: also from the start menu's pick of one of ours to the game's start - Star Wars ELG reads the setting as
      * the game starts, before the ball's start hands the game to the mode */
     if (prc_on()) return 1;                  /* PAD-2004 round 2: a practice game's rounds (chg_balls_set) */
+    if (tmg_one_ball()) return 1;            /* PAD-2778: a timed game is one long ball each */
     if (!challenge_ours && !(own_pending >= 0 && !own_challenge[own_pending].stock && !pm_in_game())) return 0;
     if (!said++) say("challenge game: a mode's - one ball (the balls-per-game getter says 1)");
     return 1;
@@ -22425,6 +22450,7 @@ static int challenge_extra_veto(pm_reg *r, unsigned n)
 {
     static int said;
     (void)r; (void)n;
+    if (tmg_on()) return tmg_no_extra();          /* PAD-2778: only with the player's time gone */
     if (!challenge_ours && !prc_on()) return 0;   /* PAD-2004 round 2: nor in a practice game (one turn each) */
     if (!said++) say("challenge game: a mode's - an extra ball earned in it is not played (one ball)");
     return 1;
@@ -34905,6 +34931,12 @@ static void on_team_dispatch(pm_reg *r)
     int want, own_want;
     unsigned kind, added, own;
     if (!tm.armed || r[0] != tm.ball_id || !tm.seen_ms) return;
+    if (tmg_on() || tmg_pending()) {                          /* PAD-2778: TIMED GAME was picked, no team of ours */
+        tm.pending = 0;
+        tm.own = 0;
+        tm.seen_ms = 0;
+        return;
+    }
     if ((coop_teammates() && !(coop_teammates() == 1u && !coop.teams && !coop.standard))   /* PAD-1054's team of
                                                                                          * one: fill it too */
         || *coop_players_byte != 1 || *coop_ball_byte != 1 || coop_ball_byte[-1] != 1) {
@@ -35171,6 +35203,7 @@ static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned
 {
     unsigned n = coop_teammates(), before, down, ret, next, players;
     if (prc_held) return prc_change(r0, r1, r2, r3);           /* PAD-2004 round 6: the practice menu */
+    if (tmg_on()) return tmg_change(r0, r1, r2, r3);           /* PAD-2778 */
     if (chg_over_set && chg_over_game == chg_game_now() && pm_players()) return chg_over_change(r0, r1, r2, r3);
     if (!n) return coop_change_game(r0, r1, r2, r3);
     if (coop.standard) return coop_std_change(r0, r1, r2, r3);   /* PAD-1224 */
@@ -35211,13 +35244,17 @@ static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned
 }
 
 /* the player change wrapped (once: co-op and practice share it), and the count of players readable */
-static int chg_change_ready(void)
+static int chg_change_hook(void)                 /* the wrap alone: at power-up there are no players to count yet (PAD-2778) */
 {
-    if (!pm_players()) return 0;
     if (!coop_change_game && site("coop_player_change") && fn("coop_player_change"))
         coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
                                                                                            (void *)coop_change_wrap);
     return coop_change_game != 0;
+}
+
+static int chg_change_ready(void)
+{
+    return pm_players() && chg_change_hook();
 }
 
 /* PAD-1046 (DoomWalrus666, Godzilla: "Player 1 Ball 1 started Gigan and successfully completed 7 shots. Player 2 ...
@@ -37637,6 +37674,7 @@ struct feed_report {
     unsigned players, number;
     char type[16];                              /* PAD-1344: the game type ("" = not known) */
     char challenge[48];                         /* its name ("" = not known) */
+    unsigned minutes;                           /* PAD-2778: a timed game's minutes for each player, else 0 */
     uint64_t scores[4];
     unsigned char ids[4][16];
     unsigned char has_id[4];
@@ -37660,6 +37698,7 @@ static struct {
     char type_name[FEED_TYPES][16];
     int rank;                                   /* PAD-1344: this game's type as seen so far (its rank) */
     char type[16], challenge[48];
+    unsigned minutes;                           /* PAD-2778: a timed game's */
     unsigned long type_ms;                      /* when it was last read */
     unsigned game_id, ball_id, over_id;
     volatile unsigned games, balls, overs;      /* counted on the bus, read on the tick */
@@ -38037,6 +38076,11 @@ static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, 
     m = t[0] ? feed_fmt(out + n, cap - n, "\"game_type\":\"%s\",", t) : feed_fmt(out + n, cap - n, "\"game_type\":null,");
     if (m <= 0 || (unsigned)m >= cap - n) return 0;
     n += (unsigned)m;
+    if (r->minutes) {                                   /* PAD-2778 */
+        m = feed_fmt(out + n, cap - n, "\"minutes\":%u,", r->minutes);
+        if (m <= 0 || (unsigned)m >= cap - n) return 0;
+        n += (unsigned)m;
+    }
     i = (unsigned)str_eq(r->type, "challenge");
     feed_json_str(t, sizeof t, r->challenge);
     m = i && t[0] ? feed_fmt(out + n, cap - n, "\"challenge\":\"%s\",", t)
@@ -38441,6 +38485,7 @@ static void feed_snapshot(struct feed_report *r)
     r->players = feed.max_player > 4 ? 4 : feed.max_player;
     for (p = 0; p < sizeof r->type; p++) r->type[p] = feed.type[p];             /* PAD-1344 */
     for (p = 0; p < sizeof r->challenge; p++) r->challenge[p] = feed.challenge[p];
+    r->minutes = feed.minutes;                                                 /* PAD-2778 */
     feed_online_into(r);                                                       /* PAD-1479 */
     for (p = 0; p < 4; p++) {
         r->scores[p] = p < r->players ? pm_score(p + 1) : 0;
@@ -38459,7 +38504,7 @@ static void mb_queue(const struct feed_report *r, unsigned number)
     unsigned b, k, any = 0;
     for (b = 0; b < mb.n; b++) any |= (unsigned)mb_played(b);
     if (!any) return;
-    if (str_eq(r->type, "cooperation") || str_eq(r->type, "team")) {
+    if (str_eq(r->type, "cooperation") || str_eq(r->type, "team") || str_eq(r->type, "timed")) {
         say("mode boards: game %u was a %s game - its runs are not for a board", number, r->type);
         return;
     }
@@ -38546,6 +38591,7 @@ static int game_type_now(const unsigned *flag, char (*names)[16], unsigned n, co
         if (on == 1) set = FEED_RANK_CHALLENGE, *type = "challenge";
     }
     if (chg_state() && chg.pick >= 0) set = FEED_RANK_CHALLENGE, *type = "challenge";   /* a mode of ours took the pick */
+    if (tmg_on()) *seen = 1, set = FEED_RANK_CHALLENGE, *type = "timed";                /* PAD-2778 */
     return set;
 }
 
@@ -38577,6 +38623,7 @@ static void feed_type_sample(void)
             }
         }
     }
+    if (tmg_report_minutes()) feed.minutes = tmg_report_minutes();     /* PAD-2778 */
     feed.rank = feed_rank_of(was, set, seen);
     if (feed.rank == was) {
         if (feed.rank == FEED_RANK_CHALLENGE && name && name[0] && !feed.challenge[0]) {
@@ -38642,6 +38689,7 @@ struct live_event {                             /* what one event says (tests li
     int result, won;                            /* PAD-2718: result: won and points say how the mode's run went */
     unsigned long long points;
     const char *duel;                           /* PAD-2725: duel_json's words, or 0 */
+    unsigned minutes;                           /* PAD-2778: a timed game's minutes for each player, else 0 */
 };
 
 /* One live event as JSON into out: its length, or 0 when it does not fit. (tests lift it verbatim: its braces are
@@ -38676,6 +38724,11 @@ static unsigned live_json(char *out, unsigned cap, const struct live_event *e, c
     n += (unsigned)m - 1;                       /* over the last comma */
     if (e->duel && e->duel[0]) {
         m = feed_fmt(out + n, cap - n, ",%s", e->duel);
+        if (m <= 0 || (unsigned)m >= cap - n) return 0;
+        n += (unsigned)m;
+    }
+    if (e->minutes) {
+        m = feed_fmt(out + n, cap - n, ",\"game_type\":\"timed\",\"minutes\":%u", e->minutes);
         if (m <= 0 || (unsigned)m >= cap - n) return 0;
         n += (unsigned)m;
     }
@@ -38827,6 +38880,7 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
     e.result = lv.result;
     e.won = lv.won;
     e.points = lv.points;
+    e.minutes = tmg_report_minutes();               /* PAD-2778 */
     if (str_eq(event, "game_start")) duel_new_game();
     duel_json(du, sizeof du);
     e.duel = du;
@@ -39434,6 +39488,7 @@ static void on_feed_tick(pm_reg *regs)
         feed.max_player = 0;
         feed.rank = 0;                                  /* PAD-1344: the new game's type is read afresh */
         feed.type[0] = feed.challenge[0] = 0;
+        feed.minutes = 0;
         feed_counts_clear();                            /* PAD-1479 */
     }
     if (in_game && p > feed.max_player) {
@@ -39441,6 +39496,7 @@ static void on_feed_tick(pm_reg *regs)
             feed.reported = 0;
             feed.rank = 0;
             feed.type[0] = feed.challenge[0] = 0;
+        feed.minutes = 0;
             feed_counts_clear();                        /* PAD-1479 */
         }
         feed.max_player = p;
@@ -39879,7 +39935,7 @@ static void sty_menu_own(unsigned own)
     unsigned was = tm.own, asked = own;
     own = sty_chooser_own(own);
     if (asked == STY_CHALLENGE && !sty_grid_closes(asked)) own = asked;   /* Nathan: a challenge's styles ticked */
-    if (!sty_wanted()) own = 0;
+    if (!sty_wanted() || tmg_cursor()) own = 0;               /* PAD-2778: TIMED GAME plays Standard, no chooser */
     tm.own = own;
     if (own) tm.seen_ms = pm_ms();
     if (own != was)
@@ -40522,6 +40578,7 @@ static int insider_holding_now(void)
 {
     int ms = msel_insider();
     if (insider_whole || ms > 0) return 1;
+    if (tmg_one_ball()) return 1;                /* PAD-2778: a timed game, from its Start on */
     insider_new_game(chg_game_now(), pm_ms());
     if (!insider_late && !insider_held && coop_teammates() && !coop_insider_free())
         insider_taint("this game became a co-op, team or Enhanced game", 0);     /* PAD-1443: a teammate joined */
@@ -49263,6 +49320,7 @@ static void on_startm_tick(pm_reg *regs)
     msel_ball_tick();                                         /* PAD-2004: MODE SELECT's pick on the BALL line */
     prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     ftq_tick();                                               /* Simon (2026-12-12): FLIPPER TECHNIQUES */
+    tmg_tick();                                               /* PAD-2778: TIMED GAME */
     if (!startm.pending) return;
     if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
 #if PM_A64
@@ -49404,13 +49462,14 @@ static int msel_wanted(void)
     raw[n] = 0;
     for (i = 0; i + 5 <= n; i++)
         if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t")
-                || str_starts(raw + i, "takeover") || str_starts(raw + i, "coopgame "))) return 1;   /* PAD-2371: so does
+                || str_starts(raw + i, "takeover") || str_starts(raw + i, "coopgame ")
+                || str_starts(raw + i, "timed "))) return 1;   /* PAD-2371: so does
                                      * the owner's own start menu with no mode on it (Fallout, whose modes PAD cannot start) */
     return 0;
 }
 #define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */
 #define MSEL_NO_LANE_MS 30000u          /* no shooter lane to watch: the one shown is taken after this */
-static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since; } mpk;
+static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since, both; } mpk;
 static struct { char route[8]; unsigned n; char name[40]; } msel_mode[N_MSEL];
 
 /* the row's value says the modes show (tests lift it verbatim): no row is On */
@@ -49485,6 +49544,7 @@ static void msel_picked(int k)
 {
     unsigned i = (unsigned)own_challenge[k].stock - 1u;
     if (own_challenge[k].stock == FRAME_HOLD_STOCK) return;   /* a placeholder */
+    if (own_challenge[k].stock == FRAME_TIMED_STOCK) { tmg_begin("picked on the start menu", 0); return; }   /* PAD-2778 */
     if (FRAME_IS_COOP(own_challenge[k].stock)) {           /* Simon (2026-12-15): a co-op entry - co-op's own start */
         if (own_minutes[k] && startm_hook()) ftq_begin_kind(own_minutes[k], 1);   /* (2026-12-20) ... timed */
         return;
@@ -49743,6 +49803,23 @@ static void msel_coop(const char *p)
 }
 
 static void prc_arm(void);              /* PAD-2004 round 2, below */
+/* the port places no message table: the cfg's, read off this card's program, once its line says BALL %d */
+static void ball_line_cfg(pm_addr table, long ball, const char *who)
+{
+    const char **group;
+    if (data("message_table") || !table || ball < 0 || ball >= 20000
+        || !maps_has(table + sizeof(void *) * (unsigned long)ball, sizeof(void *), MAP_R))
+        return;
+    group = *(const char ***)(unsigned long)(table + sizeof(void *) * (unsigned long)ball);
+    if (group && maps_has((unsigned long)group, sizeof(void *), MAP_R) && group[0]
+        && maps_has((unsigned long)group[0], 8, MAP_R) && str_eq(group[0], "BALL %d")) {
+        msg_table_cfg = table;
+        coop_ball_msg = (int)ball;
+        say("%s: the message table 0x%08" PMA " and its BALL line %ld from the cfg (the port has none)", who, table, ball);
+    } else
+        say("%s: the cfg's message table 0x%08" PMA " line %ld is not \"BALL %%d\" - not used", who, table, ball);
+}
+
 static void msel_arm(void)
 {
     static char raw[8192];
@@ -49886,6 +49963,8 @@ static void msel_arm(void)
                              sizeof flist_helps[0].text);
                     flist_n_helps++;
                 }
+            } else if (str_starts(p, "timed ")) {           /* PAD-2778 */
+                tmg_place(p + 6);
             } else if (str_starts(p, "coopgame ")) {        /* Simon (2026-12-15): a co-op entry */
                 msel_coop(p + 9);
             } else if (str_starts(p, "coop_own hidden")) {  /* ... co-op's own entries off the start menu */
@@ -49994,20 +50073,7 @@ static void msel_arm(void)
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
         if (coop_ball_msg < 0) coop_ball_find();
-        if (coop_ball_msg < 0 && !data("message_table") && cfg_table && cfg_ball >= 0 && cfg_ball < 20000
-            && maps_has(cfg_table + sizeof(void *) * (unsigned long)cfg_ball, sizeof(void *), MAP_R)) {
-            /* the port places no message table: the cfg's, read off this card's program, once its line says BALL %d */
-            const char **group = *(const char ***)(unsigned long)(cfg_table + sizeof(void *) * (unsigned long)cfg_ball);
-            if (group && maps_has((unsigned long)group, sizeof(void *), MAP_R) && group[0]
-                && maps_has((unsigned long)group[0], 8, MAP_R) && str_eq(group[0], "BALL %d")) {
-                msg_table_cfg = cfg_table;
-                coop_ball_msg = (int)cfg_ball;
-                say("practice mode: the message table 0x%08" PMA " and its BALL line %ld from the cfg (the port has none)",
-                    cfg_table, cfg_ball);
-            } else
-                say("practice mode: the cfg's message table 0x%08" PMA " line %ld is not \"BALL %%d\" - not used",
-                    cfg_table, cfg_ball);
-        }
+        if (coop_ball_msg < 0) ball_line_cfg(cfg_table, cfg_ball, "practice mode");
         if (msel.n && msel.left && msel.right && coop_ball_msg >= 0 && startm_hook()) {
             msel.ball = msel.armed = 1;
             mpk.open = mpk.seen = 0;
@@ -50047,15 +50113,23 @@ static int msel_step(int at, int walk, int n)
  * 0: taken down */
 static void msel_pick_draw(const char *w);
 
+/* what the BALL line offers after its first words: the practice modes, which the flippers step through, and TIMED GAME
+ * where no start menu takes it (PAD-2778). That one is switched on and off by holding both flippers, as a start menu is
+ * opened: D&D's character select is up while the first ball waits, and its flipper presses would step onto it unseen */
+static int msel_pick_modes(void) { return msel_shows() ? msel.n : 0; }
+static int msel_pick_n(void) { return msel_pick_modes() + (tmg_on_line() ? 1 : 0); }
+
 static void msel_pick_say(void)
 {
     char w[48];
-    if (!mpk.at) str_copy(w, sizeof w, "PICK A MODE", 12);
+    if (!mpk.at) str_copy(w, sizeof w, msel_pick_modes() ? "PICK A MODE" : "STANDARD GAME", 14);
+    else if (mpk.at > msel_pick_modes()) str_copy(w, sizeof w, tmg_entry_name(), sizeof w);
     else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
     ball_line_borrow(MSEL_MSG_ID, w);
     msel_pick_draw(w);
+    if (tmg_on_line()) tmg_sign(mpk.at > msel_pick_modes() ? w : 0);
     mpk.shown = mpk.at;
-    say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
+    say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel_pick_n());
 }
 
 static void msel_pick_close(const char *how)
@@ -50064,6 +50138,11 @@ static void msel_pick_close(const char *how)
     mpk.open = 0;
     pm_message_restore(MSEL_MSG_ID);
     msel_pick_draw(0);
+    tmg_sign(0);
+    if (i >= msel_pick_modes() && tmg_on_line()) {          /* PAD-2778 */
+        if (pm_in_game() && pm_player()) tmg_begin(how, mpk.lane_was > 0);
+        return;
+    }
     if (i < 0 || i >= msel.n) {
         say("practice mode: PICK A MODE %s - the game plays as it is", how);
         return;
@@ -50101,6 +50180,16 @@ static int msel_lane(void)
     return pm_ball_in_shooter_lane();
 }
 
+/* PAD-2778: both flippers held for a second, once a hold: TIMED GAME on, or off again. 1: this hold did it */
+static int msel_both_held(unsigned long now)
+{
+    if (!switch_held(msel.left) || !switch_held(msel.right)) { mpk.both = 0; return 0; }
+    if (!mpk.both) mpk.both = now | 1ul;
+    if (mpk.both == 2ul || now + 1ul - mpk.both < 1000ul) return 0;
+    mpk.both = 2ul;
+    return 1;
+}
+
 /* every STARTM_POLL_TICKS of the game's tick: opens as a game's first ball waits in the lane, closes as it leaves */
 static void msel_ball_tick(void)
 {
@@ -50114,26 +50203,29 @@ static void msel_ball_tick(void)
     lane = msel_lane();
     if (!mpk.open) {
         if (mpk.seen) return;
+        if (tmg_on() || tmg_pending()) { mpk.seen = 1; return; }   /* PAD-2778: picked on the start menu */
         if (prc_on()) { mpk.seen = 1; return; }                /* a practice game picks its own modes, at its menu */
         if (pk.open || ci.phase) return;                      /* co-op's pick and intro have the BALL line first */
-        if (!msel_shows()) { mpk.seen = 1; say("practice mode: PRACTICE MODE is Off - no pick this game"); return; }
+        if (!msel_pick_n()) { mpk.seen = 1; say("practice mode: PRACTICE MODE is Off - no pick this game"); return; }
         if (lane == 0) return;                                 /* the ball is not in the lane yet */
         mpk.seen = mpk.open = 1;
         mpk.at = 0;
         mpk.walk = mpk.take = 0;
+        mpk.both = 2ul;                                        /* a hold from before the pick opened is not ours */
         mpk.lane_was = lane;
         mpk.since = pm_ms();
         msel_pick_say();
-        say("practice mode: the BALL line picks one of %d modes - the flippers step, %s takes the one shown", msel.n,
+        say("practice mode: the BALL line picks one of %d modes - the flippers step, %s takes the one shown", msel_pick_n(),
             lane > 0 ? (msel.action ? "the launch or Action" : "the launch") : (msel.action ? "Action" : "the wait"));
         return;
     }
     if ((w = mpk.walk) != 0) {
         mpk.walk -= w;
-        mpk.at = msel_step(mpk.at, w, msel.n);
+        if (mpk.at <= msel_pick_modes()) mpk.at = msel_step(mpk.at, w, msel_pick_modes());
     }
+    if (tmg_on_line() && msel_both_held(pm_ms())) mpk.at = mpk.at > msel_pick_modes() ? 0 : msel_pick_modes() + 1;
     if (mpk.at != mpk.shown) msel_pick_say();
-    if (mpk.take) { msel_pick_close("taken by Action"); return; }
+    if (mpk.take && msel_pick_modes()) { msel_pick_close("taken by Action"); return; }
     if (lane == 0 && mpk.lane_was > 0) { msel_pick_close("taken as the ball was launched"); return; }
     if (lane < 0 && pm_ms() - mpk.since >= MSEL_NO_LANE_MS) msel_pick_close("taken after the wait");
 }
@@ -52182,6 +52274,8 @@ static void ftq_after_arm(void)
         ftq.frame_ms, ftq.lit[0] ? ftq.lit : "none");
 }
 
+#include "timed_game.h"
+
 /* ---- THE INSIDER NOTICE (PAD-2389) ------------------------------------------------------------------------------
  * David: "Users may not understand why IC was disabled on their image or what 'disabled' even means. Especially if they
  * got the image from somewhere else and didn't make it themselves." For ICN_MS at each power-up a panel says what
@@ -52928,7 +53022,7 @@ static void pad_mode_start(void)
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
          || quiet_cfg_only() || lock_cfg_only() || race_cfg_only() || duel_cfg_only() || mspk_cfg_only())
-        && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
+        && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted() && !tmg_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
         if (lock_wanted()) sg_add_hook();     /* PAD-2470: no player joins after closing time */
         say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
@@ -53109,6 +53203,8 @@ static void pad_mode_start(void)
     attract_arm();                                  /* PAD-782: the owner's attract items */
     drawn_modes_arm();                              /* PAD-2152: the modes' screens drawn on Spike 3 */
     coop_arm();                                     /* PAD-1017: co-op play */
+    tmg_arm();                                      /* PAD-2778: TIMED GAME, after co-op and Prolonged Competition (its
+                                                     * hooks of the same menu run first) */
     ftq_after_arm();                                /* Simon (2026-12-12): FLIPPER TECHNIQUES' entries, after co-op */
     sg_arm();                                       /* PAD-1656: after co-op's wrap of the add a player */
     rec_arm();                                      /* PAD-1280: the owner's records on the high scores */
@@ -60933,6 +61029,8 @@ static const char *week_named(char *out, unsigned cap, int most, const char *nam
 
 static const char *week_menu_name(int k)
 {
+    if (own_challenge[k].stock == FRAME_TIMED_STOCK)                  /* PAD-2778: its minutes, under its own heading */
+        return tmg_menu_name(own_challenge[k].name, !flist_up && !frame_folder_word);
     return week_named(wk.menu[k], sizeof wk.menu[k], WK_MENU_MAX, own_challenge[k].name, own_key_of(k));
 }
 
@@ -60940,7 +61038,7 @@ static const char *week_menu_name(int k)
 static const char *week_menu_won(int k)
 {
     const char *all = week_menu_name(k), *name = own_challenge[k].name;
-    if (all == name) return " ";
+    if (all == name || own_challenge[k].stock == FRAME_TIMED_STOCK) return " ";
     while (*name) { all++; name++; }
     return all + 3;                                                   /* past " - " */
 }

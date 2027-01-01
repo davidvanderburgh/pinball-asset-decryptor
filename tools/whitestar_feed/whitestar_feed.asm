@@ -4,7 +4,7 @@
 ;
 ; build.py assembles it and writes feed.json; the app needs no assembler. Set from outside, per game:
 ;   ORG      where it goes          SCORES  player 1's score: 5 bytes of BCD, the other players' behind it
-;   RAM      41 bytes of its own    CUR     the player up (0: no game), the ball, the number of players
+;   RAM      42 bytes of its own    CUR     the player up (0: no game), the ball, the number of players
 ;   SHADOW   the game's own copy of what it last wrote to $200b
 ; The caller (a few bytes the app makes) has saved D, X, Y and U; interrupts are off all through it.
 PORT    equ     $200b
@@ -29,9 +29,13 @@ SC      equ     RAM+18      ; the scores as last sent, 20 bytes
 HOLD    equ     38      ; that piece is sending: start no line here
 SAID    equ     39      ; it has sent the final line
 ASKED   equ     40
+CLOCK   equ     41      ; one more every interrupt, for that piece
 
         org     ORG
 body    ldu     #RAM
+        ifne    INITIALS
+        inc     CLOCK,u
+        endc
         ldx     TX,u
         lbne    sending
         ifne    INITIALS

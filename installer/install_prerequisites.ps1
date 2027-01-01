@@ -82,6 +82,84 @@ function Update-SessionPath {
     $env:Path = ($machinePath, $userPath | Where-Object { $_ }) -join ";"
 }
 
+# --- Finding a Windows-side tool -----------------------------------------
+# The ffmpeg family only takes a single-dash -version: `ffplay --version`
+# exits 1 on a perfectly good install.  Probing with the double dash meant
+# this script could never see ffmpeg, so a PC whose winget failed read
+# [MISSING] for ever, even after a correct install by hand (PAD-2818).
+# The folders are the ones the app itself searches (core/audio.py
+# _ffmpeg_candidates); keep the two in step.
+function Get-FfmpegFolders {
+    $dirs = @()
+    if ($env:LOCALAPPDATA) {
+        $dirs += Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages\*ffmpeg*\*\bin"
+        $dirs += Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links"
+    }
+    if ($env:USERPROFILE) { $dirs += Join-Path $env:USERPROFILE "scoop\shims" }
+    $choco = $env:ChocolateyInstall
+    if (-not $choco) { $choco = "C:\ProgramData\chocolatey" }
+    $dirs += Join-Path $choco "bin"
+    foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}, "C:\")) {
+        if (-not $base) { continue }
+        # The download unpacks to ffmpeg-<version>-full_build\bin, often
+        # inside another folder of the user's own.
+        $dirs += Join-Path $base "ffmpeg*\bin"
+        $dirs += Join-Path $base "ffmpeg*\ffmpeg*\bin"
+    }
+    return $dirs
+}
+
+function Find-HostTool($Cmd) {
+    $family = @("ffmpeg", "ffplay", "ffprobe") -contains $Cmd
+    $flag = "--version"
+    if ($family) { $flag = "-version" }
+    $found = @(Get-Command $Cmd -CommandType Application -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.Path })
+    if ($family) {
+        foreach ($dir in Get-FfmpegFolders) {
+            $found += @(Get-Item -Path (Join-Path $dir "$Cmd.exe") -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.FullName })
+        }
+    }
+    foreach ($exe in $found) {
+        try {
+            & $exe $flag 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { return $exe }
+        } catch {}
+    }
+    return $null
+}
+
+# The ffmpeg that ships inside the installed app (imageio-ffmpeg).
+function Find-AppFfmpeg {
+    $pattern = Join-Path $PSScriptRoot "python\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg*.exe"
+    foreach ($f in @(Get-Item -Path $pattern -ErrorAction SilentlyContinue)) {
+        try {
+            & $f.FullName -version 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { return $f.FullName }
+        } catch {}
+    }
+    return $null
+}
+
+# Said when winget could not install a tool.  PAD's own ffmpeg does all but
+# Auto-name music, so an app that has it is not missing ffmpeg.
+function Write-HostToolFailed($P) {
+    $own = $null
+    if ($P.command -eq "ffmpeg") { $own = Find-AppFfmpeg }
+    if ($own) {
+        Write-Host "  PAD has its own ffmpeg, so you don't need to install one." -ForegroundColor Green
+        Write-Host "  Only Auto-name music needs the full build. To add it by hand:" -ForegroundColor Gray
+    } else {
+        Write-Host ("  To install {0} by hand:" -f $P.label) -ForegroundColor Yellow
+    }
+    Write-Host ("    Download: {0}" -f $P.manualUrl) -ForegroundColor Gray
+    if ($P.command -eq "ffmpeg") {
+        Write-Host "    Unpack it into C:\ffmpeg, then close PAD and open it again." -ForegroundColor Gray
+    }
+    if ($own) { Write-OK "ffmpeg (PAD's own copy)" } else { Write-FAIL $P.label }
+}
+
 # --- WSL "do we have an apt-based distro?" helper -----------------------
 # Capability-based detection: instead of parsing 'wsl --list' (whose
 # UTF-16LE output is fragile in PowerShell 5.1) and matching a distro
@@ -575,7 +653,7 @@ $ManufacturerPrereqs = [ordered]@{
             # (resample / channel / bit-depth) at Write time and the
             # optional DMD-scene MP4 assembly.
             # Probed by ffplay, not ffmpeg: an "essentials" build (or the
-            # copy bundled with the app) satisfies `ffmpeg --version` while
+            # copy bundled with the app) satisfies `ffmpeg -version` while
             # leaving Replace-Audio preview with no player at all (PAD-92).
             @{ command="ffmpeg"; probe="ffplay"; winget="Gyan.FFmpeg"; label="ffmpeg + ffplay"; manualUrl="https://www.gyan.dev/ffmpeg/builds/ (pick the *full* build, not essentials)"; reason="Replace Audio: format-match replacements on Write + ffplay preview" }
         )
@@ -1187,11 +1265,8 @@ if ($hostPlan.Count -gt 0) {
         # count as installed (defaults to the command itself).
         $probeCmd = $p.command
         if ($p.probe) { $probeCmd = $p.probe }
-        $found = $false
-        try {
-            & $probeCmd --version 2>&1 | Out-Null
-            if ($LASTEXITCODE -eq 0) { $found = $true; Write-OK $p.label }
-        } catch {}
+        $found = [bool](Find-HostTool $probeCmd)
+        if ($found) { Write-OK $p.label }
 
         if (-not $found) {
             if ($wingetAvailable) {
@@ -1211,11 +1286,7 @@ if ($hostPlan.Count -gt 0) {
                 Update-SessionPath
 
                 # Re-probe with a fresh PATH lookup
-                $reFound = $false
-                try {
-                    & $probeCmd --version 2>&1 | Out-Null
-                    if ($LASTEXITCODE -eq 0) { $reFound = $true }
-                } catch {}
+                $reFound = [bool](Find-HostTool $probeCmd)
 
                 # winget exit codes that mean "package is installed,
                 # nothing more to do":
@@ -1233,13 +1304,11 @@ if ($hostPlan.Count -gt 0) {
                     Write-Installed ("{0} (restart shell to pick up PATH)" -f $p.label)
                 } else {
                     Write-Host ("  winget exited with code {0}." -f $wingetExit) -ForegroundColor Red
-                    Write-Host ("  Manual install: {0}" -f $p.manualUrl) -ForegroundColor Yellow
-                    Write-FAIL $p.label
+                    Write-HostToolFailed $p
                 }
             } else {
-                Write-Host ("  winget not available - install {0} manually from:" -f $p.label) -ForegroundColor Yellow
-                Write-Host ("    {0}" -f $p.manualUrl) -ForegroundColor Yellow
-                Write-FAIL $p.label
+                Write-Host "  winget is not available on this PC." -ForegroundColor Yellow
+                Write-HostToolFailed $p
             }
         }
     }

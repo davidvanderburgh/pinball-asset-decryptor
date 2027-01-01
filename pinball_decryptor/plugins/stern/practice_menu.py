@@ -48,14 +48,14 @@ NAME_MAX = 32
 HELP_MAX = 90
 #: the start menu's own entries the runtime can hold (N_OWN_CHALLENGE)
 ENTRIES_MAX = 96
-KINDS = ("folder", "hold", "flipper", "modes", "coop", "pmode", "mode", "time")
+KINDS = ("folder", "hold", "flipper", "modes", "coop", "pmode", "mode", "time", "timed")   # timed: PAD-2778's TIMED GAME
 #: Simon (2026-12-20: "no folder is "special" ... We MUST be able to recreate all this from scratch in ANY way we want
 #: ... Any "final outcome" must be movable to just about any location"): each of the game's own modes (``mode``, its
 #: game name in ``orig``) and each Flipper Techniques length (``time``, its ``minutes``) is an entry of its own, placed
 #: anywhere like any other. The folders PAD filled whole before (``modes`` GAME MODES, ``flipper`` FLIPPER TECHNIQUES)
 #: are read once as ordinary folders of those entries (:func:`expand`); a mode or length the map has no place for yet
 #: lands in a GAME MODES / FLIPPER TECHNIQUES folder at the end of the top level, as the card always put them
-ENTRY_KINDS = ("hold", "coop", "pmode", "mode", "time")
+ENTRY_KINDS = ("hold", "coop", "pmode", "mode", "time", "timed")
 #: the room for a mode's, a length's and a mode's own challenge's name (pad_mode_runtime.c own_challenge name[40])
 ENTRY_NAME_MAX = 39
 #: Simon (2026-12-18: "make sure that any future play types that would need a start menu item - get one"): ``pmode``
@@ -810,6 +810,8 @@ def takeover_tree(project, raw):
     used (:func:`_docked`)."""
     tree, unused = _takeover_tree(project, raw)
     tree, unused = with_tournament(project, tree, unused, raw.get(TOUR_KEY) == TOUR_SEEN)
+    if _timed_on(project) and not _has_timed(tree) and not _has_timed(unused):   # PAD-2778: ticked, it is on the card
+        tree = tree + clean([timed_node()])
     return tree, _loose(unused + _docked(project, tree, unused, raw))
 
 
@@ -965,6 +967,45 @@ def _practice_on(project):
         return False
 
 
+def timed_node():
+    """PAD-2778: the map's box of a timed game (timed_game.py), which starts one."""
+    from . import timed_game as TG
+    return _n(TG.TITLE, "timed", help_text=TG.LINE)
+
+
+def _has_timed(tree):
+    return any(n["kind"] == "timed" for _p, n in _walk(tree))
+
+
+def _timed_on(project):
+    from . import timed_game as TG
+    return bool(project) and TG.on_card(project)
+
+
+def _timed_fits(project):
+    """Whether this game can have a timed game at all: its box is then in Not used while it is off."""
+    from . import timed_game as TG
+    try:
+        return bool(project) and not TG.title_refusal(TG.project_title(project))
+    except Exception:                                   # noqa: BLE001 - no port: none
+        return False
+
+
+def without_timed(tree):
+    """*tree* for a card with no timed game: without its box, nor a folder that held only that."""
+    out = []
+    for n in tree:
+        if n["kind"] == "timed":
+            continue
+        if n.get("items"):
+            kept = without_timed(n["items"])
+            if not kept:
+                continue
+            n = dict(n, items=kept)
+        out.append(n)
+    return out
+
+
 def _docked(project, tree, unused, raw=None):
     """Simon (2026-12-22: "we must be consistent with behaviour ... We need to match the service menu system - this has
     every possible setting listed so that the user can setup the service menu ready for implementation"): what this
@@ -1008,6 +1049,8 @@ def _docked(project, tree, unused, raw=None):
     if coop:                                            # Simon (2026-12-23): Enhanced Standard was only in a box's drop-down
         coop.append(_coop_entry("ENHANCED STANDARD", "standard", "default"))
     out += missing(coop)
+    if _timed_fits(project) and not any(n["kind"] == "timed" for n in everything):   # PAD-2778 (ticked, it goes on the map)
+        out += [] if _timed_on(project) else [timed_node()]
     battle = battle_entry(project)
     if battle:                                          # (switched on, the battle goes on the map: shown_tree)
         out += [{"name": name, "kind": "pmode", "orig": orig, "items": []}
@@ -1131,7 +1174,7 @@ def shape(tree):
     """*tree*'s folders and entries as ``(name, kind, items)`` - co-op's and the game's own games left out - to tell
     PAD's example layout on sight (playopts ``example``)."""
     return [(n["name"], n["kind"], shape(n.get("items") or [])) for n in tree or ()
-            if n["kind"] != "coop" and n.get("kind") in KINDS]
+            if n["kind"] not in ("coop", "timed") and n.get("kind") in KINDS]
 
 
 #: the example's empty folder: what a new user may do with one
@@ -1175,6 +1218,8 @@ def _same_entry(node):
         return kind, node.get("game", "coop"), style_of(node)
     if kind == "time":
         return kind, node.get("minutes")
+    if kind == "timed":                                 # PAD-2778: there is one timed game
+        return (kind,)
     return (kind, node.get("orig") or node["name"]) if kind in ("mode", "pmode") else None
 
 
@@ -1517,7 +1562,7 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
                   "list_ends ", "list_top ", "help ", "back_hold ", "back_ms ", "action_entry ", "color ",
                   "list_width ", "list_rows ", "list_text ", "list_dim ", "list_see ", "list_timer ", "remind ", "holdbar ", "holdbar_attract ", "holdbar_menu ", "barpos ", "bar_track ", "helppos ", "listpos ", "phrase ", "fword ", "swap_ms ", "coopgame ",
                   "coop_own ", "fcaption ", "coophint ", "own_order ", "own_hide ", "ownword ", "sname ", "sorder ", "shorder ",
-                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "falt ", "fstart ", "word ", "unplace ", "etime ")
+                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "falt ", "fstart ", "word ", "unplace ", "etime ", "timed ")
     head = [ln for ln in lines if not ln.startswith(tree_words)]
     modes = [ln for ln in lines if ln.startswith(("mode ", "mode\t"))]
     times = [ln for ln in lines if ln.startswith("ftq_time ")]
@@ -1630,6 +1675,9 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
             key = (keys or {}).get(node["orig"], node["orig"])
             out.append("place %s|%s%s" % (path, key, "|" + node["name"] if node["name"] != key else ""))
             entries += max(1, len(node.get("times") or []))
+        elif kind == "timed":                           # PAD-2778: a timed game, wherever the map put it
+            out.append("timed %s|%s" % (path, node["name"]))
+            entries += 1
         if kind in ("coop", "pmode") and node.get("times"):   # Simon (2026-12-20): ... timed (pad_mode_runtime.c tim_entry)
             out.append("etime %s|%s|%s" % (path, node["name"], ",".join(str(m) for m in node["times"])))
         if kind == "hold":
@@ -1790,6 +1838,8 @@ def play_key(node):
         return "coop:%s:%s" % (node.get("game", "coop"), style_of(node))
     if node["kind"] == "time":
         return "time:%d" % node.get("minutes", 0)
+    if node["kind"] == "timed":
+        return "timed:game"
     return "%s:%s" % (node["kind"], node.get("orig") or node["name"]) if node["kind"] in ("mode", "pmode") else ""
 
 
@@ -2259,7 +2309,7 @@ def screen(project=None, opts=None):
         games.append(["comp", "Competition (the game's own)"])
     games += [["chal%d" % n, name.title()] for n, name in enumerate(game_challenges(project) if project else [])]
     gated, names = topper_challenge(project), game_challenges(project) if project else []
-    more = dict(takeover=True, battle=battle_entry(project),   # Simon (2026-12-22): what Not used says of each
+    more = dict(takeover=True, timed_on=_timed_on(project), battle=battle_entry(project),   # Simon (2026-12-22): what Not used says of each
                 topper_game="chal%d" % names.index(gated) if gated and gated in names else "", coop_on=coop_on, hint_room=HINT_ROOM, coop_games=games, coop_own="off",
                 coop_styles=[[st, label] for st, _n, label in COOP_STYLES],
                 default_version=default_version(project),

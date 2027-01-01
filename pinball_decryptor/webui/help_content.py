@@ -2284,9 +2284,11 @@ HELP_CONTENT = {
             "- **Pin:** **J3 pin 11** on the I/O power driver board. GND is the test loop near CN7 on the CPU/Sound board.\n"
             "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a 1 kOhm and a 2 kOhm resistor, or a PC with a 5 V USB "
             "serial adapter. The README shows how the two resistors are connected, with an ESP8266 as the example.\n"
-            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
-            "after each game. A player who just entered them for a high score is not asked again. The page closes by "
-            "itself after about 45 seconds when nobody types.\n"
+            "- **Initials:** tick **Ask players for their initials** and the display asks \"Send scores?\" after each game, "
+            "with the high score page's music. The flipper buttons pick No or Yes, and Start confirms. On Yes, the game's own "
+            "high score page asks every player. A player who just entered them for a high score is not asked again. The "
+            "page closes by itself after about 45 seconds when nobody types. On No, or after 20 seconds without a press, "
+            "no final scores are sent.\n"
             "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
             "default.\n\n"
             "It does not fit in Ripley's Believe It or Not! 3.20, whose chip is full, or in Monopoly, "
@@ -2568,6 +2570,14 @@ HELP_CONTENT = {
             "**Levels...** on the Handicap card sets what each level from -3 to +3 does: how long custom modes last, and "
             "on most games how many seconds the game's own ball save gains or loses.",
             "The game's own modes keep their own times and shots.",
+        ]),
+        ("Timed game", [
+            "Every player gets the same minutes of play. Tick **Timed game**, pick 2 to 15 minutes, then Write. TIMED GAME "
+            "goes on the machine's start menu, and the service menu can change the minutes.",
+            "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is "
+            "up, the next drain ends that player's turn.",
+            "A tilt ends the ball, not the turn: the player shoots again with the time they have left.",
+            "Timed games stay off the game's high scores, Insider Connected, League night and the mode leaderboards.",
         ]),
         ("Co-op awards and characters", [
             "**Co-op awards** shows who did best when a co-op or team game ends. **Awards...** picks the awards and names "
@@ -6941,9 +6951,7 @@ GENERAL_CONTENT = [
      "| [✗] | missing: **Install Missing** sets it up |\n"
      "| [✓] | ready |\n\n"
      "Once all are ready the strip hides; the ⚙ menu keeps the status and its "
-     "**Install / repair prerequisites…** entry. All green means every check passed, not "
-     "that nothing is left: ffplay (for the audio Preview) is checked by none, and "
-     "re-running the installer brings the full ffmpeg that has it."),
+     "**Install / repair prerequisites…** entry. All green means every check passed."),
     ("Reset… (start a project over)",
      "**Reset…** at the bottom of the project menu (the project name at the top) puts parts of the project back the way "
      "they were extracted. Tick what goes, or **Everything**:\n\n"

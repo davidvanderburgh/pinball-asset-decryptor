@@ -191,6 +191,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.duel" \
+    --hidden-import "pinball_decryptor.plugins.stern.timed_game" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
     --hidden-import "pinball_decryptor.plugins.stern.full_frame" \
@@ -301,6 +302,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.duel" \
+    --hidden-import "pinball_decryptor.plugins.stern.timed_game" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
@@ -575,6 +577,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.block_watch" \
     --hidden-import "pinball_decryptor.plugins.stern.kept_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
+    --hidden-import "pinball_decryptor.plugins.stern.house_rules" \
+    --hidden-import "pinball_decryptor.plugins.stern.saved_settings" \
+    --hidden-import "pinball_decryptor.plugins.stern.settings_store" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

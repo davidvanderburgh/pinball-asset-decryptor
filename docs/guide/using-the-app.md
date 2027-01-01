@@ -1109,6 +1109,19 @@ don't: each of their inserts has one fixed color.
   color-blind colors while Color Blind is on in the service menu, and yours
   while it is off.
 
+### Timed game (Stern Spike 2)
+
+Every player gets the same minutes of play, however often they drain.
+
+- **Switch it on.** Tick **Timed game** on the Play options tab, pick 2 to 15 minutes, then Write. TIMED GAME goes on the machine's start menu.
+- **Start one.** Press both flipper buttons before a game, step to TIMED GAME and press Start. Press Start again for each extra player.
+- **No room on the start menu?** That is so on a few games, such as Dungeons & Dragons. Press Start, then hold both flipper buttons for a second before you launch. The screen says TIMED GAME when it is on.
+- **The clock** shows on the screen. It runs while a ball is in play and waits while none is. A drained ball comes straight back.
+- **When the time is up** the ball in play carries on. The next drain ends that player's turn.
+- **A tilt** ends the ball, not the turn. The player shoots again with the time they have left.
+- **Change the minutes at the machine** with TIMED GAME in the service menu.
+- **Scores** of a timed game stay off the game's high scores and off Insider Connected. The score feed calls it a timed game, so League night and the mode leaderboards leave it out.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's
@@ -1396,7 +1409,7 @@ card image with every change since the extract, from every session.
   - Tick **Ask players for their initials** and the display asks "Send scores?" after each game. On Yes, each player types initials on the game's own high score page. On No, the final scores are not sent.
 - **Score feed on Stern Whitestar** (1999 to 2006, like The Lord of the Rings and Terminator 3): Write makes a new file for the CPU chip, U210, which you burn and fit.
   - The scores then leave by an unused pin of the driver board, J3 pin 11, and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
-  - Tick **Ask players for their initials** to have the game's own high score page ask every player after each game.
+  - Tick **Ask players for their initials** to have the display ask "Send scores?" after each game, with the high score page's music. On Yes, the game's own high score page asks every player. On No, or after 20 seconds without a press, no final scores are sent.
   - Do not use it on a machine with anything plugged into J3. It does not fit in Ripley's Believe It or Not! 3.20 or work in Monopoly.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.

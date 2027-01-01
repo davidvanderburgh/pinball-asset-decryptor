@@ -6,7 +6,11 @@ A fresh project of the card (Jurassic Park LE 1.16 in the report) with Practice 
 Quit and Game History ticked and On, and remote access with the given key. Written to <out>/pad2817_<out name>.raw:
 engine.write_image, then the remote access step, in the order the app's Write does them. PAD_PINNED_DIRECT=1 takes the
 Mac's route on any computer. Prints the card's sha256 before and after the remote access step; the whole log is
-<out>/write.log. The card is 8 GB: delete it afterwards."""
+<out>/write.log. The card is 8 GB: delete it afterwards.
+
+PAD_PROOF_NO_HOLES=1: the drive refuses to say which parts of a file hold data, with the error a Mac OS Extended drive
+gives (what stopped the reporter's Write)."""
+import errno
 import hashlib
 import os
 import sys
@@ -19,7 +23,19 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def no_holes():
+    real = os.lseek
+
+    def lseek(fd, pos, how):
+        if how in (os.SEEK_DATA, os.SEEK_HOLE):
+            raise OSError(errno.ENOTTY, os.strerror(errno.ENOTTY))
+        return real(fd, pos, how)
+    os.lseek = lseek
+
+
 def main():
+    if os.environ.get("PAD_PROOF_NO_HOLES") == "1":
+        no_holes()
     out, source, key = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
     from pinball_decryptor.core import card_extras, ssh_card
     from pinball_decryptor.core.extract_source import write_extract_source

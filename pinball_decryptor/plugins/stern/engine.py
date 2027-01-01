@@ -11905,6 +11905,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # parity: Spike 2 first (PAD-2600): Spike 3's menu writer has no DUEL row yet
         duel_menu = (_duel_job(reader, assets_dir, cancel, log)
                      if not _is_spike3(disk_f) and _SvM_f.DUEL_KEY in _SvM_f.on_keys(assets_dir) else None)
+        # PAD-2778: TIMED GAME, the minutes each player of a timed game gets, when ticked
+        # parity: Spike 2 first (PAD-2778): Spike 3's menu writer has no TIMED GAME row yet
+        timed_menu = (_TimedGameMenu(log, assets_dir)
+                      if not _is_spike3(disk_f) and _SvM_f.TIMED_KEY in _SvM_f.on_keys(assets_dir)
+                      and not _timed_game_refused(assets_dir, log) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
         # parity: dispatch, Spike 3 mode select row is written by spike3_write
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
@@ -11931,7 +11936,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, quiet_menu, play_menu, race_menu, duel_menu, msel_menu, psave_menu, pidle_menu)
+                                                                          timer_menu, hist_menu, quiet_menu, play_menu, race_menu, duel_menu, timed_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -11955,7 +11960,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
                                               cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, play_menu, race_menu, duel_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, play_menu, race_menu, duel_menu, timed_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -11979,6 +11984,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         play_cfg = play_gfx = ""                # PAD-2470: PLAY TIMES' playtimes.cfg and its letters
         race_cfg = ""                           # PAD-2461: RACE YOUR BEST's race.cfg
         duel_cfg = ""                           # PAD-2600: DUEL's duel.cfg
+        timed_cfg = ""                          # PAD-2778: TIMED GAME's timedgame.cfg
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
@@ -12039,6 +12045,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 race_cfg = _race_best_cfg(race_menu, grow_work, log)              # PAD-2461
             if duel_menu is not None and duel_menu.ok:
                 duel_cfg = _duel_cfg(duel_menu, grow_work, log)                   # PAD-2600
+            if timed_menu is not None and timed_menu.ok:
+                timed_cfg = _timed_game_cfg(timed_menu, grow_work, reader, cancel)     # PAD-2778
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
                 msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu, idle_menu=pidle_menu)
@@ -12441,7 +12449,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _spk_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg
+                         or _comp_on or _stime_on or _feed_on or _spk_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or timed_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12454,7 +12462,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _spk_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg):
+                or flip_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or timed_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -12483,7 +12491,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or timed_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -12586,7 +12594,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or play_cfg or race_cfg or duel_cfg or timed_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -12622,6 +12630,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     with open(_lp(duel_cfg), "a", encoding="utf-8", newline="\n") as _sf:
                         _sf.write("only\n")
                 mode_plan.duel_file = duel_cfg
+                mode_plan.timed_file = timed_cfg            # PAD-2778: only a timed game itself is held off Insider Connected
                 if smenu_cfg and not (mode_list or code_list):
                     # Simon (2026-12-14): a card whose start menu countdown is its only change of ours keeps Insider
                     # Connected, as the service menu's rows alone do
@@ -13107,7 +13116,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
                 # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
-                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "duel_file", "startmenu_file")),
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "duel_file", "timed_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
@@ -15675,7 +15684,7 @@ class _ModeSelectMenu(_MusicModeMenu):
 
 
 def _start_menu_due(project):
-    """Simon (2026-12-20): whether *project* asks for anything on the start menu - PRACTICE MODE or a start menu row
+    """Simon (2026-12-20): whether *project* asks for anything on the start menu - PRACTICE MODE, TIMED GAME (PAD-2778) or a start menu row
     ticked on the Service menu tab, the game's own entries moved, hidden or laid out on the Start menu tab, or
     (PR #101 review) the countdown changed there. (Custom start menus off and nothing else asked for is the game's own menu: nothing to
     write.)"""
@@ -15685,7 +15694,7 @@ def _start_menu_due(project):
         on = set(_SvM.on_keys(project))
     except Exception:                                   # noqa: BLE001 - unreadable: no rows
         on = set()
-    return bool(_SvM.MSEL_KEY in on or on & set(_SMn.ROW_KEYS) or _SMn.load(project)["count"] is not None
+    return bool(_SvM.MSEL_KEY in on or _SvM.TIMED_KEY in on or on & set(_SMn.ROW_KEYS) or _SMn.load(project)["count"] is not None
                 or _own_menu_changed(project))
 
 
@@ -15978,6 +15987,56 @@ class _DuelMenu(_MusicModeMenu):
             return
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Duel: DUEL could not be added to the operator menu (%s), so this card cannot duel." % self.why, "warning")
+
+
+class _TimedGameMenu(_MusicModeMenu):
+    """PAD-2778: TIMED GAME in the game's own service menu (:mod:`.timed_game`), ticked on the Service menu tab or the
+    Play options tab: the minutes each player of a timed game gets, 2 to 15. It starts at the project's own number."""
+
+    KEY = "timed_game"
+
+    def __init__(self, log, project=None):
+        from . import timed_game as _TG
+        self.minutes = _TG.load_minutes(project)
+        super().__init__(_TG.MENU_VALUES, (), log)
+
+    def wanted(self):
+        from . import timed_game as _TG
+        return self.KEY, self.count, (), {"from_zero": True, "low": _TG.MIN_MINUTES,
+                                          "default": _TG.row_default(self.minutes), "help_text": _TG.MENU_HELP}
+
+    def done(self):
+        self.ok = True
+        self.log("Timed game: TIMED GAME is in the operator menu (%s), %d minutes by default. The start menu has a timed "
+                 "game where every player gets that many minutes of play, and it sends nothing to Insider Connected."
+                 % (self.setting.where, self.minutes), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        # a program with no room for a row still gets the timed game: a row word of 0 is "no row" to the runtime, which
+        # then takes the minutes of timedgame.cfg
+        self.ok, self.setting = True, type("_Row", (), {"live": 0})()
+        self.log("Timed game: TIMED GAME could not be added to the operator menu (%s), so a timed game is always %d "
+                 "minutes for each player on this card." % (self.why, self.minutes), "warning")
+
+
+def _timed_game_refused(project, log):
+    """PAD-2778: whether *project*'s game cannot have the timed game its row is ticked for, said in the log."""
+    from . import timed_game as _TG
+    why = _TG.title_refusal(_TG.project_title(project))
+    if why:
+        log("Timed game: left off the card. %s" % why, "warning")
+    return bool(why)
+
+
+def _timed_game_cfg(menu, work, reader, cancel):
+    """PAD-2778: TIMED GAME's ``timedgame.cfg`` in *work* (:func:`.timed_game.write_cfg`), its path."""
+    from . import timed_game as _TG
+    _path, node = _game_program_path(reader, cancel)
+    return _TG.write_cfg(_lp(work), menu.setting.live, menu.minutes,
+                         bytes(reader.read_file_bytes(node)) if node is not None else None)
 
 
 def _duel_job(reader, project, cancel, log):
@@ -16411,7 +16470,13 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
             tree = _PMn.load(project)
             if tree is not None:
                 from . import coop_play as _CPt
+                from . import timed_game as _TGm
                 from .handicap import start_button
+                if not _TGm.on_card(project):           # PAD-2778: nor a timed game's box, it not ticked
+                    tree = _PMn.without_timed(tree)
+                elif not _PMn._has_timed(tree):
+                    menu.log("Timed game: TIMED GAME is in Not used on the Start menu tab, so no timed game can be "
+                             "started on this card. Drag it onto the map to have it.", "warning")
                 if not _CPt.load(project):              # PR #103 review: a co-op box may stand on the map, co-op off
                     tree = _PMn.without_coop(tree)
                 tree = _PMn.without_off_battle(project, tree)   # Simon (2026-12-22): nor the battle's, it off

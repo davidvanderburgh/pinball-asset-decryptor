@@ -192,6 +192,7 @@ def test_a_machine_restarted_counts_from_one_again(two):
     (_report("Godzilla LE 1.17", [5, 6, 7]), "It had 3 players, and the match has 2."),
     (_report("Iron Maiden LE 1.18", [5, 6]), L.NOT_IN_NIGHT),
     (_report("Godzilla LE 1.17", [5, 6], game_type="cooperation"), L.NOT_STANDARD),
+    (_report("Godzilla LE 1.17", [5, 6], game_type="timed"), L.NOT_STANDARD),            # PAD-2778
     (_report("Godzilla LE 1.17", [5, 6], challenge="Kaiju"), L.NOT_STANDARD)])
 def test_a_game_that_does_not_fit_is_set_aside(two, doc, why):
     what, row = two.take(A, doc)

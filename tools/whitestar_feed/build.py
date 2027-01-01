@@ -1,4 +1,4 @@
-"""Assemble whitestar_feed.asm (without and with the initials) and whitestar_initials.asm into
+"""Assemble whitestar_feed.asm (without and with the initials), whitestar_initials.asm and whitestar_question.asm into
 pinball_decryptor/resources/whitestar_feed/feed.json: the bytes, and where each game's own addresses go in.
 Needs lwasm (http://www.lwtools.ca): python build.py <path to lwasm>."""
 import json
@@ -12,8 +12,9 @@ OUT = os.path.join(HERE, "..", "..", "pinball_decryptor", "resources", "whitesta
 FEED = {"ORG": 0xC000, "SCORES": 0x1650, "CUR": 0x0340, "RAM": 0x1510, "SHADOW": 0x0240}
 ASK = {"SCORES": 0x1650, "CUR": 0x0340, "RAM": 0x1510, "NAMES": 0x1210, "FAR": 0xB3E6, "SLEEP": 0xA45E,
        "TYPING": 0x0258, "PPTR": 0x0487, "RPTR": 0x048D, "BUF": 0x0524, "COUNT": 0x053D, "TIMER": 0x085E,
-       "CHAMP": 0x1651, "WHO": 0x0843, "WHOSE": 0x40CB, "PAGE": 0x407E, "TAIL": 0x40C7}
-ASK_BYTES = {"PAGEB": 0x3B, "SKIP": 3, "RANKED": 6}
+       "CHAMP": 0x1651, "WHO": 0x0843, "WHOSE": 0x40CB, "PAGE": 0x407E, "TAIL": 0x40C7, "QUEST": 0x4123}
+ASK_BYTES = {"PAGEB": 0x3B, "SKIP": 3, "RANKED": 6, "QUESTB": 0x3A}
+QUESTION = {"NAMES": 0x1210, "RAM": 0x1510, "SLEEP": 0xA45E, "TUNE": 0xF490, "START": 0x0095, "QUEUE": 0x0616}
 
 
 def assemble(lwasm, source, **names):
@@ -54,10 +55,12 @@ def feed(lwasm, initials):
 if __name__ == "__main__":
     lw = sys.argv[1]
     made = dict(feed(lw, 0), initials={"feed": feed(lw, 1),
-                                       "ask": build(lw, "whitestar_initials.asm", ASK, {"ORG": 0x4000}, ASK_BYTES)})
+                                       "ask": build(lw, "whitestar_initials.asm", ASK, {"ORG": 0x4000}, ASK_BYTES),
+                                       "question": build(lw, "whitestar_question.asm", QUESTION, {"ORG": 0x4000},
+                                                         {"TUNEN": 0x10})})
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", newline="\n") as f:
         json.dump(made, f, indent=1)
         f.write("\n")
-    for part in (made, made["initials"]["feed"], made["initials"]["ask"]):
+    for part in (made, made["initials"]["feed"], made["initials"]["ask"], made["initials"]["question"]):
         print(len(part["code"]) // 2, "bytes", {k: len(v) for k, v in part["fixes"].items()}, part.get("live"))

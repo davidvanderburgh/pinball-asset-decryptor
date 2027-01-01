@@ -1,7 +1,8 @@
 ; The part of PAD's Whitestar score feed (PAD-2756) that asks the players for their initials, in the game's own task.
 ; It runs by the game's far call (jsr FAR; the address; the bank), from four places the app changes in the chip:
-;   ask    at the end of a game, after the game's own high score and champion pages: opens the high score page for every
-;          player who has not had one, then sends a player_score line each and the final line with the names
+;   ask    at the end of a game, after the game's own high score and champion pages: asks "SEND SCORES?" (whitestar_question.asm), and
+;          on yes opens the high score page for every player who has not had one, then sends a player_score line each
+;          and the final line with the names
 ;   rank   the high score page is done, and its letters are about to go into the high score table
 ;   champ  a champion's page is done
 ;   limit  the high score page sets how long it stays open
@@ -12,7 +13,7 @@
 ;   BUF, COUNT, TIMER  the page's letters, how many, its countdown     CHAMP, WHO  the champion's letters, and player
 ;   WHOSE  what the game runs before the page, where the page does not look up the player itself (else just an rts)
 ;   PAGE, PAGEB  the high score page: address, bank     TAIL  its end, behind the table     SKIP  where the stack has the
-;   return address into it     RANKED  the place the page names
+;   return address into it     RANKED  the place the page names     QUEST, QUESTB  the question: address, bank
 TX      equ     RAM
 SC      equ     RAM+18
 ON      equ     RAM+10
@@ -25,6 +26,7 @@ OURS    equ     NAMES+40        ; 1: the page is open because of ask
 PLAYER  equ     NAMES+41        ; for that page
 RANK    equ     NAMES+42
 PIECE   equ     NAMES+43        ; text on its way, 20 characters and a 0
+YES     equ     NAMES+43        ; until then: the question's answer
 
         org     ORG
         lbra    ask
@@ -105,7 +107,16 @@ ask     lda     >CUR+2
         lda     >TYPING
         ora     #$10
         sta     >TYPING
+        sta     >YES            ; a game without room for the question: the call is left out, and it is yes
+        jsr     >FAR
+        fdb     QUEST
+        fcb     QUESTB
         clr     >PLAYER
+        lda     >YES
+        bne     q1
+        inc     >SAID           ; no: the feed sends no final line
+        clr     >ASKED
+        bra     done
 q1      ldb     >PLAYER
         bsr     bitof
         inc     >PLAYER

@@ -41,7 +41,7 @@ broken' on jaws, are indistinguishable from standard games". Each report now car
 name), read by the runtime while the game runs from the flags the start menu's entries set and the port's Challenge
 list (PAD-615/619: a challenge's flag, or the GamePlayModes index). `scorefeed.cfg` gains `type <flag> <name>` lines
 off the card's flag names (`score_feed.type_lines`), so a port with no Challenge list still tells a challenge game
-(unnamed). Jaws' menu also has Cooperation and Team Play, with flags of their own: they are types too, not standard.
+(unnamed). A TIMED GAME (PAD-2778) is `timed` and adds `minutes`. Jaws' menu also has Cooperation and Team Play, with flags of their own: they are types too, not standard.
 Details: MODE_SDK.md "The score feed". Tests: `tests/test_pad1204_score_feed.py` (the JSON, the type rule, the type
 lines). Emulator: Jaws Premium/LE 1.02 (kit `C:\tmp\PAD-1344\rig`).
 

@@ -27,6 +27,7 @@ function tagsOf(n, m, depth = 0) {
   if (!n) return [];
   if (n === "root") return ["menu"];
   if (PRACTICE_KINDS[n.kind]) return ["practice"];
+  if (n.kind === "timed") return ["timed"];              // PAD-2778: TIMED GAME
   if (n.kind === "coop") {
     const g = String(n.game || "");
     return [g === "own" ? "standard" : g === "comp" ? "competition" : g.startsWith("chal") ? "challenge" : "coop"];
@@ -49,6 +50,7 @@ const placeOf = (n, m) => {
   if (tags.includes("coop") && !scr.coop_on) return { go: { tab: "playopts", sub: "coop", sel: ".goto-coop-play", ms: 3000 }, words: "Co-op & Teams in Play options (co-op is off)" };
   if (needsIn(n, m) === "battle") return { go: { tab: "playopts", sub: "battle", sel: ".goto-battle", ms: 3000 }, words: "Split Flipper Battle in Play options (it is off)" };
   if (needsIn(n, m) === "tourney" || isTourney(n, scr)) return { go: { tab: "playopts", sub: "battle", sel: ".goto-battle-tourney", ms: 3000 }, words: "the tournament, in Play options > Split Flipper Battle" };
+  if (has("timed") && !scr.timed_on) return { go: { tab: "playopts", sub: "", sel: ".goto-timed_game", ms: 3000 }, words: "Timed game in Play options (it is off)" };
   if (has("flipper") || (has("time") && !m.flipper)) return { go: { tab: "playopts", sub: "flipper", sel: ".goto-flipper", ms: 3000 }, words: "Flipper Techniques in Play options" };
   if (scr.topper_game && n.game === scr.topper_game) return { go: { tab: "defaults", sel: ".dflt-card-topper", ms: 3000 }, words: "the topper, on the Defaults tab" };
   const links = tags.every((t) => ["standard", "competition", "challenge"].includes(t)) ? [] : linksOf(n, m);   // the game's own: always on
@@ -76,6 +78,7 @@ const KIND_TIP = {
   mode: "One of the game's own modes. Start on it plays a practice game of it. Put it in any folder, rename it, or give it a timer.",
   time: "A Flipper Techniques length. Start on it plays flipper practice for that long. Put it in any folder and rename it.",
   coop: "An entry that plays a game. Start on it plays the game and style picked on its box.",
+  timed: "A timed game. Start on it plays a game where every player gets the same minutes. Put it in any folder and rename it.",
   // Simon (2026-12-18: "make sure that any future play types that would need a start menu item - get one")
   pmode: "One of your modes from the Modes tab. Start on it plays that mode. Click its name to rename it on the start menu.",
 };
@@ -139,6 +142,7 @@ const NEEDS = {
   practice: "Practice Mode is off (Service menu tab)",
   flipper: "Flipper Techniques is off (Play options > Flipper Techniques)",
   coop: "Co-op is off (Play options > Co-op & Teams)",
+  timed: "Timed game is off (Play options)",
   battle: "Split Flipper Battle is off (Play options > Split Flipper Battle)",
   tourney: "The Split Flipper Battle has no tournament (Play options > Split Flipper Battle)",
 };
@@ -150,7 +154,7 @@ const isTourney = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.
 // map], and the one a box belongs in
 const DOCKS = [["own", "The game's own"], ["coop", "Co-op play", "CO-OP PLAY"], ["teams", "Team play", "TEAM PLAY"],
   ["battle", "Split Flipper", "SPLIT FLIPPER"], ["time", "Flipper Techniques", "FLIPPER TECHNIQUES"], ["mode", "Game modes", "GAME MODES"],
-  ["pmode", "Your modes", "YOUR MODES"], ["hold", "Your entries"], ["folder", "Your folders"]];
+  ["pmode", "Your modes", "YOUR MODES"], ["timed", "Timed game"], ["hold", "Your entries"], ["folder", "Your folders"]];
 const dockOf = (n, scr) => {
   if (n.kind === "coop") { const g = String(n.game || "coop"); return g === "coop" || g === "standard" ? "coop" : g === "own" || g === "comp" || g.startsWith("chal") ? "own" : "teams"; }
   if (n.kind === "pmode") return isBattle(n, scr) || isTourney(n, scr) ? "battle" : "pmode";
@@ -172,6 +176,7 @@ function needsOf(node, m) {
   if (node.len || node.of) return "";                   // a length of a timed entry: its entry's
   if (node.kind === "time") return !m.flipper ? "flipper" : m.practice ? "" : "practice";
   if (node.kind === "mode" || node.kind === "hold") return m.practice ? "" : "practice";
+  if (node.kind === "timed") return scr.timed_on ? "" : "timed";
   if (node.kind === "coop") return scr.coop_on || GAME_OWN(node.game || "coop") ? "" : "coop";
   if (isBattle(node, scr) || isTourney(node, scr)) return !scr.battle.on ? "battle" : isTourney(node, scr) && !scr.battle.tournament ? "tourney" : "";
   return "";
@@ -183,7 +188,7 @@ function needsIn(node, m) {                             // a folder's: what all 
 }
 const notOnTip = (node, m) => { const w = needsIn(node, m); return w ? `${NEEDS[w]}, so the card leaves it out. It is ready here for when you switch it on.` : ""; };
 function listed(node, m) {
-  if (["hold", "coop", "pmode", "mode", "time"].includes(node.kind)) return !needsOf(node, m);
+  if (["hold", "coop", "pmode", "mode", "time", "timed"].includes(node.kind)) return !needsOf(node, m);
   const kids = filledKids(node, m);
   if (kids) return kids.length > 0;
   return (node.items || []).some((n) => listed(n, m));
@@ -264,7 +269,7 @@ function EditBox({ text, max, rows = 1, onSave, onClose, cls }) {
 // set in the service menu"): what an entry plays, as a folder's `start` names it (practice_menu.play_key) ...
 const versionOf = (n) => (!n.coop_style || n.coop_style === "ask" ? "default" : n.coop_style);   // (practice_menu.style_of)
 const playKey = (n) => ((n.times || []).length ? "" : n.kind === "coop" ? `coop:${n.game || "coop"}:${versionOf(n)}`
-  : n.kind === "time" ? `time:${n.minutes || 0}` : n.kind === "mode" || n.kind === "pmode" ? `${n.kind}:${n.orig || n.name}` : "");
+  : n.kind === "timed" ? "timed:game" : n.kind === "time" ? `time:${n.minutes || 0}` : n.kind === "mode" || n.kind === "pmode" ? `${n.kind}:${n.orig || n.name}` : "");
 // ... every entry inside folder f, its folders' entries too ...
 const leavesOf = (f) => (f.items || []).flatMap((n) => (n.kind === "folder" ? leavesOf(n) : [n]));
 // ... the entry Start plays on the closed folder f, null a normal game (pad_mode_runtime.c frame_folder_plays) ...
@@ -372,6 +377,7 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
     setSaid(p.kind === "time" ? `Starts flipper practice for ${p.name.toLowerCase()}.`
       : p.kind === "mode" ? `Starts a practice game of ${p.name}.`
       : p.kind === "pmode" ? `Starts ${p.name}.`
+      : p.kind === "timed" ? "Starts a timed game: every player gets the same minutes."
       : p.kind === "coop" ? `Starts ${((scr.coop_games || []).find(([k]) => k === p.game) || [0, "a co-op game"])[1]}${
         p.game === "comp" ? "" : versionOf(p) !== "default" ? `, ${versionOf(p)}` : ", the default version"}.${
         byRow ? " The version follows Default Style in the service menu." : ""}`
@@ -1565,7 +1571,7 @@ export function PracticeMap({ m }) {
   const folders = [];                                  // every folder node, in the menu's order (for the colours)
   (function walk(list) { for (const n of list) if (OPENS[n.kind]) { folders.push(n); if (n.kind === "folder") walk(n.items || []); } })(tree);
   const colourOf = (n) => PAGE_COLOURS[Math.max(0, folders.indexOf(n)) % PAGE_COLOURS.length];
-  const entries = (function count(list) { return list.reduce((a, n) => a + (n.kind === "hold" || n.kind === "coop" || n.kind === "pmode" || n.kind === "mode" ? Math.max(1, (n.times || []).length) : n.kind === "time" ? (m.flipper ? 1 : 0) : count(n.items || [])), 0); })(tree);
+  const entries = (function count(list) { return list.reduce((a, n) => a + (n.kind === "hold" || n.kind === "coop" || n.kind === "pmode" || n.kind === "mode" ? Math.max(1, (n.times || []).length) : n.kind === "timed" ? 1 : n.kind === "time" ? (m.flipper ? 1 : 0) : count(n.items || [])), 0); })(tree);
   const depthOf = (n) => { const p = pathOf(tree, n); return p ? p.length : 1; };
   const problems = m.problems || {};
   const fullOf = (n) => fullName(tree, pathOf(tree, n) || []);
@@ -1882,7 +1888,7 @@ export function PracticeMap({ m }) {
     const help = String(text || "").replace(/\|/g, " ").replace(/\s+/g, " ").trim().slice(0, lim.help || 90);
     edit2(g.of, (_t, n) => { n.helps = { ...(n.helps || {}) }; if (help) n.helps[g.orig] = help; else delete n.helps[g.orig]; return null; });
   };
-  const BOX_KINDS = ["folder", "hold", "coop", "pmode", "mode", "time"];
+  const BOX_KINDS = ["folder", "hold", "coop", "pmode", "mode", "time", "timed"];
   const edits = {
     setOpts, optsNow,
     canName: (c) => !!c && !c.len && (c.kind === "mode" || (!c.of && BOX_KINDS.includes(c.kind))),
@@ -2021,6 +2027,7 @@ export function PracticeMap({ m }) {
           : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
           : u.kind === "folder" ? "Your folder, with its own text. Drag it onto the map to use it again."
           : isTourney(u, scr) ? "The Split Flipper Battle's tournament, left off the start menu. Drag it onto the map to use it."
+          : u.kind === "timed" ? "A timed game, left off the start menu. Drag it onto the map to use it."
           : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
           : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
         onClick=${() => showPlace(u, m)}

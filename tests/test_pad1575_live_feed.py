@@ -84,9 +84,9 @@ int main(void)
         e.mode = "Hedorah";
         e.result = e.won = 1;
         e.points = 5000000000ull;
-        e.duel = "\"duel\":{\"id\":\"x\"}";   /* PAD-2725 */
+        e.duel = "\"duel\":{\"id\":\"x\"}";   /* PAD-2725 */ e.minutes = 5;   /* PAD-2778 */
         printf("result %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
-        e.duel = 0;
+        e.duel = 0; e.minutes = 0;
         e.result = 0;
         e.mode = 0;
         printf("names2 %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
@@ -158,6 +158,7 @@ def test_an_event_is_json_with_the_whole_game(run):
     result = json.loads(_line(run, "result"))                                      # PAD-2718
     assert (result["mode"], result["won"], result["points"]) == ("Hedorah", True, 5_000_000_000)
     assert list(result) == [f[0] for f in SF.LIVE_FIELDS]                           # the contract's own order
+    assert (result.pop("game_type"), result.pop("minutes")) == ("timed", 5)        # PAD-2778: only in a timed game
     assert result.pop("duel") == {"id": "x"}                                       # PAD-2725: only in a duel
     assert list(named) == list(result)[:-2] == list(SF.LIVE_SAMPLE)
     assert named["names"] == ["", 'Zoë "Z"']
@@ -337,7 +338,7 @@ def test_the_contract_shows_the_live_events():
     c = SF.contract("http://10.0.0.7:9000/s")["live"]
     assert json.loads(c["body"]) == SF.LIVE_SAMPLE
     assert [f["name"] for f in c["fields"]] == [f[0] for f in SF.LIVE_FIELDS]
-    assert set(SF.LIVE_SAMPLE) ^ {f["name"] for f in c["fields"]} == {"won", "points", "duel"}    # PAD-2718, PAD-2725: only when there is one
+    assert set(SF.LIVE_SAMPLE) ^ {f["name"] for f in c["fields"]} == {"won", "points", "duel", "game_type", "minutes"}    # PAD-2718, PAD-2725, PAD-2778: only when there is one
     assert [e["name"] for e in c["events"]][0] == "game_start" and "1.5 s" in c["answer"]
 
 

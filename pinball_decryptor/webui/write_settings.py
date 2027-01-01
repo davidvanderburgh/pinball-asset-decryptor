@@ -113,6 +113,7 @@ SPIKE2 = (
     ("spoken_scores", "Play options", _on("Spoken scores", "accessibility", "load_spoken")),
     ("captions", "Play options", _on("Captions", "accessibility", "load_captions")),
     ("", "Play options", _on("Co-op play", "coop_play")),
+    ("timed_game", "Play options", _on("Timed game", "timed_game", "on_card")),
     ("prolonged_comp", "Play options", _on("Prolonged Competition", "prolonged_comp")),
     ("", "Expression lights", _shows),
     ("", "Start menu", _start_menu),

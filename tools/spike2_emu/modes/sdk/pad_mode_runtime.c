@@ -38606,7 +38606,7 @@ static void feed_type_sample(void)
  * event is game_start, ball_start, ball_end, player_change, score (at most once a LIVE_SCORE_MS, while a score
  * changes; and at once as a player joins, PAD-2608), mode_start / mode_end (with "mode", its name, and "kind": "card" a mode of the card's own, "game" one of
  * the game's own modes where the runtime follows their starts (a card with modes: the block hooks), "multiball" and
- * "bonus" off the game's event bus), tilt, jackpot (PAD-2465), or game_end (the final scores, the report that follows it). Every event
+ * "bonus" off the game's event bus), tilt, jackpot (PAD-2465), duel (PAD-2725: duel_json), or game_end (the final scores, the report that follows it). Every event
  * carries the whole state - how many play, who is up, that player's ball (the ball starts counted for that player this
  * game: an extra ball counts on), every score - so an overlay needs only the latest one. With scorefeed.cfg's
  * `players <player> <count>` line (score_feed.players_line: the framework's player-up byte, the ball's next to it, and
@@ -38622,7 +38622,7 @@ static void feed_type_sample(void)
  * says the first drop of an outage, the recovery, and at each game's end how many were posted and dropped and the
  * longest the live work took on one tick. */
 #define LIVE_QUEUE      24
-#define LIVE_JSON_MAX   1472                    /* PAD-2467: with four names of 24 characters */
+#define LIVE_JSON_MAX   1792                    /* PAD-2467: with four names of 24 characters; PAD-2725: and a duel */
 #define LIVE_REQ_MAX    (LIVE_JSON_MAX + 384)
 #define LIVE_RING       64
 #define LIVE_SCORE_MS   500ul                   /* PAD-2608: a page of the scores is never a second behind */
@@ -38641,6 +38641,7 @@ struct live_event {                             /* what one event says (tests li
     const char (*names)[NM_NAME_MAX];           /* PAD-2467: the four, or 0 */
     int result, won;                            /* PAD-2718: result: won and points say how the mode's run went */
     unsigned long long points;
+    const char *duel;                           /* PAD-2725: duel_json's words, or 0 */
 };
 
 /* One live event as JSON into out: its length, or 0 when it does not fit. (tests lift it verbatim: its braces are
@@ -38673,6 +38674,11 @@ static unsigned live_json(char *out, unsigned cap, const struct live_event *e, c
     m = e->names ? nm_json(out + n, cap - n, e->names, e->players) : 0;
     if (m < 0) return 0;
     n += (unsigned)m - 1;                       /* over the last comma */
+    if (e->duel && e->duel[0]) {
+        m = feed_fmt(out + n, cap - n, ",%s", e->duel);
+        if (m <= 0 || (unsigned)m >= cap - n) return 0;
+        n += (unsigned)m;
+    }
     if (e->mode) {
         feed_json_str(md, sizeof md, e->mode);
         feed_json_str(t, sizeof t, e->kind ? e->kind : "");
@@ -38779,13 +38785,16 @@ static void live_bus(unsigned id)
     lv.ring[slot % LIVE_RING] = (unsigned char)k;   /* last: the tick reads an entry once its kind is in */
 }
 
+#define DUEL_JSON_MAX 384
+static void duel_json(char *out, unsigned cap), duel_new_game(void);     /* PAD-2725, with the duel below */
+
 /* Queue one event with the game as it is now (number/scores: the report's, for game_end). */
 static void live_emit_as(const char *event, const char *mode, const char *kind, unsigned number, unsigned players,
                          const uint64_t *scores)
 {
     struct live_event e;
     struct { long s, ns; } now;
-    char body[LIVE_JSON_MAX];
+    char body[LIVE_JSON_MAX], du[DUEL_JSON_MAX];
     unsigned len, p = lv.ev_p ? lv.ev_p : pm_player(), k;
     int score = event[0] == 's' && str_eq(event, "score"), merge = score && live_q_merges(&lv.q);
     now.s = 0;
@@ -38818,6 +38827,9 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
     e.result = lv.result;
     e.won = lv.won;
     e.points = lv.points;
+    if (str_eq(event, "game_start")) duel_new_game();
+    duel_json(du, sizeof du);
+    e.duel = du;
     len = live_json(body, sizeof body, &e, feed.title);
     live_q_push(&lv.q, body, len, e.seq, score, merge);
 }
@@ -38843,6 +38855,18 @@ static void live_result(const char *mode, unsigned player, unsigned long long po
     live_emit("mode_result", mode, "card");
     lv.result = 0;
     lv.ev_p = was;
+}
+
+/* PAD-2725: the duel changed. After my game's end was said it still is that game's, with its scores */
+static void live_duel(void)
+{
+    uint64_t was[4];
+    unsigned k;
+    if (!lv.on) return;
+    if (!lv.ended) { live_emit("duel", 0, 0); return; }
+    for (k = 0; k < 4; k++) was[k] = lv.last[k];
+    live_emit_as("duel", 0, 0, feed.number, 1, was);        /* a duel is one player's game */
+    lv.sent_players = 0;
 }
 
 static void live_ring(int to_next_game);
@@ -55778,6 +55802,15 @@ static struct {                                                 /* PAD-2600 */
     char family[DU_NAME], name[DU_NAME];
     unsigned long began, invite_ms, bad_net;                             /* the game followed; when another machine's was shown */
     struct duel_net net;
+    struct duel_post {                                          /* PAD-2725: what the score feed's posts say of it */
+        const char *state;                                      /* on, over (mine is), won, lost, tied, left, quit. 0: no duel */
+        int done;
+        uint64_t id, his_id, score, his_score, said;            /* said: the rival's score as last posted */
+        unsigned game, his_game, ball, his_ball;
+        int over, his_over;
+        char name[DU_NAME], his_name[DU_NAME];
+        unsigned long said_ms;
+    } post;
 } duel;
 static void duel_ball_over(unsigned ball), duel_over(void), duel_quit(const char *why);
 
@@ -56230,6 +56263,87 @@ static void duel_quit(const char *why)
     du_quit(&duel.net, pm_ms());
 }
 
+/* PAD-2725: the duel as the score feed says it: "duel":{...}, or nothing. The ids are text (a reader's numbers lose the
+ * last digits of a big one). (tests lift it: its braces are \x7b and \x7d) */
+static unsigned duel_json_of(char *out, unsigned cap, const struct duel_post *p)
+{
+    int m;
+    out[0] = 0;
+    if (!p->state) return 0;
+    m = feed_fmt(out, cap, "\"duel\":\x7b\"id\":\"%016llx\",\"game\":%u,\"name\":\"%s\",\"score\":%llu,\"ball\":%u,"
+                 "\"over\":%s,\"state\":\"%s\",\"rival\":\x7b\"id\":\"%016llx\",\"game\":%u,\"name\":\"%s\","
+                 "\"score\":%llu,\"ball\":%u,\"over\":%s\x7d\x7d", (unsigned long long)p->id, p->game, p->name,
+                 (unsigned long long)p->score, p->ball, p->over ? "true" : "false", p->state,
+                 (unsigned long long)p->his_id, p->his_game, p->his_name, (unsigned long long)p->his_score, p->his_ball,
+                 p->his_over ? "true" : "false");
+    if (m <= 0 || (unsigned)m >= cap) { out[0] = 0; return 0; }
+    return (unsigned)m;
+}
+
+static void duel_json(char *out, unsigned cap)
+{
+    duel_json_of(out, cap, &duel.post);
+    duel.post.said = duel.post.his_score;
+    duel.post.said_ms = pm_ms();
+}
+
+/* a duel that is over is not the next game's */
+static void duel_new_game(void) { if (duel.post.done) duel.post.state = 0; }
+
+/* the numbers as they are, while the rival is known */
+static void duel_post_look(void)
+{
+    const struct duel_net *n = &duel.net;
+    struct duel_post *p = &duel.post;
+    if (!p->state || p->done || !n->told || n->rival.id != p->his_id) return;
+    p->score = n->score;
+    p->ball = n->ball;
+    p->over = n->state == DU_FINAL;
+    p->his_score = n->rival.score;
+    p->his_ball = n->rival.ball;
+    p->his_over = n->theirs;
+    p->state = p->over ? "over" : "on";
+}
+
+/* one of duel.h's events, as it is taken: said at once */
+static void duel_post_event(int ev)
+{
+    const struct duel_net *n = &duel.net;
+    struct duel_post *p = &duel.post;
+    if (ev == DU_EV_ON) {
+        if (!n->rival.id) return;                               /* on and gone in one tick */
+        p->id = n->id;
+        p->game = n->game;
+        du_copy(p->name, n->name, DU_NAME);
+        p->his_id = n->rival.id;
+        p->his_game = n->rival.game;
+        du_copy(p->his_name, n->rival.name, DU_NAME);
+        p->state = "on";
+        p->done = 0;
+    } else if (!p->state || p->done) return;
+    duel_post_look();
+    if (ev != DU_EV_ON && ev != DU_EV_THEIRS) {                 /* the rival may be let go already: last_* */
+        p->score = n->last_mine;
+        p->his_score = n->last_theirs;
+        p->done = 1;
+        if (ev == DU_EV_RESULT) {
+            p->over = p->his_over = 1;
+            p->state = p->score > p->his_score ? "won" : p->score < p->his_score ? "lost" : "tied";
+        } else
+            p->state = ev == DU_EV_QUIT ? "quit" : "left";
+    }
+    live_duel();
+}
+
+/* once a tick: my end is said at once, the rival's score at most once a second, when no post of mine carried it */
+static void duel_post_tick(unsigned long now)
+{
+    struct duel_post *p = &duel.post;
+    int over = p->over;
+    duel_post_look();
+    if (p->state && !p->done && (p->over != over || (p->his_score != p->said && now - p->said_ms >= 1000))) live_duel();
+}
+
 static void duel_says(void)
 {
     char a[32], b[32];
@@ -56237,6 +56351,7 @@ static void duel_says(void)
     const char *who;
     int ev;
     while ((ev = du_event(n)) != DU_EV_NONE) {
+        duel_post_event(ev);
         who = du_name(n, n->last_name);
         pm_commas(a, sizeof a, n->last_mine);
         pm_commas(b, sizeof b, n->last_theirs);
@@ -56288,7 +56403,7 @@ static void duel_tick(unsigned long now)
         say("duel: %s", on ? "On" : "Off - nothing is sent or listened for");
         if (!on) {
             du_stop(n, now);
-            while (du_event(n) != DU_EV_NONE) ;
+            while (du_event(n) != DU_EV_NONE) duel_post_event(DU_EV_QUIT);
             if (race.duels) race.panel = 0;
         }
         duel.on = on;
@@ -56329,6 +56444,7 @@ static void duel_tick(unsigned long now)
     }
     du_tick(n, now);
     duel_says();
+    duel_post_tick(now);
     if (!race.live && n->state == DU_IDLE && !race.panel && (!duel.invite_ms || now - duel.invite_ms >= DUEL_AGAIN_MS)
         && !pm_in_game() && (o = du_waiting(n, now))) {
         duel.invite_ms = now | 1;

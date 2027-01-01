@@ -27,6 +27,9 @@ header span { flex: none; color: var(--accent); font-weight: 600; }
 .up { background: #3b2e18; }
 .up .score, .first .score { color: var(--accent); }
 .modes { color: var(--accent); font-size: .75em; font-weight: 600; margin-top: .4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* PAD-2725: a duel; the race itself is in duelrace.css */
+#races { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8em; margin-bottom: .8em; }
+.duel > b { display: block; font-weight: 650; margin-bottom: .35em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idle { background: none; }
 .idle, .idle .score, .idle header span { color: var(--dim); font-weight: 500; }
 #cards .idle { font-size: .85em; }
@@ -59,6 +62,7 @@ header span { flex: none; color: var(--accent); font-weight: 600; }
   h1, h2 { font-size: min(1.5vw, 2.7vh); }
   #side { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2.4vh; }
   #cards .idle { font-size: .62em; }
+  .duel > b { font-size: min(2.2vw, 3.9vh); }
   #side section { flex: none; }
 }
 @media (prefers-reduced-motion: reduce) { .line { transition: none; } }

@@ -24,6 +24,8 @@ LOOK_S = 0.01
 TABLES_S = 2.0
 #: the SAM coils that are the same in every game: the trough's kicker, the auto launcher and the two flippers
 SAM_COILS = {1: "kick", 2: "kick", 15: "flipper", 16: "flipper"}
+#: the same four on a Whitestar board
+WHITESTAR_COILS = {1: "kick", 2: "kick", 46: "flipper", 48: "flipper"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -187,7 +189,7 @@ SAM_PLAYFIELD = 64
 
 
 class SamGame:
-    """A SAM game in its player (webui/emulate_sam_core.py)."""
+    """A SAM or Whitestar game in its player (webui/emulate_sam_core.py)."""
 
     def __init__(self, player, table):
         self.player, self._table = player, table
@@ -202,13 +204,15 @@ class SamGame:
             up = name.strip().upper()
             if up in ("", "NOT USED") or n in SAM_FLIPPERS["left"] + SAM_FLIPPERS["right"]:
                 continue
-            if action is None and re.search(r"\b(FIRE|LAUNCH|ACTION)\b.*\bBUTTON\b", up):
+            if action is None and re.search(r"\b(FIRE|LAUNCH|ACTION)\b.*\bBUTTON\b|\bGUN TRIGGER\b", up):
                 action = n
             rows.append({"n": n, "name": name,
                          "group": "Cabinet" if n > SAM_PLAYFIELD or n in fixed else "Playfield"})
-        rows += [{"n": n, "name": what, "group": "Cabinet"} for n, what in SAM_KEYS.items()]
+        keys = {n: what for n, what in SAM_KEYS.items()
+                if what != "back" or info.get("board") != "whitestar"}      # parity: that board has no Back button
+        rows += [{"n": n, "name": what, "group": "Cabinet"} for n, what in keys.items()]
         rows += [{"n": ns[0], "name": what + " flipper", "group": "Cabinet"} for what, ns in SAM_FLIPPERS.items()]
-        roles = dict({what: [n] for n, what in SAM_KEYS.items()}, **SAM_FLIPPERS)
+        roles = dict({what: [n] for n, what in keys.items()}, **SAM_FLIPPERS)
         if action is not None:
             roles["action"] = [action]
         return {"switches": rows, "roles": roles}
@@ -222,6 +226,9 @@ class SamGame:
     def send(self, n, down):
         if n in SAM_KEYS:
             return self.player.send(do="key", key=SAM_KEYS[n], down=down)
+        button = self.player.info.get("buttons", {}).get(str(n))
+        if button:
+            return self.player.send(do="key", key=button, down=down)
         return self.player.send(do="switch", n=n, down=down)
 
     def ball(self, what):

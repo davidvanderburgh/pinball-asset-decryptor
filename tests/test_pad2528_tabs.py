@@ -94,6 +94,7 @@ def _lines(pipe):
 class Player:
     def __init__(self):
         self.fired, self.sent, self.code = collections.deque(), [], None
+        self.info = SAM_INFO
         self.proc = types.SimpleNamespace(poll=lambda: self.code)
 
     def send(self, **d):

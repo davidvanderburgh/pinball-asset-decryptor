@@ -1,4 +1,4 @@
-"""Plays one Stern SAM game in PinMAME, in a process of its own (PAD-2512).
+"""Plays one Stern SAM or Whitestar game in PinMAME, in a process of its own (PAD-2512, PAD-2809).
 
 The Emulate tab starts this as ``--sam-play <game file> --dir <folder>`` and talks to
 it over its pipes, one JSON object a line.  A process of its own because libpinmame
@@ -6,7 +6,7 @@ runs one game per process (a capture may be running in the app) and a crash in i
 must not take the app along.
 
 In (stdin): ``{"do": "key", "key": "start", "down": true}`` for the buttons PinMAME
-reads itself (:data:`KEYS`), ``{"do": "switch", "n": 84, "down": true}`` for any other
+reads itself (:data:`KEYS`, :data:`WHITESTAR_KEYS`), ``{"do": "switch", "n": 84, "down": true}`` for any other
 switch, ``{"do": "launch"}``, ``{"do": "drain"}``, ``{"do": "quit"}``.  A closed stdin
 quits too, so an app that dies leaves no game running.
 
@@ -38,9 +38,19 @@ KEYS = {
     "back": 33, "minus": 34, "plus": 35, "select": 26,
     "door": 78, "tilt": 75, "slam": 77,
 }
+#: the same on a Whitestar board: src/wpc/se.h, SE_COMPORTS.  Its coin door has a red, a
+#: green and a black button (they step back, step on and pick) and no switch for the door
+WHITESTAR_KEYS = {
+    "start": 27, "coin": 31, "coin2": 32, "coin3": 29,
+    "minus": 34, "plus": 35, "select": 26, "slam": 75, "tilt": 77,
+}
+#: the switches it sets from those on every tick, whatever the game has there: on
+#: Terminator 3 number 55 is the gun's trigger
+WHITESTAR_BUTTONS = {4: "coin3", 5: "coin", 6: "coin2", 54: "start", 55: "slam", 56: "tilt"}
 LEFT_FLIPPER, RIGHT_FLIPPER = 84, 82
 
-#: the same two coils on every SAM game (the coil names in 24 of 24 ROMs)
+#: the same two coils on every SAM game (the coil names in 24 of 24 ROMs) and on every
+#: Whitestar one (11 of 11)
 COIL_KICKER, COIL_AUTO_LAUNCH = 1, 2
 COILS = 32
 
@@ -383,8 +393,9 @@ class Sound:
 class Game:
     """One running game: PinMAME, the ball model and the buttons."""
 
-    def __init__(self, lib, switches, send, sound, now=time.monotonic):
+    def __init__(self, lib, switches, send, sound, now=time.monotonic, keymap=None):
         self.lib, self.send, self.sound, self._now = lib, send, sound, now
+        self.keymap = keymap or KEYS
         self.map = switches
         self.keys = set()                   # PinMAME key codes held now
         self.wanted = {}                    # switch -> closed, as last set
@@ -433,8 +444,8 @@ class Game:
         do = d.get("do")
         if do == "quit":
             return False
-        if do == "key" and d.get("key") in KEYS:
-            what = ("key", KEYS[d["key"]])
+        if do == "key" and d.get("key") in self.keymap:
+            what = ("key", self.keymap[d["key"]])
             (self.held.press if d.get("down") else self.held.release)(what)
             if d["key"] == "start" and d.get("down") and not self.kicked:
                 if self._start_at is None:
@@ -459,7 +470,7 @@ class Game:
             self._start_at = None
         elif now - self._start_at >= START_AGAIN:
             self._start_at = now
-            what = ("key", KEYS["start"])
+            what = ("key", self.keymap["start"])
             self.held.press(what)
             self.held.release(what)
 
@@ -505,13 +516,18 @@ class Game:
             self.send({"t": "level", "game": game, "out": out})
 
 
+#: a display of 4 shades, in the 16 the app draws
+SHADES = bytes(min(3, i) * 5 for i in range(256))
+
+
 def _callbacks(P, game, sound, state, port=None):
     """PinMAME's callbacks.  They run on its own thread; keep them short."""
     def shown(_index, data, layout, _u):
         lay = layout.contents
-        # The Wheel of Fortune has a second, smaller display: the big one is the game's
+        # The Wheel of Fortune, and some Whitestar games, have smaller displays too: the big one is the game's
         if data and lay.width >= 128:
-            game.frame = lay.width, lay.height, ctypes.string_at(data, lay.width * lay.height)
+            dots = ctypes.string_at(data, lay.width * lay.height)
+            game.frame = lay.width, lay.height, dots if lay.depth >= 4 else dots.translate(SHADES)
 
     def audio(info, _u):
         sound.rate, sound.channels = int(round(info.contents.sampleRate)), info.contents.channels
@@ -591,9 +607,81 @@ def _listen(staged, say):
     return heard
 
 
+class SamGame:
+    """What :func:`play` needs to know of a SAM game file."""
+
+    board, keymap, buttons = "sam", KEYS, {}
+
+    def __init__(self, path, match):
+        self.path, self.match, self.romset = path, match, match.romset
+        self.why = "" if match.runnable else "PinMAME can't run this version of %s." % match.title
+
+    def stage(self, folder):
+        import zipfile
+        from . import sam, sam_switches
+        self.staged = sam.stage(self.path, self.match, folder)
+        with zipfile.ZipFile(self.staged) as zf:
+            return sam_switches.read(zf.read(zf.namelist()[0]))
+
+    def listen(self, say):
+        """Ready the sound log: True when the game's serial port has to be read for it."""
+        self.heard = _listen(self.staged, say)
+        return self.heard is not None
+
+    def sounds(self, lib, port):
+        """The sound log's new lines."""
+        while port:
+            yield from self.heard.feed(port.popleft())
+
+
+class WhitestarGame:
+    """The same of a Whitestar ROM zip."""
+
+    board, keymap, buttons = "whitestar", WHITESTAR_KEYS, WHITESTAR_BUTTONS
+
+    def __init__(self, path, match):
+        self.path, self.match, self.romset = path, match, match.romset
+        self.why = "" if match.runnable else (
+            "This zip of %s is missing %s. Use a zip with every ROM of the game in it."
+            % (match.title, ", ".join(match.missing)))
+        self.heard = self._commands = None
+
+    def stage(self, folder):
+        from . import whitestar, whitestar_switches
+        whitestar.stage(self.path, self.match, folder)
+        switches = whitestar_switches.read(whitestar.chip(self.path, self.match, 1))
+        switches.names.pop(7, None)                     # the fifth coin slot: PinMAME holds it open
+        return switches
+
+    def listen(self, say):
+        try:
+            from . import whitestar_play_log
+            self.heard = whitestar_play_log.Heard(self.path)
+        except Exception as e:                          # noqa: BLE001 - the game can still be played
+            say({"log": "off", "why": "This game's sounds can't be listed: %s." % str(e).rstrip(".")})
+            return False
+        say({"log": "on"})
+        return False
+
+    def sounds(self, lib, _port):
+        if self._commands is None:
+            from . import whitestar_play_log
+            self._commands = whitestar_play_log.Commands(lib)
+        return self.heard.feed(self._commands.read())
+
+
+def open_game(path):
+    """The :class:`SamGame` or :class:`WhitestarGame` in *path*, or None."""
+    from . import sam, whitestar
+    match = sam.identify(path)
+    if match is not None:
+        return SamGame(path, match)
+    match = whitestar.identify(path)
+    return WhitestarGame(path, match) if match is not None else None
+
+
 def play(path, folder, ctl, muted, lines, out, play_log=False):
     from ..williams import pinmame_capture as P
-    from . import sam, sam_switches
 
     def send(d):
         out.write(json.dumps(d) + "\n")
@@ -603,27 +691,24 @@ def play(path, folder, ctl, muted, lines, out, play_log=False):
         send({"t": "error", "text": text})
         return 1
 
-    match = sam.identify(path)
-    if match is None:
-        return fail("This isn't a Stern SAM game file.")
-    if not match.runnable:
-        return fail("PinMAME can't run this version of %s." % match.title)
+    what = open_game(path)
+    if what is None:
+        return fail("This isn't a Stern SAM or Whitestar game file.")
+    if what.why:
+        return fail(what.why)
     if not P.has_libpinmame():
         return fail("PinMAME isn't installed.")
     for d in ("roms", "nvram", "cfg"):
         os.makedirs(os.path.join(folder, d), exist_ok=True)
-    staged = sam.stage(path, match, os.path.join(folder, "roms"))
-    import zipfile
-    with zipfile.ZipFile(staged) as zf:
-        switches = sam_switches.read(zf.read(zf.namelist()[0]))
-    heard, port = None, collections.deque()
+    switches = what.stage(os.path.join(folder, "roms"))
+    what.heard, port, serial = None, collections.deque(), False
     if play_log:
         run, count = "%d.%.3f" % (os.getpid(), time.time()), [0]
 
         def played(ev):
             count[0] += 1
             send({"t": "play", "ev": dict(ev, run=run, n=count[0], ago=0)})
-        heard = _listen(staged, played)
+        serial = what.listen(played)
 
     cap = P.PinmameCapture()
     cap._load()
@@ -632,19 +717,20 @@ def play(path, folder, ctl, muted, lines, out, play_log=False):
         fn = getattr(lib, name)
         fn.argtypes, fn.restype = [ctypes.c_int], ctypes.c_int
     sound = Sound(ctl, muted, lambda text: send({"t": "say", "text": text}))
-    game = Game(lib, switches, send, sound)
+    game = Game(lib, switches, send, sound, keymap=what.keymap)
     states = []
     cfg = P.PinmameConfig()
     cfg.audioFormat, cfg.sampleRate = 0, 48000
     cfg.vpmPath = os.path.join(folder, "").encode("utf-8")
-    calls = _callbacks(P, game, sound, states, port if heard else None)          # kept: PinMAME calls into them
+    calls = _callbacks(P, game, sound, states, port if serial else None)          # kept: PinMAME calls into them
     for name, cb in calls.items():
         setattr(cfg, name, cb)
     cap._apply_config(cfg)
-    rc = lib.PinmameRun(match.romset.encode("ascii"))
+    rc = lib.PinmameRun(what.romset.encode("ascii"))
     if rc:
         return fail("PinMAME wouldn't start the game (code %d)." % rc)
-    send({"t": "ready", "title": match.title, "exact": match.exact,
+    send({"t": "ready", "title": what.match.title, "exact": what.match.exact, "board": what.board,
+          "buttons": {str(n): key for n, key in what.buttons.items()},
           "names": {str(n): name for n, name in switches.names.items()},
           "trough": list(switches.trough), "lane": switches.lane, "read": switches.read})
     q = queue.Queue()
@@ -664,8 +750,8 @@ def play(path, folder, ctl, muted, lines, out, play_log=False):
             if states and states[-1] == 0:
                 return fail("The game stopped by itself.")
             game.step()
-            while port:
-                for ev in heard.feed(port.popleft()):
+            if what.heard:
+                for ev in what.sounds(lib, port):
                     played(ev)
             time.sleep(0.004)
     except OSError:                                     # the app went away

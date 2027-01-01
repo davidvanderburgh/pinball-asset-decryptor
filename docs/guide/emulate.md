@@ -14,6 +14,7 @@ under way.
 | Stern Spike 3 | Windows (WSL2), Linux | a card image and your own OTP key | Clickable playfield | Yes |
 | Stern Spike 1 | Windows (WSL2), macOS (container) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Windows only |
 | Stern SAM | Windows, Linux, macOS | the game's `.bin` and PinMAME | Display and switches on the tab | No |
+| Stern Whitestar | Windows, Linux, macOS | the game's ROM zip and PinMAME | Display and switches on the tab | No |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
 | Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | Windows only |
 | American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | Windows only |
@@ -327,7 +328,7 @@ one of these games keeps its boot, and the next start skips it.
   - 4K needs a fast graphics card. If the game stutters, pick 1080p.
 - **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
 - **Reading the log.** The newest row is at the top, and scrolling down holds the list still. A playing sound or clip has a bar that runs for its length, and a clip's picture plays too. **Yours** marks a file you replaced.
-- **Every maker's Emulate tab has the log.** Stern Spike 1, Stern SAM, Chicago Gaming, Pedretti and Pinball 2000 list sounds only.
+- **Every maker's Emulate tab has the log.** Stern Spike 1, Stern SAM, Stern Whitestar, Chicago Gaming, Pedretti and Pinball 2000 list sounds only.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
 
@@ -417,6 +418,22 @@ official one, or one you built. The file is only read.
 - **Settings and high scores** are kept between runs.
 - **The Avengers** checks its mechanisms for about 40 seconds before it takes
   Start. Press it early and the app presses it again until the game answers.
+
+## Stern Whitestar
+
+*Windows, macOS, Linux*
+
+Plays a Stern game from 1999 to 2006 from its ROM zip: the original, or one
+you built with Write. The zip is only read.
+
+- **It works like Stern SAM**, in PinMAME, with the display, the switches and
+  the keys on the tab.
+- **The zip needs all of the game's ROM files.** If one is missing, the tab
+  names it.
+- **The coin door has three buttons.** Black (Enter) opens the service menu and
+  picks a line. Green (+) steps on and Red (-) steps back. Outside the menu,
+  Green and Red set the volume.
+- **Changed sounds play.** Pick the zip Write made and you hear your own.
 
 ## Stern Spike 1 and Chicago Gaming
 

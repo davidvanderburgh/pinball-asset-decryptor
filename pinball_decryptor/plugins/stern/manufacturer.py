@@ -306,6 +306,7 @@ _SPIKE3_CAPS = Capabilities(
 _WHITESTAR_CAPS = Capabilities(
     extract=True, capture=True, write=True, modpack=True, replace_audio=True,
     audio_level_offset=True,
+    emulate_sam=True,       # PAD-2809: the SAM tab, PinMAME plays both boards
     whitestar_feed=True)    # PAD-2756. parity: a spare pin of the Whitestar driver board; Sega's games use that pin
 # SAM has the same libpinmame capture of the DMD animations...
 _CAPTURE_ERAS = ("whitestar", "sam")

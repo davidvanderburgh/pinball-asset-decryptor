@@ -41,7 +41,7 @@ export const WHAT = {
   emulate_spooky: "Run the game on this computer from its update file.",
   emulate_pb: "Run the game on this computer from its update file (Predator so far).",
   emulate_cgc: "Run the game on this computer from its installer or card image.",
-  emulate_sam: "Run the game on this computer from its code file.",
+  emulate_sam: "Run the game on this computer from its code file or ROM zip.",
   emulate_pedretti: "Run Tales of the Arabian Nights on this computer from its update.",
   emulate_pinball2000: "Run the game on this computer from its chips.",
   emulate_spike1: "Run the game on this computer.",

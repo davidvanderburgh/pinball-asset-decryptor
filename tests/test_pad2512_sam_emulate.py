@@ -392,7 +392,7 @@ def test_a_game_that_dies_says_why(tmp_path, monkeypatch):
         assert s["hint"] == p.error and s["tone"] == "warn" and not s["starting"]
 
 
-@pytest.mark.parametrize("era", ["spike2", "whitestar"])
+@pytest.mark.parametrize("era", ["spike2"])
 def test_other_stern_games_keep_their_own_tab(tmp_path, era):
     with web_app(tmp_path, mfr="stern", era=era) as w:
         assert not w.window.tab_visible("Emulate SAM")

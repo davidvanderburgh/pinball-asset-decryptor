@@ -5343,6 +5343,18 @@ for _tab in [t for t in HELP_CONTENT if t.startswith("Emulate ")]:
 # Dutch Pinball's emulator does not say when a coil fires, so nothing rumbles there
 HELP_CONTENT["Emulate DP"][-1] = (_CONTROLLER[0], [_CONTROLLER[1][0].rsplit("\n- **Rumble**", 1)[0]])
 
+# PAD-2770: the tabs whose Start plays the open project (webui/emulate_project.py).
+_PLAY_PROJECT = (
+    "Play your project",
+    "With a project open, Start plays the game with your changes in it. You don't have to Write first.\n\n"
+    "- **Play my project's changes, without a Write** is on by default. The line under it says what Start "
+    "will play.\n"
+    "- The first Start of a game unpacks the original, which can take a few minutes. The original is never "
+    "changed.\n"
+    "- Another file picked in the field plays as it is. **Play the project** goes back to your project's game.")
+for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti"):
+    HELP_CONTENT[_tab].insert(2, _PLAY_PROJECT)
+
 # The Image Info WINDOW (the "Info" button beside the Extract / Write image
 # pickers) — not a notebook tab, so it lives outside the per-tab dict and is
 # appended to the tabs its launch buttons sit on (see _CONTENT_EXTRAS).

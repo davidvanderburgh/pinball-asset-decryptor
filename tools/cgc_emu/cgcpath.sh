@@ -42,6 +42,7 @@ CGC_QEMU=$(command -v qemu-arm-static || command -v qemu-arm || true)
 # settings are always at the same three paths, whatever slot or card it is.
 CGC_SAVES=$CGC_ROOT/saves
 CGC_CRIU=${CRIU:-$(command -v criu || true)}
+. "$CGC_TOOLS/../rewind/rigrewind.sh"     # Rewind (PAD-2735)
 I_BUILD=/pad/build I_RIG=/pad/rig I_NV=/pad/nv
 # The state cgcwarm.py keeps of a title's last boot, one per rig slot
 cgc_boot_dir() { echo "$CGC_SAVES/$1/.boot$([ "$CGC_SLOT" = 0 ] || echo "$CGC_SLOT")"; }
@@ -64,6 +65,15 @@ ln -s usr/bin bin; ln -s usr/lib lib; [ -d /usr/lib64 ] && ln -s usr/lib64 lib64
 : > dev/null; : > dev/zero; : > dev/urandom; : > dev/random
 EOF
 }
+
+# Rewind beside the running game, and off again around a save and at the end
+cgc_rewind_on() {
+    local p; p=$(cgc_game_pid)
+    [ -f "$CGC_RIG/padspeed" ] || return 0          # (a save made before there was Rewind)
+    grep -q "$(stat -c ' %i ' "$CGC_RIG/padspeed")" "/proc/$p/maps" 2>/dev/null || return 0
+    rig_rewind_on "$CGC_RIG" --member "$p" --clock "$CGC_RIG/padspeed"
+}
+cgc_rewind_off() { rig_rewind_off "$CGC_RIG"; }
 
 cgc_game_pid() { cat "$CGC_RIG/game.pid" 2>/dev/null; }
 cgc_game_alive() {

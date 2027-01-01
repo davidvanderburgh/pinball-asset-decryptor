@@ -426,7 +426,9 @@ def _parse(binary_path, binary):
         if hashlib.md5(body).digest() != dir_md5:
             raise DirectoryError("directory md5 mismatch after decrypt")
     else:
-        body = binary[o:]
+        # a v2 pack's directory sits in front of its file data: read only as
+        # far as that, not the gigabytes behind it (PAD-2730)
+        body = binary[o:pck_off + base if version == 2 else len(binary)]
 
     entries = []
     p = 0
@@ -450,7 +452,54 @@ def _parse(binary_path, binary):
 
 def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
             adds=None, drop=None):
-    """Write a new binary with ``substitutions`` applied, of any size.
+    """Write a new binary with ``substitutions`` applied, of any size:
+    :func:`plan_rewrite`'s layout, streamed to *output_path*."""
+    pieces, stats = plan_rewrite(pckdir, substitutions, log_cb=log_cb,
+                                 adds=adds, drop=drop)
+    total, written = stats["new_binary_size"], 0
+    with open(_long_path(pckdir.binary_path), "rb") as src, \
+            open(_long_path(output_path), "wb") as dst:
+        for piece in pieces:
+            if piece[0] == "data":
+                dst.write(piece[1])
+                written += len(piece[1])
+                continue
+            _kind, start, left = piece
+            src.seek(start)
+            while left > 0:
+                chunk = src.read(min(_COPY_CHUNK, left))
+                if not chunk:
+                    raise DirectoryError("the game program ends too early")
+                dst.write(chunk)
+                left -= len(chunk)
+                written += len(chunk)
+                if progress_cb:
+                    progress_cb(written, total, "Writing binary…")
+    return stats
+
+
+class _Pieces(list):
+    """The new file in order: ``("copy", old offset, length)`` and
+    ``("data", bytes)``."""
+
+    def copy(self, start, end):
+        if end <= start:
+            return
+        if self and self[-1][0] == "copy" and sum(self[-1][1:]) == start:
+            self[-1] = ("copy", self[-1][1], end - self[-1][1])
+        else:
+            self.append(("copy", start, end - start))
+
+    def data(self, blob):
+        if blob:
+            self.append(("data", bytes(blob)))
+
+
+def plan_rewrite(pckdir, substitutions, log_cb=None, adds=None, drop=None):
+    """The layout of the program with ``substitutions`` applied, of any
+    size: ``(pieces, stats)``, see :class:`_Pieces`.  One layout for a new
+    file (:func:`rewrite`) and for the program changed where it lies
+    (tools/bof_emu/splice.py, PAD-2730), so both give the same bytes.
 
     ``substitutions``: dict ``{ofs: new_bytes}`` keyed by the entry's
     original ``ofs`` (the data start, file_base-relative).  Files not in
@@ -535,128 +584,86 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
     else:
         dir_blob = struct.pack("<I", file_count) + new_body
 
-    in_path = _long_path(pckdir.binary_path)
-    out_path = _long_path(output_path)
+    with open(_long_path(pckdir.binary_path), "rb") as src:
+        src.seek(-4, os.SEEK_END)
+        magic = src.read(4)          # kept: the trailer is <pck_size><magic>
     _log(f"Rewriting PCK directory ({len(subs)} substitution(s), "
          f"net {total_delta:+d} bytes)...")
     if pckdir.version == 2:
-        return _rewrite_v2(pckdir, subs, dir_blob, total_delta,
-                           in_path, out_path, progress_cb, added)
+        return _plan_v2(pckdir, subs, dir_blob, total_delta, magic, added)
 
-    pck_bytes_written = 0
-    total_out = pck_off + new_dir_off + len(dir_blob) + 12
+    out = _Pieces()
+    # 1) ELF prefix + PCK header up to file_base, patching dir_offset.
+    out.copy(0, pck_off + 32)
+    out.data(struct.pack("<Q", new_dir_off))              # header offset 32
+    out.copy(pck_off + 40, pck_off + base)
 
-    with open(in_path, "rb") as src, open(out_path, "wb") as dst:
-        def _copy(start, end):           # copy src[start:end] in chunks
-            nonlocal pck_bytes_written
-            src.seek(start)
-            remaining = end - start
-            while remaining > 0:
-                chunk = src.read(min(_COPY_CHUNK, remaining))
-                if not chunk:
-                    break
-                dst.write(chunk)
-                remaining -= len(chunk)
-                pck_bytes_written += len(chunk)
-                if progress_cb:
-                    progress_cb(pck_bytes_written, total_out, "Writing binary…")
+    # 2) File-data region [base, dir_off): verbatim except substitutions.
+    cursor = _plan_data(out, pck_off, base, subs)
+    out.copy(pck_off + cursor, pck_off + dir_off)
+    out.data(added)                                       # PAD-2125
 
-        # 1) ELF prefix + PCK header up to file_base, patching dir_offset.
-        _copy(0, pck_off + 32)
-        dst.write(struct.pack("<Q", new_dir_off))         # header offset 32
-        pck_bytes_written += 8
-        _copy(pck_off + 40, pck_off + base)
+    # 3) New directory, then the 12-byte embedded-PCK trailer
+    # (<u64 pck_size><4-byte magic>).  pck_size spans pck_off..end of
+    # the directory; the magic is preserved from the original.
+    new_pck_size = new_dir_off + len(dir_blob)
+    out.data(dir_blob + struct.pack("<Q", new_pck_size) + magic)
+    return out, _stats(pckdir, subs, total_delta, new_dir_off, new_pck_size)
 
-        # 2) File-data region [base, dir_off): verbatim except substitutions.
-        cursor = base
-        for ofs, old_size, new_bytes in subs:
-            _copy(pck_off + cursor, pck_off + base + ofs)
-            dst.write(new_bytes)
-            pck_bytes_written += len(new_bytes)
-            cursor = base + ofs + old_size
-        _copy(pck_off + cursor, pck_off + dir_off)
-        dst.write(added)                                  # PAD-2125
 
-        # 3) New directory, then the 12-byte embedded-PCK trailer
-        # (<u64 pck_size><4-byte magic>).  pck_size spans pck_off..end of
-        # the directory; the magic is preserved from the original.
-        dst.write(dir_blob)
-        new_pck_size = new_dir_off + len(dir_blob)
-        src.seek(-4, os.SEEK_END)
-        magic = src.read(4)
-        dst.write(struct.pack("<Q", new_pck_size) + magic)
+def _plan_data(out, pck_off, base, subs):
+    """The file data with *subs* in it, up to the end of the last one: where
+    that is, from the pack's start."""
+    cursor = base
+    for ofs, old_size, new_bytes in subs:
+        out.copy(pck_off + cursor, pck_off + base + ofs)
+        out.data(new_bytes)
+        cursor = base + ofs + old_size
+    return cursor
 
+
+def _stats(pckdir, subs, total_delta, new_dir_off, new_pck_size):
     return {"substitutions": len(subs), "net_delta": total_delta,
             "new_dir_off": new_dir_off, "new_pck_size": new_pck_size,
-            "new_binary_size": pck_off + new_pck_size + 12}
+            "new_binary_size": pckdir.pck_off + new_pck_size + 12}
 
 
-def _rewrite_v2(pckdir, subs, dir_blob, total_delta, in_path, out_path,
-                progress_cb, added=b""):
-    """``rewrite`` for a format v2 pack (Godot 4.0-4.4).  Its directory sits
-    in front of the file data at header offset 96.  With the same files a
+def _plan_v2(pckdir, subs, dir_blob, total_delta, magic, added=b""):
+    """``plan_rewrite`` for a format v2 pack (Godot 4.0-4.4).  Its directory
+    sits in front of the file data at header offset 96.  With the same files a
     new one is the same length as the old (same paths, fixed-width fields),
     so the header and ``file_base`` stay put: only the directory, the data
     and the trailer's ``pck_size`` change.  New files (*added*, PAD-2125)
     lengthen the directory, so ``file_base`` moves on by as much as that
     needs (offsets count from it, so they stay as they are)."""
     pck_off, base, dir_off = pckdir.pck_off, pckdir.base, pckdir.dir_off
-    pck_end = pck_off + pckdir.pck_size
     grow = 0
     if dir_off + len(dir_blob) > base:
         if not added:
             raise DirectoryError("the new directory would overrun the file data")
         grow = dir_off + len(dir_blob) - base
         grow += (-grow) % 16
-    total_out = pck_end + total_delta + grow + len(added) + 12
-    written = 0
+    out = _Pieces()
 
-    with open(in_path, "rb") as src, open(out_path, "wb") as dst:
-        def _copy(start, end):
-            nonlocal written
-            src.seek(start)
-            remaining = end - start
-            while remaining > 0:
-                chunk = src.read(min(_COPY_CHUNK, remaining))
-                if not chunk:
-                    break
-                dst.write(chunk)
-                remaining -= len(chunk)
-                written += len(chunk)
-                if progress_cb:
-                    progress_cb(written, total_out, "Writing binary…")
+    # 1) ELF prefix + header, the new directory, padding up to file_base.
+    if grow:
+        new_base = base + grow
+        out.copy(0, pck_off + 24)
+        out.data(struct.pack("<Q", new_base if pckdir.flags
+                             & PACK_REL_FILEBASE else pck_off + new_base))
+        out.copy(pck_off + 32, pck_off + dir_off)
+        out.data(dir_blob + b"\x00" * (new_base - dir_off - len(dir_blob)))
+    else:
+        out.copy(0, pck_off + dir_off)
+        out.data(dir_blob)
+        out.copy(pck_off + dir_off + len(dir_blob), pck_off + base)
 
-        # 1) ELF prefix + header, the new directory, padding up to file_base.
-        if grow:
-            _copy(0, pck_off + 24)
-            new_base = base + grow
-            dst.write(struct.pack("<Q", new_base if pckdir.flags
-                                  & PACK_REL_FILEBASE else pck_off + new_base))
-            _copy(pck_off + 32, pck_off + dir_off)
-            dst.write(dir_blob + b"\x00" * (new_base - dir_off - len(dir_blob)))
-            written += new_base - dir_off
-        else:
-            _copy(0, pck_off + dir_off)
-            dst.write(dir_blob)
-            written += len(dir_blob)
-            _copy(pck_off + dir_off + len(dir_blob), pck_off + base)
+    # 2) File data to the end of the pack, with the substitutions.
+    cursor = _plan_data(out, pck_off, base, subs)
+    out.copy(pck_off + cursor, pck_off + pckdir.pck_size)
+    out.data(added)                                       # PAD-2125
 
-        # 2) File data to the end of the pack, with the substitutions.
-        cursor = base
-        for ofs, old_size, new_bytes in subs:
-            _copy(pck_off + cursor, pck_off + base + ofs)
-            dst.write(new_bytes)
-            written += len(new_bytes)
-            cursor = base + ofs + old_size
-        _copy(pck_off + cursor, pck_end)
-        dst.write(added)                                  # PAD-2125
-
-        # 3) Trailer: <u64 pck_size><magic>, the magic preserved.
-        new_pck_size = pckdir.pck_size + total_delta + grow + len(added)
-        src.seek(-4, os.SEEK_END)
-        magic = src.read(4)
-        dst.write(struct.pack("<Q", new_pck_size) + magic)
-
-    return {"substitutions": len(subs), "net_delta": total_delta,
-            "new_dir_off": dir_off, "new_pck_size": new_pck_size,
-            "new_binary_size": pck_off + new_pck_size + 12}
+    # 3) Trailer: <u64 pck_size><magic>, the magic preserved.
+    new_pck_size = pckdir.pck_size + total_delta + grow + len(added)
+    out.data(struct.pack("<Q", new_pck_size) + magic)
+    return out, _stats(pckdir, subs, total_delta, dir_off, new_pck_size)

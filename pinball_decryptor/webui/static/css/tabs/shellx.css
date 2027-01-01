@@ -827,7 +827,7 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
   background: linear-gradient(transparent, rgba(0,0,0,.75)); font-variant-numeric: tabular-nums; }
 .sxr-tile.plain > .fc-tile { background: #26262c; display: flex; align-items: center; justify-content: center; padding-bottom: 12px; color: #b9bac2; font-size: 11px; }
 .sxr-tile.plain .len { background: none; color: #92939c; }
-.sxr-head { position: absolute; z-index: 2; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent); pointer-events: none; transition: transform .25s linear; }
+.sxr-head { position: absolute; z-index: 2; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent); pointer-events: none; transition: transform var(--dur-slow) linear; }
 .sxr-head::before { content: ""; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: var(--accent); }
 .sxr-lift { position: fixed; z-index: 46; pointer-events: none; }
 .sxr-lift > .fc-tile { height: 100%; border-radius: 3px; box-shadow: 0 8px 20px rgba(0,0,0,.5); transform: scale(1.08); transition: opacity var(--dur); }

@@ -12,6 +12,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # is a speaker left running (PAD-978).
 . "$HERE/prereqs.sh"
 s1_paths
+pkill -KILL -f s1rewind.sh 2>/dev/null
+s1_rewind_hold; rm -f "$S1_WORK/s1rewind.hold"      # its copies of the game look like the game
 
 pkill -KILL -f qemu-arm-pad  2>/dev/null
 # a PIVOTED or criu-RESTORED guest's cmdline is "/.padqemu/game ./game" — no

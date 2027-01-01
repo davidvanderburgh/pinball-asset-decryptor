@@ -749,9 +749,10 @@ HELP_CONTENT = {
             "**Record a clip…** films a replacement with your webcam, or records the screen. "
             "Right-click a video and pick it, or press **Record…** above the replacement.",
             "- Pick **Webcam** or **Screen**. The outline on the picture is the slot's shape.\n"
-            "- **Record** counts down from 3, then records for up to 2 minutes. **Stop** ends it.\n"
+            "- **Record** counts down from 3, then records. **Stop** ends it. The longest recording is 2 minutes.\n"
+            "- **Stop at the original's length** ends the recording by itself when it is as long as the clip it replaces. It is on by default for the webcam and off for the screen.\n"
             "- To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.\n"
-            "- Pick a **Microphone** to record sound too. It is off by default.\n"
+            "- Pick a **Microphone** to record sound too. The bar beside it shows how loud it is. It is off by default.\n"
             "- After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.\n"
             "- The recording you use is saved in the project's **Recorded clips** folder. One you do not use is deleted. "
             "Recordings stay on this computer.",
@@ -2637,15 +2638,25 @@ HELP_CONTENT = {
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
         ("Duel: two machines race the same game (Stern Spike 2)", [
-            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "**Duel** lets two machines of the same game race each other, on your network or over the internet. On the Network tab's Score feed "
             "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
             "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
             "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
             "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
             "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
             "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
-            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "A Pro can play a Premium or an LE of the same game. At home, both machines must be on the same network, and that "
             "network must let its devices talk to each other: many guest networks do not.",
+            "**Over the internet:** two machines with the same duel code race each other from anywhere. In the Duel card, click "
+            "**Make a code** and send the code to your friend, who types it in the Duel card on their computer. Both write their "
+            "cards and set **DUEL** to On. Then start a game on one machine, and one on the other while the first is still on "
+            "ball 1.\n\n"
+            "If a line is slow or drops, the game goes on and the screen shows the rival's last score until the line is back. "
+            "After 45 seconds without it the duel ends with no winner.\n\n"
+            "The machine's name and its scores go through a relay on the internet, which keeps neither. **Relay** is empty to "
+            "use PAD's. To run your own, start `python -m pinball_decryptor.duel_relay` on a computer both machines can reach, "
+            "and type its address on both computers. The code is written on the card, so make a new one if you give the "
+            "card's image away.",
             "The app can draw the race: both scores as bars, the leader on top, a notch for each ball that ended, and the "
             "winner at the end. It is shown under **Duel** on the Score feed page and on the TV page. At least one of the two"
             " machines must send its scores to this computer, with **Also during the game** ticked.",
@@ -7057,3 +7068,29 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     if _key == "Emulate PB":
         _warm.append("- Predator always boots. That is quicker for it.")
     HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))
+
+# Rewind, on every emulator that has it (PAD-2547, PAD-2735).
+_REWIND = (
+    "**Rewind** takes the game back about 10 seconds, with the ball, score and lit shots as they were. "
+    "It does not work on a Mac.\n"
+    "- Press F8, or **Rewind** in the %s. Press it again to go back further, up to a minute.\n"
+    "- A key you hold stays held.\n"
+    "- High scores and settings the game has saved stay saved.\n"
+    "- On by default. Untick **Rewind** before you start a game to save memory.")
+_REWIND_BOX = "It works on a game started with **Allow save states** ticked."
+_REWIND_NOTES = {
+    "Emulate": ("playfield window", None),
+    "Emulate Spike1": ("switch window", None),
+    "Emulate CGC": ("playfield window", None),
+    "Emulate Pedretti": ("playfield window", None),
+    "Emulate DP": ("playfield window", _REWIND_BOX),
+    "Emulate AP": ("playfield window", _REWIND_BOX),
+    "Emulate PB": ("playfield window", _REWIND_BOX),
+    "Emulate BoF": ("playfield window", _REWIND_BOX),
+    "Emulate Spooky": ("playfield or switch window", "A game with a dot-matrix display can always go back. The others have to be started with "
+                       "**Allow save states** ticked."),
+}
+for _key, (_where, _note) in _REWIND_NOTES.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
+                if s[0] in ("Save states", "Good to know")), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Rewind", [_REWIND % _where] + ([_note] if _note else [])))

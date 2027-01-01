@@ -27,8 +27,9 @@ pad_can_write "$PAD_SHIM_STAMP" build || exit 1
 if pad_prebuilt_ok "$RIG/prebuilt" shim; then
     pad_prebuilt_put "$RIG/prebuilt" hwshim.so "$R/lib/hwshim.so"
     pad_prebuilt_put "$RIG/prebuilt" padgst.so "$R/lib/padgst.so"
+    pad_prebuilt_put "$RIG/prebuilt" padtimer.so "$R/lib/padtimer.so"
     pad_shim_hash "$RIG" > "$PAD_SHIM_STAMP"
-    pad_give_back "$R/lib/hwshim.so" "$R/lib/padgst.so" "$PAD_SHIM_STAMP"
+    pad_give_back "$R/lib/padtimer.so" "$R/lib/hwshim.so" "$R/lib/padgst.so" "$PAD_SHIM_STAMP"
     echo "installed the shim that ships with the app"
     exit 0
 fi
@@ -41,7 +42,7 @@ fi
 CC_SRCS=()
 for f in $PAD_SHIM_SRCS; do
     cp "$RIG/$f" "$PAD_STAGE/$f"
-    case $f in padgst.c) ;; *.c) CC_SRCS+=("$PAD_STAGE/$f") ;; esac
+    case $f in padgst.c) ;; padtimer.c) ;; *.c) CC_SRCS+=("$PAD_STAGE/$f") ;; esac
 done
 # THE SAME VERDICT ON EVERY COMPILER, and that flag is the whole of it.
 #
@@ -73,10 +74,16 @@ arm-linux-gnueabihf-gcc -std=gnu17 -fno-stack-protector -shared -fPIC -O2 -nostd
 # (Simon, 2026-11-22; codeselect/gstclip.c). padgst.c gives the two things the
 # bridge borrows from hwshim. run_game.sh preloads it into the menu.
 arm-linux-gnueabihf-gcc -std=gnu17 -fno-stack-protector -shared -fPIC -O2 -nostdlib   -Werror=implicit-function-declaration   -Wl,-soname,padgst.so -o "$R/lib/padgst.so"   "$PAD_STAGE/gststub.c" "$PAD_STAGE/gstvid.c" "$PAD_STAGE/padgst.c"   -L"$R/lib" -l:libdl.so.2 -l:libc.so.6 -lgcc
+# padtimer.so: the game's 60 Hz timer on threads that are used again (PAD-2735; padtimer.c says why). Apart from
+# hwshim.so because it needs libpthread, which a program hwshim serves need not have.
+arm-linux-gnueabihf-gcc -std=gnu17 -fno-stack-protector -shared -fPIC -O2 -nostdlib \
+  -Werror=implicit-function-declaration -Wl,-z,defs \
+  -Wl,-soname,padtimer.so -o "$R/lib/padtimer.so" "$PAD_STAGE/padtimer.c" \
+  -L"$R/lib" -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -lgcc
 pad_shim_hash "$RIG" > "$PAD_SHIM_STAMP"
 # HAND BOTH BACK when this ran as root, or the next ORDINARY run cannot replace
 # either and rebuilds for ever without succeeding - `>` needs write permission
 # on the file, and a root-owned 644 stamp in a human's rootfs refuses it. This
 # is how PAD-182's machine got its unwritable stamp in the first place.
-pad_give_back "$R/lib/hwshim.so" "$R/lib/padgst.so" "$PAD_SHIM_STAMP"
+pad_give_back "$R/lib/padtimer.so" "$R/lib/hwshim.so" "$R/lib/padgst.so" "$PAD_SHIM_STAMP"
 echo "built ok: $(ls -l "$R/lib/hwshim.so" | awk '{print $5}') bytes"

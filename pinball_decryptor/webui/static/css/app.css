@@ -448,6 +448,7 @@ html[data-files="page"] [data-drop]:not(:disabled), html[data-files="dialog"] .s
 html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-shadow: none; }
 .drop-ghost { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; max-width: 280px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--accent);
   background: var(--panel-3); color: var(--ink); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+.drop-ghost.pic { max-width: none; padding: 0; border-radius: 4px; transform-origin: 0 0; }
 .tbl .tr.row-set { isolation: isolate; }
 .tbl .tr.row-set::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent-line) 60%, transparent) no-repeat -80% 0 / 45% 100%;
   animation: row-sweep .75s ease-in-out; }

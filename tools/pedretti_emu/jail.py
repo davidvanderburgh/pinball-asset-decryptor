@@ -12,6 +12,6 @@ os.setgroups([])
 os.setgid(gid)
 os.setuid(uid)
 env = {"HOME": "/home/pi", "PATH": "/usr/bin", "LANG": "C", "PED_MARK": rig, "PED_CTL": "/pad/ctl",
-       "PED_STATE": "/pad/state", "PED_EVENTS": "/pad/events", "PED_LOG": "/pad/shim.log", "PED_AUDIO": sound}
+       "PED_STATE": "/pad/state", "PED_EVENTS": "/pad/events", "PED_LOG": "/pad/shim.log", "PED_AUDIO": sound, "PAD_SPEED": "/pad/padspeed"}
 os.execve("/usr/bin/qemu-aarch64-static",
-          ["qemu-aarch64-static", "-E", "LD_LIBRARY_PATH=/lib", "./pp"], env)
+          ["qemu-aarch64-static", "-E", "LD_LIBRARY_PATH=/lib", "-E", "LD_PRELOAD=/lib/padspeed.so", "./pp"], env)

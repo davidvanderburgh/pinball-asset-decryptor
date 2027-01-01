@@ -18,6 +18,7 @@ import time
 import zipfile
 
 from tools.pinheck_emu.games import coil_pins, game_of
+from tools.pinheck_emu.rewind import History
 from tools.pinheck_emu.run import boot
 
 TAP_MS = 150
@@ -128,6 +129,9 @@ class Machine:
                         self.hits.append(n)
                 del self.fired[:-40]
         self.pic.watch(by_port, lat)
+        # Rewind (PAD-2735). ``rewinds`` counts them, ``rewound_ms`` is how far the last one went.
+        self.history = None if os.environ.get("PAD_REWIND") == "0" else History(self)
+        self.rewinds = self.rewound_ms = 0
         self.thread = threading.Thread(target=self._run, name="pinheck-cpu", daemon=True)
 
     # ---- the CPU thread ----------------------------------------------------
@@ -150,10 +154,31 @@ class Machine:
                 self.balls.plunge()
             elif what == "drain" and self.balls:
                 self.balls.drain()
+            elif what == "rewind":
+                self._rewind()
             elif what == "serial":
                 self.pic.serial_in(arg)
             elif callable(what):
                 what(*arg)
+
+    def _rewind(self):
+        if self.history is None:
+            return
+        self.rewound_ms = self.history.back()
+        self.rewinds += 1
+        if self.rewound_ms:
+            # the player's hands stay where they are now, not where they were
+            names, balls = self.board.names, self.balls
+            own = set(balls.trough) | {balls.shooter_sw} if balls else set()
+            now = {h if isinstance(h, int) else names.get(h) for h in self.held}
+            for sw in set(self.board.matrix) - own:
+                if sw not in self.held:
+                    self.board.set(sw, False)
+            for name in names:
+                if name not in ("door", "ready") and names[name] not in now:
+                    self.board.set(name, False)
+            for h in self.held:
+                self.board.set(h, True)
 
     def _run(self):
         """Keep emulated time on the wall clock: run what is due (up to 50
@@ -164,6 +189,8 @@ class Machine:
             last = (wall0, emu0)
             while not self._stop.is_set():
                 if self.paused:
+                    with self._lock:
+                        self._apply(self._now())        # Rewind works on a paused game too
                     time.sleep(0.05)
                     wall0, emu0 = time.monotonic(), self._now()
                     continue
@@ -172,8 +199,15 @@ class Machine:
                     time.sleep(0.004)
                     continue
                 with self._lock:
-                    self._apply(self._now())
+                    at = self._now()
+                    self._apply(at)
+                    if self._now() < at:            # a rewind: the clock went back
+                        wall0, emu0 = time.monotonic(), self._now()
+                        last = (wall0, emu0)
+                        continue
                     self.pic.run_ms(min(due, 50))
+                    if self.history is not None:
+                        self.history.tick()
                 if due > 1000:                     # far behind (a slow PC): don't chase
                     wall0, emu0 = time.monotonic(), self._now()
                 t = time.monotonic()
@@ -220,6 +254,10 @@ class Machine:
     def drain(self):
         self._q.put(("drain", None))
 
+    def rewind(self):
+        """About 10 seconds back (rewind.py)."""
+        self._q.put(("rewind", None))
+
     def serial(self, text):
         self._q.put(("serial", text.encode("latin1")))
 
@@ -234,6 +272,8 @@ class Machine:
         return {
             "title": self.title, "seconds": ms / 1000, "speed": round(self.speed, 2),
             "paused": self.paused, "error": self.error,
+            "rewind": self.history and {"ready": self.history.ready(), "n": self.rewinds,
+                                        "ms": self.rewound_ms},
             "trough": b.in_trough if b else None, "shooter": b.in_shooter if b else None,
             "in_play": b.in_play if b else None,
             "coils": [n for t, n in self.fired if ms - t < 1500][-6:],

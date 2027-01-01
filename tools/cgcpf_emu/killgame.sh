@@ -15,6 +15,7 @@ stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
 
 # Never `pkill pin`: another slot's game has the same name.  The game is
 # found by its root (this slot's overlay), the rest by CGCPF_MARK.
+rig_rewind_off "$CGCPF_RIG"
 stop_pid "$(cgcpf_find_game || cgcpf_game_pid)"
 P=$(cgcpf_slot_pids); [ -n "$P" ] && kill -TERM $P 2>/dev/null     # together: sound.sh waits for its relay
 for p in $P; do stop_pid "$p"; done

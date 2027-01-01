@@ -7065,3 +7065,29 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     if _key == "Emulate PB":
         _warm.append("- Predator always boots. That is quicker for it.")
     HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))
+
+# Rewind, on every emulator that has it (PAD-2547, PAD-2735).
+_REWIND = (
+    "**Rewind** takes the game back about 10 seconds, with the ball, score and lit shots as they were. "
+    "It does not work on a Mac.\n"
+    "- Press F8, or **Rewind** in the %s. Press it again to go back further, up to a minute.\n"
+    "- A key you hold stays held.\n"
+    "- High scores and settings the game has saved stay saved.\n"
+    "- On by default. Untick **Rewind** before you start a game to save memory.")
+_REWIND_BOX = "It works on a game started with **Allow save states** ticked."
+_REWIND_NOTES = {
+    "Emulate": ("playfield window", None),
+    "Emulate Spike1": ("switch window", None),
+    "Emulate CGC": ("playfield window", None),
+    "Emulate Pedretti": ("playfield window", None),
+    "Emulate DP": ("playfield window", _REWIND_BOX),
+    "Emulate AP": ("playfield window", _REWIND_BOX),
+    "Emulate PB": ("playfield window", _REWIND_BOX),
+    "Emulate BoF": ("playfield window", _REWIND_BOX),
+    "Emulate Spooky": ("playfield or switch window", "A game with a dot-matrix display can always go back. The others have to be started with "
+                       "**Allow save states** ticked."),
+}
+for _key, (_where, _note) in _REWIND_NOTES.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
+                if s[0] in ("Save states", "Good to know")), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Rewind", [_REWIND % _where] + ([_note] if _note else [])))

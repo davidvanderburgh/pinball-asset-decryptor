@@ -41,13 +41,42 @@ box_procs() {               # every process of the box, by its number out here
     done
 }
 
+# Rewind (PAD-2735): tools/rewind/rwgroup, out here, keeps the last minute of the
+# whole box and takes it back; $BOX/rewind is how the windows ask for that
+# (tools/rewind/rwctl.py).  Not while criu works on the box: it cannot save a
+# process somebody traces.  PAD_REWIND=0: none.
+box_clock() {               # the running game's clock (tools/replay/clock.sh)
+    local d
+    tail -n +2 "$BOX/boxed" 2>/dev/null | while IFS= read -r d; do
+        [ ! -f "$d/padspeed" ] || stat -c '%Y %n' "$d/padspeed"
+    done | sort -rn | head -1 | cut -d' ' -f2-
+}
+box_rewind_on() {
+    local i c; i=$(box_pid) || return 0
+    [ "${PAD_REWIND:-1}" != 0 ] && [ "$(uname -m)" = x86_64 ] || return 0
+    [ -z "$(box_rewind_pid)" ] && [ -f "$XBOX_TOOLS/../rewind/rwgroup_x86_64" ] || return 0
+    c=$(box_clock); [ -n "$c" ] || return 0         # (saved before PAD-2735)
+    rm -f "$BOX/rwgroup" "$BOX/rewind"
+    cp "$XBOX_TOOLS/../rewind/rwgroup_x86_64" "$BOX/rwgroup" && chmod 755 "$BOX/rwgroup" || return 0
+    : > "$BOX/rewind"; chmod 666 "$BOX/rewind"
+    setsid -f "$BOX/rwgroup" "$BOX/rewind" --ns "$i" --clock "$c" < /dev/null >> "$BOX/rewind.log" 2>&1
+}
+box_rewind_pid() { pgrep -f "^$BOX/rwgroup " | head -1; }
+box_rewind_off() {          # its copies of the game go with it
+    local p; p=$(box_rewind_pid); [ -n "$p" ] || return 0
+    kill "$p" 2>/dev/null
+    for _ in $(seq 1 100); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
+    kill -KILL "$p" 2>/dev/null
+    rm -f "$BOX/rewind"
+}
+
 box_forget() {              # numbers of a box that is gone mean nothing out here
     [ -f "$BOX/boxed" ] || return 0
     local d
     tail -n +2 "$BOX/boxed" | while IFS= read -r d; do
         [ -n "$d" ] && rm -f "$d"/*.pid "$d"/*.rpid "$d"/hw/*.pid 2>/dev/null
     done
-    rm -f "$BOX/boxed" "$BOX/game.pid" 2>/dev/null
+    rm -f "$BOX/boxed" "$BOX/game.pid" "$BOX/rewind" 2>/dev/null
 }
 
 box_kill() {                # end the box and everything in it
@@ -60,6 +89,7 @@ box_kill() {                # end the box and everything in it
     # one still on its way up (a cancelled start), and the player that waits for it
     pkill -KILL -f "xbox_emu/box\.sh _in $BOX " 2>/dev/null
     pkill -f "(box_sound|pbioaudio\.py) --fifo $BOX/audio\.fifo " 2>/dev/null
+    pkill -KILL -f "^$BOX/rwgroup " 2>/dev/null
     box_forget
 }
 
@@ -108,6 +138,7 @@ box_hook() {
         box_in bash "$self" "$@" | grep -v '^visible='
         pgrep -f "(boxview|cgcview)\.py --rig .*--slot $BOX_SLOT --title" > /dev/null && echo "visible=1" || echo "visible=0"
         box_say 1
+        [ -z "$(box_rewind_pid)" ] || echo "rewind=$BOX/rewind"
         exit 0
     fi
     exec nsenter -t "$(box_pid)" -m -u -p -n -i env PAD_BOX="$BOX" PAD_SLOT="$BOX_SLOT" bash "$self" "$@"

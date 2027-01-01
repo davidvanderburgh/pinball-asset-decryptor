@@ -1516,6 +1516,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Retheme map > Share reel…** makes a video of about a minute, ready to post.
 
+- **Choose clips** fills a strip of film with what the video will show, each clip with its picture and length. Nothing is drawn yet.
+- **Leave a clip out:** drag it off the strip, or select it and press Delete. The video gets shorter by that clip. **Put back** brings back every clip you left out.
+- **Make video…** asks where to save it and draws what is on the strip. A line runs along the strip to show how far it is. Afterward you can change the strip and make another one.
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
 - **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.

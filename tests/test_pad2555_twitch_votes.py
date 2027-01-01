@@ -488,7 +488,7 @@ def host(tmp_path, monkeypatch):
         page, said = {}, []
         net = types.SimpleNamespace(mfr=None, ctx=types.SimpleNamespace(loop=Loop()), set=lambda **kw: page.update(kw),
                                     log=lambda text, *a: said.append(text))
-        phone = types.SimpleNamespace(trouble=lambda: "", on_or_off=lambda: None, shown=lambda: None)
+        phone = types.SimpleNamespace(gone=False, trouble=lambda: "", on_or_off=lambda: None, shown=lambda: None)
         h = twitch_host.TwitchHost(net, phone)
         h.page, h.said, h.server_chat = page, said, chat
         made.append(h)

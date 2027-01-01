@@ -191,10 +191,10 @@ def _language():
 
 
 class Program:
-    def __init__(self, app_open=False, make_face=face):
+    def __init__(self, app_open=False, make_face=None):
         self.tr = i18n.translator(_language())
         self.pages, self._over = None, False
-        self.face = make_face(self)
+        self.face = (make_face or face)(self)
         self.loop = UiLoop("pad-tray")
         self.app_open = app_open
 
@@ -213,8 +213,8 @@ class Program:
 
     def _keep_shown(self):
         try:
-            from ..keyserver import core
-            core.keep_icon_shown(TITLE, path=os.path.join(pages_handover.folder(), "tray_icon.json"), stop=threading.Event())
+            from ..core import icon_shown
+            icon_shown.keep_icon_shown(TITLE, path=os.path.join(pages_handover.folder(), "tray_icon.json"), stop=threading.Event())
         except Exception:                                   # noqa: BLE001
             log.exception("keeping the icon shown")
 

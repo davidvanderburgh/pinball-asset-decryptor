@@ -428,8 +428,10 @@ class PhoneHost:
                 self.end_watching("")
 
     def _look_at(self, mfr, host):
-        from ..core import remote_buttons
         net = self.net
+        if mfr is None and getattr(net, "tray", False):     # PAD-2776: no maker to ask, and asking loads the card tools
+            return dict(phone_page.NO_MAKER, words=phone_page.NO_MAKER["words"] + (host,), running=bool(net.get("running")), host=host)
+        from ..core import remote_buttons
         labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
         return dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
                           machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),

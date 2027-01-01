@@ -168,6 +168,14 @@ def parts(mfr):
             "photos": champion_photos.offered(mfr)}
 
 
+#: what the page has before any maker is picked, for the tray (PAD-2776): :func:`parts` and :func:`buttons_words` of no
+#: maker, without the modules they ask. tests/test_pad2776_pages_tray.py keeps the two the same.
+NO_MAKER = {"parts": {"scores": False, "screen": False, "buttons": False, "photos": False}, "labels": (),
+            "words": ("Coin-door buttons", "Open the coin door first. The buttons work only while it is open."),
+            "maker": False, "machine": "", "levels": False, "no_handicap": "",
+            "no_buttons": "Remote buttons are not on this machine's card yet."}
+
+
 def buttons_words(mfr, machine=""):
     """``(title, help, machine)`` over the page's buttons. The page asks its own question again when they change."""
     from . import remote_buttons
@@ -479,6 +487,7 @@ class PhoneServer(ThreadingHTTPServer):
         self._screens = {}                                  # (page, address) -> when it asked last
         self._ticked = 0.0
         self._thread = None
+        self._left = False                                  # detached: no request is begun any more
         self._open, self._open_cond = {}, threading.Condition()     # the connections -> whether a request is on its way
         self.leaving = False
         if listener is not None:
@@ -532,6 +541,7 @@ class PhoneServer(ThreadingHTTPServer):
         with self._open_cond:
             self._cut([s for s, busy in self._open.items() if not busy], socket.SHUT_RD)
             self._open_cond.wait_for(lambda: not any(self._open.values()), max(0.0, end - time.monotonic()))
+            self._left = True                               # one that comes now gets no answer here, so it isn't taken
             self._cut(list(self._open), socket.SHUT_RDWR)   # from here on this side would answer with what was
         return self.socket
 
@@ -544,11 +554,15 @@ class PhoneServer(ThreadingHTTPServer):
                 pass
 
     def note(self, connection, busy):
-        """A request came in on *connection*, or was answered. A new connection counts as one: its request is on the way."""
+        """A request came in on *connection*, or was answered. A new connection counts as one: its request is on the way.
+        False: it came too late, the program that has the pages now gets it when it is sent again."""
         with self._open_cond:
+            if busy and self._left:
+                return False
             if connection in self._open:
                 self._open[connection] = busy
                 self._open_cond.notify_all()
+        return True
 
     def phone_seen(self, address):
         with self._phones_lock:
@@ -653,7 +667,9 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
     def parse_request(self):
-        self.server.note(self.connection, True)
+        if not self.server.note(self.connection, True):
+            self.close_connection = True
+            return False
         return super().parse_request()
 
     def handle_one_request(self):

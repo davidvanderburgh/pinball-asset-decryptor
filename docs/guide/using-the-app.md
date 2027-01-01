@@ -1103,7 +1103,8 @@ don't: each of their inserts has one fixed color.
 Every player gets the same minutes of play, however often they drain.
 
 - **Switch it on.** Tick **Timed game** on the Play options tab, pick 2 to 15 minutes, then Write. TIMED GAME goes on the machine's start menu.
-- **Start one.** Press both flipper buttons before a game, step to TIMED GAME and press Start. Press Start again for each extra player. On a few games the start menu has no room for it: press Start first, then step the BALL line to TIMED GAME with a flipper button before you launch.
+- **Start one.** Press both flipper buttons before a game, step to TIMED GAME and press Start. Press Start again for each extra player.
+- **No room on the start menu?** That is so on a few games, such as Dungeons & Dragons. Press Start, then hold both flipper buttons for a second before you launch. The screen says TIMED GAME when it is on.
 - **The clock** shows on the screen. It runs while a ball is in play and waits while none is. A drained ball comes straight back.
 - **When the time is up** the ball in play carries on. The next drain ends that player's turn.
 - **A tilt** ends the ball, not the turn. The player shoots again with the time they have left.

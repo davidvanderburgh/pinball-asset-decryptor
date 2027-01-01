@@ -222,16 +222,36 @@ def pick(d, k):
         time.sleep(2)
     d.shot("menu_open")
     got = None
-    for step in range(40):
+    for step in range(0 if on_line else 40):
+        side = "right" if step // 8 % 2 else "left"         # Godzilla steps on with the left one
+        if step and not step % 8:                       # the menu closes by itself: open it again
+            time.sleep(12)
+            rig("both", 3500, k["left"], k["right"])
         at = len(d.lines)
-        rig("press", k["right"], 150)
-        got = d.wait(r"timed game: .+ picked|PLAY TYPES", 2, at)
-        if got and "PLAY TYPES" in got and " picked" not in got and "--map" in sys.argv:
+        rig("press", k[side], 150)
+        got = d.wait(r"timed game: .+ picked|caption reads TIMED GAME|PLAY TYPES", 1, at)
+        if step < 4 and not got:
+            rig.shot("step%d.png" % step)
+        if got and "PLAY TYPES" in got and "TIMED GAME" not in got and "--map" in sys.argv:
             rig("press", k.get("action", k["start"]), 150)
-            got = d.wait(r"timed game: .+ picked", 4, at)
-        if got and " picked" in got and "no longer" not in got:
+            got = d.wait(r"timed game: .+ picked|caption reads TIMED GAME", 4, at)
+        if got and "TIMED GAME" in got and "no longer" not in got:
             break
         got = None
+    if on_line:                                              # the character select's presses must not pick it
+        at = len(d.lines)
+        for side in ("right", "right", "left"):
+            rig("press", k[side], 150)
+            time.sleep(1)
+        if "action" in k:                                    # the character taken
+            rig("press", k["action"], 150)
+        time.sleep(4)
+        d.read()
+        d.check("flipper_presses_do_not_pick_it", not any("TIMED GAME" in x for x in d.lines[at:]))
+        rig.shot("menu_before_hold.png")
+        at = len(d.lines)
+        rig("both", 2000, k["left"], k["right"])
+        got = d.wait(r"the BALL line shows TIMED GAME", 5, at)
     time.sleep(1)
     d.shot("menu_timed_game")
     d.check("timed_game_is_on_the_menu", got, got)

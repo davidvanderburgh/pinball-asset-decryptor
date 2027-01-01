@@ -157,6 +157,16 @@ static const char *tmg_entry_name(void)
     return tmg_name;
 }
 
+/* the entry on a start menu PAD letters: the owner's own name as it is; else the minutes, alone where the heading over
+ * them already says TIMED GAME (*headed*) */
+static const char *tmg_menu_name(const char *name, int headed)
+{
+    static char w[40];
+    if (!str_eq(name, "TIMED GAME")) return name;
+    pm_snprintf(w, sizeof w, headed ? "%u MINUTES EACH" : "TIMED GAME %u MIN", tmg_row_minutes());
+    return w;
+}
+
 static void tmg_line(const char *w)             /* 0: the game's words back */
 {
     if (!w) {
@@ -166,6 +176,21 @@ static void tmg_line(const char *w)             /* 0: the game's words back */
     }
     if (coop_ball_msg < 0 || str_eq(w, tmg.shown)) return;
     if (ball_line_borrow(TMG_MSG_ID, w)) str_copy(tmg.shown, sizeof tmg.shown, w, sizeof tmg.shown);
+}
+
+/* D&D's character select covers the BALL line while the first ball waits: its own title says the pick then. 0: the
+ * game's words back */
+#define TMG_SIGN_ID 0xC0096u
+static void tmg_sign(const char *w)
+{
+    static int at = -2;                         /* the title's message, -1: this game has none */
+    char t[48];
+    if (!w) { pm_message_restore(TMG_SIGN_ID); return; }
+    if (at == -2) at = coop_msg_find("%s SELECT A CHARACTER");
+    if (at < 0) return;
+    pm_snprintf(t, sizeof t, "%s ON", w);
+    message_borrow(TMG_SIGN_ID, (unsigned)at, t);
+    say("timed game: the character select's title says %s", t);
 }
 
 static void tmg_off(const char *why)
@@ -217,7 +242,8 @@ static void tmg_see(struct tmg_now *g)
     g->saves = pm_ball_saves();
 }
 
-static void tmg_begin(const char *how)
+/* *out*: the launch itself took the pick, so the first ball is on its way out and its clock waits for nothing */
+static void tmg_begin(const char *how, int out)
 {
     struct tmg_now g;
     tmg.pending = 0;
@@ -233,6 +259,7 @@ static void tmg_begin(const char *how)
     tmg.live = 1;
     tmg_see(&g);
     tmg_clock_begin(&tmg.c, tmg.minutes, &g, tmg.began);
+    if (out) tmg.c.lane_was = 1;
     chg_balls_set(1);
     insider_taint("this is a timed game", 0);
     say("timed game: %u minute(s) for each player (%s) - a drained ball comes back until they are gone", tmg.minutes, how);
@@ -251,7 +278,7 @@ static void tmg_tick(void)
         if (!tmg.pending) return;
         if (!tmg_pending()) { tmg.pending = 0; return; }
         if (!pm_in_game() || !pm_player()) return;
-        tmg_begin("picked on the start menu");
+        tmg_begin("picked on the start menu", 0);
         return;
     }
     game = chg_game_now();

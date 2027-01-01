@@ -196,3 +196,19 @@ def test_arming_does_not_ask_for_players():
     src = (pathlib.Path(__file__).parents[1] / "tools/spike2_emu/modes/sdk/timed_game.h").read_text(encoding="utf-8")
     arm = src[src.index("static void tmg_arm(void)"):]
     assert "chg_change_hook()" in arm and "chg_change_ready" not in arm and "pm_players" not in arm
+
+
+def test_the_hold_and_the_words_on_the_machine():
+    """D&D's flippers choose a character while the first ball waits: they step only the practice modes, and both held a
+    second pick TIMED GAME. On a start menu PAD letters, its heading is its own, not PRACTICE."""
+    src = _read(os.path.join("tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"))
+    tick = src[src.index("static void msel_ball_tick(void)\n{"):]
+    tick = tick[:tick.index("\n}\n")]
+    assert "msel_step(mpk.at, w, msel_pick_modes())" in tick and "tmg_on_line() && msel_both_held(" in tick
+    assert 'stock == FRAME_TIMED_STOCK ? "TIMED GAME"' in src
+    # its character select covers the BALL line: the title there says the pick, and gets its own words back
+    say = src[src.index("static void msel_pick_say(void)\n{"):src.index("static int msel_both_held(")]
+    assert "tmg_sign(mpk.at > msel_pick_modes() ? w : 0)" in say and "tmg_sign(0)" in say
+    # the launch took the pick: the ball is out already, so the clock does not wait for another launch
+    assert "tmg_begin(how, mpk.lane_was > 0);" in src
+    assert "if (out) tmg.c.lane_was = 1;" in _read(HEADER)

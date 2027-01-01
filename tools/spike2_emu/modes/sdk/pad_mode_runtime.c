@@ -1244,7 +1244,9 @@ static int tmg_wanted(void);
 static int tmg_on_line(void);
 static unsigned tmg_report_minutes(void);
 static const char *tmg_entry_name(void);
-static void tmg_begin(const char *how);
+static const char *tmg_menu_name(const char *name, int headed);
+static void tmg_sign(const char *w);
+static void tmg_begin(const char *how, int out);
 static void tmg_tick(void);
 static void tmg_ball_end(void);
 static void tmg_scores_end(void);
@@ -21198,6 +21200,7 @@ static void frame_caption(long cmsg, int stock, int back, int arriving)
     const char *w = back ? 0 : frame_folder_word ? frame_folder_word   /* Simon (2026-12-15): a top folder's own word */
                    : FRAME_IS_COOP(stock) && frame_coop_caption(stock) ? frame_coop_caption(stock)   /* Simon
                      * (2026-12-15): a co-op entry is lettered as co-op's own: CO-OP or TEAMS */
+                   : stock == FRAME_TIMED_STOCK ? "TIMED GAME"                /* PAD-2778 */
                    : stock ? pw_word(PW_GROUP, "PRACTICE") : cap > 0 ? message_text((unsigned)cap) : 0;
     if (cmsg <= 0) return;
     if (flist_up && !back) return;                                   /* Simon (2026-12-13): the list's blank stays */
@@ -49466,7 +49469,7 @@ static int msel_wanted(void)
 }
 #define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */
 #define MSEL_NO_LANE_MS 30000u          /* no shooter lane to watch: the one shown is taken after this */
-static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since; } mpk;
+static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since, both; } mpk;
 static struct { char route[8]; unsigned n; char name[40]; } msel_mode[N_MSEL];
 
 /* the row's value says the modes show (tests lift it verbatim): no row is On */
@@ -49541,7 +49544,7 @@ static void msel_picked(int k)
 {
     unsigned i = (unsigned)own_challenge[k].stock - 1u;
     if (own_challenge[k].stock == FRAME_HOLD_STOCK) return;   /* a placeholder */
-    if (own_challenge[k].stock == FRAME_TIMED_STOCK) { tmg_begin("picked on the start menu"); return; }   /* PAD-2778 */
+    if (own_challenge[k].stock == FRAME_TIMED_STOCK) { tmg_begin("picked on the start menu", 0); return; }   /* PAD-2778 */
     if (FRAME_IS_COOP(own_challenge[k].stock)) {           /* Simon (2026-12-15): a co-op entry - co-op's own start */
         if (own_minutes[k] && startm_hook()) ftq_begin_kind(own_minutes[k], 1);   /* (2026-12-20) ... timed */
         return;
@@ -50110,8 +50113,9 @@ static int msel_step(int at, int walk, int n)
  * 0: taken down */
 static void msel_pick_draw(const char *w);
 
-/* what the BALL line offers after its first words: the practice modes, then TIMED GAME where no start menu takes it
- * (PAD-2778) */
+/* what the BALL line offers after its first words: the practice modes, which the flippers step through, and TIMED GAME
+ * where no start menu takes it (PAD-2778). That one is switched on and off by holding both flippers, as a start menu is
+ * opened: D&D's character select is up while the first ball waits, and its flipper presses would step onto it unseen */
 static int msel_pick_modes(void) { return msel_shows() ? msel.n : 0; }
 static int msel_pick_n(void) { return msel_pick_modes() + (tmg_on_line() ? 1 : 0); }
 
@@ -50123,6 +50127,7 @@ static void msel_pick_say(void)
     else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
     ball_line_borrow(MSEL_MSG_ID, w);
     msel_pick_draw(w);
+    if (tmg_on_line()) tmg_sign(mpk.at > msel_pick_modes() ? w : 0);
     mpk.shown = mpk.at;
     say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel_pick_n());
 }
@@ -50133,8 +50138,9 @@ static void msel_pick_close(const char *how)
     mpk.open = 0;
     pm_message_restore(MSEL_MSG_ID);
     msel_pick_draw(0);
+    tmg_sign(0);
     if (i >= msel_pick_modes() && tmg_on_line()) {          /* PAD-2778 */
-        if (pm_in_game() && pm_player()) tmg_begin(how);
+        if (pm_in_game() && pm_player()) tmg_begin(how, mpk.lane_was > 0);
         return;
     }
     if (i < 0 || i >= msel.n) {
@@ -50174,6 +50180,16 @@ static int msel_lane(void)
     return pm_ball_in_shooter_lane();
 }
 
+/* PAD-2778: both flippers held for a second, once a hold: TIMED GAME on, or off again. 1: this hold did it */
+static int msel_both_held(unsigned long now)
+{
+    if (!switch_held(msel.left) || !switch_held(msel.right)) { mpk.both = 0; return 0; }
+    if (!mpk.both) mpk.both = now | 1ul;
+    if (mpk.both == 2ul || now + 1ul - mpk.both < 1000ul) return 0;
+    mpk.both = 2ul;
+    return 1;
+}
+
 /* every STARTM_POLL_TICKS of the game's tick: opens as a game's first ball waits in the lane, closes as it leaves */
 static void msel_ball_tick(void)
 {
@@ -50195,6 +50211,7 @@ static void msel_ball_tick(void)
         mpk.seen = mpk.open = 1;
         mpk.at = 0;
         mpk.walk = mpk.take = 0;
+        mpk.both = 2ul;                                        /* a hold from before the pick opened is not ours */
         mpk.lane_was = lane;
         mpk.since = pm_ms();
         msel_pick_say();
@@ -50204,10 +50221,11 @@ static void msel_ball_tick(void)
     }
     if ((w = mpk.walk) != 0) {
         mpk.walk -= w;
-        mpk.at = msel_step(mpk.at, w, msel_pick_n());
+        if (mpk.at <= msel_pick_modes()) mpk.at = msel_step(mpk.at, w, msel_pick_modes());
     }
+    if (tmg_on_line() && msel_both_held(pm_ms())) mpk.at = mpk.at > msel_pick_modes() ? 0 : msel_pick_modes() + 1;
     if (mpk.at != mpk.shown) msel_pick_say();
-    if (mpk.take) { msel_pick_close("taken by Action"); return; }
+    if (mpk.take && msel_pick_modes()) { msel_pick_close("taken by Action"); return; }
     if (lane == 0 && mpk.lane_was > 0) { msel_pick_close("taken as the ball was launched"); return; }
     if (lane < 0 && pm_ms() - mpk.since >= MSEL_NO_LANE_MS) msel_pick_close("taken after the wait");
 }
@@ -61011,6 +61029,8 @@ static const char *week_named(char *out, unsigned cap, int most, const char *nam
 
 static const char *week_menu_name(int k)
 {
+    if (own_challenge[k].stock == FRAME_TIMED_STOCK)                  /* PAD-2778: its minutes, under its own heading */
+        return tmg_menu_name(own_challenge[k].name, !flist_up && !frame_folder_word);
     return week_named(wk.menu[k], sizeof wk.menu[k], WK_MENU_MAX, own_challenge[k].name, own_key_of(k));
 }
 
@@ -61018,7 +61038,7 @@ static const char *week_menu_name(int k)
 static const char *week_menu_won(int k)
 {
     const char *all = week_menu_name(k), *name = own_challenge[k].name;
-    if (all == name) return " ";
+    if (all == name || own_challenge[k].stock == FRAME_TIMED_STOCK) return " ";
     while (*name) { all++; name++; }
     return all + 3;                                                   /* past " - " */
 }

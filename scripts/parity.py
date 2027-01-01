@@ -707,8 +707,8 @@ CANT = [
      "it is a block, and a mode there is made of rules, not blocks"),
     ("Leave a sound out of the game", {"Spike 3"},
      "its sounds have no size limit to make room under, so there is nothing to gain"),
-    ("Game controller", ROM - {"SAM"}, "the app has no Emulate tab for these games, so there is nothing to play"),
-    ("Emulate on a Mac", ROM - {"SAM", "P2K"}, "the app has no Emulate tab for these games, so there is nothing to run"),
+    ("Game controller", ROM - {"SAM", "Whitestar"}, "the app has no Emulate tab for these games, so there is nothing to play"),
+    ("Emulate on a Mac", ROM - {"SAM", "Whitestar", "P2K"}, "the app has no Emulate tab for these games, so there is nothing to run"),
     ("Emulate on a Mac", {"JJP"},
      "the games only run with their purple USB key, which Docker on a Mac can't reach, and their copy protection "
      "needs a debugger that Intel programs don't have on Apple silicon"),

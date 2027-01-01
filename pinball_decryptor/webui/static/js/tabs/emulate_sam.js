@@ -1,4 +1,4 @@
-// Emulate (Stern SAM): play a game in PinMAME, with the display on the tab.
+// Emulate (Stern SAM and Whitestar): play a game in PinMAME, with the display on the tab.
 // Python half: webui/tabs/emulate_sam.py.  The keyboard is the machine's
 // buttons while the display card has the focus.
 
@@ -134,9 +134,9 @@ export default function EmulateSAM() {
   return html`<div class="page emu-page">
     <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
     <${Card} title="Game" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`} footer=${footer}>
-      <label class="small">Code file</label>
+      <label class="small">${s.file_label || "Code file"}</label>
       <${PathField} guide="emu-card" ns=${NS} k="file" value=${s.file} title=${s.file_tip} history=${hist}
-        placeholder="the game's code file (.bin)" onBrowse=${() => c("browse")} />
+        placeholder=${s.file_hint || ""} onBrowse=${() => c("browse")} />
       ${s.hint ? html`<div class=${cx("emu-hint", s.tone === "warn" && "warn")}>${s.hint}</div>` : null}
     <//>
     ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
@@ -157,13 +157,17 @@ export default function EmulateSAM() {
           <${Key} k="B" once="drain" title="Sends a ball in play back to the trough.">Drain<//>
           <${Key} k="T" sym="t">Tilt<//>
         </div>
-        <div class="sam-keys">
+        ${s.board === "whitestar" ? html`<div class="sam-keys">
+          <${Key} k="−" sym="minus" title="The red button inside the coin door. It turns the game's volume down. In the service menu it steps back.">Red<//>
+          <${Key} k="+" sym="equal" title="The green button inside the coin door. It turns the game's volume up. In the service menu it steps on.">Green<//>
+          <${Key} k="⏎" sym="Return" title="The black button inside the coin door. It opens the service menu, and picks a line in it.">Black<//>
+        </div>` : html`<div class="sam-keys">
           <${Key} k="C" sym="c" on=${s.door} title="Opens or shuts the coin door.">${s.door ? "Shut door" : "Open door"}<//>
           <${Key} k="⌫" sym="BackSpace">Back<//>
           <${Key} k="−" sym="minus">Minus<//>
           <${Key} k="+" sym="equal">Plus<//>
           <${Key} k="⏎" sym="Return" title="Opens the service menu, and picks a line in it.">Select<//>
-        </div>
+        </div>`}
         <span class="small muted sam-balls">${ballText(view && view.balls)}</span>
       <//>
       <${Card} title="Switches" sub="Hold one with the mouse. Right-click keeps it closed.">

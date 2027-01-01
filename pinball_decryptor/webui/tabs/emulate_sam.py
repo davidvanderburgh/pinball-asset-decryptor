@@ -1,4 +1,5 @@
-"""Emulate SAM tab (PAD-2512): play a Stern SAM game (2006 to 2014) on this computer.
+"""Emulate SAM tab (PAD-2512): play a Stern SAM game (2006 to 2014) on this computer, or a
+Whitestar one (1999 to 2006, PAD-2809).
 
 The game runs in PinMAME in a process of its own (``webui/emulate_sam_core.Player``).  The
 display is on the tab itself: it is a small dot matrix, and the play keys then go to the
@@ -16,14 +17,37 @@ from .. import compat
 from .. import emulate_sam_core as sam
 from ..emulate_jjp_common import RigTabMixin, rig_off
 from ..emulate_playlog import Keep
-from ..gamepad_inapp import SAM_COILS, InApp, SamGame
+from ..gamepad_inapp import SAM_COILS, WHITESTAR_COILS, InApp, SamGame
 from .base import TabService, rpc
 
-INTRO = ("Play a Stern SAM game on this computer, from its code file.\n"
-         "The display is below, and the keyboard is the machine's buttons.")
-FILE_TIP = ("The game's code file (.bin), or a zip with it inside. One from Stern or one you built "
-            "here. The file is only read.")
-SOUND_TIP = "Changes the game's sound while it plays. The game's own volume is in its service menu."
+#: what the tab says, by the era it is shown for
+TEXTS = {
+    "sam": {
+        "intro": ("Play a Stern SAM game on this computer, from its code file.\n"
+                  "The display is below, and the keyboard is the machine's buttons."),
+        "file_label": "Code file",
+        "file_hint": "the game's code file (.bin)",
+        "file_tip": ("The game's code file (.bin), or a zip with it inside. One from Stern or one you built "
+                     "here. The file is only read."),
+        "sound_tip": ("Changes the game's sound while it plays. The game's own volume is in its "
+                      "service menu."),
+        "pick": "Pick the game's code file first (.bin).",
+        "browse": ("Select a Stern SAM game", [("Stern SAM game", "*.bin *.ebi *.zip"), ("All files", "*.*")]),
+    },
+    "whitestar": {
+        "intro": ("Play a Stern Whitestar game on this computer, from its ROM zip.\n"
+                  "The display is below, and the keyboard is the machine's buttons."),
+        "file_label": "ROM zip",
+        "file_hint": "the game's ROM zip",
+        "file_tip": ("A zip with all of the game's ROM files in it. The original or one you built here. "
+                     "The file is only read."),
+        "sound_tip": ("Changes the game's sound while it plays. The Red and Green buttons set the game's "
+                      "own volume."),
+        "pick": "Pick the game's ROM zip first.",
+        "browse": ("Select a Stern Whitestar game",
+                   [("Stern Whitestar game", "*.zip"), ("All files", "*.*")]),
+    },
+}
 STARTING = "Starting the game…"
 WAITING = ("Waiting for the game to start. Some games check their mechanisms for about 40 seconds first. "
            "Add a coin if it has no credits.")
@@ -35,7 +59,7 @@ KEYS = {
     "minus": ("key", "minus"), "equal": ("key", "plus"),
     "Left": ("switch", 84), "Right": ("switch", 82), "Up": ("both", 0),
 }
-#: the switches PinMAME reads as buttons, by the name in the game's own switch table
+#: the switches PinMAME reads as buttons on a SAM board, by the name in the game's own switch table
 BUTTON_ROWS = {"START BUTTON": "start", "TOURNAMENT START": "tournament"}
 
 
@@ -47,7 +71,10 @@ class EmulateSAMTab(RigTabMixin, TabService):
     icon = "emulate"
     exports = ("sam_emulate_file_var",)
 
-    LOG_PREFIX = "SAM: "
+    @property
+    def LOG_PREFIX(self):
+        return "Whitestar: " if self._era == "whitestar" else "SAM: "      # parity: dispatch, each board has its own name
+
     PHASES = sam.PHASES
     PLAYLOG = "stern:play_names_sam"                # PAD-2754: the Sound and video log
     PLAYLOG_CLIPS = False                           # its animations are drawn from the game file: no clips to list
@@ -59,7 +86,8 @@ class EmulateSAMTab(RigTabMixin, TabService):
         self._player = None
         self._door = False              # C opens the coin door and C again shuts it
         self._down = set()              # what the page holds down now
-        self.set(intro=INTRO, file_tip=FILE_TIP, sound_tip=SOUND_TIP, go_label="Start game",
+        self._texts("sam")
+        self.set(board="sam", go_label="Start game",
                  go_enabled=True, go_busy=False, up=False, starting=False, game="", hint="",
                  state_label="Not running", tone="", note="", switches=[], trough=[], lane=0, door=False)
         self._pad_init()
@@ -74,7 +102,13 @@ class EmulateSAMTab(RigTabMixin, TabService):
     def _check_pinmame(self):
         self.set(note="" if sam.has_pinmame() else sam.missing_text())
 
+    def _texts(self, era):
+        self._era = era if era in TEXTS else "sam"
+        text = TEXTS[self._era]
+        self.set(**{k: text[k] for k in ("intro", "file_label", "file_hint", "file_tip", "sound_tip")})
+
     def on_manufacturer(self, mfr):
+        self._texts(getattr(mfr, "current_era", ""))
         self._pad_sync()
         if not getattr(self, "_visible", False):
             self._restore_default_phases()
@@ -102,7 +136,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
 
     # -- the file ----------------------------------------------------------
     def _picked(self):
-        """The file on the Extract tab, when it is a SAM one."""
+        """The file on the Extract tab, when it is one this tab plays."""
         card = getattr(self.window, "extract_input_var", None)
         try:
             path = (card.get() or "").strip() if card is not None else ""
@@ -118,9 +152,9 @@ class EmulateSAMTab(RigTabMixin, TabService):
 
     @rpc
     def browse(self):
+        title, kinds = TEXTS[self._era]["browse"]
         path = self.window.ask_open(
-            "sam_emulate_file", "Select a Stern SAM game",
-            [("Stern SAM game", "*.bin *.ebi *.zip"), ("All files", "*.*")],
+            "sam_emulate_file", title, kinds,
             initialdir=self.window._initialdir_for(self.file_path()))
         if path:
             self.sam_emulate_file_var.set(os.path.normpath(path))
@@ -140,7 +174,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
     def _start_async(self):
         path = self.file_path()
         if not path:
-            compat.messagebox.showinfo("Emulate", "Pick the game's code file first (.bin).")
+            compat.messagebox.showinfo("Emulate", TEXTS[self._era]["pick"])
             return
         if not os.path.isfile(path):
             compat.messagebox.showinfo("Emulate", "There is no file at\n%s" % path)
@@ -153,7 +187,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
         self.set(up=False, starting=True, go_label="Stop game", state_label="Starting", tone="",
                  hint=STARTING, game="", switches=[], door=False)
         self._footer_now("boot", None, "Starting the game")
-        self._log("SAM: starting %s" % os.path.basename(path))
+        self._log(self.LOG_PREFIX + "starting %s" % os.path.basename(path))
         self._plog_new_run()
         self._heard = Keep(None, self._plog_file())
         try:
@@ -180,7 +214,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
         elif kind == "play":
             self._heard.line(json.dumps(d["ev"]).encode("ascii"))
         elif kind == "say":
-            self._log("SAM: " + d.get("text", ""))
+            self._log(self.LOG_PREFIX + d.get("text", ""))
         elif kind == "ended":
             asked = self._go_busy
             self._ended("" if asked else who.error or "The game stopped by itself.")
@@ -197,8 +231,8 @@ class EmulateSAMTab(RigTabMixin, TabService):
                 continue
             rows.append({"n": n, "name": name, "ball": n in fixed})
         self.set(up=True, starting=False, game=d["title"], state_label="Running", tone="ok", hint="",
-                 switches=rows, trough=d["trough"], lane=d["lane"])
-        self._log("SAM: playing %s" % d["title"])
+                 switches=rows, trough=d["trough"], lane=d["lane"], board=d.get("board", "sam"))
+        self._log(self.LOG_PREFIX + "playing %s" % d["title"])
         self._footer_from_info()
         self._pad_sync()
 
@@ -208,7 +242,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
         self._down.clear()
         self.set(up=False, starting=False, go_busy=False, go_label="Start game", game="", switches=[],
                  state_label="Not running", tone="warn" if why else "", hint=why, door=False)
-        self._log("SAM: " + (why or "stopped."))
+        self._log(self.LOG_PREFIX + (why or "stopped."))
         self._footer_from_info()
         self._pad_sync()
 
@@ -217,7 +251,9 @@ class EmulateSAMTab(RigTabMixin, TabService):
         player = self._player
         if player is None:
             raise OSError("the game is not running")
-        return InApp(SamGame(player, SamGame.of(player.info)), SAM_COILS)
+        # parity: dispatch, each board has its own coils
+        coils = WHITESTAR_COILS if player.info.get("board") == "whitestar" else SAM_COILS
+        return InApp(SamGame(player, SamGame.of(player.info)), coils)
 
     # -- the page's display and buttons -------------------------------------
     @rpc(loop=False)
@@ -242,7 +278,8 @@ class EmulateSAMTab(RigTabMixin, TabService):
         return player.send(do="switch", n=int(what), down=bool(down))
 
     def _toggle_door(self):
-        if self._player is None or not self._last_up:
+        # parity: a Whitestar board has no switch for the door
+        if self._player is None or not self._last_up or self.get("board") != "sam":
             return False
         self._door = not self._door
         self._player.send(do="key", key="door", down=self._door)
@@ -274,7 +311,10 @@ class EmulateSAMTab(RigTabMixin, TabService):
         row = next((r for r in self.get("switches") or [] if r["n"] == n), None)
         if row is None or row["ball"]:
             return False
-        button = BUTTON_ROWS.get(row["name"].strip().upper())
+        if self.get("board") == "sam":      # parity: dispatch, each board has its own buttons
+            button = BUTTON_ROWS.get(row["name"].strip().upper())
+        else:
+            button = (self._player.info if self._player else {}).get("buttons", {}).get(str(n))
         return self._press("key", button, down) if button else self._press("switch", n, down)
 
     def _let_go(self):

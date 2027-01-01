@@ -741,7 +741,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Games:** 17 (Monopoly, Elvis, The Lord of the Rings, The Sopranos, The Simpsons Pinball Party, Terminator 3, Ripley's Believe It or Not!, NASCAR, Austin Powers, Playboy, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
 - **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
-  Network
+  Emulate, Network
 - **Inside the tabs:** PinMAME capture
 
 Pick the **WHITESTAR** era on the Stern card. Songs, callouts and effects are
@@ -753,6 +753,9 @@ space, so far longer songs fit.
 The PinMAME capture records the DMD
 animations with their sound as MP4s, which needs libpinmame and ffmpeg. You
 supply the ROMs.
+
+The Emulate tab plays the game from its ROM zip, the original or the one Write
+made, so you can hear new sounds before you burn the chips.
 
 ## Williams (WPC-era)
 

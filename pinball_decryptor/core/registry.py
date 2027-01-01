@@ -132,7 +132,7 @@ class Capabilities:
     # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
     # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
     emulate_cgc: bool = False
-    # Emulate tab for Stern SAM (PAD-2512): the game runs in PinMAME, on this
+    # Emulate tab for Stern SAM and Whitestar (PAD-2512, PAD-2809): the game runs in PinMAME, on this
     # computer itself.  See webui/tabs/emulate_sam.py.
     emulate_sam: bool = False
     # Emulate tab for Pedretti Gaming (PAD-2510): tools/pedretti_emu runs

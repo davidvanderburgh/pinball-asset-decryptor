@@ -33,13 +33,13 @@ def platform_ok():
 
 
 def supported_file(path):
-    """Is *path* a SAM code file PinMAME can run?"""
-    from ..plugins.pinmame_classic import sam
+    """Is *path* a SAM code file or a Whitestar ROM zip PinMAME can run?"""
+    from ..plugins.pinmame_classic import sam_play
     try:
-        match = sam.identify(path)
+        game = sam_play.open_game(path)
     except OSError:
         return False
-    return bool(match and match.runnable)
+    return game is not None and not game.why
 
 
 def is_sam_name(path):

@@ -75,7 +75,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Stern Spike 2 | 28 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Extract also reads Stern's own `.spk.zip` download. |
 | Stern Spike 1 | 7 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball |
 | Stern SAM | 26 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Auto-transcribe, Emulate, Network. Replace Images covers stills, fonts and DMD animation frames. |
-| Stern Whitestar | 17 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio, Network. Sounds and songs can be replaced: Write makes new sound chips to burn. |
+| Stern Whitestar | 17 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio, Emulate, Network. Sounds and songs can be replaced: Write makes new sound chips to burn. |
 | Williams Pinball 2000 | 2 | Extract, Write, Mod Pack, Replace Audio, Auto-transcribe, Emulate. Sounds only: reads the sound board's chip dumps and writes new ones to burn. Emulate plays the game from all the machine's chips. |
 | Williams (WPC) | 44 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio, Auto-transcribe. Extract decodes DMD scenes, animations, fonts and sound from the ROM. Games with the DCS sound board (1993 to 1998) can have their sounds replaced: Write makes new sound chips to burn. |
 

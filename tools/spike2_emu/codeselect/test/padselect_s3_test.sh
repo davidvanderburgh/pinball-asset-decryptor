@@ -213,4 +213,22 @@ net "start menu stop " "padnet joins the Wi-Fi while the menu shows and leaves i
     PADSELECT_PADNET="$T/padnet"
 net "menu " "a card without padnet starts no network of its own" PADSELECT_PADNET="$T/none"
 
+# PAD-2793: the log is on /data, so a boot can still be read after the power was cut
+say() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+D=$T/data2; mkdir -p "$D"
+logged() {
+    env CHOICE=0 MOUNT_FAIL= PADSELECT_DIR="$T/games/pad" PADSELECT_GAMES="$T/gamesdir" PADSELECT_BIN="$T/sel" \
+        PADSELECT_OUT="$T/out" PADSELECT_MOUNTCMD="$T/mount" PADSELECT_PKILL=true PADSELECT_PADNET="$T/none" \
+        PADSELECT_DATA="$D" sh "$HERE/padselect_s3.sh" >/dev/null 2>&1
+}
+echo 0123456789abcdef0123 > "$T/games/pad/menu.stamp"
+logged
+say "the log goes to /data and names the menu's sources" 'grep -q "menu built from sources 0123456789ab$" "$D/padselect.log"'
+rm -f "$T/games/pad/menu.stamp"; rm -f "$D/padselect.log"
+logged
+say "a card without a stamp says so" 'grep -q "menu built from sources unknown$" "$D/padselect.log"'
+head -c 300000 /dev/zero > "$D/padselect.log"
+logged
+say "a log that grew is put aside" '[ "$(wc -c < "$D/padselect.log")" -lt 5000 ] && [ "$(wc -c < "$D/padselect.log.1")" = 300000 ]'
+
 if [ "$fails" = 0 ]; then echo "padselect_s3_test: OK"; else echo "padselect_s3_test: $fails failed"; exit 1; fi

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The Big Lebowski menu programs, INSTALLED where mkdpmulti.py --selector-dir looks - built
-# when they are missing or this checkout's sources are newer (PAD-853, the DP twin of
+# when they are missing or this checkout's sources are not the ones it was built from: selstamp.sh (PAD-853, the DP twin of
 # tools/bof_emu/ensurebofselect.sh).
 #
 #   ensuredpselect.sh [--preview] [<primary zip>] [selector dir]
@@ -19,11 +19,12 @@
 # Prints, on success, the two lines the Multi-boot tab reads:
 #     [selector] menu program: <dir>
 #     [preview] selector: <dir>/dpselect
-# and `[selector] error: <why>` (exit 1) otherwise.  --preview never builds when an
-# installed menu is there, even an out-of-date one: the preview draws on every redraw.
+# and `[selector] error: <why>` (exit 1) otherwise.  A rebuild that fails is an
+# error too, so no update gets an older menu; --preview then draws with the installed one.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../spike2_emu/codeselect" && pwd)
+. "$SRC/selstamp.sh"
 PREVIEW=0
 if [ "${1:-}" = "--preview" ]; then PREVIEW=1; shift; fi
 SEL=${2:-${DP_SELECTOR_DIR:-/var/tmp/dpselect}}
@@ -52,35 +53,28 @@ fail() {
 
 installed=1
 for f in $FILES; do [ -f "$SEL/$f" ] || installed=0; done
+sel_want "$SEL/menu.stamp" "$HERE/ensuredpselect.sh"
+trap sel_clean EXIT
 if [ "$installed" = 1 ]; then
-    # PAD-2788: a menu from before pictures could fill a tile cannot draw the preview the
-    # tab asks for, so that one is rebuilt for a preview too
-    stale=0
-    grep -q -e --over-out "$SEL/dpselect" || stale=1
-    grep -q -e "soundtrack: " "$SEL/dpselect" || stale=1    # ...nor a picture or a song for the whole menu
-    [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
-    for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect_dp.sh "$SRC"/themes.json; do
-        [ -e "$f" ] || continue
-        [ "$f" -nt "$SEL/dpselect" ] && { stale=1; break; }
-    done
-    [ "$stale" = 0 ] && ok
-    echo "[selector] out of date: the sources are newer than $SEL/dpselect"
+    sel_current && ok
+    sel_preview_stays && ok
+    echo "[selector] out of date: $SEL is not built from this version's sources"
 fi
 
 command -v gcc >/dev/null 2>&1 || fail "no gcc in this Linux to build the menu program with"
 command -v make >/dev/null 2>&1 || fail "no make in this Linux to build the menu program with"
 mkdir -p "$BUILD" "$SEL" || fail "cannot create $BUILD or $SEL"
+sel_work || fail "cannot create $WORK"
 log=$BUILD/make.log
-if ! make -C "$SRC" PLATFORM=dp BUILD="$BUILD" all >"$log" 2>&1; then
+if ! make -C "$SRC" PLATFORM=dp BUILD="$WORK" all >"$log" 2>&1; then
     tail -15 "$log" | sed 's/^/[selector]   /'
-    if [ "$installed" = 1 ]; then
-        echo "[selector] the rebuild failed; the installed menu program is used"
-        ok
-    fi
+    sel_failed
     fail "the menu program did not build (make PLATFORM=dp; the log is $log)"
 fi
-install -m 755 "$BUILD/dpselect" "$SEL/dpselect.new" && mv -f "$SEL/dpselect.new" "$SEL/dpselect" \
-    && install -m 755 "$BUILD/dpprocsw" "$SEL/dpprocsw" \
-    && install -m 755 "$SRC/padselect_dp.sh" "$SEL/padselect.sh" \
+sel_unstamp
+sel_put 755 "$WORK/dpselect" dpselect \
+    && sel_put 755 "$WORK/dpprocsw" dpprocsw \
+    && sel_put 755 "$SRC/padselect_dp.sh" padselect.sh \
     || fail "cannot install into $SEL"
+sel_stamped || fail "cannot write $SEL/menu.stamp"
 ok

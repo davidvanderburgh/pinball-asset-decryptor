@@ -12,14 +12,17 @@
 #                 tab draws its preview with it, so a preview needs no aarch64
 #                 emulation
 #
-# Rebuilt only when a source is newer than the installed menu; --preview never
-# rebuilds an installed one. The cross gcc comes from xgcc.sh (downloaded once,
+# Rebuilt when the sources are not the ones the installed menu was built from
+# (selstamp.sh: what they say, not their file times). A rebuild that fails is an
+# error, so no card gets an older menu; --preview alone then draws with the
+# installed one. The cross gcc comes from xgcc.sh (downloaded once,
 # no package installed). The build folder is per user: a root build (the card
 # builder runs as root) and the tab's user build never share object files.
 # MULTIBOOT.md.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../spike2_emu/codeselect" && pwd)
+. "$SRC/selstamp.sh"
 PREVIEW=0
 if [ "${1:-}" = "--preview" ]; then PREVIEW=1; shift; fi
 SEL=${2:-${S3_SELECTOR_DIR:-/var/tmp/s3select}}
@@ -44,42 +47,35 @@ fail() {
 }
 installed=1
 for f in $FILES; do [ -f "$SEL/$f" ] || installed=0; done
+sel_want "$SEL/menu.stamp" "$HERE/ensures3select.sh" "$HERE/xgcc.sh" "$HERE/xgcc.pins"
+trap sel_clean EXIT
 if [ "$installed" = 1 ]; then
-    # PAD-2788: a menu from before pictures could fill a tile cannot draw the preview the
-    # tab asks for, so that one is rebuilt for a preview too
-    stale=0
-    grep -q -e --over-out "$SEL/s3preview" || stale=1
-    grep -q -e "soundtrack: " "$SEL/s3preview" || stale=1    # ...nor a picture or a song for the whole menu
-    grep -q -e "START or ACTION: settings" "$SEL/s3select" || stale=1    # PAD-2796: ...and one the flippers do not work
-    [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
-    for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect_s3.sh "$SRC"/s3_stublibs.sh "$SRC"/themes.json; do
-        [ -e "$f" ] || continue
-        [ "$f" -nt "$SEL/s3select" ] && { stale=1; break; }
-    done
-    [ "$stale" = 0 ] && ok
-    echo "[selector] out of date: the sources are newer than $SEL/s3select"
+    sel_current && ok
+    sel_preview_stays && ok
+    echo "[selector] out of date: $SEL is not built from this version's sources"
 fi
 command -v make >/dev/null 2>&1 || fail "no make in this Linux to build the menu program with"
 command -v gcc >/dev/null 2>&1 || fail "no gcc in this Linux to build the preview's menu program with"
 mkdir -p "$BUILD" "$SEL" || fail "cannot create $BUILD or $SEL"
+sel_work || fail "cannot create $WORK"
 CC=$(bash "$HERE/xgcc.sh" 2>"$BUILD/xgcc.log") || fail "no aarch64 cross gcc ($(tail -1 "$BUILD/xgcc.log" 2>/dev/null))"
 log=$BUILD/make.log
-if ! make -C "$SRC" PLATFORM=s3 S3CC="$CC" BUILD="$BUILD/s3" all >"$log" 2>&1; then
+if ! make -C "$SRC" PLATFORM=s3 S3CC="$CC" BUILD="$WORK/s3" all >"$log" 2>&1; then
     tail -15 "$log" | sed 's/^/[selector]   /'
-    if [ "$installed" = 1 ]; then
-        echo "[selector] the rebuild failed; the installed menu program is used"
-        ok
-    fi
+    sel_failed
     fail "the menu program did not build (make PLATFORM=s3; the log is $log)"
 fi
-if ! make -C "$SRC" PLATFORM=dp BUILD="$BUILD/preview" EXTRA_CFLAGS=-DSEL_COIN_DOOR \
-        "$BUILD/preview/dpselect" >"$log.preview" 2>&1; then
+if ! make -C "$SRC" PLATFORM=dp BUILD="$WORK/preview" EXTRA_CFLAGS=-DSEL_COIN_DOOR \
+        "$WORK/preview/dpselect" >"$log.preview" 2>&1; then
     tail -15 "$log.preview" | sed 's/^/[selector]   /'
+    sel_failed
     fail "the preview's menu program did not build (make PLATFORM=dp; the log is $log.preview)"
 fi
-install -m 755 "$BUILD/s3/s3select" "$SEL/s3select.new" && mv -f "$SEL/s3select.new" "$SEL/s3select" \
-    && install -m 755 "$SRC/padselect_s3.sh" "$SEL/padselect.sh" \
-    && install -m 755 "$BUILD/s3/padmenu.so" "$SEL/padmenu.so" \
-    && install -m 755 "$BUILD/preview/dpselect" "$SEL/s3preview" \
+sel_unstamp
+sel_put 755 "$WORK/s3/s3select" s3select \
+    && sel_put 755 "$SRC/padselect_s3.sh" padselect.sh \
+    && sel_put 755 "$WORK/s3/padmenu.so" padmenu.so \
+    && sel_put 755 "$WORK/preview/dpselect" s3preview \
     || fail "cannot install into $SEL"
+sel_stamped || fail "cannot write $SEL/menu.stamp"
 ok

@@ -127,7 +127,7 @@ if [ -f "$TREE/games/pad/images.conf" ]; then
     GT=$TREE/games/pad/$MB_DIR
     echo "[s3run] multi-boot card: the menu runs first; the host side reads image ${MB_IMG:-0} ($MB_DIR)"
     # the hook's and the menu's log where this side can read it: the slot's
-    # /data overlay (the machine keeps it in /tmp)
+    # /data overlay, the place a machine keeps it too
     export PADSELECT_LOG=/data/padselect.log
 fi
 # PAD-1272: the game PROGRAM, what the readers on this side (switch list, bridge, playfield) read: the file

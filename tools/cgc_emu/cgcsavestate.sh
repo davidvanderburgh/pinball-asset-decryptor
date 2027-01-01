@@ -28,7 +28,8 @@ NV=$CGC_ROOT/nv$CGC_SLOT/$TITLE
 TOP=$CGC_SAVES/$TITLE
 DDIR=$TOP/$SLOT STAGE=$TOP/.new.$SLOT.$$
 rm -rf "$STAGE"; mkdir -p "$STAGE/nv" || exit 1
-trap 'kill -CONT "$PID" 2>/dev/null; rm -rf "$STAGE"; rm -f "${PIC:-}"' EXIT
+REWIND=$(rig_rewind_pid "$CGC_RIG"); cgc_rewind_off      # criu cannot save a game that is being traced
+trap 'kill -CONT "$PID" 2>/dev/null; [ -z "$REWIND" ] || cgc_rewind_on; rm -rf "$STAGE"; rm -f "${PIC:-}"' EXIT
 FREE=$(df -B1 --output=avail "$TOP" | tail -1)
 [ "$FREE" -gt 1500000000 ] || { echo "There is not enough disk space to save."; exit 1; }
 SOUND=dummy; ls -l "/proc/$PID/fd" 2>/dev/null | grep -q 'audio\.fifo' && SOUND=pipe
@@ -46,7 +47,7 @@ if ! "$CGC_CRIU" dump -t "$PID" -D "$STAGE" -v4 -o dump.log --leave-stopped "${E
 fi
 # still frozen: the files it has open, and its settings memory, as of now
 (cd "$CGC_RIG" && tar -cf "$STAGE/rigfiles.tar" --exclude='./tmp/*.sock' \
-    $(ls -d fb state shim.log events game.out cgcshim.so mods playlog tmp 2>/dev/null)) &&
+    $(ls -d fb state shim.log events game.out cgcshim.so padspeed padspeed.so mods playlog tmp 2>/dev/null)) &&
     for f in fram.bin samadj.bin host_clock_offset.bin pad_settings.cfg service; do
         [ ! -f "$NV/$f" ] || cp "$NV/$f" "$STAGE/nv/$f" || exit 1
     done || { echo "The game's files could not be saved."; exit 1; }

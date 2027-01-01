@@ -582,8 +582,29 @@ for _m in ("pulse", "future_pulse", "patter", "pulsed_patter"):
             _hook(_cls, _m)
 
 
+_put_was = {}
+
+
+def _put(path, text):
+    """Write a file for the windows when what it says changed - or when it is
+    not the one this program wrote last: Rewind takes the program back ten
+    seconds and leaves its files as they are (PAD-2735)."""
+    try:
+        st = os.stat(path)
+        now = (text, st.st_ino, st.st_mtime)
+    except OSError:
+        now = None
+    if now and _put_was.get(path) == now:
+        return
+    with open(path + ".tmp", "w") as f:
+        f.write(text)
+    os.rename(path + ".tmp", path)
+    st = os.stat(path)
+    _put_was[path] = (text, st.st_ino, st.st_mtime)
+
+
 _ACTIVE = os.path.join(os.path.dirname(LOG), "active") if LOG else None
-_active_seen = [0.0, None]
+_active_seen = [0.0]
 
 
 def _publish_active():
@@ -598,11 +619,7 @@ def _publish_active():
         line = " ".join(str(n) for n in sorted(sw.number for sw in g.switches if sw.is_active()))
     except Exception:                           # the game still setting up
         return
-    if line != _active_seen[1]:
-        _active_seen[1] = line
-        with open(_ACTIVE + ".tmp", "w") as f:
-            f.write(line + "\n")
-        os.rename(_ACTIVE + ".tmp", _ACTIVE)
+    _put(_ACTIVE, line + "\n")
 
 
 # SDL2 keycodes -> the browser's KeyboardEvent.code names the keymap uses.
@@ -730,12 +747,7 @@ def _publish_lights():
         with open(_POS + ".tmp", "w") as f:
             json.dump(pos, f)
         os.rename(_POS + ".tmp", _POS)
-    text = json.dumps(out, sort_keys=True)
-    if text != _lights_seen[1]:
-        _lights_seen[1] = text
-        with open(_LIGHTS + ".tmp", "w") as f:
-            f.write(text)
-        os.rename(_LIGHTS + ".tmp", _LIGHTS)
+    _put(_LIGHTS, json.dumps(out, sort_keys=True))
 
 
 def get_events(self):
@@ -812,7 +824,6 @@ _COILS = os.path.join(os.path.dirname(LOG), "coils.json") if LOG else None
 COIL_SHOW_S = 0.3
 _coil_at = {}                           # driver number -> (time it fired, held)
 _coil_fires = {}                        # driver number -> times fired
-_coils_sent = [None]
 
 
 def _driver_value(names, a, k):
@@ -890,12 +901,7 @@ def _publish_coils(g):
     on = sorted(names[n] for n, (t, hold) in list(_coil_at.items())
                 if n in names and (hold or now - t < COIL_SHOW_S))
     fires = {names[n]: v for n, v in list(_coil_fires.items()) if n in names}
-    text = json.dumps({"on": on, "fires": fires}, sort_keys=True)
-    if text != _coils_sent[0]:
-        _coils_sent[0] = text
-        with open(_COILS + ".tmp", "w") as f:
-            f.write(text)
-        os.rename(_COILS + ".tmp", _COILS)
+    _put(_COILS, json.dumps({"on": on, "fires": fires}, sort_keys=True))
 
 
 for _n, (_names, _kind) in _WIRE_DRIVERS.items():

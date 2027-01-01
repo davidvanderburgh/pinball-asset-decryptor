@@ -20,7 +20,7 @@ from . import compat
 from . import rig as _rig
 from .emulate_jjp_common import audio_ctl_file, load_audio_ctl
 from .rpc import rpc
-from .save_slots import SaveSlotsMixin
+from .save_slots import REWIND_TIP, SaveSlotsMixin
 from ..core import rigslot
 
 STATES_TIP = ("A save state keeps the running game as it is, mid-ball too, and goes "
@@ -43,6 +43,10 @@ class BoxSavesMixin(SaveSlotsMixin):
     #: the sound follows Volume / Mute live (else Mute counts at the start)
     SAVES_LIVE_SOUND = True
 
+    #: Rewind works on a game started with "Allow save states" only
+    REWIND_NEEDS_SAVES = True
+    REWIND_TIP = REWIND_TIP.format(where="playfield window's") + " The game has to be started with Allow save states."
+
     SLOTS_LIST = "boxslots.sh"
     SLOTS_SAVE = "boxsave.sh"
     SLOTS_LOAD = "boxload.sh"
@@ -57,15 +61,16 @@ class BoxSavesMixin(SaveSlotsMixin):
         self._init_slots()
         self._boxed = False
         self.saves_var = self.var("saves", "bool", self.SAVES_DEFAULT)
-        self.set(tips={"states": STATES_TIP, "saves": SAVES_TIP}, slots=[],
-                 save_states=True, saves_tick=True,
+        self.set(tips={"states": STATES_TIP, "saves": SAVES_TIP, "rewind": self.REWIND_TIP}, slots=[],
+                 save_states=True, saves_tick=True, rewind_needs_saves=self.REWIND_NEEDS_SAVES,
                  slots_enabled=self._slots_ok(),
                  slots_sum=NO_STATES_MAC if self._box_core.in_box() else "")
 
     # what a start and a status poll take from here ----------------------
     def _saves_env(self):
         # PAD_WARM: from the saved boot, when the edit allows it (PAD-2591, core/box_warm.py)
-        return ["PAD_SAVES=1", "PAD_WARM=1"] if self._slots_ok() and self.saves_var.get() else []
+        return (["PAD_SAVES=1", "PAD_WARM=1"] if self._slots_ok() and self.saves_var.get() else []) + \
+            self._rewind_env()
 
     def _box_status(self, **kw):
         """The rig's status.  As root on Windows: that is who can look into a
@@ -96,7 +101,7 @@ class BoxSavesMixin(SaveSlotsMixin):
         env = rigslot.board_env()
         if args[0] == self.SLOTS_LOAD:
             muted = not self.SAVES_LIVE_SOUND and load_audio_ctl()[1]
-            env = ["PAD_VISIBLE=1", "PAD_AUDIO=%d" % (0 if muted else 1)]
+            env = ["PAD_VISIBLE=1", "PAD_AUDIO=%d" % (0 if muted else 1)] + self._rewind_env()
             if self.SAVES_LIVE_SOUND:
                 env.append("PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()))
             env += rigslot.board_env() + rigslot.quiet_env() + self._plog_env()

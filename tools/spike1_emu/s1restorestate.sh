@@ -53,11 +53,14 @@ ls /dev/s1i2c0 >/dev/null 2>&1 || { echo "[s1restore] the rig is not up (no CUSE
 
 # --- a packed slot: unpack it first, while the live game still plays -------
 # IDIR is where criu reads the checkpoint from: the slot itself when raw.
+. "$HERE/prereqs.sh"
+trap 'rm -f "$S1_WORK/s1rewind.hold"' EXIT
+s1_rewind_hold
 IDIR=$DDIR; LOADDIR=""
 if [ -f "$DDIR/slot.tar.zst" ]; then
     command -v zstd >/dev/null 2>&1 || { echo "[s1restore] this slot is packed and there is no zstd here to unpack it"; exit 1; }
     LOADDIR="$S1_WORK/saves/.load.$$"
-    trap 'rm -rf "$LOADDIR"' EXIT
+    trap 'rm -rf "$LOADDIR"; rm -f "$S1_WORK/s1rewind.hold"' EXIT
     rm -rf "$LOADDIR"; mkdir -p "$LOADDIR"
     if ! zstd -d -q -c "$DDIR/slot.tar.zst" | tar -C "$LOADDIR" -xf -; then
         echo "[s1restore] the slot would not unpack (damaged?) - the game keeps playing"

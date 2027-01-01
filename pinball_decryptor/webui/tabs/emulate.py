@@ -4049,7 +4049,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                             restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files,
                                             screen_glsl=screen, walk_setup=walk,
-                                            soundlog=self._elog_stage3(card))
+                                            soundlog=self._elog_stage3(card),
+                                            rewind=self.emulate_rewind_var.get())
                 self._run_argv = cmd = list(cmd)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,

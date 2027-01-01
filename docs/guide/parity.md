@@ -123,7 +123,7 @@ The last row is how much of what could apply each platform has.
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | My blocks | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Change a Blocks mode while the game runs |  |  | · | · | · |  |  | · |  | · |  |  | ✓ | · | · | · | · | · |
+| Change a Blocks mode while the game runs | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Let a bot play a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | The bot balances a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | The bot plays several games at once | ✓ | ✓ | · | · | · | ✓ | · | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -218,11 +218,11 @@ The last row is how much of what could apply each platform has.
 | Light by light patterns in a light show | · | ✓ | · |  | · | · | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Emulate on a Mac | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | · |
 | Emulator save states | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
-| Rewind in the emulator |  |  | · |  | · |  | · |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Rewind in the emulator | ✓ | ✓ | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 75% | 73% | 76% | 91% | 91% | 63% | 91% | 76% | 91% | 97% | 100% | 67% | 98% | 76% | 80% | 79% |
+| **Share of what applies** | 92% | 91% | 75% | 74% | 76% | 92% | 92% | 63% | 92% | 76% | 92% | 98% | 100% | 68% | 98% | 76% | 80% | 79% |
 
 Why a cell is · (can't apply there):
 

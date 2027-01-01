@@ -10,7 +10,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/boxlib.sh"
 box_rig() {
     BOX_SLOT=${PAD_SLOT:-0}
-    local s=$BOX_SLOT common="rigboard.sh blkwatch_core.py modebot_core.py spike2_emu/rig_room.sh spike2_emu/room_follow.py replay xbox_emu padvm proc_modes ap_emu/gamekeys.py pbio_emu/pbioaudio.py"
+    local s=$BOX_SLOT common="rigboard.sh blkwatch_core.py modebot_core.py spike2_emu/rig_room.sh spike2_emu/room_follow.py replay rewind xbox_emu padvm proc_modes ap_emu/gamekeys.py pbio_emu/pbioaudio.py"
     # the Sound and video log (PAD-2754): playlog.sh and the listeners it puts in
     common="$common ap_emu/playlog.sh ap_emu/padplaylog.c ap_emu/pad_playlog.gd ap_emu/prebuilt spike2_emu/prebuilt.sh"
     R_RIG=$1 R_DIR=$1_emu

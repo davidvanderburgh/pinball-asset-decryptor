@@ -17,9 +17,10 @@ if dp_game_alive; then
     echo "build=$(basename "$B")"
     echo "pid=$P"
     # The bootloader is the pid; the game is its child - count them all.
+    # Rewind's copies (padsnap) share the game's memory, so they are not added.
     rss=0
     for p in $P $(pgrep -P "$P"); do
-        r=$(awk '/^VmRSS/ {print $2}' "/proc/$p/status" 2>/dev/null)
+        r=$(awk '/^Name:/ && $2 == "padsnap" {exit} /^VmRSS/ {print $2}' "/proc/$p/status" 2>/dev/null)
         rss=$((rss + ${r:-0}))
     done
     echo "rss_kb=$rss"

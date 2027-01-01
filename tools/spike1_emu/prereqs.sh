@@ -151,6 +151,12 @@ s1_source_hash() {
 # button's read-only half) had to agree with it about which qemu it is asking
 # about.  Field 6 of the passwd entry, not /home/<user>: a distro that puts
 # home somewhere else is not this rig's business to guess at.
+# No Rewind while criu looks at the game (s1rewind.sh waits, its daemon ends), until s1rewind.hold is gone.
+s1_rewind_hold() {
+    . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../rewind/rigrewind.sh"
+    : > "$S1_WORK/s1rewind.hold"
+    ( flock 9; rig_rewind_off "$S1_WORK" ) 9> "$S1_WORK/.s1rewind.lock"
+}
 s1_paths() {
     : "${S1_DESKTOP_USER:=$(getent passwd 1000 2>/dev/null | cut -d: -f1)}"
     : "${S1_HOME:=$(getent passwd 1000 2>/dev/null | cut -d: -f6)}"

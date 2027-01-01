@@ -84,6 +84,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/spike3_emu:tools/spike3_emu" \
     `# The replay clock and runner every rig shares (PAD-2376); Spike 3 builds from it.` \
     --add-data "$ROOT_DIR/tools/replay:tools/replay" \
+    --add-data "$ROOT_DIR/tools/rewind:tools/rewind" \
     `# The guide pages the help search reads (PAD-2632, core/help_search.py).` \
     --add-data "$ROOT_DIR/docs/guide:docs/guide" \
     --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \

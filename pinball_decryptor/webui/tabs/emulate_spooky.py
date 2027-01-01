@@ -42,6 +42,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
 from ..emulate_playlog import Keep
+from ..save_slots import REWIND_TIP
 from .base import TabService, rpc
 from ..emulate_replay import SpookyMachineReplayMixin
 from ...plugins.spooky.boot_steps import PinheckBoot, SpookyBoot
@@ -104,6 +105,10 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
     BOX_RIGS = "spooky"
     #: off: its Unity games are too heavy for the processor to draw at full speed
     SAVES_DEFAULT = False
+    #: a game with a dot-matrix display goes back without save states (tools/pinheck_emu/rewind.py)
+    REWIND_NEEDS_SAVES = False
+    REWIND_TIP = REWIND_TIP.format(where="playfield or switch window's") + (
+        " A game with a dot-matrix display can always go back; the others have to be started with Allow save states.")
     _box_core = spk
 
     def _cannot_save(self):
@@ -655,7 +660,8 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
             self._ph_proc = subprocess.Popen(
                 spk.pinheck_cmd(py, path, audio_ctl_file(), prg, bool(self.PLAYLOG)),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, creationflags=_rig.CREATE_FLAGS)
+                stderr=subprocess.STDOUT, creationflags=_rig.CREATE_FLAGS,
+                env=dict(os.environ, **dict(e.split("=") for e in self._rewind_env())))
         except Exception as exc:                           # noqa: BLE001
             self._ph_proc = None
             self._log("Spooky: could not start %s: %s" % (spk.title_of(path), exc))

@@ -41,7 +41,7 @@ FUN_FILE_TO_GAME = {info["fun_file"]: key for key, info in GAME_DB.items()
 # GUI uses its own EXTRACT_PHASES/WRITE_PHASES (4 phases each); BOF's 5-step
 # flows render as the first 4 plus a silently-clamped tail.
 DECRYPT_PHASES = ["Detect", "Decrypt", "Extract", "Checksums", "Cleanup"]
-MODIFY_PHASES = ["Decrypt", "Patch", "Repack", "Encrypt", "Cleanup"]
+MODIFY_PHASES = ["Decrypt", "Patch", "Repack", "Cleanup"]
 
 
 # Timeouts for long-running shell ops (large .fun files take real time)
@@ -49,5 +49,4 @@ GPG_DECRYPT_TIMEOUT = 7200
 TAR_EXTRACT_TIMEOUT = 7200
 GDRE_TIMEOUT = 7200
 CHECKSUM_TIMEOUT = 7200
-GPG_ENCRYPT_TIMEOUT = 7200
 TAR_PACK_TIMEOUT = 7200

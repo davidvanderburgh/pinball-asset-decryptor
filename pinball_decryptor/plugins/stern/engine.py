@@ -15947,13 +15947,15 @@ def _race_best_job(reader, project, cancel, log):
 
 class _DuelMenu(_MusicModeMenu):
     """PAD-2600: DUEL Off / On in the game's own service menu (:mod:`.duel`), ticked on the Service menu tab or the
-    Network tab. On, it races another machine of the title on the same network. Off to start with."""
+    Network tab. On, it races another machine of the title, on the same network or (PAD-2717) with the same duel code. Off
+    to start with."""
 
     KEY = "duel"
 
-    def __init__(self, log, facts=None, name=""):
+    def __init__(self, log, facts=None, name="", code="", relay=""):
         from . import duel as _DU
         super().__init__(_DU.MENU_VALUES, _DU.MENU_NAMES, log)
+        self.code, self.relay = code, relay      # PAD-2717: a rival on another network, and where they meet
         self.facts = facts                       # (the title's family, duel.cfg's lines about the game program)
         self.name = name                         # this machine's, on the other one's screen
 
@@ -15965,8 +15967,9 @@ class _DuelMenu(_MusicModeMenu):
     def done(self):
         self.ok = True
         self.log("Duel: DUEL is in the operator menu (%s), %s by default. On: this machine%s races another one of the same "
-                 "game on your network." % (self.setting.where, "On" if self.setting.default else "Off",
-                                            " (%s)" % self.name if self.name else ""), "info")
+                 "game on your network%s." % (self.setting.where, "On" if self.setting.default else "Off",
+                                              " (%s)" % self.name if self.name else "",
+                                              ", or one anywhere with the same duel code" if self.code else ""), "info")
 
     def fail(self, why):
         if self.why or self.ok:
@@ -15984,7 +15987,7 @@ def _duel_job(reader, project, cancel, log):
         if node is None:
             raise ValueError("the game's program was not found on this card")
         return _DuelMenu(log, _DU.facts(bytes(reader.read_file_bytes(node)), _SF.project_title(project, probe=True)),
-                         _DU.load_name(project))
+                         **_DU.load(project))
     except ValueError as exc:
         _DuelMenu(log).fail(exc)
         return None
@@ -16470,7 +16473,7 @@ def _duel_cfg(menu, work, log):
         return ""
     path = os.path.join(work, _DU.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(_DU.cfg_text(menu.setting.live, *menu.facts, name=menu.name))
+        f.write(_DU.cfg_text(menu.setting.live, *menu.facts, name=menu.name, code=menu.code, relay=menu.relay))
     return path
 
 

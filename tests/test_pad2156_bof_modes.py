@@ -165,6 +165,7 @@ def _tab(card):
     from pinball_decryptor.webui.modes_bof import BofModesMixin
 
     class Tab(BofModesMixin):
+        _change_saved = lambda self, *_a: None              # noqa: E731 - PAD-2746: no game of this is up
         def __init__(self):
             self.window, self.app, self.state = _Window(card), object(), {}
 

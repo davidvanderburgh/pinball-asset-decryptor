@@ -60,6 +60,8 @@ rm -rf --one-file-system "$PED_RIG"
 R=$PED_RIG/root
 mkdir -p "$R"/{dev/dri,dev/shm,proc,tmp,lib,usr/bin,etc/BAZAAAR,home/pi/pp,mnt,pad}
 cp "$PED_LIBS"/sys/*.so.* "$PED_LIBS/totan_shim.so" "$R/lib/"
+# the game's clock, which Rewind takes back with it
+rig_clock "$PED_RIG" ../pedretti_emu/prebuilt/padspeed.so && mv "$PED_RIG/padspeed.so" "$R/lib/" || exit 1
 # one library under four names: the program asks for each, and gets the same one
 for l in libSDL2-2.0.so.0 libdrm.so.2 libqrencode.so.4 libscorbit_sdk.so.2; do ln -s totan_shim.so "$R/lib/$l"; done
 cp "$PED_QEMU" "$R/usr/bin/qemu-aarch64-static"
@@ -106,9 +108,10 @@ mount --bind $PED_NV \$R/home/pi/pp || exit 1
 mount --bind $PED_RIG \$R/pad || exit 1
 ${PAD_BOX:+mount --bind "$PAD_BOX/audio.fifo" \$R/pad/audio.fifo || exit 1}
 mount -t proc proc \$R/proc || exit 1
-exec python3 "$PED_TOOLS/jail.py" \$R $(id -u "$PED_USER") $(id -g "$PED_USER") $PED_RIG "$SOUND" ${PLAYLOG_ENV:+/pad/played.jsonl}
+${PAD_BOX:+exec }python3 "$PED_TOOLS/jail.py" \$R $(id -u "$PED_USER") $(id -g "$PED_USER") $PED_RIG "$SOUND" ${PLAYLOG_ENV:+/pad/played.jsonl}
 EOF
-NS="unshare -m -n --propagation private"
+# process numbers of its own too: Rewind gives a thread that has ended since its number back
+NS="unshare -m -n -p --fork --propagation private"
 [ -z "${PAD_BOX:-}" ] || NS=        # its container is namespace enough
 setsid -f $NS bash "$PED_RIG/ns.sh" < /dev/null > "$PED_RIG/game.out" 2>&1
 for _ in $(seq 1 50); do
@@ -143,5 +146,6 @@ for i in $(seq 1 100); do
 done
 [ $up = 1 ] || fail "the game did not reach attract mode"
 sleep 2                         # it takes no Start in the first moment of its attract mode
+[ -n "${PAD_BOX:-}" ] || ped_rewind_on          # (a box has its own: xbox_emu/box.sh)
 echo "Ready: $(basename "$BUILD"), slot $PED_SLOT"
 rigboard_post pedretti "$PED_SLOT" "$(ped_game_pid)" "$(basename "$BUILD")" "$NAME" "$VISIBLE" "$AUDIO"

@@ -34,7 +34,7 @@ from ..emulate_jjp_common import (RigTabMixin, audio_ctl_file, rig_off,
                                   windows_python)
 from ..emulate_jjp_spike1view import DisplayFeed, SwitchModel, ViewWindows
 from ..gamepad_inapp import InApp, Spike1Game
-from ..save_slots import SaveSlotsMixin
+from ..save_slots import REWIND_TIP, SaveSlotsMixin
 from .base import TabService, rpc
 
 
@@ -64,6 +64,7 @@ TIPS = {
             "file picker if the download is blocked. Right-click for "
             "\"Remove the app’s Linux\", which gives the disk back."),
     "states": s1.STATES_TIP,
+    "rewind": REWIND_TIP.format(where="switch window's"),
 }
 
 #: The Status grid, same five-row shape as the Spike 2 tab.
@@ -118,7 +119,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         self._player = None
         self._player_at = 0.0
         self._io = None
-        self._feed = None
+        self._feed = self._rewind = None
         self._model = None
         self._decoders = None
         self._cache_rows = []
@@ -327,7 +328,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                 args = [card] if card else []
                 env = ["PAD_AUDIO=1", "PAD_AUDIO_CTL=" + audio_ctl_file(),
                        "PAD_AUDIO_SINK=app", "S1_PIVOT=1",
-                       "PAD_WARM=1"] + rigslot.board_env()
+                       "PAD_WARM=1"] + rigslot.board_env() + self._rewind_env()
                 # last, so it wins: a session's app runs muted (PAD-309)
                 env += rigslot.quiet_env() + self._plog_env()
                 if pad:
@@ -909,7 +910,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         return s1.platform_ok() and not s1.in_box() and s1.rig_available()
 
     def _slots_cmd(self, *args):
-        return s1.rig_cmd_root(*args)
+        return s1.rig_cmd_root(*args, env=self._rewind_env())
 
     def _slot_load(self, ref):
         self._plog_new_run()
@@ -956,6 +957,10 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
             self._model = SwitchModel(
                 io, after=lambda ms, fn: self.ctx.loop.after(ms, fn),
                 on_change=lambda st: self.set(sw=st))
+            self._rewind = s1.rewind_link(
+                changed=lambda link: self._post(self._rewind_shown, link),
+                moved=lambda v: self._post(self._rewind_said, v),
+                nothing=lambda: self._post(self._rewind_said, None))
         # the display kind is known only once the game is extracted, which
         # is after the first open: re-read on every poll (Tk's display_mode)
         if self._feed is not None and "_display" in info:
@@ -980,11 +985,33 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         model, self._model = self._model, None
         if model is not None:
             model.close()
+        link, self._rewind = self._rewind, None
+        if link is not None:
+            threading.Thread(target=link.close, daemon=True).start()
         self._feed = None
         io, self._io = self._io, None
         if io is not None:
             io.close()
-        self.set(view_open=False, sw=None)
+        self.set(view_open=False, sw=None, rewind_run=None)
+
+    # Rewind (PAD-2735): the switches the player holds are a file the game reads, so it goes on with those of now
+    def _rewind_shown(self, link):
+        if link is self._rewind:
+            self.set(rewind_run=link.run)
+
+    def _rewind_said(self, v):
+        if self._model is not None and self._rewind is not None:
+            self._model._set_readout(self._rewind.words(v) if v else self._rewind.nothing_words)
+
+    @rpc
+    def rewind(self):
+        link = self._rewind
+        if link is None or not link.run:
+            return False
+        if not link.run["ready"]:
+            self._rewind_said(None)
+            return False
+        return link.press()
 
     @rpc(loop=False)
     def view_frame(self, since=""):

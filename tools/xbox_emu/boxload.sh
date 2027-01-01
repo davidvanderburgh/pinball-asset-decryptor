@@ -140,6 +140,7 @@ if [ -n "${BOX_WARM:-}" ]; then
     touch "$BOX/warm"
     BOX_STATUS=
 fi
+box_rewind_on
 [ "$VISIBLE" = 1 ] && box_view "$NAME"
 RIGBOARD_ROOT=$(head -1 <<< "$R_RIGS") rigboard_post "$R_RIG" "$BOX_SLOT" "$(box_pid)" "$(box_state build)" "$NAME" "$VISIBLE" "$AUDIO"
 [ -n "${BOX_WARM:-}" ] || echo "Loaded: $REF"

@@ -127,6 +127,7 @@ python3 "$CGC_TOOLS/cgcroms.py" "$ROM" --json > "$CGC_RIG/rom_names.json" &&
 # The shim, from a path with no space in it (LD_PRELOAD splits at spaces, and
 # the app may be installed in a folder that has one, PAD-313)
 cp "$CGC_SHIM" "$CGC_RIG/cgcshim.so"
+rig_clock "$CGC_RIG" padspeed_arm.so || exit 1      # the game's clock, which Rewind takes back with it
 mkfifo "$CGC_RIG/ctl"
 # The mode libraries, copied for the same reason: PAD_MODS's, then the ones the
 # card's own launch.sh (Cactus Canyon: service.sh) puts in LD_PRELOAD: video
@@ -203,6 +204,7 @@ if [ $SAVE = 1 ] && [ "${PAD_WARM:-0}" = 1 ] && [ -z "$LOAD" ] && [ -z "${PAD_MO
         WARMLOAD=1 LOAD=$CGC_RIG.load
 fi
 if [ -n "$LOAD" ]; then                 # the files the frozen game has open, as they were
+    rm -f "$CGC_RIG/padspeed" "$CGC_RIG/padspeed.so"
     tar -C "$CGC_RIG" -xf "$LOAD/rigfiles.tar" || exit 1
     rm -f "$CGC_RIG/played.jsonl"       # that run's list; this run has its own
     if [ -n "$PLAYLOG_ENV" ]; then
@@ -228,7 +230,7 @@ fi
 ENVS="PATH=/usr/bin:/bin HOME=$V_RIG/home USER=$CGC_USER LANG=C \
 CGC_MARK=$CGC_RIG CGC_FB=$V_RIG/fb CGC_CTL=$V_RIG/ctl CGC_STATE=$V_RIG/state \
 CGC_EVENTS=$V_RIG/events CGC_LOG=$V_RIG/shim.log CGC_NV=$V_NV/fram.bin \
-CGC_SERVICE=$V_NV/service CGC_TRACE=${CGC_TRACE:-0}"
+CGC_SERVICE=$V_NV/service CGC_TRACE=${CGC_TRACE:-0} PAD_SPEED=$V_RIG/padspeed"
 # CGC_AUDIO_FILE=<path>: the game's mixed sound goes to that file instead of
 # nowhere (SDL's disk driver: raw PCM, still muted), for proofs of what it
 # plays (PAD-2095).  CGC_STRACE=1: qemu logs the program's system calls to
@@ -266,13 +268,13 @@ if [ $MULTI = 1 ]; then
 menu_run() {
     cd $G || return
     $LAUNCH PAD_BOOT="\$PAD_BOOT" \${PAD_BOOT_FINISH:+PAD_BOOT_FINISH=1} \\
-        $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/pad_boot.so:$CGC_RIG/cgcshim.so ./$PROG
+        $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/padspeed.so:$CGC_RIG/pad_boot.so:$CGC_RIG/cgcshim.so ./$PROG
 }
 play() {
     p=\$(cat "$CGC_RIG/preload/\${V:-\$FIRST}" 2>/dev/null || cat "$CGC_RIG/preload/\$FIRST")
     touch $CGC_RIG/playing
     cd $G || exit 1
-    exec $LAUNCH $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=\${p:+\$p:}$CGC_RIG/cgcshim.so ./$PROG
+    exec $LAUNCH $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/padspeed.so:\${p:+\$p:}$CGC_RIG/cgcshim.so ./$PROG
 }
 EOF
     cat > "$CGC_RIG/ns.sh" <<EOF
@@ -292,7 +294,7 @@ mount -t proc proc proc || exit 97
 for fd in 3 4 5 6 7 8 9 10 11 12; do eval "exec \$fd>&-"; done
 pivot_root . old && cd / && umount -l /old && cd $V_RIG/home/$PROG || exit 97
 exec setpriv --reuid $(id -u "$CGC_USER") --regid $(id -g "$CGC_USER") --clear-groups env -i $ENVS CGC_BALLS="$(cat "$CGC_RIG/balls")" \
-    $CGC_QEMU -L $V_BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+${CGC_PRELOAD//$CGC_RIG/$V_RIG}:}$V_RIG/cgcshim.so ./$PROG \
+    $CGC_QEMU -L $V_BUILD/sysroot -E LD_PRELOAD=$V_RIG/padspeed.so:${CGC_PRELOAD:+${CGC_PRELOAD//$CGC_RIG/$V_RIG}:}$V_RIG/cgcshim.so ./$PROG \
     < /dev/null > $V_RIG/game.out 2>&1
 EOF
     } > "$CGC_RIG/ns.sh"
@@ -302,7 +304,7 @@ echo \$\$ > $CGC_RIG/ns.pid
 mount --bind $CGC_RIG/tmp /tmp || exit 1
 cd $G || exit 1
 exec $LAUNCH \
-    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
+    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/padspeed.so:${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
 EOF
 fi
 launch() {
@@ -351,6 +353,7 @@ if [ -n "$LOAD" ]; then                 # running again: its frames go on
     [ $ok = 1 ] || { echo "run_game.sh: the state came back but the game stands still" >&2; exit 1; }
     [ $WARMLOAD = 1 ] && warm_behind loaded
     rm -rf "$CGC_RIG.load"
+    cgc_rewind_on
     echo "Ready: $(basename "$BUILD"), slot $CGC_SLOT"
     rigboard_post cgc "$CGC_SLOT" "$(cgc_game_pid)" "$(basename "$BUILD")" "$NAME" "$VISIBLE" "$AUDIO"
     exit 0
@@ -437,6 +440,7 @@ if [ $up = 1 ]; then
     # before anybody plays: a press made while it is being saved would be in it
     [ $AFTER_MENU = 0 ] && [ $WARM = 1 ] && [ $FRESH = 0 ] &&
         warm keep
+    cgc_rewind_on
     echo "Ready: $(basename "$BUILD"), slot $CGC_SLOT"
     rigboard_post cgc "$CGC_SLOT" "$(cgc_game_pid)" "$(basename "$BUILD")" \
         "$NAME" "$VISIBLE" "$AUDIO"

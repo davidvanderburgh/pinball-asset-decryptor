@@ -174,6 +174,8 @@ class App:
             mach.drain()
         elif m == "pause":
             mach.paused = bool(a[0])
+        elif m == "rewind":
+            mach.rewind()
         elif m == "power":
             return self.power_cycle()
         elif m == "serial":
@@ -263,6 +265,8 @@ def pad_line(app, line):
         m.drain()
     elif what == "pause":
         m.paused = not m.paused
+    elif what == "rewind":
+        m.rewind()
     elif what == "watch":
         m.hits.clear()
         if not app.telling:

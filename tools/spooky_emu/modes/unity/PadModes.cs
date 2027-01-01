@@ -531,7 +531,8 @@ public class PadRuntime {
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
         try { PadSounds.Ready(this); } catch (Exception e) { Loader.Log("sounds: FAIL - " + e); }                 // PAD-2134
         try { PadAccess.Ready(); } catch (Exception e) { Loader.Log("accessibility: FAIL - " + e); }              // PAD-2138
-        if (PlaceWanted()) {             // PAD-2042: a mode takes the place of one of the game's own
+        placed = PlaceWanted();
+        if (placed) {                    // PAD-2042: a mode takes the place of one of the game's own
             try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
             catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
         }
@@ -541,6 +542,7 @@ public class PadRuntime {
     // ------------------------------------------------------------------ PAD-2039: modes made of blocks
     public BPlayer Blocks;
     BlocksHost bhost;
+    bool placed;                     // the game's mode starts come by us first
     bool HasBlocks { get { return Blocks != null && Blocks.Modes.Count > 0; } }
 
     // What a mode made of blocks asks of the game, as the P-ROC runtime's host does it (padblocks_proc.py).
@@ -561,6 +563,10 @@ public class PadRuntime {
         }
         public bool Playing() { return r.Playing(); }
         public bool InGame() { return r.Playing(); }
+        public string Take(IBMode m, BProgram b) {       // PAD-2746
+            if (b != null) ((CMode)m).Blk = b;
+            return r.placed ? "" : "it takes the place of one of the game's own modes now";
+        }
         public bool CanStart(IBMode m) { return r.Playing() && r.Blocked((CMode)m) == null; }
         public void Start(IBMode m, string why) { Loader.Log(m.BName + ": started by " + why); r.Earned((CMode)m, why); }
         public void Stop(IBMode m, string why) { r.Stop((CMode)m, why); }

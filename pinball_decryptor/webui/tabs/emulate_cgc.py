@@ -173,7 +173,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                  note=note, up=False, ready=False, game="", cache=None,
                  setup_msg="", setup_btn=False, setup_label=self.core.SETUP_LABEL,
                  setup_enabled=True,
-                 tips={"states": STATES_TIP}, slots=[], save_states=self.SAVE_STATES,
+                 tips={"states": STATES_TIP, "rewind": self.REWIND_TIP}, slots=[], save_states=self.SAVE_STATES,
                  slots_enabled=ok and self.SAVE_STATES and not self.core.in_box(),
                  slots_sum="" if not ok else NO_STATES_MAC if self.core.in_box()
                  else "The saves appear once the app's Linux answers.")
@@ -651,7 +651,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
 
     def _saves_env(self):
         """What a start takes so that the game can be saved."""
-        return ["PAD_WARM=1"] if self.WARM_START else []    # PAD-2502: from the last boot, when it fits
+        return (["PAD_WARM=1"] if self.WARM_START else []) + self._rewind_env()    # PAD-2502: from the last boot, when it fits
 
     def _window_env(self):
         """The playfield window's environment (None: this app's)."""
@@ -660,6 +660,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         ref = args[1] if args[0] == self.SLOTS_LOAD else ""
         env = self._game_env(self._slot_game(ref.split("/", 1)[0])) if ref \
             else rigslot.board_env()
+        env = env + self._rewind_env()
         return self.core.rig_cmd_root(*args, kind="cgc", env=env)
 
     def _running(self):

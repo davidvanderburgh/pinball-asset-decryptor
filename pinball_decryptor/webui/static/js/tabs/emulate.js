@@ -219,7 +219,7 @@ function CardSource({ s }) {
       <${Check} ns="emulate" k="topper" checked=${s.topper} label="Topper" title=${s.topper_tip} />
       ${era3 ? null : html`<${Check} ns="emulate" k="launch_hold" checked=${!!s.launch_hold}
         label="Hold the ball in the shooter lane" title=${s.launch_hold_tip} />`}
-      ${era3 || !s.rewind_offer ? null : html`<${Check} ns="emulate" k="rewind" checked=${s.rewind !== false}
+      ${!s.rewind_offer ? null : html`<${Check} ns="emulate" k="rewind" checked=${s.rewind !== false}
         label="Rewind" title=${s.rewind_tip} />`}
       <${Check} ns="emulate" k="machine_screen" checked=${!!s.machine_screen}
         label="Show it through the machine's screen"

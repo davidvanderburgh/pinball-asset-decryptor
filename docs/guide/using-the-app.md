@@ -1346,7 +1346,7 @@ card image with every change since the extract, from every session.
 - **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming, Tales of the Arabian Nights, Stern Spike 1, SAM and Whitestar): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while the phone page is on.
-- **Keep these pages on when PAD is closed** (Network tab): the phone page, TV pages, score alerts, trophies, names, League night and chat votes go on from a small PAD icon by the clock. Off by default.
+- **Keep the phone and TV pages on when PAD is closed** (Network tab): the phone page, TV pages, score alerts, trophies, names, League night and chat votes go on from a small PAD icon by the clock. Off by default.
   Click the icon to open PAD. A game being played carries on, with its score and names. **Quit** in the icon's menu stops the pages.
 - **After a restart of the computer:** open PAD once, and the icon is back. Alerts about machine problems and service, and the smart plugs' schedule, only work while PAD is open.
 - **League night** (Network tab, machines with **Score feed** but Stern SAM and Whitestar) runs a night for 2 or more players.
@@ -1399,12 +1399,12 @@ card image with every change since the extract, from every session.
   On Stern Spike 2 and Spike 3, a trophy can also be for playing one of the game's own modes to its end.
 - **Trophies by initials:** on a machine whose **Score feed** asks for the players' initials, the initials put in after the game count as the names. The modes of that game earn their trophies then.
 - **When a trophy is given:** a score counts when the game is over. Challenge games and team games earn no score trophies. Only games played after you made the trophy count.
-- **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play, or **Keep these pages on when PAD is closed** ticked.
+- **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play, or **Keep the phone and TV pages on when PAD is closed** ticked.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
   It works on every machine that sends its scores over the network, so Stern Spike 1, Stern SAM and Stern Whitestar machines can't take votes.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
-  Set the machine's score feed to this computer and to send during the game, then Write the card. While you play, keep PAD open or tick **Keep these pages on when PAD is closed**.
+  Set the machine's score feed to this computer and to send during the game, then Write the card. While you play, keep PAD open or tick **Keep the phone and TV pages on when PAD is closed**.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.
   Untick anything you don't want. The game's own modes and the extra ball are off by default.
 - **What each game offers:** PAD lists only what your game can do.

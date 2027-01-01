@@ -883,7 +883,7 @@ function KeepOn({ n }) {
   const t = n.tray;
   if (!t || !(n.subs || []).some((x) => ["phone", "league", "live", "trophies", "twitch"].includes(x.key))) return null;
   return html`<section class="net-keep goto-net-keep" aria-label="When PAD is closed">
-    <${Check} checked=${!!t.on} wrap label="Keep these pages on when PAD is closed" onChange=${(v) => call("network.pages_keep", v)}
+    <${Check} checked=${!!t.on} wrap label="Keep the phone and TV pages on when PAD is closed" onChange=${(v) => call("network.pages_keep", v)}
       title="The phone page, the TV pages, phone alerts, trophies, names, League night and chat votes go on from a small PAD icon by the clock. Off by default." />
     ${t.on ? html`<span class="small muted">To open PAD or stop the pages, use the PAD icon by the clock. After you restart this computer, open PAD once.
       Alerts about machine problems and service, and the power schedule, only work while PAD is open.</span>` : null}

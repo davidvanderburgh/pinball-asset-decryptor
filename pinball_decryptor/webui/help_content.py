@@ -2114,7 +2114,7 @@ HELP_CONTENT = {
             "- **The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is "
             "asked and lights when the machine takes the press. A red outline means the press was refused. You can "
             "click the drawn buttons too.",
-            "- **Keep these pages on when PAD is closed** keeps the phone page, the TV pages, score alerts, trophies, names, "
+            "- **Keep the phone and TV pages on when PAD is closed** keeps the phone page, the TV pages, score alerts, trophies, names, "
             "League night and chat votes going from a small PAD icon by the clock. Off by default. Click the icon to open PAD; "
             "a game being played carries on. Pick **Quit** in the icon's menu to stop the pages. After you restart the "
             "computer, open PAD once. Alerts about machine problems and service, and the smart plugs' schedule, still need "

@@ -52,7 +52,7 @@ CARD_DIR = ".pad_project"
 SKIP_DIRS = frozenset({"build", "logs", "Backups", ".orig", ".write_cache", ".hydrate", ".uncorrected", "card_files",
                        ".pad_game", "Team files", ".git", ".hg", ".svn", "__pycache__", ".from_card",
                        ".timemachine"})
-SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".team_sync.json", "fl_decrypted.dat",
+SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".zipcrc.json", ".team_sync.json", "fl_decrypted.dat",
                         ".pinproj", ".extract_source.json", ".checksums.md5", ".extract_dirs", ".modpack.json",
                         "hidden_data_checked.json", "desktop.ini", "Thumbs.db", ".DS_Store",
                         # source control's own files (core.project_vcs, PAD-2108)

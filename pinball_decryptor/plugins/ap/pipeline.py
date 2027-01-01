@@ -2,17 +2,22 @@
 
 AP `.pkg` files are AES-256-CBC encrypted ZIPs (see :mod:`.crypto`).  Extract
 = Detect -> Decrypt -> Checksums -> Done; Write = Detect -> Scan -> Repack ->
-Done, re-zipping the modified asset tree and re-encrypting with the same key.
+Done: one pass over the original package, its unchanged files copied compressed
+as they are, the changed ones and PAD's own packed in, encrypted with the same
+key as it is written (PAD-2768).
 """
 
 import os
+import struct
+import zipfile
 
+from ...core import project_carrier, zip_patch
 from ...core.checksums import NON_ASSET_DIRS, generate_checksums, modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size
-from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
-from .formats import create_zip, detect_game, extract_zip
+from .crypto import AesPkgReader, AesPkgWriter, decrypt_aes_pkg
+from .formats import detect_game, extract_zip, plan_tree
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +88,8 @@ class ExtractPipeline(BasePipeline):
                 temp_zip, self.output_dir,
                 progress_cb=lambda d, t, n: self._progress(d, t, n),
                 feed=self.feed)
+            with zipfile.ZipFile(temp_zip) as z:
+                infos = z.infolist()
         finally:
             if os.path.exists(temp_zip):
                 os.remove(temp_zip)
@@ -93,6 +100,8 @@ class ExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress)
+        # PAD-2768: a Write then knows which files it can copy as they are
+        zip_patch.note(self.output_dir, read_checksums(self.output_dir), infos)
         # PAD-2159: the Text tab's lines (after the baseline, which must
         # list only the game's own files)
         from . import ap_text
@@ -176,6 +185,51 @@ class WritePipeline(BasePipeline):
             shutil.rmtree(scratch, ignore_errors=True)
         return mod, label, files, staged_modes.carries(mod, label)
 
+    def _original_zip(self):
+        """(the original package's file, its zip), decrypted as it is read; (None, None) when it cannot be."""
+        plain = None
+        try:
+            plain = AesPkgReader(self.original_pkg)
+            return plain, zipfile.ZipFile(plain)
+        except (OSError, ValueError, struct.error, zipfile.BadZipFile, NotImplementedError) as e:
+            if plain is not None:
+                plain.close()
+            self._log(f"The original update could not be read ({e}), so every "
+                      f"file is packed from the project folder.", "warning")
+            return None, None
+
+    def _package(self, use_original, baseline, changed, baked, extras, modes, bundle):
+        """Write the package in one pass.  Returns what the custom modes put in it: {rel: (bytes, mode)}."""
+        put = {}
+        try:
+            with AesPkgWriter(self.output_pkg) as out:
+                plain, src = self._original_zip() if use_original else (None, None)
+                try:
+                    same = zip_patch.unchanged(
+                        self.assets_dir, baseline, changed, src, lambda: self._cancelled,
+                        lambda n: self._log(f"  Comparing {n} file(s) with the original update. The next Write "
+                                            f"skips this.", "info")) if src else ()
+                    self._check_cancel()
+                    plan = plan_tree(self.assets_dir, src, same, baked, extras)
+                    if modes:
+                        mod, label, files, _said = modes
+                        put = mod.mk().plan_modes(plan, files, mod.load_port(label),
+                                                  lambda m: self._log("  " + m, "info"), self.original_pkg)
+                    if bundle:
+                        plan.put_file(project_carrier.NAME, bundle, 0o644, (2020, 1, 1, 0, 0, 0), stored=True)
+                    self._log(f"  {plan.copied()} unchanged file(s) copied as they are, {plan.packed()} packed.",
+                              "info")
+                    plan.write(out, self._progress, lambda: self._cancelled,
+                               spool_dir=os.path.dirname(os.path.abspath(self.output_pkg)))
+                finally:
+                    if plain is not None:           # before the new one may take its place
+                        src.close()
+                        plain.close()
+        except zip_patch.Cancelled:
+            self._check_cancel()
+            raise
+        return put
+
     def _run(self):
         self._set_phase(0)
         self._log("Detecting game...", "info")
@@ -229,38 +283,18 @@ class WritePipeline(BasePipeline):
         baked = self._baked_defaults()
         self._modes_left_out = ""
         modes = self._title_modes(not changed and not baked and remote is None)
-        put = {}
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_pkg)}...", "info")
         os.makedirs(os.path.dirname(self.output_pkg) or ".", exist_ok=True)
-        temp_zip = self.output_pkg + ".tmp.zip"
+        bundle = self.carry.packed() if self.carry is not None else None
+        self._check_cancel()
         try:
-            create_zip(self.assets_dir, temp_zip,
-                       progress_cb=lambda d, t, n: self._progress(d, t, n),
-                       replace=baked, extras=extras)
-            self._log(f"  ZIP staged: {format_size(os.path.getsize(temp_zip))}",
-                      "info")
-            self._check_cancel()
-            if modes:
-                mod, label, files, _said = modes
-                put = mod.mk().add_modes(temp_zip, temp_zip + ".modes", files, mod.load_port(label),
-                                         lambda m: self._log("  " + m, "info"),
-                                         lambda d, t: self._progress(d, t, "Adding the custom modes..."),
-                                         lambda: self._cancelled, self.original_pkg)
-                os.replace(temp_zip + ".modes", temp_zip)
-                self._check_cancel()
-            if self.carry is not None:
-                self.carry.member(temp_zip)
-                self._check_cancel()
-            self._log("Encrypting with AES-256-CBC...", "info")
-            encrypt_aes_pkg(
-                temp_zip, self.output_pkg,
-                progress_cb=lambda d, t: self._progress(d, t, "Encrypting..."))
-        finally:
-            for p in (temp_zip, temp_zip + ".modes"):
-                if os.path.exists(p):
-                    os.remove(p)
+            put = self._package(True, baseline, changed, baked, extras, modes, bundle)
+        except zip_patch.SourceError as e:
+            self._log(f"The original update is damaged ({e}), so every file "
+                      "is packed from the project folder.", "warning")
+            put = self._package(False, baseline, changed, baked, extras, modes, bundle)
 
         if remote is not None:
             added = []

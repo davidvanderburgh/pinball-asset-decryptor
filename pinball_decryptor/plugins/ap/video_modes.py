@@ -144,63 +144,41 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
     the app built in ``vm_dir`` in ``pad/vm`` beside the launcher and the loader (:data:`LOADER`) at the launcher's
     top, encrypted the same way, for the machine's own game-code update. Returns the launcher's path in the zip."""
     import zipfile
-    from ...core import pad_temp
-    from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
+    from ...core.zip_patch import ZipPlan
+    from .crypto import AesPkgReader, AesPkgWriter
     names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP) and n != "padvm.shared")
     if not any(n.endswith(".vmcfg") for n in names) or "padvm_proc.py" not in names:
         raise ValueError("%s is not a video mode the app built for American Pinball (a .vmcfg and padvm_proc.py)"
                          % vm_dir)
-    tmp = pad_temp.mkdtemp(prefix="pad_appkg_")
-    try:
-        plain, out_zip = os.path.join(tmp, "in.zip"), os.path.join(tmp, "out.zip")
-        decrypt_aes_pkg(src_pkg, plain)
-        with zipfile.ZipFile(plain) as zin:
-            have = set(zin.namelist())
-            launcher = find_launcher(have)
-            if not launcher:
-                raise ValueError("%s has none of %s: not a game-code package PAD knows" % (src_pkg, ", ".join(LAUNCHERS)))
-            pad = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + "pad/vm/"
-            # Galactic Tank Force has a real launcher at the top and in its title folder: whichever the machine starts
-            # loads the mode (each loader points at the one pad/vm)
-            launchers = {launcher} | {n for n in have if n == "launcher.py" or
-                                      (n.count("/") == 1 and n.endswith("/launcher.py") and
-                                       n.split("/")[0] + "/assets/defs/screens.json" in have)}
-            native = "apiav" in have or "apiav.pad" in have      # an apiav title: the picture is drawn in apiav
-            ruled = by_mode_members(zin, pad) - {pad + n for n in names}
-            with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout:
-                for info in zin.infolist():
-                    if info.filename.startswith(pad) and info.filename not in ruled:
-                        continue                                   # an older mode of ours
-                    if info.filename in launchers:          # each launcher the machine might start: one mode folder
-                        src = zin.read(info).decode("utf-8")
-                        rel = os.path.relpath(pad[:-4], os.path.dirname(info.filename) or ".").replace(os.sep, "/")
-                        zout.writestr(info, add_loader(src, rel).encode("utf-8"))
-                        continue
-                    if native and info.filename in ("apiav", "apiav.pad", pad[:-3] + "padvm_pbio.so"):
-                        if info.filename == "apiav" and "apiav.pad" not in have:   # the real program, kept
-                            real = zipfile.ZipInfo("apiav.pad", info.date_time)
-                            real.external_attr = 0o100755 << 16
-                            real.compress_type = zipfile.ZIP_DEFLATED
-                            with zin.open(info) as s, zout.open(real, "w", force_zip64=True) as d:
-                                shutil.copyfileobj(s, d, 1 << 20)
-                        elif info.filename == "apiav.pad":
-                            with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
-                                shutil.copyfileobj(s, d, 1 << 20)
-                        continue
-                    with zin.open(info) as s, zout.open(info, "w", force_zip64=True) as d:
-                        shutil.copyfileobj(s, d, 1 << 20)
-                for n in names:
-                    zout.write(os.path.join(vm_dir, n), pad + n)
-                if native:
-                    for arc, data in (("apiav", (APIAV_WRAPPER % {"pad": pad[:-4]}).encode("ascii")),
-                                      (pad[:-3] + "padvm_pbio.so", open(NATIVE_RUNTIME, "rb").read())):
-                        zi = zipfile.ZipInfo(arc, (2026, 1, 1, 0, 0, 0))
-                        zi.external_attr = 0o100755 << 16
-                        zi.compress_type = zipfile.ZIP_DEFLATED
-                        zout.writestr(zi, data)
-        encrypt_aes_pkg(out_zip, out_pkg)
-        if log:
-            log("%s: %s with its loader, %d files in %s" % (os.path.basename(out_pkg), launcher, len(names), pad))
-        return launcher
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    # one pass (PAD-2768): the game's own files go over compressed as they are
+    with AesPkgWriter(out_pkg) as out, AesPkgReader(src_pkg) as plain, zipfile.ZipFile(plain) as zin:
+        plan = ZipPlan(zin)
+        have = set(plan.namelist())
+        launcher = find_launcher(have)
+        if not launcher:
+            raise ValueError("%s has none of %s: not a game-code package PAD knows" % (src_pkg, ", ".join(LAUNCHERS)))
+        pad = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + "pad/vm/"
+        # Galactic Tank Force has a real launcher at the top and in its title folder: whichever the machine starts
+        # loads the mode (each loader points at the one pad/vm)
+        launchers = {launcher} | {n for n in have if n == "launcher.py" or
+                                  (n.count("/") == 1 and n.endswith("/launcher.py") and
+                                   n.split("/")[0] + "/assets/defs/screens.json" in have)}
+        ruled = by_mode_members(plan, pad) - {pad + n for n in names}
+        for n in have:
+            if n.startswith(pad) and n not in ruled:
+                plan.drop(n)                                   # an older mode of ours
+        for n in launchers:                     # each launcher the machine might start: one mode folder
+            rel = os.path.relpath(pad[:-4], os.path.dirname(n) or ".").replace(os.sep, "/")
+            plan.put(n, add_loader(plan.read(n).decode("utf-8"), rel).encode("utf-8"))
+        for n in names:
+            plan.put_file(pad + n, os.path.join(vm_dir, n))
+        if "apiav" in have or "apiav.pad" in have:      # an apiav title: the picture is drawn in apiav
+            if "apiav.pad" not in have:                 # the real program, kept
+                plan.rename("apiav", "apiav.pad", 0o755)
+            plan.put("apiav", (APIAV_WRAPPER % {"pad": pad[:-4]}).encode("ascii"), 0o755)
+            with open(NATIVE_RUNTIME, "rb") as f:
+                plan.put(pad[:-3] + "padvm_pbio.so", f.read(), 0o755)
+        plan.write(out, spool_dir=os.path.dirname(os.path.abspath(out_pkg)))
+    if log:
+        log("%s: %s with its loader, %d files in %s" % (os.path.basename(out_pkg), launcher, len(names), pad))
+    return launcher

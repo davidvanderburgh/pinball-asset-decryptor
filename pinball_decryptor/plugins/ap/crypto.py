@@ -178,6 +178,74 @@ def encrypt_aes_pkg(in_path, out_path, key=AP_AES_KEY, progress_cb=None):
                     progress_cb(bytes_done, total)
 
 
+class AesPkgWriter:
+    """A ``.pkg`` encrypted as its plaintext is written, front to back (PAD-2768).
+
+    It is made as ``<path>.partial`` and takes the name *path* once it is
+    whole, so a build that stops leaves nothing behind and the update it is
+    made from may be the one it replaces.  As a context manager: an exception
+    throws the partial away, a clean exit puts it in place (close every reader
+    of *path* before that)."""
+
+    def __init__(self, path, key=AP_AES_KEY):
+        self.path, self.partial = path, path + ".partial"
+        if os.path.exists(path):                        # one that cannot be replaced says so now, not at the end
+            open(path, "r+b").close()
+        iv = os.urandom(16)
+        self._aes = AES.new(key, AES.MODE_CBC, iv)
+        self._buf, self._held, self._pos = [], 0, 0
+        self._f = open(self.partial, "wb")
+        self._f.write(struct.pack("<Q", 0) + iv)        # the size is known at the end
+
+    def tell(self):
+        return self._pos
+
+    def write(self, data):
+        self._buf.append(data)
+        self._held += len(data)
+        self._pos += len(data)
+        if self._held >= AES_CHUNK_SIZE:
+            self._flush()
+        return len(data)
+
+    def _flush(self, last=False):
+        data = b"".join(self._buf)
+        whole = len(data) - len(data) % 16
+        rest = data[whole:]
+        if last and rest:                               # space-padded, as pkgprocess does
+            data, whole, rest = data + b" " * (16 - len(rest)), whole + 16, b""
+        self._buf, self._held = [rest] if rest else [], len(rest)
+        if whole:
+            self._f.write(self._aes.encrypt(memoryview(data)[:whole]))
+
+    def commit(self):
+        self._flush(last=True)
+        self._f.seek(0)
+        self._f.write(struct.pack("<Q", self._pos))
+        self._f.close()
+        os.replace(self.partial, self.path)
+
+    def abort(self):
+        self._f.close()
+        try:
+            os.remove(self.partial)
+        except OSError:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *_exc):
+        if exc_type is None:
+            try:
+                self.commit()
+                return
+            except BaseException:
+                self.abort()
+                raise
+        self.abort()
+
+
 class CbcReader:
     """A read-only, seekable file over a ``.pkg``'s PLAINTEXT (PAD-2140).
 

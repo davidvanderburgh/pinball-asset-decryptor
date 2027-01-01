@@ -1918,7 +1918,8 @@ Brothers, American Pinball and Dutch Pinball. A mode that is running takes them 
 saved while the game starts goes in once the game is up.
 
 Only the emulator does this. The switch is the `PAD_BLK_DIR` folder (or `live <key> <serial> <base64>` for the watch
-helper, `tools/blkwatch_core.py`), which only Try it sets. What goes on a card, stick or update is unchanged.
+helper, `tools/blkwatch_core.py`), which only Try it sets. The runtime on a machine has the same code, but without that
+folder it never looks for a change.
 
 1. The app stages the saved mode again and compares it with what the game was started with (`core/live_blocks.py`). If
    anything but the rules differs (name, shots, clip, screen, sound), the page says what, and Try it starts the game again.

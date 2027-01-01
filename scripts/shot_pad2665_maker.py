@@ -69,10 +69,13 @@ def main():
             api(url, "modes.%s_open" % ns, "bot_h.mode")
             page.add_init_script("try { localStorage.setItem('pad.log.open', '0');"
                                  " localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
-            page.goto(url)
+            page.goto(url + ("&" if "?" in url else "?") + "motion=1")      # PAD-2757: the clock rolls in the form
             page.wait_for_function("window.__padReady === true", timeout=60000)
             page.wait_for_selector(".jjpm-blocks", timeout=20000)
             time.sleep(1)
+            if "--settings" in sys.argv:                 # PAD-2757: with the view open that has the clock
+                page.get_by_text("Settings", exact=True).first.click()
+                time.sleep(1)
             api(url, "modes.shot_put", offer)
             page.evaluate("async () => { (await import('/static/js/tabs/modes_bot.js')).openBot(); }")
             page.wait_for_selector(".bot-offer", timeout=10000)
@@ -80,9 +83,19 @@ def main():
             page.screenshot(path=os.path.join(out, "after_balance-%s.png" % game))
             now = str(next(r["now"] for r in offer["balance"]["rows"] if r["key"] == "seconds"))
             check("nothing is changed by the offer", "40")
+            page.evaluate("""() => { const s = '[data-bk-slot$="/cond/b"] input'; window.__seen = [];
+                const t = () => { const v = (document.querySelector(s) || {}).value; if (window.__seen.at(-1) !== v) window.__seen.push(v);
+                    requestAnimationFrame(t); }; t(); }""")
             page.get_by_role("button", name="Accept").first.click()
             check("Accept", now)
+            time.sleep(2.5)
+            seen = [x for x in page.evaluate("() => window.__seen") if x]
+            last = str(next((r["now"] for r in offer["balance"]["rows"] if r["key"] != "seconds"), 0))
+            print("ok  " if len(seen) > 3 and seen[-1] == last else "BAD ", "the count in the blocks rolled:", seen, flush=True)
+            bad.extend([] if len(seen) > 3 and seen[-1] == last else ["roll"])
             page.keyboard.press("Escape")
+            if "--settings" in sys.argv:
+                return len(bad) + len(errors)
             page.locator(".jjpm-blocks").first.click(position={"x": 2, "y": 2})
             page.keyboard.press("Control+z")
             check("Undo", "40")

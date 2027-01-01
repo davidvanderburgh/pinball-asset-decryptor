@@ -1037,6 +1037,45 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .bot-table thead th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .bot-table tbody th { font-weight: 600; white-space: nowrap; }
 .bot-table .chip { white-space: nowrap; }
+/* Balance, drawn (PAD-2757): the dial and the sliders, while it runs and in the offer. The needle swings as Machine Health's does */
+.bal-pic { display: flex; gap: 12px 28px; align-items: center; padding-top: 4px; }
+.bal-dial { flex: 0 0 184px; }
+.bal-dial svg { display: block; width: 100%; }
+.bal-arc, .bal-goal, .bal-ticks, .bal-old, .bal-mark { fill: none; }
+.bal-arc { stroke: var(--line); stroke-width: 5; }
+.bal-goal { stroke: var(--ok); stroke-width: 5; }
+.bal-mark { stroke: var(--ok); stroke-width: 2.5; stroke-linecap: round; }
+.bal-ticks { stroke: var(--ink-3); stroke-width: 1; }
+.bal-old { stroke: var(--ink-3); stroke-width: 1.6; stroke-dasharray: 2 2.5; opacity: .6; animation: fade-in var(--dur-slow) var(--ease-out); }
+.bal-at { font-size: 9px; font-weight: 600; text-anchor: middle; fill: var(--ok); }
+.bal-val { font-size: 14px; font-weight: 700; text-anchor: middle; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.bal-sub { font-size: 8.5px; text-anchor: middle; fill: var(--ink-3); }
+.bal-hub { fill: var(--ink); }
+.bal-needle { fill: var(--accent); transform-origin: 80px 76px; transition: transform calc(var(--dur-slow) * 3) cubic-bezier(.3, 1.25, .5, 1), opacity var(--dur-slow); }
+.bal-needle.rest { opacity: .45; }
+.bal-sliders { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.bal-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+.bal-slider > .bal-track { grid-column: 1 / -1; }
+.bal-now { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bal-track { position: relative; height: 18px; margin: 0 8px; }
+.bal-track::before { content: ""; position: absolute; left: -8px; right: -8px; top: 7px; height: 4px; border-radius: 2px; background: var(--line); }
+.bal-track i { position: absolute; }
+.bal-gone { top: 7px; height: 4px; background: var(--accent); opacity: .45; }
+.bal-was { left: 50%; top: 1px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--ink-2); }
+.bal-miss { top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--ink-3); background: var(--panel); opacity: .65; }
+.bal-knob { top: 2px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel), 0 1px 3px rgba(0, 0, 0, .35); }
+.bal-gone, .bal-knob, .bal-miss { transition: left calc(var(--dur-slow) * 3) var(--ease-out), width calc(var(--dur-slow) * 3) var(--ease-out); }
+.bot-values { flex: 1; min-width: 0; }
+.bot-values .bal-col { width: 34%; min-width: 110px; padding-right: 18px; }
+.bot-values .bal-track { min-width: 90px; }
+.bal-lbl { display: inline-block; }
+.bot-dlg { transition: opacity var(--dur-slow) var(--ease-out); }
+.bot-dlg[data-see] { opacity: .06; }
+.scrim:has(> .bot-dlg) { transition: background-color var(--dur-slow) var(--ease-out); }
+.scrim:has(> .bot-dlg[data-see]) { background: transparent; }
+input[data-rolling] { color: var(--accent); font-weight: 600; }
+html.bp-700 .bal-pic { flex-direction: column; align-items: stretch; }
+html.bp-700 .bal-dial { flex: none; width: 184px; align-self: center; }
 .bot-link { border: 0; background: none; padding: 0 6px 0 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
 /* PAD-2613: a game the bot played, its shots as paths on the playfield picture. The rules are how a path stands once it is
    drawn; only the shot being drawn (.now) moves. */

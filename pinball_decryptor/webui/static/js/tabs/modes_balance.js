@@ -3,9 +3,11 @@
 //
 // Python (webui/modes_balance.py) says how far it is in the same key as the bot, modes.bot, under "balance".
 
-import { html, useState, Button, Check, Note, Progress, Seg, call } from "../core/ui.js";
+import { html, useState, useRef, Button, Check, Note, Progress, Roll, Seg, call } from "../core/ui.js";
 import { openProgram } from "./modes_blocks.js";
 import { applyProgram } from "./modes_script.js";
+import { Dial, Track, slidersOf, turnNow, useArrives, useLeaves, valueText } from "./modes_balance_draw.js";   // PAD-2757
+import { rolling } from "./modes_balance_roll.js";
 
 const TARGETS = [
   { value: 25, label: "Hard", title: "Finished in 1 of 4 plays." },
@@ -26,27 +28,34 @@ export function BalanceNow({ b, other }) {
   const n = b.balance;
   const search = n.stage === "search";
   const got = n.got || 0;
-  const head = n.stage === "first" ? "Playing the mode as it is" : search ? "Looking for better values"
+  const root = useRef(null);
+  useLeaves(root, turnNow(n));
+  const sliders = slidersOf(n);
+  const head = n.stage === "first" ? "Playing the mode as it is" : search ? "Looking for better values" : n.stage !== "play" || n.kind ? "Done"
     : `Playing new values, try ${n.round} of up to ${n.rounds}`;
   const words = b.state === "stopping" ? "Stopping..." : search ? "" : got || n.n ? `${got} of ${n.plays} played, ${n.finished} finished${n.games > 1 ? `. ${n.games} games at once` : ""}` : n.text;
-  return html`<div class="stack bot-now" role="status">
+  return html`<div class="stack bot-now" role="status" ref=${root}>
     ${other ? html`<div class="small dim">The bot is busy with another mode, ${b.name}.</div>` : null}
     <div class="row"><b class="nw">${head}</b><span class="dim ellip">${words}</span></div>
     <${Progress} busy=${!search && !got} pct=${search ? 100 * n.part : (100 * got) / (n.plays || 1)} />
-    ${n.stage === "play" && n.rows.length ? html`<div class="small dim">${n.rows.map((r) => `${r.label}: ${value(r, r.was)} → ${value(r, r.now)}`).join(" · ")}</div>` : null}
+    <div class="bal-pic"><${Dial} n=${n} />
+      <div class="bal-sliders">${sliders.length ? sliders.map((s) => html`<div key=${s.key} class="bal-slider">
+          <b data-fly=${"label " + s.key}>${s.label}</b>
+          <span class="bal-now" data-fly=${"now " + s.key}><span class="dim">${valueText(s, s.was)}</span> → <b><${Roll}>${valueText(s, s.now)}<//></b></span>
+          <${Track} s=${s} /></div>`)
+        : html`<div class="small dim">The numbers the bot changes show here once it tries new values.</div>`}</div></div>
     ${b.watch && n.note ? html`<${Note} kind="info">${n.note}<//>` : null}
     <div class="small dim">The mode itself is not changed.</div>
   </div>`;
-}
-
-function value(r, v) {
-  return r.unit === "%" ? `${v}%` : r.unit ? `${v} ${r.unit}` : String(v);
 }
 
 function Offer({ b }) {
   const n = b.balance;
   const [off, setOff] = useState([]);                       // the rows unticked
   const [gone, setGone] = useState(false);
+  const root = useRef(null);
+  useArrives(root);
+  const sliders = new Map(slidersOf(n).map((s) => [s.key, s]));
   const keys = n.rows.map((r) => r.key).filter((k) => !off.includes(k));
   const flip = (k, on) => setOff((was) => (on ? was.filter((x) => x !== k) : [...was, k]));
   const accept = async () => {
@@ -56,13 +65,16 @@ function Offer({ b }) {
     // outside Stern the clock is in the mode's form: the step before this one gets it too, so Undo puts it back
     const secs = n.rows.find((r) => r.key === "seconds");
     if (program.seconds !== undefined) openProgram.pg.prog.seconds = secs ? secs.was : program.seconds;
+    const roll = rolling(openProgram.pg.prog, program);
     applyProgram(openProgram.pg, program, openProgram.pg.prog, null);
+    roll();
   };
-  return html`<div class="stack bot-offer">
+  return html`<div class="stack bot-offer" ref=${root}>
     <${Note} kind=${n.close ? "ok" : "warn"}><b>${`With these values the bot finished ${often(n.rate)}`}</b>
       <div>${n.close ? `Now it is ${often(n.before)}.` : `Now it is ${often(n.before)}. This is the closest it came to ${n.target}%.`}</div><//>
-    <table class="bot-table bot-values"><thead><tr><th>Number</th><th>Was</th><th>Would be</th></tr></thead>
-      <tbody>${n.rows.map((r) => html`<tr key=${r.key}><th><${Check} label=${r.label} checked=${!off.includes(r.key)} onChange=${(on) => flip(r.key, on)} />${r.note ? html`<div class="small dim">${r.note}</div>` : null}</th><td>${value(r, r.was)}</td><td><b>${value(r, r.now)}</b></td></tr>`)}</tbody></table>
+    <div class="bal-pic"><${Dial} n=${n} />
+    <table class="bot-table bot-values"><thead data-fade><tr><th>Number</th><th class="bal-col">What it tried</th><th>Was</th><th>Would be</th></tr></thead>
+      <tbody>${n.rows.map((r) => html`<tr key=${r.key}><th><span class="bal-lbl" data-fly=${"label " + r.key}><${Check} label=${r.label} checked=${!off.includes(r.key)} onChange=${(on) => flip(r.key, on)} /></span>${r.note ? html`<div class="small dim">${r.note}</div>` : null}</th><td class="bal-col"><${Track} s=${sliders.get(r.key)} /></td><td><span data-fade>${valueText(r, r.was)}</span></td><td><b class="bal-lbl" data-fly=${"now " + r.key}>${valueText(r, r.now)}</b></td></tr>`)}</tbody></table></div>
     ${off.length && keys.length ? html`<div class="small dim">The bot played all of these together. With only some of them the mode may be harder or easier than that.</div>` : null}
     ${gone || b.changed ? html`<${Note} kind="warn">The mode has changed since. Balance it again.<//>` : null}
     <div class="row"><${Button} kind="primary" icon="check" disabled=${!keys.length || b.changed} onClick=${accept}>${off.length && keys.length ? `Accept ${keys.length} of ${n.rows.length}` : "Accept"}<//>

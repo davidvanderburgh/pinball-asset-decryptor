@@ -195,10 +195,14 @@ def main():
         say(key, b.get("state"), json.dumps({k: v for k, v in rep.items() if k != "rows"})[:1500])
 
     def until_done(what, t0=None):
-        t0, last = t0 or time.time(), None
+        t0, last, seen = t0 or time.time(), None, None
         while time.time() - t0 < 5400:
             b = modes().get("bot") or {}
             n = b.get("balance") or {}
+            if b != seen:                                    # PAD-2757: each state the page got, for a film of the run
+                seen = b
+                with open(os.path.join(out, what + "-states.jsonl"), "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"t": round(time.time() - t0, 2), "bot": b}) + "\n")
             now = (b.get("state"), n.get("stage"), n.get("round"), n.get("got"), n.get("finished"), n.get("games"), (n.get("text") or b.get("text") or "")[:120])
             if now != last:
                 say("%4ds %s" % (time.time() - t0, now))

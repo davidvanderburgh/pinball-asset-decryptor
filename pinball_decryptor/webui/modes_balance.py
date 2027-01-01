@@ -134,7 +134,8 @@ class BalanceMixin:
         job.update(state="balancing", text="",
                    balance={"stage": "first" if job["rep"] is None else "search", "round": 0, "rounds": BAL.ROUNDS,
                             "part": 0.0, "target": target, "scores": bool(scores), "kind": "", "why": "", "rows": [],
-                            "values": {}, "rate": None, "before": None, "close": False, "accepted": 0})
+                            "values": {}, "rate": None, "before": None, "close": False, "accepted": 0,
+                            "tries": [], "near": BAL.NEAR})
         self._bot_begin(job, self._balance_work)
         return True
 
@@ -236,6 +237,9 @@ class BalanceMixin:
             done, plays = BAL.share(rep) if rep is not None else (0, 0)
             if plays >= (BAL.LEAST if state != "done" else 1):
                 tried.append((got["values"], done, plays, rep))
+                row = ("key", "label", "was", "now", "unit")
+                self._balance_say(job, tries=bal["tries"] + [       # a new list: the page is told by what differs
+                    {"rows": [{k: r[k] for k in row} for r in bal["rows"]], "rate": [done, plays]}])
             if state != "done" and not self._enough(state, rep):
                 return state, why
             if not plays or BAL.near(done, plays, target):

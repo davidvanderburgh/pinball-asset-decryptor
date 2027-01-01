@@ -119,6 +119,8 @@ static void df_lost(struct du_far *f, const char *why, unsigned long least, unsi
         DU_SAY("duel: the relay %s is not reached (%s) - tried again", f->host, why);
     }
     f->said = why;
+    /* what this line still has to send is old: thrown away, or the system sends it when the line is back, beside the new one */
+    if (f->fd >= 0) { int drop[2] = { 1, 0 }; setsockopt(f->fd, 1 /* SOL_SOCKET */, 13 /* SO_LINGER */, drop, sizeof drop); }
     df_hang(f);
     if (f->tries < 100) f->tries++;
     if (f->known == 1 && f->tries > 1) f->known = 0;            /* it may have moved */

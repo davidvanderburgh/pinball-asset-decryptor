@@ -746,9 +746,10 @@ HELP_CONTENT = {
             "**Record a clip…** films a replacement with your webcam, or records the screen. "
             "Right-click a video and pick it, or press **Record…** above the replacement.",
             "- Pick **Webcam** or **Screen**. The outline on the picture is the slot's shape.\n"
-            "- **Record** counts down from 3, then records for up to 2 minutes. **Stop** ends it.\n"
+            "- **Record** counts down from 3, then records. **Stop** ends it. The longest recording is 2 minutes.\n"
+            "- **Stop at the original's length** ends the recording by itself when it is as long as the clip it replaces. It is on by default for the webcam and off for the screen.\n"
             "- To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.\n"
-            "- Pick a **Microphone** to record sound too. It is off by default.\n"
+            "- Pick a **Microphone** to record sound too. The bar beside it shows how loud it is. It is off by default.\n"
             "- After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.\n"
             "- The recording you use is saved in the project's **Recorded clips** folder. One you do not use is deleted. "
             "Recordings stay on this computer.",

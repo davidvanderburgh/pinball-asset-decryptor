@@ -23,7 +23,7 @@ RIG = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(RIG)
 
 MAKERS = ["ap", "bof", "dp", "pb", "pedretti", "spooky"]
-RECORDS = (".checksums.md5", ".hashcache.json", ".spooky_meta")
+RECORDS = (".checksums.md5", ".hashcache.json", ".spooky_meta", ".zipcrc.json")
 
 
 def _none(*_a, **_k):

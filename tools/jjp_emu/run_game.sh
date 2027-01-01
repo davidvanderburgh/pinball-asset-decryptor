@@ -225,6 +225,21 @@ jjp_nosync
 # block is <jail>/tmp/padspeed (../replay/replayclock.py). The other programs of the jail keep the wall's time - the
 # licence daemon above all.
 SPEED_ENV=""
+# THE SOUND AND VIDEO LOG (PAD-2754): PAD_PLAYLOG=1 puts the listener (jjpplaylog.c) into the game. Its list is
+# <jail>/tmp/padplay/played.jsonl, which ../ap_emu/playtail.py follows. It is never compiled here: a build against this
+# Linux could keep the game from starting on an image's older C library.
+PLOG_ENV=""
+rm -rf "$JJP_JAIL/tmp/padplay"
+if [ "${PAD_PLAYLOG:-0}" = 1 ] && mkdir -p "$JJP_JAIL/tmp/padplay"; then
+    . "$HERE/../ap_emu/playlog.sh"; . "$HERE/../spike2_emu/prebuilt.sh"
+    playlog_begin "$JJP_JAIL/tmp/padplay"
+    if pad_prebuilt_ok "$HERE/prebuilt" playlog \
+        && pad_prebuilt_put "$HERE/prebuilt" jjpplaylog.so "$JJP_JAIL/tmp/padplay/jjpplaylog.so"; then
+        PLOG_ENV='export PAD_PLAYLOG_FILE=/tmp/padplay/played.jsonl'
+    else
+        playlog_off "$JJP_JAIL/tmp/padplay" "The listener that comes with PAD is missing, so nothing can be listed."
+    fi
+fi
 rm -f "$JJP_JAIL/tmp/padspeed"
 [ -n "${JJP_MODS_WATCH:-}" ] && [ -f "$JJP_MODS_WATCH/watch.fast" ] && JJP_SPEED=1
 if [ "${JJP_SPEED:-0}" = 1 ]; then
@@ -336,6 +351,7 @@ RUN='
   '"$SHIM_ENV"'
   '"$MODS_ENV"'
   '"$SPEED_ENV"'
+  '"$PLOG_ENV"'
   '"$SELECT_ENV"'
   '"$GPU_ENV"'
   echo "[rig] '"${GPU_NOTE:-drawing: software}"'"
@@ -361,6 +377,8 @@ RUN='
   fi
   echo "[rig] game tree: $(findmnt -n -o SOURCE,OPTIONS $GAMEDIR 2>/dev/null || echo "$GAMEDIR (no bind: image 0)")"
   cd $GAMEDIR
+  # The Sound and video log listens last of all, so it is told what really plays (PAD-2754)
+  [ -z "${PAD_PLAYLOG_FILE:-}" ] || export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padplay/jjpplaylog.so"
   [ -z "${PAD_SPEED:-}" ] || export LD_PRELOAD="/lib/padspeed.so${LD_PRELOAD:+ $LD_PRELOAD}"
   n=0
   while [ $n -lt '"${JJP_MAX_RESTARTS:-6}"' ]; do

@@ -159,6 +159,7 @@ class Av:
     def __init__(self, card, layout=None):
         self.card = card
         self.played = []            # (millis, name, Vid or None)
+        self.told = None            # PAD-2754: told(kind, path, loops) at each start, for the Sound and video log
         self._cache = {}
         self.layers = {}            # layer -> [Vid, start ms, loop]
         self.queue = []             # (Vid, loop)
@@ -186,7 +187,12 @@ class Av:
             v = self.vid(name)
         except (OSError, ValueError):
             v = None
+        self._start(millis, name, v)
+
+    def _start(self, millis, name, v, loop=False):
         self.played.append((millis, name, v))
+        if self.told is not None and v is not None:
+            self.told("video", self.path(name), loop)
 
     def boot(self, eeprom):
         """The chip powers up: Jetsons' firmware draws its title from its own
@@ -255,11 +261,11 @@ class Av:
             self.size = self.size or v.shape
             layer, loop = 0, bool(pkt[3] & 0x80)
             if cmd == QUEUE:
-                self.queue.append((v, loop))
+                self.queue.append((v, loop, name))
                 return
             self.layers[layer] = [v, millis, loop]
             self.texts.clear()                  # a new video flushes the text
-            self.played.append((millis, name, v))
+            self._start(millis, name, v, loop)
         elif cmd == TEXT or (cmd == TEXT_RZ and self.layout == "amh" and pkt[0] < 8):
             text = bytes(pkt[1:15]).split(b"\0")[0].split(b"\xff")[0].decode("latin1")
             if cmd == TEXT_RZ:
@@ -281,7 +287,9 @@ class Av:
                 n = (millis - start) * FPS // 1000
                 if n >= v.frames:
                     if layer == 0 and self.queue:
-                        nv, nloop = self.queue.pop(0)
+                        nv, nloop, name = self.queue.pop(0)
+                        if self.told is not None:
+                            self.told("video", self.path(name), nloop)
                         self.layers[0] = [nv, millis, nloop]
                         v, n = nv, 0
                     elif loop:

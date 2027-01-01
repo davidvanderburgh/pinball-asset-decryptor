@@ -15,4 +15,8 @@ bin nosync 8a7d3efddfed2609a63e29302868a8dc00cf2ec14065a7c6498bbad2317009d7 pad_
 group xslot x86_64 9dc98409649495a6459cf9ea7ce0d28dd67001c25c0414ef004159d6d4375358
 src xslot pad_xslot.c
 bin xslot 2b66d4383fa5fc4a44397d6f4cf0631960a724551cfe332306c416d2c3a5c06c pad_xslot.so
+group playlog x86_64 2d51d15c94350ef193d31540ed34e59952a0058079ecad589d3258b8a6826bb7
+src playlog jjpplaylog.c
+src playlog ../ap_emu/padplaylog.c
+bin playlog 0d590a50b36b2aa2dec11c820128b87355c1a9df1c561cb9a1ba584ba0178803 jjpplaylog.so
 compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0

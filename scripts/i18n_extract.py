@@ -88,11 +88,7 @@ def looks_like_words(s, shown=False):
         return False
     if t.startswith("color-mix("):                     # a css colour
         return False
-    if re.match(r";\s*[a-z-]+:", t):                   # css that goes on after a value (the test card's picture)
-        return False
-    if re.search(r"[;{}]\s*$", t) and ":" in t:        # css
-        return False
-    if re.match(r";[a-z-]+:", t):                      # the rest of a style after a value
+    if re.search(r"^;|[;{}]\s*$", t) and ":" in t:     # css
         return False
     if re.search(r"\\[nt]|\\x|\\u|\(\?|\[\^|\$\{", t):
         return False

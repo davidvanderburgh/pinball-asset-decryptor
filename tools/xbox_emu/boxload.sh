@@ -55,7 +55,7 @@ while IFS= read -r d; do
 done < "$D/dirs"
 mkdir -p "$BOX"/{root,old,in,board}
 echo $$ > "$BOX/starting"
-tar -C / --xattrs --xattrs-include="trusted.overlay.*" -xpf "$L/files.tar" || {
+tar -C / --xattrs --xattrs-include="trusted.overlay.*" -xpf "$L/files.tar" --exclude=played.jsonl || {
     for d in ${OLD[@]+"${OLD[@]}"}; do rm -rf "$d"; mv "$d.pad-old" "$d"; done
     echo "The game's files could not be put back."; exit 1; }
 for d in ${OLD[@]+"${OLD[@]}"}; do      # (counts of games played: the newest stay, core/box_warm.py)
@@ -64,6 +64,12 @@ for d in ${OLD[@]+"${OLD[@]}"}; do      # (counts of games played: the newest st
 done
 gone=$(python3 "$XBOX_TOOLS/boxtool.py" relink "$D/links") || { echo "The game's files could not be put back: $gone"; exit 1; }
 [ -n "${BOX_WARM:-}" ] || rm -f "$L/files.tar"
+# the Sound and video log's list (PAD-2754) is not that run's: as long as the frozen game knows it, and empty below
+LISTS=()
+while IFS=$'\t' read -r size f at; do
+    mkdir -p "$(dirname "$f")"; rm -f "$f"; truncate -s "$size" "$f" && chmod 666 "$f" && LISTS+=("$f")
+    [ "$f" = "$at" ] || ln -sfn "$f" "$at"
+done < <(cat "$D/played" 2>/dev/null)
 EXT=()
 while IFS=$'\t' read -r at img; do
     [ -f "$img" ] || { echo "The game's files could not be put back: $img is gone."; exit 1; }
@@ -109,6 +115,15 @@ if [ $OK != 1 ]; then
         echo "PAD's Linux part was updated since this save was made, so it cannot be loaded any more."
     box_forget
     exit 1
+fi
+if [ "${PAD_PLAYLOG:-0}" = 1 ]; then
+    . "$XBOX_TOOLS/../ap_emu/playlog.sh"
+    for f in ${LISTS[@]+"${LISTS[@]}"}; do : > "$f"; done
+    [ ${#LISTS[@]} -gt 0 ] || { playlog_begin "$(head -1 <<< "$R_RIGS")"
+        playlog_off "$(head -1 <<< "$R_RIGS")" "This save was made without the log. Start the game from the beginning to see what it plays."; }
+else
+    for f in ${LISTS[@]+"${LISTS[@]}"}; do rm -f "$f"; done
+    while IFS= read -r d; do rm -f "$d/played.jsonl"; done <<< "$R_RIGS"
 fi
 cat "$L/pid" > "$BOX/game.pid"
 rm -f "$BOX/starting"

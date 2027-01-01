@@ -8,7 +8,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { StateChip, SeeInGame, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
@@ -54,6 +54,7 @@ export default function EmulateDP() {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_dp" s=${s} />
+        <${LogCard} ns="emulate_dp" s=${s} />
         <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}

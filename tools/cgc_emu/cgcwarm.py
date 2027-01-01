@@ -153,6 +153,7 @@ class Rig:
                           cgc.key(_read(os.path.join(RIG, "..", "replay", "padspeed_arm.so"))),
                           os.environ.get("CGC_USER", "")], "the emulator itself changed"],
             "sound": [self.sound, "the sound output changed"],
+            "playlog": [os.path.isdir(os.path.join(self.rig, "playlog")), "the sound and video log was switched"],
             "balls": [_read(os.path.join(self.rig, "balls")).decode("utf-8", "replace"),
                       "the emulator itself changed"],
         }

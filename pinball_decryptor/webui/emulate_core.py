@@ -1686,7 +1686,7 @@ def spike3_keyfile(card, project=None):
 def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
                       audio_ctl=None, restore=None, mode_so=None,
                       mode_files=None, screen_glsl=None, walk_setup=False,
-                      rewind=True):
+                      rewind=True, soundlog=None):
     """The run: the card into the Spike 3 store if needed (decrypted with
     *keyfile*, the user's padkeys.json), then the game in a window on rig
     slot *slot* for *minutes* - started from save state *restore*
@@ -1697,7 +1697,8 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
     (a path the rig reads, already converted) - the Machine screen the window is drawn
     through (PAD_SCREEN_GLSL, PAD-408).  PAD-2289: *walk_setup* - Guided Setup is
     pressed away by the rig, as in a run with nobody at the buttons.  PAD-2735:
-    *rewind* False keeps no history to go back to."""
+    *rewind* False keeps no history to go back to.  PAD-2754: *soundlog* - the
+    Sound and video log's stage (``emulate_log.EmulateLogMixin._elog_stage3``)."""
     conv = _wsl_path if sys.platform == "win32" else (lambda p: p)
     args = [conv(card), int(slot), int(minutes)] + (["--audio"] if audio else [])
     if keyfile:
@@ -1712,6 +1713,8 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
         args += ["--mode-so", conv(mode_so)]
     if mode_files:
         args += ["--mode-files", conv(mode_files)]
+    if soundlog:
+        args += ["--soundlog", conv(soundlog)]
     if screen_glsl:
         args += ["--screen-glsl", screen_glsl]
     if walk_setup:
@@ -1722,13 +1725,14 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
 
 
 def spike3_menushot_cmd(card, slot, png, page, row, wait=0, audio=False, keyfile=None, mode_so=None,
-                         mode_files=None):
+                         mode_files=None, soundlog=None):
     """A picture of the game's own service menu, page *page* with *row* picked, written to *png* (s3menushot.sh,
     PAD-2627): the run :func:`spike3_launch_cmd` makes, hidden and muted, kept *wait* seconds for the next page.
     *audio*: what that tab's Start would pass, so the two share a saved boot; it is never heard."""
     conv = _wsl_path if sys.platform == "win32" else (lambda p: p)
     args = ["--menushot", conv(card), int(slot), conv(png), page, row] + (["--audio"] if audio else [])
-    for flag, path in (("--keyfile", keyfile), ("--mode-so", mode_so), ("--mode-files", mode_files)):
+    for flag, path in (("--keyfile", keyfile), ("--mode-so", mode_so), ("--mode-files", mode_files),
+                       ("--soundlog", soundlog)):
         if path:
             args += [flag, conv(path)]
     return _s3_argv(*args, env=["PAD_MENUSHOT_WAIT=%d" % wait])

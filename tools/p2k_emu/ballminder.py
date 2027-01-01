@@ -259,6 +259,7 @@ class Minder:
         self.pressed, self.broken = set(), set()
         self.tap_till = 0.0
         self.paused = False
+        self.say_paused = lambda on: None
         self.next_hold = 0.0
 
     def trace(self, text):
@@ -334,7 +335,19 @@ class Minder:
     def do_pause(self, level):
         self.paused = bool(int(level))
         self.keys.do("stop" if self.paused else "cont")
+        self.say_paused(self.paused)
         return {"ok": True}
+
+
+def say_paused(rig, on):
+    """A pause, for the app's Sound and video log when this run keeps one."""
+    log = os.path.join(rig, "played.jsonl")
+    try:
+        if os.path.exists(log):
+            with open(log, "a", encoding="utf-8") as f:
+                f.write('{"s": %.3f, "paused": %s}\n' % (time.time(), json.dumps(bool(on))))
+    except OSError:
+        pass
 
 
 def run(game, rig):
@@ -353,6 +366,7 @@ def run(game, rig):
     os.chmod(os.path.join(rig, "ctl"), 0o666)
     door.listen(8)
     minder = Minder(tab, keys)
+    minder.say_paused = lambda on: say_paused(rig, on)
     clients = {}                        # socket -> the start of a line
     rest, shown = b"", None
     while True:

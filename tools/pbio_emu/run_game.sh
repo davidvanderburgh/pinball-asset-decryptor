@@ -211,6 +211,20 @@ if [ -n "$CLOCK_PRE" ]; then
         *) VM_PIN="$CLOCK_ENV LD_PRELOAD=$CLOCK_SO " ;;
     esac
 fi
+# PAD-2754: what the two programs play, for the app's Sound and video log
+. "$PBIO_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$PBIO_RIG"
+PLAYLOG_PRE=""
+if [ -n "$PLAYLOG_ENV" ]; then
+    PLAYLOG_ENV="PAD_PLAYLOG_FILE=/mnt/log/played.jsonl"
+    if playlog_so "$PBIO_RIG"; then
+        PLAYLOG_PRE=/mnt/log/padplaylog.so:
+        case "$VM_PIN" in
+            *LD_PRELOAD=*) VM_PIN="$PLAYLOG_ENV ${VM_PIN/LD_PRELOAD=/LD_PRELOAD=$PLAYLOG_PRE}" ;;
+            *) VM_PIN="$PLAYLOG_ENV LD_PRELOAD=/mnt/log/padplaylog.so $VM_PIN" ;;
+        esac
+    else playlog_off "$PBIO_RIG" "The listener for this game could not be built."; fi
+fi
 R=$PBIO_RIG/root
 cat > "$PBIO_RIG/inner.sh" <<EOF
 # in private mount + network namespaces (run_game.sh)
@@ -269,7 +283,7 @@ echo \$PIN > $PBIO_RIG/game.pid
 (
     while kill -0 \$PIN 2>/dev/null; do
         sleep 1
-        setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && $CLOCK_ENV LD_PRELOAD=$CLOCK_PRE${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED PBIO_SCREEN=$SCREEN PBIO_FPS_LOG=/mnt/log/fps.log SDL_RENDER_DRIVER=$RENDER exec ./vidprog $VIDARGS -o /mnt/log/vidprog.log' \
+        setpriv --bounding-set \$DROP chroot $R /bin/sh -c 'cd /game/$DIR && $CLOCK_ENV $PLAYLOG_ENV LD_PRELOAD=$PLAYLOG_PRE$CLOCK_PRE${VM_VID}/usr/lib/pbioshim.so ${VM_VID:+PADVM_DIR=/mnt/log/vm }PBIO_WINDOWED=$WINDOWED PBIO_SCREEN=$SCREEN PBIO_FPS_LOG=/mnt/log/fps.log SDL_RENDER_DRIVER=$RENDER exec ./vidprog $VIDARGS -o /mnt/log/vidprog.log' \
             >> $PBIO_RIG/vidprog.out 2>&1 < /dev/null &
         echo \$! > $PBIO_RIG/vidprog.pid
         echo \$PIN \$! > $PBIO_RIG/game.pids

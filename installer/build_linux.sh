@@ -172,6 +172,13 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.kept_staging" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
+    --hidden-import "pinball_decryptor.plugins.bof.play_names" \
+    --hidden-import "pinball_decryptor.plugins.cgc.play_names" \
+    --hidden-import "pinball_decryptor.plugins.pedretti.play_names" \
+    --hidden-import "pinball_decryptor.plugins.spooky.play_names" \
+    --hidden-import "pinball_decryptor.plugins.stern.play_names1" \
+    --hidden-import "pinball_decryptor.plugins.stern.play_names_sam" \
+    --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_play_log" \
     --hidden-import "pinball_decryptor.plugins.cgc" \
     --hidden-import "pinball_decryptor.plugins.williams" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic" \

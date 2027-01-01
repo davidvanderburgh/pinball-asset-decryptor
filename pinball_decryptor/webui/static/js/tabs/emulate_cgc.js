@@ -9,7 +9,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 
 export const css = true;
@@ -70,6 +70,7 @@ export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns=${ns} s=${s} />
+        <${LogCard} ns=${ns} s=${s} />
         <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}

@@ -23,7 +23,7 @@ const T = {
   film: "Opens a movie of your own. It is only read, never changed.",
   songs: "Opens one or more songs. PAD finds a part of them for every piece of the game's music.",
   clips: "Finds a part of the movie for every clip. A whole movie takes 1 to 5 minutes.",
-  lines: "Listens to the movie and finds a spoken line for every callout. The first time, a whole movie and all the callouts of a game take about 7 minutes.",
+  lines: "Listens to the movie and finds a spoken line for every callout. The first time, a whole movie and all the callouts of a game take about 7 minutes, or under 2 on a fast NVIDIA card.",
   redo: "Also makes proposals for clips, callouts and music that you have replaced already. Nothing is replaced until you say so.",
   start: "Reads what you chose and makes the proposals. Nothing in the game is changed yet.",
   back: "Closes this window. The draft goes on, and the button on the tab shows how far it is.",

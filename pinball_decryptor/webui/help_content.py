@@ -802,7 +802,7 @@ HELP_CONTENT = {
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
-            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts, or under 2 on a fast NVIDIA card. A few 4K movies take over 20 minutes for the clips. You can close the window while it works. The draft is kept with the "
+            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts, or under 2 on a fast NVIDIA card. A few 4K movies take 20 minutes or more for the clips on a PC without a graphics card. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",

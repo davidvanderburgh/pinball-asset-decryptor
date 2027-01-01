@@ -9,6 +9,8 @@ that turns out not to hold its frame raises :class:`BadIndex`.
 
 A film with too few key frames has to be read whole.  :meth:`Keys.stretch` does that for one part of it, in large pieces
 and one part at a time: four ffmpegs reading a hard disk by themselves get a fifth of its speed.
+Reading the parts side by side gains nothing on an SSD either (PAD-2774: 262 seconds against 268 for 42 GB, a graphics
+card playing it): there the decoding is what takes the time.
 """
 
 import os

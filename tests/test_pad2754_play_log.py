@@ -260,13 +260,16 @@ def test_a_bof_sound_is_found_by_its_res_path(tmp_path):
     assert (got["rel"], got["name"]) == ("audio/hit-ffffff.wav", "hit")
 
 
-def test_a_cactus_canyon_sound_is_found_by_its_number(monkeypatch):
-    from pinball_decryptor.plugins.cgc.play_names import Names
-    rels = ["new_audio/0012_bart laughs.wav", "new_audio/0013_shot.wav", "other/0012_bart laughs.wav"]
+@pytest.mark.parametrize("maker,folder", [("cgc", "new_audio"), ("pedretti", "sounds")])
+def test_a_library_sound_is_found_by_its_number(maker, folder, monkeypatch):
+    """Cactus Canyon's and Arabian Nights' projects put the number in front of a recording's name."""
+    import importlib
+    Names = importlib.import_module("pinball_decryptor.plugins.%s.play_names" % maker).Names
+    rels = [folder + "/0012_bart laughs.wav", folder + "/0013_shot.wav", "other/0012_bart laughs.wav"]
     monkeypatch.setattr(Names, "_rels", lambda self: [("sound", rel) for rel in rels])
     names = Names("")
     got = names.resolve("sound", {"f": "bart laughs.wav", "id": 12})
-    assert (got["rel"], got["name"]) == ("new_audio/0012_bart laughs.wav", "bart laughs")
+    assert (got["rel"], got["name"]) == (folder + "/0012_bart laughs.wav", "bart laughs")
 
 
 def test_a_pulp_fiction_sound_is_found_by_its_place_in_the_bank(tmp_path):
@@ -379,7 +382,7 @@ def test_what_a_pinheck_game_plays_reaches_the_list(tmp_path):
 def test_the_launchers_stay_stock_without_the_log():
     """Every launcher empties the rig's list and hooks the game only through playlog.sh, which does nothing unasked."""
     for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu", "pb_emu", "pbio_emu", "dp_emu", "cgc_emu",
-                "cgcpf_emu"):
+                "cgcpf_emu", "pedretti_emu"):
         text = _text("tools", *(rig.split("/") + ["run_game.sh"]))
         assert "playlog.sh" in text and "playlog_begin" in text and "PLAYLOG_ENV" in text, rig
     sh = _text("tools", "ap_emu", "playlog.sh")
@@ -471,3 +474,17 @@ def test_the_unity_listener_hands_the_engine_its_own_lookup():
     assert "void *dlsym(" in unity and c.count("void *dlsym(") == 1
     assert unity.rstrip().endswith("return real_dlsym(handle, name);\n}")
     assert "-DPAD_UNITY" in _text("tools", "ap_emu", "build_prebuilt.sh")
+
+
+def test_a_run_that_can_be_saved_has_the_log_too():
+    """box.sh copies only the tools it is told of: without these the launchers' playlog lines find nothing there."""
+    rigs = _text("tools", "xbox_emu", "boxrigs.sh")
+    for f in ("playlog.sh", "padplaylog.c", "pad_playlog.gd", "prebuilt"):
+        assert " ap_emu/" + f in rigs and os.path.exists(os.path.join(ROOT, "tools", "ap_emu", f)), f
+    assert " spike2_emu/prebuilt.sh" in rigs
+    # a saved game's list is not this run's, and a save from a run without one says so
+    load = _text("tools", "xbox_emu", "boxload.sh")
+    assert "--exclude=played.jsonl" in load and "This save was made without the log" in load
+    from pinball_decryptor.webui.box_saves import BoxSavesMixin
+    import inspect
+    assert "self._plog_env()" in inspect.getsource(BoxSavesMixin._slots_cmd)

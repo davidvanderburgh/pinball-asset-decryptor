@@ -16,7 +16,7 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
     ns = "emulate_pedretti"
     key = "Emulate Pedretti"
     exports = ("pedretti_emulate_file_var",)
-    PLAYLOG = ""                         # the Chicago Gaming listener is not for this rig
+    PLAYLOG = "pedretti"                 # the Sound and video log: webui/emulate_playlog.py
 
     core = core
     FILE_KEY = "pedretti_emulate_file"

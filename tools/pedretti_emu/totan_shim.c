@@ -427,3 +427,76 @@ static void board_start(void)
     pthread_create(&t, 0, requests, 0);
     say("the game loop is running");
 }
+
+/* ---- the Sound and video log (PAD-2754), only when run_game.sh asks: $PED_PLAYLOG, a list that is there.
+ *
+ * The game mixes by itself, the way the DCS sound board did. Every sound, song and piece of speech starts in one
+ * routine, dcs_subc01_0181 ("start a sample"). Its first four instructions make way for a jump to heard(), and are done
+ * again in a copy that goes on after them: a program where they differ is left alone, and the list says so. */
+#define DCS_CUR 0x56c                     /* in the board's state: the channel whose program is being run */
+#define DCS_CHANNELS 0xf8                 /* and the channels, 176 bytes each */
+#define DCS_PROGRAM 8                     /* in a channel: where its program goes on */
+#define DCS_RECORD 40                     /* and the sample's record: its file name is 4 bytes in */
+static const uint8_t *dcs;
+static int (*start_real)(int);
+
+static void listed(const char *line, int n)
+{
+    int fd = open(getenv("PED_PLAYLOG"), O_WRONLY | O_APPEND | O_CLOEXEC);     /* each time: a saved game's list is new */
+    if (fd < 0) return;
+    if (write(fd, line, (size_t)n) < 0) n = 0;
+    close(fd);
+}
+
+static int heard(int op)
+{
+    const uint8_t *p = *(const uint8_t **)(dcs + DCS_CHANNELS + *(const int *)(dcs + DCS_CUR) * 176 + DCS_PROGRAM);
+    int ch = p[0], id = p[1] << 16 | p[2] << 8 | p[3], loops = p[4], r = start_real(op), i;
+    const char *rec = ch < 16 ? *(const char **)(dcs + DCS_CHANNELS + ch * 176 + DCS_RECORD) : 0;
+    char name[72], line[240];
+    struct timespec t;
+    if (!rec) return r;
+    for (i = 0, rec += 4; i < 64 && rec[i] > 32 && rec[i] < 127 && rec[i] != '"' && rec[i] != '\\'; i++) name[i] = rec[i];
+    name[i] = 0;
+    clock_gettime(CLOCK_REALTIME, &t);
+    listed(line, snprintf(line, sizeof line, "{\"s\": %ld.%03ld, \"k\": \"%s\", \"f\": \"%s\", \"id\": %d, \"ch\": %d%s}\n",
+                          (long)t.tv_sec, t.tv_nsec / 1000000, loops != 1 || !strncmp(name, "TUNE_", 5) ? "music" : "sound", name, id, ch,
+                          loops != 1 ? ", \"loop\": 1" : ""));
+    return r;
+}
+
+__attribute__((constructor)) static void listen_in(void)
+{
+    static const char why[] = "\"log\": \"off\", \"why\": \"This version of the game starts its sounds in a way the log "
+                              "does not know.\"}\n";
+    uint32_t *f = dlsym(RTLD_DEFAULT, "dcs_subc01_0181"), *copy, a, b;
+    char line[240];
+    uintptr_t page;
+    if (!getenv("PED_PLAYLOG")) return;
+    /* stp x29, x30, [sp, #-0x50]!; mov x29, sp; strb w0, [sp, #0x1f]; adrp x0, <state>; add x0, x0, #<state> */
+    if (!f || f[0] != 0xa9bb7bfd || f[1] != 0x910003fd || f[2] != 0x39007fe0 || (f[3] & 0x9f00001f) != 0x90000000 ||
+        (f[4] & 0xffc003ff) != 0x91000000 || f[7] != 0xb9456c00) {
+        listed(line, snprintf(line, sizeof line, "{\"s\": %ld, %s", (long)time(0), why));
+        return;
+    }
+    a = f[3] >> 29 & 3, b = f[3] >> 5 & 0x7ffff;
+    page = ((uintptr_t)&f[3] & ~(uintptr_t)0xfff) + ((int64_t)((uint64_t)(b << 2 | a) << 43) >> 31);
+    dcs = (const uint8_t *)page + (f[4] >> 10 & 0xfff);
+    copy = mmap(0, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (copy == MAP_FAILED) return;
+    memcpy(copy, f, 12);
+    copy[3] = 0x58000060;                 /* ldr x0, copy + 24 */
+    copy[4] = 0x58000090;                 /* ldr x16, copy + 32 */
+    copy[5] = 0xd61f0200;                 /* br x16 */
+    *(uint64_t *)(copy + 6) = page;
+    *(uint64_t *)(copy + 8) = (uintptr_t)&f[4];
+    __builtin___clear_cache((char *)copy, (char *)(copy + 10));
+    *(void **)&start_real = copy;
+    page = (uintptr_t)f & ~(uintptr_t)0xfff;
+    if (mprotect((void *)page, 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC)) return;
+    f[0] = 0x58000050;                    /* ldr x16, f + 8 */
+    f[1] = 0xd61f0200;                    /* br x16 */
+    *(uint64_t *)(f + 2) = (uintptr_t)heard;
+    __builtin___clear_cache((char *)f, (char *)(f + 4));
+    mprotect((void *)page, 0x2000, PROT_READ | PROT_EXEC);
+}

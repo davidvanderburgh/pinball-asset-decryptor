@@ -86,6 +86,9 @@ elif [ -n "${PED_AUDIO_FILE:-}" ]; then
     ln -sf "$PED_RIG/audio.raw" "$PED_AUDIO_FILE"
     SOUND=/pad/audio.raw
 fi
+# PAD-2754: what the game plays, for the app's Sound and video log (totan_shim.c, heard())
+. "$PED_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$PED_RIG"
 chown -R "$PED_USER": "$PED_NV" "$PED_RIG" 2>/dev/null
 chmod 1777 "$R/tmp" "$R/mnt" "$R/dev/shm"
 
@@ -103,7 +106,7 @@ mount --bind $PED_NV \$R/home/pi/pp || exit 1
 mount --bind $PED_RIG \$R/pad || exit 1
 ${PAD_BOX:+mount --bind "$PAD_BOX/audio.fifo" \$R/pad/audio.fifo || exit 1}
 mount -t proc proc \$R/proc || exit 1
-exec python3 "$PED_TOOLS/jail.py" \$R $(id -u "$PED_USER") $(id -g "$PED_USER") $PED_RIG "$SOUND"
+exec python3 "$PED_TOOLS/jail.py" \$R $(id -u "$PED_USER") $(id -g "$PED_USER") $PED_RIG "$SOUND" ${PLAYLOG_ENV:+/pad/played.jsonl}
 EOF
 NS="unshare -m -n --propagation private"
 [ -z "${PAD_BOX:-}" ] || NS=        # its container is namespace enough

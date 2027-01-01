@@ -105,6 +105,10 @@ fi
 printf '%s\n' "${HAVE[@]#/}" > "$STAGE/dirs"
 for f in boxed mounts rc init.log asound.conf audio.rate pack.log; do [ ! -e "$BOX/$f" ] || echo "${BOX#/}/$f"; done >> "$STAGE/dirs"
 cut -f1 "$STAGE/links" | sed 's,^/,,' > "$STAGE/skip"
+while IFS= read -r d; do                # the Sound and video log's list: boxload.sh makes it again (PAD-2754)
+    f=$(readlink -f "$d/played.jsonl") && [ -f "$f" ] || continue       # (Alice's is a link)
+    printf '%s\t%s\t%s\n' "$(stat -c %s "$f")" "$f" "$d/played.jsonl"
+done <<< "$R_RIGS" > "$STAGE/played"
 tar -C / --xattrs --xattrs-include="trusted.overlay.*" --anchored --no-wildcards -X "$STAGE/skip" -cf "$STAGE/files.tar" --warning=no-file-ignored \
     -T "$STAGE/dirs" 2> "$STAGE/tar.err" ||
     { echo "The game's files could not be saved."; tail -3 "$STAGE/tar.err"; exit 1; }

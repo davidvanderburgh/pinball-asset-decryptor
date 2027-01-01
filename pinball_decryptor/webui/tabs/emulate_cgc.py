@@ -677,6 +677,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         self._go_busy = True
         self._set_go("Loading…", False)
         self._close_switches()
+        self._plog_new_run()
 
         def work():
             try:

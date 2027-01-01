@@ -14,6 +14,8 @@ from ...core import play_log
 
 
 class Names(play_log.Files):
+    NUMBERED = "new_audio"      #: the folder whose files are named by their number in the library
+
     def __init__(self, project, mfr=None):
         super().__init__(project, mfr)
         self._banks = {}
@@ -21,7 +23,7 @@ class Names(play_log.Files):
         for (kind, _stem), rels in self._stem.items():
             for rel in rels:
                 folder, _s, name = rel.replace("\\", "/").rpartition("/")
-                if kind == "sound" and folder.rsplit("/", 1)[-1] == "new_audio" and name[:4].isdigit():
+                if kind == "sound" and folder.rsplit("/", 1)[-1] == self.NUMBERED and name[:4].isdigit():
                     self._numbers[int(name[:4])] = rel
 
     def _bank(self, path):

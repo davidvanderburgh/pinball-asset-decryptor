@@ -99,7 +99,7 @@ class BoxSavesMixin(SaveSlotsMixin):
             env = ["PAD_VISIBLE=1", "PAD_AUDIO=%d" % (0 if muted else 1)]
             if self.SAVES_LIVE_SOUND:
                 env.append("PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()))
-            env += rigslot.board_env() + rigslot.quiet_env()
+            env += rigslot.board_env() + rigslot.quiet_env() + self._plog_env()
         return self._box_core.rig_cmd_root(
             "../xbox_emu/" + args[0], self._slots_rig(args), *args[1:], env=env)
 
@@ -126,6 +126,7 @@ class BoxSavesMixin(SaveSlotsMixin):
         self._set_go("Loading…", False)
         self._close_switches()
         self._before_load(ref)
+        self._plog_new_run()
 
         def work():
             try:

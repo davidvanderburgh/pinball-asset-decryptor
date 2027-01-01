@@ -58,6 +58,14 @@ _COMP = {
     3: (-30.0, 6.0, 5, 150, 9.0),
 }
 
+#: The de-esser: everything above ``f`` Hz is turned down while it is loud
+#: (threshold dB, ratio, attack ms, release ms), and the rest is left alone.
+#: ``cut`` is about how much a plain S sound loses, dB (the EQ window draws
+#: it).  ffmpeg's own ``deesser`` is no use here: it does nothing at its
+#: default settings, and what it does at the others reaches down to 1 kHz.
+_DEESS = {"f": 4500, "thr": -30.0, "ratio": 3.0, "att": 2, "rel": 60,
+          "cut": 8.0}
+
 #: The limiter's ceiling, dBFS.
 CEILING_DB = -0.5
 
@@ -141,7 +149,7 @@ def filter_chain(eq):
     if n["lp"]:
         parts.append("lowpass=f=%d:poles=2" % n["lp"])
     if n["deess"]:
-        parts.append("deesser")
+        parts.append(_deess_chain())
     if n["comp"]:
         thr, ratio, att, rel, mk = _COMP[n["comp"]]
         parts.append("acompressor=threshold=%.6f:ratio=%g:attack=%d:"
@@ -154,6 +162,30 @@ def filter_chain(eq):
     parts.append("alimiter=limit=%.4f:level=0:latency=1:attack=5:release=50"
                  % (10 ** (CEILING_DB / 20)))
     return ",".join(parts)
+
+
+def _deess_chain():
+    d = _DEESS
+    # the crossover turns to noise when a file's own rate is under twice its
+    # frequency, so every file goes through at 44.1 kHz.  amix halves what it
+    # adds up (its "normalize=0" is newer than some ffmpegs the app meets).
+    return ("aresample=%d,"
+            "acrossover=split=%d:order=4th[deslo][deshi];"
+            "[deshi]acompressor=threshold=%.6f:ratio=%g:attack=%d:release=%d"
+            "[dessoft];[deslo][dessoft]amix=inputs=2,volume=2"
+            % (_RATE, d["f"], 10 ** (d["thr"] / 20), d["ratio"], d["att"],
+               d["rel"]))
+
+
+def drawing():
+    """What the EQ window's curve (``webui/static/js/core/eqcurve.js``) needs
+    besides the settings, so the page keeps no copy of these numbers."""
+    return {"limits": {k: list(v) for k, v in LIMITS.items()},
+            "ints": list(_INTS),
+            "comp": {str(k): {"thr": v[0], "ratio": v[1], "makeup": v[4]}
+                     for k, v in _COMP.items()},
+            "deess": {"f": _DEESS["f"], "cut": _DEESS["cut"]},
+            "rate": _RATE, "centres": list(_CENTRES)}
 
 
 def describe(eq):
@@ -193,8 +225,9 @@ def _hz(f):
 # ---------------------------------------------------------------------------
 
 def render_wav(src, dst, eq, timeout=300):
-    """Write *src* through *eq*'s chain to the 16-bit WAV *dst* (same rate
-    and channels).  Returns True on success.  Needs ffmpeg."""
+    """Write *src* through *eq*'s chain to the 16-bit WAV *dst* (same
+    channels, and the same rate unless the de-esser is on).  Returns True on
+    success.  Needs ffmpeg."""
     from .audio import find_ffmpeg, _CREATE_FLAGS
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -298,6 +331,13 @@ def measure(x, rate=_RATE):
     spread = float(np.percentile(adb, 90) - np.percentile(adb, 10))
     return {"bands": np.array(bands), "level": float(level),
             "spread": spread}
+
+
+def tone(path):
+    """*path*'s tone: dB per :data:`_CENTRES` band as plain floats, or
+    ``None`` when it is silent or cannot be read."""
+    m = measure(decode_mono(path))
+    return None if m is None else [round(float(b), 2) for b in m["bands"]]
 
 
 def _biquad(kind, f, g, q, fs=_RATE):

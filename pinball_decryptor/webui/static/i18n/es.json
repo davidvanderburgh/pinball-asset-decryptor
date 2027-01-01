@@ -18812,5 +18812,13 @@
 "The opening leaves no room for a title or a logo.": "La abertura no deja sitio para un título ni un logotipo.",
 "The screen shows here": "Aquí se ve la pantalla",
 "Type four numbers. The opening is at least {} wide and high.": "Escribe cuatro números. La abertura mide al menos {} de ancho y de alto.",
-"The opening goes past the edge of the glass. Type smaller numbers.": "La abertura se sale del borde del cristal. Escribe números más pequeños."
+"The opening goes past the edge of the glass. Type smaller numbers.": "La abertura se sale del borde del cristal. Escribe números más pequeños.",
+"EQ curve": "Curva EQ",
+"Stock sound": "Sonido original",
+"This sound": "Este sonido",
+"Play shows the sound here.": "Reproducir muestra aquí el sonido.",
+"The EQ's curve: level, no EQ.": "La curva del EQ: plana, sin EQ.",
+"The EQ's curve: {}.": "La curva del EQ: {}.",
+"How much each pitch is turned up or down, from bass on the left to treble on the right. The paler band under the line is how far the loudest parts are turned down.": "Cuánto sube o baja cada tono, de los graves a la izquierda a los agudos a la derecha. La banda más clara bajo la línea indica cuánto bajan las partes más fuertes.",
+"How much each pitch is turned up or down, from bass on the left to treble on the right. The paler band under the line is how far the loudest parts are turned down. The shapes behind it show which pitches each sound is made of.": "Cuánto sube o baja cada tono, de los graves a la izquierda a los agudos a la derecha. La banda más clara bajo la línea indica cuánto bajan las partes más fuertes. Las formas de detrás muestran de qué tonos está hecho cada sonido."
 }

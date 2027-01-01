@@ -254,7 +254,7 @@ build.
     or spoken by a stock voice.
   - One character can come out as several voices. Give them the same name to make
     them one. Right-click a line to move it to another voice.
-- **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
+- **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces. The curve at the top shows what the settings do, over the tone of both sounds.
 - **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
   - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
   - **As long as the original** makes it the length of the sound it replaces.

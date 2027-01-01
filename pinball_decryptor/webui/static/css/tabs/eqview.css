@@ -1,0 +1,28 @@
+/* PAD-2758: the chart in the EQ window (js/core/eqview.js, which loads this).  It stays in sight while the boxes under it
+   scroll. */
+.eqv { position: sticky; top: -16px; z-index: 2; margin: -16px -2px 0; padding: 16px 2px 8px; background: var(--panel); }
+.eqv-plot { position: relative; height: 148px; margin: 0 0 20px 34px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.eqv-plot svg { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 5px; }
+.eqv-plot path { vector-effect: non-scaling-stroke; fill: none; }
+.eqv-grid { stroke: var(--line); stroke-width: 1; }
+.eqv-grid.zero { stroke: var(--line-2); stroke-width: 1.5; }
+.eqv-plot .eqv-stock { fill: var(--info); fill-opacity: .16; stroke: var(--info); stroke-opacity: .55; stroke-width: 1; animation: fade-in var(--dur-slow) var(--ease-out); }
+.eqv-plot .eqv-rep { fill: var(--ok); fill-opacity: .16; stroke: var(--ok); stroke-opacity: .55; stroke-width: 1; animation: fade-in var(--dur-slow) var(--ease-out); }
+.eqv-plot .eqv-band { fill: var(--accent); fill-opacity: .1; }
+.eqv-plot .eqv-curve { stroke: var(--accent); stroke-width: 2.25; stroke-linejoin: round; }
+.eqv-db, .eqv-hz { position: absolute; font-family: var(--mono); font-size: 10.5px; line-height: 1; color: var(--ink-3); pointer-events: none; }
+.eqv-db { right: 100%; margin-right: 6px; transform: translateY(-50%); }
+.eqv-hz { top: 100%; margin-top: 6px; transform: translateX(-50%); }
+.eqv-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 8px 34px; }
+.eqv-key span { display: inline-flex; align-items: center; gap: 6px; }
+.eqv-key i { width: 12px; height: 10px; border-radius: 2px; border: 1px solid; }
+.eqv-key .curve { height: 0; border-width: 1.5px 0 0; border-color: var(--accent); border-radius: 0; }
+.eqv-key .stock { color: var(--info); background: var(--info-soft); }
+.eqv-key .rep { color: var(--ok); background: var(--ok-soft); }
+.eqv-sound { position: relative; height: 34px; margin-left: 34px; --at: 0; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); border-radius: 6px; background: #0a0c10; overflow: hidden; }
+.eqv-sound .snd-wave { position: absolute; inset: 2px 0; color: #7c848c; }
+.eqv-sound .snd-wave .lit { color: #e8a33d; }
+.eqv-sound .small { color: #8b9196; }
+.eqv-head { position: absolute; top: 0; bottom: 0; left: calc(var(--at) * 100%); width: 0; border-left: 1.5px solid #ffffff; pointer-events: none;
+  box-shadow: 0 0 4px rgba(0,0,0,.6); }

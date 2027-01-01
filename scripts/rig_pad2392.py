@@ -310,7 +310,7 @@ def main():
             time.sleep(2)
         say("watch", brief(watch()), "log:", (tab("modes").get("log") or "")[-200:])
         api(url, "ui.select_tab", "modes")
-        run_id = open(glob.glob(os.path.join(scratch, "**", "watch.id"), recursive=True)[0]).read().strip()
+        run_id = open(glob.glob(os.path.join(scratch, "**", "watch.id"), recursive=True, include_hidden=True)[0]).read().strip()
         if not check("the mode starts and is seen running", play(), brief(watch())):
             say(rig("status.sh")[:600])
             return 1
@@ -423,6 +423,11 @@ def live(r):
 
     was = pid()
     r.say("game pid", was, "board", re.sub(r"\s+", " ", r.rig("ctl.sh", "state"))[:300] if r.maker != "jjp" else "")
+    if "--control" in sys.argv:                 # the same plays with nothing changed: is a fault the change's or the game's?
+        for n in range(6):
+            w = again()
+            r.check("run %d with nothing changed" % (n + 2), w.get("on") and pid() == was, r.brief(w))
+        return
     t = save(42, 5000)
     r.check("changed during a run: it waits for the end of it", told("as soon as its run is over", 20),
             "%s (%.1f s)" % (note(), time.time() - t))
@@ -437,7 +442,7 @@ def live(r):
     told("on their way", 1)
     r.check("changed between runs: it goes in at once", told("are in the running game", 20), "%.1f s" % (time.time() - t))
     for n in range(10):
-        t = save(100 + n, 7000 + n)
+        t = save(100 + n, 7000 + 10 * n)
         time.sleep(0.25)
     time.sleep(1)
     r.check("ten changes in a row", told("are in the running game", 30), "%.1f s after the last" % (time.time() - t))
@@ -448,6 +453,8 @@ def live(r):
     r.check("what only a fresh start can take says so", told("start again, because", 20), note())
     live_shot(r, "-restart")
     now = pid()
+    if now != was:
+        r.say("status", re.sub(r"\s+", " ", r.rig("status.sh"))[:900])
     r.check("it is the same game all along", was and now == was, "pid %s, %s" % (was, now))
 
 

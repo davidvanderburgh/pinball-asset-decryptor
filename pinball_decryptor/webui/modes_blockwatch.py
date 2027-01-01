@@ -140,15 +140,11 @@ class BlockWatchMixin:
         if not modes:
             return None
         made = os.path.join(stage, "watched_" + MT.OBJECT_NAME)
-        # parity: only the Spike 2 rig hands a change to the game that is up (tryit.sh live); Spike 3's has no such step
-        live = arch == "arm"
-        ok, out = self._run(self.compile_cmd(made, sources, **({"live": True} if live else {"arch": arch})),
-                            cancel=self._tryit_cancelled)
+        ok, out = self._run(self.compile_cmd(made, sources, arch=arch, live=True), cancel=self._tryit_cancelled)
         if ok:
             try:
                 os.replace(made, os.path.join(stage, MT.OBJECT_NAME))
-                if live:
-                    self._live_blocks_built(keep_base(stage, self._tryit_base), modes)
+                self._live_blocks_built(keep_base(stage, self._tryit_base), modes, arch)
                 return modes
             except OSError as e:
                 out = str(e)

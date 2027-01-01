@@ -600,6 +600,10 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
             cmd = rig_helper(spk, watch.run, "proc/blkwatch.sh" if proc else "blkwatch.sh")
         self._watch_begin("spk", label, watch, cmd,
                         clocks=self._run_clocks("spk", label, SM))
-        if not SM.is_pinheck(label):
-            self._change_begin("spk", label, pad, self._change_maker(SM, self.mfr.key, label, stock))   # PAD-2746
+        # PAD-2746: a changed mode goes into the running game
+        if SM.is_pinheck(label):                        # parity: dispatch, its modes are inside the game's program
+            make, build = self._change_prg(SM, label, stock)
+            self._change_begin("spk", label, make(None, BW.Watched()), make, build)
+        else:
+            self._change_begin("spk", label, pad, self._change_maker(SM, self.mfr.key, label, stock))
         return True

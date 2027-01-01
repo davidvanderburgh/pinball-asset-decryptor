@@ -1050,6 +1050,7 @@ static void pbc_tick(int g, int up, int bu), pbc_draw(SDL_Renderer *r, int W, in
 static void pm_pay(long pts)
 {
     if (pts <= 0 || !*PM.in_game) return;
+    pts = pb_tens(pts);
     uint8_t bcd[8] = {0};
     long v = pts;
     for (int i = PM.bps - 1; i >= 0 && v; i--) { bcd[i] = (uint8_t)((v % 10) | ((v / 10 % 10) << 4)); v /= 100; }

@@ -530,7 +530,7 @@ CORE_ROWS = [
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("My blocks", _core("my_blocks")),                   # PAD-2711 every maker whose modes are made of blocks
-    ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
+    ("Change a Blocks mode while the game runs", _core("block_watch")),      # PAD-2704 Spike 2, PAD-2746 the others
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
     ("The bot plays several games at once", _core("mode_bot_fleet")),     # PAD-2664: a rig that runs copies side by side

@@ -847,6 +847,11 @@ def stage_try(label, base, stock=None, watch=None, folder=None):
                       **({"watch": watch} if watch else {}))
 
 
+def prg_change(label, stock, watch):
+    """PAD-2746: a pinHeck title's modes as they are now, for its game that runs: mkspkmodes.prg_change."""
+    return mk().prg_change(stock, title_dir(label), load_port(label), watch)
+
+
 # ============================================================================ Write (the Write tab)
 def label_for_extract(folder, meta=None):
     """The port report an extract folder is (its .spooky_meta's game, its version.txt), or ""."""

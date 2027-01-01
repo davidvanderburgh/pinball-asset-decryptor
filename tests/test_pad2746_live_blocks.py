@@ -3,11 +3,13 @@ runtime's stand-in game gets a changed program the way the emulator's helper han
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 import types
+import zlib
 
 import pytest
 
@@ -383,3 +385,126 @@ def test_a_trial_another_title_and_a_game_that_ended_get_nothing(tab):
     tab._watch_stop()
     tab.save(m=b"two")
     assert not tab.asked and tab.page["live_change"] is None and not os.path.exists(folder)
+
+
+# ---- pinHeck: the modes are inside the game's program --------------------------------------------------
+PH = os.path.join(ROOT, "tools", "spooky_emu", "modes", "pinheck")
+
+
+def _blockwatch():
+    pytest.importorskip("unicorn")
+    sys.path.insert(0, os.path.join(ROOT, "tools", "pinheck_emu"))
+    try:
+        import blockwatch
+    finally:
+        sys.path.pop(0)
+    return blockwatch
+
+
+def test_pinheck_the_window_knows_the_runtimes_memory():
+    """The places blockwatch.py counts from are the C's own, and every built runtime says where it is called."""
+    PB = _blockwatch()
+    with open(os.path.join(PH, "padblocks.c"), encoding="utf-8") as f:
+        c = f.read()
+    num = lambda n: int(re.search(r"#define %s\s+(0x[0-9A-Fa-f]+|\d+)u?\b" % n, c).group(1), 0)               # noqa: E731
+    assert num("BLK_END") - num("BLK_RAM") == PB.BLK_SIZE and num("BLK_MAGIC") == PB.BK_MAGIC
+    at, where = 0, {}
+    size = {"u32": 4, "int": 4, "u8": 1, "char": 1}
+    body = re.search(r"struct bglob \{(.*?)\n\};", c, re.S).group(1)
+    for kind, names in re.findall(r"^    ((?:const )?(?:struct )?\w+) ([^;]+);", body, re.M):
+        for n in names.split(","):
+            name, many = re.match(r"\s*\**(\w+)(?:\[(\w+)\])?", n).groups()
+            where[name] = at
+            one = 4 if "*" in n else size.get(kind.split()[-1])
+            if one is None:
+                break
+            at += one * ({"MAX_MODES": PB.MAX_MODES}.get(many) or int(many or 1))
+        if "was_in_game" in where:
+            break
+    assert where["magic"] == 4
+    assert where["last_balls"] - where["bm"] == PB.BM_LAST_BALLS
+    assert where["was_in_game"] - where["bm"] == PB.BM_WAS_IN_GAME
+    assert PB.SAVER_SIZE == 8 + 4 * 4 + 2 * num("SAVER_LAMPS")
+    assert re.search(r"struct bsaver sv;[^\n]*\n\};", c)            # the last of struct bglob
+    sys.path.insert(0, PH)
+    try:
+        import pinheck
+    finally:
+        sys.path.pop(0)
+    for fn in os.listdir(os.path.join(PH, "prebuilt")):
+        if fn.endswith(".map"):
+            got = pinheck.watch_places(fn[len("padheck_"):-4])
+            assert set(got) == {"at", "layout", "entry"}
+
+
+def test_pinheck_changes_that_follow_each_other_go_in_as_the_last(monkeypatch):
+    PB = _blockwatch()
+    import threading
+    b = object.__new__(PB.Blocks)
+    b.conf, b.new, b.serials, b.answers, b.newest, b._making = {"entry": 1}, None, {}, {}, 0, threading.Lock()
+    read = []
+
+    def program(want):
+        read.append(want["prg"])
+        return "no it cannot" if want["prg"] == b"bad" else {"prg": want["prg"]}
+    b._read_program = program
+
+    def data(prg):
+        return zlib.compress(json.dumps({"prg": base64.b64encode(prg).decode(), "slots": {}, "blocks": {}}).encode())
+
+    def until(fn):
+        end = time.time() + 5
+        while not fn() and time.time() < end:
+            time.sleep(0.01)
+        return fn()
+    with b._making:                                             # the first is still being read as the second comes
+        assert b.put_live("one", 1, data(b"a")) == "" and b.put_live("two", 2, data(b"b")) == ""
+    assert until(lambda: b.new)
+    assert read == [b"b"] and b.new["serials"] == {"one": 1, "two": 2}
+    assert b.put_live("one", 3, data(b"bad")) == ""
+    assert until(lambda: b.said_live("one")) == (3, "no it cannot") and b.new is None
+    assert b.put_live("one", 4, b"half") == "the change did not arrive whole"
+    b.conf = {}
+    assert b.put_live("one", 5, data(b"a"))
+
+
+def test_pinheck_gets_the_whole_program():
+    from pinball_decryptor.webui.modes_livechange import LiveChangeMixin
+    seen = {}
+
+    class Module:
+        @staticmethod
+        def check(_label):
+            return [], seen.get("problems", [])
+
+        @staticmethod
+        def prg_change(label, stock, watched):
+            watched.modes["m"] = {"paths": ["0", "1"]}
+            watched.slots[3] = "m"
+            return b"PRG", {"m": b"text"}, {"PRG": "x"}
+    make, build = LiveChangeMixin._change_prg(Module, "jetsons", "stock.zip")
+    got = make(None, BW.Watched())
+    assert got.blocks == {"m": b"text"} and got.rest == {"PRG": "x"}
+    sent = json.loads(zlib.decompress(build("m", b"text")))
+    assert base64.b64decode(sent["prg"]) == b"PRG" and sent["slots"] == {"m": 3} and sent["blocks"] == {"m": 2}
+    seen["problems"] = ["no start"]
+    with pytest.raises(ValueError, match="no start"):
+        make(None, BW.Watched())
+
+
+# ---- Spike 3: the compiled mode goes into the jailed game's root ----------------------------------------
+def test_spike3_hands_the_mode_over_once_the_game_is_up(tmp_path, monkeypatch, capsys):
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "spike3_emu"))
+    L = pytest.importorskip("s3live")
+    monkeypatch.setattr(L.s3keys, "game_pids", lambda _slot: [])
+    with pytest.raises(SystemExit) as e:
+        L.ready(1)
+    assert e.value.code == 4 and "@@busy" in capsys.readouterr().out
+    dump = tmp_path / "dump"
+    dump.mkdir()
+    assert not L.armed(str(dump))
+    (dump / "mode.log").write_text("  66 [pad] armed: 1 mode(s)\n")
+    assert L.armed(str(dump))
+    (tmp_path / "one.so").write_bytes(b"ELF")
+    L.put(str(tmp_path / "one.so"), str(dump / "pad_live_m.so"), 0o755)
+    assert sorted(os.listdir(dump)) == ["mode.log", "pad_live_m.so"]

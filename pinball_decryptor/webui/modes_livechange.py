@@ -7,8 +7,10 @@ mode is not running. What cannot change that way waits for Try it, which starts 
 
 Spike 2 has its own half: :mod:`.modes_liveblocks`."""
 import base64
+import json
 import shutil
 import threading
+import zlib
 
 from ..core import block_watch as BW
 from ..core import live_blocks as LC
@@ -53,6 +55,22 @@ class LiveChangeMixin:
             room_into(maker, label, pad)
             return pad
         return make
+
+    @staticmethod
+    def _change_prg(module, label, stock):
+        """``(make, build)`` of a pinHeck game: its modes are inside its program, so the game gets the whole program."""
+        last = {}
+
+        def make(_base, watched):
+            _modes, problems = module.check(label)
+            if problems:
+                raise ValueError(str(problems[0]))
+            prg, blocks, rest = module.prg_change(label, stock, watched)
+            last["data"] = zlib.compress(json.dumps({
+                "prg": base64.b64encode(prg).decode("ascii"), "slots": {k: i for i, k in watched.slots.items()},
+                "blocks": {k: len(watched.modes[k]["paths"]) for k in watched.slots.values()}}).encode("ascii"))
+            return LC.Staged(blocks, rest)
+        return make, lambda _key, _text: last["data"]
 
     def _watch_stop(self):
         super()._watch_stop()

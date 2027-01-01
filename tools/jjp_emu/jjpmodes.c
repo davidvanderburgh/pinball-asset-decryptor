@@ -10298,7 +10298,7 @@ static void live_tick(long t)                    /* render thread, under mu */
         snprintf(p, sizeof p, "%s/live_%s.swap", blk_bot_dir(), key);
         FILE *f = fopen(p, "rb");
         if (!f) continue;
-        int serial = fgets(first, sizeof first, f) ? atoi(first) : 0;
+        int serial = fgets(first, sizeof first, f) ? (int)num(first) : 0;
         if (serial <= 0 || serial == m->live_serial) { fclose(f); continue; }
         if (running(m) || m->running_seen || m->pending || m->carried || m->pass_obj || m->vid || music_lingers(m)) {
             if (m->live_told != serial) live_say(key, serial, "wait");

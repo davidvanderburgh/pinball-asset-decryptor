@@ -1745,6 +1745,11 @@ def spike3_watch_cmd(slot):
     return _s3_argv("--watch", int(slot))
 
 
+def spike3_live_cmd(slot, act, *args):
+    """A changed Blocks mode into the game on rig slot *slot*, or what it said of one (s3live.py, PAD-2746)."""
+    return _s3_argv("--live", int(slot), act, *args)
+
+
 def spike3_room_cmd(slot):
     """The helper that says the moments of the game on rig slot *slot*, for the drawn room (PAD-2616)."""
     return _s3_argv("--room", int(slot))

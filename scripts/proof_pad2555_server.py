@@ -163,7 +163,9 @@ class Hub:
 chat_server.start()
 twitch_votes.Chat("somechannel", rounds.vote, lambda s: log(chat=s), server=("127.0.0.1", chat_server.port), tls=False).start()
 phone_page.PhoneServer.handle_error = lambda *a: traceback.print_exc()          # say it in server.out
-server = phone_page.PhoneServer(Hub(), port=PORT, bind=os.environ.get("PAD_PROOF_BIND", "127.0.0.1")).start()
+HOME = os.environ.get("PAD_PROOF_HOME")                 # this PC's address, when the game cannot use 127.0.0.1
+server = phone_page.PhoneServer(Hub(), port=PORT, bind="0.0.0.0" if HOME else "127.0.0.1", home=phone_page._Home(
+    lambda: phone_page.home_networks({}, [HOME])) if HOME else None).start()
 print("up", flush=True)
 while True:
     time.sleep(60)

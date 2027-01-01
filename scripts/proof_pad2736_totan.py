@@ -60,7 +60,7 @@ def main():
         while not over.wait(50):
             subprocess.run(["bash", LOCK, "use", slot, WHO, "Arabian Nights %s" % WHAT], capture_output=True)
     threading.Thread(target=keep, daemon=True).start()
-    os.environ.update(PAD_SLOT=slot, PAD_LABEL="PAD-2736", PAD_PROOF_BIND="0.0.0.0", PAD_HIDDEN="1", PAD_VISIBLE="0", PAD_AUDIO="0", PED_ROOT=ROOT)
+    os.environ.update(PAD_SLOT=slot, PAD_LABEL="PAD-2736", PAD_PROOF_HOME="10.27.36.1", PAD_HIDDEN="1", PAD_VISIBLE="0", PAD_AUDIO="0", PED_ROOT=ROOT)
     rig, nv = "%s/rig%s" % (ROOT, slot), "%s/nv%s" % (ROOT, slot)
 
     def sh(name, *a):

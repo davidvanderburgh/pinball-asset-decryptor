@@ -10,14 +10,21 @@
  *                    the game has been lately: the volume set on the machine is in that sound, nowhere else we can see.
  *
  * In Pedretti's Tales of the Arabian Nights (PED_FEED, PAD-2736) neither call comes here by itself: the modes' library
- * has both already and hands them on (cgc_feed.c, ped_feed_frame and ped_feed_sound). */
+ * has both already and hands them on (cgc_feed.c, ped_feed_frame and ped_feed_sound), and the banner goes over the dots. */
 
 #define CN_BUFS   8
 #define CN_W      640                     /* the box, on the 1280 x 768 screen */
 #define CN_H      168
+#ifdef PED_FEED                           /* 1920 x 1080 with the dots in the top 448 rows and nothing under them, where a */
+#define PED_SEEN  448                     /* cabinet may not even show the screen: both boxes go over the dots, at their foot */
+#define CV_W      1760                    /* the dots are 14 wide and high, 64 in from each side */
+#define CV_H      168
+#define CN_ROW    1920
+#else
 #define CV_W      1200                    /* the vote's: the display is above y = 480 on all five */
 #define CV_H      264
 #define CN_ROW    1280
+#endif
 #define CN_HOLD_S 45                      /* the game's loudness: half forgotten after this long */
 
 /* ---- the voices ------------------------------------------------------------------------------------------------- */
@@ -210,11 +217,13 @@ static void cn_make(int player, const char *name)
 /* room for what the boxes cover; 0 when there is none */
 static int cn_room(struct cn_buf *b)
 {
+#ifndef PED_FEED                          /* parity: dispatch, there cn_put covers nothing it has to put back */
     for (int k = 0; k < 2; k++) {
         b->over[k].under = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
         b->over[k].ours = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
         if (!b->over[k].under || !b->over[k].ours) return 0;
     }
+#endif
     return 1;
 }
 
@@ -240,7 +249,11 @@ static int cn_at(const struct cn_buf *b, int k, int *x, int *y)
     int w = cn_area[k].w, h = cn_area[k].h;
     if ((int)b->w < w || w > CN_ROW || (int)b->h < h * 2) return 0;
     *x = ((int)b->w - w) / 2;
+#ifdef PED_FEED
+    *y = PED_SEEN - h - 10;
+#else
     *y = k == CN_NAMES ? (int)b->h * 64 / 100 : (int)b->h - h - 12;
+#endif
     return *y + h <= (int)b->h;
 }
 
@@ -249,6 +262,14 @@ static int cn_at(const struct cn_buf *b, int k, int *x, int *y)
  * at every 16th frame. */
 static void cn_put(struct cn_buf *b, int k, int a256)
 {
+#ifdef PED_FEED
+    /* this program draws every dot again for each frame, so a box is put on each and there is nothing to put back; the
+     * frame buffer is too slow to read a box's worth of it for a fade */
+    int x, y, w = cn_area[k].w, h = cn_area[k].h;
+    b->over[k].on = a256 >= 128;
+    if (a256 < 128 || !cn_at(b, k, &x, &y)) return;
+    for (int j = 0; j < h; j++) memcpy(b->p + (size_t)(y + j) * b->pitch + x * 2, cn_area[k].box + j * w, (size_t)w * 2);
+#else
     uint16_t row[CN_ROW];
     struct cn_over *v = &b->over[k];
     int x, y, w0 = cn_area[k].w;
@@ -274,6 +295,7 @@ static void cn_put(struct cn_buf *b, int k, int a256)
         memcpy(o, row, len);
     }
     v->on = a256;
+#endif
 }
 
 static int cv_frame(void);                /* cgc_chat.h: draws the vote; how much of it is there, in 256ths */

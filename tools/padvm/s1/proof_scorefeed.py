@@ -13,6 +13,7 @@ PROOF_LIVE=1 (PAD-2669): the program has the "Also during the game" tick. What c
 timed against the lines of the game's log, and the topper screen's moments are made from it. PROOF_START="node:idx" is a
 switch that starts a custom mode, pressed on every ball; "a,b" presses b once a's mode has had 11 seconds. PROOF_SKIP_TWO=1 leaves the second game out.
 
+PROOF_HITS=3 and PROOF_BALLS=4 are for WWE LE, PROOF_GAMES=2 plays the names' game alone.
 PROOF_NAMES=1 (PAD-2736, with PROOF_START; the program live, with a mode on that switch and `handicap = 1 -1`): the posts go to
 the app's own phone server, and three games of two players are played instead: without the wire back; with it and two names at
 +3 and -3; and with the names at no handicap and noise on the wire. <prefix>_name<n>.gif are the names as they come up.
@@ -204,7 +205,7 @@ def shots():
     return good[:10]
 
 
-def keeper():
+def _keeper():
     """The rig's ball keeper: balls in the trough, how many there are, one waiting in the shooter lane."""
     for _ in range(20):
         try:
@@ -212,6 +213,11 @@ def keeper():
         except (OSError, ValueError):
             time.sleep(0.1)
     raise SystemExit("no ball keeper")
+
+
+def keeper():
+    got = _keeper()                                       # WWE LE: six trough switches, four balls (PROOF_BALLS=4)
+    return dict(got, nballs=int(os.environ.get("PROOF_BALLS") or got["nballs"]))
 
 
 shown = []                                                            # where in the dots each name came up
@@ -231,6 +237,8 @@ def name_clips():
 
 def names_games():
     for number, what in enumerate(("no wire", "Ann +3, Bob -3", "no handicaps, noise on the wire"), 1):
+        if str(number) not in os.environ.get("PROOF_GAMES", "123"):
+            continue
         stop, a, b = threading.Event(), len(log()), len(during)
         asked = len(asks)
         if number > 1:
@@ -294,7 +302,7 @@ def play(number, players, before_end=None):
                 time.sleep(11 if k else 0)                            # the mode before it has run out
                 ball("press", w, "0.15")
                 time.sleep(1)
-        for w in hit[turn % 3:][:5 + turn % 4]:
+        for w in hit[turn % 3:][:5 + turn % 4] * int(os.environ.get("PROOF_HITS", "1")):
             ball("press", w, "0.15")
             time.sleep(0.45)
         time.sleep(1)

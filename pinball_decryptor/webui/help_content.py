@@ -790,8 +790,8 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
-            "piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and music for every piece of "
+            "the game's music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
@@ -799,6 +799,9 @@ HELP_CONTENT = {
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
             "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
             "lists every line with a word you type.\n"
+            "- **Music** comes from the movie too. PAD finds where music plays and takes the voices out. A part that is "
+            "shorter than the game's tune repeats. Songs you add fill what the movie has no music for. Without the **Music** "
+            "tick, only your songs are used.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"

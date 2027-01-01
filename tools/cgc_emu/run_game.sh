@@ -162,6 +162,14 @@ if [ "${PAD_ROOM:-0}" = 1 ] || compgen -G "$CGC_RIG/mods/*.so" >/dev/null; then
     room_stage "$CGC_RIG" "$CGC_RIG/tmp/pad_room" "${PAD_FEED_LOG:-$CGC_RIG/tmp/pad-feed.log}"
     ROOM_ENV="PAD_FEED_DIR=/tmp/pad_room PAD_FEED_LOG=${PAD_FEED_LOG:-/tmp/pad-feed.log}"
 fi
+# PAD-2754: what the game plays, for the app's Sound and video log: one more library, on every image of the card
+. "$CGC_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$CGC_RIG"
+if [ -n "$PLAYLOG_ENV" ]; then
+    PLAYLOG_ENV="PAD_PLAYLOG_FILE=$V_RIG/played.jsonl"
+    mkdir -p "$CGC_RIG/playlog" && cp "$CGC_TOOLS/cgc_playlog.so" "$CGC_RIG/playlog/"
+    CGC_PRELOAD=$CGC_RIG/playlog/cgc_playlog.so${CGC_PRELOAD:+:$CGC_PRELOAD}
+fi
 FIRST_PRELOAD=$(preload_of "$CGC_RIG/mods")
 if [ $MULTI = 1 ]; then
     mkdir "$CGC_RIG/preload"
@@ -198,6 +206,12 @@ fi
 if [ -n "$LOAD" ]; then                 # the files the frozen game has open, as they were
     rm -f "$CGC_RIG/padspeed" "$CGC_RIG/padspeed.so"
     tar -C "$CGC_RIG" -xf "$LOAD/rigfiles.tar" || exit 1
+    rm -f "$CGC_RIG/played.jsonl"       # that run's list; this run has its own
+    if [ -n "$PLAYLOG_ENV" ]; then
+        playlog_begin "$CGC_RIG"
+        tar -tf "$LOAD/rigfiles.tar" playlog/cgc_playlog.so > /dev/null 2>&1 ||
+            playlog_off "$CGC_RIG" "This save was made without the log. Start the game from the beginning to see what it plays."
+    fi
     SOUND=$(sed -n 's/^sound //p' "$LOAD/restore.env")
     [ "$SOUND" = pipe ] && [ ! -p "$CGC_RIG/audio.fifo" ] && mkfifo "$CGC_RIG/audio.fifo"
     # The settings memory comes back too.  When the service menu was used since
@@ -239,6 +253,7 @@ fi
 [ -n "${PAD_FEED_DIR:-}" ] && ENVS="$ENVS PAD_FEED_DIR=$PAD_FEED_DIR"
 [ -n "${PAD_FEED_LOG:-}" ] && ENVS="$ENVS PAD_FEED_LOG=$PAD_FEED_LOG"
 [ -n "${ROOM_ENV:-}" ] && ENVS="$ENVS $ROOM_ENV"
+[ -n "$PLAYLOG_ENV" ] && ENVS="$ENVS $PLAYLOG_ENV"
 # PAD-2513: the remote buttons' library (cgc_buttons.c) keeps its two files in this rig's folder, not in this PC's /dev
 ENVS="$ENVS PAD_BUTTONS_DIR=${PAD_BUTTONS_DIR:-$CGC_RIG/tmp}"
 [ "${CGC_STRACE:-0}" = 1 ] && ENVS="$ENVS QEMU_STRACE=1"

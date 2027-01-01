@@ -2,4 +2,8 @@
 group quit x86_64 e7046f49a7db57c56b3a04414ace47cfcf8618b2d452b0eca01632927fca0c42
 src quit apquit.c
 bin quit 03ed3bb030ecc2d6568e10bce4905deea15f88c452ea7650178708bca1528a63 apquit.so
+group playlog x86_64 812afb3e63efc8a002877dfe13d98769c356e2633848a48613e21710c972bd80
+src playlog padplaylog.c
+bin playlog f488a39f823931e3e4daefe126f443c8657ac0009a9725088212c990a317dfd3 padplaylog.so
+bin playlog 4a238b2677b2a53983b42d3225c88a6c4d16c3fe9a912d38bf968b2784b2fdad padplaylog_unity.so
 compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

@@ -246,6 +246,8 @@ while [ $# -gt 0 ]; do
         # s3run.sh's PAD_S3_MODE_SO / PAD_S3_MODE_FILES (both Linux paths)
         --mode-so) export PAD_S3_MODE_SO=${2:-}; shift ;;
         --mode-files) export PAD_S3_MODE_FILES=${2:-}; shift ;;
+        # PAD-2754: the Sound and video log's stage (mode.so + game.port), a Linux path: s3run.sh's PAD_S3_SOUNDLOG
+        --soundlog) export PAD_S3_SOUNDLOG=${2:-}; shift ;;
         --walk-setup) export PAD_S3_AUTOGUIDE=walk ;;
         --no-rewind) export PAD_REWIND=0 ;;   # PAD-2735: the tab's Rewind tick is off
         # PAD-2149: the Machine screen's GLSL (a Linux path), padglhost's PAD_SCREEN_GLSL

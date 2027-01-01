@@ -25,6 +25,7 @@ from . import emulate_core as _stern_emulate
 from ..core import wsl_up as _wsl_up
 from . import compat, wslg_windows
 from .boot_show import BootShowMixin
+from .emulate_playlog import PlayLogMixin
 from .gamepad_card import GamepadCardMixin
 from .see_over_game import OverGameMixin
 from .tabs.base import rpc
@@ -78,7 +79,7 @@ def share_distro(distro):
         return None
 
 
-class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
+class RigTabMixin(PlayLogMixin, BootShowMixin, OverGameMixin, GamepadCardMixin):
     """The shared half of the two services.  The host class is a
     :class:`~.tabs.base.TabService` and sets ``LOG_PREFIX``, ``PHASES``,
     ``POLL_*`` and implements ``_rig_ready()``, ``_read_status()`` and
@@ -112,6 +113,7 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
         self._started_here = False
         self._info = {}
         self.set(window_note="", window_fixing=False)
+        self._plog_init()                # PAD-2754: the Sound and video log
         self._see_init()                 # PAD-2289: See it in the game (see_over_game.py)
         self._vol_quiet = False
         vol0, mute0 = load_audio_ctl()
@@ -153,6 +155,19 @@ class RigTabMixin(BootShowMixin, OverGameMixin, GamepadCardMixin):
 
     def on_hide(self):
         self._pad_sync()
+
+    # -- the Sound and video log (PAD-2754), at the points every tab passes --
+    def _see_rig_starting(self):
+        super()._see_rig_starting()
+        self._plog_new_run()
+
+    def _pad_sync(self):
+        super()._pad_sync()
+        self._plog_sync()
+
+    def _pad_stop(self):
+        super()._pad_stop()
+        self._plog_stop()
 
     def _log(self, msg):
         """Log from ANY thread: the line is appended on the UI loop, in the

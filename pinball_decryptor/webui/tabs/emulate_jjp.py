@@ -163,6 +163,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     POLL_FIRST_MS = jjp.POLL_FIRST_MS
     _FOOTER_STEPS = jjp.FOOTER_STEPS
     _RESTORE_PCT = jjp.RESTORE_PCT
+    PLAYLOG = "jjp"                         # PAD-2754: the Sound and video log
 
     def __init__(self, window):
         super().__init__(window)
@@ -534,6 +535,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     def _pad_cmd(self):
         return jjp.rig_cmd_root("jjpjoy.sh")            # its boards and its window are root's
 
+    def _plog_cmd(self):
+        return jjp.rig_cmd_root("../ap_emu/playtail.sh", "jjp")     # reads the running game's own folders
+
     def on_close(self):
         self._stopped = True
         self._pad_stop()
@@ -751,7 +755,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         # PAD_AUDIO=1: a rig is silent unless asked (PAD-253)
                         env=["PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=" + self._audio_ctl_file()]
-                        + self._modes_env(modes) + room + self._model_env()
+                        + self._modes_env(modes) + room + self._model_env() + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc == 0 and not saw_wrong_key

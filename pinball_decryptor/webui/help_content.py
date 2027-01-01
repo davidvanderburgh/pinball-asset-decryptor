@@ -7100,6 +7100,27 @@ for _key, _note in _BOX_SAVES_NOTES.items():
         _warm.append("- Predator always boots. That is quicker for it.")
     HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))
 
+# The Sound and video log on every maker's tab but Spike 2's and Spike 3's, which have a section of their own (PAD-2754).
+_PLAY_LOG = (
+    "**Open** beside **Sound and video log** opens a window that lists %s the "
+    "game starts, as it starts them.\n"
+    "- Each row has the time, the file's name in your project and its length.\n"
+    "- **▶** plays a sound in the window. **Open** (or a double-click) shows the "
+    "file on %s.\n"
+    "- **Yours** marks a file you replaced.\n"
+    "- A song that goes round and round is listed once.\n"
+    "- Extract the game first. Without a project, the rows only have the names "
+    "the game uses.")
+_PLAY_LOG_CLIPS = _PLAY_LOG % ("every sound and clip", "the Audio or Video tab")
+_PLAY_LOG_SOUNDS = _PLAY_LOG % ("every sound", "the Audio tab")
+for _key, _text in {
+        "Emulate JJP": _PLAY_LOG_CLIPS, "Emulate DP": _PLAY_LOG_CLIPS, "Emulate BoF": _PLAY_LOG_CLIPS,
+        "Emulate AP": _PLAY_LOG_CLIPS, "Emulate Spooky": _PLAY_LOG_CLIPS, "Emulate PB": _PLAY_LOG_CLIPS,
+        "Emulate Spike1": _PLAY_LOG_SOUNDS, "Emulate SAM": _PLAY_LOG_SOUNDS, "Emulate CGC": _PLAY_LOG_SOUNDS,
+        "Emulate Pinball 2000": _PLAY_LOG_SOUNDS, "Emulate Pedretti": _PLAY_LOG_SOUNDS}.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key]) if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Sound and video log", [_text]))
+
 # Rewind, on every emulator that has it (PAD-2547, PAD-2735).
 _REWIND = (
     "**Rewind** takes the game back about 10 seconds, with the ball, score and lit shots as they were. "

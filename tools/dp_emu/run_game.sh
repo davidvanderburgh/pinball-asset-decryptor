@@ -175,6 +175,23 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     done
     echo "run_game.sh: custom modes $DP_RIG/vm/modes (from $PADMODES_DIR), log $DP_RIG/vm/padmodes.log"
 fi
+# PAD-2754: what the game plays, for the app's Sound and video log: the same way in as a mode's
+. "$DP_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$DP_RIG"
+if [ -n "$PLAYLOG_ENV" ]; then
+    mkdir -p "$DP_RIG/playlog" && cp "$DP_TOOLS/../proc_modes/padplaylog.py" "$DP_RIG/playlog/"
+    PLAYLOG_ENV="$PLAYLOG_ENV PAD_PLAYLOG_PY=$DP_RIG/playlog"
+    if [ -n "$VM_ENV" ]; then
+        { echo; cat "$DP_TOOLS/../proc_modes/padplaylog_dp.py"; } >> "$DP_RIG/vm/padvm_proc.py"
+    else
+        cp "$DP_TOOLS/../proc_modes/padplaylog_dp.py" "$DP_RIG/playlog/padvm_proc.py"
+        cp -f "${PADVM_SO:-$DP_TOOLS/../padvm/padvm_py.so}" "$DP_RIG/padvm_py.so" && chmod 755 "$DP_RIG/padvm_py.so"
+        VM_PRE="$DP_RIG/padvm_py.so:"
+        VM_ENV="PADVM_DIR=$DP_RIG/playlog"
+    fi
+    chmod -R a+rX "$DP_RIG/playlog"
+    VM_ENV="$VM_ENV $PLAYLOG_ENV"
+fi
 . "$DP_TOOLS/../replay/clock.sh"
 replay_clock "$DP_RIG" "fakepinproc"
 [ -n "$CLOCK_ENV" ] && VM_ENV="$VM_ENV $CLOCK_ENV PAD_SWITCH_FEED=$DP_RIG/switches"

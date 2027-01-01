@@ -44,7 +44,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
     mkdir -p "$t/spike2_emu/docker" "$t/spike2_emu/pfpage" "$t/spike2_emu/codeselect" \
              "$p/core/video_mode/engine" "$p/plugins/ap" "$p/plugins/bof" "$p/plugins/cgc" \
              "$p/plugins/stern" "$p/plugins/pinball2000"
-    for f in pfweb.py rig_room.sh room_follow.py gpupick.py copylock.sh ensurebuild.sh playfield.py docker/boxctl.py docker/binfmt.sh; do
+    for f in pfweb.py rig_room.sh room_follow.py gpupick.py copylock.sh ensurebuild.sh playfield.py prebuilt.sh docker/boxctl.py docker/binfmt.sh; do
         echo x > "$t/spike2_emu/$f"
     done
     echo x > "$t/rigboard.sh"; echo x > "$t/blkwatch_core.py"; echo x > "$t/modebot_core.py"; echo x > "$t/battlebot_core.py"
@@ -268,7 +268,7 @@ def test_an_installed_app_is_copied_under_home():
     assert stage + ":/pad/app:ro" in run and "/apps/app:/pad/app" not in run
     staged = "\n".join(log)
     for f in ("tools/cgc_emu/watch.sh", "tools/rigboard.sh",
-              "tools/spike2_emu/docker/boxctl.py", "tools/spike2_emu/pfweb.py",
+              "tools/spike2_emu/docker/boxctl.py", "tools/spike2_emu/pfweb.py", "tools/spike2_emu/prebuilt.sh",
               "plugins/ap/games.py", "plugins/bof/pck.py", "plugins/cgc/mods.py",
               "tools/spike1_emu/start.sh", "plugins/stern/spike1.py",
               "plugins/pinball2000/chips.py"):
@@ -293,6 +293,17 @@ def test_status_with_no_box_is_the_rigs_idle_answer():
     assert rc == 0 and said.split() == ["wsl=1", "running=0"]
     # asked every two seconds: one question, nothing built or downloaded
     assert len(_calls(log)) == 1
+
+
+@needs_bash
+@pytest.mark.parametrize("rig, script", [("dp", "../ap_emu/playtail.sh"), ("spike1", "playtail.sh")])
+def test_the_sound_log_follows_the_game_in_its_box(rig, script):
+    """PAD-2754: with a box the follower runs in it; without one it ends, and builds nothing."""
+    rc, _said, log = _box("%s %s %s" % (rig, script, rig))
+    assert rc == 0 and len(_calls(log)) == 1
+    rc, _said, log = _box("%s %s %s" % (rig, script, rig), env="PAD_PLAYLOG=1", setup='echo pad-rig-%s > "$W/up"' % rig)
+    (run,) = _calls(log, "DOCKER exec ", "playtail.sh")
+    assert rc == 0 and "-u 0" in run and "-e PAD_PLAYLOG" in run
 
 
 @needs_bash

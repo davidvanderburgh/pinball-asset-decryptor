@@ -40,7 +40,7 @@ p2k_game_alive() {
 # never by name: other rigs run qemu too.
 p2k_slot_pids() {       # [<pattern>]
     local p
-    for p in $(pgrep -f "${1:-qemu-system-i386|p2k_emu/ballminder\.py|pbioaudio\.py|cgc_emu/sound\.sh}"); do
+    for p in $(pgrep -f "${1:-qemu-system-i386|p2k_emu/ballminder\.py|p2k_emu/playlog\.py|pbioaudio\.py|cgc_emu/sound\.sh}"); do
         tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "P2K_MARK=$P2K_RIG" && echo "$p"
     done
 }

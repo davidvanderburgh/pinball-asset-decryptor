@@ -136,7 +136,7 @@ class MenuShotMixin:
             return self._last_refusal or "The project's edits could not be prepared for the emulator (see the log)."
         cmd = rig.spike3_menushot_cmd(card, slot, png, steps[0], steps[1], wait=IDLE_S, audio=not rigslot.muted(),
                                       keyfile=rig.spike3_keyfile(card, project=assets), mode_so=extra[0],
-                                      mode_files=extra[1])
+                                      mode_files=extra[1], soundlog=self._elog_stage3(card))
         key = self._menu_key(card, assets, (), spike3=True)
         try:
             proc = self._popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

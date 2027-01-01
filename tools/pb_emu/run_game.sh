@@ -106,6 +106,14 @@ chown -R "$PB_USER": "$PB_RIG"
 # PAD-2376: a replay's clock, for the two programs and the boards alike
 . "$PB_TOOLS/../replay/clock.sh"
 replay_clock "$PB_RIG" prog
+# PAD-2754: what the two programs play, for the app's Sound and video log
+. "$PB_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$PB_RIG"
+PLAYLOG_PRE=""
+if [ -n "$PLAYLOG_ENV" ]; then
+    if playlog_so "$PB_RIG"; then PLAYLOG_PRE="$PLAYLOG_SO:"
+    else playlog_off "$PB_RIG" "The listener for this game could not be built."; fi
+fi
 CLOCK_ARGS=()
 [ -n "$CLOCK_PRE" ] && CLOCK_ARGS=(--clock-block "$PB_RIG/padspeed") && chmod 666 "$PB_RIG/padspeed"
 
@@ -173,7 +181,7 @@ VIDPORT=$((15555 + PB_SLOT))
 GST="GST_PLUGIN_SYSTEM_PATH=$PB_ENV/lib/gstreamer-1.0 GST_PLUGIN_SCANNER=$PB_ENV/libexec/gstreamer-1.0/gst-plugin-scanner GST_REGISTRY=$PB_ROOT/gst-registry.bin"
 ENVS="PATH=$PB_RIG/bin:/usr/local/bin:/usr/bin:/bin HOME=$PB_RIG/home USER=$PB_USER LANG=C.UTF-8 \
 DISPLAY=$DISP $AUDIO_ENV PB_MARK=$PB_RIG PB_DEV=$PB_RIG/dev PB_VIDPORT=$VIDPORT \
-PB_WINDOWED=${PB_WINDOWED:-$VISIBLE} ${VM_ENV}$CLOCK_ENV LD_LIBRARY_PATH=$PB_ENV/lib LD_PRELOAD=$CLOCK_PRE${VM_PRE}$PB_RIG/pbshim.so PB_FPS_LOG=$PB_RIG/fps.log $GST"
+PB_WINDOWED=${PB_WINDOWED:-$VISIBLE} ${VM_ENV}$CLOCK_ENV $PLAYLOG_ENV LD_LIBRARY_PATH=$PB_ENV/lib LD_PRELOAD=$PLAYLOG_PRE$CLOCK_PRE${VM_PRE}$PB_RIG/pbshim.so PB_FPS_LOG=$PB_RIG/fps.log $GST"
 
 # vidprog (the game's user) writes its frame rate here (pbshim.c)
 : > "$PB_RIG/fps.log"; chmod 666 "$PB_RIG/fps.log"

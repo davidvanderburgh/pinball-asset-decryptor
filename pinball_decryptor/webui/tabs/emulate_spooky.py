@@ -41,6 +41,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_playlog import Keep
 from ..save_slots import REWIND_TIP
 from .base import TabService, rpc
 from ..emulate_replay import SpookyMachineReplayMixin
@@ -92,6 +93,8 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
     exports = ("spooky_emulate_file_var",)
 
     LOG_PREFIX = "Spooky: "
+    #: the Sound and video log (webui/emulate_playlog.py)
+    PLAYLOG = "spooky"
     PHASES = spk.PHASES
     POLL_MS = spk.POLL_MS
     POLL_IDLE_MS = spk.POLL_IDLE_MS
@@ -611,7 +614,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                         env=["PAD_VISIBLE=1", "PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_TITLE=%s" % spk.title_of(path)]
-                        + overlay + self._saves_env()
+                        + overlay + self._saves_env() + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 if self._cancelling:
@@ -652,9 +655,10 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                       "window with, or tools/pinheck_emu is missing."
                       % spk.title_of(path))
             return False
+        self._plog_new_run()
         try:
             self._ph_proc = subprocess.Popen(
-                spk.pinheck_cmd(py, path, audio_ctl_file(), prg),
+                spk.pinheck_cmd(py, path, audio_ctl_file(), prg, bool(self.PLAYLOG)),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, creationflags=_rig.CREATE_FLAGS,
                 env=dict(os.environ, **dict(e.split("=") for e in self._rewind_env())))
@@ -678,15 +682,23 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         self._poll_now()
         return True
 
+    def _plog_sync(self):
+        if not self._pinheck_up():                         # a DMD game says what it plays itself (_read_pinheck)
+            super()._plog_sync()
+
     def _pinheck_up(self):
         return self._ph_proc is not None and self._ph_proc.poll() is None
 
     def _read_pinheck(self, proc):
         """Read what the window prints until it closes: its first lines are
         the start's steps, and a pipe nobody empties would stop the game."""
-        last = ""
+        last, heard = "", Keep(None, self._plog_file())
         for raw in iter(proc.stdout.readline, b""):
             line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("pad play "):               # PAD-2754: the Sound and video log's rows
+                if proc is self._ph_proc:
+                    heard.line(raw.strip()[9:])
+                continue
             if line.startswith("pad coil "):
                 if proc is self._ph_proc:
                     self._ph_coils.append(line[9:])

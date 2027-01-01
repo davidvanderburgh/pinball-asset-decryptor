@@ -76,12 +76,14 @@ def play_dir():
     return os.path.join(base, "pinball_decryptor", "pinmame_play")
 
 
-def player_cmd(path, *, muted=False):
+def player_cmd(path, *, muted=False, play_log=False):
     """``(command, folder to run it in)`` for the game file *path*."""
     from . import emulate_core
     args = ["--sam-play", path, "--dir", play_dir(), "--ctl", emulate_core.AUDIO_CTL_FILE]
     if muted:
         args.append("--muted")
+    if play_log:
+        args.append("--play-log")
     if getattr(sys, "frozen", False):
         return [sys.executable] + args, None
     exe = sys.executable
@@ -113,16 +115,16 @@ def png(w, h, dots):
 class Player:
     """The running game.  *event(self, kind, message)* is called from the reader's thread:
     ``ready``, ``waiting`` (Start was pressed and the game hasn't answered yet, or it has),
-    ``say``, ``error`` and, last and once, ``ended``."""
+    ``say``, ``error``, ``play`` (a line of the Sound and video log) and, last and once, ``ended``."""
 
-    def __init__(self, path, event, *, muted=None):
+    def __init__(self, path, event, *, muted=None, play_log=False):
         self.path, self._event = path, event
         self.info, self.state, self.level = {}, {"closed": [], "balls": {}, "waiting": False}, {}
         self.error = ""
         self.fired = collections.deque(maxlen=64)       # the coils a controller hasn't been told of yet
         self._frame, self._sig, self._png = None, 0, (0, "")
         self._lock = threading.Lock()
-        cmd, cwd = player_cmd(path, muted=rigslot.muted() if muted is None else muted)
+        cmd, cwd = player_cmd(path, muted=rigslot.muted() if muted is None else muted, play_log=play_log)
         env = dict(os.environ)
         if cwd:
             env["PYTHONPATH"] = os.pathsep.join([cwd] + [p for p in (env.get("PYTHONPATH"),) if p])
@@ -150,7 +152,7 @@ class Player:
                 self.fired.append(d["n"])
             elif kind == "level":
                 self.level = d
-            elif kind in ("ready", "say", "error"):
+            elif kind in ("ready", "say", "error", "play"):
                 if kind == "ready":
                     self.info = d
                 elif kind == "error":

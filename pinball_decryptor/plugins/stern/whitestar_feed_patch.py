@@ -1,0 +1,147 @@
+"""Puts the score feed (tools/whitestar_feed/whitestar_feed.asm, PAD-2756) into a Whitestar CPU chip (U210, 128 KB).
+
+The game's places are found by their code, not by address, so one build serves every title and version: each has to be
+found exactly once, and a chip where one is not is refused (:class:`NotFound`) and left alone.
+
+The CPU always sees the chip's last 32 KB at $8000; the other 96 KB show through a 16 KB window at $4000. The feed goes
+into unused 0xFF filler, and the timer interrupt's vector points at a few bytes that run it and then go on to the
+game's own handler. Nothing of the game's own code is changed."""
+import json
+import os
+import re
+from dataclasses import dataclass
+
+SIZE, FIXED, BANK = 0x20000, 0x18000, 0x4000
+FIRQ = 0x1FFF6                          # the vector
+#: the checksum's own bytes: the sum of the whole chip is SUM, 0xFF; ADJUST makes it so
+ADJUST, SUM = 0x1FFED, 0x1FFEE
+#: memory no Whitestar game was seen using, 38 bytes of it; the first one the game's code does not name
+SPARE, USED = (0x1530, 0x1508, 0x1560, 0x10A0, 0x10C8, 0x0C50, 0x0C80, 0x0CB0, 0x0CE0), 38
+BAUD = 57600
+_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "resources", "whitestar_feed",
+                     "feed.json")
+
+
+class NotFound(ValueError):
+    """This chip does not look like the Whitestar games the feed knows."""
+
+
+class NoRoom(NotFound):
+    """The game fills its chip: there is no gap the feed fits in."""
+
+
+@dataclass
+class Sites:
+    scores: int = 0                     # RAM: player 1's score, 5 bytes of BCD
+    up: int = 0                         # RAM: whose turn it is (0: no game), the ball, how many play
+    shadow: int = 0                     # RAM: what the game last wrote to the driver board's $200b
+    firq: int = 0                       # the game's own timer handler
+    spare: int = 0
+
+
+def _one(name, pattern, d, start=0):
+    found = {m.group(1) for m in re.finditer(pattern, d[start:], re.S)}
+    if len(found) != 1:
+        raise NotFound("%s: %d places" % (name, len(found)))
+    return int.from_bytes(found.pop(), "big")
+
+
+def checksum_ok(d):
+    return sum(d) & 0xFFFF == d[SUM] << 8 | 0xFF
+
+
+def find(d):
+    """The :class:`Sites` of a stock chip *d*."""
+    if len(d) != SIZE or d[SUM + 1] != 0xFF or not checksum_ok(d):
+        raise NotFound("not a 128 KB Whitestar CPU chip")
+    s = Sites(firq=int.from_bytes(d[FIRQ:FIRQ + 2], "big"))
+    if s.firq < 0x8000 or d[FIXED + s.firq - 0x8000] != 0x34:
+        raise NotFound("timer handler")
+    s.scores = _one("scores", rb"\x86\x05\x3d\xc3(..)", d)
+    base = re.escape(s.scores.to_bytes(2, "big"))
+    s.up = _one("player up", rb"\x8e" + base + rb"\xb6(..)\x27.\x4a\xc6\x05\x3d\x3a\xbf", d)
+    s.shadow = _one("driver board", rb"\xb7\x20\x0b\xb7(..)", d, FIXED)
+    for s.spare in SPARE:
+        if not re.search(rb"[\x8e\xce\xb6\xf6\xb7\xf7\xbe\xbf\xfe\xff\xfc\xfd\x7f\x7d\x7c\x7a\xcc\xc3]" +
+                         b"[" + b"".join(b"\\x%02x" % b for b in {s.spare >> 8}) + b"]" +
+                         b"[\\x%02x-\\x%02x]" % (s.spare & 0xFF, (s.spare & 0xFF) + USED - 1), d, re.S):
+            break
+    else:
+        raise NotFound("spare memory")
+    return s
+
+
+def _gaps(d, start, end, size):
+    """(size, offset) of the 0xFF filler between *start* and *end*, largest first, without its first byte: that one may
+    belong to what is in front of it."""
+    return sorted(((len(m.group()) - 1, start + m.start() + 1) for m in
+                   re.finditer(rb"\xff{%d,}" % (size + 1), d[start:end])), reverse=True)
+
+
+def _body(org, s, game, port, live):
+    with open(_FILE, encoding="utf-8") as f:
+        made = json.load(f)
+    code = bytearray.fromhex(made["code"])
+    for name, value in (("ORG", org), ("SCORES", s.scores), ("CUR", s.up), ("RAM", s.spare), ("SHADOW", s.shadow)):
+        for at, more in made["fixes"][name]:
+            code[at:at + 2] = (value + more & 0xFFFF).to_bytes(2, "big")
+    if not live:
+        for at in made["live"]:
+            code[at] = 0
+    return bytes(code) + ('"game":"%s","port":"%s","game_number":' % (game, port)).encode("ascii") + b"\x81\x00"
+
+
+def _text(v):
+    return re.sub(r'[^ !#-\[\]-~]', " ", v).strip()
+
+
+def put_in(d, game, port, live=True):
+    """The stock chip *d* with the feed in it, and its :class:`Sites`. *game* and *port* are how the lines name it;
+    *live* adds the lines sent during a game."""
+    s = find(d)
+    game, port = _text(game), _text(port)
+    size = len(_body(0, s, game, port, live))
+    w = lambda v: v.to_bytes(2, "big")
+    out = bytearray(d)
+    save, back = b"\x34\x76", b"\x35\x76\x7e" + w(s.firq)          # pshs/puls d,x,y,u; jmp the game's own
+    gaps = _gaps(d, FIXED, ADJUST, size + 10)
+    if gaps:
+        at = gaps[0][1]
+        org = at - FIXED + 0x8000
+        stub = save + b"\xbd" + w(org + 10) + back
+        out[at:at + len(stub) + size] = stub + _body(org + len(stub), s, game, port, live)
+        entry = org
+    else:                                           # in the window: show its bank, and the game's again after
+        low, high = (_one("bank", p, d, FIXED) for p in
+                     (rb"\xb6(..)\x84\x3f\x8a\x38\xb7\x32\x00", rb"\x84\x3f\x8a\x38\xba(..)\xb7\x32\x00"))
+        banks = max((g[0], n, g[1]) for n in range(6) for g in _gaps(d, n * BANK, (n + 1) * BANK, size) or [(0, 0)])
+        jump = _gaps(d, FIXED, ADJUST, 32)
+        if not banks[0] or not jump:
+            raise NoRoom("no gap of %d bytes" % size)
+        _n, bank, body = banks
+        org = body - bank * BANK + 0x4000
+        out[body:body + size] = _body(org, s, game, port, live)
+        both = b"\xb6" + w(low) + b"\xba" + w(high)
+        stub = (save + both + b"\x84\xf8\x8a" + bytes([bank]) + b"\xb7\x32\x00\xbd" + w(org) +
+                both + b"\xb7\x32\x00" + back)
+        at = jump[0][1]
+        out[at:at + len(stub)] = stub
+        entry = at - FIXED + 0x8000
+    out[FIRQ:FIRQ + 2] = w(entry)
+    _fix_sum(out)
+    return bytes(out), s
+
+
+def _fix_sum(out):
+    """The game checks its own chip at power-up: what the feed added to the sum comes off ADJUST, and off filler when
+    that one byte is not enough."""
+    want = out[SUM] << 8 | 0xFF
+    over = sum(out) - want & 0xFFFF                 # how much has to come off
+    for at in [ADJUST] + [i for g in _gaps(bytes(out), 0, ADJUST, 40) for i in range(g[1] + 1, g[1] + g[0])]:
+        if not over:
+            return
+        take = min(over, out[at])
+        out[at] -= take
+        over -= take
+    if over:
+        raise NoRoom("nowhere to put the checksum right")

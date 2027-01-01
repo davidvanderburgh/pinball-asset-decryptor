@@ -284,7 +284,7 @@ full CLI, the log lines and the test list). What it is:
     the first 40 exchanges are hex-logged. Tested against `fakebus.py` on a
     pty (which can now press `action` as well as `left`/`right`/`start`).
   * `padsw`: the rig's keyboard file (`PAD_SW_SHM`, 4096 bytes, `held[]` at
-    8 / `scr_held[]` at 280) re-read every 20 ms, ids from
+    8 / `scr_held[]` at 280) re-read every 4 ms, ids from
     `/dump/tables/$PAD_GAME/switch_list.txt` by wire position — the same
     resolution padglhost's `cab_wire` table does, and for the same reason: an
     id is a table index that drifts per generation and the names drift too

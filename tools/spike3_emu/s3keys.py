@@ -155,6 +155,7 @@ class Keys:
                     with open(self.padsw, mode) as f:
                         self.mm = mmap.mmap(f.fileno(), 0, access=acc)
                     self.writable = acc == mmap.ACCESS_WRITE
+                    self.rewound = None             # another block: its own count of rewinds
                     break
                 except (OSError, ValueError):
                     continue

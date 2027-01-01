@@ -86,6 +86,12 @@ def game(tcp, ux, master, pipe_w):
             state["pair"][0].send(b"x")
             if state["pair"][1].recv(9) != b"x":
                 wrong("game: pair at %d" % n)
+        if n % 40 == 0:                             # a command it waits for: it must still be there after a rewind
+            pid = os.spawnv(os.P_NOWAIT, "/bin/sleep", ["sleep", "0.25"])
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                wrong("game: the command of %d was gone" % n)
         ep.poll(0.001)
         log.write("%d %.3f\n" % (n, time.monotonic()))
 

@@ -1,5 +1,5 @@
 # The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
-group guest guest e97fb2cae14edece49396a5d702fde61f9a33c574c2ae0bb7fe8ed6516df848e
+group guest guest ab7be7fa4441ecb3f4c2ecc75b0d0d3e7a414938c871d037fe20236e6e45ef96
 src guest s3build.sh
 src guest s3gl.c
 src guest s3egl.c

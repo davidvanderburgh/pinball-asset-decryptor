@@ -270,6 +270,40 @@ static int is_held(void)
     return 0;
 }
 
+/* Does one of them wait for a command it has just started (Scooby-Doo's `md5sum` and
+ * `sync` while it loads)? Such a command is not in the picture: back there, the
+ * program would wait for one that is long gone. An old one it keeps is no matter. */
+static int has_errand(void)
+{
+    int k, j, found = 0;
+    for (k = 0; k < MAXM && !found; k++) {
+        char f[64]; DIR *d; struct dirent *e;
+        if (!mem[k].used) continue;
+        snprintf(f, sizeof f, "/proc/%d/task", mem[k].g.pid);
+        if (!(d = opendir(f))) continue;
+        while (!found && (e = readdir(d))) {
+            char b[4096], *q = b, c[17], st; int at, n, t = atoi(e->d_name);
+            if (!t) continue;
+            snprintf(f, sizeof f, "/proc/%d/task/%d/children", mem[k].g.pid, t);
+            if ((at = open(f, O_RDONLY | O_CLOEXEC)) < 0) continue;
+            n = (int)read(at, b, sizeof b - 1);
+            close(at);
+            b[n > 0 ? n : 0] = 0;
+            while (!found && *q) {
+                int p = (int)strtol(q, &q, 10); u64 born;
+                while (*q == ' ') q++;
+                if (!p) break;
+                for (j = 0; j < MAXM; j++) if (mem[j].used && mem[j].g.pid == p) break;
+                if (j < MAXM || !(born = born_at(p, &st))) continue;
+                if (proc_text(p, "comm", c, sizeof c) > 0 && !strncmp(c, "padsnap", 7)) continue;
+                found = up_ticks() - (double)born < 30.0 * (double)sysconf(_SC_CLK_TCK);
+            }
+        }
+        closedir(d);
+    }
+    return found;
+}
+
 static void let_all_go(void)
 { int k; for (k = 0; k < MAXM; k++) if (mem[k].used && mem[k].g.nl) let_go(&mem[k].g); }
 
@@ -883,6 +917,7 @@ static int take_snapshot(void)
         if (gl) t0 = now();                 /* the wait for a frame is not a freeze */
         s->at = now(); s->idle = held_ms; s->credit = clk ? clk[3] : 0;
         lap(1);
+        if (has_errand()) { r = 2; goto next; }
         if ((r = clock_mine())) goto next;
         for (k = 0; k < MAXM; k++) if (mem[k].used) {
             s->m[s->nm++] = k;
@@ -910,7 +945,7 @@ next:
     }
     if (r) {
         if (r == 1 && !told++) say("the run is never quiet for a moment");
-        return r;
+        return r == 2 ? 1 : r;
     }
     shared_rest(s);
     peers_read();

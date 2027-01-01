@@ -104,8 +104,10 @@ def test_the_files_a_card_gets(tmp_path):
     body = {os.path.basename(p): open(p, "rb").read() for p in out}
     assert body["speaker.cfg"].decode().splitlines()[1:] == [
         "fifo /run/pad-speaker.pcm", "state /run/pad-speaker.state", "name Godzilla", "only"]
-    assert hashlib.sha256(body["shairport-sync"]).hexdigest() == SPK.HASHES["armv7/shairport-sync"]
-    assert body["shairport-sync"][:4] == b"\x7fELF" and b"\r" not in body["speaker.sh"] + body["speaker.cfg"]
+    for n in ("shairport-sync", "dlna-speaker"):                    # AirPlay, and Android (PAD-2802)
+        assert hashlib.sha256(body[n]).hexdigest() == SPK.HASHES["armv7/" + n]
+        assert body[n][:4] == b"\x7fELF"
+    assert b"\r" not in body["speaker.sh"] + body["speaker.cfg"]
 
 
 def test_a_changed_receiver_is_refused(tmp_path, monkeypatch):
@@ -132,12 +134,12 @@ def _mode_install():
 def test_the_card_tools_know_the_speakers_files():
     mi, d = _mode_install()
     modes = dict(mi.EXTRA_FILES)
-    assert modes["speaker.cfg"] == 0o100644 and modes["speaker.sh"] == modes["shairport-sync"] == 0o100755
+    assert modes["speaker.cfg"] == 0o100644 and modes["speaker.sh"] == modes["shairport-sync"] == modes["dlna-speaker"] == 0o100755
     assert "speaker.cfg" in mi.STANDALONE_FILES and "speaker.sh" not in mi.STANDALONE_FILES
     for sh in ("cardmodes.sh", "tryit.sh"):
         with open(os.path.join(d, "modes", sh), encoding="utf-8") as f:
             text = f.read()
-        assert all(n in text for n in ("speaker.cfg", "speaker.sh", "shairport-sync")), sh
+        assert all(n in text for n in ("speaker.cfg", "speaker.sh", "shairport-sync", "dlna-speaker")), sh
 
 
 def test_a_card_with_nothing_else_carries_the_runtime_and_the_speaker(tmp_path, monkeypatch):
@@ -147,7 +149,7 @@ def test_a_card_with_nothing_else_carries_the_runtime_and_the_speaker(tmp_path, 
     plan = MW.speaker_plan(str(tmp_path), b"elf", prof)
     MW.speaker_into(plan, None, str(tmp_path / "scratch"), "Godzilla", only=True)
     assert plan.port == MP.port_path(prof)
-    assert [os.path.basename(p) for p in plan.speaker_files] == ["speaker.cfg", "shairport-sync", "speaker.sh"]
+    assert [os.path.basename(p) for p in plan.speaker_files] == ["speaker.cfg", "shairport-sync", "dlna-speaker", "speaker.sh"]
     assert open(plan.speaker_files[0]).read().endswith("only\n")
     assert any(x.startswith("speaker: while no game is on") and x.endswith('"Godzilla"') for x in plan.lines)
 
@@ -174,5 +176,5 @@ def test_the_build_gate(tmp_path, monkeypatch):
     assert E._speaker_for_build(proj, False, log, yes) == (prof, "Bar") and '"Bar"' in said.pop() and not said
     assert E._speaker_for_build(proj, True, log, yes) == (None, "") and "direct-SD" in said.pop()
     assert E._speaker_for_build(proj, False, log, no) == (None, "") and "no tools" in said.pop()
-    monkeypatch.setattr(SPK, "HASHES", {"armv7/shairport-sync": "0" * 64})
+    monkeypatch.setattr(SPK, "HASHES", dict(SPK.HASHES, **{"armv7/dlna-speaker": "0" * 64}))
     assert E._speaker_for_build(proj, False, log, yes) == (None, "") and "install the app again" in said.pop()

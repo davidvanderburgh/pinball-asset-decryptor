@@ -185,9 +185,8 @@ every insert lit live and every switch clickable.
   video and sound too. The next press carries on from that frame.
 - **Rewind** (F8, in either window) takes the game back about 10 seconds, with
   the ball, score and lit shots as they were. Press again to go back further,
-  up to a minute; saved high scores and settings stay saved. The last moments of
-  the game's screen play backwards over the playfield as it goes. On by default on
-  Spike 2 games on Windows and Linux; untick **Rewind** to save memory.
+  up to a minute; saved high scores and settings stay saved.
+  On by default on Spike 2 games on Windows and Linux; untick **Rewind** to save memory.
 - **Stop emulator** (bottom left, outlined red) stops the run as the tab's Stop does. Closing the playfield window stops it too.
 
 ### Play with a game controller

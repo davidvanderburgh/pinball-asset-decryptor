@@ -107,8 +107,9 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                *(("cabrec%d.bin" % _n, 0o100644) for _n in range(8)),
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
                # PAD-2714: the machine as a speaker (pad_mode_runtime.c): a whole install too. The script and the
-               # AirPlay receiver it runs never come alone: speaker.cfg names what they use.
+               # two receivers it runs (AirPlay; DLNA, PAD-2802) never come alone: speaker.cfg names what they use.
                ("speaker.cfg", 0o100644), ("speaker.sh", 0o100755), ("shairport-sync", 0o100755),
+               ("dlna-speaker", 0o100755),
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
                ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644),

@@ -3166,7 +3166,7 @@
 "Drag the bar's left edge to resize it (double-click puts it back). Each tab remembers whether its bar was open.": "Faites glisser le bord gauche de la barre pour la redimensionner (un double-clic la rétablit). Chaque onglet retient si sa barre était ouverte.",
 "Drag the dividers to resize panes; double-click resets one.": "Faites glisser les séparateurs pour redimensionner les volets ; un double-clic en réinitialise un.",
 "Drag the line to compare.": "Faites glisser la ligne pour comparer.",
-"Drag the line to see the picture before and after.": "Faites glisser la ligne pour voir l'image avant et après.",
+"Click the picture to flip between before and after, or drag the line to compare them.": "Cliquez sur l'image pour passer d'avant à après, ou faites glisser la ligne pour les comparer.",
 "Drag to give the log more or less room; drag it down to hide it. Double-click to hide or show.": "Faites glisser pour donner plus ou moins de place au journal ; faites-le glisser vers le bas pour le masquer. Double-clic pour le masquer ou l'afficher.",
 "Drag to move this block": "Faites glisser pour déplacer ce bloc",
 "Drag to move, drag a corner to resize, arrows to nudge (Shift: {} px).": "Faites glisser pour déplacer, tirez un coin pour redimensionner, flèches pour ajuster (Maj : {} px).",

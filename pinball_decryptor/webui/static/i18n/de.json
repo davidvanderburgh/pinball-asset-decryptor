@@ -3166,7 +3166,7 @@
 "Drag the bar's left edge to resize it (double-click puts it back). Each tab remembers whether its bar was open.": "Ziehen Sie den linken Rand der Leiste, um ihre Größe zu ändern (Doppelklick setzt sie zurück). Jeder Tab merkt sich, ob seine Leiste geöffnet war.",
 "Drag the dividers to resize panes; double-click resets one.": "Ziehen Sie die Trennlinien, um Bereiche zu vergrößern oder zu verkleinern; Doppelklick setzt einen zurück.",
 "Drag the line to compare.": "Linie zum Vergleichen ziehen.",
-"Drag the line to see the picture before and after.": "Zieh die Linie, um das Bild vorher und nachher zu sehen.",
+"Click the picture to flip between before and after, or drag the line to compare them.": "Klick auf das Bild, um zwischen vorher und nachher zu wechseln, oder zieh die Linie, um beides zu vergleichen.",
 "Drag to give the log more or less room; drag it down to hide it. Double-click to hide or show.": "Ziehen, um dem Protokoll mehr oder weniger Platz zu geben; nach unten ziehen zum Ausblenden. Doppelklick zum Aus- oder Einblenden.",
 "Drag to move this block": "Ziehen, um diesen Block zu verschieben",
 "Drag to move, drag a corner to resize, arrows to nudge (Shift: {} px).": "Ziehen zum Verschieben, an einer Ecke ziehen zum Skalieren, Pfeiltasten zum Feinjustieren (Shift: {} px).",

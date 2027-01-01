@@ -6,9 +6,12 @@
 # PAD-2789: HITS=1 plays When a drop target is hit instead (proof_pad2789.py): the two groups are the one it listens to and the
 # (dune needs BOF_KEYS, the app's title_keys(), in the environment.)
 # one it knocks down itself; what it says has to be one line for each target put down, and none for its own.
+# PAD-2748: STATES=1 plays the "is it up or down" conditions (proof_pad2748.py) on the one group: its targets are put down one by
+# one, then the mode stands them up; each time the mode has to say what every target, the group and all the banks are.
 # Leaves run.txt (the block's own lines) and pad.log. rc 0: every coil was answered for and the knock-down round trip was seen.
 set -u
-TITLE=$1; O=$2; UP=${3:-*}; DOWN=${4:-}; WHO=${WHO:-PAD-2691}; HITS=${HITS:-}; STAGE=proof_pad2691.py; [ -n "$HITS" ] && STAGE=proof_pad2789.py
+TITLE=$1; O=$2; UP=${3:-*}; DOWN=${4:-}; WHO=${WHO:-PAD-2691}; HITS=${HITS:-}; STATES=${STATES:-}; STAGE=proof_pad2691.py
+[ -n "$HITS" ] && STAGE=proof_pad2789.py; [ -n "$STATES" ] && STAGE=proof_pad2748.py
 W=$(cd "$(dirname "$0")/.." && pwd); L=$W/tools/spike2_emu/riglock.sh; IM="/mnt/e/D-drive backup 2026-12-23/Pinball/images"
 say() { echo "$(date +%H:%M:%S) $*"; }
 case $TITLE in
@@ -63,7 +66,7 @@ wl() { local i; for i in $(seq $(($2 * 4))); do grep -qaE "$1" "$LOG" 2>/dev/nul
 sed -n 's/^UNIT=//p' "$O/stage.txt" | tr -d '\r' > "$O/units.txt"
 follow() {
     tail -n +1 -F "$LOG" 2>/dev/null | while read -r ln; do
-        case $ln in *"coil "*" pulsed"*) c=${ln#*coil }; c=${c%% pulsed*} ;; *) continue ;; esac
+        case $ln in *"coil "*" pulsed"*|*"coil "*" fires"*) c=${ln#*coil }; c=${c%% pulsed*}; c=${c%% fires*} ;; *) continue ;; esac
         while IFS='|' read -r way coil val sws; do
             [ "$coil" = "$c" ] && for s in $sws; do sleep 0.1; set_ "$s" "$val" < /dev/null > /dev/null 2>&1; done
         done < "$O/units.txt"
@@ -100,6 +103,33 @@ if [ -n "$HITS" ]; then
     GOT=$(grep -aoE 'DROP says: [a-z]+' "$LOG" | cut -d' ' -f3 | tr '\n' ' ' | sed 's/ $//')
     [ "$GOT" = "$WANT" ] || { say "FAIL it said: $GOT; not: $WANT"; exit 4; }
     say "OK $GOT"; exit 0
+fi
+if [ -n "$STATES" ]; then
+    put() { set_ "$1" "$2" < /dev/null > /dev/null 2>&1; }
+    said() { grep -aoE 'state( =)? [0-9]+' "$LOG" | grep -oE '[0-9]+$' | tail -1; }
+    see() { local i; for i in $(seq 24); do [ "$(said)" = "$1" ] && { say "$2: $1"; return 0; }; sleep 0.25; done
+            say "FAIL $2: it says $(said), not $1"; BAD=1; }
+    sed -n 's/^SW=\*|//p' "$O/stage.txt" | tr -d '\r' | tr ' ' '\n' > "$O/all.txt"
+    set -- $(sed -n 's/^SW=//p' "$O/stage.txt" | tr -d '\r' | head -1 | cut -d'|' -f2); ALL=$(grep -c : "$O/all.txt"); BAD=; n=0
+    UPS=$(printf '1%.0s' "$@"); TS=; sleep 2
+    for k in 1 2 3 4; do tap "$HIT" > /dev/null 2>&1; wl 'DROP: runs|DROP says: runs' 5 && break; done
+    sleep 2; F=$(said); say "as the machine left them, no target touched: $F"       # every switch must be known by now
+    case $F in ''|*0*) say "FAIL a target nobody touched is not known"; BAD=1 ;; esac
+    while IFS=: read -r s d; do put "$s" $((1 - d)); sleep 0.1; done < "$O/all.txt"
+    see "11$UPS" "all up"
+    for s in "$@"; do
+        n=$((n + 1)); TS=${TS}4; put "${s%:*}" "${s#*:}"; G=2; [ $n = $# ] && G=4; A=2; [ $n = $ALL ] && A=4
+        # a game may stand a finished bank up itself within the second (Predator): all up is right too, and one goes down again
+        [ $n = $# ] && [ $n -gt 1 ] && { sleep 1.5; [ "$(said)" = "11$UPS" ] && { say "the game stood the whole bank up itself: 11$UPS"; put "${1%:*}" "${1#*:}"; continue; }; }
+        see "$G$A$TS${UPS:$n}" "target $n of $# down"
+    done
+    follow & FP=$!; sleep 1
+    tap "$HIT" > /dev/null 2>&1; see "11$UPS" "stood up by the mode"
+    wl 'drop targets, coil .*: (asked )?up$|DROP: coil .* pulsed' 4
+    grep -a 'DROP' "$LOG" | cut -c1-170 | tail -45
+    grep -aqE 'drop targets, coil .*: (asked )?up$|DROP: coil .* pulsed' "$LOG" || { say "FAIL no coil stood them up"; BAD=1; }
+    [ -z "$BAD" ] && say "OK" || { say "FAIL"; exit 4; }
+    exit 0
 fi
 grep '^up' "$O/units.txt" | while IFS='|' read -r way coil val sws; do     # one target of each down, as a ball does
     s=${sws%% *}; set_ "$s" $((1 - val)) < /dev/null > /dev/null 2>&1; say "target $s of $coil is down"

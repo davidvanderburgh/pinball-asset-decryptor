@@ -33,6 +33,14 @@ CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
 TRACE_H = os.path.join(os.path.dirname(HOST_C), "aaiw_trace.h")
 CARDS_H = os.path.join(REPO, "tools", "jjp_emu", "padcards.h")          # PAD-2496
 PICK_H = os.path.join(os.path.dirname(HOST_C), "aaiw_pick.h")           # PAD-2621
+#: PAD-2755: the score feed, mode boards and room lights: what the game says, and the other makers' sender with its parts
+FEED_H = (os.path.join(os.path.dirname(HOST_C), "aaiw_feed.h"),
+          *(os.path.join(REPO, "tools", "jjp_emu", n) for n in ("jjp_feed.c", "mode_board.h", "jjp_week.h", "pad_names.h",
+                                                                "pad_chat.h", "jjp_room_lights.h")),
+          os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "room_lights.h"))
+FEED_CFG = "scorefeed.cfg"              # in the mode folder; on the machine in FEED_ON_CARD
+FEED_ON_CARD = "pad_feed/" + FEED_CFG      # beside the library, in /opt
+FEED_OFF = b"off\n"
 WORDS_H = os.path.join(os.path.dirname(HOST_C), "aaiw_captions.h")
 SAID_H = os.path.join(REPO, "tools", "jjp_emu", "cap_words.h")          # PAD-2578
 QUIET_H = os.path.join(REPO, "tools", "padvm", "padquiet_sdl.h")
@@ -249,7 +257,8 @@ def load_port(label_or_path=LABEL):
 
 
 def runtime_files(port=None):
-    return (CORE_H, os.path.join(os.path.dirname(CORE_H), "lamp_map.h"), QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H, PICK_H)
+    return (CORE_H, os.path.join(os.path.dirname(CORE_H), "lamp_map.h"), QUIET_H, HOST_C, TRACE_H, WORDS_H, SAID_H, CARDS_H, PICK_H,
+            *FEED_H)
 
 
 def title_h(port=None):
@@ -363,6 +372,23 @@ def captions(mode_dir):
             return f.read().replace(b"\r\n", b"\n") if on else b""
     except OSError:
         return b""
+
+
+def feed_cfg(mode_dir):
+    """PAD-2755: scorefeed.cfg as the machine gets it. An update never deletes a file, so every library comes with one:
+    it says off when the folder has none."""
+    try:
+        with open(os.path.join(mode_dir, FEED_CFG), "rb") as f:
+            return f.read().replace(b"\r\n", b"\n") or FEED_OFF
+    except OSError:
+        return FEED_OFF
+
+
+def feed_on(mode_dir):
+    """Whether the machine has somewhere to post to or a light to drive: reason enough for the library with no mode."""
+    lines = feed_cfg(mode_dir).decode("utf-8", "replace").splitlines()
+    return any(ln.startswith("feed ") for ln in lines) and "off" not in lines \
+        or any(ln.startswith(("board ", "light ")) for ln in lines)
 
 
 def library(mode_dir, port, lib=None, none=False):

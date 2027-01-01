@@ -67,6 +67,10 @@ if [ ! -e "$PLUGDIR/s1criu.so" ] || [ "$HERE/s1criu.c" -nt "$PLUGDIR/s1criu.so" 
         || { echo "[s1save] could not compile the criu plugin"; exit 2; }
 fi
 
+. "$HERE/prereqs.sh"
+trap 'rm -f "$S1_WORK/s1rewind.hold"' EXIT
+s1_rewind_hold
+
 # OUR guest (s1own.sh): a Spike 2 rig calls its guest "game" too
 PID=$(S1_WORK="$S1_WORK" bash "$HERE/s1own.sh" game 2>/dev/null | head -1)
 [ -n "$PID" ] || { echo "[s1save] no game is running - start one with S1_PIVOT=1 first"; exit 1; }

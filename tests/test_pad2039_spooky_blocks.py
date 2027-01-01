@@ -141,6 +141,7 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
     place = {"game_mode", "place_pass"}      # PAD-2042's place proof plays these (tests/test_pad2042_jjp_spooky_place.py)
     place.add("drop")                        # PAD-2691's plays it: proc/proof_pad2691.py
     place.add("drop_hit")                    # PAD-2789's plays it: proc/proof_pad2789.py
+    place.add("drops")                       # PAD-2748's plays it: proc/proof_pad2748.py
     place.add("my")                          # PAD-2711: expanded before a build, tests/test_pad2711_my_blocks.py
     for k in used:
         assert used[k] == set(cat[k]) - place, k

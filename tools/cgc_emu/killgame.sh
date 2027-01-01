@@ -21,6 +21,7 @@ stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
 B=$(cgc_boot_dir "$(cat "$CGC_RIG/title" 2>/dev/null)")
 [ -f "$B/record.loading" ] && [ ! -f "$B/record.json" ] && cgc_game_alive && mv "$B/record.loading" "$B/record.json"
 
+cgc_rewind_off
 stop_pid "$(cgc_game_pid)"
 P=$(cgc_slot_pids); [ -n "$P" ] && kill -TERM $P 2>/dev/null       # together: sound.sh waits for its relay
 for p in $P; do stop_pid "$p"; done

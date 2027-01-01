@@ -1,5 +1,5 @@
 # The files here were built by build_prebuilt.sh from these sources. prebuilt.sh says how a rig uses them.
-group shim guest baac25edd77ddc5731fe881c2f42ae4b17ae07f9270aab33954dffdf6955be08
+group shim guest 5f75593dbbb128c3372e8a7d94fb6106472b0fa186ef6eeaa0a80d52378633d0
 src shim build.sh
 src shim hwshim.c
 src shim alsastub.c
@@ -8,8 +8,10 @@ src shim gstvid.c
 src shim padvid.h
 src shim padsw.h
 src shim padgst.c
+src shim padtimer.c
 bin shim 10fdf7a7c71f25f62bd2d16bc9f80766d1d533fcbfe04c40b4cf22ed21cd0c0b hwshim.so
 bin shim 4acf201e1124fcba06dca429f58df4cf251501eca5741f234b11b97535b59cc1 padgst.so
+bin shim e2b03c52f7ae6a56876bdc0d52ba687a590fd8dd6614ce89d59083541913af83 padtimer.so
 group glguest guest c2a2c9b0b903d5ac2d095f728332a34cc30749dbed05f846aad27ac3c4295b4d
 src glguest buildbridge.sh
 src glguest glbridge.c
@@ -28,13 +30,13 @@ src glhost padhist.h
 src glhost i420.h
 src glhost padicon.h
 bin glhost 78abbec9acb269bad314a77adf6657593b02d7a4297e09ecbd19726713d35401 padglhost
-group rewind x86_64 15c1ab3219506de4c902b0a91e9fbcc98ba79e6f764f205b68c0725627e797cc
+group rewind x86_64 71be351ff7997dd118898ed77e83f454b7d7f45664dca2ea8acfd708cfa4fec1
 src rewind buildbridge.sh
 src rewind padrewind.c
 src rewind padgl.h
 src rewind padvid.h
 src rewind padsw.h
-bin rewind 14f7a5c2257226643cf11266625db9d0819a66c141319c9b3ca23dc40716d5ac padrewind
+bin rewind a4082ea5bd4b2306987ef1be257044f14f505843c5f05b244324f1918cc5e188 padrewind
 group select guest ac53d593f3e662dc4047f506e7a67a4327a03f68c090083a84732030b0904f31
 src select buildselect.sh
 src select codeselect/codeselect.c

@@ -143,6 +143,11 @@ Source: "{#ProjectDir}\tools\spike2_emu\icons\*"; DestDir: "{app}\tools\spike2_e
 Source: "{#ProjectDir}\tools\replay\*"; DestDir: "{app}\tools\replay"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
+; Rewind for the games that are several programs (PAD-2735). It carries a BUILT
+; file, rwgroup_x86_64, which has no extension.
+Source: "{#ProjectDir}\tools\rewind\*"; DestDir: "{app}\tools\rewind"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
 ; --- Spike 3 emulator rig (PAD-1090) ---------------------------------------
 ; Runs a Spike 3 card's game under qemu-user in WSL, for anyone who brings
 ; their card's own OTP key (never shipped). It carries built files (prebuilt/, PAD-2706), so .so must

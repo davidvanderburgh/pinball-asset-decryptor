@@ -21,6 +21,7 @@
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
 #   s3launch.sh --watch SLOT                which blocks of a Blocks mode run, pause and step
+#   s3launch.sh --live SLOT ACT ...         a changed Blocks mode into the running game (s3live.py)
 #   s3launch.sh --room SLOT                 the moments of the game, for the app's drawn room (PAD-2616)
 #   s3launch.sh --bot SLOT                  the bot that plays a Blocks mode (PAD-2579)
 #   s3launch.sh --pad SLOT                  play the running game with a controller (PAD-2528)
@@ -192,6 +193,10 @@ case "${1:-}" in
     --see)
         PAD_SLOT=${2:?usage: s3launch.sh --see SLOT ACT} exec bash "$S/../see_over_game.sh" spike3 "${@:3}"
         ;;
+    --live)
+        shift
+        exec python3 "$S/s3live.py" "$@"
+        ;;
     --watch)
         exec python3 "$S/blkwatch.py" "${2:?usage: s3launch.sh --watch SLOT}"
         ;;
@@ -242,6 +247,7 @@ while [ $# -gt 0 ]; do
         --mode-so) export PAD_S3_MODE_SO=${2:-}; shift ;;
         --mode-files) export PAD_S3_MODE_FILES=${2:-}; shift ;;
         --walk-setup) export PAD_S3_AUTOGUIDE=walk ;;
+        --no-rewind) export PAD_REWIND=0 ;;   # PAD-2735: the tab's Rewind tick is off
         # PAD-2149: the Machine screen's GLSL (a Linux path), padglhost's PAD_SCREEN_GLSL
         --screen-glsl) export PAD_SCREEN_GLSL=${2:-}; shift ;;
     esac

@@ -6,6 +6,7 @@ match to the stock sound, and the Replace Audio tab's EQ window calls."""
 
 import json
 import os
+import re
 import wave
 
 import numpy as np
@@ -63,10 +64,14 @@ def test_chain_has_each_stage_in_order_and_a_limiter_that_does_not_normalise():
     eq = {"hp": 100, "ls_g": -3, "b1_g": 2, "b2_g": -4, "hs_g": 1.5,
           "lp": 9000, "deess": 1, "comp": 2, "gain": 3}
     chain = audio_eq.filter_chain(eq)
-    names = [p.split("=")[0] for p in chain.split(",")]
+    names = [re.sub(r"^(\[\w+\])+", "", p).split("=")[0]
+             for p in re.split("[,;]", chain)]
     assert names == ["highpass", "lowshelf", "equalizer", "equalizer",
-                     "highshelf", "lowpass", "deesser", "acompressor",
-                     "volume", "alimiter"]
+                     "highshelf", "lowpass",
+                     # the de-esser (PAD-2758)
+                     "aresample", "acrossover", "acompressor", "amix",
+                     "volume",
+                     "acompressor", "volume", "alimiter"]
     assert "level=0" in chain.split(",")[-1]
 
 

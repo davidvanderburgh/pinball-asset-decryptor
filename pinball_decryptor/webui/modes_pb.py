@@ -331,6 +331,7 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
         program = self._mine_saved("pb", self._pb_file, program or {})   # PAD-2711
         PM.save_blocks(label, self._pb_file, program)
         self._blocks_clock("pb", label, PM, self._pb_file, program)          # PAD-2665
+        self._change_saved("pb", label, PM.read_mode(label, self._pb_file).get("name") or self._pb_file)
         port = PM.load_port(label) or {}
         self._pb_publish(form=dict(PM.read_mode(label, self._pb_file)), blocks=self._pb_blocks_state(port), check=self._pb_check_state())
 
@@ -395,6 +396,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             vals = PM.read_mode(label, self._pb_file)
             vals[key] = value
             PM.write_mode(label, self._pb_file, vals)
+        self._change_saved("pb", label, (PM.read_mode(label, self._pb_file).get("name") if self._pb_file else "")
+                           or self._pb_file or "The title")       # PAD-2746
         self._pb_publish(form=dict(PM.read_mode(label, self._pb_file)) if self._pb_file else {},
                          title_cfg=dict(PM.read_title(label)), modes=PM.list_modes(label),
                          check=self._pb_check_state())
@@ -517,6 +520,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
     def pb_try(self):
         """The stock update in the Emulate PB tab with these modes in it -> True when the start was handed over."""
         label = self._pb_need()
+        if self._change_press("pb", label):       # PAD-2746: a change is going into the game that is up
+            return True
         stock = self._pb_build_state().get("iso") or ""
         if not stock or not os.path.isfile(stock):
             raise ValueError("Pick the stock update of %s first (under Build)" % PM.display_name(label))
@@ -538,4 +543,5 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             return False
         self._watch_begin("pb", label, watch, rig_helper(pbc, watch.run, kind=pbc.kind_of(stock)),
                         clocks=self._run_clocks("pb", label, PM))
+        self._change_begin("pb", label, vm, self._change_maker(PM, "pb", label))   # PAD-2746
         return True

@@ -7,7 +7,7 @@ import { REVEAL, layout, litAt, missing } from "./dots.js";
 import { canvas, darkDots, dot, edge, fade, onScreen, run } from "./moments.js";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const SHADES = ["#2b1a09", "#5f3a0f", "#99601a", "#d08322", "#ffa22b", "#ffd08a"], BACK = "#0d0905", GLEAM = "#fff3d6";
+export const SHADES = ["#2b1a09", "#5f3a0f", "#99601a", "#d08322", "#ffa22b", "#ffd08a"], BACK = "#0d0905", GLEAM = "#fff3d6";
 
 // ---------------------------------------------------------------- the cup: 1 to 3 is how bright a dot is
 export const CUP = [
@@ -82,7 +82,7 @@ export function shadesOf(rgba, side) {
   });
 }
 
-async function shades(src, side) {
+export async function shades(src, side) {
   if (!src) return cupShades(side);
   try {
     const im = new Image();
@@ -100,7 +100,7 @@ async function shades(src, side) {
 
 // ---------------------------------------------------------------- where it all stands
 // text on lines of at most room dots with letters s dots a dot, null when a word is wider
-function wrap(text, room, s) {
+export function wrap(text, room, s) {
   const lines = [];
   for (const word of text.split(" ")) {
     const wide = (x) => (x.length * 6 - 1) * s;

@@ -26,6 +26,7 @@ Switch numbers: a WPC remake's matrix keeps its own (11-88), the coin door's
 D1-D8 are 101-108 and the flipper column's F1-F8 are 111-118.  Pulp Fiction's
 are its own, 0-79.
 """
+import errno
 import importlib.util
 import json
 import os
@@ -46,6 +47,20 @@ RIP_S = 0.05
 #: Pulp Fiction's lamp banks in the packet it sends its playfield board: byte
 #: n is bank n.  Its later bytes are the coils'
 PF_LAMP_BANKS = 19
+
+
+def open_input(path, tries=7):
+    """The game's FIFO, to write to. A game that is standing still for a moment
+    (Rewind takes its picture, PAD-2735) may have it closed just then: the open
+    is tried for a third of a second before "nobody reads it" is believed."""
+    while True:
+        try:
+            return os.open(path, os.O_WRONLY | getattr(os, "O_APPEND", 0) | getattr(os, "O_NONBLOCK", 0))
+        except OSError as e:
+            tries -= 1
+            if e.errno != errno.ENXIO or tries <= 0:
+                raise
+            time.sleep(0.05)
 
 
 def load(path, name):
@@ -231,7 +246,7 @@ class Wpc(Board):
     def send(self, *lines):
         # the FIFO's reader is the game: never wait for one that has gone.  Paused,
         # the lines wait in the pipe and the game takes them when it goes on
-        fd = os.open(os.path.join(self.rig, "ctl"), os.O_WRONLY | os.O_NONBLOCK)
+        fd = open_input(os.path.join(self.rig, "ctl"))
         try:
             os.write(fd, "".join(ln + "\n" for ln in lines).encode())
         finally:

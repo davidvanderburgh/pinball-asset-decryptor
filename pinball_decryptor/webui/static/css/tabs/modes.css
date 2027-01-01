@@ -341,6 +341,14 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
   background: var(--panel-2, var(--panel)); border: 1px solid #46d16088; }
 .bk-watch.paused { border-color: var(--accent); }
 .bk [data-bk-held], .bk[data-bk-held] { outline: 3px solid #ffd21f; outline-offset: 2px; scroll-margin: 60px 0; }
+/* PAD-2761: the other views run with the mode too */
+[data-watch-rule][data-bk-held], .tl-clip[data-bk-held] { outline: 3px solid #ffd21f; outline-offset: 1px; scroll-margin: 60px 0; }
+.ng-node[data-bk-held] { outline: none; }
+.ng-node[data-bk-held] > .ng-glow { opacity: 1; stroke: #ffd21f; }
+.rv-scroll > .bk-watch { flex: none; }
+.st-box[data-watch-lit] { border-color: #46d160; box-shadow: 0 0 0 1px #46d160, 0 0 16px rgba(70,209,96,.35); }
+.st-box[data-watch-lit] .st-title { color: #46d160; }
+html.light .st-box[data-watch-lit] .st-title { color: #1f7a45; }
 .bk-now { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
 .bk-newscript { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
@@ -635,10 +643,10 @@ html.bp-1100 .st-arrow-line { margin-right: 0; }
 .sg-note { padding: 0 2px; }
 
 /* the Timeline: lanes over the mode's clock */
-.tl-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); row-gap: 2px; padding-right: 24px; }
+.tl-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); row-gap: 2px; padding-right: 24px; position: relative; }
 .tl-lab { padding: 6px 8px 0 0; color: var(--ink-3); }
 .tl-track { position: relative; border-left: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
-.tl-head { height: 46px; border: 0; }
+.tl-head { height: 56px; border: 0; }
 .tl-lane { background: var(--panel-2); border-radius: 0; }
 .tl-tick { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 11px; color: var(--ink-3); white-space: nowrap; }
 .tl-tick.end { transform: translateX(-100%); }
@@ -657,6 +665,12 @@ html.bp-1100 .st-arrow-line { margin-right: 0; }
 .tl-clip.fam-mode { background: #8b5bd6; } .tl-clip.fam-score { background: #2f9a5b; } .tl-clip.fam-var { background: #c8553a; }
 .tl-clip.fam-timer { background: #b0457e; } .tl-clip.fam-hud { background: #a8457a; } .tl-clip.fam-own { background: #b8458f; }
 .tl-clip.fam-mech { background: #5d6b7e; }
+/* PAD-2761: the running mode's clock: over the track's column, inside its two edges */
+.tl-over { position: absolute; left: 151px; right: 25px; top: 0; bottom: 0; pointer-events: none; }
+.tl-now { position: absolute; top: 22px; bottom: 0; width: 0; border-left: 2px solid #46d160; margin-left: -1px; }
+.tl-now-t { position: absolute; top: 0; left: -1px; transform: translateX(-50%); padding: 0 6px; border-radius: 6px; background: #46d160; color: #08240f;
+  font-size: 11px; line-height: 16px; white-space: nowrap; }
+.tl-now.paused { border-left-style: dashed; }
 .tl-clockby { padding-left: 150px; }
 
 /* the Node graph */
@@ -685,6 +699,9 @@ html.light .ng-line.fam-show { fill: #2b5fa3; } html.light .ng-line.fam-flow { f
 .ng-wire.ng-k-timer { stroke: #b0457e; } .ng-wire.ng-k-hits { stroke: #2f9a5b; }
 .ng-wire.ng-reads { stroke-dasharray: 6 4; }
 .ng-wire.ng-starts { stroke-dasharray: 2 4; stroke-width: 2.2; }
+/* PAD-2761: a rule or a thing lit, and the light that runs along a wire, as the mode runs */
+.ng-node rect.ng-glow, .ng-thing rect.ng-glow { fill: none; stroke: #46d160; stroke-width: 4; opacity: 0; pointer-events: none; }
+.ng-pulse { fill: none; stroke: #46d160; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 30 200; opacity: 0; pointer-events: none; }
 .ng-wire.lit { opacity: 1; stroke-width: 2.6; }
 .ng-wire.dim, .ng-node.dim, .ng-thing.dim { opacity: .2; }
 .ng-use { gap: 8px; align-items: center; }
@@ -955,11 +972,15 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .jjpl-el.off { display: none; }
 .jjpl-el.ghost { opacity: .5; }
 .jjpl-el.ghost.sel { opacity: .8; }
+/* PAD-2762: playing, the screen is what the machine shows: no outlines, names or handles */
+.jjpl-canvas.playing .jjpl-el, .jjpl-canvas.playing .jjpl-el.sel { outline: none; cursor: default; }
+.jjpl-canvas.playing .jjpl-tag, .jjpl-canvas.playing .jjpl-el .jjpl-tag, .jjpl-canvas.playing .jjpl-h { display: none; }
+.jjpl-canvas.playing .jjpl-el.gone { visibility: hidden; }
 .jjpl-fill { position: absolute; inset: 0; }
 .jjpl-bar { position: absolute; left: 0; right: 0; }
 .jjpl-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .jjpl-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #888; font-size: 11px; }
-.jjpl-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+.jjpl-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: pre;
   transform-origin: center; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; pointer-events: none; }
 .jjpl-rows { position: absolute; inset: 0; pointer-events: none; }
 .jjpl-row { position: relative; }

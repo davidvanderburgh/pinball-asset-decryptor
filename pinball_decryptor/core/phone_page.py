@@ -25,6 +25,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     GET  /tv, /overlay, /live/<file>       the scoreboard for a TV and the one for a stream (static/live)   (no key: the same)
     GET  /live/state?after=N               what those two show, at once when it is not state N any more
     GET  /live/trophy/<id>.png             the picture of a trophy that was earned
+    GET  /live/photo/<id>.jpg              the face of a champion who is on the TV page now
     GET  /topper                           a screen on top of the machine: the user's clips (core/topper.py)     (no key: the same)
     GET  /live/topper?after=N&machine=..   what it plays now, as /live/state
     GET  /live/clip/<id>                   one clip, whole or a part of it
@@ -97,7 +98,7 @@ _JS = "text/javascript; charset=utf-8"
 _CSS = "text/css; charset=utf-8"
 SHARED = {"listmove.js": _JS, "bracketmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": _CSS,
           "moments.js": _JS, "moments.css": _CSS, "gamemoments.js": _JS, "trophymoment.js": _JS,
-          "duelrace.js": _JS, "duelrace.css": _CSS}
+          "attractshow.js": _JS, "attractshow.css": _CSS, "duelrace.js": _JS, "duelrace.css": _CSS}
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
     "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",
@@ -131,6 +132,7 @@ NIGHT_TEXT = (
 #: everything static/live says
 LIVE_TEXT = (
     "Live scores", "Playing now", "Last game", "Today's best", "Champions", "Player {}", "Ball {}", "Final scores", "New champion", "Latest trophies", "New trophy",
+    "Press Start", "Grand champion",
     "No scores yet. They show here once a machine sends its first game to this computer.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
     "Nothing to play yet. Pick a clip for the topper screen in the app.",
@@ -747,6 +749,10 @@ class _Handler(BaseHTTPRequestHandler):
         if trophy:
             png = hub.trophy_picture(trophy[1])
             return self._answer(200, png, "image/png") if png else self._answer(404)
+        photo = re.fullmatch(r"photo/([0-9a-f]{12})\.jpg", name)
+        if photo:
+            jpeg = hub.live_photo(photo[1])
+            return self._answer(200, jpeg, "image/jpeg") if jpeg else self._answer(404)
         if name not in ("state", "topper"):
             return self._answer(404)
         self.server.screen_seen(self.client_address[0], "live")

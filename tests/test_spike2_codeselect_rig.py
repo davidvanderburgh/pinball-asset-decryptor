@@ -581,9 +581,10 @@ def test_cli_multiboot_is_one_line_and_an_exit_status(parts, monkeypatch, capsys
 #: game's preload list, ``${PAD_MODE_SO:+$PAD_MODE_SO:}``, empty unless a run
 #: names one - the same entry the pivot path's export carries.
 #: PAD-1309 put padmenu.so (hold BACK: back to the boot menu) before it, ``${PAD_MENU_SO:+...}``.
+#: PAD-2735 put padtimer.so (the 60 Hz timer without a new thread a tick) after the recorder.
 EXEC_PIVOT = "        exec /.padqemu/game ./game </dev/null >/dump/game.out 2>&1"
 EXEC_CHROOT = ('exec chroot "$R" /bin/sh -c \\\n'
-               '  "cd /games/$GAME && LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}'
+               '  "cd /games/$GAME && LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TIMER_SO:+$PAD_TIMER_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}'
                '${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}'
                '/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1} '
                'exec ./game"')

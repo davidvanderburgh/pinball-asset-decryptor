@@ -448,6 +448,7 @@ html[data-files="page"] [data-drop]:not(:disabled), html[data-files="dialog"] .s
 html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-shadow: none; }
 .drop-ghost { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; max-width: 280px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--accent);
   background: var(--panel-3); color: var(--ink); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+.drop-ghost.pic { max-width: none; padding: 0; border-radius: 4px; transform-origin: 0 0; }
 .tbl .tr.row-set { isolation: isolate; }
 .tbl .tr.row-set::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent-line) 60%, transparent) no-repeat -80% 0 / 45% 100%;
   animation: row-sweep .75s ease-in-out; }
@@ -1199,6 +1200,13 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .vs-band { position: absolute; top: 0; bottom: 0; cursor: grab; touch-action: none; outline: none; }
 .vs-band:hover, .vs-band:focus-visible { background: rgba(255,255,255,.06); }
 .vs-band:active { cursor: grabbing; }
+/* PAD-2728 the part of a song, going round */
+.cut-wave .lit { clip-path: inset(0 calc((1 - var(--at, 0)) * 100%) 0 calc(var(--from, 0) * 100%)); }
+.cut-beats { position: absolute; inset: 0; pointer-events: none; }
+.cut-beats i { position: absolute; bottom: 0; width: 1px; height: 9px; background: rgba(255,255,255,.55); }
+.vs-handle.join::before, .vs-handle.join::after { animation: cut-join .6s ease-out; }
+@keyframes cut-join { 0%, 35% { background: var(--accent); box-shadow: 0 0 12px 3px var(--accent); } 100% { background: #fff; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .vs-handle.join::before, .vs-handle.join::after { animation: none; } }
 .cut-song { gap: 8px; align-items: baseline; min-width: 0; }
 .cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cut-time { width: 92px; }

@@ -8,6 +8,7 @@ The film runs through the countdown: opening a camera again takes a moment, and 
 beginning.  The countdown is cut off without encoding again, at a picture that is made to be a whole one there.
 """
 
+import math
 import os
 import re
 import subprocess
@@ -406,28 +407,36 @@ _LOOK = "fps=%d,scale=w='min(%d,iw)':h=-2" % (_LOOK_RATE, _LOOK_WIDE)
 _BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 
 
-def film_args(path):
+def film_seconds(length=None):
+    """Where the film ends, countdown and all, for *length* seconds of clip (None: the longest).  A thousandth early,
+    so that no rounding lets a picture too many in; a length between two pictures gets both."""
+    pictures = math.ceil(min(length or LONGEST, LONGEST) * RATE - 0.01)
+    return COUNT + pictures / RATE - 0.001
+
+
+def film_args(path, length=None):
     """How the film is written.  A whole picture lies at the end of the countdown, where the film is cut."""
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-bf", "0", "-g", str(RATE), "-force_key_frames", str(COUNT),
-            *_BT709, "-t", str(COUNT + LONGEST), "-f", "nut", path]
+            *_BT709, "-t", "%.4f" % film_seconds(length), "-f", "nut", path]
 
 
 class Capture:
     """One FFmpeg reading a camera or screen.  *source* is its input arguments; its live picture goes to *feed*.  With
-    *film* it also writes the film there.  *on_first* runs at the first picture and *on_end* if it ends by itself, both
+    *film* it also writes the film there, *length* seconds after the countdown at the most.  *on_first* runs at the first picture and *on_end* if it ends by itself, both
     on another thread."""
 
-    def __init__(self, exe, source, feed, film="", on_first=None, on_end=None):
+    def __init__(self, exe, source, feed, film="", on_first=None, on_end=None, length=None):
         self._feed, self._first, self._on_end = feed, on_first, on_end
         self._closing = False
         self.film, self.began = film, None              # began: time.monotonic() of the first picture
+        self._shown, self._full = 0, math.ceil(film_seconds(length) * _LOOK_RATE) + 1
         self._said = []
         self._seen = threading.Event()                  # a picture came, or it ended without one
         split = ("[0:v:0]split=2[a][b];[a]%s[film];[b]%s[look]" % (_FILM, _LOOK)) if film else "[0:v:0]%s[look]" % _LOOK
         args = [exe, "-hide_banner", "-loglevel", "warning", "-nostats", "-y", "-thread_queue_size", "64", *source,
                 "-filter_complex", split]
         if film:
-            args += ["-map", "[film]", *film_args(film)]
+            args += ["-map", "[film]", *film_args(film, length)]
         args += ["-map", "[look]", "-c:v", "mjpeg", "-q:v", "5", "-flush_packets", "1", "-f", "image2pipe", "pipe:1"]
         self._proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       creationflags=_CREATE_FLAGS)
@@ -454,6 +463,7 @@ class Capture:
                     self._seen.set()
                     if self._first:
                         self._first()
+                self._shown += 1
                 self._feed.put(jpeg)
         self._proc.wait()
         self._seen.set()
@@ -473,6 +483,13 @@ class Capture:
         """Whether it shows a picture."""
         self._seen.wait(timeout)
         return self.began is not None
+
+    def wait_full(self, given_up=lambda: False, timeout=3.0):
+        """Wait until every picture of the film has been read.  The live picture and the film are two copies of the same
+        pictures, so one live picture from after the film's end says so, however far behind a busy PC is."""
+        end = time.monotonic() + timeout
+        while self._shown < self._full and self._proc.poll() is None and time.monotonic() < end and not given_up():
+            time.sleep(0.02)
 
     def stop(self, wait=5.0):
         """End it, with the film finished properly when there is one."""
@@ -499,12 +516,14 @@ class Capture:
                 pass
 
 
-def start(kind, which, feed, film="", on_first=None, on_end=None, given_up=lambda: False, again=None):
+def start(kind, which, feed, film="", on_first=None, on_end=None, given_up=lambda: False, again=None,
+          length=None):
     """A :class:`Capture` of the camera or screen *which*, with a picture already there: ``(capture, id)``.  *again* is
-    the ``opened`` of one that worked a moment ago: that is tried first, without looking everything up."""
+    the ``opened`` of one that worked a moment ago: that is tried first, without looking everything up.
+    *length* is the seconds of film to keep, without the countdown."""
     for known in (True, False) if again else (False,):
         exe, ways, which = again if known else open_ways(kind, which)
-        cap, said = _first_that_opens(exe, ways, feed, film, on_first, on_end, given_up)
+        cap, said = _first_that_opens(exe, ways, feed, film, on_first, on_end, given_up, length)
         if cap is not None:
             cap.opened = (exe, [cap.way], which)
             return cap, which
@@ -513,12 +532,12 @@ def start(kind, which, feed, film="", on_first=None, on_end=None, given_up=lambd
     raise RecordError(_wont_open(said) if kind == "camera" else "The screen could not be recorded.")
 
 
-def _first_that_opens(exe, ways, feed, film, on_first, on_end, given_up):
+def _first_that_opens(exe, ways, feed, film, on_first, on_end, given_up, length=None):
     said = ""
     for way in ways:
         if given_up():
             break
-        cap = Capture(exe, way, feed, film, on_first, on_end)
+        cap = Capture(exe, way, feed, film, on_first, on_end, length)
         end = time.monotonic() + _FIRST
         while not cap.wait_first(0.1) and not cap._seen.is_set() and time.monotonic() < end and not given_up():
             pass

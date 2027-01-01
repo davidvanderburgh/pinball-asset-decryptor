@@ -44,7 +44,7 @@ else
     echo "(the apt name, then the Arch name in brackets where it differs):"
     echo "  PB:     e2fsprogs"
     echo "  Spooky: gnupg ffmpeg partclone e2fsprogs zstd python3-zstandard (python-zstandard)"
-    echo "  BOF:    gnupg tar curl unzip xvfb (xorg-server-xvfb) webp (libwebp) + GDRE Tools (download from GitHub)"
+    echo "  BOF:    gnupg tar pigz curl unzip xvfb (xorg-server-xvfb) webp (libwebp) + GDRE Tools (download from GitHub)"
     echo "  JJP:    partclone e2fsprogs xorriso (libisoburn) pigz ffmpeg python3-zstandard (python-zstandard) gcc libc6-dev (glibc)"
     echo "  CGC:    e2fsprogs xxd (tinyxxd, or vim's) + pip (python-pip)"
     echo "  Stern:  qemu-user-static (+ qemu-user-static-binfmt) gcc-arm-linux-gnueabihf (arm-linux-gnueabihf-gcc, AUR) gcc libc6-dev (glibc) make e2fsprogs fuse3 python3-gi (python-gobject) gir1.2-webkit2-4.1 (webkit2gtk-4.1) ffmpeg busybox-static (busybox)"
@@ -73,7 +73,7 @@ declare -A MFR_DESCRIPTIONS=(
 declare -A MFR_PACKAGES=(
     [1]="e2fsprogs"
     [2]="gnupg ffmpeg partclone e2fsprogs zstd python3-zstandard"
-    [3]="gnupg tar curl unzip xvfb webp"
+    [3]="gnupg tar pigz curl unzip xvfb webp"
     # gcc pulls libc6-dev only as a *recommended* package, so name the
     # headers too — without them the dongle-extract hooks won't compile.
     [4]="partclone e2fsprogs xorriso pigz ffmpeg python3-zstandard gcc libc6-dev"
@@ -154,7 +154,7 @@ declare -A MFR_PACKAGES=(
 declare -A MFR_PACMAN_PACKAGES=(
     [1]="e2fsprogs"
     [2]="gnupg ffmpeg partclone e2fsprogs zstd python-zstandard"
-    [3]="gnupg tar curl unzip xorg-server-xvfb libwebp"
+    [3]="gnupg tar pigz curl unzip xorg-server-xvfb libwebp"
     [4]="partclone e2fsprogs libisoburn pigz ffmpeg python-zstandard gcc"
     # python-pip: Arch's python does not carry pip, and the pip step below is
     # how CGC's transcribe button gets faster-whisper.

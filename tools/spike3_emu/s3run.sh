@@ -744,6 +744,13 @@ if [ -n "$RESTORE" ]; then
     fi
     INNERPID=""
 fi
+# REWIND (PAD-2735): the daemon beside the game, as soon as there is one - a boot's or a load's (s3rewind.sh)
+rm -f "$SD/rewind" "$SD/rewind.log"
+# parity: the daemon copies an x86 program's registers; a Mac runs the game on an arm64 Linux
+if [ "$WINDOW" = 1 ] && [ "${PAD_REWIND:-1}" != 0 ] && [ "$(uname -m)" = x86_64 ]; then
+    bash "$S/s3rewind.sh" on "$SLOT" &
+    BUSPIDS="$BUSPIDS $!"
+fi
 if [ -z "$RESTORE" ]; then
 export REC_SRC="$S/../../pinball_decryptor/resources/remote/pad-rec64.so"   # PAD-2353: read in the namespace below
 GPID=""
@@ -807,7 +814,7 @@ for kv in ${RUNBINDS:-}; do
 done
 # /dump -> /connectivity/dump on the machine (S95game makes it)
 mkdir -p "$R/connectivity/dump/log"
-rm -f "$R"/connectivity/dump/blk_*      # PAD-2392: the last run's watched modes
+rm -f "$R"/connectivity/dump/blk_* "$R"/connectivity/dump/live_* "$R"/usr/lib/pad/pad_live_*.so     # PAD-2392, PAD-2746: the last run's watched and changed modes
 # NO GLOBAL sync() (PAD-1340): the game's nvram and PreLoadScene threads call
 # sync() after they write, qemu passes it to the host, and under WSL2 sync(2)
 # waits on the Windows drives' virtiofs (fuse_sync_fs) for ever: the slot's game
@@ -850,6 +857,13 @@ fi
 if [ -e "$SD/speed" ] && [ -e "$B/s3speed.so" ] && [ "$DEVMODE" != kernel ]; then
     mkdir -p "$R/usr/lib/pad"; cp "$B/s3speed.so" "$R/usr/lib/pad/"
     PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3speed.so"
+fi
+# PAD-2735: a game starts a new thread for every tick of its 60 Hz timer, and on some screens for every picture, and
+# qemu loses 39 KB with each one that ends: 2.3 MB a second. Under qemu finished threads are used again (s3thr.so).
+# PAD_S3_THREADS=0 leaves them alone.
+if [ -e "$B/s3thr.so" ] && [ "$NATIVE" != 1 ] && [ "${PAD_S3_THREADS:-1}" != 0 ]; then
+    mkdir -p "$R/usr/lib/pad"; cp "$B/s3thr.so" "$R/usr/lib/pad/"
+    PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3thr.so"
 fi
 # the video decoder (s3vid.so): takes the game's HEVC/H.264 decoding to the
 # host when /run/s3vid is there (--bus), and leaves it alone when it is not
@@ -1213,6 +1227,7 @@ if [ "$PIVOT" = 1 ] || [ -n "$GPID" ]; then
     echo "[s3run] exit $RC after $(( $(date +%s) - T0 )) s"
     [ "$RC" -ge 128 ] && grep -h -m3 -E "Assertion|uncaught target signal" "$SD/game.err" 2>/dev/null | sed 's/^/[s3run]   /'
 fi
+bash "$S/s3rewind.sh" off "$SLOT"
 if [ -n "$BUSPIDS" ]; then
     quiet_kill -TERM $BUSPIDS; sleep 0.5; quiet_kill -9 $BUSPIDS
     rm -f "$SD/dump/padled"      # gone = the run ended: the playfield window closes

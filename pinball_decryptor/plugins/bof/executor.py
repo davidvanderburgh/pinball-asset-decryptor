@@ -44,6 +44,16 @@ class CommandError(Exception):
         super().__init__(f"Command failed (exit {returncode}): {cmd}\n{output}")
 
 
+def _readable(path):
+    """*path* when its end can be read from here, else None."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(-12, os.SEEK_END)
+            return path if len(f.read(12)) == 12 else None
+    except OSError:
+        return None
+
+
 class CommandExecutor:
     """Base class for platform-specific command execution."""
 
@@ -59,6 +69,11 @@ class CommandExecutor:
 
     def to_exec_path(self, host_path):
         raise NotImplementedError
+
+    def local_view(self, exec_path):
+        """Where this app itself can open *exec_path*, a file the commands
+        made, or None (PAD-2730)."""
+        return _readable(exec_path)
 
     def kill(self):
         with self._lock:
@@ -233,6 +248,22 @@ class WslExecutor(CommandExecutor):
         if path.startswith("//"):
             return self._unc_exec_path(path)
         return path
+
+    def local_view(self, exec_path):
+        r"""``\\wsl.localhost\<distro>\...``, in the distro the commands run
+        in."""
+        distro = runtime.wsl_distro()
+        if not distro:                     # the machine's default: its name
+            try:
+                distro = self.run("printenv WSL_DISTRO_NAME",
+                                  timeout=30).strip()
+            except CommandError:
+                return None
+        if not distro or not exec_path.startswith("/"):
+            return None
+        tail = exec_path.replace("/", "\\")
+        return (_readable("\\\\wsl.localhost\\" + distro + tail)
+                or _readable("\\\\wsl$\\" + distro + tail))
 
     def check_path_accessible(self, host_path):
         path = host_path.replace("\\", "/")

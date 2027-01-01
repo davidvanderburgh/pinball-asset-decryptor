@@ -39,6 +39,7 @@
 .emu-bar { gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .emu-swbody { display: flex; gap: 16px; align-items: flex-start; outline: none; min-width: 0; }
 .emu-swbody:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); border-radius: 6px; }
+.emu-keys > * + .emu-kh { margin-top: 12px; }
 .emu-kh { display: flex; align-items: baseline; gap: 10px; font-family: var(--mono); font-size: 12px; margin-bottom: 6px; flex-wrap: wrap; }
 .emu-kh b { color: var(--info); font-weight: 600; letter-spacing: .04em; }
 .emu-kh .k { color: var(--info); }

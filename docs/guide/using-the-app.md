@@ -1195,6 +1195,9 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
 - **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
 - **If a machine drops off,** the duel ends with no winner and the other game carries on.
+- **Play a friend anywhere.** In the Duel card, click Make a code and send it to your friend, who types it in theirs. Both write their cards. Two machines with the same code race each other over the internet.
+- **If the line drops,** the game goes on and the screen shows the rival's last score until the line is back. After 45 seconds without it the duel ends with no winner.
+- **The relay.** The machine's name and its scores go through PAD's relay, which keeps neither. To use your own, run `python -m pinball_decryptor.duel_relay` on a computer both machines can reach and type its address in the Duel card on both computers.
 - **Watch it on a TV or in the app.** The TV page and the Duel card draw both scores as bars, with the leader on top, a notch for each ball that ended, and the winner at the end. At least one of the two machines must send its scores to this computer, with Also during the game ticked.
 
 ## Play statistics tab

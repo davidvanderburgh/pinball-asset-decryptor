@@ -2634,15 +2634,25 @@ HELP_CONTENT = {
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
         ("Duel: two machines race the same game (Stern Spike 2)", [
-            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "**Duel** lets two machines of the same game race each other, on your network or over the internet. On the Network tab's Score feed "
             "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
             "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
             "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
             "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
             "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
             "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
-            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "A Pro can play a Premium or an LE of the same game. At home, both machines must be on the same network, and that "
             "network must let its devices talk to each other: many guest networks do not.",
+            "**Over the internet:** two machines with the same duel code race each other from anywhere. In the Duel card, click "
+            "**Make a code** and send the code to your friend, who types it in the Duel card on their computer. Both write their "
+            "cards and set **DUEL** to On. Then start a game on one machine, and one on the other while the first is still on "
+            "ball 1.\n\n"
+            "If a line is slow or drops, the game goes on and the screen shows the rival's last score until the line is back. "
+            "After 45 seconds without it the duel ends with no winner.\n\n"
+            "The machine's name and its scores go through a relay on the internet, which keeps neither. **Relay** is empty to "
+            "use PAD's. To run your own, start `python -m pinball_decryptor.duel_relay` on a computer both machines can reach, "
+            "and type its address on both computers. The code is written on the card, so make a new one if you give the "
+            "card's image away.",
             "The app can draw the race: both scores as bars, the leader on top, a notch for each ball that ended, and the "
             "winner at the end. It is shown under **Duel** on the Score feed page and on the TV page. At least one of the two"
             " machines must send its scores to this computer, with **Also during the game** ticked.",

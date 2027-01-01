@@ -62,8 +62,8 @@ SKIP_EXTS = frozenset({".img", ".raw", ".part", ".tmp", ".stage"})
 SIDECAR_DROP = frozenset({"extras", "mode_boards", "room_lights"})
 # connection details inside a sidecar record: dropped, the rest of the record kept
 CONNECTION_KEYS = frozenset({"url", "key", "token", "machine", "secret", "password", "campaign", "team", "host",
-                             "address", "user", "email", "server", "join_key"})
-CONNECTION_RECORDS = frozenset({"online_coop", "score_feed"})
+                             "address", "user", "email", "server", "join_key", "code", "relay"})
+CONNECTION_RECORDS = frozenset({"online_coop", "score_feed", "duel"})
 # sounds stored losslessly compressed (the same sound, about half the size)
 FLAC_EXTS = frozenset({".wav", ".aif", ".aiff"})
 #: files named outside the project that travel: pictures, clips and sounds (core/hidden_data), and these

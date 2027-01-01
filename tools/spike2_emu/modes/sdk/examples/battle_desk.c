@@ -167,13 +167,14 @@ int main(int argc, char **argv)
             for (i = nf - 1; i > 0; i--) { int j = (int)(u01() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
             for (i = 0; i < NROUND; i++) b.picks[s][i] = order[i % (nf ? nf : 1)];
             b.pick[s] = b.picks[s][0];
+            if (cfg.allies_on && cfg.na[s]) ally_take(s, (int)(u01() * cfg.na[s]));     /* PAD-2801 */
         }
         b.full = full_health();
         b.health[0] = b.health[1] = b.full;
         if (tour) tourney_round();
         while (!done) {
             int k = (int)b.round, h0[2], pw[2];
-            unsigned long t0;
+            unsigned long t0, act_at[2];
             fired[0] = fired[1] = 0; disrupted = 0; frozen = 0;
             for (s = 0; s < 2; s++) { h0[s] = b.hits[s]; pw[s] = b.pick[s]; }
             want_balls = 1;
@@ -185,14 +186,24 @@ int main(int argc, char **argv)
                 ball[i].due = clk + 2500 + (unsigned long)(i * 1200);
             }
             busy[0] = busy[1] = 0;
+            for (s = 0; s < 2; s++) act_at[s] = clk + (unsigned long)(1000 * spread(30.0));
+            int was = (int)want_balls;          /* a ball an ability adds is served as any other (PAD-2801) */
             while (b.phase == P_ROUND) {
-                int was = (int)want_balls;
                 clk += 30;
                 if (out_of_it(0) || out_of_it(1)) disrupted++;
+                /* PAD-2801: an ally on the Action button is called every half a minute or so */
+                for (s = 0; s < 2; s++) {
+                    int call = clk >= act_at[s];
+                    if (call) act_at[s] = clk + (unsigned long)(1000 * spread(30.0));
+                    in.b[s ? PM_BTN_RIGHT : PM_BTN_LEFT].down = call;
+                    if (!s) in.b[PM_BTN_ACTION].pressed = 0;
+                    if (call) in.b[PM_BTN_ACTION].pressed = 1;
+                }
                 step_round(&in);
                 if (b.phase == P_ROUND) for (i = was; i < (int)want_balls; i++) {
                     ball[i].side = 0; ball[i].spins = 0; ball[i].due = clk + 2500 + (unsigned long)((i - was) * 1200);
                 }
+                was = (int)want_balls;
                 balls_tick();
             }
             if (!tour) { left[0] = b.health[0]; left[1] = b.health[1]; left[2] = b.full; }
@@ -200,7 +211,7 @@ int main(int argc, char **argv)
                    (double)(clk - t0) / 1000.0, cfg.r[k].secs, fired[0], fired[1], b.hits[0] - h0[0], b.hits[1] - h0[1],
                    pw[0], pw[1], disrupted * 0.03);
             if (b.phase == P_COMBO) {
-                b.combo_won[0] = (int)(u01() * 4); b.combo_won[1] = (int)(u01() * 4);
+                b.combo_won[0] = (int)(u01() * (cfg.combo_count + 1)); b.combo_won[1] = (int)(u01() * (cfg.combo_count + 1));
                 combo_over();
                 if (tour) tourney_round();
             } else if (b.phase != P_READY) done = 1;

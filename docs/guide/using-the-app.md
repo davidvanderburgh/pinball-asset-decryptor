@@ -1128,6 +1128,7 @@ countdown running. The tab's **?** explains each control.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
 - **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
 - **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background and wait.
+- **Recommended health.** Under **The fight** on the Split Flipper Battle page, each health has a recommended number beside it. It follows your rounds, damage, shots and abilities, and aims to leave both players low at the end. It changes nothing by itself: type it in if you want it.
 - **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.

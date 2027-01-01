@@ -1,6 +1,6 @@
 """PAD-2738 emulator proof: the Split Flipper Battle started with the app's own Try it on a rig slot, and kept running.
 
-    python scripts/rig_pad2738.py <out dir> [--card <raw image>] [--ver 1.17] [--set <file>] [--no-try]
+    python scripts/rig_pad2738.py <out dir> [--card <raw image>] [--ver 1.17] [--set <file>] [--no-try] [--who PAD-n]
 
 --set: a JSON list of [setting, value] put into the battle before it is built. --no-try: only serves the app, for the
 battle page's own bot, which starts the game itself. Writes <out>/live.json ({url, slot, project}) once the game (or
@@ -19,8 +19,8 @@ sys.path.insert(0, HERE)
 import rig_pad2338 as R  # noqa: E402
 
 P, webui_shot, say, arg = R.P, R.webui_shot, R.say, R.arg
-WHO = ("PAD-2738", "a bot plays the split flipper battle")
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", "PAD-2738")
+WHO = (arg("--who", "PAD-2738"), "a bot plays the split flipper battle")        # the open ticket the run is for
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2338", WHO[0])
 CARD = (r"E:\D-drive backup 2026-12-23\Pinball\images\Stern\spike2"
         r"\godzilla_pro-1_17_0_spike2.Release.8G.sdcard.raw")
 

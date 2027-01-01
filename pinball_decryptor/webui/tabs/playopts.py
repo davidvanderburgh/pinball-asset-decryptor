@@ -11,6 +11,7 @@ The options' state and actions stay the Modes service's (``modes.set_handicap``,
 ``modes.set_idle_pause``, ``modes.set_wifi_qr``, the handicap levels dialog): this tab asks it to publish them for
 the project and its page draws them from the ``modes`` namespace."""
 
+import json
 import os
 import re
 import threading
@@ -21,6 +22,9 @@ from .base import TabService, rpc
 
 #: Flipper Techniques rides Practice Mode's row (service_menu.MSEL_KEY)
 FT_PRACTICE_KEY = "mode_select"
+
+#: the battle's recommended healths (PAD-2801) worked out lately, so going back to a setting shows its number at once
+HEALTH_KEPT = 32
 
 #: the page's lead and the line that says Insider Connected stays (mode_project.KEEPS_IC_NOTE)
 #: (no word of the mode maker: the tab shows on a Spike 2 card whatever the Modes tab's switch says)
@@ -62,6 +66,9 @@ class PlayOptionsTab(TabService):
                           "project's.")
 
         self.bot = BattleBot(self)
+        self._health_known = {}                             # the fight's numbers -> recommend's answer
+        self._health_asked = {}                             # "normal"/"tour" -> the numbers asked about last
+        self._health_lock = threading.Lock()
 
     def _modes(self):
         return self.window.service("modes")
@@ -300,6 +307,40 @@ class PlayOptionsTab(TabService):
         """Stop: the matches played so far are reported."""
         self.bot.bot_stop()
         return True
+
+    def _battle_fight(self, version):
+        from ...plugins.stern import split_battle as SB
+        project = self._project()
+        game, port = self._battle_game(project)
+        if not game:
+            return None, ""
+        fight = SB.health_fight(SB.load(project, game, port), port, version == "tour")
+        self._health_asked[version] = key = json.dumps(fight, sort_keys=True)     # on the loop: the newest is last
+        return fight, key
+
+    @rpc(loop=False)
+    def battle_health(self, version="normal"):
+        """PAD-2801: the health that leaves both players low at the end, of the "normal" battle or of the "tour"nament
+        (core/battle_health.recommend's answer). ``{"none": True}``: nothing to work it out from. ``{"stale": True}``:
+        the settings changed while it was being worked out, and the page asked again."""
+        from ...core import battle_health as BH
+        try:
+            fight, key = self.ctx.loop.call(lambda: self._battle_fight(version))
+            if fight is None:
+                return {"none": True}
+            with self._health_lock:
+                if key in self._health_known:
+                    return self._health_known[key] or {"none": True}
+            got = BH.recommend(fight, stop=lambda: self._health_asked[version] != key)
+            with self._health_lock:
+                while len(self._health_known) >= HEALTH_KEPT:
+                    self._health_known.pop(next(iter(self._health_known)))
+                self._health_known[key] = got
+            return got or {"none": True}
+        except BH.Stopped:
+            return {"stale": True}
+        except Exception:                                   # noqa: BLE001 - settings half made: no number to show
+            return {"none": True}
 
     @rpc
     def battle_shot(self, name, side):

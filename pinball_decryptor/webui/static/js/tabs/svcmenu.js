@@ -26,6 +26,7 @@ const GOTO = {
   caption_color: { tab: "playopts", sub: "", sel: ".goto-captions" },
   caption_back: { tab: "playopts", sub: "", sel: ".goto-captions" },
   prolonged_comp: { tab: "playopts", sub: "", sel: ".goto-prolonged_comp" },
+  timed_game: { tab: "playopts", sub: "", sel: ".goto-timed_game" },
   alt_avail: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
   alt_style: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
   alt_pick: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },

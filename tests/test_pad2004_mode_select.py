@@ -154,7 +154,10 @@ def test_an_older_build_with_no_table_in_its_port_reads_it_off_the_program(tmp_p
     src = open(RUNTIME, encoding="utf-8").read()
     assert "(msg_table() + sizeof(void *) * idx)" in src                       # the borrow reads the cfg's table
     arm = src[src.index("static void msel_arm(void)\n{"):]
-    assert 'str_starts(p, "table ")' in arm and 'str_eq(group[0], "BALL %d")' in arm and "msg_table_cfg = cfg_table" in arm
+    assert 'str_starts(p, "table ")' in arm and "ball_line_cfg(cfg_table, cfg_ball" in arm
+    line = src[src.index("static void ball_line_cfg("):]                       # PAD-2778: TIMED GAME's cfg reads it too
+    line = line[:line.index("\n}\n")]
+    assert 'str_eq(group[0], "BALL %d")' in line and "msg_table_cfg = table" in line
 
 
 def test_the_write_and_the_installers_carry_the_file():

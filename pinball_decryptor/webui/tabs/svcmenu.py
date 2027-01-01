@@ -25,6 +25,7 @@ from ...plugins.stern import quiet_hours as QH
 from ...plugins.stern import race_best as RB
 from ...plugins.stern import duel as DU
 from ...plugins.stern import mode_select as MSel
+from ...plugins.stern import timed_game as TG
 from ...plugins.stern import split_battle as SB
 
 INTRO = ("The game's service menu as this card will show it at the machine: the rows the app adds, where the Write "
@@ -113,6 +114,7 @@ SETTINGS = (
     ("play_times", "Play Times", PT.WHERE),                         # PAD-2470
     ("race_best", "Race Your Best", RB.WHERE),                      # PAD-2461
     ("duel", "Duel", DU.WHERE),                                     # PAD-2600
+    ("timed_game", "Timed Game", TG.WHERE),                         # PAD-2778
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
@@ -298,9 +300,10 @@ class ServiceMenuTab(TabService):
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
             # parity: Spike 2 first (PAD-2600): Spike 3's menu writer has no DUEL row yet
-            elif key == SM.DUEL_KEY and spike3:
+            # parity: Spike 2 first (PAD-2778): Spike 3's menu writer has no TIMED GAME row yet
+            elif key in (SM.DUEL_KEY, SM.TIMED_KEY) and spike3:
                 row.update(note="Spike 2 cards only.")
-            elif key in (SM.RACE_KEY, SM.DUEL_KEY):     # PAD-2461, PAD-2600: needs nothing in the project; unticked to start with
+            elif key in (SM.RACE_KEY, SM.DUEL_KEY, SM.TIMED_KEY):     # PAD-2461, PAD-2600: needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.PLAY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
@@ -1032,6 +1035,9 @@ class ServiceMenuTab(TabService):
         history_log.record(project, [hist] if hist else [])
         if before != data:
             self.log("[service menu] %s - the card gets it at the next Write" % what)
+        modes = self._modes()
+        if hasattr(modes, "_publish_timed"):            # PAD-2778: Play options shows the TIMED GAME row's tick and minutes
+            modes._publish_timed(project)
         self.publish()
 
     @rpc
@@ -1200,6 +1206,8 @@ def _switched_off(key, project):
         if key == "practice_save":                      # PAD-2004 round 7: Off, 5 .. the owner's top (PAD-2068)
             from ...plugins.stern import service_menu as SM
             return E._PracticeSaveMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()
+        if key == TG.KEY:                               # PAD-2778: 2 to 15 minutes
+            return E._TimedGameMenu(lambda *a, **k: None, project).wanted()
         if key == "battle_idle":                        # PAD-2078 round 6: 0 Off, 5 .. 120, the battle's own time
             from ...plugins.stern import split_battle as SB
             return E._BattleIdleMenu(lambda *a, **k: None, SB.idle_of(project)).wanted()

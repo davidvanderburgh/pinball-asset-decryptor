@@ -2566,6 +2566,14 @@ HELP_CONTENT = {
             "on most games how many seconds the game's own ball save gains or loses.",
             "The game's own modes keep their own times and shots.",
         ]),
+        ("Timed game", [
+            "Every player gets the same minutes of play. Tick **Timed game**, pick 2 to 15 minutes, then Write. TIMED GAME "
+            "goes on the machine's start menu, and the service menu can change the minutes.",
+            "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is "
+            "up, the next drain ends that player's turn.",
+            "A tilt ends the ball, not the turn: the player shoots again with the time they have left.",
+            "Timed games stay off the game's high scores, Insider Connected, League night and the mode leaderboards.",
+        ]),
         ("Co-op awards and characters", [
             "**Co-op awards** shows who did best when a co-op or team game ends. **Awards...** picks the awards and names "
             "them.",

@@ -194,7 +194,7 @@ export async function turnTo(pages, page, setPage, has) {
   setPage(page);
 }
 
-const PO = { coop_on: "coop-play", hand_on: "handicap", diff_on: "difficulty", comp_on: "prolonged_comp", idle_on: "idle", wqr_on: "wifi_qr",
+const PO = { coop_on: "coop-play", hand_on: "handicap", diff_on: "difficulty", comp_on: "prolonged_comp", timed_on: "timed_game", timed_minutes: "timed_game", idle_on: "idle", wqr_on: "wifi_qr",
   cvd_on: "colour_blind", cvd_preset: "colour_blind", cap_on: "captions", cap_look: "captions", spk_on: "spoken_scores",
   insider: "insider", battle: "battle", encounters: "encounters", flipper: "flipper" };
 const esc = (k) => CSS.escape(String(k));

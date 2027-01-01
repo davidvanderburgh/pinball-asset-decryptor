@@ -245,6 +245,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.duel" \
+    --hidden-import "pinball_decryptor.plugins.stern.timed_game" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
     --hidden-import "pinball_decryptor.plugins.stern.full_frame" \
@@ -355,6 +356,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.play_times" \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.duel" \
+    --hidden-import "pinball_decryptor.plugins.stern.timed_game" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \

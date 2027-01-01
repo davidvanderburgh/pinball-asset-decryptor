@@ -13,7 +13,7 @@ import { drawnAt } from "./modes_blocks.js";
 
 const ROLL_MS = 1000;
 const REST_MS = 500;         // and the new values are seen before the window is back
-const WAIT_MS = 4000;        // how long the page may take to have the new value: outside Stern the form gets it from Python
+const WAIT_MS = 1000;        // how long the page may take to have the new value
 
 /** The numbers that differ between two programs of the same shape: [{path, was, now}]. */
 export function numbersChanged(a, b, path = []) {
@@ -29,7 +29,7 @@ const holds = (el, v) => el.value.replace(/,/g, "") === String(v);
 function boxes(path, was) {
   let all;
   if (path.length === 1 && path[0] === "seconds") {
-    all = [...document.querySelectorAll('.bk-at-seconds input, .jjpm-row[data-key="seconds"] input')];
+    all = [...document.querySelectorAll('.bk-at-seconds input')];
   } else {
     const el = drawnAt(path, document, true);
     // the first line of a folded script stands for the whole script: the number isn't in it

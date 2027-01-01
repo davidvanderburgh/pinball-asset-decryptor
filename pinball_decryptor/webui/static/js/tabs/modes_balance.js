@@ -59,6 +59,10 @@ function Offer({ b }) {
   const keys = n.rows.map((r) => r.key).filter((k) => !off.includes(k));
   const flip = (k, on) => setOff((was) => (on ? was.filter((x) => x !== k) : [...was, k]));
   const accept = async () => {
+    if (!openProgram.pg && openProgram.show) {          // a maker's page with another view open: the blocks take the edit
+      openProgram.show();
+      for (let i = 0; i < 40 && !openProgram.pg; i++) await new Promise((r) => setTimeout(r, 50));
+    }
     const pg = openProgram.pg;
     const program = pg && pg.slug === b.slug ? await call("modes.bot_accept", keys) : null;
     if (!program || openProgram.pg !== pg && (openProgram.pg || {}).slug !== b.slug) { setGone(true); return; }

@@ -20,7 +20,7 @@ import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Ch
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
 import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, CoopExtra, ColourBlind, LampColours, SpokenScores, QuietHours, Captions } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField, WordsBox } from "./modes_new.js";
-import { NewScript, useModeProgram, keepFolds, useEd, useMine, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
+import { NewScript, openProgram, useModeProgram, keepFolds, useEd, useMine, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar, useFull, FullButton,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView, EXT_LANG } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -782,6 +782,12 @@ function Editor({ j, have }) {
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
   useTurn((token) => setPage(token.blocks ? "blocks" : "settings"));      // PAD-2671
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
+  useEffect(() => {                                     // PAD-2757: Accept in the bot's window with the form or the notes open
+    if (j.kind !== "blocks") return undefined;
+    const show = () => setPage("blocks");
+    openProgram.show = show;
+    return () => { if (openProgram.show === show) openProgram.show = null; };
+  }, [j.kind]);
   const pane = useEnter(page);
   const [full, onFull] = useFull(j.kind === "blocks" ? j.open : "");   // PAD-2570
   if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;

@@ -54,33 +54,44 @@ function useGlide(value, from) {
   return off ? from : value;
 }
 
-// What the window showed last, for the offer that takes its place: where the needle stood and each piece's rectangle
-let gone = { at: 0, turn: 0, where: new Map() };
+// The search as it is on the page now, and what it looked like when the offer took its place: where the needle stood and
+// each piece's rectangle
+let shown = null, gone = { at: 0, turn: 0, where: new Map() };
 const FRESH_MS = 1000;
 const fresh = () => performance.now() - gone.at < FRESH_MS;
 const pieces = (root) => [...root.querySelectorAll("[data-fly]")];
 
-/** Put on what goes away when the search is over: notes where its pieces are as it is taken out of the page. */
+/** Put on what goes away when the search is over. */
 export function useLeaves(ref, turn) {
-  const now = useRef(turn);
-  now.current = turn;
+  const me = useRef({ ref, turn }).current;
+  me.turn = turn;
   useLayoutEffect(() => {
-    const el = ref.current;
-    return () => { if (el) gone = { at: performance.now(), turn: now.current, where: new Map(pieces(el).map((x) => [x.dataset.fly, x.getBoundingClientRect()])) }; };
+    shown = me;
+    return () => { if (shown === me) shown = null; };
   }, []);
 }
 
 /** Put on what takes its place: its pieces come from there, and what had no piece fades in. */
 export function useArrives(ref) {
+  // measured while this is being made: once it is on the page it has pushed the old pieces down
+  useState(() => {
+    const root = shown && shown.ref.current;
+    if (root) gone = { at: performance.now(), turn: shown.turn, where: new Map(pieces(root).map((x) => [x.dataset.fly, x.getBoundingClientRect()])) };
+  });
   useLayoutEffect(() => {
     const ms = dur("--dur-slow") * 2.5;
     if (!ms || !fresh() || !ref.current) return;
-    for (const el of pieces(ref.current)) {
-      const a = gone.where.get(el.dataset.fly), b = el.getBoundingClientRect();
+    // every place is read before anything moves
+    for (const [el, b] of pieces(ref.current).map((x) => [x, x.getBoundingClientRect()])) {
+      const a = gone.where.get(el.dataset.fly);
       if (!a || !a.width || !b.width) { el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], { duration: ms, easing: EASE_OUT }); continue; }
-      // a track is as wide as it was and shrinks; words keep their size
-      const wide = el.classList.contains("bal-track") ? ` scaleX(${a.width / b.width})` : "";
-      el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)${wide}` }, { transform: "none" }], { duration: ms, easing: EASE_OUT });
+      const from = { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, to = { transform: "none" };
+      if (el.classList.contains("bal-track")) {      // as wide as it was; the margin shrinks it, so the knob stays round
+        const right = parseFloat(getComputedStyle(el).marginRight) || 0;
+        from.marginRight = `${right + b.width - a.width}px`;
+        to.marginRight = `${right}px`;
+      }
+      el.animate([from, to], { duration: ms, easing: EASE_OUT });
     }
     for (const el of ref.current.querySelectorAll("[data-fade]")) {
       el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], { duration: ms, easing: EASE_OUT });
@@ -122,7 +133,7 @@ export function Dial({ n }) {
 // ------------------------------------------------------------------ a slider
 export function Track({ s }) {
   const all = [s.now, ...s.marks];
-  const x = useGlide(place(s.now, s.was, all), 50);
+  const x = useGlide(place(s.now, s.was, all), fresh() ? undefined : 50);   // one that flew in is where it should be
   return html`<div class="bal-track" data-fly=${"track " + s.key} aria-hidden="true">
     <i class="bal-gone" style=${`left:${Math.min(50, x)}%;width:${Math.abs(x - 50)}%`} />
     <i class="bal-was" />

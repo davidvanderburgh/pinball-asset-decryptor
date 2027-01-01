@@ -7,6 +7,7 @@
 Serves <repo> on scratch settings with the scratch Godzilla project of shot_pad2665.py and sends the page those states.
 The film cuts the waits between plays short; what moves, moves at real speed. Nothing real is touched.
 """
+import re
 import json
 import os
 import shutil
@@ -99,7 +100,7 @@ def main():
         page.wait_for_function("window.__padReady === true", timeout=60000)
         page.wait_for_selector(".bk-vars", timeout=60000)
         if opt("--theme"):
-            page.evaluate("(t) => { document.documentElement.dataset.theme = t; }", opt("--theme"))
+            page.evaluate("(t) => { document.documentElement.classList.toggle('light', t === 'light'); }", opt("--theme"))
         tip = page.get_by_role("button", name="Got it")
         if tip.count():
             tip.first.click()
@@ -214,12 +215,18 @@ def checks(p, api, open_page, dialog, numbers, check, states, mid, offer, SECOND
           page.locator(".bal-miss").count() == marks and knobs(page) == at)
     page.evaluate("""() => { window.__flew = []; const was = Element.prototype.animate;
         Element.prototype.animate = function (k, o) { if (this.dataset && this.dataset.fly) window.__flew.push([this.dataset.fly, k[0].transform || 'fade']); return was.call(this, k, o); }; }""")
+    top = "(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top]; }"
+    old = page.evaluate(top, ".bal-track")
     api("modes.shot_put", offer)
     page.wait_for_selector(".bot-offer")
     first = turn(page)
     time.sleep(1.2)
     flew = page.evaluate("() => window.__flew")
     print("    flew:", flew)
+    new = page.evaluate(top, ".bot-offer .bal-track")
+    went = [float(v) for v in re.findall(r"-?[\d.]+(?=px)", next(t for k, t in flew if k.startswith("track")))]
+    check("a slider takes off from where it stood (%s, went %s)" % ([round(o - n) for o, n in zip(old, new)], went),
+          all(abs(o - n - w) < 3 for o, n, w in zip(old, new, went)))
     check("the offer's rows come from the sliders", any("translate" in k for _n, k in flew) and len(flew) >= 1 + 3 * len(values))
     check("the needle starts from where it stood (%.1f) and ends on the offer's %.1f" % (first, turn(page)),
           abs(first - want(mid)) < 25 and abs(turn(page) - want(offer)) < 0.5)

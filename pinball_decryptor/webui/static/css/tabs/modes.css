@@ -1036,7 +1036,7 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .bal-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
 .bal-slider > .bal-track { grid-column: 1 / -1; }
 .bal-now { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.bal-track { position: relative; height: 18px; margin: 0 8px; transform-origin: 0 50%; }
+.bal-track { position: relative; height: 18px; margin: 0 8px; }
 .bal-track::before { content: ""; position: absolute; left: -8px; right: -8px; top: 7px; height: 4px; border-radius: 2px; background: var(--line); }
 .bal-track i { position: absolute; }
 .bal-gone { top: 7px; height: 4px; background: var(--accent); opacity: .45; }

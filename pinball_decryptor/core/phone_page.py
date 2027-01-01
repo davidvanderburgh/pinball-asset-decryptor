@@ -245,6 +245,19 @@ def _names(value):
     return player_names.clean(value) if isinstance(value, list) else []
 
 
+def typed_first(doc, typed):
+    """PAD-2827: a report's names with the *typed* ones in front. A Stern machine that only sends each game's report
+    isn't told what was typed here, and names a logged-in player by their Insider initials. Its live feed, and every
+    other machine, sorts that out itself."""
+    insider = doc.get("insider") if isinstance(doc, dict) else None
+    if not isinstance(insider, list) or not any(insider) or not any(typed):
+        return doc
+    own = _names(doc.get("names"))
+    n = min(max(len(own), len(typed)), len(insider))
+    own, typed = (list(x[:n]) + [""] * (n - len(x)) for x in (own, typed))
+    return dict(doc, names=[t or o for t, o in zip(typed, own)])
+
+
 class ScoreBoard:
     """The games as the machines' score feeds tell them: a post without ``event`` is a finished game's report, one
     with it is something that just happened (docs: the SDK's score feed). A post is checked field by field; what
@@ -860,7 +873,10 @@ class _Handler(BaseHTTPRequestHandler):
             source, wants = self.client_address[0], self.headers.get(player_names.HEADER)
             levels = self.headers.get(player_names.LEVELS_HEADER) is not None
             told = self.server.hub.names_for(source, _words(doc.get("game")), wants == player_names.PLAIN, levels)
-            if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None, levels):
+            typed = (told or {}).get("names") or ()
+            if wants is None:
+                doc = typed_first(doc, typed)
+            if not self.server.board.take(source, doc, typed, wants is not None, levels):
                 return self._answer(400)
             self.server.hub.score_posted(source, doc)
             self.server.news.tell()

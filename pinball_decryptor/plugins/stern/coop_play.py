@@ -818,6 +818,50 @@ def insider_users(game_elf):
     return (managers.pop(), a, b)
 
 
+def insider_initials(game_elf):
+    """PAD-2827: where a logged-in user's record holds their initials' string, as an offset, or None. The user manager
+    (:func:`insider_users`) starts with the list of those records. The reader of Insider Connected's answer fills in
+    each: it names the JSON key "initials" right where it forms the field's address. Spike 2 passes ``record + offset``
+    (``add rX, rB, #offset`` two words before the key's movw: 0x40, or 0x3c on older builds); Spike 3 makes the key in
+    code and assigns to the string (``ldr x0, [xB, #offset]; add x1, xB, #offset + 16``, its built-in buffer: 0xb0)."""
+    from .portchallenge import Elf
+    from .adjustments import is_wide
+    raw = game_elf if isinstance(game_elf, (bytes, bytearray)) else open(game_elf, "rb").read()
+    found = set()
+    if is_wide(raw):
+        from .screen_time import _Elf64
+        w = _Elf64(raw).arr
+        for k in np.nonzero((w & 0xFFFFFFE0) == (0xD2800000 | 0x6E69 << 5))[0].tolist():          # movz x, "in"
+            near = [int(x) for x in w[k:k + 21]]
+            if not any((x & 0xFFFFFFE0) == (0xF2A00000 | 0x7469 << 5) for x in near[1:8]):          # movk x, "it"
+                continue
+            for x, y in zip(near[4:], near[5:]):
+                rb, off = (x >> 5) & 31, ((x >> 10) & 0xFFF) * 8
+                if (x & 0xFFC0001F) == 0xF9400000 and off + 16 <= 0xFFF and y == 0x91000001 | (off + 16) << 10 | rb << 5:
+                    found.add(off)
+                    break
+    else:
+        e = Elf(raw)
+        w = np.asarray(e.words, dtype=np.uint32)
+        at = raw.find(b"\0initials\0")
+        while at >= 0:
+            va = e.va(at + 1)
+            at = raw.find(b"\0initials\0", at + 1)
+            if not va:
+                continue
+            lo = 0xE3000000 | (va & 0xF000) << 4 | va & 0xFFF
+            hi = 0xE3400000 | (va >> 16 & 0xF000) << 4 | va >> 16 & 0xFFF
+            for k in np.nonzero((w & 0xFFFF0FFF) == lo)[0].tolist():
+                rd = int(w[k]) & 0xF000
+                if k < 2 or not any(int(x) == hi | rd for x in w[k + 1:k + 9]):
+                    continue
+                x = int(w[k - 2])                                           # add rX, rB, #offset (rB not sp / pc)
+                if (x & 0xFFF00000) == 0xE2800000 and (x >> 16 & 15) not in (13, 15) and not x & 0xF00:
+                    found.add(x & 0xFF)
+    found.discard(0)
+    return found.pop() if len(found) == 1 else None
+
+
 def achievement_award(game_elf):
     """The game's achievement award (the one function counting AUD_CONNECTIVITY_ACHIEVEMENTS_GIVEN), or None."""
     from .adjustments import is_wide

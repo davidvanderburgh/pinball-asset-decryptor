@@ -43,9 +43,14 @@
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/timerfd.h>
 #include <termios.h>
 #include <linux/sockios.h>
+#include "padgl.h"
+#include "padsw.h"
+#include "s3vid.h"
 
 #ifndef SIOCOUTQNSD
 #define SIOCOUTQNSD 0x894B
@@ -93,6 +98,7 @@ struct member {
 struct gsnap {
     double at, idle;                /* at the freeze; held time up to then    */
     unsigned credit;                /* the clock block's, at the freeze       */
+    unsigned id; u64 gl_head, gl_frame; char *sw;          /* the partners    */
     int nm, m[MAXM]; struct psnap p[MAXM];
     struct obj *o; int no;
     struct shobj *s; int ns;
@@ -105,6 +111,19 @@ static struct gsnap *ring[MAXSNAP]; static int nring;
 static int ns_pid, given[MAXM], ngiven;
 static const char *leave[16]; static int nleave;
 static const char *ctl_path, *clk_path;
+/* Files that stay in the present though a program maps them: what the host's own
+ * programs are at the other end of. By inode, since a run binds them to other names. */
+static struct { unsigned maj, min; ul ino; } now_s[16]; static int nnow;
+
+/* PARTNERS (Spike 3): the programs that draw the picture and decode the video run
+ * outside the run, on the graphics card, and cannot be copied. The renderer keeps a
+ * log it can undo to a mark (padgl.h), the video host starts its streams again
+ * (s3vid.h: a new session, as after loading a save state), and the window's block
+ * (padsw.h) has the presses and the answers, as on Spike 2 (padrewind.c). */
+static volatile padgl_hdr *gl;
+static volatile struct s3vid_feed *feed;
+static volatile struct padsw_shm *sw;
+static unsigned next_id = 1; static u64 frame0;
 static int diag = -1;
 static double step_ms = 2500, back_ms = 10000, held_ms;
 static int depth = 24, off, fails;
@@ -177,7 +196,7 @@ static int from_inside(int p)
     return 0;
 }
 
-static void member_add(int p)
+static void member_add(int p, int named)
 {
     char st; u64 b = born_at(p, &st); int k, room = -1; char c[17]; int n;
     if (!b || st == 'Z') return;
@@ -190,11 +209,11 @@ static void member_add(int p)
     }
     n = proc_text(p, "comm", c, sizeof c);
     while (n > 0 && c[n - 1] == '\n') c[--n] = 0;
-    if (ns_pid && is_helper(c)) return;
+    if (!named && is_helper(c)) return;
     /* A tool that only looks in (a picture taken, a switch pressed) is gone
      * again in a moment: leave it be. */
-    if (ns_pid && up_ticks() - (double)b < 4.0 * (double)sysconf(_SC_CLK_TCK)) return;
-    if (room < 0 || (ns_pid && !from_inside(p))) return;
+    if (!named && up_ticks() - (double)b < 4.0 * (double)sysconf(_SC_CLK_TCK)) return;
+    if (room < 0 || (!named && !from_inside(p))) return;
     if (proc_open(&mem[room].g, p)) return;
     mem[room].g.again = 1;
     mem[room].pidfd = (int)syscall(SYS_pidfd_open, p, 0);
@@ -208,7 +227,7 @@ static int members(void)
     int k, n = 0;
     drop_dead();                    /* before one of their places is taken    */
     for (k = 0; k < MAXM; k++) if (mem[k].used && !member_alive(k)) member_drop(k);
-    for (k = 0; k < ngiven; k++) member_add(given[k]);
+    for (k = 0; k < ngiven; k++) member_add(given[k], 1);
     if (ns_pid) {
         DIR *d = opendir("/proc"); struct dirent *e; char mine[64], l[64], f[64]; ssize_t q;
         snprintf(f, sizeof f, "/proc/%d/ns/pid", ns_pid);
@@ -222,7 +241,7 @@ static int members(void)
             q = readlink(f, l, sizeof l - 1);
             if (q < 0) continue;
             l[q] = 0;
-            if (!strcmp(l, mine)) member_add(p);
+            if (!strcmp(l, mine)) member_add(p, 0);
         }
         if (d) closedir(d);
     }
@@ -579,6 +598,8 @@ static int shared_state(const struct map *m)
     if (m->pr[3] != 's' || m->pr[1] != 'w' || kernel_map(m)) return 0;
     if (!strncmp(m->name, "/dev/", 5) && strncmp(m->name, "/dev/shm/", 9)
         && strncmp(m->name, "/dev/zero", 9)) return 0;
+    { int i; for (i = 0; i < nnow; i++)
+        if (m->ino == now_s[i].ino && m->maj == now_s[i].maj && m->min == now_s[i].min) return 0; }
     b = strrchr(m->name, '/');
     if (b && ctl_path && !strcmp(b, strrchr(ctl_path, '/') ? strrchr(ctl_path, '/') : ctl_path)) return 0;
     if (b && clk_path && !strcmp(b, strrchr(clk_path, '/') ? strrchr(clk_path, '/') : clk_path)) return 0;
@@ -667,6 +688,90 @@ static void shared_rest(struct gsnap *s)
     }
 }
 
+/* ---------------------------------------------------------------- partners */
+
+static int stays_now(const char *p)
+{
+    struct stat st;
+    if (stat(p, &st)) return -1;
+    if (nnow == 16) return -1;
+    now_s[nnow].maj = major(st.st_dev); now_s[nnow].min = minor(st.st_dev); now_s[nnow++].ino = st.st_ino;
+    return 0;
+}
+
+/* Everybody stopped, and nobody half way through telling the renderer something.
+ * 1: not this time, nothing is wrong. */
+static int stop_quiet(void)
+{
+    int tries;
+    if (!gl) return stop_group();
+    if (gl->rw_mark_ack != gl->rw_mark) return 1;           /* the renderer is behind */
+    for (tries = 0; tries < 6; tries++) {
+        double end = now() + 40; u64 f = gl->frame_seq;
+        while (gl->frame_seq == f && now() < end) nap(0.1);
+        if (stop_group()) return -1;
+        if (!gl->emit_busy) return 0;
+        let_all_go();
+    }
+    return 1;
+}
+
+static int partners_keep(struct gsnap *s)
+{
+    s->id = next_id++;
+    if (sw) {
+        if (!(s->sw = malloc(sizeof(struct padsw_shm)))) return -1;
+        memcpy(s->sw, (const void *)sw, sizeof(struct padsw_shm));
+        sw->rw_snap = s->id;
+    }
+    if (gl) {
+        s->gl_head = gl->head; s->gl_frame = gl->frame_seq;
+        gl->rw_mark_pos = s->gl_head;
+        __sync_synchronize();
+        gl->rw_mark = s->id;
+    }
+    return 0;
+}
+
+static void partners_back(struct gsnap *s)
+{
+    int i;
+    if (sw) {                                               /* padrewind.c switches_back */
+        const struct padsw_shm *o = (const struct padsw_shm *)s->sw;
+        memcpy((void *)sw->scr_held, o->scr_held, sizeof o->scr_held);
+        memcpy((void *)sw->mrg, o->mrg, sizeof o->mrg);
+        sw->mrg_gen = o->mrg_gen;
+        sw->tap_gen = o->tap_gen; sw->tap_id = o->tap_id; sw->tap_reads = o->tap_reads;
+        sw->scr_src = 'u';
+        __sync_synchronize();
+        sw->scr_gen++;
+    }
+    if (feed) {                                             /* s3vidhost.py new_session */
+        unsigned n = (unsigned)(now() * 1000) | 1;
+        for (i = 0; i < S3VID_CHANNELS; i++) feed->ch[i].closed = 1;
+        __sync_synchronize();
+        feed->session = n == feed->session ? n + 2 : n;
+    }
+    if (gl) {
+        double end; unsigned u;
+        gl->rw_undo_mark = s->id; gl->rw_undo_head = s->gl_head; gl->rw_undo_frame = s->gl_frame;
+        __sync_synchronize();
+        u = ++gl->rw_undo;
+        end = now() + 2500;
+        while (gl->rw_undo_ack != u && now() < end) nap(0.3);
+        if (gl->rw_undo_ack != u) say("the renderer did not answer - the picture may be off");
+        else if (!gl->rw_undo_ok) say("the renderer had no mark %u - the picture may be off", s->id);
+        gl->head = s->gl_head; gl->frame_seq = s->gl_frame; gl->emit_busy = 0;
+    }
+}
+
+/* What the window is told, in its own block and in the control file. */
+static unsigned asked(void) { return ctl->req + (sw ? sw->rw_key + sw->rw_req : 0); }
+static void tell_busy(unsigned b) { ctl->busy = b; if (sw) sw->rw_busy = b; }
+static void tell_none(void) { ctl->none++; if (sw) sw->rw_none++; }
+static void tell_avail(unsigned on, unsigned ms)
+{ ctl->avail_ms = ms; ctl->on = on; if (sw) { sw->rw_avail_ms = ms; sw->rw_on = on; } }
+
 /* ---------------------------------------------------------------- pictures */
 
 static void free_snap(struct gsnap *s)
@@ -677,12 +782,13 @@ static void free_snap(struct gsnap *s)
         psnap_free(mem[s->m[i]].used ? &mem[s->m[i]].g : 0, &s->p[i]);
     for (i = 0; i < s->no; i++) free(s->o[i].data);
     for (i = 0; i < s->ns; i++) munmap(s->s[i].data, s->s[i].len);
-    free(s->o); free(s->s); free(s);
+    free(s->o); free(s->s); free(s->sw); free(s);
 }
 static void drop_at(int k)
 {
     free_snap(ring[k]);
     memmove(ring + k, ring + k + 1, sizeof ring[0] * (size_t)(--nring - k));
+    if (gl) gl->rw_oldest = nring ? ring[0]->id : next_id;
 }
 static void drop_all(void) { while (nring) drop_at(nring - 1); }
 
@@ -733,7 +839,8 @@ static int take_snapshot(void)
         if (!s) return -1;
         if (tries) nap(3 + tries * 2);
         t0 = now(); lap(0);
-        if (stop_group()) { free_snap(s); return -1; }
+        if ((i = stop_quiet())) { free_snap(s); return i; }
+        if (gl) t0 = now();                 /* the wait for a frame is not a freeze */
         s->at = now(); s->idle = held_ms; s->credit = clk ? clk[3] : 0;
         lap(1);
         for (k = 0; k < MAXM; k++) if (mem[k].used) {
@@ -750,6 +857,7 @@ static int take_snapshot(void)
         for (i = 0; i < s->nm; i++)
             if (psnap_fork(&mem[s->m[i]].g, &s->p[i])) { r = -1; goto next; }
         r = 0;
+        if (partners_keep(s)) r = -1;
         lap(5);
 next:
         if (r) { for (k = 0; k < MAXM; k++) if (mem[k].used) waits_again(&mem[k].g); }
@@ -855,6 +963,7 @@ static int rewind_to(int k)
     struct gsnap *s; double t0 = now(), back, by; char why[300] = "";
     int i, j, bad = 0, ended = 0, made = 0, changed = 0; long pages = 0;
     double p = play_now();
+    if (sw) sw->rw_busy = 1;
     if (stop_group()) return -1;
     /* The one asked for, else the nearest that can be gone back to. */
     {
@@ -902,6 +1011,7 @@ static int rewind_to(int k)
     for (i = 0; i < s->ns; i++)
         if (!s->s[i].bad && !game_writes(&mem[s->s[i].m].g, s->s[i].a, s->s[i].data, s->s[i].len)) bad++;
     if (objects_back(s)) bad++;
+    partners_back(s);
 
     /* THE CLOCK: the time of the picture, less a hair so it never steps back. */
     by = now() - s->at;
@@ -914,7 +1024,9 @@ static int rewind_to(int k)
     held_ms = s->idle;
     if (clk) clk[3] = s->credit + (unsigned)(now() - s->at) - 1;
     else held_ms = s->idle + (now() - s->at) - 1;
+    if (sw) { sw->rw_to = s->id; sw->rw_back_ms = (unsigned)back; __sync_synchronize(); sw->rw_gen++; }
     __sync_synchronize();
+    tell_busy(0);
     let_all_go();
     ctl->back_ms = (unsigned)back;
     say("back %.1f s in %.0f ms (%d programs, %.1f MB, %d map changes, %d threads ended, %d made)%s",
@@ -957,7 +1069,7 @@ int main(int argc, char **argv)
 {
     struct sigaction sa; int i, low = 0; unsigned seen; double next, last, wait_ms = 0;
     int held = 0;
-    if (argc < 2) { fprintf(stderr, "usage: rwgroup <control file> [--ns PID] [--member PID] [--clock BLOCK] [--leave NAME] [--wait MS]\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "usage: rwgroup <control file> [--ns PID] [--member PID] [--clock BLOCK] [--leave NAME] [--wait MS] [--now FILE]... [--gl RING] [--feed FEED] [--sw PADSW]\n"); return 2; }
     ctl_path = argv[1];
     for (i = 2; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--ns")) ns_pid = atoi(argv[i + 1]);
@@ -965,6 +1077,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--clock")) clk_path = argv[i + 1];
         else if (!strcmp(argv[i], "--leave") && nleave < 16) leave[nleave++] = argv[i + 1];
         else if (!strcmp(argv[i], "--wait")) wait_ms = atof(argv[i + 1]);
+        else if (!strcmp(argv[i], "--now")) {
+            if (stays_now(argv[i + 1])) { say("no %s: %s", argv[i + 1], strerror(errno)); return 1; }
+        } else if (!strcmp(argv[i], "--gl") || !strcmp(argv[i], "--feed") || !strcmp(argv[i], "--sw")) {
+            char w = argv[i][2];
+            void *m = map_block(argv[i + 1], w == 'g' ? PADGL_HDR_BYTES : w == 'f' ? sizeof *feed : sizeof *sw, 0);
+            if (!m || stays_now(argv[i + 1])) { say("no %s: %s", argv[i + 1], strerror(errno)); return 1; }
+            if (w == 'g') gl = m; else if (w == 'f') feed = m; else sw = m;
+        }
         else { fprintf(stderr, "rwgroup: what is %s?\n", argv[i]); return 2; }
     }
     step_ms = envd("PAD_REWIND_STEP_MS", step_ms);
@@ -983,7 +1103,10 @@ int main(int argc, char **argv)
         return 1;
     }
     ctl->magic = MAGIC; ctl->pid = (unsigned)getpid(); ctl->busy = 0; ctl->avail_ms = 0;
-    seen = ctl->req;
+    if (clk_path) stays_now(clk_path);
+    if (sw) { next_id = sw->rw_snap + 1; sw->rw_busy = 0; }
+    if (gl) { frame0 = gl->frame_seq; gl->rw_oldest = next_id; }
+    seen = asked();
     last = now(); next = last + wait_ms;
 
     while (!quit) {
@@ -995,26 +1118,33 @@ int main(int argc, char **argv)
         for (i = 0; i < MAXM; i++) if (mem[i].used && !member_alive(i)) { drop_dead(); member_drop(i); }
         if (ns_pid && kill(ns_pid, 0)) { say("the run has ended"); break; }
         if (!ns_pid && !members()) { say("the run has ended"); break; }
-        want = ctl->req;
+        want = asked();
         if (want != seen) {
             int k;
             seen = want;                                /* two at once are one */
+            if (sw && sw->paused) {                     /* played on from ten seconds ago */
+                double end = now() + 1500;
+                sw->pause_req++;
+                while (sw->paused && now() < end) nap(2);
+                if (sw->paused) { tell_none(); continue; }
+            }
             k = off || held ? -1 : pick(play_now());
-            if (k < 0) { ctl->none++; say("nothing to go back to"); continue; }
-            ctl->busy = 1;
+            if (k < 0) { tell_none(); say("nothing to go back to"); continue; }
+            tell_busy(1);
             k = rewind_to(k);
-            ctl->busy = 0;
-            if (k == -1) ctl->none++; else ctl->gen++;
+            tell_busy(0);
+            if (k == -1) tell_none(); else ctl->gen++;
             if (k == -2) { say("Rewind is off for the rest of this run"); drop_all(); off = 1; }
             last = now(); next = last + step_ms;
         }
-        ctl->avail_ms = 0;
-        if (nring) {
-            double a = play_now() - play(ring[0]->at, ring[0]->idle, ring[0]->credit);
-            ctl->avail_ms = a > 0 ? (unsigned)a : 0;
+        {
+            double a = nring ? play_now() - play(ring[0]->at, ring[0]->idle, ring[0]->credit) : 0;
+            tell_avail(!off, a > 0 ? (unsigned)a : 0);
         }
-        ctl->on = !off;
         if (off || held || t < next) continue;
+        if (sw && (sw->paused || sw->stop_want)) continue;
+        /* Not while it boots, and not without a renderer that can undo. */
+        if (gl && (!gl->rw_host || gl->frame_seq - frame0 < 300)) continue;
         {
             long mb = mem_avail_mb(); int r;
             next = now() + step_ms;
@@ -1040,7 +1170,7 @@ int main(int argc, char **argv)
     }
     /* Leave the run as a save state needs to find it: no copies, none waiting to
      * be collected (criu cannot dump a tree it does not own). */
-    ctl->on = 0; ctl->avail_ms = 0;
+    tell_avail(0, 0);
     drop_all();
     quit = 0;
     if (!is_held() && !stop_group()) {

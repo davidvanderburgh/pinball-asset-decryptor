@@ -741,6 +741,12 @@ if [ -n "$RESTORE" ]; then
     fi
     INNERPID=""
 fi
+# REWIND (PAD-2735): the daemon beside the game, as soon as there is one - a boot's or a load's (s3rewind.sh)
+rm -f "$SD/rewind" "$SD/rewind.log"
+if [ "$WINDOW" = 1 ] && [ "${PAD_REWIND:-1}" != 0 ]; then
+    bash "$S/s3rewind.sh" on "$SLOT" &
+    BUSPIDS="$BUSPIDS $!"
+fi
 if [ -z "$RESTORE" ]; then
 export REC_SRC="$S/../../pinball_decryptor/resources/remote/pad-rec64.so"   # PAD-2353: read in the namespace below
 GPID=""
@@ -1210,6 +1216,7 @@ if [ "$PIVOT" = 1 ] || [ -n "$GPID" ]; then
     echo "[s3run] exit $RC after $(( $(date +%s) - T0 )) s"
     [ "$RC" -ge 128 ] && grep -h -m3 -E "Assertion|uncaught target signal" "$SD/game.err" 2>/dev/null | sed 's/^/[s3run]   /'
 fi
+bash "$S/s3rewind.sh" off "$SLOT"
 if [ -n "$BUSPIDS" ]; then
     quiet_kill -TERM $BUSPIDS; sleep 0.5; quiet_kill -9 $BUSPIDS
     rm -f "$SD/dump/padled"      # gone = the run ended: the playfield window closes

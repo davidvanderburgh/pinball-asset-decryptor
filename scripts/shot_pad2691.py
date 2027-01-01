@@ -22,6 +22,8 @@ CASES = {"jjp": ("jjp", "jjp", "JJP/Godfather-v02.03.iso", "*:up bad_guy:down"),
          "spooky": ("spooky", "spk", "Spooky/2026.07.15.ed", "*:up cabin_front:down"),
          "bof": ("bof", "bof", "BoF/dune.fun", "*:up sand_trap:down")}
 HEAD = "The game's sounds and coils"
+#: what its scratch folders are named for (a script that reuses this one sets its own)
+TICKET, SHOT = "PAD-2691", "drop-targets"
 
 
 def program(drops):
@@ -32,7 +34,7 @@ def program(drops):
 
 def one(repo, name, out, prefix, page):
     mfr, kit, card, words = CASES[name]
-    scratch = tempfile.mkdtemp(prefix="PAD-2691-shot-")
+    scratch = tempfile.mkdtemp(prefix=TICKET + "-shot-")
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": mfr}, f)
@@ -63,7 +65,7 @@ def one(repo, name, out, prefix, page):
         if (h) p.scrollTop += h.getBoundingClientRect().top - p.getBoundingClientRect().top - 40; }""", HEAD)
     page.mouse.move(5, 5)
     time.sleep(1)
-    path = os.path.join(out, "%s_drop-targets-%s.png" % (prefix, name))
+    path = os.path.join(out, "%s_%s-%s.png" % (prefix, SHOT, name))
     page.screenshot(path=path)
     print("shot", path, "problems:", page.locator(".bk-problem").count(), flush=True)
 
@@ -82,7 +84,7 @@ def main():
                 one(repo, name, out, arg("--prefix"), page)
             except Exception as e:      # noqa: BLE001 - the other makers still get their shot
                 print(name, "FAILED", repr(e)[:600], flush=True)
-                page.screenshot(path="C:/tmp/PAD-2691/failed-%s.png" % name)
+                page.screenshot(path="C:/tmp/%s/failed-%s.png" % (TICKET, name))
             page.close()
         browser.close()
 

@@ -9,6 +9,7 @@ while a target is DOWN (nearly every game) or while it is UP (three Spooky banks
 switches go by the port's names and were read out of each game's own program, never guessed from a name; what could not
 be settled is left out.  :func:`drops` keeps only what the port at hand has, so a rebuilt port names no missing coil.
 """
+import re
 
 
 def _u(up, down, *switches):
@@ -154,9 +155,76 @@ def drops(port):
     return out
 
 
+def targets(group):
+    """PAD-2748: one group's targets in order, ``[(switch, made = down?)]``: target n of a condition is the nth."""
+    return [(s, u["down_is"]) for u in group["units"] for s in u["switches"]]
+
+
+def _words(switch):
+    """A switch's name as words: groovy_drop_1_G -> groovy, drop, 1, G; frontDropTarget -> front, Drop, Target."""
+    return re.findall(r"[A-Z]?[a-z]+|[A-Z]+|\d+", str(switch))
+
+
+def target_names(group):
+    """PAD-2748: what the pick list calls each target of a group: what its switch's name has that the others' have not
+    (left_bank_2: "2").  A number before a letter goes: groovy_drop_1_G is "G".  A group of one: its label."""
+    got = [_words(s) for s, _down in targets(group)]
+    if len(got) < 2:
+        return [group["label"]] * len(got)
+    while all(len(w) > 1 for w in got) and len({w[0].lower() for w in got}) == 1:
+        got = [w[1:] for w in got]
+    while all(len(w) > 1 for w in got) and len({w[-1].lower() for w in got}) == 1:
+        got = [w[:-1] for w in got]
+    got = [w[1:] if len(w) == 2 and w[0].isdigit() and len(w[1]) == 1 else w for w in got]
+    return [" ".join(w).upper() if len(w) == 1 and len(w[0]) == 1 else " ".join(w).lower() for w in got]
+
+
 def choices(port):
-    """What the editor's pick lists hold: ``[{"name", "label", "knock"}]``."""
-    return [{k: g[k] for k in ("name", "label", "knock")} for g in drops(port)]
+    """What the editor's pick lists hold: ``[{"name", "label", "knock", "names"}]``, *names* one word a target (PAD-2748)."""
+    return [dict({k: g[k] for k in ("name", "label", "knock")}, names=target_names(g)) for g in drops(port)]
+
+
+def known(names):
+    """:func:`choices` as the checks below read them, ``{name: (label, knock, targets)}``; None: not known."""
+    return None if names is None else {d["name"]: (d["label"], d["knock"], len(d.get("names") or ())) for d in names}
+
+
+#: PAD-2748: what "is a drop target up or down" can ask -> (the runtimes' number for it, can one target be that)
+STATES = {"up": (0, True), "some": (1, False), "down": (2, True)}
+
+
+def asked(c):
+    """The target a drops condition asks about: 1 and up, 0 = the whole bank, None = not a number."""
+    n = c.get("target") or 0
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def state_switches(port, c):
+    """PAD-2748: the switches drops condition *c* looks at, ``[(switch, made = down?)]``: one target's, a bank's, or every
+    bank's ("*").  [] when this game has not got them."""
+    what, n = str(c.get("what") or ""), asked(c)
+    if what == "*" or n == 0:
+        return hit_switches(port, what) if n == 0 else []
+    got = [t for g in drops(port) if g["name"] == what for t in targets(g)]
+    return got[n - 1:n] if n else []
+
+
+def cond_problem(c, where, known):
+    """:func:`problem` of a condition that asks whether drop targets are up or down (PAD-2748)."""
+    what, n = str(c.get("what") or ""), asked(c)
+    if c.get("state") not in STATES or n and not STATES[c["state"]][1]:
+        return "%s asks about a drop target: %s." % (where, "up, or down" if n else "all down, partly down, or all up")
+    if not what or n is None or what == "*" and n:
+        return "%s asks about drop targets with none chosen." % where
+    if known is None:
+        return None
+    if not known:
+        return "%s asks about drop targets, which this game has not got." % where
+    if what != "*" and what not in known:
+        return "%s asks about the %s drop targets, which this game has not got." % (where, what.replace("_", " "))
+    if what != "*" and n > known[what][2]:
+        return "%s asks about target %d of the %s, which have %d." % (where, n, known[what][0], known[what][2])
+    return None
 
 
 def hit_switches(port, what):
@@ -197,7 +265,7 @@ def hat_problem(h, where, known):
 
 
 def problem(b, where, known):
-    """What is wrong with drop block *b* (None: nothing).  *known*: {name: (label, knock)}, or None when not known."""
+    """What is wrong with drop block *b* (None: nothing).  *known*: :func:`known`'s, or None when not known."""
     what, down = str(b.get("what") or ""), b.get("to") == "down"
     if b.get("to") not in ("up", "down"):
         return "%s moves drop targets: up, or down." % where

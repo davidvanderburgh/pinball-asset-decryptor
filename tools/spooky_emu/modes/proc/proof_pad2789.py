@@ -37,6 +37,15 @@ def program(group, knock=""):
     return make
 
 
+def port_of(maker, label):
+    if P.ROOT not in sys.path:
+        sys.path.insert(0, P.ROOT)
+    if maker == "ap":
+        from pinball_decryptor.plugins import proc_modes
+        return proc_modes.maker("ap").load_port(label)
+    return importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % maker).load_port(label)
+
+
 def main(maker, label, out, group="*", knock=""):
     was, P.program = P.program, program(group, knock)
     try:
@@ -46,11 +55,7 @@ def main(maker, label, out, group="*", knock=""):
     if rc:
         return rc
     from pinball_decryptor.plugins.jjp import block_drops as DR
-    if maker == "ap":
-        from pinball_decryptor.plugins import proc_modes
-        port = proc_modes.maker("ap").load_port(label)
-    else:
-        port = importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % maker).load_port(label)
+    port = port_of(maker, label)
     ids = port.get("switch_ids") or {}
     if isinstance(ids, list):
         ids = dict(zip(port["switches"], ids))

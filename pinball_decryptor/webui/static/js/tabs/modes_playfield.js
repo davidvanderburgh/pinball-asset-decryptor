@@ -14,6 +14,7 @@ import { aimFor, pathTo } from "../core/shotpath.js";
 import { still } from "../core/motion.js";
 import { Script, useEd, pickers } from "./modes_blocks.js";
 import { lights, names, usedShots, hatWords, countBlocks, isJjp } from "./modes_views.js";
+import { WatchStrip } from "./modes_watch.js";   // PAD-2761
 
 const WHENS = [["idle", "While it is not running"], ["running", "While it runs"], ["any", "Any time"]];
 const PACE = { blink: "pf-blink", hurry: "pf-blink fast", pulse: "pf-pulse", chase: "pf-pulse" };
@@ -74,7 +75,7 @@ function Swatch({ l }) {
 function RuleRow({ sc, si, n, ed, open, onToggle }) {
   const k = countBlocks(sc);
   return html`<div class=${cx("pf-rule", open && "open")}>
-    <button type="button" class="pf-rule-h" aria-expanded=${open ? "true" : "false"} onClick=${onToggle}>
+    <button type="button" class="pf-rule-h" data-watch-rule=${si} aria-expanded=${open ? "true" : "false"} onClick=${onToggle}>
       <span class="pf-rule-k"><${Twist} open=${open} /></span><span>${hatWords(sc.hat, ed.ch)}</span>
       <span class="small muted">${k === 1 ? "1 block" : `${k} blocks`}</span></button>
     ${open ? html`<${Script} s=${sc} si=${si} n=${n} ed=${ed} />` : null}
@@ -197,13 +198,14 @@ export function PlayfieldView({ c, pg }) {
     </div>`;
   }
   const free = all.filter(([sc]) => (sc.hat || {}).kind !== "shot");
-  return html`<div class="pf-view">
+  return html`<div class="pf-view" data-watch-root>
     <div class="pf-field">
       ${pf == null ? html`<div class="small muted pf-reading">${READING(ch)}</div>`
         : html`<${Field} pf=${pf} lit=${lit} pick=${pick} onPick=${onInsert} used=${used} />`}
       ${pf && pf.why ? html`<div class="small muted pf-why" ...${pf.plain ? {} : tip(TIP.noArt)}>${pf.why}</div>` : null}
     </div>
     <div class="pf-side">
+      <${WatchStrip} pg=${pg} />
       <div class="pf-shots" role="list" aria-label="Shots">
         ${shots.map((n) => {
           const l = lit.shots[n];

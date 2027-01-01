@@ -1,19 +1,20 @@
 #!/bin/bash
 # PAD-2789 on Guns N' Roses, hidden and muted: When a drop target is hit, with standup targets for two banks.  Run as root in Ubuntu:
 #   bash proof_pad2789_jjp.sh <modes dir> <out dir> <Title.iso>
-# The modes dir is proof_pad2789_jjp_stage.py's, its drops.cpp built.  H0007 = this PC's key is another title's.
+# The modes dir is proof_pad2789_jjp_stage.py's, its drops.cpp built.  PAD-2748: proof_pad2748_jjp_stage.py's brings its own steps and
+# the states it must log (steps.txt, want.txt); WHO names the ticket.  H0007 = this PC's key is another title's.
 set -u
-MODES=$1; OUT=$2; ISO=$3
+MODES=$1; OUT=$2; ISO=$3; WHO=${WHO:-PAD-2789}
 T=$(cd "$(dirname "$0")/../tools/jjp_emu" && pwd)
-bash "$T/jjplock.sh" take PAD-2789 "drop hits on $(basename "$ISO" .iso)" || exit 75
+bash "$T/jjplock.sh" take "$WHO" "drop hits on $(basename "$ISO" .iso)" || exit 75
 mkdir -p "$OUT"; exec > >(tee "$OUT/jjp_run.txt") 2>&1
-export JJP_MODS_TRACE_LAMPS=1 PAD_LABEL=PAD-2789 PAD_HIDDEN=1 JJP_ISO=$ISO
+export JJP_MODS_TRACE_LAMPS=1 PAD_LABEL=$WHO PAD_HIDDEN=1 JJP_ISO=$ISO
 unset PAD_AUDIO JJP_PULSE
 . "$T/padpath.sh"
 say() { echo "[$(date +%T)] $*"; }
 JAIL=$(cd "$T" && python3 -c 'import jjpslot; print(jjpslot.jail())')
 LOG=$JAIL/jjpe/temp/jjpmodes.log
-done_() { bash "$T/killgame.sh" > /dev/null 2>&1; hostname Eagle; cp -f "$LOG" "$OUT/jjpmodes.log" 2>/dev/null; bash "$T/jjplock.sh" release PAD-2789; say FINISHED; }
+done_() { bash "$T/killgame.sh" > /dev/null 2>&1; hostname Eagle; cp -f "$LOG" "$OUT/jjpmodes.log" 2>/dev/null; bash "$T/jjplock.sh" release "$WHO"; say FINISHED; }
 trap done_ EXIT
 bash "$T/mount.sh" "$ISO" > "$OUT/mount.log" 2>&1 || { say "MOUNT FAILED"; tail -n 5 "$OUT/mount.log"; exit 3; }
 rm -f "$OUT/jjpmodes.so"
@@ -43,6 +44,8 @@ wait game state \\d+ -> 5 90
 sleep 3
 plunge
 sleep 6
+STEPS
+if [ -f "$MODES/steps.txt" ]; then cat "$MODES/steps.txt"; else cat <<STEPS
 press $A
 sleep 2
 press $HIT
@@ -55,7 +58,9 @@ sleep 2
 press $C
 sleep 2
 STEPS
+fi >> "$OUT/steps.txt"
 (cd "$T" && JJP_DISPLAY=${JJP_NESTED:-:1} timeout 480 python3 jjpdrive.py "$OUT/steps.txt") > "$OUT/drive.log" 2>&1; say "driver rc $?"
 GOT=$(grep -aoE "SAYS (runs|one|any|idle)" "$LOG" | cut -d' ' -f2 | tr '\n' ' ' | sed 's/ $//')
 WANT="any idle runs one any one any any"
+[ -f "$MODES/want.txt" ] && { WANT=$(cat "$MODES/want.txt"); GOT=$(grep -aoE 'state = [0-9]+' "$LOG" | cut -d' ' -f3 | tr '\n' ' ' | sed 's/ $//'); }
 [ "$GOT" = "$WANT" ] && say "OK $GOT" || { say "FAIL it said: $GOT; not: $WANT"; tail -5 "$OUT/drive.log"; exit 4; }

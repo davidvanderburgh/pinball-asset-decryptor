@@ -1200,6 +1200,13 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .vs-band { position: absolute; top: 0; bottom: 0; cursor: grab; touch-action: none; outline: none; }
 .vs-band:hover, .vs-band:focus-visible { background: rgba(255,255,255,.06); }
 .vs-band:active { cursor: grabbing; }
+/* PAD-2728 the part of a song, going round */
+.cut-wave .lit { clip-path: inset(0 calc((1 - var(--at, 0)) * 100%) 0 calc(var(--from, 0) * 100%)); }
+.cut-beats { position: absolute; inset: 0; pointer-events: none; }
+.cut-beats i { position: absolute; bottom: 0; width: 1px; height: 9px; background: rgba(255,255,255,.55); }
+.vs-handle.join::before, .vs-handle.join::after { animation: cut-join .6s ease-out; }
+@keyframes cut-join { 0%, 35% { background: var(--accent); box-shadow: 0 0 12px 3px var(--accent); } 100% { background: #fff; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .vs-handle.join::before, .vs-handle.join::after { animation: none; } }
 .cut-song { gap: 8px; align-items: baseline; min-width: 0; }
 .cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cut-time { width: 92px; }

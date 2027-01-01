@@ -31,6 +31,7 @@ WHY = {
     "jjp_coil": "PAD has found no coils in this game that a mode can fire.",
     "drop": "This game has no drop targets that a coil can move.",
     "drop_hit": "This game has no drop targets that PAD can read.",          # PAD-2789
+    "drops": "This game has no drop targets that PAD can read.",             # PAD-2748
     "game_mode": _PLACE, "place_pass": _PLACE,
     "played": _MODES, "stock": _MODES, "all_played": _MODES,
     "drain": _BALLS, "balls": _BALLS, "multiball": _BALLS,

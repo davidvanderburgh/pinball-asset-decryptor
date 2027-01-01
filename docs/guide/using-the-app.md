@@ -256,7 +256,8 @@ build.
     them one. Right-click a line to move it to another voice.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces. The curve at the top shows what the settings do, over the tone of both sounds.
 - **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
-  - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
+  - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays that part round and round until you press **Stop**, also while you move it.
+  - **Snap to the beat** puts the ends on a beat of the song when you drag them. It is on by default; hold Alt to put them anywhere. A time you type is used as it is.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
 - **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).
@@ -1333,6 +1334,8 @@ card image with every change since the extract, from every session.
 - **Moments on both pages:** players swap places when the lead changes.
   On the TV, a finished game's score flies into today's best and a new champion fills the screen for a few seconds.
   On the stream overlay, a new champion gets a banner for six seconds.
+- **Between games:** after a minute without a game, the TV page shows each champion with their photo, today's best, the latest trophies and "Press Start", one after the other in dot-matrix style.
+  A new game brings the scores back at once. So does a tap or a key.
 - **Topper screen:** a screen on top of the machine plays your own clips with the game.
   Pick a video, a GIF or a picture for each moment: waiting for a game, game start, each of your modes, game over and a new high score.
 - **Set up the topper screen:** open its link there and tap the page once to fill the screen. **Try it** plays a clip there without a game.
@@ -1342,7 +1345,9 @@ card image with every change since the extract, from every session.
 - **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
-- **Score feed on Stern Whitestar** (1999 to 2006, like The Lord of the Rings and Terminator 3): Write makes a new file for the CPU chip, U210, which you burn and fit. The scores then leave by an unused pin of the driver board, J3 pin 11, and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring. Do not use it on a machine with anything plugged into J3. It does not fit in Ripley's Believe It or Not! 3.20 or work in Monopoly.
+- **Score feed on Stern Whitestar** (1999 to 2006, like The Lord of the Rings and Terminator 3): Write makes a new file for the CPU chip, U210, which you burn and fit.
+  - The scores then leave by an unused pin of the driver board, J3 pin 11, and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
+  - Do not use it on a machine with anything plugged into J3. It does not fit in Ripley's Believe It or Not! 3.20 or work in Monopoly.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.
 - **Trophies** (Network tab, machines with **Score feed**) are goals you make yourself: set a goal, name it and give it a picture.

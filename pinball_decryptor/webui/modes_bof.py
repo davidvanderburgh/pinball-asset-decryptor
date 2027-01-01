@@ -307,6 +307,7 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
         program = self._mine_saved("bof", self._bof_file, program or {})   # PAD-2711
         BM.save_blocks(label, self._bof_file, program)
         self._blocks_clock("bof", label, BM, self._bof_file, program)          # PAD-2665
+        self._change_saved("bof", label, BM.read_mode(label, self._bof_file).get("name") or self._bof_file)
         port = BM.load_port(label) or {}
         self._bof_publish(form=dict(BM.read_mode(label, self._bof_file)), blocks=self._bof_blocks_state(port), check=self._bof_check_state())
 
@@ -363,6 +364,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
             vals = BM.read_mode(label, self._bof_file)
             vals[key] = value
             BM.write_mode(label, self._bof_file, vals)
+        self._change_saved("bof", label, (BM.read_mode(label, self._bof_file).get("name") if self._bof_file else "")
+                           or self._bof_file or "The title")       # PAD-2746
         self._bof_publish(form=dict(BM.read_mode(label, self._bof_file)) if self._bof_file else {},
                           title_cfg=dict(BM.read_title(label)), modes=BM.list_modes(label),
                           check=self._bof_check_state())
@@ -497,6 +500,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
     def bof_try(self):
         """The .fun in the Emulate BoF tab with these modes in it -> True when the start was handed over."""
         label = self._bof_need()
+        if self._change_press("bof", label):       # PAD-2746: a change is going into the game that is up
+            return True
         fun = self._bof_build_state().get("iso") or ""
         if not fun or not os.path.isfile(fun):
             raise ValueError("Pick the .fun of %s first" % BM.display_name(label))
@@ -518,4 +523,5 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
             return False
         self._watch_begin("bof", label, watch, rig_helper(bof, watch.run),
                         clocks=self._run_clocks("bof", label, BM))
+        self._change_begin("bof", label, pad, self._change_maker(BM, "bof", label))   # PAD-2746
         return True

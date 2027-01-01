@@ -63,15 +63,17 @@ def serve(port, folder):
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             answer = json.dumps({"rev": 1, "names": NAMES}).encode()
+            try:
+                self.keep(json.loads(body))                 # kept first: a sender may close as soon as it reads the 200
+            except ValueError:
+                pass
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(answer)))
             self.end_headers()
             self.wfile.write(answer)
-            try:
-                doc = json.loads(body)
-            except ValueError:
-                return
+
+        def keep(self, doc):
             with open(os.path.join(folder, "posts.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps([time.time(), doc]) + "\n")
             names = {v["id"]: v["name"] for v in t.view()}

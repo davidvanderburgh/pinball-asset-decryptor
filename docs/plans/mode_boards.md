@@ -104,5 +104,6 @@ every runtime.
   the server off.
 - **Spike 3:** the Spike 2 runtime. Star Wars ELG and The Walking Dead have champion pages. The others name last week's
   winner on the start menu.
-- **Not on:** the pinHeck titles (no network), Alice Cooper (its rules engine sends nothing) and AC/DC Remastered (no
+- **Alice's Adventures in Wonderland:** the shared sender inside its rules library (PAD-2755, `plugins/dp/aaiw_feed.h`).
+- **Not on:** the pinHeck titles (no network) and AC/DC Remastered (no
   challenges on its start menu).

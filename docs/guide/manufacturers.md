@@ -286,6 +286,9 @@ scene.
   build lets this PC log in to the machine, Send it later updates and
   look after its settings and logs. Alice can't take it: PAD has no server
   made for its system.
+- **Network (Alice):** the score feed, mode boards, the weekly challenge,
+  room lights and trophies go on with the next update you write. The machine
+  needs a network cable.
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
   mode as a practice game. Color-blind insert colors and spoken scores are set up
   on the Modes tab, with their rows on the game's settings page.

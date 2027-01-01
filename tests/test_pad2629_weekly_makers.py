@@ -464,7 +464,7 @@ def test_a_rebuilt_card_has_the_weekly_lines_once(tmp_path, monkeypatch):
     assert cfg.read_text() == once
 
 
-@pytest.mark.parametrize("engine,yes", [(None, True), ("proc", True), ("pinheck", False), ("padrules", False)])
+@pytest.mark.parametrize("engine,yes", [(None, True), ("proc", True), ("pinheck", False), ("padrules", True)])
 def test_which_makers_machines_know_weeks(engine, yes):
     from types import SimpleNamespace
     from pinball_decryptor.plugins.mode_feed import ModeFolderFeed

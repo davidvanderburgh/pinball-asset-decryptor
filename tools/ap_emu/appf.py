@@ -45,6 +45,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SPIKE = os.path.join(os.path.dirname(HERE), "spike2_emu")
 sys.path.insert(0, SPIKE)
 import pfweb  # noqa: E402  (the rig windows' shared web host)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "rewind"))
+import rwlink  # noqa: E402  (Rewind: the button and F8)
 
 PAGE_DIR = os.path.join(SPIKE, "pfpage")
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -162,8 +164,11 @@ class Rig:
         self.cmd = cmd
         self.proc = None
         self.lock = threading.Lock()
+        self.hands = None               # rwlink.Hands: what to press again after a rewind
 
     def ask(self, line):
+        if self.hands:
+            self.hands.sent(line)
         with self.lock:
             for _attempt in (1, 2):
                 try:
@@ -197,7 +202,7 @@ class Rig:
                 p.kill()
 
 
-class App:
+class App(rwlink.Host):
     """What the Stern page asks of its host (pfweb's four calls), for an AP
     game."""
 
@@ -277,6 +282,8 @@ class App:
 
     def _run(self):
         r = {"paused": self.paused, "audio": self._audio()}
+        if self.rewind_run():
+            r["rewind"] = self.rewind_run()
         if self.stop_req:
             r.update(stop=True, stopping=self._stopping)
         return r
@@ -652,6 +659,8 @@ class App:
         if m == "pause":
             self.set_pause(not self.paused)
             return True
+        if m == "rewind":
+            return self.rewind()
         if m == "volume":
             self._write_audio(gain=max(0.0, min(100.0, float(args[0]))) / 100.0)
             return True
@@ -682,6 +691,10 @@ class App:
         return ""
 
     def key(self, code, down):
+        if code == "F8" and self.rewind_run():
+            if down:
+                self.rewind()
+            return True
         for k in self.keymap:
             if code not in k["codes"]:
                 continue
@@ -710,6 +723,13 @@ class App:
             self._press(ns, True)
         else:
             self._press(self.key_held.pop(code, ns), False)
+
+    def rewind_say(self, text):
+        self._say(text)
+
+    def rewind_shown(self):
+        if self.host:
+            self.host.publish("run", self._run())
 
     def set_pause(self, on):
         r = self.rig.ask("pause %d" % (1 if on else 0)) or {}
@@ -791,6 +811,13 @@ class App:
         self.paused = bool(st.get("paused", self.paused))
 
     def poll(self):
+        self.rewind_start([s["n"] for s in self.trough + ([self.shooter] if self.shooter else [])])
+        try:
+            self._poll()
+        finally:
+            self.rewind_end()
+
+    def _poll(self):
         while not self.stopping:
             st = self.rig.ask("state")
             if not st or not st.get("up"):

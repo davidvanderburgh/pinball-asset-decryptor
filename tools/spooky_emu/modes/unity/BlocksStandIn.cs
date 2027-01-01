@@ -45,6 +45,7 @@ class StandIn : IBlocksHost {
     readonly List<KeyValuePair<string, double>> held = new List<KeyValuePair<string, double>>();
 
     public double Now() { return BWatch.Clock(SMode.Now); }
+    public string Take(IBMode m, BProgram b) { if (b != null) ((SMode)m).Blk = b; return ""; }
     public void Log(string s) { Console.WriteLine(s); }
     public bool Playing() { return BallLive; }
     public bool HasLamp(string name) { return !name.StartsWith("no "); }
@@ -198,6 +199,15 @@ static class Program {
         foreach (var w in args.Skip(2)) {
             if (w.StartsWith("wait:")) { g.Wait(double.Parse(w.Substring(5), CultureInfo.InvariantCulture)); continue; }
             if (w.StartsWith("on:") || w.StartsWith("off:")) { g.Made[w.Split(':')[1]] = w.StartsWith("on:") ? 1 : 0; continue; }     // PAD-2691
+            if (w.StartsWith("swap:")) {                             // PAD-2746: the file's changed rules, as blkwatch_core.py puts them there
+                string live = Path.Combine(Environment.GetEnvironmentVariable("PAD_BLK_DIR"), "live_w-1");
+                File.Copy(w.Substring(5), live + ".swap", true);
+                System.Threading.Thread.Sleep(450);
+                g.Wait(0.1);
+                g.Log("SWAP " + (File.Exists(live + ".done") ? File.ReadAllText(live + ".done").Trim() : "-")
+                      + " lamps " + string.Join(",", g.Lamps.Keys.ToArray()));
+                continue;
+            }
             if (w.StartsWith("wire:")) { g.Wires.Add(w.Split(':')); continue; }
             if (w == "tilt") { g.BallLive = false; g.Wait(0.2); continue; }
             if (w == "view") { g.View(); continue; }                 // PAD-2369

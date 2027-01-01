@@ -154,7 +154,8 @@ def _s3_rig(monkeypatch, check=b"s3check: ok\n"):
                         lambda: ["bash", "s3launch.sh", "--check"])
     monkeypatch.setattr(emulate_rig, "spike3_launch_cmd",
                         lambda card, slot, minutes, audio=False, keyfile=None, audio_ctl=None,
-                        restore=None, mode_so=None, mode_files=None, screen_glsl=None, walk_setup=False:
+                        restore=None, mode_so=None, mode_files=None, screen_glsl=None, walk_setup=False,
+                        rewind=True:
                         ["bash", "s3launch.sh", card, str(slot), str(minutes)]
                         + (["--audio"] if audio else [])
                         + (["--keyfile", keyfile] if keyfile else [])

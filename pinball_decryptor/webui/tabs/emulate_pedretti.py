@@ -9,6 +9,7 @@ Exports ``pedretti_emulate_file_var`` (the run logic persists it per project).
 from .. import emulate_pedretti_core as core
 from ...plugins.pedretti.boot_steps import PedrettiBoot
 from ..box_saves import BoxSavesMixin
+from ..save_slots import REWIND_TIP
 from .emulate_cgc import EmulateCGCTab
 
 
@@ -41,6 +42,8 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
     # save states (webui/box_saves.py), not Chicago Gaming's own scripts
     SLOTS_LOG = "Pedretti"
     BOX_RIGS = "pedretti"
+    REWIND_NEEDS_SAVES = False      # its runs keep a history either way (PAD-2735)
+    REWIND_TIP = REWIND_TIP.format(where="playfield window's")
     WARM_START = False          # Chicago Gaming's way; BoxSavesMixin._saves_env asks for this rig's
     _box_core = core
 

@@ -4,9 +4,11 @@
 // Preact, and every loop ends once there is nothing left to move.
 
 import { html, useEffect, useLayoutEffect, useRef, useState, tip, call, cx } from "./ui.js";
+import { useEvent } from "./store.js";
 
 const FALL = 20 / 60;      // a bar falls 20 dB a second (the bar is 60 dB long)
 const HOLD = 0.8;          // the peak mark waits this long, in seconds, before it falls too
+const MIC_TIP = "How loud the microphone is right now.";
 const TIP = "How loud the sound is right now. Two bars are left and right, one bar is a mono sound.";
 
 const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -30,6 +32,11 @@ export function levelAt(d, t, gainDb = 0) {
     out[c] = b ? Math.max(0, Math.min(1, b / 255 + gainDb / 60)) : 0;
   }
   return out;
+}
+
+// a microphone's peak, 0 to 1 of full scale, as a place on the same bar
+export function peakLevel(peak) {
+  return peak > 0 ? Math.max(0, Math.min(1, 1 + Math.log10(peak) / 3)) : 0;
 }
 
 // one bar's next state: up at once, down steadily, with a mark that stays at the last peak for a moment
@@ -120,6 +127,29 @@ export function LevelBars({ data, playing, time, gain, quiet }) {
   return html`<span ref=${root} class=${cx("snd-bars", quiet && "quiet")} role="presentation" ...${tip(TIP)}>
     ${Array.from({ length: ch }, (_, i) => html`<i key=${i}></i>`)}
   </span>`;
+}
+
+// One bar for a microphone that is on now: *event* carries its peak about twenty times a second (PAD-2727). It falls back
+// to nothing once they stop coming.
+export function LiveBars({ event }) {
+  const root = useRef(null), now = useRef({ want: 0, at: 0, raf: 0, last: 0, bar: { v: 0, hold: 0, age: 0 } });
+  const step = (t) => {
+    const s = now.current, el = root.current;
+    if (!el) { s.raf = 0; return; }
+    s.bar = ballistics(s.bar, t - s.at < 250 ? s.want : 0, s.last ? Math.min(0.1, (t - s.last) / 1000) : 0, !still());
+    s.last = t;
+    el.style.setProperty("--v", s.bar.v.toFixed(3));
+    el.style.setProperty("--hold", s.bar.hold.toFixed(3));
+    s.raf = s.bar.hold > 0 || t - s.at < 250 ? requestAnimationFrame(step) : 0;
+    if (!s.raf) s.last = 0;
+  };
+  useEvent(event, (e) => {
+    const s = now.current;
+    s.want = peakLevel(e.peak); s.at = performance.now();
+    if (!s.raf) s.raf = requestAnimationFrame(step);
+  });
+  useEffect(() => () => cancelAnimationFrame(now.current.raf), []);
+  return html`<span class="snd-bars" role="presentation" ...${tip(MIC_TIP)}><i ref=${root}></i></span>`;
 }
 
 // The waveform twice, muted and lit; the lit one is cut at the playhead (the --at of a parent, 0 to 1).

@@ -2,6 +2,7 @@
 # killgame.sh - stop this slot's game and PROVE it stopped.  Exit 0 when nothing of the slot is left running.  Only
 # this slot's processes (by PED_MARK): other rigs run qemu too.
 . "$(dirname "$0")/pedpath.sh"
+rig_rewind_off "$PED_RIG"
 box_kill                    # a game that can be saved: its whole container (PAD-2523)
 stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1

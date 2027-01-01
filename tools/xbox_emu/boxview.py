@@ -214,6 +214,7 @@ def main(argv=None):
     os.environ["PAD_SLOT"] = str(a.slot)
     keys = gamekeys.Keys(keymap(a.rig, rig), board, say=lambda t: print("boxview: " + t, flush=True))
     print("boxview: window %dx%d, %d keys" % (w, h, len(keys.keymap)), flush=True)
+    keys.rewinds(os.path.join(a.box, "rewind"))
     ev = C.create_string_buffer(64)
     check, closed, shown, draw = 0.0, False, None, True
     while not closed:
@@ -229,6 +230,7 @@ def main(argv=None):
                     keys.release_all()
             elif kind in (0x300, 0x301) and not ev.raw[13]:     # a key, not its repeat
                 keys.key(cgcview.SCANCODES.get(struct.unpack_from("<i", ev.raw, 16)[0], ""), kind == 0x300)
+        keys.look()
         now = time.monotonic()
         if now >= check:
             check = now + 0.5

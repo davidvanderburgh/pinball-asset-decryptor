@@ -23,6 +23,7 @@ echo "pid=$P"
 echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
 echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"
 echo "slot=$CGCPF_SLOT"
+rig_rewind_line "$CGCPF_RIG"
 s=$(cgcpf_state)
 A=0
 case "$s" in 1) s=attract A=1 ;; 2) s=game A=1 ;; 4) s=search A=1 ;; esac

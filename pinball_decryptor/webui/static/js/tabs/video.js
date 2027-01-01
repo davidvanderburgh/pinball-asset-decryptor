@@ -14,8 +14,9 @@ import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { follow } from "../core/follow.js";
 import { UndoButtons } from "../core/undobuttons.js";
 import { useBoxMark } from "../core/undomark.js";
+import { holdPicture } from "../core/dropmotion.js";
 import { letGo } from "../core/letgo.js";
-import { useNs } from "../core/store.js";
+import { useEvent, useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
@@ -28,7 +29,7 @@ import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
 import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
-import { ClipCutModal } from "./clip_cut.js";
+import { ClipCutModal, takeKept } from "./clip_cut.js";
 import { CuttingRoomModal, ROOM_TIP } from "./cutting_room.js";
 import { RECORD_TIP, VideoRecordModal } from "./video_record.js";
 import { CutoutModal, CUTOUT_CLIP_TIP } from "./cutout.js";
@@ -1236,9 +1237,16 @@ export default function VideoTab() {
   const scrubRef = useClipScrub("video", LookFilter, [s.rows, s.view, s.look, s.sharp]);
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-2344: a stretch of a clip, and a piece of its picture
-  const cutClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.clipcut_open", rel)); };
+  const cutClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.clipcut_open", rel); };
+  // What was kept there, a recording or a part of a clip, flies to its row once the window is gone (PAD-2727). One from the
+  // cutting room has no picture to fly: its row is swept.
+  useEvent("clip_kept", ({ rel }) => {
+    const k = takeKept(rel);
+    if (k) holdPicture(k.rect, k.copy);
+    landing.land(rel, true);
+  });
   // PAD-2667: parts of films, clips and pictures joined into one
-  const cuttingRoom = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.room_open", rel, proxyFormat())); };
+  const cuttingRoom = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.room_open", rel, proxyFormat()); };
   // PAD-2602: a clip filmed with a webcam, or recorded from the screen
   const record = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.record_open", rel); };
   // PAD-2551: a moving clip from one picture

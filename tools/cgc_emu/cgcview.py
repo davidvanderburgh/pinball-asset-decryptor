@@ -35,7 +35,8 @@ KILL = {"cgc": os.path.join(HERE, "killgame.sh"),
 SCANCODES = {40: "Enter", 41: "Escape", 42: "Backspace", 43: "Tab", 44: "Space", 45: "Minus",
              46: "Equal", 72: "Pause", 79: "ArrowRight", 80: "ArrowLeft", 81: "ArrowDown",
              82: "ArrowUp", 86: "NumpadSubtract", 87: "NumpadAdd", 88: "NumpadEnter",
-             39: "Digit0", 98: "Numpad0"}
+             39: "Digit0", 98: "Numpad0", 224: "ControlLeft", 225: "ShiftLeft", 226: "AltLeft",
+             228: "ControlRight", 229: "ShiftRight", 230: "AltRight"}
 SCANCODES.update({4 + i: "Key" + chr(65 + i) for i in range(26)})
 SCANCODES.update({30 + i: "Digit%d" % (i + 1) for i in range(9)})
 SCANCODES.update({58 + i: "F%d" % (i + 1) for i in range(12)})
@@ -163,6 +164,7 @@ def main(argv=None):
     except (OSError, ValueError):
         keys = gamekeys.Keys([], board)
     print("cgcview: window %dx%d" % (w, h), flush=True)
+    keys.rewinds(os.path.join(folder, "rewind"))
     ev = C.create_string_buffer(64)
     shown, check, closed, draw = None, 0.0, False, True
     while not closed:
@@ -181,6 +183,7 @@ def main(argv=None):
                 if ev.raw[13]:                                  # auto-repeat
                     continue
                 keys.key(SCANCODES.get(struct.unpack_from("<i", ev.raw, 16)[0], ""), kind == 0x300)
+        keys.look()
         now = time.monotonic()
         if now >= check:
             check = now + 0.5

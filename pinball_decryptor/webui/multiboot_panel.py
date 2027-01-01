@@ -733,6 +733,34 @@ def _png_of(path):
     return png, size[0], size[1]
 
 
+def read_sheet(path):
+    """What the comments of the menu program's --sheet-out picture say: where each piece the
+    menu moves is, and where it goes (codeselect.c, write_sheet).  Raises on any other file."""
+    with open(path, "rb") as fh:
+        head = fh.read(65536).partition(b"ENDHDR\n")[0].decode("ascii", "replace")
+    out = {"parts": {}, "look": [{}, {}], "art": {}, "clip": {}, "back": None}
+    for line in head.split("\n"):
+        if not line.startswith("# "):
+            continue
+        key, *rest = line[2:].split()
+        if key == "ground":
+            out["ground"] = "#" + rest[0]
+            continue
+        nums = [int(v) for v in rest]
+        if key in ("look0", "look1"):
+            out["look"][int(key[4])][nums[0]] = nums[1:]
+        elif key in ("art", "clip"):
+            out[key][nums[0]] = nums[1:]
+        elif key in ("menu", "tile", "words", "back"):
+            out[key] = nums
+        else:
+            out["parts"][key] = nums
+    for key in ("menu", "tile", "words", "ground"):
+        if key not in out:
+            raise ValueError("%s does not say where the %s is" % (path, key))
+    return out
+
+
 def _edges_see_through(path):
     """selectmedia.py's own question of a picture that is to fill its tile: is most of
     its edge transparent, so that it is a logo rather than a picture?"""
@@ -785,6 +813,8 @@ class WebMultibootPanel(_Base):
         self._web_frame = None          # {"ppm", "src", "w", "h"}
         self._web_black = None          # {"src": png or None} during a beat
         self._web_pngs = {}             # a frame's file -> its PNG for the page
+        self._web_sheet = None          # the pieces the menu moves (read_sheet), "fp" their form
+        self._web_beat = 0              # counts START presses, for the page
         self._web_alarm = None
         self._card_pick = None
         self._files = _FileDialogs(svc.window)
@@ -1071,9 +1101,11 @@ class WebMultibootPanel(_Base):
     def _pub_preview(self, out):
         hl = mt._int(self._hl_var, mt._int(self._default_var, 0))
         frame = self._web_frame if self._pv_src else None
+        near = self._web_near(hl) if frame else []
         pv = {
             "frame": ({"src": frame["src"], "w": frame["w"],
-                       "h": frame["h"]} if frame else None),
+                       "h": frame["h"], "hl": frame.get("hl", hl)} if frame else None),
+            "move": self._web_move() if frame else None,
             "clips": self._web_clips() if frame else [],
             "over": self._web_over() if frame else None,
             "black": self._web_black,
@@ -1086,7 +1118,8 @@ class WebMultibootPanel(_Base):
             "sketch": None,
             "placeholder": "",
             "working": self._web_working(),
-            "near": self._web_near(hl) if frame else [],
+            "near": [png for _i, png in near],
+            "near_hl": [i for i, _png in near],
         }
         if frame is None:
             if self._backend.words_only:
@@ -1099,6 +1132,56 @@ class WebMultibootPanel(_Base):
                                      "it appears; every change redraws it.")
         out["preview"] = pv
 
+    def _web_move(self):
+        """What the page needs to move the cards as the machine's menu does (PAD-2764): the
+        pieces, where they go, and each card's clip.  None while there is none for this
+        form: the page then changes the picture in one step."""
+        sheet = self._web_sheet
+        if not sheet or sheet["fp"] != self._pv_fp:
+            return None
+        form = self.form()
+        out = {k: sheet[k] for k in ("src", "menu", "tile", "words", "ground", "back", "parts")}
+        n = out["menu"][2]
+        out["look"] = [[look.get(i) for i in range(n)] for look in sheet["look"]]
+        out["art"] = [sheet["art"].get(i) for i in range(n)]
+        clips = []
+        for i, name, v in self._clip_files(form, sheet["clip"]):
+            x, y, w, h = sheet["clip"][i]
+            clips.append({"i": i, "src": name, "v": v, "x": x, "y": y, "w": w, "h": h,
+                          "fill": mt.row_fills(form.images[i])})
+        out["clips"] = clips
+        return out
+
+    def _clip_files(self, form, cards):
+        """``(card, file, its time)`` of each of *cards* whose rendered clip is there."""
+        names = mt.card_media_names(form)
+        for i in sorted(cards):
+            name = names[i][1] if 0 <= i < len(names) and self._pv_media else ""
+            if not name:
+                continue
+            path = os.path.join(self._pv_media, name)
+            try:
+                yield i, path, int(os.stat(path).st_mtime_ns)
+            except OSError:
+                continue
+
+    def _sheet_drawn(self, fp, path):
+        """Read away from the UI's own thread: it is a few screens of picture."""
+        loop = self._svc.ctx.loop
+
+        def work():
+            try:
+                got = dict(read_sheet(path), fp=fp, src=_png_of(path)[0])
+            except Exception:                           # noqa: BLE001
+                return                  # no pieces: the preview changes in one step
+            loop.post(lambda: self._sheet_ready(got))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _sheet_ready(self, got):
+        if got["fp"] == self._pv_fp:
+            self._web_sheet = got
+            self._dirty("preview")
+
     def _web_near(self, hl):
         """The other cards' pictures that are drawn already, nearest first:
         the page fetches them now, so a flipper press changes the picture
@@ -1108,8 +1191,8 @@ class WebMultibootPanel(_Base):
             for i in ((hl + step) % max(n, 1), (hl - step) % max(n, 1)):
                 png = self._web_pngs.get(
                     self._pv_cache.get((self._pv_fp, i, 0)))
-                if png and i != hl and png not in out:
-                    out.append(png)
+                if png and i != hl and i not in [k for k, _png in out]:
+                    out.append((i, png))
         return out
 
     def _web_working(self):
@@ -1203,19 +1286,10 @@ class WebMultibootPanel(_Base):
                 frame["ppm"] != os.path.abspath(base):
             return []
         form = self.form()
-        names = mt.card_media_names(form)
         clips = []
-        for i, rect in sorted(rects.items()):
-            name = names[i][1] if 0 <= i < len(names) else ""
-            if not name:
-                continue
-            path = os.path.join(media, name)
-            try:
-                st = os.stat(path)
-            except OSError:
-                continue
-            x, y, w, h = rect
-            clips.append({"i": i, "src": path, "v": int(st.st_mtime_ns),
+        for i, path, v in self._clip_files(form, rects):
+            x, y, w, h = rects[i]
+            clips.append({"i": i, "src": path, "v": v,
                           "x": x, "y": y, "w": w, "h": h,
                           "fill": mt.row_fills(form.images[i])})
         return clips
@@ -1649,7 +1723,8 @@ class WebMultibootPanel(_Base):
         ok = super().load_frame(path, highlight, frame, total)
         if ok:
             png, w, h, ppm = self._pv_photo
-            self._web_frame = {"src": png, "w": w, "h": h, "ppm": ppm}
+            self._web_frame = {"src": png, "w": w, "h": h, "ppm": ppm,
+                               "hl": mt._int(self._hl_var, 0) if highlight is None else int(highlight)}
             self._keep_png(path, png)
             self._web_black = None
             self._dirty("preview")
@@ -1697,7 +1772,15 @@ class WebMultibootPanel(_Base):
         if still:
             got = self._scaled_photo(still)
             png = got[0] if got else None
-        self._web_black = {"src": png}
+        hl = mt._int(self._hl_var, 0)
+        rows = self.form().images
+        group = 0 <= hl < len(rows) and mt.is_group(rows[hl])
+        place = self._pv_places.get((self._pv_fp, hl)) if png else None
+        self._web_beat += 1
+        # "rolling": a random card's own loading frame is still being drawn
+        self._web_black = {"src": png, "hl": hl, "beat": self._web_beat, "group": group,
+                           "rolling": group and not still,
+                           "pic": place and place[0], "words": place and place[1]}
         self._dirty("preview")
         return ok
 

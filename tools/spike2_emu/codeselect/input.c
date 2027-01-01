@@ -2,6 +2,9 @@
 #define _GNU_SOURCE
 #include <string.h>
 #include "input.h"
+#include "log.h"
+
+#define OWN_LOOK_MS 4
 
 void input_base_init(struct input *in, const struct input_ops *ops)
 {
@@ -54,11 +57,34 @@ void input_sample(struct input *in, int key, int pressed)
     }
 }
 
+static void *own_thread(void *arg)
+{
+    struct input *in = arg;
+    while (!in->own_stop) {
+        in->ops->poll(in, sel_now_ms());
+        sel_sleep_ms(OWN_LOOK_MS);
+    }
+    return NULL;
+}
+
+void input_thread(struct input *in)
+{
+    in->threaded = in->own = 1;
+    if (pthread_create(&in->own_th, NULL, own_thread, in) == 0) return;
+    in->threaded = in->own = 0;
+    sel_log("input: no thread for the buttons, they are looked at once a picture");
+}
+
+void input_look(struct input *in, long long now_ms)
+{
+    if (in && !in->threaded && in->ops && in->ops->poll) in->ops->poll(in, now_ms);
+}
+
 int input_poll(struct input *in, long long now_ms)
 {
     int ev = EV_NONE;
     if (!in) return EV_NONE;
-    if (!in->threaded && in->ops && in->ops->poll) in->ops->poll(in, now_ms);
+    input_look(in, now_ms);
     pthread_mutex_lock(&in->lock);
     if (in->evr != in->evw) {
         ev = in->evq[in->evr];
@@ -82,6 +108,11 @@ int input_held(const struct input *in, int ev)
 
 void input_close(struct input *in)
 {
+    if (in && in->own) {             /* before the backend frees itself */
+        in->own_stop = 1;
+        pthread_join(in->own_th, NULL);
+        in->own = 0;
+    }
     if (in && in->ops && in->ops->close) in->ops->close(in);
 }
 

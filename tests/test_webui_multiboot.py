@@ -1355,7 +1355,7 @@ def test_a_rendered_frame_is_shown_with_its_clips(tmp_path):
         assert (clips[0]["x"], clips[0]["y"]) == (10, 20)
         # START holds the LOADING beat (black when there is no frame for it)
         w.run(lambda: panel._blackout(None))
-        assert _st(w)["preview"]["black"] == {"src": None}
+        assert _st(w)["preview"]["black"]["src"] is None
         w.run(panel._blackout_over)
         assert _st(w)["preview"]["black"] is None
 

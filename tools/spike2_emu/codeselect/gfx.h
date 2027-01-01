@@ -29,6 +29,8 @@ void gfx_copy(struct gfx *g, const struct gfx *from);
 /* a see-through hole (alpha 0): the graphics chip's video layer shows there */
 void gfx_clear(struct gfx *g, int x, int y, int w, int h);
 void gfx_round_rect(struct gfx *g, int x, int y, int w, int h, int r, unsigned rgb);
+/* gfx_clear inside a rounded rectangle */
+void gfx_round_clear(struct gfx *g, int x, int y, int w, int h, int r);
 /* a rounded rectangle with a border t pixels wide in frame_rgb and the inside
  * in fill_rgb */
 void gfx_round_frame(struct gfx *g, int x, int y, int w, int h, int r, int t,
@@ -50,6 +52,10 @@ void gfx_blit_cover(struct gfx *g, int x, int y, int w, int h, const unsigned ch
 /* the image scaled to fit inside x, y, w, h (aspect kept, centred, never enlarged);
  * returns the height it was drawn at */
 int gfx_blit_fit(struct gfx *g, int x, int y, int w, int h, const unsigned char *rgba, int sw, int sh);
+/* one sprite of sprite.h: the part sx, sy, sw, sh of `from` put on x, y, w, h, `alpha` 0..1 of it
+ * (smoothed at any size but its own), drawn only on the canvas rows y0..y1-1 */
+void gfx_sprite(struct gfx *g, const struct gfx *from, float sx, float sy, float sw, float sh,
+                int x, int y, int w, int h, float alpha, int y0, int y1);
 /* darken the rows from y0 down inside the rounded rectangle x, y, w, h of radius r: nothing
  * at y0, `alpha` (of 255) from y1 on */
 void gfx_fade_down(struct gfx *g, int x, int y, int w, int h, int r, int y0, int y1, int alpha);

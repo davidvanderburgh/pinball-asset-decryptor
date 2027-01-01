@@ -82,6 +82,10 @@ struct input {
     /* a backend that samples on ITS OWN THREAD (hw) sets threaded: input_poll
      * then only dequeues, under lock, and never calls ops->poll */
     int threaded;
+    /* input_thread()'s own: a backend whose poll() is all it has */
+    pthread_t own_th;
+    int own;
+    volatile int own_stop;
     pthread_mutex_t lock;     /* the event queue: a sampling thread queues, the menu dequeues */
     int last[KEY_COUNT], count[KEY_COUNT], stable[KEY_COUNT];
     /* can this key ever fire? 1 for every key until a backend says otherwise
@@ -94,7 +98,14 @@ struct input {
 
 void input_base_init(struct input *in, const struct input_ops *ops);
 void input_sample(struct input *in, int key, int pressed);
+/* have ops->poll called every few ms on a thread of its own, so a tap is never lost to a slow
+ * picture (the menu itself looks once a picture).  The last thing an open() does.  No thread:
+ * the menu goes on looking, as before */
+void input_thread(struct input *in);
 void input_raw(struct input *in, int code);           /* queue an EV_RAW() code (jjpio --learn) */
+/* look at the buttons and queue what they did, without taking an event: for a long stretch of
+ * drawing, so a tap shorter than it is still seen (a thread that samples by itself needs none) */
+void input_look(struct input *in, long long now_ms);
 int  input_poll(struct input *in, long long now_ms);   /* next event or EV_NONE */
 int  input_has(const struct input *in, int ev);        /* 0 = ev can never arrive */
 /* is the key held DOWN right now (its debounced level)?  The settings screens

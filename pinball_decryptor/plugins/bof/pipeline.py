@@ -156,11 +156,14 @@ set -m
   { dd ibs=65536 obs=8388608 of="$out" 2>"$job/disk" || bad disk; }
 ) </dev/null &
 pipe=$!
+end() { kill -TERM -- "-$pipe" 2>/dev/null; rm -f "$out"; exit 1; }
 trap '' PIPE
+trap end HUP INT TERM
 echo "kill -TERM -- -$pipe" > "$job/stop"
+# nobody left to read this (the app or its WSL window is gone): stop
 while kill -0 "$pipe" 2>/dev/null; do
   size=$(stat -c%s "$out" 2>/dev/null || stat -f%z "$out" 2>/dev/null || echo 0)
-  echo "SIZE $size" 2>/dev/null || { kill -- "-$pipe"; rm -f "$out"; exit 1; }
+  echo "SIZE $size" 2>/dev/null && kill -0 "$PPID" 2>/dev/null || end
   sleep 0.5
 done
 wait "$pipe"; rc=$?
@@ -2420,18 +2423,22 @@ class ModifyPipeline(_BasePipeline):
                     failed = line[7:].strip()
                 elif line.strip():
                     said.append(line)
-        except CommandError as e:
+        except CommandError:
+            # the command can end with its pipe still running (its WSL
+            # window was closed): nothing of it is left behind
+            self._stop_pack(job, out_fun_wsl + ".part")
             self._check_cancel()
             raise PipelineError("Repack", "%s:\n%s" % (
                 _PACK_FAILED.get(failed, "Packing the update failed"),
-                "\n".join(said[-20:]) or e.output))
+                "\n".join(said[-20:]) or "It was cut off before it was "
+                "finished. Your last update is still there. Write again."))
         finally:
             if tail:
                 os.remove(tail)
         self._bp(100, 100, "Update packed.")
 
     def _stop_pack(self, job, part):
-        """A Cancel while packing: the whole pipe is stopped, and its half
+        """A Cancel or a failure while packing: the whole pipe is stopped, and its half
         file goes.  Ending the command alone leaves tar, the gzip and gpg
         running on the Linux side."""
         stop = job + "/stop"

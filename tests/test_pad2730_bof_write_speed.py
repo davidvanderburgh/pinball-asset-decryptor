@@ -338,7 +338,7 @@ def _running(word):
 
 
 @posix
-@pytest.mark.parametrize("how", ["cancel", "the app has gone"])
+@pytest.mark.parametrize("how", ["cancel", "the window has gone", "the app has gone"])
 def test_a_stop_while_packing_leaves_nothing_running(tmp_path, monkeypatch, how):
     mark = "314%d" % (os.getpid() % 100000)
     p, tree, job, out = _update(tmp_path, monkeypatch, PATH=_tools(tmp_path, tar="echo x; exec sleep " + mark))
@@ -360,8 +360,11 @@ def test_a_stop_while_packing_leaves_nothing_running(tmp_path, monkeypatch, how)
             p.executor._current_proc.stdout.close()
             raise X.CommandError("", 1, "gone")
         p.executor.stream = stream
-        with pytest.raises(P.PipelineError):
+        if how == "the app has gone":                # nobody left to stop it: it stops itself
+            p._stop_pack = lambda *a: None
+        with pytest.raises(P.PipelineError) as e:
             p._pack_update(tree, job, "gpg", "key", out)
+        assert "cut off" in e.value.message and "SIZE" not in e.value.message
     end = time.time() + 5
     while _running(mark) and time.time() < end:
         time.sleep(0.1)
@@ -369,6 +372,32 @@ def test_a_stop_while_packing_leaves_nothing_running(tmp_path, monkeypatch, how)
     while os.path.exists(out + ".part") and time.time() < end:
         time.sleep(0.1)
     assert not os.path.exists(out + ".part")
+
+
+@posix
+def test_it_stops_when_what_started_it_is_killed_but_its_output_stays_open(tmp_path, monkeypatch):
+    # a WSL window that is killed: the Linux side can go on writing into nothing (seen on a real Dune Write)
+    mark = "315%d" % (os.getpid() % 100000)
+    p, tree, job, out = _update(tmp_path, monkeypatch, PATH=_tools(tmp_path, tar="echo x; exec sleep " + mark))
+    def stream(cmd, timeout=0):
+        with open(tmp_path / "said", "w") as f:
+            sh = subprocess.Popen(["bash", "-c", cmd + "; true"], stdout=f, start_new_session=True)
+        end = time.time() + 5
+        while not _running(mark) and time.time() < end:
+            time.sleep(0.05)
+        assert _running(mark)
+        sh.kill()
+        sh.wait()
+        raise X.CommandError("", 1, "gone")
+        yield
+    p.executor.stream = stream
+    p._stop_pack = lambda *a: None
+    with pytest.raises(P.PipelineError):
+        p._pack_update(tree, job, "gpg", "key", out)
+    end = time.time() + 5
+    while (_running(mark) or os.path.exists(out + ".part")) and time.time() < end:
+        time.sleep(0.1)
+    assert not _running(mark) and not os.path.exists(out + ".part")
 
 
 # ------------------------------------------------------------------ the Send record

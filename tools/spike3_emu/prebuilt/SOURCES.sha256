@@ -1,5 +1,5 @@
 # The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
-group guest guest e97fb2cae14edece49396a5d702fde61f9a33c574c2ae0bb7fe8ed6516df848e
+group guest guest 5dcefbba29f228724696c7fc5b0940044d2ef388a5f9f30c4d8aaec25d440048
 src guest s3build.sh
 src guest s3gl.c
 src guest s3egl.c
@@ -17,7 +17,7 @@ bin guest 096fc81e11ae82b45543721f78b328c476404eb313333ec1866ff008ba27f0b4 libGL
 bin guest b1419e44d2f41d04d98ed01520dac1cad50b597a9ac536054753217a2103ce2e libEGL.so.1
 bin guest e8aeaafc9647f5e25c82e11e18c30712a6a9bb809a3e96d74a582bf40a6d9545 s3kms.so
 bin guest e09b6a97ace43590a737a2982febb3aa5932ef9a1609db0525110b21ea9abade s3alsa.so
-bin guest 42ba7f1e31816380fed1fc10dd48b109e5db5ee7947c134e7e5b9eb2b54be340 s3dev.so
+bin guest b41184bbd5a707b446057702f6b33e91dbe6f33d04e3fbe161174d87aa11636e s3dev.so
 bin guest b38c9ca702445e3c5bd058a18330ae5c48cc9b9454e8c439a28e9226d362a235 s3speed.so
 bin guest 4df9512e960d98241bc676f0700a9573e40a4728b400f4bec9c07db304c9338b s3vid.so
 bin guest 8b64e3bcf3e0978a3103af838f1fad1b12113af5b8cc3f8efd0aec72b751a7a4 pad_nosync.so

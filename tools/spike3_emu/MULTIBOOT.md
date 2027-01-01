@@ -111,12 +111,12 @@ audits 0xc435abbd) is left alone. The hook's cases are in `test/padselect_s3_tes
   screen, and the menu draws its top row there; PAD's presenter blits with the
   same rule, so the emulator shows what the LCD shows.
 - **Buttons (stubs_s3.c).** `/dev/spidev4.0`, the CPU board's cabinet chain: mode 3,
-  100 kHz, 8 bytes each way, active low; the menu sends eight zero bytes, as the
-  game's first transfers do. Byte 0: bit 0 SELECT (boots), bit 1 NEXT, bit 2
+  100 kHz, 8 bytes each way, active low; the menu sends seven zero bytes, as the
+  game does, and the power byte (below). Byte 0: bit 0 SELECT (boots), bit 1 NEXT, bit 2
   PREVIOUS (move), bit 3 BACK. Bit 15 is the coin door's interlock.
 - **The flippers, START and ACTION (input_s3bus.c, PAD-2796).** They are switches of node
   boards 8 and 1, behind the netbridge on `/dev/ttyAMA5`. A thread of its own does what the
-  game does first: `11 02` lifts the power board's playfield force-off, `16` until the power
+  game does first: node power on the cabinet chain (below), then `11 02` lifts the power board's playfield force-off, `16` until the power
   is up, a bus reset, 3 s, the address pass, then a masked `11` scan of nodes 1 and 8 every
   25 ms (active low). So they answer about 4 s into the menu. With the coin door open the
   node boards have no power and only the coin door's buttons work; the footer changes as the
@@ -129,6 +129,14 @@ audits 0xc435abbd) is left alone. The hook's cases are in `test/padselect_s3_tes
   `PADSELECT_BUS=none` leaves the bus alone. In the emulator `PAD_S3_POWERDIST=1` makes
   `s3bridge.py` stand in for the Spike 3 power board (forced off at start, off with the
   door open).
+- **Power (PAD-2793).** The last of the eight bytes sent on the cabinet chain switches
+  power, and all of it is off until a program sends it (`s3amp.h`): `0x08 0x20 0x04` the
+  speaker amplifier, `0x40` the node boards. In play the game sends `0x6c`; `0x01` and
+  `0x80` belong to a special mode. Without `0x40` no node board has power, whatever the
+  power board says, so the flippers and START are dead. The game never makes a sound
+  without it either, so the menu has it on before it is heard. When no board answers and
+  the coin door is shut, the menu switches `0x40` off for 2 s and on again, three times at
+  most, as the game does. The emulator takes it from the slot's `spi.out`.
 - **Sound** (PAD-2793): the same mixer as Spike 2's menu, through ALSA. The cabinet
   amplifier is a TAS57xx in reset until a program starts it, so the menu starts it as
   the game does (`s3amp.c`: the power pins on the cabinet chain, then the game's own
@@ -150,7 +158,8 @@ the game: the menu's frames are the run's frames, `s3press.py press SLOT 1` is N
 and `press SLOT 0` SELECT. The host-side readers (the switch list, the bridge, the
 playfield) read `PAD_S3_IMAGE`'s tree, else the menu's `default=` image's. On a
 multi-boot card the hook's log goes to the slot's `/data/padselect.log`, where a machine keeps it too:
-the last boot's, with the one before as `padselect.log.1`. Its `menu built from sources`
+the last boot's, with the one before as `padselect.log.1`
+(Grab logs on the Network tab brings both). Its `menu built from sources`
 line is the start of the card's `/games/pad/menu.stamp`, which changes with the menu's
 sources.
 

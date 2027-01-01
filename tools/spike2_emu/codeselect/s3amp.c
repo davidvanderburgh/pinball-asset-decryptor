@@ -23,6 +23,8 @@
  *             step.  The menu's 0-100 is put on that scale, so it can never be louder than the game at
  *             its own maximum, and 50 is about where a machine stands after Guided Setup.
  *   STOP      channels shut down, 10 ms, the pins down again in the game's order.
+ *   NODE POWER  the same byte's 0x40 is the node boards' (input_s3bus.c raises it).  The game never
+ *             makes a sound without it, so it is up before the menu is heard, and the log says so.
  *
  * THE GAME AFTERWARDS starts from its own zeros on the chain, which puts the amplifier back in reset,
  * and sets it up from nothing; the menu leaves it the same way a power-up does.
@@ -156,19 +158,19 @@ static void clock_for(int ms)
     } while (sel_now_ms() < end);
 }
 
-/* the pins down in the game's order, and the devices closed */
+/* the amplifier's pins down in the game's order, and the devices closed; the node boards keep theirs */
 static void power_down(void)
 {
     if (A.spi >= 0) {
-        s3_chain_pins &= (unsigned char)~PIN_RESET;
+        s3_chain_clear(PIN_RESET);
         clock_for(2);
-        s3_chain_pins &= (unsigned char)~PIN_B;
+        s3_chain_clear(PIN_B);
         clock_for(2);
-        s3_chain_pins &= (unsigned char)~PIN_A;
+        s3_chain_clear(PIN_A);
         clock_for(2);
         close(A.spi);
     }
-    s3_chain_pins = 0;
+    s3_chain_clear(PIN_RESET | PIN_A | PIN_B);
     if (A.i2c >= 0) close(A.i2c);
     A.spi = A.i2c = -1;
     A.up = A.heard = 0;
@@ -183,11 +185,11 @@ static int bring_up(void)
     if (A.i2c < 0) { sel_log("amp: %s: %s", dev, strerror(errno)); return -1; }
     A.spi = s3_chain_open();
     if (A.spi < 0) { sel_log("amp: the cabinet chain does not open (%s)", strerror(errno)); return -1; }
-    s3_chain_pins |= PIN_RESET;
+    s3_chain_set(PIN_RESET);
     clock_for(10);
-    s3_chain_pins |= PIN_A;
+    s3_chain_set(PIN_A);
     clock_for(10);
-    s3_chain_pins |= PIN_B;
+    s3_chain_set(PIN_B);
     clock_for(125);
     if (A.cancel) return -1;
     if (put1(AMP, 0x1b, 0x00) < 0) return -1;
@@ -260,7 +262,14 @@ void s3amp_unmute(void)
     pthread_mutex_lock(&A.lock);
     if (A.up && !A.heard) {
         A.heard = 1;                  /* once: a bus that fails here is not tried again and again */
-        if (channels(A.vol) == 0) sel_log("amp: playing");
+        if (channels(A.vol) == 0) {
+            /* what a silent machine's log has to say: the pins (0x6c is the game's own state in
+             * play), the chip's error register (0 = none) and the registers that mute it */
+            unsigned char pins = s3_chain_now();
+            sel_log("amp: playing%s (chain 0x%02x, error register 0x%02x, system 0x%02x, master 0x%02x, channel 0x%02x)",
+                    pins & S3_PIN_NODES ? "" : " with the node boards' power off", pins, get1(AMP, 0x02) & 0xff,
+                    get1(AMP, 0x05) & 0xff, get1(AMP, 0x07) & 0xff, get1(AMP, 0x08) & 0xff);
+        }
     }
     pthread_mutex_unlock(&A.lock);
 }

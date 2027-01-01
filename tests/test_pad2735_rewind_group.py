@@ -207,8 +207,9 @@ def test_every_makers_start_takes_the_one_tick(monkeypatch, tmp_path, mfr):
         assert "PAD_REWIND=0" in svc._saves_env()
 
 
-def test_a_spike3_start_takes_the_tick():
+def test_a_spike3_start_takes_the_tick(monkeypatch):
     from pinball_decryptor.webui import emulate_core
+    monkeypatch.setattr(emulate_core, "linux_root_head", lambda: [])     # a Linux that asks for a password has no command
     assert "--no-rewind" in emulate_core.spike3_launch_cmd("/c/x.raw", 3, 240, rewind=False)
     assert "--no-rewind" not in emulate_core.spike3_launch_cmd("/c/x.raw", 3, 240)
     assert "--no-rewind) export PAD_REWIND=0" in _read("tools", "spike3_emu", "s3launch.sh")

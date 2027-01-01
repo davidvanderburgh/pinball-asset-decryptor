@@ -112,7 +112,8 @@ RECORDED_CLIPS_DIR = "Recorded clips"
 # cutout, PAD-2462): the user's own files for the card's slots.
 CUTOUTS_DIR = "Cut outs"
 # "Moving pictures" holds the clips "Bring a picture to life" made (core.
-# still_clip, PAD-2551): the user's own clips for the card's slots.
+# still_clip, PAD-2551) and "Make a clip" (core.clip_maker, PAD-2719): the
+# user's own clips for the card's slots.
 STILL_CLIPS_DIR = "Moving pictures"
 # "Cutting room" holds the clips the cutting room joined from parts, and how each was made (core.cutting_room, PAD-2667).
 CUTTING_ROOM_DIR = "Cutting room"

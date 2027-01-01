@@ -8,7 +8,7 @@ import { showTime } from "../core/songtime.js";
 import { play } from "../core/filmcut.js";
 import { still as noMotion } from "../core/motion.js";
 
-for (const href of ["/static/css/tabs/film_draft.css"]) {
+for (const href of ["/static/css/tabs/filmstrip.css", "/static/css/tabs/film_draft.css"]) {
   if (typeof document !== "undefined" && !document.querySelector(`link[href="${href}"]`)) {
     const l = document.createElement("link");
     l.rel = "stylesheet";

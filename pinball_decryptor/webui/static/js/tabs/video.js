@@ -33,6 +33,7 @@ import { CuttingRoomModal, ROOM_TIP } from "./cutting_room.js";
 import { RECORD_TIP, VideoRecordModal } from "./video_record.js";
 import { CutoutModal, CUTOUT_CLIP_TIP } from "./cutout.js";
 import { STILL_AGAIN_TIP, STILL_TIP, StillClipModal } from "./still_clip.js";
+import { CLIP_TIP, MakeClip } from "./make_clip.js";
 import { DRAFT_TIP, FilmDraftModal } from "./film_draft.js";
 
 export const css = true;
@@ -1241,6 +1242,7 @@ export default function VideoTab() {
   // PAD-2602: a clip filmed with a webcam, or recorded from the screen
   const record = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.record_open", rel); };
   // PAD-2551: a moving clip from one picture
+  const makeClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.mc_open", rel)); };
   const bringToLife = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.still_open", rel)); };
   const cutOut = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.cutout_open", rel); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
@@ -1309,6 +1311,7 @@ export default function VideoTab() {
       info.cut && { label: "Cutting room…", title: ROOM_TIP, onClick: () => cuttingRoom(rel) },
       info.cut && { label: "Record a clip…", title: RECORD_TIP, onClick: () => record(rel) },
       info.still && { label: "Bring a picture to life…", title: STILL_TIP, onClick: () => bringToLife(rel) },
+      info.make && { label: "Make a clip…", title: CLIP_TIP, onClick: () => makeClip(rel) },
       info.cutout && { label: "Cut out the subject…", title: CUTOUT_CLIP_TIP, onClick: () => cutOut(rel) },
       info.has_pick && { label: "▶  Play replacement", onClick: () => playRow(rel, "rep") },
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
@@ -1724,6 +1727,7 @@ export default function VideoTab() {
     ${s.film_draft && s.film_draft.open ? html`<${FilmDraftModal} d=${s.film_draft} rows=${s.fd_rows} songs=${s.fd_songs} lines=${s.fd_lines} left=${s.fd_left} keep=${s.fd_keep || {}}
       files=${s.fd_files} strip=${s.fd_strip} proxyFormat=${proxyFormat} />` : null}
     ${s.still_clip ? html`<${StillClipModal} key=${`still ${s.still_clip.rel}`} v=${s.still_clip} />` : null}
+    ${s.mkclip && s.mkclip.open ? html`<${MakeClip} d=${s.mkclip} proxyFormat=${proxyFormat} />` : null}
     ${s.record ? html`<${VideoRecordModal} key=${`record ${s.record.id}`} v=${s.record} />` : null}
     ${s.cut_room ? html`<${CuttingRoomModal} key=${`room ${s.cut_room.rel}`} v=${s.cut_room} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
     ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}

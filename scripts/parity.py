@@ -520,6 +520,7 @@ CORE_ROWS = [
     ("Sound and video log", lambda m: _on(m, "spike2")),       # PAD-1071, PAD-2722
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
+    ("Make a clip", _core("clip_maker")),               # PAD-2719, every maker with Replace Video
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Make a sound", _core("sound_maker")),             # PAD-2710, every maker with Replace Audio
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
@@ -889,7 +890,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Draft from a movie", "Callouts from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

@@ -239,6 +239,7 @@ NAMES = (
     _n("pad-translite-", APP, "the translite, its preview while the window is open"),
     _n("pad-audits-", APP, "a machine's audits database while it is read"),
     _n("pad-made-", APP, "Make a picture, the pictures while its window is open"),
+    _n("pad-clips-made-", APP, "Make a clip, the clips while its window is open"),
     _n("pad-sounds-made-", APP, "Make a sound, the sounds while its window is open"),
     _n("pad-webui-screen", APP, "machine screen pictures", exact=True),
     _n("pad_vpx_register.log", APP, "Visual Pinball set-up log", exact=True),

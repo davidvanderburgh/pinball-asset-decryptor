@@ -526,6 +526,17 @@ project. Change it once and every mode that uses it changes.
 - **Its own clips and sounds:** a file the block plays must be in each mode that
   uses it. Make the sound an input to pick one per mode.
 
+### Watching a Blocks mode run
+
+Every view of a Blocks mode runs with the game **Try it** is playing, and each
+one has **Pause** and **Step**.
+
+- **Blocks:** each block lights as it runs.
+- **Timeline:** a line follows the mode's clock, and stops when you pause.
+- **Story and Node graph:** Story lights the box the mode is in. Node graph
+  lights the rule and runs a light along the wire to what it sets.
+- **Rule cards, Shot table and Playfield:** the rule that ran lights up.
+
 ### A mode from a sentence
 
 Type what a mode should do, such as "a 30 second hurry-up on the left ramp

@@ -5763,6 +5763,8 @@ PREVIEW_HELP = {
                 "shows its variables and timers in the **Now** column.\n"
                 "- **Pause** freezes the whole game, **Step** runs to the mode's next block and "
                 "freezes again, and **Resume** carries on.\n"
+                "- The mode's other views run with the game too. **Timeline** shows the clock, **Story** "
+                "lights where the mode is, and the rest light the rule that ran.\n"
                 "- **End mode** ends whichever of this project's modes is running. The "
                 "run is the Emulate tab's, and its Stop stops it.\n"
                 "- An edit made while the game runs reaches it within a second. A changed "
@@ -6262,7 +6264,7 @@ def _lamp_colors_help():
 WATCH_TIP = (
     "While the game runs, a mode made of blocks lights each block as it runs and shows its variables "
     "and timers in the **Now** column. **Pause** freezes the game, **Step** runs to the mode's next "
-    "block, and **Resume** carries on.")
+    "block, and **Resume** carries on. The mode's other views run with the game too.")
 
 
 BOT_HELP = (

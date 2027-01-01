@@ -272,10 +272,10 @@ class BOFManufacturer(Manufacturer):
             "folder.",
     )
     # BOF flows match the upstream DECRYPT_PHASES / MODIFY_PHASES — see
-    # plugins/bof/games.py.  5 phases each; the unified contract used to
+    # plugins/bof/games.py.  4 or 5 phases; the unified contract used to
     # silently clamp to 4.
     extract_phases = ("Detect", "Decrypt", "Extract", "Checksums", "Cleanup")
-    write_phases = ("Decrypt", "Patch", "Repack", "Encrypt", "Cleanup")
+    write_phases = ("Decrypt", "Patch", "Repack", "Cleanup")
     # BOF runs gpg + tar via the executor (WSL on Windows, native on
     # macOS/Linux), plus GDRE Tools (headless Godot RE) under xvfb to
     # repack the embedded PCK on Write.  All four show up in the

@@ -248,7 +248,8 @@ _SUBSTITUTABLE_EXTS = (".sample", ".ctex", ".oggvorbisstr", ".ogv")
 
 def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
                         output_binary, changed_pck, _log, cancel_cb,
-                        progress_cb, extra=None, project=None, modes=None):
+                        progress_cb, extra=None, project=None, modes=None,
+                        plan_only=False):
     """Directory-aware repack: substitute edited imported files (any size)
     and rewrite the PCK directory so every entry's absolute offset stays
     correct.  This is what lets a longer replacement boot — the engine
@@ -267,7 +268,7 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
 
     subs = {}
     n_replaced = 0
-    with open(long_prefix + os.path.abspath(original_binary), "rb") as binf:
+    with open(pck_directory._long_path(original_binary), "rb") as binf:
         for rel in candidates:
             if cancel_cb is not None and cancel_cb():
                 raise RuntimeError("pack canceled by user")
@@ -334,10 +335,16 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
     _log(f"Directory repack: {n_replaced} substitution(s) across "
          f"{pckdir.file_count} entries "
          f"({'encrypted' if pckdir.encrypted else 'plaintext'} directory).")
-    stats = pck_directory.rewrite(pckdir, subs, output_binary,
-                                  log_cb=_log, progress_cb=progress_cb,
-                                  adds=adds or None, drop=drop)
+    pieces = None
+    if plan_only:
+        pieces, stats = pck_directory.plan_rewrite(
+            pckdir, subs, log_cb=_log, adds=adds or None, drop=drop)
+    else:
+        stats = pck_directory.rewrite(pckdir, subs, output_binary,
+                                      log_cb=_log, progress_cb=progress_cb,
+                                      adds=adds or None, drop=drop)
     return {
+        "pieces": pieces,
         "files_total": pckdir.file_count,
         "files_replaced": n_replaced,
         "fonts_verbatim": 0,
@@ -392,13 +399,16 @@ def _put_modes(original_binary, pckdir, subs, adds, drop, modes, _log):
 
 def pack_pck(original_binary, modified_pck_dir, output_binary,
              log_cb=None, cancel_cb=None, progress_cb=None, changed_pck=None,
-             extra=None, project=None, modes=None):
+             extra=None, project=None, modes=None, plan_only=False):
     """Repack the PCK section of ``original_binary`` using whatever's
     in ``modified_pck_dir`` (mirror of the extractor's output tree).
     ``project`` (PAD-2125): ``({path: bytes}, {path: bytes})``, the Godot
     project's built files that replace entries and that are new.
     ``modes`` (PAD-2498): ``{path: bytes}``, the custom modes' files; ``{}``
     takes out the ones an earlier build put there, None leaves the pack's.
+    ``plan_only`` (PAD-2730): write nothing; the result's ``pieces`` say how
+    the new program is made from the old (``pck_directory.plan_rewrite``).
+    None when this pack has no directory to plan from.
 
     Files that don't appear in ``modified_pck_dir`` retain their
     original bytes.  Files that do are substituted in place.  The
@@ -432,7 +442,9 @@ def pack_pck(original_binary, modified_pck_dir, output_binary,
         return _pack_via_directory(
             original_binary, pckdir, modified_pck_dir, output_binary,
             changed_pck, _log, cancel_cb, progress_cb, extra=extra,
-            project=project, modes=modes)
+            project=project, modes=modes, plan_only=plan_only)
+    if plan_only:
+        return None
     if modes:
         raise PackerError(
             "this game's pack has no file list PAD can read, so the custom "

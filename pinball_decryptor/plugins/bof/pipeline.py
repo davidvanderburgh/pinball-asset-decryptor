@@ -1547,7 +1547,7 @@ class ModifyPipeline(_BasePipeline):
             trailer_b64 = self.executor.run(
                 f"tail -c 12 {binary_wsl!r} | base64", timeout=30).strip()
             trailer = _b64.b64decode(trailer_b64)
-            if len(trailer) != 12 or trailer[8:12] not in (b"GDPC", b"GBOF"):
+            if len(trailer) != 12 or trailer[8:12] not in (b"GDPC", b"GBOF", b"RHBP"):     # RHBP: Bon Jovi
                 return False
             pck_size = _struct.unpack("<Q", trailer[:8])[0]
             if pck_size < 104:
@@ -1556,7 +1556,7 @@ class ModifyPipeline(_BasePipeline):
                 f"tail -c $(({pck_size} + 12)) {binary_wsl!r} | "
                 f"head -c 104 | base64", timeout=30).strip()
             hdr = _b64.b64decode(hdr_b64)
-            if len(hdr) < 104 or hdr[:4] not in (b"GDPC", b"GBOF"):
+            if len(hdr) < 104 or hdr[:4] not in (b"GDPC", b"GBOF", b"RHBP"):
                 return False
             version = _struct.unpack("<I", hdr[4:8])[0]
             if version == 2:

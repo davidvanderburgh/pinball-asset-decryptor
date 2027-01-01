@@ -517,6 +517,8 @@ CORE_ROWS = [
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Spike 2, PAD-2381 Spike 3, PAD-2502 Spike 1 + CGC, PAD-2591 the PC-program makers
+    ("Emulate your changes without a Write",      # PAD-2770 the update-file makers; Stern has its own tick for it
+     lambda m: _on(m, "spike2", "spike3") or _core("lay_over")(m)),
     ("Sharper picture in the emulator", lambda m: _on(m, "spike2", "spike3")),   # PAD-2526 Spike 2, PAD-2532 Spike 3
     ("Sound and video log", _plugin("webui.emulate_tabs")),         # PAD-1071 Spike 2, PAD-2754 every maker with an emulator
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
@@ -718,6 +720,9 @@ CANT = [
     ("Emulator starts without a boot after an edit", {"JJP"},
      "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
      "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
+    ("Emulate your changes without a Write", {"JJP"}, "its game runs from the install ISO with its USB key"),
+    ("Emulate your changes without a Write", {"CGC", "Spike 1"},
+     "a Write there changes the card image in place, so there is no update to build and unpack again"),
     ("Rewind in the emulator", {"JJP"},
      "the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be "
      "kept (PAD-2547)"),

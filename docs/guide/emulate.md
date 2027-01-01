@@ -32,6 +32,31 @@ On Windows, the tab checks that the game's window is on your desktop. If it
 is not, the tab says so and offers **Restart WSL…**, which closes everything
 running in WSL and starts it fresh. Your files and settings are untouched.
 
+## Play your project without a Write
+
+*American Pinball, Barrels of Fun, Spooky, Pinball Brothers, Dutch Pinball,
+Pedretti Gaming*
+
+With a project open, Start plays the game with your changes in it. You don't
+have to Write an update first.
+
+- **Play my project's changes, without a Write** is on by default. The line
+  under it says whether Start plays your changes or the file as it is.
+- **Your first Start of a game** unpacks the original, which can take a few
+  minutes. After that only your changes are put in, so most games are ready
+  in under 30 seconds.
+- **The original stays as it is.** Your changes go into a copy that is made
+  again for each edit.
+- **Your custom modes** are put in as well.
+- **Another file in the field** plays as it is, without your changes.
+  **Play the project** puts your project's original game back.
+- **To check an update you built,** pick that file. It plays exactly as it
+  would on the machine.
+- **Bon Jovi takes longer,** about two minutes after an edit, because its
+  sounds and pictures sit in one large packed file.
+- **These play from their file only:** Funhouse 2.0, and on a Mac Spooky's
+  dot-matrix games. The emulator can't run them there.
+
 ## Stern Spike 2
 
 Pick a card image and press **Start emulator**. The real game runs in its

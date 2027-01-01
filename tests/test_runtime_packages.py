@@ -157,7 +157,7 @@ COMMAND_PACKAGE = {
 #: util-linux, debianutils, procps, bash, mount, sed, grep, tar, findutils.
 #: Checked for real by the image's own selftest in runtime.yml, not assumed.
 FROM_THE_BASE_IMAGE_COMMANDS = {
-    "base64", "bash", "cat", "cd", "chroot", "command", "cp", "cut", "dd",
+    "base64", "bash", "cat", "cd", "chroot", "command", "cp", "cut", "dd", "set",
     "df", "du", "echo", "find", "findmnt", "grep", "head", "ls", "lsblk",
     "md5sum", "mkdir", "mount", "mountpoint", "mv", "pgrep", "rm", "rmdir",
     "sed", "sort", "stat", "sync", "tail", "test", "true", "truncate", "chmod", "sha1sum",

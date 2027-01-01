@@ -106,10 +106,12 @@ def write_send_record(executor, fun, game_key, tree, program, config, source, lo
             entry['owner'] = 'folder'
         files.append(entry)
 
-    # the program: copied on the executor, its sha1 read there (a few GB)
+    # the program (a few GB): read once, its sha1 taken on the way to the copy, which dd writes in big blocks
+    # (PAD-2730: small ones crawl on a Windows drive).  A Mac has shasum, and no GNU stat
     name = 'f%05d' % len(files)
-    out = executor.run('cp %r %r && sha1sum %r && stat -c %%s %r'
-                       % (program, executor.to_exec_path(os.path.join(d, name)), program, program), timeout=3600)
+    out = executor.run('set -o pipefail; { tee /dev/fd/3 < %r | dd ibs=65536 obs=8388608 of=%r; } 3>&1 | '
+                       '{ if command -v sha1sum >/dev/null; then sha1sum; else shasum; fi; } && wc -c < %r'
+                       % (program, executor.to_exec_path(os.path.join(d, name)), program), timeout=3600)
     sha1, size = out.split()[0], int(out.split()[-1])
     files.append(dict(path=PROGRAM[game_key], file=name, sha1=sha1, size=size, mode=0o755, uid=0, gid=0,
                       owner='folder'))

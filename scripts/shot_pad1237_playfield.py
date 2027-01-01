@@ -42,7 +42,7 @@ PROBE = """([status, slotMsg]) => {
     return e.closest('.pf-status') ? 'bottom bar'
       : e.closest('.pf-sts') ? 'SAVE STATES section'
       : e.closest('.kp-sec, .pf-balls') ? 'BALLS section' : 'side panel'; };
-  const sel = document.querySelector('select');
+  const sel = document.querySelector('.pf-shelf');
   return {window: W,
           bar_height: Math.round(document.querySelector('.pf-status').getBoundingClientRect().height),
           controls_right: Math.max(r('.pf-run .mute') || 0, r('.pf-status > :last-child') || 0),

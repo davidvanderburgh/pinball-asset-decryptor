@@ -57,10 +57,15 @@ echo "rig_slot=$PAD_SLOT"
 # directory moves that directory, not saves/ itself) and every slot.meta at
 # either depth (a label rename touches only that file). Absent when nothing
 # is saved yet.
-sm=$(stat -c %Y "$PAD_ROOT/saves" "$PAD_ROOT"/saves/*/ \
+# The Spike 3 rig's saves count too (PAD-2723): the tab shows them in the same
+# place. Nothing is said while a save is being made: its slot is not whole yet.
+S3SAVES=${PAD_S3_SAVES:-${PAD_S3_HOME:-/var/lib/pad-s3}/saves}
+sm=$(stat -c %.Y "$PAD_ROOT/saves" "$PAD_ROOT"/saves/*/ \
      "$PAD_ROOT"/saves/*/slot.meta "$PAD_ROOT"/saves/*/*/slot.meta \
+     "$S3SAVES"/*/ "$S3SAVES"/*/*/slot.meta \
      2>/dev/null | sort -n | tail -1)
-[ -n "$sm" ] && echo "saves_mtime=$sm"
+[ -z "$sm" ] || [ -n "$(find "$PAD_ROOT"/saves/*/.*.saving -mmin -5 2>/dev/null)" ] ||
+    echo "saves_mtime=$sm"
 
 if [ -z "$pid" ]; then
     echo "running=0"

@@ -6,15 +6,21 @@ Chicago Gaming).  A rig brings three scripts that take the same words::
     <list> list                          slot|<game/slot>|bytes|game|name|epoch
                                          total|bytes      free|bytes
     <list> label <game/slot> <name>      <list> delete <game/slot>
+                                         pic|<game/slot>|jpg or png|<base64>
     <save> <slot>                        <load> <game/slot>
 
 and a ``saves_mtime=`` line in its ``status.sh``, so the list is read again only
 when something changed.  The page half is ``static/js/core/savestates.js``.
 """
 
+import base64
+import binascii
+import hashlib
+import os
 import re
 import subprocess
 import threading
+import time
 
 from . import compat
 from . import emulate_spike1_core as s1
@@ -24,6 +30,59 @@ from .rpc import rpc
 from ..core import wsl_up as _wsl_up
 
 _SLOT_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+
+# ---- the slots' pictures (PAD-2723) ----------------------------------------
+#: a picture no list has shown for this long is deleted
+PIC_KEEP_S = 30 * 86400
+PIC_MAX = 1024 * 1024
+
+
+def pic_dir():
+    """Where the slots' small pictures are kept for the page to show."""
+    root = os.environ.get("PAD_SLOT_PICS")
+    if root:
+        return root
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+                        "pinball_decryptor", "slot-pictures")
+
+
+def keep_pic(kind, words):
+    """One ``pic|`` record's picture as a file; its path, or None when it is
+    no picture.  Named after what is in it, so a slot saved again gets another
+    name and the page never shows the old one."""
+    try:
+        data = base64.b64decode(words, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if len(data) > PIC_MAX or not data.startswith(
+            b"\x89PNG\r\n" if kind == "png" else b"\xff\xd8"):
+        return None
+    folder = pic_dir()
+    path = os.path.join(folder, "%s.%s" % (hashlib.sha1(data).hexdigest(),
+                                           "png" if kind == "png" else "jpg"))
+    try:
+        if os.path.isfile(path) and os.path.getsize(path) == len(data):
+            os.utime(path)
+            return path
+        os.makedirs(folder, exist_ok=True)
+        part = "%s.%d.part" % (path, threading.get_ident())
+        with open(part, "wb") as f:
+            f.write(data)
+        os.replace(part, path)
+    except OSError:
+        return None
+    return path
+
+
+def prune_pics(now=None):
+    """Delete the pictures no list has shown for a month."""
+    now = time.time() if now is None else now
+    try:
+        for e in list(os.scandir(pic_dir())):
+            if e.is_file() and now - e.stat().st_mtime > PIC_KEEP_S:
+                os.remove(e.path)
+    except OSError:
+        pass
 
 
 class SaveSlotsMixin:
@@ -74,7 +133,7 @@ class SaveSlotsMixin:
         self._slots_busy = True
 
         def run():
-            rows, total, free = [], None, None
+            rows, total, free, pics = [], None, None, {}
             try:
                 out = subprocess.run(
                     self._slots_cmd(self.SLOTS_LIST, "list"),
@@ -85,12 +144,17 @@ class SaveSlotsMixin:
                     if p[0] == "slot" and len(p) >= 6:
                         rows.append({"ref": p[1], "bytes": p[2], "game": p[3],
                                      "label": p[4].strip(), "epoch": p[5]})
+                    elif p[0] == "pic" and len(p) >= 4:
+                        pics[p[1]] = keep_pic(p[2], p[3])
                     elif p[0] == "total" and len(p) >= 2:
                         total = p[1]
                     elif p[0] == "free" and len(p) >= 2:
                         free = p[1]
             except Exception:                              # noqa: BLE001
                 pass
+            for row in rows:
+                row["pic"] = pics.get(row["ref"])
+            prune_pics()
 
             def apply():
                 self._slots_busy = False
@@ -110,7 +174,8 @@ class SaveSlotsMixin:
                          "name": row["label"],
                          "game": self._slot_game(row["game"]),
                          "size": s1.fmt_size(row["bytes"]),
-                         "saved": s1.fmt_when(row["epoch"])})
+                         "saved": s1.fmt_when(row["epoch"]),
+                         "at": row["epoch"], "pic": row.get("pic")})
         if self._slots_rows:
             n = len(self._slots_rows)
             text = "%d slot%s — %s on disk" % (n, "" if n == 1 else "s",
@@ -119,7 +184,7 @@ class SaveSlotsMixin:
                 text += " · %s free (WSL disk)" % s1.fmt_size(free)
         else:
             text = "No save states yet — Save now snapshots the running game."
-        self.set(slots=rows, slots_sum=text)
+        self.set(slots=rows, slots_sum=text, slots_read=True)
 
     def _slot_op(self, cmd_args, doing, then_refresh=True):
         if self._refuse_off():

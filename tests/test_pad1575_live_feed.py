@@ -26,7 +26,7 @@ MAIN = r"""
 #include <stdarg.h>
 #include <string.h>
 #define LIVE_QUEUE      24
-#define LIVE_JSON_MAX   1472
+#define LIVE_JSON_MAX   1792
 #define NM_NAME_MAX     100
 @FNS@
 static struct live_queue q;
@@ -84,7 +84,9 @@ int main(void)
         e.mode = "Hedorah";
         e.result = e.won = 1;
         e.points = 5000000000ull;
+        e.duel = "\"duel\":{\"id\":\"x\"}";   /* PAD-2725 */
         printf("result %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
+        e.duel = 0;
         e.result = 0;
         e.mode = 0;
         printf("names2 %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
@@ -156,6 +158,7 @@ def test_an_event_is_json_with_the_whole_game(run):
     result = json.loads(_line(run, "result"))                                      # PAD-2718
     assert (result["mode"], result["won"], result["points"]) == ("Hedorah", True, 5_000_000_000)
     assert list(result) == [f[0] for f in SF.LIVE_FIELDS]                           # the contract's own order
+    assert result.pop("duel") == {"id": "x"}                                       # PAD-2725: only in a duel
     assert list(named) == list(result)[:-2] == list(SF.LIVE_SAMPLE)
     assert named["names"] == ["", 'Zoë "Z"']
     fields = [f for f in named if f != "names"]                                      # only once names are typed
@@ -166,8 +169,8 @@ def test_an_event_is_json_with_the_whole_game(run):
 
 def test_the_biggest_event_fits_and_a_small_buffer_says_so(run):
     assert 0 < int(_line(run, "big")) < 640
-    assert 640 < int(_line(run, "bignames")) < 1472
-    assert 640 < int(_line(run, "bigresult")) < 1472                               # PAD-2718
+    assert 640 < int(_line(run, "bignames")) < 1792 - 340
+    assert 640 < int(_line(run, "bigresult")) < 1792 - 340                               # PAD-2718
     assert _line(run, "small") == "0"
 
 
@@ -333,7 +336,8 @@ def test_the_contract_shows_the_live_events():
     from pinball_decryptor.plugins.stern import score_feed as SF
     c = SF.contract("http://10.0.0.7:9000/s")["live"]
     assert json.loads(c["body"]) == SF.LIVE_SAMPLE
-    assert [f["name"] for f in c["fields"]] == list(SF.LIVE_SAMPLE) + ["won", "points"]       # PAD-2718: a mode_result's
+    assert [f["name"] for f in c["fields"]] == [f[0] for f in SF.LIVE_FIELDS]
+    assert set(SF.LIVE_SAMPLE) ^ {f["name"] for f in c["fields"]} == {"won", "points", "duel"}    # PAD-2718, PAD-2725: only when there is one
     assert [e["name"] for e in c["events"]][0] == "game_start" and "1.5 s" in c["answer"]
 
 

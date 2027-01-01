@@ -1079,6 +1079,7 @@ static const char *BLIT_FS =
  * the same timestamp is a repeat, not a release, so both are swallowed.
  */
 #include "padsw.h"
+#include "padhist.h"
 
 typedef void *XGC;
 extern XGC XCreateGC(XDisplay *, unsigned long, unsigned long, void *);
@@ -5377,23 +5378,27 @@ static void gs_size(int *w, int *h)
 /* The drawn screen shrunk to to_w x to_h on the GPU, left bound for reading.
  * The caller puts the framebuffer bindings back; the scissor cuts a blit too,
  * so it is off for this one. */
-static void gs_shrink(int to_w, int to_h)
+#define GS_STREAM 0
+#define GS_THUMB  1
+#define GS_HIST   2
+static void gs_shrink(int who, int to_w, int to_h)
 {
-    static unsigned fbo, tex;
-    static int tw, th;
+    static unsigned fbos[3], texs[3];           /* one each: they differ in size */
+    static int tws[3], ths[3];
+    unsigned fbo = fbos[who], tex = texs[who];
     int cut = 0, was = 0;
-    if (!fbo) p_glGenFramebuffers(1, &fbo);
+    if (!fbo) { p_glGenFramebuffers(1, &fbo); fbos[who] = fbo; }
     p_glBindFramebuffer(0x8D40u, fbo);
-    if (tw != to_w || th != to_h) {
+    if (tws[who] != to_w || ths[who] != to_h) {
         p_glGetIntegerv(0x8069, &was);              /* TEXTURE_BINDING_2D */
-        if (!tex) p_glGenTextures(1, &tex);
+        if (!tex) { p_glGenTextures(1, &tex); texs[who] = tex; }
         p_glBindTexture(0x0DE1, tex);
         p_glTexImage2D(0x0DE1, 0, 0x1908, to_w, to_h, 0, 0x1908, 0x1401, 0);
         p_glTexParameteri(0x0DE1, 0x2801, 0x2601);
         p_glTexParameteri(0x0DE1, 0x2800, 0x2601);
         p_glFramebufferTexture2D(0x8D40u, 0x8CE0, 0x0DE1, tex, 0);
         p_glBindTexture(0x0DE1, (unsigned)was);
-        tw = to_w; th = to_h;
+        tws[who] = to_w; ths[who] = to_h;
     }
     p_glGetIntegerv(0x0C11, &cut);                  /* SCISSOR_TEST */
     if (cut) p_glDisable(0x0C11);
@@ -5426,7 +5431,7 @@ static void gs_frame(void)
     }
     p_glGetIntegerv(0x8CA6, &prev);
     p_glGetIntegerv(0x8CAA, &prev_read);
-    if (gs_w != drw_w || gs_h != drw_h) gs_shrink(gs_w, gs_h);
+    if (gs_w != drw_w || gs_h != drw_h) gs_shrink(GS_STREAM, gs_w, gs_h);
     else p_glBindFramebuffer(0x8D40u, fbo_screen);
     p_glReadPixels(0, 0, gs_w, gs_h, 0x1908, 0x1401, gs_back);
     p_glBindFramebuffer(0x8D40u, (unsigned)prev);
@@ -5527,6 +5532,154 @@ static void gs_poll(int between)
         gs_want = gs_on = 1;
         fprintf(stderr, "[padglhost] stream: %dx%d at %d fps x%g to %s\n",
                 gs_w, gs_h, gs_fps, gs_speed, gs_fifo);
+    }
+}
+
+/* ---- SMALL PICTURES OF THE SCREEN (PAD-2723) -------------------------------
+ *
+ * One for a save state (glthumb.req -> glthumb.png), and one every half second
+ * for the rewind (padhist.h). The GPU shrinks the screen to twice the size and
+ * the rest is averaged here: one step from 1366 wide to 240 drops whole strokes
+ * of the text. Neither may cost the game a frame, so the time is measured. */
+
+/* The drawn screen `wide` across (or `wide` high, when it stands upright) into
+ * px, RGBA, bottom row first. 0 when it cannot be done here. */
+static int small_size(int wide, int *w, int *h)
+{
+    int big = drw_w > drw_h ? drw_w : drw_h;
+    if (!p_glBlitFramebuffer || big < 2 * wide) return 0;
+    *w = (int)((double)drw_w * wide / big / 2.0 + 0.5) * 2;
+    *h = (int)((double)drw_h * wide / big / 2.0 + 0.5) * 2;
+    return *w > 0 && *h > 0;
+}
+
+static int small_read(int who, int w, int h, unsigned char *px)
+{
+    static unsigned char *two;
+    static size_t room;
+    size_t need = (size_t)w * h * 16;
+    int prev = 0, prev_read = 0, x, y, c;
+    if (room < need) {
+        free(two);
+        two = malloc(need);
+        room = two ? need : 0;
+        if (!two) return 0;
+    }
+    p_glGetIntegerv(0x8CA6, &prev);
+    p_glGetIntegerv(0x8CAA, &prev_read);
+    gs_shrink(who, w * 2, h * 2);
+    p_glReadPixels(0, 0, w * 2, h * 2, 0x1908, 0x1401, two);
+    p_glBindFramebuffer(0x8D40u, (unsigned)prev);
+    p_glBindFramebuffer(0x8CA8, (unsigned)prev_read);
+    for (y = 0; y < h; y++) {
+        const unsigned char *a = two + (size_t)y * w * 16, *b = a + (size_t)w * 8;
+        for (x = 0; x < w; x++, a += 8, b += 8, px += 4) {
+            for (c = 0; c < 3; c++) px[c] = (unsigned char)((a[c] + a[c + 4] + b[c] + b[c + 4] + 2) >> 2);
+            px[3] = 255;
+        }
+    }
+    return 1;
+}
+
+static void thumb_write(void)
+{
+    char out[560], tmp[560];
+    unsigned char *px;
+    int w, h;
+    if (!small_size(320, &w, &h) || !(px = malloc((size_t)w * h * 4))) return;
+    if (small_read(GS_THUMB, w, h, px)) {
+        snprintf(tmp, sizeof tmp, "%s/glthumb.png.tmp", jdir);
+        snprintf(out, sizeof out, "%s/glthumb.png", jdir);
+        write_png(tmp, px, w, h);
+        rename(tmp, out);
+    }
+    free(px);
+}
+
+static struct padhist *ph;
+static unsigned char *ph_px;
+static int ph_dead;
+static size_t ph_bytes;
+
+static void ph_open(void)
+{
+    char path[560];
+    int w, h, fd;
+    ph_dead = 1;                                /* one try: no room is no pictures */
+    if (!jdir[0] || !small_size(PADHIST_WIDE, &w, &h)) return;
+    ph_px = malloc((size_t)w * h * 4);
+    if (!ph_px) return;
+    snprintf(path, sizeof path, "%s/padhist", jdir);
+    unlink(path);
+    fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    ph_bytes = sizeof *ph + (size_t)PADHIST_CAP * w * h * 3;
+    /* the blocks now, not at the first write: a full disk kills a process that
+     * writes into a mapping with nothing behind it */
+    if (posix_fallocate(fd, 0, (off_t)ph_bytes) == 0) {
+        void *m = mmap(0, ph_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (m != MAP_FAILED) ph = m;
+    }
+    close(fd);
+    if (!ph) { unlink(path); return; }
+    ph->version = PADHIST_VER;
+    ph->w = (unsigned)w; ph->h = (unsigned)h; ph->cap = PADHIST_CAP;
+    __sync_synchronize();
+    ph->magic = PADHIST_MAGIC;
+    ph_dead = 0;
+}
+
+static void ph_end(void)
+{
+    char path[560];
+    if (!jdir[0]) return;
+    snprintf(path, sizeof path, "%s/padhist", jdir);
+    unlink(path);
+}
+
+/* At a frame boundary: a rewind forgets the time it took back, and half a second
+ * of play adds a picture. */
+static void ph_poll(void)
+{
+    static double said, sum, worst;
+    static long n;
+    double t, at;
+    unsigned head;
+    int w, h, x, y;
+    if (!swshm || !swshm->rw_on || swshm->paused || swshm->rw_busy) return;
+    if (!ph) { if (ph_dead) return; ph_open(); if (!ph) return; }
+    t = now_s();
+    at = t * 1e3 - (double)swshm->paused_ms;
+    head = ph->head;
+    while (head && ph->head - head < PADHIST_CAP - 1
+           && ph->stamp[(head - 1) % PADHIST_CAP] > at) head--;
+    if (head != ph->head) {
+        ph->cut_from = ph->head; ph->cut_to = head;
+        __sync_synchronize();
+        ph->head = head;
+        __sync_synchronize();
+        ph->cut_n++;
+    }
+    if (head && at - ph->stamp[(head - 1) % PADHIST_CAP] < PADHIST_EVERY) return;
+    w = (int)ph->w; h = (int)ph->h;
+    if (!small_read(GS_HIST, w, h, ph_px)) return;
+    for (y = 0; y < h; y++) {
+        unsigned char *to = (unsigned char *)(ph + 1)
+            + ((size_t)(head % PADHIST_CAP) * h + y) * w * 3;
+        const unsigned char *a = ph_px + (size_t)(h - 1 - y) * w * 4;
+        for (x = 0; x < w; x++, a += 4, to += 3) { to[0] = a[0]; to[1] = a[1]; to[2] = a[2]; }
+    }
+    ph->stamp[head % PADHIST_CAP] = at;
+    __sync_synchronize();
+    ph->head = head + 1;
+    at = (now_s() - t) * 1e3;
+    sum += at; n++;
+    if (at > worst) worst = at;
+    if (t - said > 60.0) {
+        if (said > 0)
+            fprintf(stderr, "[padglhost] rewind pictures: %ld at %.2f ms each, worst %.2f ms\n",
+                    n, sum / n, worst);
+        said = t; sum = worst = 0; n = 0;
     }
 }
 
@@ -5819,6 +5972,12 @@ static void jgl_poll(int idle, int quiet)
         }
         unlink(req);
     }
+    snprintf(req, sizeof req, "%s/glthumb.req", jdir);
+    if (access(req, F_OK) == 0 && (!idle || !jgl_in_frame || quiet)) {
+        thumb_write();
+        unlink(req);
+    }
+    if (!idle) ph_poll();
     snprintf(req, sizeof req, "%s/glstate.req", jdir);
     if (access(req, F_OK) == 0) {
         snprintf(tmp, sizeof tmp, "%s/glstate.bin.tmp", jdir);
@@ -5839,6 +5998,7 @@ static void jgl_poll(int idle, int quiet)
         unlink(req);
         snprintf(out, sizeof out, "%s/glreplay.bin", jdir);
         ok = jgl_replay(out) == 0;
+        if (ph) ph->head = 0;           /* a load: the minute before it is another game's */
         if (ok) {
             snprintf(tmp, sizeof tmp, "%s/glreplay.ok", jdir);
             { FILE *okf = fopen(tmp, "w"); if (okf) fclose(okf); }
@@ -6178,7 +6338,7 @@ do_dump:;
         if (own) {
             int draw = 0, rd = 0;
             p_glGetIntegerv(0x8CA6, &draw); p_glGetIntegerv(0x8CAA, &rd);
-            gs_shrink(w, h);
+            gs_shrink(GS_STREAM, w, h);
             p_glReadPixels(0, 0, w, h, 0x1908, 0x1401, px);
             p_glBindFramebuffer(0x8D40u, (unsigned)draw);
             p_glBindFramebuffer(0x8CA8, (unsigned)rd);
@@ -8020,7 +8180,7 @@ int main(int argc, char **argv)
              * slot's whole world before the game even boots. */
             static const char *stale[] = { "glstate.req", "glstate.bin",
                 "glstate.bin.tmp", "glreplay.req", "glreplay.bin",
-                "glreplay.ok", "glshot.req",
+                "glreplay.ok", "glshot.req", "glthumb.req", "glthumb.png", "padhist",
                 "glstream.req", "glstream.json" };
             char p[560]; unsigned si;
             for (si = 0; si < sizeof stale / sizeof stale[0]; si++) {
@@ -8212,6 +8372,7 @@ int main(int argc, char **argv)
      * has to be repeated with a debug flag to find that out is a run wasted. */
     vid_geom_dump();
 
+    ph_end();
     /* TAKE THE WINDOWS DOWN OURSELVES rather than letting process exit do it.
      *
      * Exiting drops the X connection and the server destroys our windows, which

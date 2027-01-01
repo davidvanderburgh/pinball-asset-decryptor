@@ -2643,6 +2643,9 @@ HELP_CONTENT = {
             "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
             "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
             "network must let its devices talk to each other: many guest networks do not.",
+            "The app can draw the race: both scores as bars, the leader on top, a notch for each ball that ended, and the "
+            "winner at the end. It is shown under **Duel** on the Score feed page and on the TV page. At least one of the two"
+            " machines must send its scores to this computer, with **Also during the game** ticked.",
         ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",

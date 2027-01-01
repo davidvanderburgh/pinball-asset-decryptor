@@ -156,7 +156,8 @@ def test_f8_and_the_button_ask_for_the_same_thing(monkeypatch):
     keys.key("F8", True)
     keys.key("F8", False)
     assert keys.pipe.calls.count(("rewind",)) == 1
-    assert pf.Playfield.api_rewind(types.SimpleNamespace(keys=keys)) is True
+    run = types.SimpleNamespace(cuts=None, avail_ms=0)
+    assert pf.Playfield.api_rewind(types.SimpleNamespace(keys=keys, run=run)) is True
     assert keys.pipe.calls.count(("rewind",)) == 2
 
 

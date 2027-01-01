@@ -39,7 +39,7 @@ S2=../spike2_emu
 {
     echo "# The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them."
     pad_prebuilt_record "$P" guest guest "s3build.sh s3gl.c s3egl.c s3kms.c s3alsa.c s3dev.c s3vid.c s3vid.h ../replay/padspeed.c $S2/glbridge.c $S2/padgl.h $S2/padvid.h $S2/pad_nosync.c" "$FILES"
-    pad_prebuilt_record "$P" glhost x86_64 "s3build.sh $S2/padglhost.c $S2/padgl.h $S2/padvid.h $S2/padvidhd.h $S2/padsw.h $S2/i420.h $S2/padicon.h" "padglhost"
+    pad_prebuilt_record "$P" glhost x86_64 "s3build.sh $S2/padglhost.c $S2/padgl.h $S2/padvid.h $S2/padvidhd.h $S2/padsw.h $S2/padhist.h $S2/i420.h $S2/padicon.h" "padglhost"
     pad_prebuilt_record "$P" spid x86_64 "s3build.sh s3spid.c" "s3spid"
     echo "compiler guest $("$(bash "$HERE/xgcc.sh")" --version | head -1)"
     echo "compiler x86_64 $(gcc --version | head -1)"

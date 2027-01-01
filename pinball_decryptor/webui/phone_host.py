@@ -367,6 +367,9 @@ class PhoneHost:
 
     def score_posted(self, address, doc):
         server = self.server
+        self.live.race_heard()
+        if doc.get("event") == "duel":                      # PAD-2725: only the race is in it, and it may come after the game
+            return
         names = server.board.players(address) if server is not None else ()
         self.live.heard(address, doc, names)
         if self.kept["on"] and server is not None:

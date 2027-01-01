@@ -509,6 +509,11 @@ class MacExecutor(CommandExecutor):
         env = os.environ.copy()
         env["PATH"] = os.pathsep.join(
             (self._EXTRA_PATH, env.get("PATH", ""), self._tail_path()))
+        own = bundled_e2fsprogs_dir()
+        if own:
+            # a tool of ours run from here (mode_install.py) starts these, whatever
+            # other debugfs is first on PATH (PAD-2817)
+            env["PAD_E2FSPROGS_DIR"] = own
         return env
 
     def run(self, bash_cmd, timeout=120):

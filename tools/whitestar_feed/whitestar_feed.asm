@@ -8,7 +8,7 @@
 ;   SHADOW   the game's own copy of what it last wrote to $200b
 ; The caller (a few bytes the app makes) has saved D, X, Y and U; interrupts are off all through it.
 PORT    equ     $200b
-BIT     equ     $20             ; J3 pin 11: no Stern game uses it once it is up (the Sega ones before them do)
+BIT     equ     $20             ; J3 pin 11: most Stern games leave it high (Monopoly and the Sega ones use it)
 ; what it keeps there, from U on
 TX      equ     0       ; the next character of the line; 0: nothing to send
 RET     equ     2       ; where the line goes on after a shared piece
@@ -72,7 +72,7 @@ begin   stx     TX,u
         sta     FLD,u
         sta     DEB,u
         std     RET,u
-        ldd     #500
+        ldd     #1950           ; 2 seconds
         std     TMR,u
 out     rts
 

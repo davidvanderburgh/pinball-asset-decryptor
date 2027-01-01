@@ -108,7 +108,8 @@ def _score_feed(mfr):
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
         return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes      # PAD-2575: Spike 1's, over USB serial
-                    or mfr.capabilities.sam_feed)                                # PAD-2756: SAM's, over its serial plug
+                    or mfr.capabilities.sam_feed                                 # PAD-2756: SAM's, over its serial plug
+                    or mfr.capabilities.whitestar_feed)                          # PAD-2756: Whitestar's, over a spare pin
     from pinball_decryptor.plugins import proc_modes
     if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True

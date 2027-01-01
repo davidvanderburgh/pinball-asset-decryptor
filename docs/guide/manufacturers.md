@@ -737,7 +737,8 @@ needed, so a PC with WSL but no distro can emulate.
 
 - **Games:** 17 (Monopoly, Elvis, The Lord of the Rings, The Sopranos, The Simpsons Pinball Party, Terminator 3, Ripley's Believe It or Not!, NASCAR, Austin Powers, Playboy, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Network
 - **Inside the tabs:** PinMAME capture
 
 Pick the **WHITESTAR** era on the Stern card. Songs, callouts and effects are

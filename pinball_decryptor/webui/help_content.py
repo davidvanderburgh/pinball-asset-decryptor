@@ -2252,6 +2252,25 @@ HELP_CONTENT = {
             {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
                      "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
         ]),
+        ("Score feed on Stern Whitestar", [
+            "A Whitestar machine (Stern's games from 1999 to 2006, like The Lord of the Rings and Terminator 3) has no "
+            "networking and no serial plug. The score feed sends the scores out of an unused pin of its driver board. A "
+            "small board or a computer beside the machine posts them to your server.\n\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then build the ROM zip on the Write tab. "
+            "Click **Save the relay program...** and follow the README in the folder.\n"
+            "- **Chip:** the zip has a new file for the CPU chip. Burn it to a 1 Mbit EPROM (27C010 or 27C1001) and fit it "
+            "in U210. Keep the original chip.\n"
+            "- **Pin:** **J3 pin 11** on the I/O power driver board. GND is the test loop near CN7 on the CPU/Sound board.\n"
+            "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a 1 kOhm and a 2 kOhm resistor, or a PC with a 5 V USB "
+            "serial adapter.\n"
+            "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
+            "default.\n\n"
+            "It does not fit in Ripley's Believe It or Not! 3.20, whose chip is full, or in Monopoly, "
+            "which uses that pin itself. Players are not asked for initials.",
+            {"note": "If anything is plugged into J3, do not use the score feed on that machine: some UK machines drive a "
+                     "coil from this pin. Never wire it straight to an ESP32, an ESP8266 or a Raspberry Pi: it gives 5 V, "
+                     "which can damage a 3.3 V pin.", "kind": "warn"},
+        ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
             "run of the mode, and the board ranks the machines. It works with the score feed off.\n\n"

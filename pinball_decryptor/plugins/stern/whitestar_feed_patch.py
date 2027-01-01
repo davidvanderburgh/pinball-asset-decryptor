@@ -18,12 +18,17 @@ ADJUST, SUM = 0x1FFED, 0x1FFEE
 #: memory no Whitestar game was seen using, 38 bytes of it; the first one the game's code does not name
 SPARE, USED = (0x1530, 0x1508, 0x1560, 0x10A0, 0x10C8, 0x0C50, 0x0C80, 0x0CB0, 0x0CE0), 38
 BAUD = 57600
+PIN = 0x20                              # J3 pin 11, in $200b
 _FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "resources", "whitestar_feed",
                      "feed.json")
 
 
 class NotFound(ValueError):
     """This chip does not look like the Whitestar games the feed knows."""
+
+
+class PinUsed(NotFound):
+    """The game drives J3 pin 11 itself."""
 
 
 class NoRoom(NotFound):
@@ -61,6 +66,9 @@ def find(d):
     base = re.escape(s.scores.to_bytes(2, "big"))
     s.up = _one("player up", rb"\x8e" + base + rb"\xb6(..)\x27.\x4a\xc6\x05\x3d\x3a\xbf", d)
     s.shadow = _one("driver board", rb"\xb7\x20\x0b\xb7(..)", d, FIXED)
+    # what it sets the board's outputs to at power-up: a game that leaves the pin alone leaves it high (Monopoly does not)
+    if not _one("outputs", rb"\x86(.)\xb7\x20\x0b\xb7", d, FIXED) & PIN:
+        raise PinUsed("J3 pin 11")
     for s.spare in SPARE:
         if not re.search(rb"[\x8e\xce\xb6\xf6\xb7\xf7\xbe\xbf\xfe\xff\xfc\xfd\x7f\x7d\x7c\x7a\xcc\xc3]" +
                          b"[" + b"".join(b"\\x%02x" % b for b in {s.spare >> 8}) + b"]" +
@@ -112,8 +120,11 @@ def put_in(d, game, port, live=True):
         out[at:at + len(stub) + size] = stub + _body(org + len(stub), s, game, port, live)
         entry = org
     else:                                           # in the window: show its bank, and the game's again after
-        low, high = (_one("bank", p, d, FIXED) for p in
-                     (rb"\xb6(..)\x84\x3f\x8a\x38\xb7\x32\x00", rb"\x84\x3f\x8a\x38\xba(..)\xb7\x32\x00"))
+        # the bank's two copies lie side by side: the bank itself, and the bits beside it
+        low = _one("bank", rb"\xb6(..)\x84\x3f\x8a\x38\xb7\x32\x00", d, FIXED)
+        high = low + 1
+        if b"\xb6" + w(high) + b"\x84" not in d[FIXED:]:
+            raise NotFound("bank")
         banks = max((g[0], n, g[1]) for n in range(6) for g in _gaps(d, n * BANK, (n + 1) * BANK, size) or [(0, 0)])
         jump = _gaps(d, FIXED, ADJUST, 32)
         if not banks[0] or not jump:

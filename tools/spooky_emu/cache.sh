@@ -16,13 +16,14 @@
 # The P-ROC games' builds (proc/prepare.py: rm_<date>, ac_<version>) are
 # listed and dropped here too - one window for every Spooky game.
 . "$(dirname "$0")/spkpath.sh"
+. "$(dirname "$0")/../xbox_emu/project_cache.sh"
 PROC_CACHE=$SPK_PROC_ROOT/cache
 
 in_use() {          # the builds running games use, one per line
     local r p
     for r in "$SPK_ROOT"/rig*/ "$SPK_PROC_ROOT"/rig*/; do
         p=$(box_game_pid "$r")
-        [ -n "$p" ] && kill -0 "$p" 2>/dev/null && basename "$(cat "$r/build" 2>/dev/null)"
+        [ -n "$p" ] && kill -0 "$p" 2>/dev/null && project_names "$(basename "$(cat "$r/build" 2>/dev/null)")"
     done
 }
 
@@ -32,15 +33,17 @@ case "${1:-}" in
             # Texas Chainsaw's and Evil Dead's game is in uptest/
             exe=$b/main.x86_64; [ -x "$exe" ] || exe=$b/uptest/main.x86_64
             [ -x "$exe" ] || continue
+            project_copy "$b" && continue
             n=$(basename "$b")
-            echo "entry=$n kind=build kb=$(du -sk "$b" 2>/dev/null | cut -f1)" \
+            echo "entry=$n kind=build kb=$(project_kb "$b")" \
                 "used=$(stat -c %Y "$b/used" 2>/dev/null || stat -c %Y "$exe")" \
                 "src=$(cat "$b/src" 2>/dev/null)"
         done
         for b in "$PROC_CACHE"/*/; do
             [ -f "$b/title" ] || continue
+            project_copy "$b" && continue
             n=$(basename "$b")
-            echo "entry=$n kind=build kb=$(du -sk "$b" 2>/dev/null | cut -f1)" \
+            echo "entry=$n kind=build kb=$(project_kb "$b")" \
                 "used=$(stat -c %Y "$b/used" 2>/dev/null || stat -c %Y "$b/title")" \
                 "src=$(cat "$b/src" 2>/dev/null)"
         done
@@ -58,6 +61,7 @@ case "${1:-}" in
             [ -d "$d" ] || { echo "refused=$e not a cache entry"; continue; }
             echo "$used" | grep -qx "$e" && { echo "refused=$e in use"; continue; }
             rm -rf --one-file-system "$d"
+            project_drop "$d"
             echo "dropped $e"
             n=$((n + 1))
         done

@@ -259,7 +259,10 @@ for c in /var/tmp/pad_*/cache/*/ /var/tmp/@BOFMULTI@/*/; do
     *) last=$(stat -c %Y "$c" "$c/used" "$c/.used" "$c/.complete" "$c/.boot" \
               "$c/source" "$c/.pad_source" "$c/launcher" 2>/dev/null | sort -rn | head -1) ;;
   esac
-  s=$(du -scx -B1 "$c" "$c.media" 2>/dev/null | tail -1 | cut -f1)
+  # a copy with a project's changes in it (PAD-2770) is links to its game: it counts with that one, and goes with it
+  case $nm in *~project*) g=${c%~project*}
+    [ -d "$g" ] && { printf 'B\t%s\t%s\n' "$c" "$g"; continue; } ;; esac
+  s=$(du -scx -B1 "$c" "$c.media" "$c"~project* 2>/dev/null | tail -1 | cut -f1)
   printf 'C\t%s\t%s\t%s\t%s\n' "$n" "${s:-0}" "${last:-0}" "$c"
 done
 for c in /var/tmp/jjp_*/; do

@@ -364,6 +364,8 @@ class BofModesMixin(places("bof", lambda: BM), share("bof", lambda: BM), own("bo
             vals = BM.read_mode(label, self._bof_file)
             vals[key] = value
             BM.write_mode(label, self._bof_file, vals)
+        self._change_saved("bof", label, (BM.read_mode(label, self._bof_file).get("name") if self._bof_file else "")
+                           or self._bof_file or "The title")       # PAD-2746
         self._bof_publish(form=dict(BM.read_mode(label, self._bof_file)) if self._bof_file else {},
                           title_cfg=dict(BM.read_title(label)), modes=BM.list_modes(label),
                           check=self._bof_check_state())

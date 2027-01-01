@@ -1092,7 +1092,7 @@ const blocksNote = (j) => j.kind === "blocks" && !j.no_live ? " Change this mode
 function LiveChange({ page, label }) {
   const c = useNs("modes").live_change;
   if (!c || c.page !== page || c.label !== label) return null;
-  return html`<div class=${cx("small", c.warn ? "warn-ink" : "ok-ink")} style="margin-top:6px">${c.text}</div>`;
+  return html`<div class=${cx("small live-change", c.warn ? "warn-ink" : "ok-ink")} style="margin-top:6px">${c.text}</div>`;
 }
 
 export function SpookyModes({ s }) {

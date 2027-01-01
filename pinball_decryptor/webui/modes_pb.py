@@ -396,6 +396,8 @@ class PbModesMixin(places("pb", lambda: PM), share("pb", lambda: PM), own("pb", 
             vals = PM.read_mode(label, self._pb_file)
             vals[key] = value
             PM.write_mode(label, self._pb_file, vals)
+        self._change_saved("pb", label, (PM.read_mode(label, self._pb_file).get("name") if self._pb_file else "")
+                           or self._pb_file or "The title")       # PAD-2746
         self._pb_publish(form=dict(PM.read_mode(label, self._pb_file)) if self._pb_file else {},
                          title_cfg=dict(PM.read_title(label)), modes=PM.list_modes(label),
                          check=self._pb_check_state())

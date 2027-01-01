@@ -415,6 +415,8 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
                 value = SM.own_file(label, key, value)             # PAD-2492
             vals[key] = value
             SM.write_mode(label, self._spk_file, vals)
+        self._change_saved("spk", label, (SM.read_mode(label, self._spk_file).get("name") if self._spk_file else "")
+                           or self._spk_file or "The title")       # PAD-2746
         self._spk_publish(form=dict(SM.read_mode(label, self._spk_file)) if self._spk_file else {},
                           title_cfg=dict(SM.read_title(label)), modes=SM.list_modes(label),
                           check=self._spk_check_state())

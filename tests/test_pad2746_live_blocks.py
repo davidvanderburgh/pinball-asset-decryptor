@@ -1,7 +1,10 @@
 """PAD-2746: a Blocks mode changed while it is tried goes into the running game on the other makers' emulators. Each
 runtime's stand-in game gets a changed program the way the emulator's helper hands it over."""
 import base64
+import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 import types
@@ -132,6 +135,81 @@ def test_the_helper_hands_it_over_and_says_what_became_of_it(tmp_path):
     assert files.said_live("w-1") is None
     (tmp_path / "live_w-1.done").write_bytes(b"7 no it has a menu now\n")
     assert files.said_live("w-1") == (7, "no it has a menu now")
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("gcc") or not shutil.which("g++"),
+                    reason="Jersey Jack's runtime is built with gcc, on Linux")
+def test_jersey_jack_takes_a_modes_new_code(tmp_path):
+    """The mode runtime's own source around a fake game: the new library waits for the run, goes in, and plays."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import proof_pad2392 as PP
+    from pinball_decryptor.plugins.jjp import block_modes as JB
+    jjp, vm = os.path.join(ROOT, "tools", "jjp_emu"), os.path.join(ROOT, "pinball_decryptor", "core", "video_mode", "engine")
+    modes, blk, host = tmp_path / "modes", tmp_path / "blk", str(tmp_path / "host")
+    modes.mkdir()
+    blk.mkdir()
+    subprocess.run(["gcc", "-O1", "-w", "-std=gnu11", "-rdynamic", "-I" + vm, "-o", host,
+                    os.path.join(ROOT, "tests", "jjp_watch_harness.c"), os.path.join(vm, "vm_engine.c"),
+                    "-ldl", "-lpthread", "-lm"], check=True)
+
+    def built(name, big, shot):
+        prog = json.loads(json.dumps(PP.PROGRAM).replace("SHOT", shot))
+        prog["scripts"][1]["do"][0]["value"] = N(big)
+        cpp, so = tmp_path / name / "w.cpp", tmp_path / name / "w.so"
+        cpp.parent.mkdir()
+        cpp.write_text(JB.to_cpp(prog, "Watch proof", "w", watch="w"), encoding="utf-8")
+        subprocess.run(["bash", os.path.join(jjp, "modes", "sdk", "build_code.sh"), str(cpp), str(so)], check=True,
+                       stdout=subprocess.DEVNULL)
+        return so.read_bytes()
+    first, new, other = built("a", -7, "switch_target"), built("b", 42, "switch_target"), built("c", 43, "switch_other")
+    (modes / "w.so").write_bytes(first)
+    (modes / "w.mode").write_text(PP.MODE.replace("seconds = 0", "seconds = 600") + "code = w\n", encoding="utf-8")
+
+    def until(what, seconds=15):
+        end = time.time() + seconds
+        while time.time() < end:
+            got = what()
+            if got:
+                return got
+            time.sleep(0.05)
+        raise AssertionError((tmp_path / "log").read_text(errors="replace")[-1500:])
+
+    def big(want):
+        """The running mode's variable, as the helper reads it."""
+        seen = C.parse((blk / "blk_w").read_bytes()) if (blk / "blk_w").exists() else None
+        return bool(seen and seen["on"] and want in seen["vars"])
+
+    def hand(serial, data):
+        (blk / "x").write_bytes(b"%d\n" % serial + data)
+        os.replace(blk / "x", blk / "live_w.swap")
+
+    def said(text):
+        done = blk / "live_w.done"
+        return done.exists() and done.read_text().startswith(text)
+    with open(tmp_path / "log", "w", encoding="utf-8") as log:
+        game = subprocess.Popen([host, str(modes), "90"], stdout=log, stderr=log, env=dict(os.environ, PAD_BLK_DIR=str(blk)))
+    try:
+        until(lambda: big(-7))
+        hand(1, new)
+        until(lambda: said("1 wait\n"))
+        time.sleep(0.6)
+        assert big(-7)                                          # the run goes on by the old rules
+        (blk / "w.stop").write_text("")
+        until(lambda: said("1 ok\n"))
+        (blk / "w.start").write_text("")
+        until(lambda: big(42))
+        (blk / "w.stop").write_text("")
+        hand(2, other)
+        until(lambda: said("2 no the mode uses a switch that no mode used when the game started"))
+        for n in range(3, 13):                                  # ten in a row, and the game still plays
+            hand(n, new if n % 2 else first)
+            until(lambda: said("%d ok" % n))
+        (blk / "w.start").write_text("")
+        until(lambda: big(-7))
+        assert game.poll() is None and not list(blk.glob("*.so"))
+    finally:
+        game.kill()
+        game.wait()
 
 
 # ---- the app's side: what differs, and what becomes of a save --------------------------------------

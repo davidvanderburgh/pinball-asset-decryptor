@@ -6,6 +6,9 @@ Serves the app from this tree on scratch settings, presses Try it on the watched
 game until the mode runs, and checks the Modes tab's strip: blocks, values, Pause for a minute, Resume, Step. Then it
 closes the app and lets proof_pad2392.drive() ask the emulator's helper directly, on the game the app left running.
 Hidden and muted, on a rig slot of this ticket's own.
+
+With --live the strip is left alone and the mode is changed while the game runs (PAD-2746): during a run, between runs,
+ten times in a row, and in a way only a fresh start can take.
 """
 import glob
 import importlib
@@ -16,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -35,7 +39,7 @@ GAMES = {
     "beetlejuice": ("spooky", "beetlejuice-2026.09.15.11", r"Spooky\v2026.09.15.11.beetlejuice"),
     "halloween": ("spooky", "halloween_78-1.18.1", r"Spooky\code_H78.pkg"),
     "looney": ("spooky", "legends_of_tera-2025.10.08", r"Spooky\2025.10.08.looney"),
-    "wonka": ("jjp", "Wonka-v03.03", r"C:\tmp\pad2392_iso\Wonka-v03.03.iso"),     # needs its own purple USB key
+    "wonka": ("jjp", "Wonka-v03.03", r"JJP\Wonka-v03.03.iso"),     # needs its own purple USB key
     "gnr": ("jjp", "GunsNRoses-v03.03", r"JJP\GunsNRoses-v03.03.iso"),       # the same: its own key
     "rick": ("spooky", "rick_and_morty-2022.09.02", r"Spooky\rm-gamecode-20220902.pkg"),
     "houdini": ("ap", "houdini-21.10.25", r"AP\houdini-gamecode_21.10.25.pkg"),                   # PAD-2427
@@ -157,6 +161,9 @@ def main():
     if shot is None:                                   # no plain switch named: a shot of the port's own list
         shot, shot_sw = arg("--shot"), int(arg("--shot-switch", "-1"))
     say("coin", coin, "start", start, "launch", launch, "shot", shot, shot_sw)
+    if "--live" in sys.argv:                # a run ends by itself, so a change that waits for it can go in
+        PP.PROGRAM["scripts"][2]["do"].append({"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {
+            "k": "var", "name": "count"}, "b": PP.num(12)}, "then": [{"op": "end_mode"}], "else": []})
     if maker == "jjp":                      # saved as its editor does: the C++ its blocks make goes beside it
         folder = M.title_dir(label)
         for f in glob.glob(os.path.join(folder, "*.mode")):
@@ -224,10 +231,13 @@ def main():
         if maker == "jjp":
             steps = os.path.join(out, "steps.txt")
             with open(steps, "w", encoding="utf-8", newline="\n") as f:
-                f.write(JJP_STEPS.replace("SHOT", shot))
+                steps_text = JJP_STEPS
+                if "--live" in sys.argv:            # one more run of the mode every 20 s
+                    steps_text = JJP_STEPS[:JJP_STEPS.index("press SHOT")] + "press SHOT\nsleep 20\n" * 60
+                f.write(steps_text.replace("SHOT", shot))
             with open(os.path.join(out, "drive.log"), "w") as f:
                 feeder.append(subprocess.Popen(
-                    ["wsl", "-d", DISTRO, "-u", "root", "--", "env", "PAD_SLOT=" + slot, "PAD_LABEL=PAD-2392",
+                    ["wsl", "-d", DISTRO, "-u", "root", "--", "env", "PAD_SLOT=" + slot, "PAD_LABEL=" + WHO,
                      "python3", linux(REPO) + "/tools/jjp_emu/jjpdrive.py", linux(steps)],
                     stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags))
             return bool(until(lambda w: w.get("on"), 420))
@@ -304,6 +314,10 @@ def main():
         if not check("the mode starts and is seen running", play(), brief(watch())):
             say(rig("status.sh")[:600])
             return 1
+        if "--live" in sys.argv:
+            live(types.SimpleNamespace(**dict(locals(), game=game, say=say, arg_shot=arg("--shot") or shot)))
+            say("ALL GOOD" if not bad else "FAILED: %s" % bad)
+            return 1 if bad else 0
         time.sleep(3)
         w0 = watch()
         w1 = until(lambda w: (w.get("vars") or {}).get("count", 0) > w0["vars"]["count"], 5)
@@ -365,6 +379,96 @@ def main():
         if "--keep" not in sys.argv:
             say("stop", rig("stop.sh", seconds=120)[-160:])
             riglock("release", slot, WHO)
+
+
+def live(r):
+    """The mode is changed while its game runs, as the block editor's save does it. *r*: main()'s own names."""
+    def program(big, points, **more):
+        p = json.loads(json.dumps(PP.PROGRAM).replace("SHOT", r.arg_shot))
+        p["scripts"][1]["do"][0]["value"] = PP.num(big)
+        p["scripts"][2]["do"][1]["then"][0]["points"] = PP.num(points)
+        return dict(p, **more)
+
+    def save(*a, **k):
+        r.api(r.url, "modes.%s_blocks_save" % r.ns, "watch_proof.mode", program(*a, **k))
+        return time.time()
+
+    def note():
+        return ((r.tab("modes").get("live_change") or {}).get("text")) or ""
+
+    def told(words, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            if words in note():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def pid():
+        m = re.search(r"\bpid=(\d+)", r.rig("status.sh"))
+        return m.group(1) if m else ""
+
+    def again():
+        """One more run of the mode -> what the page knows of it a moment later."""
+        r.until(lambda w: not w.get("on"), 30)
+        if r.maker == "jjp":                    # its driver presses the shot by itself
+            return r.until(lambda w: w.get("on") and (w.get("vars") or {}).get("count", 0) >= 1, 45) or {}
+        for _ in range(3):
+            r.tap(r.shot_sw, 100 if r.maker == "dp" else 60)
+            if r.until(lambda w: w.get("on"), 1.5):
+                break
+        if not r.watch().get("on"):
+            r.play()
+        return r.until(lambda w: w.get("on") and (w.get("vars") or {}).get("count", 0) >= 1, 20) or {}
+
+    was = pid()
+    r.say("game pid", was, "board", re.sub(r"\s+", " ", r.rig("ctl.sh", "state"))[:300] if r.maker != "jjp" else "")
+    t = save(42, 5000)
+    r.check("changed during a run: it waits for the end of it", told("as soon as its run is over", 20),
+            "%s (%.1f s)" % (note(), time.time() - t))
+    end = time.time()
+    r.check("it goes in when the run is over", told("are in the running game", 20), "%.1f s, %s" % (time.time() - t, note()))
+    r.check("the run was not cut short", time.time() - end > 3, "%.1f s more" % (time.time() - end))
+    live_shot(r)
+    w = again()
+    r.check("the next run has the new rules", (w.get("vars") or {}).get("big") == 42, r.brief(w))
+    r.until(lambda w: not w.get("on"), 30)
+    t = save(43, 6000)
+    told("on their way", 1)
+    r.check("changed between runs: it goes in at once", told("are in the running game", 20), "%.1f s" % (time.time() - t))
+    for n in range(10):
+        t = save(100 + n, 7000 + n)
+        time.sleep(0.25)
+    time.sleep(1)
+    r.check("ten changes in a row", told("are in the running game", 30), "%.1f s after the last" % (time.time() - t))
+    time.sleep(3)
+    w = again()
+    r.check("the game has the last of them", (w.get("vars") or {}).get("big") == 109, r.brief(w))
+    r.api(r.url, "modes.%s_set" % r.ns, "seconds", "45")
+    r.check("what only a fresh start can take says so", told("start again, because", 20), note())
+    live_shot(r, "-restart")
+    now = pid()
+    r.check("it is the same game all along", was and now == was, "pid %s, %s" % (was, now))
+
+
+def live_shot(r, more=""):
+    """The Modes tab with the line that says what became of the change."""
+    art = arg("--shots")
+    if not art:
+        return
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="msedge")
+        page = b.new_page(viewport={"width": 1440, "height": 1100})
+        page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); "
+                             "localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
+        page.goto(r.url)
+        page.wait_for_function("window.__padReady === true", timeout=60000)
+        page.wait_for_selector(".live-change", timeout=30000)
+        page.evaluate("document.querySelector('.live-change').scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(1000)
+        page.screenshot(path=os.path.join(art, "after_game_change_%s%s.png" % (r.game, more)))
+        b.close()
 
 
 def shots(url, art, game, api, name="after_%s-watch.png"):

@@ -7,7 +7,6 @@ mode is not running. What cannot change that way waits for Try it, which starts 
 
 Spike 2 has its own half: :mod:`.modes_liveblocks`."""
 import base64
-import os
 import shutil
 import threading
 
@@ -28,17 +27,17 @@ class LiveChangeMixin:
         self._change = None
         self.set(live_change=None)
 
-    def _change_begin(self, page, label, pad, make):
+    def _change_begin(self, page, label, pad, make, build=None):
         """That run's game is given the folder *pad*. ``make(base, watched)`` makes the same folder from the modes as
-        they are now -> its path, or a :class:`core.live_blocks.Staged` whose blocks may be functions (built when they
-        are needed). Called after ``_watch_begin``."""
+        they are now -> its path, or a :class:`core.live_blocks.Staged`. ``build(key, text)``: what the game is handed
+        for a mode's changed blocks, when it is not their text. Called after ``_watch_begin``."""
         self._change = None
         run = self._watch_other
         if run is None or self._trial is not None:          # a Balance trial's game keeps the trial's modes
             self._change_note(None)
             return
-        ch = self._change = {"page": page, "label": label, "make": make, "run": run, "base": None, "in": {}, "why": "",
-                             "name": "", "waiting": {}, "dirty": False, "working": True, "serial": 0, "timer": False,
+        ch = self._change = {"page": page, "label": label, "make": make, "build": build, "run": run, "base": None,
+                             "in": {}, "why": "", "name": "", "waiting": {}, "dirty": False, "working": True, "serial": 0, "timer": False,
                              "folder": self._watch_scratch(page)}
         self._change_note(None)
         threading.Thread(target=self._change_first, args=(ch, pad), daemon=True, name="modes-change").start()
@@ -114,8 +113,7 @@ class LiveChangeMixin:
     @staticmethod
     def _change_data(ch, key, text):
         """What the game is handed for a mode's blocks: the text itself, or what its maker's build makes of it."""
-        build = ch.get("build")
-        return build(key, text) if build else text
+        return ch["build"](key, text) if ch["build"] else text
 
     # ---- the page's thread ---------------------------------------------------------------
     def _change_based(self, ch, base):

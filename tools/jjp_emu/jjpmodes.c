@@ -354,6 +354,8 @@ typedef struct {
     /* its own C++ (PAD-1384): code = <name> -> <name>.so in the mode folder */
     char code[64];
     blk_rt blk; int blk_no;       /* PAD-2392: what a watched build says, and whether it was asked for */
+    /* PAD-2746: the last change of it that was answered, the one told to wait; its old watch file and that one's pauses */
+    int live_serial, live_told; unsigned live_frozen; volatile uint32_t *blk_was;
     char blk_key[48]; int bot_on; /* PAD-2579: its key there, and whether the bot's log says it runs */
     const struct jm_mode *cm;
     int ncl; struct code_lamp *cl;        /* lamps its code lit (MAX_CODE_LAMPS, made at first use) */
@@ -6437,6 +6439,16 @@ static pm_t *code_cur;
  * resolved at install, like the ones a .mode file names, so they are read off
  * the library's own string literals (a C++ "switch_x" is one in .rodata). */
 static int every_switch_add(void);
+/* the string at s, inside a built mode: 1 = one of the game's switches, 2 = a coil, 0 = neither. *end*: the file's */
+static int code_name_kind(const char *s, const char *end)
+{
+    int is_sw = !strncmp(s, "switch_", 7) || !strncmp(s, "dswitch_", 8), is_co = !strncmp(s, "coil_", 5);
+    if (!is_sw && !is_co) return 0;
+    size_t L = 0;
+    while (s + L < end && ((s[L] >= 'a' && s[L] <= 'z') || (s[L] >= 'A' && s[L] <= 'Z') || (s[L] >= '0' && s[L] <= '9') || s[L] == '_')) L++;
+    return s[L] || L < 8 || L >= 95 ? 0 : is_sw ? 1 : 2;      /* the whole string is one name */
+}
+
 static void code_names(pm_t *m, const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -6450,14 +6462,10 @@ static void code_names(pm_t *m, const char *path)
         if (i && buf[i - 1]) continue;                      /* a string's start: after a NUL */
         if (!strcmp(buf + i, "jm:every_switch")) { every = 1; continue; }   /* JM_HEARS_EVERY_SWITCH (PAD-2040) */
         if (!strcmp(buf + i, "jm_saved_put") && !sv_on && !sv_said) { sv_on = 1; lg("%s: its code saves progress: the SAVED PROGRESS row is on", m->file); continue; }   /* PAD-2133 */
-        int is_sw = !strncmp(buf + i, "switch_", 7) || !strncmp(buf + i, "dswitch_", 8), is_co = !strncmp(buf + i, "coil_", 5);
-        if (!is_sw && !is_co) continue;
-        size_t L = 0;
-        while (i + L < n && ((buf[i + L] >= 'a' && buf[i + L] <= 'z') || (buf[i + L] >= 'A' && buf[i + L] <= 'Z')
-                             || (buf[i + L] >= '0' && buf[i + L] <= '9') || buf[i + L] == '_')) L++;
-        if (buf[i + L] || L < 8 || L >= 95) continue;        /* the whole string is one name */
+        int kind = code_name_kind(buf + i, buf + n);
+        if (!kind) continue;
         if (!sym(buf + i)) { lg("%s: its code names %s, which this game does not have", m->file, buf + i); continue; }
-        if (is_sw) { if (sw_index(buf + i) >= 0) nsw++; }
+        if (kind == 1) { if (sw_index(buf + i) >= 0) nsw++; }
         else if (coil_index(buf + i) >= 0) nco++;
     }
     if (nsw || nco) lg("%s: its code uses %d switch(es) and %d coil(s) of the game's", m->file, nsw, nco);
@@ -10190,6 +10198,132 @@ static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
     }
 }
 
+/* PAD-2746: a Blocks mode changed while Try it's game runs. The emulator's helper (tools/blkwatch_core.py) puts its new
+ * code in <PAD_BLK_DIR>/live_<key>.swap, a number on the first line, and reads live_<key>.done: "<number> ok", "wait"
+ * or "no <why>". The old code is never unloaded: another thread may be on its way out of it. Nothing of this without
+ * PAD_BLK_DIR, which only the emulator sets. */
+static void live_say(const char *key, int serial, const char *what)
+{
+    char p[600], tmp[620];
+    snprintf(p, sizeof p, "%s/live_%s.done", blk_bot_dir(), key);
+    snprintf(tmp, sizeof tmp, "%s.new", p);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "%d %s\n", serial, what);
+    if (fclose(f) == 0) rename(tmp, p);
+}
+
+/* its key in the helper's commands: its file's name, made safe (core/block_watch.py Watched.add) */
+static void live_key(const pm_t *m, char *key)
+{
+    size_t n = 0;
+    if (m->blk_key[0]) { strcpy(key, m->blk_key); return; }
+    for (const char *s = m->file; *s && strcmp(s, ".mode") && n < 40; s++)
+        key[n++] = (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '-' ? *s : '_';
+    key[n] = 0;
+}
+
+/* why the game must start again for the code *d* (built as *buf*), or NULL: what is put in place only as it starts */
+static const char *live_refused(const pm_t *m, const struct jm_mode *d, const char *buf, size_t n)
+{
+    const struct jm_mode *c = m->cm;
+    const char *const *a = c->api >= 12 ? c->settings : NULL, *const *b = d->api >= 12 ? d->settings : NULL;
+    int k = 0;
+    while (a && b && a[k] && b[k] && !strcmp(a[k], b[k])) k++;
+    if ((a && a[k]) || (b && b[k])) return "the game adds a mode's rows to its settings only when it starts, and they changed";
+    const char *pa = c->api >= 15 && c->place && c->place_of ? c->place_of : "";
+    const char *pb = d->api >= 15 && d->place && d->place_of ? d->place_of : "";
+    if (strcmp(pa, pb)) return "the mode now takes the place of another of the game's own modes";
+    for (size_t i = 1; i + 6 < n; i++) {
+        if (buf[i - 1]) continue;
+        int kind = code_name_kind(buf + i, buf + n), have = 0;
+        if (!strcmp(buf + i, "jm_saved_put") && !sv_on) return "the mode now saves progress, which the game sets up only when it starts";
+        if (!strcmp(buf + i, "jm:every_switch")) {
+            for (int s = 0; s < nwsw; s++) have |= wsw[s].every;
+            if (!have) return "the mode now listens to every switch, which the game sets up only when it starts";
+        }
+        if (!kind || !sym(buf + i)) continue;
+        have = 0;
+        if (kind == 1) { for (int s = 0; s < nwsw && !have; s++) have = !strcmp(wsw[s].name, buf + i); }
+        else for (int s = 0; s < nwc && !have; s++) have = !strcmp(wcs[s].name, buf + i);
+        if (!have) return kind == 1 ? "the mode uses a switch that no mode used when the game started"
+                                    : "the mode uses a coil that no mode used when the game started";
+    }
+    return NULL;
+}
+
+/* the new code in place of the old -> NULL, or why not */
+static const char *live_take(pm_t *m, const char *key, int serial, const char *buf, size_t n)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%s/live_%s.%d.so", blk_bot_dir(), key, serial);
+    unlink(path);                                /* never into a file that is loaded */
+    FILE *f = fopen(path, "wb");
+    if (!f) return "the game could not write the new code";
+    int whole = fwrite(buf, 1, n, f) == n;
+    if (fclose(f) != 0 || !whole) return "the game could not write the new code";
+    void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!h) { const char *err = dlerror(); lg("%s: its changed code did not load: %s", m->file, err ? err : "?"); unlink(path); return "its new code did not load"; }
+    unlink(path);
+    const struct jm_mode **def = (const struct jm_mode **)dlsym(h, "jm_mode_def");
+    if (!def || !*def || (*def)->api < 1 || (*def)->api > JM_API) { dlclose(h); return "its new code is not a mode's"; }
+    const char *no = live_refused(m, *def, buf, n);
+    if (no) { dlclose(h); return no; }
+    if (our_lb && m->ncl) {                      /* lamps its old code lit while idle */
+        lb_activate(1);
+        for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);
+        lb_activate(0);
+    }
+    m->ncl = 0;
+    drawn_stop(m, "its code changed");
+    if (m->blk.f) { m->live_frozen = m->blk.f[14]; m->blk_was = m->blk.f; }
+    memset(&m->blk, 0, sizeof m->blk);           /* its new code opens the watch file again, with its own blocks */
+    m->blk_no = 0;
+    m->always_at = 0;
+    m->cm = *def;
+    lg("%s: its changed code is in (change %d)", m->file, serial);
+    return NULL;
+}
+
+static void live_tick(long t)                    /* render thread, under mu */
+{
+    static long at;
+    if (!blk_bot_dir() || (t >= at && t - at < 250)) return;
+    at = t;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        char key[48], p[600], first[16], said[200] = "ok";
+        if (!m->cm || !m->code[0]) continue;
+        live_key(m, key);
+        snprintf(p, sizeof p, "%s/live_%s.swap", blk_bot_dir(), key);
+        FILE *f = fopen(p, "rb");
+        if (!f) continue;
+        int serial = fgets(first, sizeof first, f) ? atoi(first) : 0;
+        if (serial <= 0 || serial == m->live_serial) { fclose(f); continue; }
+        if (running(m) || m->running_seen || m->pending || m->carried || m->pass_obj || m->vid || music_lingers(m)) {
+            if (m->live_told != serial) live_say(key, serial, "wait");
+            m->live_told = serial;
+            fclose(f);
+            continue;
+        }
+        long from = ftell(f);
+        char *buf = NULL;
+        size_t n = 0;
+        if (fseek(f, 0, SEEK_END) == 0 && ftell(f) > from) {
+            size_t want = (size_t)(ftell(f) - from);
+            buf = malloc(want + 1);
+            fseek(f, from, SEEK_SET);
+            if (buf) { n = fread(buf, 1, want, f); buf[n] = 0; }
+        }
+        fclose(f);
+        const char *no = n ? live_take(m, key, serial, buf, n) : "the change was empty";
+        free(buf);
+        if (no) { lg("%s: change %d is not taken: %s", m->file, serial, no); snprintf(said, sizeof said, "no %s", no); }
+        m->live_serial = serial;
+        live_say(key, serial, said);
+    }
+}
+
 /* PAD-2579: what each run did, for the bot, and its start and stop files; in a Try it only (blk_rt.h) */
 static void bot_tick(int ig, long t)
 {
@@ -10230,6 +10364,7 @@ static void code14_frame(int ig)
 {
     long t = now_ms();
     bot_tick(ig, t);
+    live_tick(t);
     ps_tick(t);                                  /* PAD-2133: saved progress written ~2 s after a change */
     int b = ig && balls_in_play ? balls_in_play() : 0;
     drop_tick(ig && (!balls_in_play || b > 0), t);       /* PAD-2691 */
@@ -10306,11 +10441,14 @@ JMAPI void jm_blk_open(const char *key, int blocks, int vars, int timers)
     pm_t *m = jm("jm_blk_open");
     if (!m || m->blk.f || m->blk_no) return;
     m->blk_no = 1;                               /* once, whatever comes of it */
-    if (nblk_said >= (int)(sizeof blk_said / sizeof *blk_said) || !blk_rt_open(&m->blk, key, blocks, vars, timers)) return;
+    int at = nblk_said;
+    for (int i = 0; m->blk_was && i < nblk_said; i++) if (blk_said[i] == m->blk_was) at = i;      /* PAD-2746: its changed code */
+    if (at >= (int)(sizeof blk_said / sizeof *blk_said) || !blk_rt_open(&m->blk, key, blocks, vars, timers)) return;
+    m->blk.f[14] = m->live_frozen;               /* the clock goes on from the pauses so far */
     snprintf(m->blk_key, sizeof m->blk_key, "%s", key);
-    blk_said[nblk_said] = m->blk.f;
+    blk_said[at] = m->blk.f;
     __sync_synchronize();
-    nblk_said++;
+    if (at == nblk_said) nblk_said++;
     lg("%s: watched: %d block(s), as blk_%s", m->file, blocks, key);
 }
 /* block id runs now -> -1 when the file is not open yet; id -1 asks whether to stop here */

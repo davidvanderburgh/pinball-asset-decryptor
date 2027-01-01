@@ -161,7 +161,7 @@ def test_the_log_is_asked_for_only_by_a_tab_that_has_it():
         pass
     t = T.__new__(T)
     assert t._plog_env() == []
-    t.PLAYLOG = "core.play_log:Files"
+    t.PLAYLOG = "ap"
     assert t._plog_env() == ["PAD_PLAYLOG=1"]
-    assert isinstance(EP.resolver_for("core.play_log:Files", ""), play_log.Files)
-    assert isinstance(EP.resolver_for("plugins.ap.no_such:Names", ""), play_log.Files)
+    assert isinstance(EP.resolver_for("ap", ""), play_log.Files)
+    assert type(EP.resolver_for("ap:no_such", "")) is play_log.Files

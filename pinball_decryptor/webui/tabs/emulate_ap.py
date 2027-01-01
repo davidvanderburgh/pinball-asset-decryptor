@@ -82,6 +82,8 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
     exports = ("ap_emulate_pkg_var",)
 
     LOG_PREFIX = "AP: "
+    #: the Sound and video log (webui/emulate_playlog.py)
+    PLAYLOG = "ap"
     PHASES = ap.PHASES
     POLL_MS = ap.POLL_MS
     POLL_IDLE_MS = ap.POLL_IDLE_MS
@@ -688,7 +690,8 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
                              "PAD_LABEL=PAD",
                              "PAD_TITLE=%s" % title] + rigslot.board_env()
                              + rigslot.quiet_env() + overlay
-                             + self._ahead_env() + self._saves_env()),
+                             + self._ahead_env() + self._saves_env()
+                             + self._plog_env()),
                     timeout=3600)
                 if self._cancelling:
                     self._started_here = False

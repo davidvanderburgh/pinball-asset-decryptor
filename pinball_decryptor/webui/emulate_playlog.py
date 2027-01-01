@@ -6,12 +6,13 @@ come from: the rig's launcher is asked for the log (``PAD_PLAYLOG=1``), a hook i
 this keeps what it says in ``played_<tab>_<slot>.jsonl`` beside the volume file, on the app's clock.
 :class:`..core.play_log.MakerLog` reads that, with the maker's own resolver for the names.
 
-A tab has the log when its class names a resolver in ``PLAYLOG`` ("module:class"). It is carried by
+A tab has the log when its class names its maker in ``PLAYLOG``. It is carried by
 :class:`.emulate_jjp_common.RigTabMixin`, which every one of those tabs is built on.
 """
 
 import functools
 import importlib
+import importlib.util
 import json
 import logging
 import os
@@ -32,11 +33,14 @@ GAME_PATHS = ("pkg_path", "fun_path", "file_path", "iso_path", "card_path", "zip
 
 
 def resolver_for(spec, project):
-    """The ``module:class`` *spec*'s resolver on *project*; plain file matching when it can't be made."""
+    """The names of maker *spec* on *project*: its plugin's ``play_names.Names``, or plain file matching."""
+    from ..core.registry import get_manufacturer
+    key, _sep, mod = (spec or "").partition(":")
+    cls, name = play_log.Files, "pinball_decryptor.plugins.%s.%s" % (key, mod or "play_names")
     try:
-        mod, _sep, cls = (spec or "").partition(":")
-        if cls:
-            return getattr(importlib.import_module("pinball_decryptor." + mod), cls)(project)
+        if key and importlib.util.find_spec(name) is not None:
+            cls = importlib.import_module(name).Names
+        return cls(project, get_manufacturer(key))
     except Exception:                                      # noqa: BLE001
         log.exception("the sound and video log's names (%s)", spec)
     return play_log.Files(project)
@@ -120,7 +124,7 @@ class PlayLogMixin(EmulateLogMixin):
     """The other makers' half. ``_plog_new_run`` at Start, ``_plog_sync`` at every status reading,
     ``_plog_stop`` as the app closes."""
 
-    #: "plugins.ap.play_names:Names", or "" for a tab without the log
+    #: the maker's key, or "maker:module" when its names are not in play_names.py; "" for a tab without the log
     PLAYLOG = ""
     #: does any of this tab's games play video clips from files
     PLAYLOG_CLIPS = True

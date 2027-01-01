@@ -438,7 +438,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
                         env=["PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1),
                              "PAD_LABEL=PAD"] + overlay + rigslot.board_env()
-                        + rigslot.quiet_env() + self._saves_env()),
+                        + rigslot.quiet_env() + self._saves_env() + self._plog_env()),
                     timeout=3600)
                 if self._cancelling:
                     self._started_here = False

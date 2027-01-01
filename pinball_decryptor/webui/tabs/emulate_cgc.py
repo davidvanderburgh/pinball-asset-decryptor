@@ -723,7 +723,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         self._set_go("Cancel", True)
 
         env = self._game_env(title)
-        env += self._saves_env()
+        env += self._saves_env() + self._plog_env()
         if mods and os.path.isdir(mods):                # the Modes tab's Try it
             env.append("PAD_MODS=%s" % _rig.wsl_path(mods))
         if room:

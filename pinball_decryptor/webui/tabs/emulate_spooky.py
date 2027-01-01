@@ -606,7 +606,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                         env=["PAD_VISIBLE=1", "PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_TITLE=%s" % spk.title_of(path)]
-                        + overlay + self._saves_env()
+                        + overlay + self._saves_env() + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 if self._cancelling:

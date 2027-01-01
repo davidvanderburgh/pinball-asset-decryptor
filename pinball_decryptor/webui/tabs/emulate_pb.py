@@ -704,7 +704,7 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
                      "update - a few minutes")
         # the rig board names the run by its title (PAD-296)
         env += (["PAD_TITLE=%s" % title] + rigslot.board_env()
-                + rigslot.quiet_env() + self._ahead_env() + self._saves_env())
+                + rigslot.quiet_env() + self._ahead_env() + self._saves_env() + self._plog_env())
         vm_dir, self._vm_dir = getattr(self, "_vm_dir", ""), ""
         if vm_dir and os.path.isdir(vm_dir):            # PAD-2032: the Modes tab's Try it
             env.append("PADVM_DIR=%s" % _rig.wsl_path(vm_dir))

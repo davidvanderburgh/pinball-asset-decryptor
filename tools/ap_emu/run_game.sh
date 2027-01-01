@@ -233,6 +233,15 @@ fi
 # PADMODES_PORT=1 has the runtime write the title's port report to $AP_RIG/padmodes_port.json.
 # PAD-2427: a watched Try it (watch.id beside the modes) has its Blocks modes keep their files in $AP_RIG/blk, where
 # blkwatch.sh reads them. Made anew at every start.
+# PAD-2754: PAD_PLAYLOG=1 writes down what the game plays (the app's Sound and video log): py/aprun.py puts the hook in
+. "$AP_TOOLS/playlog.sh"
+playlog_begin "$AP_RIG"
+if [ -n "$PLAYLOG_ENV" ]; then
+    mkdir -p "$AP_RIG/playlog"
+    cp "$AP_TOOLS/../proc_modes/padplaylog.py" "$AP_RIG/playlog/"
+    chown -R "$AP_USER": "$AP_RIG/playlog"
+    PLAYLOG_ENV="$PLAYLOG_ENV PAD_PLAYLOG_PY=$AP_RIG/playlog"
+fi
 MODES_ENV=""
 rm -rf "$AP_RIG/blk"
 if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
@@ -259,6 +268,9 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     echo "run_game.sh: custom modes in $LDIR/pad (from $PADMODES_DIR)"
 fi
 [ "${PADMODES_PORT:-0}" = 1 ] && MODES_ENV="$MODES_ENV PADMODES_PORT=$AP_RIG/padmodes_port.json"
+if [ -n "$PLAYLOG_ENV" ] && [ -n "$AV" ] && playlog_so "$AP_RIG"; then     # apiav plays by itself: listened to there
+    AV_PRELOAD="LD_PRELOAD=$PLAYLOG_SO${AV_PRELOAD:+:${AV_PRELOAD#LD_PRELOAD=}} PAD_PLAYLOG_FILE=$AP_RIG/played.jsonl PAD_PLAYLOG_OPENS=1"
+fi
 if [ -n "$CLOCK_SO" ]; then                 # apiav draws the films: on the same clock, or they part from the game
     case "$AV_PRELOAD" in
         *LD_PRELOAD=*) AV_PRELOAD=${AV_PRELOAD/LD_PRELOAD=/LD_PRELOAD=$CLOCK_PRE} ;;
@@ -283,7 +295,7 @@ if [ -n "$AV" ]; then
 fi
 cd "$GM${CDIR#$G}" || exit 1
 \$RUN PYTHONPATH="$PYP" PYSDL2_DLL_PATH="$AP_PY/lib" \\
-    AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" $VM_ENV $MODES_ENV \\
+    AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" $VM_ENV $MODES_ENV $PLAYLOG_ENV \\
     "$GPY" -u "$AP_TOOLS/py/aprun.py" "$(realpath --relative-to="$CDIR" "$G/$LAUNCHER")" &
 # The game and apiav go together: when either ends - the game's window X
 # (aprun.py quits on it), apiav's window closed, a crash - the other is

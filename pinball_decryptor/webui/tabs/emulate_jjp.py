@@ -751,7 +751,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         # PAD_AUDIO=1: a rig is silent unless asked (PAD-253)
                         env=["PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=" + self._audio_ctl_file()]
-                        + self._modes_env(modes) + room + self._model_env()
+                        + self._modes_env(modes) + room + self._model_env() + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc == 0 and not saw_wrong_key

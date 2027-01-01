@@ -1013,6 +1013,13 @@ def main():
         t.daemon = True
         t.start()
     log("launch %s in %s" % (launcher, os.getcwd()))
+    if os.environ.get("PAD_PLAYLOG_PY"):            # PAD-2754: what the game plays, for the app's log
+        sys.path.append(os.environ["PAD_PLAYLOG_PY"])
+        try:
+            import padplaylog
+            padplaylog.hook_procgame(log)
+        except Exception as e:                      # the game goes on without it
+            log("play log: %r" % (e,))
     sys.argv = [launcher]
     g = {"__name__": "__main__", "__file__": launcher}
     execfile(launcher, g)

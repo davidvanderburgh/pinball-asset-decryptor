@@ -186,33 +186,30 @@ class Files:
     """Which of the project's files a line of the plain file is. Base of every maker's resolver: by
     the end of the path the game opened, ignoring case, folders deciding between files of one name."""
 
-    #: the project folders of the Audio and Video tabs
-    SOUNDS, CLIPS = ("audio/",), ("video/",)
     #: what the Details column and the tip call the number a game asks by
     ID_WORD = "Sound number"
 
-    def __init__(self, project):
-        self.project = project or ""
+    def __init__(self, project, mfr=None):
+        self.project, self.mfr = project or "", mfr
         self._secs = {}
         self._stem = {}
-        for rel in self._rels():
-            kind = "sound" if rel.lower().startswith(self.SOUNDS) else "video"
+        for kind, rel in self._rels():
             stem = os.path.splitext(rel.rsplit("/", 1)[-1])[0].lower()
             self._stem.setdefault((kind, stem), []).append(rel)
 
     def _rels(self):
+        """``(kind, rel)`` of every file the project's Audio and Video tabs list, without opening one."""
         if not self.project or not os.path.isdir(self.project):
             return []
-        from .checksums import read_baseline_any
-        kinds = self.SOUNDS + self.CLIPS
-        rels = [r for r in read_baseline_any(self.project) if r.lower().startswith(kinds)]
-        if rels:
-            return rels
+        from .audio_slots import scan_audio_slots
+        from .retheme_map import _scan
+        from .video_slots import scan_video_slots
         out = []
-        for top in kinds:                       # a project with no record of its files yet
-            for base, _dirs, names in os.walk(os.path.join(self.project, top.rstrip("/"))):
-                sub = os.path.relpath(base, self.project).replace(os.sep, "/")
-                out += [sub + "/" + n for n in names if not n.startswith(".")]
+        for kind, what, scan in (("sound", "audio", scan_audio_slots), ("video", "video", scan_video_slots)):
+            try:
+                out += [(kind, s.rel_path) for s in _scan(scan, self.mfr, self.project, what)]
+            except Exception:                              # noqa: BLE001 - a folder that can't be read
+                continue
         return out
 
     def find(self, kind, path):

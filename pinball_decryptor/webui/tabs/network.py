@@ -25,6 +25,7 @@ from .network_lights import LightsPage
 from .network_speaker import SpeakerPage
 from .network_room import RoomPage
 from .. import compat
+from ..pages_tray_host import PagesTray
 from ..phone_host import PhoneHost
 from ...core import card_extras, live_pages, machine_check, machine_health, machine_scores, machine_screen, pad_ssh_key, phone_page, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
 
@@ -318,7 +319,10 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         self._card_seq = 0
         self._scan_cancel = False
         self._found = {}
-        self.phone = PhoneHost(self)                            # PAD-2292
+        self.tray = PagesTray(self)                             # PAD-2776: they may run in the tray until now
+        given = self.tray.take()
+        self.phone = PhoneHost(self, given)                     # PAD-2292
+        self.tray.began(given)
         self.phone.refresh()
         self.phone.publish(menu=False)      # the menu reads the project, whose tab is not built yet
 
@@ -1510,65 +1514,10 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             self.set(screen_note=note)
 
     def _live_run(self, live):
-        address = live['address']
-
         def work():
-            import time as _time
-            from ...core import remote_send
-            text, kind, last = 'Live view stopped.', 'ok', None
-            m = view = None
-            try:
-                m = remote_send.connect(address)
-                live['machine'] = m          # a button pressed during the live view uses its connection
-                view = machine_screen.LiveView(m)
-                live['small'] = view.small
-                how = ('plain connection' if view.plain else
-                       'encrypted connection' if view.small else 'encrypted connection, slower')
-                stamps, said = [], 0.0
-                for raw in view.frames():
-                    if live['stop'] or live.get('want'):
-                        try:
-                            live['whole'] = view.full()
-                        except machine_screen.ScreenError:
-                            live['whole'] = None        # the small one is kept
-                        with live['cond']:
-                            live['want'] = False
-                            live['cond'].notify_all()
-                    if live['stop']:
-                        break
-                    jpeg = machine_screen.encode(raw, view.geo, 'JPEG')
-                    rec = live.get('rec')
-                    if rec is not None and len(rec) < 1800 and _time.monotonic() - live.get('rec_t', 0) < 300:
-                        rec.append((_time.monotonic(), jpeg))
-                    with live['cond']:
-                        live['jpeg'], live['raw'], live['geo'] = jpeg, raw, view.geo
-                        live['seq'] += 1
-                        live['cond'].notify_all()
-                    last = raw
-                    now = _time.monotonic()
-                    stamps = [t for t in stamps if now - t <= 4.0] + [now]
-                    if now - said > 2.0:
-                        said = now
-                        note = 'Live: %.1f frames a second (%s).' % (machine_screen.frame_rate(stamps, now), how)
-                        self.ctx.loop.post(self._live_note, live, note)
-                else:
-                    text = "Live view ended: the machine stopped sending its screen."
-            except (machine_screen.ScreenError, remote_send.SendError) as e:
-                text, kind = str(e), 'err'
-            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
-                text, kind = 'Live view stopped: %s' % e, 'err'
-            finally:
-                live['machine'] = None
-                for thing in (view, m):
-                    try:
-                        if thing is not None:
-                            thing.close()
-                    except Exception:                   # noqa: BLE001
-                        pass
-                with live['cond']:
-                    live['why'] = '' if live['stop'] else text      # what a phone is told
-                    live['done'] = True
-                    live['cond'].notify_all()
+            from ...core import machine_hands
+            text, kind, last = machine_hands.watch(
+                live, lambda note: self.ctx.loop.post(self._live_note, live, note))
             png = None
             if last is not None:
                 try:
@@ -2738,7 +2687,24 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         self.phone.refresh()
 
     def on_close(self):
-        self.phone.close()
+        self.tray.close(updating=getattr(self.ctx, 'updating', False))
+
+    # ------------------------------------------------------------------ PAD-2776: PAD in the tray (webui/pages_tray_host.py)
+    def pages_kept(self):
+        return self.tray.on
+
+    def serve(self, given):
+        """Go on with the pages where the tray stopped, with this window open already."""
+        self.phone.drop()
+        self.phone = PhoneHost(self, given)
+        self.phone.refresh()
+        self.phone.publish()
+
+    @rpc
+    def pages_keep(self, on):
+        """Keep the pages on while PAD's window is closed."""
+        self.tray.set_on(bool(on))
+        return True
 
     # ------------------------------------------------------------------ PAD-2292: the phone page (webui/phone_host.py)
     @rpc
@@ -3040,24 +3006,10 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
 
     def _press_run(self, name, address, live, sure=False):
         """The press itself, on a worker: ``(what is in the way or '', kind, need)``."""
-        from ...core import remote_send
-        try:
-            shared = (live.get('machine') if live and not live.get('done') and live.get('address') == address
-                      else None)
-            m = shared or remote_send.connect(address)
-            try:
-                res = remote_buttons.press(m, name, sure=sure)
-            finally:
-                if shared is None:
-                    m.close()
-            if not res['ok']:
-                # PAD-1634: not an error of the user's: what is in the way, and (need) the step that fits
-                return res['reason'], '', res.get('need') or ''
-        except remote_send.SendError as e:
-            return str(e), 'err', ''
-        except Exception as e:                          # noqa: BLE001 - said, never raised into the UI
-            return 'The button could not be pressed: %s' % e, 'err', ''
-        return '', '', ''
+        from ...core import machine_hands
+        shared = (live.get('machine') if live and not live.get('done') and live.get('address') == address
+                  else None)
+        return machine_hands.press(address, name, sure, shared)
 
     def _buttons_look(self, m):
         """PAD-1634: whether the machine's buttons can be pressed, read beside its status (one more line of

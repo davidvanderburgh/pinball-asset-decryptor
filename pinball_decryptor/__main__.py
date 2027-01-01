@@ -34,6 +34,14 @@ if __name__ == "__main__":
         from .keyserver.tray import main as _keys
         sys.exit(_keys(sys.argv[2:]))
 
+    # PAD-2776: PAD in the tray, and its helper that talks to the machine.
+    if len(sys.argv) > 1 and sys.argv[1] == "--pages-tray":
+        from .tray.icon import main as _pages
+        sys.exit(_pages(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--pages-machine":
+        from .tray.helper import main as _hands
+        sys.exit(_hands())
+
     # PAD-2512: the Emulate tab's Stern SAM game, in a process of its own.
     if len(sys.argv) > 1 and sys.argv[1] == "--sam-play":
         from .plugins.pinmame_classic.sam_play import main as _sam

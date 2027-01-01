@@ -353,15 +353,12 @@ class PowerHost:
         said = server.board.playing(host) if server is not None else None
         if said is not None:
             return said
-        try:
-            from ..core import machine_care, remote_send
-            machine = remote_send.connect(address, look=False)
-            try:
-                return machine_care.playing_now(machine)
-            finally:
-                machine.close()
-        except Exception:                               # noqa: BLE001 - not reachable: nothing can say
-            return None
+        return self._ask_machine(address)
+
+    def _ask_machine(self, address):
+        """:meth:`_playing` for a machine that has sent nothing here."""
+        from ..core import machine_hands
+        return machine_hands.playing(address)
 
     def turn(self, key, on, sure=False, who="app"):
         """Switch a machine. ``(reason, ask)``: the reason is '' when it was done; *ask* says the reason is a question,

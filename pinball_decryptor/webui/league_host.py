@@ -44,6 +44,8 @@ class LeagueHost:
         return json.dumps({"on": self.on, "night": self.night.keep()})
 
     def _save(self):
+        if self.phone.gone:                                 # the files are another program's now (PAD-2776)
+            return
         now = self._dump()
         if now == self._saved:
             return

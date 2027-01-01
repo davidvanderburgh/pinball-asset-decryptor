@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import re
+import sys
 import threading
 import time
 
@@ -21,7 +22,7 @@ from .league_host import LeagueHost
 from .live_host import LiveHost
 from .trophies_host import TrophiesHost
 from .twitch_host import TwitchHost
-from ..core import champion_photos, config, machine_scan, phone_firewall, phone_page, player_names, players, qr, remote_buttons, trophies
+from ..core import champion_photos, config, machine_scan, pages_state, phone_firewall, phone_page, player_names, players, qr, trophies
 from ..core.atomic_file import write_json_atomic
 
 BUSY = "The app is working on your card or machine. Try again when it is done."
@@ -52,6 +53,23 @@ GAMES_EVERY = 300.0
 def settings_path():
     """A file of its own, not settings.json: it holds the key to the page."""
     return os.path.join(os.path.dirname(config.SETTINGS_FILE), "phone_page.json")
+
+
+def machine_path():
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), "pages_machine.json")
+
+
+def load_machine():
+    """The machine :meth:`PhoneHost.remember` kept, or None."""
+    try:
+        with open(machine_path(), encoding="utf-8") as f:
+            got = pages_state.unpack(json.load(f))
+        parts = got["parts"]
+        return got if (got["maker"] and isinstance(got["host"], str) and isinstance(got["address"], str) and "screen" in parts
+                       and "buttons" in parts and len(got["words"]) == 3 and got["no_buttons"] and "levels" in got and "machine" in got
+                       and isinstance(got["labels"], list)) else None
+    except (OSError, ValueError, LookupError, TypeError):
+        return None
 
 
 def players_path():
@@ -85,8 +103,10 @@ def _played():
 class PhoneHost:
     port, bind = phone_page.PORT, "0.0.0.0"                 # the tests' own
 
-    def __init__(self, net):
+    def __init__(self, net, given=None):
+        """*given*: ``(state, listening socket)`` from the program that served the pages until now (PAD-2776)."""
         self.net = net
+        self.gone = False                                   # given on: another program owns the pages and their files
         self.server = None
         self.kept = _load()
         self.addresses = []
@@ -97,6 +117,8 @@ class PhoneHost:
         self._looking = set()
         self._live, self._live_why = None, ""               # the live view the phones are watching
         self._snap, self._drawn = {}, ("", None)
+        #: PAD-2776: what the phones were told of the machine, for as long as no maker is open here (never, in the tray)
+        self._kept_snap, self._written = (pages_state.unpack(given[0].get("snap")) if given else None) or (load_machine() if getattr(net, "tray", False) else None), None
         self.book = player_names.Book(self.kept["names"])
         self.players = players.Players(players_path(), self.kept["names"])
         self._games, self._listed = [], (int(time.time()), [])             # what the suggestions come from; what the phones get
@@ -110,11 +132,80 @@ class PhoneHost:
         self.twitch = TwitchHost(net, self)
         self.trophies = TrophiesHost(net, self)
         self.publish_photos()
-        if self.serving():
+        if given is not None:
+            self._go_on(*given)
+        elif self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
+
+    # -------------------------------------------------------------------------------- from and to PAD in the tray (PAD-2776)
+    def _go_on(self, state, listener):
+        """Serve where the other program stopped: the games that are played, and the connections that wait already."""
+        self.refresh()
+        if not self.serving():
+            listener.close()
+            return
+        self.server = phone_page.PhoneServer(self, self.port, self.bind, listener=listener)
+        pages_state.restore(self, state)
+        self.server.start()
+
+        def show():
+            if not self.gone:
+                self.publish()
+                self._look("address")
+        self.net.ctx.loop.after(1000, show)                 # the window is not built yet
+
+    def release(self):
+        """Stop, with everything saved: ``(state, listening socket)`` for the program that goes on, the socket None when
+        nothing was served. On the UI loop. This host is over then."""
+        server, done, loop = self.server, threading.Event(), self.net.ctx.loop
+
+        def stop():
+            try:
+                if server is not None:
+                    server.detach()
+                self.alerts.sender.stop()
+            finally:
+                loop.post(done.set)                         # after everything the last posts left for the loop
+        threading.Thread(target=stop, daemon=True, name="pad-pages-release").start()
+        loop.pump_until(done, 6.0)
+        self.end_watching("")
+        self.twitch.stop()
+        for host in (self.league, self.live, self.alerts):
+            host._save()
+        state = pages_state.dump(self)
+        self.gone = self.trophies.store.gone = True
+        self.server = None
+        return state, server.socket if server is not None else None
+
+    def drop(self):
+        """Over, with nothing saved: another program owned the files meanwhile."""
+        self.gone = self.trophies.store.gone = True
+        self.close()
+        self.alerts.sender.stop()
+        self.twitch.stop()
+
+    def snapshot(self):
+        """What a program without the maker's tools has to know of the machine."""
+        power, kept = self._power(), self._kept_snap or {}
+        return dict(self._snap, address=self.net.get("address") or kept.get("address") or "",
+                    lang=kept.get("lang") or self.net.ctx.store.get("shell", "lang") or "en",
+                    rows=dict(getattr(power, "_rows", None) or kept.get("rows") or {}))
+
+    def remember(self):
+        """Keep :meth:`snapshot` for PAD in the tray, which may start before PAD does."""
+        snap = dict(self.snapshot(), running=False)
+        if snap != self._written and snap.get("maker") and not self.gone:
+            self._written = snap
+            try:
+                os.makedirs(os.path.dirname(machine_path()), exist_ok=True)
+                write_json_atomic(machine_path(), pages_state.pack(snap))
+            except OSError as e:
+                self.net.log("The machine could not be kept for PAD in the tray: %s" % e, "error")
 
     # -------------------------------------------------------------------------------- on, off and the link
     def _save(self):
+        if self.gone:
+            return
         path = settings_path()
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -143,7 +234,7 @@ class PhoneHost:
         self.publish()
 
     def _start(self):
-        if self.server is not None or not self.serving():
+        if self.server is not None or self.gone or not self.serving():
             return
         if not self.kept["key"]:
             self.kept["key"] = phone_page.new_key()
@@ -228,11 +319,21 @@ class PhoneHost:
         def work():
             try:
                 got = ([str(a) for a in machine_scan.local_addresses()] if what == "address"
-                       else _played() if what == "games" else phone_firewall.check())
+                       else _played() if what == "games" else self._firewall(phone_firewall.check))
             except Exception:                               # noqa: BLE001 - what was known stays
                 got = None
             self.net.ctx.loop.post(self._found, what, got)
         threading.Thread(target=work, daemon=True, name="pad-phone-look").start()
+
+    def _firewall(self, ask, *args):
+        """*ask* core/phone_firewall.py, for PAD in the tray too while it takes over: Windows' rules name a program."""
+        if sys.platform == "win32" and self._kept_on():     # parity: dispatch, only Windows' firewall asks by program
+            from ..tray import launch
+            return ask(*args, more=[launch.program()[0]])
+        return ask(*args)
+
+    def _kept_on(self):
+        return getattr(self.net, "pages_kept", bool)()
 
     def _found(self, what, got):
         self._looking.discard(what)
@@ -269,8 +370,8 @@ class PhoneHost:
         self.publish()
 
         def work():
-            phone_firewall.let_in(port)
-            got = phone_firewall.check()
+            self._firewall(phone_firewall.let_in, port)
+            got = self._firewall(phone_firewall.check)
 
             def done():
                 self.opening = False
@@ -307,20 +408,33 @@ class PhoneHost:
         net = self.net
         mfr, address = net.mfr, net.get("address") or ""
         host = address.rsplit("@", 1)[-1].split(":", 1)[0]
-        labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
-        self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
-                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),
-                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" and getattr(mfr, "current_era", "") != "spike1" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
+        if mfr is None and self._kept_snap:
+            kept = self._kept_snap
+            self._snap = dict({k: v for k, v in kept.items() if k not in ("address", "lang", "rows")}, running=bool(net.get("running")), host=host or kept["host"])
+        else:
+            self._kept_snap = None
+            self._snap = self._look_at(mfr, host)
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
         if not net.get("trophies"):
             self.trophies.publish()
+        if getattr(net, "pages_kept", lambda: False)():
+            self.remember()
         live = self._live
         if live is not None:
             if self._snap["running"]:
                 self.end_watching(BUSY)
             elif live.get("address") != address or not self._snap["parts"]["screen"]:
                 self.end_watching("")
+
+    def _look_at(self, mfr, host):
+        from ..core import remote_buttons
+        net = self.net
+        labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
+        return dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
+                          machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),
+                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" and getattr(mfr, "current_era", "") != "spike1" else NO_HANDICAP_MAKERS,     # parity: the wording only, each names its own tab
+                    no_buttons=remote_buttons.NOT_ON_CARD)
 
     def ticked(self):
         server = self.server
@@ -586,7 +700,7 @@ class PhoneHost:
         it is a question the phone has to answer first (then it asks again with *sure*)."""
         net, say = self.net, self._translate()
         if not self._snap["parts"]["buttons"]:
-            return say(remote_buttons.NOT_ON_CARD), False
+            return say(self._snap["no_buttons"]), False
         if not self._snap["host"]:
             return say(NO_MACHINE), False
         try:

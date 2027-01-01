@@ -225,6 +225,8 @@ def _list(got, key, read, most):
 class Trophies:
     """The trophies in *path* with their pictures in *folder*. *people()* is the Players list (core/players.py ``all``)."""
 
+    gone = False                                            # another program goes on with the file (PAD-2776)
+
     def __init__(self, path, folder, people=list, now=time.time):
         self.path, self.folder, self._people, self._now = path, folder, people, now
         self._lock = threading.RLock()
@@ -261,6 +263,8 @@ class Trophies:
     def _save(self):
         """False when it could not be written."""
         self.rev += 1
+        if self.gone:
+            return False
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             write_json_atomic(self.path, {"trophies": self._trophies, "awards": self._awards, "games": self._games,

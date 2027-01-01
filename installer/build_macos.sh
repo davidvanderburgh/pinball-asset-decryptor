@@ -659,6 +659,10 @@ pyinstaller \
     --hidden-import "proxy_tools" \
     `# macOS draws the page with WKWebView through pyobjc.` \
     --hidden-import "webview.platforms.cocoa" \
+    `# PAD in the menu bar (PAD-2776).` \
+    --hidden-import "pystray._darwin" \
+    --hidden-import "PyObjCTools.MachSignals" \
+    --hidden-import "PyObjCTools.AppHelper" \
     --hidden-import "objc" \
     --hidden-import "Foundation" \
     --hidden-import "AppKit" \

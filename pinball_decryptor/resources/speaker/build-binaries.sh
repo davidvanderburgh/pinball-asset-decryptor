@@ -1,12 +1,15 @@
 #!/bin/sh
-# build-binaries.sh - rebuild armv7/shairport-sync, the AirPlay receiver of the
-# Network tab's Speaker page (PAD-2714). Run it on Linux (WSL will do) with
-# curl, make and patch; no root, no Docker. It downloads, checks and builds:
+# build-binaries.sh - rebuild the two receivers of the Network tab's Speaker
+# page: armv7/shairport-sync (AirPlay, PAD-2714) and armv7/dlna-speaker (DLNA,
+# for Android, PAD-2802). Run it on Linux (WSL will do) with curl, make and
+# patch; no root, no Docker. It downloads, checks and builds:
 #
 #   shairport-sync 4.3.7   classic AirPlay only, sound out to a pipe, its own
 #                          small mDNS responder (tinysvcmdns), mbed TLS
 #   mbed TLS 2.28.10       only its libmbedcrypto is linked
 #   popt 1.19              the command line
+#   FFmpeg 7.1.6           fetches and decodes what dlna-speaker.c (here) plays:
+#                          sound only, http only, nothing under the GPL
 #   musl.cc cross gcc      static musl armhf, so the binary needs nothing from
 #                          the card
 #
@@ -14,7 +17,12 @@
 # the Apple Lossless decoder never writes past its frame whatever a sender
 # puts in a packet, impossible formats are refused, and a sender that says
 # "plain PCM" and also gives a format line is played as PCM. Its address name on
-# the network carries the hardware address, so two machines never share one.
+# the network carries the hardware address, so two machines never share one. It
+# shares the pipe with dlna-speaker: who plays first holds the pipe's lock, and
+# the other tells its phone the speaker is busy.
+#
+# FFmpeg is LGPL 2.1 or later and linked into dlna-speaker. To put another
+# FFmpeg in it, change the two lines that fetch and configure it and run this.
 #
 # There is no autotools step: config.h is written below. shairport-sync wants
 # libconfig (LGPL) for a settings file the machine never has, so a stand-in
@@ -38,9 +46,11 @@ get https://codeload.github.com/Mbed-TLS/mbedtls/tar.gz/refs/tags/v2.28.10 mbed.
     0f2e0525903a89ae1d39ce439d858be66933bda54c5b6102b72a29ed8fe7c088
 get http://ftp.rpm.org/popt/releases/popt-1.x/popt-1.19.tar.gz popt.tgz \
     c25a4838fc8e4c1c8aacb8bd620edb3084a3d63bf8987fdad3ca2758c63240f9
-for d in tc sps mbed popt; do
+get https://ffmpeg.org/releases/ffmpeg-7.1.6.tar.xz ff.tgz \
+    d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f
+for d in tc sps mbed popt ff; do
   [ "$d" = tc ] && [ -d tc ] && continue
-  rm -rf "$d"; mkdir "$d"; tar xzf "$d.tgz" -C "$d" --strip-components=1
+  rm -rf "$d"; mkdir "$d"; tar xf "$d.tgz" -C "$d" --strip-components=1
 done
 TC="$WORK/tc/bin/arm-linux-musleabihf-"
 export SOURCE_DATE_EPOCH=0
@@ -101,9 +111,25 @@ SRC="shairport.c rtsp.c mdns.c mdns_tinysvcmdns.c tinysvcmdns.c common.c rtp.c p
   -DSYSCONFDIR='"/etc"' -Istub -I. -I../mbed/include -I../popt/src $SRC \
   ../mbed/library/libmbedcrypto.a ../popt/src/.libs/libpopt.a -lm -lrt -Wl,--gc-sections -Wl,-z,stack-size=1048576 -s -o ../shairport-sync
 cd ..
+
+# a raw stream's sample rate is in its type ("audio/L16;rate=44100;channels=2"), which http.c cuts at the ";"
+sed -i 's/s->mime_type = av_get_token((const char \*\*)&p, ";");/s->mime_type = av_strdup(p);/' ff/libavformat/http.c
+grep -q 's->mime_type = av_strdup(p);' ff/libavformat/http.c
+# no --enable-gpl, no --enable-nonfree: what is built is LGPL 2.1 or later
+( cd ff && ./configure --enable-cross-compile --cross-prefix="$TC" --target-os=linux --arch=arm --cpu=cortex-a9 \
+    --enable-neon --extra-cflags="$CF" --disable-everything --disable-autodetect --disable-programs --disable-doc \
+    --disable-avdevice --disable-avfilter --disable-swscale --disable-postproc --disable-debug --enable-network \
+    --enable-protocol=http,tcp --enable-demuxer=mp3,aac,mov,flac,ogg,wav,aiff,pcm_s16be \
+    --enable-decoder=mp3float,aac,alac,flac,vorbis,opus,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_u8 \
+    --enable-parser=mpegaudio,aac,flac,vorbis,opus >../ff.log 2>&1 && make -j"$(nproc)" >>../ff.log 2>&1 )
+"${TC}gcc" $CF -std=gnu11 -Wall -Wextra -static -pthread -Iff "$HERE/dlna-speaker.c" ff/libavformat/libavformat.a \
+  ff/libavcodec/libavcodec.a ff/libswresample/libswresample.a ff/libavutil/libavutil.a -lm -Wl,--gc-sections -s -o dlna-speaker
+
 mkdir -p "$HERE/armv7"
+cp dlna-speaker "$HERE/armv7/dlna-speaker"
+cp ff/COPYING.LGPLv2.1 "$HERE/LICENSE.ffmpeg"
 cp shairport-sync "$HERE/armv7/shairport-sync"
 cp sps/LICENSES "$HERE/LICENSE.shairport-sync"
 cp popt/COPYING "$HERE/LICENSE.popt"
 cp mbed/LICENSE "$HERE/LICENSE.mbedtls"
-ls -l "$HERE/armv7/shairport-sync"; sha256sum "$HERE/armv7/shairport-sync"
+ls -l "$HERE/armv7"; sha256sum "$HERE"/armv7/*

@@ -96,8 +96,9 @@ def test_levels_are_read_once_per_file(tmp_path, monkeypatch):
 
 
 _CASES = r"""
-import { openLevels, levelAt, ballistics, clockStep } from "./core/soundmeter.js";
+import { openLevels, levelAt, ballistics, clockStep, peakLevel } from "./core/soundmeter.js";
 const out = {};
+out.peaks = [0, 1, 0.001, 0.0001, 10 ** (-30 / 20), 2].map(peakLevel);
 const d = openLevels({ channels: 2, rate: 10, levels: Buffer.from([255, 0, 128, 64]).toString("base64") });
 out.first = levelAt(d, 0.05); out.second = levelAt(d, 0.15); out.after = levelAt(d, 5); out.none = levelAt(null, 1);
 out.boost = levelAt(d, 0.05, 6); out.cut = levelAt(d, 0.05, -30); out.mute = levelAt(d, 0.05, -Infinity);
@@ -131,11 +132,13 @@ def test_the_page_maths(tmp_path):
     names = re.search(r"import \{([^}]*)\} from \"\./ui\.js\"", src).group(1)
     (tmp_path / "core" / "ui.js").write_text(
         "".join("export const %s = () => null;\n" % n.strip() for n in names.split(",")), encoding="utf-8")
+    (tmp_path / "core" / "store.js").write_text("export const useEvent = () => null;\n", encoding="utf-8")
     (tmp_path / "run.js").write_text(_CASES, encoding="utf-8")
     r = subprocess.run(["node", "run.js"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
     assert o["first"] == [1, 0]
+    assert o["peaks"] == [0, 1, pytest.approx(0, abs=1e-9), 0, pytest.approx(0.5), 1]      # a microphone's, on the same 60 dB (PAD-2727)
     assert o["second"] == [pytest.approx(128 / 255), pytest.approx(64 / 255)]
     assert o["after"] == [0, 0] and o["none"] == [0]
     assert o["boost"] == [1, 0] and o["cut"] == [0.5, 0] and o["mute"] == [0, 0]

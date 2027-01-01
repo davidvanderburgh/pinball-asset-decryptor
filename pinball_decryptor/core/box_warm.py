@@ -155,7 +155,7 @@ def same_game(was, now):
 OPTION = re.compile(r"^(?:PAD|BOF|SPK|SPP|AP|PB|PBIO|DP|PED|PROC)[A-Z]*_|^PADVM|^PADMODES")
 #: They change the window, the sound or whose run it is, not the game.
 _HARMLESS = re.compile(
-    r"^(?:PAD_(?:SLOT|LABEL|TICKET|VISIBLE|HIDDEN|AUDIO\w*|TITLE|PULSE\w*|BOARD\w*|WARM\w*|SAVES|GAMEKEYS|HOLDER|SESSION|ROOT"
+    r"^(?:PAD_(?:SLOT|LABEL|TICKET|VISIBLE|HIDDEN|AUDIO\w*|TITLE|PULSE\w*|BOARD\w*|WARM\w*|SAVES|REWIND|GAMEKEYS|HOLDER|SESSION|ROOT"
     r"|RIG_\w+|TEST_\w+)|BOF_KEYS|PROC_KEYS|\w+_KEYS|\w+_DISPLAY)$")
 #: A run made of more than the build: modes being tried, a replay, a clip, a
 #: machine's own settings, or anything from a Windows drive.  It neither uses nor leaves a saved boot.

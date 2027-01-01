@@ -104,7 +104,14 @@ function build() {
   const bar = el("div", "bar");
   bar.append(el("h1", "", M.title || "Switches"), el("span", "balls mono", ""));
   bar.lastChild.id = "balls";
-  bar.append(el("span", "sp"));
+  const said = el("span", "balls mono", ""); said.id = "said";
+  bar.append(el("span", "sp"), said);
+  // Rewind (PAD-2735), only on a run that keeps its last minute
+  const rewind = el("button", "btn", "Rewind"); rewind.append(el("span", "k", "F8"));
+  rewind.id = "rewind";
+  rewind.onclick = () => { rewind.blur(); api("rewind"); };
+  rewind.title = "Take the game back about 10 seconds and play on from there (F8). Press it again to go back further.";
+  bar.append(rewind);
   if (M.coin_door != null) {
     const door = el("button", "btn", "Coin door");
     door.title = "Open or close the coin door (the game shows its service menu warning while it is open)";
@@ -156,6 +163,7 @@ function build() {
   else body.append(pf, list);
   app.append(bar, body);
   paint();
+  showRewind();
 }
 
 // Keyboard: this window focused.  Keys that hold (flippers) hold.
@@ -165,6 +173,7 @@ function keyTarget(e) {
 }
 addEventListener("keydown", (e) => {
   if (!M || e.repeat) return;
+  if (e.code === "F8" && M.rewind) { e.preventDefault(); api("rewind"); return; }
   const s = keyTarget(e); if (!s) return;
   e.preventDefault();
   if (s.hold) press(s, true); else api("tap", s.n);
@@ -179,6 +188,18 @@ handlers.live = (live) => {
   M.live = live;
   active = new Set(live.active || []);
   paint();
+};
+function showRewind() {
+  const b = document.getElementById("rewind");
+  if (b) { b.hidden = !M.rewind; b.disabled = !(M.rewind && M.rewind.ready); }
+}
+handlers.rewind = (r) => { M.rewind = r; showRewind(); };
+let saidTimer = 0;
+handlers.said = (text) => {
+  const s = document.getElementById("said");
+  if (!s) return;
+  s.textContent = text;
+  clearTimeout(saidTimer); saidTimer = setTimeout(() => { s.textContent = ""; }, 3000);
 };
 handlers.close = () => { try { window.close(); } catch (e) { /* the host closes it */ } };
 

@@ -331,6 +331,23 @@ a.vid-sound-go:hover { color: var(--accent); }
   background: rgba(6,8,11,.72); color: #fff; }
 .vr-clock i { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; animation: vr-dot 1s ease-in-out infinite; }
 @keyframes vr-dot { 50% { opacity: .3; } }
+/* PAD-2727: the count-in and the take, in the dots of a dot-matrix display. The ring empties once a second while it counts
+   in, then moves to the corner and fills over the length of the slot's clip. */
+.vr-dial { --dial: calc(var(--dur-slow) * 1.5); --on: #ffab3d; --off: #4a3413; position: absolute; left: 50%; top: 50%; width: min(38vh, 280px); aspect-ratio: 1; translate: -50% -50%;
+  border-radius: 50%; background: rgba(20,14,7,.86); pointer-events: none;
+  transition: left var(--dial) var(--ease-out), top var(--dial) var(--ease-out), width var(--dial) var(--ease-out), translate var(--dial) var(--ease-out); }
+.vr-dial.small { left: 12px; top: 12px; width: 92px; translate: 0 0; }
+.vr-dial svg { display: block; width: 100%; height: 100%; }
+.vr-dial circle { fill: var(--off); }
+.vr-dial .lit { fill: var(--on); animation: vr-lit 1ms linear backwards; animation-delay: calc(var(--at, 0) * 1ms); }
+@keyframes vr-lit { from { fill: var(--off); } }
+.vr-dial .empties circle { fill: var(--on); animation: vr-out 1ms linear forwards; animation-delay: calc(var(--i) * 1s / 60); }
+@keyframes vr-out { to { fill: var(--off); } }
+.vr-dial .fills circle { animation: vr-in 1ms linear forwards; animation-delay: calc((var(--i) + 1) * var(--take) / 60); }
+@keyframes vr-in { to { fill: var(--on); } }
+.vr-dial .fills.cut circle { animation-play-state: paused; }
+.vr-dial .fills.full circle { fill: var(--on); animation: none; }
+.vr-dial .vr-red { fill: #ff3b3b; animation: vr-dot 1s ease-in-out infinite; }
 .vr-wait { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; gap: 8px; justify-content: center; align-items: center; color: #fff;
   text-shadow: 0 1px 4px #000; }
 .vr-none { display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; text-align: center; min-height: 34vh;

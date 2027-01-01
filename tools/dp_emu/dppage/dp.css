@@ -33,6 +33,8 @@ button { font: inherit; color: inherit; }
 .btn { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); font: 600 13px var(--cond); cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--panel-3); border-color: var(--ink-3); }
 .btn:active { transform: translateY(1px); }
+.btn[hidden] { display: none; }
+.btn:disabled { opacity: .45; cursor: default; }
 .btn .k { margin-left: 6px; color: var(--key); font: 12px var(--mono); }
 
 .body { flex: 1 1 auto; display: flex; min-height: 0; }

@@ -933,6 +933,8 @@ function startMain() {
       pause.classList.toggle("primary", !!r.paused);
       box.classList.toggle("paused", !!r.paused);
       rewind.hidden = !r.rewind;
+      const f8 = document.getElementById("kp-f8");
+      if (f8) f8.hidden = !r.rewind;
       rewind.disabled = !(r.rewind && r.rewind.ready);
       if (restart) showRestarting(r.restarting);
       if (stop) showStopping(r.stopping);
@@ -2268,7 +2270,9 @@ function startMain() {
     });
     kb.append(el("div", "kp-hint", "green dot = switch made"));
     kb.append(el("div", "kp-hint", "Pause or F9 = freeze / resume the game"));
-    if (S && S.run && S.run.rewind) kb.append(el("div", "kp-hint", "F8 = go back 10 seconds"));
+    const f8 = el("div", "kp-hint", "F8 = go back 10 seconds");
+    f8.id = "kp-f8"; f8.hidden = !(S && S.run && S.run.rewind);
+    kb.append(f8);
     if (spec.rows.some((r) => r.click != null)) kb.append(el("div", "kp-hint", "click Start Button or Left Coin to press it"));
 
     // the BALLS section (PAD-134)

@@ -247,6 +247,7 @@ while [ $# -gt 0 ]; do
         --mode-so) export PAD_S3_MODE_SO=${2:-}; shift ;;
         --mode-files) export PAD_S3_MODE_FILES=${2:-}; shift ;;
         --walk-setup) export PAD_S3_AUTOGUIDE=walk ;;
+        --no-rewind) export PAD_REWIND=0 ;;   # PAD-2735: the tab's Rewind tick is off
         # PAD-2149: the Machine screen's GLSL (a Linux path), padglhost's PAD_SCREEN_GLSL
         --screen-glsl) export PAD_SCREEN_GLSL=${2:-}; shift ;;
     esac

@@ -112,3 +112,8 @@ pinball_decryptor/resources/sam_feed/source.sha256 text eol=lf
 # PAD-2714: the Speaker page's receiver (static ARM program) and its scripts
 pinball_decryptor/resources/speaker/armv7/** binary
 pinball_decryptor/resources/speaker/* text eol=lf
+# Rewind's daemon, built by tools/rewind/build.sh (PAD-2735)
+tools/replay/*.so binary
+tools/rewind/rwgroup_x86_64 binary
+tools/rewind/*.c text eol=lf
+tools/rewind/*.h text eol=lf

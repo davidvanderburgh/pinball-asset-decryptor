@@ -27,8 +27,8 @@ edited ``pp`` travels like any other changed file.
 Custom modes (the Modes tab, PAD-2384) go inside the ``pp`` of the update
 Write builds, for only that file reaches the machine
 (``tools/pedretti_emu/modes/mkpedmodes.py``), and so does the project's video
-mode (the Video Modes tab, PAD-2510, ``video_modes.py``).  The project's own ``pp``
-never holds them.
+mode (the Video Modes tab, PAD-2510, ``video_modes.py``) and its score feed (the
+Network tab, PAD-2736, ``score_feed.py``).  The project's own ``pp`` never holds them.
 """
 
 import os
@@ -195,8 +195,9 @@ class TotanWritePipeline(BasePipeline):
 
     def _modes(self):
         """What the project adds to the game: ``(maker module, custom modes'
-        folder or "", port, video mode's data or b"")``, or None with none
-        made."""
+        folder or "", port, video mode's data or b"", score feed's settings or
+        b"")``, or None with none of them."""
+        from . import score_feed
         from . import video_modes as VM
         from .. import padrules_modes as RM
         M = RM.maker("pgm")
@@ -210,9 +211,10 @@ class TotanWritePipeline(BasePipeline):
             _slug, video = VM.pack(self.assets_dir, mk, self._log)
         except VM.VideoModeError as e:
             raise PipelineError("Scan", f"{e}. Nothing was written.")
-        if not (folder or video):
+        feed = score_feed.cfg(self.assets_dir)
+        if not (folder or video or feed):
             return None
-        return mk, folder, M.load_port(label), video
+        return mk, folder, M.load_port(label), video, feed
 
     def _put_settings(self, new, work):
         """The Default Settings tab's picks, into the game program that goes
@@ -230,11 +232,11 @@ class TotanWritePipeline(BasePipeline):
 
     def _put_modes(self, modes, new, work):
         """The modes into the update's own copy of the game program."""
-        mk, folder, port, video = modes
+        mk, folder, port, video, feed = modes
         out = os.path.join(work, "pp")
         try:
             n = mk.build(folder, port, new.get(_PP, self._path(_PP)), out,
-                         video)
+                         video, feed)
         except (mk.Refused, OSError) as e:
             raise PipelineError("Repack", f"{e}. Nothing was written.")
         new[_PP] = out
@@ -243,6 +245,8 @@ class TotanWritePipeline(BasePipeline):
                       "success")
         if video:
             self._log("  The video mode put into the game program", "success")
+        if feed:
+            self._log("  The score feed put into the game program", "success")
         return n
 
     def _run(self):
@@ -288,8 +292,8 @@ class TotanWritePipeline(BasePipeline):
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in an "
                 "update. Swap a sound or a picture, edit a line of text, "
-                "change a default setting, or make a custom mode or a video "
-                "mode first.")
+                "change a default setting, make a custom mode or a video "
+                "mode, or turn on the score feed first.")
 
         self._set_phase(2)
         work = pad_temp.mkdtemp(prefix="pad_totan_")
@@ -333,7 +337,8 @@ class TotanWritePipeline(BasePipeline):
             f"Changed lines of text: {n_text}\n"
             f"Default settings: {n_set}\n"
             f"Custom modes: {n_modes}\n"
-            f"Video mode: {'1' if modes and modes[3] else 'none'}\n\n"
+            f"Video mode: {'1' if modes and modes[3] else 'none'}\n"
+            f"Score feed: {'on' if modes and modes[4] else 'off'}\n\n"
             f"Unzip it and copy its \"update\" folder to an empty USB drive. "
             f"Then install it from the machine's menu: 2026 REMAKE MENU, "
             f"NETWORK, UPDATE FROM USB DRIVE.")

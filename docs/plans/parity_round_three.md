@@ -18,7 +18,7 @@
 ## Cells left blank on purpose
 
 - Spike 1 network rows: the card carries Wi-Fi and DHCP parts, so "can't" would be wrong, and nothing has been built.
-- Pedretti network rows: not proven either way.
+- Pedretti network rows: Arabian Nights joins Wi-Fi by its own menu and has the score feed (PAD-2736). Funhouse 2.0: no network found.
 - Build for a bigger SD card on Chicago Gaming, Spooky and Spike 1: not proven either way.
 
 PAD-2508 and PAD-2509 merged first, so full frame clips and bigger SD cards are ticked on Spike 3 too, each with one row and no `PORTS` entry.

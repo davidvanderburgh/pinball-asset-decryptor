@@ -35,6 +35,8 @@ def main():
         time.sleep(2)
         api("network.open_sub", "speaker")
         api("network.speaker_on", True)
+        if prefix == "after":
+            api("network.speaker_option", "bluetooth", True)
         time.sleep(1)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge")

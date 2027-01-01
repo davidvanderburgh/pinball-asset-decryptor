@@ -48,7 +48,7 @@ def test_the_recipe_and_the_shipped_files_belong_together():
     assert b"dlna-speaker.c" in recipe
     assert not re.search(rb"--enable-(gpl|nonfree|version3)", recipe)               # it ships under the LGPL
     assert os.path.exists(os.path.join(ROOT, "LICENSE.ffmpeg"))
-    assert sorted(SPK.HASHES) == sorted("armv7/" + n for n in SPK.RECEIVER_NAMES)
+    assert sorted(SPK.HASHES) == sorted("armv7/" + n for n in (*SPK.RECEIVER_NAMES, SPK.BT_RECEIVER))
 
 
 def _own_address():

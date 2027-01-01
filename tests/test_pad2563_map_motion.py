@@ -82,7 +82,7 @@ def test_a_first_count_shows_the_page_itself_with_bones_only_for_what_is_counted
       tops: [...document.querySelectorAll(".card, .rt-fact, tr")].slice(0, 13).map((e) => Math.round(e.getBoundingClientRect().top)) })"""
     tab.evaluate("() => { count(); open_(); }")
     was = tab.evaluate(look)
-    for word in ("Retheme map", "Click a number to see those rows.", "Counting…", "Share reel…", "Count again", "Replaced", "Left to do",
+    for word in ("Retheme map", "Click a number to see those rows.", "Counting…", "Share reel…", "Apron cards…", "Translite…", "Count again", "Replaced", "Left to do",
                  "Needs work", "Checked", "All", "By kind", "Kind", "Music", "Clips", "By mode", "Mode"):
         assert word in was["words"], word
     assert was["off"] == [True] * 4 and was["bones"] and not was["bars"]

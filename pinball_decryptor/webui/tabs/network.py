@@ -26,7 +26,7 @@ from .network_speaker import SpeakerPage
 from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, live_pages, machine_check, machine_health, machine_scores, machine_screen, pad_ssh_key, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
+from ...core import card_extras, live_pages, machine_check, machine_health, machine_scores, machine_screen, pad_ssh_key, phone_page, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -49,6 +49,8 @@ WHITESTAR_INTRO = ("This machine has no networking. After each game it can send 
                    "driver board to a server of yours.")
 SAM_INTRO = ("This machine has no networking. After each game it can send the scores through the serial plug on its CPU "
              "board to a server of yours.")
+PED_INTRO = ("What the machine sends over your network while it is played. Join your Wi-Fi in the machine's own 2026 Remake "
+             "menu first, or plug in a network cable.")
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 #: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
 BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
@@ -107,13 +109,18 @@ def _maker(mfr):
 
 
 def _spike1(mfr):
-    # parity: Spike 1's kernel has no networking, so the score feed over USB serial is all its tab has
+    # parity: Spike 1's kernel has no networking, so its tab has what the score feed over USB serial carries
     return bool(getattr(getattr(mfr, 'capabilities', None), 'spike1_modes', False))
 
 
 def _sam(mfr):
     # parity: a SAM machine has no networking, so the score feed over its serial plug is all its tab has (PAD-2756)
     return bool(getattr(getattr(mfr, 'capabilities', None), 'sam_feed', False))
+
+
+def _pedretti(mfr):
+    # parity: dispatch. Pedretti's game sends its scores by the machine's own network, with no remote access (PAD-2736)
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'ped_feed', False))
 
 
 def _whitestar(mfr):
@@ -473,7 +480,7 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                 if not trophies.offered(self.mfr):
                     continue
                 row.update(on=bool((self.get('trophies') or {}).get('items')), note='')
-            elif not ssh_card.offered(self.mfr):
+            elif not (phone_page if key in ('phone', 'league') else twitch_votes if key == 'twitch' else ssh_card).offered(self.mfr):
                 continue
             elif key == 'remote':
                 # PAD-1531: Build for sharing leaves remote access off, whatever this project's own tick says
@@ -491,8 +498,6 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             elif key == 'league':
                 row.update(on=bool((self.get('league') or {}).get('on')), note='')
             elif key == 'twitch':                           # PAD-2555
-                if not twitch_votes.offered(self.mfr):
-                    continue
                 row.update(on=bool((self.get('twitch') or {}).get('on')), note='')
             out.append(row)
         return out
@@ -609,8 +614,11 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
                  spike1=_spike1(self.mfr), sam=_sam(self.mfr), whitestar=_whitestar(self.mfr),
                  relay=_spike1(self.mfr) or _sam(self.mfr) or _whitestar(self.mfr),
+                 # no remote access: the scores only
+                 alone=_spike1(self.mfr) or _sam(self.mfr) or _whitestar(self.mfr) or _pedretti(self.mfr),
                  intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else
-                 SAM_INTRO if _sam(self.mfr) else WHITESTAR_INTRO if _whitestar(self.mfr) else INTRO,
+                 SAM_INTRO if _sam(self.mfr) else WHITESTAR_INTRO if _whitestar(self.mfr) else
+                 PED_INTRO if _pedretti(self.mfr) else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -624,6 +632,8 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
     MISSING_SPIKE1 = ('The score feed is saved with a project. Extract this card on the Extract tab to make one, then '
                       'set it up here.')
     MISSING_SAM = ('The score feed is saved with a project. Extract this game file on the Extract tab to make one, then '
+                   'set it up here.')
+    MISSING_PED = ('The score feed is saved with a project. Extract this update on the Extract tab to make one, then '
                    'set it up here.')
     MISSING_WHITESTAR = ('The score feed is saved with a project. Extract this ROM zip on the Extract tab to make one, then '
                          'set it up here.')
@@ -651,6 +661,11 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             if not project or not os.path.isdir(project):
                 return self.MISSING_SAM
             return SMF.title_refusal(SMF.project_title(project))
+        if _pedretti(self.mfr):                             # PAD-2736
+            from ...plugins.pedretti import score_feed as PF
+            if not project or not os.path.isdir(project):
+                return self.MISSING_PED
+            return PF.title_refusal(PF.project_title(project))
         if _whitestar(self.mfr):                            # PAD-2756
             from ...plugins.stern import whitestar_score_feed as WSF
             if not project or not os.path.isdir(project):

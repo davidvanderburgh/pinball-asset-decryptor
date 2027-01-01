@@ -110,6 +110,10 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                # two receivers it runs (AirPlay; DLNA, PAD-2802) never come alone: speaker.cfg names what they use.
                ("speaker.cfg", 0o100644), ("speaker.sh", 0o100755), ("shairport-sync", 0o100755),
                ("dlna-speaker", 0o100755),
+               # and its Bluetooth one, with the USB adapters' driver and firmware (core/speaker.py BT_NAMES)
+               ("bt-speaker", 0o100755), ("btusb.ko", 0o100644),
+               *(("rtl%s_%s.bin" % (_c, _p), 0o100644) for _c in ("8761bu", "8821c", "8822b", "8822cu", "8851bu")
+                 for _p in ("fw", "config")),
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
                ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644),

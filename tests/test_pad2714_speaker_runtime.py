@@ -29,7 +29,7 @@ int w_close(int);
 struct mset_ts { long s, ns; };
 typedef int (*mset_nap_fn)(const struct mset_ts *, struct mset_ts *);
 static mset_nap_fn mset_nap;
-static struct { int on, only; unsigned start; char fifo[64], state[64]; } mspk = { 1, 1, 7, "FIFO", "STATE" };
+static struct { int on, only; unsigned start; char fifo[64], state[64]; int screen; } mspk = { 1, 1, 7, "FIFO", "STATE" };
 static unsigned long now_ms = 1000;
 static unsigned player;
 static int held_start;
@@ -258,6 +258,9 @@ def _run(tmp_path, script, run):
     src = RUNTIME.read_text(encoding="utf-8")
     a = src.index("#define MSPK_RING ")
     section = src[a:src.index("static void mspk_arm(void)\n{", a)]
+    b = section.index("/* ---- PAD-2802: the music screen")     # its picture: tests/test_pad2802_bluetooth_speaker.py
+    section = (section[:b] + "static int gfx_armed;\nstatic int gfx_arm(void) { return 1; }\n"
+               "static void mvz_follow(unsigned long ms) { (void)ms; }\n\n" + section[section.index("static void *mspk_loop(", b):])
     out = R._host_run(tmp_path, MAIN.replace("@SECTION@", section).replace("@SCRIPT@", script).replace("@RUN@", run),
                       flags=("-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                              "-Wno-builtin-declaration-mismatch"))

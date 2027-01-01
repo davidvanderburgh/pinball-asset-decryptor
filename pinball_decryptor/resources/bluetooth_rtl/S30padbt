@@ -14,5 +14,7 @@ D=/usr/local/padbt
 [ -d /sys/module/8821cu ] || { [ -f $D/8821cu.ko ] && insmod $D/8821cu.ko; }
 [ -d /sys/module/8851bu ] || { [ -f $D/8851bu.ko ] && insmod $D/8851bu.ko; }
 [ -f /usr/local/spikebt/enabled ] || exit 0
+# the machine as a Bluetooth speaker too (PAD-2802): its settings go in before the plugin starts bluetoothd
+[ -x /usr/local/padmode/bt-speaker ] && sh /usr/local/padmode/speaker.sh early
 [ -d /sys/module/btusb ] || { [ -f $D/btusb.ko ] && insmod $D/btusb.ko; }
 exit 0

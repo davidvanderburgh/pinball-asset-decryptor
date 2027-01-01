@@ -152,7 +152,7 @@ _RIG_FILES = {
               "cgcpfpath.sh", "pfball.py", "pfshim.so"),
 }
 #: what they borrow from the rigs beside them
-_BORROWED = (("ap_emu", "appf.py"), ("pb_emu", "pbswitches.py"),
+_BORROWED = (("ap_emu", "appf.py"), ("rewind", "rigrewind.sh"), ("rewind", "rwlink.py"), ("pb_emu", "pbswitches.py"),
              ("pbio_emu", "pbioaudio.py"), ("jjp_emu", "jjpvol.py"))
 
 

@@ -287,9 +287,10 @@ class Keeper:
         return bytes([val & 0xFF, (val >> 8) & 0xFF, (val >> 16) & 0xFF])
 
     def write_spi(self, force=False):
-        """Write the SPI file into the game's chroot.  The game runs chrooted
-        in the per-card cache rootfs, so resolve the path through
-        /proc/<pid>/root; re-resolve periodically to survive game restarts."""
+        """Write the SPI file into the card's rootfs, which is the game's own /
+        (emu_root.sh), and again every few seconds.  No helper program: a
+        Rewind (rwgroup) would bring back a keeper waiting for a helper that
+        is long gone (PAD-2735)."""
         now = time.monotonic()
         data = self.spi_bytes()
         if not force and data == self.spi_last and now - self.spi_at < 5.0:
@@ -297,14 +298,10 @@ class Keeper:
         self.spi_at = now
         self.spi_last = data
         try:
-            out = os.popen("ps -eo pid,comm --sort=-pcpu").read()
-            pid = next(int(l.split()[0]) for l in out.splitlines()[1:]
-                       if len(l.split()) > 1 and l.split()[1] in ("game", "gamer"))
-            path = "/proc/%d/root/data/s1cpusw.input" % pid
-            with open(path, "wb") as f:
+            with open(os.path.join(self.work, "rootfs", "data", "s1cpusw.input"), "wb") as f:
                 f.write(data)
-        except (StopIteration, OSError):
-            pass                     # game not up yet; retry next round
+        except OSError:
+            pass                     # no card yet; retry next round
 
     # -- published state (the switch window's trough panel reads this) -------
     def publish(self):

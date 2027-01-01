@@ -116,7 +116,7 @@ const char *t_waiting(int m) { const struct du_seen *s = du_waiting(&d[m], now);
 void t_heard(int m, const unsigned char *b, int n) { unsigned char sa[16] = { 2 }; sa[4] = 10; sa[7] = 11; du_heard(&d[m], b, n, sa, now); }
 void t_pack(int m, unsigned char *b) { du_pack(&d[m], b); }
 int t_seen(int m) { int i, n = 0; for (i = 0; i < DU_SEEN; i++) n += d[m].seen[i].id != 0; return n; }
-void t_unused(void) { (void)du_around(&d[0], now); }
+void t_unused(void) { (void)du_around(&d[0], now); (void)du_quiet(&d[0], now); }
 """
 IDLE, OPEN, ON, FINAL = range(4)
 EV_ON, EV_THEIRS, EV_RESULT, EV_LEFT, EV_QUIT = 1, 2, 3, 4, 5

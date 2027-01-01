@@ -41,6 +41,7 @@ function keysymOf(e) {
   return d && !/^[a-z]$/.test(k) && PLAIN_KEYS.has(d[1]) ? d[1] : null;
 }
 function keyDown(e) {
+  if (e.key === "F8" && !e.repeat) { e.preventDefault(); c("rewind"); return; }
   const k = keysymOf(e);
   if (!k) return;
   e.preventDefault();
@@ -112,6 +113,7 @@ function DisplayCard({ s }) {
 // Cell colours are the theme's (emulate_spike1.css --emu-*); a lit lamp
 // shows its own colour.
 function KeyPanel({ sw, live }) {
+  const run = useNs(NS).rewind_run;
   const made = new Set((live && live.made) || []);
   const ball = (live && live.ball) || { balls: 0, nballs: 6, in_shooter: false, door_closed: true };
   const dead = !!sw.early;
@@ -139,6 +141,9 @@ function KeyPanel({ sw, live }) {
         class=${cx("ball", i >= nb && "none", i < (ball.balls || 0) && "in", ball.in_shooter && i === shooterAt && "shooter")}
         onClick=${() => c("ball_click", i)}></button>`)}
     </div>
+    ${run ? html`<div class="emu-kh"><b>REWIND</b><span class="k">F8</span></div>
+    <${Button} size="sm" disabled=${!run.ready} onClick=${() => c("rewind")}
+      title="Take the game back about 10 seconds and play on from there (F8). Press it again to go back further.">Rewind<//>` : null}
   </div>`;
 }
 

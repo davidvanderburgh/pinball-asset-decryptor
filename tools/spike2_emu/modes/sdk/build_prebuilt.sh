@@ -37,10 +37,10 @@ done
 # the files the object is made from, in the order the SOURCES file lists them, and the object's name
 case $ARCH in
     arm) CC=${CC:-arm-linux-gnueabihf-gcc}
-         SOURCES="pad_mode.h pad_stock.h mode_board.h room_lights.h duel.h pad_mode_runtime.c mode_file.c build_mode.sh"
+         SOURCES="pad_mode.h pad_stock.h mode_board.h room_lights.h duel.h duel_far.h pad_mode_runtime.c mode_file.c build_mode.sh"
          OBJ=mode.so; SUMS=SOURCES.sha256 ;;
     a64) CC=${CC:-$(bash "$SDK/../../../spike3_emu/xgcc.sh")}
-         SOURCES="pad_mode.h pad_stock.h mode_board.h room_lights.h duel.h hook_a64.h pad_mode_runtime.c mode_file.c build_mode.sh"
+         SOURCES="pad_mode.h pad_stock.h mode_board.h room_lights.h duel.h duel_far.h hook_a64.h pad_mode_runtime.c mode_file.c build_mode.sh"
          OBJ=mode64.so; SUMS=SOURCES64.sha256 ;;
     *)   echo "build_prebuilt.sh: unknown -a $ARCH (arm or a64)" >&2; exit 2 ;;
 esac

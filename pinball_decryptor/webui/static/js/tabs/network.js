@@ -1187,12 +1187,22 @@ function Duel({ n }) {
   const d = n.duel;
   if (!d) return null;
   return html`<${Card} cls="net-opt goto-net-duel" title="Duel">
-    <p class="net-does">Two machines of the same game on your network race each other. Both screens show who is ahead
-      during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
+    <p class="net-does">Two machines of the same game race each other, at home or over the internet. Both screens show who is
+      ahead during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
     <${Check} checked=${d.on} wrap label="Put Duel on the card" onChange=${(v) => call("network.duel_on", v)} />
     ${d.on ? html`<div class="net-field"><span class="lbl">This machine's name</span>
       <${Field} value=${d.name} maxLength=${d.max} placeholder="GARAGE" title="What the other machine's screen calls this one."
         onChange=${() => {}} onCommit=${(v) => call("network.duel_name", v)} /></div>
+    <div class="net-field"><span class="lbl">Duel code, for a friend's machine on another network</span>
+      <div class="net-duel-code"><${Field} value=${d.code} mono maxLength=${12} placeholder="(none)" title="Two machines with the same code can duel over the internet. Type the code your friend made, or make one and send it to them."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_code", v)} />
+      <${Button} onClick=${() => call("network.duel_new_code")} title=${d.code ? "Replaces the code with a new one. Your friend's machine needs the new one too." : "Makes a code to send to your friend."}>Make a code<//></div></div>
+    ${d.code ? html`<div class="net-field"><span class="lbl">Relay</span>
+      <${Field} value=${d.relay} mono maxLength=${80} placeholder="PAD's own relay" title="The server the two machines meet on. Leave it empty to use PAD's. To use your own, type its address here and on your friend's computer."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_relay", v)} /></div>
+    <p class="small muted">During a duel over the internet, this machine's name and its scores go through the relay, which keeps neither.
+      Write both cards after you set the code.</p>` : null}
+    ${d.note ? html`<${Note} kind="warn">${d.note}<//>` : null}
     <p class="small muted">On both machines, set Duel to On in the operator menu. Then start a game on one, and a game on
       the other while the first is still on ball 1.</p>` : null}
     ${n.duel_race ? html`<${DuelRace} race=${n.duel_race} />` : d.on ? html`<p class="small muted">While two machines play,

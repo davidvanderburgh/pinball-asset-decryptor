@@ -11,6 +11,9 @@
 #   CLOCK_ENV   "PAD_SPEED=... PAD_SPEED_EXE=...", for the game's environment
 # Without it all three are empty, and a block an earlier replay left is removed.
 #
+# A game that can be saved (PAD_BOX, xbox_emu/box.sh) has the clock too, at real speed: Rewind (PAD-2735) takes the
+# game's time back with it. Not only while Rewind is ticked, so that a save made without it can be rewound once loaded.
+#
 #   replay_steps <override.cfg>
 #
 # for a Godot game: on the replay's clock a slow frame may owe the game more than the 8 physics steps Godot runs at
@@ -28,7 +31,7 @@ replay_clock() {
     in=${CLOCK_IN:-$rig}
     CLOCK_PRE="" CLOCK_SO="" CLOCK_ENV=""
     rm -f "$rig/padspeed" "$rig/padspeed.so"
-    [ "${PAD_REPLAY_CLOCK:-0}" = 1 ] || return 0
+    [ "${PAD_REPLAY_CLOCK:-0}" = 1 ] || [ -n "${PAD_BOX:-}" ] || return 0
     cp -f "$here/padspeed_x86_64.so" "$rig/padspeed.so" && chmod 755 "$rig/padspeed.so" \
         && python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import replayclock; replayclock.make(sys.argv[2])' \
             "$here" "$rig/padspeed" || { echo "clock.sh: no replay clock; the game keeps real time" >&2; return 0; }
@@ -36,7 +39,7 @@ replay_clock() {
     CLOCK_PRE="$CLOCK_SO:"
     CLOCK_ENV="PAD_SPEED=$in/padspeed PAD_SPEED_EXE=$names"
     [ -n "${PAD_S3_SPEED_LOG:-}" ] && CLOCK_ENV="$CLOCK_ENV PAD_S3_SPEED_LOG=1"
-    echo "clock.sh: the game runs on the replay's clock ($rig/padspeed)"
+    [ "${PAD_REPLAY_CLOCK:-0}" != 1 ] || echo "clock.sh: the game runs on the replay's clock ($rig/padspeed)"
 }
 
 replay_steps() {

@@ -642,7 +642,8 @@ CORE_ROWS = [
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
                                          dp=True, pedretti=True, cgc=True)),
-    ("Rewind in the emulator", lambda m: _on(m, "spike2")),                     # PAD-2547
+    ("Rewind in the emulator", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
+                                         dp=True, pedretti=True, cgc=True)),    # PAD-2547, PAD-2735
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it

@@ -367,7 +367,7 @@ class CuttingRoomMixin:
                 except OSError:                                 # opens on the same parts either way
                     pass
                 self.room_close()
-                self._cc_assign(job["rel"], path)
+                self._cc_land(job["rel"], path)
             self.ctx.loop.post(_done)
         threading.Thread(target=_make, daemon=True, name="pad-cutting-room-save").start()
         return True

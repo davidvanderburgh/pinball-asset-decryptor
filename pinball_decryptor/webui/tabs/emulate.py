@@ -4045,7 +4045,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                             audio_ctl=audio_ctl_file() if audio else None,
                                             restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files,
-                                            screen_glsl=screen, walk_setup=walk)
+                                            screen_glsl=screen, walk_setup=walk,
+                                            rewind=self.emulate_rewind_var.get())
                 self._run_argv = cmd = list(cmd)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,

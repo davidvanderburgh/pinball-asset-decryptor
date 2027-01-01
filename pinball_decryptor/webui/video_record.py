@@ -29,7 +29,8 @@ class _Session:
         self.feed = vr.Feed()
         self.closed = False
         self.wanted = 0                 # counts up with each job that makes the one before it pointless
-        self.capture = self.mic = None
+        self.capture = self.mic = None  # mic: the recording's, or one that only listens, for its level
+        self.sound = None               # the microphone picked: its name, '' the computer's own choice, None no sound
         self.heard = None               # time.monotonic() of the microphone's first sound
         self.dir = ""
         self.take = 0
@@ -89,6 +90,21 @@ class VideoRecordMixin:
             return rec.closed or rec.wanted != mine
         rec.jobs.put(lambda: given_up() or job(given_up))
 
+    def _rec_level(self, peak):
+        """A microphone's level for the window's bar, from its own thread."""
+        self.ctx.bus.publish("video_mic_level", peak=round(peak, 4))
+
+    def _rec_listen(self, rec):
+        """Show the picked microphone's level before anything is recorded.  One that does not open shows none: Record
+        is what says why."""
+        rec.end_mic()
+        if rec.closed or rec.sound is None or rec.capture is None:
+            return
+        try:
+            rec.mic = voice_record.Recorder(rec.sound, on_level=lambda peak, _s: self._rec_level(peak), keep=False)
+        except voice_record.RecordError:
+            pass
+
     def _rec_keep(self, **values):
         self._remember_pref(PREF, {**(self._pref(PREF, dict) or {}), **values})
 
@@ -106,6 +122,7 @@ class VideoRecordMixin:
             raise
         rec.capture = cap
         self._rec_show(rec, phase="live", **{kind: which})
+        self._rec_listen(rec)
 
     def _rec_ended(self, rec, kind):
         """The camera or screen went away by itself."""
@@ -115,8 +132,9 @@ class VideoRecordMixin:
         why = vr.ended_why(cap, kind)
 
         def _put():
-            if self._rec is rec and rec.capture is cap:
-                if (self.get("record") or {}).get("phase") == "rec":        # what was filmed until then is kept
+            phase = (self.get("record") or {}).get("phase")
+            if self._rec is rec and rec.capture is cap and phase != "save":     # saving: it has all it needs
+                if phase == "rec":                                          # what was filmed until then is kept
                     self._rec_stop(why)
                 else:
                     self._rec_job(rec, lambda _g: self._rec_failed(rec, why))
@@ -125,6 +143,7 @@ class VideoRecordMixin:
     def _rec_devices(self, rec, given_up):
         """List what there is, then show the one picked last."""
         rec.end_capture()
+        rec.end_mic()                   # listing the microphones starts the sound system afresh
         self._rec_show(rec, phase="look", error="")
         cams = [{"id": c["id"], "name": c["name"]} for c in vr.cameras()]
         shown = [{"id": s["id"], "name": s["name"]} for s in vr.screens()]
@@ -140,8 +159,11 @@ class VideoRecordMixin:
                   "why_screen": "" if shown else (vr.why_no_screen() or "No screen was found to record."),
                   "mics": mics, "mic": was.get("mic") if was.get("mic") in ("", *mics) else None,
                   "sound": not voice_record.why_not()}
+        for k, on in (("camera", True), ("screen", False)):         # a screen: you are in another window when it ends
+            values["stop_" + k] = was.get("stop_" + k) if isinstance(was.get("stop_" + k), bool) else on
         if given_up():
             return
+        rec.sound = values["mic"]
         there = bool(values[kind])
         self._rec_show(rec, **values, phase="open" if there else "off")
         if there:
@@ -164,7 +186,8 @@ class VideoRecordMixin:
         self.set(record={"id": self._rec_n, "rel": rel, "slot": os.path.splitext(os.path.basename(rel))[0], "stock": stock,
                          "sw": size[0], "sh": size[1], "kind": "camera", "phase": "look", "error": "", "count": 0,
                          "cameras": [], "screens": [], "camera": "", "screen": "", "why_camera": "", "why_screen": "",
-                         "mics": [], "mic": None, "sound": False, "longest": vr.LONGEST})
+                         "mics": [], "mic": None, "sound": False, "longest": vr.LONGEST, "stops": 0, "full": False,
+                         "can_stop": vr.SHORTEST <= stock <= vr.LONGEST, "stop_camera": True, "stop_screen": False})
         threading.Thread(target=self._rec_work, args=(rec,), daemon=True, name="pad-video-record-jobs").start()
         self._rec_job(rec, lambda given_up: self._rec_devices(rec, given_up))
         return True
@@ -202,6 +225,29 @@ class VideoRecordMixin:
         return True
 
     @rpc
+    def record_mic(self, mic=None):
+        """Pick a microphone (as :meth:`record_start`'s) and show its level."""
+        rec, st = self._rec_idle(), self.get("record") or {}
+        if rec is None or st["phase"] == "look":
+            return False
+        self._rec_keep(mic=mic)
+        rec.sound = None if mic is None else str(mic)
+        self.set(record={**st, "mic": mic})
+        rec.jobs.put(lambda: self._rec_listen(rec))         # not _rec_job: a camera that is opening goes on opening
+        return True
+
+    @rpc
+    def record_to_slot(self, on):
+        """Whether a recording stops at the length of the slot's own clip; remembered for webcam and screen apart."""
+        rec, st = self._rec_idle(), self.get("record") or {}
+        if rec is None or st["phase"] == "look":
+            return False
+        key = "stop_" + st["kind"]
+        self._rec_keep(**{key: bool(on)})
+        self.set(record={**st, key: bool(on)})
+        return True
+
+    @rpc
     def record_start(self, mic=None):
         """Count down and record; *mic* is a microphone's name, '' the computer's own choice, None no sound."""
         rec, st = self._rec_idle(), self.get("record") or {}
@@ -209,7 +255,9 @@ class VideoRecordMixin:
             return False
         kind, which = st["kind"], st[st["kind"]]
         self._rec_keep(mic=mic)
-        self.set(record={**st, "phase": "ready", "mic": mic, "error": "", "count": vr.COUNT})
+        rec.sound = None if mic is None else str(mic)
+        stops = st["stock"] if st["can_stop"] and st["stop_" + kind] else 0
+        self.set(record={**st, "phase": "ready", "mic": mic, "error": "", "count": vr.COUNT, "stops": stops, "full": False})
 
         def job(given_up):
             opened = getattr(rec.capture, "opened", None)
@@ -218,26 +266,27 @@ class VideoRecordMixin:
             if mic is not None:
                 rec.heard = None
 
-                def on_level(_peak, seconds):
+                def on_level(peak, seconds):
                     if rec.heard is None:
                         rec.heard = time.monotonic() - seconds
+                    self._rec_level(peak)
                 rec.mic = voice_record.Recorder(str(mic), on_level=on_level, longest=vr.MIC_LONGEST)
             rec.dir = rec.dir or pad_temp.mkdtemp(prefix="pad-record-")
             rec.take += 1
             film = os.path.join(rec.dir, "take-%d.nut" % rec.take)
             try:
                 rec.capture, _id = vr.start(kind, which, rec.feed, film, given_up=given_up, again=opened,
-                                            on_end=lambda: self._rec_ended(rec, kind))
+                                            on_end=lambda: self._rec_ended(rec, kind), length=stops or None)
             except vr.RecordError:
                 if given_up():
                     return
                 raise
-            threading.Thread(target=self._rec_clock, args=(rec, rec.capture), daemon=True, name="pad-video-record-clock").start()
+            threading.Thread(target=self._rec_clock, args=(rec, rec.capture, stops or vr.LONGEST), daemon=True, name="pad-video-record-clock").start()
         self._rec_job(rec, job)
         return True
 
-    def _rec_clock(self, rec, cap):
-        """Count down with the film, then end it at the longest."""
+    def _rec_clock(self, rec, cap, length):
+        """Count down with the film, then end it after *length* seconds."""
         def there():
             return rec.capture is cap and not rec.closed
 
@@ -262,15 +311,15 @@ class VideoRecordMixin:
         if not until(vr.COUNT):
             return
         show(phase="rec")
-        if until(vr.COUNT + vr.LONGEST):
-            self.ctx.loop.post(lambda: self._rec is rec and rec.capture is cap and self._rec_stop())
+        if until(vr.COUNT + length):
+            self.ctx.loop.post(lambda: self._rec is rec and rec.capture is cap and self._rec_stop(full=True))
 
     @rpc
     def record_stop(self):
         """Stop recording and go on to the part to keep.  During the countdown: go back to the live picture."""
         return self._rec_stop()
 
-    def _rec_stop(self, why=""):
+    def _rec_stop(self, why="", full=False):
         rec, st = self._rec, self.get("record") or {}
         if rec is None or st.get("phase") not in ("ready", "count", "rec"):
             return False
@@ -283,10 +332,12 @@ class VideoRecordMixin:
             self._rec_job(rec, back)
             return True
         ended = time.monotonic()
-        self.set(record={**st, "phase": "save"})
+        self.set(record={**st, "phase": "save", "full": full})
 
         def job(given_up):
             cap = rec.capture
+            if full:                                            # its last pictures may still be on their way
+                cap.wait_full(lambda: rec.closed)
             rec.end_capture()
             if ended - cap.began - vr.COUNT < vr.SHORTEST:
                 rec.end_mic()

@@ -55,7 +55,10 @@ console.log(JSON.stringify(out));
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
 def test_a_waiting_change_goes_out_before_the_next_call(tmp_path):
     shutil.copy(JS / "core" / "rpc.js", tmp_path / "rpc.js")
-    (tmp_path / "store.js").write_text('export const TOKEN = "t";\n', encoding="utf-8")
+    (tmp_path / "store.js").write_text(
+        "export const leaving = false;\n"
+        'export const post = async (path, body) => (await fetch(path, { method: "POST", body: JSON.stringify(body) })).json();\n',
+        encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp_path / "run.js").write_text(_RUN, encoding="utf-8")
     run = subprocess.run([shutil.which("node"), str(tmp_path / "run.js")], capture_output=True, text=True, timeout=60,

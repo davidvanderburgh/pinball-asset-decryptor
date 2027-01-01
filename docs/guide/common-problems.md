@@ -20,6 +20,7 @@ what happened, with the app's log, after showing you exactly what goes.
 | Install Prerequisites reports a problem with Ubuntu, WSL or virtualization | See [If Install Prerequisites reports a problem](install.md#if-install-prerequisites-reports-a-problem): each message has its fix. |
 | macOS won't open the app | The first launch needs **Open Anyway** in System Settings > Privacy & Security ([macOS](install.md#macos)). |
 | Can't read the SD card in a reader | On Windows that needs Administrator. The app's own shortcuts start it that way; started some other way, close it and use the shortcut. |
+| PAD stops responding | Press **Refresh** at the top right, or **F5** or **Ctrl+R** (**Cmd+R** on a Mac). Your project and your changes stay. If PAD itself is stuck, **Restart PAD** in the box closes it and opens it again. |
 | The disk is filling up | ⚙ > **Manage disk space** shows what the app keeps and frees it ([Disk space](install.md#disk-space-windows)). |
 
 ## Picking and extracting

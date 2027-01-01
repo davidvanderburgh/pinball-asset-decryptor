@@ -762,6 +762,10 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 /* the names, not their buttons: a button's width animates, and the fit is measured in the same frame */
 .topbar[data-tight~="4"] .sx-where-proj + .sx-where-mfr { display: none; }
 .topbar[data-tight~="5"] .sx-where > .ellip { max-width: 110px; }
+/* PAD-2819: Refresh at work, and its box */
+.sx-refresh.on svg { animation: rot .8s linear infinite; }
+.rf-busy { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--ink-2); font-size: 13px; }
+.rf-box .rf-job { margin-top: 8px; font-weight: 600; }
 /* PAD-2311: the page's two ticks, one under the other */
 .sx-gs-ticks { display: grid; gap: 4px; }
 

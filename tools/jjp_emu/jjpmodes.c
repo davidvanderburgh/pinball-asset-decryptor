@@ -49,6 +49,7 @@
 #include <dirent.h>
 #include <execinfo.h>
 #include <signal.h>
+#include <setjmp.h>
 #include <sys/ucontext.h>
 #include <dlfcn.h>
 #include <elf.h>
@@ -7901,6 +7902,30 @@ typedef struct { const void *vt; pm_t *m; char title[10][64]; } pad_hs;
 static struct { void *obj; unsigned char (*orig)(void *); } hsw[64];
 static int nhsw, hs_ours;
 
+/* PAD-2820: a copy of an object's vtable to put a call of ours in (from the class's typeinfo words on: [2] is its first
+ * function).  ALL of it: how many functions a table of the game's has is its class's own matter (13 to 25; Hobbit's
+ * ArkChamp 18, its title and initials the last two), and a copy cut short sends the game off into the heap the moment
+ * attract shows that page.  The size is the vtable symbol's.  A vtable that is a copy already is copied as it is.
+ * NULL: its size is not known, so the object is left as the game made it. */
+#define MAX_VT_WORDS 258
+static struct { uintptr_t *vt; size_t n; } vt_copies[128];
+static int nvt_copies;
+static uintptr_t *vt_copy(uintptr_t *vt)
+{
+    size_t n = 0;
+    for (int i = 0; i < nvt_copies; i++) if (vt_copies[i].vt == vt) n = vt_copies[i].n;
+    if (!n) {
+        const ElfW(Sym) *es = NULL; Dl_info di;
+        if (dladdr1(vt, &di, (void **)&es, RTLD_DL_SYMENT) && es && di.dli_saddr == (void *)(vt - 2)) n = es->st_size / sizeof *vt;
+    }
+    if (n < 2 + 13 || n > MAX_VT_WORDS || nvt_copies >= (int)(sizeof vt_copies / sizeof *vt_copies)) return NULL;
+    uintptr_t *c = malloc(n * sizeof *c);
+    if (!c) return NULL;
+    memcpy(c, vt - 2, n * sizeof *c);
+    vt_copies[nvt_copies].vt = c + 2; vt_copies[nvt_copies++].n = n;
+    return c;
+}
+
 static unsigned char hs_game_enabled(void *o)        /* a table of the game's: off in a challenge game */
 {
     for (int i = 0; i < nhsw; i++) if (hsw[i].obj == o) return ch_in_game ? 0 : hsw[i].orig(o);
@@ -7990,9 +8015,8 @@ static void hs_install(void)
     int game = 0;
     for (hs_node *n = *list; n; n = n->next) {
         if (nhsw >= (int)(sizeof hsw / sizeof *hsw)) { lg("score table: FAIL - over %d tables of the game's: the rest stay on in a challenge game", nhsw); break; }
-        uintptr_t *vt = *(uintptr_t **)n->obj, *c = malloc(18 * sizeof *c);
-        if (!c) break;
-        memcpy(c, vt - 2, 18 * sizeof *c);
+        uintptr_t *vt = *(uintptr_t **)n->obj, *c = vt_copy(vt);
+        if (!c) { lg("score table: the size of table %s is not known; it stays on in a challenge game", n->name ? n->name : "?"); continue; }
         hsw[nhsw].obj = n->obj; hsw[nhsw++].orig = (unsigned char (*)(void *))vt[3];
         c[2 + 3] = (uintptr_t)hs_game_enabled;
         *(uintptr_t **)n->obj = c + 2;
@@ -12558,21 +12582,56 @@ static void selftest(void)
  * the game dies as it would have (the handler resets itself and re-raises):
  * a machine's log then says where, not just that the game restarted. */
 static struct sigaction game_sa[32];      /* the game's own handlers (its trace-F writer), chained to */
+/* PAD-2820: after a jump to a bad address the trace itself faults (the unwinder reads the code at that address), and a
+ * fault in here ended the game with nothing written: 381 crashes on a Hobbit, a count of 0.  So the record is
+ * written first, and a fault while tracing comes back here (crash_back), where the stack is read for callers instead. */
+static sigjmp_buf crash_back;
+static volatile int crash_tracing;
+static pthread_t crash_thread;
+static void crash_frame(int i, void *a)
+{
+    Dl_info di;
+    if (dladdr(a, &di) && di.dli_fname)
+        lg("  #%d %p %s(%s+%#lx)", i, a, strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname,
+           di.dli_sname ? di.dli_sname : "?", (unsigned long)((char *)a - (char *)(di.dli_saddr ? di.dli_saddr : di.dli_fbase)));
+    else lg("  #%d %p", i, a);
+}
+static void crash_guard(int on)                  /* a fault here reaches on_crash (the signal is held while its handler runs) */
+{
+    sigset_t s; sigemptyset(&s); sigaddset(&s, SIGSEGV); sigaddset(&s, SIGBUS);
+    crash_tracing = on;
+    pthread_sigmask(on ? SIG_UNBLOCK : SIG_BLOCK, &s, NULL);
+}
+static void crash_trace(void *uc)
+{
+    static void *fr[32];
+    crash_thread = pthread_self();
+    if (!sigsetjmp(crash_back, 1)) {
+        crash_guard(1);
+        int n = backtrace(fr, 32);
+        crash_guard(0);
+        for (int i = 0; i < n; i++) crash_frame(i, fr[i]);
+        return;
+    }
+    if (!uc || sigsetjmp(crash_back, 1)) { lg("  no trace: the stack cannot be read"); return; }
+    void **sp = (void **)((ucontext_t *)uc)->uc_mcontext.gregs[REG_RSP];
+    static int k;                                /* static, as fr: what a jump back leaves of a local is not sure */
+    k = 0;
+    crash_guard(1);
+    for (int i = 0; i < 256 && k < 16; i++) { Dl_info di; void *a = sp[i]; if (dladdr(a, &di) && di.dli_sname) fr[k++] = a; }
+    crash_guard(0);
+    lg("  the trace failed; names found on the stack, the nearest first (the first is most likely who called):");
+    for (int i = 0; i < k; i++) crash_frame(i, fr[i]);
+}
 static void on_crash(int sig, siginfo_t *si, void *uc)
 {
-    void *fr[32]; int n = backtrace(fr, 32);
+    if (crash_tracing && pthread_equal(crash_thread, pthread_self())) { crash_tracing = 0; siglongjmp(crash_back, 1); }
     void *rip = uc ? (void *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_RIP] : NULL;
     Dl_info ri; const char *rn = rip && dladdr(rip, &ri) && ri.dli_sname ? ri.dli_sname : "?";
     lg("CRASH signal %d at %p, pc %p (%s+%#lx)", sig, si ? si->si_addr : NULL, rip, rn,
        rip && ri.dli_saddr ? (unsigned long)((char *)rip - (char *)ri.dli_saddr) : 0UL);
-    for (int i = 0; i < n; i++) {
-        Dl_info di;
-        if (dladdr(fr[i], &di) && di.dli_fname)
-            lg("  #%d %p %s(%s+%#lx)", i, fr[i], strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname,
-               di.dli_sname ? di.dli_sname : "?", (unsigned long)((char *)fr[i] - (char *)(di.dli_saddr ? di.dli_saddr : di.dli_fbase)));
-        else lg("  #%d %p", i, fr[i]);
-    }
     hl_crash(sig, si, rip, rn, rip && ri.dli_saddr ? (unsigned long)((char *)rip - (char *)ri.dli_saddr) : 0UL);   /* PAD-1796 */
+    crash_trace(uc);
     struct sigaction *g = sig < 32 ? &game_sa[sig] : NULL;
     if (g && (g->sa_flags & SA_SIGINFO) && g->sa_sigaction) { g->sa_sigaction(sig, si, uc); hl_went_on(sig); return; }
     if (g && g->sa_handler != SIG_DFL && g->sa_handler != SIG_IGN && g->sa_handler) { g->sa_handler(sig); hl_went_on(sig); return; }

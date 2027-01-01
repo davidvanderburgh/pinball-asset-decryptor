@@ -13,7 +13,6 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 import wave
 from dataclasses import dataclass, field
 
@@ -376,7 +375,7 @@ def layout(size, base):
     w, h = int(size[0] * k) // 2 * 2, int(size[1] * k) // 2 * 2
     top = GAP
     bar_y = top + h + GAP
-    return (GAP + (room - w) // 2, top, w, h), pf, (GAP, bar_y, room, HEIGHT - GAP - bar_y)
+    return (GAP + (room - w) // 4 * 2, top, w, h), pf, (GAP, bar_y, room, HEIGHT - GAP - bar_y)
 
 
 def _sprite(radius):
@@ -412,32 +411,69 @@ class LightPanel:
         self.places, self.k = places, k
         self.scale = spool.glow * 1.6 / max(0.1, spool.radius)
         self.sprites = {}
-        self.last, self.pic = None, self.back.astype(np.uint8)
+        self.last, self.lit, self.pic = None, {}, self.back.astype(np.uint8)
+
+    def _light(self, i, row):
+        """Light *i* as *row* has it: the box it is painted in, how much of what is under it stays and what it adds.
+        None when it is off or outside the panel."""
+        r, g, b, a, rad = (int(v) for v in row)
+        if not a or i >= len(self.places):
+            return None
+        np, (h, w) = self.np, self.back.shape[:2]
+        size = max(3, int(round(max(8, rad) / 8.0 * self.scale * self.k)))
+        sp = self.sprites.get(size)
+        if sp is None:
+            sp = self.sprites[size] = _sprite(size)
+        s = sp.shape[0] // 2
+        cx, cy = int(round(self.places[i][0])), int(round(self.places[i][1]))
+        x0, x1, y0, y1 = max(0, cx - s), min(w, cx + s + 1), max(0, cy - s), min(h, cy + s + 1)
+        if x0 >= x1 or y0 >= y1:
+            return None
+        m = sp[y0 - cy + s:y1 - cy + s, x0 - cx + s:x1 - cx + s] * (a / 255.0)
+        return (x0, y0, x1, y1), 1 - 0.6 * m, m * np.array((r, g, b), np.float32)
 
     def draw(self, tick):
-        np = self.np
-        row = self.states[tick]
-        if self.last is not None and np.array_equal(row, self.last):
-            return self.pic
+        """The panel at *tick*, in :attr:`pic`: only the patches round the lights that changed are painted again, a
+        handful of the panel's lights from one picture to the next. True when any of it changed."""
+        np, row = self.np, self.states[tick]
+        if self.last is None:
+            changed = np.nonzero(row[:, 3])[0]
+        else:
+            changed = np.nonzero((row != self.last).any(axis=1))[0]
+        if not len(changed):
+            self.last = row
+            return False
+        patches = []
+        for i in changed:
+            was, self.lit[i] = self.lit.get(i), self._light(i, row[i])
+            for light in (was, self.lit[i]):
+                if light is not None:
+                    patches = _joined(patches, light[0])
         self.last = row
-        pic, h, w = self.back.copy(), self.back.shape[0], self.back.shape[1]
-        for i in np.nonzero(row[:, 3])[0]:
-            if i >= len(self.places):
-                break
-            r, g, b, a, rad = (int(v) for v in row[i])
-            size = max(3, int(round(max(8, rad) / 8.0 * self.scale * self.k)))
-            sp = self.sprites.get(size)
-            if sp is None:
-                sp = self.sprites[size] = _sprite(size)
-            s = sp.shape[0] // 2
-            cx, cy = int(round(self.places[i][0])), int(round(self.places[i][1]))
-            x0, x1, y0, y1 = max(0, cx - s), min(w, cx + s + 1), max(0, cy - s), min(h, cy + s + 1)
-            if x0 >= x1 or y0 >= y1:
-                continue
-            m = sp[y0 - cy + s:y1 - cy + s, x0 - cx + s:x1 - cx + s] * (a / 255.0)
-            pic[y0:y1, x0:x1] = pic[y0:y1, x0:x1] * (1 - 0.6 * m) + m * np.array((r, g, b), np.float32)
-        self.pic = np.clip(pic, 0, 255).astype(np.uint8)
-        return self.pic
+        on = [self.lit[i] for i in np.nonzero(row[:, 3])[0] if self.lit.get(i) is not None]
+        for x0, y0, x1, y1 in patches:
+            pic = self.back[y0:y1, x0:x1].copy()
+            for (lx0, ly0, lx1, ly1), stays, adds in on:
+                ax, ay, bx, by = max(x0, lx0), max(y0, ly0), min(x1, lx1), min(y1, ly1)
+                if ax < bx and ay < by:
+                    part = pic[ay - y0:by - y0, ax - x0:bx - x0]
+                    cut = slice(ay - ly0, by - ly0), slice(ax - lx0, bx - lx0)
+                    part *= stays[cut]
+                    part += adds[cut]
+            self.pic[y0:y1, x0:x1] = np.minimum(pic, 255, out=pic)
+        return bool(patches)
+
+
+def _joined(patches, box):
+    """*patches* with *box* in it, those it touches made one with it, so nothing is painted twice."""
+    x0, y0, x1, y1 = box
+    apart = []
+    for p in patches:
+        if p[0] < x1 and x0 < p[2] and p[1] < y1 and y0 < p[3]:
+            x0, y0, x1, y1 = min(x0, p[0]), min(y0, p[1]), max(x1, p[2]), max(y1, p[3])
+        else:
+            apart.append(p)
+    return apart + [(x0, y0, x1, y1)] if len(apart) == len(patches) else _joined(apart, (x0, y0, x1, y1))
 
 
 def grid(count, w, h):
@@ -520,55 +556,78 @@ def _level(src, dst):
     return True
 
 
-def _pictures(sp, board, title, words, start_ms):
-    import numpy as np
-    from .audio import _CREATE_FLAGS, find_ffmpeg
-    placed = bool(sp.lamps and sp.base[0] and sp.states is not None)
-    screen, pf, bar_box = layout(sp.size, sp.base if placed else None)
-    canvas = np.empty((HEIGHT, WIDTH, 3), np.uint8)
-    canvas[:] = _BG
-    panel = None
-    if placed:
-        panel = LightPanel(sp, pf)
-    elif sp.states is not None:
-        x, y, w, h = bar_box                            # nothing says where the lights are: rows of them by the score
-        gw = int(w * 0.34)
-        bar_box, pf = (x, y, w - gw - GAP, h), (x + w - gw, y, gw, h)
-        panel = LightPanel(sp, pf, grid(sp.states.shape[1], gw, h))
-        panel.k = min(1.0, (gw * h / max(1, sp.states.shape[1])) ** 0.5 / 2 / (sp.radius * panel.scale) * 1.3)
-    bar = Bar(bar_box, title, words, board.players)
-    x, y, w, h = screen
-    # every frame at its own time, one that is missing filled with the one before, and the last held to the sound's end
-    total = int(sp.seconds * sp.fps)
-    cmd = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", sp.screen, "-vf",
-           "fps=%g:start_time=0,tpad=stop_mode=clone:stop_duration=%d,scale=%d:%d:flags=lanczos:in_color_matrix=bt709"
-           % (sp.fps, HOLD_LAST_S if total else 0, w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                            creationflags=_CREATE_FLAGS)
-    n, tick = 0, 0
-    try:
-        while not total or n < total:
-            raw = proc.stdout.read(w * h * 3)
-            if len(raw) < w * h * 3:
-                break
+def _even(box):
+    """The smallest box around *box* with even places and sizes, which is all a video's colours can be cut at."""
+    x, y, w, h = box
+    x0, y0 = x // 2 * 2, y // 2 * 2
+    return x0, y0, (x + w + 1) // 2 * 2 - x0, (y + h + 1) // 2 * 2 - y0
+
+
+class Drawing:
+    """The parts of the video that are drawn here, the lights and the bar. ffmpeg puts them beside the game's screen
+    (:attr:`under`): the screen itself never comes through here, which is most of the time a video took (PAD-2709)."""
+
+    def __init__(self, sp, board, title, words, start_ms):
+        self.sp, self.board, self.start_ms = sp, board, start_ms
+        placed = bool(sp.lamps and sp.base[0] and sp.states is not None)
+        screen, pf, bar_box = layout(sp.size, sp.base if placed else None)
+        self.panel = None
+        if placed:
+            self.panel = LightPanel(sp, pf)
+        elif sp.states is not None:
+            x, y, w, h = bar_box                        # nothing says where the lights are: rows of them by the score
+            gw = int(w * 0.34)
+            bar_box, pf = (x, y, w - gw - GAP, h), (x + w - gw, y, gw, h)
+            self.panel = LightPanel(sp, pf, grid(sp.states.shape[1], gw, h))
+            self.panel.k = min(1.0, (gw * h / max(1, sp.states.shape[1])) ** 0.5 / 2
+                               / (sp.radius * self.panel.scale) * 1.3)
+        self.bar = Bar(bar_box, title, words, board.players)
+        self.total = int(sp.seconds * sp.fps)
+        # the parts, one above the other in one picture: (its place in the video, how far down it is here)
+        self.parts, down = [], 0
+        for box in [_even(bar_box)] + ([_even(pf)] if self.panel else []):
+            self.parts.append((box, down))
+            down += box[3]
+        self.size = max(p[0][2] for p in self.parts), down
+        x, y, w, h = screen
+        # every frame at its own time, one that is missing filled with the one before, and the last held to the sound's end
+        # (copy: pad hands its frames on shared, and a second overlay cannot draw on those)
+        graph = ("[1:v]fps=%g:start_time=0,tpad=stop_mode=clone:stop_duration=%d,"
+                 "scale=%d:%d:flags=lanczos:in_color_matrix=bt709:out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+                 "pad=%d:%d:%d:%d:0x%02x%02x%02x,copy[on0];"
+                 "[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,split=%d%s"
+                 % ((sp.fps, HOLD_LAST_S if self.total else 0, w, h, WIDTH, HEIGHT, x, y) + _BG
+                    + (len(self.parts), "".join("[all%d]" % i for i in range(len(self.parts))))))
+        for i, ((x, y, w, h), down) in enumerate(self.parts):
+            graph += (";[all%d]crop=%d:%d:0:%d[part%d];[on%d][part%d]overlay=%d:%d:shortest=1%s"
+                      % (i, w, h, down, i, i, i, x, y, "[on%d]" % (i + 1) if i + 1 < len(self.parts) else "[v]"))
+        self.under = (sp.screen, graph)
+
+    def pictures(self):
+        """The parts at every frame of the video, until ffmpeg has all it wants when the length is not known."""
+        import numpy as np
+        sp, tick, n = self.sp, 0, 0
+        canvas = np.empty((self.size[1], self.size[0], 3), np.uint8)
+        canvas[:] = _BG
+        spots = []
+        for (box, down), (x, y, w, h) in zip(self.parts, [self.bar.box] + ([self.panel.box] if self.panel else [])):
+            spots.append(canvas[down + y - box[1]:down + y - box[1] + h, x - box[0]:x - box[0] + w])
+        if self.panel is not None:
+            spots[1][:] = self.panel.pic
+            self.panel.pic = spots[1]                   # it paints in the picture itself
+        had = None
+        while not self.total or n < self.total:
             t = n / sp.fps
-            canvas[y:y + h, x:x + w] = np.frombuffer(raw, np.uint8).reshape(h, w, 3)
-            if panel is not None:
+            if self.panel is not None:
                 while tick + 1 < len(sp.times) and sp.times[tick + 1] <= t:
                     tick += 1
-                px, py, pw, ph = pf
-                canvas[py:py + ph, px:px + pw] = panel.draw(tick)
+                self.panel.draw(tick)
             ms = sp.game_ms(t)
-            bx, by, bw, bh = bar.box
-            canvas[by:by + bh, bx:bx + bw] = bar.draw(*board.at(ms), (ms - start_ms) / 1000.0)
+            pic = self.bar.draw(*self.board.at(ms), (ms - self.start_ms) / 1000.0)
+            if pic is not had:
+                spots[0][:] = had = pic
             yield canvas
             n += 1
-    finally:
-        proc.stdout.close()
-        proc.kill()
-        proc.wait()
-    if not n:
-        raise ClipError("The recorded picture could not be read.")
 
 
 #: the picture's last frame is held this long at most when it ends before the sound
@@ -594,9 +653,8 @@ def compose(folder, game, out, title, words=None, cancel=None, progress=None):
     try:
         wav = os.path.join(work, "sound.wav")
         wav = wav if sp.sound and _level(sp.sound, wav) else ""
-        write_mp4(out, (WIDTH, HEIGHT), sp.fps,
-                  _pictures(sp, board_of(folder, game), title, dict(WORDS, **(words or {})), game.start_ms), wav,
-                  crf=19, each=each)
+        d = Drawing(sp, board_of(folder, game), title, dict(WORDS, **(words or {})), game.start_ms)
+        write_mp4(out, d.size, sp.fps, d.pictures(), wav, crf=19, each=each, under=d.under)
     except PaintError as e:
         raise ClipError(str(e))
     finally:

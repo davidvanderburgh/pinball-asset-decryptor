@@ -37,7 +37,7 @@ src rewind padgl.h
 src rewind padvid.h
 src rewind padsw.h
 bin rewind a4082ea5bd4b2306987ef1be257044f14f505843c5f05b244324f1918cc5e188 padrewind
-group select guest ac53d593f3e662dc4047f506e7a67a4327a03f68c090083a84732030b0904f31
+group select guest 4c08d2972d3680b2df8d45e60570ccbf330eea54fe7f9f6781afb0475150dc34
 src select buildselect.sh
 src select codeselect/codeselect.c
 src select codeselect/conf.c
@@ -60,6 +60,10 @@ src select codeselect/themes.json
 src select codeselect/gen_themes.py
 src select codeselect/gfx.c
 src select codeselect/gfx.h
+src select codeselect/motion.c
+src select codeselect/motion.h
+src select codeselect/sprite.h
+src select codeselect/sprites_gl.h
 src select codeselect/egl_stern.c
 src select codeselect/egl_stern.h
 src select codeselect/input.c
@@ -103,7 +107,7 @@ src select codeselect/materialize.py
 src select codeselect/images.conf.example
 src select codeselect/third_party/stb_truetype.h
 src select codeselect/third_party/stb_image.h
-bin select 88753b71650abfa1eb0203e6b36a7240cdacaa41ea82eae32a5b5c0e05180c0c codeselect
+bin select 5bc992e0407aa0d61143c88c9920b12b71dee17948b4ea649a3c2ec02663f3bd codeselect
 bin select 5d1bd3c9b493ddc17182e7de0aad97c25cb6a87524be0f5a4c734987e480a96d padmenu.so
 compiler guest arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
 compiler x86_64 gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

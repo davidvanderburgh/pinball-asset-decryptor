@@ -368,6 +368,8 @@ def test_describe_pick_use(tmp_path, ready, mfr, era):
         assert w.call("audio.ms_start", "a  bell", "effect", 1)
         w.call("audio.ms_close")                    # it carries on
         assert _wait(w, lambda: _snd(w)["state"] == "ask")
+        assert w.chips() == {"mksnd": "done"}
+        assert w.call("dock.open", "mksnd") is True and _snd(w)["open"]
         assert w.call("audio.ms_open", OTHER) and _snd(w)["name"] == \
             os.path.basename(OTHER) and not _snd(w)["takes"]
         assert w.call("audio.ms_start", "a  bell", "effect", 1)

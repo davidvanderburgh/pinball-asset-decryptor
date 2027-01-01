@@ -11,6 +11,8 @@
 #ifndef CODESELECT_EGL_STERN_H
 #define CODESELECT_EGL_STERN_H
 
+#include "sprite.h"
+
 struct egl_stern {
     void *fbd, *dpy, *cfg, *win, *surf, *ctx;
     int w, h;                 /* fbGetDisplayGeometry's answer */
@@ -29,6 +31,9 @@ struct egl_stern {
     unsigned vtex;
     int v_on, v_w, v_h, v_fmt, v_bad;
     unsigned char *v_pl[3];
+    /* THE MOVING MENU (egl_stern_scene): its program and quads; 1 made, -1 refused */
+    unsigned sprog, svao, svbo;
+    int s_color, s_ok;
 };
 
 /* Bring the display up. Retries the whole sequence `retries` times, `retry_ms`
@@ -54,6 +59,13 @@ void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, in
  * glTexDirectVIV; plain textures and a shader also run on the emulator's bridge. */
 int  egl_stern_video(struct egl_stern *e, const unsigned char *data, unsigned fourcc, int w, int h,
                      int stride, int rows, int x, int y, int dw, int dh, int invert);
+
+/* A FRAME OF THE MOVING MENU (PAD-2764): the list, back to front, over the whole screen in
+ * place of the canvas, then a swap.  0 shown; -1 nothing here draws sprites (the frame buffer,
+ * the JJP's XPutImage) and the caller puts them on the canvas itself. */
+int  egl_stern_scene(struct egl_stern *e, const struct sprite *s, int n, int invert);
+/* send a picture ahead of the move that will show it; -1 as above */
+int  egl_stern_pic(struct egl_stern *e, struct pic *p);
 
 /* Leave default-looking GL state for the next client - unbind, program 0,
  * blend off, viewport reset; NO clear and NO swap, so the LOADING frame just

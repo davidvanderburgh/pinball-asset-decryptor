@@ -42,7 +42,7 @@
  * not confirm there either - the same answer the hardware gives. With no list
  * yet there is nothing to say otherwise, and it may fire.
  *
- * The file is re-read every ~20 ms (a pread, so a re-created file is
+ * The file is re-read every ~8 ms (a pread, so a re-created file is
  * harmless); it may not exist yet, so opening is retried every 500 ms. The
  * switch list is re-read whenever its mtime moves, for the reason padglhost
  * re-resolves its own binds - see table_load().
@@ -68,7 +68,7 @@
  * scripts' copy; a test holds all three to the header. */
 #define OFF_CAB      1068
 #define OFF_SCR_CAB  1076
-#define POLL_MS      20
+#define POLL_MS      8          /* a tap counts from two looks */
 #define OPEN_MS      500
 #define TABLE_MS     2000        /* re-stat an already-parsed list this often */
 #define TABLE_WAIT_MS 250        /* ...but hunt for a missing one four times a second */
@@ -386,6 +386,7 @@ struct input *input_padsw_open(const struct input_cfg *cfg)
                  "(start 36, service 25-28); the ACTION button stays unresolved "
                  "and cannot fire", p->tables);
     sel_log("padsw: reading %s every %d ms", p->path, POLL_MS);
+    input_thread(&p->base);
     return &p->base;
 }
 

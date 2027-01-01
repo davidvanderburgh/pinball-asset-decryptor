@@ -525,6 +525,7 @@ def test_describe_pick_use(tmp_path, ready, mfr, era):
         assert (d["open"], d["state"], d["w"], d["h"], d["cut"]) == (True, "ask", 60, 60, True)
         assert w.call("images.mp_start", "  abc \n castle ")
         assert _until(w, svc, lambda d: len(d["pics"]) == 2 and d["state"] == "ask")
+        assert w.chips() == {"mkpic": "done"}
         assert w.call("images.mp_use", 1, True)
         path = svc._assignments[SEAL]
         assert os.path.dirname(path) == os.path.join(str(proj), "Made pictures")
@@ -545,6 +546,7 @@ def test_describe_pick_use(tmp_path, ready, mfr, era):
         folder = svc._mp_dir
         assert w.call("images.mp_open", WIDE)
         assert _mk(svc)["pics"] == [] and _mk(svc)["cut"] is False
+        assert w.chips() == {}                      # the pictures its chip led to are gone
         assert not os.path.exists(folder)
 
 
@@ -577,15 +579,20 @@ def test_stop_refuse_and_error(tmp_path, ready):
         assert w.call("images.mp_start", "abc")
         assert _until(w, svc, lambda d: d["said"].startswith(("Opening", "Getting", "Painting")))
         w.call("images.mp_close")
+        assert w.chips() == {"mkpic": "work"}
+        assert w.call("dock.open", "mkpic") and _mk(svc)["open"]
+        w.call("images.mp_close")
         w.call("images.mp_open", SEAL)              # the one at work comes back
         assert _mk(svc)["name"] == "wide.png" and _mk(svc)["state"] == "work"
         assert w.call("images.mp_cancel")
         assert _until(w, svc, lambda d: d["state"] == "ask")
         assert _mk(svc)["pics"] == [] and _mk(svc)["text"] == "abc"
+        assert w.chips() == {}
         ready["how"] = "refuse"
         w.call("images.mp_start", "abc")
         assert _until(w, svc, lambda d: d["state"] == "error")
         assert "no such model" in _mk(svc)["error"] and not w.call("images.mp_use", 0)
+        assert w.chips() == {"mkpic": "failed"}
 
 
 def test_closing_the_app_ends_it(tmp_path, ready):

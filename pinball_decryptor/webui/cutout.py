@@ -18,6 +18,7 @@ from ..core import cutout, pad_temp, video
 from ..core.video_slots import pristine_slot
 from . import compat
 from . import video_helpers as vh
+from .job_dock import NOT_HERE, dock_of
 from .rpc import rpc
 from .video_undo import undoable
 
@@ -78,6 +79,17 @@ class CutoutMixin:
 
     def _cut_show(self, **kw):
         self.set(cutout=dict(self.get("cutout") or _CLOSED, **kw))
+        st = self.get("cutout")
+        if st.get("state") == "clip" and self._cut:
+            dock_of(self).run("cutout", TITLE, "scissors", name=st.get("name", ""), pct=st.get("pct"),
+                              text=st.get("text", ""), reopen=self._cut_again)
+
+    def _cut_again(self):
+        """The dock's chip: the window again."""
+        if not self._cut or not dock_of(self).show(self.ns):
+            return NOT_HERE
+        self._cut_show(open=True)
+        return ""
 
     def _cut_post(self, job, fn):
         """Run *fn* on the app's loop, unless *job* is over by then."""
@@ -122,6 +134,8 @@ class CutoutMixin:
         """Whatever the window was doing stops, and its files go."""
         job, self._cut = self._cut, None
         if job:
+            if job["kind"] == "clip":
+                dock_of(self).gone("cutout")
             job["stop"].set()
             if not job["thread"]:
                 self._cut_clean(job)                # else the thread does it as it ends
@@ -187,7 +201,8 @@ class CutoutMixin:
                     done(got)
                 elif why:
                     self.log("%s: %s: %s" % (TITLE, os.path.basename(job["source"]), why), "error")
-                    self._cut_show(state=back or "error", error=why, retry=not back, open=True)
+                    self._cut_show(state=back or "error", error=why, retry=not back)     # closed: the dock's chip is red
+                    dock_of(self).end("cutout", failed=True)
                 else:
                     self.log("Stopped cutting out %s." % os.path.basename(job["source"]), "info")
                     self._cut_end()
@@ -332,12 +347,26 @@ class CutoutMixin:
     def _cut_finish(self, job, path):
         name = os.path.basename(path)
         if self._cut_there(job):
+            at = self.get("cutout") or {}
             self._cut_end()
             self._cut_take(job["rel"], path)
+            if job["kind"] == "clip" and not at.get("open"):            # no window is left: the chip leads to the slot with its new clip
+                dock = dock_of(self)
+                dock.run("cutout", TITLE, "scissors", name=at.get("name", ""))
+                dock.end("cutout", reopen=lambda: self._cut_reveal(job))
         else:
             self._cut_end()
             self.log("%s: %s is saved in the project's %s folder. Its slot is not in the list any more."
                      % (TITLE, name, os.path.basename(os.path.dirname(path))), "info")
+
+
+    def _cut_reveal(self, job):
+        """The chip of a finished clip: its slot in the list."""
+        if not self._cut_there(job) or not dock_of(self).show(self.ns):
+            return NOT_HERE
+        self.reveal_video_slot(job["rel"])
+        dock_of(self).gone("cutout")
+        return ""
 
 
 class PictureCutoutMixin(CutoutMixin):

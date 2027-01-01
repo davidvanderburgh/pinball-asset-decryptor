@@ -16,8 +16,10 @@ import threading
 
 from . import compat
 from ..core import pad_temp
+from .job_dock import NOT_HERE, dock_of
 from .repaint_ui import RepaintMixin
 from .rpc import rpc
+from .shellx_common import open_dialog
 
 _CLOSED = {"open": False}
 TITLE = "Make a picture"
@@ -46,6 +48,22 @@ class PictureMakerMixin(RepaintMixin):
 
     def _mp_set(self, **kw):
         self.set(mkpic=dict(self.get("mkpic") or _CLOSED, **kw))
+        if self._mp_job:
+            st, paint = self.get("mkpic"), self._mp_now.get("repaint")
+            dock_of(self).run("mkpic", "Repaint" if paint else TITLE, "brush" if paint else "image", name=self._mp_now["name"],
+                              pct=st.get("pct"), text=st.get("said", ""), reopen=self._mp_again)
+
+    def _mp_again(self):
+        """The dock's chip: the window again, in the window it is part of when it is not a slot's."""
+        target = (self._mp_now or {}).get("target")
+        if target:
+            self._mp_set(open=True)
+            open_dialog(self.ctx, {"apron": "apron_cards"}.get(target, target))
+            return ""
+        if not self._mp_now or not dock_of(self).show("images"):
+            return NOT_HERE
+        self._mp_set(open=True)
+        return ""
 
     def _mp_offered(self, rel):
         """Whether *rel* is one picture whose size is known."""
@@ -285,6 +303,7 @@ class PictureMakerMixin(RepaintMixin):
                      coming=0, forming=None, stopping=False, pct=0, said="",
                      left="",
                      **self._mp_engine())
+        dock_of(self).end("mkpic", failed=bool(err), stopped=job["stop"].is_set())
         if err:
             self.log("Making pictures for %s: %s" % (name, err), "error")
         elif job["stop"].is_set():
@@ -349,6 +368,7 @@ class PictureMakerMixin(RepaintMixin):
 
     def _mp_clear(self):
         """The offered pictures go."""
+        dock_of(self).gone("mkpic")
         self._mp_now = None
         folder, self._mp_dir = self._mp_dir, None
         if folder:

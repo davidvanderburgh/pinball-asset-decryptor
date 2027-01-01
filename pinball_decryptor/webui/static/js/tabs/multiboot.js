@@ -13,6 +13,7 @@ import { MenuWifi } from "../core/menu_wifi.js";
 import { still } from "../core/motion.js";
 import { MoveList, keyed } from "../core/movelist.js";
 import { bandSig, GONE_MS, slideBands } from "../core/bandslide.js";
+import * as glide from "../core/menuglide.js";
 
 export const css = true;
 
@@ -275,8 +276,7 @@ function Screen({ pv, tipText, busy, openFull, full }) {
     if (pv.working) booted.current = true;
     else if (booted.current && f) { booted.current = false; setReveal((n) => n + 1); }
   }, [pv.working, f && f.src]);
-  // The machine's menu cuts from one game to the next in a single frame (PAD-2351), so nothing slides or fades here.
-  // What a press needs is the picture at once: the other cards' are fetched and decoded before they are asked for.
+  // What a press needs is the picture at once (PAD-2351): the other cards' are fetched and decoded before they are asked for.
   const held = useRef(new Map());
   const near = (pv.near || []).join("|");
   useEffect(() => {
@@ -288,6 +288,8 @@ function Screen({ pv, tipText, busy, openFull, full }) {
     }
     held.current = keep;
   }, [near]);
+  const move = useGlide(pv, held);
+  const black = pv.black && !move.hides(pv.black) ? pv.black : null;
   let inner;
   if (f) {
     inner = html`<div class=${cx("mb-frame", reveal && "crt-on")} key=${"crt" + reveal}>
@@ -296,7 +298,8 @@ function Screen({ pv, tipText, busy, openFull, full }) {
         src=${mediaUrl(c.src) + "&v=" + c.v}
         style=${`left:${(100 * c.x) / f.w}%;top:${(100 * c.y) / f.h}%;width:${(100 * c.w) / f.w}%;height:${(100 * c.h) / f.h}%`} />`)}
       ${pv.over ? html`<img class="mb-over" src=${mediaUrl(pv.over)} alt="" draggable="false" />` : null}
-      ${pv.black ? html`<div class="mb-black">${pv.black.src ? html`<img src=${mediaUrl(pv.black.src)} alt="" />` : null}</div>` : null}
+      ${move.layer}
+      ${black ? html`<div class="mb-black">${black.src ? html`<img src=${mediaUrl(black.src)} alt="" decoding="sync" />` : null}</div>` : null}
     </div>`;
   } else if (pv.sketch) {
     inner = html`<${Sketch} sk=${pv.sketch} hl=${pv.hl} black=${pv.black} />`;
@@ -308,6 +311,153 @@ function Screen({ pv, tipText, busy, openFull, full }) {
     aria-label="Boot menu preview" onContextMenu=${(e) => previewMenu(e, pv, busy, openFull)}
     onDblClick=${full ? null : openFull} ...${full ? {} : tip(tipText)}>${inner}
     ${pv.working ? html`<${Booting} stage=${pv.working} />` : null}</div>`;
+}
+
+// THE MENU GLIDES AS THE MACHINE'S DOES (PAD-2764): the highlight slides or the row scrolls at a flipper press, and at
+// START the chosen card grows into the loading screen.  The pieces are the menu program's own (pv.move, its --sheet-out),
+// drawn on two canvases with the playing clips between them, over the ordinary picture of the menu; when a move ends the
+// layer goes and that picture is what shows.  Without the pieces (an older menu program), or for a computer set to reduce
+// motion, the picture changes in one step.
+function useGlide(pv, held) {
+  const box = useRef(null);
+  const me = useRef({ v: null, hl: null, src: "", beat: 0, raf: 0, sheet: null, load: null, words: null, up: false });
+  const [grown, setGrown] = useState(0);        // the START press whose card has grown
+  const m = pv.move && pv.frame && !still() ? pv.move : null;
+  const src = m ? m.src : "";
+  const b = pv.black;
+
+  // the pieces' picture, ready before a press
+  useEffect(() => {
+    const s = me.current;
+    s.sheet = null;
+    if (!src) return;
+    const im = new Image();
+    im.src = mediaUrl(src);
+    let gone = false;
+    im.decode().then(() => { if (!gone) s.sheet = im; }, () => {});
+    return () => { gone = true; };
+  }, [src]);
+  useEffect(() => () => cancelAnimationFrame(me.current.raf), []);
+
+  const show = (on) => {
+    const s = me.current;
+    s.up = on;
+    if (box.current) box.current.style.visibility = on ? "visible" : "hidden";
+  };
+  const pick = (from) => (from === "load" ? me.current.load : me.current.sheet);
+  const draw = (g, list) => {
+    for (const d of list) {
+      if (d.a <= 0.002 || d.w <= 0 || d.h <= 0) continue;
+      g.globalAlpha = d.a;
+      if (d.from === "fill") { g.fillStyle = m.ground; g.fillRect(d.x, d.y, d.w, d.h); }
+      else g.drawImage(pick(d.from), d.sx, d.sy, d.sw, d.sh, d.x, d.y, d.w, d.h);
+    }
+    g.globalAlpha = 1;
+  };
+  // One picture of the menu with the highlight at pos; over is what START draws on top of it
+  const paint = (pos, over) => {
+    const s = me.current, el = box.current;
+    if (!el || !s.sheet || !m) return;
+    const [W, H] = m.menu;
+    const [back, front] = el.querySelectorAll("canvas");
+    for (const c of [back, front]) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = back.getContext("2d");
+    g.drawImage(s.sheet, 0, 0, W, H, 0, 0, W, H);
+    // the words under the row are the new game's, off its own picture of the menu
+    const now = pv.frame.hl === pv.hl ? pv.frame.src : pv.near && pv.near[pv.near_hl ? pv.near_hl.indexOf(pv.hl) : -1];
+    const im = now && (held.current.get(now) || (now === pv.frame.src && el.parentNode.querySelector("img")));
+    if (im && im.complete && im.naturalWidth) s.words = im;
+    if (s.words) g.drawImage(s.words, 0, m.words[0], W, m.words[1] - m.words[0], 0, m.words[0], W, m.words[1] - m.words[0]);
+    const f = front.getContext("2d");
+    f.clearRect(0, 0, W, H);
+    const { list, clips } = glide.row(m, pos);
+    draw(f, over ? list.filter((d) => !d.ring) : list);
+    if (over) draw(f, over);
+    const at = new Map(clips.map((c) => [String(c.card), c.x]));
+    for (const c of el.querySelectorAll(".mb-clip")) {
+      const x = at.get(c.dataset.card);
+      c.style.visibility = x === undefined ? "hidden" : "inherit";
+      if (x !== undefined) c.style.left = `${(100 * (x + Number(c.dataset.x))) / W}%`;
+    }
+  };
+  const live = useRef(null);
+  live.current = { paint, show, m, pv };
+
+  const run = (step) => {
+    const s = me.current;
+    cancelAnimationFrame(s.raf);
+    const tick = () => { if (step(performance.now())) s.raf = requestAnimationFrame(tick); };
+    tick();
+  };
+  const settle = () => {                        // standing still: the ordinary picture takes over once it is this game's
+    const { pv: p, paint: put, show: turn } = live.current;
+    if (p.black) return;
+    if (p.frame && p.frame.hl === p.hl) turn(false);
+    else put(me.current.v.to);
+  };
+
+  useLayoutEffect(() => {
+    const s = me.current;
+    const same = s.src === src;
+    const was = s.hl;
+    s.src = src;
+    s.hl = pv.hl;
+    if (!m) { cancelAnimationFrame(s.raf); s.v = null; if (s.up) show(false); return; }
+    const t = performance.now();
+    if (!s.v || !same || !s.sheet) { cancelAnimationFrame(s.raf); s.v = glide.rest(pv.hl); if (s.up) show(false); return; }
+    if (b && !s.up && s.beat !== b.beat && (b.rolling || b.words != null)) {
+      paint(glide.posAt(s.v, t));               // START: the clips play on until the card grows over them
+      show(true);
+    }
+    if (was === pv.hl) {
+      if (glide.doneAt(s.v, t) && s.up) settle();
+      return;
+    }
+    const next = glide.press(s.v, m, pv.hl, t);
+    if (!next || b) { cancelAnimationFrame(s.raf); s.v = glide.rest(pv.hl); if (s.up) settle(); return; }
+    s.v = next;
+    show(true);
+    run((now) => {
+      live.current.paint(glide.posAt(s.v, now));
+      if (!glide.doneAt(s.v, now)) return true;
+      s.v = glide.rest(((s.v.to % m.menu[2]) + m.menu[2]) % m.menu[2]);
+      settle();
+      return false;
+    });
+  }, [src, pv.hl, pv.frame && pv.frame.src, !!b]);
+
+  // START.  A random card's loading picture is still being drawn at the press: the menu stays until it is there.
+  const ready = !!(m && me.current.sheet && me.current.v && b);
+  useEffect(() => {
+    const s = me.current;
+    if (!b) { s.load = null; if (s.up && s.v && glide.doneAt(s.v, performance.now())) settle(); return; }
+    if (!ready || !b.src || b.words == null || s.beat === b.beat) return;
+    s.beat = b.beat;
+    const im = new Image();
+    im.src = mediaUrl(b.src);
+    let gone = false;
+    im.decode().then(() => {
+      if (gone || !live.current.m) return;
+      s.load = im;
+      const t0 = performance.now() - glide.LEAD_MS, pos = glide.posAt(s.v, t0);
+      show(true);
+      run((now) => {
+        const t = (now - t0) / glide.GROW_MS;
+        if (t >= 1) { s.v = glide.rest(b.hl); setGrown(b.beat); return false; }
+        live.current.paint(pos, glide.grow(live.current.m, b.hl, b, pos, t));
+        return true;
+      });
+    }, () => setGrown(b.beat));
+    return () => { gone = true; };
+  }, [b && b.beat]);
+  return {
+    hides: (k) => ready && grown !== k.beat && (k.rolling || (!!k.src && k.words != null)),
+    layer: m ? html`<div class="mb-move" ref=${box} aria-hidden="true"><canvas />
+      ${m.clips.map((c) => html`<img class=${cx("mb-clip", c.fill && "mb-clip-fill")} key=${c.i} alt="" draggable="false"
+        src=${mediaUrl(c.src) + "&v=" + c.v} data-card=${c.i} data-x=${c.x}
+        style=${`top:${(100 * (m.tile[2] + c.y)) / m.menu[1]}%;width:${(100 * c.w) / m.menu[0]}%;height:${(100 * c.h) / m.menu[1]}%${c.fill ? `;border-radius:${(100 * m.tile[6]) / c.w}% / ${(100 * m.tile[6]) / c.h}%` : ""}`} />`)}
+      <canvas /></div>` : null,
+  };
 }
 
 // The menu drawn from the form, in its own colours, until the selector has

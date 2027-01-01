@@ -45,6 +45,10 @@ class WebHarness:
     def state(self, ns):
         return self.ctx.store.namespace(ns)
 
+    def chips(self):
+        """The jobs the status bar's dock knows (PAD-2765): ``{key: state}``."""
+        return {j["key"]: j["state"] for j in self.state("dock")["jobs"]}
+
     def run(self, fn, *args):
         return self.ctx.loop.call(fn, *args)
 

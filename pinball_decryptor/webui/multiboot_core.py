@@ -2020,8 +2020,25 @@ _FRAME_RE = re.compile(r"^frame_([0-9a-f]+)_(\d+)_(\d+)\.ppm$")
 _LOADING_RE = re.compile(r"^loading_([0-9a-f]+)_(\d+)\.ppm$")
 #: ...and what lies OVER the clips, where a filled tile plays one (PAD-2788).
 _OVER_RE = re.compile(r"^over_([0-9a-f]+)_(\d+)\.pam$")
+#: ...and the pieces the menu moves, one file for the whole form (PAD-2764).
+_SHEET_RE = re.compile(r"^sheet_([0-9a-f]+)\.pam$")
+#: Where the loading frame has the game's picture and its words, on the `loading:` line.
+_PLACE_RE = re.compile(r"^\S*\s*loading: .* picture (\d+),(-?\d+),(\d+),(\d+) words (-?\d+)", re.M)
 #: What the selector says it rolled, on its own `loading:` line.
 _ROLL_RE = re.compile(r"card \d+ boots image (\d+)")
+
+
+def loading_place(text):
+    """``([x, y, w, h], y)`` of a `loading:` line: where the loading frame has the game's
+    picture (None when it has none) and where its words start.  None from a menu program
+    that doesn't say."""
+    m = None
+    for m in _PLACE_RE.finditer(text or ""):
+        pass
+    if m is None:
+        return None
+    x, y, w, h, words = (int(v) for v in m.groups())
+    return ([x, y, w, h] if w and h else None), words
 
 
 def rolled_image(text):
@@ -2100,7 +2117,8 @@ def stale_frames(preview_dir, keep):
         return []
     out = []
     for name in names:
-        m = _FRAME_RE.match(name) or _LOADING_RE.match(name) or _OVER_RE.match(name)
+        m = _FRAME_RE.match(name) or _LOADING_RE.match(name) or _OVER_RE.match(name) \
+            or _SHEET_RE.match(name)
         if m and m.group(1) != keep:
             out.append(os.path.join(preview_dir, name))
     return out
@@ -2109,6 +2127,11 @@ def stale_frames(preview_dir, keep):
 def over_path(preview_dir, fingerprint, highlight):
     """What lies over the clips of a frame: the menu with a hole where each one plays."""
     return os.path.join(preview_dir, "over_%s_%d.pam" % (fingerprint, highlight))
+
+
+def sheet_path(preview_dir, fingerprint):
+    """The pieces the menu moves, and where they go: one file for every highlight."""
+    return os.path.join(preview_dir, "sheet_%s.pam" % fingerprint)
 
 
 def form_over(form, preview_dir, fingerprint, highlight):
@@ -4007,7 +4030,7 @@ QEMU_ARM = ["sh", "-c",
 
 def preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame,
                           rootfs=DEFAULT_ROOTFS, frames=1, loading=None,
-                          roll_state=None, platform="stern", over=None):
+                          roll_state=None, platform="stern", over=None, sheet=None):
     """``qemu-arm -L <rootfs> <codeselect> --snapshot <ppm> ...``:
     ONE menu frame as the machine would show it - the conf, the media,
     the CARD highlighted, the animation at frame N, the countdown as if just
@@ -4039,6 +4062,8 @@ def preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame,
         args += ["--loading-out", wsl(loading)]
     if over:
         args += ["--over-out", wsl(over)]
+    if sheet:
+        args += ["--sheet-out", wsl(sheet)]
     if roll_state:
         # THE ROLL'S MEMORY, which is what makes the preview's roll the
         # machine's roll: what was booted last, and what each shuffle has
@@ -5158,22 +5183,26 @@ def ensure_selector_commands(form, cwd=None, card=""):
 
 def snapshot_commands(binary, conf, media_dir, ppm, highlight, frame,
                       rootfs=DEFAULT_ROOTFS, cwd=None, frames=1, loading=None,
-                      roll_state=None, platform="stern", over=None):
+                      roll_state=None, platform="stern", over=None, sheet=None):
     """One snapshot step.  A run of frames is ONE step and is labelled
     :data:`ANIM_LABEL` - what a failure of it is named after, and what the
     finished step's own output is read back through."""
     label = (ANIM_LABEL if int(frames) > 1 else "frame %d" % int(frame))
 
-    def line(over):
+    def line(over, sheet=None):
         return shell_line(preview_snapshot_args(binary, conf, media_dir, ppm, highlight, frame, rootfs,
-                                                frames, loading, roll_state, platform=platform, over=over),
+                                                frames, loading, roll_state, platform=platform, over=over,
+                                                sheet=sheet),
                           wsl(repo_dir()) if cwd is None else cwd, None)
-    if not over:
+    if not over and not sheet:
         return [(label, wsl_shell(line(None)))]
-    # a menu program from before --over-out (one an install ISO carries) refuses it and
-    # draws nothing: that one is asked for the frame alone
-    return [(label, wsl_shell("if grep -q -e --over-out %s; then %s; else %s; fi"
-                              % (_q(binary), line(over), line(None))))]
+    # a menu program from before --over-out or --sheet-out (one an install ISO carries)
+    # refuses it and draws nothing: that one is asked for what it knows
+    tries = [("--sheet-out", line(over, sheet))] if sheet else []
+    tries += [("--over-out", line(over))] if over else []
+    return [(label, wsl_shell("if %s; else %s; fi" % (
+        "; elif ".join("grep -q -e %s %s; then %s" % (opt, _q(binary), cmd) for opt, cmd in tries),
+        line(None))))]
 
 
 def plan_commands(form, cwd=None):
@@ -8914,6 +8943,9 @@ class MultibootPanel:
         #: (the snapshot line's ``pictures``), which is where the clips are
         #: laid.  An empty dict = drawn, and nothing animates.
         self._pv_rects = {}
+        # (fingerprint, highlight) -> where the loading frame has its picture and its words
+        self._pv_places = {}
+        self._pv_sheet = None           # the form whose moving pieces are drawn
         #: (media fingerprint, media dir) whose PICTURES are rendered - the
         #: video half; ``_pv_ready`` below is the whole set, sounds too.
         self._pv_visual = None
@@ -14854,7 +14886,8 @@ class MultibootPanel:
         conf = os.path.join(pv, "images.conf")
         if not pv or not os.path.isfile(conf):
             return False
-        path = loading_path(pv, self._pv_fp, hl)
+        fp = self._pv_fp
+        path = loading_path(pv, fp, hl)
         ppm = os.path.join(pv, "roll_%d.ppm" % hl)
         cmds = snapshot_commands(self._pv_bin, conf, self.media_dir(), ppm,
                                  preview_highlight(form, hl), 0,
@@ -14870,6 +14903,8 @@ class MultibootPanel:
 
         def done(rc, failed, texts):
             img = rolled_image(texts.get(cmds[0][0], "")) if rc == 0 else None
+            if rc == 0:
+                self._pv_places[(fp, hl)] = loading_place(texts.get(cmds[0][0], ""))
             if img is not None:
                 # SAY WHICH ONE, where a person can see it: the two builds of a
                 # jukebox share a title, so the frame alone can leave you
@@ -15507,12 +15542,11 @@ class MultibootPanel:
         highlight first, and go on from its finish until the ones within
         reach are there.  True when a run started.
 
-        THE MACHINE CUTS (PAD-2351, 60 frames a second off the emulator): a
-        flipper press puts the next card up in one frame, with nothing in
-        between.  Here a first visit had to wait for a snapshot of its own,
+        A PRESS IS ANSWERED AT ONCE on the machine (PAD-2351), and its cards
+        glide to the next one (PAD-2764).  Here a first visit had to wait for a snapshot of its own,
         so the picture came a second after the press, or never while the
-        presses kept coming.  With the frames drawn already a press is only
-        a picture changing.
+        presses kept coming.  With the frames drawn already, and
+        the pieces that move, the page has all it needs at the press.
 
         IT GIVES WAY TO EVERYTHING.  An edit changes the fingerprint and
         stops it; a queued redraw, the size check and a run that writes all
@@ -15554,11 +15588,13 @@ class MultibootPanel:
             return False
         pv = preview_dir_for(form.out)
         ppm = frame_path(pv, fp, hl, 0)
+        # the first card drawn ahead brings the pieces the menu moves (PAD-2764)
+        sheet = sheet_path(pv, fp) if self._pv_sheet != fp else None
         argv = snapshot_commands(
             self._pv_bin, os.path.join(pv, "images.conf"), self.media_dir(),
             ppm, preview_highlight(form, hl), 0, rootfs_for(form.selector_dir),
             loading=loading_path(pv, fp, hl), over=form_over(form, pv, fp, hl),
-            **self._pk())[0][1]
+            sheet=sheet, **self._pk())[0][1]
 
         def step(_label, rc, text):
             if rc != 0 or not os.path.isfile(ppm):
@@ -15569,6 +15605,10 @@ class MultibootPanel:
             self._drop_photo(ppm)
             self._keep_rect(fp, hl, text)
             self._ahead_drawn(ppm)
+            if sheet:
+                self._pv_sheet = fp
+                if os.path.isfile(sheet):
+                    self._sheet_drawn(fp, sheet)
             if self._current_key() == (fp, hl, 0):
                 self.load_frame(ppm, hl, 0, self._pv_totals[(fp, hl)])
 
@@ -15588,6 +15628,9 @@ class MultibootPanel:
         self._pv_ahead = (fp, hl)
         self._pv_after_ahead = None
         return True
+
+    def _sheet_drawn(self, fp, path):
+        """The pieces the menu moves are on disk: the page's preview wants them."""
 
     def _ahead_drawn(self, path):
         """A frame drawn ahead is on disk (the page fetches it early)."""
@@ -15878,6 +15921,7 @@ class MultibootPanel:
         (its snapshot line's ``pictures``) - an empty dict when nothing on
         that frame animates."""
         self._pv_rects[(fp, hl)] = parse_snapshot_pictures(text)
+        self._pv_places[(fp, hl)] = loading_place(text)
 
     def _media_say(self, kind, state):
         """The strip's Video / Audio readout: what the preview has of each

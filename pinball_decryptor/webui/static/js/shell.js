@@ -15,6 +15,7 @@ import { places, glide } from "./core/listmove.js";
 import { MoveList } from "./core/movelist.js";
 import { loadCss } from "./core/loadcss.js";
 import { Light } from "./core/lamp.js";
+import { DockBar } from "./core/dockbar.js";
 import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
 import { ShowMe, startShowMe } from "./core/walk.js";
@@ -870,8 +871,9 @@ function StatusBar() {
       class=${cx("phase", i < idx && "done", i === idx && (bad ? "bad" : "now"), idx >= phases.length && "done")}>${p}</span>`)}</div>` : null}
     ${mile && !running ? html`<${DmdReveal} key=${mile.at} text=${mile.text} cls="dmd-bar" onDone=${() => setMile(null)} />` : null}
     <span class=${cx("status", mile && !running && "under-dmd")} title=${f.status}>${f.status}</span>
-    ${running && !ownCancel ? html`<${Button} kind="danger" size="sm" disabled=${shell.cancelling}
-      onClick=${() => call("ui.cancel")}>${shell.cancelling ? "Canceling…" : "Cancel"}<//>` : null}
+    <div class="bar-end"><${DockBar} />
+      ${running && !ownCancel ? html`<${Button} kind="danger" size="sm" disabled=${shell.cancelling}
+        onClick=${() => call("ui.cancel")}>${shell.cancelling ? "Canceling…" : "Cancel"}<//>` : null}</div>
   </div>`;
 }
 

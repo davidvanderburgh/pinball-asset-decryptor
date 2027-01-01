@@ -13,8 +13,10 @@ from ..core import battle_bot as BT
 from ..core import mode_bot as MB
 from ..core import mode_bot_fleet as MF
 from ..core import mode_bot_run as MR
-from .modes_bot import BotMixin
+from .job_dock import NOT_HERE, dock_of
+from .modes_bot import BotMixin, bot_dock
 from .modes_bot_pages import SternPage
+from .shellx_common import open_dialog
 
 OTHER_BOT = "A bot is playing a mode on the Modes tab. Let it finish or stop it first."
 LOST = 3                        # a match that does not reach its end is begun again this often
@@ -165,6 +167,18 @@ class BattleBot(BotMixin):
         if now != self._last:
             self._last = now
             self.opts.set(battle_bot=now)
+        if self._bot is not None:
+            bot_dock(self, self._bot, "battle", "A bot plays the Split Flipper Battle",
+                     lambda job=self._bot: self._bot_again(job))
+
+    def _bot_again(self, job):
+        """The dock's chip: the window again, on its own page."""
+        there = self._there()
+        if there is None or there[0] != job["project"] or not dock_of(self).show(self.opts.ns):
+            return NOT_HERE
+        self.opts.open_sub("battle")
+        open_dialog(self.ctx, "battle_bot")
+        return ""
 
     # ---- the buttons
     def why_not(self, there):

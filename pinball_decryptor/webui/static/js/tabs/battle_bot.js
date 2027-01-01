@@ -7,7 +7,7 @@
 import { html, useState, Button, Check, Field, Modal, Note, Progress, Seg, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { registerDialog, openDialog } from "../core/dialogs.js";
-import { SKILLS, WATCH_TIP, Num, clock } from "./modes_bot.js";
+import { HIDE_TIP, SKILLS, WATCH_TIP, Num, clock } from "./modes_bot.js";
 
 const BOT_TIP = "A bot plays whole battles in the emulator, both players, with your settings. It says how full the health bars were after each round and how often one was empty.";
 const VERSIONS = [
@@ -72,8 +72,8 @@ function BattleBotDialog({ close }) {
   const many = b.games > 1 && b.state === "playing";
   const start = () => call("playopts.battle_bot_start", Number(matches) || 20, tours ? version : "normal", [one1, two], watch);
   const look = (on) => { setWatch(on); if (b.busy) call("playopts.battle_bot_watch", on); };
-  return html`<${Modal} title="A bot plays the Split Flipper Battle" icon="play" wide onClose=${close} cls="bot-dlg"
-    footer=${html`<${Button} onClick=${close}>${b.busy ? "Hide" : "Close"}<//>
+  return html`<${Modal} dock="battle" title="A bot plays the Split Flipper Battle" icon="play" wide onClose=${close} cls="bot-dlg"
+    footer=${html`<${Button} title=${b.busy ? HIDE_TIP : undefined} onClick=${close}>${b.busy ? "Hide" : "Close"}<//>
       ${b.busy ? html`<${Button} kind="danger" icon="x" disabled=${b.state === "stopping"} onClick=${() => call("playopts.battle_bot_stop")}>Stop<//>`
         : html`<${Button} kind="primary" icon="play" disabled=${!b.offer} onClick=${start}>${r ? "Play it again" : "Start"}<//>`}`}>
     <div class="stack bot-body">

@@ -54,6 +54,7 @@ extern void glLinkProgram(unsigned);
 extern void glUseProgram(unsigned);
 extern int  glGetUniformLocation(unsigned, const char *);
 extern void glUniform1i(int, int);
+extern void glUniform4f(int, float, float, float, float);
 extern void glUniformMatrix4fv(int, int, unsigned char, const float *);
 extern void glGenTextures(int, unsigned *);
 extern void glBindTexture(unsigned, unsigned);
@@ -528,6 +529,28 @@ void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, in
     glDrawArrays(GL_TRIANGLES, 0, 6);
     eglSwapBuffers(e->dpy, e->surf);
     e->frames++;
+}
+
+#define GLF(name) name
+#include "sprites_gl.h"
+
+int egl_stern_pic(struct egl_stern *e, struct pic *p)
+{
+    if (!e->up || sprites_make(e, e_proj) < 0) return -1;
+    sprites_send(e, p);
+    glBindTexture(GL_TEXTURE_2D, e->tex);
+    return 0;
+}
+
+int egl_stern_scene(struct egl_stern *e, const struct sprite *s, int n, int invert)
+{
+    if (!e->up || sprites_make(e, e_proj) < 0) return -1;
+    glClearColor(0.f, 0.f, 0.f, 1.f);
+    glClear(GL_COLOR_DEPTH_BITS);
+    sprites_draw(e, s, n, invert);
+    eglSwapBuffers(e->dpy, e->surf);
+    e->frames++;
+    return 0;
 }
 
 void egl_stern_close(struct egl_stern *e)

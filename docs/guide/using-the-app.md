@@ -789,6 +789,15 @@ machine, and each tab's **?** explains its own controls.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 - **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
 
+### Closing a window while it works
+
+Some windows have a long job: **Make a picture**, **Repaint**, **Make a clip**, **Make a sound**, **Split vocals and music**, **Cut out the subject** on a clip, **Draft from a movie**, and a bot that plays a mode or a battle. You can close them and go on working.
+
+- The job goes on as a round icon in the status bar, at the bottom right. Its ring fills as the job gets on. Several jobs stand side by side.
+- Hover over the icon to read how far it is. Click it to open the window again.
+- A green tick means it is finished. A red cross means it stopped with a problem, and the window says why.
+- The icon goes once you have opened the finished window.
+
 ### Auto-name call-outs (Extract)
 
 **Auto-name call-outs** listens to every sound on your computer and writes what is

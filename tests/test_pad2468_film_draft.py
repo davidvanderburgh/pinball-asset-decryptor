@@ -381,7 +381,9 @@ def test_cancel_goes_back_to_the_start_and_closing_does_not_stop_it(open_draft):
     w.call("video.draft_pick_film")
     assert w.call("video.draft_start") is True
     _draft(w, lambda d, st: d.get("step") == "work")
+    assert w.chips() == {"film": "work"}
     assert w.call("video.draft_cancel") is True
+    assert w.chips() == {}
     st = w.state("video")
     assert st["film_draft"]["step"] == "pick" and st["film_draft"]["film"]["name"] == "My film.mp4"
     assert w.call("video.draft_start") is True
@@ -389,6 +391,31 @@ def test_cancel_goes_back_to_the_start_and_closing_does_not_stop_it(open_draft):
     Eyes.hold.set()
     st = _draft(w, _review)
     assert st["film_draft"]["open"] is False and len(st["fd_rows"]) == 3
+    assert w.chips() == {"film": "done"}
+    assert w.call("dock.open", "film") is True and w.state("video")["film_draft"]["open"]
+
+
+@needs_ffmpeg
+def test_a_draft_that_fails_with_its_window_closed_says_so_in_the_dock(open_draft, monkeypatch):
+    w, tab, rels = open_draft
+
+    closed = threading.Event()
+
+    def broken(*_a, **_k):
+        closed.wait(20)
+        raise fd.DraftError("The movie could not be read.")
+    monkeypatch.setattr(tab, "_fd_clips", broken)
+    w.call("video.draft_pick_film")
+    assert w.call("video.draft_start") is True
+    w.call("video.draft_hide")
+    closed.set()
+    end = time.time() + 30
+    while w.chips() != {"film": "failed"} and time.time() < end:
+        time.sleep(0.05)
+    assert w.chips() == {"film": "failed"} and not w.state("video")["film_draft"]["open"]
+    assert w.call("dock.open", "film") is True
+    d = w.state("video")["film_draft"]
+    assert d["open"] and d["step"] == "pick" and "could not be read" in d["error"]
 
 
 @needs_ffmpeg

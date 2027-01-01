@@ -1321,6 +1321,8 @@ EXPECTED_SRCS = ["codeselect.c", "conf.c", "conf.h",
                  "overlay.c", "overlay.h",
                  "theme.c", "theme.h", "themes.json", "gen_themes.py",
                  "gfx.c", "gfx.h",
+                 # PAD-2764: the gliding menu
+                 "motion.c", "motion.h", "sprite.h", "sprites_gl.h",
                  "egl_stern.c", "egl_stern.h", "input.c", "input.h",
                  "input_hw.c", "input_padsw.c",
                  # the JJP build's own sources (items 114-120): the Stern SRCS

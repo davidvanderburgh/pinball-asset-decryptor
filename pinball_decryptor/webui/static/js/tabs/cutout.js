@@ -296,9 +296,9 @@ export function CutoutModal({ c, ns }) {
     : st === "work" ? html`${stop}<span class="grow"></span>`
     : st === "try" ? html`<span class="grow"></span><${Button} onClick=${close}>Cancel<//>
       <${Button} kind="primary" title="Cuts every frame, then makes the new clip this row's replacement." onClick=${() => call(`${ns}.cutout_clip`)}>Cut out the whole clip<//>`
-    : st === "clip" ? html`${stop}<span class="grow"></span><${Button} title="The clip carries on in the background. Open this window again to see how far it is." onClick=${close}>Close<//>`
+    : st === "clip" ? html`${stop}<span class="grow"></span><${Button} title="Closes this window. The clip carries on. Its icon in the status bar shows how far it is, and opens this window again." onClick=${close}>Close<//>`
     : html`<span class="grow"></span>${c.retry ? html`<${Button} onClick=${start}>Try again<//>` : null}<${Button} kind="primary" onClick=${close}>Close<//>`;
-  return html`<${Modal} title=${TITLE} icon="scissors" sticky xwide=${st === "try" || st === "clip"} cls="co-modal" onClose=${close} footer=${foot}>
+  return html`<${Modal} dock=${c.kind === "clip" ? "cutout" : null} title=${TITLE} icon="scissors" sticky xwide=${st === "try" || st === "clip"} cls="co-modal" onClose=${close} footer=${foot}>
     <div class="stack co-body">
       <div class="b ellip" ...${tip(c.name)}>${c.name}</div>
       ${st === "ask" ? html`<div>${clip ? "Finds the person or thing in the clip and makes everything around it see-through." : "Finds the person or thing in the picture and makes everything around it see-through."}</div>

@@ -155,6 +155,7 @@ extern void glLinkProgram(unsigned);
 extern void glUseProgram(unsigned);
 extern int  glGetUniformLocation(unsigned, const char *);
 extern void glUniform1i(int, int);
+extern void glUniform4f(int, float, float, float, float);
 extern void glUniformMatrix4fv(int, int, unsigned char, const float *);
 extern void glGenTextures(int, unsigned *);
 extern void glBindTexture(unsigned, unsigned);
@@ -467,6 +468,8 @@ static int try_init(struct egl_stern *e)
     return 0;
 }
 
+static float e_proj[16];      /* the canvas projection, kept for the sprites */
+
 static void build_program(struct egl_stern *e)
 {
     unsigned vs, fs;
@@ -496,6 +499,7 @@ static void build_program(struct egl_stern *e)
     m[13] = -1.0f;
     m[15] = 1.0f;
     glUniformMatrix4fv(glGetUniformLocation(e->prog, "projection"), 1, 0, m);
+    memcpy(e_proj, m, sizeof m);
     glUniform1i(glGetUniformLocation(e->prog, "image"), 0);
     glGenVertexArrays(1, &e->vao);                     /* VAO + VBO: the bridge refuses client arrays */
     glBindVertexArray(e->vao);
@@ -574,22 +578,19 @@ int egl_stern_video(struct egl_stern *e, const unsigned char *data, unsigned fou
     return -1;
 }
 
-void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, int y, int w, int h)
+/* the buffer off screen is the one drawn into next: canvas or sprites */
+static void begin_frame(struct egl_stern *e)
 {
-    int b;
-    if (!e->up) return;
-    wait_flip(100);                               /* the buffer we draw into must be off screen */
-    b = K.back;
-    glBindTexture(GL_TEXTURE_2D, e->tex);
-    if (packed && w > 0 && h > 0) {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, packed);
-        e->uploaded += (long long)w * h * 4;
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, K.fbo[b]);
+    glBindFramebuffer(GL_FRAMEBUFFER, K.fbo[K.back]);
     glViewport(0, 0, e->w, e->h);
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+/* ...and is shown */
+static void end_frame(struct egl_stern *e)
+{
+    int b = K.back;
     glFinish();
     if (!K.shown) {
         /* refused: every frame asks again, so the menu shows as soon as it can */
@@ -609,6 +610,41 @@ void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, in
     }
     K.back = (b + 1) % NBUF;
     e->frames++;
+}
+
+void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, int y, int w, int h)
+{
+    if (!e->up) return;
+    wait_flip(100);                               /* the buffer we draw into must be off screen */
+    glBindTexture(GL_TEXTURE_2D, e->tex);
+    if (packed && w > 0 && h > 0) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, packed);
+        e->uploaded += (long long)w * h * 4;
+    }
+    begin_frame(e);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    end_frame(e);
+}
+
+#define GLF(name) name
+#include "sprites_gl.h"
+
+int egl_stern_pic(struct egl_stern *e, struct pic *p)
+{
+    if (!e->up || sprites_make(e, e_proj) < 0) return -1;
+    sprites_send(e, p);
+    glBindTexture(GL_TEXTURE_2D, e->tex);
+    return 0;
+}
+
+int egl_stern_scene(struct egl_stern *e, const struct sprite *s, int n, int invert)
+{
+    if (!e->up || sprites_make(e, e_proj) < 0) return -1;
+    wait_flip(100);
+    begin_frame(e);
+    sprites_draw(e, s, n, invert);
+    end_frame(e);
+    return 0;
 }
 
 void egl_stern_close(struct egl_stern *e)

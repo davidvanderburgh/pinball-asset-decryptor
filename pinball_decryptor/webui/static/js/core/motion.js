@@ -105,6 +105,11 @@ function drop(ghost) {
   box.remove();
 }
 
+// A dialog can have a way of its own to leave (core/dock.js: into its job's chip): fn(picture) moves it and returns a promise
+// for the end of that, or null to let it fade as any other.
+let fold = null;
+export function setFold(fn) { fold = fn; }
+
 // Show el again under parent and take it away when its animation is over.
 function leave(el, parent, box) {
   const ms = dur("--dur-fast");
@@ -115,6 +120,12 @@ function leave(el, parent, box) {
   parent.appendChild(box || el);
   if (marks) marks.forEach(([x, y], n) => { n.scrollLeft = x; n.scrollTop = y; });
   const over = () => drop(el);
+  const own = fold && fold(el);
+  if (own) {
+    own.then(over);
+    setTimeout(over, dur("--dur-slow") * 4);
+    return;
+  }
   const runs = el.getAnimations ? el.getAnimations({ subtree: true }).map((a) => a.finished) : [];
   if (runs.length) Promise.allSettled(runs).then(over);
   setTimeout(over, runs.length ? ms * 4 : ms);         // the backstop: a hidden window may not run animations at all

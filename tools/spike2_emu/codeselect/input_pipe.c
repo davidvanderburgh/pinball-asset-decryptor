@@ -35,7 +35,7 @@
 #define PIPE_KEYS 8
 static const char KEYS[PIPE_KEYS + 1] = "LRSAEPMB";
 static const int EV_OF[PIPE_KEYS] = { EV_LEFT, EV_RIGHT, EV_START, EV_ACTION, EV_SELECT, EV_PLUS, EV_MINUS, EV_BACK };
-static int g_ended;
+static volatile int g_ended;
 
 int input_pipe_ended(void) { return g_ended; }
 
@@ -122,5 +122,6 @@ struct input *input_pipe_open(const struct input_cfg *cfg)
     for (k = 0; k < KEY_COUNT; k++) p->base.present[k] = 0;
     for (k = 0; k < p->nkeys; k++) p->base.present[KEY_OF(EV_OF[k])] = 1;
     sel_log("pipe: LEFT, RIGHT and START%s from the lines on standard input", p->nkeys > 3 ? " and the rest" : "");
+    input_thread(&p->base);
     return &p->base;
 }

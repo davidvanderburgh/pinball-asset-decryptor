@@ -33,6 +33,7 @@ from ..plugins import mode_themes
 from . import compat
 from .finder import Finder
 from .i18n import LANGUAGES as _LANGUAGES, language as _language
+from .job_dock import JobDock
 from .rpc import RpcError, rpc
 from .tabs import load_tab_classes
 
@@ -137,6 +138,9 @@ class WebWindow:
         self._phase_index = {"extract": -1, "write": -1, "emulate": -1,
                              "multiboot": -1}
         self.ctx.window = self
+
+        self.dock = JobDock(self)                       # jobs whose window is closed (PAD-2765)
+        ctx.registry.service(self.dock.ns, self.dock)
 
         # the tab services, in rail order
         self.tabs = []

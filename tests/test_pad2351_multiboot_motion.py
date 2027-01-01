@@ -1,9 +1,9 @@
 """PAD-2351: the Multi-boot preview changes games as promptly as the machine's
 own menu does, and the size bar's bands slide when an image comes or goes.
 
-The machine's menu CUTS: a flipper press puts the next game up in one frame
-(60 frames a second off the emulator).  So the preview doesn't slide either;
-it has the next pictures drawn, and fetched, before a press asks for them."""
+A flipper press is answered at once on the machine.  So the preview has the next
+pictures drawn, and fetched, before a press asks for them.  (The cards glide to
+their new places since PAD-2764: test_pad2764_menu_motion.py.)"""
 import json
 import os
 import re

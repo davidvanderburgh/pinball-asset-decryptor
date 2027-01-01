@@ -91,7 +91,7 @@ codeselect [--conf PATH] [--out PATH] [--input hw|padsw|none] [--nodebus DEV]
 | `--input` | `hw` | `hw` = node bus + SPI, `padsw` = the rig's keyboard file, `none` = countdown only |
 | `--nodebus` | `/dev/ttymxc1` | 460800 8N2, VMIN 0 / VTIME 3, ASYNC_LOW_LATENCY, RTS pulse - what the game does |
 | `--spi` | `/dev/spidev1.0` | 100 kHz mode 3, 8-byte transfers every 10 ms; `none` disables |
-| `--padsw` | `$PAD_SW_SHM` or `/dump/padsw` | the 4096-byte padsw file, re-read every 20 ms |
+| `--padsw` | `$PAD_SW_SHM` or `/dump/padsw` | the 4096-byte padsw file, re-read every 4 ms |
 | `--tables` | `/dump/tables/$PAD_GAME/switch_list.txt` | `id num node bit name` rows; maps (8,25)/(8,24)/(1,11)/(1,2)/(0,8..11) to ids by WIRE, with a whole-name fallback for the action button (1,2) |
 | `--timeout` | conf `timeout=`, else 10 | seconds; 0 = wait for START/ACTION; a key press restarts it |
 | `--last` | `/data/codeselect.last` | read for the initial highlight, written on confirm |
@@ -222,6 +222,28 @@ panel. Every drawing call grows a dirty rectangle, and the frame uploads only
 that rectangle, tightly packed, with one `glTexSubImage2D` (a 554x294 panel
 tick = 367 KB instead of the 4.18 MB canvas); `eglSwapBuffers` runs every
 frame regardless (the bridge paces to 60 Hz).
+
+### Motion (PAD-2764)
+
+The highlight slides to the next card in 170 ms, or the row scrolls under it
+when there are more cards than fit. On START the chosen card grows over the
+screen in 260 ms and is the loading picture when it arrives. The countdown line
+beats once a second for the last 5 seconds. `motion.h` has the times and the
+curve; the Multi-boot tab's preview (`multiboot.js`) uses the same numbers and
+`tests/test_pad2764_menu_motion.py` compares them.
+
+- While something moves the picture is a list of sprites (`sprite.h`). The GL
+  back ends have the graphics chip move them (`sprites_gl.h`); the others blend
+  them on the CPU. At rest the canvas is drawn as it always was, pixel for pixel.
+- A press in mid-move starts the next move from where the last one had got to.
+  The padsw and pipe inputs are read by their own thread every 4 ms
+  (`input_thread`), so a fast press between two pictures is not lost.
+- Each move logs `motion: slide|scroll|grow N frames in T ms, longest L ms`.
+- `PADSELECT_MOTION=0` in the environment turns all of it off.
+- `--sheet-out FILE.pam` with `--snapshot` writes the pieces the preview moves.
+- On the emulator `PAD_SWAP_VBLANKS=1` gives 60 pictures a second (30 by
+  default). A hidden window is drawn 1 picture in 30: film it with
+  `PAD_GL_WIN_EVERY=1`.
 
 ### Snapshot: one frame for the preview
 

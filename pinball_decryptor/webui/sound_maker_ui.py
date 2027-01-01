@@ -12,6 +12,7 @@ import threading
 
 from . import compat
 from ..core import audio, pad_temp
+from .job_dock import NOT_HERE, dock_of
 from .picture_maker_ui import _left
 from .rpc import rpc
 
@@ -29,6 +30,17 @@ class SoundMakerMixin:
 
     def _ms_set(self, **kw):
         self.set(mksnd=dict(self.get("mksnd") or _CLOSED, **kw))
+        if self._ms_job:
+            st = self.get("mksnd")
+            dock_of(self).run("mksnd", TITLE, "audio", name=self._ms_now["name"], pct=st.get("pct"), text=st.get("said", ""),
+                              reopen=self._ms_again)
+
+    def _ms_again(self):
+        """The dock's chip: the window again."""
+        if not self._ms_now or not dock_of(self).show("audio"):
+            return NOT_HERE
+        self._ms_set(open=True)
+        return ""
 
     def _ms_same(self, now):
         """Whether the open project is still the one *now* is for."""
@@ -176,6 +188,7 @@ class SoundMakerMixin:
         self._ms_set(state="error" if err else "ask", error=err or "",
                      coming=0, stopping=False, pct=0, said="", left="",
                      **self._ms_facts())
+        dock_of(self).end("mksnd", failed=bool(err), stopped=job["stop"].is_set())
         name, made = now["name"], len(now["takes"]) - job["had"]
         if err:
             self.log("Making sounds for %s: %s" % (name, err), "error")
@@ -239,6 +252,7 @@ class SoundMakerMixin:
 
     def _ms_clear(self):
         """The offered sounds go."""
+        dock_of(self).gone("mksnd")
         self._ms_now = None
         folder, self._ms_dir = self._ms_dir, None
         if folder:

@@ -823,6 +823,7 @@
 "Not running now. Blocks light up as they run.": "Läuft gerade nicht. Blöcke leuchten auf, wenn sie ausgeführt werden.",
 "Paused": "Angehalten",
 "Paused before the outlined block": "Angehalten vor dem umrandeten Block",
+"Paused in the outlined rule": "Angehalten in der umrandeten Regel",
 "Running, {} s left": "Läuft, noch {} s",
 "Runs the game to this mode's next block and stops before it": "Das Spiel läuft bis zum nächsten Block dieses Modus und hält davor an",
 "Seconds left on this timer in the running game": "Verbleibende Sekunden dieses Timers im laufenden Spiel",

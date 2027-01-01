@@ -18856,5 +18856,17 @@
 "A game with a dot-matrix display can always go back. The others have to be started with **Allow save states** ticked.": "Un jeu à afficheur matriciel peut toujours revenir en arrière. Les autres doivent être démarrés avec **Autoriser les états sauvegardés** coché.",
 "Take the game back about {} seconds and play on from there (F{}). Press it again to go back further.": "Ramène le jeu environ {} secondes en arrière et vous rejouez à partir de là (F{}). Appuyez encore pour remonter plus loin.",
 "REWIND": "REMBOBINER",
-"Back {} seconds": "{} secondes en arrière"
+"Back {} seconds": "{} secondes en arrière",
+"A change to a mode made of blocks goes into the running game a few seconds after you make it. If that mode is being played, the change waits until it is over. The line under Try it says when the new rules are in.": "Une modification d'un mode fait de blocs entre dans le jeu en cours quelques secondes après. Si ce mode est en train d'être joué, elle attend qu'il soit fini. La ligne sous Essayer dit quand les nouvelles règles sont en place.",
+"Change this mode while the game runs, and the game gets the new rules by itself.": "Modifiez ce mode pendant que le jeu tourne, et le jeu reçoit tout seul les nouvelles règles.",
+"Then start a game there and make a mode's start shots: it runs inside the game.": "Lancez ensuite une partie et réussissez les tirs de départ d'un mode : il tourne dans le jeu.",
+"Try it: a changed mode cannot go into the running game: {}": "Essayer : un mode modifié ne peut pas entrer dans le jeu en cours : {}",
+"Your change is not in the game yet. Blocks light up again when it is.": "Votre modification n'est pas encore dans le jeu. Les blocs se rallument dès qu'elle y est.",
+"a mode is too big to change while the game runs": "un mode est trop gros pour être changé pendant que le jeu tourne",
+"the game loads its {} only when it starts, and one of them changed": "le jeu ne charge ceci qu'au démarrage et un élément a changé : {}",
+"the game reads a mode's name, time, start and screen only when it starts, and one of them changed": "le jeu ne lit le nom, la durée, le départ et l'écran d'un mode qu'au démarrage et l'un d'eux a changé",
+"the game reads its list of modes only when it starts, and a mode is gone": "le jeu ne lit sa liste de modes qu'au démarrage et un mode a disparu",
+"the game reads its list of modes only when it starts, and a mode is new": "le jeu ne lit sa liste de modes qu'au démarrage et un mode est nouveau",
+"{}: the change goes in once the bot is done.": "{} : la modification entre dès que le bot a fini.",
+"{}: the change is not in the running game: {}": "{} : la modification n'est pas dans le jeu en cours : {}"
 }

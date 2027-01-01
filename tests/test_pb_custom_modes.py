@@ -278,6 +278,7 @@ def _tab(card):
     from pinball_decryptor.webui.modes_pb import PbModesMixin
 
     class Tab(PbModesMixin):
+        _change_saved = lambda self, *_a: None              # noqa: E731 - PAD-2746: no game of this is up
         _blocks_clock = lambda self, *_a: None              # noqa: E731 - PAD-2665: nothing was balanced here
         def __init__(self):
             self.window, self.app, self.state = _Window(card), object(), {}

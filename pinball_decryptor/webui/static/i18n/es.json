@@ -18856,5 +18856,17 @@
 "A game with a dot-matrix display can always go back. The others have to be started with **Allow save states** ticked.": "Un juego con pantalla de matriz de puntos siempre puede retroceder. Los demás tienen que iniciarse con **Permitir estados guardados** marcado.",
 "Take the game back about {} seconds and play on from there (F{}). Press it again to go back further.": "Hace retroceder el juego unos {} segundos para seguir jugando desde ahí (F{}). Púlsalo otra vez para retroceder más.",
 "REWIND": "REBOBINAR",
-"Back {} seconds": "{} segundos atrás"
+"Back {} seconds": "{} segundos atrás",
+"A change to a mode made of blocks goes into the running game a few seconds after you make it. If that mode is being played, the change waits until it is over. The line under Try it says when the new rules are in.": "Un cambio en un modo hecho con bloques entra en el juego en marcha unos segundos después de hacerlo. Si ese modo se está jugando, el cambio espera a que termine. La línea bajo Probarlo dice cuándo están dentro las reglas nuevas.",
+"Change this mode while the game runs, and the game gets the new rules by itself.": "Cambia este modo con el juego en marcha y el juego recibe solo las reglas nuevas.",
+"Then start a game there and make a mode's start shots: it runs inside the game.": "Luego empieza una partida allí y haz los tiros de inicio de un modo: funciona dentro del juego.",
+"Try it: a changed mode cannot go into the running game: {}": "Probarlo: un modo cambiado no puede entrar en el juego en marcha: {}",
+"Your change is not in the game yet. Blocks light up again when it is.": "Tu cambio aún no está en el juego. Los bloques se iluminan de nuevo cuando lo esté.",
+"a mode is too big to change while the game runs": "un modo es demasiado grande para cambiarlo con el juego en marcha",
+"the game loads its {} only when it starts, and one of them changed": "el juego carga esto solo al arrancar y algo ha cambiado: {}",
+"the game reads a mode's name, time, start and screen only when it starts, and one of them changed": "el juego lee el nombre, el tiempo, el inicio y la pantalla de un modo solo al arrancar y algo de eso ha cambiado",
+"the game reads its list of modes only when it starts, and a mode is gone": "el juego lee su lista de modos solo al arrancar y falta un modo",
+"the game reads its list of modes only when it starts, and a mode is new": "el juego lee su lista de modos solo al arrancar y hay un modo nuevo",
+"{}: the change goes in once the bot is done.": "{}: el cambio entra cuando el bot termine.",
+"{}: the change is not in the running game: {}": "{}: el cambio no está en el juego en marcha: {}"
 }

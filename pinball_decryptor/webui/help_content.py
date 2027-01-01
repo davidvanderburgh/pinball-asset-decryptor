@@ -5745,7 +5745,7 @@ PREVIEW_HELP = {
                 "sound file reaches it in a few seconds. For a longer sound, a sound added or "
                 "taken away, a new clip, or a screen turned on or off, stop the run and press "
                 "Try it again.\n"
-                "- On Spike 2, a change to a mode made of blocks goes into the running game a few "
+                "- A change to a mode made of blocks goes into the running game a few "
                 "seconds after you make it. If that mode is being played, the change waits "
                 "until it is over. The line under Try it says when the new rules are in.\n"
                 "- A new clip, screen or other file in a mode made of blocks needs the game to "

@@ -154,7 +154,7 @@ function ScoreFeed({ s, n }) {
         <span class="small muted">For a server of your own. The TV and topper page needs no files</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
-    ${s.feed_modes || s.feed_serial ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
+    ${s.feed_modes || s.feed_serial || isPed(n || {}) ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
   <//>`;
 }
 
@@ -905,8 +905,8 @@ function PhonePage({ n, s }) {
       </div>` : null}
       ${p.on ? html`<${Said} text=${p.why} kind="err" />` : null}
       ${p.on ? html`<${LetIn} p=${p} />` : null}
-      <span class="small muted">Anyone with the code can see the page and press the buttons while they are on your
-        network, so share it like a key.</span>
+      <span class="small muted">${n.alone ? "Anyone with the code can see the page and type names while they are on your network, so share it like a key."
+        : "Anyone with the code can see the page and press the buttons while they are on your network, so share it like a key."}</span>
     <//>
     <${PhoneNeeds} n=${n} s=${s} p=${p} />
     <${PhoneAlerts} n=${n} s=${s} p=${p} />
@@ -1008,7 +1008,7 @@ function Players({ n, on }) {
     if (!why) setNaming(null);
   };
   return html`<${Card} cls="net-opt goto-net-players" title="Players">
-      <p class="net-does">${n.players_levels && n.maker !== "stern"
+      <p class="net-does">${n.players_levels && (n.maker !== "stern" || n.spike1)
         ? "The people who play here. Each one's handicap goes to the machine with their name. It makes your custom modes easier or harder for that player. Tick Handicap on the Play options tab first."
         : n.players_levels
         ? "The people who play here. Each one's handicap goes to the machine with their name, so they don't have to pick it. The machine needs Handicap per player on its card."
@@ -1051,6 +1051,8 @@ function PhoneNeeds({ n, s, p }) {
     <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
     <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the phone page first."
       missing="This game has no score feed yet, so the page shows no scores." />
+    ${n.spike1 ? html`<div class="lbl">Names and handicaps</div>
+      <p class="net-does">They need one more wire, from the relay back to the machine. The README saved with the relay program shows where it goes.</p>` : null}
     ${parts.screen || parts.buttons ? html`<div class="lbl">${!parts.screen ? "Buttons" : parts.buttons ? "Screen and buttons" : "Screen"}</div>
       ${n.address ? null : html`<p class="net-does">Find your machine on the Remote access page first.</p>`}
       <p class="net-does">${parts.screen
@@ -1090,18 +1092,28 @@ const CGC_DOES = {
 const SETTINGS = ["feed", "lights", "speaker", "wifi"];          // saved and put on with the card; the rest is done over the network
 
 const S1_DOES = {
+  phone: "The machine's scores on a phone in your home, and the names and handicaps of who is playing.",
+  league: SUB_DOES.league,
+  twitch: SUB_DOES.twitch,
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
   live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
   trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
 };
 
+// PAD-2736: Pedretti's game sends its scores by itself and has no remote access
+const isPed = (n) => n.maker === "pedretti";
+const PED_DOES = {
+  ...S1_DOES,
+  feed: "Sends every game's scores to a server of yours.",
+};
 // PAD-2756: a SAM game sends its scores out of its CPU board's own serial plug
 const SAM_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through the serial plug on the machine's CPU board." };
 // and a Whitestar game out of a spare pin of its driver board
 const WHITESTAR_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through an unused pin of the machine's driver board." };
 
 const settingsSub = (s, n) => n.whitestar ? "Saved with this project and put in the CPU chip's file when you write it" : n.sam ? "Saved with this project and put in the game file when you write it"
-  : n.relay ? "Saved with this project and put on the card when you write it" : s.feed_modes
+  : isPed(n) ? "Saved with this project and put in the update when you write it"
+  : n.alone ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
@@ -1113,6 +1125,7 @@ const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
     : n.whitestar ? "Where the machine sends its scores. Saved with this project and put in the CPU chip's file when you write it."
+    : isPed(n) ? "Where the machine sends its scores. Saved with this project and put in the update when you write it."
     : n.sam ? "Where the machine sends its scores. Saved with this project and put in the game file when you write it."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
   lights: ["Room lights", (n, s) => s.feed_modes
@@ -1140,12 +1153,12 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${n.whitestar ? WHITESTAR_DOES : n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.whitestar ? WHITESTAR_DOES : n.sam ? SAM_DOES : isPed(n) ? PED_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false && !n.relay ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
+    ${n.offered === false && !n.alone ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
     ${group("Network settings", settingsSub(s, n), settings)}
-    ${group(n.relay ? "On your screens" : "Remote access", n.relay ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
+    ${group(n.sam || n.whitestar ? "On your screens" : n.alone ? "With the scores" : "Remote access", n.sam || n.whitestar ? "What this computer shows of the scores it gets" : n.alone ? "What this computer does with the scores it gets" : remoteSub(n), remote)}`;
 }
 
 // PAD-2725: the duel being played, drawn as on the TV page (core/duelrace.js); the winner takes this display, not the window
@@ -1232,13 +1245,13 @@ function SpeakerPage({ n }) {
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
-    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.relay ? "Score feed" : "Score feed and Online co-op"}>
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.alone ? "Score feed" : "Score feed and Online co-op"}>
       <${Note}>${n.online_missing}<//>
       ${n.online_reading && s.reading && s.reading.state === "reading"
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  if (isCgc(n) || n.relay) return html`<${ScoreFeed} s=${s} n=${n} />`;
+  if (isCgc(n) || n.alone) return html`<${ScoreFeed} s=${s} n=${n} />`;
   return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} s=${s} n=${n} /><${Duel} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} s=${s} n=${n} />` : null}`;
 }

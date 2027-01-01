@@ -231,6 +231,8 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
              "#define S1_TEST_MENU %d" % int((var or {}).get("test_menu") or 0),
              "#define S1_FEED_INITIALS %d" % int(bool((feed or {}).get("initials"))),
              "#define S1_FEED_LIVE %d" % int(bool((feed or {}).get("live"))),     # PAD-2669
+             # PAD-2736: the names and handicaps come back with the live feed, where the panel's own write is ours too
+             "#define S1_NAMES %d" % int(bool((feed or {}).get("live") and (var or {}).get("panel"))),
              "#define S1_FEED_ROW_TYPE %d" % int((var or {}).get("ask") or 0),
              *((feed or {}).get("sounds") or "").splitlines(),      # PAD-2695: what the initials page plays
              *((feed or {}).get("lights") or "").splitlines(),      # PAD-2700: and what its lamps do
@@ -394,7 +396,7 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None
         hooks.extend(ASK_HOOKS)
         if feed.get("swaps") and CAPTIONS_HOOK not in hooks:   # PAD-2695
             hooks.append(CAPTIONS_HOOK)
-    if (asks or (var["rec"] and var["panel"])) and PANEL_HOOK not in hooks:
+    if (asks or (var["panel"] and (var["rec"] or (feed or {}).get("live")))) and PANEL_HOOK not in hooks:
         hooks.append(PANEL_HOOK)
     if var["rec"] and var["test_menu"]:
         hooks += [TEST_START[var["test_menu"] - 1] + "=pad_test_start", TEST_FINISH + "=pad_test_finish"]

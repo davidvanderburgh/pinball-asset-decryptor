@@ -135,6 +135,14 @@ def _feed_whitestar(p):
 WHITESTAR = (("", "Network", _feed_whitestar),)                 # PAD-2756
 SAM = (("", "Network", _feed_sam),)                             # PAD-2756
 
+
+def _ped_feed(p):                                               # PAD-2736
+    feed = importlib.import_module("..plugins.pedretti.score_feed", __package__)
+    return ("Score feed: each game's final scores go to your server" + (
+        ", and its events during the game" if feed.live_on(p) else "")) if feed.wanted(p) else ""
+
+
+PEDRETTI = (("", "Network", _ped_feed),)
 CGC = (("", "Network", _cgc_feed), ("", "Network", _room_lights))
 
 
@@ -144,6 +152,8 @@ def _table(mfr):
     key = getattr(mfr, "key", "")
     if key == "cgc":
         return CGC
+    if key == "pedretti":                                       # parity: dispatch, its own feed module
+        return PEDRETTI
     # parity: dispatch, each era's build has its own settings
     return {"whitestar": WHITESTAR, "sam": SAM, "spike1": SPIKE1, "spike2": SPIKE2, "spike3": SPIKE2}.get(
         getattr(mfr, "_era", "spike2"), ()) if key == "stern" else ()

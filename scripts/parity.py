@@ -484,7 +484,7 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
-    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names
+    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names, PAD-2736 Spike 1 and Pedretti
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed, its moments too (PAD-2686)
@@ -748,15 +748,6 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
-    ("TV and stream pages", {"Pedretti"},
-     "their games have no Score feed, and that is where the pages get the scores (PAD-2633)"),
-    ("Topper screen", {"Pedretti"},
-     "their games have no Score feed, and that is what says when a game or a mode starts (PAD-2669)"),
-    ("Twitch chat votes", {"Pedretti"},
-     "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
-    ("Twitch chat votes", {"Spike 1"},
-     "the machine has no network: its scores leave once, when the game ends, over a USB serial line that only sends, so "
-     "no vote can reach the game (PAD-2580)"),
     ("Machine health", {"Pedretti"},
      "PAD has no remote access to these machines, so nothing can follow a game on one"),
     ("Machine health", {"Spike 1"},

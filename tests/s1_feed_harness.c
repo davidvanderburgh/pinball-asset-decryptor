@@ -28,6 +28,7 @@ static char tty_path[64] = "/dev/no-adapter-here";
 #define S1_FEED_TTY tty_path
 #define g_open open
 #define g_write write
+#define g_read(f, b, n) (int)read(f, b, n)
 #define g_close close
 #define g_snprintf snprintf
 static char line[256];           /* the runtime's own name: a local that hides it writes through a wild pointer (PAD-2669) */
@@ -49,7 +50,8 @@ unsigned long long g_feed_score(unsigned char p) { return p >= 1 && p <= players
 #endif
 
 #if S1_FEED_LIVE
-unsigned char g_feed_up(void) { return 1; }
+static unsigned char up = 1;
+unsigned char g_feed_up(void) { return up; }
 #endif
 
 int main(int argc, char **argv)
@@ -83,6 +85,13 @@ int main(int argc, char **argv)
             sscanf(a + 6, "%u %d %llu %n", &pl, &won, &pts, &at);
             feed_live_ended(a + 6 + at, pl, won, pts);
         }
+#endif
+#if S1_NAMES
+        else if (!strncmp(a, "hear=", 5)) { if (write(m, a + 5, strlen(a + 5)) < 0) return 4; }   /* PAD-2736: the relay's bytes */
+        else if (!strncmp(a, "up=", 3)) up = (unsigned char)atoi(a + 3);
+        else if (!strncmp(a, "named=", 6)) hear_named = atoi(a + 6);
+        else if (!strcmp(a, "levels")) printf("LEVELS %d %d %d %d\n", hear_level(0), hear_level(1), hear_level(2), hear_level(3));
+        else if (!strcmp(a, "banner")) printf("BANNER %s\n", hear_ban ? hear_s.name[hear_ban - 1] : "");
 #endif
         else if (!strcmp(a, "over")) feed_game_end();
         else if (!strcmp(a, "read")) {

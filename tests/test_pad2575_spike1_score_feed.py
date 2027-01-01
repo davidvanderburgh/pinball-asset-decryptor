@@ -231,6 +231,9 @@ def test_the_relay_opens_an_esp32s_port_and_joins_the_wifi(relay_mod, monkeypatc
         def read(self):
             return None
 
+        def write(self, data):
+            seen.append(data)
+
     class WLAN:
         def __init__(self, _i):
             self.up = False
@@ -254,7 +257,8 @@ def test_the_relay_opens_an_esp32s_port_and_joins_the_wifi(relay_mod, monkeypatc
     monkeypatch.setitem(sys.modules, "network", types.SimpleNamespace(WLAN=WLAN, STA_IF=0))
     monkeypatch.setattr(relay_mod, "WIFI_NAME", "home")
     monkeypatch.setattr(relay_mod, "WIFI_PASSWORD", "pw")
-    read, online, _light = relay_mod.open_esp32()
+    read, write, online, _light = relay_mod.open_esp32()
+    assert seen[0]["tx"] == relay_mod.TX_PIN and write
     assert read() == b"" and seen[0]["baudrate"] == 115200 and seen[0]["rx"] == relay_mod.RX_PIN
     assert online() is False and seen[1] == ("home", "pw")
     assert online() is True
@@ -277,7 +281,7 @@ def test_the_relay_takes_an_esp8266s_one_port_from_the_console(relay_mod, monkey
 
     def uart(n, tx, rx, **kw):
         seen.append(("uart", n, tx.n, rx.n, kw["baudrate"]))
-        return types.SimpleNamespace(read=lambda: None)
+        return types.SimpleNamespace(read=lambda: None, write=lambda _b: None)
     wlan = types.SimpleNamespace(active=lambda _x: None, isconnected=lambda: up[0], ifconfig=lambda: ("10.0.0.5",),
                                  disconnect=lambda: None, connect=lambda *a: None)
     monkeypatch.setitem(sys.modules, "machine", types.SimpleNamespace(UART=uart, Pin=Pin))
@@ -286,7 +290,7 @@ def test_the_relay_takes_an_esp8266s_one_port_from_the_console(relay_mod, monkey
     # the relay's own clock, never time.sleep itself: a thread an earlier test left polling would spin on it, filling
     # `seen` until the Linux runner was out of memory (PAD-2674)
     monkeypatch.setattr(relay_mod, "time", types.SimpleNamespace(time=time.time, sleep=lambda s: seen.append(("wait", s))))
-    read, online, light = relay_mod.open_esp8266()
+    read, _write, online, light = relay_mod.open_esp8266()
     assert seen == [("wait", 5), ("dupterm", None, 1), ("uart", 0, 15, 13, 115200)]
     del seen[:]
     assert read() == b"" and online() is False

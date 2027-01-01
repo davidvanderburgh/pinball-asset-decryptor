@@ -610,7 +610,8 @@ class WebWindow:
             # PAD-2101: and the score feed is JJP's and Spooky's too (kept with the title's modes); PAD-2120: and PB's; PAD-2156: and BoF's
             # PAD-2155: and American Pinball's and Dutch Pinball's (their modes are the Spooky P-ROC runtime's)
             # PAD-2575: Spike 1 has the score feed alone, over a USB serial adapter; PAD-2756: SAM too, over its serial plug, and Whitestar, over a spare pin
-            "Network": g("modes") or g("spike1_modes") or g("sam_feed") or g("whitestar_feed") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),
+            # PAD-2736: Pedretti's Arabian Nights, over the machine's own Wi-Fi
+            "Network": g("modes") or g("spike1_modes") or g("sam_feed") or g("whitestar_feed") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or g("ped_feed") or _ssh_offered(mfr),
             "Play Statistics": _play_stats_offered(mfr),       # PAD-2341
             # PAD-1554: add-ons from other people's projects, shown where one could go on this kind of card
             "Plugins": _plugins_offered(mfr),

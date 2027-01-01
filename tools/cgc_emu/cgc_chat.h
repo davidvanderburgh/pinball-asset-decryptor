@@ -89,6 +89,7 @@ static int cv_dark(int out)
 #define CV_GOLD   CV_565(0xffd040)
 #define CV_SOFT   CV_565(0xc9b8f0)
 #define CV_WHITE  0xffff
+#define CV_Y(y)   ((y) * CV_H / 264)     /* the heights below are those of the Chicago Gaming box */
 
 static void cv_fill(int x, int y, int w, int h, uint16_t col)
 {
@@ -113,12 +114,12 @@ static void cv_draw(void)
     if (ct_eq(s->state, "open")) {
         long gone = (now_ms() - cg.w.left_ms) / 1000;
         cv_fill(0, 0, CV_W, 5, CV_EDGE);
-        cv_text("CHAT VOTE", 20, 34, 5, 360, CT_LEFT, CV_WHITE);
-        cv_text("TYPE THE NUMBER IN CHAT", CV_W / 2 + 60, 34, 3, 560, CT_CENTER, CV_SOFT);
+        cv_text("CHAT VOTE", 20, CV_Y(34), 5, 360, CT_LEFT, CV_WHITE);
+        cv_text("TYPE THE NUMBER IN CHAT", CV_W / 2 + 60, CV_Y(34), 3, 560, CT_CENTER, CV_SOFT);
         snprintf(t, sizeof t, "%ld", (long)s->left > gone ? (long)s->left - gone : 0);
-        cv_text(t, CV_W - 20, 34, 5, 120, CT_RIGHT, CV_GOLD);
+        cv_text(t, CV_W - 20, CV_Y(34), 5, 120, CT_RIGHT, CV_GOLD);
         for (unsigned k = 0; k < s->n && k < 4; k++) {
-            int w = (CV_W - 48) / 2, h = s->n > 2 ? 90 : 120, x = 16 + (int)(k & 1) * (w + 16), y = 64 + (int)(k >> 1) * (h + 10);
+            int w = (CV_W - 48) / 2, h = s->n > 2 ? CV_Y(90) : CV_Y(120), x = 16 + (int)(k & 1) * (w + 16), y = CV_Y(64) + (int)(k >> 1) * (h + CV_Y(10));
             cv_fill(x, y, w, h, CV_SLOT);
             cv_fill(x, y, (int)((float)w * cg.bar[k]), h, CV_BAR);
             snprintf(t, sizeof t, "%u", k + 1);
@@ -131,12 +132,12 @@ static void cv_draw(void)
     }
     int won = ct_eq(s->state, "won") && s->win && s->win <= 4, bad = won && cg.w.bad;
     cv_fill(0, 0, CV_W, 5, bad ? CV_565(0x808080) : won ? CV_GOLD : CV_EDGE);
-    cv_text(won ? "CHAT CHOSE" : "CHAT VOTE", CV_W / 2, 44, 5, CV_W - 40, CT_CENTER, CV_SOFT);
+    cv_text(won ? "CHAT CHOSE" : "CHAT VOTE", CV_W / 2, CV_Y(44), 5, CV_W - 40, CT_CENTER, CV_SOFT);
     if (won) {
         snprintf(t, sizeof t, s->votes == 1 ? "%u OF %u VOTE" : "%u OF %u VOTES", s->v[s->win - 1], s->votes);
-        cv_text(s->opt[s->win - 1], CV_W / 2, 130, 10, CV_W - 60, CT_CENTER, CV_WHITE);
-        cv_text(bad ? "NOT THIS TIME" : t, CV_W / 2, 218, 5, CV_W - 40, CT_CENTER, bad ? CN_ORANGE : CV_SOFT);
-    } else cv_text("NOBODY VOTED", CV_W / 2, 140, 9, CV_W - 60, CT_CENTER, CV_WHITE);
+        cv_text(s->opt[s->win - 1], CV_W / 2, CV_Y(130), 10, CV_W - 60, CT_CENTER, CV_WHITE);
+        cv_text(bad ? "NOT THIS TIME" : t, CV_W / 2, CV_Y(218), 5, CV_W - 40, CT_CENTER, bad ? CN_ORANGE : CV_SOFT);
+    } else cv_text("NOBODY VOTED", CV_W / 2, CV_Y(140), 9, CV_W - 60, CT_CENTER, CV_WHITE);
 }
 
 static int cv_frame(void)

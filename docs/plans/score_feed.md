@@ -174,6 +174,15 @@ tab picks the title from the selected update (`modes._title_feed`).
   DROPPED. All six Unity PadModes.dll rebuilt with mcs against each title's own Managed/. padmodes_proc.py was
   also run under the game's Python 2.7 against a listener (all events and the report).
 
+## Alice's Adventures in Wonderland (PAD-2755)
+
+Her modes run from a C library loaded into the game (`plugins/dp/padrules_aaiw.c`), and `plugins/dp/aaiw_feed.h` puts the
+Jersey Jack sender (`tools/jjp_emu/jjp_feed.c`) inside it: scores, live events, mode results, mode boards, the week's
+challenge and room lights. `alice.py` writes `/opt/pad_feed/scorefeed.cfg` with every library, as `off` when the feed is
+off, since her update never deletes a file. The feed alone is reason enough for the library. Her system brings up a cabled
+network by itself (`S41dhcpcd`, r8169). The players' names go out with the scores and are not drawn or spoken. Chat votes are not
+taken: nothing starts a mode or an award from outside the game.
+
 ## PAD-2633: every maker's live feed names the modes
 
 Every live sender now also posts `mode_start` / `mode_end` (`mode`, `kind` "card") for the modes added with the app, not the

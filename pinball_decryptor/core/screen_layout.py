@@ -70,10 +70,12 @@ GEOMETRY = {
                               "texts": _rows((0, 0, 100, 60), (0, 60, 65, 40), (65, 60, 35, 40)),
                               "words": ("middle", "none")},
     "freewpc": {"size": (1280, 720), "panels": _panels(20.0, 60.0, 30.0, 5.0, 35.0, 65.0),
-                "texts": _rows((2, 6, 96, 29), (2, 34, 96, 41), (2, 75, 96, 21))},
+                "texts": _rows((2, 6, 96, 29), (2, 34, 96, 41), (2, 75, 96, 21)),
+                # PAD-2762: as a mode ends its panel stays up this long, the timer saying how it went
+                "end_words": ("COMPLETE", "OVER"), "after": 2.5},
     # Jetsons: a dot display of 32 x 8 character cells; the panel is two lines of it
     "pinheck": {"size": (128, 32), "panels": _panels(0.0, 100.0, 25.0, 0.0, 37.5, 75.0),
-                "texts": _rows((0, 0, 100, 50), (0, 50, 75, 50), (75, 50, 25, 50))},
+                "texts": _rows((0, 0, 100, 50), (0, 50, 75, 50), (75, 50, 25, 50)), "clock": "m:ss"},
     # Stern Spike 3 (PAD-2507): the mode's own panel and words, drawn on a 1360 x 768 stage; the places are measured
     # from each mode's screen (plugins/stern/mode_boxes.py), these are the app's 640 x 160 panel's
     "spike3": {"size": (1360, 768), "panels": _panels(26.47, 47.06, 20.83, 26.04, 26.04, 26.04),
@@ -190,7 +192,41 @@ def text_defaults(panel):
     return out
 
 
-def mode_screen(form, title, folder="", scope="mode", defaults=None, geo=None):
+# ---------------------------------------------------------------- what Play runs (PAD-2762)
+#: the runtimes' own numbers, held to them by tests/test_pad2762_layout_play.py: a mode file with no ``points`` or
+#: ``seconds``, how long a progress board and the game type menu stay up, and the menu's lines on the screen at once
+POINTS, SECONDS, BOARD_SECONDS, MENU_SECONDS, MENU_LINES = 1000000, 20, 5, 30, 12
+
+
+def _whole(v, dflt):
+    m = re.match(r"\s*(-?\d+)", str(v if v is not None else "").replace(",", ""))
+    return int(m.group(1)) if m else dflt
+
+
+def _on(v, dflt):
+    v = (v or "").strip().lower()
+    return dflt if not v else v not in ("no", "0", "off", "false")
+
+
+def mode_play(form, scope="mode", geo=None, zero=False):
+    """What the layout editor's Play needs to run a mode's screen as its runtime does (modes_layout_play.js).
+    ``zero``: the game's own timer runs it, and shows 0 for a second before the mode is over."""
+    geo = geo or {}
+    points = _whole(form.get("points"), POINTS)
+    if scope == "mode" and not (form.get("shots") or "").strip():      # only the shots with points of their own pay
+        own = [ln.split() for ln in (form.get("shot_points") or "").splitlines() if ln.split()]
+        points = _whole(own[0][-1], 0) if own else 0
+    return {"kind": "mode", "seconds": max(0, _whole(form.get("seconds"), SECONDS)), "points": points,
+            "rising": (form.get("points_ladder") or "").strip() == "rising",
+            "complete": _whole(form.get("complete"), 0), "complete_points": _whole(form.get("complete_points"), 0),
+            "loop": _on(form.get("video_loop"), True), "clock": geo.get("clock", "s"), "zero": bool(zero),
+            "media": scope == "mode" and bool((form.get("video") or "").strip()),
+            "end_video": scope == "mode" and bool((form.get("video_end") or "").strip()),
+            "end_words": list(geo.get("end_words") or ()) or None, "after": geo.get("after", 0),
+            "code": scope == "mode" and bool((form.get("code") or "").strip())}
+
+
+def mode_screen(form, title, folder="", scope="mode", defaults=None, geo=None, zero=False):
     """The mode screen's elements: its video and picture (screen), its panel (screen) and the
     panel's title, total and timer.  ``scope`` "title" lays out title.cfg's defaults for every mode.
     ``geo`` is another runtime's GEOMETRY; without one the places are JJP's."""
@@ -233,23 +269,30 @@ def mode_screen(form, title, folder="", scope="mode", defaults=None, geo=None):
                     "color": _rgba(form.get(ck) or title.get(ck), defaults.get(ck)),
                     "font": (form.get(fk) or title.get(fk) or "").strip()})
     return {"screen": "mode", "scope": scope, "elements": els,
-            "words": list((geo or {}).get("words") or ("middle", "bottom", "top", "none"))}
+            "words": list((geo or {}).get("words") or ("middle", "bottom", "top", "none")),
+            "play": mode_play(form, scope, geo, zero)}
 
 
 def progress_board(form, folder=""):
     """A wizard mode's progress board: each progress line's pane in its own box or the shared one."""
     shared = parse_box(form.get("progress_at")) or [0.0, 0.0, 100.0, 100.0]
     lines = progress_lines(form.get("progress"))
+    pic = (form.get("progress_picture") or "").strip()
     els = []
-    if any(ln["box"] is None for ln in lines):
-        els.append({"key": "progress_at", "kind": "shared", "label": "Shared box (every pane without its own)",
-                    "parent": "", "set": bool(parse_box(form.get("progress_at"))), "where": "own", "box": shared})
+    if pic or any(ln["box"] is None for ln in lines):
+        els.append({"key": "progress_at", "kind": "shared",
+                    "label": "Board picture (and every pane without its own box)" if pic
+                    else "Shared box (every pane without its own)",
+                    "parent": "", "set": bool(parse_box(form.get("progress_at"))), "where": "own", "box": shared,
+                    "file": _join(folder, pic) if pic else ""})
     for i, ln in enumerate(lines):
         els.append({"key": "progress#%d" % i, "kind": "pane", "label": ln["mode"], "parent": "", "set": bool(ln["box"]),
                     "where": "own" if ln["box"] else "", "box": ln["box"] or list(shared),
                     "file": _join(folder, ln["lit"]), "unlit": _join(folder, ln["unlit"]) if ln["unlit"] else "",
                     "name": ln["lit"]})
-    return {"screen": "progress", "scope": "mode", "elements": els}
+    return {"screen": "progress", "scope": "mode", "elements": els,
+            "play": {"kind": "board", "panes": len(lines),
+                     "seconds": max(1, _whole(form.get("progress_seconds"), BOARD_SECONDS))}}
 
 
 def menu_defaults(n):
@@ -274,6 +317,7 @@ def game_menu(title, types, folder="", defaults=None):
     defaults = defaults or {}
     rows = [(title.get("game_type_normal") or defaults.get("game_type_normal") or "NORMAL GAME").strip()]
     rows += [t for t in types if t]
+    every, rows = rows, rows[:MENU_LINES]        # the runtime shows a window of the lines (PR_WINDOW)
     d = menu_defaults(len(rows))
     els = []
     pic = (title.get("game_type_picture") or "").strip()
@@ -307,7 +351,11 @@ def game_menu(title, types, folder="", defaults=None):
                       pick_color=_rgba(title.get("game_type_pick_color"), defaults.get("game_type_pick_color")),
                       pick_bar=_rgba(title.get("game_type_pick_bar_color"), defaults.get("game_type_pick_bar_color")))
         els.append(el)
-    return {"screen": "menu", "scope": "title", "elements": els}
+    secs = _whole(title.get("practice_count"), 0)          # the menu's own count, else the runtime's
+    return {"screen": "menu", "scope": "title", "elements": els,
+            "play": {"kind": "menu", "rows": every, "window": MENU_LINES, "hint": "" if hint == "none" else hint,
+                     "heading": (title.get("game_type_title") or defaults.get("game_type_title") or "GAME TYPE").strip(),
+                     "seconds": secs if secs > 0 else MENU_SECONDS}}
 
 
 def _join(folder, name):

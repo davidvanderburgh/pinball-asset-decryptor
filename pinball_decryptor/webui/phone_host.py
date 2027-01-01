@@ -356,6 +356,9 @@ class PhoneHost:
     def live_state(self, machines):
         return self.live.shown(machines)
 
+    def live_photo(self, one):
+        return self.live.photo(one)
+
     def topper_state(self, machine):
         return self.live.topper.shown(machine)
 
@@ -489,6 +492,7 @@ class PhoneHost:
         entry, why = self.offers.take(offer, data, initials)
         if entry is not None:
             self.net.ctx.loop.post(self.publish_photos)
+            self.live.tell()
         return self._translate()(why) if why else ""
 
     def photo_skipped(self, offer):
@@ -512,6 +516,7 @@ class PhoneHost:
     def remove_photo(self, one):
         gone = self.photos.remove(one)
         self.publish_photos()
+        self.live.tell()
         return gone
 
     def _names_state(self, game, say):

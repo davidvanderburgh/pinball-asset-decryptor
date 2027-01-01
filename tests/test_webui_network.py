@@ -138,7 +138,7 @@ def test_every_rail_tab_is_listed_once():
     names = [t[0] for t in T.TABS]
     assert len(names) == len(set(names)), [n for n in names if names.count(n) > 1]
     win = (Path(T.__file__).parents[1] / 'window.py').read_text(encoding='utf-8')
-    assert win.count('"Network": g("modes") or g("spike1_modes") or g("sam_feed") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or g("ped_feed") or _ssh_offered(mfr),') == 1
+    assert win.count('"Network": g("modes") or g("spike1_modes") or g("sam_feed") or g("whitestar_feed") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or g("ped_feed") or _ssh_offered(mfr),') == 1
 
 
 def _network_row(w):
@@ -146,7 +146,7 @@ def _network_row(w):
 
 
 @pytest.mark.parametrize('era,shown', [('spike3', True), ('spike2', True), ('spike1', True),
-                                       ('sam', True), ('whitestar', False)])
+                                       ('sam', True), ('whitestar', True)])
 def test_network_tab_follows_the_era_the_card_switches_to(tmp_path, era, shown):
     # PAD-1399: a Spike 3 card switches the Stern era to spike3, where the mode runtime (and so g("modes")) is off;
     # the Network tab was gated on that and vanished, hiding remote access on a platform it supports

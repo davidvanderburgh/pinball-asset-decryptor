@@ -286,6 +286,9 @@ scene.
   build lets this PC log in to the machine, Send it later updates and
   look after its settings and logs. Alice can't take it: PAD has no server
   made for its system.
+- **Network (Alice):** the score feed, mode boards, the weekly challenge,
+  room lights and trophies go on with the next update you write. The machine
+  needs a network cable.
 - **Practice and accessibility:** hold both flipper buttons in attract to play one
   mode as a practice game. Color-blind insert colors and spoken scores are set up
   on the Modes tab, with their rows on the game's settings page.
@@ -737,7 +740,8 @@ needed, so a PC with WSL but no distro can emulate.
 
 - **Games:** 17 (Monopoly, Elvis, The Lord of the Rings, The Sopranos, The Simpsons Pinball Party, Terminator 3, Ripley's Believe It or Not!, NASCAR, Austin Powers, Playboy, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Network
 - **Inside the tabs:** PinMAME capture
 
 Pick the **WHITESTAR** era on the Stern card. Songs, callouts and effects are

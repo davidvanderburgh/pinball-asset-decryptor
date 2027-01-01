@@ -955,11 +955,15 @@ html.bp-1100 .modes-coop-ch-row .modes-coop-ch-does { display: none; }
 .jjpl-el.off { display: none; }
 .jjpl-el.ghost { opacity: .5; }
 .jjpl-el.ghost.sel { opacity: .8; }
+/* PAD-2762: playing, the screen is what the machine shows: no outlines, names or handles */
+.jjpl-canvas.playing .jjpl-el, .jjpl-canvas.playing .jjpl-el.sel { outline: none; cursor: default; }
+.jjpl-canvas.playing .jjpl-tag, .jjpl-canvas.playing .jjpl-el .jjpl-tag, .jjpl-canvas.playing .jjpl-h { display: none; }
+.jjpl-canvas.playing .jjpl-el.gone { visibility: hidden; }
 .jjpl-fill { position: absolute; inset: 0; }
 .jjpl-bar { position: absolute; left: 0; right: 0; }
 .jjpl-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .jjpl-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #888; font-size: 11px; }
-.jjpl-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+.jjpl-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: pre;
   transform-origin: center; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; pointer-events: none; }
 .jjpl-rows { position: absolute; inset: 0; pointer-events: none; }
 .jjpl-row { position: relative; }

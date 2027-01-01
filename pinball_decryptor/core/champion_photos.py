@@ -214,6 +214,13 @@ class Store:
         title = title_of(game)
         return [e for e in self.all() if title_of(e["game"]) == title]
 
+    def face(self, game, score, same):
+        """The id of the photo to show beside the champion of *game* with *score*: the one taken for that very score, else the
+        newest of the same player (``same(a photo's facts)`` says whose it is), else ""."""
+        newest, title = self.all(), title_of(game)
+        return next((e["id"] for e in newest if e["score"] == score and title_of(e["game"]) == title),
+                    next((e["id"] for e in newest if same(e)), ""))
+
     def best(self, game):
         return max((e["score"] for e in self.of(game)), default=0)
 

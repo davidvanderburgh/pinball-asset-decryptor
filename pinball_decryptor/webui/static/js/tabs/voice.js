@@ -13,13 +13,12 @@ export const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5].map((v) => ({ valu
 export const secs = (t) => `${(Math.round(t * 10) / 10).toFixed(1)} s`;
 const words = (list) => list.join(", ");
 
-// the take on a waveform, with a handle at each end of the part that is kept. With *slide*, the part between them can be
-// dragged along the sound as it is (PAD-2313); *step*: seconds an arrow key moves
-export function Take({ take, part, setPart, heard, slide, step: by = 0.01 }) {
+// the take on a waveform, with a handle at each end of the part that is kept
+export function Take({ take, part, setPart, heard }) {
   const box = useRef(null), audio = useRef(null), clock = useRef(null);
   const [playing, setPlaying] = useState(false);
   const total = take.seconds;
-  const { cur, handles, offs, band } = useKept({ box, part, setPart, total, by, least: SHORTEST, onGrab: () => stop() });
+  const { cur, handles, offs } = useKept({ box, part, setPart, total, by: 0.01, least: SHORTEST, onGrab: () => stop() });
   const levels = useLevels("audio.levels", take.path, take.id);
   const at = (t) => box.current && box.current.style.setProperty("--at", (total > 0 ? Math.min(1, t / total) : 0).toFixed(5));
   const stop = () => { if (audio.current) audio.current.pause(); setPlaying(false); };
@@ -56,7 +55,6 @@ export function Take({ take, part, setPart, heard, slide, step: by = 0.01 }) {
       ${levels ? html`<${WaveBand} data=${levels} />` : null}
       ${offs}
       ${playing ? html`<i class="aud-head"></i>` : null}
-      ${slide ? band : null}
       ${handles}
     </div></div>`;
 }

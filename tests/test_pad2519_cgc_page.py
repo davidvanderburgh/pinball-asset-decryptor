@@ -101,7 +101,7 @@ def test_the_page_is_packed_the_way_the_header_has_it():
             one = getattr(C, "c_" + kind[:-2])
             fields.append((name, one * (keys if n == "PR_PAGE_KEYS" else int(n)) if n else one))
     page = type("Page", (C.LittleEndianStructure,), {"_fields_": fields})
-    packed = re.search(r'page = struct.pack\("([^"]+)"', _src("pinball_decryptor", "core", "padrules.py")).group(1)
+    packed = R.PAGE_LAYOUT
     assert struct.calcsize(packed) == C.sizeof(page)
     values = [7, *range(-3, keys - 3), -20, 21, 0x12345, *range(70, 77)]
     got = page.from_buffer_copy(struct.pack(packed, *values))

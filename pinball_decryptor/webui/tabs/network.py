@@ -45,6 +45,8 @@ CGC_INTRO = "For a machine connected to your home network, by a cable from its c
 #: PAD-2575: a Stern Spike 1 machine's kernel has no networking
 SPIKE1_INTRO = ("This machine has no networking. After each game it can send the scores through a USB serial adapter to "
                 "a server of yours.")
+WHITESTAR_INTRO = ("This machine has no networking. After each game it can send the scores through an unused pin of its "
+                   "driver board to a server of yours.")
 SAM_INTRO = ("This machine has no networking. After each game it can send the scores through the serial plug on its CPU "
              "board to a server of yours.")
 PED_INTRO = ("What the machine sends over your network while it is played. Join your Wi-Fi in the machine's own 2026 Remake "
@@ -119,6 +121,11 @@ def _sam(mfr):
 def _pedretti(mfr):
     # parity: dispatch. Pedretti's game sends its scores by the machine's own network, with no remote access (PAD-2736)
     return bool(getattr(getattr(mfr, 'capabilities', None), 'ped_feed', False))
+
+
+def _whitestar(mfr):
+    # parity: a Whitestar machine has no networking, so the score feed over its driver board is all its tab has (PAD-2756)
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'whitestar_feed', False))
 
 
 def _game_name(game):
@@ -605,10 +612,13 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                  known=self._known(), maker=_maker(self.mfr), check_offered=machine_check.offered(_maker(self.mfr)),
                  health_offered=machine_health.offered(_maker(self.mfr)),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
-                 spike1=_spike1(self.mfr), sam=_sam(self.mfr), relay=_spike1(self.mfr) or _sam(self.mfr),
-                 alone=_spike1(self.mfr) or _sam(self.mfr) or _pedretti(self.mfr),      # no remote access: the scores only
+                 spike1=_spike1(self.mfr), sam=_sam(self.mfr), whitestar=_whitestar(self.mfr),
+                 relay=_spike1(self.mfr) or _sam(self.mfr) or _whitestar(self.mfr),
+                 # no remote access: the scores only
+                 alone=_spike1(self.mfr) or _sam(self.mfr) or _whitestar(self.mfr) or _pedretti(self.mfr),
                  intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else
-                 SAM_INTRO if _sam(self.mfr) else PED_INTRO if _pedretti(self.mfr) else INTRO,
+                 SAM_INTRO if _sam(self.mfr) else WHITESTAR_INTRO if _whitestar(self.mfr) else
+                 PED_INTRO if _pedretti(self.mfr) else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -625,6 +635,8 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                    'set it up here.')
     MISSING_PED = ('The score feed is saved with a project. Extract this update on the Extract tab to make one, then '
                    'set it up here.')
+    MISSING_WHITESTAR = ('The score feed is saved with a project. Extract this ROM zip on the Extract tab to make one, then '
+                         'set it up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
     #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
     #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
@@ -654,6 +666,11 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             if not project or not os.path.isdir(project):
                 return self.MISSING_PED
             return PF.title_refusal(PF.project_title(project))
+        if _whitestar(self.mfr):                            # PAD-2756
+            from ...plugins.stern import whitestar_score_feed as WSF
+            if not project or not os.path.isdir(project):
+                return self.MISSING_WHITESTAR
+            return WSF.title_refusal(WSF.project_title(project))
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:

@@ -24,7 +24,7 @@ export function ScoresHere({ n, s, p, off, missing }) {
   const set = !!here && s.feed_on && (s.feed_live || s.feed_serial) && s.feed_url === here;
   const can = !!(s.feed_shown && (n.project || s.feed_modes));
   const goes = s.feed_serial ? "It goes on the card the next time you write it. Save the relay program on the Score feed page again too: the address is in it."
-    : s.feed_modes ? "It goes on the machine the next time you send this game's modes."
+    : s.feed_modes ? "It goes on the machine with the next update you build or send for this game."
     : n.maker === "pedretti" ? "It goes in the update the next time you write it."
     : "It goes on the card the next time you write it.";
   return set ? html`<${Said} text="The score feed is set to send to this computer." kind="ok" />

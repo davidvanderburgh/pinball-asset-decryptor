@@ -24,9 +24,9 @@ MOST_TODAY, MOST_CHAMPIONS = 6, 12
 
 
 def offered(mfr):
-    """Every maker with a score feed: those with the phone page, and SAM, whose relay posts over the network."""
+    """Every maker with a score feed: those with the phone page, and SAM and Whitestar, whose relay posts over the network."""
     caps = getattr(mfr, "capabilities", None)
-    return phone_page.offered(mfr) or bool(getattr(caps, "sam_feed", False))
+    return phone_page.offered(mfr) or bool(getattr(caps, "sam_feed", False) or getattr(caps, "whitestar_feed", False))
 
 
 def _today():

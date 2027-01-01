@@ -256,7 +256,8 @@ build.
     them one. Right-click a line to move it to another voice.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
 - **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
-  - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
+  - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays that part round and round until you press **Stop**, also while you move it.
+  - **Snap to the beat** puts the ends on a beat of the song when you drag them. On by default. Hold Alt to put them anywhere. A time you type is used as it is.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
 - **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).

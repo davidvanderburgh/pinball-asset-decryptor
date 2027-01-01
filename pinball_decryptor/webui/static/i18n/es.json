@@ -15587,7 +15587,6 @@
 "How much of the song to keep, in minutes and seconds, such as 0:29.": "Cuánto de la canción se conserva, en minutos y segundos, por ejemplo 0:29.",
 "**Use part of a song…** keeps only a section of a song, without another program. Right-click a sound and pick it, or press **Use part…** above the replacement.": "**Usar parte de una canción…** conserva solo una sección de una canción, sin otro programa. Haz clic derecho en un sonido y elígelo, o pulsa **Usar parte…** encima del reemplazo.",
 "Type **Starts at** and **Length**, or drag the two handles on the waveform. Drag the part between them to move it along the song.": "Escribe **Empieza en** y **Duración**, o arrastra los dos tiradores en la forma de onda. Arrastra la parte entre ellos para moverla por la canción.",
-"**Play** plays only the part you keep.": "**Reproducir** reproduce solo la parte que conservas.",
 "**As long as the original** makes the part the length of the sound it replaces.": "**Tan larga como el original** da a la parte la duración del sonido que reemplaza.",
 "**Use in this slot** saves the part in the project's **Cut songs** folder and makes it the sound's replacement. Your own file is not changed.": "**Usar en esta ranura** guarda la parte en la carpeta **Cut songs** del proyecto y la convierte en el reemplazo del sonido. Tu propio archivo no se modifica.",
 "To change it later, open **Use part of a song…** on the same sound again.": "Para cambiarla más tarde, vuelve a abrir **Usar parte de una canción…** en el mismo sonido.",
@@ -18812,5 +18811,11 @@
 "The opening leaves no room for a title or a logo.": "La abertura no deja sitio para un título ni un logotipo.",
 "The screen shows here": "Aquí se ve la pantalla",
 "Type four numbers. The opening is at least {} wide and high.": "Escribe cuatro números. La abertura mide al menos {} de ancho y de alto.",
-"The opening goes past the edge of the glass. Type smaller numbers.": "La abertura se sale del borde del cristal. Escribe números más pequeños."
+"The opening goes past the edge of the glass. Type smaller numbers.": "La abertura se sale del borde del cristal. Escribe números más pequeños.",
+"Snap to the beat": "Ajustar al pulso",
+"The ends and the part land on a beat when you drag them. Hold Alt to put them anywhere.": "Los extremos y la parte se colocan en un pulso cuando los arrastras. Mantén pulsada Alt para ponerlos en cualquier sitio.",
+"No steady beat was found in this song, so the ends go anywhere.": "No se encontró un pulso constante en esta canción, así que los extremos van a cualquier sitio.",
+"Finding the beat…": "Buscando el pulso…",
+"**Play** plays the part you keep round and round until you press **Stop**. It goes on playing while you move the part, so you can hear where it joins.": "**Reproducir** repite sin parar la parte que conservas hasta que pulsas **Detener**. Sigue sonando mientras mueves la parte, para que oigas dónde se une.",
+"**Snap to the beat** puts the ends on a beat of the song when you drag them. On by default. Hold Alt to put them anywhere. A time you type is used as it is.": "**Ajustar al pulso** coloca los extremos en un pulso de la canción cuando los arrastras. Activado de forma predeterminada. Mantén pulsada Alt para ponerlos en cualquier sitio. Un tiempo que escribes se usa tal cual."
 }

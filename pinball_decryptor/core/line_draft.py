@@ -214,15 +214,16 @@ class Ears:
         except ImportError as e:                                # there, but broken
             raise DraftError(transcribe.WHISPER_LOAD_HINT % e) from e
 
-    def words(self, samples, progress=lambda done: None):
-        """``[(start, end, word, how sure)]`` of int16 *samples* at 16 kHz."""
+    def words(self, samples, progress=lambda done: None, apart=()):
+        """``[(start, end, word, how sure)]`` of int16 *samples* at 16 kHz.  *apart*: the ``(start, end)`` of each
+        sound in them, where they are many; a card that can hears each by itself."""
         import numpy as np
         if self._on_card and self._card is None and self._model is None:
             self._card = self._ready(lambda loader: loader.open_for_words())
             self._on_card = self._card is not None
         if self._card is not None:
             try:
-                return self._card_words(samples, progress)
+                return self._card_words(samples, progress, apart)
             except (OSError, RuntimeError) as e:                # this sound again, on the processor; what was heard stays
                 if self._cancelled():
                     raise Cancelled() from e
@@ -241,13 +242,13 @@ class Ears:
             progress(min(1.0, s.end / total))
         return out
 
-    def _card_words(self, samples, progress):
+    def _card_words(self, samples, progress, apart):
         out, total = [], len(samples) / RATE
         folder = pad_temp.mkdtemp(prefix="pad-hear-")
         try:
             path = os.path.join(folder, "heard.wav")
             _write(path, samples)
-            for end, words in self._card.hear(path, **self.HOW):
+            for end, words in self._card.hear(path, apart, **self.HOW):
                 if self._cancelled():
                     raise Cancelled()
                 out += words
@@ -493,7 +494,7 @@ def callout_words(paths, ears, cancelled=lambda: False, progress=lambda done: No
                 at += len(x) + RATE
             some += batch
         found = [[] for _ in some]
-        words = ears.words(np.concatenate(parts), lambda v: progress((done + v * len(some)) / len(todo)))
+        words = ears.words(np.concatenate(parts), lambda v: progress((done + v * len(some)) / len(todo)), spans)
         k = 0
         for s, e, w, p in words:
             mid = (s + e) / 2

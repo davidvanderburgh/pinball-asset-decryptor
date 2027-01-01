@@ -37,7 +37,7 @@ def _tones(path, tones, seconds=LONG, rest=REST, loud=0.3):
     return str(path)
 
 
-def _hear(_self, samples, progress=lambda done: None):
+def _hear(_self, samples, progress=lambda done: None, apart=()):
     """What the tones in *samples* say: the words of each, spread over it."""
     hop = ld.RATE // 100
     loud = np.abs(samples[:len(samples) // hop * hop].reshape(-1, hop).astype(np.int32)).max(1) > 600

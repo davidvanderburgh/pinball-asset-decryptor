@@ -44,21 +44,55 @@ def cuda(modules, monkeypatch):
             def __init__(self, path, *, device, device_index, compute_type):
                 assert (path, device) == ("cached-model", "cuda")
                 self.feature_extractor = N(sampling_rate=16000)
-            def transcribe(self, audio, word_timestamps=False, **how):
+            def transcribe(self, audio, **how):
+                """One window: the run at the start, and what a stuck one is heard as the second time."""
+                if "word_timestamps" not in how:
+                    return iter(()), N(duration=1.0)
+                assert how == {"language": "en", "beam_size": 1, "word_timestamps": True,
+                               "condition_on_previous_text": False}
+                return iter([said(0, 0.5, (0.1, 0.4, " again", 0.7)), said(0.5, 1, (0.5, 0.9, " ha", 0.9), stuck=9)]), None
+        def said(start, end, *words, stuck=1, noise=0.0, likely=-0.2):
+            return N(start=start, end=end, compression_ratio=stuck, no_speech_prob=noise, avg_logprob=likely,
+                     words=[N(start=a, end=b, word=w, probability=p) for a, b, w, p in words] or None)
+        class BatchedInferencePipeline:
+            def __init__(self, model):
+                assert isinstance(model, WhisperModel)
+            def transcribe(self, audio, **how):
                 def segments():
-                    if not word_timestamps:
+                    assert how.pop("batch_size") > 1
+                    windows = how.pop("clip_timestamps", None)
+                    assert how.pop("vad_filter") is (windows is None)
+                    assert windows is not None or how.pop("vad_parameters") == {"min_silence_duration_ms": 250}
+                    assert how == {"language": "en", "beam_size": 1, "condition_on_previous_text": False,
+                                   "word_timestamps": True}
+                    if windows is not None:
+                        for w in windows:
+                            yield said(w["start"], w["end"], (w["start"], w["end"], " %.1f-%.1f" % (w["start"], w["end"]), 0.9))
                         return
-                    assert how == {"language": "en", "vad_filter": True, "beam_size": 1,
-                                   "vad_parameters": {"min_silence_duration_ms": 250},
-                                   "condition_on_previous_text": False}
-                    yield N(end=0.5, words=[N(start=0.1, end=0.5, word=" one", probability=0.9)])
+                    yield said(0, 0.5, (0.1, 0.5, " one", 0.9))
                     if audio[0] == 666:
                         raise RuntimeError("CUDA failed during inference")
                     if audio[0] == 999:
                         time.sleep(60)
-                    yield N(end=0.7, words=None)
-                    yield N(end=1.0, words=[N(start=0.6, end=1.0, word=" two.", probability=0.8)])
+                    if audio[0] == 555:
+                        yield said(10.0, 11.0, (10.0, 11.0, " ha ha ha ha", 0.9), stuck=9)
+                        yield said(11.0, 12.0, (11.0, 12.0, " thank you", 0.9), noise=0.9, likely=-1.5)
+                    yield said(0.5, 0.7)
+                    yield said(0.7, 1.0, (0.6, 1.0, " two.", 0.8))
                 return segments(), N(duration=1.0)
+    '''), encoding="utf-8")
+    (modules / "faster_whisper" / "vad.py").write_text(dedent('''
+        from types import SimpleNamespace as VadOptions
+        def get_speech_timestamps(audio, options):
+            """Talk where the samples are not 0; the pieces are a tenth of a second wider, as the real ones are."""
+            assert vars(options) == {"min_silence_duration_ms": 250}
+            on, out = [i for i in range(0, len(audio), 1600) if audio[i]], []
+            for i in on:
+                if out and i <= out[-1]["end"]:
+                    out[-1]["end"] = i + 3200
+                else:
+                    out.append({"start": max(0, i - 1600), "end": i + 3200})
+            return out
     '''), encoding="utf-8")
     (modules / "faster_whisper" / "audio.py").write_text(dedent('''
         import wave, numpy
@@ -145,10 +179,10 @@ def test_the_film_and_the_callouts_share_the_ears(cuda, tmp_path, monkeypatch):
     monkeypatch.setattr(ld, "track_of", lambda p: {"n": 0, "lang": "eng", "centre": False})
     monkeypatch.setattr(ld, "sound", lambda *a: np.zeros(2 * RATE, "<i2"))
     monkeypatch.setattr(ld, "_prints", lambda *a: None)
-    monkeypatch.setattr(ld, "_read", lambda args, cancelled, put: put(_sound().tobytes()))
+    monkeypatch.setattr(ld, "_read", lambda args, cancelled, put: put(np.full(RATE, 5, "<i2").tobytes()))
     with ld.Ears() as ears:
         assert [s[2] for s in ld.hear(str(film), 2.0, ears)["lines"]] == ["one two."]
-        assert ld.callout_words([str(film)], ears) == [("one two.", 0.85)]
+        assert ld.callout_words([str(film)], ears) == [("0.0-1.0", 0.9)]
     monkeypatch.setattr(ld.Ears, "words", lambda *a: pytest.fail("heard again"))
     assert ld.hear(str(film), 2.0, ld.Ears())["lines"] and ld.callout_words([str(film)], ld.Ears())
 
@@ -243,3 +277,22 @@ def test_speech_is_given_to_whisper_cpp_a_window_at_a_time():
     got = transcribe_metal._chunks(speech, 100)
     assert [[p["start"] // 100 for p in some] for some in got] == [[0, 20], [40], [50], [95]]
     assert transcribe_metal._chunks([], 100) == []
+
+
+def test_a_card_hears_each_callout_by_itself(cuda):
+    x = np.zeros(6 * RATE, "<i2")
+    x[int(0.5 * RATE):RATE] = 5                                 # two pieces of talk in the first sound
+    x[int(1.5 * RATE):2 * RATE] = 5
+    x[int(5.0 * RATE):6 * RATE] = 5                             # the third, up to its end; the second has none
+    with ld.Ears() as ears:
+        words = ears.words(x, apart=[(0.0, 2.0), (3.0, 4.0), (5.0, 6.0)])
+        assert [w[2] for w in words] == [" 0.4-2.0", " 5.0-6.0"]
+        assert ears.words(np.zeros(RATE, "<i2"), apart=[(0.0, 1.0)]) == []
+    assert not cuda
+
+
+def test_a_stuck_window_is_heard_again_and_noise_is_dropped(cuda):
+    with ld.Ears() as ears:
+        words = ears.words(_sound(555))
+    assert [w[2] for w in words] == [" one", " again", " two."]
+    assert words[1][:2] == pytest.approx((10.1, 10.4))

@@ -69,10 +69,11 @@ class WhisperWorker:
         return ([SimpleNamespace(text=text) for text in reply["segments"]],
                 SimpleNamespace(duration=reply["duration"]))
 
-    def hear(self, path, **options):
+    def hear(self, path, apart=(), **options):
         """The words said in *path* as they are found: yields
-        ``(seconds heard so far, [(start, end, word, how sure), ...])``."""
-        reply = self.request({"hear": os.path.abspath(path), "options": options})
+        ``(seconds heard so far, [(start, end, word, how sure), ...])``.
+        *apart*: the ``(start, end)`` of sounds in it that have nothing to do with each other."""
+        reply = self.request({"hear": os.path.abspath(path), "options": options, "apart": list(apart)})
         while not reply.get("done"):
             if "error" in reply:
                 raise RuntimeError(reply["error"])

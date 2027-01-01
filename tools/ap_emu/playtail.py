@@ -32,10 +32,14 @@ ROOTS = {
     "p2k": [("pad_p2k", "P2K_ROOT")],
     "spooky": [("pad_spooky", "SPK_ROOT"), ("pad_spkproc", "SPP_ROOT")],
 }
+#: The rig with one game and no slots: its work folder is in $S1_WORK (tools/spike1_emu/playtail.sh).
+ONE = {"spike1": "S1_WORK"}
 
 
 def folders(rig, slot):
     """Where that rig's game may keep its file."""
+    if rig in ONE:
+        return [os.environ[ONE[rig]]] if os.environ.get(ONE[rig]) else []
     return [os.path.join(os.environ.get(var) or "/var/tmp/" + name, "rig%d" % slot) for name, var in ROOTS[rig]]
 
 
@@ -70,7 +74,18 @@ class Follow:
     def __init__(self, dirs, say, clock=time.time):
         self.dirs, self.say, self.clock = dirs, say, clock
         self.key, self.pos, self.part, self.n, self.run = None, 0, b"", 0, None
-        self.paused = False
+        self.paused, self._names = False, None
+
+    def names(self, folder):
+        """The names a launcher wrote for the places its game's log gives (played.map.json), read once for a run."""
+        if self._names is None or self._names[0] != self.run:
+            try:
+                with open(os.path.join(folder, "played.map.json"), encoding="utf-8") as f:
+                    got = json.load(f)
+            except (OSError, ValueError):
+                got = {}
+            self._names = (self.run, got if isinstance(got, dict) else {})
+        return self._names[1]
 
     def look(self):
         path = newest(self.dirs)
@@ -100,6 +115,9 @@ class Follow:
             if self.run is None:
                 self.run = "%d.%.3f" % (self.key[1], s)
             self.n += 1
+            name = self.names(os.path.dirname(path)).get(str(ev.get("at"))) if ev.get("f") == "image.bin" else None
+            if name:
+                ev["f"] = name
             ago = now - s
             ev.update(run=self.run, n=self.n, ago=round(ago, 3) if 0 <= ago < 86400 else 0)
             self.say(ev)
@@ -110,7 +128,7 @@ class Follow:
 
 
 def main(argv):
-    if len(argv) != 1 or argv[0] not in ROOTS:
+    if len(argv) != 1 or argv[0] not in ROOTS and argv[0] not in ONE:
         sys.stderr.write(__doc__)
         return 2
     try:

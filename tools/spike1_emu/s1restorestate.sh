@@ -174,6 +174,15 @@ for attempt in 1 2 3 4 5 6 7 8; do
         fi
         # the loop watches this one and boots when it ends (emu_root.sh)
         [ -n "$NEWPID" ] && echo "$NEWPID" > "$S1_WORK/holdoff.pid"
+        # the Sound and video log (PAD-2754) starts a new list here. A save made without it brings its own program back.
+        if [ -e "$S1_WORK/played.jsonl" ]; then
+            . "$HERE/../ap_emu/playlog.sh"
+            : > "$R/dump/played.jsonl"; chmod 666 "$R/dump/played.jsonl"
+            python3 "$HERE/s1heard.py" has "$S1_WORK/game/$(cat "$S1_WORK/game/.game_exe" 2>/dev/null || echo game)" \
+                || playlog_off "$S1_WORK" "This save was made without the log. Start the game from the beginning to see what it plays."
+        else
+            rm -f "$R/dump/played.jsonl"
+        fi
         echo "[s1restore] ok - guest pid ${NEWPID:-?} resumed from $SGAME/${DDIR##*/}"
         exit 0
     fi

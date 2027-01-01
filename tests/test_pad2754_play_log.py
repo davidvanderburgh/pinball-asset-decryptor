@@ -488,3 +488,80 @@ def test_a_run_that_can_be_saved_has_the_log_too():
     from pinball_decryptor.webui.box_saves import BoxSavesMixin
     import inspect
     assert "self._plog_env()" in inspect.getsource(BoxSavesMixin._slots_cmd)
+
+
+# -- Stern Spike 1 ---------------------------------------------------------
+def _s1(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "spike1_emu"))
+    import s1heard
+    return s1heard
+
+
+def test_the_spike1_listener_is_the_one_its_source_makes(monkeypatch):
+    import hashlib
+    heard = _s1(monkeypatch)
+    with open(os.path.join(ROOT, "tools", "spike1_emu", "s1heard.c"), "rb") as f:
+        assert hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest() == heard.SOURCE, \
+            "run: python tools/spike1_emu/s1heard.py build"
+    assert len(heard._code()) > 500
+
+
+def _program(heard, spare):
+    """A program of 0x10000 bytes: two callers of the routine a sound's place goes through."""
+    import struct
+    text = bytearray(0x400)
+
+    def bl(at, to):
+        struct.pack_into("<I", text, at - 0x8000, 0xEB000000 | (((to - at - 8) >> 2) & 0xFFFFFF))
+    bl(0x8110, 0x8000)                      # the play step
+    bl(0x8210, 0x8000)                      # a font reader
+    names = [(heard.PLACE, 0x8000, 40), (heard.STARTS[0], 0x8100, 0x80), ("font", 0x8200, 0x80)]
+    strtab, syms = b"\0", bytes(16)
+    for name, at, size in names:
+        syms += struct.pack("<IIIBBH", len(strtab), at, size, 0x12, 0, 1)
+        strtab += name.encode() + b"\0"
+    at = 0x400
+    shoff = at + len(syms) + len(strtab)
+    head = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01" + bytes(9), 2, 40, 1, 0x8000, 52, shoff, 0, 52, 32, 2,
+                       40, 4, 0)
+    load = struct.pack("<8I", 1, 0, 0x8000, 0x8000, 0x400, 0x400, 5, 0x8000)
+    other = struct.pack("<8I", spare, 0, 0, 0, 0, 0, 6, 4)
+    body = bytearray(text)
+    body = bytearray(head + load + other).ljust(0x100, b"\0") + body[0x100:]
+    sec = bytes(40) + struct.pack("<10I", 0, 1, 6, 0x8000, 0, 0x400, 0, 0, 4, 0) + \
+        struct.pack("<10I", 0, 2, 0, 0, at, len(syms), 3, 0, 4, 16) + \
+        struct.pack("<10I", 0, 3, 0, 0, at + len(syms), len(strtab), 0, 0, 1, 0)
+    return bytes(body) + syms + strtab + sec
+
+
+@pytest.mark.parametrize("spare", [0x6474E551, 4])
+def test_only_the_step_that_plays_goes_through_the_spike1_listener(spare, monkeypatch):
+    import struct
+    heard = _s1(monkeypatch)
+    raw = _program(heard, spare)
+    new = heard.put(raw)
+    assert new[0x210:0x214] == raw[0x210:0x214] and new[0x110:0x114] != raw[0x110:0x114]
+    seg = heard._headers(new)[1]
+    d = struct.unpack_from("<I", new, 0x110)[0] & 0xFFFFFF
+    assert seg[1] == 1 and 0x8110 + 8 + d * 4 == seg[3]
+    assert struct.unpack_from("<I", new, seg[2] + 12)[0] == 0x8000      # which goes on to the game's own
+    assert heard.put(new) is new                                        # never twice
+    with pytest.raises(ValueError):
+        heard.put(_program(heard, 7))                                   # no header to spare
+
+
+def test_a_spike1_recording_is_named_by_its_place_and_found_by_its_number(tmp_path, monkeypatch):
+    (tmp_path / "played.jsonl").write_text(
+        '{"s": 5, "k": "sound", "f": "image.bin", "at": 77}\n{"s": 6, "k": "sound", "f": "image.bin", "at": 78}\n')
+    (tmp_path / "played.map.json").write_text('{"77": "idx0021-t2.wav"}')
+    monkeypatch.setenv("S1_WORK", str(tmp_path))
+    said = []
+    playtail.Follow(playtail.folders("spike1", 0), said.append, lambda: 7.0).look()
+    assert [e["f"] for e in said] == ["idx0021-t2.wav", "image.bin"]
+    from pinball_decryptor.plugins.stern.play_names1 import Names
+    rels = ["audio/idx0021.wav", "audio/idx0021-t2 - winter is coming.wav", "audio/idx0191 - VOfx_OP_robot.wav"]
+    monkeypatch.setattr(Names, "_rels", lambda self: [("sound", r) for r in rels])
+    names = Names(str(tmp_path))
+    assert names.resolve("sound", said[0])["rel"] == "audio/idx0021-t2 - winter is coming.wav"
+    assert names.resolve("sound", {"f": "image.bin", "id": 191})["name"] == "idx0191 - VOfx_OP_robot"
+    assert names.resolve("sound", {"f": "image.bin", "id": 7}) == {"name": "idx0007", "rel": ""}

@@ -11,6 +11,7 @@ wrapper does something only for a launch made by a thread inside a
 :class:`Scope`.
 """
 
+import functools
 import os
 import subprocess
 import sys
@@ -94,6 +95,7 @@ def _install():
         if getattr(inner, "_pad_background", False):
             return
 
+        @functools.wraps(inner)             # desktop.guard_child_env reads the signature
         def __init__(self, *a, **kw):
             scope = getattr(_local, "scope", None)
             if scope is None:

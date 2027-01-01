@@ -2,8 +2,15 @@
 
 import json
 import sys
+from types import SimpleNamespace
 
 from .transcribe_worker import WhisperWorker, WhisperWorkerError, send_reply
+
+
+AT_ONCE = 16                    # windows heard together
+WINDOW = 30.0                   # seconds of sound in one, as the model is made for
+STUCK = 2.4                     # words that pack this small are the model repeating itself
+NOISE, UNSURE = 0.6, -1.0       # so likely no talk, and its words so unlikely: not talk (as the model has it on a processor)
 
 
 def open_worker():
@@ -21,6 +28,58 @@ def _select_device(ctranslate2):
             if compute_type in types:
                 return index, compute_type
     raise WhisperWorkerError("No compatible CUDA device is available")
+
+
+def _windows(speech, apart, rate):
+    """``[(start, end)]`` in seconds: where the talk of each of the sounds *apart* is, by the pieces of *speech*."""
+    out = []
+    for first, last in apart:
+        talk = [(max(p["start"] / rate, first), min(p["end"] / rate, last)) for p in speech
+                if p["start"] / rate < last and p["end"] / rate > first]
+        if talk:
+            out.append((talk[0][0], min(talk[-1][1], talk[0][0] + WINDOW)))
+    return out
+
+
+def _unstuck(model, audio, segments, options, rate):
+    """The *segments* that are talk, each in which the model got stuck heard again by itself: it then tries other ways to hear it."""
+    for segment in segments:
+        if segment.no_speech_prob > NOISE and segment.avg_logprob < UNSURE:
+            continue
+        if segment.compression_ratio <= STUCK:
+            yield segment
+            continue
+        start = segment.start
+        again, _info = model.transcribe(
+            audio[int(start * rate):int(segment.end * rate)], word_timestamps=True, language=options["language"],
+            beam_size=options["beam_size"], condition_on_previous_text=False)
+        for s in again:
+            if s.compression_ratio <= STUCK:
+                yield SimpleNamespace(end=start + s.end, words=[SimpleNamespace(
+                    start=start + w.start, end=start + w.end, word=w.word, probability=w.probability)
+                    for w in s.words or ()])
+
+
+def _hear(model, audio, options, apart=()):
+    """Answer a ``WhisperWorker.hear``: a reply for each segment as it is worked out, then the end of them.
+    ``AT_ONCE`` windows are heard together, as one at a time leaves the card mostly idle.  Each of the sounds *apart*
+    has one to itself, as the model can skip a sound that follows another."""
+    from faster_whisper import BatchedInferencePipeline
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    rate, options = model.feature_extractor.sampling_rate, dict(options)
+    if apart:
+        windows = _windows(get_speech_timestamps(audio, VadOptions(**options.pop("vad_parameters"))), apart, rate)
+        if not windows:
+            send_reply(done=True)
+            return
+        options.update(vad_filter=False, clip_timestamps=[{"start": a, "end": b} for a, b in windows])
+    segments, _info = BatchedInferencePipeline(model).transcribe(
+        audio, word_timestamps=True, batch_size=AT_ONCE, **options)
+    for segment in _unstuck(model, audio, segments, options, rate):
+        send_reply(end=float(segment.end), words=[
+            (float(w.start), float(w.end), w.word, float(w.probability)) for w in segment.words or ()])
+    send_reply(done=True)
 
 
 def worker_main():
@@ -50,12 +109,17 @@ def worker_main():
         send_reply(device_index=index, compute_type=compute_type)
 
         for line in sys.stdin:
-            path, options = json.loads(line)
+            request = json.loads(line)
+            hear = isinstance(request, dict)
+            path, options = (request["hear"], request["options"]) if hear else request
             try:
                 audio = decode_audio(path, sampling_rate=model.feature_extractor.sampling_rate)
             except Exception as exc:
                 # A bad WAV should not switch the remaining clips to the CPU.
                 send_reply(error=str(exc))
+                continue
+            if hear:
+                _hear(model, audio, options, request.get("apart") or ())
                 continue
             segments, info = model.transcribe(audio, **options)
             # The generator can fail after transcribe() returns, e.g. when

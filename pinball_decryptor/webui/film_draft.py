@@ -455,15 +455,15 @@ class FilmDraftMixin:
             seconds = list(pool.map(long, slots))
         words = [w if sure and rel in written else "" for (rel, _path), (w, sure) in zip(
             slots, self.ctx.loop.call(audio._vg_words, [rel for rel, _path in slots]))]     # else the name may say what it is
-        ears = line_draft.Ears(lambda text: tell(0.0, text), lambda *a: self.ctx.loop.post(self.log, *a), stop.is_set)
         film_long = video.probe_video_duration(d.film_path) or 0.0
-        heard = line_draft.hear(d.film_path, film_long, ears, stop.is_set, lambda v, t: tell(0.4 * v, t),
-                                lambda *a: self.ctx.loop.post(self.log, *a))
-        dumb = [i for i, w in enumerate(words) if not w and seconds[i] and (
-            slots[i][0] in known or seconds[i] <= line_draft.CALLOUT_LONGEST)]
-        for i, (w, sure) in zip(dumb, line_draft.callout_words([slots[i][1] for i in dumb], ears, stop.is_set, lambda v: tell(
-                0.4 + 0.55 * v, "Listening to the game's callouts…"))):
-            words[i] = w if slots[i][0] in known or sure >= line_draft.SPEAKS else ""
+        with line_draft.Ears(lambda text: tell(0.0, text), lambda *a: self.ctx.loop.post(self.log, *a), stop.is_set) as ears:
+            heard = line_draft.hear(d.film_path, film_long, ears, stop.is_set, lambda v, t: tell(0.4 * v, t),
+                                    lambda *a: self.ctx.loop.post(self.log, *a))
+            dumb = [i for i, w in enumerate(words) if not w and seconds[i] and (
+                slots[i][0] in known or seconds[i] <= line_draft.CALLOUT_LONGEST)]
+            for i, (w, sure) in zip(dumb, line_draft.callout_words([slots[i][1] for i in dumb], ears, stop.is_set, lambda v: tell(
+                    0.4 + 0.55 * v, "Listening to the game's callouts…"))):
+                words[i] = w if slots[i][0] in known or sure >= line_draft.SPEAKS else ""
         calls, stock = [], {}
         for (rel, path), sec, w in zip(slots, seconds, words):
             if sec and w:

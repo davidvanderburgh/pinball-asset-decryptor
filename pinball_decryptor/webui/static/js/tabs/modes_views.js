@@ -506,7 +506,7 @@ export const laneOf = (op) => LANE_OF[op] || "other";
 const TRACK_PX = 640;           // about how wide the Timeline's track is drawn, to keep its clips apart
 
 // The mode's moments on its clock: {seconds, moments: [{t, si, label, repeat}], clips: [{lane, t, si, words, cond,
-// row}], whenever: [si]} - a rule with no fixed time (a shot, a timer, the drain) is listed under it
+// row, path}], whenever: [si]} - a rule with no fixed time (a shot, a timer, the drain) is listed under it
 export function timelineOf(prog, ch = {}) {
   const S = Number(prog.seconds) || 0;
   const moments = [], whenever = [];
@@ -520,12 +520,13 @@ export function timelineOf(prog, ch = {}) {
   });
   const clips = [];
   moments.forEach((m) => {
-    const add = (list, cond) => (list || []).forEach((b) => {
+    const add = (list, cond, at) => (list || []).forEach((b, i) => {
       if (!b) return;
-      if (b.op === "if") { add(b.then, true); add(b.else, true); return; }
-      clips.push({ lane: laneOf(b.op), fam: FAMILY[b.op] || "show", t: m.t, si: m.si, words: stmtWords(b, ch), cond, row: 0, end: !!m.end });
+      const path = `${at}/${i}`;
+      if (b.op === "if") { add(b.then, true, path + "/then"); add(b.else, true, path + "/else"); return; }
+      clips.push({ path, lane: laneOf(b.op), fam: FAMILY[b.op] || "show", t: m.t, si: m.si, words: stmtWords(b, ch), cond, row: 0, end: !!m.end });
     });
-    add((prog.scripts[m.si] || {}).do, false);
+    add((prog.scripts[m.si] || {}).do, false, `scripts/${m.si}/do`);
   });
   // each lane's clips in rows, none over another: a clip is about as wide as its words (a share of TRACK_PX), and an
   // end's runs back from the end
@@ -545,7 +546,44 @@ export function timelineOf(prog, ch = {}) {
   return { seconds: S, moments, clips, whenever };
 }
 
+// ------------------------------------------------------------------ the running mode (PAD-2761)
+// Where the Timeline's line stands, in seconds from the mode's start. The seconds left are counted up to a whole number,
+// so n left is the second from S - n to S - n + 1: the line starts at its beginning and goes no further than its end
+// until the next one is heard. Time added past the mode's length leaves it at the start.
+export function clockAt(S, secs, ms) {
+  return Math.max(0, Math.min(S, S - secs + Math.max(0, Math.min(1, ms / 1000))));
+}
+
+// The Story's box a running mode is in: waiting, running, or over for a few seconds after its end (it can start again).
+// was: what this gave for the last report; a pause holds the time Over has left
+export const OVER_MS = 4000;
+export function lifeNext(was, w, now) {
+  const last = was && was.slug === w.slug ? was : null;
+  const at = (box, left = 0) => ({ slug: w.slug, box, left, at: now, paused: !!w.paused });
+  if (w.on) return at("running");
+  if (!last || last.box === "waiting") return at("waiting");
+  if (last.box === "running") return at("over", OVER_MS);
+  const left = last.left - (last.paused ? 0 : now - last.at);
+  return left > 0 ? at("over", left) : at("waiting");
+}
+
 // ------------------------------------------------------------------ Node graph: who uses what (PAD-614)
+// What one block writes, as [kind, name], or null
+function writes(o) {
+  if ((o.op === "set" || o.op === "change") && o.var) return ["var", o.var];
+  if ((o.op === "timer_start" || o.op === "timer_stop") && o.timer) return ["timer", o.timer];
+  if ((o.op === "menu_open" || o.op === "menu_close") && o.menu) return ["menu", o.menu];
+  if (o.op === "video_play" && o.video) return ["video mode", o.video];   // PAD-1668
+  if (o.op === "set_hits" && o.shot) return ["hits", o.shot];
+  return null;
+}
+// The keys of sharedUses the block at a path ("scripts/2/do/0/then/1") sets when it runs (PAD-2761)
+export function wiresSet(prog, path) {
+  let b = prog;
+  for (const k of path.split("/")) b = b == null ? null : b[k];
+  const t = b && b.op ? writes(b) : null;
+  return t ? [t.join(":")] : [];
+}
 // Every variable, timer and shot count the rules share: [{key, kind, name, uses: [{si, how}]}], how = sets (writes
 // it), reads, or starts (a timer's run-out sets the rule off)
 export function sharedUses(prog) {
@@ -566,11 +604,8 @@ export function sharedUses(prog) {
     if (h.kind === "var_changed" && h.var) use(thing("var", h.var), si, "starts");   // PAD-2234
     if (h.kind === "video_done" && h.video) use(thing("video mode", h.video), si, "starts");   // PAD-1668
     eachPart(sc.do, (o) => {
-      if ((o.op === "set" || o.op === "change") && o.var) use(thing("var", o.var), si, "sets");
-      else if ((o.op === "timer_start" || o.op === "timer_stop") && o.timer) use(thing("timer", o.timer), si, "sets");
-      else if ((o.op === "menu_open" || o.op === "menu_close") && o.menu) use(thing("menu", o.menu), si, "sets");
-      else if (o.op === "video_play" && o.video) use(thing("video mode", o.video), si, "sets");   // PAD-1668
-      else if (o.op === "set_hits" && o.shot) use(thing("hits", o.shot), si, "sets");
+      const set = writes(o);
+      if (set) use(thing(...set), si, "sets");
       if (o.k === "var" && o.name) use(thing("var", o.name), si, "reads");
       else if (o.k === "timer_left" && o.timer) use(thing("timer", o.timer), si, "reads");
       else if (o.k === "menu_pick" && o.menu) use(thing("menu", o.menu), si, "reads");

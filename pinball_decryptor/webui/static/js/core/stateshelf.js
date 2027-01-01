@@ -4,7 +4,7 @@
 //
 // Motion: a state saved while the page is up drops onto the shelf; one that is loaded lifts off it for a moment.
 
-import { html, cx, thumbUrl, useEffect, useRef, useState } from "./ui.js";
+import { html, cx, thumbUrl, useEffect, useLayoutEffect, useRef, useState } from "./ui.js";
 import { loadCss } from "./loadcss.js";
 import { lessMotion } from "./rowslide.js";
 
@@ -37,7 +37,8 @@ export function StateShelf({ rows, idOf, selected, onSelect, showGame, empty, re
   const box = useRef(null), was = useRef(null);
   const [fresh, setFresh] = useState([]);
   const [up, setUp] = useState(null);
-  useEffect(() => {
+  // before the tile is painted: it would show in its place for a moment, then drop
+  useLayoutEffect(() => {
     if (!read) return;
     const now = landed(was.current, rows, idOf, Date.now() / 1000);
     was.current = new Map(rows.map((r) => [idOf(r), stamp(r)]));

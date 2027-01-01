@@ -8,36 +8,15 @@ import importlib.util
 import os
 import re
 
-from ...core import staged_changes
-
-LABEL = "Playfield lights"
-TIP = "Plays on the playfield's lights from \"Send scores?\" until the last player is done. Flashers stay off."
-COLOR_TIP = "The color of the lights. Lamps that have only one color change in brightness."
-SPEED_TIP = "How fast the lights change."
-NONE = "none"
-#: the effects: (value, the tab's word, its number in s1_initials.h, whether it takes a color)
-EFFECTS = (("fire", "Fire", 1, False), ("sparkle", "Sparkle", 2, True), ("pulse", "Pulse", 3, True),
-           ("chase", "Chase", 4, True), ("rainbow", "Rainbow", 5, False), (NONE, "No lights", 0, False))
-#: and how many eighths of a step each 1/15 second takes; under 8 the lamps fade from step to step
-SPEEDS = (("slowest", "Slowest", 1), ("slower", "Slower", 2), ("slow", "Slow", 4), ("normal", "Normal", 8), ("fast", "Fast", 16))
-DEFAULT = {"effect": "fire", "color": "#ff8000", "speed": "normal"}
-FIELDS = {"effect": "lights", "color": "lights color", "speed": "lights speed"}
+from ...core import initials_lights as _L, staged_changes
+from ...core.initials_lights import (COLOR_TIP, DEFAULT, EFFECTS, FIELDS, LABEL, NONE, SPEED_TIP, SPEEDS, TIP,  # noqa: F401
+                                     LightsError)
 
 _NOT_OURS = re.compile(r"(^|_)fl(_|$)|flash|flood|spot|(^|_)(start|tournament|lockdown|topper|back_?panel|tilt|game_over|"
                        r"match|ball_in_play|high_score|cabinet|credits?|coin)(_|$)")
 
 
-class LightsError(Exception):
-    """In words for the person."""
-
-
 # ---- the choice, kept beside the feed's tick -------------------------------------------------------------------------
-def _good(field, v):
-    if field == "color":
-        return isinstance(v, str) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", v))
-    return v in [e[0] for e in (EFFECTS if field == "effect" else SPEEDS)]
-
-
 def _raw(project):
     from . import score_feed as SF
     if not project:
@@ -46,8 +25,7 @@ def _raw(project):
         raw = staged_changes.load(project).get(SF.STAGED_KEY)
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: as it comes
         return {}
-    got = raw.get("lights") if isinstance(raw, dict) else None
-    return {k: v for k, v in got.items() if k in DEFAULT and _good(k, v)} if isinstance(got, dict) else {}
+    return _L.clean(raw.get("lights") if isinstance(raw, dict) else None)
 
 
 def choice(project):
@@ -58,13 +36,9 @@ def choice(project):
 def choose(project, field, value):
     """Keep *value* for *field* (:data:`FIELDS`)."""
     from . import score_feed as SF
-    if field not in DEFAULT or not _good(field, value):
-        raise LightsError("There is no such setting for the lights.")
-    if field == "color":
-        value = value.lower()
+    lights = _L.picked(_raw(project), field, value)
     data = staged_changes.load(project)
     raw = data.get(SF.STAGED_KEY) if isinstance(data.get(SF.STAGED_KEY), dict) else {}
-    lights = {k: v for k, v in dict(_raw(project), **{field: value}).items() if v != DEFAULT[k]}
     raw = dict(raw, lights=lights)
     if not lights:
         raw.pop("lights")
@@ -75,28 +49,22 @@ def choose(project, field, value):
 
 
 def _effect(project):
-    return next(e for e in EFFECTS if e[0] == choice(project)["effect"])
+    return _L.effect(choice(project))
 
 
 def row(project):
     """The Network tab's row."""
-    got, effect = choice(project), _effect(project)
-    return {"label": LABEL, "tip": TIP, "color_tip": COLOR_TIP, "speed_tip": SPEED_TIP, "effect": got["effect"],
-            "color": got["color"], "speed": got["speed"], "has_color": effect[3], "has_speed": got["effect"] != NONE,
-            "effects": [{"value": e[0], "label": e[1]} for e in EFFECTS],
-            "speeds": [{"value": s[0], "label": s[1]} for s in SPEEDS]}
+    return _L.row(choice(project))
 
 
 def shown(project, field):
     """The pick of *field* in words, for the log and the history."""
-    v = choice(project)[field]
-    return v if field == "color" else next(e[1] for e in (EFFECTS if field == "effect" else SPEEDS) if e[0] == v).lower()
+    return _L.shown(choice(project), field)
 
 
 def said(project):
     """What a Write says of the lights: ``"fire on the playfield lights"``, or ``""`` for none."""
-    e = _effect(project)
-    return "" if e[0] == NONE else "%s on the playfield lights" % e[1].lower()
+    return _L.said(choice(project))
 
 
 # ---- the game's lamps ------------------------------------------------------------------------------------------------

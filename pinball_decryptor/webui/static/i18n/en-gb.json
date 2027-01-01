@@ -64,6 +64,7 @@
 ": click the swatch to pick the color": ": click the swatch to pick the colour",
 ": color changes here are this theme's": ": colour changes here are this theme's",
 ":color=#{}": ":colour=#{}",
+";background:#{};border-radius:{}px;overflow:hidden;display:grid;place-items:center": ";background:#{};border-radius:{}px;overflow:hidden;display:grid;place-items:centre",
 ";border-color:": ";border-colour:",
 "A bar fills while the player holds to go back, then flashes green for a quarter of a second once it has gone back. Its colors are in List colors.": "A bar fills while the player holds to go back, then flashes green for a quarter of a second once it has gone back. Its colours are in List colours.",
 "A card that boots a Stern Spike {} or Spike {} machine straight into a TEST CARD menu, with no game: DEFAULT PAD TEST CARD, IMAGES, VIDEOS, SCENES, LAYERED SCENE TESTS and SOUNDS, and Color correction to tune the screen.": "A card that boots a Stern Spike {} or Spike {} machine straight into a TEST CARD menu, with no game: DEFAULT PAD TEST CARD, IMAGES, VIDEOS, SCENES, LAYERED SCENE TESTS and SOUNDS, and Colour correction to tune the screen.",

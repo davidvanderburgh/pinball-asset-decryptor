@@ -281,3 +281,14 @@ def test_the_settings_are_packed_as_the_library_reads_them():
     got = page.from_buffer_copy(raw)
     assert (got.rows, list(got.start), got.left, got.right, got.takes) == (0x102, [1, 0, 0, -2, 2, 1, 0, 0, 0], 30, 31, 5)
     assert list(got.share) == list(range(70, 77))
+
+
+def test_the_network_panels_get_the_feeds_state():
+    """The Online co-op and Mode boards panels leave out the "Send to machine" mark for a game whose feed goes with its modes."""
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui", "static",
+                           "js", "tabs", "network.js"), encoding="utf-8") as f:
+        js = f.read()
+    assert js.count('${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}') == 2
+    for name in ("OnlineCoop", "ModeBoards"):
+        assert "function %s({ n, s })" % name in js
+        assert js.count("<${%s} " % name) == js.count("<${%s} s=${s} " % name) > 0

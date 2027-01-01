@@ -161,7 +161,7 @@ function ScoreFeed({ s, n }) {
 // PAD-1479: online co-op - machines in different places playing toward one shared goal (plugins/stern/online_coop.py).
 // The campaign's design (teams, what counts, regions) is edited here and saved with the project; the campaign file
 // is what its server runs and what the other machines' owners load to join.
-function OnlineCoop({ n }) {
+function OnlineCoop({ n, s }) {
   const o = n.online;
   const [d, setD] = useState(o ? o.design : null);
   const [dirty, setDirty] = useState(false);
@@ -247,7 +247,7 @@ function OnlineCoop({ n }) {
       <p class="small muted">The webhook is a Discord channel's (Edit Channel, Integrations, Webhooks). The server posts
         the map there as a region is taken and when the campaign is won; its own page shows the map at any time.</p>
     <//>
-    <${Ways} n=${n} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}
   <//>`;
 }
 
@@ -286,7 +286,7 @@ function WeeklyBoard({ w, url }) {
 }
 
 // PAD-2293: score boards for shared custom modes (webui/tabs/network_boards.py). A machine's key never reaches the page.
-function ModeBoards({ n }) {
+function ModeBoards({ n, s }) {
   const b = n.boards;
   const [mode, setMode] = useState("");
   const [url, setUrl] = useState("");
@@ -357,7 +357,7 @@ function ModeBoards({ n }) {
           <${Button} size="sm" onClick=${() => call("network.boards_open")}>Open a board file…<//>
         </div>`}
     <//>
-    <${Ways} n=${n} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}
   <//>`;
 }
 
@@ -1226,8 +1226,8 @@ function FeedPage({ n, s }) {
     <//>` : null;
   }
   if (isCgc(n) || n.relay) return html`<${ScoreFeed} s=${s} n=${n} />`;
-  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
-    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} s=${s} n=${n} /><${Duel} n=${n} /></div>
+    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} s=${s} n=${n} />` : null}`;
 }
 
 export default function NetworkTab() {

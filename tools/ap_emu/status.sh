@@ -21,9 +21,10 @@ if ap_game_alive; then
     echo "version=$(basename "$B" | sed -n 's/^[^_]*_//p')"
     echo "pid=$P"
     # the game and (A/V titles) apiav
+    # Rewind's copies (padsnap) share the game's memory, so they are not added.
     rss=0
     for p in $(ap_slot_pids); do
-        r=$(awk '/^VmRSS/ {print $2}' "/proc/$p/status" 2>/dev/null)
+        r=$(awk '/^Name:/ && $2 == "padsnap" {exit} /^VmRSS/ {print $2}' "/proc/$p/status" 2>/dev/null)
         rss=$((rss + ${r:-0}))
     done
     echo "rss_kb=$rss"

@@ -62,6 +62,10 @@ ped_attract() {
     b=$(ped_lamps); [ -n "${b//0/}" ] && [ "$a" != "$b" ]
 }
 
+. "$PED_TOOLS/../rewind/rigrewind.sh"
+# Rewind (PAD-2735): the game is one program, with its clock in the rig folder
+ped_rewind_on() { rig_rewind_on "$PED_RIG" --member "$(ped_game_pid)" --clock "$PED_RIG/padspeed"; }
+
 # A game that can be saved runs in a container of its own (PAD-2523,
 # ../xbox_emu): a script that asks after it goes on in there.
 if [ -f "$PED_TOOLS/../xbox_emu/boxlib.sh" ]; then

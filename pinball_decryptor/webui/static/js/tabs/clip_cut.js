@@ -215,6 +215,24 @@ export function Cutter({ clip, v, cut, setCut, plays, proxyFormat, high = 46, on
   </div>`;
 }
 
+// The slot's picture as it was when "Use in this slot" was pressed, and where: once Python has kept the clip, that flies to
+// the slot's row (PAD-2727). The window is gone by then.
+let kept = null;
+function keepPicture(rel) {
+  const from = document.querySelector(".cc-modal .cc-slot");
+  kept = null;
+  if (!from || !from.width || !from.height) return;
+  const copy = document.createElement("canvas");
+  copy.width = from.width; copy.height = from.height;
+  copy.getContext("2d").drawImage(from, 0, 0);
+  kept = { rel, rect: from.getBoundingClientRect(), copy };
+}
+export function takeKept(rel) {
+  const k = kept;
+  kept = null;
+  return k && k.rel === rel ? k : null;
+}
+
 export function ClipCutModal({ v, plays, proxyFormat }) {
   const [cuts, setCuts] = useState({});
   const [err, setErr] = useState("");
@@ -224,6 +242,7 @@ export function ClipCutModal({ v, plays, proxyFormat }) {
   const close = () => call("video.clipcut_close");
   useEffect(() => { setErr(""); }, [clip && clip.id]);
   const use = async () => {
+    if (!v.film) keepPicture(v.rel);
     const got = await call("video.clipcut_use", cut.part.start, cut.part.end, cut.whole ? null : cut.box);
     if (got !== true) setErr(got || "The part could not be saved.");
   };

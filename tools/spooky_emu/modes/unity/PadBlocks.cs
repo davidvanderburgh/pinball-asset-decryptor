@@ -29,6 +29,8 @@ public interface IBMode {
 
 public interface IBlocksHost {
     double Now();
+    // PAD-2746: m's program is b from now on; with no b -> "", or why m cannot take the place of a mode of the game's yet
+    string Take(IBMode m, BProgram b);
     void Log(string s);
     bool Playing();                     // a ball in play, a player up
     bool InGame();
@@ -548,6 +550,20 @@ public class BWatch {
         }
     }
 
+    // PAD-2746: the mode has another program: its file is made again, and keeps the time the game stood still.
+    public static void Again(IBMode m, BProgram old, IBlocksHost h) {
+        BWatch was;
+        if (!All.TryGetValue(old, out was)) return;
+        int stood = was.Word(14);
+        All.Remove(old);
+        var w = new BWatch(m, Environment.GetEnvironmentVariable("PAD_BLK_DIR"));
+        w.Put(14, stood);
+        All[m.Blocks] = w;
+        if (first == was) first = w;
+        w.Say(h);
+        w.Put(0, 0x424c4b57);
+    }
+
     BWatch(IBMode m, string dir) {
         this.m = m;
         b = m.Blocks;
@@ -630,6 +646,59 @@ public class BPlayer {
         BWatch.Open(Modes, h);
         coded = Modes.Where(m => m.Blocks.Code != null).ToList();
         foreach (var m in coded) m.Blocks.Code.Attach(this, m);
+    }
+
+    // ------------------------------------------------------------------ PAD-2746: a changed mode, while the game runs
+    // In a run Try it watches, blkwatch_core.py puts a mode's changed program in the watch files' folder as
+    // live_<key>.swap: a number on the first line, then the .blk's lines. It is taken when the mode is not running, and
+    // live_<key>.done says what became of it: "<number> ok", "<number> wait" (after its run) or "<number> no <why>".
+    DateTime liveAt = DateTime.MinValue;
+    readonly Dictionary<string, string> liveHad = new Dictionary<string, string>(), liveSaid = new Dictionary<string, string>();
+
+    void LiveLook() {
+        if (BWatch.All.Count == 0 || (DateTime.UtcNow - liveAt).TotalMilliseconds < 400) return;
+        liveAt = DateTime.UtcNow;
+        string dir = Environment.GetEnvironmentVariable("PAD_BLK_DIR");
+        foreach (var m in Modes) {
+            if (!BWatch.All.ContainsKey(m.Blocks)) continue;
+            string key = m.Blocks.WKey, at = System.IO.Path.Combine(dir, "live_" + key), had, n, said, why;
+            if (!System.IO.File.Exists(at + ".swap")) continue;
+            try {
+                using (var f = new System.IO.StreamReader(at + ".swap", Encoding.UTF8)) {
+                    n = (f.ReadLine() ?? "").Trim();
+                    if (n.Length == 0 || (liveHad.TryGetValue(key, out had) && had == n)) continue;
+                    said = n + " wait";
+                    if (!m.BRunning) {
+                        why = LiveTake(m, f.ReadToEnd());
+                        said = n + (why.Length == 0 ? " ok" : " no " + why);
+                        liveHad[key] = n;
+                        h.Log(m.BName + ": " + (why.Length == 0 ? "its changed rules are in" : "its changed rules not taken: " + why));
+                    }
+                }
+                if (liveSaid.TryGetValue(key, out had) && had == said) continue;
+                liveSaid[key] = said;
+                System.IO.File.WriteAllText(at + ".done", said + "\n");
+            } catch (Exception e) { h.Log(m.BName + ": its changed rules can not be read: " + e.Message); }
+        }
+    }
+
+    // The mode's program for text's -> "", or why it keeps the one it has. Its variables start again; saved ones stay.
+    string LiveTake(IBMode m, string text) {
+        BProgram b, old = m.Blocks;
+        try { b = new BProgram(text, m.BName); } catch (Exception e) { return "its blocks can not be read: " + e.Message; }
+        if (b.NWatch < 1 || b.WKey != old.WKey) return "it is another mode's";
+        if (b.SKey.Count > 0 && Store == null) return "it saves a variable between games now";
+        string why = h.Take(m, null);
+        if (b.Scripts.Any(s => s.Hat.W == "place") && why.Length > 0) return why;
+        Saved(Up());
+        GameShowsOff(m);
+        LetGo(m);
+        foreach (var k in old.Painted.Keys.ToList()) h.Paint(old.NameOf("blamp", k), -1);
+        h.Take(m, b);
+        BWatch.Again(m, old, h);
+        Saved(Up());
+        h.Redraw();
+        return "";
     }
 
     // ------------------------------------------------------------------ PAD-2133: saved progress
@@ -1635,6 +1704,7 @@ public class BPlayer {
     }
 
     public void Tick() {
+        LiveLook();
         foreach (var kv in BWatch.All) kv.Value.Say(h);
         double now = h.Now();
         if (now - paintedAt < 0.02) return;

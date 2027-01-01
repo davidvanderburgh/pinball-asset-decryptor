@@ -1939,6 +1939,8 @@ func tick() -> void:
 	for m in modes:
 		game_shows_tick(m, now)
 		var_changes(m, up)
+	if not watched.is_empty():
+		live_look()
 	for m in watched:
 		watch_tick(m)
 
@@ -1956,13 +1958,85 @@ func _watch_ready() -> void:
 		if w == null:
 			continue
 		w["path"] = folder.path_join("blk_" + w["key"])
-		var f := FileAccess.open(w["path"], FileAccess.WRITE)      # made anew: another run's is of no use
-		if f == null:
+		if not _watch_new(m, 0):      # made anew: another run's is of no use
 			host.b_log("%s: its blocks cannot be watched: %s cannot be written" % [m["name"], w["path"]])
 			continue
-		f.store_buffer(_watch_data(m))
-		f.close()
 		watched.append(m)
+
+
+func _watch_new(m: Dictionary, frozen: int) -> bool:
+	var f := FileAccess.open(m["blocks"]["watch"]["path"], FileAccess.WRITE)
+	if f == null:
+		return false
+	var d := _watch_data(m)
+	d.encode_u32(56, frozen)
+	f.store_buffer(d)
+	f.close()
+	return true
+
+
+# ------------------------------------------------------------ PAD-2746: a changed mode, while the game runs
+# In a run Try it watches, blkwatch_core.py puts a mode's changed program in the watch files' folder as
+# live_<key>.swap: a number on the first line, then the .blk's lines. It is taken when the mode is not running, and
+# live_<key>.done says what became of it: "<number> ok", "<number> wait" (after its run) or "<number> no <why>".
+var live_at := 0
+var live_had := {}          # key -> the last number answered for good
+var live_said := {}         # key -> what .done says
+
+
+func live_look() -> void:
+	var t := Time.get_ticks_msec()
+	if t - live_at < 400:
+		return
+	live_at = t
+	for m in watched:
+		var w: Dictionary = m["blocks"]["watch"]
+		var at: String = w["path"].get_base_dir().path_join("live_" + w["key"])
+		var f := FileAccess.open(at + ".swap", FileAccess.READ)
+		if f == null:
+			continue
+		var n := f.get_line().strip_edges()
+		if n == "" or live_had.get(w["key"], "") == n:
+			continue
+		var said := n + " wait"
+		if not m["running"]:
+			var why := live_take(m, f.get_buffer(f.get_length() - f.get_position()).get_string_from_utf8())
+			said = n + (" ok" if why == "" else " no " + why)
+			live_had[w["key"]] = n
+			host.b_log("%s: %s" % [m["name"], "its changed rules are in" if why == "" else "its changed rules not taken: " + why])
+		if live_said.get(w["key"], "") == said:
+			continue
+		live_said[w["key"]] = said
+		var out := FileAccess.open(at + ".done", FileAccess.WRITE)
+		if out != null:
+			out.store_string(said + "\n")
+			out.close()
+
+
+# The mode's program for *text*'s -> "", or why it keeps the one it has. Its variables start again; saved ones stay.
+func live_take(m: Dictionary, text: String) -> String:
+	var b: Dictionary = parse(text, m["name"])
+	if b["err"] != "":
+		return "its blocks cannot be read: " + b["err"]
+	var old: Dictionary = m["blocks"]
+	if b.get("watch") == null or b["watch"]["key"] != old["watch"]["key"]:
+		return "it is another mode's"
+	if not b["skey"].is_empty() and store == null:
+		return "it saves a variable between games now"
+	if not claims() and b["scripts"].any(func(sc): return sc[0][0] == "place"):
+		return "it takes the place of one of the game's own modes now"
+	saved(_up())
+	game_shows_off(m)
+	let_go(m)
+	for k in old["painted"].keys():
+		host.b_paint(name_of(old, "blamp", k), -1)
+	var frozen := maxi(0, _watch_word(m, 56))
+	b["watch"]["path"] = old["watch"]["path"]
+	m["blocks"] = b
+	_watch_new(m, frozen)
+	saved(_up())
+	host.b_redraw()
+	return ""
 
 
 # The time the game stood still while it was paused, in ms: the helper keeps it in the file

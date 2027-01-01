@@ -36,6 +36,8 @@ body { font-family: var(--sans); font-size: 13px; line-height: 1.4; overflow: hi
 .pf-load { position: absolute; top: 0; left: 0; height: 4px; width: 0; z-index: 30;
   background: var(--rig-c, var(--accent)); box-shadow: 0 0 8px var(--rig-c, var(--accent));
   transition: width var(--dur-slow) var(--ease-out); pointer-events: none; }
+/* a hidden button stays hidden: Rewind, on a run that keeps no history */
+.btn[hidden], #kp-f8[hidden] { display: none; }
 .pf-load[hidden] { display: none; }
 button { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 11px; height: 11px; }

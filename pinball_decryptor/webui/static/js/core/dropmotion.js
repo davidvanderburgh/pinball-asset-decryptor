@@ -48,6 +48,22 @@ export function holdFile(x, y, name) {
   held = g;
 }
 
+// A picture instead of a name (PAD-2727): *canvas*, where it was seen on the page (*rect*). Its flight starts at once, so
+// it waits for nothing.
+export function holdPicture(rect, canvas) {
+  letGo();
+  if (still() || !rect || !canvas || !Element.prototype.animate) return;
+  const z = zoom(), g = { el: canvas, x: rect.left / z, y: rect.top / z, w: rect.width / z, h: rect.height / z, pic: true };
+  canvas.className = "drop-ghost pic notr";
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.width = `${g.w}px`;
+  canvas.style.height = `${g.h}px`;
+  canvas.style.transform = `translate(${g.x}px,${g.y}px)`;
+  document.body.appendChild(canvas);
+  g.timer = setTimeout(letGo, HELD_MS);
+  held = g;
+}
+
 export function letGo() {
   const g = held;
   held = null;
@@ -71,6 +87,7 @@ export function flyTo(rect) {
   held = null;
   clearTimeout(g.timer);
   const z = zoom();
+  if (g.pic) return flyPicture(g, rect.left / z, rect.top / z, rect.height / z / g.h);
   const x1 = rect.left / z, y1 = (rect.top + rect.height / 2) / z - g.h / 2;
   const { ms, mid } = flightPath(g.x, g.y, x1, y1);
   const at = (x, y, s) => `translate(${x}px,${y}px) scale(${s})`;
@@ -80,6 +97,19 @@ export function flyTo(rect) {
     { transform: at(x1, y1, 0.94), opacity: 1, offset: 0.9 },
     { transform: at(x1, y1, 0.9), opacity: 0 },
   ], { duration: ms, fill: "forwards" });
+  return new Promise((done) => { fly.onfinish = fly.oncancel = () => { g.el.remove(); done(); }; });
+}
+
+// a picture shrinks to the height of its row on the way
+function flyPicture(g, x1, y1, small) {
+  const { ms, mid } = flightPath(g.x, g.y, x1, y1);
+  const at = (x, y, s) => `translate(${x}px,${y}px) scale(${s})`;
+  const fly = g.el.animate([
+    { transform: at(g.x, g.y, 1), opacity: 1, easing: "ease-in-out" },
+    { transform: at(mid[0], mid[1], (1 + small) / 2), opacity: 1, offset: 0.5, easing: "ease-in-out" },
+    { transform: at(x1, y1, small), opacity: 1, offset: 0.9 },
+    { transform: at(x1, y1, small), opacity: 0 },
+  ], { duration: Math.round(ms * 1.5), fill: "forwards" });
   return new Promise((done) => { fly.onfinish = fly.oncancel = () => { g.el.remove(); done(); }; });
 }
 

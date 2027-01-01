@@ -537,7 +537,7 @@ def watch_places(stem):
     with open(os.path.join(PREBUILT, "padheck_%s.map" % stem), encoding="utf-8", errors="replace") as f:
         text = f.read()
     out = {}
-    for key, name in (("at", "pad_blk_at"), ("layout", "pad_blk_layout")):
+    for key, name in (("at", "pad_blk_at"), ("layout", "pad_blk_layout"), ("entry", "pad_entry")):
         m = re.search(r"^\s+(0x[0-9a-f]+)\s+%s\s*$" % name, text, re.M)
         if not m:
             raise Refused("the runtime of %s cannot be watched" % stem)

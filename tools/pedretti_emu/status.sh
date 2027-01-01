@@ -20,6 +20,7 @@ echo "pid=$P"
 echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
 echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"
 echo "slot=$PED_SLOT"
+rig_rewind_line "$PED_RIG"
 V=0; [ -n "$(ped_slot_pids 'cgcview\.py')" ] && V=1
 echo "display=$([ $V = 1 ] && echo "${PED_DISPLAY:-:0}")"
 echo "visible=$V"

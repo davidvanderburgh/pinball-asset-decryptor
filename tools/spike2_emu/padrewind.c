@@ -781,7 +781,8 @@ out:
 static int files_back(struct snap *s)
 {
     char p[64], l[256]; DIR *d; struct dirent *e; int i, bad = 0, nch = 0;
-    int extra[MAXFD], nx = 0; long pf = -1;
+    int extra[MAXFD], nx = 0, top = 0; long pf = -1;
+    for (i = 0; i < s->nf; i++) if (s->f[i].fd > top) top = s->f[i].fd;
     for (i = 0; i < s->nf; i++) {
         struct fdrec *f = &s->f[i];
         if (!f->link[0]) continue;
@@ -795,7 +796,15 @@ static int files_back(struct snap *s)
                 while (h && fgets(b, sizeof b, h))
                     if (!strncmp(b, "NSpid:", 6)) nst = atoi(strrchr(b, '\t') + 1);
                 if (h) fclose(h);
-                pf = inject(pid, SYS_pidfd_open, nst, 0, 0, 0, 0, 0, 0);
+                /* Out of the way: the lowest free number may be one that has to
+                 * come back (PAD-2735). */
+                {
+                    long low = inject(pid, SYS_pidfd_open, nst, 0, 0, 0, 0, 0, 0);
+                    if (low >= 0) {
+                        pf = inject(pid, SYS_fcntl, low, F_DUPFD_CLOEXEC, top + 1, 0, 0, 0, 0);
+                        inject(pid, SYS_close, low, 0, 0, 0, 0, 0, 0);
+                    }
+                }
             }
             t = pf < 0 ? -1 : inject(pid, SYS_pidfd_getfd, pf, f->fd, 0, 0, 0, 0, 0);
             if (t < 0) { bad++; say("file %d (%s) did not come back", f->fd, f->link); continue; }

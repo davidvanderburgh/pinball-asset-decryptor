@@ -316,7 +316,7 @@ one of these games keeps its boot, and the next start skips it.
   - A Spike 2 game can be drawn at 1080p or 4K instead of 1360 x 768.
   - Lines, text and pictures get sharper by themselves.
   - **Make sharper videos…** makes a bigger copy of every video on the card
-    with AI, on this computer's graphics card. It says first how many there
+    with AI, on this computer's graphics card, and says first how many there
     are, how long they run and how much disk space they need. A whole card
     can take many hours: **Stop** keeps what is finished, and the next run
     goes on from there. A small picture shows the video being made, with a

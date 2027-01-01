@@ -945,8 +945,8 @@ its slot, for every maker with those tabs.
   by one, and the preview shows the newest.
 - When it is ready, a bright line passes over the preview and leaves the
   sharpened one behind it. After that **Wipe** lays your file as picked over
-  the sharpened one: drag the line to compare them. **Sharpened** shows only
-  the sharpened one. Small faces and lettering can change, so look before you
+  the sharpened one: drag the line to compare them, or pick **Sharpened** to
+  see only that one. Small faces and lettering can change, so look before you
   build.
 - It is made once and kept with the project. If you build before it is ready,
   the build makes it.

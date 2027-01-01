@@ -285,6 +285,10 @@ class Node:
 
 
 class Bridge:
+    # the chain's last byte and its power drops, and how a load puts them back (main(): spi.out)
+    chain = staticmethod(lambda: (NODE_POWER, 0))
+    chain_put = staticmethod(lambda pins, drops: None)
+
     def __init__(self, crc, log, claims=None):
         self.crc = crc
         self.version = FW_VERSION     # main() sets the card's own (fw_version)
@@ -303,7 +307,6 @@ class Bridge:
         self.force_off = True     # the power board's own start: the playfield forced off
         self.override = False     # ...and its coin-door override
         self.door = lambda: False  # is the coin door open? (main() reads the SPI chain's interlock)
-        self.chain = lambda: (NODE_POWER, 0)  # the chain's last byte and its power drops (main(): spi.out)
         self.was_on = not self.powerdist
         self.drops = 0
 
@@ -397,7 +400,8 @@ class Bridge:
         """What this side of the bus knows that a save state must bring back
         (PAD-2381): the restored game found its boards and armed its coils
         before it was saved, and says none of it again."""
-        return {"nodes": {str(nid): {"registered": bool(n.registered), "in_service": n.in_service, "rx": n.rx,
+        return {"chain": list(self.chain()),
+                "nodes": {str(nid): {"registered": bool(n.registered), "in_service": n.in_service, "rx": n.rx,
                                      "reported": n.reported.hex()}
                           for nid, n in self.nodes.items()},
                 "discovered": sorted(self.discovered), "rules": self.rules.saved() if self.rules else []}
@@ -407,6 +411,11 @@ class Bridge:
         before PAD-2381) is a game whose boards are all found and in service:
         without that no switch is ever offered to it, and coins and Start do
         nothing."""
+        # the restored game sent its power bit before the save and sends it again only when the byte changes
+        # (s3dev.c chain_out), so this run's fresh spi.out would leave its boards off (PAD-2793)
+        pins, self.drops = state.get("chain") or (NODE_POWER, 0)
+        self.was_on = bool(pins & NODE_POWER)
+        self.chain_put(pins, self.drops)
         nodes, now = state.get("nodes") or {}, time.time()
         for nid, n in self.nodes.items():
             was = nodes.get(str(nid)) or ({} if nodes else {"registered": True, "in_service": True})
@@ -808,6 +817,12 @@ def main():
         except (OSError, IndexError):                 # the old kernel path (PAD_S3_DEV=0) keeps none
             return NODE_POWER, 0
     br.chain = chain_sent
+
+    def chain_back(pins, drops, path=os.path.join(d, "spi.out")):
+        if os.path.exists(path):                      # in place: the game has it bound in
+            with open(path, "r+b") as f:
+                f.write(bytes((pins, drops)))
+    br.chain_put = chain_back
     try:
         import s3motors
         br.steppers = s3motors.Steppers(br.sw, log)

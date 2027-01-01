@@ -346,6 +346,34 @@ def test_the_emulators_boards_need_the_chains_power(tmp_path):
         assert br.powered() and not br.discovered and "power-cycled" in log.getvalue()
 
 
+def test_a_loaded_games_boards_still_have_their_power():
+    """It sent the bit before the save, and sends it again only when the byte changes."""
+    def bridge(sent):
+        br = s3bridge.Bridge(0, io.StringIO(), {8: BOARD})
+        br.chain = lambda: tuple(sent)
+        br.chain_put = lambda *b: sent.__setitem__(slice(None), b)
+        return br
+    a = bridge([0x6c, 2])
+    a.powered()
+    a.nodes[8].registered, a.nodes[8].in_service = 1, True
+    fresh = [0, 0]                                      # s3run.sh's spi.out for the new run
+    b = bridge(fresh)
+    b.load(a.saved())
+    assert fresh == [0x6c, 2] and b.powered()
+    assert b.nodes[8].in_service and "power" not in b.log.getvalue()
+    fresh[0] = 0x4c                                     # the amplifier's bit moves, the power does not
+    assert b.powered() and b.nodes[8].in_service
+    fresh[:] = [0, 0]                                   # a save from before the boards needed it
+    b = bridge(fresh)
+    b.load({})
+    assert b.powered() and b.nodes[8].in_service
+
+
+def test_rewind_takes_the_boards_power_back_with_the_game():
+    with open(os.path.join(ROOT, "spike3_emu", "s3rewind.sh"), encoding="utf-8") as f:
+        assert '--back "$SD/spi.out"' in f.read()
+
+
 def test_the_power_board_as_its_firmware_works():
     br = s3bridge.Bridge(0, io.StringIO(), {8: BOARD})
     br.powerdist, br.was_on = True, False

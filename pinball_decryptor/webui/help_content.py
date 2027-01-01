@@ -2261,15 +2261,19 @@ HELP_CONTENT = {
              "kind": "warn"},
         ]),
         ("Speaker", [
-            "**Speaker** makes the machine an AirPlay speaker on your home network while it waits for a game. Off by "
+            "**Speaker** makes the machine a speaker on your home network while it waits for a game. Off by "
             "default.\n\n"
             "- Tick **Play music from a phone on the machine**, give it a name if you like, and Write the card.\n"
             "- On an iPhone, an iPad or a Mac, start a song, tap the AirPlay button and pick the machine.\n"
+            "- On an Android phone, install an app that plays to DLNA speakers, such as BubbleUPnP. Pick the machine in "
+            "the app, then start a song there.\n"
+            "- One phone plays at a time. Whoever plays first keeps the speaker until they pause or stop.\n"
             "- The music stops when somebody presses Start. The machine is back in the phone's list a few seconds after the "
             "game. Press play again.",
             "The machine has to be on the same home network as the phone, by cable or Wi-Fi. During a game its sound is "
             "exactly as it was. The machine's volume sets how loud the music can get, and Quiet hours keeps it quiet too.",
-            "Android phones have no AirPlay. They need an app that can play to an AirPlay speaker.",
+            "On Android 10 or newer, BubbleUPnP can also send what other apps are playing (it calls this Audio Cast). Its "
+            "free version stops that after 15 minutes. Spotify can't be sent this way.",
             "It works on Stern Spike 2 games.",
             {"note": "There is no password. Anyone on your home network can play music on the machine.", "kind": "warn"},
         ]),

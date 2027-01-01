@@ -1164,19 +1164,21 @@ function SpeakerPage({ n }) {
   if (!r) return null;
   if (r.missing) return html`<${Card} cls="net-opt goto-net-speaker" title="Speaker"><${Note}>${r.missing}<//><//>`;
   return html`<${Card} cls="net-opt goto-net-speaker" title="Speaker">
-    <p class="net-does">The machine shows up as an AirPlay speaker on your home network. Music from an iPhone, an iPad or a Mac
-      plays through its own speakers.</p>
+    <p class="net-does">The machine shows up as a speaker on your home network. Music from an iPhone, an iPad, a Mac or an
+      Android phone plays through its own speakers.</p>
     <${Check} checked=${r.on} wrap label="Play music from a phone on the machine" onChange=${(v) => call("network.speaker_on", v)} />
     ${r.on ? html`<div class="net-field"><span class="lbl">Name on the phone</span>
       <${Field} value=${r.name} maxLength=${r.max} placeholder=${r.shown} title="What phones call the machine in their list of speakers. Leave it empty to use the game's name."
         bad=${r.note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("network.speaker_name", v)} /></div>` : null}
     <${Said} text=${r.note} kind=${r.note_kind} />
     ${r.on ? html`<ul class="net-tips small">
-      <li><b>To play:</b> start a song on the phone, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>
+      <li><b>iPhone, iPad or Mac:</b> start a song, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>
+      <li><b>Android:</b> install an app that plays to DLNA speakers, such as BubbleUPnP. Pick <b>${r.name || r.shown}</b> in the app,
+        then start a song there. Spotify can't be sent this way.</li>
+      <li><b>One phone at a time:</b> whoever plays first keeps the speaker until they pause or stop.</li>
       <li><b>When a game starts</b> the music stops, and the machine leaves the phone's list. It comes back a few seconds
         after the game. Press play on the phone again.</li>
       <li><b>The volume</b> is the machine's own, and the phone can turn it down. Quiet hours keeps the music quiet too.</li>
-      <li><b>Android phones</b> have no AirPlay. They need an app that can play to an AirPlay speaker.</li>
       <li><b>There is no password:</b> anyone on your home network can play music on the machine.</li>
     </ul>` : null}
     <${Ways} n=${n} panel="speaker" />

@@ -1,4 +1,4 @@
-"""PAD-2714: speaker.sh, which runs the machine's AirPlay receiver only while the game says it may."""
+"""PAD-2714: speaker.sh, which runs the machine's two receivers only while the game says it may."""
 import os
 import shutil
 import subprocess
@@ -36,10 +36,11 @@ class Rig:
         shutil.copy(SCRIPT, self.path("speaker.sh"))
         with open(self.path("speaker.cfg"), "w") as f:
             f.write("fifo %s\nstate %s\nname %s\nstart 5\nonly\n" % (self.fifo, self.state, name))
-        with open(self.path("shairport-sync"), "w") as f:
-            f.write('#!/bin/sh\nfor a; do printf "[%%s]" "$a" >> %s; done\necho " up $$" >> %s\n'
-                    "trap 'echo down $$ >> %s; exit 0' TERM\nwhile :; do sleep 0.1; done\n" % ((self.log,) * 3))
-        os.chmod(self.path("shairport-sync"), 0o755)
+        for name, log in (("shairport-sync", self.log), ("dlna-speaker", self.log + ".dlna")):
+            with open(self.path(name), "w") as f:
+                f.write('#!/bin/sh\nfor a; do printf "[%%s]" "$a" >> %s; done\necho " up $$" >> %s\n'
+                        "trap 'echo down $$ >> %s; exit 0' TERM\nwhile :; do sleep 0.1; done\n" % ((log,) * 3))
+            os.chmod(self.path(name), 0o755)
         self.n = 0
         self.say(0)
         self.p = self.start()
@@ -56,9 +57,9 @@ class Rig:
             f.write("%d %d\n" % (on, self.n))
         os.rename(self.state + ".new", self.state)
 
-    def lines(self):
+    def lines(self, which=""):
         try:
-            with open(self.log) as f:
+            with open(self.log + which) as f:
                 return f.read().splitlines()
         except OSError:
             return []
@@ -103,6 +104,21 @@ def test_started_again_when_it_dies(rig):
     os.kill(int(rig.lines()[0].split()[-1]), 9)
     rig.until(lambda: len(rig.lines()) == 2, 6, 1)
     assert " up " in rig.lines()[1]
+
+
+@pytestmark_linux
+def test_both_receivers_come_and_go_together_but_restart_alone(rig):
+    """PAD-2802: the Android one beside the AirPlay one, on the same pipe."""
+    def both(n):
+        return lambda: len(rig.lines()) == len(rig.lines(".dlna")) == n
+    rig.until(both(1), 5, 1)
+    assert rig.lines(".dlna")[0].startswith("[-a][Godzilla LE's speaker][--][%s] up " % rig.fifo)
+    assert os.stat(rig.fifo + ".volume").st_mode & 0o777 == 0o666       # the receiver is nobody by then
+    os.kill(int(rig.lines(".dlna")[0].split()[-1]), 9)
+    rig.until(lambda: len(rig.lines(".dlna")) == 2, 6, 1)
+    assert len(rig.lines()) == 1                                        # a phone on AirPlay hears nothing of it
+    assert rig.until(lambda: len(rig.lines()) == 2 and len(rig.lines(".dlna")) == 3, 5, 0) < 3
+    assert rig.lines()[-1].startswith("down") and rig.lines(".dlna")[-1].startswith("down")
 
 
 @pytestmark_linux

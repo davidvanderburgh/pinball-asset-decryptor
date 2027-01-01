@@ -6938,9 +6938,7 @@ GENERAL_CONTENT = [
      "| [✗] | missing: **Install Missing** sets it up |\n"
      "| [✓] | ready |\n\n"
      "Once all are ready the strip hides; the ⚙ menu keeps the status and its "
-     "**Install / repair prerequisites…** entry. All green means every check passed, not "
-     "that nothing is left: ffplay (for the audio Preview) is checked by none, and "
-     "re-running the installer brings the full ffmpeg that has it."),
+     "**Install / repair prerequisites…** entry. All green means every check passed."),
     ("Reset… (start a project over)",
      "**Reset…** at the bottom of the project menu (the project name at the top) puts parts of the project back the way "
      "they were extracted. Tick what goes, or **Everything**:\n\n"

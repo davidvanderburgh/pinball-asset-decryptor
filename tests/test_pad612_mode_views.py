@@ -136,7 +136,7 @@ def _stage(tmp_path, names):
     if "modes_blocks.js" in names and "modes_watch.js" not in names:
         # PAD-2338: watching a mode run reads the app's live state, which these editor tests have none of
         (tmp_path / "tabs" / "modes_watch.js").write_text(
-            "export const useWatching = () => null, VarNow = null, TimerNow = null, WatchStrip = null;\n", encoding="utf-8")
+            "export const useWatching = () => null, VarNow = null, TimerNow = null, WatchStrip = null, ClockLine = null;\n", encoding="utf-8")
     if "modes_blocks.js" in names:
         # PAD-2671: blocks an agent saves reach the editor through the app's live state too
         (tmp_path / "core" / "agentmark.js").write_text("export const drawsBlocks = () => {};\n", encoding="utf-8")

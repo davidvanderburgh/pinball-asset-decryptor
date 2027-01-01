@@ -11,6 +11,7 @@ import { Script, Stack, HatBody, Dup, Pen, Says, HAT_COMMENT, useEd, dropZone, h
 import { paletteHelp } from "./modes_palette_help.js";   // PAD-2195: what each When block does, on hover
 import { lights, hatWords, countBlocks, ruleLines, storyOf, storyArrows, MOVABLE, BOX_WHEN, shotGrid, cellHat,
   timelineOf, LANES, sharedUses, withForm } from "./modes_views.js";
+import { WatchStrip, ClockLine } from "./modes_watch.js";   // PAD-2761: data-watch-... says what lights as the mode runs
 
 const TIP = {
   addRule: "A new rule at the end of the mode's rules: pick what sets it off.",
@@ -72,7 +73,7 @@ function OpenRule({ si, ed, onClose, hint }) {
 function RuleLine({ sc, si, ed, open, onOpen, drag, hat = true }) {
   const k = countBlocks(sc);
   const movable = drag && MOVABLE.has((sc.hat || {}).kind);
-  return html`<button type="button" class=${cx("rv-rule", open && "on", movable && "drag")} draggable=${movable ? "true" : undefined}
+  return html`<button type="button" data-watch-rule=${si} class=${cx("rv-rule", open && "on", movable && "drag")} draggable=${movable ? "true" : undefined}
       onDragStart=${movable ? (e) => { e.dataTransfer.setData("text/x-pad-rule", String(si)); e.dataTransfer.setData("text/plain", "rule"); e.dataTransfer.effectAllowed = "move"; } : undefined}
       onClick=${() => onOpen(si)} ...${tip(drag ? (movable ? TIP.move : TIP.fixed) : TIP.open)}>
     ${hat ? html`<span class="rv-rule-hat">${hatWords(sc.hat, ed.ch)}</span>` : null}
@@ -109,7 +110,8 @@ function RuleCard({ sc, si, n, ed }) {
 export function RuleCardsView({ c, pg }) {
   const ed = useEd(pg, (c.blocks || {}).choices || {});
   const scripts = pg.prog.scripts || [];
-  return html`<div class="rv-scroll rc-view">
+  return html`<div class="rv-scroll rc-view" data-watch-root>
+    <${WatchStrip} pg=${pg} />
     <div class="rv-bar row"><span class="small muted grow">Each rule reads When … Then: what sets it off, and what it does. Every underlined word is a choice; ◎ picks a shot on the playfield.</span>
       <${Button} size="sm" icon="plus" title=${TIP.addRule} onClick=${(e) => addRuleMenu(e, ed)}>Add a rule<//></div>
     <div class="rc-grid">
@@ -138,7 +140,7 @@ function StoryBox({ name, title, sub, list, ed, open, onOpen, kinds, extra }) {
       ed.set(["scripts", si, "hat", "when"], BOX_WHEN[name]);
     },
   } : {};
-  return html`<div class=${cx("st-box", "st-" + name, over && "over")} ...${drop}>
+  return html`<div class=${cx("st-box", "st-" + name, over && "over")} data-watch-box=${name} ...${drop}>
     <div class="st-box-hd row"><span class="st-title">${title}</span><span class="sp"></span>
       ${kinds ? html`<button type="button" class="bk-add" ...${tip(TIP.addRule)} onClick=${(e) => addRuleMenu(e, ed, kinds, extra)}>+ rule</button>` : null}</div>
     ${sub ? html`<div class="small muted st-sub">${sub}</div>` : null}
@@ -172,7 +174,8 @@ export function StoryView({ c, pg }) {
   const arrows = storyArrows(prog, ed.ch);
   const shotKinds = ["shot", "any_shot", "switch", "drop_hit", "event"];
   const things = [...(prog.vars || []).map((v) => `${v.name} (a variable)`), ...(prog.timers || []).map((t) => `${t.name} (a timer)`)];
-  return html`<div class="rv-scroll st-view">
+  return html`<div class="rv-scroll st-view" data-watch-root>
+    <${WatchStrip} pg=${pg} />
     <div class="st-flow">
       <${StoryBox} name="waiting" title="Waiting" sub="Before it starts: what counts toward starting it." list=${st.waiting} ed=${ed}
         open=${open} onOpen=${setOpen} kinds=${shotKinds} extra=${{ when: "idle" }} />
@@ -180,7 +183,7 @@ export function StoryView({ c, pg }) {
       <${StoryBox} name="running" title="Running" sub=${prog.seconds ? `For ${prog.seconds} seconds, and any time added.` : "Until something ends it."}
         list=${st.running} ed=${ed} open=${open} onOpen=${setOpen} kinds=${[...shotKinds, "every", "seconds_left", "timer_done", "var_changed"]} extra=${{ when: "running" }} />
       <${StoryArrow} title="It ends" items=${arrows.outs} list=${st.end} ed=${ed} open=${open} onOpen=${setOpen} kind="mode_end" why=${TIP.endArrow} />
-      <div class="st-box st-over"><div class="st-box-hd row"><span class="st-title">Over</span></div>
+      <div class="st-box st-over" data-watch-box="over"><div class="st-box-hd row"><span class="st-title">Over</span></div>
         <div class="small muted st-sub">${prog.seconds || prog.ends_on_drain !== false ? "It can start again when its start comes round." : ""}</div></div>
     </div>
     <div class="st-under">
@@ -202,8 +205,9 @@ export function ShotTableView({ c, pg }) {
   const grid = shotGrid(prog, c.shots || ed.ch.shots || [], ed.ch);   // PAD-2041: a JJP-family page names its shots
   const lit = lights(prog);
   const unused = grid.rows.filter((r) => !r.used && r.kind === "shot").length;
-  return html`<div class="rv-split">
+  return html`<div class="rv-split" data-watch-root>
     <div class="rv-scroll">
+      <${WatchStrip} pg=${pg} />
       <table class="sg-table">
         <thead><tr><th>Shot</th>${WHENS.map(([w, l]) => html`<th key=${w}>${l}</th>`)}</tr></thead>
         <tbody>
@@ -213,7 +217,7 @@ export function ShotTableView({ c, pg }) {
               <th scope="row"><span class="row sg-shot">${l ? html`<span class=${cx("pf-swatch", !l.color && "dark")} style=${l.color ? { background: l.color } : null}></span>` : null}
                 <span class=${cx(r.missing && "warn")}>${r.label}${r.missing ? " (not on this card)" : ""}</span></span></th>
               ${WHENS.map(([w]) => html`<td key=${w}>
-                ${r.cells[w].map((si) => html`<button type="button" key=${si} class=${cx("sg-chip", open === si && "on")} onClick=${() => setOpen(si)}
+                ${r.cells[w].map((si) => html`<button type="button" key=${si} data-watch-rule=${si} class=${cx("sg-chip", open === si && "on")} onClick=${() => setOpen(si)}
                   ...${tip({ head: hatWords(scripts[si].hat, ed.ch), lines: [...ruleLines(scripts[si].do, ed.ch).map((l) => "  ".repeat(l.depth) + l.words), TIP.cell] })}>${gist(scripts[si], ed.ch)}</button>`)}
                 <button type="button" class="sg-add" aria-label="Add a rule here" ...${tip(TIP.addCell)} onClick=${() => ed.addScript(cellHat(r, w))}>+</button>
               </td>`)}
@@ -256,7 +260,8 @@ export function TimelineView({ c, pg }) {
   }));
   const laneRows = Object.fromEntries(LANES.map(([k]) => [k, 1]));
   tl.clips.forEach((x) => { laneRows[x.lane] = Math.max(laneRows[x.lane], x.row + 1); });
-  return html`<div class="rv-scroll tl-view">
+  return html`<div class="rv-scroll tl-view" data-watch-root>
+    <${WatchStrip} pg=${pg} />
     <div class="rv-bar row"><span class="small muted grow">${S ? `The mode's ${S} seconds, left to right: what happens at its start, at each moment of its clock, and at its end.`
       : "This mode has no clock (it runs until something ends it): its start and its end."}</span>
       <${Button} size="sm" icon="plus" title=${TIP.addRule} onClick=${(e) => addRuleMenu(e, ed, ["mode_start", "mode_end", "every", "seconds_left"])}>Add a moment<//></div>
@@ -264,19 +269,20 @@ export function TimelineView({ c, pg }) {
       <div class="tl-lab"></div>
       <div class="tl-track tl-head">
         ${ticks.map((t) => html`<span key=${"t" + t} class=${cx("tl-tick", t === S && "end")} style=${{ left: pct(t, S) + "%" }}>${t} s</span>`)}
-        ${tl.moments.map((m, i) => html`<button type="button" key=${"m" + i} class=${cx("tl-moment", m.end && "end", open === m.si && "on")}
+        ${tl.moments.map((m, i) => html`<button type="button" key=${"m" + i} data-watch-rule=${m.si} class=${cx("tl-moment", m.end && "end", open === m.si && "on")}
           style=${{ left: pct(m.t, S) + "%" }} onClick=${() => setOpen(m.si)} ...${tip(hatWords(scripts[m.si].hat, ed.ch))}>${m.label}</button>`)}
       </div>
       ${LANES.map(([k, label]) => html`
         <div class="tl-lab small" key=${"l" + k}>${label}</div>
         <div class=${cx("tl-track", "tl-lane", "tl-" + k)} key=${"r" + k} style=${{ height: 8 + laneRows[k] * 26 + "px" }}>
           ${tl.moments.map((m, i) => html`<span key=${"g" + i} class="tl-guide" style=${{ left: pct(m.t, S) + "%" }}></span>`)}
-          ${k === "clock" ? repeats.map((r, i) => html`<span key=${"r" + i} class="tl-guide ghost" style=${{ left: pct(r.t, S) + "%" }}></span>`) : null}
-          ${tl.clips.filter((x) => x.lane === k).map((x, i) => html`<button type="button" key=${i}
+          ${k === "clock" ? repeats.map((r, i) => html`<span key=${"r" + i} data-watch-rule=${r.si} data-watch-left=${S - r.t} class="tl-guide ghost" style=${{ left: pct(r.t, S) + "%" }}></span>`) : null}
+          ${tl.clips.filter((x) => x.lane === k).map((x, i) => html`<button type="button" key=${i} data-watch-at=${x.path}
             class=${cx("tl-clip", "fam-" + x.fam, x.end && "end", x.cond && "cond", open === x.si && "on")}
             style=${{ left: pct(x.t, S) + "%", top: 4 + x.row * 26 + "px" }} onClick=${() => setOpen(x.si)}
             ...${tip({ head: x.words, lines: [hatWords(scripts[x.si].hat, ed.ch), ...(x.cond ? ["Only if its If says so"] : [])] })}>${x.words}</button>`)}
         </div>`)}
+      <${ClockLine} S=${S} />
     </div>
     ${clockBy.length ? html`<div class="small muted tl-clockby">The clock also: ${clockBy.map((x, i) => html`<span key=${i} class="st-link" onClick=${() => setOpen(x.si)}>${x.words}</span>`)
       .flatMap((x, i) => (i ? ["; ", x] : [x]))}.</div>` : null}
@@ -317,8 +323,9 @@ export function NodeGraphView({ c, pg }) {
   const litRules = new Set(litThing ? litThing.uses.map((u) => u.si) : []);
   const fade = (si) => litThing && !litRules.has(si);
   const KIND = { var: "variable", timer: "timer", hits: "hits of a shot", menu: "menu" };
-  return html`<div class="rv-split">
+  return html`<div class="rv-split" data-watch-root>
     <div class="rv-scroll ng-view">
+      <${WatchStrip} pg=${pg} />
       <div class="rv-bar row"><span class="small muted grow">Each rule, wired to what it shares with the others: solid where it sets a variable or timer, dashed where it reads one, dotted where a timer running out sets it off. Press a variable to light up its rules, or a rule to change its blocks.</span></div>
       ${things.length ? null : html`<div class="small muted">No rule shares a variable, a timer or a shot's count with another yet.</div>`}
       <svg class="ng-svg" viewBox=${`0 0 ${GRAPH_W} ${H}`} style=${{ aspectRatio: `${GRAPH_W} / ${H}` }} role="img" aria-label="The rules and what they share">
@@ -326,10 +333,11 @@ export function NodeGraphView({ c, pg }) {
           const n = nodes[u.si];
           if (!n) return null;
           const x1 = NODE_W + 4, y1 = n.y + n.h / 2, x2 = tx, y2 = t.y + t.h / 2, mx = (x1 + x2) / 2;
-          return html`<path key=${t.key + k} class=${cx("ng-wire", "ng-" + u.how, "ng-k-" + t.kind, litThing && (litThing.key === t.key ? "lit" : "dim"))}
-            d=${`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} />`;
+          const d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+          return html`<path key=${t.key + k} class=${cx("ng-wire", "ng-" + u.how, "ng-k-" + t.kind, litThing && (litThing.key === t.key ? "lit" : "dim"))} d=${d} />
+            ${u.how === "sets" ? html`<path key=${t.key + k + " run"} class="ng-pulse" data-watch-wire=${`${u.si}|${t.key}`} pathLength="100" d=${d} />` : null}`;
         }))}
-        ${nodes.map((n) => html`<g key=${"n" + n.si} class=${cx("ng-node", open === n.si && "on", fade(n.si) && "dim")} transform=${`translate(4,${n.y})`}
+        ${nodes.map((n) => html`<g key=${"n" + n.si} data-watch-rule=${n.si} class=${cx("ng-node", open === n.si && "on", fade(n.si) && "dim")} transform=${`translate(4,${n.y})`}
             onClick=${() => setOpen(n.si)} ...${tip({ head: n.title, lines: ruleLines(scripts[n.si].do, ed.ch).map((l) => "  ".repeat(l.depth) + l.words) })}>
           <rect width=${NODE_W} height=${n.h} rx="8" />
           <rect class="ng-hat" width=${NODE_W} height=${HEAD} rx="8" /><rect class="ng-hat" y=${HEAD - 8} width=${NODE_W} height="8" />
@@ -337,12 +345,14 @@ export function NodeGraphView({ c, pg }) {
           ${n.lines.map((l, i) => html`<text key=${i} class=${cx("ng-line", "fam-" + l.fam)} x=${12 + l.depth * 12} y=${HEAD + 13 + i * LINE}>${clip(l.words, 54 - l.depth * 2)}</text>`)}
           ${n.more ? html`<text class="ng-line ng-more" x="12" y=${HEAD + 13 + n.lines.length * LINE}>… ${n.more} more</text>` : null}
           ${n.lines.length ? null : html`<text class="ng-line ng-more" x="12" y=${HEAD + 13}>Does nothing yet</text>`}
+          <rect class="ng-glow" width=${NODE_W} height=${n.h} rx="8" />
         </g>`)}
-        ${tNodes.map((t) => html`<g key=${t.key} class=${cx("ng-thing", "ng-k-" + t.kind, lit === t.key && "on", litThing && lit !== t.key && "dim")}
+        ${tNodes.map((t) => html`<g key=${t.key} data-watch-thing=${t.key} class=${cx("ng-thing", "ng-k-" + t.kind, lit === t.key && "on", litThing && lit !== t.key && "dim")}
             transform=${`translate(${tx},${t.y})`} onClick=${() => setLit(lit === t.key ? null : t.key)} ...${tip(TIP.thing)}>
           <rect width=${THING_W} height=${t.h} rx="22" />
           <text class="ng-title" x="16" y="19">${clip(t.name, 24)}</text>
           <text class="ng-line" x="16" y="34">${KIND[t.kind]} · ${t.uses.length === 1 ? "1 use" : `${t.uses.length} uses`}</text>
+          <rect class="ng-glow" width=${THING_W} height=${t.h} rx="22" />
         </g>`)}
       </svg>
       ${litThing ? html`<div class="pf-group"><div class="pf-group-h">Who uses ${litThing.name}</div>

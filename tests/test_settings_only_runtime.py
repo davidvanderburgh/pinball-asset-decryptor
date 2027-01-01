@@ -48,7 +48,7 @@ def test_the_write_says_only_when_the_card_has_no_modes():
     assert 'if settings_cfg and not (mode_list or code_list):' in src
     assert r'_sf.write("only\n")' in src
     # PAD-2339: quiet hours or the start menu countdown alone is no card of modes in the log either
-    assert '"service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "duel_file", "startmenu_file")),' in src
+    assert '"service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "playtimes_file", "race_file", "duel_file", "timed_file", "startmenu_file")),' in src
 
 
 def test_the_runtime_arms_the_rows_and_nothing_else_on_such_a_card():
@@ -98,7 +98,7 @@ def _lift(src, signature):
 
 def test_mode_select_takes_the_whole_arming():
     src = open(RUNTIME, encoding="utf-8").read()
-    assert "&& !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {" in src
+    assert "&& !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted() && !tmg_wanted()) {" in src
     assert "static int msel_wanted(void) { return 0; }" not in src      # PAD-2141: Spike 3 has MODE SELECT too
     assert src.index("static int msel_wanted(void)\n") < src.index("static void pad_mode_start(void)")
 

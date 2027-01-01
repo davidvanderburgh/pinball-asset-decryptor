@@ -499,6 +499,11 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  diff_levels={"why": "", "rows": []}, diff_tip=self.DIFF_TIP)
         self.set(comp_on=False, comp_note="", comp_note_kind="", comp_shown=False,   # PAD-1041
                  comp_tip=self.COMP_TIP)
+        from ...plugins.stern import timed_game as _TG                               # PAD-2778
+        from .playopts import TIMED_IC_NOTE
+        self.set(timed_on=False, timed_note="", timed_note_kind="", timed_shown=False, timed_tip=_TG.TIP,
+                 timed_minutes=_TG.START_MINUTES, timed_ic=TIMED_IC_NOTE,
+                 timed_choices=list(range(_TG.MIN_MINUTES, _TG.MAX_MINUTES + 1)))
         self.set(lampc_shown=False, lampc_on=False, lampc_map={}, lampc_note="", lampc_note_kind="",         # PAD-2609
                  lampc_project="", lampc_tip=self.LAMPC_TIP)
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
@@ -897,6 +902,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._publish_handicap(project)                      # PAD-1033
         self._publish_access(project)                        # PAD-1589
         self._publish_comp(project)                          # PAD-1041
+        self._publish_timed(project)                         # PAD-2778
         self._publish_feed(project)                          # PAD-1204
         self._publish_records_count(project)                 # PAD-1280
         codes = [s for s, _n in self._code_list]
@@ -2188,6 +2194,27 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._say("prolonged competition: %s" % ("the card gets it at the next Write" if on else "not on the card"))
         self._publish_comp(project)
         return True
+
+    def _publish_timed(self, project):
+        """PAD-2778: the Timed game tick and its minutes, shown for a game that can have one. Both are the Service menu
+        tab's TIMED GAME row: its tick and its starting value."""
+        from ...plugins.stern import timed_game as _TG
+        why = _TG.title_refusal(_TG.project_title(project)) if project else _TG.NO_TITLE
+        on = bool(project) and _TG.wanted(project)
+        self.set(timed_shown=not why or on, timed_on=on, timed_minutes=_TG.load_minutes(project),
+                 timed_note=(why or _TG.NOTE) if on else "", timed_note_kind="err" if on and why else "")
+
+    @rpc
+    def set_timed_game(self, on):
+        """Tick or untick the timed game for this project (PAD-2778): the Service menu tab's TIMED GAME row."""
+        from ...plugins.stern import timed_game as _TG
+        return bool(self.window.service("svcmenu").set_row(_TG.KEY, bool(on)))
+
+    @rpc
+    def set_timed_minutes(self, minutes):
+        """The minutes each player of a timed game gets until an operator changes them at the machine (PAD-2778)."""
+        from ...plugins.stern import timed_game as _TG
+        return bool(self.window.service("svcmenu").set_value(_TG.KEY, _TG.row_default(minutes)))
 
     #: PAD-1204: the score feed (plugins/stern/score_feed.py): each game's final scores posted to the owner's own server,
     #: for a scoreboard of their own (C0untDeM0net: "a high score display external from the games running on a TV")

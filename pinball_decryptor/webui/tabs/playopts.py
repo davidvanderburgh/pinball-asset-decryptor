@@ -45,6 +45,8 @@ SUBS = (("handicap", "Handicap", "handicap"), ("coop", "Co-op & Teams", "coop"),
         )   # Simon (2026-12-14): the Practice menu and Start menu pages are the Attract menu tab now (attractmenu.py)
 #: ... and the banner, which says Insider Connected keeps working, says what the co-op pages cost (a game played as one
 #: of them stays off it; PAD-1443) whenever they are shown
+#: PAD-2778: ... as is a timed game, where the game can have one
+TIMED_IC_NOTE = "A timed game stays off Insider Connected too, whatever it scores."
 COOP_IC_NOTE = ("Co-op & Teams and Online co-op are the exception: a game played as co-op, a team game or an "
                 "Enhanced one stays off Insider Connected.")
 
@@ -85,7 +87,7 @@ class PlayOptionsTab(TabService):
         modes = self._modes()
         project = modes.project() if modes is not None else ""
         if modes is not None:
-            for name in ("_publish_handicap", "_publish_comp", "_publish_idle", "_publish_wifi_qr", "_publish_access",
+            for name in ("_publish_handicap", "_publish_comp", "_publish_timed", "_publish_idle", "_publish_wifi_qr", "_publish_access",
                          "_publish_coop"):
                 try:
                     with one_look():

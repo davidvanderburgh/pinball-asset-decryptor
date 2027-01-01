@@ -33,7 +33,7 @@ MOST_BALLS = 10
 MOST_WON = 4
 GROUP_POINTS = {4: (7, 5, 3, 1), 3: (7, 4, 1), 2: (7, 1)}
 #: a report of one of these is not each player's own standard game
-OTHER_GAMES = ("cooperation", "team", "challenge")
+OTHER_GAMES = ("cooperation", "team", "challenge", "timed")
 
 NOT_IN_NIGHT = "This machine is not in the night."
 ALL_PLAYED = "No match was waiting on this machine."

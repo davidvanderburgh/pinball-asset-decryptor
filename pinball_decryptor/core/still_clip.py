@@ -290,6 +290,16 @@ def _frames(pics, spec, size, n, clear):
             yield waiting.popleft().result()
 
 
+def mp4(h):
+    """How a clip *h* pixels high is written as an MP4: ``(what ffmpeg's scale needs, its output options)``."""
+    # what a player takes a clip of this size for when it does not look at the tags
+    matrix = "bt709" if h >= 720 else "smpte170m"
+    return "flags=lanczos+accurate_rnd:out_color_matrix=%s:out_range=tv" % matrix, [
+        "-c:v", "libx264", "-preset", "medium", "-crf", "10", "-pix_fmt", "yuv420p", "-colorspace", matrix,
+        "-color_primaries", matrix, "-color_trc", matrix, "-color_range", "tv",
+        "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
+
+
 def _claim(project, source, ext):
     """A new, empty file in the project's "Moving pictures" folder.  No file there is touched: a slot may be using it."""
     folder = os.path.join(project, STILL_CLIPS_DIR)
@@ -321,12 +331,8 @@ def save(source, pics, spec, slot, fps, seconds, project, slot_alpha=False, soun
         codecs = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
                   "-c:a", "pcm_s16le"]
     else:
-        # what a player takes a clip of this size for when it does not look at the tags
-        matrix = "bt709" if h >= 720 else "smpte170m"
-        ext, vf = ".mp4", ["-vf", "scale=flags=lanczos+accurate_rnd:out_color_matrix=%s:out_range=tv,format=yuv420p" % matrix]
-        codecs = ["-c:v", "libx264", "-preset", "medium", "-crf", "10", "-pix_fmt", "yuv420p", "-colorspace", matrix,
-                  "-color_primaries", matrix, "-color_trc", matrix, "-color_range", "tv",
-                  "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
+        scale, codecs = mp4(h)
+        ext, vf = ".mp4", ["-vf", "scale=%s,format=yuv420p" % scale]
     long = float(n / rate)
     path = _claim(project, source, ext)
     part = path + ".part" + ext

@@ -5,7 +5,8 @@ r"""PAD-2763 proof: Save a video shows the game being filmed. Drives the real ap
 The spec: {"maker": "stern"|"jjp"|"spooky"|"ap"|..., "logs": zip, "game": index or null, "from": "m:ss", "to": "m:ss",
 "cards": [card files to look among], "kept": folder (a stand-in rig: a run's kept files, at "speed" times normal) or
 "" (the real rig), "stop_at": "" | "way" | "rec" | "draw", "label": "PAD-2763", "env": {}, "theme": "light",
-"width": window width, "most": seconds to wait}.
+"width": window width, "most": seconds to wait,
+"image": the disk image picked on the tab, for a maker whose card is an update over one}.
 
 Into <work dir>: frames/<ms>.jpg (the card, about 8 a second), log.jsonl (each frame's state: the page's line and
 picture, the app's clip state, the rig's own state file), result.json. None of the spec's files are in the repo.
@@ -72,6 +73,8 @@ for cls in classes:
     if SPEC["cards"]:
         was = getattr(cls, "_mr_also", None)
         cls._mr_also = lambda self, g: list(SPEC["cards"])
+    if SPEC.get("image"):
+        cls.img_path = lambda self: SPEC["image"]
     pop0 = cls._popen
     cls._popen = lambda self, cmd, _p=pop0, **kw: _p(self, [str(x).replace("PAD-replay", SPEC["label"]) for x in cmd], **kw)
 if SPEC.get("kept"):

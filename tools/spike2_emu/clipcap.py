@@ -532,7 +532,9 @@ def main(argv):
         if s:
             if s.get("done") and clock.at(time.monotonic()) < lo - LEAD_MS and s.get("stopped"):
                 return finish("the replay ended before the part to record")
-            if not asked and ctl and s["at"] >= s["first"] - 60000:
+            # not before the game has started: a coin or a menu's Start on the way there is read at normal speed only
+            go = min((s.get("start") or s["first"] - 60500) + 500, lo - LEAD_MS - 2500)
+            if not asked and ctl and s["at"] >= go:
                 asked = True
                 if "--jump" in argv and s["at"] < lo - jump_ms - 3000:
                     ask(ctl, "jump %d" % (lo - jump_ms))

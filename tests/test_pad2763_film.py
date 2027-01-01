@@ -246,3 +246,99 @@ def test_the_line_never_runs_back_and_catches_up_within_a_second():
                          capture_output=True, text=True, check=True).stdout
     (one, b1), (four, b4), (ahead, b0), first = json.loads(got)
     assert one < 60 and four < 200 and ahead < 60 and not (b1 or b4 or b0) and first == 7
+
+
+# ---- what a replay feeds of the lead before the game's start (swreplay.py, s3replay.py) ---------------------------
+NAMES = """# godzilla_pro switch list
+25 1009 0 8 Service Select
+33 1025 0 23 Coin Door Power Interlock
+34 70 1 2 Action Button
+36 73 1 11 Start Button
+39 76 1 16 Left Coin
+59 10 8 24 Right Flipper Button
+65 12 8 31 Right Flipper EOS
+"""
+LEAD = """[trace] 20000 ms game 2 start at 1796176494 - godzilla_pro 1.17, switches 1..98
+[swstate] 20000 ms closed 33,34,66
+[swmap] 20000 ms 25:0.8,33:0.23,34:1.2,36:1.11,39:1.16,59:8.24,65:8.31,66:8.32
+[sw] 9000 ms +25h
+[sw] 9100 ms -25h
+[sw] 10000 ms +39h
+[sw] 10100 ms -39h
+[sw] 11000 ms +33h
+[sw] 15000 ms +36h
+[sw] 15100 ms -36h
+[sw] 16000 ms +59h +65h
+[sw] 16100 ms -59h -65h
+[sw] 19950 ms +34h
+[sw] 21000 ms -66h
+"""
+
+
+def _feeder(name):
+    for d in ("spike2_emu", "spike3_emu"):
+        if os.path.join(ROOT, "tools", d) not in sys.path:
+            sys.path.append(os.path.join(ROOT, "tools", d))
+    return __import__(name)
+
+
+def _fed(out):
+    return [ln.split()[0] + " " + ln.split()[-1 if "sw" in ln else 1] for ln in out.splitlines() if ln[:1].isdigit()]
+
+
+@pytest.mark.parametrize("feeder", ["swreplay", "s3replay"])
+@pytest.mark.parametrize("before, want", [
+    ("", ["10000 +39", "10100 -39", "15000 +36", "15100 -36", "16000 +59", "16100 -59", "19950 +34", "21000 -66"]),
+    # the game before ended at 15500: its Start and flippers are not this game's, a coin is a credit all the same
+    ("[before] 15500 ms the game before ended\n",
+     ["10000 +39", "10100 -39", "16000 +59", "16100 -59", "19950 +34", "21000 -66"]),
+])
+def test_early_coins_and_the_start_menu_are_fed(tmp_path, capsys, feeder, before, want):
+    names = NAMES
+    if feeder == "s3replay":                            # the rig's table counts its switches another way than the record
+        names = "".join("%d %s" % (i, ln.split(None, 1)[1]) for i, ln in enumerate(NAMES.splitlines(True)[1:], 33))
+    (tmp_path / "names").write_text(names)
+    (tmp_path / "switches.log").write_text(before + LEAD)
+    args = [str(tmp_path / "switches.log"), "--dry", "--names", str(tmp_path / "names")]
+    assert _feeder(feeder).main(args + (["--machine"] if feeder == "swreplay" else [])) == 0
+    out = capsys.readouterr().out
+    fed = _fed(out)
+    assert fed[6:] == want
+    # one player: a credit's four quarters less the one in the record, done before the record's first change
+    assert fed[:6] == ["7500 +39", "7650 -39", "8000 +39", "8150 -39", "8500 +39", "8650 -39"]
+    assert "closed at the start: 33,66" in out          # the door, moved and not fed: as it stood at the start
+
+
+def test_the_coins_are_for_the_players_who_played(tmp_path):
+    """Credit to spare would let a Start the machine took no notice of add a player."""
+    S = _feeder("swreplay")
+    names = {36: "Start Button", 40: "Center Coin", 39: "Left Coin", 33: "Coin Door Power Interlock"}
+    start = [(10000, 36, True), (10100, 36, False)]
+    assert [e[1:] for e in S.missing_coins(start, names, 1, 10000)] == [(39, True), (39, False)] * 4
+    assert len(S.missing_coins(start, names, 2, 10000)) == 16
+    paid = [(t, 40, on) for t in (1000, 2000, 3000, 4000) for on in (True, False)]
+    assert S.missing_coins(paid + start, names, 1, 10000) == [] and S.missing_coins(start, {36: "Start Button"}, 1, 10000) == []
+    assert {e[1] for e in S.missing_coins(paid[:4] + start, names, 1, 10000)} == {40}
+    later = [(t + 20000, sw, on) for t, sw, on in paid]          # paid in after the start: no help to it
+    assert len(S.missing_coins(start + later, names, 1, 10000)) == 8
+    log = tmp_path / "switches.log"
+    for line, n in (("ball_end 1 player 2 scores 5 0 0 0", 2), ("game 1 over scores 5 6 7 0", 3),
+                    ("ball_end 1 player 1 scores 5 0 0 0", 1)):
+        log.write_text("[trace] 2000 ms %s\n" % line)
+        assert S.players_of(str(log)) == n
+
+
+def test_presses_before_an_operators_are_not_fed():
+    S = _feeder("swreplay")
+    names = {25: "Service Select", 36: "Start Button", 39: "Left Coin"}
+    lead = [(1, 39, True), (2, 39, False), (3, 25, True), (4, 25, False)]
+    assert S.early_lead(lead, names) == []
+    assert S.early_lead(lead + [(5, 36, True), (6, 36, False)], names) == [4, 5]
+    assert S.early_lead(lead, {}) == []                 # a rig without the names: as before
+
+
+def test_a_record_says_when_the_game_before_ended():
+    from pinball_decryptor.core import machine_replay as MR
+    a = LEAD.replace("game 2", "game 1").replace("20000 ms", "2000 ms").split("[sw]")[0]
+    gs = MR.games_in(a + "[sw] 2100 ms -66h\n[trace] 15500 ms game 1 over scores 10 0 0 0\n" + LEAD)
+    assert gs[1].lines[0].startswith("[before] 15500 ms") and not gs[0].lines[0].startswith("[before]")

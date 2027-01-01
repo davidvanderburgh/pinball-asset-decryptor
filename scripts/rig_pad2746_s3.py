@@ -219,7 +219,7 @@ def main():
                 f.write(rig("cat", "/var/tmp/pad-s3/slot%s/connectivity.up/dump/mode.log" % slot))
         except OSError:
             pass
-        subprocess.run(EC.spike3_stop_cmd(int(slot)), capture_output=True, stdin=subprocess.DEVNULL)
+        subprocess.run(R.runtime(EC.spike3_stop_cmd(int(slot))), capture_output=True, stdin=subprocess.DEVNULL)
         proc.terminate()
         time.sleep(2)
         shutil.rmtree(tmp, ignore_errors=True)

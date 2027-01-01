@@ -25,7 +25,7 @@ GAMES = {"bof": "dune", "pb": "alien", "spooky": "beetlejuice", "ap": "houdini",
 
 
 def one(who, out, prefix):
-    maker, label, stock = R.GAMES[GAMES[who]] if GAMES.get(who) else ("spooky", "rob_zombie-V026", "")
+    maker, label, stock = R.GAMES[GAMES[who]] if GAMES.get(who) else ("spooky", "rob_zombie-V026", r"Spooky\rzupdate_V26.zip")
     ns, plugin, _core, env_name = R.MAKER[maker]
     scratch = tempfile.mkdtemp(prefix="PAD-2746-shot-")
     own = {env_name: os.path.join(scratch, "modes")}
@@ -36,7 +36,11 @@ def one(who, out, prefix):
     else:
         M = importlib.import_module("pinball_decryptor.plugins." + plugin)
     folder = M.title_dir(label) if maker == "jjp" else M.title_dir(label, seed=False)
-    PP.write_mode(folder, "switch_target_tv" if maker == "jjp" else "left_orbit")
+    PP.write_mode(folder, "left_orbit", *([PP.MODE + "code = watch_proof\n"] if maker == "jjp" else []))
+    if maker == "jjp":                      # as its editor saves it: the C++ its blocks make lies beside it
+        with open(os.path.join(folder, "watch_proof.blocks.json"), encoding="utf-8") as f:
+            program = json.load(f)
+        M.save_blocks(label, "watch_proof.mode", program)
     settings, launcher = os.path.join(scratch, "settings.json"), os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(R.LAUNCHER % R.REPO)
@@ -53,8 +57,6 @@ def one(who, out, prefix):
         time.sleep(3)
         if maker == "jjp":
             api(url, "modes.jjp_set_iso", os.path.join(R.IMAGES, stock))
-        elif not stock:
-            api(url, "modes.%s_title" % ns, label)
         api(url, "modes.%s_open" % ns, "watch_proof.mode")
         time.sleep(2)
         from playwright.sync_api import sync_playwright

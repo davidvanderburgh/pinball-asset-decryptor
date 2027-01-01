@@ -244,3 +244,8 @@ def test_dutch_pinballs_flipper_keys_reach_a_boxed_games_window():
     import dppf
     for key in ("LShift", "RShift"):
         assert set(dppf.key_codes(key)) & set(cgcview.SCANCODES.values()), key
+
+
+def test_the_rewind_button_is_gone_on_a_run_that_keeps_no_history():
+    with open(os.path.join(REPO, "tools", "spike2_emu", "pfpage", "pf.css"), encoding="utf-8") as f:
+        assert ".btn[hidden], #kp-f8[hidden] { display: none; }" in f.read()

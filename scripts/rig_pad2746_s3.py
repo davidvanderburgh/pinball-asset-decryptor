@@ -179,7 +179,9 @@ def main():
         if not check("the game is up with the mode", last[0] == "live", last):
             return 1
         check("changed while it was starting: it goes in by itself", told("are in the running game", 400), line())
-        said = rig("bash", "-c", "set -a; . %s/proofs/titles/%s.env; PROOF=game HOLD=1; bash %s/proofs/play.sh %s 2>&1"
+        # every boot of a card opens Guided Setup, which takes the coins and Start until it is left
+        say("setup:", rig("python3", folder + "/s3press.py", "guided", slot, wait=90).strip()[-60:])
+        said = rig("bash", "-c", "set -a; ATTRACT_WAIT=40; . %s/proofs/titles/%s.env; PROOF=game HOLD=1; bash %s/proofs/play.sh %s 2>&1"
                    % (folder, arg("--title", "fallout_le"), folder, slot), wait=420)
         say("play:", "\n".join(said.strip().splitlines()[-8:])[:900])
         was = pid()

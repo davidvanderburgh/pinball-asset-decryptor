@@ -68,6 +68,14 @@ def test_nothing_of_the_cards_settings_is_written_to():
     assert not re.search(r">\s*/etc|sed -i|cp [^\n]*/etc", src)
 
 
+def test_the_screen_alone_is_enough_to_draw_a_frame():
+    """On the rig the log said it was up while the game's own picture stayed: the frame was skipped as having nothing of ours."""
+    with open(os.path.join(EMU, "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8") as f:
+        src = f.read()
+    frame = src[:src.index("mvz_draw();\n")]
+    assert "mvz_up" in re.findall(r"int draw = ([^;]*);", frame)[-1]
+
+
 linux = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("ip"),
                            reason="runs the machine's shell script")
 

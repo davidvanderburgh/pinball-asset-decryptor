@@ -54109,7 +54109,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
-    int draw = mine || R || C || N || P;
+    int draw = mine || R || C || N || P || mvz_up;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -59105,6 +59105,7 @@ static volatile unsigned mvz_heard;             /* the ring's frame the card pla
 static volatile unsigned long mvz_heard_ms;
 static unsigned mvz_prog, mvz_tex, mvz_buf, mvz_vao;
 static int mvz_u_a, mvz_fresh, mvz_said, mvz_bad;
+static unsigned mvz_drawn;                      /* frames it was really put on */
 static float mvz_a;                             /* how far it has come in, 0..1 */
 
 /* the speaker's thread, its lock held: where the card is */
@@ -59121,7 +59122,6 @@ static void mvz_follow(unsigned long ms)
 static int mvz_take(void)
 {
     static unsigned long came, last;
-    static unsigned frames;
     unsigned long ms;
     unsigned at;
     int want;
@@ -59141,11 +59141,10 @@ static int mvz_take(void)
     want = came && ms - came >= MVZ_IN_MS && mvz.quiet_ms < MVZ_QUIET && !mspk_held;
     mvz_a = mspk_held ? 0 : mvz_a + (want ? .05f : -.1f);
     mvz_a = mvz_a < 0 ? 0 : mvz_a > 1 ? 1 : mvz_a;
-    if (mvz_a > 0) frames++;
     if ((mvz_a > 0) != mvz_said) {
         mvz_said = mvz_a > 0;
-        if (mvz_said) frames = 0, say("speaker: the music screen is up");
-        else say("speaker: the music screen is gone, %u frames, %d beats so far", frames, mvz.beats);
+        if (mvz_said) mvz_drawn = 0, say("speaker: the music screen is up");
+        else say("speaker: the music screen is gone, %u frames, %d beats so far", mvz_drawn, mvz.beats);
     }
     return mvz_a > 0;
 }
@@ -59199,6 +59198,7 @@ static void mvz_draw(void)
     mvz_fresh = 0;
     gx.Uniform1f(mvz_u_a, mvz_a);
     gx.DrawArrays(5 /* GL_TRIANGLE_STRIP */, 0, 4);
+    mvz_drawn++;
 }
 
 static void *mspk_loop(void *u)

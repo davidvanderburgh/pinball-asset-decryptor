@@ -352,6 +352,24 @@ def plan(items, ref, project=0):
     return changes, short
 
 
+def bars(items, changes=None, short=(), project=0, how=MATCH):
+    """PAD-2759: each item's bar in the balancing window, before or after a :func:`plan`:
+    ``{key: {"est", "state"}}``. est is how loud it plays (LUFS) at its offset in *changes*, its own
+    without one. state: "ok", "short" (its boost is at the limit before it gets there), "kept" (the
+    stock sound is too quiet to match to, so balancing leaves it alone) or "none" (not measurable)."""
+    out = {}
+    for it in items:
+        key = it["key"]
+        est = it.get("est") or {}
+        if changes and key in changes:
+            est = estimate(it.get("stock"), it.get("rep"), changes[key], project, how)
+        e = est.get("est")
+        state = ("none" if e is None else "kept" if est.get("matched") is False
+                 else "short" if key in short else "ok")
+        out[key] = {"est": None if e is None else round(e, 1), "state": state}
+    return out
+
+
 def _cost(items, ref, project):
     """What balancing to *ref* would leave wrong: how many files could not reach it, and how
     many would be pushed so hot the limiter cannot make it up."""

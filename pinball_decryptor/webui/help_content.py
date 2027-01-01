@@ -280,7 +280,9 @@ HELP_CONTENT = {
             "play. **Audio balance report** saves a CSV of every replacement file by "
             "music mode, with its levels, its boost and PAD's warnings. **Auto "
             "loudness balancing** sets the boosts of the music modes and types you "
-            "pick so every file plays as loud as one file: PAD picks it, or you do.\n"
+            "pick so every file plays as loud as one file: PAD picks it, or you do. "
+            "Each file is a bar as high as it plays, and balancing moves the bars to "
+            "a line.\n"
             "- Boosts are soft-limited, never clipped. The build log says which "
             "setting built the card.",
         ]),

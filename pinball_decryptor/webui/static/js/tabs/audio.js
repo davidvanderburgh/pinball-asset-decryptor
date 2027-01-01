@@ -15,6 +15,7 @@ import { useBoxMark } from "../core/undomark.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { still } from "../core/motion.js";
 import { EqCurve } from "../core/eqview.js";
+import { LoudBars } from "../core/loudbars.js";
 import { letGo } from "../core/letgo.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
@@ -486,35 +487,53 @@ export function BalanceModal({ data, s, onClose, onReload }) {
   const [files, setFiles] = useState(null);
   const [done, setDone] = useState(null);
   const [err, setErr] = useState("");
+  const [bars, setBars] = useState(null);       // PAD-2759: {files, now: {key: bar}, was (before balancing), leveling}
+  const run = useRef(Date.now());               // this selection's number: what an older one still measures is dropped
   const busy = !!s.bal_busy;
   const mods = data.modes.filter((x) => ticked.has(x.m));
   const count = mods.reduce((a, x) => a + x.files, 0);
-  const reset = () => { setIdeal(null); setFiles(null); setDone(null); setErr(""); };
+  const reset = () => { run.current += 1; setIdeal(null); setFiles(null); setDone(null); setErr(""); setBars(null); };
+  const mine = (fn) => (e) => { if (e.run == null || e.run === run.current) fn(e); };
   useEffect(() => {        // the list's filter changed: the counts did, and a picked file may be gone
     reset();
   }, [data]);
-  useEvent("balance_ideal", (e) => { setErr(""); setFiles(null); setIdeal(e); });
-  useEvent("balance_applied", (e) => { setErr(""); setDone(e); });
-  useEvent("balance_error", (e) => setErr(e.error || ""));
+  useEvent("balance_bars", mine((e) => setBars({ files: e.files, now: {} })));
+  useEvent("balance_bar", mine((e) => setBars((b) => b && { ...b, now: { ...b.now, ...e.bars } })));
+  useEvent("balance_ideal", mine((e) => { setErr(""); setFiles(null); setIdeal(e); }));
+  useEvent("balance_applied", mine((e) => {
+    setErr(""); setDone(e);
+    setBars((b) => b && { ...b, now: e.bars, was: e.was, leveling: true });
+  }));
+  useEvent("balance_error", mine((e) => setErr(e.error || "")));
   const tick = (m, on) => { const n = new Set(ticked); if (on) n.add(m); else n.delete(m); setTicked(n); reset(); };
   const manual = async () => {
     const got = await call("audio.balance_files", [...ticked]);
     setIdeal(null); setDone(null); setErr("");
     setFiles(got || []);
+    if (bars) unshort(); else if (got && got.length) call("audio.balance_measure", [...ticked], run.current);
   };
+  // another ideal file: a bar that stopped short of the last one's line has not of this one's
+  const unshort = () => setBars((b) => b && { ...b,
+    now: Object.fromEntries(Object.entries(b.now).map(([k, v]) => [k, v.state === "short" ? { ...v, state: "ok" } : v])) });
+  const undo = async () => {
+    if (!await call("audio.balance_undo")) return;
+    setDone(null);
+    setBars((b) => b && b.was ? { ...b, now: b.was, was: null } : b);
+  };
+  const plays = ideal && (bars && bars.now[ideal.key] ? bars.now[ideal.key].est : ideal.est);
   const what = [data.type && data.type !== "All types" ? `Type: ${data.type}` : "",
     data.voice ? `Voice: ${data.voice}` : "", data.search ? `search "${data.search}"` : ""].filter(Boolean).join(", ");
-  return html`<${Modal} title="Auto loudness balancing" icon="audio" wide onClose=${onClose}
+  return html`<${Modal} title="Auto loudness balancing" icon="audio" wide cls="aud-bal" onClose=${onClose}
     footer=${html`
       <${Button} kind="ghost" icon="download" title=${T.balReport} disabled=${busy}
         onClick=${() => call("audio.balance_report")}>Audio balance report…<//>
       ${done && done.undo ? html`<${Button} kind="ghost" icon="undo" title=${T.balUndo}
-        onClick=${async () => { if (await call("audio.balance_undo")) setDone(null); }}>Undo balancing<//>` : null}
+        onClick=${undo}>Undo balancing<//>` : null}
       <span class="grow"></span>
       ${busy ? html`<${Spinner} /><span class="muted small">${s.bal_busy}</span>` : null}
       <${Button} onClick=${onClose}>Close<//>
       <${Button} kind="primary" title=${T.balGo} disabled=${busy || !ideal || !count}
-        onClick=${() => { setDone(null); setErr(""); call("audio.balance_apply", [...ticked], ideal.key); }}>Auto balance loudness<//>`}>
+        onClick=${() => { setDone(null); setErr(""); call("audio.balance_apply", [...ticked], ideal.key, run.current); }}>Auto balance loudness<//>`}>
     <div class="stack" style="gap:12px">
       <p class="aud-expl">Turns the chosen files up or down so they all play as loud as one file, the ideal balancing point. It works on the sounds the list shows${what ? html` (now ${what}, ${data.shown} sounds)` : html` (${data.shown} sounds)`}.</p>
       <div class="stack" style="gap:6px" ...${tip(T.balModes)}>
@@ -538,20 +557,21 @@ export function BalanceModal({ data, s, onClose, onReload }) {
           <span class="eyebrow grow">Ideal balancing point</span>
           <${Button} size="sm" drop title=${T.balIdeal} disabled=${busy || !count}
             onClick=${(e) => openMenu(e.currentTarget, [
-              { label: "Automatic: PAD picks the file", icon: "search", onClick: () => { reset(); call("audio.balance_ideal", [...ticked]); } },
+              { label: "Automatic: PAD picks the file", icon: "search", onClick: () => { reset(); call("audio.balance_ideal", [...ticked], run.current); } },
               { label: "Manual: I pick the file…", icon: "edit", onClick: manual },
             ], { align: "right" })}>Set ideal balancing point<//>
         </div>
         ${files ? html`<${Select} value=${ideal ? ideal.key : ""} width=${640} title=${T.balIdeal}
           options=${[{ value: "", label: files.length ? "Pick the file to balance to…" : "No files in the selection" },
             ...files.map((f) => ({ value: f.key, label: f.label }))]}
-          onChange=${(v) => { const f = files.find((x) => x.key === v); setDone(null); setIdeal(f ? { key: f.key, label: f.label, why: "Picked by you." } : null); }} />` : null}
+          onChange=${(v) => { const f = files.find((x) => x.key === v); setDone(null); unshort(); setIdeal(f ? { key: f.key, label: f.label, why: "Picked by you." } : null); }} />` : null}
         <div class=${cx("field aud-bal-ideal", !ideal && "muted")} aria-label="Ideal balancing point">
           <span class="mono ellip">${ideal ? ideal.label : "Not set yet"}</span>
-          ${ideal && ideal.est != null ? html`<span class="grow"></span><span class="muted small nw">plays at ${ideal.est} LUFS</span>` : null}
+          ${plays != null ? html`<span class="grow"></span><span class="muted small nw">plays at ${plays.toFixed(1)} LUFS</span>` : null}
         </div>
-        ${ideal && ideal.why ? html`<span class="muted small wrap">${ideal.why}</span>` : null}
       </div>
+      ${bars ? html`<${LoudBars} files=${bars.files} bars=${bars.now} ideal=${ideal ? ideal.key : ""} leveling=${bars.leveling} />` : null}
+      ${ideal && ideal.why ? html`<span class="muted small wrap">${ideal.why}</span>` : null}
       ${err ? html`<${Note} kind="err">${err}<//>` : null}
       ${done ? html`<${Note} kind="ok">${done.text}<//>` : null}
     </div>

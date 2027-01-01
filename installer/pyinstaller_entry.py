@@ -24,7 +24,7 @@ if __name__ == "__main__":
 
     if sys.argv[1:2] == ["--whisper-metal-worker"]:
         from pinball_decryptor.core.transcribe_metal import worker_main
-        sys.exit(worker_main(sys.argv[2]))
+        sys.exit(worker_main(*sys.argv[2:]))
 
     if sys.argv[1:2] == ["--whisper-cuda-worker"]:
         from pinball_decryptor.core.transcribe_cuda import worker_main

@@ -69,6 +69,16 @@ class WhisperWorker:
         return ([SimpleNamespace(text=text) for text in reply["segments"]],
                 SimpleNamespace(duration=reply["duration"]))
 
+    def hear(self, path, **options):
+        """The words said in *path* as they are found: yields
+        ``(seconds heard so far, [(start, end, word, how sure), ...])``."""
+        reply = self.request({"hear": os.path.abspath(path), "options": options})
+        while not reply.get("done"):
+            if "error" in reply:
+                raise RuntimeError(reply["error"])
+            yield reply["end"], [tuple(word) for word in reply["words"]]
+            reply = self._receive()
+
     def close(self):
         try:
             self.process.stdin.close()

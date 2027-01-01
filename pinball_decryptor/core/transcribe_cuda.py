@@ -23,6 +23,15 @@ def _select_device(ctranslate2):
     raise WhisperWorkerError("No compatible CUDA device is available")
 
 
+def _hear(model, audio, options):
+    """Answer a ``WhisperWorker.hear``: a reply for each segment as it is worked out, then the end of them."""
+    segments, _info = model.transcribe(audio, word_timestamps=True, **options)
+    for segment in segments:
+        send_reply(end=float(segment.end), words=[
+            (float(w.start), float(w.end), w.word, float(w.probability)) for w in segment.words or ()])
+    send_reply(done=True)
+
+
 def worker_main():
     try:
         import ctranslate2
@@ -50,12 +59,17 @@ def worker_main():
         send_reply(device_index=index, compute_type=compute_type)
 
         for line in sys.stdin:
-            path, options = json.loads(line)
+            request = json.loads(line)
+            hear = isinstance(request, dict)
+            path, options = (request["hear"], request["options"]) if hear else request
             try:
                 audio = decode_audio(path, sampling_rate=model.feature_extractor.sampling_rate)
             except Exception as exc:
                 # A bad WAV should not switch the remaining clips to the CPU.
                 send_reply(error=str(exc))
+                continue
+            if hear:
+                _hear(model, audio, options)
                 continue
             segments, info = model.transcribe(audio, **options)
             # The generator can fail after transcribe() returns, e.g. when

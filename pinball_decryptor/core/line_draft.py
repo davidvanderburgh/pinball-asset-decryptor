@@ -5,9 +5,12 @@ pause or at the end of a sentence.  The voices model of "Find voices" says which
 proposed lines of one speaker, about as long as itself, whose words are like its own where the film has such.  The lines
 that are used get the film's music taken out from under them with "Split a song", all in one go.
 
-Everything runs on this computer's processor.  What was heard in a film is kept, so a second draft of it is quick.
+The film and the callouts are heard on an NVIDIA card or an Apple chip where the computer has one, and on its processor
+else; the voices are always told apart on the processor.  Nothing leaves the computer.  What was heard in a film is
+kept, so a second draft of it is quick.
 """
 
+import contextlib
 import importlib.util
 import json
 import math
@@ -64,8 +67,9 @@ def why_not():
 
 def download_size():
     """Bytes the first draft of callouts fetches, about."""
-    from .transcribe import _MODEL_APPROX_MB, whisper_model_cached
-    out = 0 if whisper_model_cached(MODEL) else _MODEL_APPROX_MB[MODEL] * 1000000
+    from .transcribe import _MODEL_APPROX_MB, transcribe_metal, whisper_model_cached
+    here = transcribe_metal.cached_model_path(MODEL) if transcribe_metal.available(MODEL) else whisper_model_cached(MODEL)
+    out = 0 if here else _MODEL_APPROX_MB[MODEL] * 1000000
     try:
         return out + sum(p.size for p in voice_groups.missing())
     except Exception:                                           # noqa: BLE001 - only what the window says
@@ -160,14 +164,29 @@ def sound(path, track, cancelled=lambda: False, progress=lambda done: None, seco
 
 # ------------------------------------------------------------ hearing it
 class Ears:
-    """The speech model, loaded at the first sound."""
+    """The speech model, loaded at the first sound: on the graphics card where that works, else on the processor.
+    Use it in a ``with``, or :meth:`close` it, as on the card it is a program of its own."""
+
+    HOW = {"language": "en", "vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 250}, "beam_size": 1,
+           "condition_on_previous_text": False}
 
     def __init__(self, tell=lambda text: None, log=lambda *a: None, cancelled=lambda: False):
         self._tell, self._log, self._cancelled, self._model = tell, log, cancelled, None
+        self._card, self._on_card = None, True                  # the worker; whether the card is still to be tried
 
-    def _load(self):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def close(self):
+        card, self._card = self._card, None
+        if card is not None:
+            card.close()
+
+    def _loader(self):
         from . import transcribe
-        from .pipeline_base import PipelineError
         why = why_not()
         if why:
             raise DraftError(why)
@@ -182,8 +201,14 @@ class Ears:
 
             def _log_line(self, key, text, level="info"):       # how far the download is
                 ears._tell(text.strip())
+        return _Loader("", lambda text, *a: self._log(text.strip(), *a), None, None, None, model_size=MODEL)
+
+    def _ready(self, load):
+        """What *load* makes of a loader, its failures told as the draft tells them."""
+        from . import transcribe
+        from .pipeline_base import PipelineError
         try:
-            return _Loader("", lambda text, *a: self._log(text.strip(), *a), None, None, None, model_size=MODEL)._load_model()
+            return load(self._loader())
         except PipelineError as e:
             raise DraftError(e.message) from e
         except ImportError as e:                                # there, but broken
@@ -192,18 +217,43 @@ class Ears:
     def words(self, samples, progress=lambda done: None):
         """``[(start, end, word, how sure)]`` of int16 *samples* at 16 kHz."""
         import numpy as np
+        if self._on_card and self._card is None and self._model is None:
+            self._card = self._ready(lambda loader: loader.open_for_words())
+            self._on_card = self._card is not None
+        if self._card is not None:
+            try:
+                return self._card_words(samples, progress)
+            except (OSError, RuntimeError) as e:                # this sound again, on the processor; what was heard stays
+                if self._cancelled():
+                    raise Cancelled() from e
+                self._log("The graphics card stopped listening (%s). Continuing on the processor." % e, "warning")
+                self._on_card = False
+                self.close()
         if self._model is None:
-            self._model = self._load()
+            self._model = self._ready(lambda loader: loader._load_model())
         out, total = [], len(samples) / RATE
         segments, _info = self._model.transcribe(
-            samples.astype(np.float32) / 32768.0, language="en", vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 250}, beam_size=1, word_timestamps=True,
-            condition_on_previous_text=False)
+            samples.astype(np.float32) / 32768.0, word_timestamps=True, **self.HOW)
         for s in segments:                                      # each is worked out as it is asked for
             if self._cancelled():
                 raise Cancelled()
             out += [(float(w.start), float(w.end), w.word, float(w.probability)) for w in s.words or ()]
             progress(min(1.0, s.end / total))
+        return out
+
+    def _card_words(self, samples, progress):
+        out, total = [], len(samples) / RATE
+        folder = pad_temp.mkdtemp(prefix="pad-hear-")
+        try:
+            path = os.path.join(folder, "heard.wav")
+            _write(path, samples)
+            for end, words in self._card.hear(path, **self.HOW):
+                if self._cancelled():
+                    raise Cancelled()
+                out += words
+                progress(min(1.0, end / total))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
         return out
 
 

@@ -74,12 +74,12 @@ machine can actually do.
 
 ### Other Windows notes
 
-- **GPU-accelerated Auto-name call-outs** uses a compatible NVIDIA GPU
-  automatically when the Windows driver and CUDA 12 libraries are available.
+- **GPU-accelerated speech** (Auto-name call-outs, and the callouts of Draft
+  from a movie) uses a compatible NVIDIA GPU automatically when the Windows driver and CUDA 12 libraries are available.
   The run log reports `NVIDIA CUDA` when active, and PAD falls back to its CPU
   engine if CUDA is unavailable or fails.
 
-- **CUDA libraries for Auto-name:** the
+- **CUDA libraries for both:** the
   [CUDA 12 Toolkit](https://developer.nvidia.com/cuda-toolkit-archive)
   supplies cuBLAS. If your CTranslate2 build requires cuDNN, install the
   [cuDNN 9 runtime for CUDA 12](https://docs.nvidia.com/cudnn/installation/backend/windows/)
@@ -159,8 +159,8 @@ manufacturer runs without Docker, and Windows and Linux never need it.
   the script prints both spellings when it finds neither manager.
 - **Run the app as yourself**, not with `sudo`.
 
-**GPU-accelerated Auto-name call-outs** automatically uses a compatible NVIDIA
-GPU when the driver and CUDA 12 libraries are available. Install cuBLAS for
+**GPU-accelerated speech** (Auto-name call-outs, and the callouts of Draft from
+a movie) automatically uses a compatible NVIDIA GPU when the driver and CUDA 12 libraries are available. Install cuBLAS for
 CUDA 12 and, if your CTranslate2 build needs it, cuDNN 9 for CUDA 12. If you
 install the libraries outside the system loader’s search path, set
 `LD_LIBRARY_PATH` before launching PAD, including when running the AppImage.

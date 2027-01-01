@@ -9,6 +9,7 @@
 # nodesw goes back with the boards, whose ball simulator writes it, and s3keys.py then
 # presses what the player's hands hold now. The window's block (--sw) goes back field by
 # field; the CPU board's switches (spi.in: coins, door, service buttons) stay as they are.
+# spi.out, the node boards' power as the game last sent it, goes back with the game (PAD-2793).
 #
 # on       waits for the game (a boot or a load), then starts it and returns
 # off      stops it and waits until it has let the game go (before criu looks at it)
@@ -56,7 +57,7 @@ on)
     cp -f "$S/../rewind/rwgroup_x86_64" "$BIN" && chmod 755 "$BIN" || exit 1
     setsid "$BIN" "$SD/rewind" --ns "$g" --member "$b" --clock "$SD/speed" \
         --gl "$SD/padgl.ring" --feed "$SD/s3vid.feed" --sw "$SD/dump/padsw" \
-        --now "$SD/padvid.shm" --now "$SD/spi.in" --wait 3000 \
+        --now "$SD/padvid.shm" --now "$SD/spi.in" --back "$SD/spi.out" --wait 3000 \
         < /dev/null >> "$SD/rewind.log" 2>&1 &
     echo "[s3rewind] on (game $g, boards $b)" ;;
 *) echo "usage: s3rewind.sh on|off|running SLOT" >&2; exit 2 ;;

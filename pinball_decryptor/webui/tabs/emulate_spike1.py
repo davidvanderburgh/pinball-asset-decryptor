@@ -97,6 +97,8 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
     exports = ("spike1_emulate_card_var",)
 
     LOG_PREFIX = "Spike 1: "
+    PLAYLOG = "stern:play_names1"                   # the Sound and video log (PAD-2754)
+    PLAYLOG_CLIPS = False                           # its pictures are drawn dot by dot: no clips to list
     PHASES = PHASES
     POLL_MS = s1.POLL_MS
     POLL_IDLE_MS = s1.POLL_IDLE_MS
@@ -271,6 +273,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
         self._go_busy = True
         self._started_here = True
         self._set_go("Starting…", False)
+        self._plog_new_run()
         # If a game still has to be extracted, the first stretch is the
         # extract phase - light the footer's first chip for it.
         self._extracting = self._info.get("game_ready") != "1" and bool(card)
@@ -288,7 +291,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
             try:
                 self._log("Spike 1: " + macbox.FIRST_START)
                 env = ["PAD_AUDIO=1", "PAD_AUDIO_CTL=" + audio_ctl_file()]
-                env += rigslot.board_env() + rigslot.quiet_env()
+                env += rigslot.board_env() + rigslot.quiet_env() + self._plog_env()
                 if pad:
                     self._log("Spike 1: with your custom modes (Modes tab, Try it): %s" % pad)
                     env.append("S1_PAD_OVERLAY=" + pad)
@@ -327,7 +330,7 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
                        "PAD_AUDIO_SINK=app", "S1_PIVOT=1",
                        "PAD_WARM=1"] + rigslot.board_env() + self._rewind_env()
                 # last, so it wins: a session's app runs muted (PAD-309)
-                env += rigslot.quiet_env()
+                env += rigslot.quiet_env() + self._plog_env()
                 if pad:
                     self._log("Spike 1: with your custom modes (Modes tab, Try it): %s" % pad)
                     env.append("S1_PAD_OVERLAY=" + _rig.wsl_path(pad))
@@ -908,6 +911,13 @@ class EmulateSpike1Tab(SaveSlotsMixin, RigTabMixin, TabService):
 
     def _slots_cmd(self, *args):
         return s1.rig_cmd_root(*args, env=self._rewind_env())
+
+    def _slot_load(self, ref):
+        self._plog_new_run()
+        super()._slot_load(ref)
+
+    def _plog_cmd(self):
+        return s1.rig_cmd_root("playtail.sh")
 
     def _running(self):
         return int(self._info.get("game_procs") or 0) >= 1

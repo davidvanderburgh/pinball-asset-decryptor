@@ -75,6 +75,17 @@ MACHINE_LEAD_MS = 1000
 #: (an operator, or a rig job walking Guided Setup), and fed into an attract that has no menu open they opened the
 #: service menu in place of a game (PAD-1786's third replay)
 MACHINE_KEEP_LEAD_MS = 2000
+#: PAD-2763: what is fed of the lead before that, by the switch's name in the rig's own table. A start menu is opened by
+#: a Start seconds before the press that starts the game, and a game not on free play has its coins before both
+OPENS = re.compile(r"(?i)\bcoin\b(?! door)|\bstart button\b")
+MENU = re.compile(r"(?i)\bflipper button\b|\baction button\b")
+SERVICE = re.compile(r"(?i)\bservice\b")
+BEFORE = re.compile(r"\[before\] (\d+) ms")
+COIN = re.compile(r"(?i)\bcoin\b(?! door)")
+#: a credit a machine had left from before is nowhere in its record: the quarters to one credit, as the games are set
+#: from the factory, and how far apart they go in, ms
+COINS_PER_CREDIT, COIN_EVERY_MS, COIN_DOWN_MS = 4, 500, 150
+PLAYER = re.compile(r"\[trace\] \d+ ms (?:ball_end \d+ player (\d+)|game \d+ over).*? scores ([\d ]+)")
 
 
 def source_file(path):
@@ -112,6 +123,80 @@ def read_events(path, skip=""):
         out.append((t - frozen, kind, sw, on))
     out.sort(key=lambda e: e[0])           # stable: one line's changes keep their order
     return out
+
+
+def switch_names(path, by_place=False):
+    """{id: name} of a rig's switch_list.txt ("id num node bit name" lines); {} without one. *by_place*: {(node, bit):
+    name}, for a record whose own numbers are not that list's (Spike 3's)."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                p = line.split(None, 4)
+                if len(p) == 5 and p[0].isdigit():
+                    out[(int(p[2]), int(p[3])) if by_place else int(p[0])] = p[4].strip()
+    except (OSError, TypeError, ValueError):
+        pass
+    return out
+
+
+def before_over(path):
+    """When the game before this one ended, ms, where that was in its lead (machine_replay's own line), or None."""
+    with open(path, "rb") as f:
+        for line in f:
+            mm = BEFORE.match(line.decode("utf-8", "replace"))
+            if mm:
+                return int(mm.group(1))
+    return None
+
+
+def players_of(path):
+    """How many played a machine's game: its last ball's player, and the last player with a score."""
+    n = 1
+    with open(path, "rb") as f:
+        for line in f:
+            mm = PLAYER.search(line.decode("utf-8", "replace"))
+            if mm:
+                scored = [i for i, s in enumerate(mm.group(2).split(), 1) if int(s)]
+                n = max([n, int(mm.group(1) or 1)] + scored)
+    return min(n, 4)
+
+
+def missing_coins(fed, names, players, start):
+    """The coins to drop before *fed* ([(ms, id, closed)], in order) so the game has the credits it was started with:
+    one by *start* (ms) and one for each of *players* in all, less the coins in the record. No more than that: with credit to spare, a
+    press of Start the machine took no notice of would add a player. On free play they change nothing. In *fed*'s form."""
+    used = [sw for _t, sw, on in fed if on and COIN.search(names.get(sw, ""))]
+    early = sum(1 for t, sw, on in fed if on and t <= start and COIN.search(names.get(sw, "")))
+    coins = sorted((sw for sw, name in names.items() if COIN.search(name)),
+                   key=lambda sw: (not re.search(r"(?i)\bleft\b", names[sw]), sw))
+    if not fed or not coins:
+        return []
+    sw = used[0] if used else coins[0]
+    n = max(0, COINS_PER_CREDIT - early, players * COINS_PER_CREDIT - len(used))
+    t0 = fed[0][0] - 2 * COIN_EVERY_MS - n * COIN_EVERY_MS
+    return [(t0 + k * COIN_EVERY_MS + d, sw, on) for k in range(n) for d, on in ((0, True), (COIN_DOWN_MS, False))]
+
+
+def early_lead(lead, names, over=None):
+    """Which of *lead* (the changes too old to be fed as they are: [(ms, id, closed)], in order) go in all the same:
+    the coins, Start and the buttons a start menu is worked with, from the first coin or Start on and at their own
+    times. After a service button only: what came before it was an operator's. Until *over* (the game before ended) the coins
+    only: its other presses were that game's. Their places in *lead*."""
+    def name_of(i):
+        ms, sw, _on = lead[i]
+        name = names.get(sw, "")
+        return name if over is None or ms > over or re.search(r"(?i)coin|service", name) else ""
+    first = None
+    for i, (_ms, _sw, on) in enumerate(lead):
+        name = name_of(i)
+        if SERVICE.search(name):
+            first = None
+        elif on and first is None and OPENS.search(name):
+            first = i
+    if first is None:
+        return []
+    return [i for i in range(first, len(lead)) if any(r.search(name_of(i)) for r in (OPENS, MENU))]
 
 
 def read_swstate(path):
@@ -260,6 +345,8 @@ def main(argv):
     skip = opt("--skip-src", str, "")
     align = opt("--align")
     machine = "--machine" in argv
+    names = switch_names(opt("--names", str, ""))           # the rig's switch_list.txt
+    starts = None                                           # a machine's record: when its game starts
     speed0 = opt("--speed", float)
     film = sorted((int(a), int(b)) for a, b in (x.split(":") for x in opt("--film", str, "").split(",") if x))
     path = source_file(argv[0])
@@ -272,12 +359,25 @@ def main(argv):
     if machine:
         sws = read_swstate(path)
         if sws:
+            starts = sws[0]
             kept = [e for e in evs if e[0] >= sws[0] - MACHINE_KEEP_LEAD_MS]
+            old = [e for e in evs if e[0] < sws[0] - MACHINE_KEEP_LEAD_MS and e[1] == "sw"]
+            early = [old[i] for i in early_lead([(t, sw, on) for t, _k, sw, on in old], names,
+                                               before_over(path))]
+            if kept and early:
+                print("replay: %d coin and button changes before it go in too, from %d ms before the start" %
+                      (len(early), sws[0] - early[0][0]), flush=True)
+                kept = early + kept
             if kept and len(kept) < len(evs):
                 print("replay: %d lead-in changes more than %d ms before the game's start not fed" %
                       (len(evs) - len(kept), MACHINE_KEEP_LEAD_MS), flush=True)
                 evs = kept
             start_state = state_before(sws, evs, evs[0][0])
+            coins = missing_coins([(t, sw, on) for t, kind, sw, on in evs if kind == "sw"], names, players_of(path),
+                                  sws[0])
+            if coins:
+                print("replay: %d coins first, for credit the machine had left" % (len(coins) // 2), flush=True)
+                evs = [(t, "sw", sw, on) for t, sw, on in coins] + evs
         if align is None:
             align = evs[0][0] - MACHINE_LEAD_MS
     if "--dry" in argv:
@@ -326,7 +426,7 @@ def main(argv):
     first, last = evs[0][0], evs[-1][0]
 
     def info(done=False):
-        return dict(at=int(clock.now() - shift), first=first, last=last, speed=padsw.speed(m),
+        return dict(at=int(clock.now() - shift), first=first, last=last, start=starts, speed=padsw.speed(m),
                     paused=bool(struct.unpack_from("<I", m, padsw.OFF_PAUSED)[0]), fed=fed, missed=missed,
                     total=len(evs), jump=jump, done=done, shift=int(shift), mono=time.monotonic())
 

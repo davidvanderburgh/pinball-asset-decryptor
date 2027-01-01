@@ -13,7 +13,8 @@ quits too, so an app that dies leaves no game running.
 Out (stdout): ``ready`` (the title, its version and switch names), ``frame`` (the
 display, one brightness byte a dot, base64), ``state`` (closed switches and where the
 balls are), ``coil``, ``level`` (how loud the game and the speakers were), ``say`` (a
-line for the log) and ``error``.
+line for the log), ``play`` (a line of the Sound and video log, asked for with
+``--play-log``) and ``error``.
 """
 
 import argparse
@@ -504,7 +505,7 @@ class Game:
             self.send({"t": "level", "game": game, "out": out})
 
 
-def _callbacks(P, game, sound, state):
+def _callbacks(P, game, sound, state, port=None):
     """PinMAME's callbacks.  They run on its own thread; keep them short."""
     def shown(_index, data, layout, _u):
         lay = layout.contents
@@ -520,6 +521,10 @@ def _callbacks(P, game, sound, state):
         sound.add(ctypes.string_at(buf, frames * sound.channels * 2))
         return frames
 
+    def sent(data, n, _u):                              # out of the serial port: the sound log's (sam_play_log.py)
+        if port is not None and n > 0:
+            port.append(ctypes.string_at(data, n))
+
     def coil(s, _u):
         if s.contents.state:
             game.coils.append(s.contents.solNo)
@@ -533,7 +538,7 @@ def _callbacks(P, game, sound, state):
         "cb_OnMechAvailable": P.PinmameOnMechAvailableCallback(lambda *_a: None),
         "cb_OnMechUpdated": P.PinmameOnMechUpdatedCallback(lambda *_a: None),
         "cb_OnSolenoidUpdated": P.PinmameOnSolenoidUpdatedCallback(coil),
-        "cb_OnConsoleDataUpdated": P.PinmameOnConsoleDataUpdatedCallback(lambda *_a: None),
+        "cb_OnConsoleDataUpdated": P.PinmameOnConsoleDataUpdatedCallback(sent),
         "fn_IsKeyPressed": P.PinmameIsKeyPressedFunction(lambda k, _u: 1 if k in game.keys else 0),
         "cb_OnLogMessage": P.PinmameOnLogMessageCallback(lambda *_a: None),
         "cb_OnSoundCommand": P.PinmameOnSoundCommandCallback(lambda *_a: None),
@@ -565,7 +570,28 @@ def _commands(lines, q):
     q.put({"do": "quit"})
 
 
-def play(path, folder, ctl, muted, lines, out):
+def _listen(staged, say):
+    """Put the sound log's listener into the copy PinMAME plays: a :class:`.sam_play_log.Heard`, or None when this
+    game can't be listened to. The game plays all the same."""
+    import zipfile
+    try:
+        from . import sam_play_log
+        with zipfile.ZipFile(staged) as zf:
+            name = zf.namelist()[0]
+            image = bytearray(zf.read(name))
+        heard = sam_play_log.Heard(image)
+        sam_play_log.patch(image)
+        with zipfile.ZipFile(staged + ".new", "w", zipfile.ZIP_STORED) as zf:
+            zf.writestr(name, bytes(image))
+        os.replace(staged + ".new", staged)
+    except Exception as e:                              # noqa: BLE001 - whatever it is, the game can still be played
+        say({"log": "off", "why": "This game's sounds can't be listed: %s." % str(e).rstrip(".")})
+        return None
+    say({"log": "on"})
+    return heard
+
+
+def play(path, folder, ctl, muted, lines, out, play_log=False):
     from ..williams import pinmame_capture as P
     from . import sam, sam_switches
 
@@ -590,6 +616,14 @@ def play(path, folder, ctl, muted, lines, out):
     import zipfile
     with zipfile.ZipFile(staged) as zf:
         switches = sam_switches.read(zf.read(zf.namelist()[0]))
+    heard, port = None, collections.deque()
+    if play_log:
+        run, count = "%d.%.3f" % (os.getpid(), time.time()), [0]
+
+        def played(ev):
+            count[0] += 1
+            send({"t": "play", "ev": dict(ev, run=run, n=count[0], ago=0)})
+        heard = _listen(staged, played)
 
     cap = P.PinmameCapture()
     cap._load()
@@ -603,7 +637,7 @@ def play(path, folder, ctl, muted, lines, out):
     cfg = P.PinmameConfig()
     cfg.audioFormat, cfg.sampleRate = 0, 48000
     cfg.vpmPath = os.path.join(folder, "").encode("utf-8")
-    calls = _callbacks(P, game, sound, states)          # kept: PinMAME calls into them
+    calls = _callbacks(P, game, sound, states, port if heard else None)          # kept: PinMAME calls into them
     for name, cb in calls.items():
         setattr(cfg, name, cb)
     cap._apply_config(cfg)
@@ -630,6 +664,9 @@ def play(path, folder, ctl, muted, lines, out):
             if states and states[-1] == 0:
                 return fail("The game stopped by itself.")
             game.step()
+            while port:
+                for ev in heard.feed(port.popleft()):
+                    played(ev)
             time.sleep(0.004)
     except OSError:                                     # the app went away
         return 0
@@ -647,11 +684,12 @@ def main(argv):
     ap.add_argument("--dir", required=True)
     ap.add_argument("--ctl", default="")
     ap.add_argument("--muted", action="store_true")
+    ap.add_argument("--play-log", action="store_true")
     a = ap.parse_args(argv)
     lines, out = _own_pipes()
     rc = 1
     try:
-        rc = play(a.game, a.dir, a.ctl, a.muted, lines, out)
+        rc = play(a.game, a.dir, a.ctl, a.muted, lines, out, a.play_log)
     except Exception as e:                              # noqa: BLE001
         try:
             out.write(json.dumps({"t": "error", "text": "The game couldn't start: %s" % e}) + "\n")

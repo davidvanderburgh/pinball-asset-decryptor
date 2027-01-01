@@ -306,6 +306,15 @@ elif [ -f "$UPTEST/pad/pad_modes.gd" ]; then
     room_stage "$SPK_RIG" "$UPTEST/pad/modes" "$SPK_RIG/tmp/pad_modes.log"
 fi
 . "$SPK_TOOLS/../replay/clock.sh"
+# PAD-2754: what the game plays, for the app's Sound and video log
+. "$SPK_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$SPK_RIG"
+[ "$ENGINE" = godot ] && playlog_gd "$SPK_RIG" "$UPTEST/override.cfg"
+PLAYLOG_PRE=""
+if [ "$ENGINE" != godot ] && [ -n "$PLAYLOG_ENV" ]; then
+    if playlog_so "$SPK_RIG" unity; then PLAYLOG_PRE="$PLAYLOG_SO:"
+    else playlog_off "$SPK_RIG" "The listener for this game could not be built."; fi
+fi
 [ "$ENGINE" = godot ] && replay_steps "$UPTEST/override.cfg"
 [ -f "$UPTEST/override.cfg" ] && grep -q 'pad_modes.gd' "$UPTEST/override.cfg"     && echo "run_game.sh: override.cfg adds PAD's mode runtime (pad/pad_modes.gd)"
 [ -n "$LAUNCH_PRE" ] && echo "run_game.sh: the launch line preloads $LAUNCH_PRE" && LAUNCH_PRE="$LAUNCH_PRE:"
@@ -337,7 +346,7 @@ cd /game/code/uptest || exit 1
 exec runuser -u $SPK_USER -- env -i PATH=$SPK_RIG/bin:/usr/local/bin:/usr/bin:/bin \\
     HOME=$NV/home USER=$SPK_USER LANG=C.UTF-8 DISPLAY=$DISP $AUDIO_ENV \\
     SPK_MARK=$SPK_RIG LP_NUM_THREADS=${SPK_LP_THREADS:-4} $GL_ENV \\
-    SPK_WARDEN=$TTY LD_PRELOAD=${PACK_PRE:-}$CLOCK_PRE$MENU_PRE$LAUNCH_PRE$SPK_RIG/spkshim.so ${PACK_ENV:-} $MENU_ENV $PADMODES_ENV $CLOCK_ENV $LIBS \\
+    SPK_WARDEN=$TTY LD_PRELOAD=$PLAYLOG_PRE${PACK_PRE:-}$CLOCK_PRE$MENU_PRE$LAUNCH_PRE$SPK_RIG/spkshim.so ${PACK_ENV:-} $MENU_ENV $PADMODES_ENV $PLAYLOG_ENV $CLOCK_ENV $LIBS \\
     $RUN
 EOF
 # Detached whole (setsid -f, stdin closed): a child of runuser dies with the

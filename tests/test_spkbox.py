@@ -33,7 +33,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
              "$a/tools/spike2_emu/pfpage" "$a/tools/spike2_emu/docker" \
              "$a/pinball_decryptor/plugins/spooky"
     echo x > "$a/tools/spooky_emu/watch.sh"
-    echo x > "$a/tools/spike2_emu/pfweb.py"
+    echo x > "$a/tools/spike2_emu/pfweb.py"; echo x > "$a/tools/spike2_emu/prebuilt.sh"
     echo x > "$a/tools/spike2_emu/rig_room.sh"; echo x > "$a/tools/spike2_emu/room_follow.py"
     echo x > "$a/tools/spike2_emu/docker/boxctl.py"
     echo x > "$a/tools/rigboard.sh"
@@ -172,7 +172,7 @@ def test_an_installed_app_is_copied_under_home_with_the_games_keys():
     assert stage + ":/pad/app:ro" in run
     assert "/apps/app:/pad/app" not in run
     listing = text.split("--LOG--", 1)[1]
-    for f in ("games.py", "watch.sh", "pfweb.py", "rigboard.sh", "boxctl.py", "blkwatch_core.py", "modebot_core.py"):
+    for f in ("games.py", "watch.sh", "pfweb.py", "prebuilt.sh", "rigboard.sh", "boxctl.py", "blkwatch_core.py", "modebot_core.py"):
         assert f in listing, listing
 
 
@@ -191,6 +191,16 @@ def test_status_with_a_box_asks_the_box_as_root():
     assert rc == 0, text
     ex = [ln for ln in _lines(text, "DOCKER exec ") if "status.sh" in ln]
     assert ex and "-u 0" in ex[0] and "pad-spooky bash /pad/app/tools/spooky_emu/status.sh" in ex[0]
+
+
+@needs_bash
+def test_the_sound_log_follows_the_game_in_its_box():
+    """PAD-2754: with a box the follower runs in it; without one it ends, and builds nothing."""
+    rc, text = _box("home/dev", "../ap_emu/playtail.sh spooky")
+    assert rc == 0 and not _lines(text, "DOCKER exec ") and not _lines(text, "DOCKER build")
+    rc, text = _box("home/dev", "../ap_emu/playtail.sh spooky", env="PAD_PLAYLOG=1", setup='touch "$W/up"')
+    (run,) = [ln for ln in _lines(text, "DOCKER exec ") if "playtail.sh" in ln]
+    assert rc == 0 and "-u 0" in run and "-e PAD_PLAYLOG=1" in run
 
 
 @needs_bash

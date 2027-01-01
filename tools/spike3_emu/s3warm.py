@@ -63,7 +63,7 @@ IGNORED = {"PAD_" + n for n in """
     SPIKE3_OTP_KEY SPIKE3_STORE S3_HOME S3_KEEP_SLOT S3_AUTOGUIDE S3_PLAYFIELD
     S3_AUDIO_PLAYER S3_AUDIO_LAG_MS S3_BOX S3_BRIDGE_WAIT S3_SAVES S3_BUILD
     S3_KMOD S3_REAP_GRACE S3_APP_SLOTS S3_STORE_MODE S3_PADLED S3_SWTRACE
-    S3_MODE_SO S3_MODE_FILES""".split()}
+    S3_MODE_SO S3_MODE_FILES S3_SOUNDLOG""".split()}
 IGNORED_HEADS = ("PAD_AUDIO", "PAD_GL_", "PAD_LOCK", "PAD_S3_PROG_")
 
 
@@ -166,6 +166,10 @@ class Rig:
             for n in names:
                 p = os.path.join(folder, n)
                 out[os.path.relpath(p, top)] = _sha1(p)
+        log = os.environ.get("PAD_S3_SOUNDLOG")          # PAD-2754: the sound log is in the saved game or it is not
+        if log and os.path.isdir(log):
+            out["soundlog"] = [_sha1(os.path.join(log, n)) for n in ("pad_mode.so", "game.port")
+                               if os.path.isfile(os.path.join(log, n))]
         return out
 
     def facts(self):

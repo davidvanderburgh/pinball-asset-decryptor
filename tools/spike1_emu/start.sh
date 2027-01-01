@@ -151,6 +151,10 @@ export S1_ERA
 #     person's modes (game + padvm/).  It is played for this start only: the extraction keeps its stock program as
 #     <program>.stock, and any start without the overlay puts it back.
 S1_EXE="$S1_WORK/game/$(cat "$S1_WORK/game/.game_exe" 2>/dev/null || echo game)"    # an early card's is gamer
+# the last start's sound listener goes first (3b2 puts it in again when this start asks for it)
+find "$(readlink -f "$S1_WORK/game")/.." -maxdepth 4 -name '*.unheard' 2>/dev/null | while read -r _u; do
+    mv -f "$_u" "${_u%.unheard}"
+done
 if [ -e "$S1_EXE" ]; then
     if [ -n "${S1_PAD_OVERLAY:-}" ] && [ -f "$S1_PAD_OVERLAY/game" ]; then
         [ -f "$S1_EXE.stock" ] || cp "$S1_EXE" "$S1_EXE.stock"
@@ -176,6 +180,30 @@ if [ -e "$S1_WORK/game/game" ]; then
     for _g in "$_boot/game" "$_boot"/files/*/game; do
         [ -f "$_g" ] && log "Game patches (${_g#"$_boot/"}): $(python3 "$HERE/s1patch.py" "$_g" 2>&1 | tr '\n' ' ')"
     done
+    # 3b2. PAD_PLAYLOG=1: the Sound and video log (PAD-2754). The listener is put into this copy of the program, and
+    #      the program without it is kept as <program>.unheard for the next start.
+    . "$HERE/../ap_emu/playlog.sh"
+    playlog_begin "$S1_WORK"
+    _heard="$S1_WORK/rootfs/dump/played.jsonl"
+    rm -f "$_heard" "$S1_WORK/played.map.json"
+    if [ -n "$PLAYLOG_ENV" ]; then
+        # the game sees no folder of the rig but its own root: the file is in there
+        mkdir -p "$S1_WORK/rootfs/dump"
+        : > "$_heard"; chmod 666 "$_heard"; ln -sfn "$_heard" "$S1_WORK/played.jsonl"
+        s1_listen() {   # <program> <image.bin or ""> [what its rows say]
+            cp -p "$1" "$1.unheard" || return 1
+            python3 "$HERE/s1heard.py" put "$@" && return 0
+            mv -f "$1.unheard" "$1"; return 1
+        }
+        if _said=$(s1_listen "$S1_EXE" "$S1_WORK/game/image.bin"); then
+            [ -n "$_said" ] && printf '%s' "$_said" > "$S1_WORK/played.map.json"
+        else
+            playlog_off "$S1_WORK" "This game's sounds cannot be listed: $_said."
+        fi
+        for _g in "$_boot"/files/*/game; do
+            [ -f "$_g" ] && s1_listen "$_g" "" "$(basename "$(dirname "$_g")")/image.bin" >/dev/null
+        done
+    fi
     # switch names for the viewer's matrix window: the title's own (node,index)
     # -> name map.  The switch window reads this over the UNC path, labels and
     # lays out its rows from it, binds the play keys through it, and the ball

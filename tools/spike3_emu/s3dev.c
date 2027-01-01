@@ -193,6 +193,31 @@ static void spi_pace(uint64_t ns)
 
 static void amp_chain(uint8_t pins);
 
+/* PAD-2793: the last byte sent also carries the node boards' power, bit 0x40. s3bridge.py is the node
+ * boards, in a process of its own, so what was sent goes into the slot's spi.out (PAD_S3_SPI_OUT): the
+ * byte as it stands, and a count of the times the power was dropped (a drop it did not see the end of
+ * still resets the boards). */
+#define NODE_POWER 0x40
+static void chain_out(uint8_t pins)
+{
+    static int fd = -2;
+    static uint8_t was[2];
+    uint8_t now[2];
+    if (fd == -2) {
+        const char *p = getenv("PAD_S3_SPI_OUT");
+        int (*real_open)(const char *, int, ...) = dlsym(RTLD_NEXT, "open");
+        fd = (p && *p) ? real_open(p, O_RDWR | O_CLOEXEC) : -1;
+        if (fd >= 0 && pread(fd, was, 2, 0) != 2)
+            was[0] = was[1] = 0;
+    }
+    if (fd < 0 || pins == was[0])
+        return;
+    now[0] = pins;
+    now[1] = (uint8_t)(was[1] + ((was[0] & NODE_POWER) && !(pins & NODE_POWER)));
+    if (pwrite(fd, now, 2, 0) == 2)
+        memcpy(was, now, 2);
+}
+
 static int spi_ioctl(unsigned long cmd, void *arg)
 {
     unsigned nr = (cmd >> 0) & 0xff, type = (cmd >> 8) & 0xff;
@@ -218,8 +243,10 @@ static int spi_ioctl(unsigned long cmd, void *arg)
                 for (j = 0; j < t[i].len; j++)
                     rx[j] = j < (unsigned)live_len ? live[j] : 0xff;
             total += t[i].len;
-            if (tx && t[i].len == 8)
+            if (tx && t[i].len == 8) {
                 amp_chain(tx[7]);
+                chain_out(tx[7]);
+            }
             if (hz)
                 ns += (uint64_t)t[i].len * bits * 1000000000ull / hz;
             ns += (uint64_t)t[i].delay_usecs * 1000;

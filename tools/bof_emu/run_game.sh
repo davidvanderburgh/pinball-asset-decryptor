@@ -260,6 +260,10 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     echo "run_game.sh: video mode folder $BOF_RIG/vm (from $PADVM_DIR)"
 fi
 
+# PAD-2754: what the game plays, for the app's Sound and video log
+. "$BOF_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$BOF_RIG"
+playlog_gd "$BOF_RIG" "$OVR"
 replay_steps "$OVR"
 
 box_godot
@@ -271,7 +275,7 @@ setsid -f runuser -u "$BOF_USER" -- env -i \
     HOME="$HOMEDIR" USER="$BOF_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" XDG_RUNTIME_DIR="$BOF_RIG" $AUDIO_ENV "${GL_ENV[@]}" \
     BOFEMU_LOG_DIR="$BOF_RIG" GODOT_SILENCE_ROOT_WARNING=1 \
-    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" $CLOCK_ENV $PACK_ENV LD_PRELOAD="$PACK_PRE$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_NET="$NET" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
+    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" $PLAYLOG_ENV $CLOCK_ENV $PACK_ENV LD_PRELOAD="$PACK_PRE$CLOCK_PRE$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_NET="$NET" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
     "$BIN" --display-driver x11 --rendering-method gl_compatibility \
         --audio-driver $AUDIO_ARG < /dev/null > "$BOF_RIG/game.log" 2>&1
 for _ in $(seq 1 50); do

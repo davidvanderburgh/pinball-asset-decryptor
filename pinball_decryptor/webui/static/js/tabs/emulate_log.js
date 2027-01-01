@@ -17,6 +17,8 @@ import { raw } from "../core/rpc.js";
 import { useNs, loadAll, connect, TOKEN } from "../core/store.js";
 import { applyTheme } from "../core/theme.js";
 
+// Which Emulate tab's run this window lists: its address says (webui/emulate_playlog.py TABS)
+const NS = (/^emulate(_[a-z0-9]+)?$/.exec(new URLSearchParams(location.search).get("ns") || "") || ["emulate"])[0];
 const POLL_MS = 300;             // the app reads two small files of this PC: nothing is asked of the emulator
 
 // The rows the app has sent, kept here: each poll asks only for the ones
@@ -32,7 +34,7 @@ function useLogRows() {
     let timer = null;
     const tick = async () => {
       let j = null;
-      try { j = await raw("emulate.log_rows", [last.current]); } catch (err) { j = null; }
+      try { j = await raw(NS + ".log_rows", [last.current]); } catch (err) { j = null; }
       if (!alive) return;
       if (j && j.ok && j.r) {
         const { now, ...r } = j.r;
@@ -90,7 +92,7 @@ function playHere(root, r) {
 }
 
 function open(r) {
-  if (r.rel) raw("emulate.log_show", [r.kind, r.rel]);
+  if (r.rel) raw(NS + ".log_show", [r.kind, r.rel]);
 }
 
 function LogApp() {
@@ -150,7 +152,7 @@ function LogApp() {
     { key: "name", label: "Name", width: "minmax(0,1fr)",
       render: (r) => html`<span class="elog-who"><span class=${cx("elog-name", r.part && "elog-part")} ...${tip({ head: r.name, lines: r.tip })}>${r.part ? "\u21b1 " : ""}${r.name}</span>${r.replaced
         ? html`<${Chip} sm kind="ok" title="You replaced this file, and this run played your version.">Yours<//>` : null}</span>` },
-    { key: "what", label: "Request / started by", width: "minmax(0,0.8fr)", cls: "dim elog-what" },
+    { key: "what", label: "Details", width: "minmax(0,0.8fr)", cls: "dim elog-what" },
     { key: "len", label: "Length", width: "62px", num: true, cls: "mono dim" },
     { key: "act", label: "", width: "118px",
       render: (r) => html`<span class="row elog-act">
@@ -170,23 +172,26 @@ function LogApp() {
   let notice = null;
   if (!got.ok) {
     notice = html`<${Note} kind="warn">The app is not answering. The list goes on when it does.<//>`;
+  } else if (got.note) {
+    notice = html`<${Note} kind="warn">${got.note}<//>`;
   } else if (got.status === "off") {
     notice = html`<${Note} kind="warn">This run's sounds are not listed: ${got.why}. Its clips are.<//>`;
   }
+  const things = got.clips === false ? "Every sound" : "Every sound and clip";
   const empty = html`<${Empty} icon="emulate" title=${got.running ? "Nothing played yet" : "No run listed yet"}>
-    ${got.running ? "Every sound and clip the game starts is listed here as it starts."
-      : "Start the emulator on the Emulate tab: every sound and clip the game starts is listed here as it "
-        + "starts, and stays here until the next Start."}<//>`;
+    ${got.running ? things + " the game starts is listed here as it starts."
+      : "Start the emulator on the Emulate tab. " + things + " the game starts is listed here as it starts, and stays "
+        + "here until the next Start."}<//>`;
   return html`<div class="elog">
     <div class="elog-bar row wrap">
       <span class="h2">Sound and video log</span>
-      ${got.project ? html`<${Chip} sm title="The project the sounds and clips are named from">${got.project}<//>` : null}
+      ${got.project ? html`<${Chip} sm title="The project these names come from">${got.project}<//>` : null}
       <${Chip} sm dot kind=${got.running ? "ok" : ""}>${got.running ? "Running" : "Last run"}<//>
       <span class="sp"></span>
       <${Check} label=${"Sounds (" + (n.sound || 0) + ")"} checked=${sounds} onChange=${setSounds}
         title="List the sounds the game played" />
-      <${Check} label=${"Clips (" + (n.video || 0) + ")"} checked=${clips} onChange=${setClips}
-        title="List the video clips the game played" />
+      ${got.clips === false ? null : html`<${Check} label=${"Clips (" + (n.video || 0) + ")"} checked=${clips}
+        onChange=${setClips} title="List the video clips the game played" />`}
       <${Field} sm width=${170} value=${text} onChange=${setText} placeholder="Filter by name or number" />
       <${Check} label="Follow" checked=${follow} onChange=${setFollow}
         title="Stay at the newest row, at the top. Scroll down and the list holds still." />

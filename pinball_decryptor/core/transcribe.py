@@ -816,7 +816,9 @@ class TranscribePipeline(BasePipeline):
         counts["oom"] = []
         return rows
 
-    def _transcribe_metal(self, wavs):
+    def _open_metal(self, words=False):
+        """The model on an Apple chip, or None when it will not run there.
+        *words*: it is to give every word its time."""
         self._log("Loading Whisper model for Apple Silicon (Metal)...", "info")
         try:
             path = transcribe_metal.cached_model_path(self.model_size)
@@ -837,41 +839,66 @@ class TranscribePipeline(BasePipeline):
                                f"  Model downloaded ({self.model_size}).",
                                "success")
             self._check_cancel()
-            model = transcribe_metal.MetalModel(path)
+            model = transcribe_metal.MetalModel(path, self.model_size if words else "")
         except PipelineError:
             raise
         except Exception as e:
             self._check_cancel()
             self._log(f"  Metal transcription unavailable ({e}). Using CPU.", "info")
             return None
+        self._log(f"  Model loaded ({self.model_size}, Apple Silicon Metal).",
+                  "success")
+        return model
+
+    def _transcribe_metal(self, wavs):
+        model = self._open_metal()
+        if model is None:
+            return None
         try:
-            self._log(f"  Model loaded ({self.model_size}, Apple Silicon Metal).",
-                      "success")
             return self._transcribe_in_order(wavs, model, accelerator="Metal")
         finally:
             model.close()
 
-    def _transcribe_cuda(self, wavs):
-        model = None
+    def _open_cuda(self):
+        """The model on an NVIDIA card, or None when it will not run there."""
+        model, loaded = None, False
         try:
-            try:
-                model = transcribe_cuda.open_worker()
-                path = self._resolve_model_dir()
-                self._check_cancel()
-                self._log("Loading Whisper model for NVIDIA CUDA...", "info")
-                device = model.request({"model": path})
-            except (OSError, WhisperWorkerError) as e:
-                self._check_cancel()
-                self._log(f"  NVIDIA CUDA transcription unavailable ({e}). Using CPU.",
-                          "info")
-                return None
-            self._log(f"  Model loaded ({self.model_size}, NVIDIA CUDA device "
-                      f"{device['device_index']}, {device['compute_type']}).",
-                      "success")
+            model = transcribe_cuda.open_worker()
+            path = self._resolve_model_dir()
+            self._check_cancel()
+            self._log("Loading Whisper model for NVIDIA CUDA...", "info")
+            device = model.request({"model": path})
+            loaded = True
+        except (OSError, WhisperWorkerError) as e:
+            self._check_cancel()
+            self._log(f"  NVIDIA CUDA transcription unavailable ({e}). Using CPU.",
+                      "info")
+            return None
+        finally:
+            if model is not None and not loaded:
+                model.close()
+        self._log(f"  Model loaded ({self.model_size}, NVIDIA CUDA device "
+                  f"{device['device_index']}, {device['compute_type']}).",
+                  "success")
+        return model
+
+    def _transcribe_cuda(self, wavs):
+        model = self._open_cuda()
+        if model is None:
+            return None
+        try:
             return self._transcribe_in_order(wavs, model, accelerator="NVIDIA CUDA")
         finally:
-            if model is not None:
-                model.close()
+            model.close()
+
+    def open_for_words(self):
+        """A worker on this computer's graphics card that gives every word its
+        time (``WhisperWorker.hear``), or None: the processor is used then."""
+        if transcribe_metal.available(self.model_size):
+            return self._open_metal(words=True)
+        if sys.platform == "win32" or sys.platform.startswith("linux"):
+            return self._open_cuda()
+        return None
 
     def _load_cpu_model(self):
         self._log("Loading faster-whisper model...", "info")

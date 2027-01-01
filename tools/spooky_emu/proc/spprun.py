@@ -154,6 +154,8 @@ def _mixer():
 
 def _add(self, m):
     name = type(m).__name__
+    if name == "tcpclient" and _playlog:        # Alice Cooper's screen is a program of its own
+        _playlog.hook_alice(type(m))
     if not _seen["attract"]:
         _mixer()
     log("mode + %s" % name)
@@ -171,6 +173,16 @@ def _remove(self, m):
     log("mode - %s" % type(m).__name__)
     return _orig_remove(self, m)
 
+
+_playlog = None
+if os.environ.get("PAD_PLAYLOG_FILE"):          # PAD-2754: the app's Sound and video log
+    sys.path.append(os.environ.get("PAD_PLAYLOG_PY", ""))
+    try:
+        import padplaylog
+        padplaylog.hook_procgame(log)
+        _playlog = padplaylog
+    except Exception as e:                      # a rig nicety, never the game's end
+        log("play log: %r" % (e,))
 
 pgmode.ModeQueue.add = _add
 pgmode.ModeQueue.remove = _remove

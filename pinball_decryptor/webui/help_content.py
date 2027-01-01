@@ -280,7 +280,9 @@ HELP_CONTENT = {
             "play. **Audio balance report** saves a CSV of every replacement file by "
             "music mode, with its levels, its boost and PAD's warnings. **Auto "
             "loudness balancing** sets the boosts of the music modes and types you "
-            "pick so every file plays as loud as one file: PAD picks it, or you do.\n"
+            "pick so every file plays as loud as one file: PAD picks it, or you do. "
+            "Each file is a bar as high as it plays, and balancing moves the bars to "
+            "a line.\n"
             "- Boosts are soft-limited, never clipped. The build log says which "
             "setting built the card.",
         ]),
@@ -800,7 +802,7 @@ HELP_CONTENT = {
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
-            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts. A few 4K movies take over 20 minutes for the clips. You can close the window while it works. The draft is kept with the "
+            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts, or under 2 on a fast NVIDIA card. A few 4K movies take over 20 minutes for the clips. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",
@@ -7099,6 +7101,27 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     if _key == "Emulate PB":
         _warm.append("- Predator always boots. That is quicker for it.")
     HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))
+
+# The Sound and video log on every maker's tab but Spike 2's and Spike 3's, which have a section of their own (PAD-2754).
+_PLAY_LOG = (
+    "**Open** beside **Sound and video log** opens a window that lists %s the "
+    "game starts, as it starts them.\n"
+    "- Each row has the time, the file's name in your project and its length.\n"
+    "- **▶** plays a sound in the window. **Open** (or a double-click) shows the "
+    "file on %s.\n"
+    "- **Yours** marks a file you replaced.\n"
+    "- A song that goes round and round is listed once.\n"
+    "- Extract the game first. Without a project, the rows only have the names "
+    "the game uses.")
+_PLAY_LOG_CLIPS = _PLAY_LOG % ("every sound and clip", "the Audio or Video tab")
+_PLAY_LOG_SOUNDS = _PLAY_LOG % ("every sound", "the Audio tab")
+for _key, _text in {
+        "Emulate JJP": _PLAY_LOG_CLIPS, "Emulate DP": _PLAY_LOG_CLIPS, "Emulate BoF": _PLAY_LOG_CLIPS,
+        "Emulate AP": _PLAY_LOG_CLIPS, "Emulate Spooky": _PLAY_LOG_CLIPS, "Emulate PB": _PLAY_LOG_CLIPS,
+        "Emulate Spike1": _PLAY_LOG_SOUNDS, "Emulate SAM": _PLAY_LOG_SOUNDS, "Emulate CGC": _PLAY_LOG_SOUNDS,
+        "Emulate Pinball 2000": _PLAY_LOG_SOUNDS, "Emulate Pedretti": _PLAY_LOG_SOUNDS}.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key]) if s[0] == "Good to know"), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Sound and video log", [_text]))
 
 # Rewind, on every emulator that has it (PAD-2547, PAD-2735).
 _REWIND = (

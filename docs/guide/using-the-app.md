@@ -998,10 +998,16 @@ callout, a line of about the same length.
 
 Listening to a 94-minute movie took 2 minutes 40 seconds on an 8-core desktop
 processor (Ryzen 7 9800X3D), and the 1,955 callouts of a Turtles card took
-4 minutes 15 seconds more. A slower computer, or a big movie on a slow drive, takes longer. PAD remembers what
-it heard, so a second draft does not listen again. The first
-time, it downloads a speech model (about 500 MB), a voices model (26 MB) and,
-when you use the lines, the song splitter (166 MB).
+4 minutes 15 seconds more. A slower computer, or a big movie on a slow drive,
+takes longer. PAD remembers what it heard, so a second draft does not listen again.
+
+An NVIDIA card does the listening where its CUDA 12 libraries are installed (see
+[Install](install.md)). On an RTX 5090, a two-hour movie took 24 to 36 seconds and
+1,955 game sounds about 65 seconds more. The chip of an Apple silicon Mac does the
+listening too. The log says which one is used.
+
+The first time, it downloads a speech model (about 500 MB), a voices model (26 MB)
+and, when you use the lines, the song splitter (166 MB).
 
 **Time and privacy**
 
@@ -1014,7 +1020,7 @@ On an 8-core desktop processor (Ryzen 7 9800X3D) with the movie on a hard disk, 
 MP4 took 1 minute and a 75 GB 4K MKV 3 minutes 35 seconds. A slower computer takes
 longer. A few 4K movies have to be played through whole: one of 42 GB took 22 minutes.
 
-It all happens on your computer, on the processor, and nothing is uploaded. It
+It all happens on your computer, and nothing is uploaded. It
 uses the same picture model as **Search by content**, which downloads once, and
 the speech model of **Auto-transcribe**.
 

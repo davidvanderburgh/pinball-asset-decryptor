@@ -239,6 +239,10 @@ def test_a_hard_mode_is_balanced_and_nothing_changes_until_accepted(tmp_path, pr
         assert off <= 20 and bal["close"] == (off <= 10) and bal["rate"][1] == 40
         assert bal["before"][0] < bal["rate"][0] and b["report"]["finished"] == bal["before"][0]   # the report is the mode's own
         assert rig.played[0] == ramps(14) and all(p != ramps(14) for p in rig.played[1:])
+        assert bal["near"] == BAL.NEAR and len(bal["tries"]) == len(rig.played) - 1                 # PAD-2757: what it tried
+        for t, p in zip(bal["tries"], rig.played[1:]):
+            assert BAL.put(ramps(14), {r["key"]: r["now"] for r in t["rows"]}) == p and t["rate"][1] == 40
+        assert bal["rate"] in [t["rate"] for t in bal["tries"]]
         assert files(proj) == was and tab._trial is None
         assert _wait(w, lambda: len(rig.stopped) == len(rig.tried)) and not rig.up          # no trial is left up
         picked = [r["key"] for r in bal["rows"]]
@@ -296,7 +300,7 @@ def test_a_mode_in_range_has_nothing_to_change(tmp_path, preview_on, monkeypatch
 
 def test_a_first_part_that_ended_early_is_enough_to_go_on(tmp_path, preview_on, monkeypatch, quick):
     with web_app(tmp_path, mfr="stern") as w:
-        _proj, slug, tab = open_mode(tmp_path, w, ramps(14))
+        _proj, slug, tab = open_mode(tmp_path, w, ramps(18))
         Rig(w, monkeypatch, tab, slug)
         play, ends = tab._balance_play, []
 
@@ -395,7 +399,7 @@ def test_a_game_that_quits_under_the_bot_is_started_once_more(tmp_path, preview_
 @pytest.mark.parametrize("how", ["stop", "failure"])
 def test_stop_and_a_failure_leave_the_mode_and_no_trial(tmp_path, preview_on, monkeypatch, quick, how):
     with web_app(tmp_path, mfr="stern") as w:
-        proj, slug, tab = open_mode(tmp_path, w, ramps(14))
+        proj, slug, tab = open_mode(tmp_path, w, ramps(18))
         rig, was = Rig(w, monkeypatch, tab, slug, fail=2 if how == "failure" else 0), files(proj)
         assert w.call("modes.bot_balance", 50, "average")
         if how == "stop":

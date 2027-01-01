@@ -90,6 +90,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
     group = "Play"
     icon = "emulate"
     exports = ("cgc_emulate_file_var",)
+    PLAYLOG = "cgc"                      # the Sound and video log: webui/emulate_playlog.py
+    PLAYLOG_CLIPS = False                # a CGC project has no clips
 
     # What another maker's tab on the same kind of rig changes (Pedretti's,
     # webui/tabs/emulate_pedretti.py).
@@ -676,6 +678,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         self._go_busy = True
         self._set_go("Loading…", False)
         self._close_switches()
+        self._plog_new_run()
 
         def work():
             try:
@@ -724,7 +727,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         self._set_go("Cancel", True)
 
         env = self._game_env(title)
-        env += self._saves_env()
+        env += self._saves_env() + self._plog_env()
         if mods and os.path.isdir(mods):                # the Modes tab's Try it
             env.append("PAD_MODS=%s" % _rig.wsl_path(mods))
         if room:

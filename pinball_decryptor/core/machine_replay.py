@@ -139,7 +139,7 @@ CLOCK_BACK_MS = 5000
 
 def games_in(text, first_index=0):
     """The games of one trace file's text, in order."""
-    out, cur = [], None
+    out, cur, over = [], None, None
 
     def close(end_ms, scores, complete):
         out.append(cur["game"]._replace(end_ms=end_ms, scores=scores, complete=complete, lines=cur["lines"],
@@ -156,7 +156,10 @@ def games_in(text, first_index=0):
             lead = [ln for ln in lead if ms - LEAD_MAX_MS <= int(EDGE.match(ln).group(1)) <= ms]
             g = Game(first_index + len(out), mm.group(4), mm.group(5), int(mm.group(3)), ms, ms, (0, 0, 0, 0),
                      0, 0, False, [], mm.group(9) or "", maker=mm.group(8) or "stern")
-            cur = dict(game=g, lines=list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
+            # PAD-2763: a game that ended within this one's lead: its presses are not this one's (swreplay.early_lead)
+            before = ["[before] %d ms the game before ended" % over] if over and ms - LEAD_MAX_MS <= over <= ms else []
+            over = None
+            cur = dict(game=g, lines=before + list(lead) + [line], last=ms, scores=(0, 0, 0, 0), balls=0,
                        edges=len(lead), live=False)
             lead = []
             continue
@@ -186,7 +189,7 @@ def games_in(text, first_index=0):
             continue
         mo = OVER.match(line)
         if mo:
-            cur["last"] = int(mo.group(1))
+            cur["last"] = over = int(mo.group(1))
             close(int(mo.group(1)), tuple(int(x) for x in mo.group(4).split()[:4]), True)
             cur = None
     if cur:

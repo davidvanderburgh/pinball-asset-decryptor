@@ -26,6 +26,11 @@ MAIN = r"""
 #include "input.h"
 static const struct input_ops OPS = { 0 };
 
+/* stubs_s3.c's chain: what it sends goes to a file, as in the emulator */
+unsigned char s3_chain_pins;
+int s3_chain_open(void) { return open(getenv("CHAIN"), O_WRONLY | O_TRUNC | O_CREAT, 0666); }
+int s3_chain_send(int fd) { unsigned char c = s3_chain_now(); return (int)pwrite(fd, &c, 1, 0); }
+
 static void hex(const unsigned char *p, int n) { while (n--) printf("%02x", *p++); puts(""); }
 
 static int frames(void)
@@ -67,6 +72,8 @@ int main(int argc, char **argv)
     input_base_init(&in, &OPS);
     in.threaded = 1;
     for (k = 0; k < KEY_COUNT; k++) in.present[k] = 0;
+    if (!getenv("NO_NODE_POWER")) s3_chain_set(S3_PIN_NODES);     /* input_hw_open does */
+    s3_chain_send(s3_chain_open());
     bus = s3bus_open(&in, &cfg);
     for (;;) {
         int ev, has = input_has(&in, EV_LEFT) && input_has(&in, EV_START);
@@ -92,7 +99,7 @@ def exe(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("s3bus")
     (tmp / "h.c").write_text(MAIN)
     out = str(tmp / "h")
-    r = subprocess.run(["gcc", "-std=gnu17", "-O1", "-Wall", "-Werror", "-DS3BUS_RESET_MS=150", "-I", SEL, str(tmp / "h.c"),
+    r = subprocess.run(["gcc", "-std=gnu17", "-O1", "-Wall", "-Werror", "-DS3BUS_RESET_MS=150", "-DS3BUS_OFF_MS=300", "-DS3BUS_ON_MS=50", "-I", SEL, str(tmp / "h.c"),
                         os.path.join(SEL, "input.c"), os.path.join(SEL, "log.c"), "-o", out, "-lpthread"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-2000:]
@@ -114,7 +121,7 @@ BOARD = dict(fw=(1, 41, 0), part=0, hwid=100, variant=1, type="pinnode", hex="x"
 class Rig:
     """The menu's bus thread on one end of a pty, the emulator's bridge on the other."""
 
-    def __init__(self, exe, tmp_path, silent=False, noise=b"", home=False):
+    def __init__(self, exe, tmp_path, silent=False, noise=b"", home=False, power=True, deaf=0):
         import pty
         import tty
         self.master, slave = pty.openpty()
@@ -128,17 +135,29 @@ class Rig:
         self.br.set_polarity({1: b"\xff" * 8, 8: b"\xff" * 8, 9: b"\xff" * 8})
         self.open_door = False
         self.br.door = lambda: self.open_door
+        self.chain, self.seen, self.deaf = tmp_path / "chain", [], deaf
+        self.br.chain = self._chain
         self.silent, self.noise, self.cmds, self.stop = silent, noise, [], False
-        env = dict(os.environ, PADSELECT_BUS=os.ttyname(slave))
+        env = dict(os.environ, PADSELECT_BUS=os.ttyname(slave), CHAIN=str(self.chain))
+        env.update({} if power else {"NO_NODE_POWER": "1"})
         self.p = subprocess.Popen([exe] + ["home"] * home, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
         self.out = []
         threading.Thread(target=self._serve, daemon=True).start()
         threading.Thread(target=lambda: [self.out.append(x.strip()) for x in self.p.stdout], daemon=True).start()
 
+    def _chain(self):
+        """The chain's last byte; with deaf=n the boards come up only after the n-th time the power goes on."""
+        b = self.chain.read_bytes()[:1] if self.chain.exists() else b""
+        pins = b[0] if b else 0
+        if b and (not self.seen or self.seen[-1] != pins):
+            self.seen.append(pins)
+        return (pins if self.seen.count(0x40) > self.deaf else 0), 0
+
     def _serve(self):
         import select
         pend = b""
         while not self.stop:
+            self._chain()
             if not select.select([self.master], [], [], .05)[0]:
                 continue
             got, pend = s3bridge.frames_in(pend + os.read(self.master, 4096))
@@ -272,6 +291,87 @@ def test_a_bridge_that_never_answers_leaves_the_coin_door_menu(rig):
     t = time.time()
     r.close()                       # ...and booting a game does not wait for it
     assert time.time() - t < 3 and r.p.returncode == 0
+
+
+def test_without_the_chains_power_bit_the_boards_are_dead(rig):
+    """PAD-2793, the reporter's machine: everything asked for on the bus, and nobody has power to answer. The
+    menu's own off-and-on puts it right even so."""
+    r = rig(power=False)
+    time.sleep(1)
+    r.tap(*START)
+    assert r.out == ["silent"] and (0x11, b"\x02") in r.cmds
+    r.door(False)
+    r.wait("answers")
+
+
+def test_boards_that_do_not_answer_get_their_power_cut_as_the_game_does(rig):
+    r = rig(deaf=2)
+    r.door(False)
+    r.wait("answers")
+    assert r.seen == [0x40, 0, 0x40, 0, 0x40]
+    time.sleep(.2)
+    r.tap(*START)
+    r.wait("press start")
+
+
+def test_it_gives_up_cutting_the_power_and_leaves_it_on(rig):
+    r = rig(deaf=99)
+    r.door(False)
+    time.sleep(9)
+    assert r.seen == [0x40] + [0, 0x40] * 3 and r.out == ["silent"]
+
+
+def test_an_open_coin_door_is_no_reason_to_cut_it(rig):
+    r = rig()
+    r.door(True)
+    time.sleep(3)
+    assert r.seen == [0x40]
+    r.door(False)
+    r.wait("answers")
+    assert r.seen == [0x40]
+
+
+def test_the_emulators_boards_need_the_chains_power(tmp_path):
+    for spike3 in (False, True):
+        log = io.StringIO()
+        br = s3bridge.Bridge(0, log, {8: BOARD})
+        br.powerdist, br.force_off = spike3, False
+        sent = [0x2c, 0]                            # what the menu sent before: the amplifier alone
+        br.chain = lambda: tuple(sent)
+        assert not br.powered()
+        sent[0] = 0x6c
+        assert br.powered()
+        br.discovered.add(8)
+        sent[1] = 1                                 # off and on between two looks
+        assert br.powered() and not br.discovered and "power-cycled" in log.getvalue()
+
+
+def test_a_loaded_games_boards_still_have_their_power():
+    """It sent the bit before the save, and sends it again only when the byte changes."""
+    def bridge(sent):
+        br = s3bridge.Bridge(0, io.StringIO(), {8: BOARD})
+        br.chain = lambda: tuple(sent)
+        br.chain_put = lambda *b: sent.__setitem__(slice(None), b)
+        return br
+    a = bridge([0x6c, 2])
+    a.powered()
+    a.nodes[8].registered, a.nodes[8].in_service = 1, True
+    fresh = [0, 0]                                      # s3run.sh's spi.out for the new run
+    b = bridge(fresh)
+    b.load(a.saved())
+    assert fresh == [0x6c, 2] and b.powered()
+    assert b.nodes[8].in_service and "power" not in b.log.getvalue()
+    fresh[0] = 0x4c                                     # the amplifier's bit moves, the power does not
+    assert b.powered() and b.nodes[8].in_service
+    fresh[:] = [0, 0]                                   # a save from before the boards needed it
+    b = bridge(fresh)
+    b.load({})
+    assert b.powered() and b.nodes[8].in_service
+
+
+def test_rewind_takes_the_boards_power_back_with_the_game():
+    with open(os.path.join(ROOT, "spike3_emu", "s3rewind.sh"), encoding="utf-8") as f:
+        assert '--back "$SD/spi.out"' in f.read()
 
 
 def test_the_power_board_as_its_firmware_works():

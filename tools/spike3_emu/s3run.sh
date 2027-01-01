@@ -519,6 +519,9 @@ if [ "$BUS" = 1 ]; then
     # presses a button by clearing its bit (active low) while the game runs
     python3 -c "import sys; open(sys.argv[1],'wb').write(bytes([int(sys.argv[2],0)])*8)" \
         "$SD/spi.in" "${PAD_S3_SPI_IDLE:-0xff}"
+    # ...and what was last sent down that chain: its last byte switches the node boards' power (PAD-2793)
+    rm -f "$SD/spi.out"
+    if [ "$DEVMODE" != kernel ]; then printf '\0\0' > "$SD/spi.out"; chmod 666 "$SD/spi.out"; fi
     if [ "$DEVMODE" = kernel ]; then
         [ -e /dev/cuse ] || { echo "[s3run] --bus needs /dev/cuse (insmod cuse.ko)" >&2; exit 1; }
         [ -x "$B/s3spid" ] || { echo "[s3run] --bus needs $B/s3spid: bash s3build.sh" >&2; exit 1; }
@@ -559,7 +562,7 @@ if [ "$BUS" = 1 ]; then
         echo "[s3run] no video decoder: $(tail -2 "$SD/s3vidhost.out")"
     fi
     if [ "$DEVMODE" != kernel ]; then                  # s3dev.so reads it live
-        RUNBINDS="${RUNBINDS:+$RUNBINDS }padspi=$SD/spi.in"
+        RUNBINDS="${RUNBINDS:+$RUNBINDS }padspi=$SD/spi.in padspiout=$SD/spi.out"
     fi
     echo "[s3run] node bus up: $DEVBINDS"
     # GUIDED SETUP, walked by the harness: the game holds a fresh machine (and
@@ -919,6 +922,29 @@ if [ "$PROG" = /games/game ] && [ "$(readlink "$R/games/game")" = pad/padmode/pa
         echo "[s3run] card with modes: its hook (/games/$(readlink "$R/games/game")) starts the game"
     fi
 fi
+# PAD-2754: the Emulate tab's Sound and video log, Spike 2's modes/soundlog.sh for this rig. PAD_S3_SOUNDLOG=<dir> puts
+# /dump/soundlog.on there, and the runtime the game already has (the card's own modes, Try it) then logs every request
+# its sound worker takes. A game with no runtime gets the one in that folder with the build's game.port and soundlog.only:
+# it hooks the sound worker and nothing else, the game runs stock. Both are taken away again by the next run (.pad_staged).
+if [ -n "${PAD_S3_SOUNDLOG:-}" ] && [ -d "$PAD_S3_SOUNDLOG" ]; then
+    _dump="$R/connectivity/dump"; _has=""
+    [ -n "${PAD_S3_MODE_SO:-}" ] && _has=1
+    [ -e "$R/games/pad/padmode/mode.so" ] && [ "$(readlink "$R/games/game")" = pad/padmode/padmode.sh ] && _has=1
+    if [ -z "$_has" ] && [ -f "$PAD_S3_SOUNDLOG/pad_mode.so" ] && [ -f "$PAD_S3_SOUNDLOG/game.port" ]; then
+        mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_SOUNDLOG/pad_mode.so" "$R/usr/lib/pad/padmode.so"
+        PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/padmode.so"
+        cp "$PAD_S3_SOUNDLOG/game.port" "$_dump/game.port"; : > "$_dump/soundlog.only"
+        printf '%s\n' game.port soundlog.only >> "$MF"
+        chmod 666 "$_dump/game.port" "$_dump/soundlog.only"; _has=1
+        echo "[s3run] sound log: the game's sound requests, nothing else is hooked"
+    elif [ -n "$_has" ]; then
+        echo "[s3run] sound log: the modes' runtime logs the game's sound requests"
+    fi
+    if [ -n "$_has" ]; then
+        : > "$_dump/soundlog.on"; chmod 666 "$_dump/soundlog.on"; echo soundlog.on >> "$MF"
+    fi
+    unset _dump _has
+fi
 # PAD-1796: PAD_S3_REC=<host .so> (resources/remote/pad-rec64.so) - the machine's flight recorder, preloaded FIRST,
 # ahead of s3dev.so, so it sees the bridge and the SPI reads as the game makes them. It writes /dump/pad_flight and
 # /dump/pad_crashes (<slot>/connectivity.up/dump/) and /run/pad-rec.now, as on a machine.
@@ -956,7 +982,7 @@ if [ -n "${PAD_S3_BUTTONS:-}" ]; then
 fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ -n "${PAD_S3_GAME_ENV:-}" ] && PRELOAD="$PRELOAD $PAD_S3_GAME_ENV"
-[ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
+[ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi PAD_S3_SPI_OUT=/run/padspiout"
 [ -n "$PRELOAD" ] && [ -e "$R/run/padspeed" ] && PRELOAD="$PRELOAD PAD_S3_SPEED=/run/padspeed"
 # PAD-2151: PAD_S3_SPEED_LOG=1 - what the game times with (its clocks, timers, long waits), to game.err
 [ -n "$PRELOAD" ] && [ "${PAD_S3_SPEED_LOG:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_SPEED_LOG=1"

@@ -103,17 +103,26 @@ def state_before(swstate, edges, first_ms):
     return closed
 
 
-def plan(path):
+def plan(path, names=None):
     """``(edges, start_state, swmap, dropped)``: the edges to feed (the lead cut to MACHINE_KEEP_LEAD_MS before the
-    game's start), the switches closed before the first of them, the map, and how many lead edges were dropped."""
+    game's start, and the older coins and menu buttons swreplay.early_lead names by *names*, {(board, bit): name}: the
+    record's own numbers are the game's, not the rig table's), the switches
+    closed before the first of them, the map, and how many lead edges were dropped."""
     edges, swstate, swmap = read_trace(path)
     dropped = 0
     start = set()
     if swstate:
         kept = [e for e in edges if e[0] >= swstate[0] - MACHINE_KEEP_LEAD_MS]
+        if names and kept:
+            import swreplay
+            old = [e for e in edges if e[0] < swstate[0] - MACHINE_KEEP_LEAD_MS]
+            by_id = {sw: names[place] for sw, place in swmap.items() if place in names}
+            kept = [old[i] for i in swreplay.early_lead(old, by_id, swreplay.before_over(path))] + kept
         dropped = len(edges) - len(kept)
         edges = kept
         start = state_before(swstate, edges, edges[0][0]) if edges else set(swstate[1])
+        if names and kept:
+            edges = swreplay.missing_coins(edges, by_id, swreplay.players_of(path), swstate[0]) + edges
     return edges, start, swmap, dropped
 
 
@@ -169,7 +178,11 @@ def main(argv):
     def opt(name, conv=int, default=None):
         return conv(argv[argv.index(name) + 1]) if name in argv else default
     path = source_file(argv[0])
-    edges, start, swmap, dropped = plan(path)
+    import swreplay                                          # the switch names, the control file and the state file
+    slot = opt("--slot", str)
+    table = opt("--names", str)
+    edges, start, swmap, dropped = plan(path, swreplay.switch_names(table, by_place=True))
+    swstate = read_trace(path)[1]
     if not edges:
         print("replay: no switch changes in %s" % path)
         return 1
@@ -187,12 +200,10 @@ def main(argv):
         for t, sw, on in edges:
             print("%d %s%d %s" % (t, "+" if on else "-", sw, "%d.%d" % swmap[sw] if sw in swmap else "?"))
         return 0
-    slot = opt("--slot", str)
     if not slot:
         print("replay: --slot N")
         return 2
     sd = BASE % slot
-    import swreplay                                          # the control file and the state file, as Spike 2's
     ctl = swreplay.Control(opt("--ctl", str, os.path.join(sd, "s3replay.ctl")),
                            opt("--state", str, os.path.join(sd, "s3replay.state")))
     import s3speed
@@ -222,6 +233,16 @@ def main(argv):
             return 0
         time.sleep(HOLD_EVERY_S)
         hold()                                               # the bridge may have made nodesw again at its start
+    if not table:
+        # only now: the slot's table is written as its game comes up, and until then it is the last game's
+        names = swreplay.switch_names(os.path.join(sd, "tables/game/switch_list.txt"), by_place=True)
+        n = len(edges)
+        edges, start, swmap, dropped = plan(path, names)
+        if len(edges) > n:
+            print("replay: %d coin and button changes go in before it, from %d ms before the start" %
+                  (len(edges) - n, swstate[0] - edges[0][0]), flush=True)
+            known = sorted((set(e[1] for e in edges) | start) & set(swmap))
+            hold()
 
     first, last = edges[0][0], edges[-1][0]
     speedy = blk.ok()                                        # PAD-2151: this run's game has s3speed.so
@@ -244,7 +265,7 @@ def main(argv):
     def info(done=False):
         # paused, the game's clock is held (0x): the speed shown is the one it goes on at
         speed = (resume_k if paused_at is not None else blk.speed()) if speedy else 1.0
-        return dict(at=now_rec(), first=first, last=last, speed=speed,
+        return dict(at=now_rec(), first=first, last=last, start=swstate[0] if swstate else None, speed=speed,
                     paused=paused_at is not None, fed=fed, missed=0, total=len(edges), jump=jump, done=done,
                     mono=time.monotonic())
 

@@ -18,6 +18,7 @@ class EmulatePinball2000Tab(EmulateCGCTab):
     ns = "emulate_pinball2000"
     key = "Emulate Pinball 2000"
     exports = ("pinball2000_emulate_file_var",)
+    PLAYLOG = "pinball2000"              # the Sound and video log: webui/emulate_playlog.py
 
     core = core
     FILE_KEY = "pinball2000_emulate_file"

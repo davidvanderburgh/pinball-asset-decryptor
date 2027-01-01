@@ -2,16 +2,23 @@
  *
  * They hang off the node boards. The CPU board reaches those through its RP2040 "netbridge" on a
  * serial port, which sets itself up at power-on and needs nothing from the game. What does need a
- * program is the boards' POWER: a Spike 3 power board starts with the playfield forced off, and the
- * game's own first command (`11 02`) lifts that. Everything here is what the game sends, in its
- * order (read off pokemon_le 0.87.0 and its run on the rig):
+ * program is the boards' POWER, and that takes two things: bit 0x40 of the last byte on the cabinet
+ * chain (PAD-2793: s3amp.h; off until a program sends it), and, on a Spike 3 power board, which starts
+ * with the playfield forced off, the command `11 02`. Everything here is what the game sends, in its
+ * order (read off pokemon_le 0.87.0 and its run on the rig; the chain's bit off four games):
  *
+ *   chain 0x40   node power on (stubs_s3.c raises it before this port is opened)
  *   11 02        playfield no longer forced off; then `16` until its state says so (1 s at most).
  *                An older power board answers neither, and its playfield is on already.
  *   f1           node bus reset, then 3 s for the boards to start
  *   f0 22, f0 11, `25` with f0 10 + f0 20 to each board it names, f0 22      the enumeration
  *   fe           identity of node 8 and node 1 (for the log)
  *   11           the switch scan of both, every 25 ms
+ *
+ * NOBODY ANSWERS, with the coin door shut: the game switches the node power off for 2 s and on again,
+ * and looks once more 0.5 s later. So does this, three times at most; then the power stays on and it
+ * goes on asking. (The game also sends `1d 02 30 30`, which only says how long the power board waits
+ * before it believes one of its own inputs: left out.)
  *
  * No coil, motor or lamp command is ever sent, and the coin-door power override is left alone: with
  * the coin door OPEN the boards have no power, so the flippers are dead and the coin door's own
@@ -47,6 +54,7 @@
 #include <sys/utsname.h>
 #include <linux/serial.h>
 #include "input_s3bus.h"
+#include "s3amp.h"
 #include "log.h"
 
 #define STX 0x02
@@ -60,6 +68,11 @@
 #ifndef S3BUS_RESET_MS
 #define S3BUS_RESET_MS 3000    /* from the bus reset to the first enumeration frame */
 #endif
+#ifndef S3BUS_OFF_MS
+#define S3BUS_OFF_MS  2000     /* node power off this long when nobody answers... */
+#define S3BUS_ON_MS   500      /* ...and on this long before the next look */
+#endif
+#define MAX_CYCLES    3
 #define LOST_AFTER    3        /* this many scans in a row unanswered: the board is gone */
 #define LOG_EXCHANGES 40
 
@@ -75,7 +88,7 @@ struct s3bus {
     int up[2], fail[2];                /* [0] node 8, [1] node 1 */
     long long retry[2];
     unsigned char sw[2][8];
-    int logged;
+    int logged, quiet, cycles;
     long long scans, wakes;
 };
 
@@ -190,7 +203,7 @@ static int xchg(struct s3bus *b, int cmd, const unsigned char *p, int n, int wan
                 unsigned char *reply, int max)
 {
     unsigned char f[96], body[256];
-    int k, done = 0, log = b->logged < LOG_EXCHANGES;
+    int k, done = 0, log = b->logged < LOG_EXCHANGES && !b->quiet;
     long long end;
     if (n > 40) return -1;
     b->id++;
@@ -325,25 +338,48 @@ static void look(struct s3bus *b, int slot)
 
 /* ------------------------------------------------------------------ wake-up */
 
+/* Needs the chain's 0x40 up already. */
 static void power(struct s3bus *b)
 {
     static const unsigned char on = 0x02;
-    unsigned char r[16];
-    long long end = sel_now_ms() + 1000;
+    unsigned char r[16] = { 0 };
+    long long t0 = sel_now_ms();
+    int n = 0, asked = 0;
     xchg(b, 0x11, &on, 1, 0, NULL, 0);
-    while (!b->stop && sel_now_ms() < end) {
-        int n = xchg(b, 0x16, NULL, 0, 1, r, sizeof r);
-        if (n < 0) return;                      /* an older power board: nothing to wait for */
-        if (n >= 3 && r[2] == 2) return;
+    while (!b->stop && sel_now_ms() < t0 + 1000) {
+        n = xchg(b, 0x16, NULL, 0, 1, r, sizeof r);
+        asked++;
+        b->quiet = 1;                           /* the log wants the first answer, not a thousand */
+        if (n < 0 || (n >= 3 && r[2] == 2)) break;      /* n < 0: an older power board, nothing to wait for */
         sel_sleep_ms(1);
     }
+    b->quiet = 0;
+    if (b->wakes > 6 || b->stop) return;
+    if (n < 0) sel_log("s3bus: chain 0x%02x, no Spike 3 power board answers", s3_chain_now());
+    else sel_log("s3bus: chain 0x%02x, power board says %02x %02x %02x %02x after %d asks, %lld ms (playfield power %s)",
+                 s3_chain_now(), r[0], r[1], r[2], r[3], asked, sel_now_ms() - t0, n >= 3 && r[2] == 2 ? "on" : "NOT on");
+}
+
+/* the node boards' power off and on again, as the game does when none of them answers */
+static void power_cycle(struct s3bus *b)
+{
+    int chain = s3_chain_open();                /* the menu's own polls send it too, when it is not busy */
+    b->cycles++;
+    sel_log("s3bus: node power off and on again (%d of %d)", b->cycles, MAX_CYCLES);
+    s3_chain_clear(S3_PIN_NODES);
+    if (chain >= 0) s3_chain_send(chain);
+    nap(b, S3BUS_OFF_MS, 0);
+    s3_chain_set(S3_PIN_NODES);
+    if (chain >= 0) { s3_chain_send(chain); close(chain); }
+    nap(b, S3BUS_ON_MS, 0);
 }
 
 /* the boards powered, reset and enumerated; 1 when the bridge talks to us */
 static int wake(struct s3bus *b)
 {
     unsigned char r[32];
-    int i, n = -1;
+    char found[100] = "";
+    int i, n = -1, k = 0;
     b->wakes++;
     b->rxn = 0;
     tcflush(b->fd, TCIOFLUSH);
@@ -356,10 +392,12 @@ static int wake(struct s3bus *b)
     for (i = 0; i < 64 && !b->stop; i++) {
         n = xchg(b, 0x25, NULL, 0, 1, r, sizeof r);
         if (n < 1 || r[0] == 0 || r[0] > 63) break;
+        if (k < (int)sizeof found - 4) k += snprintf(found + k, sizeof found - (size_t)k, " %d", r[0]);
         node_plain(b, r[0], 0xf0, 0x10, 0, NULL, 0);
         node_plain(b, r[0], 0xf0, 0x20, 0, NULL, 0);
     }
     node_plain(b, 0, 0xf0, 0x22, 0, NULL, 0);
+    if (b->wakes <= 6) sel_log("s3bus: node boards found:%s", k ? found : " none");
     for (i = 0; i < 2 && !b->stop && n >= 0; i++)
         if (node_plain(b, NODES[i], 0xfe, -1, 13, r, sizeof r) == 13 && !(r[12] & 0x0c) && b->wakes <= 3)
             sel_log("s3bus: node %d fw %d.%d.%d", NODES[i], r[1], r[2], r[3]);
@@ -397,6 +435,7 @@ static void *s3bus_thread(void *arg)
         if (tries++ < 3)
             sel_log("s3bus: %s%s, next try in %d ms", talks ? "no board answers" : "the bridge does not answer",
                     b->door == 1 ? " (the coin door is open)" : "", wait);
+        if (b->door == 0 && b->cycles < MAX_CYCLES) { power_cycle(b); continue; }
         nap(b, wait, 1);
     }
     return NULL;

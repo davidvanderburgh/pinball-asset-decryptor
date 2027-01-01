@@ -444,6 +444,8 @@ class MachineReplayMixin(ClipMixin):
         mm = re.search(r"\] rig (\d+) \(", line)
         if mm:
             run["slot"] = int(mm.group(1))
+        if "making the video again at normal speed" in line:
+            self._clip_again()
         for pat, words in self._STEPS:
             if re.search(pat, line):
                 run["line"] = words
@@ -465,7 +467,7 @@ class MachineReplayMixin(ClipMixin):
                        speed=st.get("speed", 1.0), paused=bool(st.get("paused")), fed=st.get("fed", 0),
                        total=st.get("total", run["total"]))
             self._mr_push(run=run, **({} if self._clip_arg() else self._mr_live_view(st)))
-            self._clip_at(run["at"])
+            self._clip_at(int(st.get("at", 0)) - self._mr_paths["start_ms"], st)
         if proc.poll() is None:
             self._after(POLL_MS, self._mr_poll, proc)
 

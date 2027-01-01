@@ -2546,7 +2546,7 @@ function OwnMedia({ prog, ed, s, folder }) {
 // takes it back, and the next tab opened draws what is here.
 // place: the project (or game) the mode is in, which its folded scripts are kept by
 // PAD-2665: the program on screen, for the bot's window, which stands beside the editor: accepted values go in as an edit
-export const openProgram = { pg: null };
+export const openProgram = { pg: null, show: null };      // show: turns a page that only has it on some views to one that does
 export function useModeProgram(c, place = "") {
   const b = c.blocks || {};
   const [prog, setProg] = useState(() => clone(b.program || {}));

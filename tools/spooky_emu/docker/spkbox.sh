@@ -81,7 +81,7 @@ BOX_CTL_DIR=/tmp/pad_ctl
 BOX_CTL=$BOX_CTL_DIR/audio_ctl.json
 box_env() {
     local v
-    for v in PAD_SLOT PAD_LABEL PAD_VISIBLE PAD_HIDDEN PAD_AUDIO PAD_AUDIO_ASKED \
+    for v in PAD_SLOT PAD_LABEL PAD_PLAYLOG PAD_VISIBLE PAD_HIDDEN PAD_AUDIO PAD_AUDIO_ASKED \
              PAD_TITLE PAD_GAMEKEYS SPK_GL SPK_FRESH; do
         [ -n "${!v:-}" ] && printf '%s\n' "-e" "$v=${!v}"
     done
@@ -96,7 +96,7 @@ box_exec() {            # <script> [args...]: as root, stdin passed through
 # ---- the questions with no box to ask ---------------------------------------
 # Asked every two seconds by the tab, so answered before anything is built.
 case "${1:-}" in
-    roomwatch.sh)               # PAD-2616: with no box there is no game to follow
+    roomwatch.sh|../ap_emu/playtail.sh)               # PAD-2616, PAD-2754: with no box there is no game to follow
         box_up || exit 0
         box_exec "$@" ;;
     status.sh)
@@ -156,7 +156,7 @@ if [ "$(uname -s)" = Darwin ] && ! under_home "$APP"; then
     mkdir -p "$STAGE/tools/spike2_emu/docker" "$STAGE/pinball_decryptor/plugins/spooky" || exit 1
     # over the top, never rm -rf first: a live box has this folder mounted
     cp -R "$T/spooky_emu" "$T/proc_emu" "$T/ap_emu" "$T/replay" "$STAGE/tools"/ \
-        && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/rig_room.sh" "$T/spike2_emu/room_follow.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
+        && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/prebuilt.sh" "$T/spike2_emu/rig_room.sh" "$T/spike2_emu/room_follow.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
         && cp "$T/blkwatch_core.py" "$T/modebot_core.py" "$STAGE/tools"/ \
         && cp "$T/spike2_emu/docker/boxctl.py" "$STAGE/tools/spike2_emu/docker"/ \
         && cp "$APP/pinball_decryptor/plugins/spooky/games.py" \

@@ -123,6 +123,8 @@ class Board:
         self._times = [s[0] for s in self.scores]
         #: {player: the last ball the recorded game had}; past it there is no next ball, whatever the end was noted as
         self.most = {}
+        #: False: its record has the score only as each ball ended
+        self.live = True
 
     def at(self, ms):
         """(player, ball, score)"""
@@ -200,7 +202,9 @@ def board_from_lines(game, clock=int):
     for t, p in sorted(ends):
         if not kept or kept[-1][1] != p or t - kept[-1][0] > 500:
             kept.append((t, p))
-    return Board(scores, kept, game.complete)
+    board = Board(scores, kept, game.complete)
+    board.live = any(MR.SCORE.match(line) for line in game.lines)
+    return board
 
 
 def board_from_flight(blobs, start_ms):
@@ -215,15 +219,20 @@ def board_from_flight(blobs, start_ms):
         if not games:
             continue
         g = games[0]
-        shift, end = start_ms - g["start_ms"], g["end_ms"]
-        scores = [(e.ms + shift, e.node, e.a | e.b << 32) for e in s.events
-                  if e.kind == FR.SCORE and e.ms >= g["start_ms"] - 100 and (end is None or e.ms <= end + 60000)]
-        ends = []
-        for b in g["balls"]:
-            if b["player"] >= 1 and not (ends and ends[-1][1] == b["player"] and b["ms"] + shift - ends[-1][0] < 500):
-                ends.append((b["ms"] + shift, b["player"]))
-        return Board(_bonus_when_counted(scores, ends), ends, end is not None)
+        return _flight_board(s, g, start_ms)
     return None
+
+
+def _flight_board(s, g, start_ms):
+    """The board of the game *g* (one of flight_record.games) of the session *s*."""
+    shift, end = start_ms - g["start_ms"], g["end_ms"]
+    scores = [(e.ms + shift, e.node, e.a | e.b << 32) for e in s.events
+              if e.kind == FR.SCORE and e.ms >= g["start_ms"] - 100 and (end is None or e.ms <= end + 60000)]
+    ends = []
+    for b in g["balls"]:
+        if b["player"] >= 1 and not (ends and ends[-1][1] == b["player"] and b["ms"] + shift - ends[-1][0] < 500):
+            ends.append((b["ms"] + shift, b["player"]))
+    return Board(_bonus_when_counted(scores, ends), ends, end is not None)
 
 
 def _bonus_when_counted(scores, ends):
@@ -235,6 +244,58 @@ def _bonus_when_counted(scores, ends):
         if i is not None and out[i][0] > t + Board.BONUS_MS:
             out[i] = (t + Board.BONUS_MS,) + out[i][1:]
     return sorted(out)
+
+
+def recorded_board(path, game):
+    """The board of the recorded *game* from the logs at *path* it was read from: every change of the score where the
+    machine's flight record holds the game, else what the game's own lines say."""
+    from . import game_timeline as GT
+    try:
+        sessions = GT.from_zip(path).sessions()
+    except (GT.TimelineError, OSError):
+        sessions = ()
+    for s in sessions:
+        for (_mark, _end, unix), g in zip(GT._flight_games(s), FR.games(s)):
+            if abs(unix - game.started) <= 2:
+                return _flight_board(s, g, game.start_ms)
+    return board_from_lines(game)
+
+
+#: PAD-2763, the line under Save a video: gains this close together are one, this many are shown at most, and none that
+#: is less than this share of the game's best score
+BIG_JOIN_MS, BIG_MOST, BIG_SHARE = 2000, 12, 0.03
+
+
+def big_scores(board, start_ms):
+    """The largest gains of *board* in time order: [[ms into the game, player, points], ...]. None where the record
+    only says the score at each ball's end: that is a ball's total and not a moment."""
+    ends = [t for t, _p in board.ends]
+    had, last, gains = {}, {}, []
+    for t, p, score in board.scores:
+        points = score - had.get(p, 0)
+        had[p] = max(score, had.get(p, 0))
+        if points <= 0:
+            continue
+        g = last.get(p)
+        if g is not None and t - g[0] <= BIG_JOIN_MS:
+            g[2] += points
+        else:
+            last[p] = g = [t, p, points]
+            gains.append(g)
+    # around an end, to the last moment its bonus is put at, every record has a gain
+    if not board.live or not any(all(not -1000 < g[0] - e <= Board.BONUS_MS for e in ends) for g in gains):
+        return []
+    least = BIG_SHARE * max(had.values(), default=0)
+    most = sorted((g for g in gains if g[2] >= least), key=lambda g: -g[2])[:BIG_MOST]
+    return [[max(0, t - start_ms), p, n] for t, p, n in sorted(most)]
+
+
+def film_line(game, board=None):
+    """What the line under Save a video shows of *game*: {"balls": [[from ms, to ms, ball, player, points or None]],
+    "big": big_scores}, in ms from the game's start."""
+    z = game.start_ms
+    return {"balls": [[c.start_ms - z, c.end_ms - z, c.ball, c.player, c.points] for c in balls(game)],
+            "big": big_scores(board if board is not None else board_from_lines(game), z)}
 
 
 #: the names a rig's replay leaves its own switch record under
@@ -636,9 +697,10 @@ HOLD_LAST_S = 5
 WORDS = {"ball": "Ball", "player": "Player"}
 
 
-def compose(folder, game, out, title, words=None, cancel=None, progress=None):
+def compose(folder, game, out, title, words=None, cancel=None, progress=None, preview=""):
     """Draw the folder *folder* clipcap.py kept of a replay of *game* into the .mp4 *out*. *out* is only replaced by a
-    finished video. Returns {"seconds", "sound", "lights"}."""
+    finished video. *preview*: a folder for small pictures of it as it is made (video_paint.write_mp4). Returns
+    {"seconds", "sound", "lights"}."""
     say = progress or (lambda frac: None)
     sp = read_spool(folder)
     total = max(1, int(sp.seconds * sp.fps))
@@ -654,7 +716,8 @@ def compose(folder, game, out, title, words=None, cancel=None, progress=None):
         wav = os.path.join(work, "sound.wav")
         wav = wav if sp.sound and _level(sp.sound, wav) else ""
         d = Drawing(sp, board_of(folder, game), title, dict(WORDS, **(words or {})), game.start_ms)
-        write_mp4(out, d.size, sp.fps, d.pictures(), wav, crf=19, each=each, under=d.under)
+        write_mp4(out, d.size, sp.fps, d.pictures(), wav, crf=19, each=each, under=d.under,
+                  preview=preview)
     except PaintError as e:
         raise ClipError(str(e))
     finally:

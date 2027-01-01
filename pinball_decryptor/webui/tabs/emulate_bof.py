@@ -120,6 +120,8 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
     exports = ("bof_emulate_fun_var",)
 
     LOG_PREFIX = "BoF: "
+    #: the Sound and video log (webui/emulate_playlog.py)
+    PLAYLOG = "bof"
     PHASES = bof.PHASES
     POLL_MS = bof.POLL_MS
     POLL_IDLE_MS = bof.POLL_IDLE_MS
@@ -570,7 +572,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
                         env=["BOF_KEYS=" + bof.title_keys(),
                              "PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1)]
-                        + split_env + saves_env
+                        + split_env + saves_env + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800, on_line=self._split_line)
                 if self._cancelling:

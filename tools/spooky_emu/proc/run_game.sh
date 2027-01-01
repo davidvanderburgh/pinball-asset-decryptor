@@ -211,6 +211,10 @@ else
     fi
 fi
 mkdir -p /game     # the mount point only; nothing is ever written to it
+# PAD-2754: what the game plays, for the Sound and video log (spprun.py puts the listener in)
+. "$SPP_TOOLS/../../ap_emu/playlog.sh"
+playlog_begin "$SPP_RIG"
+[ -z "$PLAYLOG_ENV" ] || PLAYLOG_ENV="$PLAYLOG_ENV PAD_PLAYLOG_PY=$SPP_TOOLS/../../proc_modes"
 
 # Detached whole (setsid -f, stdin closed): a child of the wsl.exe that
 # started this dies with it (tools/bof_emu learned it).
@@ -225,7 +229,7 @@ setsid -f unshare $NETNS --mount --propagation private \
         SPP_MACHINE_LAUNCH="${SPP_MACHINE_LAUNCH:-}" SPP_MSIM_FIFO="${SPP_MSIM_FIFO:-}" \
         SPP_MSIM_SHIM="${SPP_MSIM_SHIM:-}" SPP_MSIM_LIB="${SPP_MSIM_LIB:-}" \
         SPP_MENU_PY="${SPP_MENU_PY:-}" SPP_PADMODES_PORT="$SPP_PADMODES_PORT" \
-        CLOCK_SO="$CLOCK_SO" CLOCK_ENV="$CLOCK_ENV" \
+        CLOCK_SO="$CLOCK_SO" CLOCK_ENV="$CLOCK_ENV" PLAYLOG_ENV="$PLAYLOG_ENV" \
     bash "$SPP_TOOLS/netns.sh" < /dev/null >> "$SPP_RIG/rig.log" 2>&1
 
 # Up = the game's run loop is going and attract has shown its first page:

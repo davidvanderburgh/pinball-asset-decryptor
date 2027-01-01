@@ -25,9 +25,9 @@
  * The game and Stern's boot splash read it there (they keep the reply one byte
  * along, so their "input 20 and 21" are these two bits).
  *
- * AMPLIFIER PINS (PAD-2793): the last byte SENT carries the speaker amplifier's
- * power pins (s3amp.c). Every transfer sends them as they stand: a poll that
- * sent zeros while the menu plays would switch the amplifier off.
+ * POWER (PAD-2793): the last byte SENT switches the speaker amplifier's power
+ * (s3amp.c) and the node boards' (input_s3bus.c); s3amp.h has the bits. Every
+ * transfer sends them as they stand: a poll that sent zeros would switch both off.
  *
  * LEFT OUT: the Spike 2 codecs (codec.c) and the Spike 2 node bus and bridge
  * MCU (input_hw.c). Sound is audio_alsa.c, behind s3amp.c.
@@ -75,12 +75,12 @@ static const struct { int bit, ev; } S3_KEYS[] = {
 };
 #define NKEYS ((int)(sizeof S3_KEYS / sizeof *S3_KEYS))
 
-volatile unsigned char s3_chain_pins;
+unsigned char s3_chain_pins;
 
-/* one look at the chain: seven zero bytes and the amplifier's pins out, its eight bytes in */
+/* one look at the chain: seven zero bytes and the power pins out, its eight bytes in */
 static int s3_xfer(int fd, unsigned char rx[8])
 {
-    unsigned char tx[8] = { 0, 0, 0, 0, 0, 0, 0, s3_chain_pins };
+    unsigned char tx[8] = { 0, 0, 0, 0, 0, 0, 0, s3_chain_now() };
     struct spi_xfer x;
     memset(rx, 0xff, 8);
     memset(&x, 0, sizeof x);
@@ -158,6 +158,9 @@ static void s3spi_close(struct input *in)
 {
     struct s3spi *s = (struct s3spi *)in;
     s3bus_close(s->bus);
+    /* the game starts from zeros and raises the node power itself: leave the chain as a power-up does */
+    s3_chain_clear(S3_PIN_NODES);
+    if (s->fd >= 0) s3_chain_send(s->fd);
     sel_log("input: spi %lld transfers, %lld failed, %lld changes of the service byte",
             s->xfers, s->fails, s->changes);
     if (s->fd >= 0) close(s->fd);
@@ -186,6 +189,13 @@ struct input *input_hw_open(const struct input_cfg *cfg)
                 dev, strerror(errno));
     } else {
         sel_log("input: Spike 3 coin door on %s (SELECT boots, NEXT / PREVIOUS move)", dev);
+    }
+    /* the node boards' power, before the first word on their bus as in the game; and on with no bus
+     * port too, since the game is never heard without it */
+    s3_chain_set(S3_PIN_NODES);
+    if (s->fd >= 0) {
+        s3_chain_send(s->fd);
+        sel_log("input: node board power on (chain 0x%02x)", s3_chain_now());
     }
     s->bus = s3bus_open(&s->base, cfg);
     return &s->base;

@@ -30,7 +30,7 @@ HARNESS = r"""
 
 static const char *how;
 static int last_pins = -1, writes, refused;
-volatile unsigned char s3_chain_pins;
+unsigned char s3_chain_pins;
 void sel_log(const char *f, ...) { va_list a; va_start(a, f); printf("log "); vprintf(f, a); puts(""); va_end(a); }
 long long sel_now_ms(void)
 {
@@ -50,7 +50,7 @@ int ioctl(int fd, unsigned long q, ...)
     va_list a; struct i2c_rdwr *d; int i;
     va_start(a, q); d = va_arg(a, void *); va_end(a); (void)fd;
     if (q != I2C_RDWR) return 0;
-    if (d->msgs[0].addr == AMP && (!strcmp(how, "noamp") || last_pins != 0x2c)) { refused++; errno = ENXIO; return -1; }
+    if (d->msgs[0].addr == AMP && (!strcmp(how, "noamp") || (last_pins & 0x2c) != 0x2c)) { refused++; errno = ENXIO; return -1; }
     if (d->msgs[0].addr == HP && !strcmp(how, "nohp")) { errno = ENXIO; return -1; }
     if (d->nmsgs == 2) { d->msgs[1].buf[0] = 0x40; return 2; }
     if (!strcmp(how, "breaks") && ++writes > 20) { refused++; errno = EIO; return -1; }
@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     if (!strcmp(how, "volume")) { for (int i = 2; i < argc; i++) { s3amp_volume(atoi(argv[i])); printf("vol %02x\n", A.vol); } return 0; }
     if (!strcmp(how, "never")) { printf("ready %d\n", s3amp_ready()); s3amp_unmute(); s3amp_mute(); s3amp_stop(); return 0; }
+    if (getenv("NODES")) s3_chain_set(S3_PIN_NODES);     /* stubs_s3.c, for the flippers */
     s3amp_volume(50);
     s3amp_start();
     if (!strcmp(how, "quit")) { usleep(30000); s3amp_stop(); printf("pins %02x\n", s3_chain_pins); return 0; }
@@ -102,8 +103,8 @@ def amp(tmp_path_factory):
     (d / "h.c").write_text(HARNESS)
     subprocess.run(["gcc", "-std=gnu17", "-Wall", "-I" + SEL, "-o", str(d / "h"), str(d / "h.c"), "-lpthread"], check=True)
 
-    def run(*args, rc=0):
-        env = dict(os.environ, PADSELECT_I2C="/none/i2c" if args[0] == "nobus" else "/dev/null")
+    def run(*args, rc=0, **more):
+        env = dict(os.environ, **more, PADSELECT_I2C="/none/i2c" if args[0] == "nobus" else "/dev/null")
         r = subprocess.run([str(d / "h")] + list(args), env=env, capture_output=True, text=True, timeout=30)
         assert r.returncode == rc, r.stdout + r.stderr
         return r.stdout.splitlines()
@@ -136,6 +137,16 @@ def test_it_is_heard_once_and_muted_before_it_stops(amp):
     assert _writes(out[b:c]) == ["1b 08ff", "1b 09ff", "1b 0aff"]
     assert _writes(out[c:]) == ["1b 0540"]
     assert [p for p, _ in _pins(out[c:])] == ["24", "20", "00"]
+
+
+def test_the_node_boards_keep_their_power(amp):
+    """Bit 0x40 is the flippers' and START's: the amplifier starting, failing or stopping leaves it alone."""
+    out = amp("ok", NODES="1")
+    assert [p for p, _ in _pins(out)] == ["48", "68", "6c", "64", "60", "40"]
+    assert any("amp: playing (chain 0x6c, error register" in ln for ln in out)
+    assert any("playing with the node boards' power off (chain 0x2c" in ln for ln in amp("ok"))
+    for how in ("noamp", "breaks"):
+        assert _pins(amp(how, NODES="1"))[-1][0] == "40"
 
 
 def test_the_volume_is_the_games_own_scale(amp):
@@ -177,7 +188,10 @@ def test_a_card_without_sounds_leaves_it_alone(amp):
 def test_every_transfer_on_the_chain_carries_the_pins():
     """A button poll that sent zeros while the menu plays would switch the amplifier off."""
     src = open(os.path.join(SEL, "stubs_s3.c"), encoding="utf-8").read()
-    assert src.count("SPI_IOC_MESSAGE_1,") == 1 and "0, 0, 0, 0, 0, 0, 0, s3_chain_pins" in src
+    assert src.count("SPI_IOC_MESSAGE_1,") == 1 and "0, 0, 0, 0, 0, 0, 0, s3_chain_now()" in src
+    # the node power goes up before the first word on the node bus, and down after the last
+    up, bus = src.index("s3_chain_set(S3_PIN_NODES)"), src.index("s->bus = s3bus_open")
+    assert up < bus and src.index("s3bus_close(s->bus)") < src.index("s3_chain_clear(S3_PIN_NODES)")
 
 
 def test_the_cards_hook_lets_the_menu_play():

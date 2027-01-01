@@ -136,7 +136,7 @@ def test_a_fighter_with_its_own_number_fills_at_it(desk):
     D, exe = desk
 
     def needs(own):
-        lines = D.play(exe, battle(D, own), 4, verbose=True)[2]
+        lines = D.play(exe, battle(D, own), 40, verbose=True)[2]
         done, out = [0.0, 0.0], [[], []]
         for ln in lines:
             m = re.search(r"battle: (.+) loses ([\d.]+) \(a .* hit\)", ln)

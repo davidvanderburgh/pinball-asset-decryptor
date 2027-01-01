@@ -3,7 +3,7 @@
  * battle_mode.c itself, compiled for the PC with a fake clock, and two made-up players: every rule (what is lit, the
  * harm, the power bars, the abilities, the rounds) is the machine's own code. Only the balls are a model:
  *
- *   A ball comes to a flipper every CYCLE s or so, left or right. Its player aims at their best lit shot (4x first) and
+ *   A ball comes to a flipper every CYCLE s or so, left or right. Its player aims at any of their lit shots and
  *   makes it as often as their skill says, less often with many balls in play; a miss drains, hits some other shot
  *   (it still counts for whoever's side that shot is on) or hits nothing. Two balls at once at one flipper: one is lost
  *   to chance. A frozen or mind-controlled flipper makes no aimed shot. A drained ball is back after a few seconds,
@@ -76,7 +76,7 @@ static uint64_t spinners, pops, targets, all_shots;    /* from the "desk" lines 
 struct ball { unsigned long due; int side; uint64_t shot; int spins; };   /* side -1: draining */
 static struct ball ball[8];
 static unsigned long busy[2];
-static double aim[2], drains[2], cycle = 3.0;
+static double aim[2], drains[2], cycle = 2.0;
 
 static uint64_t some_bit(uint64_t m) { int n = bits(m); return n ? bit_n(m, (int)(u01() * n)) : 0; }
 static int out_of_it(int s)                     /* s's flipper is not theirs */
@@ -88,24 +88,21 @@ static void hit(struct ball *q, uint64_t shot)
     q->shot = shot;
     q->spins = shot & spinners ? 4 + (int)(u01() * 13) : shot & pops ? 2 + (int)(u01() * 5) : 1;
 }
-/* the more balls, the longer until one comes to a flipper that can use it (the real matches: 6 to 7 separate lit shots
- * a player a minute with one ball, 8 to 9 with three) */
-/* measured with the bot on the emulator: past two balls, more of them bring hardly any more hits */
-static double wait_s(unsigned in) { return cycle * (1.0 + 0.6 * (double)(in > 1 ? in - 1 : 0)); }
+/* the more balls, the longer until one comes to a flipper that can use it. Fitted to a real machine's log (PAD-2801): two
+ * people made about 10 separate lit shots a minute each with one ball, 13 with three, and 17 with six */
+static double wait_s(unsigned in) { return cycle * (1.0 + 0.4 * (double)(in > 1 ? in - 1 : 0)); }
 static void flip(struct ball *q, unsigned inplay)
 {
     int s = q->side;
     double a = aim[s] * pow(0.93, (double)(inplay > 1 ? inplay - 1 : 0)), r = u01();
-    uint64_t mine = b.until_all[s] > clk ? shots_of(s) : b.lit[s], best = 0;
+    uint64_t mine = b.until_all[s] > clk ? shots_of(s) : b.lit[s];
     if (busy[s] > clk) a *= 0.35;               /* another ball just needed this flipper */
     busy[s] = clk + 700;
     if (out_of_it(s)) {
         if (u01() < 0.6) { q->side = -1; q->due = clk + (unsigned long)(1000 * spread(5.0)); return; }
         a = 0;
     }
-    best = b.bon[s][2] ? b.bon[s][2] : b.bon[s][1] ? b.bon[s][1] : b.bon[s][0];
-    if (!(best & mine)) best = mine;
-    if (r < a && best) hit(q, some_bit(best & mine ? best & mine : best));
+    if (r < a && mine) hit(q, some_bit(mine));
     else if (u01() < drains[s]) { q->side = -1; q->due = clk + (unsigned long)(1000 * spread(5.0)); return; }
     else if (u01() < 0.55) hit(q, some_bit(all_shots));
     q->side = u01() < 0.5;
@@ -167,13 +164,14 @@ int main(int argc, char **argv)
             for (i = nf - 1; i > 0; i--) { int j = (int)(u01() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
             for (i = 0; i < NROUND; i++) b.picks[s][i] = order[i % (nf ? nf : 1)];
             b.pick[s] = b.picks[s][0];
+            if (cfg.allies_on && cfg.na[s]) ally_take(s, (int)(u01() * cfg.na[s]));     /* PAD-2801 */
         }
         b.full = full_health();
         b.health[0] = b.health[1] = b.full;
         if (tour) tourney_round();
         while (!done) {
             int k = (int)b.round, h0[2], pw[2];
-            unsigned long t0;
+            unsigned long t0, act_at[2];
             fired[0] = fired[1] = 0; disrupted = 0; frozen = 0;
             for (s = 0; s < 2; s++) { h0[s] = b.hits[s]; pw[s] = b.pick[s]; }
             want_balls = 1;
@@ -185,14 +183,24 @@ int main(int argc, char **argv)
                 ball[i].due = clk + 2500 + (unsigned long)(i * 1200);
             }
             busy[0] = busy[1] = 0;
+            for (s = 0; s < 2; s++) act_at[s] = clk + (unsigned long)(1000 * spread(30.0));
+            int was = (int)want_balls;          /* a ball an ability adds is served as any other (PAD-2801) */
             while (b.phase == P_ROUND) {
-                int was = (int)want_balls;
                 clk += 30;
                 if (out_of_it(0) || out_of_it(1)) disrupted++;
+                /* PAD-2801: an ally on the Action button is called every half a minute or so */
+                for (s = 0; s < 2; s++) {
+                    int call = clk >= act_at[s];
+                    if (call) act_at[s] = clk + (unsigned long)(1000 * spread(30.0));
+                    in.b[s ? PM_BTN_RIGHT : PM_BTN_LEFT].down = call;
+                    if (!s) in.b[PM_BTN_ACTION].pressed = 0;
+                    if (call) in.b[PM_BTN_ACTION].pressed = 1;
+                }
                 step_round(&in);
                 if (b.phase == P_ROUND) for (i = was; i < (int)want_balls; i++) {
                     ball[i].side = 0; ball[i].spins = 0; ball[i].due = clk + 2500 + (unsigned long)((i - was) * 1200);
                 }
+                was = (int)want_balls;
                 balls_tick();
             }
             if (!tour) { left[0] = b.health[0]; left[1] = b.health[1]; left[2] = b.full; }
@@ -200,7 +208,7 @@ int main(int argc, char **argv)
                    (double)(clk - t0) / 1000.0, cfg.r[k].secs, fired[0], fired[1], b.hits[0] - h0[0], b.hits[1] - h0[1],
                    pw[0], pw[1], disrupted * 0.03);
             if (b.phase == P_COMBO) {
-                b.combo_won[0] = (int)(u01() * 4); b.combo_won[1] = (int)(u01() * 4);
+                b.combo_won[0] = (int)(u01() * (cfg.combo_count + 1)); b.combo_won[1] = (int)(u01() * (cfg.combo_count + 1));
                 combo_over();
                 if (tour) tourney_round();
             } else if (b.phase != P_READY) done = 1;

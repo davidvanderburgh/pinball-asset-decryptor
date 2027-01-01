@@ -54,7 +54,8 @@ def cfg_of(cfg, sb, masks):
     """The text the desk reads: the card's own battle.cfg and which shots spin, bounce or can be hit at all."""
     def m(word):
         return sum(v for k, v in masks.items() if word(k.lower()))
-    sides = cfg["sides"][0]["shots"] + cfg["sides"][1]["shots"]
+    sides = cfg["sides"][0]["shots"] + cfg["sides"][1]["shots"] + [
+        x for n in (cfg, sb.tour_of(cfg)) for r in n["rounds"][:n["n_rounds"]] for x in r["swap"]]
     reach = [k for k in masks if k in sides or "spinner" in k.lower() or "pop" in k.lower()]
     return sb.cfg_text(cfg, masks) + "desk %x %x %x %x\n" % (
         m(lambda k: "spinner" in k), m(lambda k: "pop" in k), m(lambda k: "target" in k), sum(masks[k] for k in reach))
@@ -65,7 +66,7 @@ SKILLS = {"beginner": (0.40, 0.22), "average": (0.62, 0.18), "good": (0.85, 0.12
 R = collections.namedtuple("R", "match round h1 h2 full played secs a1 a2 n1 n2 f1 f2 off")
 
 
-def play(exe, text, matches=500, tour=False, rounds=3, seed=1, skill=("average", "average"), cycle=3.0, verbose=False):
+def play(exe, text, matches=500, tour=False, rounds=3, seed=1, skill=("average", "average"), cycle=2.0, verbose=False):
     a = [x for s in skill for x in SKILLS[s]]
     cmd = [exe, matches, int(tour), rounds, seed] + a + [cycle] + (["-v"] if verbose else [])
     r = subprocess.run((["wsl", "-e"] if sys.platform == "win32" else []) + [str(x) for x in cmd],

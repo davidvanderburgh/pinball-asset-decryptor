@@ -58,7 +58,7 @@ def open_battle(page, api, url):
     api("ui.select_tab", "playopts")
     for _ in range(60):
         api("playopts.open_sub", "battle")
-        if page.locator(".po-opt:has-text('Lit shot harm')").count():
+        if page.locator(".po-opt:has-text('Lit shot damage')").count():
             break
         time.sleep(0.5)
     hint = page.locator("button:has-text('Got it')")
@@ -83,7 +83,7 @@ def main():
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             open_battle(page, api, url)
-            page.locator(".po-opt:has-text('Lit shot harm')").first.scroll_into_view_if_needed()
+            page.locator(".po-opt:has-text('Lit shot damage')").first.scroll_into_view_if_needed()
             time.sleep(0.5)
             page.screenshot(path=os.path.join(out, "%s_battle.png" % prefix))
             page.locator("button", has_text="Fighters").first.click()

@@ -13,7 +13,9 @@ player has by default (the port's insert places), and ``battle.cfg``, the runtim
 """
 import colorsys
 import copy
+import functools
 import json
+import operator
 import os
 import re
 
@@ -1351,6 +1353,40 @@ def harm_shots(cfg, numbers=None):
         for s in r.get("swap") or []:
             out.setdefault(s, "Changes hands")
     return list(out.items())
+
+
+def health_fight(cfg, port_text, tour=False):
+    """PAD-2801: the battle as core/battle_health.recommend plays it out: the normal one's numbers, or the tournament's."""
+    n = tour_of(cfg) if tour else cfg
+    masks = dict(port_shots(port_text))
+    mask = lambda names: functools.reduce(operator.or_, (masks.get(x, 0) for x in names), 0)     # noqa: E731
+    tenths = lambda v: int(round(v * 10))                                                        # noqa: E731
+    rounds = []
+    for r in n["rounds"][:n["n_rounds"]]:
+        rounds.append({**{k: r[k] for k in ("seconds", "lit", "count", "every", "balls", "add_balls", "add_at",
+                                            "swap_every")},
+                       "bonus": [(r[g], r[g + "_move"], r[g + "_every"]) for g, _x in BONUS_GROUPS],
+                       "swap": mask(r["swap"]), "swap_first": r["swap_first"] - 1})
+    sides = [mask(s["shots"]) for s in cfg["sides"]]
+    spin = mask(x for x in masks if "spinner" in x.lower())
+    bounce = mask(x for x in masks if "pop" in x.lower())
+    return {
+        "tour": bool(tour), "rounds": rounds, "min_rounds": n["min_rounds"], "sides": sides,
+        "spin": spin, "bounce": bounce,
+        "reach": functools.reduce(operator.or_, (r["swap"] for r in rounds), sides[0] | sides[1] | spin | bounce),
+        "damage": tenths(n["damage"]),
+        "harm": [(masks[s], tenths(n["shot_harm"][s])) for s, _who in harm_shots(cfg, n)
+                 if s in n["shot_harm"] and s in masks] if n["harm_var"] else [],
+        "fighters": [[(f["ability"]["kind"], f["ability"]["value"],
+                       max(1, tenths(f["power_fill"] if f["power_own"] else n["power_fill"]))) for f in side]
+                     for side in cfg["fighters"]],
+        "allies": [[(a["kind"], a["value"], a["trigger"], a["tvalue"], a["uses"]) for a in side]
+                   for side in cfg["allies"]] if cfg["allies_on"] else [[], []],
+        "combo": (n["combo"]["on"], n["combo"]["count"], n["combo"]["heal"]),
+        # the runtime holds a flipper with these three (pad_mode_runtime.c fz_helper); without them a freeze hits
+        "can_freeze": all(re.search(r"(?m)^site\s+%s\s" % x, port_text or "")
+                          for x in ("flippers_off", "flippers_on", "flipper_query_call")),
+    }
 
 
 # ---- the card's battle.cfg ----------------------------------------------------------------------------------------

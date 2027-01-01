@@ -245,8 +245,49 @@ function HarmRows({ b, pre }) {
   </div>`;
 }
 
+// PAD-2801: what of the battle decides how much health it needs. The healths themselves do not, so typing one asks nothing.
+const healthKey = (c, pre) => JSON.stringify([pre, c.n_rounds, c.min_rounds, c.rounds, c.sides, c.damage, c.harm_var, c.shot_harm, c.power_fill,
+  c.combo, c.allies_on, c.allies, c.fighters.map((s) => s.map((f) => [f.ability, f.power_own, f.power_fill]))]);
+
+// -> null while it is being worked out, {none} with nothing to work it out from, else {rounds, single, ko, capped}
+function useHealth(c, pre) {
+  const key = healthKey(c, pre);
+  const [got, setGot] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(async () => {
+      const r = await Promise.resolve(call("playopts.battle_health", pre ? "tour" : "normal")).catch(() => null);
+      if (live && !(r && r.stale)) setGot({ key, r: r || { none: true } });
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [key]);
+  return got && got.key === key ? got.r : null;
+}
+
+function Recommended({ value, got, title }) {
+  return html`<span class="small muted">Recommended</span>
+    <${Field} sm readOnly cls="bt-rec" width=${64} title=${title} value=${!got ? "…" : got.none || !value ? "-" : String(value)} />`;
+}
+
+function HealthNote({ got, pre, c }) {
+  if (!got) return html`<p class="small muted">Working out the recommended health…</p>`;
+  if (got.none) return html`<p class="small muted">There is no recommended health until both players have a shot that can be lit.</p>`;
+  // (a little over 20% is what whole numbers of health give)
+  const ko = Math.max(...(pre ? got.ko : got.ko.slice(-1)));
+  const often = ko > 0.23 ? "" : pre ? ", and the loser at 0 in about 15 to 20% of them" : ", and someone at 0 in about 15 to 20% of games";
+  const games = pre ? "rounds" : c.n_rounds === 1 ? "games" : `games with all ${c.n_rounds} rounds`;
+  const blast = c.fighters.some((s) => s.some((f) => f.ability.kind === "blast"));
+  return html`<p class="small muted">${pre ? "The recommended health leaves both fighters low as each round ends" : "The recommended health leaves both players low as the last round ends"}${often}.
+      It comes from simulated games between two average players. If your games end too early, raise every health by the same share. If too much health is left, lower them.</p>
+    ${got.capped ? html`<${Note}>These settings need more than 1000 health, and 1000 is the most you can set.<//>`
+      : ko > 0.23 ? html`<${Note}>With these settings someone reaches 0 in about ${Math.round(ko * 100)}% of ${games}. More health would leave both players far from 0 in the other ${pre ? "rounds" : "games"}.${blast
+        ? " Blast takes a percent of full health, so a lower percent on it brings that down." : ""}<//>` : null}`;
+}
+
 function FightCard({ b, pre = "" }) {
   const c = b.cfg;
+  const rec = useHealth(c, pre);
+  const recTotal = (k) => rec && !rec.none ? rec.rounds.slice(0, k).reduce((a, v) => a + v, 0) : 0;
   const k = c.combo;
   const nums = Array.from({ length: b.rounds_max || 9 }, (_x, i) => ({ value: String(i + 1), label: String(i + 1) }));
   const n = c.n_rounds;
@@ -264,12 +305,15 @@ function FightCard({ b, pre = "" }) {
         title=${pre ? "Each fighter's health at the start of every round. In the tournament, health is full again each round." : "Each fighter's health at the start. Health carries from round to round."}
         onCommit=${(v) => { if (num(v) !== c.health) set(pre + "health", num(v)); }} />
         <${Check} checked=${c.health_var} label="Variable" title=${pre ? "Gives each round its own health. Fighters start a round with that round's health. Off by default." : "Makes health depend on how many rounds are played. The health of every round played is added up, and each fighter starts with the total. Off by default."}
-          onChange=${(v) => set(pre + "health_var", v)} /></span>
+          onChange=${(v) => set(pre + "health_var", v)} />
+        ${c.health_var ? null : html`<${Recommended} got=${rec} value=${rec && rec.single} title=${pre ? "One health for every round that leaves both fighters low as a round ends." : "One health for the whole battle that leaves both players low as the last round ends."} />`}</span>
       ${c.health_var ? (c.round_health || []).slice(0, n).map((v, i) => html`<span class="k bt-in" key=${`rh${i}k`}>Round ${i + 1} health</span>
         <span key=${`rh${i}v`}><${NumField} value=${v} path=${`${pre}round_health.${i}`} min=${b.health_min || 1} max=${b.health_max || 1000}
-          title=${pre ? "The health both fighters start this round with." : "The health this round adds to each fighter's total when it is played."} /></span>`) : null}
+          title=${pre ? "The health both fighters start this round with." : "The health this round adds to each fighter's total when it is played."} />
+          <${Recommended} got=${rec} value=${rec && rec.rounds && rec.rounds[i]} title=${pre ? "Health that leaves both fighters low as this round ends." : "Health for this round that leaves both players low as the last round ends."} /></span>`) : null}
       ${c.health_var && !pre ? html`<span class="k bt-in">Total</span><span class="small muted">${total} with all ${n} round${n === 1 ? "" : "s"}${c.min_rounds < n
-        ? `, ${(c.round_health || []).slice(0, c.min_rounds).reduce((a, v) => a + v, 0)} with ${c.min_rounds}` : ""}</span>` : null}
+        ? `, ${(c.round_health || []).slice(0, c.min_rounds).reduce((a, v) => a + v, 0)} with ${c.min_rounds}` : ""}${recTotal(n) ? `. Recommended: ${recTotal(n)}${c.min_rounds < n ? `, ${recTotal(c.min_rounds)} with ${c.min_rounds}` : ""}` : ""}</span>` : null}
+      <div class="bt-wide"><${HealthNote} got=${rec} pre=${pre} c=${c} /></div>
       <span class="k">Lit shot damage</span><span class="row" style="gap:10px"><${DecField} value=${c.damage} path=${pre + "damage"} min=${b.harm_min || 0.1} max=${b.harm_max || 50} title="Health the rival loses for each lit shot you hit." />
         <${Check} checked=${c.harm_var} label="Variable damage" title="Lets you give single shots their own damage, like a little for each spin of a spinner and more for a ramp. Off by default."
           onChange=${(v) => set(pre + "harm_var", v)} /></span>

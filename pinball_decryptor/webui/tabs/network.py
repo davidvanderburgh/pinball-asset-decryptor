@@ -759,15 +759,15 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         return True
 
     # ---- PAD-2600: Duel, two machines of one game racing each other over the network ------------------------------
-    def _publish_duel(self):
-        """The Duel card: ``{on, name, max, row}``; None where the platform or the page has none."""
+    def _publish_duel(self, note=''):
+        """The Duel card: ``{on, name, max, code, relay, note}``; None where the platform or the page has none."""
         from ...plugins.stern import duel, service_menu
         project = self._project()
         if not (project and os.path.isdir(project) and duel.offered(self.mfr)):
             self.set(duel=None)
             return
-        self.set(duel=dict(on=duel.KEY in service_menu.load(project)['on'], name=duel.load_name(project),
-                           max=duel.NAME_MAX))
+        self.set(duel=dict(duel.load(project), on=duel.KEY in service_menu.load(project)['on'], max=duel.NAME_MAX,
+                           note=note))
 
     @rpc
     def duel_on(self, on):
@@ -778,22 +778,48 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         self.publish()
         return ok
 
-    @rpc
-    def duel_name(self, name):
-        """PAD-2600: what the other machine calls this one."""
+    def _duel_save(self, key, value, what, said):
         from ...core import history_log
         from ...plugins.stern import duel
         project = self._project()
         if not (project and os.path.isdir(project) and duel.offered(self.mfr)):
             return False
-        was = duel.save_name(project, name)
-        now = duel.load_name(project)
+        try:
+            was = duel.save(project, **{key: value})[key]
+        except ValueError as exc:
+            self._publish_duel(str(exc))
+            return False
+        now = duel.load(project)[key]
         if was != now:
-            hist = history_log.diff_scalar("duel: this machine's name", was, now)
+            hist = history_log.diff_scalar(what, was, now)
             history_log.record(project, [hist] if hist else [])
-            self.log('[duel] this machine is called %s - the card gets it at the next Write' % (now or 'by its title'))
+            self.log('[duel] %s - the card gets it at the next Write' % said(now))
         self.publish()
         return True
+
+    @rpc
+    def duel_name(self, name):
+        """PAD-2600: what the other machine calls this one."""
+        return self._duel_save('name', name, "duel: this machine's name",
+                               lambda now: 'this machine is called %s' % (now or 'by its title'))
+
+    @rpc
+    def duel_code(self, code):
+        """PAD-2717: the code this machine shares with one on another network, "" none."""
+        return self._duel_save('code', code, 'duel: the code', lambda now: 'the duel code is %s' % now if now
+                               else 'no duel code: this machine duels on its own network only')
+
+    @rpc
+    def duel_new_code(self):
+        """PAD-2717: a fresh code, in place of the one there is."""
+        from ...plugins.stern import duel
+        return self.duel_code(duel.new_code())
+
+    @rpc
+    def duel_relay(self, relay):
+        """PAD-2717: a relay of the owner's own in place of PAD's, "" PAD's."""
+        return self._duel_save('relay', relay, 'duel: the relay', lambda now: 'machines with the code meet on %s'
+                               % (now or "PAD's relay"))
 
     @rpc
     def online_on(self, on):

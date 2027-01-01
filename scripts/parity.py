@@ -530,7 +530,7 @@ CORE_ROWS = [
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("My blocks", _core("my_blocks")),                   # PAD-2711 every maker whose modes are made of blocks
-    ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
+    ("Change a Blocks mode while the game runs", _core("block_watch")),      # PAD-2704 Spike 2, PAD-2746 the others
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
     ("The bot plays several games at once", _core("mode_bot_fleet")),     # PAD-2664: a rig that runs copies side by side
@@ -642,7 +642,8 @@ CORE_ROWS = [
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
                                          dp=True, pedretti=True, cgc=True)),
-    ("Rewind in the emulator", lambda m: _on(m, "spike2")),                     # PAD-2547
+    ("Rewind in the emulator", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
+                                         dp=True, pedretti=True, cgc=True)),    # PAD-2547, PAD-2735
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it

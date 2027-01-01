@@ -38,8 +38,10 @@ export function TimerNow({ name }) {
   return v === null ? null : html`<span class="bk-now mono" ...${tip("Seconds left on this timer in the running game")}>${v} s</span>`;
 }
 
-export function watchWords(w) {
+// change: what became of a change saved while the game runs (PAD-2746)
+export function watchWords(w, change) {
   if (w.absent) return "This mode is not in the running game. Press Try it to put it in.";
+  if (w.stale && change && !change.warn) return "Your change is not in the game yet. Blocks light up again when it is.";
   if (w.stale) return "You changed this mode since the game started. Press Try it to watch it as it is now.";
   if (w.paused) return w.held ? "Paused before the outlined block" : "Paused";
   if (w.stepping) return "Waiting for the next block to run…";
@@ -97,7 +99,7 @@ function usePaint(w, box, reveal) {
 }
 
 export function WatchStrip({ pg }) {
-  const w = useNs("modes").watch;
+  const { watch: w, live_change: change } = useNs("modes");
   const box = useRef(null);
   usePaint(w, box, pg.reveal);
   if (!w) return html`<div ref=${box} hidden></div>`;
@@ -108,6 +110,6 @@ export function WatchStrip({ pg }) {
       : html`<${Button} size="sm" icon="pause" title="Freezes the whole game where it is" onClick=${() => call("modes.watch_pause")}>Pause<//>`}
     <${Button} size="sm" icon="step" disabled=${!live(w)} title="Runs the game to this mode's next block and stops before it"
       onClick=${() => call("modes.watch_step")}>Step<//>
-    <span class="small" role="status">${watchWords(w)}</span>
+    <span class="small" role="status">${watchWords(w, change)}</span>
   </div>`;
 }

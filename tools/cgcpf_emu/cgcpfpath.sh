@@ -54,6 +54,13 @@ cgcpf_credits() {
     if grep -q '^hook 0x5a44c ->' "$CGCPF_RIG/io/shim.log" 2>/dev/null; then cgcpf_peek 0x456970; else cgcpf_peek 0x44c208; fi
 }
 
+. "$CGCPF_TOOLS/../rewind/rigrewind.sh"
+# Rewind (PAD-2735): the game and the program that plays the balls go back together
+cgcpf_rewind_on() {
+    local b; b=$(cgcpf_slot_pids 'pfball\.py' | head -1)
+    rig_rewind_on "$CGCPF_RIG" --member "$(cgcpf_game_pid)" ${b:+--member $b} --clock "$CGCPF_RIG/padspeed"
+}
+
 cgcpf_game_pid() { cat "$CGCPF_RIG/game.pid" 2>/dev/null; }
 cgcpf_game_alive() {
     local p; p=$(cgcpf_game_pid)

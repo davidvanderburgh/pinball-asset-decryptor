@@ -368,8 +368,8 @@ class _Mic:
     """A microphone that comes on with the film; *bad* says nothing was heard."""
     bad, made = False, []
 
-    def __init__(self, name="", on_level=None, on_full=None, longest=None):
-        self.name, self.longest, self.off = name, longest, False
+    def __init__(self, name="", on_level=None, on_full=None, longest=None, keep=True):
+        self.name, self.longest, self.keep, self.off = name, longest, keep, False
         _Mic.made.append(self)
         on_level(0.5, 0.05)
 

@@ -100,6 +100,21 @@ keyMap["Shift:right"] = keyMap["/"];
 let paused = false;
 $("pause").onclick = () => { paused = !paused; api("pause", paused); $("pause").textContent = paused ? "Resume" : "Pause"; };
 keyMap["p"] = { down: () => $("pause").click(), up: () => {} };
+$("rewind").onclick = () => { $("rewind").blur(); api("rewind"); };
+keyMap["F8"] = { down: () => { if (!$("rewind").hidden) api("rewind"); }, up: () => {} };
+let rewinds = null, rewoundTimer = 0;
+function rewindState(r) {
+  $("rewind").hidden = !r;
+  if (!r) return;
+  $("rewind").disabled = !r.ready;
+  if (rewinds !== null && r.n > rewinds) {
+    $("rewound").textContent = r.ms ? "Back " + Math.round(r.ms / 1000) + " s" : "Nothing to go back to yet";
+    $("rewound").hidden = false;
+    clearTimeout(rewoundTimer);
+    rewoundTimer = setTimeout(() => { $("rewound").hidden = true; }, 2500);
+  }
+  rewinds = r.n;
+}
 $("power").onclick = () => { $("power").disabled = true; api("power").then(() => { $("power").disabled = false; }); };
 
 const down = new Set();
@@ -155,6 +170,7 @@ async function full() {
 function show(s) {
   if (!s) return;
   $("clock").textContent = fmt(s.seconds);
+  rewindState(s.rewind);
   $("speed").textContent = "×" + (s.speed || 0).toFixed(2);
   $("balls").textContent = s.trough == null ? "—" : ("Trough " + s.trough + " · Lane " + (s.shooter ? 1 : 0) + " · Play " + s.in_play);
   // the game sends a score for all four players; show the ones in the game

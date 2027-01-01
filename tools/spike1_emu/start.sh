@@ -428,6 +428,12 @@ if [ "${S1_BALL:-1}" != "0" ]; then
 fi
 
 # 6d. the saved boot, or once this boot is over, a new one (s1warm.py)
+pkill -KILL -f s1rewind.sh 2>/dev/null
+rm -f "$S1_WORK/s1rewind.hold"
+if [ "${PAD_REWIND:-1}" != 0 ]; then
+    setsid bash "$HERE/s1rewind.sh" > /dev/null 2>&1 < /dev/null &
+fi
+
 if [ "$S1_WARM" = 2 ]; then
     if python3 "$HERE/s1warm.py" load; then
         setsid python3 "$HERE/s1warm.py" loaded >"$S1_WORK/s1warm.log" 2>&1 < /dev/null &

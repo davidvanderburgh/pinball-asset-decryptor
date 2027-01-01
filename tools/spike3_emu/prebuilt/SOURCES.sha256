@@ -1,17 +1,19 @@
 # The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
-group guest guest e97fb2cae14edece49396a5d702fde61f9a33c574c2ae0bb7fe8ed6516df848e
+group guest guest 661b99392b63690b6f3e9b03a363f39faf6098e723dccd8bd9d6b6e90546f40c
 src guest s3build.sh
 src guest s3gl.c
 src guest s3egl.c
 src guest s3kms.c
 src guest s3alsa.c
 src guest s3dev.c
+src guest s3thr.c
 src guest s3vid.c
 src guest s3vid.h
 src guest ../replay/padspeed.c
 src guest ../spike2_emu/glbridge.c
 src guest ../spike2_emu/padgl.h
 src guest ../spike2_emu/padvid.h
+src guest ../spike2_emu/padtimer.c
 src guest ../spike2_emu/pad_nosync.c
 bin guest 096fc81e11ae82b45543721f78b328c476404eb313333ec1866ff008ba27f0b4 libGLESv2.so.2
 bin guest b1419e44d2f41d04d98ed01520dac1cad50b597a9ac536054753217a2103ce2e libEGL.so.1
@@ -19,9 +21,10 @@ bin guest e8aeaafc9647f5e25c82e11e18c30712a6a9bb809a3e96d74a582bf40a6d9545 s3kms
 bin guest e09b6a97ace43590a737a2982febb3aa5932ef9a1609db0525110b21ea9abade s3alsa.so
 bin guest 42ba7f1e31816380fed1fc10dd48b109e5db5ee7947c134e7e5b9eb2b54be340 s3dev.so
 bin guest b38c9ca702445e3c5bd058a18330ae5c48cc9b9454e8c439a28e9226d362a235 s3speed.so
+bin guest a71d510f59d10717f8e8c5f973781958c9d5e02969afc0133e564fa580fb78fb s3thr.so
 bin guest 4df9512e960d98241bc676f0700a9573e40a4728b400f4bec9c07db304c9338b s3vid.so
 bin guest 8b64e3bcf3e0978a3103af838f1fad1b12113af5b8cc3f8efd0aec72b751a7a4 pad_nosync.so
-group glhost x86_64 481a6e3d46070afa047680d4c4a0e3c2b27628529748227665259af5c5c36216
+group glhost x86_64 d8fc959a29ca34240153b2aa119dd7c7949df4984df7b7784d922a5d759c4400
 src glhost s3build.sh
 src glhost ../spike2_emu/padglhost.c
 src glhost ../spike2_emu/padgl.h
@@ -32,7 +35,7 @@ src glhost ../spike2_emu/padhist.h
 src glhost ../spike2_emu/i420.h
 src glhost ../spike2_emu/padicon.h
 bin glhost 05b1c51b707caa50c348a9ff9efda13a4d208bd3d6c6a1a4a472aa072ba337ef padglhost
-group spid x86_64 2ee7674517f396a731a1edc6a850b7b0ab9f72c5861474c15ecf60cd59d3b4d9
+group spid x86_64 21040dc40b6edfb21baea0d8bc93ab74bdbbdd9fde2b5b4c5032a6502d0bac82
 src spid s3build.sh
 src spid s3spid.c
 bin spid 9058f364f45c303fd839448bdcd7c4f66902068f7d002f77eb4a8e8e83efd831 s3spid

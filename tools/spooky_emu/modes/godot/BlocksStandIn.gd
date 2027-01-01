@@ -345,6 +345,15 @@ func _init() -> void:
 		if w.begins_with("wait:"):
 			wait(float(w.substr(5)))
 			continue
+		if w.begins_with("swap:"):     # PAD-2746: the file's changed rules, as blkwatch_core.py puts them there
+			var live := OS.get_environment("PAD_BLK_DIR").path_join("live_w-1")
+			var f := FileAccess.open(live + ".swap", FileAccess.WRITE)
+			f.store_string(FileAccess.get_file_as_string(w.substr(5)))
+			f.close()
+			OS.delay_msec(450)
+			wait(0.1)
+			b_log("SWAP %s lamps %s" % [FileAccess.get_file_as_string(live + ".done").strip_edges(), ",".join(lamps.keys())])
+			continue
 		if w.begins_with("on:") or w.begins_with("off:"):     # PAD-2691
 			made[w.split(":")[1]] = 1 if w.begins_with("on:") else 0
 			continue

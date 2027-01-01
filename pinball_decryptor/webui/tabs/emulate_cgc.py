@@ -90,6 +90,8 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
     group = "Play"
     icon = "emulate"
     exports = ("cgc_emulate_file_var",)
+    PLAYLOG = "cgc"                      # the Sound and video log: webui/emulate_playlog.py
+    PLAYLOG_CLIPS = False                # a CGC project has no clips
 
     # What another maker's tab on the same kind of rig changes (Pedretti's,
     # webui/tabs/emulate_pedretti.py).

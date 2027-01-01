@@ -7,12 +7,14 @@
  *   Pinball Brothers    pinprog (SDL2_mixer) and vidprog (GStreamer)
  *   Dutch Pinball       Alice's program (SDL2_mixer, and FFmpeg for its clips)
  *   Spooky              the Unity titles, by padplaylog_unity.so: this file built with -DPAD_UNITY
+ *   Chicago Gaming      inside ../cgc_emu/cgc_playlog.c, which adds the titles that mix by themselves
  *
  *   SDL2_mixer   a sound is loaded from a path once and played by its address later, so the path is kept at the load
  *                and written at the play. Nothing is written for a play the mixer refused.
  *   GStreamer    a filesrc's location is kept with the pipeline it goes into, and written when that starts playing
  *   FFmpeg       a clip is opened from a path, and plays from its first packet: after the opening, and after each going
  *                back to its start. A clip that goes round without a stop is one play.
+ *   .bnk         Pulp Fiction's sounds are read out of a bank: the place in the file is kept as the path's end
  *   PAD_PLAYLOG_OPENS=1   the program opens a sound's file each time it plays it: the opening is the play
  *
  * Nothing here may stop a game: every real function is called first, with what it was given, and its answer returned.
@@ -20,7 +22,9 @@
  *
  *   gcc -shared -fPIC -O2 -s -o padplaylog.so padplaylog.c -ldl      (build_prebuilt.sh)
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -41,14 +45,19 @@
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int out_fd = -1, opens = 0;
 static long written = 0;
+static char out_path[400];
 
 __attribute__((constructor)) static void begin(void) {
     const char *p = getenv("PAD_PLAYLOG_FILE"), *o = getenv("PAD_PLAYLOG_OPENS");
     if (p && *p) out_fd = open(p, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (out_fd >= 0) snprintf(out_path, sizeof out_path, "%s", p);
+#ifdef PAD_REOPEN                       /* nothing stays open: the game can be frozen and go on with another run's list */
+    if (out_fd >= 0) close(out_fd);
+#endif
     opens = o && *o == '1';
 }
 
-static void note(const char *kind, const char *path, int loop, int ch) {
+static void note_at(const char *kind, const char *path, int loop, int ch, const char *at, long where) {
     char b[1400], cwd[400];
     struct timespec t;
     int n, i;
@@ -57,10 +66,11 @@ static void note(const char *kind, const char *path, int loop, int ch) {
     n = snprintf(b, sizeof b, "{\"s\": %ld.%03ld, \"k\": \"%s\"", (long)t.tv_sec, t.tv_nsec / 1000000, kind);
     if (ch >= 0) n += snprintf(b + n, sizeof b - n, ", \"ch\": %d", ch);
     if (loop) n += snprintf(b + n, sizeof b - n, ", \"loop\": 1");
+    if (at) n += snprintf(b + n, sizeof b - n, ", \"%s\": %ld", at, where);
     if (path) {
         n += snprintf(b + n, sizeof b - n, ", \"f\": \"");
         for (i = 0; i < 2; i++) {
-            const char *s = i ? path : path[0] == '/' || !getcwd(cwd, sizeof cwd) ? "" : strcat(cwd, "/");
+            const char *s = i ? path : path[0] == '/' || at || !getcwd(cwd, sizeof cwd) ? "" : strcat(cwd, "/");
             for (; *s && n < (int)sizeof b - 12; s++) {
                 unsigned char c = (unsigned char)*s;
                 if (c < 32) continue;
@@ -73,7 +83,24 @@ static void note(const char *kind, const char *path, int loop, int ch) {
     b[n++] = '}';
     b[n++] = '\n';
     written += n;
+#ifdef PAD_REOPEN
+    i = open(out_path, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (i < 0) return;
+    if (write(i, b, (size_t)n) < 0) written = CAP + 1;
+    close(i);
+#else
     if (write(out_fd, b, (size_t)n) < 0) written = CAP + 1;
+#endif
+}
+
+static void note(const char *kind, const char *path, int loop, int ch) {
+    const char *bank = path ? strstr(path, ".bnk@") : NULL;
+    char p[1024];
+    long at = 0;
+    if (!bank) { note_at(kind, path, loop, ch, NULL, 0); return; }
+    snprintf(p, sizeof p, "%.*s", (int)(bank + 4 - path), path);
+    for (bank += 5; *bank >= '0' && *bank <= '9'; bank++) at = at * 10 + *bank - '0';
+    note_at(kind, p, loop, ch, "at", at);
 }
 
 /* One start of a file can be two openings (an .ogg is looked at, then played) or two state changes (a pipeline and the
@@ -299,11 +326,41 @@ static void forget(const void *at) {
     if (at && out_fd >= 0 && kept(at, p, sizeof p) && *p) keep(at, "");
 }
 
+static int ends(const char *s, const char *with) {
+    size_t a = strlen(s), b = strlen(with);
+    return a >= b && !strcasecmp(s + a - b, with);
+}
+
 /* ------------------------------------------------------------------ SDL2_mixer */
 void *SDL_RWFromFile(const char *file, const char *mode) {
     REAL(void *, SDL_RWFromFile, const char *, const char *)
     void *r = real ? real(file, mode) : NULL;
     keep(r, file);
+    return r;
+}
+
+static FILE *bank;                      /* the sound bank being read */
+
+static void keep_at(const void *what, FILE *f, long at) {
+    char p[1000], q[1024];
+    if (!what || !f || at < 0 || !kept(f, p, sizeof p) || !ends(p, ".bnk")) return;
+    snprintf(q, sizeof q, "%s@%ld", p, at);
+    keep(what, q);
+}
+
+void *SDL_RWFromFP(FILE *fp, int autoclose) {
+    REAL(void *, SDL_RWFromFP, FILE *, int)
+    void *r = real ? real(fp, autoclose) : NULL;
+    forget(r);
+    if (r) keep_at(r, fp, ftell(fp));
+    return r;
+}
+
+void *Mix_QuickLoad_WAV(unsigned char *mem) {                   /* unpacked in memory: the bank has just been read past it */
+    REAL(void *, Mix_QuickLoad_WAV, unsigned char *)
+    void *r = real ? real(mem) : NULL;
+    forget(r);
+    if (r && bank) keep_at(r, bank, ftell(bank) - 1);
     return r;
 }
 
@@ -392,13 +449,10 @@ int Mix_FadeInMusic(void *music, int loops, int ms) {
 }
 
 /* ------------------------------------------------------------------ files opened to be played */
-static int ends(const char *s, const char *with) {
-    size_t a = strlen(s), b = strlen(with);
-    return a >= b && !strcasecmp(s + a - b, with);
-}
-
-static void opened(const char *path, const char *mode) {
+static void opened(const char *path, const char *mode, FILE *f) {
     int song;
+    if (path && ends(path, ".bnk")) keep(bank = f, path);
+    else if (bank) { forget(f); if (f == bank) bank = NULL; }
     if (!opens || !path || !mode || mode[0] != 'r' || !(ends(path, ".wav") || ends(path, ".ogg") || ends(path, ".mp3")))
         return;
     song = strstr(path, "/music/") != NULL;
@@ -408,14 +462,14 @@ static void opened(const char *path, const char *mode) {
 FILE *fopen(const char *path, const char *mode) {
     REAL(FILE *, fopen, const char *, const char *)
     FILE *f = real(path, mode);
-    if (f) opened(path, mode);
+    if (f) opened(path, mode, f);
     return f;
 }
 
 FILE *fopen64(const char *path, const char *mode) {
     REAL(FILE *, fopen64, const char *, const char *)
     FILE *f = real(path, mode);
-    if (f) opened(path, mode);
+    if (f) opened(path, mode, f);
     return f;
 }
 

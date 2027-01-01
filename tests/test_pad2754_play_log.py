@@ -260,6 +260,46 @@ def test_a_bof_sound_is_found_by_its_res_path(tmp_path):
     assert (got["rel"], got["name"]) == ("audio/hit-ffffff.wav", "hit")
 
 
+def test_a_cactus_canyon_sound_is_found_by_its_number(monkeypatch):
+    from pinball_decryptor.plugins.cgc.play_names import Names
+    rels = ["new_audio/0012_bart laughs.wav", "new_audio/0013_shot.wav", "other/0012_bart laughs.wav"]
+    monkeypatch.setattr(Names, "_rels", lambda self: [("sound", rel) for rel in rels])
+    names = Names("")
+    got = names.resolve("sound", {"f": "bart laughs.wav", "id": 12})
+    assert (got["rel"], got["name"]) == ("new_audio/0012_bart laughs.wav", "bart laughs")
+
+
+def test_a_pulp_fiction_sound_is_found_by_its_place_in_the_bank(tmp_path):
+    from pinball_decryptor.plugins.cgc.play_names import Names
+    bank = tmp_path / "data" / "pfspeech"
+    bank.mkdir(parents=True)
+    (bank / "pfspeech.manifest.json").write_text(json.dumps({"buffers": [
+        {"bnk_offset_hex": "0x10", "compressed_size_bytes": 16, "wav_filename": "jules.wav"},
+        {"bnk_offset_hex": "0x20", "compressed_size_bytes": 16, "wav_filename": "vincent.wav"}]}))
+    names = Names(str(tmp_path), None)
+    asked = []
+    names.find = lambda kind, path: asked.append(path) or ("", False)
+    for at in (0x10, 0x1f, 0x20, 0x30):
+        names.resolve("sound", {"f": "data/pfspeech.bnk", "at": at})
+    assert [p.rsplit("/", 1)[-1] for p in asked] == ["jules.wav", "jules.wav", "vincent.wav", "pfspeech.bnk"]
+
+
+def test_chicago_gamings_listener_is_the_one_its_source_makes():
+    import hashlib
+    src = (_text("tools", "cgc_emu", "cgc_playlog.c") + _text("tools", "ap_emu", "padplaylog.c")).replace("\r", "")
+    assert hashlib.sha256(src.encode("utf-8")).hexdigest() == _text("tools", "cgc_emu", "cgc_playlog.sha256").split()[0]
+
+
+def test_a_chicago_gaming_save_from_before_the_log_says_so():
+    run = _text("tools", "cgc_emu", "run_game.sh")
+    assert "This save was made without the log" in run
+    # a save keeps the listener, under the name the launcher looks for it by
+    assert " playlog " in re.search(r"\$\(ls -d (.*) 2>", _text("tools", "cgc_emu", "cgcsavestate.sh")).group(0)
+    assert 'rigfiles.tar" playlog/cgc_playlog.so' in run
+    # and a saved boot made with the log switched the other way is not used
+    assert '"playlog"' in _text("tools", "cgc_emu", "cgcwarm.py")
+
+
 def _hooks(tmp_path, monkeypatch):
     sys.path.insert(0, os.path.join(ROOT, "tools", "proc_modes"))
     import importlib
@@ -338,7 +378,8 @@ def test_what_a_pinheck_game_plays_reaches_the_list(tmp_path):
 
 def test_the_launchers_stay_stock_without_the_log():
     """Every launcher empties the rig's list and hooks the game only through playlog.sh, which does nothing unasked."""
-    for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu", "pb_emu", "pbio_emu", "dp_emu"):
+    for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu", "pb_emu", "pbio_emu", "dp_emu", "cgc_emu",
+                "cgcpf_emu"):
         text = _text("tools", *(rig.split("/") + ["run_game.sh"]))
         assert "playlog.sh" in text and "playlog_begin" in text and "PLAYLOG_ENV" in text, rig
     sh = _text("tools", "ap_emu", "playlog.sh")
@@ -425,7 +466,8 @@ def test_the_listener_knows_the_ways_a_clip_is_opened():
 def test_the_unity_listener_hands_the_engine_its_own_lookup():
     """dlsym is wrapped in the Unity build alone, and its last call keeps the caller's return address (RTLD_NEXT)."""
     c = _text("tools", "ap_emu", "padplaylog.c")
-    unity = c[c.index("#ifdef PAD_UNITY"):c.index("#else")]
+    at = c.index("#ifdef PAD_UNITY")
+    unity = c[at:c.index("#else", at)]
     assert "void *dlsym(" in unity and c.count("void *dlsym(") == 1
     assert unity.rstrip().endswith("return real_dlsym(handle, name);\n}")
     assert "-DPAD_UNITY" in _text("tools", "ap_emu", "build_prebuilt.sh")

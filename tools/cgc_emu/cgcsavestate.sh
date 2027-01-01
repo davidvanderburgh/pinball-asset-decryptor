@@ -46,7 +46,7 @@ if ! "$CGC_CRIU" dump -t "$PID" -D "$STAGE" -v4 -o dump.log --leave-stopped "${E
 fi
 # still frozen: the files it has open, and its settings memory, as of now
 (cd "$CGC_RIG" && tar -cf "$STAGE/rigfiles.tar" --exclude='./tmp/*.sock' \
-    $(ls -d fb state shim.log events game.out cgcshim.so mods tmp 2>/dev/null)) &&
+    $(ls -d fb state shim.log events game.out cgcshim.so mods playlog tmp 2>/dev/null)) &&
     for f in fram.bin samadj.bin host_clock_offset.bin pad_settings.cfg service; do
         [ ! -f "$NV/$f" ] || cp "$NV/$f" "$STAGE/nv/$f" || exit 1
     done || { echo "The game's files could not be saved."; exit 1; }

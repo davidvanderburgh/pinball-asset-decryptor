@@ -18,6 +18,7 @@ class EmulatePinball2000Tab(EmulateCGCTab):
     ns = "emulate_pinball2000"
     key = "Emulate Pinball 2000"
     exports = ("pinball2000_emulate_file_var",)
+    PLAYLOG = ""                         # the Chicago Gaming listener is not for this rig
 
     core = core
     FILE_KEY = "pinball2000_emulate_file"

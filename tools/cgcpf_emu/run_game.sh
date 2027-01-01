@@ -88,12 +88,19 @@ if [ "${PAD_ROOM:-0}" = 1 ] || [ -n "$MODS" ]; then
     [ -f "$CGCPF_RIG/io/cgc_feed.so" ] || { cp "$CGC/cgc_feed.so" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/cgc_feed.so"; }
     room_stage "$CGCPF_RIG" "$CGCPF_RIG/io" "$CGCPF_RIG/io/feed.log"
 fi
+# PAD-2754: what the game plays, for the app's Sound and video log
+. "$CGCPF_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$CGCPF_RIG"
+if [ -n "$PLAYLOG_ENV" ]; then
+    PLAYLOG_ENV="PAD_PLAYLOG_FILE=/pfrig/played.jsonl"
+    cp "$CGC/cgc_playlog.so" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/cgc_playlog.so"
+fi
 chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
 PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so\$OWN$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
-SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG"
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG $PLAYLOG_ENV"
 # The disk driver writes inside the chroot: the io folder is /pfrig/io there.
 if [ "$AUDIO" = 1 ]; then
     # the pipe paces the game (no delay of SDL's own): its reader comes first

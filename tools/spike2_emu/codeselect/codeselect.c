@@ -14,6 +14,9 @@
  * under the LOADING frame before the program exits. Every media failure is
  * non-fatal: the menu runs without the piece that failed.
  *
+ *   --stream              no EGL: a TEST CARD's menu, live, for the app's Test card
+ *                         tab (PAD-2726): every changed part of the screen, and the
+ *                         sounds it starts and stops, on standard output
  *   --headless FILE.ppm   no EGL: run the loop, write the last menu frame as
  *                         a binary P6 PPM (and the LOADING frame beside it as
  *                         FILE.loading.ppm); with --input none the countdown
@@ -216,6 +219,8 @@ struct opts {
      * a settings screen instead of the menu (tests, the preview, screenshots) */
     const char *screen;
     int screen_row, screen_edit;
+    int stream;       /* --stream: the test card's menu as a picture stream (PAD-2726) */
+    int canvas_w, canvas_h;             /* --stream's screen, --size WxH (HEADLESS_W x HEADLESS_H) */
     int learn;        /* --input jjpio: log the cabinet bytes whenever they change */
     int timeout;      /* -1 = from conf */
     int def;          /* -1 = from conf */
@@ -275,6 +280,11 @@ static void usage(FILE *f)
         "  --log PATH         diagnostics: a fresh file each run (the previous run kept as PATH.1),\n"
         "                     at most 1 MiB per run; stderr always carries the same lines\n"
         "  --headless FILE.ppm  no EGL; write the final menu frame as a P6 PPM\n"
+        "  --stream           a test card's conf only: no EGL; each changed part of the screen goes to\n"
+        "                     standard output as a line 'F x y w h' and its RGBA pixels, each sound as\n"
+        "                     'P file' and its stop as 'Q'; what is said goes to stderr; the end of\n"
+        "                     standard input (--input pipe) ends it\n"
+        "  --size WxH         --stream only: the screen's size (default 1360x768)\n"
         "  --snapshot FILE.ppm  render ONE menu frame as a P6 PPM and exit: no display, input,\n"
         "                     audio, choice or last file (the preview)\n"
         "  --highlight N      --snapshot only: the highlighted card (default conf default=, else 0;\n"
@@ -415,6 +425,17 @@ static int parse_args(struct opts *o, int argc, char **argv)
         ARG("--from", scores_from)
         ARG("--screen", screen)
 #undef ARG
+        if (!strcmp(a, "--stream")) { o->stream = 1; continue; }
+        if (!strcmp(a, "--size")) {
+            if (!v) goto missing;
+            if (sscanf(v, "%dx%d", &o->canvas_w, &o->canvas_h) != 2 || o->canvas_w < 320 || o->canvas_h < 200
+                || o->canvas_w > 4096 || o->canvas_h > 4096) {
+                fprintf(stderr, "codeselect: --size %s: expected WxH\n", v);
+                return -1;
+            }
+            i++;
+            continue;
+        }
         if (!strcmp(a, "--learn")) { o->learn = 1; continue; }
         if (!strcmp(a, "--apply-color")) { o->apply_colour = 1; continue; }
         if (!strcmp(a, "--scores-save")) { o->scores_op = 1; continue; }
@@ -2196,12 +2217,44 @@ static int snapshot_frame(const struct opts *o, const struct conf *c, struct gfx
 
 /* ------------------------------------------------------------------ main */
 
+/* THE TEST CARD TAB'S LIVE PREVIEW (--stream, PAD-2726): the same loop as on the machine, its
+ * screen written to standard output instead of a display.  Only what changed goes, so a still
+ * menu sends nothing.  A reader that is behind holds the write up, and a clip then drops frames
+ * as it does on a slow machine; a reader that is gone ends the program. */
+static FILE *g_stream;
+
+static void stream_lost(void)
+{
+    if (!g_stop) sel_log("stream: nobody is reading any more (%s)", strerror(errno));
+    g_stop = 1;
+}
+
+static void stream_frame(struct gfx *g, const unsigned char *packed, int x, int y, int w, int h)
+{
+    size_t n = (size_t)w * (size_t)h * 4;
+    (void)g;
+    if (!packed || !n || g_stop) return;
+    if (fprintf(g_stream, "F %d %d %d %d\n", x, y, w, h) < 0 || fwrite(packed, 1, n, g_stream) != n
+        || fflush(g_stream)) stream_lost();
+}
+
+static void stream_sound(void *ctx, const char *file)
+{
+    (void)ctx;
+    if (g_stop) return;
+    if ((file ? fprintf(g_stream, "P %s\n", file) : fprintf(g_stream, "Q\n")) < 0 || fflush(g_stream)) stream_lost();
+}
+
 /* present whatever is dirty: one packed sub-rect upload, then a swap */
 static void present(struct gfx *g, struct egl_stern *egl, int headless, int invert)
 {
     int x, y, w, h;
     const unsigned char *packed = gfx_pack(g, invert, &x, &y, &w, &h);
     gfx_clean(g);
+    if (g_stream) {
+        stream_frame(g, packed, x, y, w, h);
+        if (input_pipe_ended()) g_stop = 1;         /* the app closed it, or is gone */
+    }
     if (headless) sel_sleep_ms(16);
     else egl_stern_frame(egl, packed, x, y, w, h);      /* swap EVERY frame */
 }
@@ -2298,6 +2351,15 @@ int main(int argc, char **argv)
     struct present_ctx pctx;
 
     if (parse_args(&o, argc, argv) < 0) return 2;
+    if (o.stream) {
+        /* standard output is the stream's alone: what is said goes to stderr */
+        int fd = dup(1);
+        g_stream = fd >= 0 ? fdopen(fd, "wb") : NULL;
+        if (!g_stream || dup2(2, 1) < 0) {
+            fprintf(stderr, "codeselect: --stream: no standard output\n");
+            return 2;
+        }
+    }
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
@@ -2491,7 +2553,7 @@ int main(int argc, char **argv)
         if (hlimg < 0) hlimg = 0;
     }
     home = home_card(&c, hl);
-    headless = o.headless != NULL;
+    headless = o.headless != NULL || o.stream;
     pinned = o.anim_frame >= 0;
     /* the switch list, resolved here because --snapshot needs it too: it runs
      * no input backend, but its footer has to name the same buttons the live
@@ -2521,8 +2583,8 @@ int main(int argc, char **argv)
     }
 
     if (headless || snapshot) {
-        w = HEADLESS_W;
-        h = HEADLESS_H;
+        w = o.stream && o.canvas_w ? o.canvas_w : HEADLESS_W;
+        h = o.stream && o.canvas_h ? o.canvas_h : HEADLESS_H;
     } else {
 #ifdef SEL_S3_AMP
         /* the amplifier takes the better part of a second to set up: on a thread, while the
@@ -2660,6 +2722,7 @@ int main(int argc, char **argv)
      * defaulted - the first build of item 120 read Volume+/- off byte 0. */
     icfg.jjpio = o.jjpio;
     icfg.jjp_learn = o.learn;
+    icfg.pipe_all = o.stream;
     {
         int k;
         for (k = 0; k < (int)(sizeof icfg.jjp_byte / sizeof *icfg.jjp_byte); k++) {
@@ -2794,6 +2857,7 @@ int main(int argc, char **argv)
         se.ctx = &pctx;
         se.stop = &g_stop;
         se.testcard = 1;
+        if (o.stream) se.sound = stream_sound;
         /* THE SCREEN TEXTURE FIRST. The menu creates it just before its own
          * loop, below this branch, and every present() after that is only a
          * sub-rect upload INTO it - so a test card that went straight to the
@@ -2802,6 +2866,7 @@ int main(int argc, char **argv)
          * so the snapshot tests could not). */
         screen_texture(&g, &egl, headless, invert);
         sel_say("testcard: nothing boots: the test card menu until power-off");
+        if (o.stream) fprintf(g_stream, "H %d %d\n", g.w, g.h);
         while (!g_stop) settings_run(&se);
         goto testcard_done;
     }

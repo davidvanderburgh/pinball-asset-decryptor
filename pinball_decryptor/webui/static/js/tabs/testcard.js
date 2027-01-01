@@ -2,7 +2,7 @@
 // One list - what is ticked TEST in the Images, Video, Scenes and Audio tabs, and files
 // added here - and one button that makes a small card booting any Stern Spike 2 machine
 // into the TEST CARD menu.  The default PAD test card is always on it.
-import { html, PageHead, Card, Button, Check, Field, Note, Progress, tip, call, cx } from "../core/ui.js";
+import { html, useEffect, useRef, useState, PageHead, Card, Button, Check, Field, Note, Progress, tip, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MenuWifi as MenuWifiLine } from "../core/menu_wifi.js";
 
@@ -122,6 +122,89 @@ function NetworkBits({ s }) {
   </div>`;
 }
 
+// PAD-2726: the menu itself, live, beside the lists.  The page shows the pictures the card's own menu program draws
+// (webui/testcard_preview.py) and passes the buttons on, each as it goes down and as it comes up: the menu tells a
+// press from a hold, as on the machine.
+const PAD = [["left", "Left flipper", "←"], ["right", "Right flipper", "→"], ["start", "Start", "Enter"], ["action", "Action", "Space"]];
+const DOOR = [["prev", "Previous", "↑"], ["next", "Next", "↓"], ["select", "Select", "S"], ["back", "Back", "Backspace"]];
+const PAD_KEYS = { ArrowLeft: "left", ArrowRight: "right", Enter: "start", " ": "action" };
+const DOOR_KEYS = { ArrowUp: "prev", ArrowDown: "next", s: "select", S: "select", Backspace: "back" };
+
+// one after another: a press and its release must not pass each other on the way
+let sending = Promise.resolve();
+const sendKey = (name, down) => { sending = sending.then(() => call("testcard.preview_key", name, down)).catch(() => {}); };
+
+function usePress() {
+  const held = useRef(new Set());
+  const [lit, setLit] = useState({});
+  const set = (name, down) => {
+    if (held.current.has(name) === down) return;
+    if (down) held.current.add(name); else held.current.delete(name);
+    setLit((l) => ({ ...l, [name]: down }));
+    sendKey(name, down);
+  };
+  const letGo = () => [...held.current].forEach((name) => set(name, false));
+  useEffect(() => {
+    window.addEventListener("blur", letGo);
+    return () => { window.removeEventListener("blur", letGo); letGo(); };
+  }, []);
+  return { set, letGo, lit };
+}
+
+function PadButton({ press, name, label, keyName }) {
+  const act = (e) => (e.key === "Enter" || e.key === " ");
+  return html`<button type="button" class=${cx("btn sm", press.lit[name] && "primary")} aria-label=${label}
+    ...${tip("Press or hold it as on the machine. Key: " + keyName)}
+    onPointerDown=${(e) => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); press.set(name, true); } }}
+    onPointerUp=${() => press.set(name, false)} onPointerCancel=${() => press.set(name, false)}
+    onKeyDown=${(e) => { if (act(e)) { e.preventDefault(); press.set(name, true); } }}
+    onKeyUp=${(e) => { if (act(e)) { e.preventDefault(); press.set(name, false); } }}
+    onBlur=${() => press.set(name, false)}>${label}</button>`;
+}
+
+function Preview({ s }) {
+  const pv = s.pv || {};
+  const press = usePress();
+  const keys = pv.look === "s3" ? { ...PAD_KEYS, ...DOOR_KEYS } : PAD_KEYS;
+  const token = encodeURIComponent(new URLSearchParams(location.search).get("t") || "");
+  const ratio = pv.look === "s3" ? "1920 / 1080" : "1360 / 768";
+  const key = (down) => (e) => {
+    const name = e.ctrlKey || e.altKey || e.metaKey ? null : keys[e.key];
+    if (!name) return;
+    e.preventDefault();
+    if (!e.repeat) press.set(name, down);
+  };
+  return html`<${Card} style="flex:none" title="Preview" sub=${pv.on ? (pv.look === "s3" ? "Spike 3, 1920 x 1080" : "Spike 2, 1360 x 768") : ""}>
+    <div class="stack">
+      <div class="tc-view" style=${"position:relative;width:100%;aspect-ratio:" + ratio + ";background:#000;border-radius:6px;overflow:hidden;display:grid;place-items:center"}
+        tabIndex=${pv.on ? 0 : -1} role=${pv.on ? "application" : undefined} aria-label=${pv.on ? "The test card menu, live. Arrow keys are the flippers, Enter is Start, Space is Action." : undefined}
+        onKeyDown=${key(true)} onKeyUp=${key(false)} onBlur=${press.letGo} onPointerDown=${(e) => e.currentTarget.focus()}>
+        ${pv.on ? html`<img key=${pv.id} alt="" draggable=${false} style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"
+          src=${"/testcard?t=" + token + "&v=" + pv.id} />` : null}
+        ${!pv.on ? html`<${Button} kind="primary" onClick=${() => call("testcard.preview_open")}
+            title="Runs the test card's menu here with the files on your list, before you build a card">Show the preview<//>`
+          : pv.error ? null
+          : pv.step ? html`<span role="status" class="small" style="position:relative;background:#000c;color:#fff;padding:6px 12px;border-radius:6px">${pv.step}…</span>` : null}
+      </div>
+      ${pv.on && pv.error ? html`<${Note} kind="err">The preview could not run: ${pv.error}<//>` : null}
+      ${pv.on ? html`<div class="row wrap">
+          ${PAD.map(([n, label, k]) => html`<${PadButton} key=${n} press=${press} name=${n} label=${label} keyName=${k} />`)}
+        </div>
+        ${pv.look === "s3" ? html`<div class="row wrap"><span class="small muted">Coin door:</span>
+          ${DOOR.map(([n, label, k]) => html`<${PadButton} key=${n} press=${press} name=${n} label=${label} keyName=${k} />`)}
+        </div>` : null}
+        <div class="row wrap">
+          <${Check} checked=${!!pv.muted} label="Mute" onChange=${(v) => call("testcard.preview_mute", v)} />
+          ${pv.error ? html`<${Button} size="sm" onClick=${() => call("testcard.preview_open")}>Try again<//>` : null}
+          <${Button} size="sm" onClick=${() => call("testcard.preview_close")}>Close the preview<//>
+        </div>
+        ${(pv.notes || []).map((n, i) => html`<span key=${i} class="small bad">${n}</span>`)}
+        <span class="small muted">Click the screen to use the keyboard: arrow keys for the flippers, Enter for Start, Space for Action. Changing the list starts the menu again. The frame rate under a video is this computer's, not the machine's.</span>`
+        : html`<span class="small muted">See the card's menu as the machine shows it, and step through your pictures, videos and sounds. No card image is needed.</span>`}
+    </div>
+  <//>`;
+}
+
 function sendWhy(s) {
   const n = s.network || {};
   if (!s.source_ok) return "Pick a Spike 2 or Spike 3 card image first";
@@ -178,9 +261,12 @@ export default function TestCardTab() {
     list: "In a list, START shows the one picked full screen; the flippers then step to the previous and next, and START switches the color correction on and off (on a sound: plays it again)." };
   return html`<div class="page">
     <${PageHead} title="Test card" sub=${sub} />
+    <div class="tc-cols" style="flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:inherit;align-items:start">
     <${Card} style="flex:none" title="On the card" sub=${(c.image || 0) + " images, " + (c.video || 0) + " videos, " + (c.scene || 0) + " scenes, " + (c.layered || 0) + " layered scene tests, " + (c.sound || 0) + " sounds"}>
       <${List} s=${s} />
     <//>
+    <div style="position:sticky;top:0;min-width:0"><${Preview} s=${s} /></div>
+    </div>
     <${Card} style="flex:none" title="Build">
       <${Build} s=${s} />
     <//>

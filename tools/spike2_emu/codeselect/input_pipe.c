@@ -11,6 +11,9 @@
  *     ready            the board answered          (logged)
  *     wait <why>       no board yet                (logged)
  *
+ * With cfg.pipe_all (codeselect --stream, the app's test card preview) the
+ * lines may also name A (ACTION), E (SELECT), P (PLUS), M (MINUS) and B (BACK).
+ *
  * Anything else is ignored.  The end of the pipe (the helper died, or no
  * board library) is logged once and leaves no buttons: the countdown boots
  * the highlighted image, the rule every backend follows.
@@ -29,23 +32,30 @@
 #include "input.h"
 #include "log.h"
 
+#define PIPE_KEYS 8
+static const char KEYS[PIPE_KEYS + 1] = "LRSAEPMB";
+static const int EV_OF[PIPE_KEYS] = { EV_LEFT, EV_RIGHT, EV_START, EV_ACTION, EV_SELECT, EV_PLUS, EV_MINUS, EV_BACK };
+static int g_ended;
+
+int input_pipe_ended(void) { return g_ended; }
+
 struct pipe_in {
     struct input base;
     int fd;
     char rx[512];
     int rxn;
-    int level[3];             /* L, R, S: 1 pressed */
+    int nkeys;                /* how many of KEYS answer */
+    int level[PIPE_KEYS];     /* 1 pressed, in KEYS' order */
     long long lines, changes;
 };
-
-static const int EV_OF[3] = { EV_LEFT, EV_RIGHT, EV_START };
 
 static void on_line(struct pipe_in *p, const char *l)
 {
     p->lines++;
     if (!strncmp(l, "sw ", 3) && l[3] && l[4] == ' ' && (l[5] == '0' || l[5] == '1')) {
-        int k = l[3] == 'L' ? 0 : l[3] == 'R' ? 1 : l[3] == 'S' ? 2 : -1;
-        if (k >= 0 && p->level[k] != l[5] - '0') {
+        const char *at = strchr(KEYS, l[3]);
+        int k = at ? (int)(at - KEYS) : -1;
+        if (k >= 0 && k < p->nkeys && p->level[k] != l[5] - '0') {
             p->level[k] = l[5] - '0';
             p->changes++;
         }
@@ -68,7 +78,8 @@ static void pipe_poll(struct input *in, long long now_ms)
                     r < 0 ? strerror(errno) : "end of file");
             close(p->fd);
             p->fd = -1;
-            for (k = 0; k < 3; k++) p->level[k] = 0;
+            g_ended = 1;
+            for (k = 0; k < p->nkeys; k++) p->level[k] = 0;
             break;
         }
         p->rxn += (int)r;
@@ -83,7 +94,7 @@ static void pipe_poll(struct input *in, long long now_ms)
         }
         if (p->rxn >= (int)sizeof p->rx - 1) p->rxn = 0;
     }
-    for (k = 0; k < 3; k++)
+    for (k = 0; k < p->nkeys; k++)
         input_sample(&p->base, KEY_OF(EV_OF[k]), p->level[k]);
 }
 
@@ -102,14 +113,14 @@ struct input *input_pipe_open(const struct input_cfg *cfg)
 {
     struct pipe_in *p = calloc(1, sizeof *p);
     int k;
-    (void)cfg;
     if (!p) return NULL;
+    p->nkeys = cfg->pipe_all ? PIPE_KEYS : 3;
     input_base_init(&p->base, &pipe_ops);
     p->fd = dup(0);
     if (p->fd >= 0) fcntl(p->fd, F_SETFL, fcntl(p->fd, F_GETFL) | O_NONBLOCK);
     else sel_log("pipe: no standard input: no buttons");
     for (k = 0; k < KEY_COUNT; k++) p->base.present[k] = 0;
-    for (k = 0; k < 3; k++) p->base.present[KEY_OF(EV_OF[k])] = 1;
-    sel_log("pipe: LEFT, RIGHT and START from the lines on standard input");
+    for (k = 0; k < p->nkeys; k++) p->base.present[KEY_OF(EV_OF[k])] = 1;
+    sel_log("pipe: LEFT, RIGHT and START%s from the lines on standard input", p->nkeys > 3 ? " and the rest" : "");
     return &p->base;
 }

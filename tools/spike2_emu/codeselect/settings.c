@@ -439,6 +439,26 @@ static int test_moves(const struct state *st);
 static void fps_reset(struct state *st);
 static void draw_caption(struct state *st, int visual);
 
+static void voice_stop(struct state *st)
+{
+    if (st->t_voice < 0) return;
+    audio_stop(st->e->au, st->t_voice);
+    st->t_voice = -1;
+    if (st->e->sound) st->e->sound(st->e->ctx, NULL);
+}
+
+/* the sound's own file, a video's being the WAV of its name */
+static void sound_told(struct state *st)
+{
+    const struct conf_test *t = test_own(st, st->t_item);
+    char name[CONF_STR + 8], *dot;
+    if (!st->e->sound || !t || st->t_voice < 0) return;
+    snprintf(name, sizeof name, "%s", t->file);
+    dot = strrchr(name, '.');
+    if (dot) strcpy(dot, ".wav");
+    st->e->sound(st->e->ctx, name);
+}
+
 static void test_unload(struct state *st)
 {
     if (st->t_img) { art_image_free(st->t_img); st->t_img = NULL; }
@@ -461,12 +481,12 @@ static void test_unload(struct state *st)
     if (st->t_vsound) {
         /* its voice fades out first: the clip is freed when that is over */
         long long until = sel_now_ms() + 200;
-        if (st->t_voice >= 0) { audio_stop(st->e->au, st->t_voice); st->t_voice = -1; }
+        voice_stop(st);
         while (st->e->au && sel_now_ms() < until) audio_pump(st->e->au, sel_now_ms());
         audio_clip_free(st->t_vsound);
         st->t_vsound = NULL;
     }
-    if (st->t_voice >= 0) { audio_stop(st->e->au, st->t_voice); st->t_voice = -1; }
+    voice_stop(st);
     st->t_err[0] = 0;
 }
 
@@ -479,11 +499,12 @@ static int anim_delay(const struct art_anim *a, int k)
 static void test_play(struct state *st)
 {
     int j = st->t_item - TP_NBUILTIN;
-    if (st->t_voice >= 0) { audio_stop(st->e->au, st->t_voice); st->t_voice = -1; }
+    voice_stop(st);
     if (st->t_vsound && st->e->au)
         st->t_voice = audio_play(st->e->au, st->t_vsound, 0);
     else if (j >= 0 && j < CONF_MAX_TESTS && st->t_clip[j] && st->e->au)
         st->t_voice = audio_play(st->e->au, st->t_clip[j], 0);
+    sound_told(st);
 }
 
 /* the item up, read from the card (pictures and animations again each time:
@@ -684,7 +705,10 @@ static int test_tick(struct state *st, long long now)
                     changed = first ? 2 : 1;            /* the first one cuts the hole */
                 }
             }
-        } else if (vid_frame(st->t_vid, now, &k)) changed = 1;
+        } else if (vid_frame(st->t_vid, now, &k)) {
+            changed = 1;
+            if (!vid_is_clip(st->t_vid)) st->t_vk = k;      /* a .padv: the frame's number in the file */
+        }
         if (vid_loops(st->t_vid) != st->t_vloops) {
             st->t_vloops = vid_loops(st->t_vid);
             st->t_vstart = now;                      /* the scene over it starts again too */
@@ -929,7 +953,7 @@ static void draw_colour(struct state *st)
  * and the 0s did not line up), else the clock since the clip started */
 static long long scene_ms(const struct state *st, long long now)
 {
-    if (test_gpu(st) && st->t_vk >= 0 && vid_fps(st->t_vid) > 0)
+    if ((test_gpu(st) || !vid_is_clip(st->t_vid)) && st->t_vk >= 0 && vid_fps(st->t_vid) > 0)
         return (long long)((double)st->t_vk * 1000.0 / vid_fps(st->t_vid));
     return now - st->t_vstart;
 }
@@ -1525,7 +1549,7 @@ void settings_run(struct settings_env *e)
                 st.t_frozen = !st.t_frozen;
                 if (st.t_vid) vid_pause(st.t_vid, st.t_frozen);    /* the clip waits too */
                 fps_reset(&st);
-                if (st.t_frozen && st.t_voice >= 0) { audio_stop(e->au, st.t_voice); st.t_voice = -1; }
+                if (st.t_frozen) voice_stop(&st);
                 sel_say("test: %s", st.t_frozen ? "frozen" : "playing on");
                 st.t_caption = 1;
                 st.t_caption_until = now + TEST_CAPTION_MS;

@@ -11,6 +11,7 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include "video.h"
+#include "log.h"
 #include "art.h"
 #include "gstclip.h"
 
@@ -42,6 +43,7 @@ struct vid {
     long long target;         /* the frame due at the caller's last look */
     long long held;           /* the frame handed out last, whose slot is kept (-1) */
     long long t0;
+    long long paused_at;      /* vid_pause: when it was frozen, 0 = it is not */
     int gen;                  /* bumped by a restart: in-flight decodes are thrown away */
     int stop;
     int shown, dropped;
@@ -371,7 +373,18 @@ int vid_is_clip(const struct vid *v) { return v && v->gc; }
 void vid_want_rgba(struct vid *v, int on) { if (v && v->gc) gclip_want_rgba(v->gc, on); }
 int vid_yuv_take(struct vid *v, struct gclip_yuv *f) { return v && v->gc ? gclip_yuv_take(v->gc, f) : 0; }
 void vid_yuv_done(struct vid *v) { if (v && v->gc) gclip_yuv_done(v->gc); }
-void vid_pause(struct vid *v, int on) { if (v && v->gc) gclip_pause(v->gc, on); }
+void vid_pause(struct vid *v, int on)
+{
+    if (!v) return;
+    if (v->gc) { gclip_pause(v->gc, on); return; }
+    pthread_mutex_lock(&v->mu);
+    if (on && !v->paused_at) v->paused_at = sel_now_ms();
+    else if (!on && v->paused_at) {
+        v->t0 += sel_now_ms() - v->paused_at;      /* on from the frame it was held at */
+        v->paused_at = 0;
+    }
+    pthread_mutex_unlock(&v->mu);
+}
 
 void vid_close(struct vid *v)
 {

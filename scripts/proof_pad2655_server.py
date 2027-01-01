@@ -61,7 +61,9 @@ class Hub:
 
 
 os.makedirs(OUT, exist_ok=True)
-server = phone_page.PhoneServer(Hub(), port=PORT, bind="127.0.0.1").start()
+HOME = os.environ.get("PAD_PROOF_HOME")                 # this PC's address, when the game cannot use 127.0.0.1
+server = phone_page.PhoneServer(Hub(), port=PORT, bind="0.0.0.0" if HOME else "127.0.0.1", home=phone_page._Home(
+    lambda: phone_page.home_networks({}, [HOME])) if HOME else None).start()
 print("up", flush=True)
 while True:
     time.sleep(60)

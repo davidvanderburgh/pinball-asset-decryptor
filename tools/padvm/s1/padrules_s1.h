@@ -245,6 +245,7 @@ static int pgh_modes(void) { return 0; }
 static const char *pgh_mode_name(int v) { (void)v; return "OFF"; }
 #endif
 #include "s1_captions.h"
+static __attribute__((unused)) int s1r_names_top(void) { return !(PG.captions && PG.cap_top); }     /* PAD-2736: away from them */
 
 /* while the settings page is open its two buttons read open to the game: 1 when copy takes b's place */
 static int s1r_keeps(int node, const unsigned char *b, unsigned char *copy)
@@ -321,6 +322,9 @@ static void s1r_frame(void)
     if (!r_ready) {
         pg_init();
         pr_init(&PR_DATA);
+#if S1_NAMES
+        hear_named = PR_NAMED;
+#endif
         r_ready = 1;
         SAY("%s: %d custom modes ready in the game program (Spike 1)", S1_SLUG, PR_DATA.count);
     }
@@ -417,6 +421,7 @@ static void s1r_inputs(int node, const unsigned char *was, const unsigned char *
 static int s1r_keeps(int node, const unsigned char *b, unsigned char *copy) { (void)node; (void)b; (void)copy; return 0; }
 static int s1r_panel(uint8_t *sh) { (void)sh; return 0; }
 static int s1r_page(uint8_t *sh) { (void)sh; return 0; }
+static __attribute__((unused)) int s1r_names_top(void) { return 1; }
 static int s1r_caption(const void *buf, uint8_t *out, unsigned n) { (void)buf; (void)out; (void)n; return 0; }
 static void s1r_frame(void) {}
 #define EV_GAME_START 1

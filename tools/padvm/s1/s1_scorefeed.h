@@ -20,7 +20,8 @@
  *
  * With S1_FEED_LIVE (PAD-2669, the "Also during the game" tick, off by default) a game's start and end, its custom modes
  * and its scores go out too, as Spike 2's live events. Such a line is made by the sending thread when no report waits and
- * is tried once: it never takes a report's place in the queue. The port then stays open from the game's start to its end.
+ * is tried once: it never takes a report's place in the queue. The port then stays open from the game's start to its end,
+ * and is read too: with one more wire the relay sends the players' names and handicaps back (PAD-2736, s1_names.h).
  *
  * Included by padvm_s1.c after now_ms and SAY. s1_data.h gives S1_FEED_GAME and S1_FEED_PORT, JSON-safe strings. */
 
@@ -52,7 +53,14 @@ extern int g_feed_ioctl(int fd, unsigned long req, ...) __asm__("ioctl");
 #define FEED_RETRY_MS 5000
 #define FEED_STALL_MS 10000              /* the port takes nothing for this long: given up */
 #define FEED_LINGER_MS 1000              /* a whole line is 55 ms at 115200 */
+#ifndef S1_NAMES
+#define S1_NAMES 0
+#endif
+#if S1_NAMES                             /* PAD-2736: read too */
+#define FEED_O_FLAGS (02 | 0400 | 04000) /* O_RDWR | O_NOCTTY | O_NONBLOCK */
+#else
 #define FEED_O_FLAGS (01 | 0400 | 04000) /* O_WRONLY | O_NOCTTY | O_NONBLOCK */
+#endif
 #define FEED_B115200 0010002u
 #define FEED_CFLAG (FEED_B115200 | 0060u | 0200u | 04000u)      /* 8N1, CREAD, CLOCAL: no flow control */
 #define FEED_TCFLSH 0x540Bu
@@ -81,6 +89,10 @@ static int64_t feed_l_wait;
 #define FEED_ENDS 8                                      /* PAD-2750: the custom modes' runs that ended, not told yet */
 static struct { const char *mode; unsigned player, won; unsigned long long points; } feed_e[FEED_ENDS];
 static volatile unsigned feed_e_w, feed_e_r;             /* the modes' thread adds at w, the sending thread takes at r */
+
+#if S1_NAMES
+#include "s1_names.h"
+#endif
 
 /* a run of a custom mode ended (padrules.h pr_stop): whose it was, 1 to 4. Not after the game's end was said. */
 static void feed_live_ended(const char *mode, unsigned player, int won, unsigned long long points)
@@ -123,6 +135,9 @@ static unsigned feed_live_line_of(const char *event, const char *mode, unsigned 
         name[at] = 0;
         m += (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, ",\"mode\":\"%s\",\"kind\":\"mode\"", name);
     }
+#if S1_NAMES
+    m += (unsigned)hear_says(feed_l + m, FEED_LINE - m, 0);
+#endif
     return m + (unsigned)g_snprintf(feed_l + m, FEED_LINE - m, "}\n");
 }
 
@@ -168,6 +183,9 @@ static void feed_live_make(int64_t now)
         told = mode;
         feed_l_n = feed_live_line("mode_start", mode, score, n);
     } else if (moved && now >= next) feed_l_n = feed_live_line("score", 0, score, n);
+#if S1_NAMES
+    else if (hear_tell) feed_l_n = feed_live_line("score", 0, score, n);     /* the answer to it has the names */
+#endif
     else return;
     memcpy(sent, score, sizeof sent);
     next = now + FEED_SCORE_MS;
@@ -230,10 +248,18 @@ static void feed_game_end(void)
         for (i = 1; i <= n; i++) any |= feed_g.ini[i][0];
         for (i = 1; any && i <= n; i++)
             m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "%s\"%s\"", i > 1 ? "," : "],\"names\":[", feed_g.ini[i]);
-        m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "]}\n");
+        m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "]");
+#if S1_NAMES
+        m += hear_says(s + m, FEED_LINE - (unsigned)m, 1);
+#endif
+        m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "}\n");
     }
 #else
-    m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "]}\n");
+    m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "]");
+#if S1_NAMES
+    m += hear_says(s + m, FEED_LINE - (unsigned)m, 1);
+#endif
+    m += g_snprintf(s + m, FEED_LINE - (unsigned)m, "}\n");
 #endif
     feed_q[at].n = (unsigned)m;
     feed_q[at].number = feed_games;
@@ -281,6 +307,10 @@ static void feed_tick(void)
     if (!said) { said = 1; SAY("%s: score feed ready, to a USB serial adapter", S1_SLUG); }
 #if S1_FEED_LIVE
     now = now_ms();
+#if S1_NAMES
+    if (feed_fd >= 0) hear_take(feed_fd);
+    hear_step(now);
+#endif
     if (!feed_l_n && feed_r == feed_w) feed_live_make(now);
     if (feed_fd < 0 && feed_r == feed_w && !feed_l_n) return;
     if (feed_r == feed_w && !feed_l_n) {

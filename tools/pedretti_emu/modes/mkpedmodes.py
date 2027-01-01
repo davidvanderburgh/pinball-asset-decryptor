@@ -341,15 +341,16 @@ def has_modes(mode_dir):
     return bool(mode_dir) and os.path.isdir(mode_dir) and any(fn.endswith(".mode") for fn in os.listdir(mode_dir))
 
 
-def data(mode_dir, port, video=b""):
-    """What the library reads: the modes' data; with a video mode, a short header, that (empty with no modes) and the
-    video mode's."""
+def data(mode_dir, port, video=b"", feed=b""):
+    """What the library reads: the modes' data; with a video mode or the score feed's settings (``scorefeed.cfg``), a
+    short header, that (empty with no modes), the video mode's and the settings."""
     if _is_fh2(port):
         return _fh2("data", mode_dir, port)
-    if not video:
+    if not (video or feed):
         return _rules_data(mode_dir, port)
     r = _rules_data(mode_dir, port) if has_modes(mode_dir) else b""
-    return BOTH.pack(b"PRV1", len(r), len(video), 0) + r + bytes(-len(r) % 16) + video
+    out = BOTH.pack(b"PRV1", len(r), len(video), len(feed)) + r + bytes(-len(r) % 16) + video
+    return out + bytes(-len(video) % 16) + feed if feed else out
 
 
 def _rules_data(mode_dir, port):
@@ -383,6 +384,15 @@ def video_title_h():
     return "/* %s - %s (PAD-2510) */\n" % (GEN_MARK, GAME) + "".join("#define %s %s\n" % r for r in rows)
 
 
+#: PAD-2736: the score feed, the Chicago Gaming games' own source, compiled where it is (it includes by place), with what
+#: it includes
+FEED_C = os.path.join(REPO, "tools", "cgc_emu", "cgc_feed.c")
+VOTES_H = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_votes.h")
+FEED_FILES = [VOTES_H] + [os.path.join(REPO, *p.split("/")) for p in (
+    "tools/cgc_emu/cgc_names.h", "tools/cgc_emu/cgc_chat.h",
+    "tools/jjp_emu/jjp_feed.c", "tools/jjp_emu/mode_board.h", "tools/jjp_emu/jjp_week.h", "tools/jjp_emu/pad_names.h",
+    "tools/jjp_emu/pad_chat.h", "tools/jjp_emu/jjp_room_lights.h", "tools/spike2_emu/modes/sdk/room_lights.h")]
+
 VIDEO_C = ("/* pad_video_modes.c - %s (PAD-2510) */\n#define _GNU_SOURCE\n#define kill vm_engine_kill\n"
            "#include \"vm_engine.c\"\n#include \"vm_pays.h\"\n#include \"vm_dots.c\"\n#undef kill\n"
            "#include \"vm_total.h\"\n#include \"vmc_title.h\"\n#include \"vm_cgc_runtime.h\"\n" % GEN_MARK)
@@ -395,7 +405,7 @@ def write_sources(out_dir):
     engine = [os.path.join(ENGINE, fn) for fn in ENGINE_FILES]
     core_h, host_c, *page = runtime_files()
     for src, dst in [(host_c, os.path.join(out_dir, "pad_rules.c"))] + [
-            (p, os.path.join(inc, os.path.basename(p))) for p in (core_h, *page, VIDEO_H, *engine)]:
+            (p, os.path.join(inc, os.path.basename(p))) for p in (core_h, *page, VIDEO_H, VOTES_H, *engine)]:
         with open(src, encoding="utf-8") as f, open(dst, "w", encoding="utf-8", newline="\n") as g:
             g.write(f.read())
     for path, text in ((os.path.join(inc, "cgr_title.h"), title_h()),
@@ -409,7 +419,7 @@ def source_sums():
     """What prebuilt/ was made from: ``{name: checksum}``, line ends left out of it."""
     out = {k: hashlib.sha256(t.encode()).hexdigest() for k, t in (
         ("cgr_title.h", title_h()), ("vmc_title.h", video_title_h()), ("pad_video_modes.c", VIDEO_C))}
-    for p in [*runtime_files(), STUB_C, VIDEO_H] + [os.path.join(ENGINE, fn) for fn in ENGINE_FILES]:
+    for p in [*runtime_files(), STUB_C, VIDEO_H, FEED_C, *FEED_FILES] + [os.path.join(ENGINE, fn) for fn in ENGINE_FILES]:
         with open(p, "rb") as f:
             out[os.path.basename(p)] = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     return out
@@ -451,10 +461,10 @@ def embed(raw, blob, port):
     return bytes(out) + TAIL.pack(len(raw), lib_at, len(lib), data_at, len(blob), MARK)
 
 
-def build(mode_dir, port, src, dst, video=b""):
-    """The game program *src* with the modes of *mode_dir* in it, and the packed *video* mode, as *dst*.  How many
-    custom modes went in."""
-    blob = data(mode_dir, port, video)
+def build(mode_dir, port, src, dst, video=b"", feed=b""):
+    """The game program *src* with the modes of *mode_dir* in it, the packed *video* mode and the score feed's settings,
+    as *dst*.  How many custom modes went in."""
+    blob = data(mode_dir, port, video, feed)
     with open(src, "rb") as f:
         out = embed(f.read(), blob, port)
     os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)

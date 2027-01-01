@@ -19,6 +19,7 @@ from ..core import pad_temp, still_clip, video
 from ..core.video_slots import pristine_slot
 from . import compat
 from . import video_helpers as vh
+from .job_dock import NOT_HERE, dock_of
 from .picture_maker_ui import _left
 from .tabs.base import rpc
 
@@ -35,6 +36,17 @@ class ClipMakerMixin:
 
     def _mc_set(self, **kw):
         self.set(mkclip=dict(self.get("mkclip") or _CLOSED, **kw))
+        if self._mc_job:
+            st = self.get("mkclip")
+            dock_of(self).run("mkclip", TITLE, "video", name=self._mc_now["name"], pct=st.get("pct"), text=st.get("said", ""),
+                              reopen=self._mc_again)
+
+    def _mc_again(self):
+        """The dock's chip: the window again."""
+        if not self._mc_now or not dock_of(self).show("video"):
+            return NOT_HERE
+        self._mc_set(open=True)
+        return ""
 
     def _mc_post(self, now, fn):
         self.ctx.loop.post(lambda: self._mc_now is now and fn())
@@ -103,6 +115,7 @@ class ClipMakerMixin:
 
     def _mc_clear(self):
         """The offered clips go."""
+        dock_of(self).gone("mkclip")
         self._mc_now = None
         folder, self._mc_dir = self._mc_dir, None
         if folder:
@@ -200,6 +213,7 @@ class ClipMakerMixin:
                                  "proxy_err": ""})
         self._mc_set(state="error" if err else "ask", error=err or "", stopping=False, pct=0, said="", left="",
                      size=self._mc_download(), free=maker.free_short(), clips=[dict(c) for c in now["clips"]])
+        dock_of(self).end("mkclip", failed=bool(err), stopped=not path)
         if err:
             self.log("Making a clip for %s: %s" % (now["name"], err), "error")
         elif path:

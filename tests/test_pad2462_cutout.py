@@ -364,7 +364,7 @@ def test_a_pc_that_cannot_run_it_is_told(images, monkeypatch):
 
 # ------------------------------------------------------------ the Video tab
 @needs_ffmpeg
-def test_a_clip_slot_that_plays_see_through_video(tmp_path):
+def test_a_clip_slot_that_plays_see_through_video(tmp_path, monkeypatch):
     folder = tv._project(tmp_path, ("video/fly.mov", "video/plain.mp4"))
     _slot(folder / "video/fly.mov", "prores.mov")
     _film(folder / "video/plain.mp4")
@@ -389,15 +389,36 @@ def test_a_clip_slot_that_plays_see_through_video(tmp_path):
         assert Finder.there.wait(20)
         w.call("video.cutout_close")                                # it carries on without its window
         assert w.state("video")["cutout"]["open"] is False
-        assert w.call("video.cutout_open", fly) is True
+        assert w.chips() == {"cutout": "work"}
+        assert w.call("dock.open", "cutout") is True
         assert _state(w, "clip", "video")["open"] is True
         w.call("video.cutout_close")
         Finder.hold.set()
         tv._wait(w, lambda st: tab._assign.get(fly) != str(film))
         assert tab._assign[fly] == os.path.join(str(folder), "Cut outs", "My film (cut out).mov")
         assert _rgba(tab._assign[fly])[5, 5, 3] == 0
+        assert w.chips() == {"cutout": "done"}
+        w.window.select_tab("images")
+        assert w.call("dock.open", "cutout") is True and w.chips() == {}        # it leads to the slot
+        assert w.state("shell")["tab"] == "video"
         w.call("video.undo")
         assert tab._assign[fly] == str(film)
+
+        closed = threading.Event()
+
+        def broken(*_a, **_k):
+            closed.wait(20)
+            raise RuntimeError("no such model")
+        monkeypatch.setattr(cutout, "cut_clip", broken)
+        assert w.call("video.cutout_open", fly) is True
+        _state(w, "try", "video")
+        assert w.call("video.cutout_clip") is True
+        w.call("video.cutout_close")
+        closed.set()
+        tv._wait(w, lambda st: w.chips() == {"cutout": "failed"})
+        assert w.call("dock.open", "cutout") is True                # its window says why
+        c = w.state("video")["cutout"]
+        assert c["open"] and "no such model" in c["error"]
 
 
 @needs_ffmpeg

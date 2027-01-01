@@ -26,7 +26,7 @@ const T = {
   lines: "Listens to the movie and finds a spoken line for every callout. The first time, a whole movie and all the callouts of a game take about 7 minutes, or under 2 on a fast NVIDIA card.",
   redo: "Also makes proposals for clips, callouts and music that you have replaced already. Nothing is replaced until you say so.",
   start: "Reads what you chose and makes the proposals. Nothing in the game is changed yet.",
-  back: "Closes this window. The draft goes on, and the button on the tab shows how far it is.",
+  back: "Closes this window. The draft goes on. Its icon in the status bar shows how far it is, and opens this window again.",
   keep: "Marks this one to be used, and goes on to the next. Shortcut: K.",
   drop: "Leaves the game's own in place, and goes on to the next. Shortcut: D.",
   another: "Shows the next best part for this one. Shortcut: A.",
@@ -433,7 +433,7 @@ export function FilmDraftModal({ d, rows, songs, lines, left, keep, files, strip
       <${Button} kind="primary" title=${T.start} disabled=${!film && !(d.songs || []).length} onClick=${() => go("video.draft_start", redo, want.clips, want.lines)}>Make the draft<//>`;
   }
   const error = err || d.error;
-  return html`<${Modal} title="Draft from a movie" icon="video" cls=${cx("fd-modal", review && "fd-full")} xwide sticky onClose=${hide} footer=${footer}>
+  return html`<${Modal} dock="film" title="Draft from a movie" icon="video" cls=${cx("fd-modal", review && "fd-full")} xwide sticky onClose=${hide} footer=${footer}>
     ${error ? html`<${Note} kind="err">${error}<//>` : null}
     ${d.note ? html`<${Note} kind="ok">${d.note}<//>` : null}
     ${step === "work" ? html`<div class="fd-work">${d.film && d.clips !== false ? html`<${FilmStrip} tiles=${(strip && strip.tiles) || NONE} pct=${d.pct} />` : null}

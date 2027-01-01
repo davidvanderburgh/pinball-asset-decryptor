@@ -7,7 +7,7 @@ import { Developing } from "./make_picture.js";
 const T = {
   go: "Repaints the picture as you described. You can also press Ctrl+Enter.",
   stop: "Stops painting. The pictures that are already done stay here.",
-  close: "Closes this window. The painting carries on, and Repaint… opens it again.",
+  close: "Closes this window. The painting carries on. Its icon in the status bar shows how far it is, and opens this window again.",
   use: "Makes the picked version this slot's replacement and saves it in your project's Made pictures folder.",
   useSet: "Makes each ticked picture its slot's replacement and saves it in your project's Made pictures folder. One Undo takes them all back.",
   cell: "Click to pick this version. Double-click to use it right away.",
@@ -91,7 +91,7 @@ export function Repaint({ d }) {
   }, [at]);
   const hint = thing ? "Say what to remove, or what to put in its place, and drag a box around it. Only the picture in and around the box can change. Without a box, other parts can change too."
     : "Name a style, and what is typical of it. Everything stays in its place, but small lettering can come out wrong.";
-  return html`<${Modal} title="Repaint" icon="brush" wide onClose=${close} footer=${foot}>
+  return html`<${Modal} dock="mkpic" title="Repaint" icon="brush" wide onClose=${close} footer=${foot}>
     <div class="stack mkpic rpic" style="gap:12px">
       <div class="row" style="gap:10px"><span class="mono ellip" ...${tip(d.name)}>${d.name}</span>
         ${many ? null : html`<span class="muted small nw">${`${d.w} × ${d.h}`}</span>`}

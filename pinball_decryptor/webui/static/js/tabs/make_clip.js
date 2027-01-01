@@ -8,7 +8,7 @@ export const CLIP_TIP = "Makes a new clip of 3 to 5 seconds from your words, or 
 const T = {
   go: "Makes one clip from your description. You can also press Ctrl+Enter.",
   stop: "Stops. The clips that are already done stay here.",
-  close: "Closes this window. The work carries on, and Make a clip… opens it again.",
+  close: "Closes this window. The work carries on. Its icon in the status bar shows how far it is, and opens this window again.",
   use: "Makes this clip the slot's replacement and saves it in your project's Moving pictures folder.",
   pick: "Picks a picture that the clip starts from. Your words say how it moves.",
   unpick: "Makes the clip from your words alone.",
@@ -46,7 +46,7 @@ export function MakeClip({ d, proxyFormat }) {
     <${Button} title=${work ? T.close : undefined} onClick=${() => call("video.mc_close")}>Close<//>
     ${idle ? html`<${Button} kind=${clips.length ? undefined : "primary"} title=${T.go} disabled=${!text.trim() || d.saving} onClick=${go}>${label}<//>` : null}
     ${clips.length ? html`<${Button} kind="primary" title=${T.use} busy=${d.saving} onClick=${() => call("video.mc_use", at, sound)}>Use this clip<//>` : null}`;
-  return html`<${Modal} title="Make a clip" icon="video" wide onClose=${() => call("video.mc_close")} footer=${foot}>
+  return html`<${Modal} dock="mkclip" title="Make a clip" icon="video" wide onClose=${() => call("video.mc_close")} footer=${foot}>
     <div class="stack mkclip" style="gap:12px">
       <div class="row" style="gap:10px"><span class="mono ellip" ...${tip(d.name)}>${d.name}</span>
         <span class="muted small nw">${[d.w ? `${d.w} × ${d.h}` : "", d.own ? secs(d.own) : ""].filter(Boolean).join(", ")}</span></div>

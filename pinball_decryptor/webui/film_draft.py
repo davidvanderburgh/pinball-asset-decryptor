@@ -31,6 +31,7 @@ from ..core.audio import detect_audio_info
 from ..core.transcribe import CALLOUTS_CSV, CalloutsFile
 from ..core.video_slots import pristine_slot
 from . import compat, video_helpers as vh
+from .job_dock import NOT_HERE, dock_of
 from .tabs.base import rpc
 from .video_undo import undoable
 
@@ -89,6 +90,17 @@ class FilmDraftMixin:
     # ------------------------------------------------------------ what is shown
     def _fd_show(self, **values):
         self.set(film_draft={**(self.get("film_draft") or {}), **values})
+        st = self.get("film_draft")
+        if self._fd is not None and st.get("step") in ("work", "use"):
+            dock_of(self).run("film", "Draft from a movie", "video", name=(st.get("film") or {}).get("name", ""),
+                              pct=st.get("pct"), text=st.get("text", ""), reopen=self._fd_reopen)
+
+    def _fd_reopen(self):
+        """The dock's chip: the window again."""
+        if self._fd_there() is None or not dock_of(self).show(self.ns):
+            return NOT_HERE
+        self._fd_show(open=True)
+        return ""
 
     def _fd_blank(self):
         why, lines = picture_search.problem(), self._fd_audio() is not None and line_draft.offered(self.mfr)
@@ -121,6 +133,7 @@ class FilmDraftMixin:
             return
         d.stop.set()
         self.set(film_draft=None, **self._fd_none())
+        dock_of(self).gone("film")
 
     def _fd_post(self, d, run, fn, *args):
         """Run *fn* on the loop if the draft *d* is still on its start number *run*."""
@@ -263,6 +276,7 @@ class FilmDraftMixin:
         if step not in ("work", "use"):
             return False
         d.halt()
+        dock_of(self).gone("film")
         if step == "work":
             self._fd_show(step="pick", pct=0, text="")
             self.set(fd_strip=None)
@@ -333,7 +347,8 @@ class FilmDraftMixin:
                 why = "The draft could not be made: " + why
 
             def failed():
-                self._fd_show(step="pick", pct=0, text="", error=why, open=True)
+                self._fd_show(step="pick", pct=0, text="", error=why)               # closed: the dock's chip is red
+                dock_of(self).end("film", failed=True)
                 self.set(fd_strip=None)
             self._fd_post(d, run, failed)
 
@@ -675,6 +690,7 @@ class FilmDraftMixin:
             d.todo = list(d.rows) + list(d.tunes)               # a line is quick to cut: it is when it is looked at
             d.news = {}
         self._fd_show(step="review", pct=0, text="", error="", made=0, of=len(d.todo))
+        dock_of(self).end("film")
         self._fd_makers(d)
 
     # ------------------------------------------------------- the small clips
@@ -1124,6 +1140,7 @@ class FilmDraftMixin:
             d.todo = [k for k in d.todo if d.at(k)]
         self._fd_show(step="review", pct=0, text="", note=" ".join(said), error=why, songs_back=what if put else "",
                       of=len(d.rows) + len(d.tunes), made=self._fd_made(files))
+        dock_of(self).end("film", failed=bool(why))
         self._fd_keep_draft(d)
         self._fd_makers(d)
         if said:

@@ -243,6 +243,7 @@ def test_one_thing_from_the_menu_to_the_slot(tmp_path, painter, mfr, era):
         _until(w, svc, _done)
         d = _mk(svc)
         assert d["state"] == "ask" and len(d["pics"]) == 2 and d["kind"] == "thing" and d["box"]
+        assert [(j["title"], j["state"]) for j in w.state("dock")["jobs"]] == [("Repaint", "done")]
         assert w.call("images.rp_use", [1])
         new = svc._assignments[WIDE]
         assert os.path.dirname(new) == str(proj / checksums.MADE_PICTURES_DIR)

@@ -423,19 +423,25 @@ def test_stop_close_and_error(tmp_path, ready):
         assert w.call("audio.split_start") is False                 # one at a time
         w.call("audio.split_close")
         assert _split(w)["open"] is False and _split(w)["state"] == "work"
+        assert w.chips() == {"split": "work"}
+        assert w.call("dock.open", "split") is True and _split(w)["open"]       # its chip in the status bar
+        w.call("audio.split_close")
         other = "audio/idx0002.wav"
         w.call("audio.menu_action", "split", other, [other])        # shows the one at work
         assert _split(w)["open"] and _split(w)["name"] == os.path.basename(REL)
         assert w.call("audio.split_cancel") is True
         assert _wait(w, lambda: not _split(w)["open"])
+        assert w.chips() == {}                                      # stopped by the user: nothing to tell
         assert not os.path.isdir(os.path.join(folder, "Split songs"))
         ready["lib"] = "refuse"
         _start(w)
         assert _wait(w, lambda: _split(w)["state"] == "error")
         assert "no such model" in _split(w)["error"] and _split(w)["retry"]
+        assert w.chips() == {"split": "failed"}
         ready["lib"] = "ok"
         assert w.call("audio.split_start") is True                  # Try again
         assert _wait(w, lambda: _split(w)["state"] == "done")
+        assert w.chips() == {"split": "done"}
 
 
 def test_another_project_open_when_it_ends(tmp_path, ready):

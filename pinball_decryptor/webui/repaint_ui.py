@@ -8,6 +8,7 @@ import os
 import random
 
 from . import compat
+from .job_dock import dock_of
 from .rpc import rpc
 
 TITLE = "Repaint"
@@ -195,6 +196,7 @@ class RepaintMixin:
         self._mp_set(state="error" if err else "ask", error=err or "", coming=0, forming=None, stopping=False, pct=0,
                      said="", left="", **self._rp_engine())
         self._rp_show_set()
+        dock_of(self).end("mkpic", failed=bool(err), stopped=stopped)
         if err:
             self.log("Repainting %s: %s" % (name, err), "error")
         elif stopped:

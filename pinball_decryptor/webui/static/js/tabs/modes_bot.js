@@ -11,6 +11,7 @@ import { Balance, BalanceNow, balancing } from "./modes_balance.js";   // PAD-26
 
 const BOT_TIP = "A bot plays this mode in the emulator many times. It says how often the mode was finished, the scores it gave and any shot that never counted.";
 export const WATCH_TIP = "Plays at normal speed and brings the game and the playfield to the front, where you see the ball the bot shoots. Off by default: the bot plays 4 times as fast.";
+export const HIDE_TIP = "Closes this window. The bot plays on. Its icon in the status bar shows how far it is, and opens this window again.";
 export const SKILLS = [
   { value: "beginner", label: "Beginner", title: "Makes 4 of 10 shots it aims at." },
   { value: "average", label: "Average", title: "Makes 6 of 10 shots it aims at." },
@@ -93,8 +94,8 @@ function BotDialog({ close }) {
   const title = b.name && balancing(b) ? `Balancing ${b.name}` : b.name && (b.busy || r) ? `A bot plays ${b.name}` : "Let a bot play it";
   const start = () => call("modes.bot_start", Number(plays) || 20, skill, watch);
   const look = (on) => { setWatch(on); if (b.busy) call("modes.bot_watch", on); };
-  return html`<${Modal} title=${title} icon="play" wide onClose=${close} cls="bot-dlg"
-    footer=${html`<${Button} onClick=${close}>${b.busy ? "Hide" : "Close"}<//>
+  return html`<${Modal} dock=${`bot:${b.slug || b.open}`} title=${title} icon="play" wide onClose=${close} cls="bot-dlg"
+    footer=${html`<${Button} title=${b.busy ? HIDE_TIP : undefined} onClick=${close}>${b.busy ? "Hide" : "Close"}<//>
       ${b.busy ? html`<${Button} kind="danger" icon="x" disabled=${b.state === "stopping"} onClick=${() => call("modes.bot_stop")}>Stop<//>`
         : html`<${Button} kind="primary" icon="play" disabled=${!b.offer || b.taken} onClick=${start}>${r ? "Play it again" : "Start"}<//>`}`}>
     <div class="stack bot-body">

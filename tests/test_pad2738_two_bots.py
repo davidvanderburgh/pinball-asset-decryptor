@@ -40,6 +40,7 @@ def test_the_battle_keeps_the_other_bot_and_saved_modes_out_and_stops(tmp_path, 
     with web_app(tmp_path, mfr="stern") as w:
         _proj, slug, tab = open_mode(tmp_path, w, ramps(14))
         bot = playing(w, monkeypatch, tmp_path, tab)
+        assert w.chips() == {"battle": "work"}
         assert not w.call("modes.bot_start", 4, "average", False)
         assert not w.call("modes.bot_balance", 50, "average")
         live = {"blocks": {"dirty": [], "working": False}}

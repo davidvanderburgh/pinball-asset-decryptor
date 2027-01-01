@@ -8,7 +8,7 @@ const T = {
   go: "Paints pictures from your description. You can also press Ctrl+Enter.",
   again: "Lets the graphics card paint again. It was left out because it failed before.",
   stop: "Stops painting. The pictures that are already done stay here.",
-  close: "Closes this window. The painting carries on, and Make a picture… opens it again.",
+  close: "Closes this window. The painting carries on. Its icon in the status bar shows how far it is, and opens this window again.",
   use: "Makes the picked picture this slot's replacement and saves it in your project's Made pictures folder.",
   useTranslite: "Puts the picked picture on your translite and saves it in your project's Made pictures folder.",
   useCards: "Puts the picked picture behind your cards and saves it in your project's Made pictures folder.",
@@ -55,7 +55,7 @@ export function MakePicture({ d }) {
     ${pics.length ? html`<${Button} kind="primary" title=${d.target === "translite" ? T.useTranslite : d.target ? T.useCards : T.use} disabled=${!chosen} onClick=${() => use(pick)}>Use this picture<//>` : null}`;
   const shown = (p) => (p ? thumbUrl(masked && p.cut ? p.cut : p.path, 640, 480) : "");
   const cells = [...pics, ...Array.from({ length: d.coming || 0 }, (_x, i) => (i === 0 && d.forming) || null)];
-  return html`<${Modal} title="Make a picture" icon="image" wide onClose=${close} footer=${foot}>
+  return html`<${Modal} dock="mkpic" title="Make a picture" icon="image" wide onClose=${close} footer=${foot}>
     <div class="stack mkpic" style="gap:12px">
       <div class="row" style="gap:10px"><span class="mono ellip" ...${tip(d.name)}>${d.name}</span>
         <span class="muted small nw">${`${d.w} × ${d.h}`}</span></div>

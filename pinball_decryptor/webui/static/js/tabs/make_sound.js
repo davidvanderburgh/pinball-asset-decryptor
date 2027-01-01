@@ -8,7 +8,7 @@ import { SplitPart } from "./audio.js";
 const T = {
   go: "Makes three sounds from your description. You can also press Ctrl+Enter.",
   stop: "Stops. The takes that are already done stay here.",
-  close: "Closes this window. The work carries on, and Make a sound… opens it again.",
+  close: "Closes this window. The work carries on. Its icon in the status bar shows how far it is, and opens this window again.",
   use: "Makes this take the replacement for the sound and saves it in your project's Made sounds folder.",
   play: "Plays this take.",
   seconds: "Sets how long the sound is, from 0.5 to 120 seconds. It starts at the length of the game's own sound.",
@@ -53,7 +53,7 @@ export function MakeSound({ d }) {
     <span class="grow"></span>
     <${Button} title=${work ? T.close : undefined} onClick=${() => call("audio.ms_close")}>Close<//>
     ${work || d.blocked ? null : html`<${Button} kind="primary" cls="mksnd-go" title=${T.go} disabled=${!text.trim() || !ok} onClick=${go}>${label}<//>`}`;
-  return html`<${Modal} title="Make a sound" icon="audio" wide onClose=${() => call("audio.ms_close")} footer=${foot}>
+  return html`<${Modal} dock="mksnd" title="Make a sound" icon="audio" wide onClose=${() => call("audio.ms_close")} footer=${foot}>
     <div class="stack mksnd" style="gap:12px">
       <div class="row" style="gap:10px"><span class="mono ellip" ...${tip(d.name)}>${d.name}</span>
         ${d.own ? html`<span class="muted small nw">${`${d.own} s`}</span>` : null}</div>

@@ -12,6 +12,7 @@ import { arrivals, shiftOf } from "./arrivals.js";
 import { freshSeq, MARK_MS, scrollFor, scrollWay, whenLanded } from "./undomark.js";
 import { revealsRows } from "./agentmark.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
+import { useDockWindow } from "./dock.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
 export { Roll } from "./roll.js";
@@ -1150,9 +1151,11 @@ function fitGeom(g) {
 
 // sticky: a click outside does not close it (Simon, 2026-12-16: "I clicked away and ... lost that window with no way to
 // get it back") - for a dialog whose answer or result matters; Escape and its own buttons still do
-export function Modal({ title, icon, onClose, wide, xwide, children, footer, cls = "", remember, sticky }) {
+// dock: the key of the job this window is for (webui/job_dock.py): closed while that runs, it folds into the status bar
+export function Modal({ title, icon, onClose, wide, xwide, children, footer, cls = "", remember, sticky, dock }) {
   const scrimRef = useRef(null);
   const boxRef = useRef(null);
+  useDockWindow(dock, boxRef);
   const [geom, setGeom] = useState(() => (remember ? loadGeom(remember) : null));
   const [, setVp] = useState(0);
   useEffect(() => {
@@ -1195,7 +1198,7 @@ export function Modal({ title, icon, onClose, wide, xwide, children, footer, cls
   }, [onClose]);
   return html`<div class="scrim" ref=${scrimRef} onMouseDown=${(e) => { if (e.target === e.currentTarget && onClose && !sticky) onClose(); }}>
     <div class=${cx("modal", wide && "wide", xwide && "xwide", remember && "movable", g && "placed", cls)} ref=${boxRef}
-      role="dialog" aria-modal="true" aria-label=${title}
+      data-dock=${dock} role="dialog" aria-modal="true" aria-label=${title}
       style=${g ? `left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px` : null}>
       <div class="hd" onMouseDown=${remember ? (e) => startDrag(e, false) : null}
         onDblClick=${remember ? reset : null}>${icon ? html`<${Icon} name=${icon} cls="lg" />` : null}<span class="h2">${title}</span>

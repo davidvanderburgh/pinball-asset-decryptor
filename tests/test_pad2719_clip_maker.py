@@ -270,6 +270,9 @@ def test_a_picture_stopping_and_closing(tmp_path, monkeypatch, ready):
         w.call("video.mc_start", "it moves", 3)
         job = tab._mc_job["thread"]
         w.call("video.mc_close")
+        assert w.chips() == {"mkclip": "work"}
+        assert w.call("dock.open", "mkclip") is True and w.state("video")["mkclip"]["open"]
+        w.call("video.mc_close")
         assert w.call("video.mc_open", b) is True                          # the one at work shows, whoever asks
         shown = w.state("video")["mkclip"]
         assert shown["open"] and shown["state"] == "work" and tab._mc_now["rel"] == a
@@ -277,15 +280,18 @@ def test_a_picture_stopping_and_closing(tmp_path, monkeypatch, ready):
         assert w.call("video.mc_cancel") is True
         shown = _wait(w, lambda st: st["mkclip"]["state"] == "ask")["mkclip"]
         assert not shown["clips"] and not shown["error"] and shown["text"] == "it moves"
+        assert w.chips() == {}
         job.join(10)
 
         ready[0] = "ok"
         w.call("video.mc_start", "it moves", 3)
         assert _made(w)["still"]["name"] == "Me.png"
+        assert w.chips() == {"mkclip": "done"}
         offered = tab._mc_dir
         w.call("video.mc_close")
         assert w.call("video.mc_open", b) is True and tab._mc_now["rel"] == b      # another slot: a new start
         assert w.state("video")["mkclip"]["clips"] == [] and not os.path.exists(offered)
+        assert w.chips() == {}
 
 
 def test_a_failure_shows_and_the_window_goes_on(tmp_path, ready):

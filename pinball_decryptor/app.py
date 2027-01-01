@@ -64,6 +64,7 @@ PROJECT_FIELDS = (
     ("dp_emulate_project", "emulate_dp.project_var", "bool", True),
     ("dp_emulate_saves", "emulate_dp.saves_var", "bool", True),
     ("pb_emulate_saves", "emulate_pb.saves_var", "bool", True),
+    ("pedretti_emulate_project", "emulate_pedretti.project_var", "bool", True),
     ("pedretti_emulate_saves", "emulate_pedretti.saves_var", "bool", True),
     ("spooky_emulate_saves", "emulate_spooky.saves_var", "bool", False),
     ("emulate_machine_screen", "emulate.emulate_machine_screen_var", "bool", False),

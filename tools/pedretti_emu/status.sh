@@ -15,7 +15,7 @@ B=$(basename "$(cat "$PED_RIG/build" 2>/dev/null)")
 echo "running=1"
 echo "title=$(cat "$PED_RIG/title" 2>/dev/null)"
 echo "title_name=$PED_TITLE"
-echo "build=$B"
+echo "build=${B%~project*}"
 echo "pid=$P"
 echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
 echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"

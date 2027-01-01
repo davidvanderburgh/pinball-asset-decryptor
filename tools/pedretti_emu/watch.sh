@@ -27,6 +27,8 @@ bash "$HERE/prepare.sh" "$ZIP" | tee "$PREP"; rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 5
+. "$HERE/../xbox_emu/project.sh"
+project_build "$PED_SLOT" || exit $?        # PAD-2770: the open project's changes over it
 if [ -n "${PAD_MODS:-}" ]; then
     python3 "$HERE/totan.py" same "$BUILD/update/pp" "$PAD_MODS/pp" ||
         { echo "watch.sh: these modes were made for another version of the game" >&2; exit 9; }

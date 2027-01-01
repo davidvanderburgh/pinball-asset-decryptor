@@ -1213,6 +1213,11 @@ if [ -n "$SEL_DIRS" ] && [ "${PAD_MENU_BACK:-1}" != 0 ] && [ -f "$R/usr/local/co
     echo "[select] holding BACK on the coin door (the card's back_hold=, else 3 s) restarts into the menu, as on the card"
 fi
 
+# The game's 60 Hz timer starts a new thread for every tick, and qemu loses 27 KB with each one: 1.6 MB a second,
+# 6 GB in an hour. padtimer.so uses finished threads again (PAD-2735). PAD_TIMER_THREADS=0: the C library's own way.
+PAD_TIMER_SO=
+[ -e "$R/lib/padtimer.so" ] && [ "${PAD_TIMER_THREADS:-1}" != 0 ] && PAD_TIMER_SO=/lib/padtimer.so
+
 # PAD-1791: the flight recorder (pad-rec.so, PAD-1787), first in the game's preload list as on a machine PAD
 # set up (the card's start line puts it in front). It is what the Machine health page reads live, through
 # /run/pad-rec.live in this run's own /run. On when the run has PAD's mode library or the card carries the
@@ -1466,7 +1471,7 @@ if [ -n "$PIVOT" ]; then
         cd /
         /busybox umount -l /oldroot
         cd "/games/$GAME" || exit 1
-        export LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1}
+        export LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TIMER_SO:+$PAD_TIMER_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1}
         # stdio has to point INSIDE the container. The caller's stdout is a file
         # on a host mount ($HOME/gzwatch.log for watch.sh), and that mount leaves
         # the namespace with the pivot - criu then refuses fd 1 ("Can't lookup
@@ -1494,5 +1499,5 @@ fi
 # LD_PRELOAD is applied to the game alone: the busybox tools in this rootfs do
 # not link libdl and fail to start with the shim forced on them.
 exec chroot "$R" /bin/sh -c \
-  "cd /games/$GAME && LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1} exec ./game"
+  "cd /games/$GAME && LD_PRELOAD=${PAD_REC_SO:+$PAD_REC_SO:}${PAD_TIMER_SO:+$PAD_TIMER_SO:}${PAD_TRACE_SO:+$PAD_TRACE_SO:}${PAD_MENU_SO:+$PAD_MENU_SO:}${PAD_MODE_SO:+$PAD_MODE_SO:}/lib/hwshim.so PAD_AUDIO_OUT=/dump/audio.raw PAD_SEGV_REPORT=${PAD_SEGV_REPORT:-1} exec ./game"
 INNER

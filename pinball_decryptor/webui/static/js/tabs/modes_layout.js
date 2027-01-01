@@ -7,8 +7,12 @@
 // of the parent: the screen, or the panel / menu they sit in) and owns what a drag writes:
 // modes.jjp_place(scope, key, box) and modes.jjp_panel_word(scope, word). Every move writes at once
 // through the same save as the form, so the check runs after it.
+//
+// Play (PAD-2762) runs the screen where it stands, as the mode's runtime does: modes_layout_play.js says what is on it
+// at each moment, and any drag, key or setting stops it first.
 
 import { html, useEffect, useRef, useState, Button, Select, call, holdUnsent, dropUnsent, cx, mediaUrl } from "../core/ui.js";
+import { frameAt, playable } from "./modes_layout_play.js";
 
 const SNAP_PX = 6;        // screen pixels: a box edge or centre this close to a guide snaps to it
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -51,11 +55,11 @@ function BoxText({ text, color, font, em, wpx, hpx }) {
       lineHeight: hpx + "px", transform: `scaleX(${sx})` }}>${text}</div>`;
 }
 
-function Media({ el, lit }) {
+function Media({ el, lit, playing }) {
   const src = el.kind === "pane" && !lit ? el.unlit : el.file;
-  if (!src) return html`<div class="jjpl-empty">${el.kind === "pane" ? "no unlit picture" : ""}</div>`;
+  if (!src) return playing ? null : html`<div class="jjpl-empty">${el.kind === "pane" ? "no unlit picture" : ""}</div>`;
   return /\.(webm|mp4|mkv|mov|ogv|avi|m4v)$/i.test(src)
-    ? html`<video class="jjpl-media" src=${mediaUrl(src)} muted preload="auto" playsinline />`
+    ? html`<video class="jjpl-media" data-k=${el.key} src=${mediaUrl(src)} muted preload="auto" playsinline />`
     : html`<img class="jjpl-media" src=${mediaUrl(src)} draggable=${false} />`;
 }
 
@@ -75,9 +79,10 @@ function Part({ el, wpx, hpx }) {
 }
 
 // what an element looks like inside its box (px: the box's size on the page)
-function Look({ el, wpx, hpx, lit, scale }) {
+function Look({ el, wpx, hpx, lit, scale, playing }) {
   if (el.kind === "part") return html`<${Part} el=${el} wpx=${wpx} hpx=${hpx} />`;
-  if (el.kind === "picture" || el.kind === "video" || el.kind === "pane") return html`<${Media} el=${el} lit=${lit} />`;
+  if (el.kind === "picture" || el.kind === "video" || el.kind === "pane" || (el.kind === "shared" && el.file))
+    return html`<${Media} el=${el} lit=${lit} playing=${playing} />`;
   if (el.kind === "panel") {
     if (el.off) return null;
     const bar = el.bar ? Math.max(1, (el.bar_h || 0.6) / 100 * 768 * scale) : 0;   // scaled as the runtime scales it
@@ -99,7 +104,7 @@ function Look({ el, wpx, hpx, lit, scale }) {
         <${BoxText} text=${t} color=${i === el.pick ? el.pick_color : el.color} font=${el.font} wpx=${wpx * 0.96} hpx=${rh * 0.555} /></div>
     </div>`)}</div>`;
   }
-  return null;                            // the shared progress box: its outline alone
+  return null;                            // a shared progress box with no picture: its outline alone
 }
 
 // The editor. `lay`: {screen, scope, elements, words?}; `size`: [W, H] of the screen.
@@ -165,8 +170,55 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
     return best;
   };
 
+  // PAD-2762: Play. `frame` is the screen now ({texts, hide, lit, rows, pick, phase}), null while the boxes are out
+  const play = lay && lay.play;
+  const [frame, setFrame] = useState(null);
+  const playing = !!frame;
+  const stop = () => setFrame(null);
+  const videos = () => (wrap.current ? [...wrap.current.querySelectorAll("video")] : []);
+  const begin = () => { setSel(""); setMulti([]); setFrame(frameAt(play, 0)); };
+  useEffect(() => {
+    if (!playing) return undefined;
+    const t0 = performance.now();
+    let raf = 0, was = "";
+    const tick = () => {
+      const end = videos().find((v) => v.dataset.k === "video_end_at");
+      const known = end && Number.isFinite(end.duration) ? end.duration * 1000 : 0;
+      const f = frameAt(play, performance.now() - t0, end && end.error ? 1 : known);   // one that cannot play is over at once
+      if (f.done) { setFrame(null); return; }
+      const now = JSON.stringify(f);
+      if (now !== was) { was = now; setFrame(f); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+  // the videos: from their start as they come on, once or round and round as the mode plays them; the first frame after
+  const phase = frame ? frame.phase : "";
+  useEffect(() => {
+    videos().forEach((v) => {
+      const k = v.dataset.k, on = playing && (k === "backdrop" || !(frame.hide || []).includes(k));
+      v.pause();
+      if (on && k === "backdrop" && phase === "end") { v.play().catch(() => {}); return; }   // the game's own goes on under it
+      if (v.currentTime) v.currentTime = 0;
+      v.loop = k === "backdrop" || (k === "video_at" && play.loop);
+      if (on) v.play().catch(() => {});
+    });
+  }, [playing, phase]);
+  // the screen changed under it (a setting, another file): the boxes again. Not on a publish that changed nothing
+  const sameLay = JSON.stringify([els, play]);
+  useEffect(stop, [sameLay]);
+  const shows = (e) => {
+    if (!frame) return e;
+    if (e.ghost || (frame.hide || []).includes(e.key)) return null;
+    const text = frame.texts[e.key];
+    return e.kind === "lines" ? { ...e, rows: frame.rows, pick: frame.pick } : text != null ? { ...e, text } : e;
+  };
+  const litNow = (e) => (frame && frame.phase === "board" ? Number(e.key.slice("progress#".length)) < frame.lit : lit);
+
   const start = (e, ev, handle) => {
     ev.preventDefault(); ev.stopPropagation();
+    stop();
     if (wrap.current) wrap.current.focus();
     if (ev.shiftKey && !handle && e.orig) {           // Shift: one more part in the group (or one less)
       if (multi.includes(e.key)) setMulti(multi.filter((m) => m !== e.key));
@@ -254,6 +306,7 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
     if (!d) return;
     ev.preventDefault();
+    stop();
     const boxes = {};
     (multi.includes(sel) ? group(sel) : [sel]).forEach((kk) => {
       const b = screenBox(byKey[kk]).slice();
@@ -283,6 +336,8 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
   return html`<div class="jjpl" data-screen=${lay ? lay.screen : ""}>
     <div class="jjpl-hd row wrap">
       <span class="jjpl-title">${title}</span>
+      ${playable(play) ? html`<${Button} size="sm" kind=${playing ? "primary" : undefined} icon=${playing ? "stop" : "play"}
+        onClick=${playing ? stop : begin} title=${playing ? "Stops it and brings the boxes back." : playTip(play)}>${playing ? "Stop" : "Play"}<//>` : null}
       ${panel ? html`<span class="small muted">Panel place</span>
         <div class="pages jjpl-words" role="tablist">${lay.words.map((w) => html`<button type="button" key=${w}
           class=${panel.word === w && !panel.set ? "on" : ""} title=${w === "none" ? "No panel, title, total or timer" : `The panel at the ${w} of the screen (its own box taken away)`}
@@ -292,16 +347,16 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
           onChange=${(v) => { setBk(""); call("modes.jjp_screen_label", v); }} width=${170}
           title="Which of the game's screens to lay out over (each one taken with Show it in the game)" />` : null}
       ${lay && lay.screen === "progress" ? html`<div class="pages" role="tablist">
-        <button type="button" class=${lit ? "on" : ""} onClick=${() => setLit(true)} title="Each pane as a played mode lights it">Lit</button>
-        <button type="button" class=${!lit ? "on" : ""} onClick=${() => setLit(false)} title="Each pane before its mode is played">Unlit</button></div>` : null}
+        <button type="button" class=${lit ? "on" : ""} onClick=${() => { stop(); setLit(true); }} title="Each pane as a played mode lights it">Lit</button>
+        <button type="button" class=${!lit ? "on" : ""} onClick=${() => { stop(); setLit(false); }} title="Each pane before its mode is played">Unlit</button></div>` : null}
       <span class="sp"></span>
       <span class="small muted">Backdrop</span>
-      <${Select} sm value=${bk} options=${bkOpts} onChange=${pickBk} width=${230} title="What to see under the layout: nothing, or a picture or video (its first frame)" />
+      <${Select} sm value=${bk} options=${bkOpts} onChange=${pickBk} width=${230} title="What to see under the layout: nothing, or a picture or video (its first frame until you press Play)" />
     </div>
     ${hint ? html`<div class="small muted jjpl-hint">${hint}</div>` : null}
-    <div class="jjpl-canvas" ref=${wrap} tabindex="0" style=${{ height: ch + "px" }} onKeyDown=${onKey}
-      onPointerDown=${() => { setSel(""); setMulti([]); }}>
-      ${bk ? (bkIsVideo ? html`<video class="jjpl-bk" src=${mediaUrl(bk)} muted preload="auto" />`
+    <div class=${cx("jjpl-canvas", playing && "playing")} ref=${wrap} tabindex="0" style=${{ height: ch + "px" }} onKeyDown=${onKey}
+      onPointerDown=${() => { stop(); setSel(""); setMulti([]); }}>
+      ${bk ? (bkIsVideo ? html`<video class="jjpl-bk" data-k="backdrop" src=${mediaUrl(bk)} muted preload="auto" />`
                        : html`<img class="jjpl-bk" src=${mediaUrl(bk)} draggable=${false} />`) : null}
       ${els.filter((e) => e.orig && (e.set || e.hidden)).map((e) => {   // where the game draws a moved part
         const o = e.orig;
@@ -313,10 +368,10 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
         const wpx = b[2] / 100 * cw, hpx = b[3] / 100 * ch;
         const st = { left: b[0] / 100 * cw + "px", top: b[1] / 100 * ch + "px", width: wpx + "px", height: hpx + "px" };
         return html`<div key=${e.key} class=${cx("jjpl-el", "k-" + e.kind, (sel === e.key || multi.includes(e.key)) && "sel", !e.set && "dflt", e.off && "off", e.ghost && "ghost",
-            e.fixed && "fixed", e.hidden && "hid")}
+            e.fixed && "fixed", e.hidden && "hid", frame && !shows(e) && "gone")}
           style=${st} title=${`${e.label}${e.set ? "" : " (default place)"}${e.where === "title" ? " - from Every mode of this game" : ""}`}
           onPointerDown=${(ev) => start(e, ev, null)}>
-          <${Look} el=${e} wpx=${wpx} hpx=${hpx} lit=${lit} scale=${k} />
+          <${Look} el=${shows(e) || e} wpx=${wpx} hpx=${hpx} lit=${litNow(e)} scale=${k} playing=${playing} />
           <span class="jjpl-tag">${e.label}</span>
           ${sel === e.key && !e.fixed ? (e.orig ? ["nw", "ne", "se", "sw"] : HANDLES).map((hd) => html`<span key=${hd} class=${"jjpl-h h-" + hd} onPointerDown=${(ev) => start(e, ev, hd)}></span>`) : null}
         </div>`;
@@ -332,6 +387,15 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse,
       onPick=${(key, shift) => { if (shift) setMulti(multi.includes(key) ? multi.filter((m) => m !== key) : multi.concat(sel && !multi.includes(sel) ? [sel, key] : [key])); else setMulti([]); setSel(key); }} />` : null}
     ${multi.length > 1 ? html`<div class="small muted">${multi.length} parts picked: dragging one moves them all, a corner scales them together. Shift-click a part to add or drop it.</div>` : null}
   </div>`;
+}
+
+// what Play does on this screen, for its tooltip
+function playTip(p) {
+  if (p.kind === "board") return "Runs the board as the machine does: one more mode played each second, then the full board.";
+  if (p.kind === "menu") return "Runs the menu as the machine does: the flippers go through every line, then its seconds run out.";
+  const own = p.code ? " What the mode's own code draws is not shown here." : "";
+  if (p.points > 0) return `Runs the screen as the machine does, with a made-up scoring shot every 2 seconds.${own}`;
+  return `Runs the screen as the machine does.${own}`;
 }
 
 // the picked element's numbers: x y w h in % of its parent, and its pixels on the screen

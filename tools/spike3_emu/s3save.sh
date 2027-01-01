@@ -117,6 +117,12 @@ TREE=$(awk '$5 == "/games" {print}' "/proc/$PID/mountinfo" | tr ',' '\n' | sed -
 echo "tree ${TREE%/games}" >> "$DDIR/restore.env"
 echo "[s3save] externals: ${EXT[*]}"
 
+# Rewind's copies of the game hang off it: gone while criu looks, back once it plays on (PAD-2735)
+if bash "$S/s3rewind.sh" running "$SLOT"; then
+    bash "$S/s3rewind.sh" off "$SLOT"
+    trap 'bash "$S/s3rewind.sh" on "$SLOT"' EXIT
+fi
+
 # --- dump, LEFT FROZEN -------------------------------------------------------
 T0=$(date +%s%3N)
 nsenter --net="/proc/$PID/ns/net" -- "$CRIU" dump -t "$PID" -D "$DDIR" -v4 -o dump.log --leave-stopped "${EXT[@]}"

@@ -1919,6 +1919,8 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, C
         self.set(size_warnings_off=False)
         return True
 
+    _notice_wait = 0                            # clip_cut._cc_land
+
     def _native_notice(self, picks):
         """Simon (2026-12-27): "If a user loads a video larger than the native resolution - warn them".  *picks*
         ``{rel: file}`` just chosen: read off the loop, then one box for the lot."""
@@ -1937,9 +1939,11 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, C
         if not ask:
             return
         folder = self._scan_dir
+        wait = self._notice_wait
 
         def _work():
             big, kept, risk = 0, [], None
+            time.sleep(wait)
             for rel, path, slot, why in ask:
                 try:
                     # the slot's own file is read where the scan has not come to it yet

@@ -62,7 +62,7 @@ static const char *const PB_W[] = {
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
     "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
     "vchg", "vdone", "vres", "vplay", "onadd", "flip", "drop",
-    "saver", "saveoff", "saved", "saveon", "dhit", NULL};
+    "saver", "saveoff", "saved", "saveon", "dhit", "dst", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -84,6 +84,7 @@ enum {
     PBW_DROP,                                                     /* PAD-2691: drop targets */
     PBW_SAVER, PBW_SAVEOFF, PBW_SAVED, PBW_SAVEON,                /* PAD-2743: the full ball save, its stop, a ball saved, is one on */
     PBW_DHIT,                                                     /* PAD-2789: a drop target hit */
+    PBW_DST,                                                      /* PAD-2748: are drop targets up, partly down or down */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -179,6 +180,7 @@ static struct {
     volatile int menu_i, menu_held;
     int menu_k, menu_sel, menu_secs;
     double menu_dead, menu_last;
+    int keeps;                                                    /* PAD-2746: the saved values' store is open */
 } PB = {.clip_of = -1, .btn = {-1, -1, -1}, .menu_i = -1};
 /* PAD-2493: the list of modes a start shot opens is a menu too, of no mode's (menu_i = PB_LIST); pbselect.h fills it */
 #define PB_LIST PM_MAX
@@ -209,7 +211,7 @@ static int pb_up(void)
 static int pb_gm_ref(const char *t)
 {
     if (t[1] != ':') return -1;
-    return pm_gm_add(t[0], strtoul(t + 2, NULL, 16));
+    return pm_gm_add(t[0], strtoul(t + 2, NULL, 16) + pb_bias);   /* bias: 0 while the cfg is read */
 }
 
 /* a text word: ' and the text, percent-encoded -> its place in the string pool */
@@ -244,6 +246,7 @@ static long long pb_tok(pb_x *x)
 }
 
 static void pb_body(pb_x *x, int ex);
+static int pb_walk;                                               /* 1 while a script is only read through */
 
 /* a mode's line of the cfg: 1 if it was one of the blocks' */
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
@@ -410,7 +413,9 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         }
         s->body = x.pc;
         s->end = b->ncode;
+        pb_walk = 1;
         pb_body(&x, 0);                                           /* walked once, doing nothing: it reads to its end */
+        pb_walk = 0;
         if (bad || x.bad || x.pc != b->ncode) {
             say("modes: %s: a script of its blocks cannot be read (%s): left out", m->title, bad ? t : "its shape");
             b->ncode = start;
@@ -1042,6 +1047,33 @@ static int pb_gm_on(int g)
     return g >= 0 && g < PM.ngm && PM.gm[g].was;
 }
 
+/* PAD-2748: dst <0 up, 1 partly down, 2 down> <how many> then <switch> <made = down?> each.  Every number is read whatever the
+ * answer: the program goes on behind them.  A switch the board has not said anything about yet: none of the three. */
+static int pb_sw_now(int sw)                                      /* 1 made, 0 open, -1 the board has not said */
+{
+    if (sw < 0 || sw > 255) return -1;
+    if (PL.told[sw]) return PL.down[sw] != 0;                      /* it moved since the modes were loaded */
+    return ph_seen[sw] || ph_net_fd >= 0 ? ph_level(sw) != 0 : -1; /* as the board reported it when the game asked */
+}
+
+static int pb_drop_state(pb_x *x)
+{
+    static int said;
+    long long want = pb_tok(x), n = pb_tok(x), down = 0, known = 1;
+    for (long long k = 0; k < n && !x->bad; k++) {
+        long long sw = pb_tok(x), down_is = pb_tok(x);
+        int is = pb_sw_now((int)sw);
+        if (is < 0) known = 0;
+        else down += is == (down_is != 0);
+    }
+    if (x->bad || n < 1) return 0;
+    if (!known) {
+        if (!pb_walk && !said++) say("modes: %s: a drop target's switch is not known yet: it is neither up nor down", PM.m[x->i].title);
+        return 0;
+    }
+    return want == (down == n ? 2 : down ? 1 : 0);
+}
+
 static int pb_cond(pb_x *x)
 {
     pm_mode_t *m = &PM.m[x->i];
@@ -1059,6 +1091,7 @@ static int pb_cond(pb_x *x)
     case PBW_CAN: { int up = pb_up(); return up >= 1 && up <= 4 && pm_eligible(x->i) && pm_may(m, up); }
     case PBW_LIT: return b->lit;
     case PBW_SAVEON: return bv_lit();                             /* PAD-2743 */
+    case PBW_DST: return pb_drop_state(x);                        /* PAD-2748 */
     case PBW_VPLAY: return playing != 0;
     case PBW_STOCK: for (int k = 0; k < b->nstock; k++) if (pb_gm_on(b->stock[k])) return 1; return 0;
     case PBW_PL: { long long g = pb_tok(x); int up = pb_up();
@@ -1588,6 +1621,114 @@ static void pb_gm(int g, int on, int up)
 /* PAD-2133: the saved variables of every Blocks mode, for player p (the ball's; 0: no game). A change since they were
  * read or put goes to the store (padsaved.h) as p's (saved) or everyone's (saved_all); then, when p is not the player
  * they hold, the store was cleared or a game was cleared, p's are read in its place. */
+/* ------------------------------------------------------------------------ PAD-2746: a changed mode, while the game runs */
+/* In a run Try it watches, blkwatch_core.py puts a mode's changed program in the watch files' folder as
+   live_<key>.swap: a number on the first line, then the mode's blocks lines of padmodes.cfg. It is taken when the mode
+   is not running, and live_<key>.done says what became of it: "<number> ok", "<number> wait" (after its run) or
+   "<number> no <why>". */
+static void pb_saved(int p);
+static struct { char had[24], said[32]; } pb_lv[PM_MAX];
+
+/* m's program for the lines of text -> NULL, or why it keeps the one it has. Its variables start again; saved stay */
+static const char *pb_live_take(int i, char *text)
+{
+    pm_mode_t *m = &PM.m[i];
+    pb_t *old = m->b, *b;
+    int claimed[PM_GM], saved = PM.want_saved, files = PM.files, ngm = PM.ngm, lines = 0;
+    const char *why = NULL;
+    char *at = NULL;
+    for (int g = 0; g < PM_GM; g++) claimed[g] = PM.gm[g].claimed;
+    m->b = NULL;
+    for (char *l = strtok_r(text, "\r\n", &at); l && !why; l = strtok_r(NULL, "\r\n", &at)) {
+        char *v = strchr(l, ' ');
+        if (v) *v++ = 0; else v = l + strlen(l);
+        if (!strcmp(l, "bs")) lines++;
+        if (!strcmp(l, "bcode")) why = "it has code of its own now";
+        else if (!pb_cfg(m, l, v)) why = "its blocks can not be read";
+    }
+    b = m->b;
+    m->b = old;
+    if (!why && (!b || b->nwatch < 1 || strcmp(b->wkey, old->wkey))) why = "it is another mode's";
+    if (!why && b->ns < lines && b->ns < PB_SCRIPTS) why = "its blocks can not be read";
+    for (int g = 0; g < PM.ngm; g++)
+        if (!why && PM.gm[g].claimed && (g >= ngm || !claimed[g])) why = "it takes the place of one of the game's own modes now";
+    if (!why && PM.want_saved && !saved) why = "it asks about saved balls now";
+    if (!why && b->nfiles && !files) why = "it plays a file of its own now";
+    if (!why && b->nsaved && !PB.keeps) why = "it saves a variable between games now";
+    if (why) {
+        for (int g = 0; g < PM.ngm; g++) PM.gm[g].claimed = g < ngm ? claimed[g] : 0;
+        PM.want_saved = saved;
+        PM.files = files;
+        free(b);
+        return why;
+    }
+    pb_saved(old->sv_p == -9 ? 0 : old->sv_p);                    /* what it kept is put away first */
+    if (old->flip_off) { old->flip_off = 0; pb_flips(); }
+    for (int s = 0; s < PB_SHOWS; s++) old->show[s].on = 0;
+    old->fx.on = 0;
+    pb_give(old, -1, 0, -1);
+    if (PM.sh) {
+        for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode == i + 1) pb_line(k, i, "", 0);
+        if (PB.clip_of == i) pb_clip(i, -1, 0);
+    }
+    snprintf(b->title0, sizeof b->title0, "%s", old->title0);
+    snprintf(b->music0, sizeof b->music0, "%s", old->music0);
+    b->panel0 = old->panel0;
+    for (int f = 0; f < b->nfiles; f++)                           /* a sound already loaded is not loaded again */
+        for (int k = 0; k < old->nfiles; k++) if (!strcmp(b->file[f], old->file[k])) b->chunk[f] = old->chunk[k];
+    snprintf(m->title, sizeof m->title, "%s", b->title0);
+    snprintf(m->music, sizeof m->music, "%s", b->music0);
+    m->music_blk = 0;
+    m->panel = b->panel0;
+    if (blk_rt_open(&b->watch, b->wkey, b->nwatch, b->nvars, b->ntimers)) {
+        b->watch.f[14] = old->watch.f[14];                        /* the time the game stood still: its clock's */
+        if (now_frozen == old->watch.f + 14) now_frozen = b->watch.f + 14;
+    }
+    m->b = b;                                                     /* old stays allocated: a caller may still read it */
+    pb_vsync(b);
+    pb_flips();
+    return NULL;
+}
+
+static void pb_live_look(double now)
+{
+    static double at;
+    const char *dir = blk_bot_dir();
+    if (!dir || (now >= at && now - at < 0.4)) return;
+    at = now;
+    for (int i = 0; i < PM.n; i++) {
+        pm_mode_t *m = &PM.m[i];
+        pb_t *b = m->b;
+        char p[700], n[24] = "", said[160];
+        FILE *f;
+        if (!b || !b->watch.f) continue;
+        snprintf(p, sizeof p, "%s/live_%s.swap", dir, b->wkey);
+        if (!(f = fopen(p, "r"))) continue;
+        if (fscanf(f, "%23s", n) != 1 || !strcmp(n, pb_lv[i].had)) { fclose(f); continue; }
+        if (m->on || m->carried || b->ending || PB.menu_i == i) snprintf(said, sizeof said, "%s wait", n);
+        else {
+            long from = ftell(f), len;
+            char *text = NULL;
+            const char *why = "its blocks can not be read";
+            fseek(f, 0, SEEK_END);
+            len = ftell(f) - from;
+            fseek(f, from, SEEK_SET);
+            if (len > 0 && len < (1 << 20) && (text = calloc(1, (size_t)len + 1)) && fread(text, 1, (size_t)len, f) == (size_t)len)
+                why = pb_live_take(i, text);
+            free(text);
+            snprintf(pb_lv[i].had, sizeof pb_lv[i].had, "%s", n);
+            if (why) snprintf(said, sizeof said, "%s no %s", n, why);
+            else snprintf(said, sizeof said, "%s ok", n);
+            say("modes: %s: its changed rules %s%s", m->title, why ? "not taken: " : "are in", why ? why : "");
+        }
+        fclose(f);
+        if (!strncmp(said, pb_lv[i].said, sizeof pb_lv[i].said - 1)) continue;
+        snprintf(pb_lv[i].said, sizeof pb_lv[i].said, "%s", said);
+        snprintf(p, sizeof p, "%s/live_%s.done", dir, b->wkey);
+        if ((f = fopen(p, "w"))) { fprintf(f, "%s\n", said); fclose(f); }
+    }
+}
+
 static void pb_saved(int p)
 {
     long now = (long)(now_s() * 1000.0);
@@ -1654,6 +1795,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
     pb_drop_tick(live);                                            /* PAD-2691 */
     if (new_game) { bv_over("a new game", 1); pb_clear_game(); PB.ball_done = 0; }
     double now = now_s();
+    pb_live_look(now);                                             /* PAD-2746 */
     /* PAD-2133: a ball that ended is its player's, though the next player may be up already */
     int own = ball_over && !PB.ball_done && PM.last_up >= 1 && PM.last_up <= 4 ? PM.last_up : g ? up : 0;
     pb_saved(own);

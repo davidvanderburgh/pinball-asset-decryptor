@@ -117,8 +117,9 @@ def _member(name, mode):
     return info
 
 
-def write_zip(out, changed, script, library=None, tick=None):
-    """The update zip at *out*: *changed* assets, the start *script* and the modes' *library*."""
+def write_zip(out, changed, script, library=None, tick=None, feed=b""):
+    """The update zip at *out*: *changed* assets, the start *script*, the modes' *library* and the score feed's settings
+    (*feed*, which go with every library: an update cannot delete the ones an earlier one left)."""
     part = out + ".part"
     try:
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
@@ -130,7 +131,9 @@ def write_zip(out, changed, script, library=None, tick=None):
                 if tick:
                     tick(i + 1, len(changed), rel)
             if library:
-                z.writestr(_member(ON_CARD + _mk().ON_CARD, 0o755), library)
+                mk = _mk()
+                z.writestr(_member(ON_CARD + mk.ON_CARD, 0o755), library)
+                z.writestr(_member(ON_CARD + mk.FEED_ON_CARD, 0o644), feed or mk.FEED_OFF)
             z.writestr(_member(ON_CARD + "run.sh", 0o755), script)
         os.replace(part, out)
     finally:
@@ -155,23 +158,27 @@ class AliceWritePipeline(BasePipeline):
         self.original, self.assets_dir, self.output_zip = original, assets_dir, output_zip
 
     def _library(self):
-        """``(the modes' library, what it carries in words, the time zone it needs)``, or ``(None, "", "")`` with no
-        modes."""
+        """``(the modes' library, what it carries in words, the time zone it needs, the score feed's settings)``, or
+        ``(None, "", "", b"")`` with nothing that needs it."""
         from .. import mode_extras, proc_modes
         from ...core import captions, pad_temp, staged_modes
         mod, mk = proc_modes.maker("dp"), _mk()
         mode_extras.sync("dp", mk.LABEL, self.assets_dir, log=self._log)
         if not staged_modes.anything(mod, mk.LABEL):
-            return None, "", ""
+            return None, "", "", b""
         check_project(self.assets_dir)
         scratch = pad_temp.mkdtemp(prefix="pad_alice_modes_")
         try:
             folder = staged_modes.pack_folder(mod, mk.LABEL, scratch, log=self._log, project=self.assets_dir, **staged_modes.word_timing(self))
+            feed = mk.feed_on(folder)                       # PAD-2755: scores and room lights need no custom mode
             if not mk.has_modes(folder) and not captions.on_folder(folder):
-                self._log("This game takes its other mode options only together with a custom mode, so they were left "
-                          "out.", "warning")
-                return None, "", ""
-            return mk.library(folder, mk.load_port(mk.LABEL)), staged_modes.carries(mod, mk.LABEL), mk.zone(folder)
+                if not feed or staged_modes.beside_feed(folder):
+                    self._log("This game takes its other mode options only together with a custom mode, so they were "
+                              "left out.", "warning")
+                if not feed:
+                    return None, "", "", b""
+            return (mk.library(folder, mk.load_port(mk.LABEL), none=feed), staged_modes.carries(mod, mk.LABEL),
+                    mk.zone(folder), mk.feed_cfg(folder))
         except mk.Refused as e:
             raise Refused("Open the Modes tab and fix this first: %s" % e) from None
         finally:
@@ -189,7 +196,7 @@ class AliceWritePipeline(BasePipeline):
         try:
             stock = _start_script(self.assets_dir)
             changed, movies = changed_files(self.assets_dir)
-            library, carries, zone = self._library()
+            library, carries, zone, feed = self._library()
             script = mk.run_sh(stock, modes=bool(library), tz=zone)
         except (Refused, mk.Refused) as e:
             raise PipelineError("Scan", str(e)) from None
@@ -215,7 +222,7 @@ class AliceWritePipeline(BasePipeline):
             self._check_cancel()
         try:
             os.makedirs(os.path.dirname(self.output_zip) or ".", exist_ok=True)
-            write_zip(self.output_zip, changed, script, library, tick)
+            write_zip(self.output_zip, changed, script, library, tick, feed)
         except (zipfile.BadZipFile, OSError) as e:
             raise PipelineError("Repack", "Could not write the update: %s" % e) from None
 
@@ -225,7 +232,7 @@ class AliceWritePipeline(BasePipeline):
         name = stick_name(self.output_zip)
         self._done(True, "The update was built.\n\nOutput: %s (%s)\nModified files: %d\n%s%s\n%s" % (
             self.output_zip, format_size(os.path.getsize(self.output_zip)), len(changed),
-            "Custom modes: %s\n" % carries if carries else "No custom modes: the update takes out any the machine has.\n",
+            "Modes and extras: %s\n" % carries if carries else "No custom modes: the update takes out any the machine has.\n",
             "\n%s\n" % left if left else "",
             "Put it on a USB stick%s, on its own and not unzipped. Plug the stick into the machine and switch the "
             "machine on. When the update is done, switch it off and on once more.\n\n"

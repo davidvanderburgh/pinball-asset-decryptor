@@ -109,12 +109,20 @@ static size_t fast_in(int fd, char *b, size_t n, size_t cap)
 }
 
 /* the board's lines through the C library's FILE (Predator: fast_read's fgets on an fdopen'd port, in its own OS
- * thread): each line is handled whole; our own replies are taken out by reading on */
+ * thread): each line is handled whole, and one read can hold several (PAD-2748); our own replies are taken out, and a read
+ * of nothing else is read past */
 static int fast_fgets_line(int fd, char *s)
 {
     fast_init();
-    size_t L = strcspn(s, "\r\n");
-    return fast_one(fd, s, L);
+    char *out = s;
+    int keep = 0;
+    do {
+        size_t L = strcspn(s, "\r\n"), all = L + strspn(s + L, "\r\n");
+        if (fast_one(fd, s, L)) { memmove(out, s, all); out += all; keep = 1; }
+        s += all;
+    } while (*s);
+    *out = 0;
+    return keep;
 }
 
 /* the game's lines to the board: which drivers fire on the play's buttons, and the game's own control of each */

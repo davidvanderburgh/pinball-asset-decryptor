@@ -69,6 +69,8 @@ else
     echo "responder=0"
 fi
 pgrep -f "s1ball.py daemon" >/dev/null 2>&1 && echo "keeper=1" || echo "keeper=0"
+. "$HERE/../rewind/rigrewind.sh"
+rig_rewind_line "$S1_WORK"
 pgrep -f "s1dmd.py" >/dev/null 2>&1 && echo "dmd_view=1" || echo "dmd_view=0"
 pgrep -f "s1view.py" >/dev/null 2>&1 && echo "sw_view=1" || echo "sw_view=0"
 

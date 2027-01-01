@@ -359,3 +359,30 @@ the version date differs, which the app moves on with every build.
 
 Bon Jovi is left out: its update is a disk image, not an encrypted archive, so
 there is nothing to decrypt or unpack first.
+
+## The Barrels of Fun Write packs once (PAD-2730)
+
+A Write used to rebuild the whole game program in a new file, pack it with one
+core, then have gpg compress the packed file a second time. Now:
+
+- **The program is changed where it lies** (`tools/bof_emu/splice.py`). Only
+  the files that changed, and what has to move to make room, are written. The
+  result is byte for byte the one the old way made.
+- **One pass packs, encrypts and writes the update.** `pigz` packs on every
+  core. Without it `gzip` does, which still beats the old way.
+- **gpg no longer compresses.** The machine's `gpg` and updater read it the
+  same.
+- **The old update stays until the new one is whole.** It is written as
+  `<name>.fun.part`, then moved into place, so the drive needs room for both.
+
+One changed sound, kept game, Windows:
+
+| Game | Before | After |
+|---|---|---|
+| Dune | 190 s | 26 s |
+| Labyrinth | 275 s | 42 s |
+| Winchester | not timed | 47 s |
+| Dune without `pigz` | 190 s | 90 s |
+
+Growing the first file in the program moves everything after it, and still
+takes under 2 s.

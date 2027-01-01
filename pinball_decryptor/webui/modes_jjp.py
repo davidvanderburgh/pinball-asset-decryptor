@@ -35,6 +35,7 @@ The Stern half of the tab is untouched: every Stern hook returns early on JJP (`
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -549,6 +550,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
         program = self._mine_saved("jjp", self._jjp_file, program or {})   # PAD-2711
         CM.save_blocks(label, self._jjp_file, program)
         self._blocks_clock("jjp", label, CM, self._jjp_file, program)          # PAD-2665
+        self._change_saved("jjp", label, CM.read_mode(label, self._jjp_file).get("name") or self._jjp_file)   # PAD-2746
         port = CM.load_port(label) or {}
         self._jjp_publish(form=dict(CM.read_mode(label, self._jjp_file)), blocks=self._jjp_blocks_state(port), check=self._jjp_check_state(),
                           code=self._jjp_code_state())
@@ -727,6 +729,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
             vals = CM.read_mode(label, self._jjp_file)
             vals[key] = value
             CM.write_mode(label, self._jjp_file, vals)
+        self._change_saved("jjp", label, (CM.read_mode(label, self._jjp_file).get("name") if self._jjp_file else "")
+                           or self._jjp_file or "The title")       # PAD-2746
         self._jjp_publish(form=dict(CM.read_mode(label, self._jjp_file)) if self._jjp_file else {},
                           title_cfg=dict(CM.read_title(label)), modes=CM.list_modes(label),
                           check=self._jjp_check_state(), layout=self._jjp_layout())
@@ -753,7 +757,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
                "game": SL.game_screen(folder, title, self.__dict__.get("_jjp_screen_label", "")),
                "menu": SL.game_menu(title, types, folder, defaults=defaults)}
         if self._jjp_file:
-            out["mode"] = SL.mode_screen(form, title, folder, scope="mode", defaults=defaults)
+            # parity: dispatch, the Wizard of Oz has no Mode timer: the runtime's own clock ends at 0
+            zero = (CM.load_port(label) or {}).get("engine") != "proc"
+            out["mode"] = SL.mode_screen(form, title, folder, scope="mode", defaults=defaults, zero=zero)
             if (form.get("progress") or "").strip():
                 out["progress"] = SL.progress_board(form, folder)
         return out
@@ -938,6 +944,8 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
     @rpc
     def jjp_try(self):
         """The Modes tab's Try it (:meth:`_jjp_try_start`)."""
+        if self._change_press("jjp", self._jjp_need()):     # PAD-2746: a change is going into the game that is up
+            return True
         return self._jjp_try_start()
 
     def _jjp_room_lines(self, label, runtime):
@@ -1017,6 +1025,7 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
         self.window.select_tab("emulate_jjp")
         modes = (runtime, CM.title_dir(label))
         watch = watch or BW.Watched()
+        began = self._jjp_change_now(label)
         for fn in CM.watch_built(label, watch):
             self.log("JJP modes: %s plays, but its running blocks will not light up: that build of it failed" % fn, "warning")
         if self._trial_unbuilt(("jjp", label), watch.files.values()):       # PAD-2665
@@ -1029,11 +1038,41 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
         if ok:
             self._watch_begin("jjp", label, watch, rig_helper(jjpc, watch.run),
                             clocks=self._run_clocks("jjp", label, CM))
+            if began is not None and began.blocks.keys() == watch.modes.keys():     # one that did not build: not watched
+                self._change_begin("jjp", label, began, lambda _folder, watched: self._jjp_change_now(label, watched),
+                                   build=lambda key, text: self._jjp_change_build(label, watch.files[key], text))
         self._jjp_try = {"done": True, "ok": ok, "lines": [],
                          "msg": ("Started in the Emulate tab with your modes." if ok else
                                  "The Emulate tab is starting or stopping a game: Try it again when it is done.")}
         self._jjp_publish(**{"try": self._jjp_try_state()})
         return ok
+
+    def _jjp_change_now(self, label, watched=None):
+        """PAD-2746: what the game is given of the title as it is now. Without *watched* (the start itself): None when
+        a mode of it cannot be read."""
+        try:
+            return CM.stage_change(label, watched or BW.Watched())
+        except (OSError, ValueError):
+            if watched is not None:
+                raise
+            return None
+
+    def _jjp_change_build(self, label, fn, text):
+        """PAD-2746: one mode's changed C++, built for the running game -> the library. On a worker."""
+        from . import multiboot_core as MC
+        folder, so = CM.change_source(label, fn, text)
+        kw = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if sys.platform == "win32" else {}
+        with self._jjp_toolbox([CM.modes_root()], ()):
+            r = subprocess.run(self._jjp_resolved(MC.root_command(CM.watch_args(label, MC.wsl, folder))),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
+                               encoding="utf-8", errors="replace", timeout=900, **kw)
+        if r.returncode or not os.path.isfile(so):
+            said = [ln.strip() for ln in (r.stdout or "").splitlines() if ln.strip()]
+            raise ValueError("its C++ did not build" + (": " + said[-1] if said else ""))
+        with open(so, "rb") as f:
+            data = f.read()
+        shutil.rmtree(folder, ignore_errors=True)
+        return data
 
     def _jjp_try_worker(self, label, iso, runtime, argv, watch=None, watch_argv=None):
         """*argv*: the runtime's build, None when it is there; *watch_argv*: the watched modes' (PAD-2392), whose

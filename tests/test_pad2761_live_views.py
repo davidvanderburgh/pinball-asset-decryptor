@@ -91,6 +91,8 @@ const r = (ran, more = {}) => ({ slug: "m", on: true, secs: 20, paused: false, h
 mount();
 out.first = report(r({ "scripts/1/hat": 4, "scripts/1/do/0": 9 }));
 out.ran = report(r({ "scripts/1/hat": 5, "scripts/1/do/0": 10 }));
+const P = { slug: "m", paused: true, held: "scripts/1/do/0" }, S = { slug: "m", stale: true }, C = { text: "Sent", warn: false };
+out.words = [[P, "rule", C], [P, "block", C], [P, "", C], [S, "", C], [S, "", { ...C, warn: true }], [S, ""]].map((x) => W.watchWords(...x));
 out.same = report(r({ "scripts/1/hat": 5, "scripts/1/do/0": 10 }));
 out.every = report(r({ "scripts/1/hat": 5, "scripts/1/do/0": 10, "scripts/2/hat": 11 }));
 out.ended = report(r({ "scripts/1/hat": 5, "scripts/1/do/0": 10, "scripts/2/hat": 11 }, { on: false, secs: null }));
@@ -178,6 +180,12 @@ def test_a_paused_mode_is_outlined_and_the_words_fit_what_is(got):
     outlined, words = got["pausedAt"]
     assert outlined == ["moment", "clip"] and "Paused in the outlined rule" in words
     assert got["goesOn"] == 0
+
+
+def test_the_strip_says_what_is_outlined_and_what_became_of_a_change(got):
+    waiting, old = ("Your change is not in the game yet. Blocks light up again when it is.",
+                    "You changed this mode since the game started. Press Try it to watch it as it is now.")
+    assert got["words"] == ["Paused in the outlined rule", "Paused before the outlined block", "Paused", waiting, old, old]
 
 
 def test_every_view_that_shows_rules_has_the_strip():

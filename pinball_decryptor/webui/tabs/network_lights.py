@@ -24,7 +24,8 @@ class LightsPage:
         # parity: Spike 1's kernel has no networking, so its game cannot reach a light (PAD-2575)
         # and a SAM machine has no networking at all (PAD-2756)
         caps = getattr(self.mfr, 'capabilities', None)
-        if getattr(caps, 'spike1_modes', False) or getattr(caps, 'sam_feed', False):
+        if getattr(caps, 'spike1_modes', False) or getattr(caps, 'sam_feed', False) \
+                or getattr(caps, 'whitestar_feed', False):
             return None
         return importlib.import_module('pinball_decryptor.plugins.%s.room_lights' % self.mfr.key)
 

@@ -6,7 +6,7 @@ the mode is running, as soon as its run is over. What the card itself carries fo
 cannot change that way: the page says which part it was, and Try it stops the game and starts it again.
 
 What can go in is :mod:`pinball_decryptor.plugins.stern.live_blocks`; the game's half is ``lswap_tick`` in
-``tools/spike2_emu/modes/sdk/pad_mode_runtime.c`` and ``modes/tryit.sh live``."""
+``tools/spike2_emu/modes/sdk/pad_mode_runtime.c`` and ``modes/tryit.sh live``, on Spike 3 ``tools/spike3_emu/s3live.py``."""
 import hashlib
 import os
 import shutil
@@ -40,6 +40,7 @@ class LiveBlocksMixin:
     def _init_liveblocks(self):
         self._lb_lock = threading.Lock()
         self._lb_built = None               # what the last build had, until its run is made (_live_blocks_take)
+        self._lb_s3 = None                  # PAD-2746: a Spike 3 run's record (it has no _tryit_live: nothing else reloads there)
         self._lb_why = ""                   # why the next Try it starts the game again, for its first line
 
     # ---- the build ----------------------------------------------------------------------
@@ -54,13 +55,13 @@ class LiveBlocksMixin:
                     pass
             else:
                 sources[slug] = _digest(path)
-        self._lb_built = {"object": None, "snaps": snaps, "sources": sources, "built": [*snaps, *sources], "has": {},
+        self._lb_built = {"object": None, "snaps": snaps, "sources": sources, "built": [*snaps, *sources], "has": {}, "arch": "arm",
                           "serial": 0, "dirty": [], "working": False, "restart": {}, "waiting": {}, "early": set(), "retry": 0.0}
 
-    def _live_blocks_built(self, base_object, modes):
+    def _live_blocks_built(self, base_object, modes, arch="arm"):
         """The build, made for changes while the game runs, is in *base_object*, with these programs in it."""
         if self._lb_built is not None:
-            self._lb_built.update(object=base_object, has={s: m["program"] for s, m in modes.items()})
+            self._lb_built.update(object=base_object, arch=arch, has={s: m["program"] for s, m in modes.items()})
 
     def _live_blocks_take(self, watch):
         """The record of the run being started: the build's, or None when it cannot be changed while it runs. A trial's
@@ -68,10 +69,27 @@ class LiveBlocksMixin:
         built, self._lb_built = self._lb_built, None
         return built if watch and built and built["object"] and self._trial is None else None
 
+    # ---- the run ------------------------------------------------------------------------
+    def _live_run(self):
+        """The record of the run that is up, on either rig; None when nothing runs that could take a change."""
+        live = self._lb_s3
+        if live is None:                            # parity: dispatch, a Spike 3 run keeps a record of its own
+            return self._tryit_live_now()
+        return live if self._s3_slot() is not None and self._running_fn() else None
+
+    def _live_cmd(self, act, *args):
+        """The command that hands a change to the running game, or asks what became of one."""
+        slot = self._s3_slot() if self._lb_s3 is not None else None
+        if slot is not None:                        # parity: dispatch, each era has its own helper
+            from .emulate_rig import spike3_live_cmd
+            return spike3_live_cmd(slot, act, *args)
+        root = act == "live" and self._as_root()
+        return (self._rig_cmd_root if root else self._rig_cmd)("modes/tryit.sh", act, *args)
+
     # ---- a saved change -----------------------------------------------------------------
     def _live_blocks_saved(self, project, slug):
         """The block editor saved *slug*: into the running game with it, when Try it's run has this project's modes."""
-        live = self._tryit_live_now()
+        live = self._live_run()
         lb = (live or {}).get("blocks")
         if not lb or live.get("project") != project:
             return False
@@ -93,7 +111,7 @@ class LiveBlocksMixin:
         lb, later = live["blocks"], []
         while True:
             with self._lb_lock:
-                if not lb["dirty"] or self._tryit_live_now() is not live or self._bot_busy() or self._bot_elsewhere():
+                if not lb["dirty"] or self._live_run() is not live or self._bot_busy() or self._bot_elsewhere():
                     lb["dirty"] = later + [s for s in lb["dirty"] if s not in later]
                     lb["retry"] = time.monotonic() + ASK_S
                     lb["working"] = False
@@ -122,7 +140,7 @@ class LiveBlocksMixin:
             return self._live_blocks_needs_restart(lb, slug, name, why)
         lb["restart"].pop(slug, None)
         if slug in lb["early"]:                             # not built again until the game can take it
-            ok, out = self._run(self._rig_cmd("modes/tryit.sh", "liveready"), timeout=30)
+            ok, out = self._run(self._live_cmd("liveready"), timeout=30)
             if not ok and "@@busy" in out:
                 return "later"
         from ..plugins.stern import block_watch as SBW
@@ -133,7 +151,7 @@ class LiveBlocksMixin:
         lb["serial"] += 1
         serial = lb["serial"]
         made = os.path.join(self._tryit_push_dir(live), "live_%s_%d.so" % (slug, serial))
-        ok, out = self._run(self.compile_cmd(made, sources, live_base=lb["object"]), timeout=120)
+        ok, out = self._run(self.compile_cmd(made, sources, arch=lb["arch"], live_base=lb["object"]), timeout=120)
         if not ok:
             if LACKS in out:
                 return self._live_blocks_needs_restart(
@@ -141,8 +159,7 @@ class LiveBlocksMixin:
             self._tryit_note("%s: the change did not build, so the running game keeps the old rules: %s"
                              % (name, out[-300:]))
             return None
-        cmd = self._rig_cmd_root if self._as_root() else self._rig_cmd
-        ok, out = self._run(cmd("modes/tryit.sh", "live", self._linux_path(made), slug, str(serial)), timeout=60)
+        ok, out = self._run(self._live_cmd("live", self._linux_path(made), slug, str(serial)), timeout=60)
         try:
             os.remove(made)
         except OSError:
@@ -178,6 +195,8 @@ class LiveBlocksMixin:
             lb["has"][slug] = w["program"]
             # another dict: the helper that lights the running blocks starts again with this mode's new ones
             live["watch"] = dict(live.get("watch") or {}, **{slug: w["watch"]})
+            if live is self._lb_s3:
+                self._watch_s3 = live["watch"]
             self._tryit_note("%s: the new rules are in the running game." % w["name"])
         elif said.startswith("no"):
             lb["waiting"].pop(slug, None)
@@ -190,7 +209,7 @@ class LiveBlocksMixin:
 
     def _live_blocks_tick(self, came_up=False):
         """Each tick of a live run: what waits is asked about, and an edit made while the game was starting goes in."""
-        live = self._tryit_live_now()
+        live = self._live_run()
         lb = (live or {}).get("blocks")
         if not lb:
             return
@@ -210,8 +229,8 @@ class LiveBlocksMixin:
         lb = live["blocks"]
         try:
             for slug, w in list(lb["waiting"].items()):
-                ok, out = self._run(self._rig_cmd("modes/tryit.sh", "livesaid", slug, str(w["serial"])), timeout=30)
-                if ok and self._tryit_live_now() is live:
+                ok, out = self._run(self._live_cmd("livesaid", slug, str(w["serial"])), timeout=30)
+                if ok and self._live_run() is live:
                     self._live_blocks_answer(live, slug, out)
         finally:
             with self._lb_lock:
@@ -223,7 +242,7 @@ class LiveBlocksMixin:
     # ---- Try it pressed while the game runs ----------------------------------------------
     def _live_blocks_press(self, project):
         """True when a change is on its way in, or the game is being started again for one that cannot go in."""
-        live = self._tryit_live_now()
+        live = self._live_run()
         lb = (live or {}).get("blocks")
         if not lb or live.get("project") != project:
             return False

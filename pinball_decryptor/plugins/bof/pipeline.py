@@ -18,7 +18,7 @@ from ...core.progress_plan import WRITE_STEPS, PlannedRun
 from .games import (
     GAME_DB, FUN_FILE_TO_GAME, DECRYPT_PHASES, MODIFY_PHASES,
     GPG_DECRYPT_TIMEOUT, TAR_EXTRACT_TIMEOUT, GDRE_TIMEOUT,
-    CHECKSUM_TIMEOUT, GPG_ENCRYPT_TIMEOUT, TAR_PACK_TIMEOUT,
+    CHECKSUM_TIMEOUT, TAR_PACK_TIMEOUT,
 )
 from .executor import CommandError
 
@@ -130,6 +130,67 @@ def _wsl_tmp(game_key, suffix):
     overwrote the first's tarball under it (PAD-2124)."""
     import uuid
     return "/var/tmp/bof_%s_%d_%s%s" % (game_key, os.getpid(), uuid.uuid4().hex[:8], suffix)
+
+
+#: The update packed in one pass (PAD-2730): tar, the gzip and gpg run at the
+#: same time, with no packed file in between.  gpg does not compress again
+#: what is already packed.  dd writes the file: gpg's own small blocks crawl on
+#: a Windows drive, and its two sizes make it gather full blocks on a Mac too.
+#: The pipe is a process group of its own (``set -m``), so stopping it leaves
+#: nothing running; this shell stops it by itself when the app has gone.  The
+#: old update is only replaced by a finished one.
+_PACK_SCRIPT = r"""
+export LC_ALL=C
+job=@JOB@; out=@OUT@
+bad() { echo "$1" >> "$job/bad"; exit 1; }
+zip=gzip; command -v pigz >/dev/null 2>&1 && zip=pigz
+set -m
+(
+  set -o pipefail
+  cd @TREE@ || exit 1
+  {
+    { tar -cf - * 2>"$job/tar" || bad tar; } | { $zip 2>"$job/gzip" || bad gzip; } &&
+    { [ -z @TAIL@ ] || cat @TAIL@ 2>"$job/project" || bad project; }
+  } | { @GPG@ --batch --yes --passphrase=@PASS@ --symmetric --cipher-algo AES256 --compress-algo none \
+        --output - 2>"$job/gpg" || bad gpg; } |
+  { dd ibs=65536 obs=8388608 of="$out" 2>"$job/disk" || bad disk; }
+) </dev/null &
+pipe=$!
+end() { kill -TERM -- "-$pipe" 2>/dev/null; rm -f "$out"; exit 1; }
+trap '' PIPE
+trap end HUP INT TERM
+echo "kill -TERM -- -$pipe" > "$job/stop"
+# nobody left to read this (the app or its WSL window is gone): stop
+while kill -0 "$pipe" 2>/dev/null; do
+  size=$(stat -c%s "$out" 2>/dev/null || stat -f%z "$out" 2>/dev/null || echo 0)
+  echo "SIZE $size" 2>/dev/null && kill -0 "$PPID" 2>/dev/null || end
+  sleep 0.5
+done
+wait "$pipe"; rc=$?
+[ -s "$job/bad" ] && rc=1
+if [ "$rc" = 0 ]; then
+  mv -f "$out" @FINAL@ 2>"$job/move" && exit 0
+  echo move > "$job/bad"
+fi
+rm -f "$out"
+# a step that fails takes the ones before it down with it: the last one in
+# the line is the cause
+for step in move disk gpg project gzip tar; do
+  if grep -qx "$step" "$job/bad" 2>/dev/null; then
+    echo "FAILED $step"; tail -n 20 "$job/$step"; exit 1
+  fi
+done
+echo "FAILED unknown"; exit 1
+"""
+
+_PACK_FAILED = {
+    "tar": "Packing the game failed",
+    "gzip": "Compressing the game failed",
+    "project": "Putting the project in the update failed",
+    "gpg": "GPG encryption failed",
+    "disk": "The update could not be written",
+    "move": "The finished update could not be put in place of the old one",
+}
 
 
 class _nullctx:
@@ -330,22 +391,16 @@ class _BasePipeline(PlannedRun, HasFeed):
         except (CommandError, ValueError) as e:
             self._log("The project in this update could not be read: %s" % e, "warning")
 
-    def _carry_project(self, tar):
-        """PAD-2482: the project put after the end of the repacked archive *tar*, where the machine's own unpacking
-        has stopped reading."""
+    def _project_tail(self):
+        """PAD-2482: the file that goes into the update after the end of its archive, where the machine's own
+        unpacking has stopped reading: the project.  None for none."""
         from ...core import project_carrier as PC
         got = self.carry.packed() if self.carry is not None else None
         if not got:
-            return
+            return None
         with open(got + ".tail", "wb") as out:
             PC.write_tail(got, out, True)
-        try:
-            self.executor.run("cat %r >> %r" % (self.executor.to_exec_path(got + ".tail"), tar),
-                              timeout=TAR_PACK_TIMEOUT)
-        except CommandError as e:
-            raise PipelineError("Repack", f"Putting the project in the update failed:\n{e.output}")
-        finally:
-            os.remove(got + ".tail")
+        return got + ".tail"
 
     def _keep_game(self, fun, folder, *more):
         """Keep the game just unpacked in *folder*, before anything changes
@@ -1167,8 +1222,8 @@ class DecryptPipeline(_BasePipeline):
                                 cancel=lambda: self._cancelled)
         self._check_cancel()
 
-        # Phase 4 — Cleanup
-        self._set_phase(4)
+        # Phase 3 — Cleanup
+        self._set_phase(3)
         self._log("Cleaning up temporary files...", "info")
         try:
             self.executor.run(
@@ -1298,13 +1353,12 @@ def peek_next_update_version(assets_dir):
 class ModifyPipeline(_BasePipeline):
     """Patch modified assets into a copy of the original .fun file."""
 
-    PLAN_KIND = "bof-write"
+    PLAN_KIND = "bof-write-2"       # the steps changed with PAD-2730: their kept times start over
     PLAN_BEFORE = WRITE_STEPS
     PLAN_PHASES = (
-        ("Decrypting the update", 60, (0, 0.15)),
-        ("Putting your files in", 240, (0.15, 0.78)),
-        ("Packing the update", 60, (0.78, 0.9)),
-        ("Encrypting the update", 60, (0.9, 0.99)),
+        ("Decrypting the update", 15, (0, 0.15)),
+        ("Putting your files in", 20, (0.15, 0.78)),
+        ("Packing the update", 25, (0.78, 0.99)),
         ("Tidying up", 5, (0.99, 1)),
     )
 
@@ -1647,16 +1701,19 @@ class ModifyPipeline(_BasePipeline):
     def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck,
                          project_todo=None, modes=None):
         """Use our native may_packer to replace the modified files
-        directly inside a BOF May 2026+ binary, in place via the
-        executor's filesystem.
+        directly inside a BOF May 2026+ binary.
 
-        Because may_packer needs to read the full binary, we read it
-        via the executor (works on both WSL and native macOS) and
-        write back the modified result to the same path.
+        The program is changed where it lies when this app can read it
+        there and the pack lists its files (every current game); otherwise
+        it is copied out, written again in full and copied back.
         """
-        import base64 as _b64
-        import tempfile
         from .may_packer import pack_pck
+
+        self._check_cancel()
+        self._bp(0, 100, "Reading the game program...")
+        if self._pack_in_place(binary_wsl, pck_dir, changed_pck,
+                               project_todo, modes):
+            return
 
         # Read the original binary out of the executor's /tmp.  On
         # Windows this is via WSL's /mnt/c bridge; on macOS the path
@@ -1683,50 +1740,19 @@ class ModifyPipeline(_BasePipeline):
                 f"Packing {len(changed_pck)} file(s) into binary (native)...",
                 "info")
 
-            # Wrap log_cb so the packer's per-loop log calls also act
-            # as a cancellation polling point.  Without this the user
-            # has to wait until the next phase boundary for Cancel to
-            # take effect.
-            def _packer_log(msg, sev="info"):
-                self._check_cancel()
-                self._log(msg, sev)
-
+            baked, project = self._pack_extras(local_tmp_in, binary_wsl,
+                                               project_todo)
             # Forward the packer's byte-level progress to the GUI (banded)
             # so the native pack shows a moving, monotonic bar instead of
             # sitting frozen at 0% for the whole multi-minute rebuild.
-            baked = self._bake_defaults(local_tmp_in)
-            project = None
-            if project_todo:
-                from . import godot_project as GPJ
-                from ...core import pad_temp
-                work = pad_temp.mkdtemp(prefix="pad_bof_godot_")
-                try:
-                    project = GPJ.build(local_tmp_in, project_todo, work,
-                                        _packer_log,
-                                        cancel=lambda: self._cancelled,
-                                        name=os.path.basename(binary_wsl))
-                except Exception as e:                    # noqa: BLE001
-                    raise PipelineError("Patch",
-                        f"The Godot project's changes can't go into the "
-                        f"game: {e}")
-                finally:
-                    shutil.rmtree(work, ignore_errors=True)
-                if project is None:
-                    self._check_cancel()
-                    raise PipelineError("Patch",
-                        "The Godot project's changes can't go into the game.")
             stats = pack_pck(local_tmp_in, pck_dir, local_tmp_out,
-                             log_cb=_packer_log,
+                             log_cb=self._packer_log,
                              cancel_cb=lambda: self._cancelled,
                              progress_cb=self._bp,
                              changed_pck=changed_pck, extra=baked,
                              project=project, modes=modes)
             self._check_cancel()
-            self._log(
-                f"  Replaced {stats['files_replaced']} files "
-                f"({stats['new_pck_size']} bytes PCK, "
-                f"{stats['new_binary_size']} bytes binary).",
-                "info")
+            self._say_packed(stats)
             # Copy back into the executor's path
             self._bp(100, 100, "Finalizing binary...")
             out_local_wsl = self.executor.to_exec_path(local_tmp_out)
@@ -1741,6 +1767,127 @@ class ModifyPipeline(_BasePipeline):
                     os.remove(p)
                 except OSError:
                     pass
+
+    def _packer_log(self, msg, sev="info"):
+        """The packer's log lines, each a place a Cancel is heard: without
+        it the user waits for the next phase boundary."""
+        self._check_cancel()
+        self._log(msg, sev)
+
+    def _say_packed(self, stats):
+        self._log(
+            f"  Replaced {stats['files_replaced']} files "
+            f"({stats['new_pck_size']} bytes PCK, "
+            f"{stats['new_binary_size']} bytes binary).",
+            "info")
+
+    def _pack_extras(self, program, binary_wsl, project_todo):
+        """``(baked, project)`` for the packer, built from the game program
+        *program*: the Default Settings tab's files and the Godot project's
+        (None for none)."""
+        baked = self._bake_defaults(program)
+        if not project_todo:
+            return baked, None
+        from . import godot_project as GPJ
+        work = pad_temp.mkdtemp(prefix="pad_bof_godot_")
+        try:
+            project = GPJ.build(program, project_todo, work,
+                                self._packer_log,
+                                cancel=lambda: self._cancelled,
+                                name=os.path.basename(binary_wsl))
+        except Exception as e:                            # noqa: BLE001
+            raise PipelineError("Patch",
+                f"The Godot project's changes can't go into the "
+                f"game: {e}")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        if project is None:
+            self._check_cancel()
+            raise PipelineError("Patch",
+                "The Godot project's changes can't go into the game.")
+        return baked, project
+
+    def _pack_in_place(self, binary_wsl, pck_dir, changed_pck, project_todo,
+                       modes):
+        """PAD-2730: the program changed where it lies.  Only the parts that
+        move are written, and nothing goes to the Windows drive and back.
+        False, with the program untouched, when it can't be done here."""
+        from .may_packer import pack_pck
+        view = self.executor.local_view(binary_wsl)
+        if not view:
+            return False
+        baked, project = self._pack_extras(view, binary_wsl, project_todo)
+        self._log(f"Packing {len(changed_pck)} file(s) into binary "
+                  f"(in place)...", "info")
+        try:
+            old_size = os.path.getsize(view)
+            stats = pack_pck(view, pck_dir, None, log_cb=self._packer_log,
+                             cancel_cb=lambda: self._cancelled,
+                             changed_pck=changed_pck, extra=baked,
+                             project=project, modes=modes, plan_only=True)
+        except OSError:
+            self._check_cancel()
+            return False
+        if stats is None:
+            return False
+        self._check_cancel()
+        work = pad_temp.mkdtemp(prefix="pad_bof_splice_")
+        try:
+            if not self._splice(view, binary_wsl, stats.pop("pieces"),
+                                old_size, work):
+                return False
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        self._say_packed(stats)
+        return True
+
+    def _splice(self, view, binary_wsl, pieces, old_size, work):
+        """Run tools/bof_emu/splice.py on the program: in this app where the
+        file is its own to write (Mac, Linux), else beside the file."""
+        from . import splice_tool
+        desc = "Putting your files in the game program..."
+        tool = splice_tool.path()
+        if not os.path.isfile(tool):
+            return False
+        plan, blob = splice_tool.write_plan(pieces, old_size, work)
+        began = False
+
+        def heard(line):
+            nonlocal began
+            if line.strip() == splice_tool.STARTED:
+                began = True
+            m = re.search(r"Completed:\s*(\d+)%", line)
+            if m:
+                self._bp(int(m.group(1)), 100, desc)
+
+        mode = f"chmod +x {binary_wsl!r}"
+        try:
+            if _platform() != "win32" and os.access(view, os.W_OK):
+                splice_tool.apply(view, plan, blob, heard,
+                                  lambda: self._cancelled)
+                self._check_cancel()
+                self.executor.run(mode, timeout=30)
+                return True
+            cmd = " ".join(shlex.quote(w) for w in (
+                "python3", self.executor.to_exec_path(tool), binary_wsl,
+                self.executor.to_exec_path(plan),
+                self.executor.to_exec_path(blob)))
+            for line in self.executor.stream(f"{cmd} 2>&1 && {mode}",
+                                             timeout=TAR_PACK_TIMEOUT):
+                if self._cancelled:
+                    self.executor.kill()
+                    self._check_cancel()
+                heard(line)
+            return True
+        except PipelineError:
+            raise
+        except Exception as e:                            # noqa: BLE001
+            self._check_cancel()
+            if not began:
+                return False           # the program is as it was
+            raise PipelineError("Patch",
+                "Putting your files in the game program failed:\n"
+                + (getattr(e, "output", "") or str(e)))
 
     # ------------------------------------------------------------------
     # Asset reimport helpers
@@ -2220,14 +2367,93 @@ class ModifyPipeline(_BasePipeline):
         try:
             self._run()
         except PipelineError as e:
+            self._clear_temp()
             self._done(False, e.message)
         except Exception as e:
+            self._clear_temp()
             self._done(False, f"Unexpected error: {e}")
+
+    def _clear_temp(self):
+        """This run's own temp files off the Linux side: several GB."""
+        paths, self._temp = getattr(self, "_temp", ()), ()
+        if not paths:
+            return
+        try:
+            self.executor.run(
+                "rm -rf " + " ".join(repr(p) for p in paths)
+                + " 2>/dev/null; true", timeout=120)
+        except Exception:                                 # noqa: BLE001
+            pass
+
+    def _pack_update(self, tree, job, gpg_bin, passphrase, out_fun_wsl):
+        """The unpacked update *tree* packed, encrypted and written to
+        *out_fun_wsl* in one pass (:data:`_PACK_SCRIPT`).  *job*: a folder
+        for its notes."""
+        import base64 as _b64
+        tail = self._project_tail()
+        q = shlex.quote
+        script = _PACK_SCRIPT
+        for name, value in (
+                ("TREE", tree), ("JOB", job), ("GPG", gpg_bin),
+                ("PASS", passphrase), ("OUT", out_fun_wsl + ".part"),
+                ("FINAL", out_fun_wsl),
+                ("TAIL", self.executor.to_exec_path(tail) if tail else "")):
+            script = script.replace(f"@{name}@", q(value))
+        # as a file: wsl.exe's own shell would expand the script's $ first
+        script = _b64.b64encode(script.encode("utf-8")).decode("ascii")
+        desc = "Packing the update..."
+        # the new file is as big as the one it is made from, give or take
+        want = os.path.getsize(self.original_fun) + (
+            os.path.getsize(tail) if tail else 0)
+        failed, said = None, []
+        try:
+            for line in self.executor.stream(
+                    f"rm -rf {job!r} && mkdir -p {job!r} && "
+                    f"echo {script} | base64 -d > {job + '/pack.sh'!r} && "
+                    f"bash {job + '/pack.sh'!r} 2>&1",
+                    timeout=TAR_PACK_TIMEOUT):
+                if self._cancelled:
+                    self._stop_pack(job, out_fun_wsl + ".part")
+                    self._check_cancel()
+                if line.startswith("SIZE "):
+                    size = int(line[5:].strip() or 0)
+                    self._bp(min(size, want), want,
+                             f"{desc} {min(100 * size // want, 99)}%")
+                elif line.startswith("FAILED "):
+                    failed = line[7:].strip()
+                elif line.strip():
+                    said.append(line)
+        except CommandError:
+            # the command can end with its pipe still running (its WSL
+            # window was closed): nothing of it is left behind
+            self._stop_pack(job, out_fun_wsl + ".part")
+            self._check_cancel()
+            raise PipelineError("Repack", "%s:\n%s" % (
+                _PACK_FAILED.get(failed, "Packing the update failed"),
+                "\n".join(said[-20:]) or "It was cut off before it was "
+                "finished. Your last update is still there. Write again."))
+        finally:
+            if tail:
+                os.remove(tail)
+        self._bp(100, 100, "Update packed.")
+
+    def _stop_pack(self, job, part):
+        """A Cancel or a failure while packing: the whole pipe is stopped, and its half
+        file goes.  Ending the command alone leaves tar, the gzip and gpg
+        running on the Linux side."""
+        stop = job + "/stop"
+        try:
+            self.executor.run(
+                f"bash {stop!r}; "
+                f"sleep 0.3; rm -f {part!r}", timeout=30)
+        except Exception:                                 # noqa: BLE001
+            pass
+        self.executor.kill()
 
     def _run(self):
         # Fail fast if the chosen output path is an existing folder.  Otherwise
-        # the whole multi-minute repack runs and only dies at the final encrypt
-        # with a cryptic gpg "can't create '<path>': Is a directory".
+        # the whole repack runs and only dies when the finished update is put
+        # there.
         if os.path.isdir(self.output_fun_path):
             raise PipelineError(
                 "Setup",
@@ -2271,9 +2497,11 @@ class ModifyPipeline(_BasePipeline):
         out_fun_wsl = self.executor.to_exec_path(self.output_fun_path)
         tmp_tar_wsl = _wsl_tmp(game_key, "_mod.tar.gz")
         tmp_dir_wsl = _wsl_tmp(game_key, "_repack")
+        job_wsl = tmp_dir_wsl + ".job"
+        self._temp = (tmp_tar_wsl, tmp_dir_wsl, job_wsl)
 
         # Phase 0 — Decrypt original .fun → tar.gz → extract to temp dir.
-        # Banded progress (0→100 across all 5 phases, never resetting):
+        # Banded progress (0→100 across all 4 phases, never resetting):
         # Decrypt+Extract own 0–15%.
         self._set_phase(0)
         self._set_band(0, 12)
@@ -2556,10 +2784,15 @@ class ModifyPipeline(_BasePipeline):
 
             # Update the md5 checksum file to match the patched binary
             binary_basename = os.path.basename(binary_wsl)
+            self._bp(100, 100, "Checking the game program...")
             try:
+                # a Mac without GNU's md5sum has its own md5
                 self.executor.run(
                     f"cd {tmp_dir_wsl!r} && "
-                    f"md5sum {binary_basename!r} > md5",
+                    f"if command -v md5sum >/dev/null; "
+                    f"then md5sum {binary_basename!r}; "
+                    f"else md5 -r {binary_basename!r} | sed 's/ /  /'; fi"
+                    f" > md5",
                     timeout=120,
                 )
                 self._log("Updated md5 checksum.", "info")
@@ -2584,63 +2817,18 @@ class ModifyPipeline(_BasePipeline):
         self._bump_update_version(tmp_dir_wsl)
         self._check_cancel()
 
-        # Phase 2 — Repack: re-tar the temp dir (same structure as original)
+        # Phase 2 — Repack: the temp dir packed (same structure as the
+        # original: the * glob in the script gives no ./ prefix), encrypted
+        # and written to the output .fun in one pass.
         self._set_phase(2)
-        self._set_band(78, 90)   # repack tar owns 78–90% (no byte feedback)
-        self._log("Repacking archive...", "info")
-        self._bp(0, 100, "Creating tar.gz...")
-
-        repack_tar_wsl = tmp_dir_wsl + ".tar.gz"
-        try:
-            # Use * glob (not .) to avoid ./ prefix and ./ directory entry,
-            # matching the original tar structure exactly.
-            self.executor.run(
-                f"cd {tmp_dir_wsl!r} && "
-                f"tar -czf {repack_tar_wsl!r} * 2>&1",
-                timeout=TAR_PACK_TIMEOUT,
-            )
-        except CommandError as e:
-            raise PipelineError("Repack", f"tar repack failed:\n{e.output}")
-        self._carry_project(repack_tar_wsl)
-        self._bp(100, 100, "Archive created.")
-
-        # Get tar size for encrypt progress
-        tar_bytes = 0
-        try:
-            out = self.executor.run(
-                f"stat -f%z {repack_tar_wsl!r} 2>/dev/null || "
-                f"stat -c%s {repack_tar_wsl!r} 2>/dev/null || echo 0",
-                timeout=10,
-            ).strip()
-            tar_bytes = int(out)
-            size_h = self.executor.run(
-                f"du -h {repack_tar_wsl!r} | cut -f1", timeout=10
-            ).strip()
-            self._log(f"Archive created ({size_h}).", "success")
-        except Exception:
-            self._log("Archive created.", "success")
-        self._check_cancel()
-
-        # Phase 3 — Encrypt: GPG encrypt → output .fun
-        self._set_phase(3)
-        self._set_band(90, 99)   # encrypt owns 90–99% (polled by file size)
-        self._log(f"Encrypting to {os.path.basename(self.output_fun_path)}...", "info")
-        self._bp(0, 100, "GPG encrypting...")
-
+        self._set_band(78, 99)
+        self._log(f"Packing and encrypting to "
+                  f"{os.path.basename(self.output_fun_path)}...", "info")
+        self._bp(0, 100, "Packing the update...")
         os.makedirs(os.path.dirname(self.output_fun_path) or ".", exist_ok=True)
-        try:
-            with self._poll_file_progress(
-                out_fun_wsl, tar_bytes, "Encrypting..."
-            ) if tar_bytes else _nullctx():
-                self.executor.run(
-                    f"{gpg_bin} --batch --yes --passphrase={passphrase!r} "
-                    f"--symmetric --cipher-algo AES256 "
-                    f"--output {out_fun_wsl!r} {repack_tar_wsl!r} 2>&1",
-                    timeout=GPG_ENCRYPT_TIMEOUT,
-                )
-        except CommandError as e:
-            raise PipelineError("Encrypt", f"GPG encryption failed:\n{e.output}")
-        self._log("GPG encryption complete.", "success")
+        self._pack_update(tmp_dir_wsl, job_wsl, gpg_bin, passphrase,
+                          out_fun_wsl)
+        self._log("Update packed and encrypted.", "success")
         try:
             bof_remote.write_send_record(
                 self.executor, self.output_fun_path, game_key, tmp_dir_wsl,
@@ -2650,13 +2838,13 @@ class ModifyPipeline(_BasePipeline):
                       f"this update from a USB stick.", "warning")
         self._check_cancel()
 
-        # Phase 4 — Cleanup
-        self._set_phase(4)
+        # Phase 3 — Cleanup
+        self._set_phase(3)
         self._set_band(99, 100)
         self._bp(0, 100, "Cleaning up...")
         try:
             self.executor.run(
-                f"rm -rf {tmp_tar_wsl!r} {tmp_dir_wsl!r} {repack_tar_wsl!r} "
+                f"rm -rf {tmp_tar_wsl!r} {tmp_dir_wsl!r} {job_wsl!r} "
                 f"/var/tmp/bof_{_RUN}_{game_key}_patch.sh /var/tmp/bof_convert.gd "
                 f"/var/tmp/bof_{_RUN}_tex.webp 2>/dev/null; true",
                 timeout=30,

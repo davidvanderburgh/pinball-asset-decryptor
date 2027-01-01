@@ -98,6 +98,7 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
     new |= {"var_changed", "video_done", "video_result", "video_playing", "online_add", "flippers"}
     new |= {"ball_saved", "ball_save_stop", "ball_save_on"}      # PAD-2743: scripts/proof_pad2743_spk.sh queen
     new.add("drop_hit")   # PAD-2789: tests/test_pad2789_drop_hit.py
+    new.add("drops")      # PAD-2748: tests/test_pad2748_drop_state_makers.py
     assert used["hats"] == set(B.HATS) - new - place and used["ops"] == set(B.OPS) - new - place
     assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS) - new
     text = __import__("mkpbmodes").cfg_text(modes, port)

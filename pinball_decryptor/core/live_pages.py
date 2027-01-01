@@ -24,10 +24,9 @@ MOST_TODAY, MOST_CHAMPIONS = 6, 12
 
 
 def offered(mfr):
-    """Every maker with a score feed: those with the phone page, and Spike 1 and SAM, whose relay posts over the network."""
+    """Every maker with a score feed: those with the phone page, and SAM, whose relay posts over the network."""
     caps = getattr(mfr, "capabilities", None)
-    # parity: the pages show what a Score feed posts, and Pedretti's games have none
-    return phone_page.offered(mfr) or bool(getattr(caps, "spike1_modes", False) or getattr(caps, "sam_feed", False))
+    return phone_page.offered(mfr) or bool(getattr(caps, "sam_feed", False))
 
 
 def _today():

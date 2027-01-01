@@ -51,15 +51,29 @@ Switch the machine off first. Set the adapter to 3.3 V before you connect it: 5 
 | TX | GPIO 16 | GPIO 13 (marked D7) | GPIO 15 (pin 10) | RX |
 | GND | GND | GND | GND (pin 6) | GND |
 
-Connect nothing else. Power the ESP32, the ESP8266 or the Pi from its own USB supply. Plug the adapter into one of the machine's
+That is all the scores need. Power the ESP32, the ESP8266 or the Pi from its own USB supply. Plug the adapter into one of the machine's
 USB ports.
+
+### One more wire, for names and handicaps
+
+With this wire the machine also hears who is playing. It shows the names you picked on the app's phone page, and your
+own modes get easier or harder for each player. Skip it if you only want the scores.
+
+| FT232R adapter | ESP32 | ESP8266 | Raspberry Pi | Second adapter on a PC |
+|---|---|---|---|---|
+| RX | GPIO 17 | GPIO 15 (marked D8) | GPIO 14 (pin 8) | TX |
+
+- Set a second adapter to 3.3 V too.
+- Tick **Also during the game** under Score feed in the app, and write the card again. Names travel only during a game.
+- `URL` must be the app's own address. **Send scores here** on the app's Phone page fills it in. Keep the app open.
+- For handicaps, tick **Handicap** on the app's Play options tab before you write the card.
 
 ## ESP32
 
 1. Put MicroPython on the board (micropython.org has the download and the steps for each board).
 2. Open `score_relay.py` and fill in `WIFI_NAME` and `WIFI_PASSWORD`. Use a 2.4 GHz network. Check that `URL` is your
    server's address.
-3. If your board has no GPIO 16 free, pick another pin and set `RX_PIN` to it.
+3. If your board has no GPIO 16 free, pick another pin and set `RX_PIN` to it. `TX_PIN` is the same for GPIO 17.
 4. Save the file on the board as `main.py`, for example with Thonny. It starts whenever the board gets power.
 
 The Wi-Fi password is only in this file and on the board.
@@ -104,4 +118,6 @@ The relay prints what it does. On an ESP32, Thonny shows it. An ESP8266 shows it
   connected. On Spike 1, check the adapter's chip. On SAM, check that the wire is on J4 pin 3.
 - **"ignored a line that is not a whole report":** a loose wire, or a different speed. `BAUD` in
   `score_relay.py` must be 115200 for Spike 1 and 57600 for SAM. The app fills it in when it saves the program.
+- **Scores arrive but no names show:** check the extra wire, that **Also during the game** is ticked, and that the names
+  were picked before the game. A line from the machine has `"hears": "names"` or `"hears": "levels"` once the wire works.
 - **"not sent":** the server is off, or `URL` is wrong.

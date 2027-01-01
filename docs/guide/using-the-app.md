@@ -1283,7 +1283,7 @@ card image with every change since the extract, from every session.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Machine health** (Network tab, under **Machine care**, every machine with Remote access) shows the machine's switches, coils and how busy it is.
   It changes nothing on the machine. Some games send fewer readings, and the page says so.
-- **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
+- **Phone page** (Network tab, every machine with Remote access, Stern Spike 1 and Tales of the Arabian Nights) puts the machine on your phone: turn it on and scan the code.
   It shows the scores of the game being played, the machine's screen (all but Chicago Gaming) and the remote buttons (Stern Spike 2 and Spike 3, Chicago Gaming except Pulp Fiction and Cactus Canyon 1.1.7, and the Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games that have remote access).
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **During a game on the phone page:** scores count up, and the player who is up stands on top.
@@ -1293,24 +1293,24 @@ card image with every change since the extract, from every session.
 - **No motion:** a phone set to reduce motion gets every change at once.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
-- **Phone alerts** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, when a machine has a problem, or when it is due for service.
+- **Phone alerts** (Phone page, every machine with **Score feed** but Stern SAM) send your phone a notice when someone beats a score of yours, when a game ends on a new high score, when a machine has a problem, or when it is due for service.
   They reach the phone away from home too, with the phone page closed. PAD must be open on this computer.
 - **Setting up phone alerts:** turn them on, install the free **ntfy** app on the phone and scan the code, or type the name shown.
   Then type your initials, so PAD knows which scores are yours, and press **Send a test**.
 - **What phone alerts share:** they go through ntfy.sh, a free service. It sees the names, scores, games and service jobs in them, and so does anyone you give the code or the name to.
-- **Player names** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): type up to four on the phone before a game.
+- **Player names** (Phone page, every machine with **Score feed** but Stern SAM): type up to four on the phone before a game.
   The machine shows and speaks each name when that player's turn starts, and **Play statistics** and **League night** use them too.
 - **When player names show:** PAD must be open, and the machine's score feed set to this computer. The names stay until you change or clear them.
-- **Players list** (Phone page, every machine with **Score feed** but Stern Spike 1 and SAM): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
+- **Players list** (Phone page, every machine with **Score feed** but Stern SAM): keeps a handicap from -3 (hardest) to +3 (easiest) for each name.
   Pick saved names on the phone before a game, and each player gets their own level on their turns.
 - **Before a saved handicap works:** on Stern Spike 2 and Spike 3, write the card with **Handicap per player** ticked.
   On the other makers, tick **Handicap** on the Play options tab and install the game again. It makes your custom modes easier or harder for each player.
 - **Changing the Players list:** add, rename or remove names in the app or on the phone. Removing a name keeps that player's photo and scores.
 - **Suggested handicap:** after five games against other players, the app can suggest a level. It changes only when you say so.
-- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming, Stern Spike 1 and SAM): after a high score, the phone page offers to take a photo.
+- **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming, Tales of the Arabian Nights, Stern Spike 1 and SAM): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
 - **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
-- **League night** (Network tab, machines with **Score feed** but Stern Spike 1 and SAM) runs a night for 2 or more players.
+- **League night** (Network tab, machines with **Score feed** but Stern SAM) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
 - **League night formats:** match play for points, everyone plays everyone, best score on each machine, knockout and pin-golf.
@@ -1336,6 +1336,10 @@ card image with every change since the extract, from every session.
   Clips fill the screen from edge to edge, so a wide strip shows the middle part of a normal video.
 - **Topper clip files:** PAD keeps its own copy of each clip, so you can move or delete the file you picked.
 - **Topper clips for one game:** pick the game under **Clips for**. Its own clips play instead of the ones for every game.
+- **Names and handicaps on Stern Spike 1:** the relay needs one more wire to the machine, and **Also during the game** has to be ticked.
+  The README saved with the relay program shows the wire. Without it the scores still arrive.
+- **Score feed on Tales of the Arabian Nights:** join your Wi-Fi in the machine's own 2026 Remake menu, or plug in a cable.
+  Then turn on **Score feed** on the Network tab, write the update and install it. Funhouse 2.0 can't send its scores.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
@@ -1353,7 +1357,7 @@ card image with every change since the extract, from every session.
 - **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
-  It works on every machine that sends its scores over the network, so Stern Spike 1, Stern SAM and Pedretti machines can't take votes.
+  It works on every machine that sends its scores over the network, so Stern Spike 1 and Stern SAM machines can't take votes.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
   Set the machine's score feed to this computer and to send during the game, then Write the card and keep PAD open while you play.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.

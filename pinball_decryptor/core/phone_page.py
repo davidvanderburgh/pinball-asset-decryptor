@@ -147,8 +147,11 @@ _CSP_CLIPS = _CSP + "; media-src 'self' blob:"
 
 
 def offered(mfr):
-    """Whether *mfr* has the page: every maker with remote access."""
-    return ssh_card.offered(mfr)
+    """Whether *mfr* has the page: every maker with remote access, and the two whose games hear this app's answer to
+    their scores without it (PAD-2736): Spike 1 through its relay, Pedretti over the machine's own network."""
+    caps = getattr(mfr, "capabilities", None)
+    # parity: SAM is left out, its serial plug is wired to send only, so no name could reach the game (PAD-2756)
+    return ssh_card.offered(mfr) or bool(getattr(caps, "spike1_modes", False) or getattr(caps, "ped_feed", False))
 
 
 def parts(mfr):

@@ -34,11 +34,11 @@ FULL = "The list is full. Remove a player first."
 
 def offered(mfr):
     """Whether a machine of *mfr* gives a player the handicap that comes with their name: every maker whose mode runtime
-    asks this app for the names (PAD-2655 Stern, PAD-2690 the others). Dutch Pinball's Alice in Wonderland has no score
+    asks this app for the names (PAD-2655 Stern, PAD-2690 the others, PAD-2736 Spike 1 and Pedretti). Dutch Pinball's Alice in Wonderland has no score
     feed, and Spooky's pinHeck games have none that hears an answer, so no name reaches those."""
     key = getattr(mfr, "key", "")
-    # parity: a Spike 1 machine has no network of its own and a Pedretti game no score feed, so no name reaches them
-    return key in ssh_card.MAKERS or key == "stern" and mfr.current_era in ("spike2", "spike3")
+    # parity: SAM's serial plug is wired to send only, and Whitestar's scores leave by one pin: no name reaches those
+    return key in ssh_card.MAKERS or key == "pedretti" or key == "stern" and mfr.current_era in ("spike1", "spike2", "spike3")
 
 
 def level_of(value):

@@ -191,6 +191,9 @@ class Capabilities:
     #: PAD-2756: a Stern SAM game's Score feed, over the CPU board's serial plug: all its Network tab has
     #: (plugins/stern/sam_score_feed.py)
     sam_feed: bool = False
+    #: PAD-2736: Tales of the Arabian Nights' Score feed, over the machine's own Wi-Fi or cable, with no remote access
+    #: (plugins/pedretti/score_feed.py)
+    ped_feed: bool = False
     # PAD-2162: the Modes tab on a Chicago Gaming remake (Medieval Madness, Attack From Mars, Monster Bash,
     # Cactus Canyon) - the same mode files and rules core, hosted in the remake's game program
     # (plugins/cgc/padrules_cgc.c, padrules_z5.c) and put in by the Write tab.  See plugins/padrules_modes.py and webui/modes_proc.py.

@@ -90,6 +90,8 @@ def looks_like_words(s, shown=False):
         return False
     if re.search(r"[;{}]\s*$", t) and ":" in t:        # css
         return False
+    if re.match(r";[a-z-]+:", t):                      # the rest of a style after a value
+        return False
     if re.search(r"\\[nt]|\\x|\\u|\(\?|\[\^|\$\{", t):
         return False
     if re.fullmatch(r"[\w\-]+(\s+[\w\-]+)*", t) and t == t.lower() and " " in t \

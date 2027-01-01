@@ -1,0 +1,8 @@
+/* PAD-2760: the TV page's show between games (attractshow.js). Under the moments of moments.css. */
+.attract { position: fixed; inset: 0; z-index: 8; overflow: hidden; cursor: none; }
+.attract div, .attract canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.attract div { background: #0d0905; }
+.attract i { position: absolute; top: 0; bottom: 0; background-repeat: repeat; }
+/* a letter without dots: the words as they are */
+.attract p { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em;
+  padding: 5vw; color: #ffa22b; font-size: min(4vw, 7vh); font-weight: 600; text-align: center; overflow-wrap: anywhere; }

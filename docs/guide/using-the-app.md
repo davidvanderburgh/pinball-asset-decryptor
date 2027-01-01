@@ -1329,6 +1329,8 @@ card image with every change since the extract, from every session.
 - **Moments on both pages:** players swap places when the lead changes.
   On the TV, a finished game's score flies into today's best and a new champion fills the screen for a few seconds.
   On the stream overlay, a new champion gets a banner for six seconds.
+- **Between games:** after a minute without a game, the TV page shows each champion with their photo, today's best, the latest trophies and "Press Start", one after the other in dot-matrix style.
+  A new game brings the scores back at once. So does a tap or a key.
 - **Topper screen:** a screen on top of the machine plays your own clips with the game.
   Pick a video, a GIF or a picture for each moment: waiting for a game, game start, each of your modes, game over and a new high score.
 - **Set up the topper screen:** open its link there and tap the page once to fill the screen. **Try it** plays a clip there without a game.

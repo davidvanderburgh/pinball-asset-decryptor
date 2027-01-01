@@ -35,7 +35,8 @@ KILL = {"cgc": os.path.join(HERE, "killgame.sh"),
 SCANCODES = {40: "Enter", 41: "Escape", 42: "Backspace", 43: "Tab", 44: "Space", 45: "Minus",
              46: "Equal", 72: "Pause", 79: "ArrowRight", 80: "ArrowLeft", 81: "ArrowDown",
              82: "ArrowUp", 86: "NumpadSubtract", 87: "NumpadAdd", 88: "NumpadEnter",
-             39: "Digit0", 98: "Numpad0"}
+             39: "Digit0", 98: "Numpad0", 224: "ControlLeft", 225: "ShiftLeft", 226: "AltLeft",
+             228: "ControlRight", 229: "ShiftRight", 230: "AltRight"}
 SCANCODES.update({4 + i: "Key" + chr(65 + i) for i in range(26)})
 SCANCODES.update({30 + i: "Digit%d" % (i + 1) for i in range(9)})
 SCANCODES.update({58 + i: "F%d" % (i + 1) for i in range(12)})

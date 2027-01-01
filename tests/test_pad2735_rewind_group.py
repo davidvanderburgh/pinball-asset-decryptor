@@ -236,3 +236,11 @@ def test_every_package_ships_rewind(f):
 def test_the_copies_are_not_added_to_a_games_memory(rig):
     """They share the game's memory: 24 GB was shown for a game using 2."""
     assert '$2 == "padsnap" {exit}' in _read("tools", rig, "status.sh")
+
+
+def test_dutch_pinballs_flipper_keys_reach_a_boxed_games_window():
+    sys.path[:0] = [os.path.join(REPO, "tools", d) for d in ("cgc_emu", "dp_emu", "ap_emu")]
+    import cgcview
+    import dppf
+    for key in ("LShift", "RShift"):
+        assert set(dppf.key_codes(key)) & set(cgcview.SCANCODES.values()), key

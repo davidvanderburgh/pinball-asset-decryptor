@@ -209,7 +209,10 @@ HELP_CONTENT = {
             "Right-click a sound and pick it, or press **Use part…** above the replacement.",
             "- Type **Starts at** and **Length**, or drag the two handles on the waveform. "
             "Drag the part between them to move it along the song.\n"
-            "- **Play** plays only the part you keep.\n"
+            "- **Play** plays the part you keep round and round until you press **Stop**. It goes on playing while you move "
+            "the part, so you can hear where it joins.\n"
+            "- **Snap to the beat** puts the ends on a beat of the song when you drag them. On by default. Hold Alt to "
+            "put them anywhere. A time you type is used as it is.\n"
             "- **As long as the original** makes the part the length of the sound it replaces.\n"
             "- **Use in this slot** saves the part in the project's **Cut songs** folder and "
             "makes it the sound's replacement. Your own file is not changed.\n"
@@ -5760,6 +5763,8 @@ PREVIEW_HELP = {
                 "shows its variables and timers in the **Now** column.\n"
                 "- **Pause** freezes the whole game, **Step** runs to the mode's next block and "
                 "freezes again, and **Resume** carries on.\n"
+                "- The mode's other views run with the game too. **Timeline** shows the clock, **Story** "
+                "lights where the mode is, and the rest light the rule that ran.\n"
                 "- **End mode** ends whichever of this project's modes is running. The "
                 "run is the Emulate tab's, and its Stop stops it.\n"
                 "- An edit made while the game runs reaches it within a second. A changed "
@@ -6259,7 +6264,7 @@ def _lamp_colors_help():
 WATCH_TIP = (
     "While the game runs, a mode made of blocks lights each block as it runs and shows its variables "
     "and timers in the **Now** column. **Pause** freezes the game, **Step** runs to the mode's next "
-    "block, and **Resume** carries on.")
+    "block, and **Resume** carries on. The mode's other views run with the game too.")
 
 
 BOT_HELP = (

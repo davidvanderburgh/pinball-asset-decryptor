@@ -2,11 +2,12 @@
 // (the Voice studio's take, PAD-2284; a song, PAD-2313; a clip, PAD-2344), and the box a time is typed in.
 
 import { html, useRef, useState, cx } from "./ui.js";
-import { parseTime, showTime } from "./songtime.js";
+import { beatStep, nearestBeat, parseTime, showTime } from "./songtime.js";
 
 // *part*: {start, end} in seconds of *total*; *box*: the ref of the element the handles lie on; *by*: seconds an arrow key
-// moves; *least*: seconds kept at the least; *onGrab(which)*: a handle was taken or moved by a key
-export function useKept({ box, part, setPart, total, by, least, onGrab }) {
+// moves; *least*: seconds kept at the least; *onGrab(which)*: a handle was taken or moved by a key.
+// PAD-2728: *beats*, when given, are the places (seconds) a handle lands on; Alt held leaves it where the mouse is
+export function useKept({ box, part, setPart, total, by, least, onGrab, beats }) {
   const cur = useRef(part); cur.current = part;
   const move = (which, t) => {
     const p = cur.current, len = p.end - p.start;
@@ -15,6 +16,14 @@ export function useKept({ box, part, setPart, total, by, least, onGrab }) {
       : { ...p, end: Math.min(total, Math.max(t, p.start + least)) };
     cur.current = next;
     setPart(next, which);
+  };
+  const snaps = useRef(null); snaps.current = beats && beats.length ? beats : null;
+  const room = (which) => {                       // where the handle can be, for a beat to land on
+    const p = cur.current;
+    if (which === "start") return [0, p.end - least, [0]];
+    if (which === "end") return [p.start + least, total, [total]];
+    const last = total - (p.end - p.start);
+    return [0, last, [0, last]];
   };
   const from = (which) => cur.current[which === "band" ? "start" : which];
   const drag = (which) => (e) => {
@@ -25,13 +34,17 @@ export function useKept({ box, part, setPart, total, by, least, onGrab }) {
     const off = e.clientX - (r.left + (from(which) / total) * r.width);   // where in the handle it was taken
     h.focus();
     h.setPointerCapture(e.pointerId);
-    const go = (ev) => move(which, ((ev.clientX - off - r.left) / Math.max(1, r.width)) * total);
+    const go = (ev) => {
+      const t = ((ev.clientX - off - r.left) / Math.max(1, r.width)) * total;
+      move(which, snaps.current && !ev.altKey ? nearestBeat(snaps.current, t, ...room(which)) : t);
+    };
     const end = () => { h.removeEventListener("pointermove", go); h.removeEventListener("pointerup", end); h.removeEventListener("pointercancel", end); };
     h.addEventListener("pointermove", go); h.addEventListener("pointerup", end); h.addEventListener("pointercancel", end);
   };
   const key = (which) => (e) => {
     const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-    if (step) move(which, from(which) + step * by * (e.shiftKey ? 10 : 1));
+    if (step && snaps.current && !e.altKey) move(which, beatStep(snaps.current, from(which), step * (e.shiftKey ? 4 : 1), ...room(which)));
+    else if (step) move(which, from(which) + step * by * (e.shiftKey ? 10 : 1));
     else if (e.key === "Home") move(which, 0);
     else if (e.key === "End") move(which, total);
     else return;

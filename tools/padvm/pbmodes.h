@@ -515,13 +515,17 @@ static void pm_edge(int sw, int on)
     pm_qh = h + 1;
 }
 
-/* a FAST Neuron's line "-L:<hex>" (made) or "/L:<hex>" (open, PAD-2130) */
+/* a FAST Neuron's lines "-L:<hex>" (made) or "/L:<hex>" (open, PAD-2130): one read can hold several, as when a bank's
+ * targets stand up together (PAD-2748) */
 static void pm_fast_line(const char *s)
 {
-    if (!PM.on || !s || (s[0] != '-' && s[0] != '/') || s[1] != 'L' || s[2] != ':') return;
-    char *e;
-    long v = strtol(s + 3, &e, 16);
-    if (e != s + 3) pm_edge((int)v, s[0] == '-');
+    if (!PM.on || !s) return;
+    for (; *s; s += strcspn(s, "\r\n"), s += strspn(s, "\r\n")) {
+        if ((s[0] != '-' && s[0] != '/') || s[1] != 'L' || s[2] != ':') continue;
+        char *e;
+        long v = strtol(s + 3, &e, 16);
+        if (e != s + 3) pm_edge((int)v, s[0] == '-');
+    }
 }
 
 static int pm_list(const char *s, int *out, int cap)

@@ -25,3 +25,30 @@ export function madeLong(part, length, total, least) {
   const at = Math.min(part.start, total - n);
   return { start: at, end: at + n };
 }
+
+// ---- PAD-2728: the beats of a song (seconds, in order) ------------------------------------------------------------------
+const REACH = 0.5;     // seconds: further from a beat than this a handle is free (a stretch of the song without any)
+
+// where a handle can land from *lo* to *hi*: the beats, and *ends* (the song's own start or end), in order
+const places = (beats, ends, lo, hi) => [...new Set([...beats, ...ends])].filter((b) => b >= lo && b <= hi).sort((a, b) => a - b);
+
+// the place nearest to *t*; *t* itself when there is none in reach
+export function nearestBeat(beats, t, lo, hi, ends = []) {
+  const at = Math.max(lo, Math.min(t, hi));
+  let best = null;
+  for (const b of places(beats, ends, lo, hi)) if (best === null || Math.abs(b - at) < Math.abs(best - at)) best = b;
+  return best !== null && Math.abs(best - at) <= REACH ? best : at;
+}
+
+// *by* places on from *t* (back when negative), no further than the last; *t* itself when there is none that way
+export function beatStep(beats, t, by, lo, hi, ends = []) {
+  const e = 0.0005, all = places(beats, ends, lo, hi);
+  const way = by > 0 ? all.filter((b) => b > t + e) : all.filter((b) => b < t - e).reverse();
+  return way.length ? way[Math.min(Math.abs(by), way.length) - 1] : t;
+}
+
+// the gap between two beats, as most of them are
+export function usualGap(beats) {
+  const gaps = beats.slice(1).map((b, i) => b - beats[i]).sort((a, b) => a - b);
+  return gaps.length ? gaps[gaps.length >> 1] : 0;
+}

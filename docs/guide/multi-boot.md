@@ -471,6 +471,8 @@ as the first one (64 GB) and can write it to an SD card.
   card it came from. It keeps the multi-boot card's boot and system partitions.
 - The menu can carry a **TEST CARD** entry with the Test card tab's pictures, videos and
   scenes.
+ **Show the preview** on that tab runs the menu on this computer: step
+  through it with the flipper, Start and Action buttons before you build a card.
 - **Send to machine** puts a multi-boot card on a machine over remote access, without
   taking the card out.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.

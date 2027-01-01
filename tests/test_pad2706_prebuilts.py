@@ -314,7 +314,7 @@ echo "$p" >> "$CALLS"
 d=$MAMBA_ROOT_PREFIX/pkgs/https/conda.anaconda.org/conda-forge/linux-64
 mkdir -p "$d/x/lib"; head -c 60000000 /dev/zero > "$d/x.conda"; head -c 9000000 /dev/zero > "$d/x/lib/unpacked"
 sleep 2.5
-[ ! -f "$FAIL" ] || { rm -f "$FAIL"; echo "no route"; exit 1; }
+! rm "$FAIL" 2>/dev/null || { echo "no route"; exit 1; }   # rm: only one of the two can take it
 mkdir -p "$p"
 '''
 

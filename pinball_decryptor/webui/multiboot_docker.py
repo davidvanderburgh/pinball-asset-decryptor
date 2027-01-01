@@ -1666,15 +1666,16 @@ _STAGED = set()
 _UNREADABLE_SAID = set()
 
 
-def exec_argv(line):
+def exec_argv(line, stdin=False):
     """The argv that runs one shell line in the container.
 
     No ``sudo`` anywhere: the container's own user is root, which is what
     made this worth doing rather than teaching a GUI to ask for a password
     it could not have used.  ``argv[-1]`` stays the shell line, because the
-    tab's Log echoes it with a ``$`` in front.
+    tab's Log echoes it with a ``$`` in front.  *stdin*: the line reads what
+    the app writes to it (PAD-2726, the test card preview's buttons).
     """
-    return [_cli(), "exec", CONTAINER, "bash", "-lc", line]
+    return [_cli(), "exec"] + (["-i"] if stdin else []) + [CONTAINER, "bash", "-lc", line]
 
 
 # every tool a multi-boot run starts inside the container (see kill_running)

@@ -77,6 +77,9 @@ struct settings_env {
      * NULL, or video_gpu 0 (a snapshot, another machine), never asks. */
     int (*video)(void *ctx, const struct gclip_yuv *f, int x, int y, int w, int h);
     int video_gpu;
+    /* a test sound starts (its file) or stops (NULL): for a player outside this program
+     * (codeselect --stream); NULL on a machine */
+    void (*sound)(void *ctx, const char *file);
     void *ctx;
     volatile sig_atomic_t *stop;
 };

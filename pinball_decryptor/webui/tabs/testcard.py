@@ -20,6 +20,7 @@ from .base import TabService
 from ..rpc import rpc, RpcError
 from .. import compat
 from .. import testcard_core as tc
+from .. import testcard_preview as tcp
 from ...core import pad_temp
 
 # Simon (2026-11-26): "Layered tests have their own area rather than being grouped into videos" - their own list,
@@ -45,13 +46,27 @@ class TestCardTab(TabService):
         self._pct = None
         self._step = ""
         self._msg = ("", "")
+        self._pv_wanted = False         # shown until it is closed: leaving the tab only puts it away
+        self._pv_timer = None
 
     # ------------------------------------------------------------ the page
     def on_show(self):
         self._pub()
+        if self._pv_wanted:
+            self._preview_start()
+
+    def on_hide(self):
+        self._preview_stop()
+
+    def on_close(self):
+        self._preview_stop()
+        pv = self.__dict__.pop("_pv", None)
+        if pv is not None:
+            pv.close()
 
     def _tc_list_changed(self):
         self._pub()
+        self._preview_soon()
 
     def _pub(self):
         lst = tc.shared()
@@ -142,6 +157,106 @@ class TestCardTab(TabService):
         self._pub()
         return True
 
+    # ------------------------------------------------------------ the preview (PAD-2726)
+    # David: a preview of the menu beside the lists, worked with the machine's keys, each picture and clip shown as
+    # the card will show it.  It is the card's own menu program, run on this PC (webui/testcard_preview.py).
+    def _preview(self):
+        pv = getattr(self, "_pv", None)
+        if pv is None:
+            from .. import multiboot_core as mbc
+            from .. import preview_audio
+            # on a Mac the container sees the app's cache folder, not the system's temp folder
+            pv = self._pv = tcp.Preview(
+                self._pub_preview, lambda: pad_temp.mkdtemp(
+                    prefix="pad_testcard_view_", **({"dir": mbc._mac.cache_root()} if mbc._mac.enabled() else {})),
+                self._preview_argv, audio=preview_audio.PreviewAudio, path=mbc.wsl)
+            pv.volume(*self._preview_volume())
+        return pv
+
+    @staticmethod
+    def _preview_volume():
+        """The menu's own volume on a test card (50), at the previews' shared level (the Multi-boot tab's)."""
+        from .. import multiboot_core as mbc
+        gain, muted = mbc.load_preview_ctl()
+        return int(round(50 * gain)), muted
+
+    @staticmethod
+    def _preview_argv(look, sounds, specs):
+        """The command line of tools/spike2_emu/testcard_preview.sh, and how it is started."""
+        from .. import multiboot_core as mbc
+        if mbc._mac.enabled():
+            # brought up and let go at once: the preview never keeps a build from restarting it
+            mbc._mac.acquire((sounds,), (), mbc.rig_repo_dir())()
+        line = mbc.shell_line(["bash", mbc.TOOL_DIR + "/testcard_preview.sh", look, mbc.wsl(sounds)] + specs,
+                              mbc.wsl(mbc.repo_dir()), exe=None)
+        argv = mbc._mac.exec_argv(line, stdin=True) if mbc._mac.enabled() else mbc.runtime.rehead(mbc.wsl_shell(line))
+        return argv, mbc._rig.CREATE_FLAGS
+
+    def _pub_preview(self):
+        pv = getattr(self, "_pv", None)
+        if pv is not None:
+            from .. import multiboot_core as mbc
+            self.set(pv=dict(pv.state, notes=list(pv.state["notes"]), muted=mbc.load_preview_ctl()[1]))
+
+    def _preview_start(self):
+        lst = tc.shared()
+        look = "s3" if tc.is_spike3_source(lst.source) else "s2"  # parity: dispatch, each era has its own screen
+        self._preview().start(lst.ordered(), look)
+
+    def _preview_stop(self):
+        timer, self._pv_timer = getattr(self, "_pv_timer", None), None
+        if timer is not None:
+            timer.cancel()
+        pv = getattr(self, "_pv", None)
+        if pv is not None:
+            pv.stop()
+
+    def _preview_soon(self):
+        """The list or the card image changed: the preview starts again with it once the changes stop."""
+        pv = getattr(self, "_pv", None)
+        if pv is None or not pv.state["on"]:
+            return
+        if self._pv_timer is not None:
+            self._pv_timer.cancel()
+
+        def again():
+            if pv.state["on"]:
+                self._preview_start()
+        self._pv_timer = threading.Timer(tcp.RESTART_AFTER, again)
+        self._pv_timer.daemon = True
+        self._pv_timer.start()
+
+    def preview_frame(self, last, timeout):
+        """The page server's /testcard picture."""
+        pv = getattr(self, "_pv", None)
+        return pv.frame(last, timeout) if pv is not None else None
+
+    @rpc
+    def preview_open(self):
+        self._pv_wanted = True
+        self._redraw_open_scenes(tc.shared())           # the open project's scenes as they are now, as a build does
+        self._preview_start()
+        return True
+
+    @rpc
+    def preview_close(self):
+        self._pv_wanted = False
+        self._preview_stop()
+        return True
+
+    @rpc(loop=False)
+    def preview_key(self, name, down):
+        pv = getattr(self, "_pv", None)
+        return bool(pv is not None and pv.key(str(name), bool(down)))
+
+    @rpc
+    def preview_mute(self, on):
+        from .. import multiboot_core as mbc
+        mbc.write_preview_ctl(mbc.load_preview_ctl()[0], bool(on))
+        self._preview().volume(*self._preview_volume())
+        self._pub_preview()
+        return True
+
     def _say(self, line, level=None):
         # *level*: the card helpers' log(text, level) (ssh_card.say_who_gets_in, menu_network, wifi_card) - Simon
         # (2026-11-26): "remote access could not be added: TestCardTab._say() takes 2 positional arguments but 3
@@ -218,6 +333,7 @@ class TestCardTab(TabService):
         lst.source = path
         lst.save()
         self._pub()
+        self._preview_soon()
         return True
 
     # ------------------------------------------------------------ the build
@@ -344,6 +460,10 @@ class TestCardTab(TabService):
         lst.save()
         self._redraw_open_scenes(lst)
         items = lst.ordered()
+        from .. import multiboot_docker as mac
+        if mac.enabled():               # the build may restart the container the preview runs in
+            self._pv_wanted = False
+            self._preview_stop()
         self._busy, self._cancel = True, False
         self._lines, self._pct, self._step = [], 0, "Getting the files ready"
         self._msg = ("", "")

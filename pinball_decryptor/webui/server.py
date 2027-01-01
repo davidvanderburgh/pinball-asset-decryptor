@@ -148,6 +148,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._screen()
         if path == "/camera":
             return self._moving(self._frames("video", "record_frame"))
+        if path == "/testcard":
+            return self._moving(self._frames("testcard", "preview_frame"))
         return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
 
     do_HEAD = do_GET
@@ -264,7 +266,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _moving(self, frames):
         """``frames(number, seconds)`` as one picture that keeps changing.  PAD-2602: "Record a clip" shows its camera
-        this way too (``/camera``)."""
+        this way too (``/camera``).  PAD-2726: a PNG is a screen that came to rest, and goes twice: a browser shows a
+        picture only once the next one starts to arrive."""
         if frames is None:
             return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
         self.send_response(HTTPStatus.OK)
@@ -283,10 +286,12 @@ class _Handler(BaseHTTPRequestHandler):
                 if jpeg is None or new == seq:
                     continue
                 seq = new
-                self.wfile.write(b"--padframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
-                                 % len(jpeg))
-                self.wfile.write(jpeg)
-                self.wfile.write(b"\r\n")
+                rests = jpeg[:4] == b"\x89PNG"
+                for _ in range(2 if rests else 1):
+                    self.wfile.write(b"--padframe\r\nContent-Type: image/%s\r\nContent-Length: %d\r\n\r\n"
+                                     % (b"png" if rests else b"jpeg", len(jpeg)))
+                    self.wfile.write(jpeg)
+                    self.wfile.write(b"\r\n")
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass

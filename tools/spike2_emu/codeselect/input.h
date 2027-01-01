@@ -59,6 +59,9 @@ struct input_cfg {
     int jjp_byte[5], jjp_bit[5];
     int jjp_byte2[5], jjp_bit2[5];   /* a second place for each (byte -1 = none) */
     int jjp_learn;
+    /* pipe: also ACTION, SELECT, PLUS, MINUS and BACK (the app's test card preview,
+     * PAD-2726); 0 = only the three a Dutch Pinball machine has */
+    int pipe_all;
     /* fast (a Barrels of Fun machine, input_fast.c, PAD-342): the FAST NET
      * port, or NULL to probe /dev/ttyACM*; the LEFT, RIGHT and START buttons
      * as switch numbers in the Neuron's SA: reply (-1 = the defaults:
@@ -112,6 +115,8 @@ struct input *input_fast_open(const struct input_cfg *cfg);
 /* pipe: LEFT / RIGHT / START as "sw L|R|S 1|0" lines on standard input -
  * a Dutch Pinball machine, from dpprocsw (input_pipe.c, PAD-853) */
 struct input *input_pipe_open(const struct input_cfg *cfg);
+/* has standard input ended (the writer closed it or is gone)? */
+int  input_pipe_ended(void);
 /* hw only - no-ops on every other backend (they return -1 / do nothing):
  *   input_hw_bridge  sends the CPU board's bridge MCU a one-argument command
  *                    ({cmd, 01, arg}, write-only, like the game's 0x59ebac)

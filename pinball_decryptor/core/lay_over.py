@@ -46,6 +46,7 @@ class LayOver:
         self.removes = set()
         self.tree = ""          # a whole game folder in the rig's Linux, instead of a set (Barrels of Fun)
         self.same_linux = True  # does the rig see what a Write makes in Linux?  Not in a Mac's container
+        self.modes_dir = ""     # a folder of custom modes the rig itself puts in, as the Modes tab's Try it (Dutch Pinball)
         self.at_end = []        # called when the start is over, whatever came of it
         self.key = ""           # the project as it was laid over (key_of)
         self.changed = 0        # the project's own changed files, for the log
@@ -81,7 +82,7 @@ class LayOver:
         self.removes.add(rel)
 
     def __bool__(self):
-        return bool(self.puts or self.removes or self.tree)
+        return bool(self.puts or self.removes or self.tree or self.modes_dir)
 
     def write(self, rig_path, carry=False):
         """Write the manifest; returns its folder, which is what the rig is given (``PAD_PROJECT``).  *rig_path* turns

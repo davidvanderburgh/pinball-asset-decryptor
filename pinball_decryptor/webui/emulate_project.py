@@ -67,13 +67,13 @@ class PlayProjectMixin:
     _project_now = None
     _project_field = None
 
-    def _init_project(self, field):
-        """*field* is the tab's variable with the game's file."""
+    def _init_project(self, field, *more):
+        """*field* is the tab's variable with the game's file; *more*: others that change what Start plays."""
         self._project_field = field
         self.project_var = self.var("project", "bool", True)
         self.set(project_label=PROJECT_LABEL, project_tip=PROJECT_TIP, project_use_label=USE_LABEL,
                  project_note="", project_use=False, project_on=False, project_tone="")
-        for var in (self.project_var, field):
+        for var in (self.project_var, field) + more:
             var.trace_add("write", lambda *_a: self._project_show())
         self._project_watched = False
 
@@ -138,8 +138,11 @@ class PlayProjectMixin:
         if not original or self._busy:
             return False
         self.project_var.set(True)
-        self._project_field.set(original)
+        self._project_pick(original)
         return True
+
+    def _project_pick(self, original):
+        self._project_field.set(original)
 
     # -- a start ---------------------------------------------------------------
     def _project_job(self, picked=None):
@@ -253,7 +256,8 @@ class PlayProjectMixin:
         self._log("%s%s over the original game, ready in %.1f s. Nothing was written."
                   % (self.LOG_PREFIX, "%d changed file%s" % (n, "" if n == 1 else "s") if n else "your changes",
                      time.monotonic() - t0))
-        return ["PAD_PROJECT=%s" % rig_path(folder)]
+        modes = ["PADMODES_DIR=%s" % rig_path(job.lay.modes_dir)] if job.lay.modes_dir else []
+        return ["PAD_PROJECT=%s" % rig_path(folder)] + modes
 
     def _project_stopped(self):
         """After ``_project_env`` gave None: what a canceled start says and clears."""

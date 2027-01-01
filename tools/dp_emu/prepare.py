@@ -117,6 +117,10 @@ def find_game(mnt):
     return None
 
 
+#: in the name of a laid-over project, <build>~project<slot> (PAD-2770, ../xbox_emu/lay_over.py)
+PROJECT = "~project"
+
+
 def version_dirs(game):
     return sorted(d for d in os.listdir(game)
                   if os.path.isfile(os.path.join(game, d, "start")))
@@ -138,7 +142,8 @@ def running_builds():
     for d in os.listdir(ROOT) if os.path.isdir(ROOT) else ():
         try:
             with open(os.path.join(ROOT, d, "build")) as f:
-                out.add(os.path.realpath(f.read().strip()))
+                build = os.path.realpath(f.read().strip())
+            out |= {build, build.split(PROJECT)[0]}
         except OSError:
             pass
     return out
@@ -177,16 +182,16 @@ def prune(keep, spare):
     images = []
     for n in os.listdir(CACHE):
         path = os.path.join(CACHE, n)
-        if os.path.isfile(os.path.join(path, "source")) and ".partial" not in n:
+        if os.path.isfile(os.path.join(path, "source")) and ".partial" not in n and PROJECT not in n:
             images.append((os.path.getmtime(os.path.join(path, "source")), path))
     images.sort(reverse=True)
     for _t, path in images[keep:]:
         if path == spare or path in running or not unmount_lower(path):
             continue
-        for n in os.listdir(CACHE):          # its zip builds point into it
+        for n in os.listdir(CACHE):          # its zip builds point into it, and a project laid over it shares its files
             z = os.path.join(CACHE, n)
-            if (z != path and z not in running and os.path.realpath(
-                    os.path.join(z, "assets")) == os.path.join(path, "assets")):
+            if (z != path and z not in running and (z.split(PROJECT)[0] == path or os.path.realpath(
+                    os.path.join(z, "assets")) == os.path.join(path, "assets"))):
                 shutil.rmtree(z, ignore_errors=True)
         shutil.rmtree(path, ignore_errors=True)
         print("pruned %s" % os.path.basename(path), file=sys.stderr)

@@ -423,6 +423,9 @@ class TblWritePipeline(BasePipeline):
 
     _apply_text = _apply_text
 
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
+
     def __init__(self, original_zip, assets_dir, output_zip,
                  log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
@@ -525,6 +528,8 @@ class TblWritePipeline(BasePipeline):
         else:
             self._log("  No modified files — output will rebuild the original.",
                       "info")
+        if self.lay_over is not None:
+            return self._hand_over(changed)
         # PAD-2157: the project's remote access setting rides the update (plugins/dp/remote_access.py)
         from . import remote_access as dp_remote
         try:
@@ -582,6 +587,35 @@ class TblWritePipeline(BasePipeline):
             + f"\n{modes}"
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
+
+    def _hand_over(self, changed):
+        """PAD-2770: what :meth:`_rebuild` would put in the update that the original has not, into ``self.lay_over``;
+        under the original's own version, which is the one the emulator has."""
+        from ...core import pad_temp
+        from .formats import top_version
+        import shutil
+        lay = self.lay_over
+        with zipfile.ZipFile(self.original_zip) as src:
+            names = {n.replace("\\", "/") for n in src.namelist()}
+        skip = "%s/delta" % top_version(names)
+        for rel, path in changed.items():
+            if rel in names and rel != skip and not is_ours(rel):
+                lay.put(rel, path)
+        for rel, path in self._find_extra_files(names):
+            lay.put(rel, path)
+        for rel, data in self._baked.items():
+            lay.put(rel, data)
+        lay.changed = len(changed)
+        scratch = pad_temp.mkdtemp(prefix="pad_play_modes_")
+        lay.at_end.append(lambda: shutil.rmtree(scratch, ignore_errors=True))
+        self.output_zip = os.path.join(scratch, "project.zip")          # the modes' folder is made beside it
+        said = self._modes_folder()
+        made = os.path.join(scratch, "project modes")
+        if os.path.isdir(made):
+            lay.modes_dir = os.path.join(made, "modes") if os.path.isdir(os.path.join(made, "modes")) else made
+        elif said:
+            lay.notes.append(said.strip())
+        self._done(True, "")
 
     def _rebuild(self, changed, base_version, target_version, compatible, pad_files=None):
         # Remap the base version prefix to the (newer) target version so the

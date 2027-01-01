@@ -113,7 +113,8 @@ def test_rail_follows_capabilities(tmp_path):
         w.call("ui.set_era", "whitestar")
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert tabs["extract"]["visible"]
-        assert not tabs["write"]["visible"]
+        assert tabs["write"]["visible"]     # PAD-2712: its sound chips
+        assert not tabs["partitions"]["visible"]
 
 
 def test_messagebox_goes_to_the_page(tmp_path):

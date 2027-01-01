@@ -1,5 +1,5 @@
 # The files here were built by build_prebuilt.sh from these sources. prebuilt.sh says how a rig uses them.
-group shim guest 8016feaee509dd9e3a5025e101b3cccf00f1ff399c81b2f12c8df6d69d9d12df
+group shim guest baac25edd77ddc5731fe881c2f42ae4b17ae07f9270aab33954dffdf6955be08
 src shim build.sh
 src shim hwshim.c
 src shim alsastub.c
@@ -8,16 +8,16 @@ src shim gstvid.c
 src shim padvid.h
 src shim padsw.h
 src shim padgst.c
-bin shim 27c95ef4b55fec8ce70bd20d3d85fc84978f6d7a07f217b11a75fc05ac95aa75 hwshim.so
+bin shim 10fdf7a7c71f25f62bd2d16bc9f80766d1d533fcbfe04c40b4cf22ed21cd0c0b hwshim.so
 bin shim 4acf201e1124fcba06dca429f58df4cf251501eca5741f234b11b97535b59cc1 padgst.so
-group glguest guest 7acf3b802a99844f0628eac3c635f9fac049cca3cef6ffad5b87a6c112f350ad
+group glguest guest c2a2c9b0b903d5ac2d095f728332a34cc30749dbed05f846aad27ac3c4295b4d
 src glguest buildbridge.sh
 src glguest glbridge.c
 src glguest eglshim.c
 src glguest padgl.h
-bin glguest 5a7cebeb7f217c711b4f9d1831f2e0953b88aa299266a89ef2c766681b231296 libGLESv2.so.2
-bin glguest e7150680e739f2c8513e91d75dd9f12081659f223c6dbcc825e1fbbec4c27dce libEGL.so.1
-group glhost x86_64 4630aaf99a2395dadc0e63bb2c4c1ad040006c87efbd52807a3bc473903dce26
+bin glguest e7e334efd5cdce836762c056cdfd7ecd5f42549b1dba2240021b02b884353c00 libGLESv2.so.2
+bin glguest 7b0190867191ab9d28cab78f2de04c0d9608ad20139813cfa162529083aecd94 libEGL.so.1
+group glhost x86_64 5057060a511b8c39ead58637bd516cd9936835fb91f0d8615a3b4eba3c65b7c9
 src glhost buildbridge.sh
 src glhost padglhost.c
 src glhost padgl.h
@@ -26,14 +26,14 @@ src glhost padvidhd.h
 src glhost padsw.h
 src glhost i420.h
 src glhost padicon.h
-bin glhost 5b64b9cd5d4ca7f2694ae374a3a69908fbd7d6a9de4b21a3f35d5769e0473aee padglhost
-group rewind x86_64 843a4a533d1741b55dc7037e3a386e1a26a9475cf37a20de06889ba7a3fa9be5
+bin glhost a5c8021cf7bfd71cdca0c3b001217f88f815d10f91d7d543a99cc09b8cabc28d padglhost
+group rewind x86_64 15c1ab3219506de4c902b0a91e9fbcc98ba79e6f764f205b68c0725627e797cc
 src rewind buildbridge.sh
 src rewind padrewind.c
 src rewind padgl.h
 src rewind padvid.h
 src rewind padsw.h
-bin rewind 8b4d6c32c4285937f752cbb28b2a7e75fa11a386bfe95bc781ae5173f2eafc3a padrewind
+bin rewind 14f7a5c2257226643cf11266625db9d0819a66c141319c9b3ca23dc40716d5ac padrewind
 group select guest 9db988170f56939920cd96d2ecf236e95d3bb5b43f2b434c8b3afb6bb4a12204
 src select buildselect.sh
 src select codeselect/codeselect.c

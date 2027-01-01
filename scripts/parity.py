@@ -520,6 +520,7 @@ CORE_ROWS = [
     ("Sound and video log", lambda m: _on(m, "spike2")),       # PAD-1071, PAD-2722
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
+    ("Make a clip", _core("clip_maker")),               # PAD-2719, every maker with Replace Video
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Make a sound", _core("sound_maker")),             # PAD-2710, every maker with Replace Audio
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
@@ -849,8 +850,6 @@ CANT = [
      "separate video player that opens each file by itself (PAD-2375)"),
     ("Save card as image", {"AP", "Pedretti"},
      "the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy"),
-    ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
-     "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
@@ -860,7 +859,7 @@ CANT = [
     ("Copy an update to a USB stick", {"Spike 1", "Spike 2", "Spike 3", "CGC"},
      "Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file"),
     ("Default Settings", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
-     "the app only reads these ROMs and can't build a changed one"),
+     "the app builds new sound chips for these, not the game chip the settings are on"),
     ("Scenes", {"CGC"}, _CGC_SCREEN),
     ("Scenes", {"Spike 1"}, _DOT_MATRIX),
     ("Replace Text", {"JJP"}, "a Jersey Jack game's words are inside its sealed program, which can't be read or changed"),
@@ -890,7 +889,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Draft from a movie", "Callouts from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

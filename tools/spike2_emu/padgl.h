@@ -80,7 +80,9 @@ typedef struct { unsigned int op, len; } padgl_cmd;
 
 enum {
     PADGL_NOP = 0,
-    PADGL_SWAP,                 /* end of frame                                */
+    PADGL_SWAP,                 /* end of frame: u32 frame, then (PAD-2709) the
+                                 * low 32 bits of CLOCK_MONOTONIC in us as the
+                                 * game swapped; a Spike 3 guest sends no stamp  */
     PADGL_VIEWPORT,             /* i32 x,y,w,h                                 */
     PADGL_CLEARCOLOR,           /* f32 r,g,b,a                                 */
     PADGL_CLEAR,                /* u32 mask                                    */

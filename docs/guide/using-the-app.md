@@ -616,6 +616,12 @@ original has it.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
   - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
   - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
+- **Make a clip…** makes a new clip of 3 to 5 seconds from your own words, at the size of the clip it replaces. Right-click a video to find it.
+  - Say what is in the clip, then what moves. English works best. Lettering comes out garbled.
+  - **Start from a picture…** makes your own picture move. Say what is in it too. The clip comes close to the picture but is not exact.
+  - The window says how many minutes a clip takes on your PC before you start. You can close the window while it works.
+  - **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see in the slot and saves it in the project's `Moving pictures` folder.
+  - The first time, PAD downloads the clip maker once (about 7.9 GB). It needs a PC with 12 GB of memory or more, and about 9 GB of it free. The processor does the work, and nothing is uploaded.
 - **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
@@ -1127,7 +1133,7 @@ countdown running. The tab's **?** explains each control.
   rounds** on the Split Flipper Battle page.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
 - **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
-- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background and wait.
+- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background, music and wait.
 - **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
@@ -1517,6 +1523,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Retheme map > Share reel…** makes a video of about a minute, ready to post.
 
+- **Choose clips** fills a strip of film with what the video will show, each clip with its picture and length. Nothing is drawn yet.
+- **Leave a clip out:** drag it off the strip, or select it and press Delete. The video gets shorter by that clip. **Put back** brings back every clip you left out.
+- **Make video…** asks where to save it and draws what is on the strip. A line runs along the strip to show how far it is. Afterward you can change the strip and make another one.
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
 - **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.

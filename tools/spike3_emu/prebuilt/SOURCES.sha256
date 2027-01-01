@@ -1,5 +1,5 @@
 # The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
-group guest guest b95ab4bb33d4a0b70c11a039fa64b1bd328a6b60a289ca2c186740a4f7ef6574
+group guest guest 1454c89bb9c3d7dda5bac7c78f837c6da69e5890844a2c39463ee334887fbc16
 src guest s3build.sh
 src guest s3gl.c
 src guest s3egl.c
@@ -13,7 +13,7 @@ src guest ../spike2_emu/glbridge.c
 src guest ../spike2_emu/padgl.h
 src guest ../spike2_emu/padvid.h
 src guest ../spike2_emu/pad_nosync.c
-bin guest c9c941ac4e2420f1609cc5b666578a50c0f4a6237c639805b18c481686bcc2fc libGLESv2.so.2
+bin guest 096fc81e11ae82b45543721f78b328c476404eb313333ec1866ff008ba27f0b4 libGLESv2.so.2
 bin guest b1419e44d2f41d04d98ed01520dac1cad50b597a9ac536054753217a2103ce2e libEGL.so.1
 bin guest e8aeaafc9647f5e25c82e11e18c30712a6a9bb809a3e96d74a582bf40a6d9545 s3kms.so
 bin guest e09b6a97ace43590a737a2982febb3aa5932ef9a1609db0525110b21ea9abade s3alsa.so
@@ -21,7 +21,7 @@ bin guest 42ba7f1e31816380fed1fc10dd48b109e5db5ee7947c134e7e5b9eb2b54be340 s3dev
 bin guest b38c9ca702445e3c5bd058a18330ae5c48cc9b9454e8c439a28e9226d362a235 s3speed.so
 bin guest 4df9512e960d98241bc676f0700a9573e40a4728b400f4bec9c07db304c9338b s3vid.so
 bin guest 8b64e3bcf3e0978a3103af838f1fad1b12113af5b8cc3f8efd0aec72b751a7a4 pad_nosync.so
-group glhost x86_64 549e0037b4daef063e744042fd13bdccf5957e4f9c4c1b299a1a1b90aa2d831a
+group glhost x86_64 6471ea96d77ed0f1c688486483b9ba8f44bc7d2d309989cc9e87a9c558425cff
 src glhost s3build.sh
 src glhost ../spike2_emu/padglhost.c
 src glhost ../spike2_emu/padgl.h
@@ -30,7 +30,7 @@ src glhost ../spike2_emu/padvidhd.h
 src glhost ../spike2_emu/padsw.h
 src glhost ../spike2_emu/i420.h
 src glhost ../spike2_emu/padicon.h
-bin glhost ebe3542cb2f3cfa089969f9d8e986e5c7abed8225ca982792827a26f34024f17 padglhost
+bin glhost 1ec20a91bfd3a5c391495e5d98d64d66d7c0cd18b6f7696b69ad8993a700af52 padglhost
 group spid x86_64 cb5fb0fe87fd25d2d94d7d56c719df4939620f7f6ab04028b5fdff94c0717787
 src spid s3build.sh
 src spid s3spid.c

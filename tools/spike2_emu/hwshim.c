@@ -4997,6 +4997,8 @@ struct padsw_shm {
     /* PAD-2547: rewind (padrewind.c). Nothing here reads them. */
     unsigned rw_on; unsigned rw_snap; unsigned rw_gen; unsigned rw_to; unsigned rw_busy;
     unsigned rw_avail_ms; unsigned rw_back_ms; unsigned rw_none; unsigned rw_key; unsigned rw_req;
+    /* PAD-2709: a video being recorded - see pad_filming */
+    unsigned film; unsigned film_swaps; unsigned film_late;
 };
 #define PADSW_MAGIC 0x53444150u
 
@@ -5019,6 +5021,20 @@ static unsigned pause_total_ms(void)
 static unsigned speed_req_x1000(void)
 {
     return sw_shm ? sw_shm->speed_req : 0;
+}
+
+/* PAD-2709: eglshim.c's look at the block. Is a video being recorded, and one
+ * more swap counted for it. */
+int pad_filming(void)
+{
+    return sw_shm && sw_shm->film == 1;
+}
+
+void pad_film_swap(int late)
+{
+    if (!sw_shm) return;
+    sw_shm->film_swaps++;
+    if (late) sw_shm->film_late++;
 }
 
 /* The answer: speed_now in the block, and /dump/padspeed for the shell

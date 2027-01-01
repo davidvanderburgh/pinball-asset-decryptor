@@ -1309,6 +1309,12 @@ class Manufacturer(ABC):
         read with :mod:`core.audio_cut`).  Default False."""
         return False
 
+    def audio_slot_grows(self, rel) -> bool:
+        """PAD-2712: with :meth:`audio_grows`, whether the sound *rel* (its
+        path in the project) can play longer than the original.  False: its
+        replacement is always cut to the original's length.  Default True."""
+        return True
+
     def audio_unused(self, assets_dir=None) -> bool:
         """PAD-2685: whether a stock sound of this project can be left out of
         the game (``.staged_changes.json``'s ``audio_unused``, a list of rel

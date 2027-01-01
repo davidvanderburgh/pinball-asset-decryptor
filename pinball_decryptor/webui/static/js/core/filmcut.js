@@ -55,6 +55,28 @@ export function flight(from, to) {
   ];
 }
 
+// PAD-2724, the strip of the share reel (shellx_reel.js). Where each of its *parts* is, *scale* px to a second.
+export function spans(parts, scale) {
+  let x = 0;
+  return parts.map((p) => { const w = Math.max(LEAST, p.seconds * scale), at = x; x += w; return { x: at, w }; });
+}
+
+// Where the playhead is on it, *seconds* into the video.
+export function headAt(parts, places, seconds) {
+  let from = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const long = parts[i].seconds;
+    if (seconds < from + long || i === parts.length - 1) {
+      return places[i].x + places[i].w * Math.max(0, Math.min(1, (seconds - from) / long));
+    }
+    from += long;
+  }
+  return 0;
+}
+
+// Whether a piece moved *dy* px up or down is clear of a strip *h* px high: letting go there leaves it out.
+export const isOut = (dy, h) => Math.abs(dy) > h * 0.7;
+
 // ------------------------------------------------ the page
 const make = (cls, up, css) => { const el = document.createElement("div"); el.className = cls; if (css) el.style.cssText = css; up.appendChild(el); return el; };
 const picture = (url, up) => { const im = document.createElement("img"); im.alt = ""; im.src = url; up.appendChild(im); return im; };

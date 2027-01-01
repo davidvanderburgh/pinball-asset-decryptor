@@ -189,6 +189,26 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 /* PAD-2335: voices */
 .aud-voices { gap: 6px; }
 .aud-voices-bar { width: 110px; }
+/* PAD-2720: the voices while they are being found, and a line on its way to another one (voices_gather.js) */
+.vox-strip { flex: none; overflow: hidden; border-top: 1px solid var(--line); }
+.vox-row { display: flex; padding: 8px 6px 4px; }
+.vox { flex: none; width: 70px; display: flex; flex-direction: column; align-items: center; animation: pop-in var(--dur) var(--ease-out); }
+.vox-mark { flex: none; width: 40px; height: 42px; border-radius: 5px; background: #17100a; border: 1px solid var(--line-2); }
+.vox-mark path { fill: none; stroke: #ffab3d; stroke-width: .82; stroke-linecap: round; }
+.vox-mark .v0 { opacity: .1; }
+.vox-mark .v1 { opacity: .38; }
+.vox-mark .v2 { opacity: .68; }
+.vox-more { display: flex; align-items: center; justify-content: center; color: #ffab3d; font-family: var(--mono); font-size: 13px; }
+.vox-n { font-size: 13px; font-weight: 600; line-height: 18px; margin-top: 2px; }
+.vox-name { max-width: 66px; font-size: 11.5px; line-height: 15px; color: var(--ink-2); }
+.vox.faint { opacity: .4; }
+.vox-panel { position: fixed; z-index: 40; display: flex; align-items: flex-start; padding: 8px 6px 4px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: var(--panel-3); box-shadow: var(--shadow); pointer-events: none; animation: pop-in var(--dur) var(--ease-out); }
+.vox-panel .vox { animation: none; }
+.vox-arrow { align-self: flex-start; line-height: 42px; color: var(--ink-3); }
+.vox-flight { position: fixed; inset: 0; z-index: 41; overflow: hidden; pointer-events: none; }
+.vox-chip { position: absolute; left: 0; top: 0; max-width: 190px; padding: 2px 9px; border: 1px solid var(--accent); border-radius: 7px; background: var(--panel-3);
+  color: var(--ink); font-size: 12.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: var(--shadow); }
 .vsay-body { min-height: 0; }
 .vsay-list { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .vsay-rows { max-height: min(46vh, 460px); overflow-y: scroll; }

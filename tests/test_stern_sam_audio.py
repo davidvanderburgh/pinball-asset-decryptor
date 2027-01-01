@@ -663,9 +663,9 @@ def test_sam_era_surface(stern, sam_file, tmp_path):
                                        duration_seconds=30,
                                        also_run_static=False)
     assert isinstance(only, capture.SamCapturePipeline)
-    # Whitestar keeps its capture-only surface
+    # Whitestar: its sounds on ROM chips
     stern.set_era("whitestar")
-    assert not stern.capabilities.write and not stern.capabilities.extract
+    assert stern.write_output_ext() == ".zip"      # its own Write (PAD-2712)
 
 
 def test_extract_plus_capture_runs_the_sounds_first(stern, sam_file,

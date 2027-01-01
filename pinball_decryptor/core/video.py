@@ -159,6 +159,7 @@ class VideoInfo:
         self.container = container     # extension without the dot ("mp4")
         self.nframes = nframes         # frame count (custom backends; 0=unknown)
         self.keyint = keyint           # most frames between key frames (0=unknown)
+        self.steady = False            # one frame rate throughout (a live probe only)
 
     #: every field but ``path`` (which is the real path at load time)
     FIELDS = ("vcodec", "width", "height", "fps", "duration", "has_audio",
@@ -525,7 +526,7 @@ def _probe_video_info(path):
     except (TypeError, ValueError):
         level = 0
 
-    return VideoInfo(
+    info = VideoInfo(
         path=path,
         vcodec=vstream.get("codec_name", "") or "",
         width=int(vstream.get("width", 0) or 0),
@@ -541,6 +542,8 @@ def _probe_video_info(path):
         pix_fmt=pix_fmt,
         container=os.path.splitext(path)[1].lstrip(".").lower(),
     )
+    info.steady = fps > 0 and abs(_parse_fps(vstream.get("r_frame_rate")) - fps) < 0.01
+    return info
 
 
 # The video-stream line of an ffmpeg stderr banner, e.g.
@@ -1260,6 +1263,14 @@ def _is_vpx(vargs):
     """Whether *vargs* drives one of the libvpx encoders (VP8 or VP9), both
     of which need ``-crf`` + ``-b:v 0`` spelled out for constant quality."""
     return "libvpx" in vargs or "libvpx-vp9" in vargs
+
+
+def _piece_rate(slot, source):
+    """The frame rate a conversion for *slot* comes out at.  A Theora slot
+    (Barrels of Fun) doesn't say its own, and gets the replacement's."""
+    if slot is not None and slot.fps > 0:
+        return slot.fps
+    return source.fps if source is not None and source.steady else 0.0
 
 
 def _vpx_quality_args(vargs, info, best=False):
@@ -2070,11 +2081,13 @@ def _transcode_with(src_path, dst_path, original_info, gpu_args,
                 # whole when it doesn't suit or the pieces don't work out.
                 made = None
                 if i == 0 and original_info and video_pieces.suits(
-                        vargs, alpha, enc_dur, original_info.fps, budget):
+                        vargs, alpha, enc_dur, _piece_rate(original_info, source),
+                        budget):
                     made = video_pieces.encode(
                         ffmpeg, (["-stream_loop", "-1"] if looped else [])
                         + reader + ["-i", src_path], vf,
-                        f"{original_info.fps:.4f}", cap_to, dst_path, vargs,
+                        f"{_piece_rate(original_info, source):.4f}", cap_to,
+                        dst_path, vargs,
                         _keyint_args(original_info) + theora_args(ffmpeg, vargs),
                         enc_dur, _vpx_quality_args(vargs, original_info, best),
                         _run_ffmpeg_watched, limit, _STALL_LIMIT,
@@ -2279,10 +2292,10 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
             try:
                 made = None
                 if i == 0 and info and video_pieces.suits(
-                        vargs, alpha, dur, info.fps, max_bytes):
+                        vargs, alpha, dur, _piece_rate(info, source), max_bytes):
                     made = video_pieces.encode(
                         ffmpeg, reader + ["-i", src_path], vf,
-                        f"{info.fps:.4f}", None, dst_path, vargs,
+                        f"{_piece_rate(info, source):.4f}", None, dst_path, vargs,
                         _keyint_args(info) + theora_args(ffmpeg, vargs), dur,
                         None, _run_ffmpeg_watched, limit, _STALL_LIMIT,
                         audio=(aargs + ["-b:a", str(abps)]

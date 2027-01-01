@@ -141,6 +141,16 @@ def _times(path):
     return [float(t.strip(",")) for t in out]
 
 
+def _same_picture(a, b):
+    """Average PSNR of two clips' frames, in order."""
+    err = subprocess.run(
+        [FFMPEG, "-hide_banner", "-i", a, "-i", b, "-lavfi",
+         "[0:v]setpts=N[a];[1:v]setpts=N[b];[a][b]psnr", "-f", "null", "-"],
+        capture_output=True, text=True).stderr
+    got = err.split("average:")[1].split()[0]
+    return float("inf") if got == "inf" else float(got)
+
+
 def _both(monkeypatch, src, tmp_path, slot, ext=".webm", **kw):
     """The clip made in pieces and made whole."""
     made = []
@@ -176,10 +186,55 @@ def test_pieces_make_the_same_clip(monkeypatch, tmp_path, codec, ext):
         float(b["audio"]["start_time"]), abs=0.002)
     ta, tb = _times(new), _times(old)
     assert ta == pytest.approx(tb, abs=0.0021)
+    assert _same_picture(new, old) > 30
     err = subprocess.run([FFMPEG, "-v", "error", "-i", new, "-f", "null", "-"],
                          capture_output=True).stderr
     if codec != "theora":                      # this ffmpeg may damage Theora
         assert not err
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("extra", [
+    ["-pix_fmt", "yuvj420p", "-color_range", "pc", "-colorspace", "bt709"],
+    ["-pix_fmt", "yuv420p", "-colorspace", "smpte170m", "-color_primaries",
+     "smpte170m", "-color_trc", "smpte170m"],
+    ["-pix_fmt", "yuv444p"]], ids=["full", "bt601", "444"])
+@pytest.mark.parametrize("limit", [None, 900_000])
+def test_colours_stay_the_same(monkeypatch, tmp_path, extra, limit):
+    """Full range and labelled clips, through both lossless codecs."""
+    src = str(tmp_path / "src.mkv")
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "smptehdbars=s=180x320:r=30:d=14", "-c:v", "libx264",
+                    "-preset", "ultrafast", "-qp", "4"] + extra + [src], check=True)
+    new, old = _both(monkeypatch, src, tmp_path, _slot(has_audio=False),
+                     max_bytes=limit)
+    a, b = _probe(new)["video"], _probe(old)["video"]
+    for key in ("color_range", "color_space", "color_transfer",
+                "color_primaries", "pix_fmt", "nb_read_packets"):
+        assert a.get(key) == b.get(key), key
+    assert _same_picture(new, old) > 38
+
+
+@needs_ffmpeg
+def test_a_clip_whose_rate_changes(monkeypatch, tmp_path):
+    a, b = (_source(tmp_path / ("%s.mkv" % r), seconds=5, rate=r) for r in ("30", "12"))
+    listing = tmp_path / "l.txt"
+    listing.write_text("file 30.mkv\nfile 12.mkv\n")
+    src = str(tmp_path / "src.mkv")
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "concat", "-i",
+                    str(listing), "-c", "copy", src], check=True)
+    new, old = _both(monkeypatch, src, tmp_path, _slot())
+    assert _times(new) == pytest.approx(_times(old), abs=0.0021)
+    assert _same_picture(new, old) > 30
+
+
+@needs_ffmpeg
+def test_a_slot_that_does_not_say_its_rate(monkeypatch, tmp_path):
+    """Barrels of Fun's Theora clips: the replacement keeps its own rate."""
+    src = _source(tmp_path / "src.mkv", rate="25")
+    new, old = _both(monkeypatch, src, tmp_path, _slot("theora", fps=0.0), ".ogv")
+    assert _probe(new)["video"]["r_frame_rate"] == "25/1"
+    assert _times(new) == pytest.approx(_times(old), abs=0.0021)
 
 
 @needs_ffmpeg

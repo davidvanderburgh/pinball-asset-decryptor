@@ -468,7 +468,9 @@ def encode(ffmpeg, src_args, vf, fps, cap_to, dst, vargs, extra, seconds,
     no track.  *run* is :func:`core.video._run_ffmpeg_watched`.
     """
     codec = codec_of(vargs)
-    ext = os.path.splitext(dst)[1].lower()
+    # Theora's "nothing changed" frames are empty packets.  ffmpeg 6 loses some
+    # reading them back from .ogv, every ffmpeg from Matroska; NUT keeps them.
+    ext = ".nut" if codec == "theora" else os.path.splitext(dst)[1].lower()
     length = piece_frames(codec, gop)
     work = pad_temp.mkdtemp(prefix="pad_vidpieces_")
     clip = _Clip(work, bool(budget), run, limit)
@@ -707,7 +709,9 @@ def _join(ffmpeg, clip, files, fps, sound, dst, run, limit, cancel_cb):
                 round((frames + n) / rate, 6) - round(frames / rate, 6)))
             frames += n
     # -copyts: a sound track that starts a moment late stays that late
-    cmd = [ffmpeg, "-y", "-copyts", "-f", "concat", "-i", listing]
+    # -v verbose: its packet count is there in every ffmpeg; before 7 the
+    # progress line has no frame count when nothing is encoded
+    cmd = [ffmpeg, "-y", "-v", "verbose", "-copyts", "-f", "concat", "-i", listing]
     if sound:
         cmd += ["-i", sound, "-map", "0:v:0", "-map", "1:a:0"]
     cmd += ["-c", "copy", dst]
@@ -717,7 +721,7 @@ def _join(ffmpeg, clip, files, fps, sound, dst, run, limit, cancel_cb):
     text = err.decode("utf-8", "replace")
     if abort or rc or not os.path.isfile(dst):
         raise _Trouble("the join failed: %s" % (text.strip().splitlines() or [abort])[-1])
-    count = re.findall(r"frame=\s*(\d+)", text)
+    count = re.findall(r"\(video\): (\d+) packets muxed", text)
     if not count or int(count[-1]) != frames:
         raise _Trouble("the join has %s of %d frames" % (
             count[-1] if count else "no", frames))

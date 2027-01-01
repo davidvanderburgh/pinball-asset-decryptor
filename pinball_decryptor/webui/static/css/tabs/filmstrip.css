@@ -1,0 +1,9 @@
+/* A strip of film: Draft from a movie (PAD-2562, js/core/filmcut.js) and Share reel (PAD-2724, js/shellx_reel.js). The holes
+   show the window behind it. */
+.fc-strip { position: relative; height: 84px; background: #0b0b0d; border-radius: 3px; overflow: hidden; flex: none; }
+.fc-strip::before, .fc-strip::after { content: ""; position: absolute; left: 0; right: 0; height: 5px; background: repeating-linear-gradient(90deg, transparent 0 5px, var(--panel) 5px 12px, transparent 12px 17px); }
+.fc-strip::before { top: 3px; }
+.fc-strip::after { bottom: 3px; }
+.fc-tiles { position: absolute; inset: 11px 0; display: flex; gap: 2px; }
+.fc-tile { flex: 1 1 0; min-width: 0; background: #1c1c20; overflow: hidden; }
+.fc-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }

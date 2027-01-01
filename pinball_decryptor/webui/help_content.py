@@ -2114,7 +2114,8 @@ HELP_CONTENT = {
             "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
             "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
             "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
-            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player.",
+            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player. On Alice's "
+            "Adventures in Wonderland the players pick their handicap at the machine instead.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2128,7 +2129,8 @@ HELP_CONTENT = {
             "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
-            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
+            "They stay until you change or clear them. The machine needs its score feed set to this computer. Alice's "
+            "Adventures in Wonderland sends the names with its scores, but does not show or speak them.",
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
@@ -2154,7 +2156,7 @@ HELP_CONTENT = {
             "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
-            "and Pedretti machines can't take votes.",
+            "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
             "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
             "backed up first, and **Undo the last change** puts it back.",
@@ -2252,6 +2254,25 @@ HELP_CONTENT = {
             "page closes by itself after about 45 seconds when nobody types.",
             {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
                      "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
+        ]),
+        ("Score feed on Stern Whitestar", [
+            "A Whitestar machine (Stern's games from 1999 to 2006, like The Lord of the Rings and Terminator 3) has no "
+            "networking and no serial plug. The score feed sends the scores out of an unused pin of its driver board. A "
+            "small board or a computer beside the machine posts them to your server.\n\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then build the ROM zip on the Write tab. "
+            "Click **Save the relay program...** and follow the README in the folder.\n"
+            "- **Chip:** the zip has a new file for the CPU chip. Burn it to a 1 Mbit EPROM (27C010 or 27C1001) and fit it "
+            "in U210. Keep the original chip.\n"
+            "- **Pin:** **J3 pin 11** on the I/O power driver board. GND is the test loop near CN7 on the CPU/Sound board.\n"
+            "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a 1 kOhm and a 2 kOhm resistor, or a PC with a 5 V USB "
+            "serial adapter.\n"
+            "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
+            "default.\n\n"
+            "It does not fit in Ripley's Believe It or Not! 3.20, whose chip is full, or in Monopoly, "
+            "which uses that pin itself. Players are not asked for initials.",
+            {"note": "If anything is plugged into J3, do not use the score feed on that machine: some UK machines drive a "
+                     "coil from this pin. Never wire it straight to an ESP32, an ESP8266 or a Raspberry Pi: it gives 5 V, "
+                     "which can damage a 3.3 V pin.", "kind": "warn"},
         ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
@@ -6499,8 +6520,8 @@ def _proc_modes_help(key):
                if key == "ap" else
                "**The Big Lebowski:** **Build** makes a folder of your modes. On the Multi-boot tab, choose it in the "
                "Custom modes row and write the card: the game plays your modes from its next start.\n\n"
-               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes and the files "
-               "you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
+               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes, the score feed's "
+               "settings and the files you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
                "update is done, switch it off and on once more.")
     return [
         ("What it's for", [

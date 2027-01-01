@@ -40,6 +40,7 @@ from .pipeline import (SamExtractPipeline, SamExtractPlusCapturePipeline,
                        SternDirectSsdWritePipeline, SternExtractPipeline,
                        SternFlashImagePipeline, SternRevertPipeline,
                        SternWritePipeline)
+from . import whitestar_score_feed
 from . import spike3 as _spike3
 from . import spike3_spk as _spike3_spk
 from . import spike3_extract as _spike3_extract
@@ -300,11 +301,12 @@ _SPIKE3_CAPS = Capabilities(
 # Whitestar: every sound is read from the sound chips and put back on them
 # (PAD-2712, pinmame_classic/sound_pipeline.py), and the DMD animations are a
 # libpinmame attract capture.
-# parity: nothing here writes the game ROM, where the settings, the text and
-# the display's pictures are (PAD-2424, PAD-2159, PAD-2158)
+# parity: nothing here edits the settings, the text or the display's pictures
+# in the game ROM (PAD-2424, PAD-2159, PAD-2158)
 _WHITESTAR_CAPS = Capabilities(
     extract=True, capture=True, write=True, modpack=True, replace_audio=True,
-    audio_level_offset=True)
+    audio_level_offset=True,
+    whitestar_feed=True)    # PAD-2756. parity: a spare pin of the Whitestar driver board; Sega's games use that pin
 # SAM has the same libpinmame capture of the DMD animations...
 _CAPTURE_ERAS = ("whitestar", "sam")
 # ...and, from PAD-582, every sound read straight out of the code update and
@@ -1187,7 +1189,7 @@ class SternManufacturer(Manufacturer):
     def write_install_help(self):
         # parity: only Whitestar's build goes on chips somebody has to burn
         if self._era == "whitestar":
-            return _wssounds.INSTALL_HELP
+            return whitestar_score_feed.INSTALL_HELP
         return super().write_install_help()
 
     def audio_unused(self, assets_dir=None):
@@ -1852,7 +1854,8 @@ class SternManufacturer(Manufacturer):
         if self._era == "whitestar":
             return _wssounds.WritePipeline(
                 original_path, assets_dir, output_path, log_cb, phase_cb,
-                progress_cb, done_cb, detect=_whitestar_name)
+                progress_cb, done_cb, detect=_whitestar_name,
+                cpu_chip=whitestar_score_feed.for_write(assets_dir))
         # parity: dispatch, each era has its own write pipeline
         if self._era == "spike1":
             return Spike1WritePipeline(

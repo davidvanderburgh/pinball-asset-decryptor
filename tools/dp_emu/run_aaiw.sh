@@ -58,6 +58,9 @@ if [ ! -f "$SHIM" ] || [ "$AAIW/aaiwshim.c" -nt "$SHIM" ]; then
 fi
 
 bash "$DP_TOOLS/killgame.sh" >/dev/null 2>&1
+# PAD-2616: the app's drawn room hears each moment through the sender's log (PAD-2755: Alice's library has the sender).
+[ -f "$DP_TOOLS/../spike2_emu/rig_room.sh" ] && . "$DP_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; }
+room_clear "$DP_RIG"
 
 NAME=$(basename "$BUILD")
 LOWER=$DP_ROOT/lower/$NAME
@@ -68,7 +71,7 @@ mountpoint -q "$LOWER" || mount -o ro,loop,noload "$BUILD/root.ext4" "$LOWER" \
 dp_clear_rig || exit 3
 R=$DP_RIG/root
 mkdir -p "$DP_RIG/upper" "$DP_RIG/work" "$R"
-rm -f "$DP_RIG/upper/opt/pad_rules.so"      # an earlier run's modes
+rm -rf "$DP_RIG/upper/opt/pad_rules.so" "$DP_RIG/upper/opt/pad_feed"      # an earlier run's modes and score feed
 mount -t overlay overlay -o "lowerdir=$LOWER,upperdir=$DP_RIG/upper,workdir=$DP_RIG/work" "$R" \
     || { echo "run_aaiw.sh: cannot build the game's root" >&2; exit 3; }
 mount -t proc proc "$R/proc"
@@ -98,6 +101,11 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     python3 "$(dirname "$0")/modes/mkaaiwmodes.py" library "$PADMODES_DIR" "$R/opt/pad_rules.so" \
         --none ${PADMODES_LIB:+--lib "$PADMODES_LIB"} || exit 3
     chmod 755 "$R/opt/pad_rules.so"
+    # PAD-2755: the score feed's settings where the update puts them; the library keeps the week's challenge beside them.
+    mkdir -p "$R/opt/pad_feed"
+    [ -f "$PADMODES_DIR/scorefeed.cfg" ] && cp "$PADMODES_DIR/scorefeed.cfg" "$R/opt/pad_feed/"
+    chown -R "$U:$GID" "$R/opt/pad_feed"
+    room_stage "$DP_RIG" "$R/opt/pad_feed" "$R/tmp/pad_vm/feed.log"
     # PAD-2545: quiet hours go by this computer's time zone, as on the machine's start line.
     _tz="$(python3 "$(dirname "$0")/modes/mkaaiwmodes.py" zone "$PADMODES_DIR")"
     [ -n "$_tz" ] && ZONE_ENV="TZ=$_tz"

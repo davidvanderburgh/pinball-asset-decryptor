@@ -2391,6 +2391,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
     def _publish_feed_title(self):
         """PAD-2101: the Score feed for the selected Jersey Jack or Spooky card's game (plugins/mode_feed.py): shown
         for a game whose end its mode runtime can see, kept in the game's mode folder and sent with its modes."""
+        from ...core import initials_lights as _IL
         JF, label = self._title_feed()
         why = JF.title_refusal(label)
         on, url = JF.load(label)
@@ -2402,7 +2403,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = JF.live_on(label)
         asks = hasattr(JF, "initials_on")                   # PAD-2645: Jersey Jack's runtime can ask the players
         initials = asks and JF.initials_on(label)
-        self.set(feed_sounds=[], feed_lights=None, feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
+        self.set(feed_sounds=[], feed_lights=_IL.row(JF.initials_lights(label)) if initials else None,     # PAD-2816
+                 feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
                  feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url, True) if initials else JF.contract(url),
                  feed_initials=initials, feed_initials_label=JF.INITIALS_LABEL if asks else "",
@@ -2553,12 +2555,26 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     @rpc
     def set_score_feed_lights(self, field, value):
-        """PAD-2700: the playfield lights of the Spike 1 initials pages: the "effect", its "color" ("#rrggbb") or its
-        "speed"."""
-        from ...core import history_log
+        """PAD-2700: the playfield lights of the Spike 1 initials pages, and a Jersey Jack game's (PAD-2816): the "effect",
+        its "color" ("#rrggbb") or its "speed"."""
+        from ...core import history_log, initials_lights as _L
+        tf = self._title_feed()
+        if tf:
+            JF, label = tf
+            if field not in _L.FIELDS or not hasattr(JF, "save_initials_lights"):
+                return False
+            try:
+                JF.save_initials_lights(label, field, value)
+            except _L.LightsError as e:
+                self._say("score feed: %s" % e)
+                return False
+            self._say("score feed: initials, %s: %s, once it is on the machine" % (
+                _L.FIELDS[field], _L.shown(JF.initials_lights(label), field)))
+            self._title_feed_changed(label)
+            return True
         from ...plugins.stern import spike1_initials_lights as _IL
         _SF, project = self._project_feed(), self.project()
-        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "PAGES"):
+        if field not in _IL.FIELDS or not project or not hasattr(_SF, "PAGES"):
             return False
         was = _IL.shown(project, field)
         try:

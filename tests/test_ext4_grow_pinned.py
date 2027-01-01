@@ -206,7 +206,7 @@ def test_the_card_is_opened_three_times_however_many_files():
     open 0.2 s over 9p."""
     jobs = [("g/bank/%d.asset" % i, "/src/%d" % i) for i in range(81)]
     s = ext4_grow._pinned_script(OFF, jobs, "/x/card.raw", EPOCH)
-    runs = [ln for ln in s.splitlines() if ln.lstrip().startswith("debugfs ")]
+    runs = [ln for ln in s.splitlines() if ln.startswith(("dbgread ", "drc=0; debugfs "))]
     assert len(runs) == 3, runs
     assert sum(ln.startswith("echo \"PAD_GROW_OK ") for ln in s.splitlines()) == 81
 
@@ -284,7 +284,7 @@ def test_every_native_files_extents_come_from_one_debugfs_session():
     jobs = [("g/bank/f%d.bin" % i, "/src/f%d" % i) for i in range(40)]
     script = ext4_grow._pinned_script(OFF, jobs, "/card.raw", EPOCH, native=range(40))
     assert 'debugfs -R "ex' not in script
-    assert script.count('debugfs -f "$LOG.exq"') == 1
+    assert script.count('dbgread "$LOG.exq"') == 1
     assert all('ex "/g/bank/f%d.bin"' % i in script for i in range(40))
     assert ext4_grow.NATIVE_MIN <= 64 << 10
 

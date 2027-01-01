@@ -28,8 +28,8 @@ LIVE_TIP = ("While a game is played, the machine also posts each thing that happ
             "ball, so a stream overlay or a second screen shows the game live. The machine never waits for your "
             "server: what it does not take straight away is dropped. Off by default.")
 INITIALS_LABEL = "Ask players for their initials"          # PAD-2645
-INITIALS_TIP = ("After each game the screen asks \"Send scores?\". On Yes, each player enters a name on the game's own "
-                "name page, and it is sent with their score. On No, or with no answer in 20 seconds, "
+INITIALS_TIP = ("After each game the screen asks \"Send scores?\" and the name page's music starts. On Yes, each player enters "
+                "a name on the game's own name page, and it is sent with their score. On No, or with no answer in 20 seconds, "
                 "the game's scores are not sent. The CUSTOM CODE page of the service menu gets an Off / On row for it, "
                 "Score Feed Initials (On by default). Off: every game's scores are sent without asking.")
 #: the live events a JJP game sends (jjp_feed.c), in Stern's names
@@ -49,6 +49,7 @@ _F = _MF.ModeFolderFeed(_mk, _version)
 cfg_path, _read, load, live_on, wanted = _F.cfg_path, _F.read, _F.load, _F.live_on, _F.wanted
 cfg_text, _write, save, save_live = _F.cfg_text, _F.write, _F.save, _F.save_live
 initials_on, save_initials = _F.initials_on, _F.save_initials          # PAD-2645
+initials_lights, save_initials_lights = _F.initials_lights, _F.save_initials_lights          # PAD-2816
 online_load, online_save, online_wanted, online_counts = (_F.online_load, _F.online_save, _F.online_wanted,
                                                           _F.online_counts)   # PAD-2137
 

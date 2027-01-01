@@ -43,6 +43,34 @@ def crc_of(data):
     return struct.pack("<I", zlib.crc32(data) & 0xFFFFFFFF)
 
 
+def check_file(d, what):
+    """Raise :class:`StoreError` unless *d* is a whole, undamaged live file (``LKRAM/<generation>``), a *what*."""
+    if len(d) < _BLOCKS or d[:4] != b"NFI2" or d[_SEC:_SEC + 4] != b"NSEC":
+        raise StoreError("not a " + what)
+    if _SEC + 8 + struct.unpack_from("<I", d, _SEC + 4)[0] != len(d):
+        raise StoreError("the %s is cut short" % what)
+    if struct.unpack_from("<I", d, _SEC + 12)[0] != zlib.crc32(d[_BLOCKS:]) & 0xFFFFFFFF:
+        raise StoreError("the %s is damaged" % what)
+
+
+def seal(d):
+    """The changed live file *d* (a bytearray) with its section CRC made right, as bytes."""
+    struct.pack_into("<I", d, _SEC + 12, zlib.crc32(d[_BLOCKS:]) & 0xFFFFFFFF)
+    return bytes(d)
+
+
+def blocks(d):
+    """``[(id, where its data starts, where it ends)]`` of a live file's blocks."""
+    out, at = [], _BLOCKS
+    while at + 12 <= len(d):
+        size, ident = struct.unpack_from("<II", d, at + 4)
+        if size < 4 or at + 8 + size > len(d):
+            break
+        out.append((ident, at + 12, at + 8 + size))
+        at += 8 + size
+    return out
+
+
 def _check(row, at):
     return ~sum(row[:at]) & 0xFFFF
 
@@ -57,12 +85,7 @@ class Table:
 
     def _read_live(self):
         d = self.live
-        if len(d) < _BLOCKS or d[:4] != b"NFI2" or d[_SEC:_SEC + 4] != b"NSEC":
-            raise StoreError("not a score file")
-        if _SEC + 8 + struct.unpack_from("<I", d, _SEC + 4)[0] != len(d):
-            raise StoreError("the score file is cut short")
-        if struct.unpack_from("<I", d, _SEC + 12)[0] != zlib.crc32(d[_BLOCKS:]) & 0xFFFFFFFF:
-            raise StoreError("the score file is damaged")
+        check_file(d, "score file")
         at = _BLOCKS
         while at + 20 <= len(d):
             size, ident = struct.unpack_from("<II", d, at + 4)
@@ -150,8 +173,7 @@ class Table:
 
     def files(self):
         """``(live, copy)``, the files to write."""
-        struct.pack_into("<I", self.live, _SEC + 12, zlib.crc32(self.live[_BLOCKS:]) & 0xFFFFFFFF)
-        return bytes(self.live), bytes(self.copy)
+        return seal(self.live), bytes(self.copy)
 
 
 # ------------------------------------------------------------------ what the rows are called

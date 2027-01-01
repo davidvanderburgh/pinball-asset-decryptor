@@ -11,8 +11,8 @@ import zlib
 
 import pytest
 
-from pinball_decryptor.core import machine_backups, machine_care, machine_scores as H
-from pinball_decryptor.plugins.stern import machine_scores as M, machine_settings, score_store as S
+from pinball_decryptor.core import machine_backups, machine_care, machine_scores as H, machine_screen
+from pinball_decryptor.plugins.stern import machine_scores as M, machine_settings, saved_settings, score_store as S
 
 LADDER = ["GRAND CHAMPION", "HIGH SCORE #1", "HIGH SCORE #2", "HIGH SCORE #3"]
 TITLES = LADDER + ["LOOP CHAMPION", "TEAM HIGH SCORE #1", " TEAM HIGH SCORE #1", "TEAM HIGH SCORE #2", " TEAM HIGH SCORE #2"]
@@ -183,7 +183,7 @@ class Machine:
         return out.getvalue()
 
     def sh(self, script, timeout=60, check=True):
-        if script.startswith("stat "):
+        if script.startswith("ls -di "):
             return 0, "1:2\n"
         if "put()" in script:
             assert self.held == 1, "written while the game runs"
@@ -213,7 +213,7 @@ class Machine:
 @pytest.fixture
 def machine(monkeypatch):
     m = Machine()
-    monkeypatch.setattr(M, "_raw", lambda machine, command, timeout, **kw: machine.tar())
+    monkeypatch.setattr(machine_screen, "_bytes_of", lambda machine, command, timeout, **kw: machine.tar())
     monkeypatch.setattr(M, "board", lambda machine, title, say=None: said())
     monkeypatch.setattr(machine_care, "kind", lambda machine: "stern")
     monkeypatch.setattr(machine_care, "game_on", lambda machine: "godzilla_le")
@@ -377,7 +377,7 @@ def test_the_write_script_makes_the_new_generation(tmp_path):
         (d / n).chmod(0o640)
     (tmp_path / "data" / "pad-scores-NVM").write_text("new")
     (tmp_path / "data" / "pad-scores-NVM.crc32").write_text("sum")
-    r = _shell(M._WRITE.replace("@T@", "gz").replace("@PUT@", "put NVM 00000004 00000005")
+    r = _shell(saved_settings._WRITE.replace("@T@", "gz").replace("@PUT@", "put NVM 00000004 00000005")
                .replace("@FILES@", "NVM/00000005 NVM/00000005.crc32"), tmp_path)
     assert r.returncode == 0, r.stderr
     assert (d / "00000005").read_text() == "new" and (d / "00000005.crc32").read_text() == "sum"

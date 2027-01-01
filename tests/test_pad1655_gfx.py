@@ -157,9 +157,12 @@ static int str_starts(const char *s, const char *p) { while (*p && *s == *p) { s
 static void str_copy(char *dst, unsigned cap, const char *src, unsigned n)
 { unsigned i; for (i = 0; i < n && i + 1 < cap && src[i]; i++) dst[i] = src[i]; dst[i] = 0; }
 @SECTION@
-/* PAD-2802: the music screen, drawn by the speaker's section: none here */
+/* PAD-2802: the music screen, drawn by the speaker's section: none here (Spike 3's build, which
+   test_pad1673_spike3_gfx.py makes of this harness, has its own empty ones in the section) */
+#if !PM_A64
 static int mvz_take(void) { return 0; }
 static void mvz_draw(void) { }
+#endif
 
 /* ---- a fake GL: the state a real one keeps, every draw recorded ---- */
 static struct { int prog, abuf, fb, vp[4], vao, unit, tex[16], bf[4], eq[2]; unsigned char caps[8], mask[4]; } S;

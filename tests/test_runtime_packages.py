@@ -169,6 +169,7 @@ FROM_THE_BASE_IMAGE_COMMANDS = {
 #: Alpine branch that never runs in this image.
 NOT_COMMANDS = {"apk", "dest", "emmc_exec", "image_exec", "img_exec",
                 "inner_exec", "out_exec", "p3_exec",
+                "to",       # the BoF lay-over's `{...to_exec_path(to)}` (PAD-2770)
                 # the shell's own words (`if ...; then ...; fi`), never a program
                 "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac"}
 

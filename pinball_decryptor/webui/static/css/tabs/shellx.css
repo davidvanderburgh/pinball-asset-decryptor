@@ -928,6 +928,18 @@ html.bp-1100 .mrep-tiles { grid-template-columns: repeat(auto-fit, minmax(150px,
 .msrv-note { overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 900px) { .msrv-line { grid-template-columns: 1fr auto; } }
 
+/* PAD-2777: house rules (js/rules.js) */
+.mach-rules { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.mach-rules:hover { border-color: var(--accent); }
+.mach-rules .i { width: 12px; height: 12px; }
+.hr-dlg .bd { display: flex; flex-direction: column; gap: 14px; }
+.hr-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hr-tab { padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.hr-tab.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.hr-set { display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.hr-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px 14px; }
+.hr-grid .select, .hr-grid select { width: 100%; }
+
 /* PAD-2601: a machine on a smart plug (js/power.js) */
 .mach-power.is-on .i { color: var(--ok); }
 .mach-byhand-btns { display: flex; flex: none; gap: 8px; }

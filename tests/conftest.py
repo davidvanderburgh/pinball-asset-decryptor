@@ -21,6 +21,8 @@ os.environ.setdefault("PAD_SPACE_KEEPER", "0")
 os.environ.setdefault("PAD_BUILD_ENCODER", "x264")
 # PAD-2334: no test splits a song on this computer's graphics card.
 os.environ["PAD_SPLIT_CARD"] = "0"
+# PAD-2774: nor plays a movie on it, unless the test asks for the card.
+os.environ["PAD_FILM_CARD"] = "0"
 
 
 def _settings_out_of_reach():

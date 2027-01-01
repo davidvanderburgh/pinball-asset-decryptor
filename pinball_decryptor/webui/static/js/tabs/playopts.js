@@ -55,13 +55,22 @@ const SUB_DOES = {
 
 function Overview({ p, s, setLevels }) {
   const subs = p.subs || [];
-  const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
+  const rest = s.comp_shown || s.timed_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
   return html`
     ${subs.length ? html`<${SubTiles} tab="playopts" subs=${subs} does=${SUB_DOES} />` : null}
     ${rest ? html`<div class="po-grid">
       ${s.comp_shown ? html`<${Option} goto="prolonged_comp" title="Prolonged Competition" on=${s.comp_on} tip=${s.comp_tip}
           onChange=${(v) => call("modes.set_prolonged_comp", v)}>
         <${Said} text=${s.comp_note} kind=${s.comp_note_kind} />
+      <//>` : null}
+      ${s.timed_shown ? html`<${Option} goto="timed_game" title="Timed game" on=${s.timed_on} tip=${s.timed_tip}
+          onChange=${(v) => call("modes.set_timed_game", v)}>
+        <label class="row po-timed"><span>Minutes for each player</span>
+          <select value=${String(s.timed_minutes)} aria-label="Minutes for each player"
+              onChange=${(e) => call("modes.set_timed_minutes", Number(e.target.value))}>
+            ${(s.timed_choices || []).map((n) => html`<option key=${n} value=${String(n)}>${n}</option>`)}
+          </select></label>
+        <${Said} text=${s.timed_note} kind=${s.timed_note_kind} />
       <//>` : null}
       ${s.idle_shown ? html`<${Option} goto="idle" title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
           onChange=${(v) => call("modes.set_idle_pause", v)}>
@@ -501,13 +510,13 @@ export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
+  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.timed_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">
     ${head ? html`<${SubHead} tab="playopts" tabLabel="Play options" title=${head[0]} sub=${head[1]} />`
       : html`<${PageHead} title="Play options" sub=${p.intro} />`}
-    ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}${p.coop_ic ? " " + p.coop_ic : ""}<//></div>` : null}
+    ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}${p.coop_ic ? " " + p.coop_ic : ""}${s.timed_shown ? " " + s.timed_ic : ""}<//></div>` : null}
     ${!p.project ? html`<${Empty} icon="gear" title="No project">${p.none_why}<//>`
       : !any ? html`<${Empty} icon="gear" title="Nothing for this game">None of the play options is offered for this card's game.<//>`
       : sub === "handicap" ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>`

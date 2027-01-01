@@ -8030,7 +8030,9 @@ while the game runs (`feed_type_sample`); a challenge game (its flag, the port's
 a mode of ours took) outranks every other, and which challenge is the Challenge list's own reading
 (`challenge_picked`: the challenge's flag, or the GamePlayModes index on Jaws, John Wick, Metallica...). A type seen
 once is kept for that game, or raised: the runtime clears a pick it hands to a mode, and a game may clear its flags
-before its end. mode.log says `score feed: this game is a challenge game: The Shark Is Broken` when it learns it.
+before its end. A TIMED GAME (PAD-2778, `timed_game.h`) is `"timed"`, which outranks every flag, and the report and each
+live event of it then carry `"minutes"`, the minutes each player had; any other game has no `minutes` key. mode.log says
+`score feed: this game is a challenge game: The Shark Is Broken` when it learns it.
 
     feed http://192.168.1.50:8080/scores   where to post: http://, an IPv4 address, a port, a path (the app refuses
                                            https, a name, 127.x and 0.0.0.0)

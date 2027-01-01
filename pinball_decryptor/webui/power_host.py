@@ -338,6 +338,9 @@ class PowerHost:
             return CHANGING
         if getattr(self.shell, "_mach_restoring", 0):
             return CHANGING
+        rules = getattr(self.shell, "rules", None)      # PAD-2777
+        if rules is not None and host and rules.switching(host):
+            return CHANGING
         to, when = getattr(app, "_last_send", ("", None))
         if when is not None and host and _host(to) == host and self._clock() - when < SETTLE:
             return SETTLING

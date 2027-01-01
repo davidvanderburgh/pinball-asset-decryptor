@@ -12,8 +12,9 @@ card with 12 new defaults booted on it):
   from the factory byte (:mod:`.factory_volume`), so live never equals the stored default;
 - on a fresh store every new default comes up as built.
 
-Writing a value into the store while the game is stopped does NOT change it (the game kept the edited files and did
-not use them), so the machine's own menu, or UTILITIES > RESETS > RESET FACTORY SETTINGS, is how the rest are taken.
+Writing a value into THIS store while the game is stopped does not change it: it is a copy.  The game plays from
+``LKRAM``, and a value written there is taken (PAD-2777, :mod:`.settings_store`).  For the rest it is the machine's own
+menu, or UTILITIES > RESETS > RESET FACTORY SETTINGS.
 
 The store is the machine's ``/data/nv/<title>/NVM/<generation>`` (a ring of three; the greatest hex name is the
 newest), the same file ``tools/spike2_emu/codeselect/nvm.c`` reads: 'MAP0', u16 counts at 0x3c (audits) and 0x3e

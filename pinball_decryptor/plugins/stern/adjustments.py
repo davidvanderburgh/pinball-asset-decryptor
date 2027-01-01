@@ -4,8 +4,9 @@ A machine's operator settings/adjustments are stored on the card's /data
 partition, in ``/data/nv/<title>/NVM`` (a ring of generations, each a 'MAP0' map
 of 44-byte records keyed by SHA1 of the menu caption, read back by the game at
 boot; :mod:`.machine_settings` reads it).  Editing that store while the game is
-stopped does not change the machine's settings (PAD-1690), so the one
-card-editable lever is the COMPILED DEFAULT in the game ELF (``game_real``): the
+stopped does not change the machine's settings (PAD-1690; on a machine that has
+played, :mod:`.settings_store` can, PAD-2777).  A card has no store yet, so its
+lever is the COMPILED DEFAULT in the game ELF (``game_real``): the
 game takes these on a fresh store / factory reset, so patching e.g. free-play's
 default flips a fresh card to free play.  A machine that already has a stored
 value keeps it if it was changed on the machine (:mod:`.machine_settings` says

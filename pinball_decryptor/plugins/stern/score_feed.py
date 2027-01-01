@@ -297,8 +297,9 @@ FIELDS = (
     ("game_number", "integer", "games sent since the machine was switched on: 1, 2, 3..."),
     ("game_type", "string or null",
      'what the start menu (CHOOSE YOUR MODE OF PLAY) made the game: "standard", "challenge", "competition", '
-     '"tournament", "head_to_head", "team" or "cooperation" (each game offers its own few); null when the machine '
-     "cannot tell"),
+     '"tournament", "head_to_head", "team" or "cooperation" (each game offers its own few), or "timed" for a Timed '
+     "game; null when the machine cannot tell"),
+    ("minutes", "integer", "only for a Timed game: the minutes of play each player had"),
     ("challenge", "string or null",
      'the challenge played, as the game names it (e.g. "The Shark Is Broken"); null when it is not a challenge game '
      "or its name is not known"),
@@ -321,7 +322,7 @@ FIELDS = (
 )
 #: a game's report as the machine sends it (two players, player 1 logged in)
 SAMPLE = {"source": "PAD score feed", "game": "Godzilla Premium/LE 1.16", "port": "godzilla_le 1.16",
-          "game_number": 3, "game_type": "challenge", "challenge": "King of the Monsters", "time": 1794510083, "players": 2, "scores": [123456780, 98765430],
+          "game_number": 3, "game_type": "timed", "minutes": 5, "challenge": None, "time": 1794510083, "players": 2, "scores": [123456780, 98765430],
           "insider": ["3f2a9c1e-5b7d-4e20-8a61-0c9d2b4f7e13", None],
           "names": ["Ann", "Bob"],
           "campaign": "Kaiju War", "team": "Team Godzilla", "machine": "Dave's basement", "key": "monster-island",
@@ -399,6 +400,8 @@ LIVE_FIELDS = (
     ("duel", "object", "every event of a game that is in a duel: id, game, name, score, ball and over are this "
      "machine's, rival has the same six for the other one. state is on, over (this game is done, the rival still "
      "plays), won, lost, tied, left (the rival went) or quit (this machine did)"),
+    ("game_type", "string", 'only in a Timed game: always "timed"'),
+    ("minutes", "integer", "only in a Timed game: the minutes of play each player has"),
     ("mode", "string", 'mode_start, mode_result and mode_end only: the mode\'s name ("Multiball" and "Bonus" for those)'),
     ("kind", "string", 'mode_start, mode_result and mode_end only: "card" (a mode of your card), "game" (one of the game\'s own '
      'modes, on a card with modes), "multiball" or "bonus"'),

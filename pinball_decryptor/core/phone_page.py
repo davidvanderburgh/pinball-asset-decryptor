@@ -9,6 +9,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
     POST /p/power                          a machine's smart plug on or off           (key)
+    POST /p/rules                          a set of house rules onto a machine        (key)
     POST /p/names                          who plays: up to four names                (key)
     GET  /p/players                        the Players list, read when /p/state's number for it changes (key)
     GET  /p/trophies                       who earned which trophy, read when /p/state's number for it changes (key)
@@ -40,7 +41,7 @@ points a name at this computer is refused). A machine that asks for them (core/p
 names in the answer to its post. The key is in the link's ``#`` part, which a browser never sends, and
 comes back in a header, so it is in no address, log or history of a router.
 
-What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``watch()``,
+What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``rules(id, set, sure, pin)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``,
 ``topper_state(machine)``, ``topper_clip(id)``, ``score_posted(address, doc)``, ``type_names(names)``,
@@ -114,6 +115,8 @@ PAGE_TEXT = (
     "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
     "Power", "On", "Off", "Plug not answering", "Switching on…", "Switching off…", "Goes on {}", "Goes off {}",
     "Goes off when the game is over", "It could not be switched.",
+    "House rules", "Switching… The machine's game starts again, which takes about a minute.", "None of these", "On now: {}",
+    "PIN", "Type the Play times PIN.", "Switch to {}", "Cancel",
     "Player names", "Save the names", "Clear", "Saved.", "The names could not be saved.",
     "The machine shows and says each name when that player's turn starts.", "Tap a saved name to add it.",
     "Players", "Each player's handicap goes to the machine with their name. + makes it easier, - makes it harder.",
@@ -957,7 +960,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return None
             told = self.server.hub.chat_asked(self.client_address[0], doc) if self.server.hub.chat_on() else {"id": 0, "state": "off"}
             return self._json(told) if told is not None else self._answer(400)
-        if path not in ("/p/names", "/p/player", "/p/power", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
+        if path not in ("/p/names", "/p/player", "/p/power", "/p/rules", "/p/press", "/p/photo", "/p/photo/skip", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
             return self._refuse(404)
         if not self._keyed():
             return self._refuse(403)
@@ -979,6 +982,12 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._answer(400)
             reason, ask = self.server.hub.power(one, on, doc.get("sure") is True)
             return self._json({"ok": not reason, "reason": reason, "ask": ask})
+        if path == "/p/rules":
+            one, ident, pin = doc.get("id"), doc.get("set"), doc.get("pin")
+            if not isinstance(one, str) or not isinstance(ident, str) or not (pin is None or isinstance(pin, str)):
+                return self._answer(400)
+            reason, ask, said = self.server.hub.rules(one, ident, doc.get("sure") is True, (pin or "")[:8])
+            return self._json({"ok": not reason, "reason": reason, "ask": ask, "said": said})
         if path == "/p/names":
             names = doc.get("names")
             if not isinstance(names, list) or len(names) > player_names.MOST_PLAYERS or not all(

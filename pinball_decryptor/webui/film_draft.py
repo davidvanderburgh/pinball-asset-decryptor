@@ -383,7 +383,8 @@ class FilmDraftMixin:
                                            name="pad-draft-strip"))
             taking[0].start()
         film = film_draft.look(d.film_path, clips, files, stop.is_set, lambda a, b: tell(
-            0.92 * (0.8 * a + 0.2 * b), "Reading the movie and the game's clips…"), opened)
+            0.92 * (0.8 * a + 0.2 * b), "Reading the movie and the game's clips…"), opened,
+            lambda text: self.ctx.loop.post(self.log, "Draft from a movie: " + text))
         left += [[c.rel, c.why] for c in clips if c.why]
         got = film_draft.propose(film, clips, stop.is_set, lambda v: tell(0.92 + 0.08 * v, "Matching the clips…"))
         for c in clips:

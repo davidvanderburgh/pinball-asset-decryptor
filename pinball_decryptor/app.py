@@ -3858,7 +3858,13 @@ class App:
         self._start_write(chain_send=address)
 
     def _machine_going_off(self, address):
-        """PAD-2601: the machine's smart plug is being switched off right now: nothing is sent to it."""
+        """PAD-2601: the machine's smart plug is being switched off right now: nothing is sent to it. Nor while its
+        house rules are switched (PAD-2777)."""
+        rules = getattr(self.window.service("shellx"), "rules", None)
+        busy = rules.switching(address) if rules is not None else ""
+        if busy:
+            messagebox.showwarning("House rules", "%s is being switched to other rules. Try again in a moment." % busy)
+            return True
         power = getattr(self.window.service("shellx"), "power", None)
         name = power.going_off(address) if power is not None else ""
         if name:

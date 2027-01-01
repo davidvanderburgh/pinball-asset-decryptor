@@ -5,6 +5,8 @@ small pictures, and the picture model "Search by content" uses turns each into n
 frames are turned into numbers the same way.  A slot is then proposed the stretch, exactly as long as its clip, whose
 pictures are the most like the clip's at the same places in it, with the film spread over the slots.
 
+A film with too few key frames is played whole, and the graphics card does that where it can (``core.film_card``).
+
 Nothing here is written into the project: a proposal is a start, an end and a box, and ``core.clip_cut`` makes the clip
 when the user keeps it.
 """
@@ -16,8 +18,9 @@ import queue
 import re
 import subprocess
 import threading
+import time
 
-from . import clip_cut, film_keys, film_picture, payloads, picture_search, thumb_cache, video
+from . import clip_cut, film_card, film_keys, film_picture, payloads, picture_search, thumb_cache, video
 from .audio_slots import replace_with_retry
 
 FORMAT = 4                      # of the kept film numbers: a change of what is read or kept makes them again
@@ -177,13 +180,14 @@ def open_film(path):
     return seconds, size, box, hdr
 
 
-def _look_chain(size, box, hdr, thin):
-    """The filters from the film's frame to the picture the model reads: whole, on a grey square."""
+def _look_chain(size, box, hdr, thin, card=None):
+    """The filters from the film's frame to the picture the model reads: whole, on a grey square.  Of a film played by
+    the *card* only the frames looked at leave it."""
     side = picture_search.SIZE
     x, y, w, h = box
     pw, ph = size[0] * w, size[1] * h
     k = side / max(pw, ph)
-    chain = ["select='isnan(prev_selected_t)+gte(t-prev_selected_t,%s)'" % thin]
+    chain = ["select='isnan(prev_selected_t)+gte(t-prev_selected_t,%s)'" % thin] + ([card.down] if card else [])
     if tuple(box) != (0.0, 0.0, 1.0, 1.0):
         chain.append("crop=iw*%.6f:ih*%.6f:iw*%.6f:ih*%.6f" % (w, h, x, y))
     chain.append("scale=%d:%d:flags=fast_bilinear" % (max(2, round(pw * k / 2) * 2), max(2, round(ph * k / 2) * 2)))
@@ -204,16 +208,18 @@ def _origin(ffmpeg, path):
     return float(got.group(1)) if got else 0.0
 
 
-def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None, origin=0.0):
+def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None, origin=0.0, card=None):
     """Read the pictures of one part of the film and hand each to *put(time, picture)*.  With *index* (the film's
     :class:`film_keys.Keys`) only its key frames come off the disk, or without *keys* all of it in large pieces; raises
-    :class:`film_keys.BadIndex` when that did not go through."""
+    :class:`film_keys.BadIndex` when that did not go through.  A *card* (:class:`film_card.Card`) plays it, and what it
+    does not play to the end raises :class:`film_card.Failed`."""
     import numpy as np
     side = picture_search.SIZE
     size = side * side * 3
-    args = [ffmpeg, "-hide_banner", "-nostats", "-v", "info", "-nostdin", "-threads", "0"]
+    args = [ffmpeg, "-hide_banner", "-nostats", "-v", "info", "-nostdin", "-threads", "1" if card else "0"]
     # the loop filter only smooths what is about to be made many times smaller
     args += ["-skip_loop_filter", "all", "-skip_frame", "nokey" if keys else "noref"]
+    args += card.args if card else []
     if index is None:
         args += ["-ss", "%.3f" % start, "-t", "%.3f" % seconds, "-i", path]
     else:
@@ -251,6 +257,16 @@ def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None,
     hand = threading.Thread(target=_feed, daemon=True, name="pad-film-feed")
     if index is not None:
         hand.start()
+    last, done, had = [time.monotonic()], threading.Event(), []
+
+    def _watch():
+        """A card that hangs says nothing, and a read from ffmpeg would wait for it for ever."""
+        while not done.wait(0.5):
+            if stop() or time.monotonic() - last[0] > film_card.STILL:
+                proc.kill()
+                return
+    if card:
+        threading.Thread(target=_watch, daemon=True, name="pad-film-watch").start()
     whole = False
     try:
         while not stop():
@@ -265,8 +281,12 @@ def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None,
                 # counted from the start ffmpeg would have been told, to the last digit: half a millisecond decides
                 # between two stretches that are equally like a clip, and a film's draft is the same either way
                 at = round(at - origin - round(start, 3), 6)
-            put(start + max(0.0, at), np.frombuffer(data, np.uint8).reshape(side, side, 3))
-        if index is not None and whole:
+            had.append(max(0.0, at))
+            put(start + had[-1], np.frombuffer(data, np.uint8).reshape(side, side, 3))
+            last[0] = time.monotonic()                          # the model may have kept it waiting
+        if card and not stop():
+            _played_to_the_end(proc, had, seconds, fed if index is not None else [True], hand)
+        elif index is not None and whole:
             hand.join(10)
             try:
                 code = proc.wait(10)
@@ -275,9 +295,12 @@ def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None,
             if fed != [True] or code != 0:
                 raise film_keys.BadIndex("ffmpeg said %s, the feeding %r" % (code, fed))
     except queue.Empty:
+        if card:
+            raise film_card.Failed("no time for a picture") from None
         if index is not None:
             raise film_keys.BadIndex("no time for a picture") from None
     finally:
+        done.set()
         if proc.poll() is None:
             proc.kill()
         proc.wait()
@@ -286,6 +309,23 @@ def _read_part(ffmpeg, path, start, seconds, chain, keys, put, stop, index=None,
         ear.join(5)
         proc.stdout.close()
         proc.stderr.close()
+
+
+def _played_to_the_end(proc, had, seconds, fed, hand):
+    """Raise unless the card gave all the pictures (*had*: their times) of a part of *seconds*.  ffmpeg may say that all
+    is well after a card stopped half way, so a stretch without a picture counts too."""
+    if hand.ident:
+        hand.join(10)
+    try:
+        code = proc.wait(10)
+    except subprocess.TimeoutExpired:
+        code = "none"
+    if fed and isinstance(fed[0], film_keys.BadIndex):
+        raise fed[0]
+    times = [0.0] + had + [seconds]
+    gap = max(b - a for a, b in zip(times, times[1:]))
+    if code != 0 or fed != [True] or gap > SPARSE:
+        raise film_card.Failed("ffmpeg said %s, the feeding %r, %.1f seconds without a picture" % (code, fed, gap))
 
 
 def _light(pic, size, box):
@@ -386,10 +426,11 @@ class _Eyes:
 
 
 def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clips: None,
-         opened=lambda seconds, size, box, hdr: None):
+         opened=lambda seconds, size, box, hdr: None, said=lambda text: None):
     """Read the film *path* and the *clips* (:class:`Clip`), side by side: the :class:`Film`; every clip gets its
     numbers, or the reason it has none.  *files*: ``picture_search.ensure()``'s.  *progress(film, clips)*: 0 to 1
-    each.  *opened* gets what :func:`open_film` says, as soon as it is known."""
+    each.  *opened* gets what :func:`open_film` says, as soon as it is known.  *said* gets a sentence for the log on how
+    a film that has to be played whole is."""
     failed = []
 
     def stop():
@@ -420,7 +461,7 @@ def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clip
         return t
     threads = [guarded(_look_clips, todo, eyes, stop, lambda v: tell("clips", v))] if todo else []
     if film is None:
-        threads.append(guarded(lambda: out.append(_sample(path, eyes, stop, lambda v: tell("film", v), opened))))
+        threads.append(guarded(lambda: out.append(_sample(path, eyes, stop, lambda v: tell("film", v), opened, said))))
     for t in threads:
         t.join()
     try:
@@ -442,7 +483,21 @@ def look(path, clips, files, cancelled=lambda: False, progress=lambda film, clip
     return film
 
 
-def _sample(path, eyes, stop, progress, opened):
+def _pick_card(ffmpeg, path, seconds, size, box, hdr, stop, index, origin):
+    """:func:`film_card.choose` for this film."""
+    info = video.detect_video_info(path)
+    held = {}
+
+    def play(card, start, long, put):
+        if index is not None and start not in held:
+            held.clear()
+            held[start] = film_card.Held(index, start + origin, start + long + origin, stop)
+        _read_part(ffmpeg, path, start, long, _look_chain(size, box, hdr, STEP - 0.05, card), False, put, stop,
+                   held.get(start), origin, card)
+    return film_card.choose(info.pix_fmt if info else "", seconds, play, lambda pic: _light(pic, size, box)[0], stop)
+
+
+def _sample(path, eyes, stop, progress, opened, said=lambda text: None):
     """Hand the film's pictures to *eyes*; what is returned makes the :class:`Film` once they have been looked at."""
     import numpy as np
     ffmpeg = _ffmpeg()
@@ -451,25 +506,36 @@ def _sample(path, eyes, stop, progress, opened):
     seen = []
     lock = threading.Lock()
 
-    def read(keys, index=None, origin=0.0):
+    def read(keys, index=None, origin=0.0, card=None):
         del seen[:]
         parts = READERS if seconds > 120 else 1
         each = seconds / parts
         far = [0.0] * parts
-        failed = []
+        failed, lost = [], []
 
         def one(i):
             def put(at, pic):
                 good, dark = _light(pic, size, box)
-                row = [at, good, dark, None]
+                row = [at, good, dark, None, i]
                 with lock:
                     seen.append(row)
                 eyes.put(pic, lambda vec: row.__setitem__(3, np.asarray(vec, np.float32).copy()))
                 far[i] = min(1.0, (at - i * each) / each)
                 progress(sum(far) / parts * 0.98)
+
+            def part(card):
+                _read_part(ffmpeg, path, i * each, each, _look_chain(size, box, hdr, DENSE if keys else STEP - 0.05, card),
+                           keys, put, lambda: stop() or bool(failed), index, origin, card)
             try:
-                _read_part(ffmpeg, path, i * each, each, _look_chain(size, box, hdr, DENSE if keys else STEP - 0.05),
-                           keys, put, lambda: stop() or bool(failed), index, origin)
+                try:
+                    part(card)
+                except film_card.Failed:
+                    with lock:
+                        seen[:] = [r for r in seen if r[4] != i]
+                        lost.append(i)
+                    if len(lost) == 1:
+                        said("The graphics card stopped playing the movie. The processor plays that part again.")
+                    part(None)
             except Exception as e:                              # noqa: BLE001
                 failed.append(e)
         threads = [threading.Thread(target=one, args=(i,), daemon=True, name="pad-film-part") for i in range(parts)]
@@ -485,10 +551,22 @@ def _sample(path, eyes, stop, progress, opened):
     def fast(keys):
         """Read by the film's index; False when that does not go through."""
         try:
-            read(keys, index, origin)
+            read(keys, index, origin, None if keys else by())
         except film_keys.BadIndex:
             return False
         return True
+
+    def by():
+        """What plays the film when it is played whole: a card, or None for the processor."""
+        if not chosen:
+            chosen.append(_pick_card(ffmpeg, path, seconds, size, box, hdr, stop, index, origin))
+            card, times = chosen[0]
+            if seconds >= film_card.WORTH and not stop():
+                said("This movie has too few key frames, so it is played through whole. " + (
+                    "The graphics card plays it, %.1f times as fast as the processor." % times if card else
+                    "The processor plays it, which can take 20 minutes or more for a 4K movie."))
+        return chosen[0][0]
+    chosen = []
 
     def few():
         return not stop() and len(seen) < seconds / SPARSE
@@ -496,7 +574,7 @@ def _sample(path, eyes, stop, progress, opened):
         read(True)
         index = None
     if few() and (index is None or not fast(False)) and not stop():
-        read(False)
+        read(False, card=by())
     if not seen and not stop():
         raise DraftError("No pictures could be read from this movie.")
 

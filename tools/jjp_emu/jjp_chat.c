@@ -127,6 +127,8 @@ static int jct_dark(int out)
     return 1;
 }
 
+static int jct_has_dark(void) { return jct.dark; }          /* PAD-2816 */
+
 static void jct_tick(void)
 {
     static long last;

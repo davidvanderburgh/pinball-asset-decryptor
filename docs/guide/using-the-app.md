@@ -84,6 +84,12 @@ The **?** in the top bar opens the tips for the tab you are on.
   Set it up with **Smart plug and schedule…** in the row's **More** menu. The phone page has the button too.
 - **Power schedule:** pick days and times, and the machine goes on and off by itself while PAD is open.
   PAD never switches a machine off while it writes a card, or while it knows a game is being played: the schedule waits for the end.
+- **House rules** (Stern Spike 2 and Spike 3, with remote access on the card): save sets of settings such as Family, Party and
+  Tournament, with their own balls per game, extra balls, ball save, tilt warnings and volume. Pick **Switch house rules to** in the
+  row's **More** menu, or tap a set on the phone page.
+- **A house rules switch** starts the game again, which takes about a minute, and keeps high scores and audits.
+  PAD refuses the switch during a game it knows of, and asks first when it can't tell.
+- **Change the sets** with **House rules…** in the same menu. It can also make the phone page ask for the Play times PIN.
 - **Add by name…** adds a machine PAD has no card for, of any age or maker, to switch its power.
 - **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it
@@ -670,6 +676,8 @@ The **Convert** column says it before you build:
   plays either.
 - **A re-encode** is made at the bitrate of the clip it replaces, and the
   log says which property forced it.
+- **A long VP9, VP8 or Theora clip** is converted in pieces on every core of
+  the processor, so it is ready sooner.
 - **Best quality** gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Use graphics card** converts replacement clips on an NVIDIA graphics card,
@@ -1032,7 +1040,12 @@ ripped, cannot be read.
 
 On an 8-core desktop processor (Ryzen 7 9800X3D) with the movie on a hard disk, a 6 GB
 MP4 took 1 minute and a 75 GB 4K MKV 3 minutes 35 seconds. A slower computer takes
-longer. A few 4K movies have to be played through whole: one of 42 GB took 22 minutes.
+longer.
+
+A few 4K movies have to be played through whole, and the graphics card does that when it
+is faster than the processor. One of 42 GB took between 4 and 6 minutes from a hard disk and
+4 minutes 30 seconds from an SSD with an RTX 5090, and 19 minutes without the card. The log
+says which of the two played the movie.
 
 It all happens on your computer, and nothing is uploaded. It
 uses the same picture model as **Search by content**, which downloads once, and
@@ -1095,6 +1108,19 @@ don't: each of their inserts has one fixed color.
 - With **Color-blind insert colors** on the card too, the machine shows the
   color-blind colors while Color Blind is on in the service menu, and yours
   while it is off.
+
+### Timed game (Stern Spike 2)
+
+Every player gets the same minutes of play, however often they drain.
+
+- **Switch it on.** Tick **Timed game** on the Play options tab, pick 2 to 15 minutes, then Write. TIMED GAME goes on the machine's start menu.
+- **Start one.** Press both flipper buttons before a game, step to TIMED GAME and press Start. Press Start again for each extra player.
+- **No room on the start menu?** That is so on a few games, such as Dungeons & Dragons. Press Start, then hold both flipper buttons for a second before you launch. The screen says TIMED GAME when it is on.
+- **The clock** shows on the screen. It runs while a ball is in play and waits while none is. A drained ball comes straight back.
+- **When the time is up** the ball in play carries on. The next drain ends that player's turn.
+- **A tilt** ends the ball, not the turn. The player shoots again with the time they have left.
+- **Change the minutes at the machine** with TIMED GAME in the service menu.
+- **Scores** of a timed game stay off the game's high scores and off Insider Connected. The score feed calls it a timed game, so League night and the mode leaderboards leave it out.
 
 ### Captions (Stern Spike 2 and 3)
 

@@ -802,7 +802,7 @@ HELP_CONTENT = {
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
-            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts, or under 2 on a fast NVIDIA card. A few 4K movies take over 20 minutes for the clips. You can close the window while it works. The draft is kept with the "
+            "- A whole movie takes 1 to 5 minutes for the clips, and about 7 for the callouts, or under 2 on a fast NVIDIA card. A few 4K movies take 20 minutes or more for the clips on a PC without a graphics card. You can close the window while it works. The draft is kept with the "
             "project, so you can go on another day.",
         ]),
         ("Search by content",
@@ -2127,6 +2127,12 @@ HELP_CONTENT = {
             "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
             "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player. On Alice's "
             "Adventures in Wonderland the players pick their handicap at the machine instead.",
+            "- **House rules** (Stern Spike 2 and Spike 3): save sets of settings such as Family, Party and Tournament, and "
+            "switch a machine from one to another with one tap. A set can hold balls per game, extra balls, ball save, tilt "
+            "warnings, volume, free play and competition mode. Make the sets on **My machines**: open a machine's **More** "
+            "menu and pick **House rules**. After that the sets are on the phone page too. The machine's game starts again "
+            "with the new settings, and its high scores stay. PAD won't switch while a game is being played. If it can't "
+            "tell, it asks you first. Tick **Ask for the Play times PIN on the phone page** to keep others from switching.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2223,6 +2229,9 @@ HELP_CONTENT = {
             "- **Yes:** each player enters a name on the game's own name page, player 1 first. A player with a high score "
             "enters it once for both.\n"
             "- **No, or no answer in 20 seconds:** the game's scores are not sent.\n"
+            "- **Music:** the name page's music starts with the question and plays until the last name is in.\n"
+            "- **Playfield lights:** a fire plays on them meanwhile. Under the tick, pick another effect, its color and its "
+            "speed, or **No lights**.\n"
             "- **To stop it asking:** set **Score Feed Initials** to Off on the **CUSTOM CODE** page of the service menu. "
             "Every game's scores are then sent.\n\n"
             "With **Also during the game** ticked, the live scores are sent while the game is played, whatever the players "
@@ -2561,6 +2570,14 @@ HELP_CONTENT = {
             "**Levels...** on the Handicap card sets what each level from -3 to +3 does: how long custom modes last, and "
             "on most games how many seconds the game's own ball save gains or loses.",
             "The game's own modes keep their own times and shots.",
+        ]),
+        ("Timed game", [
+            "Every player gets the same minutes of play. Tick **Timed game**, pick 2 to 15 minutes, then Write. TIMED GAME "
+            "goes on the machine's start menu, and the service menu can change the minutes.",
+            "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is "
+            "up, the next drain ends that player's turn.",
+            "A tilt ends the ball, not the turn: the player shoots again with the time they have left.",
+            "Timed games stay off the game's high scores, Insider Connected, League night and the mode leaderboards.",
         ]),
         ("Co-op awards and characters", [
             "**Co-op awards** shows who did best when a co-op or team game ends. **Awards...** picks the awards and names "
@@ -6934,9 +6951,7 @@ GENERAL_CONTENT = [
      "| [✗] | missing: **Install Missing** sets it up |\n"
      "| [✓] | ready |\n\n"
      "Once all are ready the strip hides; the ⚙ menu keeps the status and its "
-     "**Install / repair prerequisites…** entry. All green means every check passed, not "
-     "that nothing is left: ffplay (for the audio Preview) is checked by none, and "
-     "re-running the installer brings the full ffmpeg that has it."),
+     "**Install / repair prerequisites…** entry. All green means every check passed."),
     ("Reset… (start a project over)",
      "**Reset…** at the bottom of the project menu (the project name at the top) puts parts of the project back the way "
      "they were extracted. Tick what goes, or **Everything**:\n\n"

@@ -775,7 +775,8 @@ def game_in_play(machine):
 
 
 #: when the trace was last written, and when the machine started
-GAME_SEEN = 'echo "seen $(stat -c %%Y %s 2>/dev/null || echo 0) booted $(date +%%s) $(cut -d" " -f1 /proc/uptime)"'
+# the date, not stat: Spike 3 has no stat (PAD-2777)
+GAME_SEEN = 'echo "seen $(date -r %s +%%s 2>/dev/null || echo 0) booted $(date +%%s) $(cut -d" " -f1 /proc/uptime)"'
 _GAME_SEEN = re.compile(r'seen (\d+) booted (\d+) ([\d.]+)')
 
 

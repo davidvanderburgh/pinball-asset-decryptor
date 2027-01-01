@@ -655,7 +655,7 @@ class PhoneHost:
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
                 "offers": [{"id": o["id"], "initials": o["initials"], "name": o["name"], "player": o["player"], "score": str(o["score"]),
                             "game": o["game"]} for o in self.offers.waiting()],
-                "power": self._power_state(),
+                "power": self._power_state(), "rules": self._rules_state(),
                 "scores": game, "best": best, "names": who, "players": self._listed[0], "trophies": self.trophies.rev, "levels": snap["levels"], "buttons": [[name, say(label)] for name, label in snap["labels"]],
                 "buttons_words": [say(w) for w in snap["words"][:2]] + [snap["words"][2]],
                 "note": "" if snap["maker"] else say(NO_MAKER),
@@ -677,6 +677,22 @@ class PhoneHost:
             return self._translate()(SLOW), False
         reason, ask = power.turn(one, on, sure=sure, who="phone")
         return self._translate()(reason), ask
+
+    # ---- house rules: every machine that can have them (PAD-2777, rules_host.py)
+    def _rules(self):
+        return getattr(self.net.window.service("shellx"), "rules", None)
+
+    def _rules_state(self):
+        rules = self._rules()
+        return rules.for_phones() if rules is not None else {"sets": [], "pin": False, "machines": []}
+
+    def rules(self, one, ident, sure=False, pin=None):
+        """``(reason, ask, said)``."""
+        rules, say = self._rules(), self._translate()
+        if rules is None:
+            return say(SLOW), False, ""
+        reason, ask, said = rules.turn(one, ident, sure=sure, pin=pin, who="phone")
+        return say(reason), ask, say(said)
 
     def _ask(self, fn, undo):
         """*fn* on the UI loop. Given up after 5 s: then it doesn't run any more, or *undo(what it gave)* does."""

@@ -3564,8 +3564,15 @@ def allocated_bytes(path):
 
 
 # ============================================================================= ext4 tooling
+def e2tool(name):
+    """What starts the e2fsprogs tool `name`: the app's own copy when it names its folder
+    (PAD_E2FSPROGS_DIR, a Mac: PAD-2817), whatever else is on PATH; else the name."""
+    own = os.path.join(os.environ.get("PAD_E2FSPROGS_DIR") or "", name)
+    return own if os.environ.get("PAD_E2FSPROGS_DIR") and os.path.isfile(own) else name
+
+
 def need_tools(*names):
-    missing = [n for n in names if shutil.which(n) is None]
+    missing = [n for n in names if shutil.which(e2tool(n)) is None]
     if missing:
         raise Refused("missing tool(s): %s (run this under WSL/Linux with e2fsprogs + util-linux)" % ", ".join(missing))
 
@@ -3577,7 +3584,7 @@ def fs_ref(image, offset):
 
 def debugfs_read(ref, request):
     """Run one read-only debugfs request; return stdout bytes (the banner goes to stderr)."""
-    r = subprocess.run(["debugfs", "-R", request, ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    r = subprocess.run([e2tool("debugfs"), "-R", request, ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     err = r.stderr.decode("utf-8", "replace")
     bad = [l for l in err.splitlines() if l and not l.startswith("debugfs ")]
     if r.returncode != 0 or bad:
@@ -3600,7 +3607,7 @@ def debugfs_ls(ref, path):
 
 
 def debugfs_exists(ref, path):
-    r = subprocess.run(["debugfs", "-R", "stat " + path, ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    r = subprocess.run([e2tool("debugfs"), "-R", "stat " + path, ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return r.returncode == 0 and b"Inode:" in r.stdout
 
 
@@ -3667,7 +3674,7 @@ def resolve_link_path(path, readlink):
 def _debugfs_stat_text(ref, path):
     """debugfs's stat of `path`, or "" when it is not there (no exception: a missing path is an
     answer here, not an error)."""
-    r = subprocess.run(["debugfs", "-R", "stat " + dq(path), ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    r = subprocess.run([e2tool("debugfs"), "-R", "stat " + dq(path), ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     txt = r.stdout.decode("utf-8", "replace")
     return txt if r.returncode == 0 and "Inode:" in txt else ""
 
@@ -3707,31 +3714,73 @@ def dq(path):
     return '"%s"' % path
 
 
+def _debugfs_session(image, commands, way, write):
+    """`commands` in one debugfs session, from a command file or (`way` "stdin") its standard
+    input; "each": a session a command, up to the first that fails.  -> (exit code, output)"""
+    argv = [e2tool("debugfs")] + (["-w"] if write else [])
+    text = ("\n".join(commands) + "\n").encode("utf-8")
+    if way == "each":
+        rc, out = 0, ""
+        for c in commands:
+            r = subprocess.run(argv + ["-R", c, image], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            said = r.stdout.decode("utf-8", "replace")
+            rc, out = r.returncode, out + said
+            if rc != 0 or _debugfs_complaints(said):
+                break
+        return rc, out
+    if way == "stdin":
+        r = subprocess.run(argv + ["-f", "-", image], input=text, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+    with tempfile.NamedTemporaryFile("wb", suffix=".debugfs", delete=False) as f:
+        f.write(text)
+        script = f.name
+    try:
+        r = subprocess.run(argv + ["-f", script, image], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    finally:
+        os.unlink(script)
+    return r.returncode, r.stdout.decode("utf-8", "replace")
+
+
+def _debugfs_way(image):
+    """How debugfs takes a run of commands here.  A Mac's Write has ended at a debugfs that would
+    not start on its command file (PAD-2817), so there a reading session settles it first: a
+    writing one is never tried twice.  PAD_PINNED_DIRECT=1/0 says so for any system."""
+    v = os.environ.get("PAD_PINNED_DIRECT", "")
+    if v == "0" or (v != "1" and sys.platform != "darwin"):
+        return "file"
+    for way in ("file", "stdin"):
+        rc, out = _debugfs_session(image, ["stats -h"], way, False)
+        if rc == 0:
+            return way
+        sys.stderr.write("debugfs would not read its commands from %s (exit %d): %s\n"
+                         % ("a file" if way == "file" else "standard input", rc, out.strip()[-500:]))
+    return "each"
+
+
 def debugfs_write_script(image, commands):
     """Run a debugfs -w script.  debugfs exits 0 whatever happened, so every output line that is not
     the banner or an 'Allocated inode' note is treated as an error."""
-    with tempfile.NamedTemporaryFile("w", suffix=".debugfs", delete=False) as f:
-        f.write("\n".join(commands) + "\n")
-        script = f.name
-    try:
-        r = subprocess.run(["debugfs", "-w", "-f", script, image], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    finally:
-        os.unlink(script)
-    out = r.stdout.decode("utf-8", "replace")
+    rc, out = _debugfs_session(image, commands, _debugfs_way(image), True)
+    bad = _debugfs_complaints(out)
+    if rc != 0 or bad:
+        raise Refused("debugfs -w reported: %s" % (" | ".join(bad) or "rc=%d" % rc))
+    return out
+
+
+def _debugfs_complaints(out):
+    """The lines of a writing session's output that are not ones it prints when all went well."""
     bad = []
     for l in out.splitlines():
         s = l.strip()
         if not s or s.startswith("debugfs ") or s.startswith("Allocated inode:") or s.startswith("debugfs:"):
             continue
         bad.append(s)
-    if r.returncode != 0 or bad:
-        raise Refused("debugfs -w reported: %s" % (" | ".join(bad) or "rc=%d" % r.returncode))
-    return out
+    return bad
 
 
 def e2fsck(ref):
     """-> (rc, output); rc 0 is clean."""
-    r = subprocess.run(["e2fsck", "-fn", ref], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    r = subprocess.run([e2tool("e2fsck"), "-fn", ref], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     txt = r.stdout.decode("utf-8", "replace")
     if "The physical size of the device is" in txt:
         # -n answers "Abort? no" and can go on to call the filesystem clean (rc 0); every block
@@ -3762,7 +3811,7 @@ def debugfs_rdump(ref, src, dest, meter=None):
     `meter` follows the extraction WHILE IT RUNS - debugfs says nothing about its own progress
     and a games tree is gigabytes, so without this the longest step of a build is a silent
     one (see :func:`run_metered`)."""
-    rc, out, err_b = run_metered(["debugfs", "-R", "rdump %s %s" % (dq(src), dq(dest)), ref], meter)
+    rc, out, err_b = run_metered([e2tool("debugfs"), "-R", "rdump %s %s" % (dq(src), dq(dest)), ref], meter)
     err = err_b.decode("utf-8", "replace") + out.decode("utf-8", "replace")
     bad = [l for l in err.splitlines()
            if l.strip() and not l.startswith("debugfs ") and "while changing ownership" not in l]

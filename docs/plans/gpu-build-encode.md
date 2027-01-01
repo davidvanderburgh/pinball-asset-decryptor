@@ -27,7 +27,8 @@ Every conversion goes through `core.video.transcode_video_to`, so it is the
 same for every maker with a Video tab. The processor still makes:
 
 - VP8, VP9, Theora, ProRes, raw frames and clips with transparency (NVIDIA has
-  no usable encoder for them);
+  no usable encoder for them) - a VP8, VP9 or Theora clip of a minute or
+  more goes through `core/video_pieces.py`, a piece per core (PAD-2771);
 - slots with a key frame every 8 frames or fewer, and clips squeezed into a
   byte budget (the card measurably lost quality on both);
 - slots whose profile, level or rate is unknown;

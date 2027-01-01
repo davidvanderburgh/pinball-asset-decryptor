@@ -30,6 +30,7 @@ import time
 
 from . import compat
 from .power_host import PowerHost
+from .rules_host import RulesHost
 from .rpc import rpc
 from .shellx_common import human_size, off_loop, reveal_in_file_manager
 
@@ -108,6 +109,7 @@ class MachinesMixin:
         self._backing_up = False
         self._mach_restoring = 0        # PAD-2601: a restore under way: the machine's power stays on
         self.power = PowerHost(self)
+        self.rules = RulesHost(self)    # PAD-2777
         self.ctx.loop.after(BACKUP_FIRST_MS, self._backup_tick)
 
     # -- state ---------------------------------------------------------------
@@ -159,6 +161,7 @@ class MachinesMixin:
         self._mach_last = (rows, on, unlinked)
         self._mach_loaded = True
         self.power.follow(rows, unlinked)
+        self.rules.follow(rows, unlinked)
         self._service_look()
         self._machines_set()
         if self._mach_open:
@@ -1740,6 +1743,19 @@ class MachinesMixin:
     @rpc
     def power_unplug(self, key):
         return self.power.unplug(key)
+
+    # -- PAD-2777: house rules (rules_host.py) ----------------------------------------------------------------
+    @rpc
+    def rules_switch(self, key, ident):
+        return self.rules.press(key, ident)
+
+    @rpc(loop=False)
+    def rules_form(self, key):
+        return self.rules.form(key)
+
+    @rpc
+    def rules_save(self, sets, pin):
+        return self.rules.save(sets, pin)
 
     @rpc
     def machines_write(self, mid):

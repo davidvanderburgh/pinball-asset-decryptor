@@ -515,7 +515,7 @@ def test_the_play_options_tab_asks_the_modes_service_to_publish(monkeypatch):
     tab.on_show()
     assert shown
     assert sorted(said) == sorted([("_publish_handicap", "P"), ("_publish_comp", "P"),
-                                   ("_publish_idle", "P"), ("_publish_access", "P"),
+                                   ("_publish_timed", "P"), ("_publish_idle", "P"), ("_publish_access", "P"),
                                    ("_publish_coop", "P"), ("_publish_wifi_qr", "P")]) and state["project"] == "P"   # Simon: the co-op pages; PAD-1894
 
 

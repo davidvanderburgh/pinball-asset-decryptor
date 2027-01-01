@@ -8113,6 +8113,7 @@ each thing that happens while a game is played, to the same address:
 | `score` | a score changed: at most twice a second (LIVE_SCORE_MS), while scores change; and at once as a player joins |
 | `mode_start` / `mode_end` | with `mode` (its name) and `kind`: `card` a mode of the card's own (the base and its layers, looked at ten times a second), `game` one of the game's own modes where the runtime follows their starts (`block_name_<n>`: a card with modes), `multiball` / `bonus` the port's events of those names, on the bus or a site (Godzilla's `mball_start`: through the runtime's event counters, events_arm, armed for this on a card of only the feed) |
 | `mode_result` | how a run of a mode of the card's own went, just before its `mode_end`: `mode`, `kind` `card`, `won` (true or false), `points` (what that run scored), and `player` is whose run it was. Sent wherever the mode calls `pm_board_result` (PAD-2718); a mode that is the whole game sends one for each player who played it |
+| `duel` | PAD-2725: a duel (PAD-2600) began, one of its two games ended, its result is known, or a machine left it; and the rival's new score, at most once a second, when no other event carried it. After `game_end` it still has the ended game's number and scores |
 | `tilt` | the port's tilt event |
 | `ball_end` | the bus's ball_end |
 | `game_end` | a game's report is queued: its final scores and number, just before the report itself |
@@ -8123,6 +8124,16 @@ report will carry; `ms` the runtime's clock. The players and ball are the game's
 `players <player> <count>` (the app writes it off co-op's finder, `portcoop.player_change`: the framework's player-up
 byte, the ball in play next to it, and the count of players, so a player added with Start shows at once); without it
 they are counted (the most players seen up, the ball starts of each player).
+
+While a game is in a duel every event also has the duel as this machine knows it (PAD-2725, `duel_json_of`), so one
+machine with a score feed is enough to show both:
+
+    "duel":{"id":"00c0ffee00c0ffee","game":8,"name":"GARAGE","score":123450,"ball":2,"over":false,"state":"on",
+            "rival":{"id":"0badcafe0badcafe","game":3,"name":"DEN","score":98000,"ball":2,"over":false}}
+
+`state` is `on`, `over` (my game is done, the rival's goes on), `won`, `lost`, `tied`, `left` (the rival went) or `quit`
+(this machine did). The ids are new at every boot, and `game` counts the duel's games, so id and game name one game.
+The names are as the two cards have them: empty, or the same twice, when nobody named them.
 
 It never holds the game: its own non-blocking socket, stepped once a tick after the report's own work (so a game's
 end goes out before the next game's start), 1.5 s for each part of a post, and no second try. An event the server

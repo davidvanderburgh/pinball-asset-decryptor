@@ -79,6 +79,11 @@ GAME=$(envval PAD_GAME)
 # twin at the old path for the next list to resurrect.
 [ -n "$GAME" ] || { echo "savegame: the guest has no PAD_GAME"; exit 1; }
 DIR=$ROOT/saves/$GAME/$SLOT
+# PAD-2723: a slot is listed once it is whole, picture and all. While this file
+# is there slots.sh leaves the slot out and status.sh tells of no change.
+SAVING=$ROOT/saves/$GAME/.$SLOT.saving
+mkdir -p "$ROOT/saves/$GAME"; : > "$SAVING"
+trap 'rm -f "$SAVING"' EXIT
 rm -rf "$DIR"; mkdir -p "$DIR"
 if [ -f "$ROOT/saves/$SLOT/slot.meta" ] && \
    [ "$(sed -n 's/^game=//p' "$ROOT/saves/$SLOT/slot.meta" | head -1)" = "$GAME" ]; then
@@ -86,6 +91,9 @@ if [ -f "$ROOT/saves/$SLOT/slot.meta" ] && \
 fi
 
 echo "[savegame] slot '$SLOT'  <-  $GAME (pid $PID)"
+# The slot's picture (PAD-2723): the renderer draws it while the game is frozen,
+# and it is put beside the pack at the end.
+bash "$RIG/savepic.sh" ask "$ROOT/dump"
 CRIU="$CRIU" bash "$RIG/savestate.sh" "$DIR" "$PID" || { echo "[savegame] FAILED"; exit 1; }
 
 # Record what loadgame.sh needs: the rootfs, the title, and the guest log's
@@ -123,5 +131,7 @@ if [ "${PAD_SAVE_NOPACK:-0}" = 0 ] && command -v zstd >/dev/null 2>&1; then
 elif [ "${PAD_SAVE_NOPACK:-0}" = 0 ]; then
     echo "[savegame] NOTE: no zstd here - the slot stays raw ($(du -sh "$DIR" | cut -f1))"
 fi
+
+bash "$RIG/savepic.sh" keep "$ROOT/dump" "$DIR"
 
 echo "[savegame] saved to slot '$SLOT'. Keep playing; loadgame.sh $SLOT jumps back here."

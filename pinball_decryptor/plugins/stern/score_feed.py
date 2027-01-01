@@ -376,6 +376,8 @@ LIVE_EVENTS = (
     ("mode_end", "it ended"),
     ("tilt", "the game was tilted"),
     ("jackpot", "a jackpot was scored (not every game tells)"),
+    ("duel", "a duel with another machine began, one of the two games in it ended, or its result is known; also the "
+     "rival's new score, at most once a second. duel says it all"),
     ("ball_end", "the ball drained (or the game ended it)"),
     ("game_end", "the game is over: the final scores, sent just before the game's report"),
 )
@@ -394,6 +396,9 @@ LIVE_FIELDS = (
     ("scores", "array of integers", "every player's score now, player 1 first"),
     ("names", "array of strings", "only when names were typed on the phone page: each player's, player 1 first "
      "(\"\" for one without a name)"),
+    ("duel", "object", "every event of a game that is in a duel: id, game, name, score, ball and over are this "
+     "machine's, rival has the same six for the other one. state is on, over (this game is done, the rival still "
+     "plays), won, lost, tied, left (the rival went) or quit (this machine did)"),
     ("mode", "string", 'mode_start, mode_result and mode_end only: the mode\'s name ("Multiball" and "Bonus" for those)'),
     ("kind", "string", 'mode_start, mode_result and mode_end only: "card" (a mode of your card), "game" (one of the game\'s own '
      'modes, on a card with modes), "multiball" or "bonus"'),

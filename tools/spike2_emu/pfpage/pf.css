@@ -88,7 +88,30 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .pf-msg { font: 11.5px/1.45 var(--mono); color: var(--accent); overflow-wrap: anywhere; }
 .pf-msg:empty { display: none; }
 .pf-sts > .body { display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 8px; }
-.pf-sts .sel { width: 100%; }
+/* PAD-2723: the slots as a shelf of small pictures of the game's screen */
+.pf-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.pf-shelf .kp-btns { grid-column: span 2; grid-template-columns: 1fr 1fr; align-content: center; padding: 0 0 14px 4px; }
+.pf-slot { display: block; min-width: 0; padding: 3px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink-2); font: 11px var(--sans); text-align: left; cursor: pointer; }
+.pf-slot:hover { background: var(--panel-2); }
+.pf-slot.on { border-color: var(--accent); color: var(--ink); }
+.pf-slot .scr { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; background: var(--panel-3); }
+.pf-slot .scr::before { content: attr(data-n); font: 600 17px var(--cond); color: var(--ink-3); }
+.pf-slot .scr img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.pf-slot.empty .scr { background: none; border: 1px dashed var(--line-2); }
+.pf-slot .cap { display: block; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-slot.lifted .scr img { opacity: .25; }
+.pf-slot.saving .scr::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: 3px; animation: pf-saving .8s ease-in-out infinite alternate; }
+@keyframes pf-saving { from { opacity: .2; } to { opacity: 1; } }
+/* the pictures on the move: a save, a load, a rewind. Nothing in it can be pressed */
+.pf-fx { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; }
+.pf-fx .pic, .pf-fx .dim, .pf-fx .tape { position: absolute; }
+.pf-fx .pic { transform-origin: 0 0; border-radius: 4px; box-shadow: 0 0 0 1px var(--line-2), 0 14px 40px rgba(0,0,0,.6); }
+.pf-fx .dim { background: rgba(10,11,13,.6); }
+.pf-fx .tape { background: #000; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-2), 0 14px 40px rgba(0,0,0,.6); }
+.pf-fx .tape .scr { display: block; width: 100%; height: 100%; }
+.pf-fx .tape::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px); }
+.pf-fx .tape .mark { position: absolute; left: 12px; top: 10px; width: 45px; height: 33px; z-index: 1; filter: drop-shadow(0 0 5px rgba(0,0,0,.9)); }
+.pf-fx .tape .far { position: absolute; left: 66px; top: 13px; z-index: 1; font: 500 19px var(--mono); color: #ff9a2e; text-shadow: 0 0 5px #000, 0 0 2px #000; }
 .pf-sts .pf-msg { color: var(--ink-2); }
 /* the run's controls sit straight in the bar (PAD-1237), so the boot step
    shrinks as the bar's own items do */

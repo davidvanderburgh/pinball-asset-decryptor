@@ -1194,6 +1194,7 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
 - **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
 - **If a machine drops off,** the duel ends with no winner and the other game carries on.
+- **Watch it on a TV or in the app.** The TV page and the Duel card draw both scores as bars, with the leader on top, a notch for each ball that ended, and the winner at the end. At least one of the two machines must send its scores to this computer, with Also during the game ticked.
 
 ## Play statistics tab
 
@@ -1368,7 +1369,8 @@ card image with every change since the extract, from every session.
 - **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
-  Tick it, Write the card, then pick the machine in your iPhone's, iPad's or Mac's AirPlay list (Android needs an app that plays to AirPlay).
+  Tick it, Write the card, then pick the machine in the AirPlay list, or on Android in an app that plays to
+  DLNA speakers, such as BubbleUPnP.
   It works on Stern Spike 2 games, and the music stops at Start.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.

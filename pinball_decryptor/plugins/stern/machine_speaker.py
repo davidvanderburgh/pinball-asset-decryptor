@@ -1,12 +1,12 @@
 """PAD-2714: a Stern Spike 2 machine as a speaker (core/speaker.py; pad_mode_runtime.c "the machine as a speaker").
 
-The card gets ``speaker.cfg``, the AirPlay receiver and its script beside the mode runtime. The runtime starts the script
+The card gets ``speaker.cfg``, the two receivers (AirPlay; DLNA, PAD-2802) and their script beside the mode runtime. The runtime starts the script
 with the game, mixes the music into the game's own two sound cards while no game is on, and hands the game's sound on
 untouched while one is. It changes no score: a card with nothing else on it stays on Insider Connected."""
 import os
 
 from ...core import speaker as core
-from ...core.speaker import CFG_NAME, RECEIVER_NAME, SCRIPT_NAME, SpeakerError  # noqa: F401 - the card writer's names
+from ...core.speaker import CFG_NAME, RECEIVER_NAMES, SCRIPT_NAME, SpeakerError  # noqa: F401 - the card writer's names
 
 FIFO, STATE = "/run/pad-speaker.pcm", "/run/pad-speaker.state"
 NO_TITLE = "The app cannot tell which game this project is for."

@@ -58,7 +58,7 @@ class BoxSavesMixin(SaveSlotsMixin):
         self._boxed = False
         self.saves_var = self.var("saves", "bool", self.SAVES_DEFAULT)
         self.set(tips={"states": STATES_TIP, "saves": SAVES_TIP}, slots=[],
-                 save_states=True, saves_tick=True, slots_game_width="130px",
+                 save_states=True, saves_tick=True,
                  slots_enabled=self._slots_ok(),
                  slots_sum=NO_STATES_MAC if self._box_core.in_box() else "")
 

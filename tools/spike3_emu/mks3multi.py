@@ -136,6 +136,8 @@ SELECTOR_FILES = collections.OrderedDict([
     # PAD-1309: preloaded into the game by padselect.sh - BACK held 3 s (Hold BACK, back_hold=) restarts into the menu
     # (not required: a selector dir built before it still makes a card, one without the way back)
     ("padmenu.so", (0o755, False)),
+    # PAD-2793: which sources the menu was built from, named in the card's own log
+    ("menu.stamp", (0o644, False)),
 ])
 #: the top-level links of a multi-boot games partition: the hook, and what
 #: S95game / conagent_monitor look for before the menu has bound a tree

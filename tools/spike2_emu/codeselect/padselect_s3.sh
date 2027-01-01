@@ -62,7 +62,13 @@ BIN=${PADSELECT_BIN:-$P/s3select}
 OUT=${PADSELECT_OUT:-/tmp/padselect.choice}
 MOUNT=${PADSELECT_MOUNTCMD:-mount}
 PKILL=${PADSELECT_PKILL:-pkill}
-LOG=${PADSELECT_LOG-/tmp/padselect.log}
+# PAD-2793: on /data, so the log of a boot is still there after the power was cut (/tmp is memory). The menu
+# starts it afresh and keeps the boot before as padselect.log.1; the hook's own lines are added after it.
+DATA=${PADSELECT_DATA:-/data}
+if [ -d "$DATA" ] && [ -w "$DATA" ]; then LOG_DEFAULT=$DATA/padselect.log; else LOG_DEFAULT=/tmp/padselect.log; fi
+LOG=${PADSELECT_LOG-$LOG_DEFAULT}
+# a menu that never runs never starts the log afresh: it does not grow for good either
+if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 262144 ]; then mv -f "$LOG" "$LOG.1" 2>/dev/null; fi
 NV=${PADSELECT_NV:-/data/nv}
 PADNET=${PADSELECT_PADNET:-/etc/init.d/padnet}
 NV_HS=${PADSELECT_NV_HS:-/data/nv.hs}
@@ -313,6 +319,7 @@ else
         log "menu network: $PADNET ran while the menu showed ($how); stopped, the game sets up its own"
     fi
     idx=$(head -n 1 "$OUT" 2>/dev/null | tr -cd '0-9')
+    log "menu built from sources $(cut -c1-12 "$P/menu.stamp" 2>/dev/null || echo unknown)"
     [ -n "$idx" ] || log "the menu left no choice (exit $rc): booting img0"
 fi
 dir=""

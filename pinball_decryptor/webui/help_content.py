@@ -2113,7 +2113,8 @@ HELP_CONTENT = {
             "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
             "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
             "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
-            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player.",
+            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player. On Alice's "
+            "Adventures in Wonderland the players pick their handicap at the machine instead.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2127,7 +2128,8 @@ HELP_CONTENT = {
             "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
-            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
+            "They stay until you change or clear them. The machine needs its score feed set to this computer. Alice's "
+            "Adventures in Wonderland sends the names with its scores, but does not show or speak them.",
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
@@ -2153,7 +2155,7 @@ HELP_CONTENT = {
             "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
-            "and Pedretti machines can't take votes.",
+            "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
             "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
             "backed up first, and **Undo the last change** puts it back.",
@@ -6488,8 +6490,8 @@ def _proc_modes_help(key):
                if key == "ap" else
                "**The Big Lebowski:** **Build** makes a folder of your modes. On the Multi-boot tab, choose it in the "
                "Custom modes row and write the card: the game plays your modes from its next start.\n\n"
-               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes and the files "
-               "you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
+               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes, the score feed's "
+               "settings and the files you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
                "update is done, switch it off and on once more.")
     return [
         ("What it's for", [

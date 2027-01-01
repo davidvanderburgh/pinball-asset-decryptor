@@ -24,7 +24,7 @@ import { LookGL } from "./video_gl.js";
 import { ThemeFade } from "../core/themefade.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
-import { SharpenRow } from "../core/sharpen.js";
+import { SharpenRow, SharpFilm, SharpLayer } from "../core/sharpen.js";
 import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
 import { useClipScrub } from "../core/clipscrub.js";
@@ -106,12 +106,16 @@ const T = {
 // ------------------------------------------------------------ playback
 // The page's two players.  Starting one pauses the other so the soundtracks
 // never overlap (the Tk panes' sibling rule).
-const players = { orig: null, rep: null };
+const players = { orig: null, rep: null, pick: null };   // pick: the clip as picked, over its sharpened copy (PAD-2766)
 // PAD-2298: in Wipe the two play together, one over the other: the replacement leads (its sound, its
 // clock) and the original follows it, muted.  `rate` is the replacement's own (PAD-1232).
 const wiped = { on: false, rate: 1 };
 function wipeFollow() {
   if (wiped.on) follow(players.orig, players.rep, wiped.rate);
+}
+// PAD-2766: the picked clip under the line keeps the sharpened one's place and speed
+function pickFollow(v, rate) {
+  if (v) follow(players.pick, v, 1, rate);
 }
 function playingSide() {
   for (const side of wiped.on ? ["rep"] : ["orig", "rep"]) {
@@ -517,7 +521,7 @@ export function FullButton({ fv, size = "sm" }) {
 // PAD-2298: the two players, side by side or (Wipe) the original over the replacement, cut at a
 // line you drag.  The same two players either way, laid out by css/tabs/video.css, so switching
 // neither reloads a clip nor loses its place.
-function Panes({ orig, rep, wipeOn, ...rest }) {
+function Panes({ orig, rep, wipeOn, sharp, pick, compare, ...rest }) {
   const wipe = useWipe("Compare the original with the replacement");
   const [playing, setPlaying] = useState(false);
   const [shapes, setShapes] = useState({});   // width / height of each: the box takes the wider one's
@@ -543,7 +547,8 @@ function Panes({ orig, rep, wipeOn, ...rest }) {
   // a row with nothing to compare has no Wipe: leave full screen with it
   useEffect(() => { if (!on && fv.full) fv.toggle(); }, [on]);
   const pane = (side, p, head) => html`<${Pane} key=${side} pane=${p} side=${side} head=${head} wipe=${on}
-    wfv=${on ? fv : null} onPlaying=${side === "rep" ? setPlaying : undefined} onShape=${onShape} ...${rest} />`;
+    wfv=${on ? fv : null} onPlaying=${side === "rep" ? setPlaying : undefined} onShape=${onShape}
+    ...${side === "rep" ? { sharp, pick, compare } : {}} ...${rest} />`;
   return html`<div class=${cx("vid-panes", on && "vid-wipe", on && fv.cls)} style=${on ? `${wipe.style};--ar:${Math.max(shapes.orig || 0, shapes.rep || 0) || 1.78}` : undefined}
       onMouseMove=${on ? fv.onMouseMove : undefined}>
     ${pane("orig", orig, rest.origHead)}
@@ -587,7 +592,8 @@ function useSeen(vref, { pane, src, mediaKey, lut, steps, glLive }) {
   return { shown: last.current, busy: !ready, onTable: (l, gl) => setTable({ lut: l, gl }) };
 }
 
-function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, what = "", wipe = false, wfv = null, onPlaying, onShape }) {
+function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, what = "", wipe = false, wfv = null, onPlaying, onShape,
+                sharp = null, pick = null, compare = false }) {
   const vref = useRef(null);
   const [glLive, setGlLive] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -665,6 +671,11 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
     // load() drops the queued "pause" event, so the state is set above
     if (src) v.load();
     if (wipe && other) other.load();
+    pickHome();
+  }
+  function pickHome() {
+    const o = side === "rep" && players.pick;
+    if (o) { o.pause(); o.load(); }
   }
   const onEnded = (e) => {
     if (led) return;       // it holds its last frame until the replacement ends
@@ -675,6 +686,7 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
     songFollow(v, "stop");
     if (v && src) v.load();
     if (wipe && players.orig) { players.orig.pause(); players.orig.load(); }
+    pickHome();
     // PAD-1527: "Play sequentially" moves the list on to the next row
     if (onFinished && pane.path) onFinished(side, pane.path);
   };
@@ -688,7 +700,7 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
 
   let overlay = null;
   if (!pane.path) overlay = html`<div class="hint">${pane.hint || ""}</div>`;
-  else if (pane.proxy_busy && !src) overlay = html`<div class="hint"><${Spinner} /><span>Preparing a preview copy…</span></div>`;
+  else if (pane.proxy_busy && !src) overlay = html`<div class=${cx("hint", sharp && pane.poster && "vid-prep")}><${Spinner} /><span>Preparing a preview copy…</span></div>`;
   else if (pane.proxy_err && !src) overlay = html`<div class="hint err-ink">${pane.proxy_err}</div>`;
   else if (!facts) overlay = html`<div class="hint">loading frame…</div>`;
   else if (!playing && pos === 0 && pane.poster_note && !pane.poster) overlay = html`<div class="hint">${pane.poster_note}</div>`;
@@ -703,9 +715,12 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
     if (led) return;
     songFollow(v, kind);
     if (wipe) wipeFollow();
+    if (side === "rep") pickFollow(v, rate);
   };
   const mediaKey = pane.path && src ? pane.seq + ":" + src : "";
   const seen = useSeen(vref, { pane, src, mediaKey, lut: look && look.offered ? lut : null, steps, glLive });
+  // PAD-2766: the clip as picked: this pane's own until the sharpened copy takes it over
+  const asPicked = !sharp || !sharp.pick ? null : pane.path === sharp.pick ? pane : pick && pick.path === sharp.pick ? pick : null;
   return html`<div class=${cx("vid-pane", !wfv && fv.cls)} onMouseMove=${wfv ? undefined : fv.onMouseMove}>
     ${fv.full ? null : head}
     <${LookFilter} id=${fid} steps=${steps} />
@@ -721,6 +736,12 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
       ${look && look.offered && pane.path ? html`<${LookGL} media=${vref} mediaKey=${mediaKey} poster=${pane.poster}
         lut=${lut} onLive=${setGlLive} onTable=${seen.onTable} />` : null}
       ${overlay}
+      ${asPicked && asPicked.path && !pane.proxy_err ? html`<${SharpLayer} key=${`${sharp.rel}|${sharp.pick}`} s=${sharp}
+        ratio=${asPicked.facts && asPicked.facts.height ? asPicked.facts.width / asPicked.facts.height : 0}
+        ready=${!!pane.path && pane.path !== sharp.pick && !seen.busy} idle=${!playing && pos === 0} compare=${compare}
+        style=${steps && steps.length ? `filter: url(#${fid})` : undefined}>
+        <${PickedClip} pane=${asPicked} live=${asPicked === pick ? compare || !asPicked.poster : !asPicked.poster} rate=${rate} steps=${steps} lut=${lut} fid=${fid}
+          offered=${!!(look && look.offered)} /><//>` : null}
       <${ThemeFade} shown=${seen.shown} busy=${seen.busy} what=${what} />
     </div>
     ${led ? null : html`<div class="row vid-transport">
@@ -739,6 +760,31 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
     ${fv.full ? null : look && look.offered && pane.path ? html`<${PaneView} side=${side} view=${(look.views || {})[side]} look=${look} />` : null}
   </div>`;
 }
+
+// PAD-2766: the clip as picked, laid over its sharpened copy: its still, and (live, or with no still) the clip itself,
+// silent, kept to the place the sharpened one is at.  It is loaded before the copy is ready, so the line starts on a
+// picture.  Drawn through the Replacement's colors.
+function PickedClip({ pane, live, rate, steps, lut, fid, offered }) {
+  const vref = useRef(null);
+  const [glLive, setGlLive] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const facts = pane.facts;
+  const direct = !!(pane.path && facts && enginePlays(facts) && !failed);
+  const src = live ? pane.proxy || (direct ? pane.path : null) : null;
+  useEffect(() => {
+    if (pane.side === "pick" && live && facts && !direct && !pane.proxy && !pane.proxy_busy && !pane.proxy_err) call("video.make_proxy", "pick", pane.seq, proxyFormat());
+  }, [live, pane.seq, !!facts, direct, pane.proxy, pane.proxy_busy, pane.proxy_err]);
+  useEffect(() => { players.pick = pane.side === "pick" ? vref.current : null; return () => { players.pick = null; }; });
+  const lead = () => { const r = players.rep; if (r && (r.currentTime > 0 || !r.paused)) pickFollow(r, rate); };
+  const fstyle = steps && steps.length && !glLive ? `filter: url(#${fid})` : undefined;
+  const mediaKey = src || "";
+  return html`${pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="As picked" style=${fstyle} />` : null}
+    ${src ? html`<video key=${mediaKey} ref=${vref} src=${mediaUrl(src)} poster=${pane.poster ? mediaUrl(pane.poster) : undefined}
+      muted preload="metadata" playsinline style=${fstyle} onLoadedData=${lead} onCanPlay=${lead}
+      onError=${() => { if (!pane.proxy) setFailed(true); }}></video>` : null}
+    ${offered ? html`<${LookGL} media=${vref} mediaKey=${mediaKey} poster=${pane.poster} lut=${lut} onLive=${setGlLive} />` : null}`;
+}
+
 // PAD-1232: "2.5% slower" for a player rate of 0.975 (core.video.speed_words)
 function speedWords(rate) {
   const pct = (1 - rate) * 100;
@@ -1153,6 +1199,7 @@ export default function VideoTab() {
   const selectJob = useRef(null);
   const [spec, setSpec] = useState(null);
   const [wipeOn, setWipeOn] = useWipeOn("video");   // PAD-2298
+  const [sharpCmp, setSharpCmp] = useWipeOn("sharpen", true);      // PAD-2766: the picked one over the sharpened one
   const cardRef = useRef(null);
   // PAD-364 (DragonRR): the Color profiles bar on the right edge, as on the Scenes tab,
   // so a profile is picked from the Saved profiles list with each clip's Color switch in
@@ -1565,6 +1612,8 @@ export default function VideoTab() {
     ${pv.cutout ? html`<${Button} size="sm" icon="scissors" title=${CUTOUT_CLIP_TIP} onClick=${() => currentRel && cutOut(currentRel)} disabled=${!currentRel}>Cut out…<//>` : null}
     ${pv.can_clear ? html`<${Button} size="sm" kind="ghost" title="Takes the replacement out of this slot." onClick=${() => call("video.clear", [pv.rel])}>Clear<//>` : null}
   </div>`;
+  const sharp = s.sharp && s.sharp.rel === currentRel ? s.sharp : null;      // PAD-2290
+  const sharpCompare = sharpCmp && !(wipeOn && orig.path && rep.path);
   const origHead = html`<div class="row vid-panehead">
     <span class="eyebrow">${orig.title || "Original"}</span>
     ${orig.path ? html`<span class="mono small muted nw ellip" title=${orig.path}>— ${orig.label}</span>` : null}
@@ -1723,9 +1772,12 @@ export default function VideoTab() {
         </div>` : null}
         <div class="lookbar-row">${look.offered ? html`<${LookRow} look=${look} ns="video" onOpen=${colorNs.has_project ? openColors : undefined} />` : null}
           <${UnlockBox} /></div>
-        ${s.sharp && s.sharp.rel === currentRel ? html`<${SharpenRow} ns="video" s=${s.sharp} disabled=${running} />` : null}
-        <${Panes} orig=${orig} rep=${rep} wipeOn=${wipeOn} origHead=${origHead} repHead=${repHead} play=${s.play} stopSeq=${s.stop_seq}
+        ${sharp ? html`<${SharpenRow} ns="video" s=${sharp} disabled=${running} compare=${sharpCompare}
+          onCompare=${(v) => { if (v) setWipeOn(false); setSharpCmp(v); }} />` : null}
+        <${Panes} orig=${orig} rep=${rep} wipeOn=${wipeOn} sharp=${sharp} pick=${pv.pick || null} compare=${sharpCompare} origHead=${origHead} repHead=${repHead} play=${s.play} stopSeq=${s.stop_seq}
           onEmptyPlay=${emptyPlay} look=${look} what=${currentRel || ""} onFinished=${s.play_through ? clipFinished : null} />
+        <${SharpFilm} s=${sharp} seconds=${rep.facts ? rep.facts.dur : 0}
+          style=${look && look.on && look.rep && look.rep.length ? "filter: url(#vid-look-rep)" : ""} />
       </div>
     </section>
     ${spec ? html`<${SpecDialog} spec=${spec} onClose=${() => setSpec(null)} />` : null}

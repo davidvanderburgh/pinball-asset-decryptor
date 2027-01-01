@@ -18,8 +18,12 @@ The tab gives it:
   ``_sh_blocked(rel)``   why it can't be sharpened as the tab is set, or ""
   ``_sh_ticked(rels)``   put right what a tick excludes
 
-Store key: ``sharp`` {rel, on, phase, pct, text, tip, flip, plain}, or None
-where there is nothing to offer.
+Store key: ``sharp`` {rel, on, phase, pct, text, pick}, or None where there
+is nothing to offer.  *pick* is the file as picked: the pane shows the
+sharpened one, and the page lays the picked one over it (core/sharpen.js,
+PAD-2766).  While a clip is made there is also *newest* (the newest finished
+frame), *cells* (frames spread over the clip, "" for one still to come) and
+*span* (the share of the picked clip that is used).
 """
 
 import logging
@@ -46,7 +50,7 @@ class SharpenMixin:
         self._sh_probing = set()
         self._sh_failed = {}        # Job key -> why
         self._sh_refused = ""       # why the tool can't be used here
-        self._sh_plain = False      # the player shows the file as picked
+        self._sh_peek = None        # (rel, sharpen_peek.Peek) of the clip being made
         self._sh_doing = None       # (rel or None while the tool is set up, 0..1)
         self._sh_lock = threading.Lock()
         self._sh_worker = None
@@ -92,7 +96,7 @@ class SharpenMixin:
 
     def _sh_shown(self, rel, path):
         """What the Replacement pane shows for *rel*, picked as *path*."""
-        if self._sh_plain or not path or rel not in self._sharp:
+        if not path or rel not in self._sharp:
             return path
         have = self._sh_entry(rel)
         if (have is None or have[1] is None or self._sh_blocked(rel)
@@ -118,11 +122,23 @@ class SharpenMixin:
             self.set(sharp=None)
             return
         self.set(sharp=dict(self._sh_words(rel, on, job, mine, slot),
-                            rel=rel, on=on, plain=self._sh_plain))
+                            rel=rel, on=on, pick=self._sh_pick(rel),
+                            **self._sh_frames(rel, job)))
+
+    def _sh_frames(self, rel, job):
+        """A clip's frames while it is made."""
+        mine = self._sh_peek
+        if mine is None or mine[0] != rel:
+            return {}
+        from ..core import sharpen
+        limit = job.how.get("limit")
+        whole = sharpen._clip_info(job.src).duration if limit else 0
+        return {"newest": mine[1].pair[1], "cells": list(mine[1].cells),
+                "span": min(1.0, limit / whole) if limit and whole else 1.0}
 
     def _sh_words(self, rel, on, job, mine, slot):
         word = self._sh_word
-        out = {"phase": "", "pct": 0, "flip": False}
+        out = {"phase": "", "pct": 0}
         why = self._sh_blocked(rel)
         if why:
             return dict(out, text=why)
@@ -131,10 +147,8 @@ class SharpenMixin:
                         "it will be made bigger and may look soft."
                         % ((word,) + tuple(mine) + tuple(slot)))
         if job.done():
-            return dict(out, phase="done", flip=True, text=(
-                "The Replacement pane shows your %s as you picked it." % word
-                if self._sh_plain else
-                "The Replacement pane shows the sharpened %s." % word))
+            return dict(out, phase="done", text="The Replacement pane shows "
+                        "the sharpened %s." % word)
         failed = self._sh_failed.get(job.key) or self._sh_refused
         if failed:
             return dict(out, phase="failed", text="Not sharpened: %s. The %s "
@@ -260,16 +274,6 @@ class SharpenMixin:
             "Sharpen the small ones with AI" if on
             else "Stop sharpening these with AI")}
 
-    @rpc
-    def sharpen_view(self, plain):
-        """The Replacement pane: the file as picked, or sharpened."""
-        self._sh_plain = bool(plain)
-        rel = self._sh_current()
-        if rel:
-            self._sh_refresh(rel)
-        self._sh_publish()
-        return True
-
     # -- making them ahead of the build ------------------------------------
     def _sh_kick(self, fetch=False):
         """Something changed: make what is ticked and not made yet.  Without
@@ -353,23 +357,45 @@ class SharpenMixin:
                 listed = getattr(self.window, "picks_listed", None)
                 if listed is not None:
                     self.ctx.loop.post(listed)
+            peek = self._sh_look(job)
+            self._sh_peek = (rel, peek) if peek is not None else None
             self._sh_step(rel, 0.0)
             try:
-                job.run(cancel=cancel,
+                job.run(cancel=cancel, peek=peek,
                         progress=lambda f, rel=rel: self._sh_step(rel, f))
+                if peek is not None:
+                    peek.settle(1.0)            # the row's last frames
             except sharpen.Cancelled:
+                self._sh_peek = None
                 continue
             except sharpen.Failed as e:
                 self._sh_failed[job.key] = str(e)
                 self.ctx.loop.post(
                     self.log, "%s: %s was not sharpened: %s."
                     % (TITLE, rel, e), "warning")
-            self.ctx.loop.post(self._sh_made, rel)
+            finally:
+                if peek is not None:
+                    peek.close()
+            self.ctx.loop.post(self._sh_made, rel, peek)
 
-    def _sh_made(self, rel):
+    def _sh_look(self, job):
+        """Where a clip's frames are kept while it is made, or None."""
+        if job.kind != "clip":
+            return None
+        from ..core import sharpen_peek
+        try:
+            return sharpen_peek.Peek(
+                on_change=lambda: self.ctx.loop.post(self._sh_publish))
+        except OSError:
+            log.warning("sharpen: no preview of the frames", exc_info=True)
+            return None
+
+    def _sh_made(self, rel, peek=None):
         if rel == self._sh_current():
             self._sh_refresh(rel)
             self._sh_publish()
+        if peek is not None and self._sh_peek == (rel, peek):
+            self._sh_peek = None
 
     def _sh_write(self, data, key, picks, themes):
         """The ticks into the sidecar *data*: those of slots that still have

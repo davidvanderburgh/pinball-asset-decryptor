@@ -18940,5 +18940,19 @@
 "It stopped with a problem. Click to see why.": "Se detuvo por un problema. Haz clic para ver por qué.",
 "Click to open its window again.": "Haz clic para volver a abrir su ventana.",
 "Jobs at work": "Trabajos en marcha",
-"This belongs to another project. Open that project again to see it.": "Esto pertenece a otro proyecto. Vuelve a abrir ese proyecto para verlo."
+"This belongs to another project. Open that project again to see it.": "Esto pertenece a otro proyecto. Vuelve a abrir ese proyecto para verlo.",
+"Shows only the sharpened clip.": "Muestra solo el clip mejorado.",
+"Shows only the sharpened picture.": "Muestra solo la imagen mejorada.",
+"Lays the clip you picked over the sharpened one. Drag the line to compare them.": "Pone el clip que elegiste sobre el mejorado. Arrastra la línea para compararlos.",
+"Lays the picture you picked over the sharpened one. Drag the line to compare them.": "Pone la imagen que elegiste sobre la mejorada. Arrastra la línea para compararlas.",
+"Newest frame": "Último fotograma",
+"The newest finished frame": "El último fotograma terminado",
+"Compare your file as picked with the sharpened one": "Comparar tu archivo como lo elegiste con el mejorado",
+"{} finished clips": "{} clips terminados",
+"{} of {} frames of the clip are sharpened": "{} de {} fotogramas del clip están mejorados",
+"{}, {} percent done": "{}, {} por ciento terminado",
+"A small picture shows the video being made, with a line that moves as it gets sharp. The finished ones line up beside it.": "Una imagen pequeña muestra el vídeo que se está creando, con una línea que avanza mientras gana nitidez. Los terminados se alinean al lado.",
+"Fine detail is guessed: small faces and lettering can change. **Wipe** lays your clip as picked over the sharpened one: drag the line to compare them.": "El detalle fino se adivina: las caras pequeñas y las letras pueden cambiar. **Comparar** pone tu clip como lo elegiste sobre el mejorado: arrastra la línea para compararlos.",
+"Fine detail is guessed: small faces and lettering can change. **Wipe** lays your picture as picked over the sharpened one: drag the line to compare them.": "El detalle fino se adivina: las caras pequeñas y las letras pueden cambiar. **Comparar** pone tu imagen como la elegiste sobre la mejorada: arrastra la línea para compararlas.",
+"While it is made, a row of its frames under the preview turns sharp one by one.": "Mientras se crea, una fila de sus fotogramas bajo la vista previa gana nitidez uno a uno."
 }

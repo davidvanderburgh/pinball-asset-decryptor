@@ -402,12 +402,12 @@ def _node(reader, where):
     return reader.read_inode(ino)
 
 
-def _enlarge(src, target, out, work, cancel, progress, fps):
+def _enlarge(src, target, out, work, cancel, progress, fps, peek=None):
     sharpen._sharpen_clip(src, target, out, work, cancel, progress, fps=fps,
-                          encode=ENCODE)
+                          encode=ENCODE, peek=peek)
 
 
-def _make(mod, image, clip, size, fb, cancel, progress):
+def _make(mod, image, clip, size, fb, cancel, progress, peek=None):
     path = made(mod, clip, size)
     root = store()
     work = tempfile.mkdtemp(prefix="work-", dir=root)
@@ -417,7 +417,7 @@ def _make(mod, image, clip, size, fb, cancel, progress):
             raise sharpen.Failed("the clip changed while this ran")
         out = os.path.join(work, "made.mp4")
         _enlarge(src, mod.target(clip.width, clip.height, size, fb[0]), out,
-                 work, cancel, progress, clip.fps)
+                 work, cancel, progress, clip.fps, peek)
         with open(out, "rb") as f:
             info = mod.mp4_info(f)
         # the emulator plays the two in step, frame for frame
@@ -452,12 +452,14 @@ def making():
 
 
 def make(mod, image, found, size, fb=FB, log=None, progress=None,
-         cancel=None):
+         cancel=None, film=None):
     """Make every copy of *found* the store lacks.  ``(made, failed)``.
 
     *progress(done, total, part, left)*: whole clips, how far the one being
     made is (0..1), and the seconds left or None.  A clip that fails is logged
-    and left out: the emulator shows the original.  :class:`Stopped` when the
+    and left out: the emulator shows the original.  *film*
+    (:class:`sharpen_peek.Film`) is told of each clip begun and made, and gets
+    its frames.  :class:`Stopped` when the
     run cannot go on, :class:`sharpen.Cancelled` when *cancel* said stop;
     everything finished stays."""
     log = log or (lambda *_a: None)
@@ -490,10 +492,13 @@ def make(mod, image, found, size, fb=FB, log=None, progress=None,
                     clip, size, fb):
                 raise Stopped("the drive the bigger videos are kept on is "
                               "nearly full")
+            peek = film.begin(clip) if film is not None else None
             step(0.0)
             try:
-                _make(mod, image, clip, size, fb, cancel, step)
+                _make(mod, image, clip, size, fb, cancel, step, peek)
                 done, row = done + 1, 0
+                if film is not None:
+                    film.made()
             except sharpen.Cancelled:
                 raise
             except (sharpen.Failed, OSError) as e:

@@ -14,7 +14,7 @@ import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } fr
 import { fonts, headWidth, rowMin, widest } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
-import { SharpenRow } from "../core/sharpen.js";
+import { SharpenRow, SharpLayer } from "../core/sharpen.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { UndoButtons } from "../core/undobuttons.js";
 import { LookRow } from "../core/look.js";
@@ -125,7 +125,9 @@ function slotAt(s, i) {
 // grow: the list whose clicked thumbnail this picture grows out of (core/morph.js).
 // None in the wipe: the browser flies the picture without the wipe's clip, over your version.
 // what: the row it belongs to, for a pane a theme picked fades in (core/themefade.js).
-function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null, player = null, side = "orig", what = "" }) {
+// sharp: this is the pane "Sharpen with AI" works in; compare: the line to drag is on it (PAD-2766).
+function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null, player = null, side = "orig", what = "",
+                 sharp = null, compare = false }) {
   const ref = useRef(null);
   const [box, setBox] = useState(null);
   const [src, setSrc] = useState("");
@@ -180,8 +182,24 @@ function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onSh
           onLoad=${(e) => { landed(); if (onShape) onShape(e.target.naturalWidth / e.target.naturalHeight); }} />`
       : busy ? html`<${Spinner} />`
       : !path && empty ? html`<span class="img-empty small">${empty}</span>` : null}
+    ${sharp && sharp.pick && path ? html`<${SharpLayer} key=${`${sharp.rel}|${sharp.pick}`} s=${sharp} compare=${compare}
+      ready=${path !== sharp.pick && on === want} idle=${!player}><${Picked} path=${sharp.pick} ver=${ver} look=${look} box=${box} /><//>` : null}
     ${what ? html`<${ThemeFade} shown=${player ? `play|${want}` : on} busy=${!player && on !== want} what=${what} />` : null}
   </div>`;
+}
+
+// PAD-2766: the picture as picked, for the line over the sharpened one
+function Picked({ path, ver, look, box }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    if (!box || box.w < 20) return undefined;
+    let alive = true;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    call("images.thumb", path, Math.round((box.w - 8) * dpr), Math.round((box.h - 8) * dpr), look || null)
+      .then((r) => { if (alive) setSrc(r || ""); });
+    return () => { alive = false; };
+  }, [path, ver, look, box && box.w, box && box.h]);
+  return src ? html`<img src=${src} alt="As picked" />` : null;
 }
 
 // PAD-463 (DragonRR): the Video tab's Original / With its color profile switch, on each of
@@ -349,6 +367,7 @@ export default function ImagesTab() {
   // PAD-2298: the original over the replacement, cut at a line you drag
   const [wipeOn, setWipeOn] = useWipeOn("images");
   const wipe = useWipe("Compare the original with the replacement");
+  const [sharpCmp, setSharpCmp] = useWipeOn("sharpen", true);      // PAD-2766: the picked one over the sharpened one
   const play = useFlipbook([p.rel, p.orig, p.rep, p.ver].join("|"), () => call("images.anim_play", p.rel));
   const [shapes, setShapes] = useState({});   // width / height of each: the box takes the wider one's
   const anchor = useRef(null);
@@ -836,7 +855,8 @@ export default function ImagesTab() {
           ${p.anim && p.anim.also ? html`<div>${p.anim.also}</div>` : null}
         </div>` : null}
         ${p.keep || p.color || sharp ? html`<div class="img-rk img-opts">
-          ${sharp ? html`<${SharpenRow} ns="images" s=${sharp} word="picture" disabled=${running} />` : null}
+          ${sharp ? html`<${SharpenRow} ns="images" s=${sharp} word="picture" disabled=${running}
+            compare=${sharpCmp && !wiping} onCompare=${(v) => { if (v) setWipeOn(false); setSharpCmp(v); }} />` : null}
           ${p.keep ? html`<div class="img-keeprow">
             <${Check} checked=${!!p.keep.on} onChange=${(v) => call("images.set_keep", prevRel, v)}
               label="Imported size: keep the size and shape you imported, written for the screen" title=${KEEP_TIP} />
@@ -851,6 +871,7 @@ export default function ImagesTab() {
         <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} grow=${wiping ? "" : "images"} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" what=${prevRel} player=${play.player}
           onShape=${(r) => setShapes((v) => (v.orig === r ? v : { ...v, orig: r }))} />
         <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" what=${prevRel} player=${play.player} side="rep"
+          sharp=${sharp} compare=${sharpCmp && !wiping}
           onShape=${(r) => setShapes((v) => (v.rep === r ? v : { ...v, rep: r }))} />
         ${wiping ? html`<${WipeCover} wipe=${wipe} cls="img-cover" />` : null}
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>

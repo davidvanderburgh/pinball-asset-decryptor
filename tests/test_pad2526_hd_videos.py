@@ -119,7 +119,7 @@ def batch(mod, monkeypatch, tmp_path):
         with open(path) as f:
             return f.read()
 
-    def enlarge(src, target, out, work, cancel, progress, fps):
+    def enlarge(src, target, out, work, cancel, progress, fps, peek=None):
         calls.append((key(src), target))
         if cancel():
             raise sharpen.Cancelled()

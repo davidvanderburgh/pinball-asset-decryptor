@@ -941,8 +941,13 @@ its slot, for every maker with those tabs.
 
 - The first time, PAD asks to download the tool (about 45 MB).
 - It runs on this computer's graphics card. Your files are not sent anywhere.
-- **As picked** and **Sharpened** switch the preview between the two. Small
-  faces and lettering can change, so look before you build.
+- While a clip is made, a row of its frames under the preview turns sharp one
+  by one, and the preview shows the newest.
+- When it is ready, a bright line passes over the preview and leaves the
+  sharpened one behind it. After that **Wipe** lays your file as picked over
+  the sharpened one: drag the line to compare them. **Sharpened** shows only
+  the sharpened one. Small faces and lettering can change, so look before you
+  build.
 - It is made once and kept with the project. If you build before it is ready,
   the build makes it.
 - On a computer that can't run it, the build makes the file bigger the plain

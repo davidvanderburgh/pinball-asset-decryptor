@@ -345,6 +345,18 @@ static snd_pcm_t *open_pcm(const char **devp, unsigned *latency_us, char *err, i
     } else {
         for (i = 0; i < sizeof ALSA_DEVICES / sizeof *ALSA_DEVICES; i++) {
             rc = snd_pcm_open(&pcm, ALSA_DEVICES[i], SND_PCM_STREAM_PLAYBACK, 0);
+#ifdef SEL_S3_AMP
+            /* the game asks for "default" up to four times, half a second apart (PAD-2793); a sound
+             * card that is there answers the first */
+            if (i == 0) {
+                int k;
+                for (k = 0; rc < 0 && k < 3; k++) {
+                    sel_log("audio: alsa %s: %s, asking again", ALSA_DEVICES[0], snd_strerror(rc));
+                    sel_sleep_ms(500);
+                    rc = snd_pcm_open(&pcm, ALSA_DEVICES[0], SND_PCM_STREAM_PLAYBACK, 0);
+                }
+            }
+#endif
             if (rc >= 0) { dev = ALSA_DEVICES[i]; break; }
             /* every failure is kept: which devices a machine HAS NOT got is the
              * whole diagnosis when a card comes back silent */

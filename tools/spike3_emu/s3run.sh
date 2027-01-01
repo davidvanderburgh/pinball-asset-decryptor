@@ -519,6 +519,9 @@ if [ "$BUS" = 1 ]; then
     # presses a button by clearing its bit (active low) while the game runs
     python3 -c "import sys; open(sys.argv[1],'wb').write(bytes([int(sys.argv[2],0)])*8)" \
         "$SD/spi.in" "${PAD_S3_SPI_IDLE:-0xff}"
+    # ...and what was last sent down that chain: its last byte switches the node boards' power (PAD-2793)
+    rm -f "$SD/spi.out"
+    if [ "$DEVMODE" != kernel ]; then printf '\0\0' > "$SD/spi.out"; chmod 666 "$SD/spi.out"; fi
     if [ "$DEVMODE" = kernel ]; then
         [ -e /dev/cuse ] || { echo "[s3run] --bus needs /dev/cuse (insmod cuse.ko)" >&2; exit 1; }
         [ -x "$B/s3spid" ] || { echo "[s3run] --bus needs $B/s3spid: bash s3build.sh" >&2; exit 1; }
@@ -559,7 +562,7 @@ if [ "$BUS" = 1 ]; then
         echo "[s3run] no video decoder: $(tail -2 "$SD/s3vidhost.out")"
     fi
     if [ "$DEVMODE" != kernel ]; then                  # s3dev.so reads it live
-        RUNBINDS="${RUNBINDS:+$RUNBINDS }padspi=$SD/spi.in"
+        RUNBINDS="${RUNBINDS:+$RUNBINDS }padspi=$SD/spi.in padspiout=$SD/spi.out"
     fi
     echo "[s3run] node bus up: $DEVBINDS"
     # GUIDED SETUP, walked by the harness: the game holds a fresh machine (and
@@ -979,7 +982,7 @@ if [ -n "${PAD_S3_BUTTONS:-}" ]; then
 fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ -n "${PAD_S3_GAME_ENV:-}" ] && PRELOAD="$PRELOAD $PAD_S3_GAME_ENV"
-[ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
+[ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi PAD_S3_SPI_OUT=/run/padspiout"
 [ -n "$PRELOAD" ] && [ -e "$R/run/padspeed" ] && PRELOAD="$PRELOAD PAD_S3_SPEED=/run/padspeed"
 # PAD-2151: PAD_S3_SPEED_LOG=1 - what the game times with (its clocks, timers, long waits), to game.err
 [ -n "$PRELOAD" ] && [ "${PAD_S3_SPEED_LOG:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_SPEED_LOG=1"

@@ -58,7 +58,7 @@ FLIGHT_FLUSH = ('{ [ -f /usr/local/bin/pad-rec.so ] || [ -f /games/pad/padmode/p
                 'rm -f /run/pad-rec.flush; true')
 LOG_LIST = ('for f in /var/log/messages /var/log/dmesg /var/log/boot %s %s.1 %s.2 %s.3 %s/* %s %s.1 %s %s %s %s '
             '/dump/pad_saved_progress /usr/local/codeselect/build.json /usr/local/codeselect/trees.json '
-            '$(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
+            '/data/padselect.log /data/padselect.log.1 $(find /dump/log -type f 2>/dev/null); do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done'
             % (MODE_LOG, MODE_LOG, MODE_LOG, MODE_LOG, CRASH_DIR, INPUT_TRACE, INPUT_TRACE, NVRAM_COPY,
                ' '.join(HEALTH_RING), HEALTH_NOW, ' '.join(FLIGHT)))
 #: PAD-1786: the installed modes (Spike 3's in /games/pad/padmode, PAD-1804), file by file, so a replay can tell whether the emulator runs the same ones

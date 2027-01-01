@@ -77,6 +77,8 @@ LINE_V = int(os.environ.get("PAD_S3_LINE_V", "120"))      # ADC_GetLineVoltage
 # PAD-2796: a SPIKE 3 POWER BOARD instead of the legacy one (Bridge.power): the node boards are off
 # until a program sends host cmd 0x11 `02`, and whenever the coin door is open.
 POWERDIST = os.environ.get("PAD_S3_POWERDIST") == "1"
+# PAD-2793: the node boards' power, in the last byte sent on the cabinet chain
+NODE_POWER = 0x40
 FLASH = (0x10000100, 0x10012B40)  # the range HOST_Update's 0x30 handler CRCs
 
 
@@ -283,6 +285,10 @@ class Node:
 
 
 class Bridge:
+    # the chain's last byte and its power drops, and how a load puts them back (main(): spi.out)
+    chain = staticmethod(lambda: (NODE_POWER, 0))
+    chain_put = staticmethod(lambda pins, drops: None)
+
     def __init__(self, crc, log, claims=None):
         self.crc = crc
         self.version = FW_VERSION     # main() sets the card's own (fw_version)
@@ -302,6 +308,7 @@ class Bridge:
         self.override = False     # ...and its coin-door override
         self.door = lambda: False  # is the coin door open? (main() reads the SPI chain's interlock)
         self.was_on = not self.powerdist
+        self.drops = 0
 
     def reset_boards(self):
         """Every node board as it is after a bus reset or a power cut: found by nobody, read by nobody."""
@@ -311,9 +318,17 @@ class Bridge:
             n.in_service, n.registered, n.scans, n.rx, n.queue = False, 0, 0, 0, []
 
     def powered(self):
-        """Do the node boards have power? Always with a legacy power board. A Spike 3 one (read off its
-        firmware, powerdist_ext.hex): not forced off, and the coin door shut or overridden."""
-        on = not self.powerdist or (not self.force_off and (self.override or not self.door()))
+        """Do the node boards have power? Only while the program sends bit 0x40 in the last byte of the
+        cabinet chain (PAD-2793: the boot menu never did, and its flippers were dead on every machine).
+        With a Spike 3 power board (read off its firmware, powerdist_ext.hex) also: not forced off, and
+        the coin door shut or overridden."""
+        pins, drops = self.chain()
+        on = bool(pins & NODE_POWER) and (
+            not self.powerdist or (not self.force_off and (self.override or not self.door())))
+        if on and self.was_on and drops != self.drops:      # off and on again since anyone last looked
+            self.log.write("%9.3f # [power] node boards power-cycled\n" % (time.time() - T0))
+            self.reset_boards()
+        self.drops = drops
         if on != self.was_on:
             self.was_on = on
             self.log.write("%9.3f # [power] node boards %s\n" % (time.time() - T0, "on" if on else "off"))
@@ -385,7 +400,8 @@ class Bridge:
         """What this side of the bus knows that a save state must bring back
         (PAD-2381): the restored game found its boards and armed its coils
         before it was saved, and says none of it again."""
-        return {"nodes": {str(nid): {"registered": bool(n.registered), "in_service": n.in_service, "rx": n.rx,
+        return {"chain": list(self.chain()),
+                "nodes": {str(nid): {"registered": bool(n.registered), "in_service": n.in_service, "rx": n.rx,
                                      "reported": n.reported.hex()}
                           for nid, n in self.nodes.items()},
                 "discovered": sorted(self.discovered), "rules": self.rules.saved() if self.rules else []}
@@ -395,6 +411,11 @@ class Bridge:
         before PAD-2381) is a game whose boards are all found and in service:
         without that no switch is ever offered to it, and coins and Start do
         nothing."""
+        # the restored game sent its power bit before the save and sends it again only when the byte changes
+        # (s3dev.c chain_out), so this run's fresh spi.out would leave its boards off (PAD-2793)
+        pins, self.drops = state.get("chain") or (NODE_POWER, 0)
+        self.was_on = bool(pins & NODE_POWER)
+        self.chain_put(pins, self.drops)
         nodes, now = state.get("nodes") or {}, time.time()
         for nid, n in self.nodes.items():
             was = nodes.get(str(nid)) or ({} if nodes else {"registered": True, "in_service": True})
@@ -787,6 +808,21 @@ def main():
         except (OSError, IndexError):
             return False
     br.door = door_open
+
+    def chain_sent(path=os.path.join(d, "spi.out")):
+        try:
+            with open(path, "rb") as f:
+                b = f.read(2)
+            return b[0], b[1]
+        except (OSError, IndexError):                 # the old kernel path (PAD_S3_DEV=0) keeps none
+            return NODE_POWER, 0
+    br.chain = chain_sent
+
+    def chain_back(pins, drops, path=os.path.join(d, "spi.out")):
+        if os.path.exists(path):                      # in place: the game has it bound in
+            with open(path, "r+b") as f:
+                f.write(bytes((pins, drops)))
+    br.chain_put = chain_back
     try:
         import s3motors
         br.steppers = s3motors.Steppers(br.sw, log)

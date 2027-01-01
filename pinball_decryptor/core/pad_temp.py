@@ -234,6 +234,8 @@ NAMES = (
     _n("pad-year-", APP, "a year in review video, its sound while the video is written"),
     _n("pad-cutout-", APP, "Cut out the subject, the picture while its window is open"),
     _n("pad-lines-", APP, "Lines for the callouts, a film's lines while they are cut and read"),
+    _n("pad-hear-", APP, "Lines for the callouts, the sound the graphics card listens to"),
+    _n("pad-change-", APP, "a mode changed while its game runs, the new build on its way in"),
     _n("pad-apron-", APP, "apron cards, the previews while the window is open"),
     _n("pad-apron-cards", APP, "apron cards opened for printing", exact=True),
     _n("pad-translite-", APP, "the translite, its preview while the window is open"),

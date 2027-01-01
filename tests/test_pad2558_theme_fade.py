@@ -20,7 +20,7 @@ globalThis.getComputedStyle = (el) => el.cs || { display: "block", visibility: "
 const drawn = [];
 const pen = () => new Proxy({}, { get: (t, k) => (k === "drawImage" ? (pic) => drawn.push(pic.name || "copy") : t[k] || (() => {})), set: () => true });
 const canvas = (name) => ({ name, tagName: "CANVAS", style: { visibility: "hidden" }, width: 0, height: 0, getContext: pen,
-  getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 60 }), classList: { contains: () => false } });
+  getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 60 }), classList: { contains: () => false }, closest: () => null });
 globalThis.document = { hidden: false, documentElement: { classList: { contains: () => false } }, addEventListener() {}, body: {}, createElement: () => canvas("copy"),
   querySelector: () => null, querySelectorAll: () => [] };
 globalThis.addEventListener = globalThis.addEventListener || (() => {});

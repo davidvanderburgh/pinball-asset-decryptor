@@ -15,6 +15,8 @@ from tests.test_pad2551_still_clip import _info, _photo
 from tests.test_webui_video import _rels, _scan, _wait
 from tests.webui_harness import web_app
 
+needs_ffmpeg = pytest.mark.skipif(not video.find_ffmpeg(), reason="needs ffmpeg")
+
 #: A stand-in for the program.  The painter's file name says how it behaves.
 PROGRAM = """
 import os, sys, time
@@ -128,6 +130,7 @@ def test_the_estimate_learns_from_the_clips_made_here(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------ the making
+@needs_ffmpeg
 @pytest.mark.parametrize("slot,fps,rate,count", [((320, 240), 20, "20/1", 60), ((1360, 768), 30, "30/1", 90), ((480, 800), 24, "24/1", 72)])
 def test_the_clip_has_the_slots_size_and_speed(tmp_path, files, slot, fps, rate, count):
     seen = []
@@ -142,12 +145,14 @@ def test_the_clip_has_the_slots_size_and_speed(tmp_path, files, slot, fps, rate,
         assert "pace" in json.load(f)                       # what this PC took, for the next estimate
 
 
+@needs_ffmpeg
 def test_a_picture_is_the_first_frame_in_the_slots_shape(tmp_path, files):
     photo = _photo(tmp_path / "Me & you.png", 500, 900)
     got = maker.make("it moves", (320, 240), 20, 3, _out(tmp_path), files(), 7, still=photo)
     assert (_info(got)["width"], _info(got)["height"]) == (320, 240)
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("how,says", [("die", "short of memory"), ("refuse", "no such model"), ("short", "could not be made"),
                                       ("blank", "came out empty")])
 def test_a_failure_is_said(tmp_path, files, how, says):
@@ -155,6 +160,7 @@ def test_a_failure_is_said(tmp_path, files, how, says):
         maker.make("x", (320, 240), 20, 3, _out(tmp_path), files(how), 1)
 
 
+@needs_ffmpeg
 def test_stopping_ends_the_program(tmp_path, files):
     stop = threading.Event()
     threading.Timer(1.5, stop.set).start()
@@ -163,6 +169,7 @@ def test_stopping_ends_the_program(tmp_path, files):
     assert not os.path.exists(maker._pace_path())
 
 
+@needs_ffmpeg
 def test_a_clip_is_kept_as_a_new_file_with_the_old_ones_sound(tmp_path):
     clip, own = tmp_path / "clip.mp4", tmp_path / "own.mp4"
     _ff("-f", "lavfi", "-i", "testsrc=s=320x240:r=20:d=3", "-pix_fmt", "yuv420p", clip)
@@ -224,6 +231,7 @@ def _made(w, n=1):
     return _wait(w, lambda st: st["mkclip"]["state"] == "ask" and len(st["mkclip"]["clips"]) == n)["mkclip"]
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("mfr", _makers())
 def test_a_made_clip_goes_in_the_slot_on_every_maker(tmp_path, monkeypatch, ready, mfr):
     where = {"pedretti": "update/pinball/assets/fh2/videos/%s.mp4", "bof": "video/%s.ogv"}.get(mfr, "video/%s.mp4")
@@ -253,6 +261,7 @@ def test_a_made_clip_goes_in_the_slot_on_every_maker(tmp_path, monkeypatch, read
         _wait(w, lambda st: not tab._assign.get(rel))
 
 
+@needs_ffmpeg
 def test_a_picture_stopping_and_closing(tmp_path, monkeypatch, ready):
     folder = _real_project(tmp_path)
     photo = _photo(tmp_path / "mine" / "Me.png")
@@ -294,6 +303,7 @@ def test_a_picture_stopping_and_closing(tmp_path, monkeypatch, ready):
         assert w.chips() == {}
 
 
+@needs_ffmpeg
 def test_a_failure_shows_and_the_window_goes_on(tmp_path, ready):
     folder = _real_project(tmp_path)
     with web_app(tmp_path, mfr="jjp") as w:
@@ -307,6 +317,7 @@ def test_a_failure_shows_and_the_window_goes_on(tmp_path, ready):
         _made(w)
 
 
+@needs_ffmpeg
 def test_the_clip_waits_when_another_project_is_open(tmp_path, monkeypatch, ready):
     from pinball_decryptor.webui import clip_maker_ui
     folder = _real_project(tmp_path)
@@ -323,6 +334,7 @@ def test_the_clip_waits_when_another_project_is_open(tmp_path, monkeypatch, read
         assert not tab._assign.get(rel)
 
 
+@needs_ffmpeg
 def test_a_computer_that_cannot_says_why(tmp_path, monkeypatch, ready):
     monkeypatch.setattr(maker, "problem", lambda: "Making clips needs more.")
     folder = _real_project(tmp_path)
@@ -333,6 +345,7 @@ def test_a_computer_that_cannot_says_why(tmp_path, monkeypatch, ready):
         assert w.call("video.mc_start", "a car", 3) is False
 
 
+@needs_ffmpeg
 def test_the_apps_own_window_gets_a_copy_it_can_play(tmp_path, ready):
     folder = _real_project(tmp_path)
     with web_app(tmp_path, mfr="jjp") as w:

@@ -1194,6 +1194,7 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
 - **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
 - **If a machine drops off,** the duel ends with no winner and the other game carries on.
+- **Watch it on a TV or in the app.** The TV page and the Duel card draw both scores as bars, with the leader on top, a notch for each ball that ended, and the winner at the end. At least one of the two machines must send its scores to this computer, with Also during the game ticked.
 
 ## Play statistics tab
 

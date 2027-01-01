@@ -174,20 +174,21 @@ const STANDS = 2300, SETTLE = 900, SPREAD = 250;
 
 // A new champion over the whole page. words: {head, game, who, score}. land() draws the champion into its list, out of
 // sight, and returns {who, score: the two texts' rects, show()}, or null when there is no place to go to on this screen. most:
-// the picture's width in its own pixels.
-export async function champion(words, land, most = MOST) {
+// the picture's width in its own pixels. inside: the part of the page it takes instead of all of it (PAD-2725).
+export async function champion(words, land, most = MOST, inside = null) {
   const over = document.createElement("div"), said = document.createElement("p");
   over.className = "crown-moment";
   said.setAttribute("role", "status");
-  const w = Math.min(most, Math.round(innerWidth * (devicePixelRatio || 1))), scale = innerWidth / w;
-  const h = Math.round(innerHeight / scale), s = scene(words, w, h);
+  const at = inside ? inside.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  const w = Math.min(most, Math.round(at.width * (devicePixelRatio || 1))), scale = at.width / w;
+  const h = Math.round(at.height / scale), s = scene(words, w, h), page = inside || document.body;
   for (const text of [words.head, words.game, words.who, words.score]) said.append(Object.assign(document.createElement("span"), { textContent: text }));
   said.className = s ? "said" : "";
   over.append(said);
   let to = null;
   try {
     if (!s) {                             // a letter without dots: the words as they are
-      document.body.append(over);
+      page.append(over);
       await wait(FORMED + STANDS);
       to = land();
       if (to) to.show();
@@ -200,7 +201,7 @@ export async function champion(words, land, most = MOST) {
     // the last column and row may stick out a little: the lights round the edge stay whole
     const cols = Math.floor(w / p), rows = Math.floor(h / p);
     over.prepend(under, front);
-    document.body.append(over);
+    page.append(over);
     const order = [...s.dots].sort((a, b) => a[2] - b[2]);
     let lit = 0, step = -1, was = [];
     await run(FORMED + STANDS, (age) => {
@@ -225,7 +226,7 @@ export async function champion(words, land, most = MOST) {
     const trips = s.dots.filter((d) => d[3]).map(([x, y, , part]) => {
       const [bx, by, bw, bh] = part === 1 ? s.box.who : s.box.score, r = part === 1 ? to.who : to.score;
       const size = Math.max(1, r.height * 0.6 / bh / scale);
-      return [x * p, y * p, (r.left + (x - bx) / bw * r.width) / scale, (r.top + r.height * (0.2 + 0.6 * (y - by) / bh)) / scale,
+      return [x * p, y * p, (r.left - at.left + (x - bx) / bw * r.width) / scale, (r.top - at.top + r.height * (0.2 + 0.6 * (y - by) / bh)) / scale,
         size, litAt(x - bx, y - by, bw) / REVEAL * SPREAD];
     });
     fade(under, SETTLE * 0.7);

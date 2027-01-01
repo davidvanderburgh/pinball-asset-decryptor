@@ -18687,5 +18687,13 @@
 "The background music file was not found: {}": "Die Datei für die Hintergrundmusik wurde nicht gefunden: {}",
 "· music {}": "· Musik {}",
 "Background music plays one song under the whole menu, and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that instead while it is highlighted.": "Die Hintergrundmusik spielt ein Lied unter dem ganzen Menü und beginnt am Ende von vorn. Ein Lied über 5 Minuten wird dort abgeschnitten. Ein Image mit eigener Musik spielt stattdessen diese, solange es markiert ist.",
-"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Hintergrundmusik** (Menüeinstellungen…) spielt ein Lied unter dem ganzen Boot-Menü und beginnt am Ende von vorn. Ein Image mit eigener Musik spielt stattdessen diese, solange es markiert ist. Standardmäßig keine."
+"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Hintergrundmusik** (Menüeinstellungen…) spielt ein Lied unter dem ganzen Boot-Menü und beginnt am Ende von vorn. Ein Image mit eigener Musik spielt stattdessen diese, solange es markiert ist. Standardmäßig keine.",
+"Machine {}": "Gerät {}",
+"{} leads": "{} führt",
+"Scores level": "Gleichstand",
+"{} wins": "{} gewinnt",
+"A tie": "Unentschieden",
+"{} left": "{} ist weg",
+"While two machines play, their race is drawn here and on the TV page. It needs the scores of one of them: under Score feed, tick \"Also during the game\".": "Während zwei Maschinen spielen, wird ihr Rennen hier und auf der TV-Seite gezeichnet. Dafür braucht es die Punkte von einer der beiden: Haken Sie unter Score feed „Also during the game“ an.",
+"The app can draw the race: both scores as bars, the leader on top, a notch for each ball that ended, and the winner at the end. It is shown under **Duel** on the Score feed page and on the TV page. At least one of the two machines must send its scores to this computer, with **Also during the game** ticked.": "Die App kann das Rennen zeichnen: beide Punktestände als Balken, der Führende oben, eine Kerbe für jeden beendeten Ball und am Ende der Gewinner. Es erscheint unter **Duel** auf der Seite Score feed und auf der TV-Seite. Mindestens eine der beiden Maschinen muss ihre Punkte an diesen Computer senden, mit Haken bei **Also during the game**."
 }

@@ -83,7 +83,7 @@ class LiveHost:
         self._jobs, self._failed = {}, {}                   # (game, what, mode) -> the clip being made; -> why it was not
         self._one = threading.Lock()                        # one clip is made at a time
         self._modes, self._looked, self._looking = ("", []), float("-inf"), False
-        self._heard = []
+        self._heard, self._race = [], None
         self._drawn = {}
 
     def _save(self):
@@ -108,6 +108,7 @@ class LiveHost:
 
     def publish(self):
         phone, drawn = self.phone, self._drawn
+        self._race_changed()
         tv, top = [(at, drawn.get(at) or qr.svg_path(at)) if at else ("", None) for at in (self.link("tv"), self.link("topper"))]
         self._drawn = dict((tv, top))
         machines = [dict(m) for m in self._heard]
@@ -146,6 +147,7 @@ class LiveHost:
         if self.on and time.monotonic() - self._looked > 15 and self.net.shown() and self.net.get("sub") == "live":
             self.look()
         server = self.phone.server
+        self.race_heard()                                   # one that is over for a while goes away by itself
         heard = [{"id": m["source"], "game": league.base_game(m["game"])} for m in server.board.all()] if self.on and server else []
         if heard != self._heard:
             self._heard = heard
@@ -190,8 +192,21 @@ class LiveHost:
         if changed:
             self.net.ctx.loop.post(self._changed)
 
+    def races(self):
+        server = self.phone.server
+        return [dict(r, game=league.base_game(r["game"])) for r in server.board.duels()] if server else []
+
+    def race_heard(self):
+        """A post was taken: the app's Duel card draws the same race, without waiting for :meth:`tick` (PAD-2725)."""
+        if next(iter(self.races()), None) != self._race:
+            self.net.ctx.loop.post(self._race_changed)
+
+    def _race_changed(self):
+        self._race = next(iter(self.races()), None)         # as it is now: posts of two machines come on two threads
+        self.net.set(duel_race=self._race)
+
     def shown(self, machines):
-        return dict(self.records.view(), trophies=self.phone.trophies.shown(), machines=[
+        return dict(self.records.view(), trophies=self.phone.trophies.shown(), duels=self.races(), machines=[
             {"id": m["source"], "game": league.base_game(m["game"]), **{k: m[k] for k in (
                 "playing", "player", "ball", "scores", "names", "modes", "last", "silent", "ended")}} for m in machines])
 

@@ -18687,5 +18687,13 @@
 "The background music file was not found: {}": "Le fichier de la musique de fond est introuvable : {}",
 "· music {}": "· musique {}",
 "Background music plays one song under the whole menu, and starts over when it ends. A song over 5 minutes is cut there. An image with its own music plays that instead while it is highlighted.": "La musique de fond joue un morceau sous tout le menu et recommence à la fin. Un morceau de plus de 5 minutes est coupé là. Une image qui a sa propre musique joue celle-ci tant qu'elle est en surbrillance.",
-"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Musique de fond** (Réglages du menu…) joue un morceau sous tout le menu de démarrage et recommence à la fin. Une image qui a sa propre musique joue celle-ci tant qu'elle est en surbrillance. Aucune par défaut."
+"**Background music** (Menu settings…) plays one song under the whole boot menu, and starts over when it ends. An image with its own music plays that instead while it is highlighted. None by default.": "**Musique de fond** (Réglages du menu…) joue un morceau sous tout le menu de démarrage et recommence à la fin. Une image qui a sa propre musique joue celle-ci tant qu'elle est en surbrillance. Aucune par défaut.",
+"Machine {}": "Machine {}",
+"{} leads": "{} mène",
+"Scores level": "Égalité",
+"{} wins": "{} gagne",
+"A tie": "Match nul",
+"{} left": "{} est parti",
+"While two machines play, their race is drawn here and on the TV page. It needs the scores of one of them: under Score feed, tick \"Also during the game\".": "Pendant que deux machines jouent, leur course est dessinée ici et sur la page TV. Il faut les scores de l'une des deux : sous Score feed, cochez « Also during the game ».",
+"The app can draw the race: both scores as bars, the leader on top, a notch for each ball that ended, and the winner at the end. It is shown under **Duel** on the Score feed page and on the TV page. At least one of the two machines must send its scores to this computer, with **Also during the game** ticked.": "L'application peut dessiner la course : les deux scores en barres, le premier en haut, une encoche pour chaque bille terminée et le gagnant à la fin. Elle s'affiche sous **Duel** sur la page Score feed et sur la page TV. Au moins une des deux machines doit envoyer ses scores à cet ordinateur, avec **Also during the game** coché."
 }

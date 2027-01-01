@@ -392,7 +392,7 @@ def live_events_text():
 def live_fields():
     """The fields of a live event, as :func:`contract` takes them."""
     return tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else _CARD_MODES.get(n, w))
-                 for n, t, w in _SF.LIVE_FIELDS)
+                 for n, t, w in _SF.LIVE_FIELDS if n != "duel")       # only Stern Spike 2 machines play a duel (PAD-2725)
 
 
 def contract(url, sample, fields, live_sample, live_fields, live_events_text, live_answer):

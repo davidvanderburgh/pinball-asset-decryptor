@@ -82,6 +82,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
     exports = ("dp_emulate_img_var", "dp_emulate_zip_var")
 
     LOG_PREFIX = "DP: "
+    PLAYLOG = "dp"                       # the Sound and video log: webui/emulate_playlog.py
     PHASES = dp.PHASES
     POLL_MS = dp.POLL_MS
     POLL_IDLE_MS = dp.POLL_IDLE_MS

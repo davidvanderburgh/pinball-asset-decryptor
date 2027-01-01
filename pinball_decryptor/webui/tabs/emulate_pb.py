@@ -103,6 +103,8 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
     exports = ("pb_emulate_file_var",)
 
     LOG_PREFIX = "PB: "
+    #: the Sound and video log (webui/emulate_playlog.py)
+    PLAYLOG = "pb"
     PHASES = pb.PHASES
     POLL_MS = pb.POLL_MS
     POLL_IDLE_MS = pb.POLL_IDLE_MS

@@ -120,6 +120,16 @@ ln -s "$R/tmp/pad_input" "$DP_RIG/input"
 : > "$R/opt/.pad/rig.log"; chmod 666 "$R/opt/.pad/rig.log"
 ln -s "$DP_RIG/upper/opt/.pad/rig.log" "$DP_RIG/rig.log"
 cp "$AAIW/switches.json" "$DP_RIG/switches.json"
+# PAD-2754: what the game plays, for the app's Sound and video log (the game sees the rig's files in /opt/.pad)
+. "$DP_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$DP_RIG"
+PLAYLOG_PRE=""
+if [ -n "$PLAYLOG_ENV" ]; then
+    mv "$DP_RIG/played.jsonl" "$R/opt/.pad/played.jsonl" && ln -s "$DP_RIG/upper/opt/.pad/played.jsonl" "$DP_RIG/played.jsonl"
+    PLAYLOG_ENV="PAD_PLAYLOG_FILE=/opt/.pad/played.jsonl"
+    if playlog_so "$R/opt/.pad"; then PLAYLOG_PRE=/opt/.pad/padplaylog.so:
+    else playlog_off "$DP_RIG" "The listener for this game could not be built."; fi
+fi
 echo "$BUILD" > "$DP_RIG/build"
 cat "$BUILD/version" > "$DP_RIG/ver" 2>/dev/null
 echo "$VISIBLE" > "$DP_RIG/visible"
@@ -189,9 +199,9 @@ fi
 setsid -f chroot --userspec="$U:$GID" "$R" /usr/bin/env -i \
     HOME=/opt PATH=/usr/bin:/bin:/usr/sbin:/sbin DISPLAY="$DISP" $AUDIO_ENV $WIN_ENV \
     DPEMU_FIFO=/tmp/pad_input DPEMU_LOG=/opt/.pad/rig.log DPEMU_LABEL="${PAD_LABEL:-PAD}" \
-    AAIW_CLOSED="$CLOSED" PAD_CLOCK_PRE="$CLOCK_PRE" $CLOCK_ENV ${SEED:+PAD_REPLAY_SEED=$SEED} ${ZONE_ENV:+"$ZONE_ENV"} \
+    AAIW_CLOSED="$CLOSED" PAD_CLOCK_PRE="$CLOCK_PRE" PAD_PLAYLOG_PRE="$PLAYLOG_PRE" $PLAYLOG_ENV $CLOCK_ENV ${SEED:+PAD_REPLAY_SEED=$SEED} ${ZONE_ENV:+"$ZONE_ENV"} \
     ${PAD_TRACE_SCORES:+PAD_TRACE_SCORES=$PAD_TRACE_SCORES} \
-    /bin/sh -c 'cd /opt && if [ -f pad_rules.so ]; then LD_PRELOAD=${PAD_CLOCK_PRE}/opt/pad_rules.so ./pinterface; else ./pinterface; fi; echo "exit: $?" >> /opt/.pad/rig.log' \
+    /bin/sh -c 'cd /opt && if [ -f pad_rules.so ]; then LD_PRELOAD=${PAD_PLAYLOG_PRE}${PAD_CLOCK_PRE}/opt/pad_rules.so ./pinterface; elif [ -n "$PAD_PLAYLOG_PRE" ]; then LD_PRELOAD=${PAD_PLAYLOG_PRE%:} ./pinterface; else ./pinterface; fi; echo "exit: $?" >> /opt/.pad/rig.log' \
     < /dev/null > "$DP_RIG/game.out" 2>&1
 
 # Its windows mean it is up.

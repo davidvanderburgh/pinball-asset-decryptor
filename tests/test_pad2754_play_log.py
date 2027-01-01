@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import types
 import wave
 
 import pytest
@@ -337,7 +338,7 @@ def test_what_a_pinheck_game_plays_reaches_the_list(tmp_path):
 
 def test_the_launchers_stay_stock_without_the_log():
     """Every launcher empties the rig's list and hooks the game only through playlog.sh, which does nothing unasked."""
-    for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu"):
+    for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu", "pb_emu", "pbio_emu", "dp_emu"):
         text = _text("tools", *(rig.split("/") + ["run_game.sh"]))
         assert "playlog.sh" in text and "playlog_begin" in text and "PLAYLOG_ENV" in text, rig
     sh = _text("tools", "ap_emu", "playlog.sh")
@@ -345,6 +346,80 @@ def test_the_launchers_stay_stock_without_the_log():
     assert begin.index('[ "${PAD_PLAYLOG:-0}" = 1 ] || return 0') < begin.index('PLAYLOG_ENV="PAD_')
     spooky = _text("tools", "spooky_emu", "run_game.sh")
     assert '[ "$ENGINE" != godot ] && [ -n "$PLAYLOG_ENV" ]' in spooky
+
+
+def test_lebowskis_sounds_and_clips_are_told_once_a_play(tmp_path, monkeypatch):
+    """The game hands pygame a sound's bytes, keeps a song going by queueing it again, and steps its clips itself."""
+    hook, lines = _hooks(tmp_path, monkeypatch)
+
+    class Sound:
+        def __init__(self, src):
+            self.src = src
+
+    class Channel:
+        def __init__(self):
+            self.now = self.then = None
+
+        def get_sound(self):
+            return self.now
+
+        def get_queue(self):
+            return self.then
+
+        def play(self, sound, *a, **k):
+            self.now = sound
+
+        def queue(self, sound):
+            if self.now is None:
+                self.now = sound
+            else:
+                self.then = sound
+    chan = Channel()
+    mixer = types.ModuleType("pygame.mixer")
+    mixer.Sound, mixer.Channel, mixer.find_channel = Sound, lambda n: chan, lambda *a: chan
+    mixer.music = types.SimpleNamespace(load=lambda *a: None, play=lambda *a: None)
+    pygame = types.ModuleType("pygame")
+    pygame.mixer = mixer
+
+    class SoundController:
+        def __init__(self):
+            self.sounds = {}
+
+        def register_sound(self, key, path):
+            self.sounds.setdefault(key, []).append(mixer.Sound(b"RIFF"))
+
+    class Sequence:
+        path, anim_name = "assets/sequences/intro/", "intro.cdmd"
+
+        def __init__(self):
+            self.frame_pointer, self.animation = 0, types.SimpleNamespace(frames=[1, 2, 3])
+
+        def next_frame(self):
+            self.frame_pointer += 1
+    dp, sc, seq = (types.ModuleType(n) for n in ("dp", "dp.sound_controller", "dp.sequence"))
+    sc.SoundController, seq.Sequence, dp.sound_controller, dp.sequence = SoundController, Sequence, sc, seq
+    for m in (pygame, mixer, dp, sc, seq):
+        monkeypatch.setitem(sys.modules, m.__name__, m)
+    said = []
+    hook.hook_dp(said.append)
+    assert said == ["play log: sounds, clips"]
+    game = sc.SoundController()
+    game.register_sound("song", "assets/music/song/song.wav")
+    (song,) = game.sounds["song"]
+    for _ in range(4):
+        mixer.Channel(1).queue(song)
+    clip = seq.Sequence()
+    for _ in range(3):
+        clip.next_frame()
+    assert [(e["k"], os.path.basename(e["f"])) for e in lines()] == [("music", "song.wav"), ("video", "intro.cdmd")]
+
+
+def test_the_listener_knows_the_ways_a_clip_is_opened():
+    c = _text("tools", "ap_emu", "padplaylog.c")
+    assert "gst_object_get_parent" in c and "forget(" in c              # a file set late, an address used again
+    assert "int av_read_frame(" in c and "RTLD_NOLOAD" in c              # Alice, and a plug-in's own FFmpeg
+    for so in ("padplaylog.so", "padplaylog_unity.so"):
+        assert os.path.isfile(os.path.join(ROOT, "tools", "ap_emu", "prebuilt", so))
 
 
 def test_the_unity_listener_hands_the_engine_its_own_lookup():

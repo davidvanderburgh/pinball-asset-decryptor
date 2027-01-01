@@ -173,13 +173,21 @@ def hook_pygame():
             return r
 
         def queue(self, sound):
+            path, same = getattr(sound, "_pad_path", None), False
+            try:                                            # a song kept going by queueing it again is one play
+                same = path and path in [getattr(s, "_pad_path", None)
+                                         for s in (self._real.get_sound(), self._real.get_queue())]
+            except Exception:
+                pass
             r = self._real.queue(sound)
-            _heard(sound, 0, self._n)                       # listed when it is asked for
+            if not same:
+                _heard(sound, 0, self._n)                   # listed when it is asked for
             return r
 
     def _heard(sound, loops, n):
         path = getattr(sound, "_pad_path", None)
-        note("sound", path, loops not in (0, None), ch=n)
+        song = "/music/" in (path or "").replace("\\", "/")
+        note("music" if song else "sound", path, loops not in (0, None), ch=n)
 
     def a_channel(n):
         return Channel(channel(n), n)
@@ -281,6 +289,56 @@ def hook_alice(cls):
             real = getattr(cls, name, None)
             if real is not None:
                 setattr(cls, name, told(getattr(real, "__func__", real), "animation", "loop"))
+
+
+def hook_dp(log):
+    """The Big Lebowski: every sound and song is a pygame Sound, every clip a Sequence's .cdmd."""
+    if not PATH:
+        return
+    done = []
+    try:
+        if hook_pygame():
+            import dp.sound_controller
+            sc = dp.sound_controller.SoundController
+            reg = sc.register_sound
+
+            def register_sound(self, key, sound_path, *a, **k):
+                """The game makes the Sound from the file's bytes: its path is only known here."""
+                r = reg(self, key, sound_path, *a, **k)
+                try:
+                    for s in self.sounds.get(key) or ():
+                        if getattr(s, "_pad_path", "") is None:
+                            s._pad_path = full(sound_path)
+                except Exception:
+                    pass
+                return r
+            sc.register_sound = register_sound
+            done.append("sounds")
+    except Exception as e:
+        log("play log: no sounds: %r" % (e,))
+    try:
+        import dp.sequence
+        cls = dp.sequence.Sequence
+        step = cls.next_frame
+
+        def next_frame(self, *a, **k):
+            try:
+                if int(round(self.frame_pointer)) == 0 and len(getattr(self.animation, "frames", None) or ()) > 1:
+                    now, was = time.time(), getattr(self, "_pad_when", 0)
+                    if now - was > 0.5 and not getattr(self, "_pad_first", False):
+                        note("video", full(self.path + self.anim_name), False)
+                    self._pad_first = True
+                else:
+                    self._pad_first = False
+                self._pad_when = time.time()
+            except Exception:
+                pass
+            return step(self, *a, **k)
+        cls.next_frame = next_frame
+        done.append("clips")
+    except Exception as e:
+        log("play log: no clips: %r" % (e,))
+    log("play log: %s" % (", ".join(done) or "nothing to listen to"))
 
 
 def hook_procgame(log):

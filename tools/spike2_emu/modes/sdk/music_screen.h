@@ -176,7 +176,7 @@ static int mvz_step(float ms)
         for (x = 6 + 4 * i; x < 9 + 4 * i; x++) {
             mvz_dot(x, MVZ_FLOOR, 60);
             for (y = 0; y < h; y++)
-                if (y % 3 != 2) mvz_dot(x, MVZ_FLOOR - 1 - y, 105 + 90 * y / MVZ_TOP + (int)(60.f * mvz.flash));
+                if (y % 3 != 2) mvz_dot(x, MVZ_FLOOR - 1 - y, 150 + 50 * y / MVZ_TOP + (int)(50.f * mvz.flash));
             if (mvz.cap[i] > .03f) mvz_dot(x, c, 230);
         }
     }

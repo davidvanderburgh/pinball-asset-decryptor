@@ -1097,8 +1097,10 @@ const S1_DOES = {
 
 // PAD-2756: a SAM game sends its scores out of its CPU board's own serial plug
 const SAM_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through the serial plug on the machine's CPU board." };
+// and a Whitestar game out of a spare pin of its driver board
+const WHITESTAR_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through an unused pin of the machine's driver board." };
 
-const settingsSub = (s, n) => n.sam ? "Saved with this project and put in the game file when you write it"
+const settingsSub = (s, n) => n.whitestar ? "Saved with this project and put in the CPU chip's file when you write it" : n.sam ? "Saved with this project and put in the game file when you write it"
   : n.relay ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
@@ -1110,6 +1112,7 @@ const remoteSub = (n) => byInstall(n)
 const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
+    : n.whitestar ? "Where the machine sends its scores. Saved with this project and put in the CPU chip's file when you write it."
     : n.sam ? "Where the machine sends its scores. Saved with this project and put in the game file when you write it."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
   lights: ["Room lights", (n, s) => s.feed_modes
@@ -1137,7 +1140,7 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.whitestar ? WHITESTAR_DOES : n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
     ${n.offered === false && !n.relay ? html`<${Note}>Remote access is not available for this machine.<//>` : null}

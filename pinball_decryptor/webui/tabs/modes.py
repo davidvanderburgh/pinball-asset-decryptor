@@ -2250,18 +2250,21 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
-        Spike 1's (PAD-2575), Stern SAM's (PAD-2756) or Stern's."""
+        Spike 1's (PAD-2575), Stern SAM's and Whitestar's (PAD-2756) or Stern's."""
         try:
             cgc, s1 = self._cgm_on(), self._s1m_on()
             sam = bool(getattr(getattr(self.mfr, "capabilities", None), "sam_feed", False))
+            ws = bool(getattr(getattr(self.mfr, "capabilities", None), "whitestar_feed", False))
         except AttributeError:                              # no window (the tests' bare tab)
-            cgc = s1 = sam = False
+            cgc = s1 = sam = ws = False
         if cgc:
             from ...plugins.cgc import score_feed
         elif s1:
             from ...plugins.stern import spike1_score_feed as score_feed
         elif sam:
             from ...plugins.stern import sam_score_feed as score_feed
+        elif ws:
+            from ...plugins.stern import whitestar_score_feed as score_feed
         else:
             from ...plugins.stern import score_feed
         return score_feed

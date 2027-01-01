@@ -13,8 +13,7 @@ import pytest
 
 from tests.webui_harness import web_app
 
-MODPACK_MFRS = ("stern", "jjp", "spooky", "pb", "cgc", "dp", "bof", "ap", "williams")   # ef6044bcf: American Pinball too
-NO_MODPACK_MFRS = ("data_east",)
+MODPACK_MFRS = ("stern", "jjp", "spooky", "pb", "cgc", "dp", "bof", "ap", "williams", "data_east", "sega", "capcom")   # ef6044bcf: American Pinball too
 
 
 def _visible(w):
@@ -58,7 +57,7 @@ def _stub_other_tabs(w, monkeypatch):
 
 
 # ------------------------------------------------------------------ gating
-@pytest.mark.parametrize("mfr", MODPACK_MFRS + NO_MODPACK_MFRS)
+@pytest.mark.parametrize("mfr", MODPACK_MFRS)
 def test_state_after_manufacturer(tmp_path, mfr):
     with web_app(tmp_path, mfr=mfr) as w:
         if mfr not in {m.key for m in w.window.manufacturers}:
@@ -79,7 +78,7 @@ def test_state_after_manufacturer(tmp_path, mfr):
 
 @pytest.mark.parametrize("era,visible,transfer", [
     ("spike2", True, True), ("spike1", True, True),
-    ("whitestar", False, False)])
+    ("whitestar", True, False)])
 def test_stern_eras(tmp_path, era, visible, transfer):
     with web_app(tmp_path, mfr="stern", era=era) as w:
         assert _visible(w) is visible

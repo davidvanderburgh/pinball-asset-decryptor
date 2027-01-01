@@ -849,8 +849,6 @@ CANT = [
      "separate video player that opens each file by itself (PAD-2375)"),
     ("Save card as image", {"AP", "Pedretti"},
      "the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy"),
-    ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
-     "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
@@ -860,7 +858,7 @@ CANT = [
     ("Copy an update to a USB stick", {"Spike 1", "Spike 2", "Spike 3", "CGC"},
      "Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file"),
     ("Default Settings", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
-     "the app only reads these ROMs and can't build a changed one"),
+     "the app builds new sound chips for these, not the game chip the settings are on"),
     ("Scenes", {"CGC"}, _CGC_SCREEN),
     ("Scenes", {"Spike 1"}, _DOT_MATRIX),
     ("Replace Text", {"JJP"}, "a Jersey Jack game's words are inside its sealed program, which can't be read or changed"),

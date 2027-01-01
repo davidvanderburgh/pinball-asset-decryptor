@@ -821,8 +821,7 @@ def test_version_field_auto_shows_concrete_date(tmp_path):
 def test_write_output_ext_forces_correct_extension(manufacturers_by_key):
     """Flash-image plugins pin the extension their built image must carry, so
     a user-typed File Name can never come out extensionless or in the wrong
-    format: Stern Spike 2 = .raw, CGC = .img.  Whitestar (capture-only) and
-    plugins whose build name is looked up by the machine pin nothing."""
+    format: Stern Spike 2 = .raw, Whitestar = .zip, CGC = .img.  Plugins whose build name is looked up by the machine pin nothing."""
     stern = manufacturers_by_key["stern"]
     stern.set_era("spike2")
     try:
@@ -836,10 +835,10 @@ def test_write_output_ext_forces_correct_extension(manufacturers_by_key):
         # An unrecognised trailing extension is appended to, not clobbered,
         # so a dotted name never silently loses a part.
         assert stern.force_write_ext("v1.2.3") == "v1.2.3.raw"
-        # Whitestar is MAME capture-only: no build, so no forced extension.
+        # Whitestar builds a ROM zip (PAD-2712).
         stern.set_era("whitestar")
-        assert stern.write_output_ext() == ""
-        assert stern.force_write_ext("whatever") == "whatever"
+        assert stern.write_output_ext() == ".zip"
+        assert stern.force_write_ext("whatever") == "whatever.zip"
     finally:
         stern.set_era("spike2")
 

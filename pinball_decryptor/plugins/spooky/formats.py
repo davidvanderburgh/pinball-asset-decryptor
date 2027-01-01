@@ -436,6 +436,51 @@ def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
                 progress_cb(i + 1, total, rel)
 
 
+def lay_changes(lay, source_dir, changed, removed, pad_modes=None, replace=None, swaps=None, zipped=False):
+    """PAD-2770: what :func:`create_zip` (*zipped*) or :func:`create_tar` would pack that the original game has not,
+    into *lay* (core/lay_over.py).  *changed*, *removed*: the project's files against its baseline."""
+    all_files, _dirs = _scan_for_modes(source_dir, pad_modes)
+    all_files, replace = _swap(all_files, swaps), _less_extras(replace, None)
+    changed = set(changed) | set(swaps or ())
+    names = set(getattr(pad_modes[1], "names", ())) if pad_modes else set()
+    if zipped:
+        names = {n.upper() for n in names}
+    have = set()
+    for full, rel in all_files:
+        arc, base = rel.replace("\\", "/"), os.path.basename(rel)
+        have.add(arc)
+        if arc in replace:
+            lay.put(arc, replace[arc])
+            continue
+        if (base.upper() if zipped else base) in names:
+            with open(full, "rb") as fh:
+                data = fh.read()
+            new = pad_modes[1](arc, data)
+            if new != data:
+                lay.put(arc, new)
+                continue
+        if arc in changed:
+            lay.put(arc, full)
+    for arc in removed:
+        if arc not in have and arc != "text/strings.tsv":       # the Text tab's own list, never in a game
+            lay.remove(arc)
+    if not zipped:
+        for arc in sorted(set(replace) - have):
+            lay.put(arc, replace[arc], 0o644)
+    if not pad_modes:
+        return
+    if not pad_modes[2]:                                    # a pinHeck card
+        for arc, src, fmode in _pinheck_card_files(all_files, pad_modes):
+            lay.put(arc, src, fmode)
+        return
+    lay.remove(pad_modes[2])
+    lay.folder_entry(pad_modes[2] + "/modes")
+    for rel, src, fmode in pad_modes[0]:
+        lay.put(pad_modes[2] + "/" + rel, src, fmode)
+    for rel, src, fmode in pad_modes[3] if len(pad_modes) > 3 else ():
+        lay.put(rel, src, fmode)
+
+
 def _pinheck_card_files(all_files, pad_modes):
     """[(arc, file, mode)]: a pinHeck card's new sound files (PAD-2134), in the folder its PRG is in."""
     names = {n.upper() for n in getattr(pad_modes[1], "names", ())}

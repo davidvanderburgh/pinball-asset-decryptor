@@ -38,9 +38,10 @@ def find_prg(folder):
     return None
 
 
-def unpack(path, cache_dir=None, on_unpack=None):
+def unpack(path, cache_dir=None, on_unpack=None, project=None):
     """(prg path, card folder) for a zip, a PRG, or a card folder; raises
-    ValueError when there is no game program in it."""
+    ValueError when there is no game program in it.  *project* (PAD-2770): the folder the app made with the open
+    project's changes; the card is then a copy of the unpacked one, out of links, with those in it."""
     if os.path.isdir(path):
         prg = find_prg(path)
     elif path.lower().endswith(".zip"):
@@ -63,6 +64,9 @@ def unpack(path, cache_dir=None, on_unpack=None):
                 for n in z.namelist():
                     if n.upper().endswith(".PRG"):
                         z.extract(n, dest)
+        if project:
+            from tools.xbox_emu.lay_over import lay_over
+            dest = lay_over(dest, project)
         prg = find_prg(dest)
     else:
         prg = path
@@ -77,12 +81,12 @@ def unpack(path, cache_dir=None, on_unpack=None):
 
 class Machine:
     def __init__(self, path, nvram=None, mute=False, cache_dir=None, prg=None, balls=True,
-                 on_unpack=None):
+                 on_unpack=None, project=None):
         """*prg* (PAD-1422, the Modes tab's Try it): run this program instead of the update's
         own, on the update's card (a modes PRG PAD built from the stock one). *balls*
         False (PAD-2242): no balls are moved for the game - ``balls`` is None and
         ``plunge``/``drain`` do nothing; the caller drives the trough and shooter switches."""
-        self.prg_path, self.card = unpack(path, cache_dir, on_unpack)
+        self.prg_path, self.card = unpack(path, cache_dir, on_unpack, project)
         if prg:
             self.prg_path = prg
         self.game = game_of(self.prg_path) or {}

@@ -15,9 +15,9 @@ from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.progress_plan import WRITE_STEPS
 from ...core.pipeline_base import PipelineError  # re-exported for callers
 from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
-from .formats import (GENERATED_DIRS, GameFile, create_tar, create_tar_gz, create_zip,
+from .formats import (GENERATED_DIRS, GameFile, _scan_for_tar, create_tar, create_tar_gz, create_zip,
                       detect_game, extract_card, extract_tar_gz,
-                      extract_zip)
+                      extract_zip, lay_changes)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
                     PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
                     USB_NAMING_BY_FORMAT)
@@ -667,6 +667,8 @@ class WritePipeline(_BasePipeline):
 
     #: the files remote access adds to the update (PAD-2157), set by run(); None leaves it out
     pad_extras = None
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
 
     def __init__(self, original_path, assets_dir, output_path,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -727,7 +729,8 @@ class WritePipeline(_BasePipeline):
         game_key = next((k for k, v in GAME_DB.items() if v["display"] == game_name), "")
         try:
             from . import remote_access as spooky_remote
-            self._remote = spooky_remote.usable(game_key, spooky_remote.config_for(self.assets_dir), self.log)
+            self._remote = None if self.lay_over is not None else spooky_remote.usable(
+                game_key, spooky_remote.config_for(self.assets_dir), self.log)
             self.pad_extras = spooky_remote.extras(self.assets_dir, self._remote, game_key, self.log)
         except spooky_remote.RemoteAccessError as e:
             self.done(False, str(e))
@@ -751,6 +754,9 @@ class WritePipeline(_BasePipeline):
                              f"update: {e}")
             return
         try:
+            if self.lay_over is not None:
+                self._hand_over(format_type, total_changes)
+                return
             self._write_rest(meta, format_type, game_name, ext, changed, added,
                              total_changes)
         finally:
@@ -807,6 +813,30 @@ class WritePipeline(_BasePipeline):
             raise RuntimeError("only a tar update can carry a rebuilt "
                                "main.x86_64")
         return work
+
+    def _hand_over(self, format_type, total_changes):
+        """PAD-2770: the changes to the emulator, in place of being packed.  Remote access is for the machine, so it is
+        not in them."""
+        lay = self.lay_over
+        if total_changes or self.programs or self.pad_modes:
+            self.phase(2)
+            # asked again: putting the sounds and pictures in changed the game's own files
+            from ...core.checksums import modified_files, read_checksums
+            baseline = read_checksums(self.assets_dir)
+            files = {rel.replace("\\", "/") for _full, rel in _scan_for_tar(self.assets_dir)[0]}
+            changed = modified_files(self.assets_dir, {r: m for r, m in baseline.items() if r in files})
+            changed += [r for r in files if r not in baseline and r.rsplit("/", 1)[-1] != ".DS_Store"]
+            zipped = format_type in ("rm_pkg", "ac_pkg", "plain_zip")
+            lay_changes(lay, self.assets_dir, changed,
+                        [r for r in baseline if r not in files and not r.startswith("godot_project/")],
+                        pad_modes=self._modes_beside_defaults() if format_type == "plain_tar" else self.pad_modes,
+                        replace=self._baked, swaps=self.programs, zipped=zipped)
+            lay.changed = total_changes + len(self.programs)
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return
+        self.phase(3)
+        self.done(True, "")
 
     def _write_rest(self, meta, format_type, game_name, ext, changed, added,
                     total_changes):

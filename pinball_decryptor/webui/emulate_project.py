@@ -205,9 +205,10 @@ class PlayProjectMixin:
             if job.pipeline is not None:
                 job.pipeline.cancel()
 
-    def _project_env(self, job):
+    def _project_env(self, job, here=False):
         """What the start's environment gets so that it plays *job*, [] when the project has no changes, None when the
-        start ends here (said and marked already).  On the start's worker."""
+        start ends here (said and marked already).  On the start's worker.  *here*: the game runs on this computer, not
+        in the rig."""
         if not job:
             return []
         t0 = time.monotonic()
@@ -246,12 +247,13 @@ class PlayProjectMixin:
             self._log("%syour project has no changes yet, so the original game plays." % self.LOG_PREFIX)
             return []
         job.lay.key = key
-        folder = job.lay.write(_rig.wsl_path, carry=self._box_core.in_box())
+        rig_path = (lambda p: p) if here else _rig.wsl_path
+        folder = job.lay.write(rig_path, carry=self._box_core.in_box())
         n = job.lay.changed
         self._log("%s%s over the original game, ready in %.1f s. Nothing was written."
                   % (self.LOG_PREFIX, "%d changed file%s" % (n, "" if n == 1 else "s") if n else "your changes",
                      time.monotonic() - t0))
-        return ["PAD_PROJECT=%s" % _rig.wsl_path(folder)]
+        return ["PAD_PROJECT=%s" % rig_path(folder)]
 
     def _project_stopped(self):
         """After ``_project_env`` gave None: what a canceled start says and clears."""

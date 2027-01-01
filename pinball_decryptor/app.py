@@ -59,6 +59,7 @@ PROJECT_FIELDS = (
     # PAD-2770: play the project's changes, without a Write
     ("ap_emulate_project", "emulate_ap.project_var", "bool", True),
     ("bof_emulate_project", "emulate_bof.project_var", "bool", True),
+    ("spooky_emulate_project", "emulate_spooky.project_var", "bool", True),
     ("dp_emulate_saves", "emulate_dp.saves_var", "bool", True),
     ("pb_emulate_saves", "emulate_pb.saves_var", "bool", True),
     ("pedretti_emulate_saves", "emulate_pedretti.saves_var", "bool", True),

@@ -20,8 +20,10 @@ MARK = "~project"
 #: the rigs' own notes at the top of a kept game.  Files of their own in the copy: a run stamps some of them.
 NOTES = ("used", ".used", "source", "src", "src_key", "stamp", "md5", "pkg", "launcher", "machine_dir", ".complete",
          ".pad_source")
+#: Windows has no such choice (the DMD games' emulator, tools/pinheck_emu, runs there)
+LINK = {"follow_symlinks": False} if os.link in os.supports_follow_symlinks else {}
 #: never carried over: a Write would take the copy for the stock game by it (BoF)
-NOT_OURS = (".pad_id",)
+NOT_OURS = (".pad_id", ".pad_source", "src_key")
 #: what the app calls the project as it was laid over; the next start uses this copy again while it is the same
 KEY = ".pad_project"
 
@@ -46,7 +48,7 @@ def write_new(dst, src, mode):
         pass
     shutil.copyfile(src, tmp)
     os.chmod(tmp, mode)
-    os.rename(tmp, dst)
+    os.replace(tmp, dst)
 
 
 def make_way(root, rel):
@@ -71,14 +73,15 @@ def link_tree(src, dst):
     """*src* as *dst*, every file a hard link (``cp -al``)."""
     st = os.stat(src)
     os.mkdir(dst, st.st_mode & 0o7777)
-    os.chown(dst, st.st_uid, st.st_gid)
+    if hasattr(os, "chown"):
+        os.chown(dst, st.st_uid, st.st_gid)
     with os.scandir(src) as it:
         for e in it:
             to = os.path.join(dst, e.name)
             if e.is_dir(follow_symlinks=False):
                 link_tree(e.path, to)
             else:
-                os.link(e.path, to, follow_symlinks=False)
+                os.link(e.path, to, **LINK)
     os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
@@ -141,7 +144,7 @@ def lay_over(stock, project, slot="", say=print):
                 shutil.rmtree(dst)
             elif os.path.isfile(dst):
                 old = os.stat(dst).st_mode & 0o7777
-            write_new(dst, src if src.startswith("/") else os.path.join(project, src), mode or old or 0o644)
+            write_new(dst, os.path.join(project, src), mode or old or 0o644)
             pct = 100 * (n + 1) // len(todo)
             if pct != last:
                 last = pct

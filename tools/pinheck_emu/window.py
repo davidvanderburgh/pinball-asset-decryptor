@@ -40,10 +40,11 @@ PAGE_DIR = os.path.join(HERE, "page")
 class App:
     """pfweb's app: state(), api(), blob(), file()."""
 
-    def __init__(self, path, audio_ctl="", mute=False, prg=None, play_log=False):
+    def __init__(self, path, audio_ctl="", mute=False, prg=None, play_log=False, project=None):
         self.plays = collections.deque(maxlen=400) if play_log else None     # PAD-2754: what it started, for tell_plays
         self.path = path
         self.prg = prg
+        self.project = project
         self.audio_ctl = audio_ctl
         self.force_mute = mute
         self.host = None
@@ -66,8 +67,10 @@ class App:
         self.plays.append(ev)
 
     def _boot(self):
-        self.machine = Machine(self.path, mute=True, prg=self.prg,
+        self.machine = Machine(self.path, mute=True, prg=self.prg, project=self.project,
                                on_unpack=lambda: say("== Unpack =="))
+        if self.project:                            # a power cycle boots the same card again
+            self.path, self.project = self.machine.card, None
         if self.plays is not None:
             self.machine.sound.told = self.machine.av.told = self.told
         conf = blockwatch.wanted(self.prg)          # PAD-2392: a Try it whose blocks the Modes tab watches
@@ -312,6 +315,7 @@ def main(argv=None):
     ap.add_argument("--audio-ctl", default="", help="the app's audio_ctl.json (Volume / Mute)")
     ap.add_argument("--prg", help="run this game program on the update's card instead of its own "
                                   "(the Modes tab's Try it: the modes PRG, PAD-1422)")
+    ap.add_argument("--project", help="the open project's changes, as the app made them: played over the update's card")
     ap.add_argument("--play-log", action="store_true", help="say each sound, song and clip the game starts")
     ap.add_argument("--mute", action="store_true", help="no sound, whatever the volume says")
     ap.add_argument("--parent-pipe", action="store_true",
@@ -326,7 +330,7 @@ def main(argv=None):
     ap.add_argument("--headless", type=float, default=0,
                     help="no window: run this many seconds and print the status (tests)")
     args = ap.parse_args(argv)
-    app = App(args.game, args.audio_ctl, args.mute, args.prg, args.play_log)
+    app = App(args.game, args.audio_ctl, args.mute, args.prg, args.play_log, args.project)
     if args.play_log:
         threading.Thread(target=tell_plays, args=(app,), daemon=True, name="pinheck-plays").start()
     say("== Game ==")

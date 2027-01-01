@@ -7,12 +7,14 @@
 #   PAD_VISIBLE 1 = draw on the desktop, 0 = hidden. Unsaid: seen, except a
 #               run for a ticket or a session (it has a label) - hidden (PAD-309)
 #   PAD_AUDIO   1 = sound on (a rig is silent unless asked)
+#   PAD_PROJECT the open project's changes, played over the build (../xbox_emu/project.sh)
 #
 # Prints `== step ==` headers for the app's footer ladder:
 #   == Unpack ==, == Board ==, == Game ==, == Ready ==
 # Exit: 0 ready, 2 bad args / not root, 3 no disk space, 4 not a game this
 # emulator knows (or damaged), 5 no game in it, 6 the game did not reach
-# attract mode, 7 setting up failed (the P-ROC games' Python downloads once).
+# attract mode, 7 setting up failed (the P-ROC games' Python downloads once),
+# 16 the project could not be laid over.
 #
 # Rick and Morty's and Alice Cooper's game-code .pkg go to proc/watch.sh (the
 # P-ROC rig, PAD-319); one slot runs one game, so each kind stops the other's.
@@ -42,6 +44,13 @@ rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 5
+
+if [ -n "${PAD_PROJECT:-}" ]; then      # the open project's changes over it (PAD-2770)
+    . "$HERE/../xbox_emu/project.sh"
+    BUILD=$SPK_CACHE/$BUILD
+    project_build "$SPK_SLOT" || exit $?
+    BUILD=$(basename "$BUILD")
+fi
 
 echo "== Board =="
 ARGS=()

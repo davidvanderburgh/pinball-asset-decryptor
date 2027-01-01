@@ -29,6 +29,7 @@ import sys
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import rig as _rig
 from ..core import wsl_up as _wsl_up
+from .emulate_project import PROJECT_EXIT, PROJECT_EXIT_TEXT
 
 #: The rig ships next to this package.  ``PAD_SPOOKY_EMU_DIR`` moves it.
 DEFAULT_RIG_DIR = str(
@@ -83,6 +84,7 @@ PHASES = ("Unpack", "Board", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on.
 EXIT_TEXT = {
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
     2: "The update file could not be read.",
     3: "Not enough free space in the app's Linux to unpack this update.",
     4: "This file is not an update of a Spooky game the emulator runs, or "
@@ -134,13 +136,13 @@ def pinheck_available():
                for f in ("window.py", "machine.py", "pic32.py", "page/index.html"))
 
 
-def pinheck_cmd(py, path, audio_ctl, prg="", play_log=False):
+def pinheck_cmd(py, path, audio_ctl, prg="", play_log=False, project=""):
     """The pinHeck game window's command line: the game runs in it, so the
     window IS the run; ``--parent-pipe`` closes it when the app closes its
     stdin (Stop).  *prg* (PAD-1422, the Modes tab's Try it): the modes
     program, run on the update's own card."""
     return [py, os.path.join(pinheck_dir(), "window.py"), path, "--parent-pipe",
-            "--audio-ctl", audio_ctl] + (["--prg", prg] if prg else []) + (["--play-log"] if play_log else [])
+            "--audio-ctl", audio_ctl] + (["--prg", prg] if prg else []) + (["--project", project] if project else []) + (["--play-log"] if play_log else [])
 
 
 def rig_dir():

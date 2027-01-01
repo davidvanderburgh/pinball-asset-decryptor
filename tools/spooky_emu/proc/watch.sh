@@ -30,6 +30,13 @@ case "$rc" in 0) ;; 3) exit 3 ;; *) exit 4 ;; esac
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 4
 
+if [ -n "${PAD_PROJECT:-}" ]; then      # the open project's changes over it (PAD-2770)
+    . "$SPP_TOOLS/../../xbox_emu/project.sh"
+    BUILD=$SPP_CACHE/$BUILD
+    project_build "$SPP_SLOT" || exit $?
+    BUILD=$(basename "$BUILD")
+fi
+
 echo "== Board =="
 ARGS=()
 [ "$(rigboard_visible)" = 1 ] && ARGS+=(--visible)

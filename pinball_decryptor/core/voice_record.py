@@ -160,11 +160,12 @@ def _mono(raw, channels):
 
 class Recorder:
     """One recording.  *on_level* ``(peak 0..1, seconds so far)`` runs about twenty times a second, on another thread;
-    *on_full* once, when the longest take (*longest* seconds) is reached (the caller then calls :meth:`stop`)."""
+    *on_full* once, when the longest take (*longest* seconds) is reached (the caller then calls :meth:`stop`).
+    Without *keep* it only listens: the levels come, no sound is kept and it is never full."""
 
-    def __init__(self, name="", on_level=None, on_full=None, longest=None):
+    def __init__(self, name="", on_level=None, on_full=None, longest=None, keep=True):
         self._level, self._full = on_level, on_full
-        self._longest = longest or MAX_SECONDS
+        self._longest, self._keep = longest or MAX_SECONDS, keep
         self._samples = array.array("h")
         self._lock = threading.Lock()
         self._done = False
@@ -234,9 +235,10 @@ class Recorder:
             if self._done:
                 return
             room = self.rate * self._longest - len(self._samples)
-            self._samples.extend(got[:room] if len(got) > room else got)
+            if self._keep:
+                self._samples.extend(got[:room] if len(got) > room else got)
             seconds = len(self._samples) / float(self.rate)
-            full = len(got) >= room
+            full = self._keep and len(got) >= room
             self._done = full
         if self._level:
             self._level(min(1.0, max(max(got), -min(got)) / 32767.0), seconds)

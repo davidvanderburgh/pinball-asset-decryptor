@@ -74,7 +74,7 @@ def test_the_speed_fields_sit_between_the_stop_and_the_rewind():
     assert padsw.OFF_SPEED_REQ == padsw.OFF_STOP_ACK + 4 == 1112
     assert padsw.OFF_SPEED_NOW == 1116
     assert padsw.OFF_RW_ON == 1120            # PAD-2547
-    assert padsw.SIZE == 1160 <= 4096
+    assert padsw.SIZE == 1172 <= 4096         # PAD-2709's film fields at the end
 
 
 @pytest.mark.skipif(not shutil.which("gcc"), reason="no C compiler")
@@ -181,8 +181,9 @@ def test_waits_on_the_host_stay_on_the_wall_clock():
     bridge's 10 s "host stalled" limit would be 1.25 s, and the picture would be built 8 times as often."""
     egl = _text("eglshim.c")
     assert "extern long long pad_real_us(void) __attribute__((weak));" in egl
-    assert "if (pad_real_us) return (unsigned long long)pad_real_us();" in _func(egl, "now_us")
-    assert "if (pad_real_sleep_us) pad_real_sleep_us((long long)d);" in egl
+    # (a video being recorded has its pictures on the game's clock: PAD-2709)
+    assert "if (pad_real_us && !film) return (unsigned long long)pad_real_us();" in _func(egl, "now_us")
+    assert "if (pad_real_sleep_us && !film) pad_real_sleep_us((long long)d);" in egl
     gl = _text("glbridge.c")
     assert "extern void pad_real_sleep_us(long long) __attribute__((weak));" in gl
     assert "usleep(50);\n" not in gl.replace("    else usleep(50);\n", "")

@@ -3258,7 +3258,13 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
     def _cut_on(self, rel):
         """PAD-1741: is *rel*'s replacement cut to the original's length on Write: the box for
         every replacement, or the right-click tick for this one."""
-        return bool(self.audio_cut_var.get()) or rel in self._cut_rels
+        return bool(self.audio_cut_var.get()) or rel in self._cut_rels or not self._slot_grows(rel)
+
+    def _slot_grows(self, rel):
+        """PAD-2712: can the game play a longer replacement of this one sound?  On Data East, Sega and
+        Whitestar games a song can grow, a callout never does."""
+        grows = getattr(self.mfr, "audio_slot_grows", None)
+        return grows is None or bool(grows(rel))
 
     def _preview_grow_from(self, rel, rep_dur):
         if rel is None or not self._audio_grow_active() or self._cut_on(rel):
@@ -4666,7 +4672,7 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
         """PAD-1741: the right-click tick that cuts this replacement (or the selection's) to
         the original's length, where the bank can grow.  Ticked and greyed while the tab's
         box cuts every replacement."""
-        if not self._audio_grow_active():
+        if not self._audio_grow_active() or not self._slot_grows(rel):
             return None
         box = bool(self.audio_cut_var.get())
         return {"label": "Cut to the original's length", "action": "cut_one",
@@ -4675,7 +4681,7 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
     def _toggle_cut(self, rels, rel):
         """PAD-1741: tick or untick "Cut to the original's length" for *rels*: the clicked
         row *rel* decides which, so a mixed selection ends up all one way."""
-        rels = [r for r in rels if r in self._by_rel]
+        rels = [r for r in rels if r in self._by_rel and self._slot_grows(r)]
         if not rels or not self._audio_grow_active() or self.audio_cut_var.get():
             return False
         on = rel not in self._cut_rels

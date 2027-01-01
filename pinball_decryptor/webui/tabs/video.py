@@ -49,7 +49,7 @@ from dataclasses import replace
 
 from .. import compat
 from ..shellx_common import reveal_menu_label, reveal_picked
-from ...core import build_encoder, still_clip
+from ...core import build_encoder, clip_maker, still_clip
 from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, asis_conflict,
@@ -63,6 +63,7 @@ from ..cutting_room import CuttingRoomMixin
 from ..video_record import VideoRecordMixin
 from ..cutout import ClipCutoutMixin
 from ..still_clip import StillClipMixin
+from ..clip_maker_ui import ClipMakerMixin
 from ..film_draft import FilmDraftMixin
 from ..clip_own_sound import OwnSoundMixin
 from ..clip_hover import ClipHoverMixin
@@ -157,7 +158,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, VideoRecordMixin, CuttingRoomMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, ClipMakerMixin, VideoRecordMixin, CuttingRoomMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
                UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -323,6 +324,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
         self.clipcut_close()
         self.room_close()
         self.still_close()
+        self.mc_close()
         self._cut_end()
         self._fd_end()
         self._scan_id += 1
@@ -630,6 +632,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
         self.room_close()
         self._cut_quit()
         self._still_quit()
+        self._mc_quit()
         self._fd_end()
         self._hover_stop()
         self._scan_id += 1
@@ -3611,6 +3614,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, V
             "open_rep": bool(self._open_target(rel, "rep")),
             "cut": self._cc_offered(),                       # PAD-2344
             "still": still_clip.offered(self.mfr),           # PAD-2551
+            "make": clip_maker.offered(self.mfr),            # PAD-2719
             "cutout": self._cut_offered(rel),                # PAD-2462
             "can_clear": bool(self._targets([rel])),
             "sharp": self._sh_menu([rel]),

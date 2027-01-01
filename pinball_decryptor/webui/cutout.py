@@ -23,6 +23,8 @@ from .video_undo import undoable
 
 TITLE = "Cut out the subject"
 _CLOSED = {"open": False}
+#: PAD-2721: the most frames of a clip the window's strip shows, and how wide they are saved for it
+STRIP, STRIP_W = 10, 200
 _COLOURS = {"black": (0, 0, 0), "white": (255, 255, 255)}
 
 #: the one window that has the cutter at work, of all tabs: each takes about 6 GB of memory
@@ -50,6 +52,12 @@ def behind_colour(behind):
     if isinstance(behind, str) and len(behind) == 7 and behind[0] == "#":
         return tuple(int(behind[i:i + 2], 16) for i in (1, 3, 5))
     return None
+
+
+def strip_frames(frames):
+    """Which of a clip's *frames* the strip shows: up to STRIP of them, the first and the last included."""
+    n = min(STRIP, max(1, frames))
+    return [round(i * (frames - 1) / (n - 1)) for i in range(n)] if n > 1 else [0]
 
 
 def mask_of(data, size):
@@ -97,7 +105,8 @@ class CutoutMixin:
                                dir=None, plan=None, im=None)
         self.set(cutout={"open": True, "state": "ask", "kind": job["kind"], "rel": rel, "name": os.path.basename(source),
                          "slot": rel.rsplit("/", 1)[-1], "clear": job["clear"], "size": 0, "text": "", "pct": 0,
-                         "busy": False, "error": "", "retry": False, "stopping": False, "pic": None, "clip": None})
+                         "busy": False, "error": "", "retry": False, "stopping": False, "pic": None, "clip": None,
+                         "strip": None})
         why = cutout.problem()
         if why:
             self._cut_show(state="error", error=why)
@@ -244,6 +253,7 @@ class CutoutMixin:
         """What the page draws: the picture, the same with the background off its soft edges, and the mask."""
         import numpy as np
         from PIL import Image
+        CutoutMixin._cut_clean(job)                         # the try before this one
         folder = job["dir"] = pad_temp.mkdtemp(prefix="pad-cutout-")
         front = cutout.cleaned(im, mask).convert("RGBA")
         front.putalpha(im.getchannel("A"))
@@ -284,7 +294,9 @@ class CutoutMixin:
         if not job or job["thread"] or job["kind"] != "clip" or not job["plan"] or not self._cut_claim(job):
             return False
         frames, name = job["plan"]["frames"], os.path.basename(job["source"])
-        self._cut_show(state="clip", busy=True, pct=0, text="Getting ready…", error="")
+        plan, folder, want = job["plan"], job["dir"], strip_frames(frames)
+        self._cut_show(state="clip", busy=True, pct=0, text="Getting ready…", error="",
+                       strip={"w": plan["w"], "h": plan["h"], "want": want, "got": [""] * len(want), "at": 0})
         self.log("Cutting the subject out of %s, %d frames..." % (name, frames), "info")
 
         def _progress(n, each):
@@ -293,11 +305,27 @@ class CutoutMixin:
             say = "Frame %d of %d, about %d minutes left" % (at + (round(left / 60),)) if left >= 90 \
                 else "Frame %d of %d, about a minute left" % at if left >= 45 \
                 else "Frame %d of %d, less than a minute left" % at
-            self._cut_post(job, lambda: self._cut_show(busy=False, pct=min(100, 100 * n // frames), text=say))
+            self._cut_post(job, lambda: self._cut_show(busy=False, pct=min(100, 100 * n // frames), text=say,
+                                                       strip=dict(self.get("cutout")["strip"], at=n)))
+
+        def _seen(n, raw):
+            """Frame *n* is cut: the strip gets it, small, if it is one of those shown."""
+            if n not in want:
+                return
+            from PIL import Image
+            im = Image.frombytes("RGBA", (plan["w"], plan["h"]), raw)
+            im.thumbnail((STRIP_W, STRIP_W * 2))
+            path = os.path.join(folder, "strip%d.png" % n)
+            im.save(path, "PNG")
+
+            def _show():
+                strip = self.get("cutout")["strip"]
+                self._cut_show(strip=dict(strip, got=[path if at == n else p for at, p in zip(want, strip["got"])]))
+            self._cut_post(job, _show)
 
         def _work():
             return cutout.cut_clip(job["source"], job["project"], job["plan"], job["files"], _progress,
-                                   job["stop"].is_set, self._cut_log)
+                                   job["stop"].is_set, self._cut_log, _seen)
         self._cut_run(job, _work, lambda path: self._cut_finish(job, path))
         return True
 

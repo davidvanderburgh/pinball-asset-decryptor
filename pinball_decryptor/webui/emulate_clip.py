@@ -46,6 +46,10 @@ class ClipMixin:
     #: how fast the replay gets to the stretch, and how long the rig takes to start, s (for the time estimate)
     _CLIP_LEAD, _CLIP_BOOT = 4.0, 120
 
+    def _clip_pace(self, g):
+        """How long the rig takes to start, s, and to film and draw one second of *g*, for the time estimate."""
+        return self._CLIP_BOOT, 1.3
+
     def _clip_init(self):
         self._clip_cut = self._clip_game = None
         self._clip_cancel = threading.Event()
@@ -56,8 +60,9 @@ class ClipMixin:
         self._clip_cuts = {c.key: c for c in GC.cuts(g)}
         rows = [dict(key=c.key, label=cut_label(c, g.players), at=(c.start_ms - g.start_ms) // 1000,
                      secs=int(c.seconds)) for c in self._clip_cuts.values()]
+        boot, pace = self._clip_pace(g)
         self._mr["clip"] = dict(cuts=rows, length=int((g.end_ms - g.start_ms) // 1000), lead=self._CLIP_LEAD,
-                                boot=self._CLIP_BOOT, state="", line="", frac=None, path="", warn="")
+                                boot=boot, pace=pace, state="", line="", frac=None, path="", warn="")
 
     def _clip_set(self, **kw):
         if self._mr.get("clip") is not None:

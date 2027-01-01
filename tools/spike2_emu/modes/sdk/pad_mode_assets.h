@@ -89,9 +89,9 @@
 #define PA_MUSIC_WAIT_MS    260         /* the game's music fades 250 ms before ours starts */
 #define PA_MUSIC_FADE_MS    400
 #define PA_POLL_MS          500
-#define PA_FILE_MAX         51200       /* PAD-2078: 104 beds and 96 calls, each with its swap line; read once, static */
-#define PA_SWAPS_MAX        200         /* the calls and the music, each swapped in (item 163); PAD-2078: 96 calls + 104 beds */
-#define PA_BEDS_MAX         104         /* PAD-658: further music beds, switched to by name (pa_music_bed); PAD-2078: 104, a battle's 13 parts in each of 8 music modes */
+#define PA_FILE_MAX         53248       /* PAD-2078: 112 beds and 96 calls, each with its swap line; read once, static */
+#define PA_SWAPS_MAX        208         /* the calls and the music, each swapped in (item 163); PAD-2078: 96 calls + 112 beds */
+#define PA_BEDS_MAX         112         /* PAD-658: further music beds, switched to by name (pa_music_bed); PAD-2078: 112, a battle's 14 parts in each of 8 music modes */
 #define PA_SWAP_TAG         24          /* "call:<cue>" or "music", with its 0 */
 #define PA_CLIPS_MAX        32          /* hud-layers: clips by cue (PAD-1030: was 12) */
 #define PA_BLOCK_MAX        128         /* PAD-363: the game's mode ids `block_modes` may list */
@@ -121,6 +121,8 @@ struct pa_assets {
     int block_n;                          /* ... how many (0 = every one the port names) */
     unsigned char keep_ids[32];           /* PAD-398: `keep_rules <n> ...` - the game's rules that go on counting */
     int keep_n;
+    int music_waits;                      /* PAD-2078: set by the mode: pa_start leaves the game's music on, the first
+                                           * pa_music_first starts the mode's */
     /* what is under way */
     int running;                          /* between pa_start and pa_end */
     unsigned long clip_due;               /* pm_ms() the start clip plays at; 0 = none */
@@ -724,6 +726,14 @@ static PA_UNUSED int pa_music_bed(struct pa_assets *a, const char *name)
     return 1;
 }
 
+/* PAD-2078: a `music_waits` mode's part with a bed: the mode's music starts with it when it is not playing yet, else it
+ * switches to it */
+static PA_UNUSED void pa_music_first(struct pa_assets *a, const char *name)
+{
+    if (a->loaded && a->music && (pa_music.request != a->music || pa_music.owner != a->folder)) pa_music_begin(a);
+    pa_music_bed(a, name);
+}
+
 /* PAD-1667: the bed called `name` ("" or "music": the mode's own first bed): its sound id or swapped record.
  * 1 = the card carries it. */
 static PA_UNUSED int pa_bed_find(struct pa_assets *a, const char *name, unsigned *sid, const unsigned char **swap)
@@ -888,7 +898,7 @@ static PA_UNUSED void pa_start(struct pa_assets *a)
     a->running = 1;
     if (!a->loaded) return;
     pa_priorities(a);
-    pa_music_begin(a);
+    if (!a->music_waits) pa_music_begin(a);
     a->clip_due = a->clip_start[0] ? pm_ms() + PA_CLIP_AFTER_MS : 0;
     if (!a->clip_start[0] && pa_clip_name(a, "loop")) pm_backdrop(pa_clip_name(a, "loop"));
 }

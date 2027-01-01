@@ -22,7 +22,7 @@ import shutil
 import subprocess
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import asset_origin, pad_temp, retheme_map as RM, staged_changes, staged_originals
 from .checksums import md5_file
@@ -276,9 +276,22 @@ def _stop(proc):
 
 
 # --------------------------------------------------------------------------------------------------------- the choice
-def _choose_clips(pro, card, budget, scratch, progress):
+def _fill(clips, budget):
+    """The first of *clips* that fill *budget* seconds, the last one shortened to fit.  Copies: *clips* stay as they
+    are."""
+    out, spent = [], 0.0
+    for clip in clips:
+        if spent >= budget - 1.0:
+            break
+        clip = replace(clip, seconds=max(SHORT, min(clip.seconds, budget - spent)))
+        out.append(clip)
+        spent += clip.seconds
+    return out
+
+
+def _choose_clips(pro, card, budget, scratch, progress, chosen=None):
     """The clips to show, for *budget* seconds.  Pairs first, then clips alone, then what is short, dark or looks like
-    the clip it replaced."""
+    the clip it replaced.  ``chosen(clips)`` hears what the reel would show so far, after each one."""
     from .video import detect_video_info
     order = _spread([a for a in pro.assets if a["kind"] == RM.CLIPS])
     good, alone, last = [], [], []
@@ -308,13 +321,20 @@ def _choose_clips(pro, card, budget, scratch, progress):
     def full():
         return sum(c.seconds for c in good) >= budget
 
+    def picked():
+        return _fill(good + alone + (last if len(good) + len(alone) < 3 else []), budget)
+
     most = max(48, len(order) // 3)
+
+    def say(at):
+        progress(min(1.0, max(at / most, sum(c.seconds for c in good) / max(1.0, budget))), "Choosing clips...")
+
     with ThreadPoolExecutor(max_workers=min(8, (os.cpu_count() or 4)), thread_name_prefix="reel") as pool:
         for at in range(0, len(order), 12):
             if full() or (at >= most and (good or alone)):
                 break
             pro.check()
-            progress(min(1.0, at / max(1, most)), "Choosing clips...")
+            say(at)
             batch = [g for g in pool.map(new_side, enumerate(order[at:at + 12], at)) if g]
             pro.check()
             sides = list(pool.map(old_side, batch))
@@ -346,14 +366,11 @@ def _choose_clips(pro, card, budget, scratch, progress):
                     last.append(clip)
                 else:
                     (good if clip.old else alone).append(clip)
-    out, spent = [], 0.0
-    for clip in good + alone + (last if len(good) + len(alone) < 3 else []):
-        if spent >= budget - 1.0:
-            break
-        clip.seconds = max(SHORT, min(clip.seconds, budget - spent))
-        out.append(clip)
-        spent += clip.seconds
-    return out
+                pro.check()
+                say(at)
+                if chosen is not None:
+                    chosen(picked())
+    return picked()
 
 
 def decode(path, start=0.0, seconds=None):
@@ -508,9 +525,10 @@ def _counts(assets):
             for k in (RM.CLIPS, RM.MUSIC, RM.CALLOUTS, RM.SOUNDS, RM.PICTURES, RM.TEXT) if n[k]]
 
 
-def plan(project, mfr, title="", card="", assets=None, cancel=None, progress=None):
+def plan(project, mfr, title="", card="", assets=None, cancel=None, progress=None, chosen=None):
     """What the reel of *project* shows, as a :class:`Reel` (``close()`` it when done).  *card* is a card image to read
-    the game's own clips from, *assets* :func:`.retheme_map.gather`'s when the caller has them.  Raises
+    the game's own clips from, *assets* :func:`.retheme_map.gather`'s when the caller has them.  ``chosen(reel)`` hears
+    the reel as it would be so far, each time clips are chosen; that one is not the caller's to close.  Raises
     :class:`ReelError` when nothing can be shown and :class:`Cancelled`."""
     from .audio import find_ffmpeg
 
@@ -543,15 +561,60 @@ def plan(project, mfr, title="", card="", assets=None, cancel=None, progress=Non
         say(0.25, "Choosing music and callouts...")
         callouts = _choose_callouts(pro)
         budget = TOTAL - 2 * CARD - sum(_callout_seconds(c) for c in callouts)
-        clips = _choose_clips(pro, card, budget, scratch, lambda f, t: say(0.35 + 0.65 * f, t))
+        name = (title or "").strip() or os.path.basename(os.path.normpath(project))
+
+        def reel(clips):
+            return Reel(name, clips, callouts, songs, _counts(pro.assets), sum(1 for c in clips if not c.old), scratch)
+
+        if chosen is not None:
+            chosen(reel([]))
+        clips = _choose_clips(pro, card, budget, scratch, lambda f, t: say(0.35 + 0.65 * f, t),
+                              chosen and (lambda clips: chosen(reel(clips))))
         if not clips:
             raise ReelError("None of the replaced clips could be read as a video.")
     except BaseException:
         shutil.rmtree(scratch, ignore_errors=True)
         raise
-    name = os.path.basename(os.path.normpath(project))
-    return Reel((title or "").strip() or name, clips, callouts, songs, _counts(pro.assets),
-                sum(1 for c in clips if not c.old), scratch)
+    return reel(clips)
+
+
+def without(reel, rels, title=""):
+    """*reel* with the clips *rels* left out (and with *title*, when given).  Nothing takes their place, so the video is
+    shorter.  The scratch folder stays *reel*'s: close that one, after drawing this one."""
+    rels = set(rels)
+    clips = [c for c in reel.clips if c.rel not in rels]
+    if not clips:
+        raise ReelError("A reel needs at least one clip.")
+    return replace(reel, title=title or reel.title, clips=clips, no_original=sum(1 for c in clips if not c.old),
+                   scratch="")
+
+
+def parts(reel):
+    """What *reel* shows, in the order :func:`frames` draws it: ``[{"kind", "key", "name", "seconds"}]``, a kind being
+    title, clip, callout or end."""
+    def part(kind, key, name, seconds):
+        return {"kind": kind, "key": key, "name": name, "seconds": round(seconds, 3)}
+
+    return ([part("title", "title", reel.title, CARD)]
+            + [part("clip", c.rel, c.name, c.seconds) for c in reel.clips]
+            + [part("callout", "callout:" + c.rel, c.words, _callout_seconds(c)) for c in reel.callouts]
+            + [part("end", "end", reel.title, CARD)])
+
+
+def still(clip, out, height=128):
+    """A small picture from the middle of what the reel shows of *clip*, as the .jpg *out*; False when there is none."""
+    from .video import open_raw_stream
+    from PIL import Image
+    w = max(2, int(clip.info.width * height / clip.info.height)) // 2 * 2
+    proc = open_raw_stream(clip.new, w, height, FPS, clip.start + clip.seconds / 2)
+    try:
+        raw = _read_exact(proc, w * height * 3) if proc else None
+    finally:
+        _stop(proc)
+    if raw is None:
+        return False
+    Image.frombytes("RGB", (w, height), raw).save(out, quality=88)
+    return True
 
 
 # --------------------------------------------------------------------------------------------------------- the sound
@@ -589,14 +652,14 @@ def _mix(reel, check):
 
     if reel.songs:
         cross, at = 1.5, 0.0
-        left = list(reel.songs)
+        left, heard = list(reel.songs), set()
         while at < reel.seconds - 0.05:                 # songs too short for their share go round again
             check()
             song = left.pop(0)
             left.append(song)
             # what is left, shared by the songs not heard yet
-            unheard = max(1, sum(1 for s in left[:-1] if not getattr(s, "_heard", False)) + 1)
-            song._heard = True
+            unheard = max(1, sum(1 for s in left[:-1] if id(s) not in heard) + 1)
+            heard.add(id(song))
             want = (reel.seconds - at) / unheard + (cross if unheard > 1 else 0)
             x = decode(song.path, song.start, want)
             if len(x) < 4 * cross * RATE and len(x) < want * RATE - RATE:
@@ -607,8 +670,6 @@ def _mix(reel, check):
             if end:
                 break
             at += length - cross
-        for s in reel.songs:
-            s.__dict__.pop("_heard", None)
     else:
         from .video import audio_source_for, detect_video_info
         at = CARD

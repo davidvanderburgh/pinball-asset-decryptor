@@ -124,7 +124,7 @@ export function edge(cols, rows, step) {
 }
 
 // ---------------------------------------------------------------- the pictures
-const BACK = "#0d0905", OFF = "#2b1a09", ON = "#ffa22b";
+export const BACK = "#0d0905", OFF = "#2b1a09", ON = "#ffa22b";
 const MOST = 1920;                        // a 4K screen gets the picture of a full HD one: its browser is no faster
 
 export function canvas(cls, w, h) {

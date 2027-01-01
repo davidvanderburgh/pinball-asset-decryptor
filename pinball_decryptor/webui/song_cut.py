@@ -42,12 +42,18 @@ class SongCutMixin:
         cut["n"] += 1
         n = cut["n"]
         wav = os.path.join(cut["dir"], "song-%d.wav" % n)
-        self._cut_show(busy=True, error="", name=os.path.basename(source))
+        before = cut["job"]
+        self._cut_show(busy=True, error="", name=os.path.basename(source), beats=None)
+
+        def _gone():
+            return self._cut is not cut or cut["n"] != n
 
         def _run():
             out = {"error": "", "song": None}
+            if before is not None:                              # still looking for the last song's beat: it stops now
+                before.join()
             try:
-                if not song_cut.decode(source, wav, cancelled=lambda: self._cut is not cut):
+                if not song_cut.decode(source, wav, cancelled=_gone):
                     return
                 total = song_cut.seconds(wav)
                 start, end = (was["start"], min(total, was["end"])) if was else (0.0, min(total, cut["stock"] or total))
@@ -62,8 +68,23 @@ class SongCutMixin:
                     cut["song"], cut["source"] = out["song"], source
                 self._cut_show(busy=False, **out)
             self._after(0, _done)
+            if out["song"]:
+                self._cut_beats(n, wav, _gone)
         cut["job"] = threading.Thread(target=_run, daemon=True, name="pad-audio-cut")
         cut["job"].start()
+
+    def _cut_beats(self, n, wav, gone):
+        """Find the beats of song *n*, which the window shows already, for the handles to land on (PAD-2728)."""
+        try:
+            from ..core import song_beats
+            at = song_beats.beats(wav, cancelled=gone)
+        except Exception:                                       # noqa: BLE001 - a song without beats can be cut too
+            at = []
+
+        def _done():
+            if not gone():
+                self._cut_show(beats={"id": n, "at": at})
+        self._after(0, _done)
 
     @rpc
     def cut_open(self, rel):
@@ -82,7 +103,7 @@ class SongCutMixin:
                      "stock": float(slot.duration or 0), "song": None, "source": "", "job": None}
         data = {"rel": rel, "slot": os.path.splitext(os.path.basename(rel))[0], "stock": self._cut["stock"],
                 "limit": self._compute_preview_limit(rel, float("inf"))}
-        self.set(song_cut={**data, "busy": False, "error": "", "name": "", "song": None})
+        self.set(song_cut={**data, "busy": False, "error": "", "name": "", "song": None, "beats": None})
         self._cut_read(path)
         return data
 

@@ -404,7 +404,18 @@ def live(r):
             time.sleep(0.05)
         return False
 
+    class Since(float):
+        """When a game started; the same one within a few seconds (ps counts whole ones)."""
+        def __eq__(self, other):
+            return isinstance(other, float) and abs(self - other) < 4
+
+        def __ne__(self, other):
+            return not self == other
+
     def pid():
+        if r.maker == "jjp":                    # its status.sh names no pid, but how long the game has been up
+            m = re.search(r"\bgame_uptime_s=([1-9]\d*)", r.rig("status.sh"))
+            return Since(time.time() - int(m.group(1))) if m else ""
         m = re.search(r"\bpid=(\d+)", r.rig("status.sh"))
         return m.group(1) if m else ""
 

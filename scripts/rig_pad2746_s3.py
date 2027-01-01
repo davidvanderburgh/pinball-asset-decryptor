@@ -81,7 +81,7 @@ def main():
         "PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_SLOT": slot,
         "PAD_TICKET": "", "PAD_LABEL": R.WHO, "PAD_HIDDEN": "1", "PAD_AUDIO": "0"})
     bad = ["it did not get to the end"]
-    tool = EC.spike3_watch_cmd(int(slot))
+    tool = R.runtime(EC.spike3_watch_cmd(int(slot)))       # the app's rigs are in PAD-Runtime
     tool = tool[:tool.index("--watch")]                     # ... s3launch.sh, as the app calls it
     folder = tool[-1].rsplit("/", 1)[0]
 
@@ -179,7 +179,9 @@ def main():
         if not check("the game is up with the mode", last[0] == "live", last):
             return 1
         check("changed while it was starting: it goes in by itself", told("are in the running game", 400), line())
-        rig("env", "PLUNGE=0", "PROOF=game", "HOLD=1", "bash", folder + "/proofs/play.sh", slot, wait=420)
+        said = rig("bash", "-c", "set -a; . %s/proofs/titles/%s.env; PROOF=game HOLD=1; bash %s/proofs/play.sh %s 2>&1"
+                   % (folder, arg("--title", "fallout_le"), folder, slot), wait=420)
+        say("play:", "\n".join(said.strip().splitlines()[-8:])[:900])
         was = pid()
         w = again()
         check("the mode starts, with the rules changed during the boot", w.get("on") and w["vars"].get("big") == -8, brief(w))

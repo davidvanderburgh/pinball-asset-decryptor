@@ -114,7 +114,8 @@ VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player
           "video_result")                                               # PAD-2369
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played",
          "video_playing",                                               # PAD-2369
-         "ball_save_on")                                                # PAD-2743
+         "ball_save_on",                                                # PAD-2743
+         "drops")                                                       # PAD-2748
 #: PAD-2743: the ball save block with its light, grace, limit and stop reads and writes the game's own timer
 SAVER = ("save_add", "ball_save_mode", "tm_running", "live_balls")
 SAVE_OPTS = ("flash_ms", "grace_ms", "launch", "again", "max_saves", "insert")
@@ -142,7 +143,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
          "drop",                                     # PAD-2691: up?, how many coils, then each: coil, made = down?, its switches
          "saver", "saveoff", "saved", "saveon",       # PAD-2743: the full ball save, its stop, a ball saved, is one on
-         "dhit")                                     # PAD-2789: a drop target hit: when, how many switches, then each: switch, made = down?
+         "dhit",                                     # PAD-2789: a drop target hit: when, how many switches, then each: switch, made = down?
+         "dst")                                      # PAD-2748: are drop targets up (0), partly down (1) or down (2): which, how many switches, then each: switch, made = down?
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -192,6 +194,7 @@ def catalogue(port):
     if not jb().DR.drops(port):                                                  # PAD-2691
         out["ops"] = [o for o in out["ops"] if o != "drop"]
         out["hats"] = [h for h in out["hats"] if h != "drop_hit"]                # PAD-2789
+        out["conds"] = [c for c in out["conds"] if c != "drops"]                 # PAD-2748
     # parity: only a FAST Neuron switches a driver by itself; the other boards' one switch is every coil's (PAD-2369)
     if (port or {}).get("proto") != "fast" or None in menu_buttons(port):
         out["ops"] = [o for o in out["ops"] if o != "flippers"]
@@ -521,6 +524,9 @@ class _Cfg:
             return "vplay"
         if k == "ball_save_on":                          # PAD-2743
             return "saveon"
+        if k == "drops" and c.get("state") in self.J.DR.STATES:          # PAD-2748
+            sw = [(self.nm.switch(s), d) for s, d in self.J.DR.state_switches(self.port, c)]
+            return "dst %d %d %s" % (self.J.DR.STATES[c["state"]][0], len(sw), " ".join("%d %d" % x for x in sw)) if sw else "f"
         if k == "played":
             g = self.nm.game_mode(c.get("mode"))
             return "pl %s" % g if g else "f"

@@ -91,6 +91,9 @@
 .vid-screen { position: relative; height: clamp(100px, 17vh, 240px); background: #0a0c10; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .vid-screen video, .vid-screen img { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
 .vid-screen .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 10px 16px; color: #9aa0a6; font-size: 12.5px; line-height: 1.4; overflow: auto; background: rgba(10, 12, 16, .72); }
+/* PAD-2766: its picture is there already: a tag, so that the sharpened one can be seen arriving */
+.vid-screen .hint.vid-prep { inset: auto auto 8px 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; background: rgba(0, 0, 0, .62);
+  color: #fff; white-space: nowrap; z-index: 1; pointer-events: none; }
 .vid-screen .hint.err-ink { color: #f0705f; }
 .vid-seek { flex: 1 1 auto; min-width: 60px; margin: 0; accent-color: var(--accent); }
 .vid-transport { gap: 8px; flex-wrap: nowrap; }
@@ -228,7 +231,8 @@ a.vid-sound-go:hover { color: var(--accent); }
   transition: opacity var(--dur-slow) var(--ease-out); }
 .vid-full .vid-transport .muted { color: #d0d4d9; }
 .vid-full.vid-idle { cursor: none; }
-.vid-full.vid-idle .vid-screen { cursor: none; }
+.vid-full.vid-idle .vid-screen, .vid-full.vid-idle .wipe-cover { cursor: none; }
+.vid-full.vid-idle .sharp-layer .wipe-tag { opacity: 0; }
 .vid-full.vid-idle .vid-transport { opacity: 0; }
 
 /* Simon (2026-11-21): the Origin column - Custom in the accent colour, as the Images tab's */

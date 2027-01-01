@@ -318,7 +318,9 @@ one of these games keeps its boot, and the next start skips it.
     with AI, on this computer's graphics card. It says first how many there
     are, how long they run and how much disk space they need. A whole card
     can take many hours: **Stop** keeps what is finished, and the next run
-    goes on from there.
+    goes on from there. A small picture shows the video being made, with a
+    line that moves as it gets sharp, and the finished ones line up beside
+    it.
   - A video without a copy plays at its own size, so you can play before
     the run is done.
   - It also works for VPX tables that run through this emulator.

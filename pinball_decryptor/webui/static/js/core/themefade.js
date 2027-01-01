@@ -57,7 +57,8 @@ export function copyOf(box, cv, over = 0) {
     const h = pic.videoHeight || pic.naturalHeight || (pic.tagName === "CANVAS" && pic.height);
     const x = r.left - at.left, y = r.top - at.top;
     g.save();
-    if (el.classList.contains("wipe-before")) {
+    const cut = el.classList.contains("wipe-before") ? el : el.closest(".sharp-was");      // (PAD-2766)
+    if (cut) {
       g.beginPath();
       g.rect(x, y, (r.width * (parseFloat(cs.getPropertyValue("--split")) || 50)) / 100, r.height);
       g.clip();

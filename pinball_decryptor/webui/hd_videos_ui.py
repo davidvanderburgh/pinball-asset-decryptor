@@ -20,7 +20,7 @@ import os
 import threading
 import time
 
-from ..core import hd_videos, sharpen
+from ..core import hd_videos, sharpen, sharpen_peek
 from ..core.keep_awake import KeepAwake
 from . import compat
 from . import emulate_core as rig
@@ -221,9 +221,21 @@ class HdVideosMixin:
             "sizes": ["0"] + [str(n) for n in self._hdv_sizes(mod)], "can": can, "busy": bool(job),
             "stopping": bool(job and job["stop"]),
             "pct": job["pct"] if job else None,
-            "ready": ready, "total": total,
+            "ready": ready, "total": total, "film": self._hdv_film(job),
             "next": TEXT_NEXT if getattr(self, "_last_up", False) and size !=
             getattr(self, "_hdv_run_size", size) else ""})
+
+    @staticmethod
+    def _hdv_film(job):
+        """The clip being made and the ones done (PAD-2766), or None."""
+        film = job.get("film") if job else None
+        if film is None or not film.name:
+            return None
+        now = film.now
+        was, sharp = now.pair if now is not None else ("", "")
+        return {"name": film.name, "before": was, "after": sharp,
+                "n": job["n"], "of": job["of"], "part": round(job["part"], 3),
+                "done": film.done[-sharpen_peek.KEEP:]}
 
     def _hdv_running_changed(self):
         """The run went up or down: what it was started with, and the files
@@ -290,7 +302,8 @@ class HdVideosMixin:
         if self._hdv_job:
             return False
         job = self._hdv_job = {"size": size, "stop": False, "pct": None,
-                               "text": "Getting ready…"}
+                               "text": "Getting ready…", "film": None,
+                               "n": 0, "of": 0, "part": 0.0}
         self._hdv_said = ""
         self._hdv_paint()
         threading.Thread(target=self._hdv_work, args=(mod, card, found, size, fb, job),
@@ -308,10 +321,10 @@ class HdVideosMixin:
         return True
 
     # -- the work (its own thread) ----------------------------------------
-    def _hdv_show(self, job, text, pct):
+    def _hdv_show(self, job, text, pct, at_once=False):
         """At most four times a second."""
         now = time.monotonic()
-        if job["stop"] or now - self._hdv_shown < 0.25:
+        if job["stop"] or (now - self._hdv_shown < 0.25 and not at_once):
             return
         self._hdv_shown = now
         job["text"], job["pct"] = text, pct
@@ -328,17 +341,25 @@ class HdVideosMixin:
         def step(done, total, part, left):
             words = "Making video %d of %d in %s" % (
                 min(done + 1, total), total, size_words(size))
+            n = min(done + 1, total)
+            another = n != job["n"]
+            job.update(n=n, of=total, part=part)
             self._hdv_show(job, words + (", %s." % left_words(left)
                                          if left else "…"),
-                           100.0 * (done + part) / max(1, total))
+                           100.0 * (done + part) / max(1, total), another)
         say = lambda m, *_a: self._log("[emulate] sharper videos: %s" % m)  # noqa: E731
         try:
             with KeepAwake("Pinball Asset Decryptor is making sharper videos"):
                 ok, why = sharpen.prepare(say, fetched, stop)
                 if not ok:
                     raise hd_videos.Stopped(why)
+                try:
+                    job["film"] = sharpen_peek.Film(lambda: self._post(self._hdv_paint))
+                except OSError:
+                    log.warning("sharper videos: no pictures", exc_info=True)
                 done, failed = hd_videos.make(
-                    mod, card, found, size, fb, log=say, progress=step, cancel=stop)
+                    mod, card, found, size, fb, log=say, progress=step, cancel=stop,
+                    film=job["film"])
             said = ("%d could not be made (see the log)." % failed
                     if failed else "")
             say("%d made%s" % (done, ", %d left as they are" % failed
@@ -351,6 +372,8 @@ class HdVideosMixin:
                 log.exception("making sharper videos")
             said = "Stopped: %s." % str(exc).rstrip(".")
             say("stopped: %s" % exc)
+        if job["film"] is not None:
+            job["film"].close()
         self._post(self._hdv_done, job, said)
 
     def _hdv_done(self, job, said):

@@ -35,7 +35,7 @@ def tool(monkeypatch):
     """A tool that is there and makes every picture bigger in plain red."""
     calls = []
 
-    def enlarge(images, work, model, scale, cancel, tick=None):
+    def enlarge(images, work, model, scale, cancel, tick=None, show=None):
         calls.append((model, scale, [im.size for im in images]))
         out = os.path.join(work, "out")
         os.makedirs(out, exist_ok=True)
@@ -48,6 +48,10 @@ def tool(monkeypatch):
                 red.putalpha(big.getchannel("A"))
             red.save(p)
             paths.append(p)
+            if show is not None:
+                was = os.path.join(work, "was%05d.png" % i)
+                im.save(was)
+                show(i, was, p)
         if tick is not None:
             tick(len(images))
         return paths
@@ -377,15 +381,11 @@ def test_images_tick_makes_it_shows_it_and_keeps_it(images, tool):
     assert w.call("images.set_sharpen", [IT.PLAIN], True)
     st = _until(w, "images", lambda s: s["sharp"]["phase"] == "done"
                 and s["preview"]["rep"] != small)
-    assert st["sharp"]["flip"] and len(tool) == 1
+    assert len(tool) == 1
     assert st["preview"]["rep"] != small
     with Image.open(st["preview"]["rep"]) as im:
         assert im.size == (64, 32)
-    # As picked, and back
-    w.call("images.sharpen_view", True)
-    assert _until(w, "images", lambda s: s["sharp"]["plain"])[
-        "preview"]["rep"] == small
-    w.call("images.sharpen_view", False)
+    assert st["sharp"]["pick"] == small         # what the page lays over it (PAD-2766)
     # what the build is told, and what the project keeps
     from pinball_decryptor.core import staged_changes
     assert w.window.pending_image_assignments(assets)[3] == {IT.PLAIN}

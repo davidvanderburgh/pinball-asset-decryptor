@@ -19,6 +19,7 @@ import atexit
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -31,6 +32,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 from . import pad_temp, payloads
+
+log = logging.getLogger(__name__)
 
 #: part of every kept file's name and of every sharpened item's recipe
 REV = 1
@@ -222,9 +225,11 @@ def _try_out(cancel):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _enlarge(images, work, model, scale, cancel, tick=None):
+def _enlarge(images, work, model, scale, cancel, tick=None, show=None):
     """Run the tool over *images*; the paths of the enlarged ones, in order.
-    Its exit code says little, so every picture is looked for and compared."""
+    Its exit code says little, so every picture is looked for and compared.
+    *show(i, before, after)* is offered each enlarged picture as it comes;
+    False: it is not whole yet, offer it again."""
     src, dst = os.path.join(work, "in"), os.path.join(work, "out")
     for d in (src, dst):
         shutil.rmtree(d, ignore_errors=True)
@@ -251,16 +256,29 @@ def _enlarge(images, work, model, scale, cancel, tick=None):
             except OSError as e:
                 raise Failed("the sharpening tool did not start: %s" % e)
             atexit.register(proc.kill)          # it goes when PAD goes
-            seen, moved = 0, time.monotonic()
+            seen, moved = set(), time.monotonic()
+            owed = []                           # come, and not shown yet
+
+            def offer():
+                try:
+                    owed[:] = [n for n in owed if show(
+                        int(n[:5]), os.path.join(src, n),
+                        os.path.join(dst, n)) is False]
+                except Exception:                       # noqa: BLE001
+                    log.warning("sharpen: no preview", exc_info=True)
+                    owed.clear()
             try:
                 while proc.poll() is None:
                     if cancel is not None and cancel():
                         raise Cancelled()
-                    n = len(os.listdir(dst))
-                    if n != seen:
+                    have = set(os.listdir(dst))
+                    if show is not None:
+                        owed += sorted(n for n in have - seen if n in names)
+                        offer()
+                    if len(have) != len(seen):
                         if tick is not None:
-                            tick(n - seen)
-                        seen, moved = n, time.monotonic()
+                            tick(len(have) - len(seen))
+                        seen, moved = have, time.monotonic()
                     elif time.monotonic() - moved > STALL_SECONDS:
                         raise Failed("the graphics card took too long")
                     time.sleep(0.1)
@@ -276,6 +294,9 @@ def _enlarge(images, work, model, scale, cancel, tick=None):
     if not all(os.path.isfile(p) for p in out):
         with open(said, "r", encoding="utf-8", errors="replace") as f:
             raise Failed(_why(f.read()[-4000:]))
+    if show is not None:
+        owed += [n for n in names if n not in seen]
+        offer()
     for i in sorted({0, len(images) // 2, len(images) - 1}):
         _compare(images[i], out[i])
     return out
@@ -402,16 +423,17 @@ class Job:
     def done(self):
         return os.path.isfile(self.path)
 
-    def run(self, cancel=None, progress=None):
-        """:attr:`path`; :class:`Failed` says why not.  *progress(0..1)*."""
+    def run(self, cancel=None, progress=None, peek=None):
+        """:attr:`path`; :class:`Failed` says why not.  *progress(0..1)*;
+        *peek*: a clip's frames as they come (core/sharpen_peek.py)."""
         with _alone(self.path, cancel):
             if self.done():
                 with contextlib.suppress(OSError):
                     os.utime(self.path)     # the oldest use is dropped first
                 return self.path
-            return self._make(cancel, progress)
+            return self._make(cancel, progress, peek)
 
-    def _make(self, cancel, progress):
+    def _make(self, cancel, progress, peek=None):
         if not ready():
             raise Failed("the sharpening tool is not set up")
         try:
@@ -425,8 +447,11 @@ class Job:
             raise Failed(str(e)) from e
         made = os.path.join(work, "made" + os.path.splitext(self.path)[1])
         try:
-            (self._picture if self.kind == "picture" else self._clip)(
-                work, made, cancel, progress or (lambda _f: None))
+            progress = progress or (lambda _f: None)
+            if self.kind == "picture":
+                self._picture(work, made, cancel, progress)
+            else:
+                self._clip(work, made, cancel, progress, peek)
             if cancel is not None and cancel():
                 raise Cancelled()
             part = self.path + ".%d.part" % threading.get_ident()
@@ -458,9 +483,9 @@ class Job:
             out.save(made, compress_level=1)
         progress(1.0)
 
-    def _clip(self, work, made, cancel, progress):
+    def _clip(self, work, made, cancel, progress, peek=None):
         _sharpen_clip(self.src, self.target, made, work, cancel, progress,
-                      **self.how)
+                      peek=peek, **self.how)
 
 
 def _bleed(im):
@@ -526,9 +551,11 @@ def _colour_tags(banner):
 
 
 def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
-                  fps=0.0, alpha=False, encode=None):
+                  fps=0.0, alpha=False, encode=None, peek=None):
     """*encode*: ffmpeg's encoder arguments for a finished clip without sound
-    (core/hd_videos.py); without it *made* is a master a build encodes."""
+    (core/hd_videos.py); without it *made* is a master a build encodes.
+    *peek* (core/sharpen_peek.py) is given the clip's first frame, then each
+    frame with its enlarged one as they come."""
     import io
     from PIL import Image
     from .video import find_ffmpeg
@@ -550,6 +577,8 @@ def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
             w, h = im.size
     except Exception as e:                              # noqa: BLE001
         raise Failed("the clip could not be read") from e
+    if peek is not None:
+        peek.first(first.stdout)
     tags = _colour_tags(first.stderr.decode("utf-8", "replace"))
     matrix = _MATRICES.get(tags[0], "smpte170m")
     need = gain((w, h), target)
@@ -627,7 +656,11 @@ def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
                 frames += len(images)
                 if alpha:
                     images = list(pool.map(_bleed, images))
-                out = _enlarge(images, work, CLIP_MODEL, scale, cancel, tick)
+                show = None if peek is None else (
+                    lambda i, was, now, at=frames - len(images):
+                    peek.frame(at + i, int(round(total)), was, now))
+                out = _enlarge(images, work, CLIP_MODEL, scale, cancel, tick,
+                               show)
                 for i in range(0, len(out), 8):     # a few at a time in memory
                     if cancel is not None and cancel():
                         raise Cancelled()

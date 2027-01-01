@@ -18936,5 +18936,19 @@
 "Runs the screen as the machine does.": "Reproduce la pantalla como lo hace la máquina.",
 "What to see under the layout: nothing, or a picture or video (its first frame until you press Play)": "Lo que se ve debajo del diseño: nada, o una imagen o un vídeo (su primer fotograma hasta que pulses Reproducir)",
 "Runs the screen as the machine does, with a made-up scoring shot every 2 seconds. What the mode's own code draws is not shown here.": "Reproduce la pantalla como lo hace la máquina, con un tiro puntuable simulado cada 2 segundos. Lo que dibuja el código propio del modo no se ve aquí.",
-"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Reproduce la pantalla como lo hace la máquina. Lo que dibuja el código propio del modo no se ve aquí."
+"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Reproduce la pantalla como lo hace la máquina. Lo que dibuja el código propio del modo no se ve aquí.",
+"Shows only the sharpened clip.": "Muestra solo el clip mejorado.",
+"Shows only the sharpened picture.": "Muestra solo la imagen mejorada.",
+"Lays the clip you picked over the sharpened one. Drag the line to compare them.": "Pone el clip que elegiste sobre el mejorado. Arrastra la línea para compararlos.",
+"Lays the picture you picked over the sharpened one. Drag the line to compare them.": "Pone la imagen que elegiste sobre la mejorada. Arrastra la línea para compararlas.",
+"Newest frame": "Último fotograma",
+"The newest finished frame": "El último fotograma terminado",
+"Compare your file as picked with the sharpened one": "Comparar tu archivo como lo elegiste con el mejorado",
+"{} finished clips": "{} clips terminados",
+"{} of {} frames of the clip are sharpened": "{} de {} fotogramas del clip están mejorados",
+"{}, {} percent done": "{}, {} por ciento terminado",
+"A small picture shows the video being made, with a line that moves as it gets sharp. The finished ones line up beside it.": "Una imagen pequeña muestra el vídeo que se está creando, con una línea que avanza mientras gana nitidez. Los terminados se alinean al lado.",
+"Fine detail is guessed: small faces and lettering can change. **Wipe** lays your clip as picked over the sharpened one: drag the line to compare them.": "El detalle fino se adivina: las caras pequeñas y las letras pueden cambiar. **Comparar** pone tu clip como lo elegiste sobre el mejorado: arrastra la línea para compararlos.",
+"Fine detail is guessed: small faces and lettering can change. **Wipe** lays your picture as picked over the sharpened one: drag the line to compare them.": "El detalle fino se adivina: las caras pequeñas y las letras pueden cambiar. **Comparar** pone tu imagen como la elegiste sobre la mejorada: arrastra la línea para compararlas.",
+"While it is made, a row of its frames under the preview turns sharp one by one.": "Mientras se crea, una fila de sus fotogramas bajo la vista previa gana nitidez uno a uno."
 }

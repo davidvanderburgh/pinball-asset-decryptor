@@ -37,19 +37,23 @@ export function useWipe(label, { flip = false, start = 50 } = {}) {
     if (g) { cancelAnimationFrame(g.raf); clearTimeout(g.timer); }
   };
   useEffect(() => halt, []);
-  const turn = () => {
-    const to = flipTo(glide.current ? glide.current.to : split), from = split, t0 = performance.now();
+  // the line moves by itself to *to*; then(): once it is there.  ease: how much of the way is left, of the time left
+  const glideTo = (to, ms = GLIDE, { from = split, ease = (left) => left ** 3, then = null } = {}) => {
+    const t0 = performance.now();
     halt();
-    if (still()) { setSplit(to); return; }
+    const end = () => { halt(); setSplit(to); if (then) then(); };
+    if (still()) { end(); return; }
+    setSplit(from);
     const g = glide.current = { to, raf: 0, timer: 0 };
     const step = () => {
-      const left = 1 - Math.min(1, (performance.now() - t0) / GLIDE);
-      setSplit(to + (from - to) * left ** 3);
+      const left = 1 - Math.min(1, (performance.now() - t0) / ms);
+      setSplit(to + (from - to) * ease(left));
       g.raf = requestAnimationFrame(step);
     };
     g.raf = requestAnimationFrame(step);
-    g.timer = setTimeout(() => { halt(); setSplit(to); }, GLIDE);   // a hidden window gets no frames
+    g.timer = setTimeout(end, ms);   // a hidden window gets no frames
   };
+  const turn = () => glideTo(flipTo(glide.current ? glide.current.to : split));
   // a share of the box, so the page's zoom and a zoomed stage do not matter
   const drag = (e) => {
     const box = ref.current && ref.current.getBoundingClientRect();
@@ -70,7 +74,8 @@ export function useWipe(label, { flip = false, start = 50 } = {}) {
     setSplit((v) => clamp(to(v)));
   };
   return {
-    split,
+    split, glideTo,
+    put: (v) => { halt(); setSplit(v); },
     style: `--split:${split}%`,
     props: {
       ref, tabIndex: 0, role: "slider", "aria-label": label,

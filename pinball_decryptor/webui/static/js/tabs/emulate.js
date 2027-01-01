@@ -11,6 +11,7 @@ import { LogRow, SeeInGame } from "./emulate_jjp_shared.js";
 import { BootCard } from "../core/bootsteps.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { StateShelf } from "../core/stateshelf.js";
+import { JobFilm } from "../core/sharpen.js";
 
 export const css = true;
 
@@ -392,6 +393,7 @@ function SharperPicture({ v }) {
         : v.size !== "0" ? html`<${Button} size="sm" disabled=${!v.can} onClick=${() => call("emulate.hdv_make")}
             title="Makes a sharper copy of every video on this card with AI, on this computer's graphics card. They are only for the emulator: your card is not changed.">Make sharper videos…<//>` : null}
     </div>
+    ${v.film ? html`<${JobFilm} film=${v.film} />` : null}
     ${v.busy ? html`<${Progress} pct=${v.pct} busy=${v.pct == null} />` : null}
     <span class="small muted">${v.text}${v.next ? " " + v.next : ""}</span>
   </div>`;

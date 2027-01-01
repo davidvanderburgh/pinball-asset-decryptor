@@ -4029,6 +4029,7 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, C
                 "orig": self._pane("orig", "Original"),
                 "rep": self._pane("rep", "Replacement",
                                   hint="no replacement assigned"),
+                "pick": None,
                 "note": None, "can_clear": False, "has_pick": False}
 
     def _clear_preview(self):
@@ -4122,10 +4123,12 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, C
         pv["rel"] = rel
         pv["orig"] = orig
         pv["rep"] = self._rep_pane(rel)
+        pv["pick"] = self._picked_pane(pv["rep"])
         pv.update(self._pick_state(rel))
         self.set(preview=pv)
-        for pane in (pv["orig"], pv["rep"]):
-            self._load_pane_async(pane)
+        for pane in (pv["orig"], pv["rep"], pv["pick"]):
+            if pane:
+                self._load_pane_async(pane)
         if autoplay in ("orig", "rep"):
             self._play_seq += 1
             self.set(play={"side": autoplay, "seq": self._play_seq})
@@ -4266,6 +4269,22 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, C
         pane["seq"] = self._pane_seq
         return pane
 
+    def _picked_pane(self, rep, *known):
+        """PAD-2766: the clip as picked, while the Replacement pane shows
+        its sharpened copy, or None.  *known*: panes that may have shown
+        it already; what they worked out is kept, so it is there at once."""
+        path = rep.get("pick")
+        if not path:
+            return None
+        pane = self._pane("pick", "As picked", path)
+        pane["seq"] = rep["seq"]
+        for old in known:
+            if old and old.get("path") == path:
+                for k in ("facts", "poster", "poster_note", "proxy", "proxy_err"):
+                    pane[k] = old.get(k)
+                break
+        return pane
+
     # -- PAD-2290: "Sharpen with AI" (webui/sharpen_ui.py) -------------------
     _sh_word = "clip"
 
@@ -4323,11 +4342,16 @@ class VideoTab(OwnSoundMixin, FilmDraftMixin, ClipCutoutMixin, StillClipMixin, C
             for k in ("facts", "poster", "poster_note", "proxy",
                       "proxy_err"):
                 new[k] = old.get(k)
+        pick = self._picked_pane(new, old, pv.get("pick"))
         pv["rep"] = new
+        pv["pick"] = pick
         pv.update(self._pick_state(rel))
         self.set(preview=pv)
-        if new.get("facts") is None:
+        # (a still that was on its way went to the pane this one replaces)
+        if not (new["poster"] or new["poster_note"]):
             self._load_pane_async(new)
+        if pick and not (pick["poster"] or pick["poster_note"]):
+            self._load_pane_async(pick)
         # PAD-454: its Original / With its color profile switch follows it
         self.publish_look()
 

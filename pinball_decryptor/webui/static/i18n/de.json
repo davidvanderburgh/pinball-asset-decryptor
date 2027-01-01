@@ -18936,5 +18936,19 @@
 "Runs the screen as the machine does.": "Spielt den Bildschirm ab wie der Automat.",
 "What to see under the layout: nothing, or a picture or video (its first frame until you press Play)": "Was unter dem Layout zu sehen ist: nichts, oder ein Bild oder Video (das erste Bild, bis du Abspielen drückst)",
 "Runs the screen as the machine does, with a made-up scoring shot every 2 seconds. What the mode's own code draws is not shown here.": "Spielt den Bildschirm ab wie der Automat, mit einem gedachten punktenden Schuss alle 2 Sekunden. Was der eigene Code des Modus zeichnet, ist hier nicht zu sehen.",
-"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Spielt den Bildschirm ab wie der Automat. Was der eigene Code des Modus zeichnet, ist hier nicht zu sehen."
+"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Spielt den Bildschirm ab wie der Automat. Was der eigene Code des Modus zeichnet, ist hier nicht zu sehen.",
+"Shows only the sharpened clip.": "Zeigt nur den geschärften Clip.",
+"Shows only the sharpened picture.": "Zeigt nur das geschärfte Bild.",
+"Lays the clip you picked over the sharpened one. Drag the line to compare them.": "Legt Ihren gewählten Clip über den geschärften. Ziehen Sie die Linie, um beide zu vergleichen.",
+"Lays the picture you picked over the sharpened one. Drag the line to compare them.": "Legt Ihr gewähltes Bild über das geschärfte. Ziehen Sie die Linie, um beide zu vergleichen.",
+"Newest frame": "Neuestes Bild",
+"The newest finished frame": "Das zuletzt fertige Bild",
+"Compare your file as picked with the sharpened one": "Ihre Datei wie gewählt mit der geschärften vergleichen",
+"{} finished clips": "{} fertige Clips",
+"{} of {} frames of the clip are sharpened": "{} von {} Bildern des Clips sind geschärft",
+"{}, {} percent done": "{}, {} Prozent fertig",
+"A small picture shows the video being made, with a line that moves as it gets sharp. The finished ones line up beside it.": "Ein kleines Bild zeigt das Video, das gerade entsteht, mit einer Linie, die mitwandert, während es scharf wird. Die fertigen reihen sich daneben auf.",
+"Fine detail is guessed: small faces and lettering can change. **Wipe** lays your clip as picked over the sharpened one: drag the line to compare them.": "Feine Details sind geraten: Kleine Gesichter und Schriften können sich ändern. **Vergleich** legt Ihren Clip wie gewählt über den geschärften: Ziehen Sie die Linie, um beide zu vergleichen.",
+"Fine detail is guessed: small faces and lettering can change. **Wipe** lays your picture as picked over the sharpened one: drag the line to compare them.": "Feine Details sind geraten: Kleine Gesichter und Schriften können sich ändern. **Vergleich** legt Ihr Bild wie gewählt über das geschärfte: Ziehen Sie die Linie, um beide zu vergleichen.",
+"While it is made, a row of its frames under the preview turns sharp one by one.": "Während er entsteht, wird eine Reihe seiner Bilder unter der Vorschau eines nach dem anderen scharf."
 }

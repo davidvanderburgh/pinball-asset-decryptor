@@ -59,7 +59,9 @@ _GODOT = "/home/pinball/.local/share/godot/app_userdata/*"
 #: In step with the logs core.machine_care gets over the network (tests/test_pad2734_machine_logs.py), without those kept
 #: in memory only.  Never a login log, a shell history or a Wi-Fi settings file.
 PLACES = {
-    "spike3": Place(("/dump/**", "/connectivity/dump/**"), ("/connectivity",), ("/connectivity",)),
+    # /data: the multi-boot menu's own log (PAD-2793), the last start's and the one before
+    "spike3": Place(("/dump/**", "/connectivity/dump/**", "/data/padselect.log", "/data/padselect.log.1"),
+                    ("/connectivity",), ("/connectivity", "/data")),
     "jjp": Place(("/jjpe/temp/*.log*", "/jjpe/gen1/padmodes/build.json", "/jjpe/gen1/padmodes/version.txt",
                   "/var/log/syslog", "/var/log/syslog.1", "/var/log/kern.log", "/var/log/Xorg.0.log", "/var/log/dmesg"),
                  ("/jjpe",), ("/jjpe/temp", "/jjpe/perm"), True),

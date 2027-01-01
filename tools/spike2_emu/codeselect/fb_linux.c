@@ -490,6 +490,15 @@ void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, in
     e->frames++;
 }
 
+/* no graphics chip here: the processor draws the moving menu */
+int egl_stern_pic(struct egl_stern *e, struct pic *p) { (void)e; (void)p; return -1; }
+
+int egl_stern_scene(struct egl_stern *e, const struct sprite *s, int n, int invert)
+{
+    (void)e; (void)s; (void)n; (void)invert;
+    return -1;
+}
+
 void egl_stern_close(struct egl_stern *e)
 {
     if (e->up)

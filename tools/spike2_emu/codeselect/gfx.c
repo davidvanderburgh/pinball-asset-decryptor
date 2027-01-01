@@ -142,6 +142,17 @@ void gfx_clear(struct gfx *g, int x, int y, int w, int h)
     for (yy = y; yy < y + h; yy++) memset(g->px + ((size_t)yy * g->w + x) * 4, 0, (size_t)w * 4);
 }
 
+static int round_inset(int yy, int w, int h, int r);
+
+void gfx_round_clear(struct gfx *g, int x, int y, int w, int h, int r)
+{
+    int yy;
+    for (yy = 0; yy < h; yy++) {
+        int in = round_inset(yy, w, h, r);
+        gfx_clear(g, x + in, y + yy, w - 2 * in, 1);
+    }
+}
+
 void gfx_rect(struct gfx *g, int x, int y, int w, int h, unsigned rgb)
 {
     int yy;
@@ -268,6 +279,80 @@ static void blit_scaled(struct gfx *g, int x, int y, int w, int h, const unsigne
                      | ((a[1] * wa + b[1] * wb + c[1] * wc + e[1] * we) / al) << 8
                      | ((a[2] * wa + b[2] * wb + c[2] * wc + e[2] * we) / al),
                   (al >> 8) > 255 ? 255 : al >> 8);
+        }
+    }
+}
+
+/* one channel of the four pixels round a point, by their weights */
+static inline unsigned mix4(const unsigned char *a, const unsigned char *b, const unsigned char *c,
+                            const unsigned char *e, int k, unsigned wa, unsigned wb, unsigned wc, unsigned we)
+{
+    return (a[k] * wa + b[k] * wb + c[k] * wc + e[k] * we) >> 16;
+}
+
+void gfx_sprite(struct gfx *g, const struct gfx *from, float sx, float sy, float sw, float sh,
+                int x, int y, int w, int h, float alpha, int y0, int y1)
+{
+    int al = (int)(alpha * 256 + 0.5f), x0 = x < 0 ? 0 : x, x1 = x + w > g->w ? g->w : x + w, yy, xx;
+    int one = (int)sw == w && (int)sh == h && sx == (float)(int)sx && sy == (float)(int)sy;
+    long long stepx, stepy;
+    if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0 || al <= 0) return;
+    if (al > 256) al = 256;
+    if (y0 < 0) y0 = 0;
+    if (y0 < y) y0 = y;
+    if (y1 > g->h) y1 = g->h;
+    if (y1 > y + h) y1 = y + h;
+    if (x1 <= x0 || y1 <= y0) return;
+    mark(g, x0, y0, x1, y1);
+    stepx = (long long)(sw * 65536.f / (float)w);
+    stepy = (long long)(sh * 65536.f / (float)h);
+    for (yy = y0; yy < y1; yy++) {
+        unsigned char *d = g->px + ((size_t)yy * g->w + x0) * 4;
+        long long fy = (long long)(sy * 65536.f) + (yy - y) * stepy + (one ? 0 : stepy / 2 - 32768);
+        long long fx = (long long)(sx * 65536.f) + (x0 - x) * stepx + (one ? 0 : stepx / 2 - 32768);
+        int iy, iy1, ty;
+        const unsigned char *r0, *r1;
+        if (fy < 0) fy = 0;
+        iy = (int)(fy >> 16);
+        if (iy > from->h - 1) iy = from->h - 1;
+        iy1 = iy + 1 < from->h ? iy + 1 : iy;
+        ty = (int)(fy >> 8) & 255;
+        r0 = from->px + (size_t)iy * from->w * 4;
+        r1 = from->px + (size_t)iy1 * from->w * 4;
+        for (xx = x0; xx < x1; xx++, d += 4, fx += stepx) {
+            long long at = fx < 0 ? 0 : fx;
+            int ix = (int)(at >> 16), ix1, tx;
+            unsigned rgb, a;
+            if (ix > from->w - 1) ix = from->w - 1;
+            if (one) {
+                const unsigned char *s = r0 + ix * 4;
+                a = s[3];
+                if (a == 255 && al == 256) { memcpy(d, s, 4); continue; }
+                rgb = ((unsigned)s[0] << 16) | ((unsigned)s[1] << 8) | s[2];
+            } else {
+                const unsigned char *p, *q, *r, *t;
+                unsigned wa, wb, wc, we, sum;
+                ix1 = ix + 1 < from->w ? ix + 1 : ix;
+                tx = (int)(at >> 8) & 255;
+                p = r0 + ix * 4; q = r0 + ix1 * 4; r = r1 + ix * 4; t = r1 + ix1 * 4;
+                wa = (unsigned)((256 - tx) * (256 - ty)); wb = (unsigned)(tx * (256 - ty));
+                wc = (unsigned)((256 - tx) * ty); we = (unsigned)(tx * ty);
+                if ((p[3] & q[3] & r[3] & t[3]) == 255) {
+                    a = 255;
+                    rgb = mix4(p, q, r, t, 0, wa, wb, wc, we) << 16 | mix4(p, q, r, t, 1, wa, wb, wc, we) << 8
+                          | mix4(p, q, r, t, 2, wa, wb, wc, we);
+                } else {                /* a see-through corner's colour does not count */
+                    wa = (wa >> 8) * p[3]; wb = (wb >> 8) * q[3]; wc = (wc >> 8) * r[3]; we = (we >> 8) * t[3];
+                    sum = wa + wb + wc + we;
+                    a = (sum >> 8) > 255 ? 255 : sum >> 8;
+                    if (!a) continue;
+                    rgb = ((p[0] * wa + q[0] * wb + r[0] * wc + t[0] * we) / sum) << 16
+                          | ((p[1] * wa + q[1] * wb + r[1] * wc + t[1] * we) / sum) << 8
+                          | ((p[2] * wa + q[2] * wb + r[2] * wc + t[2] * we) / sum);
+                }
+            }
+            a = (a * (unsigned)al) >> 8;
+            if (a) blend(d, rgb, a);
         }
     }
 }

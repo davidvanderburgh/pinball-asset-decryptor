@@ -37,6 +37,9 @@
   object-fit: fill !important; pointer-events: none; }
 .mb-clip-fill { object-fit: cover !important; }
 .mb-over { position: absolute; inset: 0; pointer-events: none; }
+/* the moving menu: two canvases with the playing clips between them */
+.mb-move { position: absolute; inset: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.mb-move canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mb-black { position: absolute; inset: 0; background: #000; display: flex; }
 .mb-black img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; }
 .mb-placeholder { margin: auto; padding: 16px 24px; color: #6d7480; text-align: center; white-space: pre-line;

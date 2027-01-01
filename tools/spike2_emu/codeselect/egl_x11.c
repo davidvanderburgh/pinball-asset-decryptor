@@ -132,6 +132,7 @@ static struct {
     void (*glUseProgram)(unsigned);
     int  (*glGetUniformLocation)(unsigned, const char *);
     void (*glUniform1i)(int, int);
+    void (*glUniform4f)(int, float, float, float, float);
     void (*glUniformMatrix4fv)(int, int, unsigned char, const float *);
     void (*glGenTextures)(int, unsigned *);
     void (*glBindTexture)(unsigned, unsigned);
@@ -249,7 +250,7 @@ static int load_gl(void)
     L(glBindBuffer); L(glBufferData); L(glVertexAttribPointer); L(glEnableVertexAttribArray);
     L(glCreateShader); L(glShaderSource); L(glCompileShader); L(glGetShaderiv);
     L(glCreateProgram); L(glAttachShader); L(glLinkProgram); L(glGetProgramiv);
-    L(glUseProgram); L(glGetUniformLocation); L(glUniform1i); L(glUniformMatrix4fv);
+    L(glUseProgram); L(glGetUniformLocation); L(glUniform1i); L(glUniform4f); L(glUniformMatrix4fv);
     L(glGenTextures); L(glBindTexture); L(glTexParameteri); L(glTexImage2D);
     L(glTexSubImage2D); L(glActiveTexture); L(glDrawArrays); L(glGetError);
 #undef E
@@ -564,6 +565,44 @@ void egl_stern_frame(struct egl_stern *e, const unsigned char *packed, int x, in
     G.glDrawArrays(GL_TRIANGLES, 0, 6);
     G.eglSwapBuffers(X.edpy, X.surf);
     e->frames++;
+}
+
+#define GLF(name) G.name
+#include "sprites_gl.h"
+
+/* the window stretches the canvas: the sprites are placed in canvas pixels, so the projection
+ * is the canvas's and the viewport does the stretching */
+static int scene_ready(struct egl_stern *e)
+{
+    float m[16];
+    if (!e->up || X.mode == 2 || !e->tex_w || !e->tex_h) return -1;
+    memset(m, 0, sizeof m);
+    m[0] = 2.0f / (float)e->tex_w;
+    m[5] = -2.0f / (float)e->tex_h;
+    m[10] = -1.0f;
+    m[12] = -1.0f;
+    m[13] = 1.0f;
+    m[15] = 1.0f;
+    return sprites_make(e, m);
+}
+
+int egl_stern_pic(struct egl_stern *e, struct pic *p)
+{
+    if (scene_ready(e) < 0) return -1;
+    sprites_send(e, p);
+    G.glBindTexture(GL_TEXTURE_2D, e->tex);
+    return 0;
+}
+
+int egl_stern_scene(struct egl_stern *e, const struct sprite *s, int n, int invert)
+{
+    if (scene_ready(e) < 0) return -1;
+    G.glClearColor(0.f, 0.f, 0.f, 1.f);
+    G.glClear(GL_COLOR_DEPTH_BITS);
+    sprites_draw(e, s, n, invert);
+    G.eglSwapBuffers(X.edpy, X.surf);
+    e->frames++;
+    return 0;
 }
 
 void egl_stern_close(struct egl_stern *e)

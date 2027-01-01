@@ -125,7 +125,7 @@ def test_the_menu_waits_for_the_splash_to_let_go_of_the_screen(menu):
 
 def test_a_refused_first_frame_is_asked_for_again():
     with open(os.path.join(SEL, "egl_kms.c"), encoding="utf-8") as f:
-        frame = f.read().split("void egl_stern_frame(")[1].split("\n}")[0]
+        frame = f.read().split("static void end_frame(")[1].split("\n}")[0]
     refused, took = frame.split("drmModeSetCrtc(")[1].split("} else {")[:2]
     assert "K.shown = 1" not in refused and "K.shown = 1" in took
 

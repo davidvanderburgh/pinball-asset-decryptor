@@ -788,6 +788,12 @@ class Manufacturer(ABC):
         with the project's current edits, else one sentence saying why not."""
         return "this game's builds always start from the original"
 
+    def plays_project(self, original_path):
+        """PAD-2770: ``None`` when Emulate can play the open project over the
+        unpacked *original_path* with no Write (``core/lay_over.py``), else a
+        few words saying why not.  ``""`` asks about the maker."""
+        return "the emulator has no way to lay changes over it"
+
     # A Build's first step, on its worker thread and BEFORE the Replace tabs'
     # assignments are staged (re-encoding every assigned video can take an
     # hour): ``None``, or the sentence that refuses the build because it

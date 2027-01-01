@@ -22,6 +22,8 @@ from .aaiw import KEPT
 
 ON_CARD = "update/pinball/"
 ASSETS = ON_CARD + "assets/alice/"
+#: where the machine keeps them (games.py asset_subtree)
+ON_DISK = "opt/assets/alice/"
 #: the machine's own files a project keeps beside the assets: read for the modes, never written back as they are
 OPT = "opt"
 
@@ -153,6 +155,9 @@ class AliceWritePipeline(BasePipeline):
         ("Finishing", 2),
     )
 
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
+
     def __init__(self, original, assets_dir, output_zip, log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.original, self.assets_dir, self.output_zip = original, assets_dir, output_zip
@@ -177,12 +182,18 @@ class AliceWritePipeline(BasePipeline):
                               "left out.", "warning")
                 if not feed:
                     return None, "", "", b""
-            return (mk.library(folder, mk.load_port(mk.LABEL), none=feed), staged_modes.carries(mod, mk.LABEL),
-                    mk.zone(folder), mk.feed_cfg(folder))
+            got = (mk.library(folder, mk.load_port(mk.LABEL), none=feed), staged_modes.carries(mod, mk.LABEL),
+                   mk.zone(folder), mk.feed_cfg(folder))
+            if self.lay_over is not None:                   # the rig makes the library itself, from the folder
+                self.lay_over.modes_dir = os.path.abspath(folder)
+            return got
         except mk.Refused as e:
             raise Refused("Open the Modes tab and fix this first: %s" % e) from None
         finally:
-            shutil.rmtree(scratch, ignore_errors=True)
+            if self.lay_over is not None:
+                self.lay_over.at_end.append(lambda: shutil.rmtree(scratch, ignore_errors=True))
+            else:
+                shutil.rmtree(scratch, ignore_errors=True)
 
     def _run(self):
         self._set_phase(0)
@@ -213,6 +224,13 @@ class AliceWritePipeline(BasePipeline):
             for rel in movies[:10]:
                 self._log("    %s" % rel, "warning")
         self._check_cancel()
+        if self.lay_over is not None:
+            for rel, path in changed.items():
+                self.lay_over.put(ON_DISK + rel, path, 0o644)
+            self.lay_over.changed = len(changed)
+            if left:
+                self.lay_over.notes.append(left)
+            return self._done(True, "")
 
         self._set_phase(2)
         self._log("Building %s..." % os.path.basename(self.output_zip), "info")

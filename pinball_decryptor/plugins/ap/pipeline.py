@@ -268,19 +268,25 @@ class WritePipeline(BasePipeline):
                 self._log(f"    {rel}", "info")
             if len(changed) > 25:
                 self._log(f"    ... and {len(changed) - 25} more", "info")
-        else:
+        elif self.lay_over is None:
             self._log("  No modified files found — output will be a faithful "
                       "rebuild of the original package.", "info")
         # PAD-2157: the project's remote access setting rides the update (plugins/ap/remote_access.py)
         from . import remote_access as ap_remote
         game_key = gf.game_key if gf else None
         try:
-            remote = ap_remote.config_for(self.assets_dir)
+            # (PAD-2770: remote access is for the machine, so a project played on this PC goes without)
+            remote = ap_remote.config_for(self.assets_dir) if self.lay_over is None else None
             extras = ap_remote.extras(self.assets_dir, remote, game_key, self._log)
         except ap_remote.RemoteAccessError as e:
             raise PipelineError("Scan", str(e)) from None
         self._check_cancel()
         baked = self._baked_defaults()
+        if self.lay_over is not None:           # PAD-2770: the Emulate tab plays the project, no package is built
+            from . import play_project
+            play_project.hand_over(self, baseline, changed, baked)
+            self._done(True, "")
+            return
         self._modes_left_out = ""
         modes = self._title_modes(not changed and not baked and remote is None)
 

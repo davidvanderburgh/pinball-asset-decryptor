@@ -14,7 +14,8 @@
 # Mute.
 # Prints `== Unpack ==`, `== Board ==`, `== Game ==`, `== Ready ==`.
 # Exit: 0 ready, 2 bad args / not root, 3 no disk space, 4 not a title this
-# rig knows, 5 no game in it / damaged, 6 the game did not reach attract.
+# rig knows, 5 no game in it / damaged, 6 the game did not reach attract,
+# 16 the project could not be laid over.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/pbiopath.sh"
@@ -37,6 +38,15 @@ rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 5
+
+if [ -n "${PAD_PROJECT:-}" ]; then      # the open project's changes over it (PAD-2770)
+    . "$HERE/../xbox_emu/project.sh"
+    project_build "$PBIO_SLOT" || exit $?
+    # an update is a layer over the machine's Linux here: so are the changes
+    mkdir "$BUILD/project" && mkdir -p "$BUILD/game" && mv "$BUILD/game" "$BUILD/project/" &&
+        printf '%s\n' "$BUILD/project" "$(cat "$BUILD/layers")" > "$BUILD/layers.new" &&
+        mv "$BUILD/layers.new" "$BUILD/layers" || exit 16
+fi
 
 echo "== Board =="
 ARGS=()

@@ -8,7 +8,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { StateChip, PlayProject, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
@@ -46,6 +46,7 @@ export default function EmulateDP() {
             history=${hist.dp_emulate_zip || []}
             placeholder="TBL-v1.15.zip - or a build from Write" onBrowse=${() => call("emulate_dp.browse_zip")} />
           <span class="small muted">${s.zip_tip}</span>
+          <${PlayProject} ns="emulate_dp" s=${s} />
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_dp" s=${s} />` : null}

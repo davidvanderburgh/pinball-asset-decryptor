@@ -302,6 +302,9 @@ class DutchPinballManufacturer(Manufacturer):
                 image_path, out_dir, **cbs),
             out_dir, log)
 
+    def plays_project(self, original_path):
+        return None                 # PAD-2770: pipeline.py TblWritePipeline._hand_over, alice.py
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         if detect_game(original_path) == "aaiw" or alice.is_project(assets_dir):     # PAD-2516

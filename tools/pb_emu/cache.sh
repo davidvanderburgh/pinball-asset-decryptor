@@ -16,13 +16,14 @@
 #             scores live in $PB_ROOT/nv<slot>, not in the cache).
 # Last line of --drop is `dropped=<count>`.
 . "$(dirname "$0")/pbpath.sh"
+. "$(dirname "$0")/../xbox_emu/project_cache.sh"
 
 in_use() {          # the builds running games use, one per line (+ "setup")
     local r p any=0
     for r in "$PB_ROOT"/rig*/; do
         p=$(box_game_pid "$r")
         if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
-            basename "$(cat "$r/build" 2>/dev/null)"
+            project_names "$(basename "$(cat "$r/build" 2>/dev/null)")"
             any=1
         fi
     done
@@ -33,10 +34,11 @@ case "${1:-}" in
     --list)
         for b in "$PB_CACHE"/*/; do
             [ -f "$b/.complete" ] || continue
+            project_copy "$b" && continue
             n=$(basename "$b")
             used=$(stat -c %Y "$b/.used" 2>/dev/null || stat -c %Y "$b/.complete")
             src=$(xargs -r -d '\n' -n1 basename < "$b/.pad_sources" 2>/dev/null | paste -sd+ -)
-            echo "entry=$n kind=build kb=$(du -sk "$b" 2>/dev/null | cut -f1) used=$used src=$src"
+            echo "entry=$n kind=build kb=$(project_kb "$b") used=$used src=$src"
         done
         if [ -d "$PB_ENV" ]; then
             kb=$(du -sk "$PB_ENV" "$PB_ROOT"/mamba* "$PB_ROOT/bin" 2>/dev/null | awk '{s += $1} END {print s}')
@@ -59,6 +61,7 @@ case "${1:-}" in
             else
                 [ -d "$PB_CACHE/$e" ] || { echo "refused=$e not a cache entry"; continue; }
                 rm -rf --one-file-system "$PB_CACHE/$e"
+                project_drop "$PB_CACHE/$e"
             fi
             echo "dropped $e"
             n=$((n + 1))

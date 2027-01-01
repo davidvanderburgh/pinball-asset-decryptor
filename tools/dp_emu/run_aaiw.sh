@@ -62,17 +62,21 @@ bash "$DP_TOOLS/killgame.sh" >/dev/null 2>&1
 [ -f "$DP_TOOLS/../spike2_emu/rig_room.sh" ] && . "$DP_TOOLS/../spike2_emu/rig_room.sh" || { room_clear() { :; }; room_stage() { :; }; }
 room_clear "$DP_RIG"
 
-NAME=$(basename "$BUILD")
+# PAD-2770: a laid-over project (<build>~project<slot>) has the same disk, and its changed files in project/
+NAME=$(basename "${BUILD%%~project*}")
 LOWER=$DP_ROOT/lower/$NAME
 mkdir -p "$LOWER"
 mountpoint -q "$LOWER" || mount -o ro,loop,noload "$BUILD/root.ext4" "$LOWER" \
     || { echo "run_aaiw.sh: cannot mount $BUILD/root.ext4" >&2; exit 3; }
 
+LAYERS=$LOWER
+[ -d "$BUILD/project" ] && LAYERS=$BUILD/project:$LOWER
+
 dp_clear_rig || exit 3
 R=$DP_RIG/root
 mkdir -p "$DP_RIG/upper" "$DP_RIG/work" "$R"
 rm -rf "$DP_RIG/upper/opt/pad_rules.so" "$DP_RIG/upper/opt/pad_feed"      # an earlier run's modes and score feed
-mount -t overlay overlay -o "lowerdir=$LOWER,upperdir=$DP_RIG/upper,workdir=$DP_RIG/work" "$R" \
+mount -t overlay overlay -o "lowerdir=$LAYERS,upperdir=$DP_RIG/upper,workdir=$DP_RIG/work" "$R" \
     || { echo "run_aaiw.sh: cannot build the game's root" >&2; exit 3; }
 mount -t proc proc "$R/proc"
 for d in sys dev; do

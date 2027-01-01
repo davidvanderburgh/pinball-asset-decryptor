@@ -136,6 +136,7 @@ class Build:
 
     def __init__(self, folder, layers=()):
         self.folder, self.at, self.images = folder, {}, {}
+        self.over = None                # Alice: a project's files over that disk (PAD-2770), all of them or none
         self.own = {}                   # what prepare keeps there: linked too, but no part of the game
         for top in layers or (folder,):
             image = os.path.join(os.path.dirname(top), "root.img")
@@ -147,6 +148,7 @@ class Build:
         if os.path.isfile(root):
             self.at.pop("root.ext4", None)
             self.images["root.ext4"] = root
+            self.over = {p: self.at.pop(p) for p in list(self.at) if p.startswith("project/")}
 
     def _walk(self, top, overlay):
         tops = [("", top)]
@@ -453,6 +455,10 @@ class Rig:
         for name, path in self.build.images.items():
             st = os.stat(path)
             out["disk/" + name] = warm_start.File(warm_start.FROZEN, st.st_size, str(st.st_mtime_ns), "game file", None)
+        if self.build.over is not None:
+            over = [[p, self.digests.get(f, "sha", lambda f=f: digest_file(f))] for p, f in sorted(self.build.over.items())]
+            out["disk/project"] = warm_start.File(warm_start.FROZEN, len(over), _sha(json.dumps(over).encode()),
+                                                  "game file", None)
         if self.pack:
             p = self.pack
             out["program"] = warm_start.File(warm_start.FROZEN, p.head, [p.flags, self.digests.get(

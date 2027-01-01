@@ -36,6 +36,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_project import PlayProjectMixin
 from ..setup_ahead import SetupAheadMixin
 from ..emulate_replay_makers import APMachineReplayMixin
 from .base import TabService, rpc
@@ -73,7 +74,7 @@ CELLS = (
 )
 
 
-class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService):
+class EmulateAPTab(PlayProjectMixin, SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayMixin, TabService):
     ns = "emulate_ap"
     key = "Emulate AP"
     label = "Emulate"
@@ -119,6 +120,7 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
         else:
             note = ""
         self._init_box_saves()
+        self._init_project(self.ap_emulate_pkg_var)     # PAD-2770
         self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, pkg_tip=PKG_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, platform=sys.platform, rig_ok=ok,
@@ -130,6 +132,7 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
                  note=note, up=False, game="", cache=None,
                  setup_msg="", setup_btn=False, setup_label=ap.SETUP_LABEL,
                  setup_enabled=True)
+        self._project_show()
         self._start_polling()
 
     # ------------------------------------------------------------------
@@ -146,6 +149,7 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
             self._restore_default_phases()
 
     def on_show(self):
+        self._project_show()
         self._show_own_phases()
         self._reload_volume()
         if self._polled_once and not self._busy:
@@ -218,6 +222,7 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
         if not self._starting or self._cancelling:
             return False
         self._cancelling = True
+        self._project_cancel()
         self._set_go("Canceling…", False)
         self._log("AP: canceling the start…")
 
@@ -641,7 +646,16 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
         self.set(**kw)
 
     def _start_async(self):
-        pkg = self.pkg_path()
+        if self._refuse_off():
+            return
+        # PAD-2155: a Try it from the Modes tab, for this start only
+        pad = getattr(self, "_pad_overlay", "") or ""
+        self._pad_overlay = ""
+        # PAD-2770: the open project's changes over its original game
+        job = None if pad else self._project_job()
+        if job is False:
+            return
+        pkg = job.original if job else self.pkg_path()
         if not pkg:
             compat.messagebox.showinfo(
                 "Emulate", "Pick the game's code file first (.pkg).")
@@ -651,8 +665,6 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
                                        "There is no file at\n%s" % pkg)
             return
         key, title = ap.game_info(pkg)
-        if self._refuse_off():
-            return
         self._busy = True
         self._see_rig_starting()         # PAD-2289: whose run this is
         self._go_busy = False
@@ -662,9 +674,6 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
         self._boot_begin(ApBoot)
         self._set_go("Cancel", True)
 
-        # PAD-2155: a Try it from the Modes tab, for this start only
-        pad = getattr(self, "_pad_overlay", "") or ""
-        self._pad_overlay = ""
         overlay = ["PADMODES_DIR=%s" % _rig.wsl_path(pad)] if pad else []
         if ap.in_box():
             # the window's Stop emulator button, handed out of the container
@@ -679,6 +688,10 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
                 if ap.in_box():
                     self._log("AP: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                project = self._project_env(job)
+                if project is None:
+                    self._project_stopped()
+                    return
                 rc = self._run_streaming(
                     ap.rig_cmd_root(
                         "watch.sh", _rig.wsl_path(pkg),
@@ -689,7 +702,7 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_LABEL=PAD",
                              "PAD_TITLE=%s" % title] + rigslot.board_env()
-                             + rigslot.quiet_env() + overlay
+                             + rigslot.quiet_env() + overlay + project
                              + self._ahead_env() + self._saves_env()
                              + self._plog_env()),
                     timeout=3600)
@@ -703,6 +716,7 @@ class EmulateAPTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, APMachineReplayM
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
+                self._project_end(job)
                 self._release()
 
         threading.Thread(target=work, daemon=True, name="pad-ap-start").start()

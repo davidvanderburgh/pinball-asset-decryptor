@@ -11,12 +11,13 @@
 #   PAD_VISIBLE 1 = draw on the desktop, 0 = hidden. Unsaid: seen, except a
 #               run for a ticket or a session (it has a label) - hidden (PAD-309)
 #   PAD_AUDIO   1 = sound on (a rig is silent unless asked)
+#   PAD_PROJECT the open project's changes, played over the build (../xbox_emu/project.sh)
 #
 # Prints `== step ==` headers for the app's footer ladder:
 #   == Decrypt ==, == Boards ==, == Game ==, == Ready ==
 # Exit: 0 ready, 2 bad args / not root, 3 no disk space, 4 unknown title or
 # decrypt failed, 5 no game binary, 6 game did not start, 8 game did not stay
-# up, 9 game up but never found its boards.
+# up, 9 game up but never found its boards, 16 the project could not be laid over.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/bofpath.sh"
@@ -69,6 +70,13 @@ rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || exit "$rc"
 BIN=$(sed -n 's/^binary=//p' "$PREP" | tail -1)
 [ -n "$BIN" ] || exit 5
+if [ -n "${PAD_PROJECT:-}" ]; then      # the open project's changes over it (PAD-2770)
+    . "$HERE/../xbox_emu/project.sh"
+    BUILD=$BOF_CACHE/$(echo "${BIN#"$BOF_CACHE"/}" | cut -d/ -f1)
+    project_build "$BOF_SLOT" || exit $?
+    BIN=$(find "$BUILD" -maxdepth 2 -name '*.x86_64' -type f | head -1)
+    [ -n "$BIN" ] || exit 5
+fi
 
 echo "== Boards =="
 ARGS=(--detach)

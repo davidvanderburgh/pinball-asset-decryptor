@@ -10,7 +10,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, PlayProject, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
@@ -85,6 +85,7 @@ export default function EmulateAP() {
             extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call("emulate_ap.open_cache")}
               title="Shows and manages what the emulator keeps in the app's Linux: each game unpacked from its .pkg, and the one-time setup. Deleting frees the space now; it is unpacked (or downloaded) again on the next Start.">Cache…<//>`} />
           <span class="small muted">${s.pkg_tip}</span>
+          <${PlayProject} ns="emulate_ap" s=${s} />
         <//>
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
         ${s.save_states ? html`<${SaveStates} ns="emulate_ap" s=${s} />` : null}

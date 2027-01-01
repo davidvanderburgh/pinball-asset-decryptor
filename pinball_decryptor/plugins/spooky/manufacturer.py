@@ -389,6 +389,9 @@ class SpookyManufacturer(Manufacturer):
                                          videos_only=True),
             log=log, progress=progress, cancel=cancel)
 
+    def plays_project(self, original_path):
+        return None                 # PAD-2770: pipeline.py WritePipeline._hand_over
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return WritePipeline(

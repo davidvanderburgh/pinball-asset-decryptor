@@ -223,6 +223,9 @@ stage() {
         cp -R "$t/$r" "$STAGE/tools"/ || return 1
     done
     cp "$t/rigboard.sh" "$t/blkwatch_core.py" "$t/modebot_core.py" "$t/battlebot_core.py" "$STAGE/tools"/ || return 1
+    # the open project's changes laid over a game (PAD-2770); not boxlib.sh: a Mac's box keeps no saves
+    mkdir -p "$STAGE/tools/xbox_emu" && cp "$t"/xbox_emu/project*.sh "$t/xbox_emu/lay_over.py" "$t/xbox_emu/boxrigs.sh" \
+        "$STAGE/tools/xbox_emu"/ || return 1
     for r in pfweb.py rig_room.sh room_follow.py pfpage gpupick.py copylock.sh codeselect ensurebuild.sh playfield.py prebuilt.sh; do
         cp -R "$t/spike2_emu/$r" "$STAGE/tools/spike2_emu"/ || return 1
     done
@@ -293,12 +296,13 @@ build() {
 
 case $SCRIPT in
     --build) build; exit $? ;;
-    # The Cache window with no game up: a throwaway box on the same volume.
-    cache.sh)
+    # The Cache window, and whether the last start's game is still there, with no game up: a throwaway box on the same
+    # volume.
+    cache.sh|../xbox_emu/project_kept.sh)
         box_up && box_exec "$@"
         docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "disk=0 0"; exit 0; }
         exec docker run --rm -i ${PLAT[@]+"${PLAT[@]}"} ${ENVS[@]+"${ENVS[@]}"} -u 0 -v "$APP:/pad/app:ro" \
-            -v "$VOL:/var/tmp" --entrypoint /bin/bash "$IMAGE" "$RIG/cache.sh" "$@" ;;
+            -v "$VOL:/var/tmp" --entrypoint /bin/bash "$IMAGE" "$RIG/$SCRIPT" "$@" ;;
     "$START") ;;
     *) echo "[box] unknown command: $SCRIPT" >&2; exit 2 ;;
 esac
@@ -379,9 +383,10 @@ fi
 # TRY IT'S FOLDERS (the Modes tab, a video mode) are COPIED in: they can sit in
 # macOS's temp folder, which colima does not share, and the rigs read them once,
 # at the start.
-for v in PADMODES_DIR PADVM_DIR BOF_PAD_OVERLAY PAD_MODS S1_PAD_OVERLAY; do
+for v in PADMODES_DIR PADVM_DIR BOF_PAD_OVERLAY PAD_MODS S1_PAD_OVERLAY PAD_PROJECT; do
     d=${!v:-}
     [ -n "$d" ] || continue
+    case "$d" in kept:*) ENVS+=(-e "$v=$d"); continue ;; esac   # the game made last time, still in the box (project.sh)
     COPYFILE_DISABLE=1 tar -C "$d" -cf - . | docker exec -i -u 0 "$NAME" sh -c \
         "mkdir -p /pad/in/$v && tar --no-same-owner -xf - -C /pad/in/$v && chmod -R a+rX /pad/in/$v" || {
         echo "[box] the modes in $d could not be copied into the container" >&2; fail 1; }

@@ -33,6 +33,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_project import PlayProjectMixin
 from ..emulate_replay_makers import DPMachineReplayMixin
 from .base import TabService, rpc
 
@@ -73,7 +74,7 @@ CELLS = (
 )
 
 
-class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService):
+class EmulateDPTab(PlayProjectMixin, BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService):
     ns = "emulate_dp"
     key = "Emulate DP"
     label = "Emulate"
@@ -118,6 +119,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         else:
             note = ""
         self._init_box_saves()
+        self._init_project(self.dp_emulate_img_var, self.dp_emulate_zip_var)    # PAD-2770
         self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, img_tip=IMG_TIP, zip_tip=ZIP_TIP,
                  sound_tip=SOUND_TIP, switches_tip=SWITCHES_TIP,
@@ -151,6 +153,20 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         elif not self._busy:
             self._footer_now("idle")
         self._poll_on_show()
+        self._project_show()
+
+    def _project_picked(self):
+        """The field the project's original goes in: The Big Lebowski's update, or Alice's disk image."""
+        original = self._project_folders()[0]
+        var = self.dp_emulate_zip_var if dp.is_update(original) else self.dp_emulate_img_var
+        return (var.get() or "").strip()
+
+    def _project_pick(self, original):
+        if dp.is_update(original):
+            self.dp_emulate_zip_var.set(original)
+        else:
+            self.dp_emulate_img_var.set(original)
+            self.dp_emulate_zip_var.set("")
 
     def _pad_rig(self):
         return dp, "dp", {}
@@ -240,6 +256,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         self._cancelling = True
         self._set_go("Canceling…", False)
         self._log("DP: canceling the start…")
+        self._project_cancel()
 
         def work():
             try:
@@ -390,9 +407,23 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         self.set(**kw)
 
     def _start_async(self):
+        if self._refuse_off():
+            return
+        # PAD-2155: a Try it from the Modes tab, for this start only
+        pad = getattr(self, "_pad_overlay", "") or ""
+        self._pad_overlay = ""
+        # PAD-2770: the open project's changes over its original game
+        job = None if pad else self._project_job()
+        if job is False:
+            return
         img = self.img_path()
         upd = self.zip_path()
+        if job and dp.is_update(job.original):
+            upd = job.original
+        elif job:
+            img, upd = job.original, ""
         if not img:
+            self._project_end(job)
             compat.messagebox.showinfo(
                 "Emulate",
                 "Pick the machine's disk image first (.img). The update zips "
@@ -401,11 +432,10 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
             return
         for p in (img, upd):
             if p and not os.path.isfile(p):
+                self._project_end(job)
                 compat.messagebox.showinfo("Emulate",
                                            "There is no file at\n%s" % p)
                 return
-        if self._refuse_off():
-            return
         self._busy = True
         self._see_rig_starting()         # PAD-2289: whose run this is
         self._go_busy = False
@@ -416,9 +446,6 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         args = [_rig.wsl_path(img)] + ([_rig.wsl_path(upd)] if upd else [])
-        # PAD-2155: a Try it from the Modes tab, for this start only
-        pad = getattr(self, "_pad_overlay", "") or ""
-        self._pad_overlay = ""
         modes = os.path.join(pad, "modes") if pad and os.path.isdir(os.path.join(pad, "modes")) else pad
         overlay = ["PADMODES_DIR=%s" % _rig.wsl_path(modes)] if modes else []
 
@@ -433,12 +460,16 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
                 if dp.in_box():
                     self._log("DP: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                project = self._project_env(job)
+                if project is None:
+                    self._project_stopped()
+                    return
                 rc = self._run_streaming(
                     dp.rig_cmd_root(
                         "watch.sh", *args,
                         env=["PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1),
-                             "PAD_LABEL=PAD"] + overlay + rigslot.board_env()
+                             "PAD_LABEL=PAD"] + overlay + project + rigslot.board_env()
                         + rigslot.quiet_env() + self._saves_env() + self._plog_env()),
                     timeout=3600)
                 if self._cancelling:
@@ -451,6 +482,7 @@ class EmulateDPTab(BoxSavesMixin, RigTabMixin, DPMachineReplayMixin, TabService)
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
+                self._project_end(job)
                 self._release()
 
         threading.Thread(target=work, daemon=True, name="pad-dp-start").start()

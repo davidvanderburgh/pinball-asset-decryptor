@@ -24,6 +24,7 @@ import pathlib
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import wsl_up as _wsl_up
+from .emulate_project import PROJECT_EXIT, PROJECT_EXIT_TEXT
 
 #: The rig ships next to this package.  ``PAD_BOF_EMU_DIR`` moves it.
 DEFAULT_RIG_DIR = str(
@@ -42,6 +43,7 @@ PHASES = ("Decrypt", "Boards", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on.
 EXIT_TEXT = {
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
     2: "The .fun could not be read.",
     3: "Not enough free space in the app's Linux to unpack this build.",
     4: "This file is not a Barrels of Fun build the emulator knows "

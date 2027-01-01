@@ -48,6 +48,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_project import PlayProjectMixin
 from ..setup_ahead import SetupAheadMixin
 from ..emulate_replay_makers import PBMachineReplayMixin
 from .base import TabService, rpc
@@ -94,7 +95,7 @@ CELLS = (
 )
 
 
-class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService):
+class EmulatePBTab(PlayProjectMixin, SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayMixin, TabService):
     ns = "emulate_pb"
     key = "Emulate PB"
     label = "Emulate"
@@ -151,6 +152,7 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
         else:
             note = ""
         self._init_box_saves()
+        self._init_project(self.pb_emulate_file_var)    # PAD-2770
         self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, supported=pb.supported_names(),
@@ -187,6 +189,7 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
         elif not self._busy:
             self._footer_now("idle")
         self._poll_on_show()
+        self._project_show()
 
     def _pad_rig(self):
         kind = self._poll_kind()
@@ -269,6 +272,7 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
         self._cancelling = True
         self._set_go("Canceling…", False)
         self._log("PB: canceling the start…")
+        self._project_cancel()
         kind = self._kind
 
         def work():
@@ -661,7 +665,14 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
         self.set(**kw)
 
     def _start_async(self):
-        path = self.file_path()
+        if self._refuse_off():
+            return
+        vm_dir, self._vm_dir = getattr(self, "_vm_dir", ""), ""
+        # PAD-2770: the open project's changes over its original game
+        job = None if vm_dir else self._project_job()
+        if job is False:
+            return
+        path = job.original if job else self.file_path()
         if not path:
             compat.messagebox.showinfo(
                 "Emulate",
@@ -677,8 +688,6 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
             return
         if not pb.supported_file(path):
             compat.messagebox.showinfo("Emulate", pb.EXIT_TEXT[4])
-            return
-        if self._refuse_off():
             return
         kind = self._kind = pb.kind_of(path)
         title = pb.title_of(path)
@@ -707,7 +716,6 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
         # the rig board names the run by its title (PAD-296)
         env += (["PAD_TITLE=%s" % title] + rigslot.board_env()
                 + rigslot.quiet_env() + self._ahead_env() + self._saves_env() + self._plog_env())
-        vm_dir, self._vm_dir = getattr(self, "_vm_dir", ""), ""
         if vm_dir and os.path.isdir(vm_dir):            # PAD-2032: the Modes tab's Try it
             env.append("PADVM_DIR=%s" % _rig.wsl_path(vm_dir))
 
@@ -721,9 +729,13 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
                 if pb.in_box():
                     self._log("PB: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                project = self._project_env(job)
+                if project is None:
+                    self._project_stopped()
+                    return
                 rc = self._run_streaming(
                     pb.rig_cmd_root("watch.sh", _rig.wsl_path(path),
-                                    kind=kind, env=env),
+                                    kind=kind, env=env + project),
                     timeout=3600)
                 if self._cancelling:
                     self._started_here = False
@@ -735,6 +747,7 @@ class EmulatePBTab(SetupAheadMixin, BoxSavesMixin, RigTabMixin, PBMachineReplayM
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
+                self._project_end(job)
                 self._release()
 
         threading.Thread(target=work, daemon=True,

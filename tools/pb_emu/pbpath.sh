@@ -60,3 +60,19 @@ else
     box_up() { return 1; }; box_wanted() { return 1; }; box_kill() { :; }; box_fb() { :; }
     box_game_pid() { cat "$1/game.pid" 2>/dev/null; }
 fi
+
+# The game's programs in <dir> start with this Linux's own loader.
+# PAD-1677: a PAD video mode update puts the game's programs beside themselves as <prog>.pad and a starting script
+# in their place: the programs are patched where they are, a script is left as it is.
+# PAD-2770: a program that is a link to the unpacked game's has been done, and is not written to.
+pb_loader() {
+    local b
+    for b in "$1/pinprog" "$1/vidprog" "$1/pinprog.pad" "$1/vidprog.pad"; do
+        [ -f "$b" ] && [ "$(stat -c %h "$b")" = 1 ] || continue
+        if [ "$(head -c 4 "$b" | od -An -c | tr -d ' ')" = '177ELF' ]; then
+            "$PB_ENV/bin/patchelf" --set-interpreter /lib64/ld-linux-x86-64.so.2 "$b" ||
+                { echo "$(basename "$b"): naming its loader failed" >&2; return 1; }
+        fi
+        chmod 755 "$b"
+    done
+}

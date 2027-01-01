@@ -22,7 +22,8 @@ B=$(basename "$(cat "$SPP_RIG/build" 2>/dev/null)")
 echo "build=$B"
 echo "title=$T"
 echo "title_name=$(cat "$SPP_RIG/name" 2>/dev/null)"
-echo "version=${B#*_}"
+V=${B%%~project*}      # a laid-over project (PAD-2770) is the same version
+echo "version=${V#*_}"
 if [ -f "$SPP_RIG/attract" ]; then echo "attract=1"; else echo "attract=0"; fi
 if spp_alive game; then
     P=$(spp_pid game)

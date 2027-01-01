@@ -135,6 +135,11 @@ class PedrettiManufacturer(Manufacturer):
         return cls(original_path, assets_dir, output_path,
                    log_cb, phase_cb, progress_cb, done_cb)
 
+    def plays_project(self, original_path):
+        if original_path and not is_totan_update(original_path):    # parity: Funhouse 2.0's updates leave out its Linux
+            return "the emulator can't run this game"
+        return None                 # PAD-2770: totan.py TotanWritePipeline._hand_over
+
     def extract_videos(self, image_path, out_dir, log=None, progress=None,
                        cancel=None):
         """The update's clips only (PAD-2362); TOTAN Remake has none."""

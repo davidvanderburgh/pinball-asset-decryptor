@@ -11,6 +11,7 @@
 #               run for a ticket or a session (it has a label) - hidden (PAD-309)
 #   PAD_AUDIO   1 = sound on (a rig is silent unless asked)
 #   PAD_TITLE   the game's name, for the window titles and status.sh
+#   PAD_PROJECT the open project's changes, to play over this game (../xbox_emu/project.sh)
 #
 # Prints `== step ==` headers for the app's footer ladder:
 #   == Setup ==, == Prepare ==, == Game ==, == Ready ==
@@ -19,7 +20,7 @@
 # Pinball game-code .pkg, 6 the game did not start, 7 the first-time setup
 # failed (it downloads the Python envs), 8 the game exited during start-up,
 # 9 another slot runs an A/V title (Hot Wheels, Galactic Tank Force, Barry-O's
-# BBQ Challenge: one at a time).
+# BBQ Challenge: one at a time), 16 the project's changes could not be laid over.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/appath.sh"
@@ -54,6 +55,8 @@ python3 "$HERE/prepare.py" "$PKG" --name "$NAME"
 rc=$?
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$AP_CACHE/$NAME
+. "$HERE/../xbox_emu/project.sh"
+project_build "$AP_SLOT" || exit $?
 echo "build=$BUILD"
 
 echo "== Game =="

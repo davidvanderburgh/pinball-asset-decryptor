@@ -15,12 +15,13 @@
 #             envs downloaded again - nothing is lost.
 # Last line of --drop is `dropped=<count>`.
 . "$(dirname "$0")/appath.sh"
+. "$(dirname "$0")/../xbox_emu/project_cache.sh"
 
 in_use() {          # the builds running games use, one per line
     local r p
     for r in "$AP_ROOT"/rig*/; do
         p=$(box_game_pid "$r")
-        [ -n "$p" ] && kill -0 "$p" 2>/dev/null && basename "$(cat "$r/build" 2>/dev/null)"
+        [ -n "$p" ] && kill -0 "$p" 2>/dev/null && project_names "$(basename "$(cat "$r/build" 2>/dev/null)")"
     done
 }
 
@@ -28,8 +29,9 @@ case "${1:-}" in
     --list)
         for b in "$AP_CACHE"/*/; do
             [ -f "$b/launcher" ] || continue
+            project_copy "$b" && continue
             n=$(basename "$b")
-            echo "entry=$n kind=build kb=$(du -sk "$b" 2>/dev/null | cut -f1)" \
+            echo "entry=$n kind=build kb=$(project_kb "$b")" \
                 "used=$(stat -c %Y "$b/used" 2>/dev/null || stat -c %Y "$b/launcher")" \
                 "src=$(cat "$b/pkg" 2>/dev/null)"
         done
@@ -54,6 +56,7 @@ case "${1:-}" in
                 [ -d "$AP_CACHE/$e" ] || { echo "refused=$e not a cache entry"; continue; }
                 echo "$used" | grep -qx "$e" && { echo "refused=$e in use"; continue; }
                 rm -rf --one-file-system "$AP_CACHE/$e"
+                project_drop "$AP_CACHE/$e"
             fi
             echo "dropped $e"
             n=$((n + 1))

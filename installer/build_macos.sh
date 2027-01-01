@@ -629,6 +629,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.block_watch" \
     --hidden-import "pinball_decryptor.plugins.stern.kept_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
+    --hidden-import "pinball_decryptor.plugins.stern.house_rules" \
+    --hidden-import "pinball_decryptor.plugins.stern.saved_settings" \
+    --hidden-import "pinball_decryptor.plugins.stern.settings_store" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \
